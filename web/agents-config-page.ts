@@ -368,6 +368,12 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-run-lines, .wf-cand-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
   .wf-run-line, .wf-cand-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 8px 12px; border-top: 1px solid var(--line); font-size: 13px; }
   .wf-run-line:first-child, .wf-cand-list li:first-child { border-top: 0; }
+  .wf-cand-text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+  .wf-cand-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .wf-cand-run { font-weight: 600; color: var(--ink); text-decoration: none; }
+  .wf-cand-run:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .wf-cand-detail { font-size: 12.5px; color: var(--ink-muted); }
+  .wf-cand-preview { font-size: 12.5px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .wf-run-link { display: flex; gap: 10px; flex: 1 1 320px; min-width: 0; color: var(--ink); text-decoration: none; }
   .wf-run-link:hover .wf-run-text { text-decoration: underline; }
   .wf-run-when { color: var(--ink-muted); white-space: nowrap; }
@@ -3186,8 +3192,15 @@ ${renderMarkdownScript}
         if (!list.length) { box.innerHTML = '<p class="hint" style="margin:0">Nothing new to suggest from the last 30 days.</p>'; return; }
         box.innerHTML = '<p class="hint" style="margin:0 0 8px">From the last 30 days, best first: runs a person denied or changed, bad results, questions it asked, and a typical good run.</p><ul class="wf-cand-list">' + list.map(function (c) {
           var why = WHY[c.why] || ['', c.why];
+          // Which run: when, how it started, the version it ran, its inputs,
+          // and its result's first line; the run's name opens its trace.
+          var when = new Date(c.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+          var href = workflowPageHref(name, card.dataset.workflow, 'activity') + '&run=' + encodeURIComponent(c.runId);
+          var meta = [c.source ? RUN_SOURCES[c.source] || c.source : '', c.version ? 'v' + c.version : '', c.inputs || ''].filter(Boolean).map(escapeHtml).join(DOT);
           return '<li><span class="le-pill ' + why[0] + '">' + why[1] + '</span>' +
-            '<span class="wf-cand-text"><strong>' + escapeHtml(c.detail) + '</strong><span class="hint">' + escapeHtml(new Date(c.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) + (c.inputs ? DOT + escapeHtml(c.inputs) : '') + '</span></span>' +
+            '<span class="wf-cand-text"><span class="wf-cand-head"><a class="wf-cand-trace wf-cand-run" href="' + href + '" data-run="' + escapeHtml(c.runId) + '">Run of ' + escapeHtml(when) + '</a>' + (meta ? '<span class="hint">' + meta + '</span>' : '') + '</span>' +
+              '<span class="wf-cand-detail">' + escapeHtml(c.detail) + '</span>' +
+              (c.preview ? '<span class="wf-cand-preview">' + String.fromCharCode(8220) + escapeHtml(c.preview) + String.fromCharCode(8221) + '</span>' : '') + '</span>' +
             '<a class="wf-link wf-cand-trace" href="' + workflowPageHref(name, card.dataset.workflow, 'activity') + '&run=' + encodeURIComponent(c.runId) + '" data-run="' + escapeHtml(c.runId) + '">Open trace</a>' +
             '<button type="button" class="wf-link wf-save-case" data-run="' + escapeHtml(c.runId) + '">Add as eval case</button></li>';
         }).join('') + '</ul>';

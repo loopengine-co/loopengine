@@ -581,6 +581,11 @@ export interface EvalCandidate {
   /** The why in words: the reason, the change, the note. */
   detail: string
   inputs: string
+  /** Which run it is, at a glance: how it started, the workflow version
+   * it ran, and its result's first line. */
+  source?: WorkflowRun['source']
+  version?: number
+  preview?: string
 }
 
 /** Runs worth testing, from the given ones (any order), leaving out those
@@ -596,7 +601,12 @@ export function evalCandidates(runs: WorkflowRun[], evals: WorkflowEvals, max = 
   const add = (r: WorkflowRun, why: EvalCandidate['why'], detail: string) => {
     if (taken.has(r.run_id) || out.length >= max) return
     taken.add(r.run_id)
-    out.push({ runId: r.run_id, at: r.started_at, why, detail: clip(detail, 160), inputs: inputsOf(r) })
+    const version = r.versions?.workflow ?? r.versions?.brief
+    // Its result's first line of words (past a heading), without Markdown's marks.
+    const lines = (r.result ?? '').split('\n').filter((l) => l.trim())
+    const plain = (l: string) => l.replace(/[#*_`>[\]]|\(https?:[^)]*\)/g, '').replace(/^\s*[-•]\s*/, '').trim()
+    const first = plain(lines.find((l) => !l.trim().startsWith('#')) ?? lines[0] ?? '')
+    out.push({ runId: r.run_id, at: r.started_at, why, detail: clip(detail, 160), inputs: inputsOf(r), source: r.source, ...(version ? { version } : {}), ...(first ? { preview: clip(first, 140) } : {}) })
   }
   for (const r of fresh) {
     const denied = (r.decisions ?? []).find((d) => !d.approved)
