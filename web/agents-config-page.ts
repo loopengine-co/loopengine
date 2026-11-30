@@ -282,7 +282,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ev-sec-status { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-muted); }
   .ev-sec-hint { margin: -4px 0 0 36px; }
   .ev-picks { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-  .ev-pick { display: flex; align-items: center; gap: 10px; padding: 9px 12px; font-size: 13px; }
+  .ev-pick { font-size: 13px; }
   .ev-pick + .ev-pick { border-top: 1px solid var(--line); }
   .ev-progress { list-style: none; margin: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; display: grid; gap: 0; }
   .ev-prog { position: relative; display: grid; grid-template-columns: 24px 1fr; column-gap: 12px; padding-bottom: 14px; }
@@ -296,7 +296,28 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ev-prog-text { grid-column: 2; font-size: 13px; color: var(--ink-muted); }
   @keyframes ev-spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .ev-prog.is-now .ev-prog-dot { animation-duration: 2.4s; } }
-  .ev-pick .wf-case-remove { margin-left: auto; }
+  .ev-pick { position: relative; display: block; padding: 0; }
+  .ev-pick .wf-case-remove { position: absolute; top: 10px; right: 12px; }
+  .ev-pick-d > summary { list-style: none; cursor: pointer; display: grid; gap: 3px; padding: 9px 90px 9px 30px; position: relative; }
+  .ev-pick-d > summary::-webkit-details-marker { display: none; }
+  .ev-pick-d > summary::before { content: '▸'; position: absolute; left: 12px; top: 9px; font-size: 15px; line-height: 20px; color: var(--ink-muted); transition: transform .15s; }
+  .ev-pick-d[open] > summary::before { transform: rotate(90deg); }
+  .ev-pick-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .ev-pick-from { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12.5px; }
+  .ev-pick-calls { font-size: 12px; font-weight: 600; color: var(--good); }
+  .ev-pick-calls.is-none { color: var(--warn); }
+  .ev-pick-body { display: grid; gap: 12px; padding: 4px 12px 14px 30px; }
+  .ev-pick-part { display: grid; gap: 4px; font-size: 13px; }
+  .ev-pick-k { font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-faint); }
+  .ev-pick-inputs { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0; }
+  .ev-pick-inputs dt { color: var(--ink-muted); }
+  .ev-pick-inputs dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ev-pick-replies { list-style: none; margin: 2px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .ev-pick-replies li + li { border-top: 1px solid var(--line); }
+  .ev-pick-replies summary { cursor: pointer; padding: 7px 10px; overflow-wrap: anywhere; }
+  .ev-pick-reply { margin: 0; padding: 8px 10px; max-height: 260px; overflow: auto; background: var(--surface); border-top: 1px solid var(--line); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ev-pick-result > summary { cursor: pointer; color: var(--ink-muted); }
+  .ev-pick-result .workflow-steps-text { margin-top: 6px; max-height: 320px; overflow: auto; }
   .ev-step.ev-run { display: grid; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; }
   .ev-run-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .ev-run-v { display: flex; align-items: center; gap: 8px; font-size: 15px; }
@@ -2997,6 +3018,64 @@ ${renderMarkdownScript}
     return '<p class="wf-draft-note"><span class="le-pill warn">Draft</span> ' + what + ' Publish the draft to make ' + (what.indexOf('These') === 0 ? 'them' : 'it') + ' live.</p>';
   }
 
+  // Each workflow's eval cases, what each is: the run it came from
+  // (GET .../evals/cases/details), kept so a refresh shows them at once.
+  var caseDetails = {};
+  function casePickFrom(c, d, loaded) {
+    if (!c.fromRun) return '<span class="hint">Made from inputs, not from a run</span>';
+    if (!d) return '<span class="hint">' + (loaded ? 'Its run is no longer kept' : 'Looking up its run' + String.fromCharCode(8230)) + '</span>';
+    var when = new Date(d.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    var replies = d.calls.length
+      ? '<span class="ev-pick-calls">' + d.calls.length + (d.calls.length === 1 ? ' tool reply' : ' tool replies') + ' recorded</span>'
+      : '<span class="ev-pick-calls is-none">No tool replies recorded</span>';
+    return '<span class="hint">From the run of ' + escapeHtml(when) + DOT + escapeHtml(RUN_SOURCES[d.source] || d.source) + (d.version ? DOT + 'v' + d.version : '') + '</span>' + replies;
+  }
+  function casePickBody(w, c, d, loaded) {
+    var inputs = Object.keys(c.params || {});
+    var parts = ['<div class="ev-pick-part"><span class="ev-pick-k">Inputs</span>' + (inputs.length
+      ? '<dl class="ev-pick-inputs">' + inputs.map(function (k) { return '<dt>' + escapeHtml(k) + '</dt><dd>' + escapeHtml(String(c.params[k])) + '</dd>'; }).join('') + '</dl>'
+      : '<span class="hint">None</span>') + '</div>'];
+    if (!c.fromRun) return parts.join('');
+    if (!d) return parts.join('') + '<p class="hint" style="margin:0">' + (loaded ? 'The run it was saved from is no longer kept, so a test has no recorded tool replies for it.' : 'Looking up its run' + String.fromCharCode(8230)) + '</p>';
+    var href = workflowPageHref(currentName, w.id, 'activity') + '&run=' + encodeURIComponent(d.runId);
+    parts.push('<div class="ev-pick-part"><span class="ev-pick-k">The run it came from</span><span>' +
+      escapeHtml(new Date(d.at).toLocaleString()) + DOT + escapeHtml(RUN_SOURCES[d.source] || d.source) + (d.version ? DOT + 'v' + d.version : '') + DOT + escapeHtml(d.status === 'done' ? 'Finished' : d.status === 'error' ? 'Failed' : d.status) +
+      ' <a class="wf-link ev-pick-trace" href="' + href + '" data-run="' + escapeHtml(d.runId) + '">Open trace</a></span></div>');
+    parts.push('<div class="ev-pick-part"><span class="ev-pick-k">Tool replies a test replays</span>' + (d.calls.length
+      ? '<span class="hint">A test doesn' + RSQ + 't call these tools: it gets the reply they gave in this run.</span><ul class="ev-pick-replies">' + d.calls.map(function (x) {
+          var args = Object.keys(x.input || {}).map(function (k) { var v = typeof x.input[k] === 'string' ? x.input[k] : JSON.stringify(x.input[k]); return escapeHtml(k) + ': ' + escapeHtml(v.length > 80 ? v.slice(0, 80) + String.fromCharCode(8230) : v); }).join(DOT);
+          return '<li><details><summary><code>' + escapeHtml(x.tool) + '</code>' + (x.failed ? ' <span class="le-pill bad">Failed</span>' : '') + (args ? ' <span class="hint">' + args + '</span>' : '') + '</summary><pre class="ev-pick-reply">' + escapeHtml(x.reply) + '</pre></details></li>';
+        }).join('') + '</ul>'
+      : '<span class="ev-pick-calls is-none">None recorded: a test' + RSQ + 's tool calls get a stand-in reply, not real data, so its results can' + RSQ + 't be judged fairly. A run whose tool calls succeeded makes a better case.</span>') + '</div>');
+    parts.push('<div class="ev-pick-part"><span class="ev-pick-k">What it ended with</span>' + (d.result
+      ? '<details class="ev-pick-result"><summary>Its result (what it did then, not what it should)</summary><div class="workflow-steps-text">' + escapeHtml(d.result) + '</div></details>'
+      : '<span class="hint">' + escapeHtml(d.error ? 'Failed: ' + d.error : 'No result') + '</span>') + '</div>');
+    return parts.join('');
+  }
+  // Fills step 1's cases with what each is, once per page (and after a case
+  // is added); a refresh draws them from what's kept.
+  function loadCaseDetails(card, base) {
+    var id = card.dataset.workflow;
+    var w = workflowsById[id];
+    var evals = (w && w.evals) || { cases: [] };
+    var have = caseDetails[id];
+    if (!card.querySelector('.ev-picks') || (have && evals.cases.every(function (c) { return !c.fromRun || c.id in have; }))) return;
+    fetchJsonRetryOnce(base + '/evals/cases/details').then(function (r) {
+      if (!r.ok) return;
+      // A case whose run is gone: null, so it isn't looked up again.
+      var got = Object.assign({ loaded: true }, r.body.details || {});
+      evals.cases.forEach(function (c) { if (c.fromRun && !(c.id in got)) got[c.id] = null; });
+      caseDetails[id] = got;
+      var items = card.querySelectorAll('.ev-pick');
+      for (var i = 0; i < items.length; i++) {
+        var c = evals.cases.filter(function (x) { return x.id === items[i].dataset.case; })[0];
+        if (!c) continue;
+        items[i].querySelector('.ev-pick-from').innerHTML = casePickFrom(c, caseDetails[id][c.id], true);
+        items[i].querySelector('.ev-pick-body').innerHTML = casePickBody(w, c, caseDetails[id][c.id], true);
+      }
+    });
+  }
+
   function workflowEvaluationHtml(w) {
     var live = w.evals || { cases: [], criteria: [], rounds: [] };
     var evals = draftedCriteria(w) ? Object.assign({}, live, { criteria: draftedCriteria(w) }) : live;
@@ -3129,7 +3208,7 @@ ${renderMarkdownScript}
       var scores = sides.map(function (s) { return '<span class="ev-case-v">' + (comparing ? '<span class="ev-case-k">' + s[0] + '</span>' : '') + scoreHtml(tally(s[1])) + '</span>'; }).join('') +
         (comparing ? '<span class="ev-chip ' + TREND[trend][0] + '">' + TREND[trend][1] + '</span>' : '');
       var outputs = sides.map(function (s) { return '<div class="ev-side' + (s[0] === 'Draft' ? ' is-draft' : '') + '">' + (resultBlock(s[0], s[1]) || '<span class="ev-none">No result</span>') + '</div>'; }).join('');
-      return '<li class="wf-case ev-case' + (bad ? ' is-bad' : '') + '" id="ev-case-' + escapeHtml(c.id) + '" data-case="' + escapeHtml(c.id) + '"><details' + (bad && i < 3 ? ' open' : '') + '>' +
+      return '<li class="wf-case ev-case' + (bad ? ' is-bad' : '') + '" id="ev-case-' + escapeHtml(c.id) + '" data-case="' + escapeHtml(c.id) + '"><details data-keep="case-' + escapeHtml(c.id) + '"' + (bad && i < 3 ? ' open' : '') + '>' +
         '<summary class="ev-case-sum">' + title + '<span class="ev-case-scores">' + scores + '</span></summary>' +
         '<div class="ev-case-body">' + errors + legacy +
           (rows ? '<table class="ev-ctable"><thead><tr><th>Success criterion</th>' + sides.map(function (s) { return '<th>' + s[0] + '</th>'; }).join('') + '</tr></thead><tbody>' + rows + '</tbody></table>' : '') +
@@ -3271,10 +3350,15 @@ ${renderMarkdownScript}
     // breaking no case.
     var rule = '<label class="ev-rule"><input type="checkbox" class="wfm-switch ev-require"' + (live.requirePass ? ' checked' : '') + '>' +
       '<span><strong>Require a passing evaluation to publish</strong><span class="hint">A draft can then be published only after Evaluate draft, and only if it breaks no case the published version passes.</span></span></label>';
-    // Step 1 lists the cases (inputs, Remove); step 3 shows how they did.
+    // Step 1 lists the cases: each its inputs and the run it came from,
+    // opening to that run's result and the tool replies a test replays.
+    var known = caseDetails[w.id] || {};
     var picked = evals.cases.map(function (c, i) {
       var values = Object.keys(c.params || {}).map(function (k) { var v = String(c.params[k]); return escapeHtml(k) + ': ' + escapeHtml(v.length > 60 ? v.slice(0, 60) + String.fromCharCode(8230) : v); }).join(DOT);
-      return '<li class="ev-pick" data-case="' + escapeHtml(c.id) + '"><strong>Case ' + (i + 1) + '</strong><span class="hint">' + (values || 'no inputs') + '</span><button type="button" class="wf-link wf-case-remove">Remove</button></li>';
+      return '<li class="ev-pick" data-case="' + escapeHtml(c.id) + '"><details class="ev-pick-d" data-keep="pick-' + escapeHtml(c.id) + '"><summary><span class="ev-pick-head"><strong>Case ' + (i + 1) + '</strong><span class="hint">' + (values || 'no inputs') + '</span></span>' +
+        '<span class="ev-pick-from">' + casePickFrom(c, known[c.id], known.loaded) + '</span></summary>' +
+        '<div class="ev-pick-body">' + casePickBody(w, c, known[c.id], known.loaded) + '</div></details>' +
+        '<button type="button" class="wf-link wf-case-remove">Remove</button></li>';
     }).join('');
     var plural2 = function (n, one, many) { return n + ' ' + (n === 1 ? one : many); };
     return stepSection(1, 'Pick eval cases', nCases ? plural2(nCases, 'eval case', 'eval cases') : '<span class="ev-none">None yet</span>',
@@ -3540,6 +3624,10 @@ ${renderMarkdownScript}
       // A refresh keeps the suggestions it already shows until they're
       // fetched again, so what's below them doesn't jump up and back down.
       var shownCandidates = {};
+      // And the rows someone opened or closed stay that way.
+      var keptOpen = {};
+      var openRows = el.querySelectorAll('.workflow-card details[data-keep]');
+      for (var kp = 0; kp < openRows.length; kp++) keptOpen[openRows[kp].closest('.workflow-card').dataset.workflow + ' ' + openRows[kp].dataset.keep] = openRows[kp].open;
       var oldBoxes = el.querySelectorAll('.workflow-card .wf-candidates');
       for (var ob = 0; ob < oldBoxes.length; ob++) shownCandidates[oldBoxes[ob].closest('.workflow-card').dataset.workflow] = oldBoxes[ob].innerHTML;
       el.innerHTML = renderWorkflowsHtml(name, workflows);
@@ -3547,6 +3635,11 @@ ${renderMarkdownScript}
       for (var nb = 0; nb < newBoxes.length; nb++) {
         var kept = shownCandidates[newBoxes[nb].closest('.workflow-card').dataset.workflow];
         if (kept) newBoxes[nb].innerHTML = kept;
+      }
+      var keep = el.querySelectorAll('.workflow-card details[data-keep]');
+      for (var kq = 0; kq < keep.length; kq++) {
+        var was = keptOpen[keep[kq].closest('.workflow-card').dataset.workflow + ' ' + keep[kq].dataset.keep];
+        if (was !== undefined) keep[kq].open = was;
       }
       var cards = el.querySelectorAll('.workflow-card');
       // Each card lists its webhooks as it's wired, a waiting one's setup
@@ -4816,6 +4909,14 @@ ${renderMarkdownScript}
     wireDraftBanner(name, card);
     loadWorkflowHealth(card, base);
     loadCandidates(name, card, base);
+    loadCaseDetails(card, base);
+    // A case's run: its trace, over this tab.
+    card.addEventListener('click', function (ev) {
+      var a = ev.target.closest('.ev-pick-trace');
+      if (!a || !card.querySelector('.wf-trace') || ev.metaKey || ev.ctrlKey) return;
+      ev.preventDefault();
+      openRunTrace(name, card, a.getAttribute('data-run'));
+    });
     loadWorkflowRuns(name, card, base);
     loadWorkflowFeedback(name, card, base);
     if (openTraces[id] && card.querySelector('.wf-trace')) openRunTrace(name, card, openTraces[id].run);

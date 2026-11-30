@@ -96,7 +96,7 @@ import { workflowHealth, type WorkflowHealth } from '#web/workflow-health.js'
 import { buildWorkflowAudit, type WorkflowAudit } from '#web/workflow-audit.js'
 import { workflowAuditReportHtml } from '#web/workflow-audit-report.js'
 import { compressResponses, serveConsoleAsset } from '#web/response-compression.js'
-import { EvidenceError, type EvalCriterion, type SeenCall, type StandIn, draftEvalStatus, reviseCriteria, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, suggestedCriteria, draftCriteria, readEvals, removeEvalCase, runFeedbackFrom, setEvalCriteria, checkEvalCriteria, startEvalRound, stopEvalRound, updateEvalCase } from '#web/workflow-evidence.js'
+import { EvidenceError, evalCaseDetail, type EvalCaseDetail, type EvalCriterion, type SeenCall, type StandIn, draftEvalStatus, reviseCriteria, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, suggestedCriteria, draftCriteria, readEvals, removeEvalCase, runFeedbackFrom, setEvalCriteria, checkEvalCriteria, startEvalRound, stopEvalRound, updateEvalCase } from '#web/workflow-evidence.js'
 import { substituteParameters } from '#core/skillgarden/index.js'
 import { WorkflowRunner, getRun, getRunStore, listRuns, runsSince, searchRuns, workflowVersionOf, type WorkflowRun } from '#core/workflow-runs.js'
 import { CallbackUrlError, callbackSecret, deliverCallback, runCallbackPayload, type CallbackPending, type RunCallbackEvent } from '#core/run-callbacks.js'
@@ -1868,6 +1868,17 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
     if (part === 'candidates' && req.method === 'GET') {
       const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
       return json(200, { candidates: evalCandidates(await runsSince(agentName, id, since), readEvals(dir, id)) })
+    }
+    // What each case is: the run it came from and the replies a test replays.
+    if (part === 'cases' && caseId === 'details' && req.method === 'GET') {
+      const details: Record<string, EvalCaseDetail> = {}
+      for (const c of readEvals(dir, id).cases) {
+        const run = c.fromRun ? await getRun(agentName, c.fromRun) : undefined
+        if (!run) continue
+        const history = await sessions.getHistory(`default:${process.env.LOOPENGINE_ENV ?? 'production'}:${agentName}:${run.session_id}`).catch(() => [])
+        details[c.id] = evalCaseDetail(run, recordedCalls(history))
+      }
+      return json(200, { details })
     }
     if (part === 'cases' && caseId && req.method === 'PUT') {
       updateEvalCase(dir, id, caseId, (await readJsonBody(req)).reference)

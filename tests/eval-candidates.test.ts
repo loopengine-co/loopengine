@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { WorkflowRun } from '#core/workflow-runs.js'
 import { inboxOnlyAllows } from '#core/workspace-roles.js'
-import { addEvalCase, evalCandidates, suggestedCriteria, type WorkflowEvals } from '#web/workflow-evidence.js'
+import { addEvalCase, evalCandidates, evalCaseDetail, suggestedCriteria, type WorkflowEvals } from '#web/workflow-evidence.js'
 
 let n = 0
 function run(over: Partial<WorkflowRun> = {}): WorkflowRun {
@@ -58,6 +58,15 @@ describe('choosing eval cases', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('what an eval case is', () => {
+  it('is told from its run: when and how it started, its version, its result, and the tool replies a test replays', () => {
+    const r = run({ source: 'schedule', versions: { workflow: 4 }, result: 'Two stories.' })
+    const d = evalCaseDetail(r, [{ tool: 'scrape', input: { url: 'https://news.ycombinator.com' }, result: 'x'.repeat(4000) }, { tool: 'search', input: {}, result: 'nope', failed: true }])
+    expect(d).toMatchObject({ runId: r.run_id, at: r.started_at, source: 'schedule', version: 4, status: 'done', result: 'Two stories.' })
+    expect(d.calls.map((c) => [c.tool, c.reply.length, c.failed])).toEqual([['scrape', 3001, undefined], ['search', 4, true]])
   })
 })
 

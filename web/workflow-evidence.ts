@@ -279,6 +279,35 @@ export function addEvalCase(agentDir: string, workflowId: string, input: { run?:
   return c
 }
 
+/** What a case is, from the run it was saved from: when and how that run
+ * started, its version, what it ended with, and the tool calls it made
+ * with their replies, which a test replays instead of calling the tool. */
+export interface EvalCaseDetail {
+  runId: string
+  at: string
+  source: string
+  version?: number
+  status: string
+  result?: string
+  error?: string
+  calls: { tool: string; input: Record<string, unknown>; reply: string; failed?: boolean }[]
+}
+
+export function evalCaseDetail(run: WorkflowRun, recorded: { tool: string; input: Record<string, unknown>; result: string; failed?: boolean }[]): EvalCaseDetail {
+  const version = run.versions?.workflow ?? run.versions?.brief
+  const trim = (text: string, max: number): string => (text.length > max ? text.slice(0, max) + '…' : text)
+  return {
+    runId: run.run_id,
+    at: run.started_at,
+    source: run.source,
+    ...(version ? { version } : {}),
+    status: run.status,
+    ...(run.result ? { result: trim(run.result, 6000) } : {}),
+    ...(run.error ? { error: run.error } : {}),
+    calls: recorded.slice(0, 50).map((c) => ({ tool: c.tool, input: c.input, reply: trim(c.result, 3000), ...(c.failed ? { failed: true } : {}) })),
+  }
+}
+
 export function updateEvalCase(agentDir: string, workflowId: string, caseId: string, reference: unknown): void {
   const evals = readEvals(agentDir, workflowId)
   if (typeof reference !== 'string') throw new EvidenceError('reference must be text; send "" for none.')
