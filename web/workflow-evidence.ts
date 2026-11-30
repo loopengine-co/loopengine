@@ -202,12 +202,29 @@ export interface EvalRound {
   average?: number
 }
 
+/** Where a running round is, step by step: each case is run, then
+ * checked. `compare` is the published version checked on a draft's
+ * criteria after the draft's round; `then` says that step comes next. */
+export interface EvalRunning {
+  startedAt: string
+  done: number
+  total: number
+  draft?: boolean
+  phase?: 'compare'
+  then?: 'compare'
+  /** The case now going (its index), and whether it's being run or checked. */
+  current?: number
+  stage?: 'run' | 'check'
+  /** The cases done so far: criteria passed of those checked, or failed to run. */
+  finished?: { passed: number; total: number; error?: boolean }[]
+}
+
 export interface WorkflowEvals {
   cases: EvalCase[]
   criteria: EvalCriterion[]
   rounds: EvalRound[]
   /** Set while a round is running; `draft` when it's testing the draft. */
-  running?: { startedAt: string; done: number; total: number; draft?: boolean }
+  running?: EvalRunning
   /** Its draft can be published only once evaluated, breaking no case
    * (draftEvalStatus's `passed`). */
   requirePass?: boolean
@@ -568,6 +585,10 @@ export interface EvalRunDeps {
   reuse?: Record<string, { result: string; tools: string[]; standIns?: StandIn[]; seen?: SeenCall[] }>
   /** Its output schema: each case is also checked against it. */
   outputSchema?: JsonSchema
+  /** A comparison round follows this one: it stays running until that's done. */
+  then?: 'compare'
+  /** The comparison round that follows a draft's: running already. */
+  continues?: boolean
   instructions: string
   /** The workflow's model and the judge's, as "provider model". */
   model: string
@@ -584,17 +605,23 @@ export interface EvalRunDeps {
 export function startEvalRound(deps: EvalRunDeps): Promise<EvalRound> {
   const evals = readEvals(deps.agentDir, deps.workflowId)
   // A round left running by a restart is over after an hour.
-  if (evals.running && Date.now() - Date.parse(evals.running.startedAt) < 60 * 60 * 1000) throw new EvidenceError('The eval cases are already running.')
+  if (!deps.continues && evals.running && Date.now() - Date.parse(evals.running.startedAt) < 60 * 60 * 1000) throw new EvidenceError('The eval cases are already running.')
   if (!evals.cases.length) throw new EvidenceError('Add an eval case first: save a past run as one, from History.')
   const cases = evals.cases
-  const startedAt = new Date().toISOString()
-  const drafting = deps.draft || deps.forDraft ? { draft: true } : {}
-  writeEvals(deps.agentDir, deps.workflowId, { ...evals, running: { startedAt, done: 0, total: cases.length, ...drafting } })
+  const startedAt = deps.continues && evals.running ? evals.running.startedAt : new Date().toISOString()
+  const drafting = { ...(deps.draft || deps.forDraft ? { draft: true } : {}), ...(deps.forDraft ? { phase: 'compare' as const } : {}), ...(deps.then ? { then: deps.then } : {}) }
+  const finished: NonNullable<EvalRunning['finished']> = []
+  const progress = (more: Partial<EvalRunning> = {}): void => {
+    const now = readEvals(deps.agentDir, deps.workflowId)
+    writeEvals(deps.agentDir, deps.workflowId, { ...now, running: { startedAt, done: finished.length, total: cases.length, ...drafting, finished: [...finished], ...more } })
+  }
+  progress({ current: 0, stage: deps.reuse?.[cases[0].id] ? 'check' : 'run' })
   const criteria = [...effectiveCriteria(deps.criteria ? { criteria: deps.criteria } : evals), ...(deps.outputSchema ? [OUTPUT_SCHEMA_CRITERION] : [])]
   return (async () => {
     const results: EvalCaseResult[] = []
-    for (const c of cases) {
+    for (const [i, c] of cases.entries()) {
       let run: { result: string; tools: string[]; standIns?: StandIn[]; seen?: SeenCall[] } | { error: string }
+      if (i > 0) progress({ current: i, stage: deps.reuse?.[c.id] ? 'check' : 'run' })
       try {
         run = deps.reuse?.[c.id] ?? (await deps.runCase(c))
       } catch (err) {
@@ -602,14 +629,15 @@ export function startEvalRound(deps: EvalRunDeps): Promise<EvalRound> {
       }
       // A criterion naming an input ("about $topic") reads as this case's value.
       const forCase = criteria.map((k) => ({ ...k, text: withInputs(k.text, c.params), ...(k.value ? { value: withInputs(k.value, c.params) } : {}) }))
+      if (!deps.reuse?.[c.id]) progress({ current: i, stage: 'check' })
       const checks = await checkCase(deps.judge, { instructions: deps.instructions, criteria: forCase, reference: c.reference ?? '', ...(deps.outputSchema ? { outputSchema: deps.outputSchema } : {}), run })
       results.push({
         caseId: c.id,
         ...('error' in run ? { error: run.error } : { result: run.result.slice(0, 20000), tools: [...new Set(run.tools)], ...(run.standIns?.length ? { standIns: run.standIns.slice(0, 50) } : {}), ...(run.seen?.length ? { seen: trimSeen(run.seen) } : {}) }),
         checks,
       })
-      const now = readEvals(deps.agentDir, deps.workflowId)
-      writeEvals(deps.agentDir, deps.workflowId, { ...now, running: { startedAt, done: results.length, total: cases.length, ...drafting } })
+      finished.push({ passed: checks.filter((x) => x.pass).length, total: checks.length, ...('error' in run ? { error: true } : {}) })
+      progress()
     }
     const round: EvalRound = {
       at: startedAt,
@@ -623,9 +651,17 @@ export function startEvalRound(deps: EvalRunDeps): Promise<EvalRound> {
     }
     const now = readEvals(deps.agentDir, deps.workflowId)
     const { running: _done, ...rest } = now
-    writeEvals(deps.agentDir, deps.workflowId, { ...rest, rounds: [round, ...rest.rounds].slice(0, MAX_ROUNDS) })
+    // With a comparison to come, it's still running: that step, not started yet.
+    const next = deps.then ? { running: { startedAt, done: 0, total: cases.length, draft: true, phase: 'compare' as const, finished: [] } } : {}
+    writeEvals(deps.agentDir, deps.workflowId, { ...rest, ...next, rounds: [round, ...rest.rounds].slice(0, MAX_ROUNDS) })
     return round
   })()
+}
+
+/** Clears a running round that stopped before it finished. */
+export function stopEvalRound(agentDir: string, workflowId: string): void {
+  const { running: _stopped, ...rest } = readEvals(agentDir, workflowId)
+  writeEvals(agentDir, workflowId, rest)
 }
 
 // ---------- choosing cases ----------

@@ -96,7 +96,7 @@ import { workflowHealth, type WorkflowHealth } from '#web/workflow-health.js'
 import { buildWorkflowAudit, type WorkflowAudit } from '#web/workflow-audit.js'
 import { workflowAuditReportHtml } from '#web/workflow-audit-report.js'
 import { compressResponses, serveConsoleAsset } from '#web/response-compression.js'
-import { EvidenceError, type EvalCriterion, type SeenCall, type StandIn, draftEvalStatus, reviseCriteria, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, suggestedCriteria, draftCriteria, readEvals, removeEvalCase, runFeedbackFrom, setEvalCriteria, checkEvalCriteria, startEvalRound, updateEvalCase } from '#web/workflow-evidence.js'
+import { EvidenceError, type EvalCriterion, type SeenCall, type StandIn, draftEvalStatus, reviseCriteria, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, suggestedCriteria, draftCriteria, readEvals, removeEvalCase, runFeedbackFrom, setEvalCriteria, checkEvalCriteria, startEvalRound, stopEvalRound, updateEvalCase } from '#web/workflow-evidence.js'
 import { substituteParameters } from '#core/skillgarden/index.js'
 import { WorkflowRunner, getRun, getRunStore, listRuns, runsSince, searchRuns, workflowVersionOf, type WorkflowRun } from '#core/workflow-runs.js'
 import { CallbackUrlError, callbackSecret, deliverCallback, runCallbackPayload, type CallbackPending, type RunCallbackEvent } from '#core/run-callbacks.js'
@@ -1961,6 +1961,7 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
         judgeLabel: judge.label,
         judge: judge.call,
         runCase: caseRunner(Boolean(draft)),
+        ...(draft && draftedChecks ? { then: 'compare' as const } : {}),
       })
       // A draft with criteria of its own: the published version is checked
       // on them too, so the two are compared on the same checks. Its last
@@ -1978,6 +1979,7 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
               workflowId: id,
               ...(version ? { workflowVersion: version } : {}),
               forDraft: { savedAt: draft.savedAt },
+              continues: true,
               criteria: draftedChecks,
               reuse,
               ...(published.outputSchema ? { outputSchema: published.outputSchema } : {}),
@@ -1989,7 +1991,11 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
             })
           })
         : round
-      void followUp.catch((err) => console.error(`[loopengine] eval round for ${agentName}/${id} failed:`, err))
+      void followUp.catch((err) => {
+        console.error(`[loopengine] eval round for ${agentName}/${id} failed:`, err)
+        // Not left running: the comparison never started, or stopped.
+        stopEvalRound(dir, id)
+      })
       return json(202, readEvals(dir, id))
     }
     return json(404, { error: 'not found' })

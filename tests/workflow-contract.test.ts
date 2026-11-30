@@ -89,6 +89,31 @@ describe('a workflow evidence', () => {
     expect(setRequirePass(dir, 'reply', false).requirePass).toBeUndefined()
   })
 
+  it('records where a round is, case by case (run, then checked), and stays running into the comparison that follows a draft', async () => {
+    const dir = agentWithWorkflow()
+    addEvalCase(dir, 'reply', { params: { order_number: 'EM-1' } })
+    addEvalCase(dir, 'reply', { params: { order_number: 'EM-2' } })
+    const criteria = [{ id: 'signed', text: 'Signed', kind: 'contains' as const, value: 'Support' }]
+    const seen: unknown[] = []
+    const savedAt = '2026-11-28T10:00:00.000Z'
+    await startEvalRound({
+      agentDir: dir, workflowId: 'reply', instructions: 'x', model: 'm', judgeLabel: 'j', judge: judgeSays('{"checks": []}'), draft: { savedAt }, criteria, then: 'compare',
+      runCase: async ({ params }) => {
+        const { current, stage, finished } = readEvals(dir, 'reply').running!
+        seen.push({ current, stage, finished })
+        return { result: params.order_number === 'EM-2' ? 'Hi.' : 'Hi. Support', tools: [] }
+      },
+    })
+    expect(seen).toEqual([{ current: 0, stage: 'run', finished: [] }, { current: 1, stage: 'run', finished: [{ passed: 1, total: 1 }] }])
+    // The draft's round is saved, and the comparison is next.
+    expect(readEvals(dir, 'reply').running).toMatchObject({ draft: true, phase: 'compare', done: 0, total: 2 })
+    expect(() => startEvalRound({ agentDir: dir, workflowId: 'reply', instructions: 'x', model: 'm', judgeLabel: 'j', judge: judgeSays('{}'), runCase: async () => ({ result: '', tools: [] }) })).toThrow(/already running/)
+    await startEvalRound({ agentDir: dir, workflowId: 'reply', instructions: 'x', model: 'm', judgeLabel: 'j', judge: judgeSays('{}'), forDraft: { savedAt }, continues: true, criteria, runCase: async () => ({ result: 'Hi. Support', tools: [] }) })
+    const evals = readEvals(dir, 'reply')
+    expect(evals.running).toBeUndefined()
+    expect(evals.rounds.map((r) => Boolean(r.forDraft))).toEqual([true, false])
+  })
+
   it('updates criteria for changed instructions: kept ones keep their ids, changed and new ones say why, removed ones are listed', async () => {
     const criteria = [
       { id: 'src', text: 'The digest uses stories from the front page.', kind: 'judge' as const },

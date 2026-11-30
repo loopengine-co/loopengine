@@ -284,6 +284,18 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ev-picks { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
   .ev-pick { display: flex; align-items: center; gap: 10px; padding: 9px 12px; font-size: 13px; }
   .ev-pick + .ev-pick { border-top: 1px solid var(--line); }
+  .ev-progress { list-style: none; margin: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; display: grid; gap: 0; }
+  .ev-prog { position: relative; display: grid; grid-template-columns: 24px 1fr; column-gap: 12px; padding-bottom: 14px; }
+  .ev-prog:last-child { padding-bottom: 0; }
+  .ev-prog:not(:last-child)::before { content: ''; position: absolute; left: 11px; top: 26px; bottom: 2px; width: 2px; background: var(--line); }
+  .ev-prog-dot { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; box-sizing: border-box; }
+  .ev-prog.is-done .ev-prog-dot { background: var(--good); color: var(--bg); }
+  .ev-prog.is-failed .ev-prog-dot { background: var(--bad); color: var(--bg); }
+  .ev-prog.is-now .ev-prog-dot { border: 2px solid var(--line); border-top-color: var(--primary); animation: ev-spin .9s linear infinite; }
+  .ev-prog-title { font-size: 14px; font-weight: 600; line-height: 24px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .ev-prog-text { grid-column: 2; font-size: 13px; color: var(--ink-muted); }
+  @keyframes ev-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .ev-prog.is-now .ev-prog-dot { animation-duration: 2.4s; } }
   .ev-pick .wf-case-remove { margin-left: auto; }
   .ev-step.ev-run { display: grid; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; }
   .ev-run-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -3101,7 +3113,7 @@ ${renderMarkdownScript}
       // Needs a case to run and criteria to judge it by.
       var why = !nCases ? 'Add an eval case first' : !nCrit ? 'Add success criteria first' : '';
       return '<button type="button" class="' + (primary ? 'primary ' : 'plain ') + 'wf-evals-run"' + (forDraft ? ' data-draft="1"' : '') + (why || running ? ' disabled' : '') + (why ? ' title="' + why + '"' : '') + '>' +
-        (mine ? 'Evaluating ' + running.done + ' of ' + running.total + String.fromCharCode(8230) : label) + '</button>';
+        (mine ? 'Evaluating' + String.fromCharCode(8230) : label) + '</button>';
     };
     // Step 3's controls: the published version alone, or, with a draft,
     // the draft beside it, so a change is tested before it's published.
@@ -3114,6 +3126,40 @@ ${renderMarkdownScript}
             '<div class="ev-vs-row is-draft"><span class="ev-vs-k"><span class="le-pill warn">Draft</span></span><span class="ev-vs-v">' + (draftRound ? resultOf(draftRound) : '<span class="ev-none">' + (draftRounds.length ? 'Changed since its test' : 'Not tested yet') + '</span>') + '</span>' + runBtn(true, 'Evaluate draft', true) + '</div>' +
           '</div>' +
           '<p class="hint">Test the draft on the same cases before you publish it.' + (w.draft.criteria ? ' The draft changes the success criteria, so Evaluate draft checks the published version on them too.' : '') + ' Nothing is sent, refunded or submitted.</p>' + details(draftRound || pubRound) + '</div>';
+    // While it runs: its steps, each case run then checked, and for a draft
+    // with criteria of its own, the published version checked on them. A
+    // step shows once it starts: a turning circle, then a check and how it did.
+    var progress = '';
+    if (running) {
+      var who = running.draft && running.phase !== 'compare' ? 'the draft' : 'the published version';
+      var progStep = function (state, title, text) {
+        var dot = state === 'done' ? String.fromCharCode(10003) : state === 'failed' ? '!' : '';
+        return '<li class="ev-prog is-' + state + '"><span class="ev-prog-dot">' + dot + '</span><span class="ev-prog-title">' + title + '</span>' + (text ? '<span class="ev-prog-text">' + text + '</span>' : '') + '</li>';
+      };
+      var doneStep = function (i, f) {
+        if (f.error) return progStep('failed', 'Case ' + (i + 1), 'Couldn' + RSQ + 't run: see its result when this finishes.');
+        return progStep('done', 'Case ' + (i + 1) + ' <span class="le-pill ' + (f.passed === f.total ? 'good' : 'bad') + '">' + f.passed + ' of ' + f.total + ' criteria passed</span>', '');
+      };
+      var steps = [];
+      if (running.phase === 'compare') {
+        // The draft's own round is saved by now: its cases are done.
+        (draftRound ? draftRound.cases : []).forEach(function (c, i) {
+          steps.push(doneStep(i, { passed: (c.checks || []).filter(function (x) { return x.pass; }).length, total: (c.checks || []).length, error: Boolean(c.error) }));
+        });
+        var at = running.current != null ? running.current : running.done;
+        steps.push(progStep('now', 'The published version on the draft' + RSQ + 's criteria',
+          (running.stage === 'run' ? 'Running case ' + (at + 1) + ' with the published version' : 'Checking case ' + (at + 1) + ' of ' + running.total) + String.fromCharCode(8230)));
+      } else {
+        (running.finished || []).forEach(function (f, i) { steps.push(doneStep(i, f)); });
+        if (!running.finished) for (var pd = 0; pd < running.done; pd++) steps.push(progStep('done', 'Case ' + (pd + 1), ''));
+        if (running.done < running.total) {
+          var cur = running.current != null ? running.current : running.done;
+          steps.push(progStep('now', 'Case ' + (cur + 1),
+            (running.stage === 'check' ? 'Checking the result against ' + nCrit + ' success ' + (nCrit === 1 ? 'criterion' : 'criteria') : 'Running it with ' + who + ', its tool calls answered from the recorded run') + String.fromCharCode(8230)));
+        }
+      }
+      progress = '<h5 class="ev-sub">Evaluating ' + who + '</h5><ol class="ev-progress">' + steps.join('') + '</ol>';
+    }
     // A step of the page: its number, what to do, and where it stands.
     var stepSection = function (n, title, status, hint, body, cls) {
       return '<section class="wf-section ev-sec' + (cls ? ' ' + cls : '') + '" id="ev-step-' + n + '"><div class="ev-sec-head"><span class="ev-step-n">' + n + '</span><h4 class="wf-sub">' + title + '</h4><span class="ev-sec-status">' + status + '</span></div>' +
@@ -3208,7 +3254,7 @@ ${renderMarkdownScript}
         '',
         critSection.replace('<h4 class="wf-sub">Success criteria</h4>', '')) +
       stepSection(3, w.draft ? 'Evaluate the draft' : 'Evaluate', !w.draft ? (pubRound ? resultOf(pubRound) : '<span class="ev-none">Not run yet</span>') : draftRound ? 'Draft: ' + resultOf(draftRound) : '<span class="ev-none">Draft not tested yet</span>', '',
-        evaluate + rule + compareTable +
+        evaluate + progress + rule + compareTable +
         (cases ? '<div class="wf-sub-row ev-results-head"><h5 class="ev-sub">Results by case</h5>' + shown + '</div><ul class="wf-cases">' + cases + '</ul>' : ''), 'ev-sec-run');
   }
 
