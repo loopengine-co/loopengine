@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readWorkflow, readWorkspacePolicies, setWorkflowFields, workflowRunMessage, writeWorkspacePolicies } from '#core/workflows.js'
-import { addEvalCase, checkCase, draftEvalStatus, reviseCriteria, setRequirePass, withInputs, codeCheck, draftCriteria, readEvals, removeEvalCase, runFeedbackFrom, setEvalCriteria, startEvalRound, updateEvalCase, workflowScores } from '#web/workflow-evidence.js'
+import { addEvalCase, checkCase, trimSeen, draftEvalStatus, reviseCriteria, setRequirePass, withInputs, codeCheck, draftCriteria, readEvals, removeEvalCase, runFeedbackFrom, setEvalCriteria, startEvalRound, updateEvalCase, workflowScores } from '#web/workflow-evidence.js'
 import type { WorkflowRun } from '#core/workflow-runs.js'
 import type { ModelCall } from '#core/run-agent.js'
 
@@ -87,6 +87,19 @@ describe('a workflow evidence', () => {
     expect(draftEvalStatus(readEvals(dir, 'reply'), '2026-11-28T11:00:00.000Z').state).toBe('stale')
     expect(a.id).not.toBe(b.id)
     expect(setRequirePass(dir, 'reply', false).requirePass).toBeUndefined()
+  })
+
+  it("gives the judge a whole front page: table padding squeezed, and a reply that's still too long marked cut", () => {
+    const row = (n: number) => `| ${n}. |     |     | [Story ${n}](https://example.com/${n}) |     |     |\n`
+    const page = Array.from({ length: 30 }, (_, i) => row(i + 1)).join('') + '| 30. | [The Claude fursona](https://example.com/fursona) |'
+    const [seen] = trimSeen([{ tool: 'scrape', input: { url: 'hn' }, output: page }])
+    expect(seen.output).toContain('The Claude fursona')
+    expect(seen.output).not.toContain('  ')
+    expect(seen.output.endsWith('[…cut]')).toBe(false)
+    const [long, none] = trimSeen([{ tool: 'scrape', input: {}, output: 'x'.repeat(70000) }, { tool: 'scrape', input: {}, output: 'y' }, { tool: 'scrape', input: {}, output: 'z'.repeat(40000) }])
+    expect(long.output.endsWith('[…cut]')).toBe(true)
+    expect(long.output.length).toBe(30000 + '\n[…cut]'.length)
+    expect(none.output).toBe('y')
   })
 
   it('records where a round is, case by case (run, then checked), and stays running into the comparison that follows a draft', async () => {

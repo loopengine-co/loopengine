@@ -142,17 +142,21 @@ export interface StandIn {
 /** A tool call a run made and what it got back, for the judge. */
 export interface SeenCall { tool: string; input: Record<string, unknown>; output: string }
 
-const SEEN_PER_CALL = 6000
-const SEEN_TOTAL = 16000
-/** Tool calls' replies, trimmed to what a judge can read: each to
- * SEEN_PER_CALL characters, all to SEEN_TOTAL. */
+// Enough for a whole web page as a scrape returns it (a front page of 30
+// stories is about 15,000 characters once its table padding is squeezed).
+const SEEN_PER_CALL = 30000
+const SEEN_TOTAL = 60000
+/** Tool calls' replies, trimmed to what a judge can read: runs of spaces
+ * (a markdown table's padding) squeezed, each to SEEN_PER_CALL
+ * characters, all to SEEN_TOTAL. One that's cut ends "[…cut]". */
 export function trimSeen(seen: SeenCall[] | undefined): SeenCall[] {
   let left = SEEN_TOTAL
   return (seen ?? []).flatMap((c) => {
     if (left <= 0) return []
-    const output = c.output.slice(0, Math.min(SEEN_PER_CALL, left))
+    const full = c.output.endsWith('\n[…cut]') ? c.output : c.output.replace(/[ \t]{2,}/g, ' ')
+    const output = full.slice(0, Math.min(SEEN_PER_CALL, left))
     left -= output.length
-    return [{ tool: c.tool, input: c.input, output: output + (output.length < c.output.length ? '\n[…cut]' : '') }]
+    return [{ tool: c.tool, input: c.input, output: output + (output.length < full.length ? '\n[…cut]' : '') }]
   })
 }
 
@@ -304,7 +308,7 @@ export function evalCaseDetail(run: WorkflowRun, recorded: { tool: string; input
     status: run.status,
     ...(run.result ? { result: trim(run.result, 6000) } : {}),
     ...(run.error ? { error: run.error } : {}),
-    calls: recorded.slice(0, 50).map((c) => ({ tool: c.tool, input: c.input, reply: trim(c.result, 3000), ...(c.failed ? { failed: true } : {}) })),
+    calls: recorded.slice(0, 50).map((c) => ({ tool: c.tool, input: c.input, reply: trim(c.result, 30000), ...(c.failed ? { failed: true } : {}) })),
   }
 }
 
@@ -384,7 +388,7 @@ export function codeCheck(criterion: EvalCriterion, run: { result: string; tools
 
 export const EVAL_CRITERIA_PROMPT = `You check one result of an AI agent's workflow against a list of statements. For each statement, say whether it is true of the result.
 
-Judge substance, not style: the same facts and decisions in other words count. A test run doesn't make calls that need approval; a result saying it would have made one, or a call listed as attempted, counts as making it. Check claims about where the result's content came from against what its tool calls returned. When a statement can't be checked from what you're given, it is false, and say why.
+Judge substance, not style: the same facts and decisions in other words count. A test run doesn't make calls that need approval; a result saying it would have made one, or a call listed as attempted, counts as making it. Check claims about where the result's content came from against what its tool calls returned. A reply ending "[…cut]" was shortened for you: something not in it may be in the part you can't see, so don't count it as missing for that. Otherwise, when a statement can't be checked from what you're given, it is false, and say why.
 
 Reply with JSON only: {"checks": [{"id": "<the statement's id>", "pass": true or false, "reason": "<one sentence; required when false>"}]}, one entry per statement.`
 

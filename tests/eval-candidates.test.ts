@@ -66,7 +66,7 @@ describe('what an eval case is', () => {
     const r = run({ source: 'schedule', versions: { workflow: 4 }, result: 'Two stories.' })
     const d = evalCaseDetail(r, [{ tool: 'scrape', input: { url: 'https://news.ycombinator.com' }, result: 'x'.repeat(4000) }, { tool: 'search', input: {}, result: 'nope', failed: true }])
     expect(d).toMatchObject({ runId: r.run_id, at: r.started_at, source: 'schedule', version: 4, status: 'done', result: 'Two stories.' })
-    expect(d.calls.map((c) => [c.tool, c.reply.length, c.failed])).toEqual([['scrape', 3001, undefined], ['search', 4, true]])
+    expect(d.calls.map((c) => [c.tool, c.reply.length, c.failed])).toEqual([['scrape', 4000, undefined], ['search', 4, true]])
   })
 })
 
