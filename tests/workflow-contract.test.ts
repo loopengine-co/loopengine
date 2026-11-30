@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readWorkflow, readWorkspacePolicies, setWorkflowFields, workflowRunMessage, writeWorkspacePolicies } from '#core/workflows.js'
-import { addEvalCase, checkCase, draftEvalStatus, setRequirePass, withInputs, codeCheck, draftCriteria, readEvals, removeEvalCase, runFeedbackFrom, setEvalCriteria, startEvalRound, updateEvalCase, workflowScores } from '#web/workflow-evidence.js'
+import { addEvalCase, checkCase, draftEvalStatus, reviseCriteria, setRequirePass, withInputs, codeCheck, draftCriteria, readEvals, removeEvalCase, runFeedbackFrom, setEvalCriteria, startEvalRound, updateEvalCase, workflowScores } from '#web/workflow-evidence.js'
 import type { WorkflowRun } from '#core/workflow-runs.js'
 import type { ModelCall } from '#core/run-agent.js'
 
@@ -87,6 +87,32 @@ describe('a workflow evidence', () => {
     expect(draftEvalStatus(readEvals(dir, 'reply'), '2026-11-28T11:00:00.000Z').state).toBe('stale')
     expect(a.id).not.toBe(b.id)
     expect(setRequirePass(dir, 'reply', false).requirePass).toBeUndefined()
+  })
+
+  it('updates criteria for changed instructions: kept ones keep their ids, changed and new ones say why, removed ones are listed', async () => {
+    const criteria = [
+      { id: 'src', text: 'The digest uses stories from the front page.', kind: 'judge' as const },
+      { id: 'topic', text: 'Every story is about AI agents.', kind: 'judge' as const },
+      { id: 'old', text: 'It skips general AI stories.', kind: 'judge' as const },
+    ]
+    let asked = ''
+    const model: ModelCall = async (messages) => {
+      asked = String(messages[0]!.content)
+      return judgeSays(JSON.stringify({
+        criteria: [
+          { text: 'The digest uses stories from the front page.', kind: 'judge', change: 'kept' },
+          { text: 'Every story is about AI agents or AI in general.', kind: 'judge', change: 'changed', why: 'General AI stories are allowed.' },
+          { text: 'When only general AI stories qualify, the digest includes them.', kind: 'judge', change: 'new', why: 'They qualify now.' },
+        ],
+        removed: [{ text: 'It skips general AI stories.', why: 'The change allows them.' }],
+      }))([], '', [])
+    }
+    const revised = await reviseCriteria(model, { before: 'Only AI agent stories.', after: 'AI agent stories; general AI stories may also be included.', criteria, tools: [] })
+    expect(asked).toContain('<before>')
+    expect(asked).toContain('Every story is about AI agents.')
+    expect(revised.criteria.map((c) => [c.id === 'src', c.change])).toEqual([[true, 'kept'], [false, 'changed'], [false, 'new']])
+    expect(revised.criteria[1]!.why).toBe('General AI stories are allowed.')
+    expect(revised.removed).toEqual([{ text: 'It skips general AI stories.', why: 'The change allows them.' }])
   })
 
   it("reads a criterion's inputs as each case's values when judging", async () => {

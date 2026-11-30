@@ -419,6 +419,59 @@ export async function draftCriteria(model: ModelCall, input: { instructions: str
   return drafted.slice(0, MAX_CRITERIA)
 }
 
+export const REVISE_CRITERIA_PROMPT = `A workflow's instructions are being changed. You update the yes or no checks its results are tested against, so they test the new instructions: you get the instructions before and after, and the current checks.
+
+For each current check, decide:
+- "kept": the change doesn't touch what it checks. Return it word for word.
+- "changed": the change contradicts or narrows it. Rewrite it to say what is true of a good result now (e.g. "Every story is about AI agents" when general AI stories are now allowed becomes "Every story is about AI agents or AI in general").
+- "removed": the change makes it meaningless. Leave it out of the list and say why in "removed".
+
+Then add a "new" check for each thing the change adds or allows, written so a result under the old instructions would fail it and one under the new instructions would pass it, whenever the situation comes up (e.g. allowing general AI stories: "When the front page has notable general AI stories, the digest includes them"). Don't add checks about ordering, emphasis or priority ("prioritizes X over Y") unless the new instructions set an exact order. A check is a short statement under 20 words that's true of a good result and that a reviewer can decide from the result and the tools it called; never about how or where the result is delivered, or when it runs.
+
+Each check has a kind: "judge" (a reviewer decides by reading the result; most), "contains" / "not_contains" with "value" (exact words the instructions name), "tool_called" / "tool_not_called" with "value" (a tool from the list given).
+
+Reply with JSON only: {"criteria": [{"text": "...", "kind": "judge", "change": "kept" | "changed" | "new", "why": "<for changed and new: what in the change calls for it, in a few words>"}], "removed": [{"text": "<the check as it was>", "why": "..."}]}`
+
+/** A suggestion for a draft's checks: a criterion and what the change did
+ * to it, or one it drops. */
+export type RevisedCriterion = EvalCriterion & { change: 'kept' | 'changed' | 'new'; why?: string }
+
+/** The current checks brought in line with changed instructions: those
+ * the change doesn't touch, kept; those it contradicts, rewritten; new
+ * ones for what it adds; and those it makes meaningless, with why. */
+export async function reviseCriteria(model: ModelCall, input: { before: string; after: string; criteria: EvalCriterion[]; tools: string[] }): Promise<{ criteria: RevisedCriterion[]; removed: { text: string; why: string }[] }> {
+  const current = input.criteria.map((c) => `- ${c.text}${c.kind !== 'judge' ? ` [${c.kind}${c.value ? `: ${c.value}` : ''}]` : ''}`).join('\n') || '(none yet)'
+  const content = `Instructions before:\n<before>\n${input.before.slice(0, 12000)}\n</before>\n\nInstructions after:\n<after>\n${input.after.slice(0, 12000)}\n</after>\n\nCurrent checks:\n${current}\n\nIts tools: ${input.tools.length ? input.tools.join(', ') : 'none'}`
+  const response = await model([{ role: 'user', content }], REVISE_CRITERIA_PROMPT, [])
+  const text = response.content.filter((b) => b.type === 'text').map((b) => b.text ?? '').join('')
+  let parsed: { criteria?: unknown; removed?: unknown } = {}
+  try {
+    parsed = JSON.parse(/\{[\s\S]*\}/.exec(text)?.[0] ?? '') as typeof parsed
+  } catch {}
+  const tools = new Set(input.tools.map((t) => t.toLowerCase()))
+  const byText = new Map(input.criteria.map((c) => [c.text.trim().toLowerCase(), c]))
+  const criteria = (Array.isArray(parsed.criteria) ? parsed.criteria : []).flatMap((raw): RevisedCriterion[] => {
+    const c = (raw ?? {}) as Record<string, unknown>
+    const words = typeof c.text === 'string' ? c.text.trim().slice(0, 300) : ''
+    if (!words) return []
+    let kind = CRITERION_KINDS.includes(c.kind as CriterionKind) && c.kind !== 'reference' ? (c.kind as CriterionKind) : 'judge'
+    const value = typeof c.value === 'string' ? c.value.trim().slice(0, 300) : ''
+    if ((kind === 'tool_called' || kind === 'tool_not_called') && !tools.has(value.toLowerCase())) kind = 'judge'
+    if ((kind === 'contains' || kind === 'not_contains') && !value) kind = 'judge'
+    // A kept check is the one it was, id and all.
+    const was = byText.get(words.toLowerCase())
+    const change = was ? 'kept' : c.change === 'changed' ? 'changed' : 'new'
+    const why = typeof c.why === 'string' && change !== 'kept' ? c.why.trim().slice(0, 200) : ''
+    return [{ ...(was ?? { id: randomUUID().slice(0, 8), text: words, kind, ...(kind !== 'judge' ? { value } : {}) }), change, ...(why ? { why } : {}) }]
+  })
+  if (!criteria.length) throw new EvidenceError('No checks could be suggested for the change: edit them by hand.')
+  const removed = (Array.isArray(parsed.removed) ? parsed.removed : []).flatMap((raw) => {
+    const r = (raw ?? {}) as Record<string, unknown>
+    return typeof r.text === 'string' && r.text.trim() ? [{ text: r.text.trim().slice(0, 300), why: typeof r.why === 'string' ? r.why.trim().slice(0, 200) : '' }] : []
+  })
+  return { criteria: criteria.slice(0, MAX_CRITERIA), removed }
+}
+
 /** Whether its draft must pass an evaluation before it's published. */
 export function setRequirePass(agentDir: string, workflowId: string, on: unknown): WorkflowEvals {
   if (typeof on !== 'boolean') throw new EvidenceError('requirePass must be true or false.')

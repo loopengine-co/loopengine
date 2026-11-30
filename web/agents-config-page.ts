@@ -664,6 +664,8 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-crit-row { display: grid; grid-template-columns: 170px minmax(0, 1fr) 180px auto; gap: 8px; align-items: center; }
   .wf-crit-row select, .wf-crit-row input { font: inherit; font-size: 13px; height: 32px; padding: 0 8px; min-width: 0; }
   .wf-crit-row input[data-crit-value][hidden] { visibility: hidden; display: block; }
+  .wf-crit-change { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; margin-top: -2px; font-size: 12px; color: var(--ink-muted); }
+  .wf-crit-removed { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--ink-muted); }
   .wf-crit-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .wf-crit-bar button, .wf-crit-edit { height: 30px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 600; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
   .wf-crit-bar button.plain { border-color: var(--line); background: var(--bg); color: var(--ink); }
@@ -2448,7 +2450,10 @@ ${renderMarkdownScript}
       '<select data-crit-kind aria-label="How it' + RSQ + 's checked">' + CRIT_KINDS.filter(function (k) { return k[0] !== 'reference' || c.kind === 'reference'; }).map(function (k) { return '<option value="' + k[0] + '"' + (k[0] === c.kind ? ' selected' : '') + '>' + k[1] + '</option>'; }).join('') + '</select>' +
       '<input data-crit-text value="' + escapeHtml(c.kind === 'reference' ? critLabel(c) : c.text || '') + '" placeholder="e.g. The reply gives the order' + RSQ + 's tracking number" aria-label="The check">' +
       '<input data-crit-value value="' + escapeHtml(c.value || '') + '" placeholder="' + (c.kind && c.kind.indexOf('tool') === 0 ? 'tool name' : 'exact text') + '" aria-label="What to look for"' + (needsValue ? '' : ' hidden') + '>' +
-      '<button type="button" class="wf-link wf-crit-remove">Remove</button></div>';
+      '<button type="button" class="wf-link wf-crit-remove">Remove</button>' +
+      // A suggestion for changed instructions: what the change did to it.
+      (c.change === 'new' || c.change === 'changed' ? '<span class="wf-crit-change"><span class="le-pill ' + (c.change === 'new' ? 'good' : 'warn') + '">' + (c.change === 'new' ? 'New' : 'Changed') + '</span> ' + escapeHtml(c.why || '') + '</span>' : '') +
+      '</div>';
   }
   var REFERENCE_CRIT = { id: 'reference', text: 'Matches the expected result: the same facts and decisions', kind: 'reference' };
   // A criterion's words as shown and matched: the expected-result check by
@@ -2989,12 +2994,12 @@ ${renderMarkdownScript}
         // None yet: suggestions for its instructions open below (suggestCriteriaOnce).
         : '<p class="hint wf-crit-none" style="margin:0">None yet. Criteria suggested from its instructions appear below: keep the ones that fit, edit or remove any, then save. Evaluate needs at least one.</p>') +
       '<div class="wf-crit-bar"><button type="button" class="wf-crit-edit">' + (hasCrit ? 'Edit the success criteria' : 'Add success criteria') + '</button>' +
-        (hasCrit && w.draft && w.draft.fields && w.draft.fields.instructions !== undefined ? '<button type="button" class="plain wf-crit-resuggest">Suggest criteria for the draft' + RSQ + 's instructions</button>' : '') + '</div>' +
+        (hasCrit && w.draft && w.draft.fields && w.draft.fields.instructions !== undefined ? '<button type="button" class="plain wf-crit-resuggest">Update them for the draft' + RSQ + 's instructions</button>' : '') + '</div>' +
       '<div class="wf-crit-form" hidden>' +
         '<div class="wf-crit-rows">' + (evals.criteria && evals.criteria.length ? evals.criteria : []).map(critRowHtml).join('') + '</div>' +
         '<div class="wf-crit-bar"><button type="button" class="plain wf-crit-add">+ Add a criterion</button><button type="button" class="plain wf-crit-draft">Suggest from its instructions</button>' +
           '<span style="flex:1"></span><button type="button" class="plain wf-crit-cancel">Cancel</button><button type="button" class="primary wf-crit-save">Save to draft</button></div>' +
-        '<span class="hint wf-crit-status"></span>' +
+        '<div class="hint wf-crit-status"></div>' +
       '</div>';
     var running = evals.running;
     // The published version's latest round, and the draft's (only one of
@@ -4840,7 +4845,14 @@ ${renderMarkdownScript}
           cbtn.disabled = false;
           if (!r.ok) { critStatus.textContent = r.body.error || 'Couldn' + String.fromCharCode(8217) + 't draft them.'; return; }
           rows.innerHTML = r.body.criteria.map(critRowHtml).join('');
-          critStatus.textContent = 'Suggested from its ' + (r.body.fromDraft ? 'draft' + RSQ + 's ' : '') + 'instructions: keep the ones that fit, edit or remove any, then save.';
+          if (r.body.fromChange) {
+            // Brought in line with the draft's change: say what it did, and
+            // what it dropped and why.
+            var counted = function (kind) { return r.body.criteria.filter(function (c) { return c.change === kind; }).length; };
+            var parts = [counted('kept') ? counted('kept') + ' kept' : '', counted('changed') ? counted('changed') + ' changed' : '', counted('new') ? counted('new') + ' new' : '', r.body.removed.length ? r.body.removed.length + ' removed' : ''].filter(Boolean).join(', ');
+            critStatus.innerHTML = escapeHtml('Updated for the draft' + RSQ + 's change to the instructions: ' + parts + '. Keep the ones that fit, edit or remove any, then save.') +
+              (r.body.removed.length ? '<ul class="wf-crit-removed">' + r.body.removed.map(function (x) { return '<li><s>' + escapeHtml(x.text) + '</s>' + (x.why ? ' ' + String.fromCharCode(8212) + ' ' + escapeHtml(x.why) : '') + '</li>'; }).join('') + '</ul>' : '');
+          } else critStatus.textContent = 'Suggested from its ' + (r.body.fromDraft ? 'draft' + RSQ + 's ' : '') + 'instructions: keep the ones that fit, edit or remove any, then save.';
         });
         return;
       }
