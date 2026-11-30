@@ -1101,16 +1101,19 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         continue
       }
 
-      // A test run: only an allowed call that just reads is made. Any
-      // other gets what it got in the case's own run (same tool, same
-      // input), else a note; it never reaches the outside world.
+      // A test run: a call the case's own run made gets the reply it got
+      // then (the same tool, the same identifying arguments), so a test
+      // sees what that run saw, today's web page or not. Of the rest, only
+      // an allowed call that just reads is made; any other gets a note. It
+      // never reaches the outside world.
       if (evalMode) {
         const tool = toolsByName.get(block.name!)
         const input = block.input ?? {}
         const reads = tool && !evalMode.neverRun.has(tool) && evalMode.readOnly({ id: block.id!, name: block.name!, execute: async () => undefined })
-        const standIn = tool && !(systemToolInstances.has(tool) && !evalMode.neverRun.has(tool)) && !(reads && evalMode.rules.resolve(block.name!, input, scope)[0] === 'allow')
-        if (standIn) {
-          const at = evalMode.replay.findIndex((c) => c.tool === block.name && sameInput(c.input, input))
+        const ownTool = tool && systemToolInstances.has(tool) && !evalMode.neverRun.has(tool)
+        const standIn = tool && !ownTool && !(reads && evalMode.rules.resolve(block.name!, input, scope)[0] === 'allow')
+        const at = tool && !ownTool ? replayIndex(evalMode.replay, block.name!, input) : -1
+        if (standIn || at >= 0) {
           const recorded = at >= 0 ? evalMode.replay.splice(at, 1)[0] : undefined
           const content = recorded
             ? recorded.result
@@ -1502,6 +1505,25 @@ export interface EvalModeOptions {
 function sameInput(a: unknown, b: unknown): boolean {
   const norm = (v: unknown): unknown => (Array.isArray(v) ? v.map(norm) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([x], [y]) => x.localeCompare(y)).map(([k, x]) => [k, norm(x)])) : v)
   return JSON.stringify(norm(a)) === JSON.stringify(norm(b))
+}
+
+// Free text the model writes afresh each time ("objective": "Find
+// today's stories about…"): a sentence, not an identifier.
+function isProse(v: unknown): boolean {
+  return typeof v === 'string' && (v.length > 80 || (v.match(/\s/g) ?? []).length >= 5)
+}
+
+/** The recorded call a test's call gets the reply of: the same tool and
+ * input, else the same tool and the same identifying arguments (a URL, an
+ * id, options), ignoring free text the model words differently each run.
+ * -1 for none. */
+export function replayIndex(replay: RecordedCall[], tool: string, input: Record<string, unknown>): number {
+  const exact = replay.findIndex((c) => c.tool === tool && sameInput(c.input, input))
+  if (exact >= 0) return exact
+  const identifying = (x: Record<string, unknown>) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined && !isProse(v)))
+  const mine = identifying(input)
+  if (!Object.keys(mine).length) return -1
+  return replay.findIndex((c) => c.tool === tool && sameInput(identifying(c.input), mine))
 }
 
 /** What a run's session shows of its calls, for replaying them in a test

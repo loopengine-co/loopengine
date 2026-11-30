@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { runAgent, resumeAgent, recordedCalls, type Message, type ModelCall, type ModelResponse, type ModelContentBlock } from '#core/run-agent.js'
+import { runAgent, resumeAgent, recordedCalls, replayIndex, type Message, type ModelCall, type ModelResponse, type ModelContentBlock } from '#core/run-agent.js'
 import type { AgentConfig, ToolDefinition, PendingQuestion } from '#core/agent-config.js'
 import type { LoopEvent } from '#core/loop-events.js'
 import { answerQuestion } from '#core/system-tools/index.js'
@@ -1790,6 +1790,41 @@ describe('runAgent in a test run (evalMode)', () => {
     expect(ran).toEqual([])
     expect(toolResults(result.history).find((r) => r.tool_use_id === 't1')?.content).toBe('Refund re_123 issued.')
     expect(toolResults(result.history).find((r) => r.tool_use_id === 't2')?.content).toMatch(/not run: this is a test run/)
+  })
+})
+
+describe('replaying a case run in a test (evalMode)', () => {
+  it("gives an allowed read the case's own reply instead of reading live, matching on its identifying arguments", async () => {
+    let call = 0
+    const modelCall: ModelCall = vi.fn(async () => {
+      call++
+      if (call === 1) return toolUseResponse({ id: 't1', name: 'scrape', input: { url: 'https://news.ycombinator.com/news', formats: ['markdown'], objective: 'Review today front page for stories about AI agents and write a digest' } }, { id: 't2', name: 'scrape', input: { url: 'https://example.com/new' } })
+      return textResponse('digest')
+    })
+    const ran: string[] = []
+    const config = baseConfig({
+      tools: [{ name: 'scrape', description: 'scrape', input_schema: { type: 'object', properties: {} }, safe: true, execute: async (args) => { ran.push(String((args as { url: string }).url)); return 'live page' } }],
+      rules: [{ scopePattern: 'default/production/test-agent', tool: 'scrape', decision: 'allow' }],
+    })
+    const replay = recordedCalls([
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'x', name: 'scrape', input: { url: 'https://news.ycombinator.com/news', formats: ['markdown'], objective: 'Find the front page stories that are substantially about agents' } }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'x', content: 'Nov 27 front page' }] },
+    ])
+    const standIns: unknown[] = []
+
+    const result = await runAgent(config, modelCall, 'go', [], { evalMode: { replay, onStandIn: (c) => standIns.push(c) } })
+
+    // The front page as the case's run saw it; a page it never read is read live.
+    expect(toolResults(result.history).find((r) => r.tool_use_id === 't1')?.content).toBe('Nov 27 front page')
+    expect(ran).toEqual(['https://example.com/new'])
+    expect(standIns).toEqual([expect.objectContaining({ tool: 'scrape', replayed: true })])
+  })
+
+  it('matches only the same tool and the same identifying arguments', () => {
+    const replay = [{ tool: 'scrape', input: { url: 'a', objective: 'Read the whole page and find the stories' }, result: 'r' }]
+    expect(replayIndex(replay, 'scrape', { url: 'a', objective: 'Something else entirely, worded another way' })).toBe(0)
+    expect(replayIndex(replay, 'scrape', { url: 'b', objective: 'Read the whole page and find the stories' })).toBe(-1)
+    expect(replayIndex(replay, 'search', { url: 'a' })).toBe(-1)
   })
 })
 
