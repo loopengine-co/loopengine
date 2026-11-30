@@ -60,9 +60,9 @@ describe('a workflow draft', () => {
       triggers: ['Webhook "Stripe": from stripe, on'],
     }
     const changes = draftChanges(published, drafted)
-    expect(changes.map((c) => c.field)).toEqual(['instructions', 'inputs', 'output schema', 'success criteria', 'messaging', 'triggers'])
+    // Success criteria that differ aren't listed: evaluation doesn't use them.
+    expect(changes.map((c) => c.field)).toEqual(['instructions', 'inputs', 'output schema', 'messaging', 'triggers'])
     expect(changes.find((c) => c.field === 'instructions')).toEqual({ field: 'instructions', added: ['Ask before refunding over $50.'], removed: [] })
-    expect(changes.find((c) => c.field === 'success criteria')).toEqual({ field: 'success criteria', added: ['[tool_not_called: issue_refund] Never refunds twice'], removed: [] })
     expect(changes.find((c) => c.field === 'messaging')).toEqual({ field: 'messaging', from: 'the messaging app', to: 'result to chat' })
     expect(changes.find((c) => c.field === 'triggers')).toEqual({ field: 'triggers', from: 'Schedule "Daily": every 1d, scheduled', to: 'Webhook "Stripe": from stripe, on' })
     expect(draftChanges(published, published)).toEqual([])

@@ -149,6 +149,8 @@ export interface DraftState {
   triggers: string[]
 }
 
+// Not its success criteria: evaluation judges results against the
+// instructions, so criteria aren't something publishing changes.
 function comparable(s: DraftState): Record<string, string> {
   const w = s.workflow
   return {
@@ -157,7 +159,6 @@ function comparable(s: DraftState): Record<string, string> {
     'result format': w.output ?? '',
     'output schema': w.outputSchema ? JSON.stringify(w.outputSchema, null, 2) : '',
     model: w.model ? `${w.model.provider} ${w.model.model}` : 'the agent’s',
-    'success criteria': s.criteria.map((c) => `[${c.kind}${c.value ? `: ${c.value}` : ''}] ${c.text}`).join('\n'),
     messaging: messagesText(s.delivery),
     triggers: [...s.triggers].sort().join('\n'),
   }
