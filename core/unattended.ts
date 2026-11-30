@@ -11,7 +11,7 @@
 import type { ModelCall } from './run-agent.js'
 
 /** Added to an unattended run's message. */
-export const UNATTENDED_NOTE = `This run has nobody in the chat: your final reply ends it, and nobody can answer a question in it. When you need a person's decision, make it a call and carry on after the answer: call the tool itself when it needs their approval (they're shown its exact arguments and approve, change or deny it), or system_ask_user for anything else. Never end the run asking for approval.`
+export const UNATTENDED_NOTE = `This run has nobody in the chat: your final reply ends it, and nobody can answer a question in it. When you need a person's decision, make it a call and carry on after the answer: call the tool itself when it needs their approval (they're shown its exact arguments and approve, change or deny it), or system_ask_user for anything else. Never end the run asking for approval. Your final reply is the run's result: LoopEngine delivers it to wherever this run's results go (the person's messaging app, an app's address), so don't look for a way to send it yourself, and don't say it couldn't be sent.`
 
 /** Sent back when a final reply in an unattended run asks the person something. */
 export const UNATTENDED_NUDGE = `[LoopEngine] Your reply asks the person something, but this run has nobody in the chat: a final reply ends it unanswered. If you need their decision, make the call now: the tool itself when it needs their approval (they see its exact arguments), or system_ask_user. If you need nothing from them, give your final result again without the question.`

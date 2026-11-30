@@ -384,6 +384,8 @@ export const DRAFT_CRITERIA_PROMPT = `You write the checks a workflow's results 
 
 Write three to six yes or no checks, the ones that matter most: a result failing one is a result a person would have to fix. Each checks one thing, in a short statement under 20 words that is true of a good result ("The reply gives the order's tracking number", "It doesn't promise a refund"); split a rule with several parts into separate checks, keeping the ones that matter most. Take them from the brief's rules and its job; never invent requirements it doesn't state.
 
+Only check what a reviewer can see in the result and the tools it called. Leave out how or where the result is delivered (sent to the person, posted to their messaging app: LoopEngine does that after the run, not the agent), when it runs, and anything a test run can't show.
+
 Each check has a kind:
 - "judge": a statement a reviewer decides by reading the result (most checks).
 - "contains" / "not_contains" with "value": an exact phrase that must or mustn't appear, only when the brief names the exact words (a sign-off, a banned phrase).
