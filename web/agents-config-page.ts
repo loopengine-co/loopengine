@@ -336,45 +336,64 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ev-side { display: grid; gap: 6px; align-content: start; padding: 10px 12px; min-width: 0; }
   .ev-side + .ev-side { border-left: 1px solid var(--line); }
   .ev-side.is-draft { background: var(--surface); }
-  .ev-side-k { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; font-weight: 600; color: var(--ink); }
-  .ev-side .wf-case-fails, .ev-side .wf-case-standins { margin: 0; }
   details .ev-sides { margin-top: 8px; }
   @media (max-width: 760px) { .ev-sides { grid-template-columns: minmax(0, 1fr); } .ev-side + .ev-side { border-left: 0; border-top: 1px solid var(--line); } }
-  .ev-compare { display: grid; gap: 10px; }
-  .ev-sum { display: grid; grid-template-columns: auto auto auto minmax(0, 1fr); align-items: center; gap: 6px 22px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; }
-  .ev-sum-side { display: grid; gap: 2px; }
-  .ev-sum-k { font-size: 12px; color: var(--ink-muted); font-weight: 600; }
-  .ev-sum-side.is-draft .ev-sum-k { color: var(--warn); }
-  .ev-sum-n { font-size: 26px; letter-spacing: -0.02em; color: var(--ink); line-height: 1.1; }
-  .ev-sum-n small { font-size: 13px; letter-spacing: 0; color: var(--ink-muted); }
-  .ev-sum-arrow { font-size: 20px; color: var(--ink-faint); }
-  .ev-sum-note { grid-column: 1 / 4; grid-row: 2; margin: 0; }
-  .ev-sum-verdict { grid-row: 1 / 3; grid-column: 4; margin: 0; justify-self: end; text-align: right; display: grid; gap: 2px; font-size: 14px; font-weight: 600; color: var(--ink); }
-  .ev-sum-verdict.better { color: var(--good); }
-  .ev-sum-verdict.worse { color: var(--bad); }
-  .ev-sum-verdict .hint { font-weight: 400; }
-  .ev-cmp-head { display: grid; grid-template-columns: minmax(0, 1fr) 150px 150px 70px; gap: 12px; padding: 6px 12px 0; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-faint); }
-  .ev-cmp-head-cases { grid-template-columns: minmax(0, 1fr); padding-top: 10px; }
-  .ev-crows, .ev-krows { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-  .ev-crow { display: grid; grid-template-columns: minmax(0, 1fr) 150px 150px 70px; gap: 12px; align-items: center; padding: 10px 12px; font-size: 13px; }
-  .ev-crow + .ev-crow, .ev-krow + .ev-krow { border-top: 1px solid var(--line); }
-  .ev-crow-name { color: var(--ink); }
-  .ev-crow-side { display: flex; align-items: center; gap: 8px; }
-  .ev-bar { flex: 1; height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
-  .ev-bar span { display: block; height: 100%; border-radius: 999px; background: var(--ink-faint); }
-  .ev-crow-side.is-draft .ev-bar span { background: var(--accent); }
-  .ev-bar-n { font-size: 12px; color: var(--ink-muted); min-width: 28px; text-align: right; }
-  .ev-krow { display: flex; align-items: center; gap: 10px; padding: 10px 12px; font-size: 13px; }
-  .ev-krow-name { font-weight: 600; color: var(--ink); text-decoration: none; }
-  .ev-krow-name:hover { text-decoration: underline; }
-  .ev-krow .ev-chip { margin-left: auto; }
+  .ev-compare { display: grid; gap: 14px; }
+  .ev-verdict { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: start; gap: 4px 14px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  .ev-verdict.better { border-color: var(--good); background: var(--good-soft); }
+  .ev-verdict.worse { border-color: var(--bad); background: var(--bad-soft); }
+  .ev-verdict.mixed { border-color: var(--warn); background: var(--warn-soft); }
+  .ev-verdict-icon { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; font-weight: 700; background: var(--surface-2); color: var(--ink-muted); }
+  .ev-verdict.better .ev-verdict-icon { background: var(--good); color: var(--bg); }
+  .ev-verdict.worse .ev-verdict-icon { background: var(--bad); color: var(--bg); }
+  .ev-verdict.mixed .ev-verdict-icon { background: var(--warn); color: var(--bg); }
+  .ev-verdict-head { margin: 0; font-size: 16px; font-weight: 650; color: var(--ink); line-height: 1.35; }
+  .ev-verdict-next { margin: 2px 0 0; font-size: 13px; color: var(--ink-muted); }
+  .ev-verdict > button { height: 32px; padding: 0 14px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+  .ev-stats { grid-column: 2 / -1; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-top: 10px; }
+  .ev-stat { display: grid; gap: 1px; }
+  .ev-stat-k { font-size: 12px; font-weight: 600; color: var(--ink-muted); }
+  .ev-stat.is-draft .ev-stat-k { color: var(--warn); }
+  .ev-stat-n { font-size: 22px; letter-spacing: -0.02em; color: var(--ink); line-height: 1.15; }
+  .ev-stat-n small { font-size: 13px; letter-spacing: 0; color: var(--ink-muted); }
+  .ev-stat .hint { font-size: 12px; }
+  .ev-stat-arrow { font-size: 18px; color: var(--ink-faint); }
+  .ev-ctable { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-size: 13px; }
+  .ev-ctable th { text-align: left; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-faint); padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .ev-ctable td { padding: 9px 12px; vertical-align: top; color: var(--ink); }
+  .ev-ctable tr + tr td { border-top: 1px solid var(--line); }
+  .ev-ctable th:not(:first-child), .ev-ctable td:not(:first-child) { width: 110px; white-space: nowrap; }
+  .ev-crit-table th:last-child, .ev-crit-table td:last-child { width: 70px; }
+  .ev-mark-cell { text-align: left; }
+  .ev-mark { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 12px; font-weight: 700; background: var(--surface-2); color: var(--ink-faint); }
+  .ev-mark.pass { background: var(--good-soft); color: var(--good); }
+  .ev-mark.fail { background: var(--bad-soft); color: var(--bad); }
+  .ev-why { margin: 4px 0 0; padding-left: 16px; display: grid; gap: 2px; font-size: 12.5px; color: var(--ink-muted); }
+  .ev-rate { font-weight: 600; }
+  .ev-rate.pass { color: var(--good); }
+  .ev-rate.part { color: var(--warn); }
+  .ev-rate.fail { color: var(--bad); }
+  .ev-cases .ev-case { padding: 0; gap: 0; }
+  .ev-cases .ev-case.is-bad { border-color: var(--bad); }
+  .ev-case > details > summary.ev-case-sum, .ev-case > .ev-case-sum { list-style: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; cursor: pointer; color: var(--ink); font-size: 13px; }
+  .ev-case-sum::-webkit-details-marker { display: none; }
+  .ev-case-sum::before { content: '▸'; font-size: 15px; line-height: 1; color: var(--ink-muted); transition: transform .15s; }
+  .ev-case > .ev-case-sum::before { content: none; }
+  .ev-case > details[open] > .ev-case-sum::before { transform: rotate(90deg); }
+  .ev-case-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .ev-case-scores { margin-left: auto; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .ev-case-v { display: inline-flex; align-items: center; gap: 6px; }
+  .ev-case-k { font-size: 12px; color: var(--ink-muted); }
+  .ev-case-body { display: grid; gap: 10px; padding: 0 12px 12px; }
+  .ev-case-error { margin: 0; }
+  .ev-standins { margin: 0; font-size: 12.5px; }
+  .ev-outputs > summary { cursor: pointer; color: var(--ink-muted); font-size: 12.5px; }
+  .ev-sides.is-one { grid-template-columns: minmax(0, 1fr); }
+  @media (max-width: 760px) { .ev-verdict { grid-template-columns: 36px minmax(0, 1fr); } .ev-verdict > button { grid-column: 2; justify-self: start; } .ev-case-scores { margin-left: 0; } }
   .ev-chip { display: inline-flex; align-items: center; justify-self: start; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--surface-2); font-size: 12px; font-weight: 600; color: var(--ink-muted); white-space: nowrap; }
   .ev-chip.better { background: var(--good-soft); color: var(--good); }
   .ev-chip.worse { background: var(--bad-soft); color: var(--bad); }
   .ev-chip.miss { background: var(--warn-soft); color: var(--warn); }
-  .ev-rest > summary { cursor: pointer; padding: 6px 12px; font-size: 13px; color: var(--ink-muted); }
-  .ev-rest[open] > summary { margin-bottom: 6px; }
-  @media (max-width: 760px) { .ev-sum { grid-template-columns: auto auto auto; } .ev-sum-verdict { grid-column: 1 / -1; justify-self: start; text-align: left; } .ev-cmp-head { display: none; } .ev-crow { grid-template-columns: minmax(0, 1fr) auto; } .ev-crow-side { grid-column: 1 / -1; } }
   .ev-step .wf-evals-bar { margin-top: 4px; }
   .ev-step .wf-evals-run.primary, .ev-step .wf-evals-run.primary:hover:not(:disabled) { height: 32px; padding: 0 16px; border-radius: 8px; font-size: 13px; font-weight: 600; background: var(--primary); border: 1px solid var(--primary); color: var(--on-primary); }
   .ev-step .wf-evals-run:disabled { opacity: .45; }
@@ -388,7 +407,6 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-crit .le-pill { margin-left: 4px; vertical-align: 1px; }
   .wf-crit.is-removed { opacity: .65; }
   .wf-crit-rate { font-variant-numeric: tabular-nums; }
-  .wf-case-standins { margin: 0; font-size: 12.5px; color: var(--ink-muted); }
   .wf-panel { min-width: 0; }
   .wf-section { display: grid; gap: 10px; min-width: 0; }
   .wf-panel > .wf-section + .wf-section { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
@@ -699,12 +717,9 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-crit-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .wf-crit-bar button, .wf-crit-edit { height: 30px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 600; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
   .wf-crit-bar button.plain { border-color: var(--line); background: var(--bg); color: var(--ink); }
-  .wf-case-fails { margin: 0; padding-left: 18px; display: grid; gap: 2px; font-size: 12.5px; color: var(--ink-muted); }
   @media (max-width: 720px) { .wf-crit-row { grid-template-columns: minmax(0, 1fr) auto; } .wf-crit-row input[data-crit-text] { grid-column: 1 / -1; } }
   .wf-cases { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
   .wf-case { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 6px; font-size: 13px; }
-  .wf-case-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .wf-case-head .wf-link { margin-left: auto; }
   .wf-case textarea { width: 100%; box-sizing: border-box; min-height: 90px; margin-top: 6px; font: inherit; font-size: 13px; }
   .wf-case-actions { display: flex; gap: 8px; margin: 6px 0; }
   .wf-case summary { cursor: pointer; color: var(--ink-muted); font-size: 12.5px; }
@@ -3045,29 +3060,36 @@ ${renderMarkdownScript}
     var byCase = function (r) { var m = {}; (r ? r.cases : []).forEach(function (c) { m[c.caseId] = c; }); return m; };
     var namesOf = function (r) { var m = {}; ((r && r.criteria) || criteria).forEach(function (c) { m[c.id] = critLabel(c); }); return m; };
     var passedAll = function (last) { return last ? (last.checks ? last.checks.every(function (x) { return x.pass; }) : last.score >= 4) : null; };
-    // One round's outcome for a case: its pill, what it missed and why,
-    // and the calls the test didn't make.
-    var outcome = function (last, names) {
-      if (!last) return { pill: '<span class="ev-none">Not tested yet</span>', body: '' };
-      var fails = last.checks ? last.checks.filter(function (x) { return !x.pass; }) : [];
-      var pill = last.checks ? (fails.length ? '<span class="le-pill bad">' + fails.length + ' of ' + last.checks.length + ' criteria missed</span>' : '<span class="le-pill good">Passed all ' + last.checks.length + '</span>')
-        : typeof last.score === 'number' ? '<span class="le-pill ' + (last.score >= 4 ? 'good' : last.score === 3 ? 'ask' : 'bad') + '">' + last.score + ' / 5</span>' : '<span class="le-pill bad">Not scored</span>';
-      var why = last.checks ? (fails.length ? '<ul class="wf-case-fails">' + fails.map(function (x) { return '<li><strong>' + escapeHtml(names[x.criterionId] || x.criterionId) + '</strong>' + (x.reason ? ': ' + escapeHtml(x.reason) : '') + '</li>'; }).join('') + '</ul>' : '')
-        : '<p class="hint" style="margin:0">' + escapeHtml(last.reason || last.error || '') + '</p>';
-      // Each tool once, with how many of its calls weren't made.
+    // A case's checks by criterion (their words: a draft's may have new
+    // ids), how many it met, and the calls the test answered for it.
+    var checksOf = function (last, names) { var m = {}; ((last && last.checks) || []).forEach(function (x) { m[names[x.criterionId] || x.criterionId] = x; }); return m; };
+    var tally = function (last) {
+      if (!last) return null;
+      if (!last.checks) return { legacy: last.score };
+      return { met: last.checks.filter(function (x) { return x.pass; }).length, of: last.checks.length, error: last.error };
+    };
+    var scoreHtml = function (t) {
+      if (!t) return '<span class="ev-none">Not tested</span>';
+      if (t.error) return '<span class="le-pill bad">Couldn' + RSQ + 't run</span>';
+      if (t.legacy !== undefined) return '<span class="le-pill ' + (t.legacy >= 4 ? 'good' : 'bad') + '">' + t.legacy + ' / 5</span>';
+      return '<span class="le-pill ' + (t.met === t.of ? 'good' : 'bad') + '">' + t.met + ' of ' + t.of + ' met</span>';
+    };
+    var mark = function (x) {
+      return !x ? '<span class="ev-mark" title="Not checked">' + String.fromCharCode(8211) + '</span>'
+        : x.pass ? '<span class="ev-mark pass" title="Met">' + String.fromCharCode(10003) + '</span>' : '<span class="ev-mark fail" title="Missed">' + String.fromCharCode(10007) + '</span>';
+    };
+    // Each tool once, with how many of its calls the test answered instead.
+    var standInsHtml = function (label, last) {
       var groups = [];
-      (last.standIns || []).forEach(function (x) {
+      ((last && last.standIns) || []).forEach(function (x) {
         var g = groups.filter(function (y) { return y.tool === x.tool; })[0];
         if (!g) groups.push(g = { tool: x.tool, n: 0, replayed: 0, inputs: [] });
         g.n++; if (x.replayed) g.replayed++; g.inputs.push(JSON.stringify(x.input));
       });
-      var standIns = groups.length
-        ? '<p class="wf-case-standins">Not made in the test: ' + groups.map(function (g) {
-            return '<code title="' + escapeHtml(g.inputs.join(String.fromCharCode(10))) + '">' + escapeHtml(g.tool) + '</code>' + (g.n > 1 ? ' ' + String.fromCharCode(215) + g.n : '') +
-              (g.replayed ? ' <span class="hint">(' + (g.replayed === g.n ? 'reply from its run' : g.replayed + ' replied from its run') + ')</span>' : '');
-          }).join(', ') + '</p>'
-        : '';
-      return { pill: pill, body: why + standIns };
+      return groups.length ? '<p class="hint ev-standins">' + label + 'tool calls answered by the test, not really made: ' + groups.map(function (g) {
+        return '<code title="' + escapeHtml(g.inputs.join(String.fromCharCode(10))) + '">' + escapeHtml(g.tool) + '</code>' + (g.n > 1 ? ' ' + String.fromCharCode(215) + g.n : '') +
+          ' (' + (g.replayed === g.n ? 'with the recorded reply' : g.replayed ? g.replayed + ' with the recorded reply' : 'no recorded reply') + ')';
+      }).join(', ') + '</p>' : '';
     };
     var resultBlock = function (label, last) {
       return last && last.result ? '<div class="ev-result"><div class="workflow-run-entry-label">' + label + (last.tools && last.tools.length ? ' <span class="hint">(called ' + escapeHtml(last.tools.join(', ')) + ')</span>' : '') + '</div><div class="workflow-steps-text">' + escapeHtml(last.result) + '</div></div>' : '';
@@ -3075,27 +3097,45 @@ ${renderMarkdownScript}
     var latest = byCase(round), pubCases = byCase(pubRound), draftCases = byCase(draftRound);
     var critName = namesOf(round), pubNames = namesOf(pubRound), draftNames = namesOf(draftRound);
     var pubLabel = 'Published' + (pubRound && pubRound.workflowVersion ? ' v' + pubRound.workflowVersion : '');
+    // How a case did with the draft against the published version: a case
+    // that stops passing every criterion, or meets fewer, is worse.
+    var trendOf = function (pub, dr) {
+      var a = tally(pub), b = tally(dr);
+      if (!a || !b || a.legacy !== undefined || b.legacy !== undefined) return 'untested';
+      var was = passedAll(pub), now = passedAll(dr);
+      if (was && !now) return 'worse';
+      if (now && !was) return 'better';
+      var x = a.of ? a.met / a.of : 0, y = b.of ? b.met / b.of : 0;
+      return y < x ? 'worse' : y > x ? 'better' : 'same';
+    };
+    var TREND = { worse: ['worse', 'Worse'], better: ['better', 'Better'], same: ['', 'Same'], untested: ['', 'Not in both tests'] };
     var cases = evals.cases.map(function (c, i) {
       var values = Object.keys(c.params || {}).map(function (k) { var v = String(c.params[k]); return escapeHtml(k) + ': ' + escapeHtml(v.length > 60 ? v.slice(0, 60) + String.fromCharCode(8230) : v); }).join(DOT);
-      var head = function (extra) {
-        return '<div class="wf-case-head"><strong>Case ' + (i + 1) + '</strong>' + extra + '<span class="hint">' + (values || 'no inputs') + '</span></div>';
-      };
-      if (comparing) {
-        // Both versions' outcomes on this case, side by side.
-        var pub = pubCases[c.id], dr = draftCases[c.id];
-        var p = outcome(pub, pubNames), d = outcome(dr, draftNames);
-        var col = function (label, o, draftSide) { return '<div class="ev-side' + (draftSide ? ' is-draft' : '') + '"><div class="ev-side-k">' + label + ' ' + o.pill + '</div>' + o.body + '</div>'; };
-        return '<li class="wf-case" id="ev-case-' + escapeHtml(c.id) + '" data-case="' + escapeHtml(c.id) + '">' + head('') +
-          '<div class="ev-sides">' + col(escapeHtml(pubLabel), p, false) + col('<span class="le-pill warn">Draft</span>', d, true) + '</div>' +
-          '<details><summary>Both results</summary>' +
-            '<div class="ev-sides">' + '<div class="ev-side">' + (resultBlock(escapeHtml(pubLabel), pub) || '<span class="ev-none">No result</span>') + '</div>' +
-              '<div class="ev-side is-draft">' + (resultBlock('Draft', dr) || '<span class="ev-none">No result</span>') + '</div></div>' +
-          '</details></li>';
-      }
-      var last = latest[c.id];
-      var o = last ? outcome(last, critName) : { pill: '', body: '' };
-      return '<li class="wf-case" data-case="' + escapeHtml(c.id) + '">' + head(o.pill) + o.body +
-        (last && last.result ? '<details><summary>Latest result</summary>' + resultBlock('Latest result', last) + '</details>' : '') + '</li>';
+      var title = '<span class="ev-case-title"><strong>Case ' + (i + 1) + '</strong><span class="hint">' + (values || 'no inputs') + '</span></span>';
+      // The two sides (or one): each criterion met or missed, and why not.
+      var sides = comparing ? [[escapeHtml(pubLabel), pubCases[c.id], pubNames], ['Draft', draftCases[c.id], draftNames]] : [[round && round.draft ? 'Draft' : 'Result', latest[c.id], critName]];
+      if (!sides.some(function (s) { return s[1]; })) return '<li class="wf-case ev-case" data-case="' + escapeHtml(c.id) + '"><div class="ev-case-sum">' + title + '<span class="ev-none">Not tested yet</span></div></li>';
+      var byName = sides.map(function (s) { return checksOf(s[1], s[2]); });
+      var names = [];
+      byName.forEach(function (m) { Object.keys(m).forEach(function (n) { if (names.indexOf(n) < 0) names.push(n); }); });
+      var rows = names.map(function (n) {
+        var why = sides.map(function (s, k) { var x = byName[k][n]; return x && !x.pass && x.reason ? '<li>' + (comparing ? '<strong>' + s[0] + ':</strong> ' : '') + escapeHtml(x.reason) + '</li>' : ''; }).join('');
+        return '<tr><td>' + escapeHtml(n) + (why ? '<ul class="ev-why">' + why + '</ul>' : '') + '</td>' + byName.map(function (m) { return '<td class="ev-mark-cell">' + mark(m[n]) + '</td>'; }).join('') + '</tr>';
+      }).join('');
+      var errors = sides.map(function (s) { return s[1] && s[1].error ? '<p class="error ev-case-error">' + (comparing ? s[0] + ' ' : '') + 'couldn' + RSQ + 't run: ' + escapeHtml(s[1].error) + '</p>' : ''; }).join('');
+      var legacy = sides.map(function (s) { return s[1] && !s[1].checks && s[1].reason ? '<p class="hint">' + escapeHtml(s[1].reason) + '</p>' : ''; }).join('');
+      var trend = comparing ? trendOf(pubCases[c.id], draftCases[c.id]) : '';
+      var bad = comparing ? trend === 'worse' : !passedAll(latest[c.id]);
+      var scores = sides.map(function (s) { return '<span class="ev-case-v">' + (comparing ? '<span class="ev-case-k">' + s[0] + '</span>' : '') + scoreHtml(tally(s[1])) + '</span>'; }).join('') +
+        (comparing ? '<span class="ev-chip ' + TREND[trend][0] + '">' + TREND[trend][1] + '</span>' : '');
+      var outputs = sides.map(function (s) { return '<div class="ev-side' + (s[0] === 'Draft' ? ' is-draft' : '') + '">' + (resultBlock(s[0], s[1]) || '<span class="ev-none">No result</span>') + '</div>'; }).join('');
+      return '<li class="wf-case ev-case' + (bad ? ' is-bad' : '') + '" id="ev-case-' + escapeHtml(c.id) + '" data-case="' + escapeHtml(c.id) + '"><details' + (bad && i < 3 ? ' open' : '') + '>' +
+        '<summary class="ev-case-sum">' + title + '<span class="ev-case-scores">' + scores + '</span></summary>' +
+        '<div class="ev-case-body">' + errors + legacy +
+          (rows ? '<table class="ev-ctable"><thead><tr><th>Success criterion</th>' + sides.map(function (s) { return '<th>' + s[0] + '</th>'; }).join('') + '</tr></thead><tbody>' + rows + '</tbody></table>' : '') +
+          sides.map(function (s) { return standInsHtml(comparing ? s[0] + ': ' : '', s[1]); }).join('') +
+          '<details class="ev-outputs"><summary>' + (comparing ? 'See what each one wrote' : 'See what it wrote') + '</summary><div class="ev-sides' + (comparing ? '' : ' is-one') + '">' + outputs + '</div></details>' +
+        '</div></details></li>';
     }).join('');
     var nCases = evals.cases.length;
     var nCrit = (evals.criteria || []).length;
@@ -3122,7 +3162,7 @@ ${renderMarkdownScript}
           '<p class="hint">Runs every case again with the published version<span class="ev-pub-v"></span>, the one live runs use. Nothing is sent, refunded or submitted.</p>' + details(pubRound) + '</div>'
       : '<div class="ev-step ev-run">' +
           '<div class="ev-vs">' +
-            '<div class="ev-vs-row"><span class="ev-vs-k">Published<span class="ev-pub-v"></span></span><span class="ev-vs-v">' + (pubRound ? resultOf(pubRound) + (pubForDraft ? ' <span class="hint">on the draft' + RSQ + 's criteria</span>' : '') : '<span class="ev-none">Not run yet</span>') + '</span>' + runBtn(false, 'Evaluate', false) + '</div>' +
+            '<div class="ev-vs-row"><span class="ev-vs-k">Published<span class="ev-pub-v"></span></span><span class="ev-vs-v">' + (pubRound ? resultOf(pubRound) + (pubForDraft ? ' <span class="hint">checked on the draft' + RSQ + 's criteria</span>' : '') : '<span class="ev-none">Not run yet</span>') + '</span>' + runBtn(false, 'Evaluate', false) + '</div>' +
             '<div class="ev-vs-row is-draft"><span class="ev-vs-k"><span class="le-pill warn">Draft</span></span><span class="ev-vs-v">' + (draftRound ? resultOf(draftRound) : '<span class="ev-none">' + (draftRounds.length ? 'Changed since its test' : 'Not tested yet') + '</span>') + '</span>' + runBtn(true, 'Evaluate draft', true) + '</div>' +
           '</div>' +
           '<p class="hint">Test the draft on the same cases before you publish it.' + (w.draft.criteria ? ' The draft changes the success criteria, so Evaluate draft checks the published version on them too.' : '') + ' Nothing is sent, refunded or submitted.</p>' + details(draftRound || pubRound) + '</div>';
@@ -3167,74 +3207,65 @@ ${renderMarkdownScript}
     };
     // Which round the cases below show.
     var shown = comparing ? '<span class="hint ev-shown">' + escapeHtml(pubLabel) + ' and the draft</span>' : round ? '<span class="hint ev-shown">Results from ' + (round.draft ? 'the draft' : 'v' + (round.workflowVersion || round.briefVersion || '?')) + DOT + escapeHtml(new Date(round.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) + '</span>' : '';
-    // Draft against published over every case: in a line, then each
-    // criterion's pass rate as two bars, then what happened to each case.
+    // The answer first: is the draft better, by how much, and what next.
+    // Then each criterion across the cases.
     var compareTable = '';
-    if (comparing) {
+    if (round && !running) {
       var total = evals.cases.length;
-      var allOf = function (r) { return evals.cases.filter(function (c) { return passedAll(byCase(r)[c.id]); }).length; };
-      var pubAll = allOf(pubRound), draftAll = allOf(draftRound);
-      var fixed = 0, broken = 0;
-      evals.cases.forEach(function (c) {
-        var was = passedAll(pubCases[c.id]), now = passedAll(draftCases[c.id]);
-        if (now && was === false) fixed++;
-        if (was && now === false) broken++;
-      });
-      var plural = function (n, one) { return n + ' ' + one + (n === 1 ? '' : 's'); };
-      // Cases neither round tested (added since) can't be compared.
-      var untested = evals.cases.filter(function (c) { return passedAll(pubCases[c.id]) === null || passedAll(draftCases[c.id]) === null; }).length;
-      var verdictText = untested === total ? 'Your cases changed since these tests: evaluate both again to compare.'
-        : fixed || broken
-        ? 'The draft ' + [fixed ? 'fixes ' + plural(fixed, 'case') : '', broken ? 'breaks ' + plural(broken, 'case') : ''].filter(Boolean).join(' and ') + (fixed && !broken ? ' and breaks none.' : '.')
-        : draftAll === total ? 'Both pass every case.' : draftAll === 0 ? 'Both miss every case.' : 'The draft passes and misses the same cases.';
-      var tone = broken ? 'worse' : fixed ? 'better' : '';
-      var bar = function (passed, of) { return '<span class="ev-bar"><span style="width:' + (of ? Math.round(passed / of * 100) : 0) + '%"></span></span><span class="ev-bar-n">' + passed + '/' + of + '</span>'; };
-      // Criteria matched by their words: a draft's may have new ids.
-      var rates = function (r) {
-        var m = {};
-        (r.passRates || []).forEach(function (x) { m[namesOf(r)[x.criterionId] || x.criterionId] = x; });
-        return m;
+      var sumOf = function (r) {
+        var s = { met: 0, of: 0, cases: 0 };
+        evals.cases.forEach(function (c) { var t = tally(byCase(r)[c.id]); if (t && t.legacy === undefined) { s.met += t.met; s.of += t.of; if (t.met === t.of && !t.error) s.cases++; } });
+        return s;
       };
-      var pr = rates(pubRound), drr = rates(draftRound);
-      var names = Object.keys(pr).concat(Object.keys(drr).filter(function (n) { return !pr[n]; }));
-      var critRows = names.map(function (n) {
-        var x = pr[n], y = drr[n];
-        var chip = !x ? '<span class="ev-chip">New</span>' : !y ? '<span class="ev-chip">Removed</span>'
-          : y.passed > x.passed ? '<span class="ev-chip better">+' + (y.passed - x.passed) + '</span>' : y.passed < x.passed ? '<span class="ev-chip worse">' + (y.passed - x.passed) + '</span>' : '<span class="ev-chip">Same</span>';
-        return '<li class="ev-crow"><span class="ev-crow-name">' + escapeHtml(n) + '</span>' +
-          '<span class="ev-crow-side">' + (x ? bar(x.passed, x.total) : '<span class="ev-none">Not checked</span>') + '</span>' +
-          '<span class="ev-crow-side is-draft">' + (y ? bar(y.passed, y.total) : '<span class="ev-none">Not checked</span>') + '</span>' + chip + '</li>';
-      }).join('');
-      // Each case's change, broken ones first; those that didn't change
-      // (or weren't in both tests) go in one line, opened on request.
-      var rank = { worse: 0, better: 1 };
-      var caseList = evals.cases.map(function (c, i) {
-        var was = passedAll(pubCases[c.id]), now = passedAll(draftCases[c.id]);
-        var values = Object.keys(c.params || {}).map(function (k) { return escapeHtml(k) + ': ' + escapeHtml(String(c.params[k]).slice(0, 40)); }).join(DOT);
-        var state = was === null && now === null ? ['untested', 'Added since: evaluate both again'] : was === null ? ['untested', 'Not in the published test'] : now === null ? ['untested', 'Not in the draft test']
-          : now && !was ? ['better', 'Now passes'] : was && !now ? ['worse', 'Now fails'] : now ? ['', 'Passes in both'] : ['miss', 'Fails in both'];
-        return { kind: state[0], html: '<li class="ev-krow"><a href="#ev-case-' + escapeHtml(c.id) + '" class="ev-krow-name">Case ' + (i + 1) + '</a><span class="hint">' + (values || 'no inputs') + '</span><span class="ev-chip ' + state[0] + '">' + state[1] + '</span></li>' };
-      });
-      var changed = caseList.filter(function (x) { return x.kind in rank; }).sort(function (x, y) { return rank[x.kind] - rank[y.kind]; });
-      var rest = caseList.filter(function (x) { return !(x.kind in rank); });
-      var count = function (kind) { return caseList.filter(function (x) { return x.kind === kind; }).length; };
-      var restWords = [count('') ? count('') + ' pass in both' : '', count('miss') ? count('miss') + ' fail in both' : '', count('untested') ? count('untested') + ' not in both tests' : ''].filter(Boolean).join(', ');
-      var caseSection = '<div class="ev-cmp-head ev-cmp-head-cases"><span>' + (changed.length ? 'Cases that changed' : 'By case') + '</span></div>' +
-        (changed.length ? '<ul class="ev-krows">' + changed.map(function (x) { return x.html; }).join('') + '</ul>' : '') +
-        (rest.length ? '<details class="ev-rest"><summary>' + (changed.length ? rest.length + ' unchanged' : 'No case changed') + ': ' + restWords + '</summary><ul class="ev-krows">' + rest.map(function (x) { return x.html; }).join('') + '</ul></details>' : '');
-      var sameChecks = JSON.stringify((pubRound.criteria || []).map(critLabel)) === JSON.stringify((draftRound.criteria || []).map(critLabel));
-      compareTable = '<div class="ev-compare"><h5 class="ev-sub">Draft against ' + escapeHtml(pubLabel) + '</h5>' +
-        '<div class="ev-sum">' +
-          '<div class="ev-sum-side"><span class="ev-sum-k">' + escapeHtml(pubLabel) + '</span><span class="ev-sum-n">' + pubAll + '<small> of ' + total + (total === 1 ? ' case' : ' cases') + ' passed</small></span></div>' +
-          '<span class="ev-sum-arrow" aria-hidden="true">' + String.fromCharCode(8594) + '</span>' +
-          '<div class="ev-sum-side is-draft"><span class="ev-sum-k">Draft</span><span class="ev-sum-n">' + draftAll + '<small> of ' + total + (total === 1 ? ' case' : ' cases') + ' passed</small></span></div>' +
-          '<p class="ev-sum-note hint">A case passes when it meets every success criterion.</p>' +
-          '<p class="ev-sum-verdict ' + tone + '">' + verdictText + (sameChecks ? '' : '<span class="hint">The draft changes the success criteria, so the two were checked differently.</span>') + '</p>' +
-        '</div>' +
-        '<div class="ev-cmp-head"><span>By success criterion</span><span>' + escapeHtml(pubLabel) + '</span><span>Draft</span><span></span></div>' +
-        '<ul class="ev-crows">' + critRows + '</ul>' +
-        caseSection +
-      '</div>';
+      var stat = function (label, s, draftSide) {
+        return '<div class="ev-stat' + (draftSide ? ' is-draft' : '') + '"><span class="ev-stat-k">' + label + '</span><span class="ev-stat-n">' + s.met + '<small> of ' + s.of + ' criteria met</small></span>' +
+          '<span class="hint">' + s.cases + ' of ' + total + (total === 1 ? ' case' : ' cases') + ' met them all</span></div>';
+      };
+      var head, tone, next, stats;
+      if (comparing) {
+        var trends = evals.cases.map(function (c) { return trendOf(pubCases[c.id], draftCases[c.id]); });
+        var nOf = function (k) { return trends.filter(function (t) { return t === k; }).length; };
+        var worse = nOf('worse'), better = nOf('better'), a = sumOf(pubRound), b = sumOf(draftRound);
+        var cs = function (n) { return n + (n === 1 ? ' case' : ' cases'); };
+        if (nOf('untested') === total) { tone = ''; head = 'Your eval cases changed since these tests'; next = 'Evaluate the draft again to compare it.'; }
+        else if (worse && better) { tone = 'mixed'; head = 'The draft does better on ' + cs(better) + ' and worse on ' + cs(worse); next = 'Open the cases marked Worse below to see what it missed, then edit the draft and evaluate it again.'; }
+        else if (worse) { tone = 'worse'; head = 'The draft does worse than ' + pubLabel; next = 'Open the cases marked Worse below to see what it missed, then edit the draft and evaluate it again.'; }
+        else if (better) { tone = 'better'; head = 'The draft does better than ' + pubLabel; next = b.cases === total ? 'It meets every criterion on every case: ready to publish.' : 'Ready to publish, or improve it further and evaluate again.'; }
+        else if (b.cases === total) { tone = 'better'; head = 'The draft meets every criterion on every case'; next = 'Ready to publish.'; }
+        else { tone = ''; head = 'No difference from ' + pubLabel; next = 'The draft misses the same criteria. Open the cases below to see what they missed.'; }
+        stats = stat(escapeHtml(pubLabel), a, false) + '<span class="ev-stat-arrow" aria-hidden="true">' + String.fromCharCode(8594) + '</span>' + stat('Draft', b, true);
+        var sameChecks = JSON.stringify((pubRound.criteria || []).map(critLabel)) === JSON.stringify((draftRound.criteria || []).map(critLabel));
+        if (!sameChecks) next += ' <span class="hint">(The draft changes the success criteria, and ' + escapeHtml(pubLabel) + ' was checked on them too.)</span>';
+      } else {
+        var s = sumOf(round), label = round.draft ? 'The draft' : 'v' + (round.workflowVersion || round.briefVersion || '?');
+        var missing = total - s.cases;
+        tone = missing ? 'worse' : 'better';
+        head = missing ? label + ' missed criteria on ' + missing + ' of ' + total + (total === 1 ? ' case' : ' cases') : label + ' meets every criterion on every case';
+        next = missing ? 'Open the cases below to see what it missed and why.' : 'Nothing to fix on these cases.';
+        stats = stat(escapeHtml(round.draft ? 'Draft' : label), s, Boolean(round.draft));
+      }
+      var icon = tone === 'better' ? String.fromCharCode(10003) : tone === 'worse' ? String.fromCharCode(10007) : tone === 'mixed' ? String.fromCharCode(177) : '=';
+      var action = comparing && (tone === 'better') ? '<button type="button" class="primary ev-go-publish">Review and publish</button>'
+        : comparing && (tone === 'worse' || tone === 'mixed') ? '<button type="button" class="plain ev-go-edit">Edit draft</button>' : '';
+      var verdict = '<div class="ev-verdict ' + tone + '"><span class="ev-verdict-icon" aria-hidden="true">' + icon + '</span>' +
+        '<div class="ev-verdict-main"><p class="ev-verdict-head">' + escapeHtml(head) + '</p><p class="ev-verdict-next">' + next + '</p></div>' + action +
+        '<div class="ev-stats">' + stats + '</div></div>';
+      // Each criterion: how many cases met it, on each side, and whether
+      // the draft changes that.
+      var critTable = '';
+      if (comparing) {
+        var rates = function (r) { var m = {}; (r.passRates || []).forEach(function (x) { m[namesOf(r)[x.criterionId] || x.criterionId] = x; }); return m; };
+        var pr = rates(pubRound), drr = rates(draftRound);
+        var cnames = Object.keys(pr).concat(Object.keys(drr).filter(function (n) { return !pr[n]; }));
+        var cell = function (x) { return x ? '<span class="ev-rate ' + (x.passed === x.total ? 'pass' : x.passed ? 'part' : 'fail') + '">' + x.passed + ' of ' + x.total + '</span>' : '<span class="ev-none">' + String.fromCharCode(8211) + '</span>'; };
+        critTable = '<h5 class="ev-sub">Each success criterion: cases that met it</h5><table class="ev-ctable ev-crit-table"><thead><tr><th>Success criterion</th><th>' + escapeHtml(pubLabel) + '</th><th>Draft</th><th></th></tr></thead><tbody>' +
+          cnames.map(function (n) {
+            var x = pr[n], y = drr[n];
+            var chip = !x ? ['', 'New'] : !y ? ['', 'Removed'] : y.passed > x.passed ? ['better', 'Better'] : y.passed < x.passed ? ['worse', 'Worse'] : ['', 'Same'];
+            return '<tr><td>' + escapeHtml(n) + '</td><td>' + cell(x) + '</td><td>' + cell(y) + '</td><td><span class="ev-chip ' + chip[0] + '">' + chip[1] + '</span></td></tr>';
+          }).join('') + '</tbody></table>';
+      }
+      compareTable = '<div class="ev-compare">' + verdict + critTable + '</div>';
     }
     // The workflow's rule: its draft publishes only once evaluated,
     // breaking no case.
@@ -3254,8 +3285,8 @@ ${renderMarkdownScript}
         '',
         critSection.replace('<h4 class="wf-sub">Success criteria</h4>', '')) +
       stepSection(3, w.draft ? 'Evaluate the draft' : 'Evaluate', !w.draft ? (pubRound ? resultOf(pubRound) : '<span class="ev-none">Not run yet</span>') : draftRound ? 'Draft: ' + resultOf(draftRound) : '<span class="ev-none">Draft not tested yet</span>', '',
-        evaluate + progress + rule + compareTable +
-        (cases ? '<div class="wf-sub-row ev-results-head"><h5 class="ev-sub">Results by case</h5>' + shown + '</div><ul class="wf-cases">' + cases + '</ul>' : ''), 'ev-sec-run');
+        evaluate + progress + (running ? '' : compareTable +
+        (round ? '<div class="wf-sub-row ev-results-head"><h5 class="ev-sub">Each case</h5>' + shown + '</div><ul class="wf-cases ev-cases">' + cases + '</ul>' : '')) + rule, 'ev-sec-run');
   }
 
   // Worth testing: runs from the last 30 days that would make good eval
@@ -4955,6 +4986,12 @@ ${renderMarkdownScript}
         workflowTabs[id] = 'evaluation';
         loadWorkflowsSection(name);
       });
+    });
+    // The verdict's next step: the draft bar's own buttons.
+    body.addEventListener('click', function (ev) {
+      var go = ev.target.closest('.ev-go-publish, .ev-go-edit');
+      var target = go && card.querySelector(go.classList.contains('ev-go-publish') ? '.wf-draft-publish' : '.wf-draft-edit');
+      if (target) target.click();
     });
     body.addEventListener('click', function (ev) {
       var btn = ev.target.closest('.wf-save-case, .wf-case-remove, .wf-case-save, .wf-evals-run');
