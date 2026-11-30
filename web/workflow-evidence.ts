@@ -228,13 +228,10 @@ function writeEvals(agentDir: string, workflowId: string, evals: WorkflowEvals):
 export function addEvalCase(agentDir: string, workflowId: string, input: { run?: WorkflowRun; params?: Record<string, string>; reference?: unknown }): EvalCase {
   const evals = readEvals(agentDir, workflowId)
   if (evals.cases.length >= MAX_CASES) throw new EvidenceError(`A workflow keeps up to ${MAX_CASES} eval cases; remove one first.`)
-  // The expected result: what was given, else what a person stood behind:
-  // the text they actually used (feedback's `final`, their edit of the
-  // result), or the result they marked good. A run that failed, was marked
-  // needs work or got no feedback leaves it empty, for the person to write:
-  // its own output isn't what a result should be.
-  const vouched = input.run?.feedback?.final?.trim() || (input.run?.feedback?.verdict === 'good' ? input.run?.result?.trim() : '')
-  const reference = (typeof input.reference === 'string' && input.reference.trim() ? input.reference.trim() : vouched) ?? ''
+  // A case is its inputs, judged on the success criteria: an expected
+  // result is kept only when one is given (the API's `reference`), never
+  // taken from the run, whose output says what it did, not what it should.
+  const reference = typeof input.reference === 'string' ? input.reference.trim() : ''
   const params = input.run?.params ?? input.params ?? {}
   // A past run is a case even with neither: its inputs were none, and its
   // expected result is for the person to write.

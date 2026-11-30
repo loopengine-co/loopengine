@@ -99,21 +99,17 @@ describe('a workflow evidence', () => {
     expect(asked).toContain('It is about order EM-7')
   })
 
-  it("fills a case's expected result only from what a person stood behind", () => {
+  it("keeps no expected result from a run, only one that's given", () => {
     const dir = agentWithWorkflow()
-    const plain = addEvalCase(dir, 'reply', { run: run({ run_id: 'r-plain', result: 'Whatever it said' }) })
-    expect(plain.reference).toBe('')
-    const bad = addEvalCase(dir, 'reply', { run: run({ run_id: 'r-bad', result: 'Wrong', feedback: { verdict: 'bad' } as never }) })
-    expect(bad.reference).toBe('')
     const good = addEvalCase(dir, 'reply', { run: run({ run_id: 'r-good', result: 'Right', feedback: { verdict: 'good' } as never }) })
-    expect(good.reference).toBe('Right')
-    const edited = addEvalCase(dir, 'reply', { run: run({ run_id: 'r-edit', result: 'Draft', feedback: { verdict: 'bad', final: 'What was sent' } as never }) })
-    expect(edited.reference).toBe('What was sent')
+    expect(good.reference).toBe('')
+    const given = addEvalCase(dir, 'reply', { params: { order_number: 'EM-9' }, reference: 'Tracking 1Z9' })
+    expect(given.reference).toBe('Tracking 1Z9')
   })
 
   it('saves a past run as an eval case and, with no criteria set, checks results against its expected result', async () => {
     const dir = agentWithWorkflow()
-    addEvalCase(dir, 'reply', { run: run({ params: { order_number: 'EM-1' }, feedback: { verdict: 'good' } as never }) })
+    addEvalCase(dir, 'reply', { run: run({ params: { order_number: 'EM-1' } }), reference: 'Draft for EM-1' })
     expect(() => addEvalCase(dir, 'reply', { run: run() })).toThrow(/already/)
     const round = await startEvalRound({ agentDir: dir, workflowId: 'reply', instructions: 'Draft a reply.', model: 'deepseek v4', judgeLabel: 'openai gpt-6.1-sol', judge: judgeSays('{"checks": [{"id": "reference", "pass": true}]}'), runCase: async ({ params }) => ({ result: `Draft for ${params.order_number}`, tools: [] }) })
     expect(round).toMatchObject({ allPassed: 1, passRates: [{ criterionId: 'reference', passed: 1, total: 1 }], cases: [{ result: 'Draft for EM-1', checks: [{ criterionId: 'reference', pass: true }] }] })

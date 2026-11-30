@@ -302,14 +302,12 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ev-vs-row .wf-evals-run.plain, .ev-vs-row .wf-evals-run.plain:hover:not(:disabled) { background: var(--bg); border: 1px solid var(--line); color: var(--ink); }
   .ev-steps .wf-evals-run:disabled { opacity: .45; }
   .ev-shown { margin-left: auto; }
-  .wf-case-skip { margin: 0; font-size: 12.5px; color: var(--ink-muted); }
-  .ev-ref-hint { margin: 6px 0 4px; }
   .ev-sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   .ev-side { display: grid; gap: 6px; align-content: start; padding: 10px 12px; min-width: 0; }
   .ev-side + .ev-side { border-left: 1px solid var(--line); }
   .ev-side.is-draft { background: var(--surface); }
   .ev-side-k { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; font-weight: 600; color: var(--ink); }
-  .ev-side .wf-case-fails, .ev-side .wf-case-standins, .ev-side .wf-case-skip { margin: 0; }
+  .ev-side .wf-case-fails, .ev-side .wf-case-standins { margin: 0; }
   details .ev-sides { margin-top: 8px; }
   @media (max-width: 760px) { .ev-sides { grid-template-columns: minmax(0, 1fr); } .ev-side + .ev-side { border-left: 0; border-top: 1px solid var(--line); } }
   .ev-compare { display: grid; gap: 10px; }
@@ -2447,7 +2445,7 @@ ${renderMarkdownScript}
   function critRowHtml(c) {
     var needsValue = c.kind !== 'judge' && c.kind !== 'reference';
     return '<div class="wf-crit-row" data-crit-id="' + escapeHtml(c.id || '') + '">' +
-      '<select data-crit-kind aria-label="How it' + RSQ + 's checked">' + CRIT_KINDS.map(function (k) { return '<option value="' + k[0] + '"' + (k[0] === c.kind ? ' selected' : '') + '>' + k[1] + '</option>'; }).join('') + '</select>' +
+      '<select data-crit-kind aria-label="How it' + RSQ + 's checked">' + CRIT_KINDS.filter(function (k) { return k[0] !== 'reference' || c.kind === 'reference'; }).map(function (k) { return '<option value="' + k[0] + '"' + (k[0] === c.kind ? ' selected' : '') + '>' + k[1] + '</option>'; }).join('') + '</select>' +
       '<input data-crit-text value="' + escapeHtml(c.kind === 'reference' ? critLabel(c) : c.text || '') + '" placeholder="e.g. The reply gives the order' + RSQ + 's tracking number" aria-label="The check">' +
       '<input data-crit-value value="' + escapeHtml(c.value || '') + '" placeholder="' + (c.kind && c.kind.indexOf('tool') === 0 ? 'tool name' : 'exact text') + '" aria-label="What to look for"' + (needsValue ? '' : ' hidden') + '>' +
       '<button type="button" class="wf-link wf-crit-remove">Remove</button></div>';
@@ -3014,9 +3012,7 @@ ${renderMarkdownScript}
     var passedAll = function (last) { return last ? (last.checks ? last.checks.every(function (x) { return x.pass; }) : last.score >= 4) : null; };
     // One round's outcome for a case: its pill, what it missed and why,
     // and the calls the test didn't make.
-    // skipped: the good-result check the round had but couldn't make for
-    // this case, with no expected result saved for it.
-    var outcome = function (last, names, skipped) {
+    var outcome = function (last, names) {
       if (!last) return { pill: '<span class="ev-none">Not tested yet</span>', body: '' };
       var fails = last.checks ? last.checks.filter(function (x) { return !x.pass; }) : [];
       var pill = last.checks ? (fails.length ? '<span class="le-pill bad">' + fails.length + ' of ' + last.checks.length + ' criteria missed</span>' : '<span class="le-pill good">Passed all ' + last.checks.length + '</span>')
@@ -3036,22 +3032,10 @@ ${renderMarkdownScript}
               (g.replayed ? ' <span class="hint">(' + (g.replayed === g.n ? 'reply from its run' : g.replayed + ' replied from its run') + ')</span>' : '');
           }).join(', ') + '</p>'
         : '';
-      var skip = skipped ? '<p class="wf-case-skip">' + escapeHtml(skipped) + ' wasn' + RSQ + 't checked: this case has no expected result. Write one under Expected result.</p>' : '';
-      return { pill: pill, body: why + skip + standIns };
+      return { pill: pill, body: why + standIns };
     };
-    // The good-result check a round had, named, when this case has no good
-    // result to check it against.
-    var skippedFor = function (r, c) {
-      if (!r || (c.reference || '').trim() || !(evals.criteria || []).some(function (k) { return k.kind === 'reference'; })) return '';
-      var ref = (r.criteria || []).filter(function (x) { return x.kind === 'reference'; })[0];
-      return ref ? critLabel(ref) : '';
-    };
-    // An expected result only matters to a criterion that compares with it;
-    // without one, a case shows just its results.
-    var usesRef = (evals.criteria || []).some(function (k) { return k.kind === 'reference'; });
     var resultBlock = function (label, last) {
-      return last && last.result ? '<div class="ev-result"><div class="workflow-run-entry-label">' + label + (last.tools && last.tools.length ? ' <span class="hint">(called ' + escapeHtml(last.tools.join(', ')) + ')</span>' : '') +
-        (usesRef ? ' <button type="button" class="wf-link wf-case-use-ref">Use as the expected result</button>' : '') + '</div><div class="workflow-steps-text">' + escapeHtml(last.result) + '</div></div>' : '';
+      return last && last.result ? '<div class="ev-result"><div class="workflow-run-entry-label">' + label + (last.tools && last.tools.length ? ' <span class="hint">(called ' + escapeHtml(last.tools.join(', ')) + ')</span>' : '') + '</div><div class="workflow-steps-text">' + escapeHtml(last.result) + '</div></div>' : '';
     };
     var latest = byCase(round), pubCases = byCase(pubRound), draftCases = byCase(draftRound);
     var critName = namesOf(round), pubNames = namesOf(pubRound), draftNames = namesOf(draftRound);
@@ -3061,25 +3045,22 @@ ${renderMarkdownScript}
       var head = function (extra) {
         return '<div class="wf-case-head"><strong>Case ' + (i + 1) + '</strong>' + extra + '<span class="hint">' + (values || 'no inputs') + '</span><button type="button" class="wf-link wf-case-remove">Remove</button></div>';
       };
-      var goodResult = !usesRef ? '' : '<p class="hint ev-ref-hint">What the result should say for these inputs. Results are checked for the same facts and decisions; the wording can differ.</p><textarea class="wf-case-ref" aria-label="Expected result for case ' + (i + 1) + '" placeholder="Write what this result should have said">' + escapeHtml(c.reference || '') + '</textarea>' +
-        '<div class="wf-case-actions"><button type="button" class="wf-case-save">Save expected result</button></div>';
       if (comparing) {
         // Both versions' outcomes on this case, side by side.
         var pub = pubCases[c.id], dr = draftCases[c.id];
-        var p = outcome(pub, pubNames, skippedFor(pubRound, c)), d = outcome(dr, draftNames, skippedFor(draftRound, c));
+        var p = outcome(pub, pubNames), d = outcome(dr, draftNames);
         var col = function (label, o, draftSide) { return '<div class="ev-side' + (draftSide ? ' is-draft' : '') + '"><div class="ev-side-k">' + label + ' ' + o.pill + '</div>' + o.body + '</div>'; };
         return '<li class="wf-case" id="ev-case-' + escapeHtml(c.id) + '" data-case="' + escapeHtml(c.id) + '">' + head('') +
           '<div class="ev-sides">' + col(escapeHtml(pubLabel), p, false) + col('<span class="le-pill warn">Draft</span>', d, true) + '</div>' +
-          '<details><summary>' + (usesRef ? 'Expected result' + (c.reference ? '' : ' (none yet)') + ' and both results' : 'Both results') + '</summary>' + goodResult +
+          '<details><summary>Both results</summary>' +
             '<div class="ev-sides">' + '<div class="ev-side">' + (resultBlock(escapeHtml(pubLabel), pub) || '<span class="ev-none">No result</span>') + '</div>' +
               '<div class="ev-side is-draft">' + (resultBlock('Draft', dr) || '<span class="ev-none">No result</span>') + '</div></div>' +
           '</details></li>';
       }
       var last = latest[c.id];
-      var o = last ? outcome(last, critName, skippedFor(round, c)) : { pill: '', body: '' };
+      var o = last ? outcome(last, critName) : { pill: '', body: '' };
       return '<li class="wf-case" data-case="' + escapeHtml(c.id) + '">' + head(o.pill) + o.body +
-        (usesRef || (last && last.result) ? '<details><summary>' + (usesRef ? 'Expected result' + (c.reference ? '' : ' (none yet)') + (last && last.result ? ' and its latest result' : '') : 'Latest result') + '</summary>' + goodResult + resultBlock('Latest result', last) +
-        '</details>' : '') + '</li>';
+        (last && last.result ? '<details><summary>Latest result</summary>' + resultBlock('Latest result', last) + '</details>' : '') + '</li>';
     }).join('');
     var nCases = evals.cases.length;
     var nCrit = (evals.criteria || []).length;
@@ -4885,16 +4866,6 @@ ${renderMarkdownScript}
         workflowTabs[id] = 'evaluation';
         loadWorkflowsSection(name);
       });
-    });
-    // A result, copied into its case's expected result to edit and save.
-    body.addEventListener('click', function (ev) {
-      var use = ev.target.closest('.wf-case-use-ref');
-      if (!use) return;
-      var box = use.closest('.wf-case').querySelector('.wf-case-ref');
-      if (!box) return;
-      box.value = use.closest('.ev-result').querySelector('.workflow-steps-text').textContent;
-      box.focus();
-      box.scrollIntoView({ block: 'center' });
     });
     body.addEventListener('click', function (ev) {
       var btn = ev.target.closest('.wf-save-case, .wf-case-remove, .wf-case-save, .wf-evals-run');

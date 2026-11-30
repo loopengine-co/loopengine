@@ -49,12 +49,12 @@ describe('choosing eval cases', () => {
     expect(picked[1].detail).toBe('Changed amount 84 → 42 for refund')
   })
 
-  it("saves a case's good result as the text a person actually used, when they edited it", () => {
+  it("saves a case from a run as its inputs only: no expected result taken from the run", () => {
     const dir = mkdtempSync(join(tmpdir(), 'loopengine-cand-'))
     mkdirSync(join(dir, 'skills', 'disputes'), { recursive: true })
     try {
       const c = addEvalCase(dir, 'disputes', { run: run({ result: 'Draft', feedback: { edit: 'light', final: 'Draft, fixed by Ana', at: 'x' } }) })
-      expect(c.reference).toBe('Draft, fixed by Ana')
+      expect(c.reference).toBe('')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
