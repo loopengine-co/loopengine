@@ -345,6 +345,11 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ev-vs { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
   .ev-vs-row.is-draft { transition: box-shadow .3s; }
   .ev-vs-row.is-flash { box-shadow: inset 0 0 0 2px var(--accent); }
+  .ev-judge { display: grid; gap: 4px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+  .ev-judge-row { display: flex; align-items: center; gap: 12px; }
+  .ev-judge-k { font-weight: 600; }
+  .ev-judge-select { flex: 1; min-width: 0; height: 32px; font: inherit; font-size: 13px; padding: 0 8px; }
+  .ev-judge-why { margin: 0; }
   .ev-rule { display: flex; align-items: center; gap: 12px; margin: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
   .ev-rule > span { display: grid; gap: 2px; font-size: 13px; }
   .ev-rule .hint { margin: 0; }
@@ -2993,6 +2998,47 @@ ${renderMarkdownScript}
     });
   }
 
+  // Each workflow's judge (GET .../evals/judge): the model judging its
+  // evaluations, why, and the models it could be; kept so a refresh shows
+  // it at once.
+  var judgeInfo = {};
+  function judgeHtml(info) {
+    if (!info) return '<span class="hint">Looking up its judge' + String.fromCharCode(8230) + '</span>';
+    var label = function (j) { return j.provider + ' ' + j.model; };
+    var auto = info.chosen ? null : info.judge;
+    // A model set for it that isn't in the Models list (typed in) is still offered.
+    var groups = info.options.map(function (o) {
+      var listed = info.chosen && info.chosen.provider === o.provider && o.models.indexOf(info.chosen.model) === -1;
+      return { provider: o.provider, models: listed ? o.models.concat([info.chosen.model]) : o.models };
+    });
+    var opts = '<option value="">' + (auto ? 'Automatic: ' + escapeHtml(label(auto)) : info.chosen ? 'Automatic' : 'Automatic (none available)') + '</option>' +
+      groups.filter(function (o) { return o.models.length; }).map(function (o) {
+        return '<optgroup label="' + escapeHtml(o.provider) + '">' + o.models.map(function (m) {
+          var v = o.provider + '|' + m;
+          return '<option value="' + escapeHtml(v) + '"' + (info.chosen && info.chosen.provider === o.provider && info.chosen.model === m ? ' selected' : '') + '>' + escapeHtml(o.provider + ' ' + m) + '</option>';
+        }).join('') + '</optgroup>';
+      }).join('');
+    var own = info.workflowModel ? escapeHtml(info.workflowModel) : 'the agent' + RSQ + 's model';
+    var j = info.judge;
+    var why = !j ? 'No model can judge it yet: add a key for a provider under <a href="/config?section=models">Models</a>.'
+      : j.why === 'other_provider' ? 'A model from another provider than the one the workflow runs on (' + own + '), as models favour their own writing.'
+      : j.why === 'same_provider' ? 'Another model from the workflow' + RSQ + 's own provider (' + own + '), as no other provider has a key. A model from another provider judges more fairly: add a key under <a href="/config?section=models">Models</a>.'
+      : (info.workflowModel && label(j) === info.workflowModel ? 'Set for this workflow. It' + RSQ + 's the model the workflow runs on, which may favour its own writing.'
+        : info.workflowModel && info.workflowModel.indexOf(j.provider + ' ') === 0 ? 'Set for this workflow. It' + RSQ + 's from the workflow' + RSQ + 's own provider: one from another provider judges more fairly.'
+        : 'Set for this workflow.');
+    return '<label class="ev-judge-row"><span class="ev-judge-k">Judge</span><select class="ev-judge-select">' + opts + '</select></label><p class="hint ev-judge-why">' + why + '</p>';
+  }
+  function loadJudge(card, base) {
+    var box = card.querySelector('.ev-judge');
+    if (!box) return;
+    fetchJsonRetryOnce(base + '/evals/judge').then(function (r) {
+      if (!r.ok) { box.innerHTML = '<span class="hint">' + escapeHtml(r.body.error || 'Couldn' + RSQ + 't look up its judge.') + '</span>'; return; }
+      judgeInfo[card.dataset.workflow] = r.body;
+      var now = card.querySelector('.ev-judge');
+      if (now) now.innerHTML = judgeHtml(r.body);
+    });
+  }
+
   function workflowEvaluationHtml(w) {
     var evals = w.evals || { cases: [], rounds: [] };
     var running = evals.running;
@@ -3188,7 +3234,7 @@ ${renderMarkdownScript}
         (picked ? '<ul class="ev-picks">' + picked + '</ul>' : '<p class="hint" style="margin:0">None yet. Add one of the runs suggested below, or save any run from its trace.</p>') +
         (workflowPageId ? '<h5 class="ev-sub">Suggested from recent runs</h5><div class="wf-candidates"><p class="hint" style="margin:0">Looking through its runs' + ELL + '</p></div>' : '')) +
       '</div><div class="ev-col ev-col-run">' + stepSection(2, w.draft ? 'Evaluate the draft' : 'Evaluate', !w.draft ? (pubRound ? resultOf(pubRound) : '<span class="ev-none">Not run yet</span>') : draftRound ? resultOf(draftRound) : '<span class="ev-none">Draft not tested yet</span>', '',
-        rule + evaluate + progress + (running ? '' : (verdict ? '<div class="ev-compare">' + verdict + '</div>' : '') +
+        rule + '<div class="ev-judge">' + judgeHtml(judgeInfo[w.id]) + '</div>' + evaluate + progress + (running ? '' : (verdict ? '<div class="ev-compare">' + verdict + '</div>' : '') +
         (round ? '<div class="wf-sub-row ev-results-head"><h5 class="ev-sub">Each case</h5>' + shown + '</div><ul class="wf-cases ev-cases">' + cases + '</ul>' : '')), 'ev-sec-run') + '</div></div>';
   }
 
@@ -4711,6 +4757,19 @@ ${renderMarkdownScript}
     loadWorkflowHealth(card, base);
     loadCandidates(name, card, base);
     loadCaseDetails(card, base);
+    loadJudge(card, base);
+    // The judge: the workflow's own choice, or automatic.
+    card.addEventListener('change', function (ev) {
+      var sel = ev.target.closest && ev.target.closest('.ev-judge-select');
+      if (!sel) return;
+      var v = sel.value.split('|');
+      sel.disabled = true;
+      fetchJsonRetryOnce(base + '/evals/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ judge: sel.value ? { provider: v[0], model: v.slice(1).join('|') } : null }) }).then(function (r) {
+        sel.disabled = false;
+        if (!r.ok) { var why = card.querySelector('.ev-judge-why'); if (why) why.textContent = r.body.error || 'Couldn' + RSQ + 't change it.'; return; }
+        loadJudge(card, base);
+      });
+    });
     // A case's run: its trace, over this tab.
     card.addEventListener('click', function (ev) {
       var a = ev.target.closest('.ev-pick-trace');

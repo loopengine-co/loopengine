@@ -411,7 +411,7 @@ export { checkInputSpec, checkInputValue, inputSchemaOf, INPUT_TYPES, INPUT_FORM
 // checks its parts go through before they're drafted.
 export { changeDraft, discardDraft, draftChanges, draftEditInput, readDraft, saveDraft, withDraft, isEmptyDraft, messagesText, type DraftSchedule, type DraftState, type WorkflowDraft } from './web/workflow-drafts.js'
 export { setWorkflowName } from './core/workflows.js'
-export { draftEvalStatus, compareCase, evalCaseDetail, judgeAgainstInstructions, setRequirePass, stopEvalRound, trimSeen, type DraftEvalStatus, type CaseJudgment, type CaseRun, type EvalCaseDetail, type EvalRunning, type InstructionMiss, type SeenCall } from './web/workflow-evidence.js'
+export { draftEvalStatus, compareCase, pickJudge, setJudgeModel, workflowChanges, type JudgedWorkflow, evalCaseDetail, judgeAgainstInstructions, setRequirePass, stopEvalRound, trimSeen, type DraftEvalStatus, type CaseJudgment, type CaseRun, type EvalCaseDetail, type EvalRunning, type InstructionMiss, type SeenCall } from './web/workflow-evidence.js'
 export { applyTriggerSettings } from './core/workflow-triggers.js'
 export { parseScheduleInput } from './core/scheduler.js'
 export { workflowEdit, checkWorkflowMessages } from './web/workflow-admin.js'

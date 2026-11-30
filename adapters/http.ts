@@ -96,7 +96,7 @@ import { workflowHealth, type WorkflowHealth } from '#web/workflow-health.js'
 import { buildWorkflowAudit, type WorkflowAudit } from '#web/workflow-audit.js'
 import { workflowAuditReportHtml } from '#web/workflow-audit-report.js'
 import { compressResponses, serveConsoleAsset } from '#web/response-compression.js'
-import { EvidenceError, evalCaseDetail, type CaseRun, type EvalCaseDetail, type SeenCall, type StandIn, draftEvalStatus, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, readEvals, removeEvalCase, runFeedbackFrom, startEvalRound, stopEvalRound } from '#web/workflow-evidence.js'
+import { EvidenceError, evalCaseDetail, pickJudge, setJudgeModel, type CaseRun, type EvalCaseDetail, type JudgedWorkflow, type SeenCall, type StandIn, draftEvalStatus, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, readEvals, removeEvalCase, runFeedbackFrom, startEvalRound, stopEvalRound } from '#web/workflow-evidence.js'
 import { substituteParameters } from '#core/skillgarden/index.js'
 import { WorkflowRunner, getRun, getRunStore, listRuns, runsSince, searchRuns, workflowVersionOf, type WorkflowRun } from '#core/workflow-runs.js'
 import { CallbackUrlError, callbackSecret, deliverCallback, runCallbackPayload, type CallbackPending, type RunCallbackEvent } from '#core/run-callbacks.js'
@@ -191,7 +191,7 @@ import {
   ActauthRuleExistsError,
   ActauthRuleNotFoundError,
 } from '#web/actauth-admin.js'
-import { callCost, describeModelProviders, describeGateways, setModelProviderKey, clearModelProviderKey, listProviderModels, ModelKeyError, describeTimeZone, setWorkspaceTimeZone, TimeZoneError, requireReview, setRequireReview } from '#web/global-config.js'
+import { callCost, describeModelProviders, readModelsFile, describeGateways, setModelProviderKey, clearModelProviderKey, listProviderModels, ModelKeyError, describeTimeZone, setWorkspaceTimeZone, TimeZoneError, requireReview, setRequireReview } from '#web/global-config.js'
 import { workspaceTimeZone } from '#core/time-zone.js'
 import { scaffoldAgent, AgentNameError, AgentExistsError, AgentModelError, type AgentTemplateOptions } from '#bin/cli.js'
 import { createTrackedApprover, listApprovals, decideApproval, findApproval } from '#web/web-approver.js'
@@ -1824,20 +1824,29 @@ async function contractTools(agentName: string): Promise<(instructions: string) 
   return (instructions) => tools.filter((t) => new RegExp(`(^|[^A-Za-z0-9_])${escape(t.name)}($|[^A-Za-z0-9_])`).test(instructions))
 }
 
-// A judge for eval results: a model other than the one being tested
-// (models favour their own writing), from the providers with a key.
-async function evalJudge(tested: AgentConfig): Promise<{ call: ModelCall; label: string }> {
-  const candidates: AgentModelConfig[] = []
-  if (process.env.OPENAI_API_KEY) candidates.push({ provider: 'openai', model: 'gpt-6.1-sol' } as AgentModelConfig)
-  if (process.env.ANTHROPIC_API_KEY) candidates.push({ provider: 'anthropic', model: 'claude-opus-5-5' } as AgentModelConfig)
-  if (process.env.DEEPSEEK_API_KEY) candidates.push({ provider: 'deepseek', model: 'deepseek-v4-flash' } as AgentModelConfig)
-  const others = candidates.filter((m) => m.provider !== tested.model?.provider)
-  for (const model of others.length ? others : candidates.filter((m) => m.model !== tested.model?.model)) {
-    try {
-      return { call: (await synthesizeCreateModelCall({ ...model, maxTokens: 2000 } as AgentModelConfig))(), label: `${model.provider} ${model.model}` }
-    } catch {}
+// The providers with a key, each with its models best first (the Models
+// list, models.yaml): what a judge can be.
+function judgeOptions(): { provider: string; models: string[] }[] {
+  const lists = readModelsFile().models as Record<string, string[] | undefined>
+  return describeModelProviders([], () => undefined).providers.filter((p) => p.configured).map((p) => ({ provider: p.provider, models: lists[p.provider] ?? [] }))
+}
+
+// A judge for eval results (web/workflow-evidence.ts's pickJudge): the
+// workflow's own choice, else a model other than the one being tested
+// (models favour their own writing), another provider's when there's one.
+async function evalJudge(tested: AgentConfig, chosen?: { provider: string; model: string }): Promise<{ call: ModelCall; label: string }> {
+  const pick = pickJudge(judgeOptions(), { ...(tested.model?.provider ? { provider: tested.model.provider } : {}), ...(tested.model?.model ? { model: tested.model.model } : {}) }, chosen)
+  if (!pick) throw new EvidenceError("No judge model is ready: add a key for another provider under Models, or choose this workflow's judge on its Evaluation tab.")
+  try {
+    return { call: (await synthesizeCreateModelCall({ provider: pick.provider, model: pick.model, maxTokens: 2000 } as AgentModelConfig))(), label: `${pick.provider} ${pick.model}` }
+  } catch (err) {
+    throw new EvidenceError(`The judge model ${pick.provider} ${pick.model} isn't ready: ${err instanceof Error ? err.message : String(err)}`)
   }
-  throw new EvidenceError("No judge model is ready: add a key for a provider other than this workflow's under Models.")
+}
+
+// A workflow version as the judge reads it: what shapes a run's result.
+function judgedWorkflow(w: Workflow, config: AgentConfig): JudgedWorkflow {
+  return { instructions: w.instructions, parameters: w.parameters, ...(w.output ? { output: w.output } : {}), ...(w.outputSchema ? { outputSchema: w.outputSchema } : {}), model: modelLabelOf(config) }
 }
 
 // A workflow's eval cases (web/workflow-evidence.ts): list them, add a
@@ -1882,9 +1891,25 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
       removeEvalCase(dir, id, caseId)
       return json(200, readEvals(dir, id))
     }
-    // { requirePass }: whether the draft must pass an evaluation to publish.
+    // { requirePass }: whether the draft must pass an evaluation to publish;
+    // { judge }: the model that judges it, or null to choose one automatically.
     if (part === 'settings' && !caseId && req.method === 'PUT') {
-      return json(200, setRequirePass(dir, id, (await readJsonBody(req)).requirePass))
+      const body = await readJsonBody(req)
+      if (body.judge !== undefined) {
+        const j = body.judge as { provider?: unknown; model?: unknown } | null
+        if (j && !judgeOptions().some((o) => o.provider === j.provider)) return json(400, { error: `No key for ${String(j.provider)}: add one under Models first.` })
+        setJudgeModel(dir, id, j)
+      }
+      if (body.requirePass !== undefined) setRequirePass(dir, id, body.requirePass)
+      return json(200, readEvals(dir, id))
+    }
+    // The judge: the one it uses now (its own, or chosen automatically, and
+    // why) and the models it could use.
+    if (part === 'judge' && !caseId && req.method === 'GET') {
+      const { config } = await runModel(agentName, id)
+      const chosen = readEvals(dir, id).judge
+      const pick = pickJudge(judgeOptions(), { ...(config.model?.provider ? { provider: config.model.provider } : {}), ...(config.model?.model ? { model: config.model.model } : {}) }, chosen)
+      return json(200, { judge: pick ?? null, chosen: chosen ?? null, workflowModel: modelLabelOf(config), options: judgeOptions() })
     }
     // { draft: true } tests the draft (its instructions, inputs and model)
     // against the published version, before it's published.
@@ -1895,7 +1920,7 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
       const testedWorkflow = (): Workflow => (draft ? withDraft(readWorkflow(dir, id) ?? workflow, draft.fields) : readWorkflow(dir, id) ?? workflow)
       const first = testedWorkflow()
       const tested = await runModel(agentName, id, draft ? first : undefined)
-      const judge = await evalJudge(tested.config)
+      const judge = await evalJudge(tested.config, readEvals(dir, id).judge)
       // The published version: the one tested, or the one a draft is compared with.
       const workflowVersion = await noteWorkflowVersion(agentName, id)
       // One test run of a case, of the draft or of the published version.
@@ -1943,14 +1968,14 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
         }
       }
       const published = readWorkflow(dir, id) ?? workflow
+      const live = draft ? await runModel(agentName, id) : tested
       const round = startEvalRound({
         agentDir: dir,
         workflowId: id,
         ...(draft ? { draft: { savedAt: draft.savedAt } } : {}),
         ...(workflowVersion ? { workflowVersion } : {}),
-        ...(first.outputSchema ? { outputSchema: first.outputSchema } : {}),
-        instructions: first.instructions,
-        ...(draft ? { baseline: { instructions: published.instructions, ...(published.outputSchema ? { outputSchema: published.outputSchema } : {}), reuse, runCase: caseRunner(false) } } : {}),
+        workflow: judgedWorkflow(first, tested.config),
+        ...(draft ? { baseline: { workflow: judgedWorkflow(published, live.config), reuse, runCase: caseRunner(false) } } : {}),
         model: modelLabelOf(tested.config),
         judgeLabel: judge.label,
         judge: judge.call,
@@ -6173,7 +6198,7 @@ const server = createServer(async (req, res) => {
         return void reply(err instanceof EvidenceError ? 400 : 500, { error: err instanceof Error ? err.message : String(err) })
       }
     }
-    const evalsMatch = pathname.match(/^\/agents\/([^/]+)\/workflows\/([a-z0-9-]+)\/evals(?:\/(run|cases|candidates|settings))?(?:\/([a-z0-9]+))?$/)
+    const evalsMatch = pathname.match(/^\/agents\/([^/]+)\/workflows\/([a-z0-9-]+)\/evals(?:\/(run|cases|candidates|settings|judge))?(?:\/([a-z0-9]+))?$/)
     if (evalsMatch) {
       await handleWorkflowEvals(req, res, decodeURIComponent(evalsMatch[1]), evalsMatch[2], evalsMatch[3], evalsMatch[4])
       return

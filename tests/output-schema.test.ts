@@ -115,7 +115,7 @@ describe('the output elsewhere', () => {
 
   it('is checked in every eval round, in code: a result that does not match it misses that', async () => {
     const judge = async () => ({ content: [{ type: 'text', text: '{"summary": "Fine.", "misses": []}' }], stopReason: 'end_turn' }) as never
-    const judged = (result: string) => judgeAgainstInstructions(judge, { params: {}, instructions: 'Triage it.', outputSchema: schema, run: { result, tools: [] } })
+    const judged = (result: string) => judgeAgainstInstructions(judge, { params: {}, workflow: { instructions: 'Triage it.', outputSchema: schema }, run: { result, tools: [] } })
     expect((await judged('{"summary":"x","priority":"low"}')).misses).toEqual([])
     expect((await judged('words')).misses).toEqual([{ rule: 'Matches the output schema', why: 'The reply has no JSON in it.' }])
   })

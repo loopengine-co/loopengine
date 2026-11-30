@@ -188,6 +188,8 @@ export interface WorkflowEvals {
   /** Its draft can be published only once evaluated, breaking no case
    * (draftEvalStatus's `passed`). */
   requirePass?: boolean
+  /** The model that judges its evaluations; when not set, pickJudge's. */
+  judge?: { provider: string; model: string }
 }
 
 const MAX_CASES = 30
@@ -205,7 +207,8 @@ export function readEvals(agentDir: string, workflowId: string): WorkflowEvals {
     // success criteria, which are gone).
     const cases = (Array.isArray(raw.cases) ? raw.cases : []).map(({ id, params, fromRun, createdAt }) => ({ id, params: params ?? {}, ...(fromRun ? { fromRun } : {}), createdAt }))
     const rounds = (Array.isArray(raw.rounds) ? raw.rounds : []).filter((r) => r && (r.mode === 'compare' || r.mode === 'instructions'))
-    return { cases, rounds, ...(raw.running ? { running: raw.running } : {}), ...(raw.requirePass ? { requirePass: true } : {}) }
+    const judge = raw.judge && typeof raw.judge.provider === 'string' && typeof raw.judge.model === 'string' ? { judge: { provider: raw.judge.provider, model: raw.judge.model } } : {}
+    return { cases, rounds, ...(raw.running ? { running: raw.running } : {}), ...(raw.requirePass ? { requirePass: true } : {}), ...judge }
   } catch {
     return { cases: [], rounds: [] }
   }
@@ -293,23 +296,60 @@ const JUDGING_RULES = `- Judge substance, not wording: the same facts and decisi
 - A test run doesn't make calls that need approval: a result saying it would have made one counts as making it. Whether the result was delivered or sent isn't judged: the run's final reply is its result.
 - Check claims about where the content came from against what the tool calls returned. A reply ending "[…cut]" was shortened for you: don't count something as missing because it isn't in what you can see.`
 
-export const COMPARE_PROMPT = `You compare two results of an AI agent's workflow on the same inputs and the same tool replies: one made with the published instructions, one with a draft that changes them. Say whether the draft's result is better, the same, worse, or mixed (better on some things, worse on others).
+export const COMPARE_PROMPT = `You compare two results of an AI agent's workflow on the same inputs and the same tool replies: one made with the published workflow, one with a draft that changes it. A workflow is its instructions, its inputs, its result format, its output schema and the model it runs on; you're told which of those the draft changes. Say whether the draft's result is better, the same, worse, or mixed (better on some things, worse on others).
 
-- The change is what the draft means to do: where the draft's result does what its instructions now ask and the published result followed the old instructions, that is better (or the same, if the change makes no difference here), never worse.
-- Worse is what the draft's result does less well on anything the change didn't mean to change: accuracy, things left out, following a rule both instructions share, clarity.
-- Also list what each result's own instructions ask that it doesn't do.
+- The change is what the draft means to do: where the draft's result does what its workflow now asks and the published result did what the old one asked, that is better (or the same, if the change makes no difference here), never worse.
+- Worse is what the draft's result does less well on anything the change didn't mean to change: accuracy, things left out, following a rule both versions share, clarity.
+- A draft that changes only the model asks for the same result: judge which one does it better.
+- Also list what each result's own workflow asks that it doesn't do.
 ${JUDGING_RULES}
 - Don't let which result is shown first, or which is longer, sway you.
 
-Reply with JSON only: {"verdict": "better" | "same" | "worse" | "mixed", "summary": "<one sentence>", "better": ["<what the draft's result does better>"], "worse": ["<what it does worse>"], "draft_misses": [{"rule": "<what the draft's instructions ask, in a few words>", "why": "<one sentence>"}], "published_misses": [<the same, for the published result against its own instructions>]}`
+Reply with JSON only: {"verdict": "better" | "same" | "worse" | "mixed", "summary": "<one sentence>", "better": ["<what the draft's result does better>"], "worse": ["<what it does worse>"], "draft_misses": [{"rule": "<what the draft's workflow asks, in a few words>", "why": "<one sentence>"}], "published_misses": [<the same, for the published result against its own workflow>]}`
 
-export const INSTRUCTIONS_PROMPT = `You check one result of an AI agent's workflow against its instructions: does it do what they ask?
+export const INSTRUCTIONS_PROMPT = `You check one result of an AI agent's workflow against the workflow: does it do what its instructions, inputs and result format ask?
 
 ${JUDGING_RULES}
 
-Reply with JSON only: {"summary": "<one sentence>", "misses": [{"rule": "<what the instructions ask, in a few words>", "why": "<one sentence>"}]}; "misses" is empty when it does all they ask.`
+Reply with JSON only: {"summary": "<one sentence>", "misses": [{"rule": "<what the workflow asks, in a few words>", "why": "<one sentence>"}]}; "misses" is empty when it does all it asks.`
 
-type Judged = { instructions: string; outputSchema?: JsonSchema; run: CaseRun | { error: string } }
+/** What the judge reads of a workflow version: what shapes a run's result. */
+export interface JudgedWorkflow {
+  instructions: string
+  parameters?: Record<string, { description?: string; required?: boolean }>
+  output?: string
+  outputSchema?: JsonSchema
+  /** The model it runs on, as "provider model". */
+  model?: string
+}
+
+type Judged = { workflow: JudgedWorkflow; run: CaseRun | { error: string } }
+
+/** A workflow version as the judge reads it, its inputs filled in with the case's. */
+function workflowForJudge(tag: string, w: JudgedWorkflow, params: Record<string, string>): string {
+  const inputs = Object.entries(w.parameters ?? {}).map(([name, spec]) => `- ${name}${spec.required ? ' (required)' : ''}${spec.description ? `: ${spec.description}` : ''}`).join('\n')
+  return `<${tag}>\n<instructions>\n${withInputs(w.instructions, params).slice(0, 12000)}\n</instructions>\n` +
+    `<inputs>\n${inputs || 'none'}\n</inputs>\n` +
+    `<result_format>\n${w.output?.trim() || 'none'}\n</result_format>\n` +
+    `<output_schema>\n${w.outputSchema ? JSON.stringify(w.outputSchema) : 'none'}\n</output_schema>\n` +
+    `<model>${w.model || 'the agent’s'}</model>\n</${tag}>\n\n`
+}
+
+/** The parts of a workflow a draft changes, of those that shape a run's result. */
+export function workflowChanges(before: JudgedWorkflow, after: JudgedWorkflow): string[] {
+  const parts: [string, (w: JudgedWorkflow) => unknown][] = [
+    ['instructions', (w) => w.instructions.trim()],
+    ['inputs', (w) => w.parameters ?? {}],
+    ['result format', (w) => w.output?.trim() ?? ''],
+    ['output schema', (w) => w.outputSchema ?? null],
+    ['model', (w) => w.model ?? ''],
+  ]
+  return parts.filter(([, of]) => !sameJson(of(before), of(after))).map(([name]) => name)
+}
+const sameJson = (a: unknown, b: unknown): boolean => {
+  const norm = (v: unknown): unknown => (Array.isArray(v) ? v.map(norm) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([x], [y]) => x.localeCompare(y)).map(([k, x]) => [k, norm(x)])) : v)
+  return JSON.stringify(norm(a)) === JSON.stringify(norm(b))
+}
 
 /** A run as the judge reads it: what its tools returned, then its result. */
 function runForJudge(label: string, run: CaseRun | { error: string }): string {
@@ -322,8 +362,8 @@ function runForJudge(label: string, run: CaseRun | { error: string }): string {
 
 /** A result that doesn't match its output schema misses that, checked in code. */
 function schemaMiss(judged: Judged): InstructionMiss[] {
-  if (!judged.outputSchema || 'error' in judged.run) return []
-  const check = checkOutput(judged.outputSchema, judged.run.result)
+  if (!judged.workflow.outputSchema || 'error' in judged.run) return []
+  const check = checkOutput(judged.workflow.outputSchema, judged.run.result)
   return check.ok ? [] : [{ rule: 'Matches the output schema', why: check.errors.join('; ').slice(0, 500) || 'It doesn’t match.' }]
 }
 
@@ -341,7 +381,6 @@ const missesOf = (v: unknown): InstructionMiss[] =>
     const m = (x ?? {}) as Record<string, unknown>
     return typeof m.rule === 'string' && m.rule.trim() ? [{ rule: m.rule.slice(0, 200), why: typeof m.why === 'string' ? m.why.slice(0, 400) : '' }] : []
   }).slice(0, 8)
-const instructionsFor = (instructions: string, params: Record<string, string>): string => withInputs(instructions, params).slice(0, 12000)
 const inputsLine = (params: Record<string, string>): string => `The case's inputs: ${Object.keys(params).length ? JSON.stringify(params) : 'none'}\n\n`
 
 /** One case of a draft round: the draft's result against the published
@@ -356,9 +395,11 @@ export async function compareCase(judge: ModelCall, input: { params: Record<stri
     if ('error' in after.run) return { verdict: 'worse', summary: `The draft's run failed: ${after.run.error.slice(0, 200)}`, worse: ['Its run failed'], misses: [], publishedMisses: one?.misses ?? [] }
     return { verdict: 'better', summary: `The published version's run failed; the draft's finished.`, better: ['Its run finished'], misses: one?.misses ?? [], publishedMisses: [], ...(one?.judgeError ? { judgeError: true } : {}) }
   }
+  const changes = workflowChanges(before.workflow, after.workflow)
   const content = inputsLine(input.params) +
-    `The published instructions:\n<published_instructions>\n${instructionsFor(before.instructions, input.params)}\n</published_instructions>\n\n` +
-    `The draft's instructions:\n<draft_instructions>\n${instructionsFor(after.instructions, input.params)}\n</draft_instructions>\n\n` +
+    `What the draft changes: ${changes.length ? changes.join(', ') : 'nothing that shapes the result'}\n\n` +
+    `The published workflow:\n${workflowForJudge('published_workflow', before.workflow, input.params)}` +
+    `The draft's workflow:\n${workflowForJudge('draft_workflow', after.workflow, input.params)}` +
     runForJudge('The published result', before.run) + runForJudge("The draft's result", after.run)
   try {
     const a = await askJudge(judge, COMPARE_PROMPT, content)
@@ -378,16 +419,45 @@ export async function compareCase(judge: ModelCall, input: { params: Record<stri
 }
 
 /** One case of a round of the published version alone: does its result
- * do what its instructions ask? */
+ * do what its workflow asks? */
 export async function judgeAgainstInstructions(judge: ModelCall, input: { params: Record<string, string> } & Judged): Promise<CaseJudgment> {
   if ('error' in input.run) return { summary: `The run failed: ${input.run.error.slice(0, 200)}`, misses: [{ rule: 'Finishes its run', why: input.run.error.slice(0, 300) }] }
-  const content = inputsLine(input.params) + `The instructions:\n<instructions>\n${instructionsFor(input.instructions, input.params)}\n</instructions>\n\n` + runForJudge('The result', input.run)
+  const content = inputsLine(input.params) + `The workflow:\n${workflowForJudge('workflow', input.workflow, input.params)}` + runForJudge('The result', input.run)
   try {
     const a = await askJudge(judge, INSTRUCTIONS_PROMPT, content)
     return { summary: typeof a.summary === 'string' ? a.summary.slice(0, 400) : '', misses: [...schemaMiss(input), ...missesOf(a.misses)] }
   } catch (err) {
     return { summary: `Couldn't judge this case: ${err instanceof Error ? err.message : String(err)}`, misses: [], judgeError: true }
   }
+}
+
+/** The model that judges its evaluations, or null for pickJudge's choice. */
+export function setJudgeModel(agentDir: string, workflowId: string, judge: unknown): WorkflowEvals {
+  const evals = readEvals(agentDir, workflowId)
+  const { judge: _was, ...rest } = evals
+  if (judge === null) {
+    writeEvals(agentDir, workflowId, rest)
+    return readEvals(agentDir, workflowId)
+  }
+  const j = (judge ?? {}) as Record<string, unknown>
+  const provider = typeof j.provider === 'string' ? j.provider.trim() : ''
+  const model = typeof j.model === 'string' ? j.model.trim().slice(0, 200) : ''
+  if (!provider || !model) throw new EvidenceError('judge must be { provider, model }, or null to choose one automatically.')
+  writeEvals(agentDir, workflowId, { ...rest, judge: { provider, model } })
+  return readEvals(agentDir, workflowId)
+}
+
+/** The model that judges a workflow's evaluations: the one set for it,
+ * else (models favour their own writing) the first model of another
+ * provider with a key, else another model of the workflow's own provider.
+ * `available`: each provider with a key, its models best first. */
+export function pickJudge(available: { provider: string; models: string[] }[], tested: { provider?: string; model?: string }, chosen?: { provider: string; model: string }): { provider: string; model: string; why: 'chosen' | 'other_provider' | 'same_provider' } | undefined {
+  if (chosen) return { ...chosen, why: 'chosen' }
+  const other = available.find((p) => p.provider !== tested.provider && p.models.length)
+  if (other) return { provider: other.provider, model: other.models[0]!, why: 'other_provider' }
+  const own = available.find((p) => p.provider === tested.provider)
+  const model = own?.models.find((m) => m !== tested.model)
+  return own && model ? { provider: own.provider, model, why: 'same_provider' } : undefined
 }
 
 /** Whether its draft must pass an evaluation before it's published. */
@@ -449,14 +519,13 @@ export interface EvalRunDeps {
   workflowVersion?: number
   /** Testing the draft: when it was saved, recorded on the round. */
   draft?: { savedAt: string }
-  /** The tested version's instructions. */
-  instructions: string
-  /** Its output schema: a result that doesn't match it misses that. */
-  outputSchema?: JsonSchema
+  /** The tested version, as the judge reads it (its output schema also
+   * checked in code). */
+  workflow: JudgedWorkflow
   /** A draft round: the published version it's compared with, case by
-   * case: its instructions, its results already had (the same version's
-   * last round), and a run for a case with none. */
-  baseline?: { instructions: string; outputSchema?: JsonSchema; reuse: Record<string, CaseRun>; runCase(c: EvalCase): Promise<CaseRun> }
+   * case: the workflow, its results already had (the same version's last
+   * round), and a run for a case with none. */
+  baseline?: { workflow: JudgedWorkflow; reuse: Record<string, CaseRun>; runCase(c: EvalCase): Promise<CaseRun> }
   /** The workflow's model and the judge's, as "provider model". */
   model: string
   judgeLabel: string
@@ -509,12 +578,12 @@ export function startEvalRound(deps: EvalRunDeps): Promise<EvalRound> {
         progress({ current: i, stage: 'judge' })
         judgment = await compareCase(deps.judge, {
           params: c.params,
-          before: { instructions: baseline.instructions, ...(baseline.outputSchema ? { outputSchema: baseline.outputSchema } : {}), run: published },
-          after: { instructions: deps.instructions, ...(deps.outputSchema ? { outputSchema: deps.outputSchema } : {}), run },
+          before: { workflow: baseline.workflow, run: published },
+          after: { workflow: deps.workflow, run },
         })
       } else {
         progress({ current: i, stage: 'judge' })
-        judgment = await judgeAgainstInstructions(deps.judge, { params: c.params, instructions: deps.instructions, ...(deps.outputSchema ? { outputSchema: deps.outputSchema } : {}), run })
+        judgment = await judgeAgainstInstructions(deps.judge, { params: c.params, workflow: deps.workflow, run })
       }
       results.push({ caseId: c.id, ...caseRunOf(run), judgment, ...(published ? { published: caseRunOf(published) } : {}) })
       finished.push({ ...(judgment.verdict ? { verdict: judgment.verdict } : {}), misses: judgment.misses.length, ...('error' in run ? { error: true } : {}), ...(judgment.judgeError ? { judgeError: true } : {}) })

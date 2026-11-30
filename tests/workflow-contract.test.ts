@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readWorkflow, readWorkspacePolicies, setWorkflowFields, workflowRunMessage, writeWorkspacePolicies } from '#core/workflows.js'
-import { addEvalCase, compareCase, trimSeen, draftEvalStatus, readEvals, runFeedbackFrom, startEvalRound, workflowScores } from '#web/workflow-evidence.js'
+import { addEvalCase, compareCase, pickJudge, setJudgeModel, workflowChanges, trimSeen, draftEvalStatus, readEvals, runFeedbackFrom, startEvalRound, workflowScores } from '#web/workflow-evidence.js'
 import type { WorkflowRun } from '#core/workflow-runs.js'
 import type { ModelCall } from '#core/run-agent.js'
 
@@ -69,7 +69,7 @@ describe('a workflow evidence', () => {
 
   const judgeSays = (text: string): ModelCall => async () => ({ content: [{ type: 'text', text }], stopReason: 'end_turn' } as never)
 
-  it('judges a draft against the published version case by case, one judge call each, reusing published results it has and running it for a case it has none', async () => {
+  it('judges a draft against the published version case by case, one judge call each, telling it what the draft changes in the workflow, reusing published results it has and running it for a case it has none', async () => {
     const dir = agentWithWorkflow()
     const a = addEvalCase(dir, 'reply', { params: { order_number: 'EM-1' } })
     const b = addEvalCase(dir, 'reply', { params: { order_number: 'EM-2' } })
@@ -85,9 +85,10 @@ describe('a workflow evidence', () => {
     const publishedRuns: string[] = []
     const savedAt = '2026-11-28T10:00:00.000Z'
     const round = await startEvalRound({
-      agentDir: dir, workflowId: 'reply', instructions: 'Reply about $order_number with its tracking number.', model: 'm', judgeLabel: 'j', judge, draft: { savedAt }, workflowVersion: 4,
+      agentDir: dir, workflowId: 'reply', model: 'm', judgeLabel: 'j', judge, draft: { savedAt }, workflowVersion: 4,
+      workflow: { instructions: 'Reply about $order_number with its tracking number.', parameters: { order_number: { description: 'The order', required: true } }, output: 'The reply only.', model: 'openai gpt-6' },
       baseline: {
-        instructions: 'Reply about $order_number.',
+        workflow: { instructions: 'Reply about $order_number.', parameters: { order_number: { description: 'The order', required: true } }, model: 'anthropic claude-sonnet-5-5' },
         reuse: { [a.id]: { result: 'Published reply for EM-1', tools: [] } },
         runCase: async ({ params }) => { publishedRuns.push(params.order_number!); return { result: `Published reply for ${params.order_number}`, tools: [] } },
       },
@@ -99,9 +100,14 @@ describe('a workflow evidence', () => {
     // EM-1's published result was had; EM-2's was run.
     expect(publishedRuns).toEqual(['EM-2'])
     expect(asked).toHaveLength(2)
-    // The judge sees both instructions with this case's inputs, both results, and the tool replies.
-    expect(asked[0]).toContain('Reply about EM-1 with its tracking number.')
-    expect(asked[0]).toContain('<published_instructions>\nReply about EM-1.')
+    // The judge sees what the draft changes, both workflows with this case's
+    // inputs, both results, and the tool replies.
+    expect(asked[0]).toContain('What the draft changes: instructions, result format, model')
+    expect(asked[0]).toContain('<draft_workflow>\n<instructions>\nReply about EM-1 with its tracking number.')
+    expect(asked[0]).toContain('<published_workflow>\n<instructions>\nReply about EM-1.')
+    expect(asked[0]).toContain('<inputs>\n- order_number (required): The order\n</inputs>')
+    expect(asked[0]).toContain('<result_format>\nThe reply only.\n</result_format>')
+    expect(asked[0]).toContain('<model>anthropic claude-sonnet-5-5</model>')
     expect(asked[0]).toContain('Published reply for EM-1')
     expect(asked[0]).toContain('Draft reply for EM-1')
     expect(asked[0]).toContain('Tracking 1Z9')
@@ -128,7 +134,7 @@ describe('a workflow evidence', () => {
       return judgeSays(text.includes('EM-1') ? '{"summary": "Does it all.", "misses": []}' : 'no idea')([], '', [])
     }
     const round = await startEvalRound({
-      agentDir: dir, workflowId: 'reply', instructions: 'Reply about $order_number.', model: 'm', judgeLabel: 'j', judge, workflowVersion: 4,
+      agentDir: dir, workflowId: 'reply', workflow: { instructions: 'Reply about $order_number.' }, model: 'm', judgeLabel: 'j', judge, workflowVersion: 4,
       runCase: async ({ params }) => { if (params.order_number === 'EM-3') throw new Error('timeout'); return { result: 'Hi', tools: [] } },
     })
     expect(calls).toBe(2)
@@ -142,10 +148,31 @@ describe('a workflow evidence', () => {
 
   it('calls a draft whose run failed worse, and one that finished where the published run failed better', async () => {
     const judge = judgeSays('{"summary": "Fine.", "misses": []}')
-    const base = { params: { order_number: 'EM-1' }, before: { instructions: 'x', run: { result: 'ok', tools: [] } }, after: { instructions: 'y', run: { error: 'boom' } } }
+    const base = { params: { order_number: 'EM-1' }, before: { workflow: { instructions: 'x' }, run: { result: 'ok', tools: [] } }, after: { workflow: { instructions: 'y' }, run: { error: 'boom' } } }
     expect(await compareCase(judge, base)).toMatchObject({ verdict: 'worse', worse: ['Its run failed'] })
     expect(await compareCase(judge, { ...base, before: base.after, after: base.before })).toMatchObject({ verdict: 'better' })
     expect(await compareCase(judge, { ...base, before: base.after })).toMatchObject({ verdict: 'same', summary: 'Both runs failed.' })
+  })
+
+  it('picks a judge: the workflow\'s own, else another provider\'s first model, else another model of its own provider', () => {
+    const keys = [{ provider: 'anthropic', models: ['claude-opus-5-5', 'claude-sonnet-5-5'] }, { provider: 'openai', models: ['gpt-6.2-sol'] }]
+    const tested = { provider: 'anthropic', model: 'claude-opus-5-5' }
+    expect(pickJudge(keys, tested)).toEqual({ provider: 'openai', model: 'gpt-6.2-sol', why: 'other_provider' })
+    expect(pickJudge([keys[0]!], tested)).toEqual({ provider: 'anthropic', model: 'claude-sonnet-5-5', why: 'same_provider' })
+    expect(pickJudge([{ provider: 'anthropic', models: ['claude-opus-5-5'] }], tested)).toBeUndefined()
+    expect(pickJudge(keys, tested, { provider: 'anthropic', model: 'claude-opus-5-5' })).toEqual({ provider: 'anthropic', model: 'claude-opus-5-5', why: 'chosen' })
+    // Kept with its eval cases, or cleared back to automatic.
+    const dir = agentWithWorkflow()
+    expect(setJudgeModel(dir, 'reply', { provider: 'openai', model: 'gpt-6.2-sol' }).judge).toEqual({ provider: 'openai', model: 'gpt-6.2-sol' })
+    expect(setJudgeModel(dir, 'reply', null).judge).toBeUndefined()
+    expect(() => setJudgeModel(dir, 'reply', { provider: 'openai' })).toThrow(/provider, model/)
+  })
+
+  it('names the parts of the workflow a draft changes, of those that shape a result', () => {
+    const w = { instructions: 'Reply.', parameters: { a: { description: 'A', required: true } }, model: 'openai gpt-6' }
+    expect(workflowChanges(w, { ...w })).toEqual([])
+    expect(workflowChanges(w, { ...w, model: 'anthropic claude-opus-5-5', outputSchema: { type: 'object' } })).toEqual(['output schema', 'model'])
+    expect(workflowChanges(w, { ...w, parameters: {} })).toEqual(['inputs'])
   })
 
   it("gives the judge a whole front page: table padding squeezed, and a reply that's still too long marked cut", () => {
