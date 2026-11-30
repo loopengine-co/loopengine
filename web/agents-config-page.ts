@@ -275,6 +275,24 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-score-k { font-size: 12.5px; font-weight: 400; color: var(--ink-muted); }
   .wf-score-v { font-size: 28px; font-weight: 400; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
   .wf-evals-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .ev-sec { display: grid; gap: 10px; }
+  .ev-sec-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .ev-sec-head .wf-sub { margin: 0; }
+  .ev-sec-head .ev-step-n { width: 26px; height: 26px; font-size: 13px; background: var(--ink); color: var(--bg); }
+  .ev-sec-status { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-muted); }
+  .ev-sec-hint { margin: -4px 0 0 36px; }
+  .ev-picks { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .ev-pick { display: flex; align-items: center; gap: 10px; padding: 9px 12px; font-size: 13px; }
+  .ev-pick + .ev-pick { border-top: 1px solid var(--line); }
+  .ev-pick .wf-case-remove { margin-left: auto; }
+  .ev-step.ev-run { display: grid; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; }
+  .ev-run-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .ev-run-v { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+  .ev-run .hint { margin: 0; }
+  .ev-run .wf-evals-run.primary, .ev-run .wf-evals-run.primary:hover:not(:disabled) { height: 32px; padding: 0 16px; border-radius: 8px; font-size: 13px; font-weight: 600; background: var(--primary); border: 1px solid var(--primary); color: var(--on-primary); }
+  .ev-run .wf-evals-run:disabled { opacity: .45; }
+  .ev-sec-run .ev-rule { margin: 0; }
+  .ev-results-head { margin-top: 8px; }
   .ev-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line); border-left: 1px solid var(--line); margin-bottom: 22px; }
   .ev-step { display: grid; gap: 6px; align-content: start; padding: 18px 20px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); min-width: 0; }
   .ev-step-k { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--ink); }
@@ -3048,7 +3066,7 @@ ${renderMarkdownScript}
     var cases = evals.cases.map(function (c, i) {
       var values = Object.keys(c.params || {}).map(function (k) { var v = String(c.params[k]); return escapeHtml(k) + ': ' + escapeHtml(v.length > 60 ? v.slice(0, 60) + String.fromCharCode(8230) : v); }).join(DOT);
       var head = function (extra) {
-        return '<div class="wf-case-head"><strong>Case ' + (i + 1) + '</strong>' + extra + '<span class="hint">' + (values || 'no inputs') + '</span><button type="button" class="wf-link wf-case-remove">Remove</button></div>';
+        return '<div class="wf-case-head"><strong>Case ' + (i + 1) + '</strong>' + extra + '<span class="hint">' + (values || 'no inputs') + '</span></div>';
       };
       if (comparing) {
         // Both versions' outcomes on this case, side by side.
@@ -3085,29 +3103,22 @@ ${renderMarkdownScript}
       return '<button type="button" class="' + (primary ? 'primary ' : 'plain ') + 'wf-evals-run"' + (forDraft ? ' data-draft="1"' : '') + (why || running ? ' disabled' : '') + (why ? ' title="' + why + '"' : '') + '>' +
         (mine ? 'Evaluating ' + running.done + ' of ' + running.total + String.fromCharCode(8230) : label) + '</button>';
     };
-    var step = function (n, title, value, hint, extra) {
-      return '<div class="ev-step"><div class="ev-step-k"><span class="ev-step-n">' + n + '</span>' + title + '</div><div class="ev-step-v">' + value + '</div><p class="hint">' + hint + '</p>' + (extra || '') + '</div>';
-    };
-    // Evaluate: the published version alone, or, with a draft, the draft
-    // beside it, so a change is tested before it's published.
+    // Step 3's controls: the published version alone, or, with a draft,
+    // the draft beside it, so a change is tested before it's published.
     var evaluate = !w.draft
-      ? step(3, 'Evaluate', pubRound ? resultOf(pubRound) : '<span class="ev-none">Not run yet</span>',
-          'Runs every case again with the published version<span class="ev-pub-v"></span>, the one live runs use. Nothing is sent, refunded or submitted.',
-          '<div class="wf-evals-bar">' + runBtn(false, 'Evaluate', true) + details(pubRound) + '</div>')
-      : '<div class="ev-step"><div class="ev-step-k"><span class="ev-step-n">3</span>Evaluate the draft</div>' +
+      ? '<div class="ev-step ev-run"><div class="ev-run-row"><span class="ev-run-v">' + (pubRound ? resultOf(pubRound) : '<span class="ev-none">Not run yet</span>') + '</span>' + runBtn(false, 'Evaluate', true) + '</div>' +
+          '<p class="hint">Runs every case again with the published version<span class="ev-pub-v"></span>, the one live runs use. Nothing is sent, refunded or submitted.</p>' + details(pubRound) + '</div>'
+      : '<div class="ev-step ev-run">' +
           '<div class="ev-vs">' +
             '<div class="ev-vs-row"><span class="ev-vs-k">Published<span class="ev-pub-v"></span></span><span class="ev-vs-v">' + (pubRound ? resultOf(pubRound) + (pubForDraft ? ' <span class="hint">on the draft' + RSQ + 's criteria</span>' : '') : '<span class="ev-none">Not run yet</span>') + '</span>' + runBtn(false, 'Evaluate', false) + '</div>' +
             '<div class="ev-vs-row is-draft"><span class="ev-vs-k"><span class="le-pill warn">Draft</span></span><span class="ev-vs-v">' + (draftRound ? resultOf(draftRound) : '<span class="ev-none">' + (draftRounds.length ? 'Changed since its test' : 'Not tested yet') + '</span>') + '</span>' + runBtn(true, 'Evaluate draft', true) + '</div>' +
           '</div>' +
           '<p class="hint">Test the draft on the same cases before you publish it.' + (w.draft.criteria ? ' The draft changes the success criteria, so Evaluate draft checks the published version on them too.' : '') + ' Nothing is sent, refunded or submitted.</p>' + details(draftRound || pubRound) + '</div>';
-    // The three steps, in order, with where each stands; Evaluate in the third.
-    var steps = '<div class="ev-steps' + (w.draft ? ' has-draft' : '') + '">' +
-      step(1, 'Pick real runs', nCases ? nCases + (nCases === 1 ? ' eval case' : ' eval cases') : '<span class="ev-none">None yet</span>',
-        nCases ? 'Saved runs each change is tested against.' : 'Add one from the suggestions below.') +
-      step(2, 'Decide what passes', nCrit ? nCrit + (nCrit === 1 ? ' success criterion' : ' success criteria') : '<span class="ev-none">None yet</span>',
-        nCrit ? 'The success criteria every result is checked against, yes or no.' : 'Review the criteria suggested below for its instructions, then save them.') +
-      evaluate +
-      '</div>';
+    // A step of the page: its number, what to do, and where it stands.
+    var stepSection = function (n, title, status, hint, body, cls) {
+      return '<section class="wf-section ev-sec' + (cls ? ' ' + cls : '') + '" id="ev-step-' + n + '"><div class="ev-sec-head"><span class="ev-step-n">' + n + '</span><h4 class="wf-sub">' + title + '</h4><span class="ev-sec-status">' + status + '</span></div>' +
+        (hint ? '<p class="hint ev-sec-hint">' + hint + '</p>' : '') + body + '</section>';
+    };
     // Which round the cases below show.
     var shown = comparing ? '<span class="hint ev-shown">' + escapeHtml(pubLabel) + ' and the draft</span>' : round ? '<span class="hint ev-shown">Results from ' + (round.draft ? 'the draft' : 'v' + (round.workflowVersion || round.briefVersion || '?')) + DOT + escapeHtml(new Date(round.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) + '</span>' : '';
     // Draft against published over every case: in a line, then each
@@ -3166,7 +3177,7 @@ ${renderMarkdownScript}
         (changed.length ? '<ul class="ev-krows">' + changed.map(function (x) { return x.html; }).join('') + '</ul>' : '') +
         (rest.length ? '<details class="ev-rest"><summary>' + (changed.length ? rest.length + ' unchanged' : 'No case changed') + ': ' + restWords + '</summary><ul class="ev-krows">' + rest.map(function (x) { return x.html; }).join('') + '</ul></details>' : '');
       var sameChecks = JSON.stringify((pubRound.criteria || []).map(critLabel)) === JSON.stringify((draftRound.criteria || []).map(critLabel));
-      compareTable = '<section class="wf-section ev-compare"><h4 class="wf-sub">Draft against ' + escapeHtml(pubLabel) + '</h4>' +
+      compareTable = '<div class="ev-compare"><h5 class="ev-sub">Draft against ' + escapeHtml(pubLabel) + '</h5>' +
         '<div class="ev-sum">' +
           '<div class="ev-sum-side"><span class="ev-sum-k">' + escapeHtml(pubLabel) + '</span><span class="ev-sum-n">' + pubAll + '<small> of ' + total + (total === 1 ? ' case' : ' cases') + ' passed</small></span></div>' +
           '<span class="ev-sum-arrow" aria-hidden="true">' + String.fromCharCode(8594) + '</span>' +
@@ -3177,18 +3188,28 @@ ${renderMarkdownScript}
         '<div class="ev-cmp-head"><span>By success criterion</span><span>' + escapeHtml(pubLabel) + '</span><span>Draft</span><span></span></div>' +
         '<ul class="ev-crows">' + critRows + '</ul>' +
         caseSection +
-      '</section>';
+      '</div>';
     }
     // The workflow's rule: its draft publishes only once evaluated,
     // breaking no case.
     var rule = '<label class="ev-rule"><input type="checkbox" class="wfm-switch ev-require"' + (live.requirePass ? ' checked' : '') + '>' +
       '<span><strong>Require a passing evaluation to publish</strong><span class="hint">A draft can then be published only after Evaluate draft, and only if it breaks no case the published version passes.</span></span></label>';
-    return steps + rule + compareTable +
-      '<section class="wf-section ev-cases"><div class="wf-sub-row"><h4 class="wf-sub">Eval cases' + (nCases ? ' <span class="ev-count">' + nCases + '</span>' : '') + '</h4>' + shown + '</div>' +
-        (cases ? '<ul class="wf-cases">' + cases + '</ul>' : '<p class="hint" style="margin:0">None yet. Add one of the runs suggested below, or save any run from its trace.</p>') +
-        (workflowPageId ? '<h5 class="ev-sub">Suggested from recent runs</h5><div class="wf-candidates"><p class="hint" style="margin:0">Looking through its runs' + String.fromCharCode(8230) + '</p></div>' : '') +
-      '</section>' +
-      '<section class="wf-section">' + critSection + '</section>';
+    // Step 1 lists the cases (inputs, Remove); step 3 shows how they did.
+    var picked = evals.cases.map(function (c, i) {
+      var values = Object.keys(c.params || {}).map(function (k) { var v = String(c.params[k]); return escapeHtml(k) + ': ' + escapeHtml(v.length > 60 ? v.slice(0, 60) + String.fromCharCode(8230) : v); }).join(DOT);
+      return '<li class="ev-pick" data-case="' + escapeHtml(c.id) + '"><strong>Case ' + (i + 1) + '</strong><span class="hint">' + (values || 'no inputs') + '</span><button type="button" class="wf-link wf-case-remove">Remove</button></li>';
+    }).join('');
+    var plural2 = function (n, one, many) { return n + ' ' + (n === 1 ? one : many); };
+    return stepSection(1, 'Pick eval cases', nCases ? plural2(nCases, 'eval case', 'eval cases') : '<span class="ev-none">None yet</span>',
+        'Real runs every change is tested against: their inputs, and the replies their tool calls got.',
+        (picked ? '<ul class="ev-picks">' + picked + '</ul>' : '<p class="hint" style="margin:0">None yet. Add one of the runs suggested below, or save any run from its trace.</p>') +
+        (workflowPageId ? '<h5 class="ev-sub">Suggested from recent runs</h5><div class="wf-candidates"><p class="hint" style="margin:0">Looking through its runs' + String.fromCharCode(8230) + '</p></div>' : '')) +
+      stepSection(2, 'Set up success criteria', nCrit ? plural2(nCrit, 'success criterion', 'success criteria') : '<span class="ev-none">None yet</span>',
+        '',
+        critSection.replace('<h4 class="wf-sub">Success criteria</h4>', '')) +
+      stepSection(3, w.draft ? 'Evaluate the draft' : 'Evaluate', !w.draft ? (pubRound ? resultOf(pubRound) : '<span class="ev-none">Not run yet</span>') : draftRound ? 'Draft: ' + resultOf(draftRound) : '<span class="ev-none">Draft not tested yet</span>', '',
+        evaluate + rule + compareTable +
+        (cases ? '<div class="wf-sub-row ev-results-head"><h5 class="ev-sub">Results by case</h5>' + shown + '</div><ul class="wf-cases">' + cases + '</ul>' : ''), 'ev-sec-run');
   }
 
   // Worth testing: runs from the last 30 days that would make good eval
