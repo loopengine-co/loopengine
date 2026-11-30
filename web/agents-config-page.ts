@@ -665,7 +665,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .chg-same { color: var(--ink-muted); padding: 1px 6px; }
   .chg-gap { color: var(--ink-faint); font-family: var(--font-sans, inherit); font-style: italic; padding: 2px 6px; }
   .wf-crit-form { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
-  .wf-crit-form[hidden] { display: none; }
+  .wf-crit-form[hidden], .wf-crits[hidden], .wf-crit-bar[hidden], .ev-next[hidden] { display: none; }
   .wf-crit-row { display: grid; grid-template-columns: 170px minmax(0, 1fr) 180px auto; gap: 8px; align-items: center; }
   .wf-crit-row select, .wf-crit-row input { font: inherit; font-size: 13px; height: 32px; padding: 0 8px; min-width: 0; }
   .wf-crit-row input[data-crit-value][hidden] { visibility: hidden; display: block; }
@@ -4844,6 +4844,11 @@ ${renderMarkdownScript}
       if (!cbtn || !critForm) return;
       var rows = critForm.querySelector('.wf-crit-rows');
       if (cbtn.classList.contains('wf-crit-edit')) {
+        // Edited in place: the list becomes its editable rows, not a second copy.
+        var section = critForm.closest('section');
+        // The notice's next step waits too: there's nothing new to test until it's saved.
+        var shown = section.querySelectorAll('.wf-crits, .wf-crits + .wf-crit-bar, p.hint, .ev-next');
+        for (var sh = 0; sh < shown.length; sh++) if (!critForm.contains(shown[sh])) shown[sh].hidden = true;
         critForm.hidden = false;
         cbtn.hidden = true;
         if (!rows.children.length) rows.insertAdjacentHTML('beforeend', critRowHtml({ kind: 'judge' }));
