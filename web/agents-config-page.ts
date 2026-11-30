@@ -285,6 +285,11 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ev-when { font-size: 12.5px; color: var(--ink-muted); }
   .ev-step .hint { margin: 0; }
   .ev-vs { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .ev-next { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: var(--warn-soft); font-size: 13px; color: var(--ink); }
+  .ev-next p { margin: 0; }
+  .ev-next.is-good { background: var(--good-soft); }
+  .ev-next.is-bad { background: var(--bad-soft); }
+  .ev-next button { height: 32px; padding: 0 14px; border-radius: 8px; font-size: 13px; font-weight: 600; }
   .ev-rule { display: flex; align-items: center; gap: 12px; margin: -10px 0 18px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
   .ev-rule > span { display: grid; gap: 2px; font-size: 13px; }
   .ev-rule .hint { margin: 0; }
@@ -2982,7 +2987,7 @@ ${renderMarkdownScript}
     }).join('') : '');
     var hasCrit = Boolean(evals.criteria && evals.criteria.length);
     var critSection = '<h4 class="wf-sub">Success criteria</h4>' +
-      (drafted ? draftNoteHtml('The draft changes these success criteria (marked below): Evaluate draft checks both versions on them, and the published version' + RSQ + 's own Evaluate uses the published ones until then.') : '') +
+      (drafted ? draftNoteHtml('The draft changes these success criteria (marked below).') : '') +
       (hasCrit
         ? '<p class="hint" style="margin:0">What every result must get right to pass. Each eval case is checked against every criterion, yes or no.</p><ul class="wf-crits">' + critList + '</ul>'
         // None yet: suggestions for its instructions open below (suggestCriteriaOnce).
@@ -3190,12 +3195,26 @@ ${renderMarkdownScript}
     // breaking no case.
     var rule = '<label class="ev-rule"><input type="checkbox" class="wfm-switch ev-require"' + (live.requirePass ? ' checked' : '') + '>' +
       '<span><strong>Require a passing evaluation to publish</strong><span class="hint">A draft can then be published only after Evaluate draft, and only if it breaks no case the published version passes.</span></span></label>';
+    // With a draft, what to do next, where the criteria were just saved:
+    // test it, then publish it.
+    var nextStep = '';
+    if (w.draft) {
+      var plural = function (n) { return n + (n === 1 ? ' case' : ' cases'); };
+      var draftAllPassed = draftRound ? evals.cases.filter(function (c) { return passedAll(draftCases[c.id]); }).length : 0;
+      var brokenN = draftRound && pubRound ? evals.cases.filter(function (c) { return passedAll(pubCases[c.id]) === true && passedAll(draftCases[c.id]) === false; }).length : 0;
+      var untested = !draftRound || evals.cases.some(function (c) { return passedAll(draftCases[c.id]) === null; });
+      var publishBtn = '<button type="button" class="primary ev-next-publish">Review and publish</button>';
+      nextStep = running && running.draft ? '<div class="ev-next"><p><strong>Evaluating the draft' + String.fromCharCode(8230) + '</strong> ' + running.done + ' of ' + running.total + ' cases.</p></div>'
+        : !nCases ? '<div class="ev-next"><p><strong>Saved to the draft, not live yet.</strong> Add an eval case above to test it before it goes live.</p>' + publishBtn + '</div>'
+        : untested ? '<div class="ev-next"><p><strong>Saved to the draft, not live yet.</strong> Next: test it on the ' + plural(nCases) + '.</p>' + runBtn(true, 'Evaluate draft', true) + '</div>'
+        : '<div class="ev-next ' + (brokenN ? 'is-bad' : 'is-good') + '"><p><strong>Draft tested: passes ' + draftAllPassed + ' of ' + nCases + (brokenN ? ', breaks ' + plural(brokenN) : ', breaks none') + '.</strong> Next: publish it' + (brokenN ? ', or change it and test again' : '') + '.</p>' + publishBtn + '</div>';
+    }
     return steps + rule + compareTable +
       '<section class="wf-section ev-cases"><div class="wf-sub-row"><h4 class="wf-sub">Eval cases' + (nCases ? ' <span class="ev-count">' + nCases + '</span>' : '') + '</h4>' + shown + '</div>' +
         (cases ? '<ul class="wf-cases">' + cases + '</ul>' : '<p class="hint" style="margin:0">None yet. Add one of the runs suggested below, or save any run from its trace.</p>') +
         (workflowPageId ? '<h5 class="ev-sub">Suggested from recent runs</h5><div class="wf-candidates"><p class="hint" style="margin:0">Looking through its runs' + String.fromCharCode(8230) + '</p></div>' : '') +
       '</section>' +
-      '<section class="wf-section">' + critSection + '</section>';
+      '<section class="wf-section">' + critSection + nextStep + '</section>';
   }
 
   // Worth testing: runs from the last 30 days that would make good eval
@@ -4858,6 +4877,8 @@ ${renderMarkdownScript}
         loadWorkflowsSection(name);
       });
     });
+    var nextPublish = card.querySelector('.ev-next-publish');
+    if (nextPublish) nextPublish.addEventListener('click', function () { if (workflowsById[id]) openPublishDialog(name, workflowsById[id]); });
     var requireBox = card.querySelector('.ev-require');
     if (requireBox) requireBox.addEventListener('change', function () {
       requireBox.disabled = true;
