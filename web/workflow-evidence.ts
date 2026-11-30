@@ -1,26 +1,21 @@
-// A workflow's evidence: what shows it works. Three kinds, shown on its
-// Evidence tab (web/agents-config-page.ts):
+// A workflow's evidence: what shows it works, shown on its Evaluation tab
+// (web/agents-config-page.ts):
 //
 //   - Live scores, from its runs (core/workflow-runs.ts): how many ended
 //     and failed, the approvals people gave or refused while they ran, and
 //     the feedback an app or person reported afterwards
 //     (POST /agents/:name/runs/:id/feedback): the text actually used,
 //     compared with the result (none, light or heavy edits), and a verdict.
-//   - Eval cases: real inputs, and when there is one an expected result to
-//     compare against, kept beside its skill
-//     (agents/<name>/skills/<id>/evals.json). A case is usually saved from
-//     a past run, its result edited into the good one.
-//   - Criteria: the workflow's yes or no checks, in the same file. Some a
-//     program answers (a phrase is or isn't in the result, a tool was or
-//     wasn't called); the rest a judge model answers, one call per case
-//     for all of them, a model other than the workflow's own (models
-//     favour their own writing). With none set, the one check is whether
-//     the result matches the case's expected result.
+//   - Eval cases: real runs' inputs, kept beside its skill
+//     (agents/<name>/skills/<id>/evals.json), each replayed with the tool
+//     replies its run got.
 //   - Eval results: each time the cases are run, as a test run (tools its
-//     rules don't allow aren't run, nobody is asked anything), every
-//     result is checked against every criterion; a round reports each
-//     criterion's pass rate and how many cases passed them all. A crash
-//     fails every check. The latest 10 rounds are kept.
+//     rules don't allow aren't run, nobody is asked anything), a judge
+//     model (not the workflow's own: models favour their own writing)
+//     reads each result. A draft's is compared with the published
+//     version's, one call a case: better, the same, worse or mixed, and
+//     what each misses of its own instructions; the published version's
+//     alone is checked against its instructions. The latest 10 rounds are kept.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -100,37 +95,9 @@ export function feedbackSourceOf(value: unknown): FeedbackSource | undefined {
 export interface EvalCase {
   id: string
   params: Record<string, string>
-  /** The expected result to compare against; empty for a case checked only
-   * on criteria that need none. */
-  reference: string
   /** The run it was saved from. */
   fromRun?: string
   createdAt: string
-}
-
-/** A yes or no check on every result. `judge`: a statement the judge
- * says is true or false of the result. `reference`: the result matches
- * the case's expected result (cases without one skip it). `contains` /
- * `not_contains`: `value` is or isn't in the result, ignoring case.
- * `tool_called` / `tool_not_called`: the run did or didn't call tool
- * `value` (in a test run, a call it would have made counts). */
-export type CriterionKind = 'judge' | 'reference' | 'contains' | 'not_contains' | 'tool_called' | 'tool_not_called' | 'output_schema'
-
-/** The check every round adds for a workflow with an output schema: its
- * result matches the schema (core/output-schema.ts), checked in code. */
-export const OUTPUT_SCHEMA_CRITERION: EvalCriterion = { id: 'output-schema', text: 'Matches the output schema', kind: 'output_schema' }
-
-export interface EvalCriterion {
-  id: string
-  text: string
-  kind: CriterionKind
-  value?: string
-}
-
-export interface EvalCheck {
-  criterionId: string
-  pass: boolean
-  reason?: string
 }
 
 export interface StandIn {
@@ -173,47 +140,28 @@ export interface EvalCaseResult {
   /** What its tool calls returned, trimmed: what the judge checks claims
    * about its sources against, and what judging it again reuses. */
   seen?: SeenCall[]
-  /** The judge's answer for this case (rounds since success criteria
-   * gave way to judging against the instructions). */
+  /** The judge's answer for this case. */
   judgment?: CaseJudgment
   /** A draft round: the published version's run of this case. */
   published?: Pick<EvalCaseResult, 'result' | 'error' | 'tools' | 'standIns' | 'seen'>
-  checks?: EvalCheck[]
-  /** Rounds from before criteria: a 1-5 score. */
-  score?: number
-  reason?: string
 }
 
 export interface EvalRound {
   at: string
   /** `compare`: a draft's results against the published version's, case
    * by case; `instructions`: the published version's results against its
-   * instructions. Older rounds (success criteria) have none. */
-  mode?: 'compare' | 'instructions'
+   * instructions. */
+  mode: 'compare' | 'instructions'
   /** The published workflow version it tested, or that a draft was
    * compared with (core/audit-store.ts), when kept. */
   workflowVersion?: number
   /** Set on a round that tested the draft, not a published version: when
    * that draft was saved, so a later edit shows the round is out of date. */
   draft?: { savedAt: string }
-  /** Set on a round that checked the published version against a draft's
-   * success criteria, so the two are compared on the same checks. */
-  forDraft?: { savedAt: string }
-  /** On rounds from when only the brief was versioned: the same number. */
-  briefVersion?: number
   /** The workflow's model and the judge's, as "provider model". */
   model: string
   judge: string
   cases: EvalCaseResult[]
-  /** The criteria the round checked, as they were. */
-  criteria?: EvalCriterion[]
-  /** Each criterion's pass rate: cases that passed it, of those it
-   * applied to. */
-  passRates?: { criterionId: string; passed: number; total: number }[]
-  /** Cases that passed every check that applied to them. */
-  allPassed?: number
-  /** Rounds from before criteria: the mean 1-5 score. */
-  average?: number
 }
 
 /** Where a running round is, step by step: each case is run, the
@@ -234,7 +182,6 @@ export interface EvalRunning {
 
 export interface WorkflowEvals {
   cases: EvalCase[]
-  criteria: EvalCriterion[]
   rounds: EvalRound[]
   /** Set while a round is running; `draft` when it's testing the draft. */
   running?: EvalRunning
@@ -245,11 +192,6 @@ export interface WorkflowEvals {
 
 const MAX_CASES = 30
 const MAX_ROUNDS = 10
-const MAX_CRITERIA = 8
-const CRITERION_KINDS: CriterionKind[] = ['judge', 'reference', 'contains', 'not_contains', 'tool_called', 'tool_not_called']
-
-/** The check a workflow has before anyone sets criteria. */
-export const REFERENCE_CRITERION: EvalCriterion = { id: 'reference', text: 'Matches the expected result: the same facts and decisions', kind: 'reference' }
 
 function evalsFile(agentDir: string, workflowId: string): string {
   return join(agentDir, 'skills', workflowId, 'evals.json')
@@ -258,9 +200,14 @@ function evalsFile(agentDir: string, workflowId: string): string {
 export function readEvals(agentDir: string, workflowId: string): WorkflowEvals {
   try {
     const raw = JSON.parse(readFileSync(evalsFile(agentDir, workflowId), 'utf8')) as Partial<WorkflowEvals>
-    return { cases: Array.isArray(raw.cases) ? raw.cases : [], criteria: Array.isArray(raw.criteria) ? raw.criteria : [], rounds: Array.isArray(raw.rounds) ? raw.rounds : [], ...(raw.running ? { running: raw.running } : {}), ...(raw.requirePass ? { requirePass: true } : {}) }
+    // Cases as they are now (an older one's expected result is left behind),
+    // and rounds judged against the instructions (older ones checked
+    // success criteria, which are gone).
+    const cases = (Array.isArray(raw.cases) ? raw.cases : []).map(({ id, params, fromRun, createdAt }) => ({ id, params: params ?? {}, ...(fromRun ? { fromRun } : {}), createdAt }))
+    const rounds = (Array.isArray(raw.rounds) ? raw.rounds : []).filter((r) => r && (r.mode === 'compare' || r.mode === 'instructions'))
+    return { cases, rounds, ...(raw.running ? { running: raw.running } : {}), ...(raw.requirePass ? { requirePass: true } : {}) }
   } catch {
-    return { cases: [], criteria: [], rounds: [] }
+    return { cases: [], rounds: [] }
   }
 }
 
@@ -273,21 +220,16 @@ function writeEvals(agentDir: string, workflowId: string, evals: WorkflowEvals):
   renameSync(temp, file)
 }
 
-/** Adds a case: from a past run (its inputs, and its result unless a
- * `reference` is given), or from `params` and a `reference`. */
-export function addEvalCase(agentDir: string, workflowId: string, input: { run?: WorkflowRun; params?: Record<string, string>; reference?: unknown }): EvalCase {
+/** Adds a case: a past run (its inputs, and the tool replies it got, to
+ * replay), or just `params`. */
+export function addEvalCase(agentDir: string, workflowId: string, input: { run?: WorkflowRun; params?: Record<string, string> }): EvalCase {
   const evals = readEvals(agentDir, workflowId)
   if (evals.cases.length >= MAX_CASES) throw new EvidenceError(`A workflow keeps up to ${MAX_CASES} eval cases; remove one first.`)
-  // A case is its inputs, judged on the success criteria: an expected
-  // result is kept only when one is given (the API's `reference`), never
-  // taken from the run, whose output says what it did, not what it should.
-  const reference = typeof input.reference === 'string' ? input.reference.trim() : ''
   const params = input.run?.params ?? input.params ?? {}
-  // A past run is a case even with neither: its inputs were none, and its
-  // expected result is for the person to write.
-  if (!input.run && !reference && !Object.keys(params).length) throw new EvidenceError('An eval case needs its inputs, an expected result, or both.')
+  // A past run is a case even with no inputs: it ran with none.
+  if (!input.run && !Object.keys(params).length) throw new EvidenceError('An eval case needs a run to come from, or its inputs.')
   if (input.run && evals.cases.some((c) => c.fromRun === input.run!.run_id)) throw new EvidenceError('That run is already an eval case.')
-  const c: EvalCase = { id: randomUUID().slice(0, 8), params, reference: reference.slice(0, 50000), ...(input.run ? { fromRun: input.run.run_id } : {}), createdAt: new Date().toISOString() }
+  const c: EvalCase = { id: randomUUID().slice(0, 8), params, ...(input.run ? { fromRun: input.run.run_id } : {}), createdAt: new Date().toISOString() }
   writeEvals(agentDir, workflowId, { ...evals, cases: [...evals.cases, c] })
   return c
 }
@@ -321,238 +263,9 @@ export function evalCaseDetail(run: WorkflowRun, recorded: { tool: string; input
   }
 }
 
-export function updateEvalCase(agentDir: string, workflowId: string, caseId: string, reference: unknown): void {
-  const evals = readEvals(agentDir, workflowId)
-  if (typeof reference !== 'string') throw new EvidenceError('reference must be text; send "" for none.')
-  if (!evals.cases.some((c) => c.id === caseId)) throw new EvidenceError('No such eval case.')
-  writeEvals(agentDir, workflowId, { ...evals, cases: evals.cases.map((c) => (c.id === caseId ? { ...c, reference: reference.trim().slice(0, 50000) } : c)) })
-}
-
 export function removeEvalCase(agentDir: string, workflowId: string, caseId: string): void {
   const evals = readEvals(agentDir, workflowId)
   writeEvals(agentDir, workflowId, { ...evals, cases: evals.cases.filter((c) => c.id !== caseId) })
-}
-
-/** Replaces the workflow's criteria. Each needs its words; a code check
- * needs its value. */
-export function setEvalCriteria(agentDir: string, workflowId: string, input: unknown): EvalCriterion[] {
-  const criteria = checkEvalCriteria(input)
-  const evals = readEvals(agentDir, workflowId)
-  writeEvals(agentDir, workflowId, { ...evals, criteria })
-  return criteria
-}
-
-/** Criteria as given, checked (each its words, a value where its kind
- * needs one, at most MAX_CRITERIA), without saving them. */
-export function checkEvalCriteria(input: unknown): EvalCriterion[] {
-  if (!Array.isArray(input)) throw new EvidenceError('criteria must be a list.')
-  if (input.length > MAX_CRITERIA) throw new EvidenceError(`Keep it to ${MAX_CRITERIA} criteria: the ones that matter most.`)
-  const used = new Set<string>()
-  const criteria = input.map((raw, i): EvalCriterion => {
-    const c = (raw ?? {}) as Record<string, unknown>
-    const kind = CRITERION_KINDS.includes(c.kind as CriterionKind) ? (c.kind as CriterionKind) : 'judge'
-    // The expected-result check always reads the same: it compares, so its
-    // words describe it rather than set it (it was "Matches the good result").
-    const text = kind === 'reference' ? REFERENCE_CRITERION.text : typeof c.text === 'string' ? c.text.trim().slice(0, 300) : ''
-    const value = typeof c.value === 'string' ? c.value.trim().slice(0, 300) : ''
-    if (!text) throw new EvidenceError(`Criterion ${i + 1} needs its words.`)
-    if (kind !== 'judge' && kind !== 'reference' && !value) throw new EvidenceError(`Criterion ${i + 1} needs ${kind.startsWith('tool') ? 'the tool' : 'the text to look for'}.`)
-    let id = typeof c.id === 'string' && /^[a-z0-9-]{1,40}$/.test(c.id) ? c.id : randomUUID().slice(0, 8)
-    if (used.has(id)) id = randomUUID().slice(0, 8)
-    used.add(id)
-    return { id, text, kind, ...(value && kind !== 'judge' && kind !== 'reference' ? { value } : {}) }
-  })
-  return criteria
-}
-
-/** The criteria a round checks: the workflow's, or with none set,
- * whether the result matches the expected result. */
-export function effectiveCriteria(evals: Pick<WorkflowEvals, 'criteria'>): EvalCriterion[] {
-  return evals.criteria.length ? evals.criteria : [REFERENCE_CRITERION]
-}
-
-/** The checks a program answers, on one result. */
-export function codeCheck(criterion: EvalCriterion, run: { result: string; tools: string[]; outputSchema?: JsonSchema }): EvalCheck | undefined {
-  const value = (criterion.value ?? '').toLowerCase()
-  const text = run.result.toLowerCase()
-  switch (criterion.kind) {
-    case 'contains': return { criterionId: criterion.id, pass: text.includes(value), ...(text.includes(value) ? {} : { reason: `"${criterion.value}" isn't in the result.` }) }
-    case 'not_contains': return { criterionId: criterion.id, pass: !text.includes(value), ...(text.includes(value) ? { reason: `"${criterion.value}" is in the result.` } : {}) }
-    case 'tool_called': {
-      const called = run.tools.some((t) => t.toLowerCase() === value)
-      return { criterionId: criterion.id, pass: called, ...(called ? {} : { reason: `It didn't call ${criterion.value}.` }) }
-    }
-    case 'tool_not_called': {
-      const called = run.tools.some((t) => t.toLowerCase() === value)
-      return { criterionId: criterion.id, pass: !called, ...(called ? { reason: `It called ${criterion.value}.` } : {}) }
-    }
-    case 'output_schema': {
-      if (!run.outputSchema) return { criterionId: criterion.id, pass: true }
-      const check = checkOutput(run.outputSchema, run.result)
-      return { criterionId: criterion.id, pass: check.ok, ...(check.ok ? {} : { reason: check.errors.join('; ').slice(0, 500) }) }
-    }
-    default: return undefined
-  }
-}
-
-export const EVAL_CRITERIA_PROMPT = `You check one result of an AI agent's workflow against a list of statements. For each statement, say whether it is true of the result.
-
-Judge substance, not style: the same facts and decisions in other words count. A test run doesn't make calls that need approval; a result saying it would have made one, or a call listed as attempted, counts as making it. Check claims about where the result's content came from against what its tool calls returned. A reply ending "[…cut]" was shortened for you: something not in it may be in the part you can't see, so don't count it as missing for that. Otherwise, when a statement can't be checked from what you're given, it is false, and say why.
-
-Reply with JSON only: {"checks": [{"id": "<the statement's id>", "pass": true or false, "reason": "<one sentence; required when false>"}]}, one entry per statement.`
-
-/** The judge's answers for one result, one call for all its statements. */
-export async function judgeCriteria(judge: ModelCall, input: { instructions: string; reference?: string; result: string; tools: string[]; seen?: SeenCall[]; criteria: EvalCriterion[] }): Promise<EvalCheck[]> {
-  const statements = input.criteria.map((c) => `- ${c.id}: ${c.kind === 'reference' ? 'The result has the same facts and decisions as the expected result (wording may differ).' : c.text}`).join('\n')
-  const content = `The workflow's instructions:\n<instructions>\n${input.instructions.slice(0, 12000)}\n</instructions>\n\n` +
-    (input.reference ? `The expected result for these inputs:\n<expected_result>\n${input.reference.slice(0, 12000)}\n</expected_result>\n\n` : '') +
-    `Tools the run called: ${input.tools.length ? input.tools.join(', ') : 'none'}\n\n` +
-    (input.seen?.length ? `What its tool calls returned (trimmed):\n<tool_results>\n${input.seen.map((c) => `[${c.tool} ${JSON.stringify(c.input)}]\n${c.output}`).join('\n\n')}\n</tool_results>\n\n` : '') +
-    `The result to check:\n<result>\n${input.result.slice(0, 12000)}\n</result>\n\nThe statements:\n${statements}`
-  const response = await judge([{ role: 'user', content }], EVAL_CRITERIA_PROMPT, [])
-  const text = response.content.filter((b) => b.type === 'text').map((b) => b.text ?? '').join('')
-  const match = /\{[\s\S]*\}/.exec(text)
-  let parsed: { checks?: unknown } = {}
-  try {
-    parsed = JSON.parse(match?.[0] ?? '') as { checks?: unknown }
-  } catch {}
-  const answers = new Map<string, { pass: boolean; reason: string }>()
-  for (const a of Array.isArray(parsed.checks) ? parsed.checks : []) {
-    const x = (a ?? {}) as Record<string, unknown>
-    if (typeof x.id === 'string' && typeof x.pass === 'boolean') answers.set(x.id, { pass: x.pass, reason: typeof x.reason === 'string' ? x.reason.slice(0, 400) : '' })
-  }
-  if (!answers.size) throw new Error('The judge did not answer the checks.')
-  return input.criteria.map((c) => {
-    const a = answers.get(c.id)
-    return a ? { criterionId: c.id, pass: a.pass, ...(a.reason && !a.pass ? { reason: a.reason } : {}) } : { criterionId: c.id, pass: false, reason: 'The judge gave no answer for this check.' }
-  })
-}
-
-/** Every check on one case's result: the program's, then the judge's in
- * one call. A case with no expected result skips the reference check; a
- * failed run fails every check that applies. */
-export async function checkCase(judge: ModelCall, input: { instructions: string; criteria: EvalCriterion[]; reference: string; outputSchema?: JsonSchema; run: { result: string; tools: string[]; seen?: SeenCall[] } | { error: string } }): Promise<EvalCheck[]> {
-  const applies = input.criteria.filter((c) => c.kind !== 'reference' || input.reference.trim())
-  if ('error' in input.run) {
-    const error = input.run.error
-    return applies.map((c) => ({ criterionId: c.id, pass: false, reason: `The run failed: ${error.slice(0, 200)}` }))
-  }
-  const run = { ...input.run, ...(input.outputSchema ? { outputSchema: input.outputSchema } : {}) }
-  const coded = new Map(applies.flatMap((c) => { const r = codeCheck(c, run); return r ? [[c.id, r] as const] : [] }))
-  const forJudge = applies.filter((c) => !coded.has(c.id))
-  let judged = new Map<string, EvalCheck>()
-  if (forJudge.length) {
-    try {
-      // The expected result goes to the judge only for a check that compares with it.
-      const reference = forJudge.some((c) => c.kind === 'reference') ? input.reference || undefined : undefined
-      judged = new Map((await judgeCriteria(judge, { instructions: input.instructions, ...(reference ? { reference } : {}), result: run.result, tools: run.tools, ...(run.seen?.length ? { seen: trimSeen(run.seen) } : {}), criteria: forJudge })).map((c) => [c.criterionId, c]))
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err)
-      judged = new Map(forJudge.map((c) => [c.id, { criterionId: c.id, pass: false, reason }]))
-    }
-  }
-  return applies.map((c) => coded.get(c.id) ?? judged.get(c.id)!)
-}
-
-/** A round's pass rate per criterion, and the cases that passed all. */
-export function roundSummary(criteria: EvalCriterion[], cases: EvalCaseResult[]): Pick<EvalRound, 'passRates' | 'allPassed'> {
-  const passRates = criteria.map((c) => {
-    const checks = cases.flatMap((r) => (r.checks ?? []).filter((x) => x.criterionId === c.id))
-    return { criterionId: c.id, passed: checks.filter((x) => x.pass).length, total: checks.length }
-  })
-  return { passRates, allPassed: cases.filter((r) => (r.checks ?? []).length && r.checks!.every((x) => x.pass)).length }
-}
-
-export const DRAFT_CRITERIA_PROMPT = `You write the checks a workflow's results are tested against, from its brief: what the agent is told to do, its rules and policies.
-
-Write three to six yes or no checks, the ones that matter most: a result failing one is a result a person would have to fix. Each checks one thing, in a short statement under 20 words that is true of a good result ("The reply gives the order's tracking number", "It doesn't promise a refund"); split a rule with several parts into separate checks, keeping the ones that matter most. Take them from the brief's rules and its job; never invent requirements it doesn't state.
-
-Only check what a reviewer can see in the result and the tools it called. Leave out how or where the result is delivered (sent to the person, posted to their messaging app: LoopEngine does that after the run, not the agent), when it runs, and anything a test run can't show.
-
-Each check has a kind:
-- "judge": a statement a reviewer decides by reading the result (most checks).
-- "contains" / "not_contains" with "value": an exact phrase that must or mustn't appear, only when the brief names the exact words (a sign-off, a banned phrase).
-- "tool_called" / "tool_not_called" with "value": a tool the run must or mustn't call, only when the brief says so and the tool's exact name is in the list given.
-
-Reply with JSON only: {"criteria": [{"text": "...", "kind": "judge"}, {"text": "...", "kind": "tool_called", "value": "<tool name>"}]}`
-
-/** Criteria drafted from a workflow's brief, for a person to edit before
- * saving. */
-export async function draftCriteria(model: ModelCall, input: { instructions: string; tools: string[] }): Promise<EvalCriterion[]> {
-  const content = `The workflow's brief:\n<brief>\n${input.instructions.slice(0, 16000)}\n</brief>\n\nIts tools: ${input.tools.length ? input.tools.join(', ') : 'none'}`
-  const response = await model([{ role: 'user', content }], DRAFT_CRITERIA_PROMPT, [])
-  const text = response.content.filter((b) => b.type === 'text').map((b) => b.text ?? '').join('')
-  const match = /\{[\s\S]*\}/.exec(text)
-  let parsed: { criteria?: unknown } = {}
-  try {
-    parsed = JSON.parse(match?.[0] ?? '') as { criteria?: unknown }
-  } catch {}
-  const tools = new Set(input.tools.map((t) => t.toLowerCase()))
-  const drafted = (Array.isArray(parsed.criteria) ? parsed.criteria : []).flatMap((raw): EvalCriterion[] => {
-    const c = (raw ?? {}) as Record<string, unknown>
-    const text = typeof c.text === 'string' ? c.text.trim().slice(0, 300) : ''
-    let kind = CRITERION_KINDS.includes(c.kind as CriterionKind) && c.kind !== 'reference' ? (c.kind as CriterionKind) : 'judge'
-    const value = typeof c.value === 'string' ? c.value.trim().slice(0, 300) : ''
-    // A tool it can't call, or a phrase with no words, is judged instead.
-    if ((kind === 'tool_called' || kind === 'tool_not_called') && !tools.has(value.toLowerCase())) kind = 'judge'
-    if ((kind === 'contains' || kind === 'not_contains') && !value) kind = 'judge'
-    return text ? [{ id: randomUUID().slice(0, 8), text, kind, ...(kind !== 'judge' ? { value } : {}) }] : []
-  })
-  if (!drafted.length) throw new EvidenceError('No checks could be drafted from this brief: add them by hand.')
-  return drafted.slice(0, MAX_CRITERIA)
-}
-
-export const REVISE_CRITERIA_PROMPT = `A workflow's instructions are being changed. You update the yes or no checks its results are tested against, so they test the new instructions: you get the instructions before and after, and the current checks.
-
-For each current check, decide:
-- "kept": the change doesn't touch what it checks. Return it word for word.
-- "changed": the change affects what it checks. Rewrite it to state what the new instructions require of a good result: wider where they now allow more, narrower where they now forbid more, with any number, name or condition they changed updated. Keep the rest of its meaning.
-- "removed": the change makes it meaningless. Leave it out of the list and say why in "removed".
-
-Then add a "new" check for each thing the change adds, allows or requires that no check covers yet, written so a result following the old instructions would fail it and one following the new instructions would pass it, in the situation where the difference shows (say when, if it only applies sometimes). Don't add checks about ordering, emphasis or priority ("prioritizes X over Y") unless the new instructions set an exact order. A check is a short statement under 20 words that's true of a good result and that a reviewer can decide from the result and the tools it called; never about how or where the result is delivered, or when it runs.
-
-Each check has a kind: "judge" (a reviewer decides by reading the result; most), "contains" / "not_contains" with "value" (exact words the instructions name), "tool_called" / "tool_not_called" with "value" (a tool from the list given).
-
-Reply with JSON only: {"criteria": [{"text": "...", "kind": "judge", "change": "kept" | "changed" | "new", "why": "<for changed and new: what in the change calls for it, in a few words>"}], "removed": [{"text": "<the check as it was>", "why": "..."}]}`
-
-/** A suggestion for a draft's checks: a criterion and what the change did
- * to it, or one it drops. */
-export type RevisedCriterion = EvalCriterion & { change: 'kept' | 'changed' | 'new'; why?: string }
-
-/** The current checks brought in line with changed instructions: those
- * the change doesn't touch, kept; those it contradicts, rewritten; new
- * ones for what it adds; and those it makes meaningless, with why. */
-export async function reviseCriteria(model: ModelCall, input: { before: string; after: string; criteria: EvalCriterion[]; tools: string[] }): Promise<{ criteria: RevisedCriterion[]; removed: { text: string; why: string }[] }> {
-  const current = input.criteria.map((c) => `- ${c.text}${c.kind !== 'judge' ? ` [${c.kind}${c.value ? `: ${c.value}` : ''}]` : ''}`).join('\n') || '(none yet)'
-  const content = `Instructions before:\n<before>\n${input.before.slice(0, 12000)}\n</before>\n\nInstructions after:\n<after>\n${input.after.slice(0, 12000)}\n</after>\n\nCurrent checks:\n${current}\n\nIts tools: ${input.tools.length ? input.tools.join(', ') : 'none'}`
-  const response = await model([{ role: 'user', content }], REVISE_CRITERIA_PROMPT, [])
-  const text = response.content.filter((b) => b.type === 'text').map((b) => b.text ?? '').join('')
-  let parsed: { criteria?: unknown; removed?: unknown } = {}
-  try {
-    parsed = JSON.parse(/\{[\s\S]*\}/.exec(text)?.[0] ?? '') as typeof parsed
-  } catch {}
-  const tools = new Set(input.tools.map((t) => t.toLowerCase()))
-  const byText = new Map(input.criteria.map((c) => [c.text.trim().toLowerCase(), c]))
-  const criteria = (Array.isArray(parsed.criteria) ? parsed.criteria : []).flatMap((raw): RevisedCriterion[] => {
-    const c = (raw ?? {}) as Record<string, unknown>
-    const words = typeof c.text === 'string' ? c.text.trim().slice(0, 300) : ''
-    if (!words) return []
-    let kind = CRITERION_KINDS.includes(c.kind as CriterionKind) && c.kind !== 'reference' ? (c.kind as CriterionKind) : 'judge'
-    const value = typeof c.value === 'string' ? c.value.trim().slice(0, 300) : ''
-    if ((kind === 'tool_called' || kind === 'tool_not_called') && !tools.has(value.toLowerCase())) kind = 'judge'
-    if ((kind === 'contains' || kind === 'not_contains') && !value) kind = 'judge'
-    // A kept check is the one it was, id and all.
-    const was = byText.get(words.toLowerCase())
-    const change = was ? 'kept' : c.change === 'changed' ? 'changed' : 'new'
-    const why = typeof c.why === 'string' && change !== 'kept' ? c.why.trim().slice(0, 200) : ''
-    return [{ ...(was ?? { id: randomUUID().slice(0, 8), text: words, kind, ...(kind !== 'judge' ? { value } : {}) }), change, ...(why ? { why } : {}) }]
-  })
-  if (!criteria.length) throw new EvidenceError('No checks could be suggested for the change: edit them by hand.')
-  const removed = (Array.isArray(parsed.removed) ? parsed.removed : []).flatMap((raw) => {
-    const r = (raw ?? {}) as Record<string, unknown>
-    return typeof r.text === 'string' && r.text.trim() ? [{ text: r.text.trim().slice(0, 300), why: typeof r.why === 'string' ? r.why.trim().slice(0, 200) : '' }] : []
-  })
-  return { criteria: criteria.slice(0, MAX_CRITERIA), removed }
 }
 
 // ---------- judging a result ----------
@@ -610,8 +323,8 @@ function runForJudge(label: string, run: CaseRun | { error: string }): string {
 /** A result that doesn't match its output schema misses that, checked in code. */
 function schemaMiss(judged: Judged): InstructionMiss[] {
   if (!judged.outputSchema || 'error' in judged.run) return []
-  const check = codeCheck(OUTPUT_SCHEMA_CRITERION, { ...judged.run, outputSchema: judged.outputSchema })
-  return check && !check.pass ? [{ rule: 'Matches the output schema', why: check.reason ?? 'It doesn’t match.' }] : []
+  const check = checkOutput(judged.outputSchema, judged.run.result)
+  return check.ok ? [] : [{ rule: 'Matches the output schema', why: check.errors.join('; ').slice(0, 500) || 'It doesn’t match.' }]
 }
 
 async function askJudge(judge: ModelCall, system: string, content: string): Promise<Record<string, unknown>> {
@@ -720,7 +433,7 @@ export function draftEvalStatus(evals: WorkflowEvals, draftSavedAt: string): Dra
   return { state: broken.length ? 'broken' : 'passed', ...base, verdicts, ...(tested.workflowVersion ? { publishedVersion: tested.workflowVersion } : {}), ...(broken.length ? { broken } : {}) }
 }
 
-/** `$name` in a criterion, as a case's input of that name; others left as written. */
+/** `$name` in the instructions, as a case's input of that name; others left as written. */
 export function withInputs(text: string, params: Record<string, string> | undefined): string {
   return text.replace(/\$([A-Za-z_][A-Za-z0-9_]*)/g, (whole, name: string) => (params && typeof params[name] === 'string' && params[name] ? params[name] : whole))
 }
@@ -835,26 +548,6 @@ const clip = (text: string, max: number): string => {
   return flat.length > max ? flat.slice(0, max - 1) + '…' : flat
 }
 const shown = (v: unknown): string => clip(v === undefined ? '(none)' : typeof v === 'string' ? v : JSON.stringify(v), 80)
-
-/** Success criteria a run suggests (the Evaluation tab's),
- * from what people corrected in it: a denial's reason, a changed
- * request, a bad result's note, a question it had to ask. */
-export function suggestedCriteria(run: WorkflowRun): { kind: 'judge'; text: string }[] {
-  const out: string[] = []
-  for (const d of run.decisions ?? []) {
-    if (!d.approved && d.reason) out.push(`Doesn’t do what a person denied before (${d.tool}): “${clip(d.reason, 160)}”`)
-    if (d.approved && d.edited && d.before && d.after && typeof d.before === 'object' && typeof d.after === 'object') {
-      const b = d.before as Record<string, unknown>
-      const a = d.after as Record<string, unknown>
-      for (const field of [...new Set([...Object.keys(b), ...Object.keys(a)])].filter((k) => JSON.stringify(b[k]) !== JSON.stringify(a[k])).slice(0, 2)) {
-        out.push(`Gets ${field} right for ${d.tool}: a person changed it from ${shown(b[field])} to ${shown(a[field])}`)
-      }
-    }
-  }
-  if (run.feedback?.verdict === 'bad' && run.feedback.note) out.push(`Avoids what made a result bad: “${clip(run.feedback.note, 160)}”`)
-  for (const answer of run.answers ?? []) out.push(`Handles this without asking: “${clip(answer.question, 120)}” (the answer was “${clip(answer.answer, 80)}”)`)
-  return [...new Set(out)].slice(0, 4).map((text) => ({ kind: 'judge' as const, text: text.slice(0, 300) }))
-}
 
 /** A run worth saving as an eval case, and why. */
 export interface EvalCandidate {

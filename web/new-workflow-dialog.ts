@@ -5,8 +5,8 @@
 // linked to it. The agent and the
 // workflow in words; Build plans it (POST /workflows/plan), stops only for
 // what's missing (an app or key, each with where to add it, then Check
-// again) or a workflow that isn't the agent's kind of work, writes its
-// success criteria, creates it (POST /workflows/create) and shows what's
+// again) or a workflow that isn't the agent's kind of work, creates it
+// (POST /workflows/create) and shows what's
 // left to set up. When it's made, it fires le-workflow-built on document
 // (detail: what /workflows/create answered) for the page to show it. Like
 // the console pages, its script avoids backslashes and template
@@ -66,7 +66,7 @@ export const newWorkflowDialogHtml: string = `<dialog class="wo-dialog" id="woDi
         <div class="wo-field"><label for="woText">Your workflow</label><textarea id="woText" placeholder="Every Monday, find blog ideas on the web, ask me on Slack to pick one, draft it, and let me review it before it goes up."></textarea><p class="hint">What starts it, the steps in order, and where you want to choose or approve.</p></div>
       </div>
       <div class="wo-dlg-col">
-        <div class="wo-field"><span class="wo-field-k">What happens next</span><p class="hint">LoopEngine builds it on the agent: each step matched to a tool, where it asks you, its permissions and its success criteria. It stops to tell you if something it needs is missing, and when it's done, what's left to set up. This can take a few minutes.</p></div>
+        <div class="wo-field"><span class="wo-field-k">What happens next</span><p class="hint">LoopEngine builds it on the agent: each step matched to a tool, where it asks you, and its permissions. It stops to tell you if something it needs is missing, and when it's done, what's left to set up. This can take a few minutes.</p></div>
         <div class="wo-field"><span class="wo-field-k">Rather start from something ready-made?</span><p class="hint"><a href="/workflows?view=examples">Choose a workflow example</a>, or <a href="/interview">find your first agent</a>.</p></div>
       </div>
     </div>
@@ -118,7 +118,7 @@ export const newWorkflowDialogScript: string = `<script>
   document.getElementById('woCancel').addEventListener('click', function () { dlg.close(); });
   dlg.addEventListener('click', function (ev) { if (ev.target === dlg) dlg.close(); });
   // Build, here: plan it, stop only for what's missing (or if it isn't
-  // this agent's kind of work), draft its success criteria, create it,
+  // this agent's kind of work), create it,
   // and show what's left to set up. The same steps as the build page,
   // without its review screen.
   var statusBox = document.getElementById('woStatus');
@@ -204,10 +204,7 @@ export const newWorkflowDialogScript: string = `<script>
           .then(function () { done(r.body, job.goal); }, function () { done(r.body, job.goal); });
       }).catch(function (err) { backToForm(err.message); });
     };
-    // Its success criteria, written as the build page would, unless it has some.
-    if ((p.successCriteria || []).length) return go();
-    progress('Writing its success criteria' + ELLIPSIS);
-    api('/workflows/criteria', { plan: p, agent: agent }).then(function (r) { if (r.ok) p.successCriteria = r.body.criteria || []; go(); }, go);
+    go();
   }
   // Done: what was made, and what's left to set up.
   function done(c, goal) {

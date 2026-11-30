@@ -4,7 +4,7 @@
 // (core/audit-store.ts) with the person's note, and removes the draft.
 //
 // Drafted: the instructions, inputs, result format, output schema and
-// model (the editor); the success criteria; where messages go; and
+// model (the editor); where messages go; and
 // adding, changing or removing a schedule or a webhook. Not drafted, as
 // they don't change what a run does: the name and description, saved
 // straight away; and operations: pausing or resuming a schedule, turning a
@@ -39,8 +39,6 @@ export interface WorkflowDraft {
   /** The editor's edit, checked (web/workflow-admin.ts's workflowEdit),
    * less the name and description, which are saved straight away. */
   fields?: WorkflowFields
-  /** The success criteria, all of them, checked. */
-  criteria?: { id?: string; text: string; kind: string; value?: string }[]
   /** Where messages go: its delivery, or null for the messaging app's
    * defaults. */
   messages?: { delivery: WorkflowDelivery | null }
@@ -62,7 +60,9 @@ export function readDraft(projectDir: string, agent: string, workflowId: string)
   const path = draftPath(projectDir, agent, workflowId)
   if (!existsSync(path)) return undefined
   try {
-    return JSON.parse(readFileSync(path, 'utf8')) as WorkflowDraft
+    // An older draft's success criteria are left behind: they're gone.
+    const { criteria: _gone, ...draft } = JSON.parse(readFileSync(path, 'utf8')) as WorkflowDraft & { criteria?: unknown }
+    return isEmptyDraft(draft) ? undefined : draft
   } catch {
     return undefined
   }
@@ -70,7 +70,7 @@ export function readDraft(projectDir: string, agent: string, workflowId: string)
 
 /** A draft with nothing in it. */
 export function isEmptyDraft(d: WorkflowDraft): boolean {
-  return !d.fields && !d.criteria && !d.messages &&
+  return !d.fields && !d.messages &&
     !d.schedules?.add.length && !d.schedules?.remove.length &&
     !d.webhooks?.added.length && !Object.keys(d.webhooks?.update ?? {}).length && !d.webhooks?.remove.length
 }
@@ -143,14 +143,11 @@ export function messagesText(d: WorkflowDelivery | null | undefined): string {
 /** Everything a draft can change, as fields to compare. */
 export interface DraftState {
   workflow: Workflow
-  criteria: { text: string; kind: string; value?: string }[]
   delivery: WorkflowDelivery | null | undefined
   /** Each schedule and webhook that starts it, in a line. */
   triggers: string[]
 }
 
-// Not its success criteria: evaluation judges results against the
-// instructions, so criteria aren't something publishing changes.
 function comparable(s: DraftState): Record<string, string> {
   const w = s.workflow
   return {

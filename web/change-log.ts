@@ -23,7 +23,7 @@ const NOT_CHANGES = [
   /^\/agents\/[^/]+\/messages(\/stream)?$/,
   /^\/agents\/[^/]+\/workflows\/[^/]+\/draft(\/.*)?$/,
   /^\/agents\/[^/]+\/workflows\/[^/]+\/versions\/\d+\/restore$/,
-  /\/(feedback|run|preview|test|evals\/run|criteria\/draft|telegram-webhook|slack-channels|search|install-deps|refresh)$/,
+  /\/(feedback|run|preview|test|evals\/run|telegram-webhook|slack-channels|search|install-deps|refresh)$/,
 ]
 
 const LABELS: [RegExp, string | ((method: string, m: RegExpMatchArray) => string)][] = [
@@ -34,6 +34,7 @@ const LABELS: [RegExp, string | ((method: string, m: RegExpMatchArray) => string
   [/^\/agents\/[^/]+\/workflows\/[^/]+\/publish$/, 'Published the workflow'],
   [/^\/agents\/[^/]+\/workflows\/[^/]+\/messages$/, 'Changed where messages go'],
   [/^\/agents\/[^/]+\/workflows\/[^/]+\/triggers/, 'Changed webhook triggers'],
+  // Older log entries: success criteria are gone.
   [/^\/agents\/[^/]+\/workflows\/[^/]+\/evals\/criteria/, 'Changed the success criteria'],
   [/^\/agents\/[^/]+\/workflows\/[^/]+\/evals/, 'Changed eval cases'],
   [/^\/agents\/[^/]+\/schedules/, 'Changed schedules'],
@@ -140,7 +141,7 @@ function lineChanges(before: string, after: string): { added: string[]; removed:
  * field. A text of several lines, or a long one, is told as lines added
  * and removed; anything else as its value before and after. */
 // Always told as lines, however short: what an agent reads.
-const TEXT_FIELDS = new Set(['instructions', 'shared policies', 'success criteria'])
+const TEXT_FIELDS = new Set(['instructions', 'shared policies'])
 
 export function describeChanges(before: Record<string, unknown>, after: Record<string, unknown>): FieldChange[] {
   const out: FieldChange[] = []

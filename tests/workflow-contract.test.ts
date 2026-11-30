@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readWorkflow, readWorkspacePolicies, setWorkflowFields, workflowRunMessage, writeWorkspacePolicies } from '#core/workflows.js'
-import { addEvalCase, checkCase, compareCase, trimSeen, draftEvalStatus, reviseCriteria, setRequirePass, withInputs, codeCheck, draftCriteria, readEvals, removeEvalCase, runFeedbackFrom, setEvalCriteria, startEvalRound, updateEvalCase, workflowScores } from '#web/workflow-evidence.js'
+import { addEvalCase, compareCase, trimSeen, draftEvalStatus, readEvals, runFeedbackFrom, startEvalRound, workflowScores } from '#web/workflow-evidence.js'
 import type { WorkflowRun } from '#core/workflow-runs.js'
 import type { ModelCall } from '#core/run-agent.js'
 
@@ -159,75 +159,5 @@ describe('a workflow evidence', () => {
     expect(long.output.endsWith('[…cut]')).toBe(true)
     expect(long.output.length).toBe(30000 + '\n[…cut]'.length)
     expect(none.output).toBe('y')
-  })
-
-  it('updates criteria for changed instructions: kept ones keep their ids, changed and new ones say why, removed ones are listed', async () => {
-    const criteria = [
-      { id: 'src', text: 'The digest uses stories from the front page.', kind: 'judge' as const },
-      { id: 'topic', text: 'Every story is about AI agents.', kind: 'judge' as const },
-      { id: 'old', text: 'It skips general AI stories.', kind: 'judge' as const },
-    ]
-    let asked = ''
-    const model: ModelCall = async (messages) => {
-      asked = String(messages[0]!.content)
-      return judgeSays(JSON.stringify({
-        criteria: [
-          { text: 'The digest uses stories from the front page.', kind: 'judge', change: 'kept' },
-          { text: 'Every story is about AI agents or AI in general.', kind: 'judge', change: 'changed', why: 'General AI stories are allowed.' },
-          { text: 'When only general AI stories qualify, the digest includes them.', kind: 'judge', change: 'new', why: 'They qualify now.' },
-        ],
-        removed: [{ text: 'It skips general AI stories.', why: 'The change allows them.' }],
-      }))([], '', [])
-    }
-    const revised = await reviseCriteria(model, { before: 'Only AI agent stories.', after: 'AI agent stories; general AI stories may also be included.', criteria, tools: [] })
-    expect(asked).toContain('<before>')
-    expect(asked).toContain('Every story is about AI agents.')
-    expect(revised.criteria.map((c) => [c.id === 'src', c.change])).toEqual([[true, 'kept'], [false, 'changed'], [false, 'new']])
-    expect(revised.criteria[1]!.why).toBe('General AI stories are allowed.')
-    expect(revised.removed).toEqual([{ text: 'It skips general AI stories.', why: 'The change allows them.' }])
-  })
-
-  it('shows the judge what the tool calls returned, and an expected result only for a check that compares with it', async () => {
-    let asked = ''
-    const judge: ModelCall = async (messages) => { asked = String(messages[0]!.content); return judgeSays('{"checks": [{"id": "src", "pass": true}]}')([], '', []) }
-    await checkCase(judge, {
-      instructions: 'Make a digest from the front page.',
-      criteria: [{ id: 'src', text: 'Every story is from the scraped front page', kind: 'judge' }],
-      reference: 'An old digest with other stories',
-      run: { result: 'Digest: Story A', tools: ['scrape'], seen: [{ tool: 'scrape', input: { url: 'https://news.example' }, output: '1. Story A' }] },
-    })
-    expect(asked).toContain('<tool_results>')
-    expect(asked).toContain('1. Story A')
-    expect(asked).not.toContain('An old digest')
-  })
-
-  it("keeps no expected result from a run, only one that's given", () => {
-    const dir = agentWithWorkflow()
-    const good = addEvalCase(dir, 'reply', { run: run({ run_id: 'r-good', result: 'Right', feedback: { verdict: 'good' } as never }) })
-    expect(good.reference).toBe('')
-    const given = addEvalCase(dir, 'reply', { params: { order_number: 'EM-9' }, reference: 'Tracking 1Z9' })
-    expect(given.reference).toBe('Tracking 1Z9')
-  })
-
-  it('validates criteria and lets a case drop its good result', () => {
-    const dir = agentWithWorkflow()
-    expect(() => setEvalCriteria(dir, 'reply', [{ text: '', kind: 'judge' }])).toThrow(/words/)
-    expect(() => setEvalCriteria(dir, 'reply', [{ text: 'Signed', kind: 'contains' }])).toThrow(/text to look for/)
-    expect(() => setEvalCriteria(dir, 'reply', Array.from({ length: 9 }, (_, i) => ({ text: `c${i}`, kind: 'judge' })))).toThrow(/8 criteria/)
-    expect(() => addEvalCase(dir, 'reply', {})).toThrow(/inputs, an expected result/)
-    const c = addEvalCase(dir, 'reply', { params: { order_number: 'EM-9' }, reference: 'x' })
-    updateEvalCase(dir, 'reply', c.id, '')
-    expect(readEvals(dir, 'reply').cases[0]!.reference).toBe('')
-    expect(codeCheck({ id: 'a', text: '', kind: 'not_contains', value: 'REFUND' }, { result: 'no refund here', tools: [] })).toMatchObject({ pass: false })
-  })
-
-  it('treats a judge that answers nothing as failing its checks, and tells why', async () => {
-    const checks = await checkCase(judgeSays('Looks fine.'), { instructions: '', criteria: [{ id: 'a', text: 'x', kind: 'judge' }], reference: '', run: { result: 'b', tools: [] } })
-    expect(checks).toEqual([{ criterionId: 'a', pass: false, reason: 'The judge did not answer the checks.' }])
-  })
-
-  it('drafts criteria from the brief, judging a tool or phrase check it can\'t back', async () => {
-    const drafted = await draftCriteria(judgeSays('{"criteria": [{"text": "Gives tracking", "kind": "judge"}, {"text": "Looks up the order", "kind": "tool_called", "value": "lookup_order"}, {"text": "Refunds", "kind": "tool_called", "value": "made_up_tool"}]}'), { instructions: 'Reply with tracking.', tools: ['lookup_order'] })
-    expect(drafted.map((c) => [c.kind, c.value])).toEqual([['judge', undefined], ['tool_called', 'lookup_order'], ['judge', undefined]])
   })
 })

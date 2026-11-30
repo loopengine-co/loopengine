@@ -1,14 +1,13 @@
 // Feedback on a workflow's runs, and Self-Improve: what people said about
 // its results (from the Inbox, a signed link in a messaging app or an
 // email, a callback, or an app through the API: see FeedbackSource), as a
-// summary for its Feedback tab; and, from that, changes to its prompt and
-// new success criteria a model suggests, for a person to review, add to
+// summary for its Feedback tab; and, from that, changes to its prompt a
+// model suggests, for a person to review, add to
 // the workflow's draft (web/workflow-drafts.ts) and publish as its next
 // version. Nothing here changes a workflow by itself.
-import { randomUUID } from 'node:crypto'
 import type { ModelCall } from '../core/run-agent.js'
 import type { FeedbackSource, WorkflowRun } from '../core/workflow-runs.js'
-import { EvidenceError, type CriterionKind, type EvalCriterion } from './workflow-evidence.js'
+import { EvidenceError } from './workflow-evidence.js'
 
 /** One piece of feedback, as the Feedback tab lists it. */
 export interface FeedbackItem {
@@ -86,7 +85,7 @@ export function feedbackSummary(runs: WorkflowRun[], days: number): FeedbackSumm
   }
 }
 
-export const IMPROVE_PROMPT = `You improve an AI workflow from what people said about its results. You get its prompt (what the agent follows on every run), its result format, its success criteria, its tools, and feedback on recent runs: each run's inputs, the result it gave, whether a person marked it good or bad, their note, and the text they actually used when they changed the result.
+export const IMPROVE_PROMPT = `You improve an AI workflow from what people said about its results. You get its prompt (what the agent follows on every run), its result format, its tools, and feedback on recent runs: each run's inputs, the result it gave, whether a person marked it good or bad, their note, and the text they actually used when they changed the result.
 
 Find what the feedback says should change: mistakes that recur, rules the agent missed, the tone, length or format people keep fixing, facts it needed and didn't have. Then change the prompt as little as it takes to fix them:
 - Keep everything that works, word for word: its structure, its rules, its examples. Edit or add only what the feedback supports; never remove a rule because one run broke it.
@@ -95,15 +94,12 @@ Find what the feedback says should change: mistakes that recur, rules the agent 
 - Ignore feedback that is about one case only, or that contradicts other feedback, unless a pattern is clear.
 - Good feedback tells you what to keep: don't change what people marked good.
 
-Also suggest up to four new success criteria: yes or no checks that a good result passes, for what people kept correcting, each under 20 words ("The reply states the refund amount", "It signs off with the team's name"). Leave out any the current criteria already cover. Each has "kind": "judge" (a reviewer decides, most of them), or "contains" / "not_contains" with "value" for an exact phrase the feedback demands.
-
 Reply with JSON only:
 {"summary": "<one or two sentences: what the feedback shows>",
  "changes": [{"what": "<the change, in a short sentence>", "why": "<the feedback behind it, briefly>"}],
  "instructions": "<the whole prompt, with the changes made>",
- "criteria": [{"text": "...", "kind": "judge"}],
  "open": ["<a question only a person can answer, if any>"]}
-If the feedback doesn't call for any change, keep "instructions" exactly as given, and leave "changes" and "criteria" empty.`
+If the feedback doesn't call for any change, keep "instructions" exactly as given, and leave "changes" empty.`
 
 export interface ImproveSuggestion {
   summary: string
@@ -111,15 +107,12 @@ export interface ImproveSuggestion {
   /** The whole prompt with the changes made (the same as given when
    * nothing should change). */
   instructions: string
-  criteria: EvalCriterion[]
   open: string[]
   /** How many pieces of feedback it read. */
   basedOn: number
 }
 
-const KINDS: CriterionKind[] = ['judge', 'contains', 'not_contains']
-
-/** Changes to a workflow's prompt and new success criteria, suggested from
+/** Changes to a workflow's prompt, suggested from
  * its feedback, for a person to review. Reads the feedback worth learning
  * from (bad, changed or with a note), newest first, and a few marked good
  * for what to keep. */
@@ -127,7 +120,6 @@ export async function suggestImprovements(model: ModelCall, input: {
   title: string
   instructions: string
   output?: string
-  criteria: { text: string; kind: string; value?: string }[]
   tools: string[]
   items: FeedbackItem[]
 }): Promise<ImproveSuggestion> {
@@ -140,7 +132,6 @@ export async function suggestImprovements(model: ModelCall, input: {
     (i.final ? `<used_instead>${i.final}</used_instead>\n` : '') + '</run>'
   const content = `The workflow: ${input.title}\n\n<prompt>\n${input.instructions.slice(0, 20000)}\n</prompt>\n\n` +
     `<result_format>${input.output ?? 'none'}</result_format>\n\n` +
-    `<success_criteria>\n${input.criteria.map((c) => `- [${c.kind}${c.value ? `: ${c.value}` : ''}] ${c.text}`).join('\n') || 'none'}\n</success_criteria>\n\n` +
     `Its tools: ${input.tools.length ? input.tools.join(', ') : 'none'}\n\n` +
     `Feedback to learn from (newest first):\n${learn.map((i, n) => block(i, n + 1)).join('\n')}\n\n` +
     (keep.length ? `Results people marked good (keep what made them good):\n${keep.map((i, n) => block(i, n + 1)).join('\n')}` : '')
@@ -155,15 +146,6 @@ export async function suggestImprovements(model: ModelCall, input: {
   }
   const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
   const instructions = str(parsed.instructions, 30000) || input.instructions
-  const have = new Set(input.criteria.map((c) => c.text.toLowerCase()))
-  const criteria = (Array.isArray(parsed.criteria) ? parsed.criteria : []).flatMap((raw): EvalCriterion[] => {
-    const c = (raw ?? {}) as Record<string, unknown>
-    const t = str(c.text, 300)
-    let kind: CriterionKind = KINDS.includes(c.kind as CriterionKind) ? (c.kind as CriterionKind) : 'judge'
-    const value = str(c.value, 300)
-    if (kind !== 'judge' && !value) kind = 'judge'
-    return t && !have.has(t.toLowerCase()) ? [{ id: randomUUID().slice(0, 8), text: t, kind, ...(kind !== 'judge' ? { value } : {}) }] : []
-  }).slice(0, 4)
   return {
     summary: str(parsed.summary, 600),
     changes: (Array.isArray(parsed.changes) ? parsed.changes : []).flatMap((raw) => {
@@ -172,7 +154,6 @@ export async function suggestImprovements(model: ModelCall, input: {
       return what ? [{ what, why: str(c.why, 400) }] : []
     }).slice(0, 10),
     instructions,
-    criteria,
     open: (Array.isArray(parsed.open) ? parsed.open : []).map((o) => str(o, 300)).filter(Boolean).slice(0, 5),
     basedOn: learn.length + keep.length,
   }

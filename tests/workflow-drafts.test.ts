@@ -33,10 +33,10 @@ describe('a workflow draft', () => {
   })
 
   it('keeps the version it began from as parts are added, and is removed once empty', () => {
-    changeDraft(dir, 'cs', 'refund', { by: 'ana@shop.com', basedOn: 3 }, (d) => ({ ...d, criteria: [{ text: 'Says the amount', kind: 'judge' }] }))
+    changeDraft(dir, 'cs', 'refund', { by: 'ana@shop.com', basedOn: 3 }, (d) => ({ ...d, schedules: { add: [], remove: ['t-1'] } }))
     changeDraft(dir, 'cs', 'refund', { by: 'ben@shop.com', basedOn: 5 }, (d) => ({ ...d, messages: { delivery: { result_to_chat: true } } }))
-    expect(readDraft(dir, 'cs', 'refund')).toMatchObject({ basedOn: 3, savedBy: 'ben@shop.com', criteria: [{ text: 'Says the amount' }], messages: { delivery: { result_to_chat: true } } })
-    changeDraft(dir, 'cs', 'refund', {}, ({ criteria: _c, messages: _m, ...d }) => d)
+    expect(readDraft(dir, 'cs', 'refund')).toMatchObject({ basedOn: 3, savedBy: 'ben@shop.com', schedules: { remove: ['t-1'] }, messages: { delivery: { result_to_chat: true } } })
+    changeDraft(dir, 'cs', 'refund', {}, ({ schedules: _s, messages: _m, ...d }) => d)
     expect(readDraft(dir, 'cs', 'refund')).toBeUndefined()
     expect(isEmptyDraft({ savedAt: '', schedules: { add: [], remove: [] }, webhooks: { added: [], update: {}, remove: [] } })).toBe(true)
     changeDraft(dir, 'cs', 'refund', {}, (d) => ({ ...d, schedules: { add: [], remove: ['t-1'] } }))
@@ -44,7 +44,7 @@ describe('a workflow draft', () => {
     expect(readDraft(dir, 'cs', 'refund')).toBeUndefined()
   })
 
-  it('says what publishing changes: the editor’s fields, criteria, messages and triggers', () => {
+  it('says what publishing changes: the editor’s fields, messages and triggers', () => {
     const workflow = readWorkflow(agentDir(), 'refund')!
     const { title: _t, description: _d, ...fields } = workflowEdit(agentDir(), 'refund', {
       title: 'Refund',
@@ -52,15 +52,13 @@ describe('a workflow draft', () => {
       parameters: { order_id: { description: 'The order', required: true }, amount: { description: 'How much', required: true, type: 'number', minimum: 0 } },
       outputSchema: '{"type":"object","properties":{"refunded":{"type":"boolean"}}}',
     })
-    const published: DraftState = { workflow, criteria: [{ text: 'Says the amount', kind: 'judge' }], delivery: undefined, triggers: ['Schedule "Daily": every 1d, scheduled'] }
+    const published: DraftState = { workflow, delivery: undefined, triggers: ['Schedule "Daily": every 1d, scheduled'] }
     const drafted: DraftState = {
       workflow: withDraft(workflow, fields),
-      criteria: [{ text: 'Says the amount', kind: 'judge' }, { text: 'Never refunds twice', kind: 'tool_not_called', value: 'issue_refund' }],
       delivery: { result_to_chat: true },
       triggers: ['Webhook "Stripe": from stripe, on'],
     }
     const changes = draftChanges(published, drafted)
-    // Success criteria that differ aren't listed: evaluation doesn't use them.
     expect(changes.map((c) => c.field)).toEqual(['instructions', 'inputs', 'output schema', 'messaging', 'triggers'])
     expect(changes.find((c) => c.field === 'instructions')).toEqual({ field: 'instructions', added: ['Ask before refunding over $50.'], removed: [] })
     expect(changes.find((c) => c.field === 'messaging')).toEqual({ field: 'messaging', from: 'the messaging app', to: 'result to chat' })

@@ -586,8 +586,8 @@ export function getVersion(key: { agent: string; workflowId: string; kind: Versi
 
 /** What a workflow version holds, as text people can read and compare
  * line by line: which workflow it is, its name and description, its input
- * schema, model, the tools it uses with each one's permission, its success
- * criteria, its output schema, its instructions and its result format.
+ * schema, model, the tools it uses with each one's permission, its output
+ * schema, its instructions and its result format.
  * What starts it (schedules, webhooks) and where its messages go aren't
  * part of it: they change straight away, recorded in the change log. */
 export interface WorkflowSnapshot {
@@ -602,7 +602,6 @@ export interface WorkflowSnapshot {
   /** The agent's tools its instructions name, each with its permission
    * (allow, ask or deny): the workflow's contract. */
   tools: { name: string; permission: string }[]
-  criteria: { text: string; kind: string; value?: string }[]
   instructions: string
   output?: string
   /** The JSON Schema its result must match (core/output-schema.ts). */
@@ -619,27 +618,27 @@ export function workflowContent(w: WorkflowSnapshot): string {
   const line = (text: string) => text.replace(/\s+/g, ' ').trim()
   const list = (items: string[]) => (items.length ? items.join('\n') : 'None')
   const json = (schema: unknown) => `\`\`\`json\n${JSON.stringify(schema, null, 2)}\n\`\`\``
-  const criteria = w.criteria.map((c) => `- [${c.kind}${c.value !== undefined ? `: ${JSON.stringify(c.value)}` : ''}] ${line(c.text)}`)
   const head = `# ${line(w.title)}` +
     (line(w.description) ? `\n\n${line(w.description)}` : '') +
     `\n\n## Workflow\n\n${w.agent}/${w.workflowId}` +
     `\n\n## Input schema\n\n${json(inputSchemaOf(w.parameters as Parameters<typeof inputSchemaOf>[0]))}` +
     `\n\n## Model\n\n${w.model ? `${w.model.provider}/${w.model.model}` : "The agent's"}` +
     `\n\n## Tools\n\n${list(w.tools.map((t) => `- ${t.name}: ${t.permission}`))}` +
-    `\n\n## Success criteria\n\n${list(criteria)}` +
     `\n\n## Output schema\n\n${w.outputSchema ? json(w.outputSchema) : 'None'}\n`
   return head + INSTRUCTIONS_HEADING + w.instructions + (w.output?.trim() ? RESULT_HEADING + w.output.trim() : '')
 }
 
-/** A version's text without the schedules and webhooks that started the
- * workflow, which versions held until they became settings that change
- * straight away: the same workflow with only that dropped is the same
- * version, not a new one. */
-export function withoutTriggers(content: string): string {
+/** A version's text without what versions no longer hold: the schedules
+ * and webhooks that started the workflow (now settings that change
+ * straight away), and its success criteria (gone): the same workflow with
+ * only that dropped is the same version, not a new one. */
+export function withoutRetired(content: string): string {
   const at = content.indexOf(INSTRUCTIONS_HEADING)
   if (at < 0) return content
-  return content.slice(0, at).replace(/\n\n## Triggers\n\n[\s\S]*?(?=\n\n## )/, '') + content.slice(at)
+  return content.slice(0, at).replace(/\n\n## (?:Triggers|Success criteria)\n\n[\s\S]*?(?=\n\n## )/g, '') + content.slice(at)
 }
+/** The same, by its older name. */
+export const withoutTriggers = withoutRetired
 
 /** A section's ```json block, parsed. */
 function jsonBlock(text: string | undefined): Record<string, unknown> | undefined {
@@ -666,8 +665,8 @@ function parametersFromSchema(schema: Record<string, unknown>): WorkflowSnapshot
 
 /** What a version holds. Older versions hold less: one from when only
  * the brief was numbered has just the instructions and result format;
- * one from before tools and criteria were part of it has no such
- * sections, and none comes back. The schedules and webhooks older
+ * one from before tools were part of it has no such section, and none
+ * comes back. The schedules, webhooks and success criteria older
  * versions held are left out. */
 export function workflowFromContent(content: string): Partial<WorkflowSnapshot> & { instructions: string } {
   const split = (body: string) => {
@@ -684,17 +683,6 @@ export function workflowFromContent(content: string): Partial<WorkflowSnapshot> 
   const outputSchema = jsonBlock(section('Output schema'))
   const model = (section('Model') ?? '').match(/^([a-z0-9-]+)\/(.+)$/)
   const which = (section('Workflow') ?? '').match(/^([^/\s]+)\/(\S+)$/)
-  const criteria = section('Success criteria') === undefined ? undefined : lines('Success criteria').flatMap((l) => {
-    const m = l.match(/^\[([a-z_]+)(?:: (".*"))?\] (.*)$/)
-    if (!m) return []
-    let value: string | undefined
-    try {
-      value = m[2] ? String(JSON.parse(m[2])) : undefined
-    } catch {
-      value = m[2]
-    }
-    return [{ kind: m[1]!, text: m[3]!, ...(value !== undefined ? { value } : {}) }]
-  })
   return {
     ...(which ? { agent: which[1]!, workflowId: which[2]! } : {}),
     title: firstLines[0]!.slice(2).trim(),
@@ -703,7 +691,6 @@ export function workflowFromContent(content: string): Partial<WorkflowSnapshot> 
     ...(inputSchema ? { inputSchema } : {}),
     ...(model ? { model: { provider: model[1]!, model: model[2]! } } : {}),
     ...(section('Tools') !== undefined ? { tools: lines('Tools').flatMap((l) => { const m = l.match(/^(.+): (\S+)$/); return m ? [{ name: m[1]!, permission: m[2]! }] : [] }) } : {}),
-    ...(criteria ? { criteria } : {}),
     ...(outputSchema ? { outputSchema } : {}),
     ...split(content.slice(at + INSTRUCTIONS_HEADING.length)),
   }

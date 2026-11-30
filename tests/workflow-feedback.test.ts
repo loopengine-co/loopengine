@@ -47,26 +47,24 @@ describe('a workflow’s feedback', () => {
     expect(isActionable({ verdict: 'good', note: 'but shorter' })).toBe(true)
   })
 
-  it('suggests changes from the feedback worth learning from, never repeating a criterion it has', async () => {
+  it('suggests changes from the feedback worth learning from', async () => {
     let asked = ''
     const model = async (messages: { content: unknown }[]) => {
       asked = String(messages[0].content)
-      return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Here: {"summary":"Results run long.","changes":[{"what":"Keep replies under 80 words","why":"Marked too long"}],"instructions":"Refund the order.\\nKeep replies under 80 words.","criteria":[{"text":"The reply is under 80 words","kind":"judge"},{"text":"It states the amount","kind":"judge"},{"text":"Says sorry","kind":"contains"}],"open":["What is the refund window?"]}' }] }
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Here: {"summary":"Results run long.","changes":[{"what":"Keep replies under 80 words","why":"Marked too long"}],"instructions":"Refund the order.\\nKeep replies under 80 words.","open":["What is the refund window?"]}' }] }
     }
     const s = feedbackSummary(runs, 30)
-    const sg = await suggestImprovements(model as never, { title: 'Refunds', instructions: 'Refund the order.', criteria: [{ text: 'It states the amount', kind: 'judge' }], tools: [], items: s.items })
+    const sg = await suggestImprovements(model as never, { title: 'Refunds', instructions: 'Refund the order.', tools: [], items: s.items })
     expect(asked).toContain('Too long')
     expect(asked).toContain('order 12')
     expect(sg.instructions).toContain('under 80 words')
     expect(sg.changes).toEqual([{ what: 'Keep replies under 80 words', why: 'Marked too long' }])
-    // The one it has is left out; a phrase check with no phrase is judged.
-    expect(sg.criteria.map((c) => [c.text, c.kind])).toEqual([['The reply is under 80 words', 'judge'], ['Says sorry', 'judge']])
     expect(sg.open).toEqual(['What is the refund window?'])
     expect(sg.basedOn).toBe(3)
   })
 
   it('refuses when there is nothing to learn from', async () => {
     const model = async () => ({ stop_reason: 'end_turn', content: [] })
-    await expect(suggestImprovements(model as never, { title: 'R', instructions: 'x', criteria: [], tools: [], items: feedbackSummary([runs[0]], 30).items })).rejects.toThrow(/no feedback to learn from/)
+    await expect(suggestImprovements(model as never, { title: 'R', instructions: 'x', tools: [], items: feedbackSummary([runs[0]], 30).items })).rejects.toThrow(/no feedback to learn from/)
   })
 })

@@ -1215,7 +1215,7 @@ ${consoleShellScript}
           '<div class="le-seg" role="radiogroup" aria-label="Theme" id="themeSeg">' +
             ['system', 'light', 'dark'].map(function (t) { return '<button type="button" role="radio" data-theme-pick="' + t + '" aria-pressed="' + (leShell.getTheme() === t) + '">' + { system: 'System', light: 'Light', dark: 'Dark' }[t] + '</button>'; }).join('') + '</div>') +
         (d.timeZone ? row('Time zone', 'For times of day in schedules and templates: &ldquo;daily at 09:00&rdquo; runs at 9:00 here, through clock changes.', '<div id="timeZoneBox">' + loading + '</div>') : '') +
-        row('Publishing', 'A change to what a workflow does (its prompt, inputs, model, result or success criteria) becomes a new version when published. Schedules, webhooks and messaging change at once, and show in Audit.', '<div id="publishingBox"></div>')) +
+        row('Publishing', 'A change to what a workflow does (its prompt, inputs, model or result) becomes a new version when published. Schedules, webhooks and messaging change at once, and show in Audit.', '<div id="publishingBox"></div>')) +
       group('Every workflow',
         row('Shared policies', 'Rules every workflow follows, written once: your refund window, delivery promises, tone, who signs messages. A workflow' + String.fromCharCode(8217) + 's own instructions win where they say more.', '<div id="policiesBox">' + loading + '</div>')) +
       group('Your own abilities',
@@ -1373,7 +1373,7 @@ ${consoleShellScript}
   }
 
   // ---- Publishing: whether a change to what a workflow's runs do (its
-  // prompt, inputs, model, result format, success criteria) can be
+  // prompt, inputs, model, result format) can be
   // published in one click from the editor, or must be saved as a draft
   // and published after its review. Schedules, webhooks and where messages
   // go change straight away either way. ----

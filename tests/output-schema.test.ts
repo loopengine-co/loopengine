@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { OutputSchemaError, checkOutput, checkOutputSchema, jsonInReply, outputSchemaInstructions } from '#core/output-schema.js'
 import { FileRunStore, WorkflowRunner, getRun, setRunStore, type ExecuteRun } from '#core/workflow-runs.js'
 import { resultField } from '#web/goals-admin.js'
-import { OUTPUT_SCHEMA_CRITERION, codeCheck } from '#web/workflow-evidence.js'
+import { judgeAgainstInstructions } from '#web/workflow-evidence.js'
 import { workflowContent, workflowFromContent } from '#core/audit-store.js'
 import { readWorkflow, workflowRunMessage } from '#core/workflows.js'
 import { WorkflowError, updateWorkflow } from '#web/workflow-admin.js'
@@ -113,13 +113,15 @@ describe('the output elsewhere', () => {
     expect(resultField(undefined, 'lead')).toBe('')
   })
 
-  it('is checked in every eval round, in code', () => {
-    expect(codeCheck(OUTPUT_SCHEMA_CRITERION, { result: '{"summary":"x","priority":"low"}', tools: [], outputSchema: schema })).toEqual({ criterionId: 'output-schema', pass: true })
-    expect(codeCheck(OUTPUT_SCHEMA_CRITERION, { result: 'words', tools: [], outputSchema: schema })).toMatchObject({ pass: false, reason: 'The reply has no JSON in it.' })
+  it('is checked in every eval round, in code: a result that does not match it misses that', async () => {
+    const judge = async () => ({ content: [{ type: 'text', text: '{"summary": "Fine.", "misses": []}' }], stopReason: 'end_turn' }) as never
+    const judged = (result: string) => judgeAgainstInstructions(judge, { params: {}, instructions: 'Triage it.', outputSchema: schema, run: { result, tools: [] } })
+    expect((await judged('{"summary":"x","priority":"low"}')).misses).toEqual([])
+    expect((await judged('words')).misses).toEqual([{ rule: 'Matches the output schema', why: 'The reply has no JSON in it.' }])
   })
 
   it('is part of the workflow version, and comes back from it', () => {
-    const w = { agent: 'cs', workflowId: 'triage', title: 'Triage', description: '', parameters: {}, tools: [], criteria: [], instructions: 'Triage it.', outputSchema: schema }
+    const w = { agent: 'cs', workflowId: 'triage', title: 'Triage', description: '', parameters: {}, tools: [], instructions: 'Triage it.', outputSchema: schema }
     expect(workflowContent(w)).toContain('## Output schema\n\n```json\n{\n  "type": "object"')
     expect(workflowFromContent(workflowContent(w)).outputSchema).toEqual(schema)
     expect(workflowFromContent(workflowContent({ ...w, outputSchema: undefined })).outputSchema).toBeUndefined()

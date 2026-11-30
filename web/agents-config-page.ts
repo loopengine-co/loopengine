@@ -391,7 +391,6 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ev-ctable td { padding: 9px 12px; vertical-align: top; color: var(--ink); }
   .ev-ctable tr + tr td { border-top: 1px solid var(--line); }
   .ev-ctable th:not(:first-child), .ev-ctable td:not(:first-child) { width: 110px; white-space: nowrap; }
-  .ev-crit-table th:last-child, .ev-crit-table td:last-child { width: 70px; }
   .ev-mark-cell { text-align: left; }
   .ev-mark { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 12px; font-weight: 700; background: var(--surface-2); color: var(--ink-faint); }
   .ev-mark.pass { background: var(--good-soft); color: var(--good); }
@@ -435,13 +434,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ev-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: 4px; border-radius: 999px; background: var(--surface-2); font-size: 12px; color: var(--ink-muted); vertical-align: 2px; }
   .ev-sub { margin: 18px 0 6px; font-size: 13px; font-weight: 600; color: var(--ink); }
   @media (max-width: 860px) { .ev-steps, .ev-steps.has-draft { grid-template-columns: minmax(0, 1fr); } }
-  .wf-evals-bar button, .wf-case-actions button { height: 30px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 600; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
-  .wf-crits { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-  .wf-crit { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
-  .wf-crit-kind { font-size: 12px; color: var(--ink-muted); }
-  .wf-crit .le-pill { margin-left: 4px; vertical-align: 1px; }
-  .wf-crit.is-removed { opacity: .65; }
-  .wf-crit-rate { font-variant-numeric: tabular-nums; }
+  .wf-evals-bar button { height: 30px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 600; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
   .wf-panel { min-width: 0; }
   .wf-section { display: grid; gap: 10px; min-width: 0; }
   .wf-panel > .wf-section + .wf-section { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
@@ -541,8 +534,6 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-fb-changes { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
   .wf-fb-changes li { display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); font-size: 13.5px; }
   .wf-fb-changes li span { font-size: 12.5px; color: var(--ink-muted); }
-  .wf-fb-crits { display: grid; gap: 6px; }
-  .wf-fb-crits label { display: flex; gap: 8px; align-items: baseline; font-size: 13.5px; }
   .wf-fb-open { margin: 0; padding-left: 18px; font-size: 13px; color: var(--warn); }
   .wf-fb-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
   .wf-fb-item { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; font-size: 13.5px; }
@@ -669,8 +660,6 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-trace-save-case { height: 30px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 600; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
   .wf-trace-case { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 13px; }
   .wf-trace-case[hidden] { display: none; }
-  .wf-trace-suggest { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-  .wf-trace-suggest li { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; }
   .wf-xd { padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
   .wf-xd-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
   .wf-xd-head h3 { margin: 0; font-size: 16px; }
@@ -742,21 +731,8 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-version-diff .chg-lines { margin: 0; max-height: 480px; overflow: auto; }
   .chg-same { color: var(--ink-muted); padding: 1px 6px; }
   .chg-gap { color: var(--ink-faint); font-family: var(--font-sans, inherit); font-style: italic; padding: 2px 6px; }
-  .wf-crit-form { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
-  .wf-crit-form[hidden], .wf-crits[hidden], .wf-crit-bar[hidden] { display: none; }
-  .wf-crit-row { display: grid; grid-template-columns: 170px minmax(0, 1fr) 180px auto; gap: 8px; align-items: center; }
-  .wf-crit-row select, .wf-crit-row input { font: inherit; font-size: 13px; height: 32px; padding: 0 8px; min-width: 0; }
-  .wf-crit-row input[data-crit-value][hidden] { visibility: hidden; display: block; }
-  .wf-crit-change { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; margin-top: -2px; font-size: 12px; color: var(--ink-muted); }
-  .wf-crit-removed { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--ink-muted); }
-  .wf-crit-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .wf-crit-bar button, .wf-crit-edit { height: 30px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 600; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
-  .wf-crit-bar button.plain { border-color: var(--line); background: var(--bg); color: var(--ink); }
-  @media (max-width: 720px) { .wf-crit-row { grid-template-columns: minmax(0, 1fr) auto; } .wf-crit-row input[data-crit-text] { grid-column: 1 / -1; } }
   .wf-cases { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
   .wf-case { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 6px; font-size: 13px; }
-  .wf-case textarea { width: 100%; box-sizing: border-box; min-height: 90px; margin-top: 6px; font: inherit; font-size: 13px; }
-  .wf-case-actions { display: flex; gap: 8px; margin: 6px 0; }
   .wf-case summary { cursor: pointer; color: var(--ink-muted); font-size: 12.5px; }
   .wf-link { background: none; border: 0; padding: 0; height: auto; color: var(--accent-ink); font-size: 12.5px; font-weight: 600; cursor: pointer; }
   .wf-link.wf-case-remove { color: var(--bad); }
@@ -1357,9 +1333,9 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   /* Side by side: a hairline grid. */
   .wf-fb-stat strong, .wf-fb-stat b { font-weight: 400; }
   /* One under another: rows sharing their lines. */
-  .wf-crits, .wf-fb-list, .wf-version-cards { gap: 0; border: 1px solid var(--line); }
-  .wf-crit, .wf-fb-item, .wf-version-card { border: 0; border-radius: 0; }
-  .wf-crit + .wf-crit, .wf-fb-item + .wf-fb-item, .wf-version-card + .wf-version-card { border-top: 1px solid var(--line); }
+  .wf-fb-list, .wf-version-cards { gap: 0; border: 1px solid var(--line); }
+  .wf-fb-item, .wf-version-card { border: 0; border-radius: 0; }
+  .wf-fb-item + .wf-fb-item, .wf-version-card + .wf-version-card { border-top: 1px solid var(--line); }
   .wf-fb-item, .wf-version-card { padding: 14px 18px; }
   .wf-version-card { background: var(--bg); }
   .wf-version-card.is-current { box-shadow: inset 3px 0 0 var(--accent); }
@@ -1367,8 +1343,8 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   /* Boxes on their own: square. */
   .wf-cb, .wf-fb-improve, .approvals-nudge, .le-table-wrap, .source, .workflow-steps-text, .wf-run-lines, .wf-cand-list, .tab-panel form.add-source, .tab-panel table { border-radius: 0; }
   /* Plain buttons, as on the other pages. */
-  .wf-evals-bar button, .wf-case-actions button, .wf-crit-bar button, .wf-crit-edit { border-color: var(--line); background: var(--bg); color: var(--ink); }
-  .wf-evals-bar button:hover:not(:disabled), .wf-case-actions button:hover:not(:disabled), .wf-crit-bar button:hover:not(:disabled), .wf-crit-edit:hover:not(:disabled) { background: var(--surface); color: var(--ink); }
+  .wf-evals-bar button { border-color: var(--line); background: var(--bg); color: var(--ink); }
+  .wf-evals-bar button:hover:not(:disabled) { background: var(--surface); color: var(--ink); }
 
   /* The Schedules tab: + Add schedule, and its dialog, like Create
      schedule on the Schedules page. */
@@ -2349,8 +2325,7 @@ ${renderMarkdownScript}
   // starts; the tools it can call (every tool the agent has) and their
   // permissions; its output schema, checked on its result; its model;
   // where approvals go; its limits; where its result goes. Asked: its
-  // prompt and the shared policies, its result format, and its success
-  // criteria (judged in Evaluation only).
+  // prompt and the shared policies, and its result format.
   function workflowContractHtml(w, name, params) {
     var row = function (k, lines) { return '<div class="wf-cb-k">' + k + '</div><div class="wf-cb-v">' + contractLinesHtml(lines) + '</div>'; };
     var hint = function (t) { return '<span class="hint">' + t + '</span>'; };
@@ -2418,18 +2393,16 @@ ${renderMarkdownScript}
     if (w.delivery && w.delivery.callback_url) result.push('posted to ' + escapeHtml(w.delivery.callback_url) + ' when it finishes, fails or waits for a decision ' + hint('(signed)'));
     if ((w.triggers || []).some(function (t) { return t.callback; })) result.push('posted to each webhook' + RSQ + 's update address, for runs it starts');
 
-    var criteria = (w.evals && w.evals.criteria) || [];
     var asked = [
       'its instructions and the shared policies ' + hint('(above; policies in Settings)'),
       w.output ? 'its result format: ' + escapeHtml(w.output) : 'no result format',
-      criteria.length ? criteria.length + ' success ' + (criteria.length === 1 ? 'criterion' : 'criteria') + ' ' + hint('(judged when you evaluate it, not on live runs)') : 'no success criteria',
     ];
 
     return '<section class="wf-section"><div class="wf-sub-row"><h4 class="wf-sub">Held to on every run</h4><span class="hint">enforced by LoopEngine, whatever the agent decides</span></div>' +
         '<div class="wf-cb">' + row('version', version) + row('starts', trigger) + row('inputs', inputs) + row('tools', tools) + row('output', output) + row('model', model) + row('approvals', decisions) + row('limits', limits) + row('result', result) + '</div></section>' +
       '<section class="wf-section"><div class="wf-sub-row"><h4 class="wf-sub">Asked of the agent</h4><span class="hint">what it reads and follows; not checked</span></div>' +
         '<div class="wf-cb">' + row('reads', asked) + '</div>' +
-        '<p class="hint" style="margin:0">Change the prompt, inputs, output schema and model with Edit workflow, where approvals and results go in Messaging, the agent' + RSQ + 's tool permissions in Permissions, and success criteria in Evaluation.</p></section>';
+        '<p class="hint" style="margin:0">Change the prompt, inputs, output schema and model with Edit workflow, where approvals and results go in Messaging, and the agent' + RSQ + 's tool permissions in Permissions.</p></section>';
   }
 
 
@@ -2495,35 +2468,6 @@ ${renderMarkdownScript}
       (w.originalRequest ? '<details class="wf-original"><summary>Original message</summary><div class="workflow-steps-text">' + escapeHtml(w.originalRequest) + '</div></details>' : '');
   }
 
-  // A criterion's kind, in words, for its row and its editor.
-  var CRIT_KINDS = [
-    ['judge', 'Judge decides'],
-    ['contains', 'Result contains'],
-    ['not_contains', 'Result doesn' + String.fromCharCode(8217) + 't contain'],
-    ['tool_called', 'Calls tool'],
-    ['tool_not_called', 'Doesn' + String.fromCharCode(8217) + 't call tool'],
-    ['reference', 'Matches the expected result'],
-  ];
-  function critKindText(c) {
-    if (c.kind === 'reference') return 'Checked against each eval case' + RSQ + 's expected result';
-    var label = (CRIT_KINDS.filter(function (k) { return k[0] === c.kind; })[0] || CRIT_KINDS[0])[1];
-    return c.value ? label + ' ' + String.fromCharCode(8220) + c.value + String.fromCharCode(8221) : label;
-  }
-  function critRowHtml(c) {
-    var needsValue = c.kind !== 'judge' && c.kind !== 'reference';
-    return '<div class="wf-crit-row" data-crit-id="' + escapeHtml(c.id || '') + '">' +
-      '<select data-crit-kind aria-label="How it' + RSQ + 's checked">' + CRIT_KINDS.filter(function (k) { return k[0] !== 'reference' || c.kind === 'reference'; }).map(function (k) { return '<option value="' + k[0] + '"' + (k[0] === c.kind ? ' selected' : '') + '>' + k[1] + '</option>'; }).join('') + '</select>' +
-      '<input data-crit-text value="' + escapeHtml(c.kind === 'reference' ? critLabel(c) : c.text || '') + '" placeholder="e.g. The reply gives the order' + RSQ + 's tracking number" aria-label="The check">' +
-      '<input data-crit-value value="' + escapeHtml(c.value || '') + '" placeholder="' + (c.kind && c.kind.indexOf('tool') === 0 ? 'tool name' : 'exact text') + '" aria-label="What to look for"' + (needsValue ? '' : ' hidden') + '>' +
-      '<button type="button" class="wf-link wf-crit-remove">Remove</button>' +
-      // A suggestion for changed instructions: what the change did to it.
-      (c.change === 'new' || c.change === 'changed' ? '<span class="wf-crit-change"><span class="le-pill ' + (c.change === 'new' ? 'good' : 'warn') + '">' + (c.change === 'new' ? 'New' : 'Changed') + '</span> ' + escapeHtml(c.why || '') + '</span>' : '') +
-      '</div>';
-  }
-  var REFERENCE_CRIT = { id: 'reference', text: 'Matches the expected result: the same facts and decisions', kind: 'reference' };
-  // A criterion's words as shown and matched: the expected-result check by
-  // its kind, whatever it was saved as (it was "Matches the good result").
-  function critLabel(c) { return c.kind === 'reference' ? REFERENCE_CRIT.text : c.text; }
 
   // The Activity tab: its execution history over the last 30 days (runs
   // per day, failures, approvals, time and cost), then its runs, each a
@@ -2931,9 +2875,8 @@ ${renderMarkdownScript}
       (rows.length ? '<dl class="wf-xd-grid">' + rows.join('') + '</dl>' : '') + io;
   }
 
-  // Save as eval case, from a trace: the run becomes a test its workflow
-  // must keep passing; then success criteria suggested from what people
-  // corrected in it, each added to the workflow's draft.
+  // Save as eval case, from a trace: the run becomes one of the cases its
+  // workflow's changes are evaluated on.
   function wireTraceEvalCase(name, card, box, t) {
     var btn = box.querySelector('.wf-trace-save-case');
     if (!btn) return;
@@ -2951,28 +2894,8 @@ ${renderMarkdownScript}
         if (!r.ok) { btn.disabled = false; panel.innerHTML = '<p class="error">' + escapeHtml(r.body.error || 'Could not save it') + '</p>'; return; }
         saved();
         if (w && w.evals) w.evals.cases = (w.evals.cases || []).concat([{ fromRun: t.execution_id }]);
-        var have = (r.body.criteria || []).map(function (k) { return k.text; });
-        var fresh = (r.body.suggestions || []).filter(function (x) { return have.indexOf(x.text) === -1; });
-        panel.innerHTML = '<p style="margin:0"><span class="le-pill good">Saved</span> It' + RSQ + 's one of this workflow' + RSQ + 's eval cases now. <a href="#" class="wf-link wf-trace-evals">See them in Evaluation</a></p>' +
-          (fresh.length ? '<h4 class="wf-sub">Add to its success criteria?</h4><p class="hint" style="margin:0">From what people corrected in this run. Each goes into the draft; publish it to judge every eval case on it.</p>' +
-            '<ul class="wf-trace-suggest">' + fresh.map(function (x, i) { return '<li><span>' + escapeHtml(x.text) + '</span><button type="button" class="wf-link" data-suggest="' + i + '">Add to draft</button></li>'; }).join('') + '</ul>' : '');
+        panel.innerHTML = '<p style="margin:0"><span class="le-pill good">Saved</span> It' + RSQ + 's one of this workflow' + RSQ + 's eval cases now. <a href="#" class="wf-link wf-trace-evals">See them in Evaluation</a></p>';
         panel.querySelector('.wf-trace-evals').addEventListener('click', function (ev) { ev.preventDefault(); closeRunTrace(card); showWorkflowTab(card, 'evaluation'); });
-        panel.addEventListener('click', function (ev) {
-          var b = ev.target.closest('[data-suggest]');
-          if (!b) return;
-          b.disabled = true;
-          var x = fresh[Number(b.getAttribute('data-suggest'))];
-          // The criteria as drafted, else as published, with this one added.
-          fetchJsonRetryOnce(base + '/draft').then(function (d) {
-            var list = d.ok && d.body.draft && d.body.draft.criteria ? d.body.draft.criteria : ((workflowsById[id] && workflowsById[id].evals && workflowsById[id].evals.criteria) || []);
-            list = list.map(function (k) { return { text: k.text, kind: k.kind, value: k.value }; }).concat([{ text: x.text, kind: x.kind }]);
-            return fetchJsonRetryOnce(base + '/draft/criteria', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ criteria: list }) });
-          }).then(function (p) {
-            if (!p.ok) { b.disabled = false; b.textContent = p.body.error || 'Could not add it'; return; }
-            b.textContent = 'Added to the draft';
-            refreshDraft(name, card);
-          });
-        });
       });
     });
   }
@@ -3003,13 +2926,8 @@ ${renderMarkdownScript}
     if (v) v.addEventListener('click', function (ev) { ev.preventDefault(); showWorkflowTab(card, 'versions'); });
   }
 
-  // The Evaluation tab: the eval cases (saved, then suggested from real
-  // runs), and Evaluate (workflowEvaluationHtml).
   // A workflow's draft over its live settings, for the tabs that draft:
-  // its success criteria and where messages go (see workflowDraftBannerHtml).
-  function draftedCriteria(w) {
-    return w.draft && w.draft.criteria ? w.draft.criteria : null;
-  }
+  // where messages go (see workflowDraftBannerHtml).
   function draftedDelivery(w) {
     return w.draft && w.draft.messages ? (w.draft.messages.delivery || {}) : null;
   }
@@ -3081,11 +2999,10 @@ ${renderMarkdownScript}
     var nCases = evals.cases.length;
     var RS = String.fromCharCode(8217), ELL = String.fromCharCode(8230);
     var plural = function (n, one, many) { return n + ' ' + (n === 1 ? one : many || one + 's'); };
-    // Rounds judged against the instructions (older ones checked success
-    // criteria, and aren't shown). A draft's: the one of this draft as it
+    // A draft's round: the one of this draft as it
     // is now, an edit since makes it out of date. The published version's:
     // its latest on its own.
-    var judged = evals.rounds.filter(function (r) { return r.mode; });
+    var judged = evals.rounds;
     var draftTests = w.draft ? judged.filter(function (r) { return r.mode === 'compare'; }) : [];
     var draftRound = w.draft ? draftTests.filter(function (r) { return r.draft && r.draft.savedAt === w.draft.savedAt; })[0] : null;
     var pubRound = judged.filter(function (r) { return r.mode === 'instructions'; })[0];
@@ -4355,16 +4272,14 @@ ${renderMarkdownScript}
   }
 
   // The Versions tab: each version of the workflow (its name, inputs,
-  // model, tools, triggers, success criteria, instructions and result
-  // format) as a card, newest first, with who saved it, when and why.
+  // model, tools, triggers, instructions and result format) as a card, newest first, with who saved it, when and why.
   // View shows it in full, Compare what changed from the version before
   // it, and Restore makes it the workflow's draft, to review and publish
   // as the next version. Filled by loadWorkflowVersions.
   // The Feedback tab: what people said about this workflow's results,
   // from the Inbox, a messaging app's links, an email or another platform
-  // (each piece says where), and Self-Improve: changes to its prompt and
-  // new success criteria suggested from that feedback, to review and add
-  // to its draft. Filled by loadWorkflowFeedback.
+  // (each piece says where), and Self-Improve: changes to its prompt
+  // suggested from that feedback, to review and add to its draft. Filled by loadWorkflowFeedback.
   function workflowFeedbackHtml() {
     return '<div class="wf-fb"><p class="hint" style="margin:0">Loading' + String.fromCharCode(8230) + '</p></div>';
   }
@@ -4401,7 +4316,7 @@ ${renderMarkdownScript}
           '<div class="wf-fb-stats">' + stat('', f.total + '<span class="hint" style="font-size:13px;font-weight:400"> of ' + f.runs + '</span>', 'runs got feedback') + stat('good', f.good, 'Good') + stat('bad', f.bad, 'Needs work') + stat('', f.edited, 'Changed before use') + '</div>' +
           (srcs ? '<div class="wf-fb-sources">From ' + srcs + '</div>' : '') + '</section>' +
         '<section class="wf-fb-improve"><h3>Improve this workflow</h3>' +
-          '<p>Reads the results people marked <b>needs work</b>, changed, or commented on, and suggests changes to the prompt and new success criteria. Nothing changes until you add them to the draft and publish it.</p>' +
+          '<p>Reads the results people marked <b>needs work</b>, changed, or commented on, and suggests changes to the prompt. Nothing changes until you add them to the draft and publish it.</p>' +
           '<div class="wf-fb-improve-bar"><button type="button" class="le-btn-dark wf-fb-go"' + (f.actionable ? '' : ' disabled') + '>Suggest improvements</button>' +
             '<span class="hint">' + (f.actionable ? f.actionable + ' piece' + (f.actionable === 1 ? '' : 's') + ' of feedback to learn from' : 'Nothing to learn from yet: mark a result as needs work, change it, or add a note.') + '</span></div>' +
           '<div class="wf-fb-sugg" hidden></div></section>' +
@@ -4426,7 +4341,7 @@ ${renderMarkdownScript}
   }
 
   // Self-Improve: ask for suggestions, show them (each change and why, the
-  // prompt's diff, new criteria to tick, questions only a person can
+  // prompt's diff, questions only a person can
   // answer), and add what's chosen to the draft.
   function suggestImprovements(name, card, base, box) {
     var go = box.querySelector('.wf-fb-go');
@@ -4441,7 +4356,7 @@ ${renderMarkdownScript}
       if (!r.ok) { panel.innerHTML = '<p class="error">' + escapeHtml(r.body.error || 'Could not suggest improvements') + '</p>'; return; }
       var sg = r.body;
       var changed = sg.instructions !== sg.from.instructions;
-      if (!changed && !sg.criteria.length) {
+      if (!changed) {
         panel.innerHTML = '<p style="margin:0"><span class="le-pill good">No changes needed</span> ' + escapeHtml(sg.summary || 'The feedback doesn' + RSQ + 't call for changes to the prompt.') + '</p>';
         return;
       }
@@ -4450,7 +4365,6 @@ ${renderMarkdownScript}
         (sg.changes.length ? '<h4>// Suggested changes</h4><ul class="wf-fb-changes">' + sg.changes.map(function (c) { return '<li><strong>' + escapeHtml(c.what) + '</strong>' + (c.why ? '<span>' + escapeHtml(c.why) + '</span>' : '') + '</li>'; }).join('') + '</ul>' : '') +
         (changed ? '<h4>// The prompt, changed' + (sg.from.drafted ? ' (from its draft)' : '') + '</h4>' + versionDiffHtml(sg.from.instructions, sg.instructions) +
           '<label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" class="wf-fb-take-prompt" checked> Add these prompt changes</label>' : '') +
-        (sg.criteria.length ? '<h4>// New success criteria</h4><div class="wf-fb-crits">' + sg.criteria.map(function (c, i) { return '<label><input type="checkbox" data-crit="' + i + '" checked> <span>' + escapeHtml(c.text) + ' <span class="hint">(' + escapeHtml(critKindText(c)) + ')</span></span></label>'; }).join('') + '</div>' : '') +
         (sg.open.length ? '<h4>// Only you can answer</h4><ul class="wf-fb-open">' + sg.open.map(function (q) { return '<li>' + escapeHtml(q) + '</li>'; }).join('') + '</ul>' : '') +
         '<div class="wf-fb-improve-bar"><button type="button" class="wf-fb-add">Add to draft</button><button type="button" class="le-btn-dark wf-fb-add wf-fb-add-publish" data-publish-offer hidden>Add and review</button><span class="hint wf-fb-add-status">Then Evaluate to check it does better.</span></div>' +
         '<p class="hint" style="margin:0">Suggested by ' + escapeHtml(sg.model) + ' from ' + sg.basedOn + ' piece' + (sg.basedOn === 1 ? '' : 's') + ' of feedback.</p>';
@@ -4461,8 +4375,7 @@ ${renderMarkdownScript}
         var andPublish = btn.classList.contains('wf-fb-add-publish');
         var status = panel.querySelector('.wf-fb-add-status');
         var takePrompt = changed && panel.querySelector('.wf-fb-take-prompt') && panel.querySelector('.wf-fb-take-prompt').checked;
-        var picked = sg.criteria.filter(function (c, i) { var b = panel.querySelector('[data-crit="' + i + '"]'); return b && b.checked; });
-        if (!takePrompt && !picked.length) { status.textContent = 'Tick at least one change to add.'; return; }
+        if (!takePrompt) { status.textContent = 'Tick the prompt changes to add them.'; return; }
         for (var d = 0; d < addButtons.length; d++) addButtons[d].disabled = true;
         status.textContent = (andPublish ? 'Publishing' : 'Adding') + String.fromCharCode(8230);
         var id = card.dataset.workflow;
@@ -4475,13 +4388,6 @@ ${renderMarkdownScript}
             title: w.title, description: w.description, instructions: sg.instructions, parameters: w.parameters || {},
             output: w.output || '', outputSchema: w.outputSchema ? JSON.stringify(w.outputSchema, null, 2) : '', model: w.model || null,
           }) });
-        });
-        if (picked.length) steps.push(function () {
-          return fetchJsonRetryOnce(base + '/draft').then(function (d) {
-            var now = d.ok && d.body.draft && d.body.draft.criteria ? d.body.draft.criteria : ((w.evals && w.evals.criteria) || []);
-            var list = now.map(function (c) { return { text: c.text, kind: c.kind, value: c.value }; }).concat(picked.map(function (c) { return { text: c.text, kind: c.kind, value: c.value }; }));
-            return fetchJsonRetryOnce(base + '/draft/criteria', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ criteria: list }) });
-          });
         });
         steps.reduce(function (p, step) {
           return p.then(function (prev) { if (prev && !prev.ok) return prev; return step(); });
@@ -4596,7 +4502,7 @@ ${renderMarkdownScript}
   }
 
   // A version laid out like the workflow itself: its name, prompt,
-  // inputs, result, model, tools, triggers and success criteria. A
+  // inputs, result, model, tools and triggers. A
   // version from when only the brief was numbered has just its prompt
   // and result format; one with nothing read back shows its text.
   var PERMISSIONS = { allow: 'runs on its own', ask: 'asks you first', deny: 'never runs' };
@@ -4614,7 +4520,6 @@ ${renderMarkdownScript}
   function versionToolHtml(t) {
     return '<div><code>' + escapeHtml(t.name) + '</code> <span class="wf-cb-decision ' + escapeHtml(t.permission) + '">' + escapeHtml(PERMISSIONS[t.permission] || t.permission) + '</span></div>';
   }
-  function versionCritText(c) { return c.text + ' (' + critKindText(c) + ')'; }
   function versionDetailHtml(v) {
     var f = v.fields;
     if (!f) return '<div class="workflow-steps-text">' + escapeHtml(v.content) + '</div>';
@@ -4628,13 +4533,12 @@ ${renderMarkdownScript}
       (f.outputSchema ? '<details class="wf-schema"><summary>Output schema</summary><pre>' + escapeHtml(JSON.stringify(f.outputSchema, null, 2)) + '</pre></details>' : ''));
     if (versionFull(v)) rows += row('Model', escapeHtml(versionModelText(f.model)));
     if (f.tools) rows += row('Tools', list(f.tools, 'None named in its prompt', versionToolHtml));
-    if (f.criteria) rows += row('Success criteria', list(f.criteria, 'None', function (c) { return '<div>' + escapeHtml(versionCritText(c)) + '</div>'; }));
     return '<div class="wf-vd">' + rows + '</div>' + (versionFull(v) ? '' : '<p class="hint" style="margin:6px 0 0">An early version: only its prompt and result format were kept.</p>');
   }
 
   // What changed from one version to the next, part by part: a name or
   // model from and to; the prompt, result format and output schema line
-  // by line; inputs, tools, triggers and success criteria added, removed
+  // by line; inputs, tools and triggers added, removed
   // or changed. A part the older version didn't record isn't compared.
   function versionCompareHtml(prev, v) {
     var a = prev.fields, b = v.fields;
@@ -4674,7 +4578,7 @@ ${renderMarkdownScript}
       if (inputs.length) add('Inputs', inputs.join(''), inputs.length + ' changed');
     }
     if ((a.output || '') !== (b.output || '')) add('Result format', versionDiffHtml(a.output || '', b.output || ''), lines(a.output, b.output));
-    if (a.criteria !== undefined && b.criteria !== undefined && JSON.stringify(a.outputSchema || null) !== JSON.stringify(b.outputSchema || null)) {
+    if (prev.recordsOutputSchema && v.recordsOutputSchema && JSON.stringify(a.outputSchema || null) !== JSON.stringify(b.outputSchema || null)) {
       var sa = a.outputSchema ? JSON.stringify(a.outputSchema, null, 2) : '', sb = b.outputSchema ? JSON.stringify(b.outputSchema, null, 2) : '';
       add('Output schema', versionDiffHtml(sa, sb), !sa ? 'added' : !sb ? 'removed' : lines(sa, sb));
     }
@@ -4686,10 +4590,6 @@ ${renderMarkdownScript}
         if (was && was.permission !== t.permission) tools.push('<div><code>' + escapeHtml(t.name) + '</code>: ' + fromTo(PERMISSIONS[was.permission] || was.permission, PERMISSIONS[t.permission] || t.permission) + '</div>');
       });
       if (tools.length) add('Tools', tools.join(''), tools.length + ' changed');
-    }
-    if (a.criteria && b.criteria) {
-      var crit = setDiff(a.criteria, b.criteria, function (c) { return c.kind + '|' + (c.value || '') + '|' + c.text; }, function (c) { return escapeHtml(versionCritText(c)); });
-      if (crit.length) add('Success criteria', crit.join(''), crit.length + ' changed');
     }
     var unrecorded = !full ? '<p class="hint" style="margin:0">Version ' + (versionFull(prev) ? v.number : prev.number) + ' kept only its prompt and result format, so only those are compared.</p>' : '';
     if (!parts.length) return intro + unrecorded + '<p class="hint" style="margin:0">Nothing it holds changed' + (v.reason ? ': ' + escapeHtml(v.reason) : '') + '.</p>';
@@ -4710,7 +4610,7 @@ ${renderMarkdownScript}
       return older.length ? older[0] : null;
     };
     var hasDraft = Boolean(workflowsById[card.dataset.workflow] && workflowsById[card.dataset.workflow].draft);
-    box.innerHTML = '<p class="hint" style="margin:0">Every published change is numbered and kept. Restoring one makes it the draft' + (hasDraft ? ' (replacing what the draft changes in the prompt, inputs, model, result format and success criteria)' : '') + ': review it, then publish it as version ' + (versions[0].number + 1) + '.</p>' +
+    box.innerHTML = '<p class="hint" style="margin:0">Every published change is numbered and kept. Restoring one makes it the draft' + (hasDraft ? ' (replacing what the draft changes in the prompt, inputs, model and result format)' : '') + ': review it, then publish it as version ' + (versions[0].number + 1) + '.</p>' +
       '<ol class="wf-version-cards">' + versions.map(function (v) {
         var isCurrent = v.number === current.number;
         var prev = previous(v);
@@ -4919,7 +4819,7 @@ ${renderMarkdownScript}
       if (target) target.click();
     });
     body.addEventListener('click', function (ev) {
-      var btn = ev.target.closest('.wf-save-case, .wf-case-remove, .wf-case-save, .wf-evals-run');
+      var btn = ev.target.closest('.wf-save-case, .wf-case-remove, .wf-evals-run');
       if (!btn) return;
       var caseEl = btn.closest('[data-case]');
       var request;
@@ -4927,8 +4827,7 @@ ${renderMarkdownScript}
       else if (btn.classList.contains('wf-case-remove')) {
         if (btn.dataset.confirming !== '1') { btn.dataset.confirming = '1'; btn.textContent = 'Click again to remove'; return; }
         request = [base + '/evals/cases/' + encodeURIComponent(caseEl.dataset.case), { method: 'DELETE' }];
-      } else if (btn.classList.contains('wf-case-save')) request = [base + '/evals/cases/' + encodeURIComponent(caseEl.dataset.case), { method: 'PUT', body: { reference: caseEl.querySelector('.wf-case-ref').value } }];
-      else request = [base + '/evals/run', { method: 'POST', body: btn.dataset.draft ? { draft: true } : {} }];
+      } else request = [base + '/evals/run', { method: 'POST', body: btn.dataset.draft ? { draft: true } : {} }];
       btn.disabled = true;
       var opts = { method: request[1].method, headers: { 'content-type': 'application/json' } };
       if (request[1].body) opts.body = JSON.stringify(request[1].body);

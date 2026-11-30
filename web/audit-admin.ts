@@ -58,6 +58,7 @@ const ACTIONS: [RegExp, string, (method: string, m: RegExpMatchArray) => string]
   [/^\/agents\/[^/]+\/workflows\/[^/]+\/versions\/(\d+)\/restore$/, 'Workflow', (_method, m) => `version ${m[1]} restored`],
   [/^\/agents\/[^/]+\/workflows\/[^/]+\/messages$/, 'Workflow messaging', () => 'changed'],
   [/^\/agents\/[^/]+\/workflows\/[^/]+\/triggers/, 'Webhook', (method) => (method === 'POST' ? 'created' : method === 'DELETE' ? 'deleted' : 'updated')],
+  // Older log entries: success criteria are gone.
   [/^\/agents\/[^/]+\/workflows\/[^/]+\/evals\/criteria/, 'Success criteria', () => 'changed'],
   [/^\/agents\/[^/]+\/workflows\/[^/]+\/evals/, 'Eval case', (method) => (method === 'POST' ? 'added' : method === 'DELETE' ? 'removed' : 'updated')],
   [/^\/agents\/[^/]+\/schedules/, 'Schedule', (method) => (method === 'POST' ? 'created' : method === 'DELETE' ? 'deleted' : 'updated')],
