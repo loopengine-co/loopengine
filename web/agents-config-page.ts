@@ -285,11 +285,8 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ev-when { font-size: 12.5px; color: var(--ink-muted); }
   .ev-step .hint { margin: 0; }
   .ev-vs { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-  .ev-next { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--warn-soft); font-size: 13px; color: var(--ink); }
-  .ev-next p { margin: 0; }
-  .ev-next.is-good { background: var(--good-soft); }
-  .ev-next.is-bad { background: var(--bad-soft); }
-  .ev-next button { height: 32px; padding: 0 14px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+  .ev-vs-row.is-draft { transition: box-shadow .3s; }
+  .ev-vs-row.is-flash { box-shadow: inset 0 0 0 2px var(--accent); }
   .ev-rule { display: flex; align-items: center; gap: 12px; margin: -10px 0 18px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
   .ev-rule > span { display: grid; gap: 2px; font-size: 13px; }
   .ev-rule .hint { margin: 0; }
@@ -665,7 +662,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .chg-same { color: var(--ink-muted); padding: 1px 6px; }
   .chg-gap { color: var(--ink-faint); font-family: var(--font-sans, inherit); font-style: italic; padding: 2px 6px; }
   .wf-crit-form { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
-  .wf-crit-form[hidden], .wf-crits[hidden], .wf-crit-bar[hidden], .ev-next[hidden] { display: none; }
+  .wf-crit-form[hidden], .wf-crits[hidden], .wf-crit-bar[hidden] { display: none; }
   .wf-crit-row { display: grid; grid-template-columns: 170px minmax(0, 1fr) 180px auto; gap: 8px; align-items: center; }
   .wf-crit-row select, .wf-crit-row input { font: inherit; font-size: 13px; height: 32px; padding: 0 8px; min-width: 0; }
   .wf-crit-row input[data-crit-value][hidden] { visibility: hidden; display: block; }
@@ -1982,6 +1979,8 @@ ${renderMarkdownScript}
   // suggests some from its instructions, in the criteria editor, once a
   // visit, to keep, edit or remove before saving.
   var criteriaSuggested = {};
+  // Workflows whose criteria were just saved to the draft: shown at step 3.
+  var showDraftTest = {};
   function suggestCriteriaOnce(card) {
     var id = card.dataset.workflow;
     if (criteriaSuggested[id] || !card.querySelector('.wf-crit-none')) return;
@@ -2987,7 +2986,6 @@ ${renderMarkdownScript}
     }).join('') : '');
     var hasCrit = Boolean(evals.criteria && evals.criteria.length);
     var critSection = '<h4 class="wf-sub">Success criteria</h4>' +
-      '@@CRIT_NOTE@@' +
       (hasCrit
         ? '<p class="hint" style="margin:0">What every result must get right to pass. Each eval case is checked against every criterion, yes or no.</p><ul class="wf-crits">' + critList + '</ul>'
         // None yet: suggestions for its instructions open below (suggestCriteriaOnce).
@@ -3195,28 +3193,12 @@ ${renderMarkdownScript}
     // breaking no case.
     var rule = '<label class="ev-rule"><input type="checkbox" class="wfm-switch ev-require"' + (live.requirePass ? ' checked' : '') + '>' +
       '<span><strong>Require a passing evaluation to publish</strong><span class="hint">A draft can then be published only after Evaluate draft, and only if it breaks no case the published version passes.</span></span></label>';
-    // Criteria changed in the draft: a note at the top of Success criteria
-    // saying they aren't live yet, and the next step for them: test the
-    // draft with them, then publish to make them live.
-    var critNote = '';
-    if (drafted) {
-      var plural = function (n) { return n + (n === 1 ? ' case' : ' cases'); };
-      var draftAllPassed = draftRound ? evals.cases.filter(function (c) { return passedAll(draftCases[c.id]); }).length : 0;
-      var brokenN = draftRound && pubRound ? evals.cases.filter(function (c) { return passedAll(pubCases[c.id]) === true && passedAll(draftCases[c.id]) === false; }).length : 0;
-      var untested = !draftRound || evals.cases.some(function (c) { return passedAll(draftCases[c.id]) === null; });
-      var lead = '<span class="le-pill warn">Draft</span> <strong>These success criteria are changed in the draft</strong> (marked below) and aren' + RSQ + 't live yet. ';
-      var publishBtn = '<button type="button" class="primary ev-next-publish">Review and publish</button>';
-      critNote = running && running.draft ? '<div class="ev-next"><p>' + lead + 'Testing the draft with them' + String.fromCharCode(8230) + ' ' + running.done + ' of ' + running.total + ' cases.</p></div>'
-        : !nCases ? '<div class="ev-next"><p>' + lead + 'Add an eval case above to test the draft with them, or publish to make them live.</p>' + publishBtn + '</div>'
-        : untested ? '<div class="ev-next"><p>' + lead + 'Next: test the draft with them on the ' + plural(nCases) + '.</p>' + runBtn(true, 'Evaluate draft', true) + '</div>'
-        : '<div class="ev-next ' + (brokenN ? 'is-bad' : 'is-good') + '"><p>' + lead + 'The draft, tested with them, passes ' + draftAllPassed + ' of ' + nCases + (brokenN ? ' and breaks ' + plural(brokenN) : ' and breaks none') + '. Next: publish to make them live.</p>' + publishBtn + '</div>';
-    }
     return steps + rule + compareTable +
       '<section class="wf-section ev-cases"><div class="wf-sub-row"><h4 class="wf-sub">Eval cases' + (nCases ? ' <span class="ev-count">' + nCases + '</span>' : '') + '</h4>' + shown + '</div>' +
         (cases ? '<ul class="wf-cases">' + cases + '</ul>' : '<p class="hint" style="margin:0">None yet. Add one of the runs suggested below, or save any run from its trace.</p>') +
         (workflowPageId ? '<h5 class="ev-sub">Suggested from recent runs</h5><div class="wf-candidates"><p class="hint" style="margin:0">Looking through its runs' + String.fromCharCode(8230) + '</p></div>' : '') +
       '</section>' +
-      '<section class="wf-section">' + critSection.replace('@@CRIT_NOTE@@', critNote) + '</section>';
+      '<section class="wf-section">' + critSection + '</section>';
   }
 
   // Worth testing: runs from the last 30 days that would make good eval
@@ -4825,6 +4807,16 @@ ${renderMarkdownScript}
     var critStatus = card.querySelector('.wf-crit-status');
     // Suggestions can be asked for now that the buttons are wired.
     card.dataset.critWired = '1';
+    // Criteria just saved to the draft: up to step 3, where it's tested.
+    if (showDraftTest[id]) {
+      delete showDraftTest[id];
+      var draftRow = card.querySelector('.ev-vs-row.is-draft');
+      if (draftRow) setTimeout(function () {
+        draftRow.closest('.ev-step').scrollIntoView({ block: 'center', behavior: 'smooth' });
+        draftRow.classList.add('is-flash');
+        setTimeout(function () { draftRow.classList.remove('is-flash'); }, 2400);
+      }, 50);
+    }
     if (workflowTabs[id] === 'evaluation') setTimeout(function () { suggestCriteriaOnce(card); }, 0);
     // A draft that changes the instructions: criteria for the new ones.
     var resuggest = card.querySelector('.wf-crit-resuggest');
@@ -4846,8 +4838,7 @@ ${renderMarkdownScript}
       if (cbtn.classList.contains('wf-crit-edit')) {
         // Edited in place: the list becomes its editable rows, not a second copy.
         var section = critForm.closest('section');
-        // The notice's next step waits too: there's nothing new to test until it's saved.
-        var shown = section.querySelectorAll('.wf-crits, .wf-crits + .wf-crit-bar, p.hint, .ev-next');
+        var shown = section.querySelectorAll('.wf-crits, .wf-crits + .wf-crit-bar, p.hint');
         for (var sh = 0; sh < shown.length; sh++) if (!critForm.contains(shown[sh])) shown[sh].hidden = true;
         critForm.hidden = false;
         cbtn.hidden = true;
@@ -4871,17 +4862,16 @@ ${renderMarkdownScript}
       var list = Array.prototype.map.call(rows.querySelectorAll('.wf-crit-row'), function (row) {
         return { id: row.dataset.critId || undefined, kind: row.querySelector('[data-crit-kind]').value, text: row.querySelector('[data-crit-text]').value, value: row.querySelector('[data-crit-value]').value };
       }).filter(function (c) { return c.text.trim() || c.value.trim(); });
-      // Saved to the draft: tested with Evaluate draft, then published with
-      // the rest of it from Review and publish (the notice above them says so).
+      // Saved to the draft: next, Evaluate the draft (step 3, shown after),
+      // then Review and publish.
       fetchJsonRetryOnce(base + '/draft/criteria', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ criteria: list }) }).then(function (r) {
+        if (r.ok) showDraftTest[id] = true;
         cbtn.disabled = false;
         if (!r.ok) { critStatus.textContent = r.body.error || 'That didn' + String.fromCharCode(8217) + 't save.'; return; }
         workflowTabs[id] = 'evaluation';
         loadWorkflowsSection(name);
       });
     });
-    var nextPublish = card.querySelector('.ev-next-publish');
-    if (nextPublish) nextPublish.addEventListener('click', function () { if (workflowsById[id]) openPublishDialog(name, workflowsById[id]); });
     var requireBox = card.querySelector('.ev-require');
     if (requireBox) requireBox.addEventListener('change', function () {
       requireBox.disabled = true;
