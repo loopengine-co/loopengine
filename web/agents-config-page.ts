@@ -3042,12 +3042,16 @@ ${renderMarkdownScript}
     // The good-result check a round had, named, when this case has no good
     // result to check it against.
     var skippedFor = function (r, c) {
-      if (!r || (c.reference || '').trim()) return '';
+      if (!r || (c.reference || '').trim() || !(evals.criteria || []).some(function (k) { return k.kind === 'reference'; })) return '';
       var ref = (r.criteria || []).filter(function (x) { return x.kind === 'reference'; })[0];
       return ref ? critLabel(ref) : '';
     };
+    // An expected result only matters to a criterion that compares with it;
+    // without one, a case shows just its results.
+    var usesRef = (evals.criteria || []).some(function (k) { return k.kind === 'reference'; });
     var resultBlock = function (label, last) {
-      return last && last.result ? '<div class="ev-result"><div class="workflow-run-entry-label">' + label + (last.tools && last.tools.length ? ' <span class="hint">(called ' + escapeHtml(last.tools.join(', ')) + ')</span>' : '') + '</div><div class="workflow-steps-text">' + escapeHtml(last.result) + '</div></div>' : '';
+      return last && last.result ? '<div class="ev-result"><div class="workflow-run-entry-label">' + label + (last.tools && last.tools.length ? ' <span class="hint">(called ' + escapeHtml(last.tools.join(', ')) + ')</span>' : '') +
+        (usesRef ? ' <button type="button" class="wf-link wf-case-use-ref">Use as the expected result</button>' : '') + '</div><div class="workflow-steps-text">' + escapeHtml(last.result) + '</div></div>' : '';
     };
     var latest = byCase(round), pubCases = byCase(pubRound), draftCases = byCase(draftRound);
     var critName = namesOf(round), pubNames = namesOf(pubRound), draftNames = namesOf(draftRound);
@@ -3057,7 +3061,7 @@ ${renderMarkdownScript}
       var head = function (extra) {
         return '<div class="wf-case-head"><strong>Case ' + (i + 1) + '</strong>' + extra + '<span class="hint">' + (values || 'no inputs') + '</span><button type="button" class="wf-link wf-case-remove">Remove</button></div>';
       };
-      var goodResult = '<p class="hint ev-ref-hint">What the result should say for these inputs. Results are checked for the same facts and decisions; the wording can differ.</p><textarea class="wf-case-ref" aria-label="Expected result for case ' + (i + 1) + '" placeholder="Write what this result should have said">' + escapeHtml(c.reference || '') + '</textarea>' +
+      var goodResult = !usesRef ? '' : '<p class="hint ev-ref-hint">What the result should say for these inputs. Results are checked for the same facts and decisions; the wording can differ.</p><textarea class="wf-case-ref" aria-label="Expected result for case ' + (i + 1) + '" placeholder="Write what this result should have said">' + escapeHtml(c.reference || '') + '</textarea>' +
         '<div class="wf-case-actions"><button type="button" class="wf-case-save">Save expected result</button></div>';
       if (comparing) {
         // Both versions' outcomes on this case, side by side.
@@ -3066,7 +3070,7 @@ ${renderMarkdownScript}
         var col = function (label, o, draftSide) { return '<div class="ev-side' + (draftSide ? ' is-draft' : '') + '"><div class="ev-side-k">' + label + ' ' + o.pill + '</div>' + o.body + '</div>'; };
         return '<li class="wf-case" id="ev-case-' + escapeHtml(c.id) + '" data-case="' + escapeHtml(c.id) + '">' + head('') +
           '<div class="ev-sides">' + col(escapeHtml(pubLabel), p, false) + col('<span class="le-pill warn">Draft</span>', d, true) + '</div>' +
-          '<details><summary>Expected result' + (c.reference ? '' : ' (none yet)') + ' and both results</summary>' + goodResult +
+          '<details><summary>' + (usesRef ? 'Expected result' + (c.reference ? '' : ' (none yet)') + ' and both results' : 'Both results') + '</summary>' + goodResult +
             '<div class="ev-sides">' + '<div class="ev-side">' + (resultBlock(escapeHtml(pubLabel), pub) || '<span class="ev-none">No result</span>') + '</div>' +
               '<div class="ev-side is-draft">' + (resultBlock('Draft', dr) || '<span class="ev-none">No result</span>') + '</div></div>' +
           '</details></li>';
@@ -3074,8 +3078,8 @@ ${renderMarkdownScript}
       var last = latest[c.id];
       var o = last ? outcome(last, critName, skippedFor(round, c)) : { pill: '', body: '' };
       return '<li class="wf-case" data-case="' + escapeHtml(c.id) + '">' + head(o.pill) + o.body +
-        '<details><summary>Expected result' + (c.reference ? '' : ' (none yet)') + (last && last.result ? ' and its latest result' : '') + '</summary>' + goodResult + resultBlock('Latest result', last) +
-        '</details></li>';
+        (usesRef || (last && last.result) ? '<details><summary>' + (usesRef ? 'Expected result' + (c.reference ? '' : ' (none yet)') + (last && last.result ? ' and its latest result' : '') : 'Latest result') + '</summary>' + goodResult + resultBlock('Latest result', last) +
+        '</details>' : '') + '</li>';
     }).join('');
     var nCases = evals.cases.length;
     var nCrit = (evals.criteria || []).length;
@@ -4881,6 +4885,16 @@ ${renderMarkdownScript}
         workflowTabs[id] = 'evaluation';
         loadWorkflowsSection(name);
       });
+    });
+    // A result, copied into its case's expected result to edit and save.
+    body.addEventListener('click', function (ev) {
+      var use = ev.target.closest('.wf-case-use-ref');
+      if (!use) return;
+      var box = use.closest('.wf-case').querySelector('.wf-case-ref');
+      if (!box) return;
+      box.value = use.closest('.ev-result').querySelector('.workflow-steps-text').textContent;
+      box.focus();
+      box.scrollIntoView({ block: 'center' });
     });
     body.addEventListener('click', function (ev) {
       var btn = ev.target.closest('.wf-save-case, .wf-case-remove, .wf-case-save, .wf-evals-run');
