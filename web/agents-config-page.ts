@@ -284,7 +284,8 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ev-picks { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
   .ev-pick { font-size: 13px; }
   .ev-layout { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); align-items: start; }
-  .ev-col { display: grid; gap: 0; min-width: 0; }
+  .ev-col { display: grid; gap: 0; min-width: 0; align-content: start; }
+  .ev-col .ev-sec { align-content: start; }
   .ev-col-cases { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; padding-right: 28px; }
   .ev-col-run { min-height: 100%; border-left: 1px solid var(--line); padding-left: 28px; }
   .ev-col-cases .wf-cand-list li { flex-wrap: wrap; }
@@ -344,7 +345,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ev-vs { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
   .ev-vs-row.is-draft { transition: box-shadow .3s; }
   .ev-vs-row.is-flash { box-shadow: inset 0 0 0 2px var(--accent); }
-  .ev-rule { display: flex; align-items: center; gap: 12px; margin: -10px 0 18px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+  .ev-rule { display: flex; align-items: center; gap: 12px; margin: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
   .ev-rule > span { display: grid; gap: 2px; font-size: 13px; }
   .ev-rule .hint { margin: 0; }
   .ev-rule input.wfm-switch { flex-shrink: 0; }
@@ -3270,8 +3271,8 @@ ${renderMarkdownScript}
         (picked ? '<ul class="ev-picks">' + picked + '</ul>' : '<p class="hint" style="margin:0">None yet. Add one of the runs suggested below, or save any run from its trace.</p>') +
         (workflowPageId ? '<h5 class="ev-sub">Suggested from recent runs</h5><div class="wf-candidates"><p class="hint" style="margin:0">Looking through its runs' + ELL + '</p></div>' : '')) +
       '</div><div class="ev-col ev-col-run">' + stepSection(2, w.draft ? 'Evaluate the draft' : 'Evaluate', !w.draft ? (pubRound ? resultOf(pubRound) : '<span class="ev-none">Not run yet</span>') : draftRound ? resultOf(draftRound) : '<span class="ev-none">Draft not tested yet</span>', '',
-        evaluate + progress + (running ? '' : (verdict ? '<div class="ev-compare">' + verdict + '</div>' : '') +
-        (round ? '<div class="wf-sub-row ev-results-head"><h5 class="ev-sub">Each case</h5>' + shown + '</div><ul class="wf-cases ev-cases">' + cases + '</ul>' : '')) + rule, 'ev-sec-run') + '</div></div>';
+        rule + evaluate + progress + (running ? '' : (verdict ? '<div class="ev-compare">' + verdict + '</div>' : '') +
+        (round ? '<div class="wf-sub-row ev-results-head"><h5 class="ev-sub">Each case</h5>' + shown + '</div><ul class="wf-cases ev-cases">' + cases + '</ul>' : '')), 'ev-sec-run') + '</div></div>';
   }
 
   // Worth testing: runs from the last 30 days that would make good eval
