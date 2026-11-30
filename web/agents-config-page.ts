@@ -700,7 +700,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-publish .ed-actions { align-items: center; }
   .wf-publish .ed-actions .hint { margin-right: auto; }
   .workflow-editor-dialog .ed-actions .hint { margin-right: auto; font-size: 12.5px; flex: 1 1 auto; min-width: 0; line-height: 1.4; }
-  /* With Save and publish there, Save as draft is the plain one. */
+  /* With Save and review there, Save as draft is the plain one. */
   .workflow-editor-dialog .ed-actions .wp-save-draft:not(.primary) { background: var(--bg); border-color: var(--line); color: var(--ink); }
   .workflow-editor-dialog .ed-actions .wp-save-draft:not(.primary):hover:not(:disabled) { background: var(--surface); opacity: 1; }
   .wp-schema { font-family: var(--font-mono); font-size: 12.5px; }
@@ -2992,7 +2992,7 @@ ${renderMarkdownScript}
       '<div class="wf-crit-form" hidden>' +
         '<div class="wf-crit-rows">' + (evals.criteria && evals.criteria.length ? evals.criteria : []).map(critRowHtml).join('') + '</div>' +
         '<div class="wf-crit-bar"><button type="button" class="plain wf-crit-add">+ Add a criterion</button><button type="button" class="plain wf-crit-draft">Suggest from its instructions</button>' +
-          '<span style="flex:1"></span><button type="button" class="plain wf-crit-cancel">Cancel</button><button type="button" class="wf-crit-save">Save as draft</button><button type="button" class="primary wf-crit-save wf-crit-publish" data-publish-offer hidden>Save and publish</button></div>' +
+          '<span style="flex:1"></span><button type="button" class="plain wf-crit-cancel">Cancel</button><button type="button" class="wf-crit-save">Save as draft</button><button type="button" class="primary wf-crit-save wf-crit-publish" data-publish-offer hidden>Save and review</button></div>' +
         '<span class="hint wf-crit-status"></span>' +
       '</div>';
     var running = evals.running;
@@ -3546,7 +3546,7 @@ ${renderMarkdownScript}
     var moreOpen = Boolean(w.output || w.outputSchema || w.model);
     return '<form class="workflow-editor-form wfe">' +
       '<div class="wfe-head"><div class="wfe-title"><h2>' + heading + '</h2><span class="wfe-id">ID <code>' + escapeHtml(w.id) + '</code></span></div>' +
-        '<button type="button" class="wp-cancel">Cancel</button><button type="submit" class="primary wp-save-draft">Save as draft</button><button type="submit" class="primary wp-save-publish" hidden>Save and publish</button></div>' +
+        '<button type="button" class="wp-cancel">Cancel</button><button type="submit" class="primary wp-save-draft">Save as draft</button><button type="submit" class="primary wp-save-publish" hidden>Save and review</button></div>' +
       '<div class="wfe-body">' +
         '<div class="wfe-main">' +
           '<label class="wfe-field"><span class="wfe-k">Title</span><input name="title" maxlength="120" value="' + escapeHtml(w.title) + '"></label>' +
@@ -3579,7 +3579,7 @@ ${renderMarkdownScript}
         '</div>' +
       '</div>' +
       '<div class="wfe-foot">' +
-        // Save and publish shows once the workspace's Publishing setting is
+        // Save and review shows once the workspace's Publishing setting is
         // known not to require review (openWorkflowEditor).
         '<label class="wp-note-field" hidden><span class="wfe-k">What changed <span class="wfe-opt">optional</span></span><input name="publishNote" maxlength="500" placeholder="e.g. Ask for the order number before looking it up"></label>' +
         '<span class="wfe-hint wp-save-hint">Runs keep using the published workflow until you publish.</span>' +
@@ -3685,7 +3685,7 @@ ${renderMarkdownScript}
 
   // Review and publish: what the draft changes in the published workflow,
   // the version it will be, a note kept with it, then Publish.
-  function openPublishDialog(name, w) {
+  function openPublishDialog(name, w, note) {
     var base = '/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(w.id);
     var holder = document.createElement('div');
     holder.innerHTML = editDialogHtml('<h3>Publish changes</h3>', '<p>' + escapeHtml(w.title) + String.fromCharCode(8217) + 's draft, against the published workflow.</p>', '<div class="wf-publish"><p class="hint">Loading' + String.fromCharCode(8230) + '</p></div>');
@@ -3714,7 +3714,7 @@ ${renderMarkdownScript}
         (v.stale ? '<p class="wf-pub-stale">The published workflow changed since this draft began (it was version ' + v.draft.basedOn + '). Publishing replaces those changes with the draft' + String.fromCharCode(8217) + 's: check below.</p>' : '') +
         '<h4>What' + String.fromCharCode(8217) + 's changed</h4>' + changeDetailsHtml({ changes: v.changes }) +
         publishEvalHtml(v.evaluation) +
-        '<label>Note <span class="hint">(optional: what changed and why, kept with the version)</span><textarea class="wf-pub-note" rows="2" maxlength="500" placeholder="e.g. Ask for the order number before looking it up">' + (v.draft.restoredFrom ? 'Restored version ' + v.draft.restoredFrom : '') + '</textarea></label>' +
+        '<label>Note <span class="hint">(optional: what changed and why, kept with the version)</span><textarea class="wf-pub-note" rows="2" maxlength="500" placeholder="e.g. Ask for the order number before looking it up">' + escapeHtml(note || (v.draft.restoredFrom ? 'Restored version ' + v.draft.restoredFrom : '')) + '</textarea></label>' +
         '<div class="ed-actions"><span class="hint wf-pub-result" role="status"></span><button type="button" class="wf-pub-cancel">Cancel</button><button type="button" class="primary wf-pub-go">Publish version ' + (v.next || '') + '</button></div>';
       body.querySelector('.wf-pub-cancel').addEventListener('click', close);
       var go = body.querySelector('.wf-pub-go');
@@ -3754,7 +3754,7 @@ ${renderMarkdownScript}
 
   // Whether this workspace requires review before publishing (Settings,
   // Publishing): then changes are only saved as drafts, published from
-  // Review and publish; otherwise Save and publish does both in one step.
+  // Review and publish; otherwise Save and review saves, then opens it.
   function reviewRequired() {
     return Promise.resolve(window.leShell && leShell.settings ? leShell.settings() : null).then(function (st) { return Boolean(st && st.requireReview); });
   }
@@ -3766,15 +3766,14 @@ ${renderMarkdownScript}
       for (var i = 0; i < list.length; i++) list[i].hidden = false;
     });
   }
-  // Publishes the draft just saved. A draft the same as the published
-  // workflow isn't kept (or is discarded here): there was nothing to publish.
+  // After "Save and review": the draft just saved, in Review and publish,
+  // so it's published only after seeing what changed and how it did on its
+  // eval cases (and, where the workflow requires it, once it passes).
   function publishSavedDraft(wfBase, note) {
-    return fetchJsonRetryOnce(wfBase + '/publish', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ note: note || '' }) }).then(function (p) {
-      if (!p.ok && p.body.code === 'no_draft') return { ok: true, body: {} };
-      if (!p.ok && p.body.code === 'unchanged') return fetchJsonRetryOnce(wfBase + '/draft', { method: 'DELETE' }).then(function () { return { ok: true, body: {} }; });
-      if (!p.ok) p.body.error = (p.body.error || 'Could not publish') + ' Your changes are saved as a draft.';
-      return p;
-    });
+    var parts = wfBase.split('/');
+    var agent = decodeURIComponent(parts[2]), wid = decodeURIComponent(parts[4]);
+    openPublishDialog(agent, workflowsById[wid] || { id: wid, title: wid }, note);
+    return Promise.resolve({ ok: true, body: { reviewing: true } });
   }
 
   function openWorkflowEditor(name, card) {
@@ -3833,9 +3832,9 @@ ${renderMarkdownScript}
     // A preview shown goes stale as the instructions change: hide it.
     form.addEventListener('input', function () { previewBox.hidden = true; });
     form.querySelector('.wp-cancel').addEventListener('click', close);
-    // Save and publish, in one step, unless the workspace requires review
-    // before publishing (Settings, Publishing): then a change is saved as a
-    // draft and published from Review and publish.
+    // Save and review (saves, then opens Review and publish), unless the
+    // workspace requires review before publishing (Settings, Publishing):
+    // then a change is saved as a draft and published from the banner.
     var draftBtn = form.querySelector('.wp-save-draft');
     var publishBtn = form.querySelector('.wp-save-publish');
     var publishing = false;
@@ -3878,7 +3877,7 @@ ${renderMarkdownScript}
         close();
         loadWorkflowsSection(name);
       };
-      result.textContent = (publishing ? 'Publishing' : 'Saving the draft') + String.fromCharCode(8230);
+      result.textContent = 'Saving the draft' + String.fromCharCode(8230);
       fetchJsonRetryOnce(wfBase + '/draft', {
         method: 'PUT', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ title: form.title.value, description: form.description.value, instructions: form.instructions.value, parameters: parameters, output: form.output.value, outputSchema: form.outputSchema.value, model: form.modelProvider.value && form.modelName.value.trim() ? { provider: form.modelProvider.value, model: form.modelName.value.trim() } : null, note: form.publishNote.value }),
@@ -4358,7 +4357,7 @@ ${renderMarkdownScript}
           '<label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" class="wf-fb-take-prompt" checked> Add these prompt changes</label>' : '') +
         (sg.criteria.length ? '<h4>// New success criteria</h4><div class="wf-fb-crits">' + sg.criteria.map(function (c, i) { return '<label><input type="checkbox" data-crit="' + i + '" checked> <span>' + escapeHtml(c.text) + ' <span class="hint">(' + escapeHtml(critKindText(c)) + ')</span></span></label>'; }).join('') + '</div>' : '') +
         (sg.open.length ? '<h4>// Only you can answer</h4><ul class="wf-fb-open">' + sg.open.map(function (q) { return '<li>' + escapeHtml(q) + '</li>'; }).join('') + '</ul>' : '') +
-        '<div class="wf-fb-improve-bar"><button type="button" class="wf-fb-add">Add to draft</button><button type="button" class="le-btn-dark wf-fb-add wf-fb-add-publish" data-publish-offer hidden>Add and publish</button><span class="hint wf-fb-add-status">Then Evaluate to check it does better.</span></div>' +
+        '<div class="wf-fb-improve-bar"><button type="button" class="wf-fb-add">Add to draft</button><button type="button" class="le-btn-dark wf-fb-add wf-fb-add-publish" data-publish-offer hidden>Add and review</button><span class="hint wf-fb-add-status">Then Evaluate to check it does better.</span></div>' +
         '<p class="hint" style="margin:0">Suggested by ' + escapeHtml(sg.model) + ' from ' + sg.basedOn + ' piece' + (sg.basedOn === 1 ? '' : 's') + ' of feedback.</p>';
       offerPublish(panel);
       var addButtons = panel.querySelectorAll('.wf-fb-add');
@@ -4397,9 +4396,8 @@ ${renderMarkdownScript}
           if (last && !last.ok) { for (var e = 0; e < addButtons.length; e++) addButtons[e].disabled = false; status.textContent = last.body.error || 'Could not add them'; return; }
           for (var h = 0; h < addButtons.length; h++) addButtons[h].hidden = addButtons[h] !== btn;
           if (andPublish) {
-            btn.textContent = 'Published';
-            status.innerHTML = 'Every run from now on uses it. Run Evaluate to check it does better.';
-            loadWorkflowsSection(name);
+            btn.textContent = 'Added to the draft';
+            status.textContent = 'Review and publish is open: evaluate the draft there before it goes live.';
             return;
           }
           btn.textContent = 'Added to the draft';
