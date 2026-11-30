@@ -96,7 +96,7 @@ import { workflowHealth, type WorkflowHealth } from '#web/workflow-health.js'
 import { buildWorkflowAudit, type WorkflowAudit } from '#web/workflow-audit.js'
 import { workflowAuditReportHtml } from '#web/workflow-audit-report.js'
 import { compressResponses, serveConsoleAsset } from '#web/response-compression.js'
-import { EvidenceError, type EvalCriterion, type StandIn, draftEvalStatus, reviseCriteria, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, suggestedCriteria, draftCriteria, readEvals, removeEvalCase, runFeedbackFrom, setEvalCriteria, checkEvalCriteria, startEvalRound, updateEvalCase } from '#web/workflow-evidence.js'
+import { EvidenceError, type EvalCriterion, type SeenCall, type StandIn, draftEvalStatus, reviseCriteria, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, suggestedCriteria, draftCriteria, readEvals, removeEvalCase, runFeedbackFrom, setEvalCriteria, checkEvalCriteria, startEvalRound, updateEvalCase } from '#web/workflow-evidence.js'
 import { substituteParameters } from '#core/skillgarden/index.js'
 import { WorkflowRunner, getRun, getRunStore, listRuns, runsSince, searchRuns, workflowVersionOf, type WorkflowRun } from '#core/workflow-runs.js'
 import { CallbackUrlError, callbackSecret, deliverCallback, runCallbackPayload, type CallbackPending, type RunCallbackEvent } from '#core/run-callbacks.js'
@@ -1937,7 +1937,18 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
         // Every call it made, run or not (a test run doesn't run those
         // that need approval; asking counts as calling).
         const tools = result.newMessages.flatMap((m) => (m.role === 'assistant' && Array.isArray(m.content) ? m.content.flatMap((b) => (b.type === 'tool_use' && b.name ? [b.name] : [])) : []))
-        return { result: result.text, tools, standIns }
+        // What each call got back (made, or replayed), for the judge to check
+        // claims about its sources against.
+        const calls = new Map<string, { tool: string; input: Record<string, unknown> }>()
+        const seen: SeenCall[] = []
+        for (const m of result.newMessages) {
+          if (!Array.isArray(m.content)) continue
+          for (const b of m.content) {
+            if (b.type === 'tool_use' && b.id && b.name) calls.set(b.id, { tool: b.name, input: (b.input ?? {}) as Record<string, unknown> })
+            else if (b.type === 'tool_result' && b.tool_use_id && calls.has(b.tool_use_id)) seen.push({ ...calls.get(b.tool_use_id)!, output: typeof b.content === 'string' ? b.content : JSON.stringify(b.content ?? '') })
+          }
+        }
+        return { result: result.text, tools, standIns, seen }
       }
       const round = startEvalRound({
         agentDir: dir,
@@ -1959,8 +1970,8 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
             const published = readWorkflow(dir, id) ?? workflow
             const version = await noteWorkflowVersion(agentName, id)
             const last = readEvals(dir, id).rounds.find((r) => !r.draft && !r.forDraft && r.workflowVersion === version)
-            const reuse: Record<string, { result: string; tools: string[]; standIns?: StandIn[] }> = {}
-            for (const c of last?.cases ?? []) if (c.result !== undefined && !c.error) reuse[c.caseId] = { result: c.result, tools: c.tools ?? [], ...(c.standIns ? { standIns: c.standIns } : {}) }
+            const reuse: Record<string, { result: string; tools: string[]; standIns?: StandIn[]; seen?: SeenCall[] }> = {}
+            for (const c of last?.cases ?? []) if (c.result !== undefined && !c.error) reuse[c.caseId] = { result: c.result, tools: c.tools ?? [], ...(c.standIns ? { standIns: c.standIns } : {}), ...(c.seen ? { seen: c.seen } : {}) }
             const live = await runModel(agentName, id)
             return startEvalRound({
               agentDir: dir,

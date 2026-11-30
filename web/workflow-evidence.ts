@@ -139,6 +139,23 @@ export interface StandIn {
   replayed: boolean
 }
 
+/** A tool call a run made and what it got back, for the judge. */
+export interface SeenCall { tool: string; input: Record<string, unknown>; output: string }
+
+const SEEN_PER_CALL = 6000
+const SEEN_TOTAL = 16000
+/** Tool calls' replies, trimmed to what a judge can read: each to
+ * SEEN_PER_CALL characters, all to SEEN_TOTAL. */
+export function trimSeen(seen: SeenCall[] | undefined): SeenCall[] {
+  let left = SEEN_TOTAL
+  return (seen ?? []).flatMap((c) => {
+    if (left <= 0) return []
+    const output = c.output.slice(0, Math.min(SEEN_PER_CALL, left))
+    left -= output.length
+    return [{ tool: c.tool, input: c.input, output: output + (output.length < c.output.length ? '\n[…cut]' : '') }]
+  })
+}
+
 export interface EvalCaseResult {
   caseId: string
   result?: string
@@ -149,6 +166,9 @@ export interface EvalCaseResult {
    * need approval): each with whether it got its reply from the case's
    * own run, or a note to assume it worked. */
   standIns?: StandIn[]
+  /** What its tool calls returned, trimmed: what the judge checks claims
+   * about its sources against, and what judging it again reuses. */
+  seen?: SeenCall[]
   checks?: EvalCheck[]
   /** Rounds from before criteria: a 1-5 score. */
   score?: number
@@ -318,16 +338,18 @@ export function codeCheck(criterion: EvalCriterion, run: { result: string; tools
 
 export const EVAL_CRITERIA_PROMPT = `You check one result of an AI agent's workflow against a list of statements. For each statement, say whether it is true of the result.
 
-Judge substance, not style: the same facts and decisions in other words count. A test run doesn't make calls that need approval; a result saying it would have made one, or a call listed as attempted, counts as making it. When a statement can't be checked from what you're given, it is false, and say why.
+Judge substance, not style: the same facts and decisions in other words count. A test run doesn't make calls that need approval; a result saying it would have made one, or a call listed as attempted, counts as making it. Check claims about where the result's content came from against what its tool calls returned. When a statement can't be checked from what you're given, it is false, and say why.
 
 Reply with JSON only: {"checks": [{"id": "<the statement's id>", "pass": true or false, "reason": "<one sentence; required when false>"}]}, one entry per statement.`
 
 /** The judge's answers for one result, one call for all its statements. */
-export async function judgeCriteria(judge: ModelCall, input: { instructions: string; reference?: string; result: string; tools: string[]; criteria: EvalCriterion[] }): Promise<EvalCheck[]> {
+export async function judgeCriteria(judge: ModelCall, input: { instructions: string; reference?: string; result: string; tools: string[]; seen?: SeenCall[]; criteria: EvalCriterion[] }): Promise<EvalCheck[]> {
   const statements = input.criteria.map((c) => `- ${c.id}: ${c.kind === 'reference' ? 'The result has the same facts and decisions as the expected result (wording may differ).' : c.text}`).join('\n')
   const content = `The workflow's instructions:\n<instructions>\n${input.instructions.slice(0, 12000)}\n</instructions>\n\n` +
     (input.reference ? `The expected result for these inputs:\n<expected_result>\n${input.reference.slice(0, 12000)}\n</expected_result>\n\n` : '') +
-    `Tools the run called: ${input.tools.length ? input.tools.join(', ') : 'none'}\n\nThe result to check:\n<result>\n${input.result.slice(0, 12000)}\n</result>\n\nThe statements:\n${statements}`
+    `Tools the run called: ${input.tools.length ? input.tools.join(', ') : 'none'}\n\n` +
+    (input.seen?.length ? `What its tool calls returned (trimmed):\n<tool_results>\n${input.seen.map((c) => `[${c.tool} ${JSON.stringify(c.input)}]\n${c.output}`).join('\n\n')}\n</tool_results>\n\n` : '') +
+    `The result to check:\n<result>\n${input.result.slice(0, 12000)}\n</result>\n\nThe statements:\n${statements}`
   const response = await judge([{ role: 'user', content }], EVAL_CRITERIA_PROMPT, [])
   const text = response.content.filter((b) => b.type === 'text').map((b) => b.text ?? '').join('')
   const match = /\{[\s\S]*\}/.exec(text)
@@ -350,7 +372,7 @@ export async function judgeCriteria(judge: ModelCall, input: { instructions: str
 /** Every check on one case's result: the program's, then the judge's in
  * one call. A case with no expected result skips the reference check; a
  * failed run fails every check that applies. */
-export async function checkCase(judge: ModelCall, input: { instructions: string; criteria: EvalCriterion[]; reference: string; outputSchema?: JsonSchema; run: { result: string; tools: string[] } | { error: string } }): Promise<EvalCheck[]> {
+export async function checkCase(judge: ModelCall, input: { instructions: string; criteria: EvalCriterion[]; reference: string; outputSchema?: JsonSchema; run: { result: string; tools: string[]; seen?: SeenCall[] } | { error: string } }): Promise<EvalCheck[]> {
   const applies = input.criteria.filter((c) => c.kind !== 'reference' || input.reference.trim())
   if ('error' in input.run) {
     const error = input.run.error
@@ -362,7 +384,9 @@ export async function checkCase(judge: ModelCall, input: { instructions: string;
   let judged = new Map<string, EvalCheck>()
   if (forJudge.length) {
     try {
-      judged = new Map((await judgeCriteria(judge, { instructions: input.instructions, reference: input.reference || undefined, result: run.result, tools: run.tools, criteria: forJudge })).map((c) => [c.criterionId, c]))
+      // The expected result goes to the judge only for a check that compares with it.
+      const reference = forJudge.some((c) => c.kind === 'reference') ? input.reference || undefined : undefined
+      judged = new Map((await judgeCriteria(judge, { instructions: input.instructions, ...(reference ? { reference } : {}), result: run.result, tools: run.tools, ...(run.seen?.length ? { seen: trimSeen(run.seen) } : {}), criteria: forJudge })).map((c) => [c.criterionId, c]))
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err)
       judged = new Map(forJudge.map((c) => [c.id, { criterionId: c.id, pass: false, reason }]))
@@ -541,7 +565,7 @@ export interface EvalRunDeps {
   criteria?: EvalCriterion[]
   /** Results already had for some cases (the same version's last round):
    * only judged again, not run again. */
-  reuse?: Record<string, { result: string; tools: string[]; standIns?: StandIn[] }>
+  reuse?: Record<string, { result: string; tools: string[]; standIns?: StandIn[]; seen?: SeenCall[] }>
   /** Its output schema: each case is also checked against it. */
   outputSchema?: JsonSchema
   instructions: string
@@ -552,7 +576,7 @@ export interface EvalRunDeps {
   /** One test run of the workflow for this case (its inputs, and the run
    * it came from to replay): its result, the tools it called, and the
    * calls it didn't make. */
-  runCase(c: EvalCase): Promise<{ result: string; tools: string[]; standIns?: StandIn[] }>
+  runCase(c: EvalCase): Promise<{ result: string; tools: string[]; standIns?: StandIn[]; seen?: SeenCall[] }>
 }
 
 /** Runs every case once and scores it, recording progress as it goes.
@@ -570,7 +594,7 @@ export function startEvalRound(deps: EvalRunDeps): Promise<EvalRound> {
   return (async () => {
     const results: EvalCaseResult[] = []
     for (const c of cases) {
-      let run: { result: string; tools: string[]; standIns?: StandIn[] } | { error: string }
+      let run: { result: string; tools: string[]; standIns?: StandIn[]; seen?: SeenCall[] } | { error: string }
       try {
         run = deps.reuse?.[c.id] ?? (await deps.runCase(c))
       } catch (err) {
@@ -581,7 +605,7 @@ export function startEvalRound(deps: EvalRunDeps): Promise<EvalRound> {
       const checks = await checkCase(deps.judge, { instructions: deps.instructions, criteria: forCase, reference: c.reference ?? '', ...(deps.outputSchema ? { outputSchema: deps.outputSchema } : {}), run })
       results.push({
         caseId: c.id,
-        ...('error' in run ? { error: run.error } : { result: run.result.slice(0, 20000), tools: [...new Set(run.tools)], ...(run.standIns?.length ? { standIns: run.standIns.slice(0, 50) } : {}) }),
+        ...('error' in run ? { error: run.error } : { result: run.result.slice(0, 20000), tools: [...new Set(run.tools)], ...(run.standIns?.length ? { standIns: run.standIns.slice(0, 50) } : {}), ...(run.seen?.length ? { seen: trimSeen(run.seen) } : {}) }),
         checks,
       })
       const now = readEvals(deps.agentDir, deps.workflowId)

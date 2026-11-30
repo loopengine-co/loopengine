@@ -115,6 +115,20 @@ describe('a workflow evidence', () => {
     expect(revised.removed).toEqual([{ text: 'It skips general AI stories.', why: 'The change allows them.' }])
   })
 
+  it('shows the judge what the tool calls returned, and an expected result only for a check that compares with it', async () => {
+    let asked = ''
+    const judge: ModelCall = async (messages) => { asked = String(messages[0]!.content); return judgeSays('{"checks": [{"id": "src", "pass": true}]}')([], '', []) }
+    await checkCase(judge, {
+      instructions: 'Make a digest from the front page.',
+      criteria: [{ id: 'src', text: 'Every story is from the scraped front page', kind: 'judge' }],
+      reference: 'An old digest with other stories',
+      run: { result: 'Digest: Story A', tools: ['scrape'], seen: [{ tool: 'scrape', input: { url: 'https://news.example' }, output: '1. Story A' }] },
+    })
+    expect(asked).toContain('<tool_results>')
+    expect(asked).toContain('1. Story A')
+    expect(asked).not.toContain('An old digest')
+  })
+
   it("reads a criterion's inputs as each case's values when judging", async () => {
     expect(withInputs('Every story is about $topic, at most $max_stories', { topic: 'AI agents' })).toBe('Every story is about AI agents, at most $max_stories')
     const dir = agentWithWorkflow()
