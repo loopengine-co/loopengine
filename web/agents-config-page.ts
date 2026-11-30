@@ -2997,7 +2997,7 @@ ${renderMarkdownScript}
       '<div class="wf-crit-form" hidden>' +
         '<div class="wf-crit-rows">' + (evals.criteria && evals.criteria.length ? evals.criteria : []).map(critRowHtml).join('') + '</div>' +
         '<div class="wf-crit-bar"><button type="button" class="plain wf-crit-add">+ Add a criterion</button><button type="button" class="plain wf-crit-draft">Suggest from its instructions</button>' +
-          '<span style="flex:1"></span><button type="button" class="plain wf-crit-cancel">Cancel</button><button type="button" class="wf-crit-save">Save as draft</button><button type="button" class="primary wf-crit-save wf-crit-publish" data-publish-offer hidden>Save and review</button></div>' +
+          '<span style="flex:1"></span><button type="button" class="plain wf-crit-cancel">Cancel</button><button type="button" class="primary wf-crit-save">Save to draft</button></div>' +
         '<span class="hint wf-crit-status"></span>' +
       '</div>';
     var running = evals.running;
@@ -4846,7 +4846,6 @@ ${renderMarkdownScript}
       if (cbtn.classList.contains('wf-crit-edit')) {
         critForm.hidden = false;
         cbtn.hidden = true;
-        offerPublish(critForm);
         if (!rows.children.length) rows.insertAdjacentHTML('beforeend', critRowHtml({ kind: 'judge' }));
         return;
       }
@@ -4867,12 +4866,9 @@ ${renderMarkdownScript}
       var list = Array.prototype.map.call(rows.querySelectorAll('.wf-crit-row'), function (row) {
         return { id: row.dataset.critId || undefined, kind: row.querySelector('[data-crit-kind]').value, text: row.querySelector('[data-crit-text]').value, value: row.querySelector('[data-crit-value]').value };
       }).filter(function (c) { return c.text.trim() || c.value.trim(); });
-      // Saved to the draft: published with the rest of it, now with Save
-      // and publish, or later from Review and publish.
-      var andPublish = cbtn.classList.contains('wf-crit-publish');
+      // Saved to the draft: tested with Evaluate draft, then published with
+      // the rest of it from Review and publish (the notice above them says so).
       fetchJsonRetryOnce(base + '/draft/criteria', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ criteria: list }) }).then(function (r) {
-        return r.ok && andPublish ? publishSavedDraft(base, 'Changed the success criteria') : r;
-      }).then(function (r) {
         cbtn.disabled = false;
         if (!r.ok) { critStatus.textContent = r.body.error || 'That didn' + String.fromCharCode(8217) + 't save.'; return; }
         workflowTabs[id] = 'evaluation';
