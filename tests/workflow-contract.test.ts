@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readWorkflow, readWorkspacePolicies, setWorkflowFields, workflowRunMessage, writeWorkspacePolicies } from '#core/workflows.js'
-import { addEvalCase, checkCase, draftEvalStatus, setRequirePass, codeCheck, draftCriteria, readEvals, removeEvalCase, runFeedbackFrom, setEvalCriteria, startEvalRound, updateEvalCase, workflowScores } from '#web/workflow-evidence.js'
+import { addEvalCase, checkCase, draftEvalStatus, setRequirePass, withInputs, codeCheck, draftCriteria, readEvals, removeEvalCase, runFeedbackFrom, setEvalCriteria, startEvalRound, updateEvalCase, workflowScores } from '#web/workflow-evidence.js'
 import type { WorkflowRun } from '#core/workflow-runs.js'
 import type { ModelCall } from '#core/run-agent.js'
 
@@ -87,6 +87,16 @@ describe('a workflow evidence', () => {
     expect(draftEvalStatus(readEvals(dir, 'reply'), '2026-11-28T11:00:00.000Z').state).toBe('stale')
     expect(a.id).not.toBe(b.id)
     expect(setRequirePass(dir, 'reply', false).requirePass).toBeUndefined()
+  })
+
+  it("reads a criterion's inputs as each case's values when judging", async () => {
+    expect(withInputs('Every story is about $topic, at most $max_stories', { topic: 'AI agents' })).toBe('Every story is about AI agents, at most $max_stories')
+    const dir = agentWithWorkflow()
+    addEvalCase(dir, 'reply', { params: { order_number: 'EM-7' } })
+    let asked = ''
+    const judge: ModelCall = async (messages) => { asked = String(messages[0]!.content); return judgeSays('{"checks": [{"id": "about", "pass": true}]}')([], '', []) }
+    await startEvalRound({ agentDir: dir, workflowId: 'reply', instructions: 'x', model: 'm', judgeLabel: 'j', judge, criteria: [{ id: 'about', text: 'It is about order $order_number', kind: 'judge' }], runCase: async () => ({ result: 'Order EM-7 ships Friday.', tools: [] }) })
+    expect(asked).toContain('It is about order EM-7')
   })
 
   it("fills a case's expected result only from what a person stood behind", () => {

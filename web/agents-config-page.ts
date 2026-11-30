@@ -1970,6 +1970,22 @@ ${renderMarkdownScript}
     for (var i = 0; i < tabs.length; i++) tabs[i].setAttribute('aria-selected', String(tabs[i].dataset.tab === key));
     var panels = card.querySelectorAll('.wf-panel');
     for (var j = 0; j < panels.length; j++) panels[j].hidden = panels[j].dataset.panel !== key;
+    if (key === 'evaluation') setTimeout(function () { suggestCriteriaOnce(card); }, 0);
+  }
+
+  // A workflow with no success criteria of its own: the Evaluation tab
+  // suggests some from its instructions, in the criteria editor, once a
+  // visit, to keep, edit or remove before saving.
+  var criteriaSuggested = {};
+  function suggestCriteriaOnce(card) {
+    var id = card.dataset.workflow;
+    if (criteriaSuggested[id] || !card.querySelector('.wf-crit-none')) return;
+    var edit = card.querySelector('.wf-crit-edit');
+    var draft = card.querySelector('.wf-crit-draft');
+    if (!edit || !draft || !card.dataset.critWired) return;
+    criteriaSuggested[id] = true;
+    edit.click();
+    draft.click();
   }
 
   // The Summary: its runs over a time range (7 days to a year) and of
@@ -2964,13 +2980,15 @@ ${renderMarkdownScript}
     }).map(function (c) {
       return '<li class="wf-crit is-removed"><span><s>' + escapeHtml(critLabel(c)) + '</s> <span class="le-pill">Removed in the draft</span><br><span class="wf-crit-kind">' + escapeHtml(critKindText(c)) + '</span></span></li>';
     }).join('') : '');
+    var hasCrit = Boolean(evals.criteria && evals.criteria.length);
     var critSection = '<h4 class="wf-sub">Success criteria</h4>' +
       (drafted ? draftNoteHtml('The draft changes these success criteria (marked below): Evaluate draft checks both versions on them, and the published version' + RSQ + 's own Evaluate uses the published ones until then.') : '') +
-      '<p class="hint" style="margin:0">' + (evals.criteria && evals.criteria.length
-        ? 'What every result must get right to pass. Each eval case is checked against every criterion, yes or no.'
-        : 'What every result must get right to pass. None set yet, so each eval case is only compared with its expected result. Add the criteria that matter, or have them suggested from its instructions.') + '</p>' +
-      '<ul class="wf-crits">' + critList + '</ul>' +
-      '<div class="wf-crit-bar"><button type="button" class="wf-crit-edit">' + (evals.criteria && evals.criteria.length ? 'Edit the success criteria' : 'Add success criteria') + '</button></div>' +
+      (hasCrit
+        ? '<p class="hint" style="margin:0">What every result must get right to pass. Each eval case is checked against every criterion, yes or no.</p><ul class="wf-crits">' + critList + '</ul>'
+        // None yet: suggestions for its instructions open below (suggestCriteriaOnce).
+        : '<p class="hint wf-crit-none" style="margin:0">None yet. Criteria suggested from its instructions appear below: keep the ones that fit, edit or remove any, then save. Evaluate needs at least one.</p>') +
+      '<div class="wf-crit-bar"><button type="button" class="wf-crit-edit">' + (hasCrit ? 'Edit the success criteria' : 'Add success criteria') + '</button>' +
+        (hasCrit && w.draft && w.draft.fields && w.draft.fields.instructions !== undefined ? '<button type="button" class="plain wf-crit-resuggest">Suggest criteria for the draft' + RSQ + 's instructions</button>' : '') + '</div>' +
       '<div class="wf-crit-form" hidden>' +
         '<div class="wf-crit-rows">' + (evals.criteria && evals.criteria.length ? evals.criteria : []).map(critRowHtml).join('') + '</div>' +
         '<div class="wf-crit-bar"><button type="button" class="plain wf-crit-add">+ Add a criterion</button><button type="button" class="plain wf-crit-draft">Suggest from its instructions</button>' +
@@ -3069,7 +3087,9 @@ ${renderMarkdownScript}
     };
     var runBtn = function (forDraft, label, primary) {
       var mine = running && Boolean(running.draft) === forDraft;
-      return '<button type="button" class="' + (primary ? 'primary ' : 'plain ') + 'wf-evals-run"' + (forDraft ? ' data-draft="1"' : '') + (!nCases || running ? ' disabled' : '') + (nCases ? '' : ' title="Add an eval case first"') + '>' +
+      // Needs a case to run and criteria to judge it by.
+      var why = !nCases ? 'Add an eval case first' : !nCrit ? 'Add success criteria first' : '';
+      return '<button type="button" class="' + (primary ? 'primary ' : 'plain ') + 'wf-evals-run"' + (forDraft ? ' data-draft="1"' : '') + (why || running ? ' disabled' : '') + (why ? ' title="' + why + '"' : '') + '>' +
         (mine ? 'Evaluating ' + running.done + ' of ' + running.total + String.fromCharCode(8230) : label) + '</button>';
     };
     var step = function (n, title, value, hint, extra) {
@@ -3091,8 +3111,8 @@ ${renderMarkdownScript}
     var steps = '<div class="ev-steps' + (w.draft ? ' has-draft' : '') + '">' +
       step(1, 'Pick real runs', nCases ? nCases + (nCases === 1 ? ' eval case' : ' eval cases') : '<span class="ev-none">None yet</span>',
         nCases ? 'Saved runs each change is tested against.' : 'Add one from the suggestions below.') +
-      step(2, 'Decide what passes', nCrit ? nCrit + (nCrit === 1 ? ' success criterion' : ' success criteria') : '<span class="ev-none">Its expected result</span>',
-        nCrit ? 'The success criteria every result is checked against, yes or no.' : 'With no criteria, each case is compared with its expected result.') +
+      step(2, 'Decide what passes', nCrit ? nCrit + (nCrit === 1 ? ' success criterion' : ' success criteria') : '<span class="ev-none">None yet</span>',
+        nCrit ? 'The success criteria every result is checked against, yes or no.' : 'Review the criteria suggested below for its instructions, then save them.') +
       evaluate +
       '</div>';
     // Which round the cases below show.
@@ -4784,6 +4804,15 @@ ${renderMarkdownScript}
     // Criteria: the editor's rows, drafting from the brief, saving.
     var critForm = card.querySelector('.wf-crit-form');
     var critStatus = card.querySelector('.wf-crit-status');
+    // Suggestions can be asked for now that the buttons are wired.
+    card.dataset.critWired = '1';
+    if (workflowTabs[id] === 'evaluation') setTimeout(function () { suggestCriteriaOnce(card); }, 0);
+    // A draft that changes the instructions: criteria for the new ones.
+    var resuggest = card.querySelector('.wf-crit-resuggest');
+    if (resuggest) resuggest.addEventListener('click', function () {
+      card.querySelector('.wf-crit-edit').click();
+      card.querySelector('.wf-crit-draft').click();
+    });
     body.addEventListener('change', function (ev) {
       var kind = ev.target.closest('[data-crit-kind]');
       if (!kind) return;
@@ -4799,10 +4828,7 @@ ${renderMarkdownScript}
         critForm.hidden = false;
         cbtn.hidden = true;
         offerPublish(critForm);
-        // With none set yet, the check every case already gets (against its
-        // expected result) is a row too: adding criteria keeps it unless it's
-        // removed, rather than silently replacing it.
-        if (!rows.children.length) rows.insertAdjacentHTML('beforeend', critRowHtml(REFERENCE_CRIT) + critRowHtml({ kind: 'judge' }));
+        if (!rows.children.length) rows.insertAdjacentHTML('beforeend', critRowHtml({ kind: 'judge' }));
         return;
       }
       if (cbtn.classList.contains('wf-crit-add')) { rows.insertAdjacentHTML('beforeend', critRowHtml({ kind: 'judge' })); return; }
@@ -4814,10 +4840,8 @@ ${renderMarkdownScript}
         fetchJsonRetryOnce(base + '/evals/criteria/draft', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then(function (r) {
           cbtn.disabled = false;
           if (!r.ok) { critStatus.textContent = r.body.error || 'Couldn' + String.fromCharCode(8217) + 't draft them.'; return; }
-          // Suggested ones replace the rest, but the good-result check stays.
-          var kept = Array.prototype.filter.call(rows.querySelectorAll('.wf-crit-row'), function (row) { return row.querySelector('[data-crit-kind]').value === 'reference'; }).map(function (row) { return row.outerHTML; }).join('');
-          rows.innerHTML = kept + r.body.criteria.map(critRowHtml).join('');
-          critStatus.textContent = 'Drafted ' + r.body.criteria.length + ': edit or remove any, then save.';
+          rows.innerHTML = r.body.criteria.map(critRowHtml).join('');
+          critStatus.textContent = 'Suggested from its ' + (r.body.fromDraft ? 'draft' + RSQ + 's ' : '') + 'instructions: keep the ones that fit, edit or remove any, then save.';
         });
         return;
       }

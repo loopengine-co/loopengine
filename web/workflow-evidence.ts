@@ -470,6 +470,11 @@ export function draftEvalStatus(evals: WorkflowEvals, draftSavedAt: string): Dra
   }
 }
 
+/** `$name` in a criterion, as a case's input of that name; others left as written. */
+export function withInputs(text: string, params: Record<string, string> | undefined): string {
+  return text.replace(/\$([A-Za-z_][A-Za-z0-9_]*)/g, (whole, name: string) => (params && typeof params[name] === 'string' && params[name] ? params[name] : whole))
+}
+
 export interface EvalRunDeps {
   agentDir: string
   workflowId: string
@@ -519,7 +524,9 @@ export function startEvalRound(deps: EvalRunDeps): Promise<EvalRound> {
       } catch (err) {
         run = { error: err instanceof Error ? err.message : String(err) }
       }
-      const checks = await checkCase(deps.judge, { instructions: deps.instructions, criteria, reference: c.reference ?? '', ...(deps.outputSchema ? { outputSchema: deps.outputSchema } : {}), run })
+      // A criterion naming an input ("about $topic") reads as this case's value.
+      const forCase = criteria.map((k) => ({ ...k, text: withInputs(k.text, c.params), ...(k.value ? { value: withInputs(k.value, c.params) } : {}) }))
+      const checks = await checkCase(deps.judge, { instructions: deps.instructions, criteria: forCase, reference: c.reference ?? '', ...(deps.outputSchema ? { outputSchema: deps.outputSchema } : {}), run })
       results.push({
         caseId: c.id,
         ...('error' in run ? { error: run.error } : { result: run.result.slice(0, 20000), tools: [...new Set(run.tools)], ...(run.standIns?.length ? { standIns: run.standIns.slice(0, 50) } : {}) }),

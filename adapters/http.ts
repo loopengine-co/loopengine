@@ -1890,7 +1890,10 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
       const config = getEntry(agentName)!.config
       const model = await evalJudge(config)
       const tools = (config.tools ?? []).map((t) => t.name)
-      return json(200, { criteria: await draftCriteria(model.call, { instructions: workflow.instructions, tools }) })
+      // A draft that changes the instructions: criteria for its instructions.
+      const draft = readDraft(projectDir(), agentName, id)
+      const instructions = draft?.fields?.instructions ?? workflow.instructions
+      return json(200, { criteria: await draftCriteria(model.call, { instructions, tools }), fromDraft: draft?.fields?.instructions !== undefined })
     }
     // { draft: true } tests the draft (its instructions, inputs, model and
     // success criteria) instead of the published version, before it's
