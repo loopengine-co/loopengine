@@ -1515,15 +1515,23 @@ function isProse(v: unknown): boolean {
 
 /** The recorded call a test's call gets the reply of: the same tool and
  * input, else the same tool and the same identifying arguments (a URL, an
- * id, options), ignoring free text the model words differently each run.
- * -1 for none. */
+ * id, options), ignoring free text the model words differently each run,
+ * else the same tool with every argument both calls give alike, one only
+ * one of them gives (an option like maxAge) ignored. -1 for none. */
 export function replayIndex(replay: RecordedCall[], tool: string, input: Record<string, unknown>): number {
   const exact = replay.findIndex((c) => c.tool === tool && sameInput(c.input, input))
   if (exact >= 0) return exact
   const identifying = (x: Record<string, unknown>) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined && !isProse(v)))
   const mine = identifying(input)
   if (!Object.keys(mine).length) return -1
-  return replay.findIndex((c) => c.tool === tool && sameInput(identifying(c.input), mine))
+  const same = replay.findIndex((c) => c.tool === tool && sameInput(identifying(c.input), mine))
+  if (same >= 0) return same
+  return replay.findIndex((c) => {
+    if (c.tool !== tool) return false
+    const theirs = identifying(c.input)
+    const shared = Object.keys(mine).filter((k) => k in theirs)
+    return shared.length > 0 && shared.every((k) => sameInput({ v: theirs[k] }, { v: mine[k] }))
+  })
 }
 
 /** What a run's session shows of its calls, for replaying them in a test

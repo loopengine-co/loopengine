@@ -1826,6 +1826,17 @@ describe('replaying a case run in a test (evalMode)', () => {
     expect(replayIndex(replay, 'scrape', { url: 'b', objective: 'Read the whole page and find the stories' })).toBe(-1)
     expect(replayIndex(replay, 'search', { url: 'a' })).toBe(-1)
   })
+
+  it('matches a call that adds or drops an option, when the arguments both give agree', () => {
+    const replay = [{ tool: 'scrape', input: { url: 'https://news.ycombinator.com/news', formats: ['markdown'], objective: 'Prepare a digest of the AI-agent stories on the page' }, result: 'front page' }]
+    // The draft asked for a fresh copy (maxAge: 0): still the recorded page.
+    expect(replayIndex(replay, 'scrape', { url: 'https://news.ycombinator.com/news', formats: ['markdown'], maxAge: 0, objective: 'Identify the AI stories and prepare a short digest' })).toBe(0)
+    expect(replayIndex(replay, 'scrape', { url: 'https://news.ycombinator.com/news' })).toBe(0)
+    // An argument both give that differs is another call.
+    expect(replayIndex(replay, 'scrape', { url: 'https://news.ycombinator.com/news', formats: ['html'], maxAge: 0 })).toBe(-1)
+    expect(replayIndex(replay, 'scrape', { url: 'https://example.com', maxAge: 0 })).toBe(-1)
+    expect(replayIndex(replay, 'scrape', { maxAge: 0 })).toBe(-1)
+  })
 })
 
 describe('runAgent with nobody watching (unattended)', () => {
