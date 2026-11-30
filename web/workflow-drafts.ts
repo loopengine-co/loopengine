@@ -117,6 +117,18 @@ export function withDraft(workflow: Workflow, fields: WorkflowFields | undefined
   }
 }
 
+/** A draft edit as sent, with what it leaves out kept as the draft has
+ * it: its instructions and inputs (an edit without `parameters` keeps
+ * them, rather than meaning none). */
+export function draftEditInput(workflow: Workflow, draft: WorkflowDraft | undefined, body: Record<string, unknown>): Record<string, unknown> {
+  const current = withDraft(workflow, draft?.fields)
+  return {
+    ...body,
+    ...(body.instructions === undefined ? { instructions: current.instructions } : {}),
+    ...(body.parameters === undefined ? { parameters: current.parameters ?? {} } : {}),
+  }
+}
+
 /** Where messages go, in words, for comparing. */
 export function messagesText(d: WorkflowDelivery | null | undefined): string {
   if (!d) return 'the messaging app'

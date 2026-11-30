@@ -138,7 +138,7 @@ import { homeOverview, workflowsOverview } from '#web/workflows-overview.js'
 import { INBOX_VIEWS, getInboxCase, listInbox, type InboxDeps, type InboxView } from '#web/inbox-admin.js'
 import { readArchived, setArchived } from '#web/inbox-archive.js'
 import { buildRunTrace, type RunTrace } from '#web/run-trace.js'
-import { changeDraft, discardDraft, draftChanges, readDraft, withDraft, type DraftSchedule, type DraftState, type WorkflowDraft } from '#web/workflow-drafts.js'
+import { changeDraft, discardDraft, draftChanges, draftEditInput, readDraft, withDraft, type DraftSchedule, type DraftState, type WorkflowDraft } from '#web/workflow-drafts.js'
 import { checkOutputSchema } from '#core/output-schema.js'
 import { inputSchemaOf } from '#core/input-schema.js'
 import { activePlaybook, setPlaybookProjectDir } from '#core/system-agents/goal-playbooks.js'
@@ -2929,7 +2929,10 @@ async function handleWorkflowDraft(req: IncomingMessage, res: ServerResponse, ag
       // That's a version of its own, with who made it and why (the note
       // Save and publish sends, if any).
       const body = await readJsonBody(req)
-      const { title, description, ...rest } = workflowEdit(dir, workflowId, body)
+      // What the edit leaves out stays as the draft has it.
+      const before = readDraft(projectDir(), agentName, workflowId)
+      const { title, description, ...edited } = workflowEdit(dir, workflowId, draftEditInput(workflow, before, body))
+      const rest = { ...before?.fields, ...edited }
       const renamed = Boolean(title && title !== workflow.title)
       if (renamed || (description && description !== workflow.description)) {
         setWorkflowName(dir, workflowId, { ...(title ? { title } : {}), ...(description ? { description } : {}) })

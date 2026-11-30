@@ -2461,6 +2461,9 @@ ${renderMarkdownScript}
   // shared policies it reads.
   function workflowOverviewHtml(w, name, params) {
     var inputs = Object.keys(w.parameters || {});
+    // The draft's inputs, when it changes them (this tab shows what's published).
+    var drafted = w.draft && w.draft.fields && w.draft.fields.parameters;
+    var draftInputs = Boolean(drafted) && JSON.stringify(drafted) !== JSON.stringify(w.parameters || {});
     var head = function (title, extra) { return '<div class="wf-ov-head"><h4 class="wf-sub">' + title + '</h4>' + (extra || '') + '</div>'; };
     var go = function (tab, label) { return '<button type="button" class="wf-link" data-goto-tab="' + tab + '">' + label + ' ' + String.fromCharCode(8594) + '</button>'; };
     var notified = (w.delivery && w.delivery.result_to_chat) || (w.schedules || []).some(function (x) { return x.notify && x.status !== 'cancelled'; }) || (w.triggers || []).some(function (t) { return t.result_to_chat; });
@@ -2470,7 +2473,7 @@ ${renderMarkdownScript}
     return '<section class="wf-section wf-ov-instr">' + head('Instructions', '<span class="hint">What the agent is told on every run</span><button type="button" class="wf-ov-edit">Edit</button>') +
         '<div class="wf-ov-text">' + instructionsHtml(w.instructions) + '</div></section>' +
       '<div class="le-grid wf-ov-facts">' +
-        '<div class="wf-ov-fact"><span class="wf-ov-k">Inputs</span>' + (inputs.length
+        '<div class="wf-ov-fact"><span class="wf-ov-k">Inputs' + (draftInputs ? ' <span class="le-pill warn" title="The published inputs are shown; Edit draft shows the draft' + RSQ + 's">Changed in the draft</span>' : '') + '</span>' + (inputs.length
           ? '<ul class="wf-ov-inputs">' + inputs.map(function (k) {
               var p = w.parameters[k] || {};
               return '<li><code>' + escapeHtml(k) + '</code>' + (p.required ? '<span class="le-pill neutral">required</span>' : '') + (p.description ? '<span class="hint">' + escapeHtml(p.description) + '</span>' : '') + '</li>';

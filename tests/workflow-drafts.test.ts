@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { readWorkflow, setWorkflowFields, setWorkflowName } from '#core/workflows.js'
 import { workflowEdit } from '#web/workflow-admin.js'
-import { changeDraft, discardDraft, draftChanges, isEmptyDraft, messagesText, readDraft, saveDraft, withDraft, type DraftState } from '#web/workflow-drafts.js'
+import { changeDraft, discardDraft, draftChanges, draftEditInput, isEmptyDraft, messagesText, readDraft, saveDraft, withDraft, type DraftState } from '#web/workflow-drafts.js'
 
 let dir: string
 beforeEach(() => {
@@ -21,6 +21,15 @@ describe('a workflow draft', () => {
     saveDraft(dir, 'cs', 'refund', { fields, savedAt: '', savedBy: 'ana@shop.com', basedOn: 3 })
     expect(readWorkflow(agentDir(), 'refund')!.instructions).toBe('Check the order, then refund it.')
     expect(readDraft(dir, 'cs', 'refund')).toMatchObject({ savedBy: 'ana@shop.com', basedOn: 3, fields: { instructions: 'Check the order.\nAsk before refunding.' } })
+  })
+
+  it('keeps its inputs and instructions when an edit leaves them out, instead of dropping every input', () => {
+    const workflow = readWorkflow(agentDir(), 'refund')!
+    expect(workflowEdit(agentDir(), 'refund', draftEditInput(workflow, undefined, { instructions: 'Refund order $order_id.' })).parameters).toEqual({ order_id: { description: 'The order', required: true } })
+    const draft = { savedAt: '', fields: { instructions: 'Refund $order_id after a look.', parameters: { order_id: { description: 'The order', required: true }, reason: { description: 'Why', required: false } } } }
+    expect(draftEditInput(workflow, draft, { title: 'Refund' })).toMatchObject({ instructions: 'Refund $order_id after a look.', parameters: { reason: { description: 'Why' } } })
+    // Sent, they're what the edit says: none is none.
+    expect(draftEditInput(workflow, draft, { instructions: 'x', parameters: {} })).toMatchObject({ instructions: 'x', parameters: {} })
   })
 
   it('keeps the version it began from as parts are added, and is removed once empty', () => {

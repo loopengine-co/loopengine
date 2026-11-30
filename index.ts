@@ -409,7 +409,7 @@ export { checkOutputSchema, checkOutput, jsonInReply, outputSchemaInstructions, 
 export { checkInputSpec, checkInputValue, inputSchemaOf, INPUT_TYPES, INPUT_FORMATS, InputSpecError, type InputSpec, type InputType, type InputFormat } from './core/input-schema.js'
 // A workflow's draft and publishing it (web/workflow-drafts.ts), and the
 // checks its parts go through before they're drafted.
-export { changeDraft, discardDraft, draftChanges, readDraft, saveDraft, withDraft, isEmptyDraft, messagesText, type DraftSchedule, type DraftState, type WorkflowDraft } from './web/workflow-drafts.js'
+export { changeDraft, discardDraft, draftChanges, draftEditInput, readDraft, saveDraft, withDraft, isEmptyDraft, messagesText, type DraftSchedule, type DraftState, type WorkflowDraft } from './web/workflow-drafts.js'
 export { setWorkflowName } from './core/workflows.js'
 export { checkEvalCriteria, draftEvalStatus, reviseCriteria, evalCaseDetail, setRequirePass, stopEvalRound, trimSeen, type DraftEvalStatus, type EvalCaseDetail, type EvalRunning, type RevisedCriterion, type SeenCall } from './web/workflow-evidence.js'
 export { applyTriggerSettings } from './core/workflow-triggers.js'
