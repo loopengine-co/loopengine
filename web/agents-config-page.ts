@@ -283,6 +283,12 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ev-sec-hint { margin: -4px 0 0 36px; }
   .ev-picks { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
   .ev-pick { font-size: 13px; }
+  .ev-layout { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); align-items: start; }
+  .ev-col { display: grid; gap: 0; min-width: 0; }
+  .ev-col-cases { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; padding-right: 28px; }
+  .ev-col-run { min-height: 100%; border-left: 1px solid var(--line); padding-left: 28px; }
+  .ev-col-cases .wf-cand-list li { flex-wrap: wrap; }
+  @media (max-width: 960px) { .ev-layout { grid-template-columns: minmax(0, 1fr); gap: 24px; } .ev-col-cases { position: static; max-height: none; overflow: visible; } .ev-col-run { border-left: 0; margin-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 20px; } }
   .ev-pick + .ev-pick { border-top: 1px solid var(--line); }
   .ev-progress { list-style: none; margin: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; display: grid; gap: 0; }
   .ev-prog { position: relative; display: grid; grid-template-columns: 24px 1fr; column-gap: 12px; padding-bottom: 14px; }
@@ -3258,13 +3264,14 @@ ${renderMarkdownScript}
         '<div class="ev-pick-body">' + casePickBody(w, c, known[c.id], known.loaded) + '</div></details>' +
         '<button type="button" class="wf-link wf-case-remove">Remove</button></li>';
     }).join('');
-    return stepSection(1, 'Pick eval cases', nCases ? plural(nCases, 'eval case') : '<span class="ev-none">None yet</span>',
+    // Side by side: the cases on the left, evaluating them on the right.
+    return '<div class="ev-layout"><div class="ev-col ev-col-cases">' + stepSection(1, 'Pick eval cases', nCases ? plural(nCases, 'eval case') : '<span class="ev-none">None yet</span>',
         'Real runs every change is tested against: their inputs, and the replies their tool calls got.',
         (picked ? '<ul class="ev-picks">' + picked + '</ul>' : '<p class="hint" style="margin:0">None yet. Add one of the runs suggested below, or save any run from its trace.</p>') +
         (workflowPageId ? '<h5 class="ev-sub">Suggested from recent runs</h5><div class="wf-candidates"><p class="hint" style="margin:0">Looking through its runs' + ELL + '</p></div>' : '')) +
-      stepSection(2, w.draft ? 'Evaluate the draft' : 'Evaluate', !w.draft ? (pubRound ? resultOf(pubRound) : '<span class="ev-none">Not run yet</span>') : draftRound ? resultOf(draftRound) : '<span class="ev-none">Draft not tested yet</span>', '',
+      '</div><div class="ev-col ev-col-run">' + stepSection(2, w.draft ? 'Evaluate the draft' : 'Evaluate', !w.draft ? (pubRound ? resultOf(pubRound) : '<span class="ev-none">Not run yet</span>') : draftRound ? resultOf(draftRound) : '<span class="ev-none">Draft not tested yet</span>', '',
         evaluate + progress + (running ? '' : (verdict ? '<div class="ev-compare">' + verdict + '</div>' : '') +
-        (round ? '<div class="wf-sub-row ev-results-head"><h5 class="ev-sub">Each case</h5>' + shown + '</div><ul class="wf-cases ev-cases">' + cases + '</ul>' : '')) + rule, 'ev-sec-run');
+        (round ? '<div class="wf-sub-row ev-results-head"><h5 class="ev-sub">Each case</h5>' + shown + '</div><ul class="wf-cases ev-cases">' + cases + '</ul>' : '')) + rule, 'ev-sec-run') + '</div></div>';
   }
 
   // Worth testing: runs from the last 30 days that would make good eval
