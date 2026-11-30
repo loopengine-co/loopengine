@@ -423,10 +423,10 @@ export const REVISE_CRITERIA_PROMPT = `A workflow's instructions are being chang
 
 For each current check, decide:
 - "kept": the change doesn't touch what it checks. Return it word for word.
-- "changed": the change contradicts or narrows it. Rewrite it to say what is true of a good result now (e.g. "Every story is about AI agents" when general AI stories are now allowed becomes "Every story is about AI agents or AI in general").
+- "changed": the change affects what it checks. Rewrite it to state what the new instructions require of a good result: wider where they now allow more, narrower where they now forbid more, with any number, name or condition they changed updated. Keep the rest of its meaning.
 - "removed": the change makes it meaningless. Leave it out of the list and say why in "removed".
 
-Then add a "new" check for each thing the change adds or allows, written so a result under the old instructions would fail it and one under the new instructions would pass it, whenever the situation comes up (e.g. allowing general AI stories: "When the front page has notable general AI stories, the digest includes them"). Don't add checks about ordering, emphasis or priority ("prioritizes X over Y") unless the new instructions set an exact order. A check is a short statement under 20 words that's true of a good result and that a reviewer can decide from the result and the tools it called; never about how or where the result is delivered, or when it runs.
+Then add a "new" check for each thing the change adds, allows or requires that no check covers yet, written so a result following the old instructions would fail it and one following the new instructions would pass it, in the situation where the difference shows (say when, if it only applies sometimes). Don't add checks about ordering, emphasis or priority ("prioritizes X over Y") unless the new instructions set an exact order. A check is a short statement under 20 words that's true of a good result and that a reviewer can decide from the result and the tools it called; never about how or where the result is delivered, or when it runs.
 
 Each check has a kind: "judge" (a reviewer decides by reading the result; most), "contains" / "not_contains" with "value" (exact words the instructions name), "tool_called" / "tool_not_called" with "value" (a tool from the list given).
 
