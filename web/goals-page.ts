@@ -651,8 +651,9 @@ ${consoleShellScript}
           var st = flowState(w);
           mine[j].setAttribute('data-flow-state', st);
           var bits = [startsText(w), sc.runs ? sc.runs + ' run' + (sc.runs === 1 ? '' : 's') + (sc.failed ? ', ' + sc.failed + ' failed' : '') : 'No runs yet'];
-          var round = w.evals && w.evals.rounds && w.evals.rounds[0];
-          if (round && round.passRates) bits.push('evals: ' + round.allPassed + ' of ' + round.cases.length + ' passed');
+          // The published version's latest check against its instructions.
+          var round = w.evals && w.evals.rounds && w.evals.rounds.filter(function (r) { return r.mode === 'instructions'; })[0];
+          if (round) bits.push('evals: ' + round.cases.filter(function (c) { return c.judgment && !c.judgment.judgeError && !c.judgment.misses.length; }).length + ' of ' + round.cases.length + ' do all it asks');
           // Paused on the row only among several: with one, the card says it.
           var several = card && card.querySelectorAll('[data-how]').length > 1;
           meta.innerHTML = (st === 'paused' && several ? '<span class="gl-paused">Paused</span> ' : '') + esc(bits.join(DOT)) + (waiting ? ' <span class="gl-waiting">' + waiting + ' waiting for you</span>' : '');

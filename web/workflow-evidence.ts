@@ -173,6 +173,11 @@ export interface EvalCaseResult {
   /** What its tool calls returned, trimmed: what the judge checks claims
    * about its sources against, and what judging it again reuses. */
   seen?: SeenCall[]
+  /** The judge's answer for this case (rounds since success criteria
+   * gave way to judging against the instructions). */
+  judgment?: CaseJudgment
+  /** A draft round: the published version's run of this case. */
+  published?: Pick<EvalCaseResult, 'result' | 'error' | 'tools' | 'standIns' | 'seen'>
   checks?: EvalCheck[]
   /** Rounds from before criteria: a 1-5 score. */
   score?: number
@@ -181,7 +186,12 @@ export interface EvalCaseResult {
 
 export interface EvalRound {
   at: string
-  /** The workflow version it tested (core/audit-store.ts), when kept. */
+  /** `compare`: a draft's results against the published version's, case
+   * by case; `instructions`: the published version's results against its
+   * instructions. Older rounds (success criteria) have none. */
+  mode?: 'compare' | 'instructions'
+  /** The published workflow version it tested, or that a draft was
+   * compared with (core/audit-store.ts), when kept. */
   workflowVersion?: number
   /** Set on a round that tested the draft, not a published version: when
    * that draft was saved, so a later edit shows the round is out of date. */
@@ -206,21 +216,20 @@ export interface EvalRound {
   average?: number
 }
 
-/** Where a running round is, step by step: each case is run, then
- * checked. `compare` is the published version checked on a draft's
- * criteria after the draft's round; `then` says that step comes next. */
+/** Where a running round is, step by step: each case is run, the
+ * published version's too on a draft round when it has no result to
+ * reuse, then judged. */
 export interface EvalRunning {
   startedAt: string
   done: number
   total: number
   draft?: boolean
-  phase?: 'compare'
-  then?: 'compare'
-  /** The case now going (its index), and whether it's being run or checked. */
+  /** The case now going (its index), and what's happening to it. */
   current?: number
-  stage?: 'run' | 'check'
-  /** The cases done so far: criteria passed of those checked, or failed to run. */
-  finished?: { passed: number; total: number; error?: boolean }[]
+  stage?: 'run' | 'run-published' | 'judge'
+  /** The cases done so far: the draft's verdict, or how many things its
+   * instructions ask that it missed. */
+  finished?: { verdict?: CaseJudgment['verdict']; misses: number; error?: boolean; judgeError?: boolean }[]
 }
 
 export interface WorkflowEvals {
@@ -546,6 +555,128 @@ export async function reviseCriteria(model: ModelCall, input: { before: string; 
   return { criteria: criteria.slice(0, MAX_CRITERIA), removed }
 }
 
+// ---------- judging a result ----------
+
+/** Something a result's instructions ask that it doesn't do. */
+export interface InstructionMiss { rule: string; why: string }
+
+/** The judge's answer for one case. On a draft round, `verdict` is how
+ * the draft's result compares with the published one's, `better` and
+ * `worse` say on what, and `misses` / `publishedMisses` are what each
+ * result's own instructions ask that it doesn't do. On a round of the
+ * published version alone, `misses` are its result's. */
+export interface CaseJudgment {
+  verdict?: 'better' | 'same' | 'worse' | 'mixed'
+  summary: string
+  better?: string[]
+  worse?: string[]
+  misses: InstructionMiss[]
+  publishedMisses?: InstructionMiss[]
+  /** The judge gave no usable answer: nothing is known of this case. */
+  judgeError?: boolean
+}
+
+const JUDGING_RULES = `- Judge substance, not wording: the same facts and decisions in other words are the same.
+- A test run doesn't make calls that need approval: a result saying it would have made one counts as making it. Whether the result was delivered or sent isn't judged: the run's final reply is its result.
+- Check claims about where the content came from against what the tool calls returned. A reply ending "[…cut]" was shortened for you: don't count something as missing because it isn't in what you can see.`
+
+export const COMPARE_PROMPT = `You compare two results of an AI agent's workflow on the same inputs and the same tool replies: one made with the published instructions, one with a draft that changes them. Say whether the draft's result is better, the same, worse, or mixed (better on some things, worse on others).
+
+- The change is what the draft means to do: where the draft's result does what its instructions now ask and the published result followed the old instructions, that is better (or the same, if the change makes no difference here), never worse.
+- Worse is what the draft's result does less well on anything the change didn't mean to change: accuracy, things left out, following a rule both instructions share, clarity.
+- Also list what each result's own instructions ask that it doesn't do.
+${JUDGING_RULES}
+- Don't let which result is shown first, or which is longer, sway you.
+
+Reply with JSON only: {"verdict": "better" | "same" | "worse" | "mixed", "summary": "<one sentence>", "better": ["<what the draft's result does better>"], "worse": ["<what it does worse>"], "draft_misses": [{"rule": "<what the draft's instructions ask, in a few words>", "why": "<one sentence>"}], "published_misses": [<the same, for the published result against its own instructions>]}`
+
+export const INSTRUCTIONS_PROMPT = `You check one result of an AI agent's workflow against its instructions: does it do what they ask?
+
+${JUDGING_RULES}
+
+Reply with JSON only: {"summary": "<one sentence>", "misses": [{"rule": "<what the instructions ask, in a few words>", "why": "<one sentence>"}]}; "misses" is empty when it does all they ask.`
+
+type Judged = { instructions: string; outputSchema?: JsonSchema; run: CaseRun | { error: string } }
+
+/** A run as the judge reads it: what its tools returned, then its result. */
+function runForJudge(label: string, run: CaseRun | { error: string }): string {
+  if ('error' in run) return `${label}: the run failed: ${run.error.slice(0, 500)}\n\n`
+  const seen = trimSeen(run.seen)
+  return `${label}, tools called: ${run.tools.length ? [...new Set(run.tools)].join(', ') : 'none'}\n` +
+    (seen.length ? `What its tool calls returned:\n<tool_results>\n${seen.map((c) => `[${c.tool} ${JSON.stringify(c.input)}]\n${c.output}`).join('\n\n')}\n</tool_results>\n` : '') +
+    `<result>\n${run.result.slice(0, 12000)}\n</result>\n\n`
+}
+
+/** A result that doesn't match its output schema misses that, checked in code. */
+function schemaMiss(judged: Judged): InstructionMiss[] {
+  if (!judged.outputSchema || 'error' in judged.run) return []
+  const check = codeCheck(OUTPUT_SCHEMA_CRITERION, { ...judged.run, outputSchema: judged.outputSchema })
+  return check && !check.pass ? [{ rule: 'Matches the output schema', why: check.reason ?? 'It doesn’t match.' }] : []
+}
+
+async function askJudge(judge: ModelCall, system: string, content: string): Promise<Record<string, unknown>> {
+  const response = await judge([{ role: 'user', content }], system, [])
+  const text = response.content.filter((b) => b.type === 'text').map((b) => b.text ?? '').join('')
+  const parsed = JSON.parse(/\{[\s\S]*\}/.exec(text)?.[0] ?? '') as unknown
+  if (!parsed || typeof parsed !== 'object') throw new Error('The judge did not answer.')
+  return parsed as Record<string, unknown>
+}
+
+const textsOf = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && Boolean(x.trim())).map((x) => x.slice(0, 300)).slice(0, 8) : [])
+const missesOf = (v: unknown): InstructionMiss[] =>
+  (Array.isArray(v) ? v : []).flatMap((x) => {
+    const m = (x ?? {}) as Record<string, unknown>
+    return typeof m.rule === 'string' && m.rule.trim() ? [{ rule: m.rule.slice(0, 200), why: typeof m.why === 'string' ? m.why.slice(0, 400) : '' }] : []
+  }).slice(0, 8)
+const instructionsFor = (instructions: string, params: Record<string, string>): string => withInputs(instructions, params).slice(0, 12000)
+const inputsLine = (params: Record<string, string>): string => `The case's inputs: ${Object.keys(params).length ? JSON.stringify(params) : 'none'}\n\n`
+
+/** One case of a draft round: the draft's result against the published
+ * one's, in one judge call. A run that failed is worse than one that
+ * didn't, without asking. */
+export async function compareCase(judge: ModelCall, input: { params: Record<string, string>; before: Judged; after: Judged }): Promise<CaseJudgment> {
+  const { before, after } = input
+  if ('error' in after.run || 'error' in before.run) {
+    const ok = 'error' in after.run ? before : after
+    const one = 'error' in ok.run ? undefined : await judgeAgainstInstructions(judge, { params: input.params, ...ok })
+    if ('error' in after.run && 'error' in before.run) return { verdict: 'same', summary: 'Both runs failed.', misses: [], publishedMisses: [] }
+    if ('error' in after.run) return { verdict: 'worse', summary: `The draft's run failed: ${after.run.error.slice(0, 200)}`, worse: ['Its run failed'], misses: [], publishedMisses: one?.misses ?? [] }
+    return { verdict: 'better', summary: `The published version's run failed; the draft's finished.`, better: ['Its run finished'], misses: one?.misses ?? [], publishedMisses: [], ...(one?.judgeError ? { judgeError: true } : {}) }
+  }
+  const content = inputsLine(input.params) +
+    `The published instructions:\n<published_instructions>\n${instructionsFor(before.instructions, input.params)}\n</published_instructions>\n\n` +
+    `The draft's instructions:\n<draft_instructions>\n${instructionsFor(after.instructions, input.params)}\n</draft_instructions>\n\n` +
+    runForJudge('The published result', before.run) + runForJudge("The draft's result", after.run)
+  try {
+    const a = await askJudge(judge, COMPARE_PROMPT, content)
+    const verdict = (['better', 'same', 'worse', 'mixed'] as const).find((v) => v === a.verdict)
+    if (!verdict) throw new Error('The judge gave no verdict.')
+    return {
+      verdict,
+      summary: typeof a.summary === 'string' ? a.summary.slice(0, 400) : '',
+      better: textsOf(a.better),
+      worse: textsOf(a.worse),
+      misses: [...schemaMiss(after), ...missesOf(a.draft_misses)],
+      publishedMisses: [...schemaMiss(before), ...missesOf(a.published_misses)],
+    }
+  } catch (err) {
+    return { summary: `Couldn't judge this case: ${err instanceof Error ? err.message : String(err)}`, misses: [], judgeError: true }
+  }
+}
+
+/** One case of a round of the published version alone: does its result
+ * do what its instructions ask? */
+export async function judgeAgainstInstructions(judge: ModelCall, input: { params: Record<string, string> } & Judged): Promise<CaseJudgment> {
+  if ('error' in input.run) return { summary: `The run failed: ${input.run.error.slice(0, 200)}`, misses: [{ rule: 'Finishes its run', why: input.run.error.slice(0, 300) }] }
+  const content = inputsLine(input.params) + `The instructions:\n<instructions>\n${instructionsFor(input.instructions, input.params)}\n</instructions>\n\n` + runForJudge('The result', input.run)
+  try {
+    const a = await askJudge(judge, INSTRUCTIONS_PROMPT, content)
+    return { summary: typeof a.summary === 'string' ? a.summary.slice(0, 400) : '', misses: [...schemaMiss(input), ...missesOf(a.misses)] }
+  } catch (err) {
+    return { summary: `Couldn't judge this case: ${err instanceof Error ? err.message : String(err)}`, misses: [], judgeError: true }
+  }
+}
+
 /** Whether its draft must pass an evaluation before it's published. */
 export function setRequirePass(agentDir: string, workflowId: string, on: unknown): WorkflowEvals {
   if (typeof on !== 'boolean') throw new EvidenceError('requirePass must be true or false.')
@@ -557,17 +688,15 @@ export function setRequirePass(agentDir: string, workflowId: string, on: unknown
 
 /** Where a draft stands on its eval cases, for Review and publish:
  * - `no_cases`: nothing to test it on;
- * - `untested`: never evaluated; `stale`: changed since its test, or
- *   cases were added since;
- * - `broken`: it fails cases the published version passes (`broken`, by
- *   case number), else `passed`.
- * With the published version's result beside it when there is one: on
- * the draft's criteria when it changes them, else its latest. */
+ * - `untested`: never evaluated against the published version; `stale`:
+ *   changed since, or cases were added since;
+ * - `broken`: on some case its result is worse than the published one's,
+ *   or worse on something (`mixed`), by case number in `broken`; else `passed`.
+ * With how many cases came out better, the same, worse or mixed. */
 export interface DraftEvalStatus {
   state: 'no_cases' | 'untested' | 'stale' | 'broken' | 'passed'
   total: number
-  draftPassed?: number
-  publishedPassed?: number
+  verdicts?: { better: number; same: number; worse: number; mixed: number; unjudged: number }
   publishedVersion?: number
   broken?: number[]
   requirePass: boolean
@@ -576,24 +705,19 @@ export interface DraftEvalStatus {
 export function draftEvalStatus(evals: WorkflowEvals, draftSavedAt: string): DraftEvalStatus {
   const base = { total: evals.cases.length, requirePass: Boolean(evals.requirePass) }
   if (!evals.cases.length) return { state: 'no_cases', ...base }
-  const draftRounds = evals.rounds.filter((r) => r.draft)
+  const draftRounds = evals.rounds.filter((r) => r.draft && r.mode === 'compare')
   const tested = draftRounds.find((r) => r.draft!.savedAt === draftSavedAt)
   if (!tested) return { state: draftRounds.length ? 'stale' : 'untested', ...base }
-  const passedAll = (r: EvalRound | undefined, caseId: string): boolean | null => {
-    const c = r?.cases.find((x) => x.caseId === caseId)
-    if (!c) return null
-    return c.checks ? c.checks.every((x) => x.pass) : (c.score ?? 0) >= 4
-  }
-  if (evals.cases.some((c) => passedAll(tested, c.id) === null)) return { state: 'stale', ...base }
-  const published = evals.rounds.find((r) => r.forDraft?.savedAt === draftSavedAt) ?? evals.rounds.find((r) => !r.draft && !r.forDraft)
-  const broken = evals.cases.flatMap((c, i) => (passedAll(published, c.id) === true && passedAll(tested, c.id) === false ? [i + 1] : []))
-  return {
-    state: broken.length ? 'broken' : 'passed',
-    ...base,
-    draftPassed: evals.cases.filter((c) => passedAll(tested, c.id)).length,
-    ...(published ? { publishedPassed: evals.cases.filter((c) => passedAll(published, c.id)).length, ...(published.workflowVersion ? { publishedVersion: published.workflowVersion } : {}) } : {}),
-    ...(broken.length ? { broken } : {}),
-  }
+  const byCase = new Map(tested.cases.map((c) => [c.caseId, c]))
+  if (evals.cases.some((c) => !byCase.has(c.id))) return { state: 'stale', ...base }
+  const verdicts = { better: 0, same: 0, worse: 0, mixed: 0, unjudged: 0 }
+  const broken: number[] = []
+  evals.cases.forEach((c, i) => {
+    const v = byCase.get(c.id)!.judgment?.verdict
+    verdicts[v ?? 'unjudged']++
+    if (v === 'worse' || v === 'mixed') broken.push(i + 1)
+  })
+  return { state: broken.length ? 'broken' : 'passed', ...base, verdicts, ...(tested.workflowVersion ? { publishedVersion: tested.workflowVersion } : {}), ...(broken.length ? { broken } : {}) }
 }
 
 /** `$name` in a criterion, as a case's input of that name; others left as written. */
@@ -601,92 +725,99 @@ export function withInputs(text: string, params: Record<string, string> | undefi
   return text.replace(/\$([A-Za-z_][A-Za-z0-9_]*)/g, (whole, name: string) => (params && typeof params[name] === 'string' && params[name] ? params[name] : whole))
 }
 
+/** What one run of a case did: its result, the tools it called, the calls
+ * a test answered for it, and what those calls returned. */
+export interface CaseRun { result: string; tools: string[]; standIns?: StandIn[]; seen?: SeenCall[] }
+
 export interface EvalRunDeps {
   agentDir: string
   workflowId: string
-  /** The workflow version being tested, recorded on the round. */
+  /** The published version: the one tested, or the one a draft is compared with. */
   workflowVersion?: number
   /** Testing the draft: when it was saved, recorded on the round. */
   draft?: { savedAt: string }
-  /** Checking the published version on a draft's criteria (`criteria`):
-   * that draft, recorded on the round. */
-  forDraft?: { savedAt: string }
-  /** The criteria to check instead of the saved ones (a draft's). */
-  criteria?: EvalCriterion[]
-  /** Results already had for some cases (the same version's last round):
-   * only judged again, not run again. */
-  reuse?: Record<string, { result: string; tools: string[]; standIns?: StandIn[]; seen?: SeenCall[] }>
-  /** Its output schema: each case is also checked against it. */
-  outputSchema?: JsonSchema
-  /** A comparison round follows this one: it stays running until that's done. */
-  then?: 'compare'
-  /** The comparison round that follows a draft's: running already. */
-  continues?: boolean
+  /** The tested version's instructions. */
   instructions: string
+  /** Its output schema: a result that doesn't match it misses that. */
+  outputSchema?: JsonSchema
+  /** A draft round: the published version it's compared with, case by
+   * case: its instructions, its results already had (the same version's
+   * last round), and a run for a case with none. */
+  baseline?: { instructions: string; outputSchema?: JsonSchema; reuse: Record<string, CaseRun>; runCase(c: EvalCase): Promise<CaseRun> }
   /** The workflow's model and the judge's, as "provider model". */
   model: string
   judgeLabel: string
   judge: ModelCall
-  /** One test run of the workflow for this case (its inputs, and the run
-   * it came from to replay): its result, the tools it called, and the
-   * calls it didn't make. */
-  runCase(c: EvalCase): Promise<{ result: string; tools: string[]; standIns?: StandIn[]; seen?: SeenCall[] }>
+  /** One test run of the tested version for this case (its inputs, and
+   * the run it came from to replay). */
+  runCase(c: EvalCase): Promise<CaseRun>
 }
 
-/** Runs every case once and scores it, recording progress as it goes.
+const caseRunOf = (run: CaseRun | { error: string }): Pick<EvalCaseResult, 'result' | 'error' | 'tools' | 'standIns' | 'seen'> =>
+  'error' in run ? { error: run.error } : { result: run.result.slice(0, 20000), tools: [...new Set(run.tools)], ...(run.standIns?.length ? { standIns: run.standIns.slice(0, 50) } : {}), ...(run.seen?.length ? { seen: trimSeen(run.seen) } : {}) }
+
+const attempt = async (run: () => Promise<CaseRun>): Promise<CaseRun | { error: string }> => {
+  try {
+    return await run()
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+/** Runs every case once and judges it, recording progress as it goes:
+ * with a baseline, the draft's result against the published one's (one
+ * judge call a case), else the result against its instructions.
  * Throws when a round is already running or there are no cases. */
 export function startEvalRound(deps: EvalRunDeps): Promise<EvalRound> {
   const evals = readEvals(deps.agentDir, deps.workflowId)
   // A round left running by a restart is over after an hour.
-  if (!deps.continues && evals.running && Date.now() - Date.parse(evals.running.startedAt) < 60 * 60 * 1000) throw new EvidenceError('The eval cases are already running.')
+  if (evals.running && Date.now() - Date.parse(evals.running.startedAt) < 60 * 60 * 1000) throw new EvidenceError('The eval cases are already running.')
   if (!evals.cases.length) throw new EvidenceError('Add an eval case first: save a past run as one, from History.')
   const cases = evals.cases
-  const startedAt = deps.continues && evals.running ? evals.running.startedAt : new Date().toISOString()
-  const drafting = { ...(deps.draft || deps.forDraft ? { draft: true } : {}), ...(deps.forDraft ? { phase: 'compare' as const } : {}), ...(deps.then ? { then: deps.then } : {}) }
+  const startedAt = new Date().toISOString()
   const finished: NonNullable<EvalRunning['finished']> = []
   const progress = (more: Partial<EvalRunning> = {}): void => {
     const now = readEvals(deps.agentDir, deps.workflowId)
-    writeEvals(deps.agentDir, deps.workflowId, { ...now, running: { startedAt, done: finished.length, total: cases.length, ...drafting, finished: [...finished], ...more } })
+    writeEvals(deps.agentDir, deps.workflowId, { ...now, running: { startedAt, done: finished.length, total: cases.length, ...(deps.draft ? { draft: true } : {}), finished: [...finished], ...more } })
   }
-  progress({ current: 0, stage: deps.reuse?.[cases[0].id] ? 'check' : 'run' })
-  const criteria = [...effectiveCriteria(deps.criteria ? { criteria: deps.criteria } : evals), ...(deps.outputSchema ? [OUTPUT_SCHEMA_CRITERION] : [])]
+  progress({ current: 0, stage: 'run' })
   return (async () => {
     const results: EvalCaseResult[] = []
     for (const [i, c] of cases.entries()) {
-      let run: { result: string; tools: string[]; standIns?: StandIn[]; seen?: SeenCall[] } | { error: string }
-      if (i > 0) progress({ current: i, stage: deps.reuse?.[c.id] ? 'check' : 'run' })
-      try {
-        run = deps.reuse?.[c.id] ?? (await deps.runCase(c))
-      } catch (err) {
-        run = { error: err instanceof Error ? err.message : String(err) }
+      if (i > 0) progress({ current: i, stage: 'run' })
+      const run = await attempt(() => deps.runCase(c))
+      let judgment: CaseJudgment
+      let published: CaseRun | { error: string } | undefined
+      if (deps.baseline) {
+        const baseline = deps.baseline
+        const had = baseline.reuse[c.id]
+        if (!had) progress({ current: i, stage: 'run-published' })
+        published = had ?? (await attempt(() => baseline.runCase(c)))
+        progress({ current: i, stage: 'judge' })
+        judgment = await compareCase(deps.judge, {
+          params: c.params,
+          before: { instructions: baseline.instructions, ...(baseline.outputSchema ? { outputSchema: baseline.outputSchema } : {}), run: published },
+          after: { instructions: deps.instructions, ...(deps.outputSchema ? { outputSchema: deps.outputSchema } : {}), run },
+        })
+      } else {
+        progress({ current: i, stage: 'judge' })
+        judgment = await judgeAgainstInstructions(deps.judge, { params: c.params, instructions: deps.instructions, ...(deps.outputSchema ? { outputSchema: deps.outputSchema } : {}), run })
       }
-      // A criterion naming an input ("about $topic") reads as this case's value.
-      const forCase = criteria.map((k) => ({ ...k, text: withInputs(k.text, c.params), ...(k.value ? { value: withInputs(k.value, c.params) } : {}) }))
-      if (!deps.reuse?.[c.id]) progress({ current: i, stage: 'check' })
-      const checks = await checkCase(deps.judge, { instructions: deps.instructions, criteria: forCase, reference: c.reference ?? '', ...(deps.outputSchema ? { outputSchema: deps.outputSchema } : {}), run })
-      results.push({
-        caseId: c.id,
-        ...('error' in run ? { error: run.error } : { result: run.result.slice(0, 20000), tools: [...new Set(run.tools)], ...(run.standIns?.length ? { standIns: run.standIns.slice(0, 50) } : {}), ...(run.seen?.length ? { seen: trimSeen(run.seen) } : {}) }),
-        checks,
-      })
-      finished.push({ passed: checks.filter((x) => x.pass).length, total: checks.length, ...('error' in run ? { error: true } : {}) })
+      results.push({ caseId: c.id, ...caseRunOf(run), judgment, ...(published ? { published: caseRunOf(published) } : {}) })
+      finished.push({ ...(judgment.verdict ? { verdict: judgment.verdict } : {}), misses: judgment.misses.length, ...('error' in run ? { error: true } : {}), ...(judgment.judgeError ? { judgeError: true } : {}) })
       progress()
     }
     const round: EvalRound = {
       at: startedAt,
-      ...(deps.draft ? { draft: deps.draft } : deps.workflowVersion ? { workflowVersion: deps.workflowVersion } : {}),
-      ...(deps.forDraft ? { forDraft: deps.forDraft } : {}),
+      mode: deps.baseline ? 'compare' : 'instructions',
+      ...(deps.draft ? { draft: deps.draft } : {}),
+      ...(deps.workflowVersion ? { workflowVersion: deps.workflowVersion } : {}),
       model: deps.model,
       judge: deps.judgeLabel,
       cases: results,
-      criteria,
-      ...roundSummary(criteria, results),
     }
-    const now = readEvals(deps.agentDir, deps.workflowId)
-    const { running: _done, ...rest } = now
-    // With a comparison to come, it's still running: that step, not started yet.
-    const next = deps.then ? { running: { startedAt, done: 0, total: cases.length, draft: true, phase: 'compare' as const, finished: [] } } : {}
-    writeEvals(deps.agentDir, deps.workflowId, { ...rest, ...next, rounds: [round, ...rest.rounds].slice(0, MAX_ROUNDS) })
+    const { running: _done, ...rest } = readEvals(deps.agentDir, deps.workflowId)
+    writeEvals(deps.agentDir, deps.workflowId, { ...rest, rounds: [round, ...rest.rounds].slice(0, MAX_ROUNDS) })
     return round
   })()
 }

@@ -395,6 +395,13 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ev-rate.part { color: var(--warn); }
   .ev-rate.fail { color: var(--bad); }
   .ev-cases .ev-case { padding: 0; gap: 0; }
+  .ev-case-summary { margin: 0; font-size: 13.5px; color: var(--ink); }
+  .ev-points { display: grid; gap: 4px; font-size: 13px; }
+  .ev-points-k { font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-faint); }
+  .ev-points.is-better .ev-points-k { color: var(--good); }
+  .ev-points.is-worse .ev-points-k, .ev-points.is-miss .ev-points-k { color: var(--bad); }
+  .ev-points ul { margin: 0; padding-left: 18px; display: grid; gap: 3px; color: var(--ink); }
+  .ev-counts { gap: 8px; }
   .ev-cases .ev-case.is-bad { border-color: var(--bad); }
   .ev-case > details > summary.ev-case-sum, .ev-case > .ev-case-sum { list-style: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; cursor: pointer; color: var(--ink); font-size: 13px; }
   .ev-case-sum::-webkit-details-marker { display: none; }
@@ -2038,24 +2045,6 @@ ${renderMarkdownScript}
     for (var i = 0; i < tabs.length; i++) tabs[i].setAttribute('aria-selected', String(tabs[i].dataset.tab === key));
     var panels = card.querySelectorAll('.wf-panel');
     for (var j = 0; j < panels.length; j++) panels[j].hidden = panels[j].dataset.panel !== key;
-    if (key === 'evaluation') setTimeout(function () { suggestCriteriaOnce(card); }, 0);
-  }
-
-  // A workflow with no success criteria of its own: the Evaluation tab
-  // suggests some from its instructions, in the criteria editor, once a
-  // visit, to keep, edit or remove before saving.
-  var criteriaSuggested = {};
-  // Workflows whose criteria were just saved to the draft: shown at step 3.
-  var showDraftTest = {};
-  function suggestCriteriaOnce(card) {
-    var id = card.dataset.workflow;
-    if (criteriaSuggested[id] || !card.querySelector('.wf-crit-none')) return;
-    var edit = card.querySelector('.wf-crit-edit');
-    var draft = card.querySelector('.wf-crit-draft');
-    if (!edit || !draft || !card.dataset.critWired) return;
-    criteriaSuggested[id] = true;
-    edit.click();
-    draft.click();
   }
 
   // The Summary: its runs over a time range (7 days to a year) and of
@@ -3007,8 +2996,8 @@ ${renderMarkdownScript}
     if (v) v.addEventListener('click', function (ev) { ev.preventDefault(); showWorkflowTab(card, 'versions'); });
   }
 
-  // The Evaluation tab: the success criteria, the eval cases (saved, then
-  // suggested from real runs), and Evaluate.
+  // The Evaluation tab: the eval cases (saved, then suggested from real
+  // runs), and Evaluate (workflowEvaluationHtml).
   // A workflow's draft over its live settings, for the tabs that draft:
   // its success criteria and where messages go (see workflowDraftBannerHtml).
   function draftedCriteria(w) {
@@ -3080,86 +3069,102 @@ ${renderMarkdownScript}
   }
 
   function workflowEvaluationHtml(w) {
-    var live = w.evals || { cases: [], criteria: [], rounds: [] };
-    var evals = draftedCriteria(w) ? Object.assign({}, live, { criteria: draftedCriteria(w) }) : live;
-    var criteria = evals.criteria && evals.criteria.length ? evals.criteria : [REFERENCE_CRIT];
-    // A round that checked the published version on a draft's criteria
-    // only counts while that draft is the one shown.
-    var current = function (r) { return !r.forDraft || Boolean(w.draft && r.forDraft.savedAt === w.draft.savedAt); };
-    var round = evals.rounds.filter(current)[0];
-    var checked = round && round.passRates;
-    // Each criterion, with how often the latest round passed it.
-    var rateOf = {};
-    (checked ? round.passRates : []).forEach(function (r) { rateOf[r.criterionId] = r; });
-    // With criteria in the draft, each is marked against the published
-    // ones (matched by its words): new, changed, or removed in the draft.
-    var drafted = draftedCriteria(w);
-    var liveCrit = live.criteria && live.criteria.length ? live.criteria : [REFERENCE_CRIT];
-    var sameCheck = function (a, b) { return a.kind === b.kind && (a.value || '') === (b.value || ''); };
-    var liveByText = {};
-    liveCrit.forEach(function (c) { liveByText[critLabel(c).trim().toLowerCase()] = c; });
-    var draftTag = function (c) {
-      if (!drafted) return '';
-      var was = liveByText[critLabel(c).trim().toLowerCase()];
-      return !was ? '<span class="le-pill warn">New in the draft</span>' : !sameCheck(was, c) ? '<span class="le-pill warn">Changed in the draft</span>' : '';
-    };
-    var critList = criteria.map(function (c) {
-      var r = rateOf[c.id];
-      // Its pass rate, only where nothing else shows it: beside a draft
-      // the comparison has each criterion's rate on both versions.
-      var pill = !r || !r.total || drafted ? '' : '<span class="le-pill ' + (r.passed === r.total ? 'good' : r.passed * 2 >= r.total ? 'ask' : 'bad') + ' wf-crit-rate">' + r.passed + ' / ' + r.total + '</span>';
-      return '<li class="wf-crit"><span><strong>' + escapeHtml(critLabel(c)) + '</strong> ' + draftTag(c) + '<br><span class="wf-crit-kind">' + escapeHtml(critKindText(c)) + '</span></span>' + pill + '</li>';
-    }).join('') + (drafted ? liveCrit.filter(function (c) {
-      return !criteria.some(function (d) { return critLabel(d).trim().toLowerCase() === critLabel(c).trim().toLowerCase(); });
-    }).map(function (c) {
-      return '<li class="wf-crit is-removed"><span><s>' + escapeHtml(critLabel(c)) + '</s> <span class="le-pill">Removed in the draft</span><br><span class="wf-crit-kind">' + escapeHtml(critKindText(c)) + '</span></span></li>';
-    }).join('') : '');
-    var hasCrit = Boolean(evals.criteria && evals.criteria.length);
-    var critSection = '<h4 class="wf-sub">Success criteria</h4>' +
-      (hasCrit
-        ? '<p class="hint" style="margin:0">What every result must get right to pass. Each eval case is checked against every criterion, yes or no.</p><ul class="wf-crits">' + critList + '</ul>'
-        // None yet: suggestions for its instructions open below (suggestCriteriaOnce).
-        : '<p class="hint wf-crit-none" style="margin:0">None yet. Criteria suggested from its instructions appear below: keep the ones that fit, edit or remove any, then save. Evaluate needs at least one.</p>') +
-      '<div class="wf-crit-bar"><button type="button" class="wf-crit-edit">' + (hasCrit ? 'Edit the success criteria' : 'Add success criteria') + '</button>' +
-        (hasCrit && w.draft && w.draft.fields && w.draft.fields.instructions !== undefined ? '<button type="button" class="plain wf-crit-resuggest">Update them for the draft' + RSQ + 's instructions</button>' : '') + '</div>' +
-      '<div class="wf-crit-form" hidden>' +
-        '<div class="wf-crit-rows">' + (evals.criteria && evals.criteria.length ? evals.criteria : []).map(critRowHtml).join('') + '</div>' +
-        '<div class="wf-crit-bar"><button type="button" class="plain wf-crit-add">+ Add a criterion</button><button type="button" class="plain wf-crit-draft">Suggest from its instructions</button>' +
-          '<span style="flex:1"></span><button type="button" class="plain wf-crit-cancel">Cancel</button><button type="button" class="primary wf-crit-save">Save to draft</button></div>' +
-        '<div class="hint wf-crit-status"></div>' +
-      '</div>';
+    var evals = w.evals || { cases: [], rounds: [] };
     var running = evals.running;
-    // The published version's latest round, and the draft's (only one of
-    // this draft as it is now: an edit since makes its test out of date).
-    // With both, each case shows the two side by side.
-    var draftRounds = w.draft ? evals.rounds.filter(function (r) { return r.draft; }) : [];
-    var draftRound = draftRounds.filter(function (r) { return r.draft.savedAt === w.draft.savedAt; })[0];
-    // The published version's latest round; beside a draft that changes the
-    // criteria, its round on the draft's criteria, so both face the same checks.
-    var pubForDraft = w.draft ? evals.rounds.filter(function (r) { return r.forDraft && r.forDraft.savedAt === w.draft.savedAt; })[0] : null;
-    var pubRound = pubForDraft || evals.rounds.filter(function (r) { return !r.draft && !r.forDraft; })[0];
-    var comparing = Boolean(w.draft && pubRound && draftRound);
+    var nCases = evals.cases.length;
+    var RS = String.fromCharCode(8217), ELL = String.fromCharCode(8230);
+    var plural = function (n, one, many) { return n + ' ' + (n === 1 ? one : many || one + 's'); };
+    // Rounds judged against the instructions (older ones checked success
+    // criteria, and aren't shown). A draft's: the one of this draft as it
+    // is now, an edit since makes it out of date. The published version's:
+    // its latest on its own.
+    var judged = evals.rounds.filter(function (r) { return r.mode; });
+    var draftTests = w.draft ? judged.filter(function (r) { return r.mode === 'compare'; }) : [];
+    var draftRound = w.draft ? draftTests.filter(function (r) { return r.draft && r.draft.savedAt === w.draft.savedAt; })[0] : null;
+    var pubRound = judged.filter(function (r) { return r.mode === 'instructions'; })[0];
+    var round = draftRound || pubRound;
+    var comparing = Boolean(draftRound);
     var byCase = function (r) { var m = {}; (r ? r.cases : []).forEach(function (c) { m[c.caseId] = c; }); return m; };
-    var namesOf = function (r) { var m = {}; ((r && r.criteria) || criteria).forEach(function (c) { m[c.id] = critLabel(c); }); return m; };
-    var passedAll = function (last) { return last ? (last.checks ? last.checks.every(function (x) { return x.pass; }) : last.score >= 4) : null; };
-    // A case's checks by criterion (their words: a draft's may have new
-    // ids), how many it met, and the calls the test answered for it.
-    var checksOf = function (last, names) { var m = {}; ((last && last.checks) || []).forEach(function (x) { m[names[x.criterionId] || x.criterionId] = x; }); return m; };
-    var tally = function (last) {
-      if (!last) return null;
-      if (!last.checks) return { legacy: last.score };
-      return { met: last.checks.filter(function (x) { return x.pass; }).length, of: last.checks.length, error: last.error };
+    var when = function (r) { return '<span class="ev-when">' + escapeHtml(new Date(r.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) + '</span>'; };
+    var vLabel = function (r) { return r && r.workflowVersion ? 'v' + r.workflowVersion : 'the published version'; };
+    // A case's verdict, as a chip.
+    var VERDICT = { better: ['better', 'Better'], same: ['', 'Same'], worse: ['worse', 'Worse'], mixed: ['miss', 'Mixed'] };
+    var verdictChip = function (c) {
+      if (!c || !c.judgment) return '<span class="ev-chip">Not tested</span>';
+      if (c.judgment.judgeError) return '<span class="ev-chip">Couldn' + RS + 't judge</span>';
+      var v = VERDICT[c.judgment.verdict] || ['', c.judgment.verdict];
+      return '<span class="ev-chip ' + v[0] + '">' + v[1] + '</span>';
     };
-    var scoreHtml = function (t) {
-      if (!t) return '<span class="ev-none">Not tested</span>';
-      if (t.error) return '<span class="le-pill bad">Couldn' + RSQ + 't run</span>';
-      if (t.legacy !== undefined) return '<span class="le-pill ' + (t.legacy >= 4 ? 'good' : 'bad') + '">' + t.legacy + ' / 5</span>';
-      return '<span class="le-pill ' + (t.met === t.of ? 'good' : 'bad') + '">' + t.met + ' of ' + t.of + ' met</span>';
+    var meetsChip = function (c) {
+      if (!c || !c.judgment) return '<span class="ev-chip">Not tested</span>';
+      if (c.judgment.judgeError) return '<span class="ev-chip">Couldn' + RS + 't judge</span>';
+      var n = c.judgment.misses.length;
+      return n ? '<span class="ev-chip worse">Misses ' + n + '</span>' : '<span class="ev-chip better">Does all it asks</span>';
     };
-    var mark = function (x) {
-      return !x ? '<span class="ev-mark" title="Not checked">' + String.fromCharCode(8211) + '</span>'
-        : x.pass ? '<span class="ev-mark pass" title="Met">' + String.fromCharCode(10003) + '</span>' : '<span class="ev-mark fail" title="Missed">' + String.fromCharCode(10007) + '</span>';
+    // A round's cases, counted by verdict (a draft's) or by whether they do
+    // all their instructions ask (the published version's).
+    var countOf = function (r) {
+      var k = { better: 0, same: 0, worse: 0, mixed: 0, unjudged: 0, meets: 0, misses: 0 };
+      evals.cases.forEach(function (c) {
+        var x = byCase(r)[c.id];
+        if (!x || !x.judgment || x.judgment.judgeError) { k.unjudged++; return; }
+        if (r.mode === 'compare') k[x.judgment.verdict]++;
+        else k[x.judgment.misses.length ? 'misses' : 'meets']++;
+      });
+      return k;
     };
+    var countsText = function (k) {
+      return [k.better ? k.better + ' better' : '', k.same ? k.same + ' the same' : '', k.worse ? k.worse + ' worse' : '', k.mixed ? k.mixed + ' mixed' : '', k.unjudged ? k.unjudged + ' not judged' : ''].filter(Boolean).join(DOT);
+    };
+    var resultOf = function (r) {
+      var k = countOf(r);
+      if (r.mode === 'compare') return '<span class="le-pill ' + (k.worse || k.mixed ? 'bad' : k.better ? 'good' : 'neutral') + '">' + countsText(k) + '</span> ' + when(r);
+      return '<span class="le-pill ' + (k.misses || k.unjudged ? 'bad' : 'good') + '" title="Cases whose result does all its instructions ask">' + k.meets + ' of ' + nCases + ' do all it asks</span> ' + when(r);
+    };
+    var details = function (r) {
+      return r ? '<details class="wf-eval-details"><summary>Details</summary>Ran with ' + escapeHtml(r.model) + DOT + 'judged by ' + escapeHtml(r.judge) + DOT + escapeHtml(new Date(r.at).toLocaleString()) + '</details>' : '';
+    };
+    var runBtn = function (forDraft, label, primary) {
+      var mine = running && Boolean(running.draft) === forDraft;
+      var why = !nCases ? 'Add an eval case first' : '';
+      return '<button type="button" class="' + (primary ? 'primary ' : 'plain ') + 'wf-evals-run"' + (forDraft ? ' data-draft="1"' : '') + (why || running ? ' disabled' : '') + (why ? ' title="' + why + '"' : '') + '>' +
+        (mine ? 'Evaluating' + ELL : label) + '</button>';
+    };
+    // The buttons: the published version alone, or, with a draft, the
+    // draft against it.
+    var evaluate = !w.draft
+      ? '<div class="ev-step ev-run"><div class="ev-run-row"><span class="ev-run-v">' + (pubRound ? resultOf(pubRound) : '<span class="ev-none">Not run yet</span>') + '</span>' + runBtn(false, 'Evaluate', true) + '</div>' +
+          '<p class="hint">Runs every case with the published version<span class="ev-pub-v"></span> and checks each result does what its instructions ask. Nothing is sent, refunded or submitted.</p>' + details(pubRound) + '</div>'
+      : '<div class="ev-step ev-run">' +
+          '<div class="ev-vs">' +
+            '<div class="ev-vs-row is-draft"><span class="ev-vs-k"><span class="le-pill warn">Draft</span></span><span class="ev-vs-v">' + (draftRound ? resultOf(draftRound) : '<span class="ev-none">' + (draftTests.length ? 'Changed since its test' : 'Not tested yet') + '</span>') + '</span>' + runBtn(true, 'Evaluate draft', true) + '</div>' +
+          '</div>' +
+          '<p class="hint">Runs every case with the draft and compares each result with the published version' + RS + 's: better, the same or worse, judged by what the draft changes. Nothing is sent, refunded or submitted.</p>' + details(draftRound) + '</div>';
+    // While it runs: its steps, each case run (and the published version
+    // too, when it has no result to reuse), then judged. A step shows once
+    // it starts: a turning circle, then a check and how it came out.
+    var progress = '';
+    if (running) {
+      var progStep = function (state, title, text) {
+        var dot = state === 'done' ? String.fromCharCode(10003) : state === 'failed' ? '!' : '';
+        return '<li class="ev-prog is-' + state + '"><span class="ev-prog-dot">' + dot + '</span><span class="ev-prog-title">' + title + '</span>' + (text ? '<span class="ev-prog-text">' + text + '</span>' : '') + '</li>';
+      };
+      var steps = (running.finished || []).map(function (f, i) {
+        if (f.error) return progStep('failed', 'Case ' + (i + 1), 'Its run failed: see it when this finishes.');
+        var chip = f.judgeError ? '<span class="ev-chip">Couldn' + RS + 't judge</span>'
+          : running.draft ? '<span class="ev-chip ' + (VERDICT[f.verdict] || [''])[0] + '">' + (VERDICT[f.verdict] || ['', f.verdict])[1] + '</span>'
+          : f.misses ? '<span class="ev-chip worse">Misses ' + f.misses + '</span>' : '<span class="ev-chip better">Does all it asks</span>';
+        return progStep('done', 'Case ' + (i + 1) + ' ' + chip, '');
+      });
+      if (running.done < running.total) {
+        var cur = running.current != null ? running.current : running.done;
+        var doing = running.stage === 'run-published' ? 'Running it with the published version, to compare'
+          : running.stage === 'judge' ? (running.draft ? 'Comparing the draft' + RS + 's result with the published one' + RS + 's' : 'Checking the result against its instructions')
+          : 'Running it with ' + (running.draft ? 'the draft' : 'the published version') + ', its tool calls answered from the recorded run';
+        steps.push(progStep('now', 'Case ' + (cur + 1), doing + ELL));
+      }
+      progress = '<h5 class="ev-sub">Evaluating ' + (running.draft ? 'the draft' : 'the published version') + '</h5><ol class="ev-progress">' + steps.join('') + '</ol>';
+    }
     // Each tool once, with how many of its calls the test answered instead.
     var standInsHtml = function (label, last) {
       var groups = [];
@@ -3174,205 +3179,91 @@ ${renderMarkdownScript}
       }).join(', ') + '</p>' : '';
     };
     var resultBlock = function (label, last) {
+      if (last && last.error) return '<div class="ev-result"><div class="workflow-run-entry-label">' + label + '</div><p class="error" style="margin:0">The run failed: ' + escapeHtml(last.error) + '</p></div>';
       return last && last.result ? '<div class="ev-result"><div class="workflow-run-entry-label">' + label + (last.tools && last.tools.length ? ' <span class="hint">(called ' + escapeHtml(last.tools.join(', ')) + ')</span>' : '') + '</div><div class="workflow-steps-text">' + escapeHtml(last.result) + '</div></div>' : '';
     };
-    var latest = byCase(round), pubCases = byCase(pubRound), draftCases = byCase(draftRound);
-    var critName = namesOf(round), pubNames = namesOf(pubRound), draftNames = namesOf(draftRound);
-    var pubLabel = 'Published' + (pubRound && pubRound.workflowVersion ? ' v' + pubRound.workflowVersion : '');
-    // How a case did with the draft against the published version: a case
-    // that stops passing every criterion, or meets fewer, is worse.
-    var trendOf = function (pub, dr) {
-      var a = tally(pub), b = tally(dr);
-      if (!a || !b || a.legacy !== undefined || b.legacy !== undefined) return 'untested';
-      var was = passedAll(pub), now = passedAll(dr);
-      if (was && !now) return 'worse';
-      if (now && !was) return 'better';
-      var x = a.of ? a.met / a.of : 0, y = b.of ? b.met / b.of : 0;
-      return y < x ? 'worse' : y > x ? 'better' : 'same';
+    var listBlock = function (cls, title, items) {
+      return items && items.length ? '<div class="ev-points ' + cls + '"><span class="ev-points-k">' + title + '</span><ul>' + items.map(function (x) { return '<li>' + escapeHtml(x) + '</li>'; }).join('') + '</ul></div>' : '';
     };
-    var TREND = { worse: ['worse', 'Worse'], better: ['better', 'Better'], same: ['', 'Same'], untested: ['', 'Not in both tests'] };
+    var missesBlock = function (title, misses) {
+      return misses && misses.length ? '<div class="ev-points is-miss"><span class="ev-points-k">' + title + '</span><ul>' + misses.map(function (m) { return '<li><strong>' + escapeHtml(m.rule) + '</strong>' + (m.why ? ': ' + escapeHtml(m.why) : '') + '</li>'; }).join('') + '</ul></div>' : '';
+    };
+    var pubName = escapeHtml('Published ' + vLabel(round).replace('the published version', '').trim()).trim() || 'Published';
+    var latest = byCase(round);
     var cases = evals.cases.map(function (c, i) {
-      var values = Object.keys(c.params || {}).map(function (k) { var v = String(c.params[k]); return escapeHtml(k) + ': ' + escapeHtml(v.length > 60 ? v.slice(0, 60) + String.fromCharCode(8230) : v); }).join(DOT);
+      var values = Object.keys(c.params || {}).map(function (k) { var v = String(c.params[k]); return escapeHtml(k) + ': ' + escapeHtml(v.length > 60 ? v.slice(0, 60) + ELL : v); }).join(DOT);
       var title = '<span class="ev-case-title"><strong>Case ' + (i + 1) + '</strong><span class="hint">' + (values || 'no inputs') + '</span></span>';
-      // The two sides (or one): each criterion met or missed, and why not.
-      var sides = comparing ? [[escapeHtml(pubLabel), pubCases[c.id], pubNames], ['Draft', draftCases[c.id], draftNames]] : [[round && round.draft ? 'Draft' : 'Result', latest[c.id], critName]];
-      if (!sides.some(function (s) { return s[1]; })) return '<li class="wf-case ev-case" data-case="' + escapeHtml(c.id) + '"><div class="ev-case-sum">' + title + '<span class="ev-none">Not tested yet</span></div></li>';
-      var byName = sides.map(function (s) { return checksOf(s[1], s[2]); });
-      var names = [];
-      byName.forEach(function (m) { Object.keys(m).forEach(function (n) { if (names.indexOf(n) < 0) names.push(n); }); });
-      var rows = names.map(function (n) {
-        var why = sides.map(function (s, k) { var x = byName[k][n]; return x && !x.pass && x.reason ? '<li>' + (comparing ? '<strong>' + s[0] + ':</strong> ' : '') + escapeHtml(x.reason) + '</li>' : ''; }).join('');
-        return '<tr><td>' + escapeHtml(n) + (why ? '<ul class="ev-why">' + why + '</ul>' : '') + '</td>' + byName.map(function (m) { return '<td class="ev-mark-cell">' + mark(m[n]) + '</td>'; }).join('') + '</tr>';
-      }).join('');
-      var errors = sides.map(function (s) { return s[1] && s[1].error ? '<p class="error ev-case-error">' + (comparing ? s[0] + ' ' : '') + 'couldn' + RSQ + 't run: ' + escapeHtml(s[1].error) + '</p>' : ''; }).join('');
-      var legacy = sides.map(function (s) { return s[1] && !s[1].checks && s[1].reason ? '<p class="hint">' + escapeHtml(s[1].reason) + '</p>' : ''; }).join('');
-      var trend = comparing ? trendOf(pubCases[c.id], draftCases[c.id]) : '';
-      var bad = comparing ? trend === 'worse' : !passedAll(latest[c.id]);
-      var scores = sides.map(function (s) { return '<span class="ev-case-v">' + (comparing ? '<span class="ev-case-k">' + s[0] + '</span>' : '') + scoreHtml(tally(s[1])) + '</span>'; }).join('') +
-        (comparing ? '<span class="ev-chip ' + TREND[trend][0] + '">' + TREND[trend][1] + '</span>' : '');
-      var outputs = sides.map(function (s) { return '<div class="ev-side' + (s[0] === 'Draft' ? ' is-draft' : '') + '">' + (resultBlock(s[0], s[1]) || '<span class="ev-none">No result</span>') + '</div>'; }).join('');
+      var x = latest[c.id];
+      if (!x) return '<li class="wf-case ev-case" data-case="' + escapeHtml(c.id) + '"><div class="ev-case-sum">' + title + '<span class="ev-none">Not tested yet</span></div></li>';
+      var j = x.judgment || { summary: '', misses: [] };
+      var bad = comparing ? j.verdict === 'worse' || j.verdict === 'mixed' : j.misses.length > 0;
+      var body = (j.summary ? '<p class="ev-case-summary">' + escapeHtml(j.summary) + '</p>' : '') +
+        (comparing
+          ? listBlock('is-better', 'Better', j.better) + listBlock('is-worse', 'Worse', j.worse) +
+            missesBlock('The draft misses from its instructions', j.misses) + missesBlock(pubName + ' misses from its instructions', j.publishedMisses) +
+            standInsHtml(pubName + ': ', x.published) + standInsHtml('Draft: ', x)
+          : missesBlock('Misses from its instructions', j.misses) + standInsHtml('', x)) +
+        '<details class="ev-outputs"><summary>' + (comparing ? 'See what each one wrote' : 'See what it wrote') + '</summary><div class="ev-sides' + (comparing ? '' : ' is-one') + '">' +
+          (comparing ? '<div class="ev-side">' + (resultBlock(pubName, x.published) || '<span class="ev-none">No result</span>') + '</div>' : '') +
+          '<div class="ev-side' + (comparing ? ' is-draft' : '') + '">' + (resultBlock(comparing ? 'Draft' : 'Result', x) || '<span class="ev-none">No result</span>') + '</div></div></details>';
       return '<li class="wf-case ev-case' + (bad ? ' is-bad' : '') + '" id="ev-case-' + escapeHtml(c.id) + '" data-case="' + escapeHtml(c.id) + '"><details data-keep="case-' + escapeHtml(c.id) + '"' + (bad && i < 3 ? ' open' : '') + '>' +
-        '<summary class="ev-case-sum">' + title + '<span class="ev-case-scores">' + scores + '</span></summary>' +
-        '<div class="ev-case-body">' + errors + legacy +
-          (rows ? '<table class="ev-ctable"><thead><tr><th>Success criterion</th>' + sides.map(function (s) { return '<th>' + s[0] + '</th>'; }).join('') + '</tr></thead><tbody>' + rows + '</tbody></table>' : '') +
-          sides.map(function (s) { return standInsHtml(comparing ? s[0] + ': ' : '', s[1]); }).join('') +
-          '<details class="ev-outputs"><summary>' + (comparing ? 'See what each one wrote' : 'See what it wrote') + '</summary><div class="ev-sides' + (comparing ? '' : ' is-one') + '">' + outputs + '</div></details>' +
-        '</div></details></li>';
+        '<summary class="ev-case-sum">' + title + '<span class="ev-case-scores">' + (comparing ? verdictChip(x) : meetsChip(x)) + '</span></summary>' +
+        '<div class="ev-case-body">' + body + '</div></details></li>';
     }).join('');
-    var nCases = evals.cases.length;
-    var nCrit = (evals.criteria || []).length;
-    // A round's result: how many cases passed every check.
-    var resultOf = function (r) {
-      var ok = r.cases.filter(function (c) { return c.checks ? c.checks.every(function (x) { return x.pass; }) : c.score >= 4; }).length;
-      return '<span class="le-pill ' + (ok === r.cases.length ? 'good' : ok * 2 >= r.cases.length ? 'ask' : 'bad') + '" title="Cases that met every success criterion">' + ok + ' of ' + r.cases.length + (r.cases.length === 1 ? ' case' : ' cases') + ' passed</span>' +
-        ' <span class="ev-when">' + escapeHtml(new Date(r.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) + '</span>';
-    };
-    var details = function (r) {
-      return r ? '<details class="wf-eval-details"><summary>Details</summary>Ran with ' + escapeHtml(r.model) + DOT + 'judged by ' + escapeHtml(r.judge) + DOT + escapeHtml(new Date(r.at).toLocaleString()) + '</details>' : '';
-    };
-    var runBtn = function (forDraft, label, primary) {
-      var mine = running && Boolean(running.draft) === forDraft;
-      // Needs a case to run and criteria to judge it by.
-      var why = !nCases ? 'Add an eval case first' : !nCrit ? 'Add success criteria first' : '';
-      return '<button type="button" class="' + (primary ? 'primary ' : 'plain ') + 'wf-evals-run"' + (forDraft ? ' data-draft="1"' : '') + (why || running ? ' disabled' : '') + (why ? ' title="' + why + '"' : '') + '>' +
-        (mine ? 'Evaluating' + String.fromCharCode(8230) : label) + '</button>';
-    };
-    // Step 3's controls: the published version alone, or, with a draft,
-    // the draft beside it, so a change is tested before it's published.
-    var evaluate = !w.draft
-      ? '<div class="ev-step ev-run"><div class="ev-run-row"><span class="ev-run-v">' + (pubRound ? resultOf(pubRound) : '<span class="ev-none">Not run yet</span>') + '</span>' + runBtn(false, 'Evaluate', true) + '</div>' +
-          '<p class="hint">Runs every case again with the published version<span class="ev-pub-v"></span>, the one live runs use. Nothing is sent, refunded or submitted.</p>' + details(pubRound) + '</div>'
-      : '<div class="ev-step ev-run">' +
-          '<div class="ev-vs">' +
-            '<div class="ev-vs-row"><span class="ev-vs-k">Published<span class="ev-pub-v"></span></span><span class="ev-vs-v">' + (pubRound ? resultOf(pubRound) + (pubForDraft ? ' <span class="hint">checked on the draft' + RSQ + 's criteria</span>' : '') : '<span class="ev-none">Not run yet</span>') + '</span>' + runBtn(false, 'Evaluate', false) + '</div>' +
-            '<div class="ev-vs-row is-draft"><span class="ev-vs-k"><span class="le-pill warn">Draft</span></span><span class="ev-vs-v">' + (draftRound ? resultOf(draftRound) : '<span class="ev-none">' + (draftRounds.length ? 'Changed since its test' : 'Not tested yet') + '</span>') + '</span>' + runBtn(true, 'Evaluate draft', true) + '</div>' +
-          '</div>' +
-          '<p class="hint">Test the draft on the same cases before you publish it.' + (w.draft.criteria ? ' The draft changes the success criteria, so Evaluate draft checks the published version on them too.' : '') + ' Nothing is sent, refunded or submitted.</p>' + details(draftRound || pubRound) + '</div>';
-    // While it runs: its steps, each case run then checked, and for a draft
-    // with criteria of its own, the published version checked on them. A
-    // step shows once it starts: a turning circle, then a check and how it did.
-    var progress = '';
-    if (running) {
-      var who = running.draft && running.phase !== 'compare' ? 'the draft' : 'the published version';
-      var progStep = function (state, title, text) {
-        var dot = state === 'done' ? String.fromCharCode(10003) : state === 'failed' ? '!' : '';
-        return '<li class="ev-prog is-' + state + '"><span class="ev-prog-dot">' + dot + '</span><span class="ev-prog-title">' + title + '</span>' + (text ? '<span class="ev-prog-text">' + text + '</span>' : '') + '</li>';
-      };
-      var doneStep = function (i, f) {
-        if (f.error) return progStep('failed', 'Case ' + (i + 1), 'Couldn' + RSQ + 't run: see its result when this finishes.');
-        return progStep('done', 'Case ' + (i + 1) + ' <span class="le-pill ' + (f.passed === f.total ? 'good' : 'bad') + '">' + f.passed + ' of ' + f.total + ' criteria passed</span>', '');
-      };
-      var steps = [];
-      if (running.phase === 'compare') {
-        // The draft's own round is saved by now: its cases are done.
-        (draftRound ? draftRound.cases : []).forEach(function (c, i) {
-          steps.push(doneStep(i, { passed: (c.checks || []).filter(function (x) { return x.pass; }).length, total: (c.checks || []).length, error: Boolean(c.error) }));
-        });
-        var at = running.current != null ? running.current : running.done;
-        steps.push(progStep('now', 'The published version on the draft' + RSQ + 's criteria',
-          (running.stage === 'run' ? 'Running case ' + (at + 1) + ' with the published version' : 'Checking case ' + (at + 1) + ' of ' + running.total) + String.fromCharCode(8230)));
+    // The answer first: is the draft better, and what next.
+    var verdict = '';
+    if (round && !running) {
+      var k = countOf(round), head, tone, next, action = '';
+      if (comparing) {
+        var against = 'published ' + vLabel(round).replace('the published version', '').trim();
+        var cs = function (n) { return plural(n, 'case'); };
+        var stillMiss = evals.cases.filter(function (c) { var y = latest[c.id]; return y && y.judgment && y.judgment.misses.length; }).length;
+        if (k.worse + k.mixed && k.better) { tone = 'mixed'; head = 'The draft does better on ' + cs(k.better) + ' and worse on ' + cs(k.worse + k.mixed); }
+        else if (k.worse + k.mixed) { tone = 'worse'; head = 'The draft does worse than ' + against + ' on ' + cs(k.worse + k.mixed); }
+        else if (k.better) { tone = 'better'; head = 'The draft does better than ' + against + ' on ' + cs(k.better); }
+        else if (k.same) { tone = ''; head = 'No difference from ' + against; }
+        else { tone = ''; head = 'The cases couldn' + RS + 't be judged'; }
+        next = tone === 'worse' || tone === 'mixed' ? 'Open the cases marked Worse or Mixed below to see what got worse, then edit the draft and evaluate it again.'
+          : tone === 'better' ? 'Ready to publish.' : tone === '' && k.same ? 'It makes no difference on these cases: add a case the change is meant for to see it.' : 'Evaluate the draft again.';
+        if (stillMiss) next += ' The draft still misses part of its instructions on ' + cs(stillMiss) + '.';
+        action = tone === 'better' || (tone === '' && k.same) ? '<button type="button" class="primary ev-go-publish">Review and publish</button>' : tone ? '<button type="button" class="plain ev-go-edit">Edit draft</button>' : '';
       } else {
-        (running.finished || []).forEach(function (f, i) { steps.push(doneStep(i, f)); });
-        if (!running.finished) for (var pd = 0; pd < running.done; pd++) steps.push(progStep('done', 'Case ' + (pd + 1), ''));
-        if (running.done < running.total) {
-          var cur = running.current != null ? running.current : running.done;
-          steps.push(progStep('now', 'Case ' + (cur + 1),
-            (running.stage === 'check' ? 'Checking the result against ' + nCrit + ' success ' + (nCrit === 1 ? 'criterion' : 'criteria') : 'Running it with ' + who + ', its tool calls answered from the recorded run') + String.fromCharCode(8230)));
-        }
+        var label = vLabel(round).replace('the published version', 'The published version');
+        tone = k.misses || k.unjudged ? 'worse' : 'better';
+        head = k.misses ? label + ' misses part of its instructions on ' + k.misses + ' of ' + plural(nCases, 'case') : k.unjudged ? 'Some cases couldn' + RS + 't be judged' : label + ' does all its instructions ask on every case';
+        next = k.misses ? 'Open the cases below to see what it missed and why.' : k.unjudged ? 'Evaluate it again.' : 'Nothing to fix on these cases.';
       }
-      progress = '<h5 class="ev-sub">Evaluating ' + who + '</h5><ol class="ev-progress">' + steps.join('') + '</ol>';
+      var icon = tone === 'better' ? String.fromCharCode(10003) : tone === 'worse' ? String.fromCharCode(10007) : tone === 'mixed' ? String.fromCharCode(177) : '=';
+      verdict = '<div class="ev-verdict ' + tone + '"><span class="ev-verdict-icon" aria-hidden="true">' + icon + '</span>' +
+        '<div class="ev-verdict-main"><p class="ev-verdict-head">' + escapeHtml(head) + '</p><p class="ev-verdict-next">' + escapeHtml(next) + '</p></div>' + action +
+        (comparing ? '<div class="ev-stats ev-counts">' + ['better', 'same', 'worse', 'mixed'].filter(function (v) { return k[v]; }).map(function (v) { return '<span class="ev-chip ' + VERDICT[v][0] + '">' + k[v] + ' ' + VERDICT[v][1].toLowerCase() + '</span>'; }).join('') + '</div>' : '') +
+        '</div>';
     }
+    var shown = round ? '<span class="hint ev-shown">' + (comparing ? 'The draft against published ' + escapeHtml(vLabel(round).replace('the published version', '')) : 'Results from ' + escapeHtml(vLabel(round))) + DOT + escapeHtml(new Date(round.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) + '</span>' : '';
+    // The workflow's rule: its draft publishes only once evaluated, worse on no case.
+    var rule = '<label class="ev-rule"><input type="checkbox" class="wfm-switch ev-require"' + (evals.requirePass ? ' checked' : '') + '>' +
+      '<span><strong>Require a passing evaluation to publish</strong><span class="hint">A draft can then be published only after Evaluate draft, and only if it does worse than the published version on no case.</span></span></label>';
     // A step of the page: its number, what to do, and where it stands.
     var stepSection = function (n, title, status, hint, body, cls) {
       return '<section class="wf-section ev-sec' + (cls ? ' ' + cls : '') + '" id="ev-step-' + n + '"><div class="ev-sec-head"><span class="ev-step-n">' + n + '</span><h4 class="wf-sub">' + title + '</h4><span class="ev-sec-status">' + status + '</span></div>' +
         (hint ? '<p class="hint ev-sec-hint">' + hint + '</p>' : '') + body + '</section>';
     };
-    // Which round the cases below show.
-    var shown = comparing ? '<span class="hint ev-shown">' + escapeHtml(pubLabel) + ' and the draft</span>' : round ? '<span class="hint ev-shown">Results from ' + (round.draft ? 'the draft' : 'v' + (round.workflowVersion || round.briefVersion || '?')) + DOT + escapeHtml(new Date(round.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) + '</span>' : '';
-    // The answer first: is the draft better, by how much, and what next.
-    // Then each criterion across the cases.
-    var compareTable = '';
-    if (round && !running) {
-      var total = evals.cases.length;
-      var sumOf = function (r) {
-        var s = { met: 0, of: 0, cases: 0 };
-        evals.cases.forEach(function (c) { var t = tally(byCase(r)[c.id]); if (t && t.legacy === undefined) { s.met += t.met; s.of += t.of; if (t.met === t.of && !t.error) s.cases++; } });
-        return s;
-      };
-      var stat = function (label, s, draftSide) {
-        return '<div class="ev-stat' + (draftSide ? ' is-draft' : '') + '"><span class="ev-stat-k">' + label + '</span><span class="ev-stat-n">' + s.met + '<small> of ' + s.of + ' criteria met</small></span>' +
-          '<span class="hint">' + s.cases + ' of ' + total + (total === 1 ? ' case' : ' cases') + ' met them all</span></div>';
-      };
-      var head, tone, next, stats;
-      if (comparing) {
-        var trends = evals.cases.map(function (c) { return trendOf(pubCases[c.id], draftCases[c.id]); });
-        var nOf = function (k) { return trends.filter(function (t) { return t === k; }).length; };
-        var worse = nOf('worse'), better = nOf('better'), a = sumOf(pubRound), b = sumOf(draftRound);
-        var cs = function (n) { return n + (n === 1 ? ' case' : ' cases'); };
-        if (nOf('untested') === total) { tone = ''; head = 'Your eval cases changed since these tests'; next = 'Evaluate the draft again to compare it.'; }
-        else if (worse && better) { tone = 'mixed'; head = 'The draft does better on ' + cs(better) + ' and worse on ' + cs(worse); next = 'Open the cases marked Worse below to see what it missed, then edit the draft and evaluate it again.'; }
-        else if (worse) { tone = 'worse'; head = 'The draft does worse than ' + pubLabel; next = 'Open the cases marked Worse below to see what it missed, then edit the draft and evaluate it again.'; }
-        else if (better) { tone = 'better'; head = 'The draft does better than ' + pubLabel; next = b.cases === total ? 'It meets every criterion on every case: ready to publish.' : 'Ready to publish, or improve it further and evaluate again.'; }
-        else if (b.cases === total) { tone = 'better'; head = 'The draft meets every criterion on every case'; next = 'Ready to publish.'; }
-        else { tone = ''; head = 'No difference from ' + pubLabel; next = 'The draft misses the same criteria. Open the cases below to see what they missed.'; }
-        stats = stat(escapeHtml(pubLabel), a, false) + '<span class="ev-stat-arrow" aria-hidden="true">' + String.fromCharCode(8594) + '</span>' + stat('Draft', b, true);
-        var sameChecks = JSON.stringify((pubRound.criteria || []).map(critLabel)) === JSON.stringify((draftRound.criteria || []).map(critLabel));
-        if (!sameChecks) next += ' <span class="hint">(The draft changes the success criteria, and ' + escapeHtml(pubLabel) + ' was checked on them too.)</span>';
-      } else {
-        var s = sumOf(round), label = round.draft ? 'The draft' : 'v' + (round.workflowVersion || round.briefVersion || '?');
-        var missing = total - s.cases;
-        tone = missing ? 'worse' : 'better';
-        head = missing ? label + ' missed criteria on ' + missing + ' of ' + total + (total === 1 ? ' case' : ' cases') : label + ' meets every criterion on every case';
-        next = missing ? 'Open the cases below to see what it missed and why.' : 'Nothing to fix on these cases.';
-        stats = stat(escapeHtml(round.draft ? 'Draft' : label), s, Boolean(round.draft));
-      }
-      var icon = tone === 'better' ? String.fromCharCode(10003) : tone === 'worse' ? String.fromCharCode(10007) : tone === 'mixed' ? String.fromCharCode(177) : '=';
-      var action = comparing && (tone === 'better') ? '<button type="button" class="primary ev-go-publish">Review and publish</button>'
-        : comparing && (tone === 'worse' || tone === 'mixed') ? '<button type="button" class="plain ev-go-edit">Edit draft</button>' : '';
-      var verdict = '<div class="ev-verdict ' + tone + '"><span class="ev-verdict-icon" aria-hidden="true">' + icon + '</span>' +
-        '<div class="ev-verdict-main"><p class="ev-verdict-head">' + escapeHtml(head) + '</p><p class="ev-verdict-next">' + next + '</p></div>' + action +
-        '<div class="ev-stats">' + stats + '</div></div>';
-      // Each criterion: how many cases met it, on each side, and whether
-      // the draft changes that.
-      var critTable = '';
-      if (comparing) {
-        var rates = function (r) { var m = {}; (r.passRates || []).forEach(function (x) { m[namesOf(r)[x.criterionId] || x.criterionId] = x; }); return m; };
-        var pr = rates(pubRound), drr = rates(draftRound);
-        var cnames = Object.keys(pr).concat(Object.keys(drr).filter(function (n) { return !pr[n]; }));
-        var cell = function (x) { return x ? '<span class="ev-rate ' + (x.passed === x.total ? 'pass' : x.passed ? 'part' : 'fail') + '">' + x.passed + ' of ' + x.total + '</span>' : '<span class="ev-none">' + String.fromCharCode(8211) + '</span>'; };
-        critTable = '<h5 class="ev-sub">Each success criterion: cases that met it</h5><table class="ev-ctable ev-crit-table"><thead><tr><th>Success criterion</th><th>' + escapeHtml(pubLabel) + '</th><th>Draft</th><th></th></tr></thead><tbody>' +
-          cnames.map(function (n) {
-            var x = pr[n], y = drr[n];
-            var chip = !x ? ['', 'New'] : !y ? ['', 'Removed'] : y.passed > x.passed ? ['better', 'Better'] : y.passed < x.passed ? ['worse', 'Worse'] : ['', 'Same'];
-            return '<tr><td>' + escapeHtml(n) + '</td><td>' + cell(x) + '</td><td>' + cell(y) + '</td><td><span class="ev-chip ' + chip[0] + '">' + chip[1] + '</span></td></tr>';
-          }).join('') + '</tbody></table>';
-      }
-      compareTable = '<div class="ev-compare">' + verdict + critTable + '</div>';
-    }
-    // The workflow's rule: its draft publishes only once evaluated,
-    // breaking no case.
-    var rule = '<label class="ev-rule"><input type="checkbox" class="wfm-switch ev-require"' + (live.requirePass ? ' checked' : '') + '>' +
-      '<span><strong>Require a passing evaluation to publish</strong><span class="hint">A draft can then be published only after Evaluate draft, and only if it breaks no case the published version passes.</span></span></label>';
     // Step 1 lists the cases: each its inputs and the run it came from,
     // opening to that run's result and the tool replies a test replays.
     var known = caseDetails[w.id] || {};
     var picked = evals.cases.map(function (c, i) {
-      var values = Object.keys(c.params || {}).map(function (k) { var v = String(c.params[k]); return escapeHtml(k) + ': ' + escapeHtml(v.length > 60 ? v.slice(0, 60) + String.fromCharCode(8230) : v); }).join(DOT);
+      var values = Object.keys(c.params || {}).map(function (k) { var v = String(c.params[k]); return escapeHtml(k) + ': ' + escapeHtml(v.length > 60 ? v.slice(0, 60) + ELL : v); }).join(DOT);
       return '<li class="ev-pick" data-case="' + escapeHtml(c.id) + '"><details class="ev-pick-d" data-keep="pick-' + escapeHtml(c.id) + '"><summary><span class="ev-pick-head"><strong>Case ' + (i + 1) + '</strong><span class="hint">' + (values || 'no inputs') + '</span></span>' +
         '<span class="ev-pick-from">' + casePickFrom(c, known[c.id], known.loaded) + '</span></summary>' +
         '<div class="ev-pick-body">' + casePickBody(w, c, known[c.id], known.loaded) + '</div></details>' +
         '<button type="button" class="wf-link wf-case-remove">Remove</button></li>';
     }).join('');
-    var plural2 = function (n, one, many) { return n + ' ' + (n === 1 ? one : many); };
-    return stepSection(1, 'Pick eval cases', nCases ? plural2(nCases, 'eval case', 'eval cases') : '<span class="ev-none">None yet</span>',
+    return stepSection(1, 'Pick eval cases', nCases ? plural(nCases, 'eval case') : '<span class="ev-none">None yet</span>',
         'Real runs every change is tested against: their inputs, and the replies their tool calls got.',
         (picked ? '<ul class="ev-picks">' + picked + '</ul>' : '<p class="hint" style="margin:0">None yet. Add one of the runs suggested below, or save any run from its trace.</p>') +
-        (workflowPageId ? '<h5 class="ev-sub">Suggested from recent runs</h5><div class="wf-candidates"><p class="hint" style="margin:0">Looking through its runs' + String.fromCharCode(8230) + '</p></div>' : '')) +
-      stepSection(2, 'Set up success criteria', nCrit ? plural2(nCrit, 'success criterion', 'success criteria') : '<span class="ev-none">None yet</span>',
-        '',
-        critSection.replace('<h4 class="wf-sub">Success criteria</h4>', '')) +
-      stepSection(3, w.draft ? 'Evaluate the draft' : 'Evaluate', !w.draft ? (pubRound ? resultOf(pubRound) : '<span class="ev-none">Not run yet</span>') : draftRound ? 'Draft: ' + resultOf(draftRound) : '<span class="ev-none">Draft not tested yet</span>', '',
-        evaluate + progress + (running ? '' : compareTable +
+        (workflowPageId ? '<h5 class="ev-sub">Suggested from recent runs</h5><div class="wf-candidates"><p class="hint" style="margin:0">Looking through its runs' + ELL + '</p></div>' : '')) +
+      stepSection(2, w.draft ? 'Evaluate the draft' : 'Evaluate', !w.draft ? (pubRound ? resultOf(pubRound) : '<span class="ev-none">Not run yet</span>') : draftRound ? resultOf(draftRound) : '<span class="ev-none">Draft not tested yet</span>', '',
+        evaluate + progress + (running ? '' : (verdict ? '<div class="ev-compare">' + verdict + '</div>' : '') +
         (round ? '<div class="wf-sub-row ev-results-head"><h5 class="ev-sub">Each case</h5>' + shown + '</div><ul class="wf-cases ev-cases">' + cases + '</ul>' : '')) + rule, 'ev-sec-run');
   }
 
@@ -3870,14 +3761,13 @@ ${renderMarkdownScript}
     var test = '<button type="button" class="wf-pub-test">Evaluate draft first</button>';
     if (ev.state === 'no_cases') return '<div class="wf-pub-eval is-none"><p>No eval cases to test the draft on.' + (ev.requirePass ? '' : ' Add some on the Evaluation tab to check changes before they go live.') + '</p>' + rule + '</div>';
     if (ev.state === 'untested' || ev.state === 'stale') return '<div class="wf-pub-eval is-warn"><p><strong>' + (ev.state === 'untested' ? 'The draft hasn' + String.fromCharCode(8217) + 't been tested.' : 'The draft changed since its test.') + '</strong> Evaluate it on the ' + plural(ev.total) + ' before it goes live.</p>' + rule + test + '</div>';
-    var vs = ev.publishedPassed !== undefined ? ' (published' + (ev.publishedVersion ? ' v' + ev.publishedVersion : '') + ': ' + ev.publishedPassed + ' of ' + ev.total + ')' : '';
-    if (ev.state === 'broken') return '<div class="wf-pub-eval is-bad"><p><strong>The draft breaks ' + plural(ev.broken.length) + '</strong>: case ' + ev.broken.join(', ') + ' passed with the published version and fails with the draft. It passes ' + ev.draftPassed + ' of ' + ev.total + vs + '.</p>' + rule +
+    var v = ev.verdicts || { better: 0, same: 0, worse: 0, mixed: 0, unjudged: 0 };
+    var against = ' than published' + (ev.publishedVersion ? ' v' + ev.publishedVersion : '');
+    var counts = [v.better ? v.better + ' better' : '', v.same ? v.same + ' the same' : '', v.worse ? v.worse + ' worse' : '', v.mixed ? v.mixed + ' mixed' : '', v.unjudged ? v.unjudged + ' not judged' : ''].filter(Boolean).join(', ');
+    if (ev.state === 'broken') return '<div class="wf-pub-eval is-bad"><p><strong>The draft does worse on ' + plural(ev.broken.length) + '</strong> (case ' + ev.broken.join(', ') + ')' + against + '. Of ' + plural(ev.total) + ': ' + counts + '.</p>' + rule +
       (ev.requirePass ? '' : '<label class="wf-pub-anyway-row"><input type="checkbox" class="wf-pub-anyway"> Publish anyway</label>') + '</div>';
-    // Green only when every case passes; breaking none while some still
-    // fail (with both versions) is neutral.
-    var failing = ev.total - ev.draftPassed;
-    return '<div class="wf-pub-eval ' + (failing ? 'is-none' : 'is-good') + '"><p><strong>Tested: the draft passes ' + ev.draftPassed + ' of ' + ev.total + ' cases</strong>' + vs + ' and breaks none.' +
-      (failing ? ' ' + plural(failing) + ' still ' + (failing === 1 ? 'fails' : 'fail') + ', as with the published version.' : '') + '</p></div>';
+    // Green when it does better somewhere; worse nowhere but no better is neutral.
+    return '<div class="wf-pub-eval ' + (v.better ? 'is-good' : 'is-none') + '"><p><strong>Tested: the draft does worse on no case' + against + '.</strong> Of ' + plural(ev.total) + ': ' + counts + '.</p></div>';
   }
 
   // Review and publish: what the draft changes in the published workflow,
@@ -5004,83 +4894,6 @@ ${renderMarkdownScript}
     }
     // Evidence: save a run as an eval case, change or remove a case, run them.
     var body = card.querySelector('.wf-row-body');
-    // Criteria: the editor's rows, drafting from the brief, saving.
-    var critForm = card.querySelector('.wf-crit-form');
-    var critStatus = card.querySelector('.wf-crit-status');
-    // Suggestions can be asked for now that the buttons are wired.
-    card.dataset.critWired = '1';
-    // Criteria just saved to the draft: up to step 3, where it's tested.
-    if (showDraftTest[id]) {
-      delete showDraftTest[id];
-      var draftRow = card.querySelector('.ev-vs-row.is-draft');
-      if (draftRow) setTimeout(function () {
-        draftRow.closest('.ev-step').scrollIntoView({ block: 'center', behavior: 'smooth' });
-        draftRow.classList.add('is-flash');
-        setTimeout(function () { draftRow.classList.remove('is-flash'); }, 2400);
-      }, 50);
-    }
-    if (workflowTabs[id] === 'evaluation') setTimeout(function () { suggestCriteriaOnce(card); }, 0);
-    // A draft that changes the instructions: criteria for the new ones.
-    var resuggest = card.querySelector('.wf-crit-resuggest');
-    if (resuggest) resuggest.addEventListener('click', function () {
-      card.querySelector('.wf-crit-edit').click();
-      card.querySelector('.wf-crit-draft').click();
-    });
-    body.addEventListener('change', function (ev) {
-      var kind = ev.target.closest('[data-crit-kind]');
-      if (!kind) return;
-      var value = kind.closest('.wf-crit-row').querySelector('[data-crit-value]');
-      value.hidden = kind.value === 'judge' || kind.value === 'reference';
-      value.placeholder = kind.value.indexOf('tool') === 0 ? 'tool name' : 'exact text';
-    });
-    body.addEventListener('click', function (ev) {
-      var cbtn = ev.target.closest('.wf-crit-edit, .wf-crit-add, .wf-crit-remove, .wf-crit-cancel, .wf-crit-draft, .wf-crit-save');
-      if (!cbtn || !critForm) return;
-      var rows = critForm.querySelector('.wf-crit-rows');
-      if (cbtn.classList.contains('wf-crit-edit')) {
-        // Edited in place: the list becomes its editable rows, not a second copy.
-        var section = critForm.closest('section');
-        var shown = section.querySelectorAll('.wf-crits, .wf-crits + .wf-crit-bar, p.hint');
-        for (var sh = 0; sh < shown.length; sh++) if (!critForm.contains(shown[sh])) shown[sh].hidden = true;
-        critForm.hidden = false;
-        cbtn.hidden = true;
-        if (!rows.children.length) rows.insertAdjacentHTML('beforeend', critRowHtml({ kind: 'judge' }));
-        return;
-      }
-      if (cbtn.classList.contains('wf-crit-add')) { rows.insertAdjacentHTML('beforeend', critRowHtml({ kind: 'judge' })); return; }
-      if (cbtn.classList.contains('wf-crit-remove')) { cbtn.closest('.wf-crit-row').remove(); return; }
-      if (cbtn.classList.contains('wf-crit-cancel')) { workflowTabs[id] = 'evaluation'; loadWorkflowsSection(name); return; }
-      cbtn.disabled = true;
-      if (cbtn.classList.contains('wf-crit-draft')) {
-        critStatus.textContent = 'Drafting from the brief' + String.fromCharCode(8230);
-        fetchJsonRetryOnce(base + '/evals/criteria/draft', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then(function (r) {
-          cbtn.disabled = false;
-          if (!r.ok) { critStatus.textContent = r.body.error || 'Couldn' + String.fromCharCode(8217) + 't draft them.'; return; }
-          rows.innerHTML = r.body.criteria.map(critRowHtml).join('');
-          if (r.body.fromChange) {
-            // Brought in line with the draft's change: say what it did, and
-            // what it dropped and why.
-            var counted = function (kind) { return r.body.criteria.filter(function (c) { return c.change === kind; }).length; };
-            var parts = [counted('kept') ? counted('kept') + ' kept' : '', counted('changed') ? counted('changed') + ' changed' : '', counted('new') ? counted('new') + ' new' : '', r.body.removed.length ? r.body.removed.length + ' removed' : ''].filter(Boolean).join(', ');
-            critStatus.innerHTML = escapeHtml('Updated for the draft' + RSQ + 's change to the instructions: ' + parts + '. Keep the ones that fit, edit or remove any, then save.') +
-              (r.body.removed.length ? '<ul class="wf-crit-removed">' + r.body.removed.map(function (x) { return '<li><s>' + escapeHtml(x.text) + '</s>' + (x.why ? ' ' + String.fromCharCode(8212) + ' ' + escapeHtml(x.why) : '') + '</li>'; }).join('') + '</ul>' : '');
-          } else critStatus.textContent = 'Suggested from its ' + (r.body.fromDraft ? 'draft' + RSQ + 's ' : '') + 'instructions: keep the ones that fit, edit or remove any, then save.';
-        });
-        return;
-      }
-      var list = Array.prototype.map.call(rows.querySelectorAll('.wf-crit-row'), function (row) {
-        return { id: row.dataset.critId || undefined, kind: row.querySelector('[data-crit-kind]').value, text: row.querySelector('[data-crit-text]').value, value: row.querySelector('[data-crit-value]').value };
-      }).filter(function (c) { return c.text.trim() || c.value.trim(); });
-      // Saved to the draft: next, Evaluate the draft (step 3, shown after),
-      // then Review and publish.
-      fetchJsonRetryOnce(base + '/draft/criteria', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ criteria: list }) }).then(function (r) {
-        if (r.ok) showDraftTest[id] = true;
-        cbtn.disabled = false;
-        if (!r.ok) { critStatus.textContent = r.body.error || 'That didn' + String.fromCharCode(8217) + 't save.'; return; }
-        workflowTabs[id] = 'evaluation';
-        loadWorkflowsSection(name);
-      });
-    });
     var requireBox = card.querySelector('.ev-require');
     if (requireBox) requireBox.addEventListener('change', function () {
       requireBox.disabled = true;

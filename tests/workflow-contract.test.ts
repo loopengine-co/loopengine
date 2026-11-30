@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readWorkflow, readWorkspacePolicies, setWorkflowFields, workflowRunMessage, writeWorkspacePolicies } from '#core/workflows.js'
-import { addEvalCase, checkCase, trimSeen, draftEvalStatus, reviseCriteria, setRequirePass, withInputs, codeCheck, draftCriteria, readEvals, removeEvalCase, runFeedbackFrom, setEvalCriteria, startEvalRound, updateEvalCase, workflowScores } from '#web/workflow-evidence.js'
+import { addEvalCase, checkCase, compareCase, trimSeen, draftEvalStatus, reviseCriteria, setRequirePass, withInputs, codeCheck, draftCriteria, readEvals, removeEvalCase, runFeedbackFrom, setEvalCriteria, startEvalRound, updateEvalCase, workflowScores } from '#web/workflow-evidence.js'
 import type { WorkflowRun } from '#core/workflow-runs.js'
 import type { ModelCall } from '#core/run-agent.js'
 
@@ -69,24 +69,83 @@ describe('a workflow evidence', () => {
 
   const judgeSays = (text: string): ModelCall => async () => ({ content: [{ type: 'text', text }], stopReason: 'end_turn' } as never)
 
-  it("says where a draft stands on its eval cases, and whether publishing needs a pass", async () => {
+  it('judges a draft against the published version case by case, one judge call each, reusing published results it has and running it for a case it has none', async () => {
     const dir = agentWithWorkflow()
-    const savedAt = '2026-11-28T10:00:00.000Z'
-    expect(draftEvalStatus(readEvals(dir, 'reply'), savedAt)).toMatchObject({ state: 'no_cases', requirePass: false })
     const a = addEvalCase(dir, 'reply', { params: { order_number: 'EM-1' } })
     const b = addEvalCase(dir, 'reply', { params: { order_number: 'EM-2' } })
-    expect(setRequirePass(dir, 'reply', true).requirePass).toBe(true)
-    expect(draftEvalStatus(readEvals(dir, 'reply'), savedAt)).toMatchObject({ state: 'untested', total: 2, requirePass: true })
-    const judge = judgeSays('{"checks": []}')
-    const criteria = [{ id: 'signed', text: 'Signed', kind: 'contains' as const, value: 'Support' }]
-    // Published: passes both. Draft: drops the signature on EM-2.
-    await startEvalRound({ agentDir: dir, workflowId: 'reply', instructions: 'x', model: 'm', judgeLabel: 'j', judge, workflowVersion: 4, criteria, runCase: async () => ({ result: 'Hi. Support', tools: [] }) })
-    await startEvalRound({ agentDir: dir, workflowId: 'reply', instructions: 'x', model: 'm', judgeLabel: 'j', judge, draft: { savedAt }, criteria, runCase: async ({ params }) => ({ result: params.order_number === 'EM-2' ? 'Hi.' : 'Hi. Support', tools: [] }) })
-    expect(draftEvalStatus(readEvals(dir, 'reply'), savedAt)).toMatchObject({ state: 'broken', broken: [2], draftPassed: 1, publishedPassed: 2, publishedVersion: 4 })
-    // Edited since its test: out of date.
+    const asked: string[] = []
+    const verdicts: Record<string, string> = { 'EM-1': 'better', 'EM-2': 'worse' }
+    const judge: ModelCall = async (messages) => {
+      const text = String(messages[0]!.content)
+      asked.push(text)
+      const order = /EM-\d/.exec(text)![0]
+      return judgeSays(JSON.stringify({ verdict: verdicts[order], summary: `On ${order}.`, better: order === 'EM-1' ? ['Gives the tracking number'] : [], worse: order === 'EM-2' ? ['Drops the signature'] : [], draft_misses: order === 'EM-2' ? [{ rule: 'Sign it', why: 'No signature.' }] : [], published_misses: [] }))([], '', [])
+    }
+    const stages: string[] = []
+    const publishedRuns: string[] = []
+    const savedAt = '2026-11-28T10:00:00.000Z'
+    const round = await startEvalRound({
+      agentDir: dir, workflowId: 'reply', instructions: 'Reply about $order_number with its tracking number.', model: 'm', judgeLabel: 'j', judge, draft: { savedAt }, workflowVersion: 4,
+      baseline: {
+        instructions: 'Reply about $order_number.',
+        reuse: { [a.id]: { result: 'Published reply for EM-1', tools: [] } },
+        runCase: async ({ params }) => { publishedRuns.push(params.order_number!); return { result: `Published reply for ${params.order_number}`, tools: [] } },
+      },
+      runCase: async ({ params }) => {
+        stages.push(readEvals(dir, 'reply').running!.stage!)
+        return { result: `Draft reply for ${params.order_number}`, tools: ['lookup_order'], seen: [{ tool: 'lookup_order', input: { order: params.order_number }, output: 'Tracking 1Z9' }] }
+      },
+    })
+    // EM-1's published result was had; EM-2's was run.
+    expect(publishedRuns).toEqual(['EM-2'])
+    expect(asked).toHaveLength(2)
+    // The judge sees both instructions with this case's inputs, both results, and the tool replies.
+    expect(asked[0]).toContain('Reply about EM-1 with its tracking number.')
+    expect(asked[0]).toContain('<published_instructions>\nReply about EM-1.')
+    expect(asked[0]).toContain('Published reply for EM-1')
+    expect(asked[0]).toContain('Draft reply for EM-1')
+    expect(asked[0]).toContain('Tracking 1Z9')
+    expect(stages).toEqual(['run', 'run'])
+    expect(round).toMatchObject({ mode: 'compare', draft: { savedAt }, workflowVersion: 4 })
+    expect(round.cases.map((c) => c.judgment!.verdict)).toEqual(['better', 'worse'])
+    expect(round.cases[1]).toMatchObject({ judgment: { worse: ['Drops the signature'], misses: [{ rule: 'Sign it' }] }, published: { result: 'Published reply for EM-2' } })
+    expect(readEvals(dir, 'reply').running).toBeUndefined()
+    // Worse on case 2: it can't pass a rule that needs it to.
+    expect(draftEvalStatus(readEvals(dir, 'reply'), savedAt)).toMatchObject({ state: 'broken', broken: [2], verdicts: { better: 1, worse: 1 }, publishedVersion: 4 })
     expect(draftEvalStatus(readEvals(dir, 'reply'), '2026-11-28T11:00:00.000Z').state).toBe('stale')
-    expect(a.id).not.toBe(b.id)
-    expect(setRequirePass(dir, 'reply', false).requirePass).toBeUndefined()
+    expect(b.id).not.toBe(a.id)
+  })
+
+  it('checks the published version alone against its instructions, a failed run missing without asking the judge', async () => {
+    const dir = agentWithWorkflow()
+    addEvalCase(dir, 'reply', { params: { order_number: 'EM-1' } })
+    addEvalCase(dir, 'reply', { params: { order_number: 'EM-2' } })
+    addEvalCase(dir, 'reply', { params: { order_number: 'EM-3' } })
+    let calls = 0
+    const judge: ModelCall = async (messages) => {
+      calls++
+      const text = String(messages[0]!.content)
+      return judgeSays(text.includes('EM-1') ? '{"summary": "Does it all.", "misses": []}' : 'no idea')([], '', [])
+    }
+    const round = await startEvalRound({
+      agentDir: dir, workflowId: 'reply', instructions: 'Reply about $order_number.', model: 'm', judgeLabel: 'j', judge, workflowVersion: 4,
+      runCase: async ({ params }) => { if (params.order_number === 'EM-3') throw new Error('timeout'); return { result: 'Hi', tools: [] } },
+    })
+    expect(calls).toBe(2)
+    expect(round.mode).toBe('instructions')
+    expect(round.cases.map((c) => c.judgment)).toEqual([
+      { summary: 'Does it all.', misses: [] },
+      expect.objectContaining({ judgeError: true }),
+      expect.objectContaining({ misses: [{ rule: 'Finishes its run', why: 'timeout' }] }),
+    ])
+  })
+
+  it('calls a draft whose run failed worse, and one that finished where the published run failed better', async () => {
+    const judge = judgeSays('{"summary": "Fine.", "misses": []}')
+    const base = { params: { order_number: 'EM-1' }, before: { instructions: 'x', run: { result: 'ok', tools: [] } }, after: { instructions: 'y', run: { error: 'boom' } } }
+    expect(await compareCase(judge, base)).toMatchObject({ verdict: 'worse', worse: ['Its run failed'] })
+    expect(await compareCase(judge, { ...base, before: base.after, after: base.before })).toMatchObject({ verdict: 'better' })
+    expect(await compareCase(judge, { ...base, before: base.after })).toMatchObject({ verdict: 'same', summary: 'Both runs failed.' })
   })
 
   it("gives the judge a whole front page: table padding squeezed, and a reply that's still too long marked cut", () => {
@@ -100,31 +159,6 @@ describe('a workflow evidence', () => {
     expect(long.output.endsWith('[…cut]')).toBe(true)
     expect(long.output.length).toBe(30000 + '\n[…cut]'.length)
     expect(none.output).toBe('y')
-  })
-
-  it('records where a round is, case by case (run, then checked), and stays running into the comparison that follows a draft', async () => {
-    const dir = agentWithWorkflow()
-    addEvalCase(dir, 'reply', { params: { order_number: 'EM-1' } })
-    addEvalCase(dir, 'reply', { params: { order_number: 'EM-2' } })
-    const criteria = [{ id: 'signed', text: 'Signed', kind: 'contains' as const, value: 'Support' }]
-    const seen: unknown[] = []
-    const savedAt = '2026-11-28T10:00:00.000Z'
-    await startEvalRound({
-      agentDir: dir, workflowId: 'reply', instructions: 'x', model: 'm', judgeLabel: 'j', judge: judgeSays('{"checks": []}'), draft: { savedAt }, criteria, then: 'compare',
-      runCase: async ({ params }) => {
-        const { current, stage, finished } = readEvals(dir, 'reply').running!
-        seen.push({ current, stage, finished })
-        return { result: params.order_number === 'EM-2' ? 'Hi.' : 'Hi. Support', tools: [] }
-      },
-    })
-    expect(seen).toEqual([{ current: 0, stage: 'run', finished: [] }, { current: 1, stage: 'run', finished: [{ passed: 1, total: 1 }] }])
-    // The draft's round is saved, and the comparison is next.
-    expect(readEvals(dir, 'reply').running).toMatchObject({ draft: true, phase: 'compare', done: 0, total: 2 })
-    expect(() => startEvalRound({ agentDir: dir, workflowId: 'reply', instructions: 'x', model: 'm', judgeLabel: 'j', judge: judgeSays('{}'), runCase: async () => ({ result: '', tools: [] }) })).toThrow(/already running/)
-    await startEvalRound({ agentDir: dir, workflowId: 'reply', instructions: 'x', model: 'm', judgeLabel: 'j', judge: judgeSays('{}'), forDraft: { savedAt }, continues: true, criteria, runCase: async () => ({ result: 'Hi. Support', tools: [] }) })
-    const evals = readEvals(dir, 'reply')
-    expect(evals.running).toBeUndefined()
-    expect(evals.rounds.map((r) => Boolean(r.forDraft))).toEqual([true, false])
   })
 
   it('updates criteria for changed instructions: kept ones keep their ids, changed and new ones say why, removed ones are listed', async () => {
@@ -167,111 +201,12 @@ describe('a workflow evidence', () => {
     expect(asked).not.toContain('An old digest')
   })
 
-  it("reads a criterion's inputs as each case's values when judging", async () => {
-    expect(withInputs('Every story is about $topic, at most $max_stories', { topic: 'AI agents' })).toBe('Every story is about AI agents, at most $max_stories')
-    const dir = agentWithWorkflow()
-    addEvalCase(dir, 'reply', { params: { order_number: 'EM-7' } })
-    let asked = ''
-    const judge: ModelCall = async (messages) => { asked = String(messages[0]!.content); return judgeSays('{"checks": [{"id": "about", "pass": true}]}')([], '', []) }
-    await startEvalRound({ agentDir: dir, workflowId: 'reply', instructions: 'x', model: 'm', judgeLabel: 'j', judge, criteria: [{ id: 'about', text: 'It is about order $order_number', kind: 'judge' }], runCase: async () => ({ result: 'Order EM-7 ships Friday.', tools: [] }) })
-    expect(asked).toContain('It is about order EM-7')
-  })
-
   it("keeps no expected result from a run, only one that's given", () => {
     const dir = agentWithWorkflow()
     const good = addEvalCase(dir, 'reply', { run: run({ run_id: 'r-good', result: 'Right', feedback: { verdict: 'good' } as never }) })
     expect(good.reference).toBe('')
     const given = addEvalCase(dir, 'reply', { params: { order_number: 'EM-9' }, reference: 'Tracking 1Z9' })
     expect(given.reference).toBe('Tracking 1Z9')
-  })
-
-  it('saves a past run as an eval case and, with no criteria set, checks results against its expected result', async () => {
-    const dir = agentWithWorkflow()
-    addEvalCase(dir, 'reply', { run: run({ params: { order_number: 'EM-1' } }), reference: 'Draft for EM-1' })
-    expect(() => addEvalCase(dir, 'reply', { run: run() })).toThrow(/already/)
-    const round = await startEvalRound({ agentDir: dir, workflowId: 'reply', instructions: 'Draft a reply.', model: 'deepseek v4', judgeLabel: 'openai gpt-6.1-sol', judge: judgeSays('{"checks": [{"id": "reference", "pass": true}]}'), runCase: async ({ params }) => ({ result: `Draft for ${params.order_number}`, tools: [] }) })
-    expect(round).toMatchObject({ allPassed: 1, passRates: [{ criterionId: 'reference', passed: 1, total: 1 }], cases: [{ result: 'Draft for EM-1', checks: [{ criterionId: 'reference', pass: true }] }] })
-    const evals = readEvals(dir, 'reply')
-    expect(evals.running).toBeUndefined()
-    expect(evals.rounds).toHaveLength(1)
-    removeEvalCase(dir, 'reply', evals.cases[0]!.id)
-    expect(readEvals(dir, 'reply').cases).toEqual([])
-  })
-
-  it("tests a draft with its own criteria, recorded as the draft's round, not a version's", async () => {
-    const dir = agentWithWorkflow()
-    addEvalCase(dir, 'reply', { params: { order_number: 'EM-1' } })
-    const round = await startEvalRound({
-      agentDir: dir, workflowId: 'reply', instructions: 'Draft a better reply.', model: 'm', judgeLabel: 'j', judge: judgeSays('{"checks": []}'),
-      draft: { savedAt: '2026-11-27T10:00:00.000Z' },
-      criteria: [{ id: 'signed', text: 'Signed by Support', kind: 'contains', value: 'Everymarket Support' }],
-      runCase: async () => ({ result: 'Thanks. Everymarket Support', tools: [] }),
-    })
-    expect(round.draft).toEqual({ savedAt: '2026-11-27T10:00:00.000Z' })
-    expect(round.workflowVersion).toBeUndefined()
-    expect(round.criteria!.map((c) => c.id)).toEqual(['signed'])
-    expect(round.allPassed).toBe(1)
-    // The saved criteria are untouched: the draft's were only tested.
-    expect(readEvals(dir, 'reply').criteria).toEqual([])
-  })
-
-  it("checks the published version on a draft's criteria by judging its saved results again, without running it", async () => {
-    const dir = agentWithWorkflow()
-    const added = addEvalCase(dir, 'reply', { params: { order_number: 'EM-1' } })
-    let runs = 0
-    const round = await startEvalRound({
-      agentDir: dir, workflowId: 'reply', instructions: 'Draft a reply.', model: 'm', judgeLabel: 'j', judge: judgeSays('{"checks": []}'),
-      workflowVersion: 4, forDraft: { savedAt: '2026-11-27T10:00:00.000Z' },
-      criteria: [{ id: 'signed', text: 'Signed by Support', kind: 'contains', value: 'Everymarket Support' }],
-      reuse: { [added.id]: { result: 'Thanks. Everymarket Support', tools: [] } },
-      runCase: async () => { runs++; return { result: 'should not run', tools: [] } },
-    })
-    expect(runs).toBe(0)
-    expect(round).toMatchObject({ workflowVersion: 4, forDraft: { savedAt: '2026-11-27T10:00:00.000Z' }, allPassed: 1 })
-    expect(round.draft).toBeUndefined()
-  })
-
-  it('checks every criterion: code checks by program, the rest by the judge in one call, a crash failing them all', async () => {
-    const dir = agentWithWorkflow()
-    setEvalCriteria(dir, 'reply', [
-      { id: 'tracking', text: 'Gives the tracking number', kind: 'judge' },
-      { id: 'signed', text: 'Signed by Support', kind: 'contains', value: 'Everymarket Support' },
-      { id: 'no-refund', text: "Doesn't refund", kind: 'tool_not_called', value: 'issue_refund' },
-      { id: 'reference', text: 'Matches the good result', kind: 'reference' },
-    ])
-    addEvalCase(dir, 'reply', { params: { order_number: 'EM-1' } })
-    addEvalCase(dir, 'reply', { params: { order_number: 'EM-2' }, reference: 'Tracking 1Z9; Everymarket Support' })
-    addEvalCase(dir, 'reply', { params: { order_number: 'EM-3' } })
-    let judgeCalls = 0
-    const judge: ModelCall = async (messages) => {
-      judgeCalls++
-      const asked = String(messages[0]!.content)
-      // Only judge criteria go to the judge, and the reference check only
-      // for the case that has a good result.
-      expect(asked).toContain('tracking:')
-      expect(asked).not.toContain('signed:')
-      return judgeSays(asked.includes('reference:') ? '{"checks": [{"id": "tracking", "pass": true}, {"id": "reference", "pass": false, "reason": "Wrong carrier."}]}' : '{"checks": [{"id": "tracking", "pass": false, "reason": "No number."}]}')([], '', [])
-    }
-    const round = await startEvalRound({
-      agentDir: dir, workflowId: 'reply', instructions: 'Draft a reply.', model: 'm', judgeLabel: 'j', judge,
-      runCase: async ({ params }) => {
-        if (params.order_number === 'EM-3') throw new Error('timeout')
-        return params.order_number === 'EM-1' ? { result: 'We will look into it.', tools: ['issue_refund'] } : { result: 'Tracking 1Z9. Everymarket Support', tools: [] }
-      },
-    })
-    expect(judgeCalls).toBe(2)
-    const byCase = (n: number) => Object.fromEntries(round.cases[n]!.checks!.map((c) => [c.criterionId, c.pass]))
-    expect(byCase(0)).toEqual({ tracking: false, signed: false, 'no-refund': false })
-    expect(byCase(1)).toEqual({ tracking: true, signed: true, 'no-refund': true, reference: false })
-    expect(byCase(2)).toEqual({ tracking: false, signed: false, 'no-refund': false })
-    expect(round.cases[2]!.checks![0]!.reason).toMatch(/run failed: timeout/)
-    expect(round.passRates).toEqual([
-      { criterionId: 'tracking', passed: 1, total: 3 },
-      { criterionId: 'signed', passed: 1, total: 3 },
-      { criterionId: 'no-refund', passed: 1, total: 3 },
-      { criterionId: 'reference', passed: 0, total: 1 },
-    ])
-    expect(round.allPassed).toBe(0)
   })
 
   it('validates criteria and lets a case drop its good result', () => {

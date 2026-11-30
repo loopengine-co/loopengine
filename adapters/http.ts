@@ -96,7 +96,7 @@ import { workflowHealth, type WorkflowHealth } from '#web/workflow-health.js'
 import { buildWorkflowAudit, type WorkflowAudit } from '#web/workflow-audit.js'
 import { workflowAuditReportHtml } from '#web/workflow-audit-report.js'
 import { compressResponses, serveConsoleAsset } from '#web/response-compression.js'
-import { EvidenceError, evalCaseDetail, type EvalCaseDetail, type EvalCriterion, type SeenCall, type StandIn, draftEvalStatus, reviseCriteria, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, suggestedCriteria, draftCriteria, readEvals, removeEvalCase, runFeedbackFrom, setEvalCriteria, checkEvalCriteria, startEvalRound, stopEvalRound, updateEvalCase } from '#web/workflow-evidence.js'
+import { EvidenceError, evalCaseDetail, type CaseRun, type EvalCaseDetail, type EvalCriterion, type SeenCall, type StandIn, draftEvalStatus, reviseCriteria, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, suggestedCriteria, draftCriteria, readEvals, removeEvalCase, runFeedbackFrom, setEvalCriteria, checkEvalCriteria, startEvalRound, stopEvalRound, updateEvalCase } from '#web/workflow-evidence.js'
 import { substituteParameters } from '#core/skillgarden/index.js'
 import { WorkflowRunner, getRun, getRunStore, listRuns, runsSince, searchRuns, workflowVersionOf, type WorkflowRun } from '#core/workflow-runs.js'
 import { CallbackUrlError, callbackSecret, deliverCallback, runCallbackPayload, type CallbackPending, type RunCallbackEvent } from '#core/run-callbacks.js'
@@ -1925,8 +1925,8 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
       const first = testedWorkflow()
       const tested = await runModel(agentName, id, draft ? first : undefined)
       const judge = await evalJudge(tested.config)
-      const workflowVersion = draft ? undefined : await noteWorkflowVersion(agentName, id)
-      const draftedChecks = draft?.criteria?.map((c, i) => ({ ...c, id: c.id ?? `draft-${i}` })) as EvalCriterion[] | undefined
+      // The published version: the one tested, or the one a draft is compared with.
+      const workflowVersion = await noteWorkflowVersion(agentName, id)
       // One test run of a case, of the draft or of the published version.
       const caseRunner = (useDraft: boolean) => async (c: { params: Record<string, string>; fromRun?: string }) => {
         const current = useDraft && draft ? withDraft(readWorkflow(dir, id) ?? workflow, draft.fields) : readWorkflow(dir, id) ?? workflow
@@ -1961,50 +1961,32 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
         }
         return { result: result.text, tools, standIns, seen }
       }
+      // A draft is judged against the published version case by case: its
+      // results from the same version's last round are used again, not run again.
+      const reuse: Record<string, CaseRun> = {}
+      if (draft) {
+        const last = readEvals(dir, id).rounds.find((r) => r.mode && r.workflowVersion === workflowVersion && (r.mode === 'compare' || !r.draft))
+        for (const c of last?.cases ?? []) {
+          const had = last!.mode === 'compare' ? c.published : c
+          if (had?.result !== undefined && !had.error) reuse[c.caseId] = { result: had.result, tools: had.tools ?? [], ...(had.standIns ? { standIns: had.standIns } : {}), ...(had.seen ? { seen: had.seen } : {}) }
+        }
+      }
+      const published = readWorkflow(dir, id) ?? workflow
       const round = startEvalRound({
         agentDir: dir,
         workflowId: id,
-        ...(draft ? { draft: { savedAt: draft.savedAt } } : workflowVersion ? { workflowVersion } : {}),
-        ...(draftedChecks ? { criteria: draftedChecks } : {}),
+        ...(draft ? { draft: { savedAt: draft.savedAt } } : {}),
+        ...(workflowVersion ? { workflowVersion } : {}),
         ...(first.outputSchema ? { outputSchema: first.outputSchema } : {}),
         instructions: first.instructions,
+        ...(draft ? { baseline: { instructions: published.instructions, ...(published.outputSchema ? { outputSchema: published.outputSchema } : {}), reuse, runCase: caseRunner(false) } } : {}),
         model: modelLabelOf(tested.config),
         judgeLabel: judge.label,
         judge: judge.call,
         runCase: caseRunner(Boolean(draft)),
-        ...(draft && draftedChecks ? { then: 'compare' as const } : {}),
       })
-      // A draft with criteria of its own: the published version is checked
-      // on them too, so the two are compared on the same checks. Its last
-      // results for the same version are judged again rather than run again.
-      const followUp = draft && draftedChecks
-        ? round.then(async () => {
-            const published = readWorkflow(dir, id) ?? workflow
-            const version = await noteWorkflowVersion(agentName, id)
-            const last = readEvals(dir, id).rounds.find((r) => !r.draft && !r.forDraft && r.workflowVersion === version)
-            const reuse: Record<string, { result: string; tools: string[]; standIns?: StandIn[]; seen?: SeenCall[] }> = {}
-            for (const c of last?.cases ?? []) if (c.result !== undefined && !c.error) reuse[c.caseId] = { result: c.result, tools: c.tools ?? [], ...(c.standIns ? { standIns: c.standIns } : {}), ...(c.seen ? { seen: c.seen } : {}) }
-            const live = await runModel(agentName, id)
-            return startEvalRound({
-              agentDir: dir,
-              workflowId: id,
-              ...(version ? { workflowVersion: version } : {}),
-              forDraft: { savedAt: draft.savedAt },
-              continues: true,
-              criteria: draftedChecks,
-              reuse,
-              ...(published.outputSchema ? { outputSchema: published.outputSchema } : {}),
-              instructions: published.instructions,
-              model: modelLabelOf(live.config),
-              judgeLabel: judge.label,
-              judge: judge.call,
-              runCase: caseRunner(false),
-            })
-          })
-        : round
-      void followUp.catch((err) => {
+      void round.catch((err) => {
         console.error(`[loopengine] eval round for ${agentName}/${id} failed:`, err)
-        // Not left running: the comparison never started, or stopped.
         stopEvalRound(dir, id)
       })
       return json(202, readEvals(dir, id))
@@ -2147,11 +2129,11 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       const { changes } = await draftStates(agentName, workflow, draft)
       if (!changes.length) return json(400, { error: 'The draft is the same as the published workflow: there is nothing to publish.', code: 'unchanged' })
       // A workflow that requires it publishes only a draft evaluated on
-      // every case that breaks none.
+      // every case that does worse on none.
       const evaluation = draftEvalStatus(readEvals(dir, id), draft.savedAt)
       if (evaluation.requirePass && evaluation.state !== 'passed') {
         const broken = evaluation.broken ?? []
-        const why = { no_cases: 'it has no eval cases to test the draft on', untested: "the draft hasn't been evaluated", stale: 'the draft changed since its evaluation (or cases were added): evaluate it again', broken: `the draft fails ${broken.length === 1 ? 'a case' : 'cases'} the published version passes (case ${broken.join(', ')})`, passed: '' }[evaluation.state]
+        const why = { no_cases: 'it has no eval cases to test the draft on', untested: "the draft hasn't been evaluated", stale: 'the draft changed since its evaluation (or cases were added): evaluate it again', broken: `the draft does worse than the published version on ${broken.length === 1 ? 'a case' : 'cases'} (case ${broken.join(', ')})`, passed: '' }[evaluation.state]
         return json(409, { error: `This workflow requires a passing evaluation to publish, and ${why}.`, code: 'evaluation_required', evaluation })
       }
       const body = await readJsonBody(req)
