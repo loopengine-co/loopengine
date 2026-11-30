@@ -3460,7 +3460,17 @@ ${renderMarkdownScript}
       leShell.setCount('workflows', workflows.length);
       workflowsById = {};
       workflows.forEach(function (w) { workflowsById[w.id] = w; });
+      // A refresh keeps the suggestions it already shows until they're
+      // fetched again, so what's below them doesn't jump up and back down.
+      var shownCandidates = {};
+      var oldBoxes = el.querySelectorAll('.workflow-card .wf-candidates');
+      for (var ob = 0; ob < oldBoxes.length; ob++) shownCandidates[oldBoxes[ob].closest('.workflow-card').dataset.workflow] = oldBoxes[ob].innerHTML;
       el.innerHTML = renderWorkflowsHtml(name, workflows);
+      var newBoxes = el.querySelectorAll('.workflow-card .wf-candidates');
+      for (var nb = 0; nb < newBoxes.length; nb++) {
+        var kept = shownCandidates[newBoxes[nb].closest('.workflow-card').dataset.workflow];
+        if (kept) newBoxes[nb].innerHTML = kept;
+      }
       var cards = el.querySelectorAll('.workflow-card');
       // Each card lists its webhooks as it's wired, a waiting one's setup
       // steps included.
