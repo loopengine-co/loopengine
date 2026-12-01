@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readWorkflow, readWorkspacePolicies, setWorkflowFields, workflowRunMessage, writeWorkspacePolicies } from '#core/workflows.js'
-import { addEvalCase, compareCase, pickJudge, setJudgeModel, workflowChanges, trimSeen, draftEvalStatus, readEvals, runFeedbackFrom, startEvalRound, workflowScores } from '#web/workflow-evidence.js'
+import { addEvalCase, compareCase, improveFromEvaluation, pickJudge, setJudgeModel, workflowChanges, trimSeen, draftEvalStatus, readEvals, runFeedbackFrom, startEvalRound, workflowScores } from '#web/workflow-evidence.js'
 import type { WorkflowRun } from '#core/workflow-runs.js'
 import type { ModelCall } from '#core/run-agent.js'
 
@@ -173,6 +173,24 @@ describe('a workflow evidence', () => {
     expect(workflowChanges(w, { ...w })).toEqual([])
     expect(workflowChanges(w, { ...w, model: 'anthropic claude-opus-5-5', outputSchema: { type: 'object' } })).toEqual(['output schema', 'model'])
     expect(workflowChanges(w, { ...w, parameters: {} })).toEqual(['inputs'])
+  })
+
+  it('suggests changes to a draft from the cases it did worse on or misses, keeping what it does better', async () => {
+    let asked = ''
+    const model: ModelCall = async (messages) => {
+      asked = String(messages[0]!.content)
+      return judgeSays('{"summary": "It drops the group-chat detail.", "changes": [{"what": "Keep each story\'s distinguishing detail", "why": "Case 1"}], "instructions": "Digest AI stories.\\nKeep each story\'s distinguishing detail."}')([], '', [])
+    }
+    const judged = (verdict: 'better' | 'same' | 'worse', worse: string[] = []) => ({ caseId: verdict, result: `Draft ${verdict}`, published: { result: `Published ${verdict}` }, judgment: { verdict, summary: verdict, better: ['Adds general AI stories'], worse, misses: [] } })
+    const published = { instructions: 'Digest AI-agent stories.' }, draft = { instructions: 'Digest AI stories.' }
+    const sg = await improveFromEvaluation(model, { published, draft, cases: [{ params: { topic: 'AI' }, result: judged('worse', ['Omits the group-chat detail']) }, { params: {}, result: judged('same') }] })
+    expect(sg).toMatchObject({ basedOn: 1, changes: [{ what: "Keep each story's distinguishing detail" }], instructions: "Digest AI stories.\nKeep each story's distinguishing detail." })
+    // Only the case to learn from, with what's better kept, and both workflows.
+    expect(asked).toContain('Omits the group-chat detail')
+    expect(asked).toContain('Adds general AI stories')
+    expect(asked).not.toContain('Draft same')
+    expect(asked).toContain('What the draft changes: instructions')
+    await expect(improveFromEvaluation(model, { published, draft, cases: [{ params: {}, result: judged('same') }] })).rejects.toThrow(/nothing to fix/)
   })
 
   it("gives the judge a whole front page: table padding squeezed, and a reply that's still too long marked cut", () => {

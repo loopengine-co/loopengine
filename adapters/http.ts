@@ -96,7 +96,7 @@ import { workflowHealth, type WorkflowHealth } from '#web/workflow-health.js'
 import { buildWorkflowAudit, type WorkflowAudit } from '#web/workflow-audit.js'
 import { workflowAuditReportHtml } from '#web/workflow-audit-report.js'
 import { compressResponses, serveConsoleAsset } from '#web/response-compression.js'
-import { EvidenceError, evalCaseDetail, pickJudge, setJudgeModel, type CaseRun, type EvalCaseDetail, type JudgedWorkflow, type SeenCall, type StandIn, draftEvalStatus, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, readEvals, removeEvalCase, runFeedbackFrom, startEvalRound, stopEvalRound } from '#web/workflow-evidence.js'
+import { EvidenceError, evalCaseDetail, improveFromEvaluation, pickJudge, setJudgeModel, type CaseRun, type EvalCaseDetail, type JudgedWorkflow, type SeenCall, type StandIn, draftEvalStatus, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, readEvals, removeEvalCase, runFeedbackFrom, startEvalRound, stopEvalRound } from '#web/workflow-evidence.js'
 import { substituteParameters } from '#core/skillgarden/index.js'
 import { WorkflowRunner, getRun, getRunStore, listRuns, runsSince, searchRuns, workflowVersionOf, type WorkflowRun } from '#core/workflow-runs.js'
 import { CallbackUrlError, callbackSecret, deliverCallback, runCallbackPayload, type CallbackPending, type RunCallbackEvent } from '#core/run-callbacks.js'
@@ -1902,6 +1902,27 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
       }
       if (body.requirePass !== undefined) setRequirePass(dir, id, body.requirePass)
       return json(200, readEvals(dir, id))
+    }
+    // Improve the draft from its evaluation: changes to its instructions
+    // that fix what got worse or is missed, keeping what got better, from
+    // its latest test against the published version. Nothing is saved here.
+    if (part === 'improve' && !caseId && req.method === 'POST') {
+      const draft = readDraft(projectDir(), agentName, id)
+      if (!draft) return json(400, { error: 'There is no draft to improve.' })
+      const evals = readEvals(dir, id)
+      const round = evals.rounds.find((r) => r.mode === 'compare' && r.draft?.savedAt === draft.savedAt)
+      if (!round) return json(400, { error: 'Evaluate the draft first: its suggestions come from how it did.' })
+      const published = readWorkflow(dir, id) ?? workflow
+      const drafted = withDraft(published, draft.fields)
+      const [live, tested] = await Promise.all([runModel(agentName, id), runModel(agentName, id, drafted)])
+      const model = await evalJudge(tested.config)
+      const byId = new Map(evals.cases.map((c) => [c.id, c]))
+      const suggestion = await improveFromEvaluation(model.call, {
+        published: judgedWorkflow(published, live.config),
+        draft: judgedWorkflow(drafted, tested.config),
+        cases: round.cases.flatMap((r) => (byId.has(r.caseId) ? [{ params: byId.get(r.caseId)!.params, result: r }] : [])),
+      })
+      return json(200, { ...suggestion, model: model.label, from: { instructions: drafted.instructions } })
     }
     // The judge: the one it uses now (its own, or chosen automatically, and
     // why) and the models it could use.
@@ -6198,7 +6219,7 @@ const server = createServer(async (req, res) => {
         return void reply(err instanceof EvidenceError ? 400 : 500, { error: err instanceof Error ? err.message : String(err) })
       }
     }
-    const evalsMatch = pathname.match(/^\/agents\/([^/]+)\/workflows\/([a-z0-9-]+)\/evals(?:\/(run|cases|candidates|settings|judge))?(?:\/([a-z0-9]+))?$/)
+    const evalsMatch = pathname.match(/^\/agents\/([^/]+)\/workflows\/([a-z0-9-]+)\/evals(?:\/(run|cases|candidates|settings|judge|improve))?(?:\/([a-z0-9]+))?$/)
     if (evalsMatch) {
       await handleWorkflowEvals(req, res, decodeURIComponent(evalsMatch[1]), evalsMatch[2], evalsMatch[3], evalsMatch[4])
       return

@@ -382,7 +382,8 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ev-verdict.mixed .ev-verdict-icon { background: var(--warn); color: var(--bg); }
   .ev-verdict-head { margin: 0; font-size: 16px; font-weight: 650; color: var(--ink); line-height: 1.35; }
   .ev-verdict-next { margin: 2px 0 0; font-size: 13px; color: var(--ink-muted); }
-  .ev-verdict > button { height: 32px; padding: 0 14px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+  .ev-verdict-actions { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+  .ev-verdict-actions button, .ev-verdict > button { height: 32px; padding: 0 14px; border-radius: 8px; font-size: 13px; font-weight: 600; }
   .ev-stats { grid-column: 2 / -1; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-top: 10px; }
   .ev-stat { display: grid; gap: 1px; }
   .ev-stat-k { font-size: 12px; font-weight: 600; color: var(--ink-muted); }
@@ -428,7 +429,8 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ev-standins { margin: 0; font-size: 12.5px; }
   .ev-outputs > summary { cursor: pointer; color: var(--ink-muted); font-size: 12.5px; }
   .ev-sides.is-one { grid-template-columns: minmax(0, 1fr); }
-  @media (max-width: 760px) { .ev-verdict { grid-template-columns: 36px minmax(0, 1fr); } .ev-verdict > button { grid-column: 2; justify-self: start; } .ev-case-scores { margin-left: 0; } }
+  .ev-improve-panel { padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; }
+  @media (max-width: 760px) { .ev-verdict { grid-template-columns: 36px minmax(0, 1fr); } .ev-verdict > button, .ev-verdict-actions { grid-column: 2; justify-self: start; } .ev-case-scores { margin-left: 0; } }
   .ev-chip { display: inline-flex; align-items: center; justify-self: start; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--surface-2); font-size: 12px; font-weight: 600; color: var(--ink-muted); white-space: nowrap; }
   .ev-chip.better { background: var(--good-soft); color: var(--good); }
   .ev-chip.worse { background: var(--bad-soft); color: var(--bad); }
@@ -3193,10 +3195,13 @@ ${renderMarkdownScript}
         else if (k.better) { tone = 'better'; head = 'The draft does better than ' + against + ' on ' + cs(k.better); }
         else if (k.same) { tone = ''; head = 'No difference from ' + against; }
         else { tone = ''; head = 'The cases couldn' + RS + 't be judged'; }
-        next = tone === 'worse' || tone === 'mixed' ? 'Open the cases marked Worse or Mixed below to see what got worse, then edit the draft and evaluate it again.'
+        next = tone === 'worse' || tone === 'mixed' ? 'Open the cases marked Worse or Mixed below to see what got worse. Improve the draft from these results, or edit it yourself, then evaluate it again.'
           : tone === 'better' ? 'Ready to publish.' : tone === '' && k.same ? 'It makes no difference on these cases: add a case the change is meant for to see it.' : 'Evaluate the draft again.';
         if (stillMiss) next += ' The draft still misses part of its instructions on ' + cs(stillMiss) + '.';
-        action = tone === 'better' || (tone === '' && k.same) ? '<button type="button" class="primary ev-go-publish">Review and publish</button>' : tone ? '<button type="button" class="plain ev-go-edit">Edit draft</button>' : '';
+        // What got worse or is missed can be fixed from these results.
+        var fixable = k.worse + k.mixed + stillMiss > 0;
+        action = '<div class="ev-verdict-actions">' + (fixable ? '<button type="button" class="primary ev-improve">Improve the draft from these results</button>' : '') +
+          (tone === 'better' || (tone === '' && k.same) ? '<button type="button" class="' + (fixable ? 'plain' : 'primary') + ' ev-go-publish">Review and publish</button>' : tone ? '<button type="button" class="plain ev-go-edit">Edit draft</button>' : '') + '</div>';
       } else {
         var label = vLabel(round).replace('the published version', 'The published version');
         tone = k.misses || k.unjudged ? 'worse' : 'better';
@@ -3234,7 +3239,7 @@ ${renderMarkdownScript}
         (picked ? '<ul class="ev-picks">' + picked + '</ul>' : '<p class="hint" style="margin:0">None yet. Add one of the runs suggested below, or save any run from its trace.</p>') +
         (workflowPageId ? '<h5 class="ev-sub">Suggested from recent runs</h5><div class="wf-candidates"><p class="hint" style="margin:0">Looking through its runs' + ELL + '</p></div>' : '')) +
       '</div><div class="ev-col ev-col-run">' + stepSection(2, w.draft ? 'Evaluate the draft' : 'Evaluate', !w.draft ? (pubRound ? resultOf(pubRound) : '<span class="ev-none">Not run yet</span>') : draftRound ? resultOf(draftRound) : '<span class="ev-none">Draft not tested yet</span>', '',
-        rule + '<div class="ev-judge">' + judgeHtml(judgeInfo[w.id]) + '</div>' + evaluate + progress + (running ? '' : (verdict ? '<div class="ev-compare">' + verdict + '</div>' : '') +
+        rule + '<div class="ev-judge">' + judgeHtml(judgeInfo[w.id]) + '</div>' + evaluate + progress + (running ? '' : (verdict ? '<div class="ev-compare">' + verdict + (comparing ? '<div class="ev-improve-panel wf-fb-sugg" hidden></div>' : '') + '</div>' : '') +
         (round ? '<div class="wf-sub-row ev-results-head"><h5 class="ev-sub">Each case</h5>' + shown + '</div><ul class="wf-cases ev-cases">' + cases + '</ul>' : '')), 'ev-sec-run') + '</div></div>';
   }
 
@@ -4869,6 +4874,47 @@ ${renderMarkdownScript}
         if (!r.ok) { requireBox.checked = !requireBox.checked; alert(r.body.error || 'Could not change it'); return; }
         workflowTabs[id] = 'evaluation';
         loadWorkflowsSection(name);
+      });
+    });
+    // Improve the draft from its evaluation: the suggested changes to its
+    // instructions, each with why, and the diff, to add to the draft or not.
+    body.addEventListener('click', function (ev) {
+      var go = ev.target.closest('.ev-improve, .ev-improve-add, .ev-improve-cancel');
+      if (!go) return;
+      var panel = card.querySelector('.ev-improve-panel');
+      if (!panel) return;
+      if (go.classList.contains('ev-improve-cancel')) { panel.hidden = true; panel.innerHTML = ''; return; }
+      if (go.classList.contains('ev-improve-add')) {
+        var status = panel.querySelector('.ev-improve-status');
+        go.disabled = true;
+        status.textContent = 'Adding' + String.fromCharCode(8230);
+        // Only the instructions: the draft keeps the rest as it is.
+        fetchJsonRetryOnce(base + '/draft', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ instructions: panel.dataset.instructions }) }).then(function (r) {
+          if (!r.ok) { go.disabled = false; status.textContent = r.body.error || 'Couldn' + RSQ + 't add them.'; return; }
+          workflowTabs[id] = 'evaluation';
+          loadWorkflowsSection(name);
+        });
+        return;
+      }
+      go.disabled = true;
+      panel.hidden = false;
+      panel.innerHTML = '<p class="hint" style="margin:0">Reading the cases' + String.fromCharCode(8230) + ' this takes a minute.</p>';
+      panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      fetchJsonRetryOnce(base + '/evals/improve', { method: 'POST' }).then(function (r) {
+        go.disabled = false;
+        if (!r.ok) { panel.innerHTML = '<p class="error" style="margin:0">' + escapeHtml(r.body.error || 'Couldn' + RSQ + 't suggest changes.') + '</p>'; return; }
+        var sg = r.body;
+        if (sg.instructions === sg.from.instructions) {
+          panel.innerHTML = '<p style="margin:0">' + escapeHtml(sg.summary || 'Nothing in the instructions would fix what got worse.') + '</p><p class="hint" style="margin:0">No change to the instructions is suggested: what got worse may come from the cases or their recorded tool replies, not the instructions.</p>';
+          return;
+        }
+        panel.dataset.instructions = sg.instructions;
+        panel.innerHTML = '<h4>// From ' + sg.basedOn + (sg.basedOn === 1 ? ' case' : ' cases') + ' that got worse or miss something</h4>' +
+          (sg.summary ? '<p style="margin:0;color:var(--ink)">' + escapeHtml(sg.summary) + '</p>' : '') +
+          (sg.changes.length ? '<h4>// Suggested changes</h4><ul class="wf-fb-changes">' + sg.changes.map(function (c) { return '<li><strong>' + escapeHtml(c.what) + '</strong>' + (c.why ? '<span>' + escapeHtml(c.why) + '</span>' : '') + '</li>'; }).join('') + '</ul>' : '') +
+          '<h4>// The draft' + RSQ + 's instructions, changed</h4>' + versionDiffHtml(sg.from.instructions, sg.instructions) +
+          '<div class="wf-fb-improve-bar"><button type="button" class="primary ev-improve-add">Add to draft</button><button type="button" class="plain ev-improve-cancel">Not now</button><span class="hint ev-improve-status">Then evaluate the draft again to check it.</span></div>' +
+          '<p class="hint" style="margin:0">Suggested by ' + escapeHtml(sg.model) + '.</p>';
       });
     });
     // The verdict's next step: the draft bar's own buttons.

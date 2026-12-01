@@ -431,6 +431,61 @@ export async function judgeAgainstInstructions(judge: ModelCall, input: { params
   }
 }
 
+// ---------- improving a draft from its evaluation ----------
+
+export const IMPROVE_FROM_EVAL_PROMPT = `You improve the draft of an AI agent's workflow from how it did on its eval cases. You get the published workflow and the draft (its instructions, inputs, result format, output schema and model), which of those the draft changes, and for each case: the draft's result and the published one's, the judge's verdict, what the draft did better, what it did worse, and what it misses of its own workflow.
+
+Change the draft's instructions as little as it takes to fix what got worse and what it misses, while keeping what the draft does better:
+- Keep the draft's change: what it now asks that the published workflow didn't is what the person wants. Fix how it's done, never undo it.
+- Keep everything else word for word: its structure, its rules, its examples. Edit or add only what the cases show is needed.
+- Write each change as a plain instruction the agent can follow, in the instructions' own style and language, where it belongs.
+- Fix the pattern, not the one case: don't write in a case's facts (its stories, names, numbers).
+- Don't touch what isn't the instructions' to fix: a tool that returned nothing, or a result that only differs in wording.
+
+Reply with JSON only:
+{"summary": "<one or two sentences: what the evaluation shows needs fixing>",
+ "changes": [{"what": "<the change, in a short sentence>", "why": "<the cases behind it, briefly>"}],
+ "instructions": "<the draft's whole instructions, with the changes made>"}
+If nothing in the instructions would help, keep "instructions" exactly as given and leave "changes" empty.`
+
+/** Changes to a draft's instructions, from its evaluation: what got
+ * worse or is missed, fixed while what's better is kept. For a person
+ * to review and add to the draft; nothing is saved here. */
+export async function improveFromEvaluation(model: ModelCall, input: { published: JudgedWorkflow; draft: JudgedWorkflow; cases: { params: Record<string, string>; result: EvalCaseResult }[] }): Promise<{ summary: string; changes: { what: string; why: string }[]; instructions: string; basedOn: number }> {
+  const learn = input.cases.filter((c) => c.result.judgment && (c.result.judgment.verdict === 'worse' || c.result.judgment.verdict === 'mixed' || c.result.judgment.misses.length))
+  if (!learn.length) throw new EvidenceError('The draft does worse on no case and misses nothing: there is nothing to fix from this evaluation.')
+  const lines = (title: string, items: string[] | undefined) => (items?.length ? `${title}:\n${items.map((x) => `- ${x}`).join('\n')}\n` : '')
+  const block = (c: (typeof learn)[number], n: number) => {
+    const j = c.result.judgment!
+    const run = (label: string, r: Pick<EvalCaseResult, 'result' | 'error'> | undefined) => (r?.error ? `${label}: the run failed: ${r.error.slice(0, 300)}\n` : `${label}:\n<result>\n${(r?.result ?? '').slice(0, 6000)}\n</result>\n`)
+    return `<case n="${n}">\n${inputsLine(c.params)}Verdict: ${j.verdict ?? 'not judged'}. ${j.summary}\n` +
+      lines('Better', j.better) + lines('Worse', j.worse) + lines('The draft misses', j.misses.map((m) => `${m.rule}: ${m.why}`)) +
+      run('The draft\'s result', c.result) + run('The published result', c.result.published) + '</case>'
+  }
+  const changes = workflowChanges(input.published, input.draft)
+  const content = `What the draft changes: ${changes.length ? changes.join(', ') : 'nothing that shapes the result'}\n\n` +
+    `The published workflow:\n${workflowForJudge('published_workflow', input.published, {})}` +
+    `The draft's workflow:\n${workflowForJudge('draft_workflow', input.draft, {})}` +
+    `The cases to learn from:\n${learn.map((c, n) => block(c, n + 1)).join('\n')}`
+  let parsed: Record<string, unknown>
+  try {
+    parsed = await askJudge(model, IMPROVE_FROM_EVAL_PROMPT, content)
+  } catch {
+    throw new EvidenceError('The model didn’t give usable suggestions this time: try again.')
+  }
+  const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+  return {
+    summary: str(parsed.summary, 600),
+    changes: (Array.isArray(parsed.changes) ? parsed.changes : []).flatMap((raw) => {
+      const c = (raw ?? {}) as Record<string, unknown>
+      const what = str(c.what, 300)
+      return what ? [{ what, why: str(c.why, 400) }] : []
+    }).slice(0, 10),
+    instructions: str(parsed.instructions, 30000) || input.draft.instructions,
+    basedOn: learn.length,
+  }
+}
+
 /** The model that judges its evaluations, or null for pickJudge's choice. */
 export function setJudgeModel(agentDir: string, workflowId: string, judge: unknown): WorkflowEvals {
   const evals = readEvals(agentDir, workflowId)
