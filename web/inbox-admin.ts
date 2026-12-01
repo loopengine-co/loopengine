@@ -38,6 +38,17 @@ export interface InboxDeps {
   agentLabel?(agent: string): string
   /** The cases put away (web/inbox-archive.ts), by id. */
   archived?(): Record<string, InboxArchived>
+  /** Workflows with enough feedback to improve, still waiting on a
+   * person (web/workflow-nudge.ts). */
+  nudges?(): InboxNudge[]
+}
+
+/** A workflow ready to improve, as the Inbox lists it. */
+export interface InboxNudge {
+  agent: string
+  workflowId: string
+  sentAt: string
+  summary: string
 }
 
 /** A case put away: when, and by whom. */
@@ -59,8 +70,10 @@ export interface InboxItem {
   workflowId: string
   workflowTitle: string
   status: WorkflowRun['status']
-  /** What it waits on now: "approval", "question", or both. */
-  waiting: ('approval' | 'question')[]
+  /** What it waits on now: "approval", "question", or both; "improve"
+   * for a workflow with enough feedback to improve (its id is
+   * "i-<agent>/<workflowId>", not a run's). */
+  waiting: ('approval' | 'question' | 'improve')[]
   startedAt: string
   finishedAt?: string
   /** The latest person who decided something in it. */
@@ -120,6 +133,7 @@ function outcomeOf(run: WorkflowRun, waiting: boolean): string {
 }
 
 const OUTSIDE = 'p-'
+const NUDGE = 'i-'
 
 function short(text: string, max: number): string {
   const flat = text.replace(/\s+/g, ' ').trim()
@@ -184,6 +198,14 @@ export async function listInbox(deps: InboxDeps, filter: { view?: InboxView | 'a
       id: OUTSIDE + p.pendingId, title: short(p.kind === 'question' ? questionOf(p) : `Approve ${p.tool}`, 120), agent: p.agent, agentLabel: label(p.agent), workflowId: '', workflowTitle: 'Chat',
       status: 'awaiting_approval', state: 'needs', waiting: [p.kind], startedAt: at, waitingSince: at, lastActivity: at, outcome: 'Waiting',
       summary: short(plain(p.kind === 'question' ? questionOf(p) : `Wants to run ${p.tool}.`), SUMMARY_MAX),
+    })
+  }
+  for (const n of deps.nudges?.() ?? []) {
+    const wfTitle = deps.workflowTitle(n.agent, n.workflowId) ?? n.workflowId
+    items.push({
+      id: NUDGE + n.agent + '/' + n.workflowId, title: wfTitle, agent: n.agent, agentLabel: label(n.agent), workflowId: n.workflowId, workflowTitle: wfTitle,
+      status: 'done', state: 'needs', waiting: ['improve'], startedAt: n.sentAt, waitingSince: n.sentAt, lastActivity: n.sentAt, outcome: 'Ready to improve',
+      summary: short(n.summary, SUMMARY_MAX),
     })
   }
   const open = items.filter((i) => i.waiting.length).length

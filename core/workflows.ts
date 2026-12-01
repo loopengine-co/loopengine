@@ -98,6 +98,9 @@ export interface Workflow {
    * it starts. A webhook or API call with its own callback_url overrides
    * the address and decisions for its run. */
   delivery?: WorkflowDelivery
+  /** Where it says when there's enough feedback to improve it
+   * (web/workflow-nudge.ts): set only when one is turned off. */
+  improveNudges?: { inbox: boolean; chat: boolean; app: boolean }
 }
 
 export interface WorkflowDelivery {
@@ -270,7 +273,30 @@ function workflowFrom(id: string, frontmatter: Record<string, unknown>, body: st
     ...(typeof frontmatter.output === 'string' && frontmatter.output.trim() ? { output: frontmatter.output.trim() } : {}),
     ...(outputSchemaFrom(frontmatter.output_schema) ? { outputSchema: outputSchemaFrom(frontmatter.output_schema) } : {}),
     ...(deliveryFrom(frontmatter.delivery) ? { delivery: deliveryFrom(frontmatter.delivery) } : {}),
+    ...(improveNudgesFrom(frontmatter.improve_nudges) ? { improveNudges: improveNudgesFrom(frontmatter.improve_nudges) } : {}),
   }
+}
+
+// `improve_nudges` in its front matter names the ones turned off, e.g.
+// { chat: false }.
+function improveNudgesFrom(value: unknown): Workflow['improveNudges'] {
+  if (!value || typeof value !== 'object') return undefined
+  const v = value as Record<string, unknown>
+  const out = { inbox: v.inbox !== false, chat: v.chat !== false, app: v.app !== false }
+  return out.inbox && out.chat && out.app ? undefined : out
+}
+
+/** Sets where a workflow says it has enough feedback to improve; nothing
+ * else changes. */
+export function setImproveNudges(agentDir: string, id: string, channels: { inbox?: boolean; chat?: boolean; app?: boolean }): void {
+  const path = skillPath(agentDir, id)
+  const skill = readSkillFile(path, id)
+  if (!skill || !workflowFrom(id, skill.frontmatter, skill.body)) throw new Error(`No workflow ${id}.`)
+  const frontmatter = { ...skill.frontmatter }
+  const off = Object.fromEntries((['inbox', 'chat', 'app'] as const).filter((k) => channels[k] === false).map((k) => [k, false]))
+  if (Object.keys(off).length) frontmatter.improve_nudges = off
+  else delete frontmatter.improve_nudges
+  writeSkillFile(path, frontmatter, skill.body)
 }
 
 /** The agent's workflows: its skills that have a start message. */

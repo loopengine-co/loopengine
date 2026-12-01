@@ -10,8 +10,10 @@
 // reports run.started, so the receiving app can show the case at once.
 //
 // Each POST carries
-//   X-LoopEngine-Event: run.started | run.done | run.failed | run.awaiting_approval
-// (run.started only for a run whose decisions come here, see below)
+//   X-LoopEngine-Event: run.started | run.done | run.failed | run.awaiting_approval | workflow.ready_to_improve
+// (run.started only for a run whose decisions come here, see below;
+// workflow.ready_to_improve once its workflow has enough feedback to
+// improve, to each address its runs used since its version)
 //   X-LoopEngine-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<body>">
 // signed with the workspace's callback secret: LOOPENGINE_CALLBACK_SECRET,
 // or one made once and kept in the scheduler's folder
@@ -29,7 +31,10 @@ import path from 'node:path'
 
 export class CallbackUrlError extends Error {}
 
-export type RunCallbackEvent = 'run.started' | 'run.done' | 'run.failed' | 'run.awaiting_approval'
+/** A run's events, and a workflow's own: workflow.ready_to_improve, when
+ * there's enough feedback since its version to improve it
+ * (web/workflow-nudge.ts), sent to the addresses its runs used. */
+export type RunCallbackEvent = 'run.started' | 'run.done' | 'run.failed' | 'run.awaiting_approval' | 'workflow.ready_to_improve'
 
 function allowLocal(): boolean {
   return process.env.LOOPENGINE_ALLOW_LOCAL_CALLBACKS === '1'

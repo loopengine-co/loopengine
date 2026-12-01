@@ -548,6 +548,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-fb-item-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
   .wf-fb-item-head .hint { margin-left: auto; }
   .wf-fb-note { margin: 0; overflow-wrap: anywhere; }
+  .wf-fb-nudge { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-radius: 12px; background: var(--good-soft); color: var(--ink); font-size: 13.5px; margin-bottom: 14px; }
   .wf-fb-act { display: grid; gap: 4px; padding: 8px 10px; border-radius: 10px; background: var(--bg); font-size: 13px; }
   .wf-fb-act .wf-fb-pair { margin-top: 0; }
   .wf-fb-item details summary { cursor: pointer; font-size: 12.5px; color: var(--ink-muted); }
@@ -2268,6 +2269,7 @@ ${renderMarkdownScript}
     var chat = workflowChatAppName();
     var chatTxt = escapeHtml(chatName || '');
     var toApp = d.decisions_to === 'callback';
+    var nudges = w.improveNudges || { inbox: true, chat: true, app: true };
     var appsHref = '?agent=' + encodeURIComponent(agentName) + '&amp;tab=messaging';
     var row = function (title, hint, control, below) {
       return '<div class="wfm-row"><div class="wfm-text"><div class="wfm-k">' + title + '</div><div class="hint">' + hint + '</div>' + (below || '') + '</div>' +
@@ -2294,6 +2296,12 @@ ${renderMarkdownScript}
         (chat ? row('When a run starts', 'A short note in ' + chatTxt + ' that it began.', sw('msgNoticeOn', Boolean(d.chat_notice), 'Post a note when a run starts'),
           '<div class="wf-msg-notice"' + (d.chat_notice ? '' : ' hidden') + '><input name="msgNotice" maxlength="1000" placeholder="Run started" value="' + escapeHtml(d.chat_notice || '') + '"><span class="hint">{{name}} puts in an input' + RSQ + 's value, e.g. {{topic}}.</span></div>') : '') +
         (chatName ? row('When a run finishes or fails', 'Its result, or what went wrong, posted to ' + chatTxt + '.', sw('msgResult', Boolean(d.result_to_chat), 'Post each result')) : '') +
+      '</div>' +
+      '<h4 class="wfm-h">When there' + RSQ + 's enough feedback to improve it</h4>' +
+      '<div class="wfm-list wf-msg-nudges">' +
+        row('Inbox', 'A row that opens its Feedback tab, until someone asks for suggestions or says not now.', sw('nudgeInbox', nudges.inbox, 'Tell the Inbox')) +
+        row(chatName ? 'In ' + chatTxt : 'In chat', chatName ? 'A message saying what people flagged, with a link to review it.' : 'Once a messaging app is connected.', sw('nudgeChat', nudges.chat, 'Tell the messaging app')) +
+        row('Your app', 'A signed <code>workflow.ready_to_improve</code> event to each address its runs send updates to, and to the agent' + RSQ + 's webhook.', sw('nudgeApp', nudges.app, 'Tell your app')) +
       '</div>' +
       '<h4 class="wfm-h">Your app <span class="hint">optional</span></h4>' +
       '<div class="wfm-list"><div class="wfm-row wfm-app"><div class="wfm-text"><div class="hint">Give an address and your app gets each run' + RSQ + 's result or failure, and its approvals and questions, as signed JSON (a webhook).</div>' +
@@ -4393,6 +4401,7 @@ ${renderMarkdownScript}
         '<section class="wf-section"><div class="wf-sub-row"><h4 class="wf-sub">What people said</h4><span class="hint">Last ' + f.days + ' days</span></div>' +
           '<div class="wf-fb-stats">' + stat('', f.total + '<span class="hint" style="font-size:13px;font-weight:400"> of ' + f.runs + '</span>', 'runs got feedback') + stat('good', f.good, 'Good') + stat('bad', f.bad, 'Needs work') + stat('', f.edited, 'Changed before use') + stat('', f.overruled, 'Actions denied or changed') + '</div>' +
           (srcs ? '<div class="wf-fb-sources">From ' + srcs + '</div>' : '') + '</section>' +
+        (f.nudge ? '<div class="wf-fb-nudge"><span><b>Ready to improve.</b> ' + escapeHtml(f.nudge.summary) + '</span><button type="button" class="wf-link wf-fb-notnow">Not now</button></div>' : '') +
         '<section class="wf-fb-improve"><h3>Improve this workflow</h3>' +
           '<p>Reads the results people marked <b>needs work</b>, changed, or commented on, the actions they denied or changed before they ran, and the questions runs keep asking, and suggests changes to the prompt. Nothing changes until you add them to the draft and publish it.</p>' +
           '<div class="wf-fb-improve-bar"><button type="button" class="le-btn-dark wf-fb-go"' + (f.actionable ? '' : ' disabled') + '>Suggest improvements</button>' +
@@ -4414,7 +4423,19 @@ ${renderMarkdownScript}
       };
       box.addEventListener('click', trace);
       var go = box.querySelector('.wf-fb-go');
-      if (go) go.addEventListener('click', function () { suggestImprovements(name, card, base, box); });
+      if (go) go.addEventListener('click', function () {
+        var banner = box.querySelector('.wf-fb-nudge');
+        if (banner) banner.remove();
+        suggestImprovements(name, card, base, box);
+      });
+      var notNow = box.querySelector('.wf-fb-notnow');
+      if (notNow) notNow.addEventListener('click', function () {
+        notNow.disabled = true;
+        fetchJsonRetryOnce(base + '/nudge', { method: 'DELETE' }).then(function (r) {
+          if (!r.ok) { notNow.disabled = false; return; }
+          box.querySelector('.wf-fb-nudge').remove();
+        });
+      });
     });
   }
 
@@ -4877,6 +4898,18 @@ ${renderMarkdownScript}
           reloadOnMessages();
         });
       });
+      // The nudges save as they change, apart from the form.
+      var nudgeBoxes = msgForm.querySelectorAll('.wf-msg-nudges input');
+      for (var nb = 0; nb < nudgeBoxes.length; nb++) {
+        nudgeBoxes[nb].addEventListener('change', function () {
+          var body = { inbox: msgForm.nudgeInbox.checked, chat: msgForm.nudgeChat.checked, app: msgForm.nudgeApp.checked };
+          msgResult.textContent = 'Saving' + String.fromCharCode(8230);
+          fetchJsonRetryOnce(base + '/nudges', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) {
+            msgResult.textContent = r.ok ? 'Saved.' : (r.body.error || 'Could not save');
+            if (r.ok && workflowsById[id]) workflowsById[id].improveNudges = r.body.improveNudges;
+          });
+        });
+      }
       var clearButtons = msgForm.querySelectorAll('.wf-msg-clear-hook');
       for (var cb = 0; cb < clearButtons.length; cb++) {
         clearButtons[cb].addEventListener('click', function (ev) {

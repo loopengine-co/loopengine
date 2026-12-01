@@ -5,7 +5,7 @@
 // process, not an audit log; the pending decision itself is what's
 // durable (core/durable-approvals.ts).
 
-export type NotifierDeliveryKind = 'approval' | 'question' | 'run_start' | 'run_finish' | 'test'
+export type NotifierDeliveryKind = 'approval' | 'question' | 'run_start' | 'run_finish' | 'workflow_ready_to_improve' | 'test'
 
 export interface NotifierDelivery {
   at: string

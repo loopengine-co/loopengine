@@ -157,7 +157,7 @@ export class WebhookNotifier implements DurableApprover, DurableQuestionHandler 
 export function postLifecycleWebhook(
   webhookUrl: string,
   webhookSecret: string,
-  event: 'run_start' | 'run_finish',
+  event: 'run_start' | 'run_finish' | 'workflow_ready_to_improve',
   context: Record<string, unknown>,
 ): void {
   const payload = JSON.stringify({ event, ...context, occurredAt: new Date().toISOString() })

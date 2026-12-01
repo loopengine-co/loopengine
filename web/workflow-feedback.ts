@@ -75,6 +75,20 @@ export interface FeedbackReadiness {
   weak: number
   runs: number
   since?: string
+  /** Each signal counted, newest first (at most 20). */
+  signals: FeedbackSignal[]
+}
+
+/** One signal counted toward readiness. */
+export interface FeedbackSignal {
+  runId: string
+  kind: 'action_changed' | 'action_denied' | 'result_changed' | 'result_needs_work' | 'note' | 'question_repeated'
+  strength: 'strong' | 'weak'
+  at: string
+  tool?: string
+  /** What the person said: their note, why they denied it, or the
+   * question asked again. */
+  note?: string
 }
 
 export interface FeedbackSummary {
@@ -189,32 +203,35 @@ export function feedbackSummary(runs: WorkflowRun[], days: number, since?: strin
 
 function readinessOf(items: FeedbackItem[], since?: string): FeedbackReadiness {
   const after = (at: string) => !since || at > since
-  let strong = 0
-  let weak = 0
-  const runs = new Set<string>()
+  const signals: FeedbackSignal[] = []
   const questions = new Set<string>()
   for (const i of items) {
-    let counted = false
-    const r = after(i.at) ? resultSignal(i) : undefined
     // A result's feedback is one signal, however much it says.
+    const r = after(i.at) ? resultSignal(i) : undefined
     if (r) {
-      if (r === 'strong') strong++; else weak++
-      counted = true
+      const kind = i.edit === 'heavy' || (i.edit === 'light' && i.verdict !== 'bad') ? 'result_changed' : i.verdict === 'bad' ? 'result_needs_work' : 'note'
+      signals.push({ runId: i.runId, kind, strength: r, at: i.at, ...(i.note ? { note: i.note } : {}) })
     }
     for (const d of i.decisions ?? []) {
       if (!after(d.at)) continue
-      if (d.edited || d.reason) strong++; else weak++
-      counted = true
+      signals.push({ runId: i.runId, kind: d.edited ? 'action_changed' : 'action_denied', strength: d.edited || d.reason ? 'strong' : 'weak', at: d.at, tool: d.tool, ...(d.reason ? { note: d.reason } : {}) })
     }
     for (const a of i.answers ?? []) {
       if (!after(a.at)) continue
-      counted = true
+      // Counted once, however many runs asked it.
       const k = questionKey(a.question)
-      if (!questions.has(k)) { questions.add(k); strong++ }
+      if (questions.has(k)) continue
+      questions.add(k)
+      signals.push({ runId: i.runId, kind: 'question_repeated', strength: 'strong', at: a.at, note: a.question })
     }
-    if (counted) runs.add(i.runId)
   }
-  return { ready: runs.size >= 2 && (strong >= 2 || (strong >= 1 && weak >= 2)), strong, weak, runs: runs.size, ...(since ? { since } : {}) }
+  signals.sort((a, b) => b.at.localeCompare(a.at))
+  const strong = signals.filter((x) => x.strength === 'strong').length
+  const weak = signals.length - strong
+  // Runs with a signal; a question counts for every run that asked it.
+  const runs = new Set(signals.map((x) => x.runId))
+  for (const i of items) if (i.answers?.some((a) => after(a.at))) runs.add(i.runId)
+  return { ready: runs.size >= 2 && (strong >= 2 || (strong >= 1 && weak >= 2)), strong, weak, runs: runs.size, ...(since ? { since } : {}), signals: signals.slice(0, 20) }
 }
 
 export const IMPROVE_PROMPT = `You improve an AI workflow from what people said about its results. You get its prompt (what the agent follows on every run), its result format, its tools, and feedback on recent runs: each run's inputs, the result it gave, whether a person marked it good or bad, their note, and the text they actually used when they changed the result; the actions people denied (and why, when they said) or changed before they ran (what the agent asked for, and what ran instead); and questions runs keep asking, with a person's answer.

@@ -54,7 +54,10 @@ export interface WebhookQuestionPayload {
  * `/pending-approvals/`/`/pending-questions/` back with. */
 export interface WebhookLifecyclePayload {
   kind: 'lifecycle'
-  event: 'run_start' | 'run_finish'
+  /** workflow_ready_to_improve: a workflow has enough feedback since its
+   * version to improve (web/workflow-nudge.ts), with `workflow_id`,
+   * `version`, `readiness`, `signals`, `review_url` and `improve_path`. */
+  event: 'run_start' | 'run_finish' | 'workflow_ready_to_improve'
   sessionId?: string
   trigger?: 'message' | 'resolution'
   text?: string
@@ -112,7 +115,7 @@ export function verifyWebhookNotifier(
   if (headers.lifecycleSignature) {
     if (!verifyHmacSignature(rawBody, headers.lifecycleSignature, signingSecret)) return null
     const body = JSON.parse(rawBody) as Partial<WebhookLifecyclePayload>
-    if (body.event !== 'run_start' && body.event !== 'run_finish') return null
+    if (body.event !== 'run_start' && body.event !== 'run_finish' && body.event !== 'workflow_ready_to_improve') return null
     if (typeof body.occurredAt !== 'string') return null
     return { kind: 'lifecycle', ...body } as WebhookLifecyclePayload
   }

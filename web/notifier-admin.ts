@@ -353,6 +353,25 @@ export function announceToNotifier(config: AgentConfig, text: string, data: Reco
   return sent
 }
 
+/** Posts a signed event to the agent's webhooks only, not its messaging
+ * apps: a workflow's workflow_ready_to_improve. Whether any webhook got
+ * it. */
+export function announceToWebhooks(config: AgentConfig, event: 'workflow_ready_to_improve', data: Record<string, unknown>, defaultWebhook?: DefaultWebhook): boolean {
+  let targets: HttpNotifierConfig[]
+  try {
+    targets = activeNotifierTargets(config, defaultWebhook)
+  } catch {
+    return false
+  }
+  let sent = false
+  for (const target of targets) {
+    if (target.channel !== 'webhook') continue
+    postLifecycleWebhook(target.config.webhookUrl, target.config.webhookSecret, event, { agent: config.name, ...data })
+    sent = true
+  }
+  return sent
+}
+
 /** Posts `text` to the agent's messaging apps only (Slack, Lark,
  * Telegram), not to a webhook: a run's chat notice. Whether any app got
  * it. */

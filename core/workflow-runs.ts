@@ -494,14 +494,19 @@ export class WorkflowRunner {
   private readonly versionsFor?: (agent: string, workflowId: string) => RunVersions | undefined | Promise<RunVersions | undefined>
   /** The output schema a workflow's result must match, if it has one. */
   private readonly outputSchemaFor?: (agent: string, workflowId: string) => JsonSchema | undefined
+  private readonly onFeedback?: (run: WorkflowRun) => void | Promise<void>
   private readonly inFlight = new Set<Promise<void>>()
 
   /** `onChange`: called with the run when it starts, and each time it
    * finishes, fails or stops for a decision (the server sends its chat
    * messages and callbacks). `versionsFor`: the workflow and policies
-   * versions a run of this workflow starts under. */
-  constructor(options: { execute: ExecuteRun; maxFinishedPerAgent?: number; onChange?: (run: WorkflowRun) => void | Promise<void>; versionsFor?: (agent: string, workflowId: string) => RunVersions | undefined | Promise<RunVersions | undefined>; outputSchemaFor?: (agent: string, workflowId: string) => JsonSchema | undefined }) {
+   * versions a run of this workflow starts under. `onFeedback`: called
+   * with the run after feedback on its result, an approval decided or a
+   * question answered is recorded (the server checks whether its
+   * workflow has enough feedback to improve). */
+  constructor(options: { execute: ExecuteRun; maxFinishedPerAgent?: number; onChange?: (run: WorkflowRun) => void | Promise<void>; versionsFor?: (agent: string, workflowId: string) => RunVersions | undefined | Promise<RunVersions | undefined>; outputSchemaFor?: (agent: string, workflowId: string) => JsonSchema | undefined; onFeedback?: (run: WorkflowRun) => void | Promise<void> }) {
     this.execute = options.execute
+    this.onFeedback = options.onFeedback
     this.outputSchemaFor = options.outputSchemaFor
     this.maxFinishedPerAgent = options.maxFinishedPerAgent ?? MAX_FINISHED_PER_AGENT
     this.onChange = options.onChange
@@ -703,6 +708,12 @@ export class WorkflowRunner {
     await getRunStore().update(run.run_id, (r) => r && { ...r, decisions: [...(r.decisions ?? []), entry].slice(-50) })
     const { at, by, ...data } = entry
     recordEvent({ at, agent: run.agent, workflow_id: run.workflow_id, run_id: run.run_id, kind: 'decision', ...(by ? { by } : {}), data })
+    this.fedBack(run)
+  }
+
+  private fedBack(run: WorkflowRun): void {
+    if (!this.onFeedback || !run.workflow_id) return
+    Promise.resolve().then(() => this.onFeedback!(run)).catch((err) => console.error('[loopengine] after feedback:', err))
   }
 
   /** Records feedback given on a run's result in the audit events (the
@@ -711,6 +722,7 @@ export class WorkflowRunner {
     const { at, by: _by, ...data } = feedback
     by = by ?? feedback.by
     recordEvent({ at, agent: run.agent, workflow_id: run.workflow_id, run_id: run.run_id, kind: 'feedback', ...(by ? { by } : {}), data })
+    this.fedBack(run)
   }
 
   /** Records a question answered in a run's session. */
@@ -720,6 +732,7 @@ export class WorkflowRunner {
     const entry = { question: answer.question.slice(0, 4000), answer: answer.answer.slice(0, 4000), at: new Date().toISOString(), ...(answer.by ? { by: answer.by } : {}) }
     await getRunStore().update(run.run_id, (r) => r && { ...r, answers: [...(r.answers ?? []), entry].slice(-50) })
     recordEvent({ at: entry.at, agent: run.agent, workflow_id: run.workflow_id, run_id: run.run_id, kind: 'answer', ...(answer.by ? { by: answer.by } : {}), data: { question: entry.question, answer: entry.answer } })
+    this.fedBack(run)
   }
 
   /** On startup: a run a restart cut off can't continue, so it's an

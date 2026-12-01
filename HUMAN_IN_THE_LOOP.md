@@ -298,6 +298,20 @@ trigger:
   beside the text `run.result`. A reply that doesn't match is sent back to
   the agent to fix, twice at most; then the run fails (`run.failed`, with
   `run.output_errors` saying what didn't match).
+- Once the workflow has enough feedback since its current version to
+  improve (results marked needs work or changed, actions denied or
+  changed before they ran, questions runs keep asking), each address its
+  runs used since that version gets `workflow.ready_to_improve`, signed
+  the same way: `workflow_id`, `version`, `readiness` (`strong`, `weak`,
+  `runs`), `signals` (each with `run_id`, `kind`, `tool` and `note` when
+  there is one), `review_url` and `improve_path` (POST it with an API
+  key for the suggested changes, as JSON; nothing is saved). At most one
+  per version, and one a day. The agent's webhook gets it too, as
+  `workflow_ready_to_improve`, and the Inbox and messaging app get a
+  nudge; the workflow's Messaging tab turns each off
+  (`PUT /agents/<name>/workflows/<id>/nudges` with `{ inbox, chat, app }`).
+  Polling works too: `GET /agents/<name>/workflows/<id>/feedback` has
+  `readiness` and `version`.
 - `GET /agents/:agent/runs/:runId/trace` gives the run's whole trace: its
   workflow version, input, final output (and its JSON), model, tool calls,
   every step, error, duration, cost and feedback.

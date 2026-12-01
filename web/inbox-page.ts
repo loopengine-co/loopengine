@@ -250,6 +250,7 @@ ${renderMarkdownScript}
   }
 
   function stateHtml(item) {
+    if (item.waiting && item.waiting.indexOf('improve') !== -1) return '<span class="ib-state good">Ready to improve</span>';
     if (item.waiting && item.waiting.length) return '<span class="ib-state warn">' + (item.waiting.indexOf('approval') !== -1 ? 'Approval needed' : 'Question for you') + '</span>';
     if (item.status === 'running') return '<span class="ib-state run">Running</span>';
     if (item.status === 'awaiting_approval') return '<span class="ib-state warn">Waiting</span>';
@@ -277,10 +278,17 @@ ${renderMarkdownScript}
 
   // A conversation in the list: its title, its agent and workflow, where
   // it stands, what it last said, and when.
+  // A workflow ready to improve opens its Feedback tab, where the
+  // suggestions are made.
+  function feedbackHref(i) {
+    return '/agents/config?agent=' + encodeURIComponent(i.agent) + '&tab=workflows&workflow=' + encodeURIComponent(i.workflowId) + '&wtab=feedback';
+  }
+
   function itemHtml(i) {
     var waited = i.waitingSince ? Date.now() - new Date(i.waitingSince).getTime() : 0;
     var late = waited > 3 * 86400000;
-    return '<a class="ib-item' + (i.id === state.item ? ' is-selected' : '') + (i.state === 'needs' ? ' is-needs' : '') + '" href="/inbox?item=' + encodeURIComponent(i.id) + '" data-item="' + esc(i.id) + '">' +
+    var improve = i.waiting && i.waiting.indexOf('improve') !== -1;
+    return '<a class="ib-item' + (i.id === state.item ? ' is-selected' : '') + (i.state === 'needs' ? ' is-needs' : '') + '" href="' + (improve ? esc(feedbackHref(i)) : '/inbox?item=' + encodeURIComponent(i.id)) + '"' + (improve ? '' : ' data-item="' + esc(i.id) + '"') + '>' +
       '<span class="ib-item-title">' + esc(i.title) + '</span>' +
       // The workflow, unless the title already says it ("Daily digest", or
       // "Refund check: A-1043").
@@ -347,7 +355,10 @@ ${renderMarkdownScript}
     box.innerHTML = items.length ? items.map(itemHtml).join('') : '<p class="ib-empty">' + esc(EMPTY[state.view] || EMPTY.all) + '</p>';
     box.scrollTop = top;
     // Wide enough for both: the first conversation opens beside the list.
-    if (!state.item && items.length && window.matchMedia('(min-width: 861px)').matches) selectItem(items[0].id, true);
+    // The first conversation opens beside the list; a workflow ready to
+    // improve isn't one (it links to its Feedback tab).
+    var first = items.filter(function (i) { return !(i.waiting && i.waiting.indexOf('improve') !== -1); })[0];
+    if (!state.item && first && window.matchMedia('(min-width: 861px)').matches) selectItem(first.id, true);
     // The open one changed (a decision, a new step): shown again, unless
     // someone is typing in it.
     var current = items.filter(function (i) { return i.id === state.item; })[0];
@@ -363,6 +374,8 @@ ${renderMarkdownScript}
   }
 
   function selectItem(id, quiet) {
+    // A workflow ready to improve ("i-<agent>/<workflow>") has no conversation.
+    if (String(id).indexOf('i-') === 0 && String(id).indexOf('/') !== -1) return;
     state.item = id;
     history.replaceState(null, '', pageUrl());
     var cards = page.querySelectorAll('.ib-item');
