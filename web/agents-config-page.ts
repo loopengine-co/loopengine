@@ -524,7 +524,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .chg details summary { cursor: pointer; color: var(--accent-ink); font-family: var(--font-sans, inherit); font-size: 12px; margin-top: 2px; }
   .wf-page-meta-item[hidden] { display: none; }
   .wf-fb { display: grid; gap: 26px; }
-  .wf-fb-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .wf-fb-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
   .wf-fb-stat { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 2px; }
   .wf-fb-stat b { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .wf-fb-stat span { font-size: 12.5px; color: var(--ink-muted); }
@@ -548,6 +548,8 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-fb-item-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
   .wf-fb-item-head .hint { margin-left: auto; }
   .wf-fb-note { margin: 0; overflow-wrap: anywhere; }
+  .wf-fb-act { display: grid; gap: 4px; padding: 8px 10px; border-radius: 10px; background: var(--bg); font-size: 13px; }
+  .wf-fb-act .wf-fb-pair { margin-top: 0; }
   .wf-fb-item details summary { cursor: pointer; font-size: 12.5px; color: var(--ink-muted); }
   .wf-fb-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-top: 6px; }
   .wf-fb-pair pre { margin: 0; max-height: 220px; overflow: auto; font-size: 12.5px; white-space: pre-wrap; }
@@ -4344,14 +4346,36 @@ ${renderMarkdownScript}
     var verdict = i.verdict === 'good' ? '<span class="le-pill good">Good</span>' : i.verdict === 'bad' ? '<span class="le-pill bad">Needs work</span>' : '';
     var edit = i.edit === 'heavy' ? '<span class="le-pill warn">Changed a lot</span>' : i.edit === 'light' ? '<span class="le-pill neutral">Changed a little</span>' : i.edit === 'none' ? '<span class="le-pill neutral">Used as is</span>' : '';
     var when = new Date(i.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-    return '<li class="wf-fb-item"><div class="wf-fb-item-head">' + verdict + edit +
-        '<span class="wf-fb-src">' + escapeHtml(FB_SOURCES[i.source || 'unknown'] || i.source) + '</span>' +
+    var overruled = (i.decisions || []).length ? '<span class="le-pill warn">' + ((i.decisions || []).some(function (d) { return d.edited; }) ? 'Action changed' : 'Action denied') + '</span>' : '';
+    var asked = (i.answers || []).length ? '<span class="le-pill neutral">Asked again</span>' : '';
+    var given = i.verdict || i.edit || i.note;
+    return '<li class="wf-fb-item"><div class="wf-fb-item-head">' + verdict + edit + overruled + asked +
+        (given ? '<span class="wf-fb-src">' + escapeHtml(FB_SOURCES[i.source || 'unknown'] || i.source) + '</span>' : '') +
         (i.by ? '<span class="hint" style="margin-left:0">' + escapeHtml(i.by) + '</span>' : '') +
         '<span class="hint">' + escapeHtml(when) + (i.workflowVersion ? DOT + 'v' + i.workflowVersion : '') + DOT + '<a href="#" class="wf-link wf-fb-trace" data-run="' + escapeHtml(i.runId) + '">trace</a></span></div>' +
       (i.note ? '<p class="wf-fb-note">' + String.fromCharCode(8220) + escapeHtml(i.note) + String.fromCharCode(8221) + '</p>' : '') +
+      (i.decisions || []).map(function (d) {
+        var who = d.by ? ' <span class="hint" style="margin-left:0">' + escapeHtml(d.by) + '</span>' : '';
+        return d.edited
+          ? '<div class="wf-fb-act"><span><b>' + escapeHtml(d.tool) + '</b> changed before it ran' + who + '</span><div class="wf-fb-pair"><pre>' + escapeHtml(d.before || '') + '</pre><pre>' + escapeHtml(d.after || '') + '</pre></div></div>'
+          : '<div class="wf-fb-act"><span><b>' + escapeHtml(d.tool) + '</b> denied' + who + '</span>' + (d.reason ? '<p class="wf-fb-note">' + String.fromCharCode(8220) + escapeHtml(d.reason) + String.fromCharCode(8221) + '</p>' : '') + '</div>';
+      }).join('') +
+      (i.answers || []).map(function (a) {
+        return '<div class="wf-fb-act"><span>Asked in ' + a.asked + ' runs: <b>' + escapeHtml(a.question) + '</b></span><span class="hint" style="margin-left:0">Answered ' + String.fromCharCode(8220) + escapeHtml(a.answer) + String.fromCharCode(8221) + '</span></div>';
+      }).join('') +
       (i.inputs ? '<span class="hint">' + escapeHtml(i.inputs) + '</span>' : '') +
       '<details><summary>' + (i.final ? 'Its result, and what was used instead' : 'Its result') + '</summary><div class="wf-fb-pair"' + (i.final ? '' : ' style="grid-template-columns:minmax(0,1fr)"') + '>' +
         '<pre>' + escapeHtml(i.result || '(none)') + '</pre>' + (i.final ? '<pre>' + escapeHtml(i.final) + '</pre>' : '') + '</div></details></li>';
+  }
+
+  // Whether there's enough feedback since its current version to act on
+  // (FeedbackReadiness in web/workflow-feedback.ts).
+  function readinessText(f) {
+    var r = f.readiness || {};
+    var since = f.version ? ' since v' + f.version : '';
+    if (r.ready) return 'enough' + since + ' to act on';
+    var n = r.strong + r.weak;
+    return n ? n + ' signal' + (n === 1 ? '' : 's') + since + ', not enough yet to act on' : 'nothing new' + since;
   }
 
   function loadWorkflowFeedback(name, card, base) {
@@ -4367,12 +4391,12 @@ ${renderMarkdownScript}
       var stat = function (cls, n, label) { return '<div class="wf-fb-stat ' + cls + '"><b>' + n + '</b><span>' + label + '</span></div>'; };
       box.innerHTML =
         '<section class="wf-section"><div class="wf-sub-row"><h4 class="wf-sub">What people said</h4><span class="hint">Last ' + f.days + ' days</span></div>' +
-          '<div class="wf-fb-stats">' + stat('', f.total + '<span class="hint" style="font-size:13px;font-weight:400"> of ' + f.runs + '</span>', 'runs got feedback') + stat('good', f.good, 'Good') + stat('bad', f.bad, 'Needs work') + stat('', f.edited, 'Changed before use') + '</div>' +
+          '<div class="wf-fb-stats">' + stat('', f.total + '<span class="hint" style="font-size:13px;font-weight:400"> of ' + f.runs + '</span>', 'runs got feedback') + stat('good', f.good, 'Good') + stat('bad', f.bad, 'Needs work') + stat('', f.edited, 'Changed before use') + stat('', f.overruled, 'Actions denied or changed') + '</div>' +
           (srcs ? '<div class="wf-fb-sources">From ' + srcs + '</div>' : '') + '</section>' +
         '<section class="wf-fb-improve"><h3>Improve this workflow</h3>' +
-          '<p>Reads the results people marked <b>needs work</b>, changed, or commented on, and suggests changes to the prompt. Nothing changes until you add them to the draft and publish it.</p>' +
+          '<p>Reads the results people marked <b>needs work</b>, changed, or commented on, the actions they denied or changed before they ran, and the questions runs keep asking, and suggests changes to the prompt. Nothing changes until you add them to the draft and publish it.</p>' +
           '<div class="wf-fb-improve-bar"><button type="button" class="le-btn-dark wf-fb-go"' + (f.actionable ? '' : ' disabled') + '>Suggest improvements</button>' +
-            '<span class="hint">' + (f.actionable ? f.actionable + ' piece' + (f.actionable === 1 ? '' : 's') + ' of feedback to learn from' : 'Nothing to learn from yet: mark a result as needs work, change it, or add a note.') + '</span></div>' +
+            '<span class="hint">' + (f.actionable ? f.actionable + ' run' + (f.actionable === 1 ? '' : 's') + ' to learn from' + DOT + readinessText(f) : 'Nothing to learn from yet: mark a result as needs work, change it, or add a note; or deny or change one of its actions with a reason.') + '</span></div>' +
           '<div class="wf-fb-sugg" hidden></div></section>' +
         '<section class="wf-section"><h4 class="wf-sub">Feedback</h4>' +
           (f.items.length ? '<ul class="wf-fb-list">' + f.items.map(function (i) { return feedbackItemHtml(i, name); }).join('') + '</ul>' : '<p class="hint" style="margin:0">None yet.</p>') + '</section>' +

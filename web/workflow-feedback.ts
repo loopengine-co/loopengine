@@ -1,7 +1,9 @@
 // Feedback on a workflow's runs, and Self-Improve: what people said about
 // its results (from the Inbox, a signed link in a messaging app or an
-// email, a callback, or an app through the API: see FeedbackSource), as a
-// summary for its Feedback tab; and, from that, changes to its prompt a
+// email, a callback, or an app through the API: see FeedbackSource), the
+// actions they denied or changed before they ran, and the questions runs
+// keep asking, as a summary for its Feedback tab, with whether there's
+// enough of it to act on; and, from that, changes to its prompt a
 // model suggests, for a person to review, add to
 // the workflow's draft (web/workflow-drafts.ts) and publish as its next
 // version. Nothing here changes a workflow by itself.
@@ -9,9 +11,38 @@ import type { ModelCall } from '../core/run-agent.js'
 import type { FeedbackSource, WorkflowRun } from '../core/workflow-runs.js'
 import { EvidenceError } from './workflow-evidence.js'
 
-/** One piece of feedback, as the Feedback tab lists it. */
+/** An approval a person denied, or changed before it ran. */
+export interface FeedbackDecision {
+  tool: string
+  approved: boolean
+  edited?: boolean
+  /** For a changed one: the input the agent asked for, and what ran
+   * instead, in a line each. */
+  before?: string
+  after?: string
+  /** Why it was denied, when the person said. */
+  reason?: string
+  by?: string
+  at: string
+}
+
+/** A question the run asked and a person answered, when runs keep asking
+ * it: a fact the workflow's prompt is missing. */
+export interface FeedbackAnswer {
+  question: string
+  answer: string
+  by?: string
+  at: string
+  /** How many runs in the period asked it. */
+  asked: number
+}
+
+/** One run's feedback, as the Feedback tab lists it: what people said
+ * about its result, the approvals they denied or changed, and the
+ * questions it asked that runs keep asking. */
 export interface FeedbackItem {
   runId: string
+  /** When the latest of these was given. */
   at: string
   verdict?: 'good' | 'bad'
   edit?: 'none' | 'light' | 'heavy'
@@ -25,6 +56,25 @@ export interface FeedbackItem {
   result: string
   final?: string
   workflowVersion?: number
+  decisions?: FeedbackDecision[]
+  answers?: FeedbackAnswer[]
+}
+
+/** Whether there's enough feedback to act on since `since` (the current
+ * version, when known): at least two strong signals, or one strong and two
+ * weak, from at least two runs, so one bad day doesn't rewrite a workflow.
+ * Strong: an approval changed before it ran, one denied with a reason, a
+ * result changed a lot, one marked needs work with a note, a question runs
+ * keep asking (once per question). Weak: a result marked needs work with
+ * no note, changed a little, or a note alone, and an approval denied with
+ * no reason. A result marked good or used as is, or an approval approved
+ * as asked, is what to keep, not a signal. */
+export interface FeedbackReadiness {
+  ready: boolean
+  strong: number
+  weak: number
+  runs: number
+  since?: string
 }
 
 export interface FeedbackSummary {
@@ -36,12 +86,18 @@ export interface FeedbackSummary {
   bad: number
   /** Results changed before they were used, a little or a lot. */
   edited: number
+  /** Runs with an approval denied or changed before it ran. */
+  overruled: number
+  /** Questions more than one run asked. */
+  repeated: number
   /** Feedback by where it came from. */
   sources: Partial<Record<FeedbackSource | 'unknown', number>>
   /** Newest first. */
   items: FeedbackItem[]
-  /** Bad, edited or with a note: what Self-Improve learns from. */
+  /** Runs with something to learn from (isActionable): what Self-Improve
+   * reads. */
   actionable: number
+  readiness: FeedbackReadiness
 }
 
 const excerpt = (text: string | undefined, max: number) => {
@@ -49,45 +105,121 @@ const excerpt = (text: string | undefined, max: number) => {
   return t.length > max ? t.slice(0, max - 1) + '…' : t
 }
 
-/** Whether a piece of feedback says something to learn from. */
-export function isActionable(f: { verdict?: string; edit?: string; note?: string }): boolean {
-  return f.verdict === 'bad' || f.edit === 'light' || f.edit === 'heavy' || Boolean(f.note)
+const inLine = (value: unknown, max: number) => excerpt(typeof value === 'string' ? value : JSON.stringify(value ?? null), max)
+
+/** A question as runs ask it, to tell when they ask the same one. */
+const questionKey = (q: string) => q.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
+/** Whether a run's feedback says something to learn from: a result marked
+ * needs work, changed or with a note, an approval denied or changed, or a
+ * question runs keep asking. */
+export function isActionable(f: { verdict?: string; edit?: string; note?: string; decisions?: FeedbackDecision[]; answers?: FeedbackAnswer[] }): boolean {
+  return f.verdict === 'bad' || f.edit === 'light' || f.edit === 'heavy' || Boolean(f.note) || Boolean(f.decisions?.length) || Boolean(f.answers?.length)
+}
+
+/** What a result's feedback weighs toward readiness (FeedbackReadiness). */
+function resultSignal(f: { verdict?: string; edit?: string; note?: string }): 'strong' | 'weak' | undefined {
+  if (f.edit === 'heavy' || (f.verdict === 'bad' && f.note)) return 'strong'
+  if (f.verdict === 'bad' || f.edit === 'light' || f.note) return 'weak'
+  return undefined
 }
 
 /** A workflow's feedback over `days`, from its runs (each carries the
- * latest feedback given on it). */
-export function feedbackSummary(runs: WorkflowRun[], days: number): FeedbackSummary {
-  const finished = runs.filter((r) => r.status === 'done')
-  const given = finished.filter((r) => r.feedback).sort((a, b) => b.feedback!.at.localeCompare(a.feedback!.at))
-  const sources: FeedbackSummary['sources'] = {}
-  for (const r of given) {
-    const k = r.feedback!.source ?? 'unknown'
-    sources[k] = (sources[k] ?? 0) + 1
+ * latest feedback given on its result, and the approvals decided and
+ * questions answered while it ran), and whether there's enough of it
+ * since `since` to act on. */
+export function feedbackSummary(runs: WorkflowRun[], days: number, since?: string): FeedbackSummary {
+  const ended = runs.filter((r) => r.status === 'done' || r.status === 'error')
+  const finished = ended.filter((r) => r.status === 'done')
+  // Questions more than one run asked, with how many.
+  const askedBy = new Map<string, Set<string>>()
+  for (const r of ended) {
+    for (const a of r.answers ?? []) {
+      const k = questionKey(a.question)
+      if (k) askedBy.set(k, (askedBy.get(k) ?? new Set()).add(r.run_id))
+    }
   }
-  const items = given.map((r): FeedbackItem => {
-    const f = r.feedback!
-    return {
-      runId: r.run_id, at: f.at,
-      ...(f.verdict ? { verdict: f.verdict } : {}), ...(f.edit ? { edit: f.edit } : {}), ...(f.note ? { note: f.note } : {}),
-      ...(f.by ? { by: f.by } : {}), ...(f.source ? { source: f.source } : {}),
+  const items: FeedbackItem[] = []
+  const sources: FeedbackSummary['sources'] = {}
+  for (const r of ended) {
+    const f = r.status === 'done' ? r.feedback : undefined
+    const decisions = (r.decisions ?? []).filter((d) => !d.approved || d.edited).map((d): FeedbackDecision => ({
+      tool: d.tool, approved: d.approved, at: d.at,
+      ...(d.edited ? { edited: true, before: inLine(d.before, 300), after: inLine(d.after, 300) } : {}),
+      ...(d.reason ? { reason: excerpt(d.reason, 400) } : {}), ...(d.by ? { by: d.by } : {}),
+    }))
+    const seen = new Set<string>()
+    const answers = (r.answers ?? []).flatMap((a): FeedbackAnswer[] => {
+      const k = questionKey(a.question)
+      const asked = askedBy.get(k)?.size ?? 0
+      if (asked < 2 || seen.has(k)) return []
+      seen.add(k)
+      return [{ question: excerpt(a.question, 300), answer: excerpt(a.answer, 300), at: a.at, asked, ...(a.by ? { by: a.by } : {}) }]
+    })
+    if (!f && !decisions.length && !answers.length) continue
+    if (f) {
+      const k = f.source ?? 'unknown'
+      sources[k] = (sources[k] ?? 0) + 1
+    }
+    const at = [f?.at, ...decisions.map((d) => d.at), ...answers.map((a) => a.at)].filter((x): x is string => Boolean(x)).sort().at(-1)!
+    items.push({
+      runId: r.run_id, at,
+      ...(f?.verdict ? { verdict: f.verdict } : {}), ...(f?.edit ? { edit: f.edit } : {}), ...(f?.note ? { note: f.note } : {}),
+      ...(f?.by ? { by: f.by } : {}), ...(f?.source ? { source: f.source } : {}),
       inputs: excerpt(Object.entries(r.params ?? {}).map(([k, v]) => `${k}: ${v}`).join(' · '), 200),
       result: excerpt(r.result, 600),
-      ...(f.final !== undefined && f.edit !== 'none' ? { final: excerpt(f.final, 600) } : {}),
+      ...(f?.final !== undefined && f.edit !== 'none' ? { final: excerpt(f.final, 600) } : {}),
       ...((r.versions?.workflow ?? r.versions?.brief) ? { workflowVersion: r.versions!.workflow ?? r.versions!.brief } : {}),
-    }
-  })
+      ...(decisions.length ? { decisions } : {}), ...(answers.length ? { answers } : {}),
+    })
+  }
+  items.sort((a, b) => b.at.localeCompare(a.at))
+  const given = finished.filter((r) => r.feedback)
   return {
     days, runs: finished.length, total: given.length,
     good: given.filter((r) => r.feedback!.verdict === 'good').length,
     bad: given.filter((r) => r.feedback!.verdict === 'bad').length,
     edited: given.filter((r) => r.feedback!.edit === 'light' || r.feedback!.edit === 'heavy').length,
-    sources, items: items.slice(0, 100), actionable: given.filter((r) => isActionable(r.feedback!)).length,
+    overruled: items.filter((i) => i.decisions).length,
+    repeated: [...askedBy.values()].filter((s) => s.size >= 2).length,
+    sources, items: items.slice(0, 100), actionable: items.filter(isActionable).length,
+    readiness: readinessOf(items, since),
   }
 }
 
-export const IMPROVE_PROMPT = `You improve an AI workflow from what people said about its results. You get its prompt (what the agent follows on every run), its result format, its tools, and feedback on recent runs: each run's inputs, the result it gave, whether a person marked it good or bad, their note, and the text they actually used when they changed the result.
+function readinessOf(items: FeedbackItem[], since?: string): FeedbackReadiness {
+  const after = (at: string) => !since || at > since
+  let strong = 0
+  let weak = 0
+  const runs = new Set<string>()
+  const questions = new Set<string>()
+  for (const i of items) {
+    let counted = false
+    const r = after(i.at) ? resultSignal(i) : undefined
+    // A result's feedback is one signal, however much it says.
+    if (r) {
+      if (r === 'strong') strong++; else weak++
+      counted = true
+    }
+    for (const d of i.decisions ?? []) {
+      if (!after(d.at)) continue
+      if (d.edited || d.reason) strong++; else weak++
+      counted = true
+    }
+    for (const a of i.answers ?? []) {
+      if (!after(a.at)) continue
+      counted = true
+      const k = questionKey(a.question)
+      if (!questions.has(k)) { questions.add(k); strong++ }
+    }
+    if (counted) runs.add(i.runId)
+  }
+  return { ready: runs.size >= 2 && (strong >= 2 || (strong >= 1 && weak >= 2)), strong, weak, runs: runs.size, ...(since ? { since } : {}) }
+}
 
-Find what the feedback says should change: mistakes that recur, rules the agent missed, the tone, length or format people keep fixing, facts it needed and didn't have. Then change the prompt as little as it takes to fix them:
+export const IMPROVE_PROMPT = `You improve an AI workflow from what people said about its results. You get its prompt (what the agent follows on every run), its result format, its tools, and feedback on recent runs: each run's inputs, the result it gave, whether a person marked it good or bad, their note, and the text they actually used when they changed the result; the actions people denied (and why, when they said) or changed before they ran (what the agent asked for, and what ran instead); and questions runs keep asking, with a person's answer.
+
+Find what the feedback says should change: mistakes that recur, rules the agent missed, the tone, length or format people keep fixing, facts it needed and didn't have. An action changed before it ran shows what it should have asked for; one denied with a reason is a rule it should follow; a question runs keep asking is a fact the prompt should state (use the answer people gave). Then change the prompt as little as it takes to fix them:
 - Keep everything that works, word for word: its structure, its rules, its examples. Edit or add only what the feedback supports; never remove a rule because one run broke it.
 - Write each change as a plain instruction the agent can follow, in the prompt's own style and language. Put it where it belongs (a rule with the rules, an example with the examples).
 - Never invent facts, policies, prices or names that aren't in the prompt or the feedback. When a fix needs a fact you don't have, say so in "open" instead.
@@ -114,7 +246,8 @@ export interface ImproveSuggestion {
 
 /** Changes to a workflow's prompt, suggested from
  * its feedback, for a person to review. Reads the feedback worth learning
- * from (bad, changed or with a note), newest first, and a few marked good
+ * from (results bad, changed or with a note, actions denied or changed,
+ * questions runs keep asking), newest first, and a few results marked good
  * for what to keep. */
 export async function suggestImprovements(model: ModelCall, input: {
   title: string
@@ -125,11 +258,16 @@ export async function suggestImprovements(model: ModelCall, input: {
 }): Promise<ImproveSuggestion> {
   const learn = input.items.filter(isActionable).slice(0, 14)
   const keep = input.items.filter((i) => !isActionable(i) && i.verdict === 'good').slice(0, 4)
-  if (!learn.length) throw new EvidenceError('There is no feedback to learn from yet: mark a result bad, change it, or add a note, from the Inbox, a messaging app or the API.')
+  if (!learn.length) throw new EvidenceError('There is no feedback to learn from yet: mark a result bad, change it, or add a note, from the Inbox, a messaging app or the API; or deny or change one of its actions with a reason.')
   const block = (i: FeedbackItem, n: number) =>
     `<run n="${n}">\n<inputs>${i.inputs || 'none'}</inputs>\n<result>${i.result}</result>\n` +
-    `<feedback verdict="${i.verdict ?? 'none'}" edited="${i.edit ?? 'no'}">${i.note ?? ''}</feedback>\n` +
-    (i.final ? `<used_instead>${i.final}</used_instead>\n` : '') + '</run>'
+    (i.verdict || i.edit || i.note ? `<feedback verdict="${i.verdict ?? 'none'}" edited="${i.edit ?? 'no'}">${i.note ?? ''}</feedback>\n` : '') +
+    (i.final ? `<used_instead>${i.final}</used_instead>\n` : '') +
+    (i.decisions ?? []).map((d) => d.edited
+      ? `<action tool="${d.tool}" changed_before_it_ran="yes"><asked_for>${d.before}</asked_for><ran_instead>${d.after}</ran_instead></action>\n`
+      : `<action tool="${d.tool}" denied="yes">${d.reason ?? ''}</action>\n`).join('') +
+    (i.answers ?? []).map((a) => `<question asked_by_runs="${a.asked}"><asked>${a.question}</asked><answer>${a.answer}</answer></question>\n`).join('') +
+    '</run>'
   const content = `The workflow: ${input.title}\n\n<prompt>\n${input.instructions.slice(0, 20000)}\n</prompt>\n\n` +
     `<result_format>${input.output ?? 'none'}</result_format>\n\n` +
     `Its tools: ${input.tools.length ? input.tools.join(', ') : 'none'}\n\n` +

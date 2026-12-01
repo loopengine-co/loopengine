@@ -2033,13 +2033,17 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       const shown = status ? inRange.filter((r) => r.status === status) : inRange
       return json(200, { runs: shown.slice(offset, offset + 50), total: shown.length, all: inRange.length, counts })
     }
-    // Its Feedback tab: what people said about its results, from anywhere
-    // (web/workflow-feedback.ts), over ?days (30 by default).
+    // Its Feedback tab: what people said about its results, from anywhere,
+    // and the actions they denied or changed (web/workflow-feedback.ts),
+    // over ?days (30 by default), with whether there's enough of it since
+    // its current version to act on.
     if (id && action === 'feedback' && req.method === 'GET') {
       if (!readWorkflow(dir, id)) return json(404, { error: `No workflow ${id}.` })
       const days = Number(new URL(req.url ?? '/', 'http://localhost').searchParams.get('days'))
       const span = days > 0 && days <= 400 ? Math.round(days) : 30
-      return json(200, feedbackSummary(await runsSince(agentName, id, new Date(Date.now() - span * 86_400_000).toISOString()), span))
+      const current = listVersions({ agent: agentName, workflowId: id, kind: 'workflow' })[0]
+      const summary = feedbackSummary(await runsSince(agentName, id, new Date(Date.now() - span * 86_400_000).toISOString()), span, current?.at)
+      return json(200, { ...summary, ...(current ? { version: current.number } : {}) })
     }
     // Self-Improve: changes to its prompt a model suggests from that feedback, for a person to review and add to the
     // draft. Nothing is saved here.

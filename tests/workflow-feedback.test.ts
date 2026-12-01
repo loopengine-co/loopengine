@@ -40,7 +40,7 @@ describe('a workflow’s feedback', () => {
   ]
   it('counts what people said and where it came from, newest first', () => {
     const s = feedbackSummary(runs, 30)
-    expect(s).toMatchObject({ days: 30, runs: 4, total: 3, good: 1, bad: 1, edited: 1, actionable: 2, sources: { slack: 1, inbox: 1, api: 1 } })
+    expect(s).toMatchObject({ days: 30, runs: 4, total: 3, good: 1, bad: 1, edited: 1, overruled: 0, repeated: 0, actionable: 2, sources: { slack: 1, inbox: 1, api: 1 } })
     expect(s.items.map((i) => i.runId)).toEqual(['3', '2', '1'])
     expect(s.items[0].final).toContain('order 12')
     expect(isActionable({ verdict: 'good' })).toBe(false)
@@ -66,5 +66,49 @@ describe('a workflow’s feedback', () => {
   it('refuses when there is nothing to learn from', async () => {
     const model = async () => ({ stop_reason: 'end_turn', content: [] })
     await expect(suggestImprovements(model as never, { title: 'R', instructions: 'x', tools: [], items: feedbackSummary([runs[0]], 30).items })).rejects.toThrow(/no feedback to learn from/)
+  })
+
+  it('learns from actions people denied or changed, and questions runs keep asking', () => {
+    const s = feedbackSummary([
+      run('6', { decisions: [{ tool: 'refund', approved: true, edited: true, before: { amount: 80 }, after: { amount: 48 }, by: 'ana', at: '2026-11-24T00:00:00Z' }, { tool: 'email', approved: true, at: '2026-11-24T00:00:00Z' }] }),
+      run('7', { status: 'error', decisions: [{ tool: 'refund', approved: false, reason: 'Check the order first', at: '2026-11-25T00:00:00Z' }], answers: [{ question: 'Which Slack channel?', answer: '#support', at: '2026-11-25T00:00:00Z' }] }),
+      run('8', { answers: [{ question: 'which slack channel', answer: '#support', at: '2026-11-26T00:00:00Z' }] }),
+      run('9', { answers: [{ question: 'What tone?', answer: 'Warm', at: '2026-11-26T00:00:00Z' }] }),
+    ], 30)
+    expect(s).toMatchObject({ runs: 3, total: 0, overruled: 2, repeated: 1, actionable: 3 })
+    expect(s.items.map((i) => i.runId)).toEqual(['8', '7', '6'])
+    expect(s.items[2].decisions).toEqual([{ tool: 'refund', approved: true, edited: true, before: '{"amount":80}', after: '{"amount":48}', by: 'ana', at: '2026-11-24T00:00:00Z' }])
+    expect(s.items[1].answers?.[0]).toMatchObject({ question: 'Which Slack channel?', asked: 2 })
+  })
+
+  it('is ready to act on with two strong signals, or one strong and two weak, from two runs, since the version', () => {
+    const bad = (id: string, at: string, note?: string) => run(id, { feedback: { verdict: 'bad', ...(note ? { note } : {}), at } })
+    expect(feedbackSummary([bad('1', '2026-11-21T00:00:00Z', 'Too long')], 30).readiness).toMatchObject({ ready: false, strong: 1, runs: 1 })
+    expect(feedbackSummary([bad('1', '2026-11-21T00:00:00Z', 'Too long'), bad('2', '2026-11-22T00:00:00Z', 'Wrong order')], 30).readiness).toMatchObject({ ready: true, strong: 2, runs: 2 })
+    expect(feedbackSummary([bad('1', '2026-11-21T00:00:00Z', 'Too long'), bad('2', '2026-11-22T00:00:00Z')], 30).readiness).toMatchObject({ ready: false, strong: 1, weak: 1 })
+    expect(feedbackSummary([bad('1', '2026-11-21T00:00:00Z', 'Too long'), bad('2', '2026-11-22T00:00:00Z'), bad('3', '2026-11-23T00:00:00Z')], 30).readiness.ready).toBe(true)
+    // Two strong signals in one run aren't enough.
+    const oneRun = run('1', { feedback: { verdict: 'bad', note: 'x', at: '2026-11-21T00:00:00Z' }, decisions: [{ tool: 'refund', approved: false, reason: 'No', at: '2026-11-21T00:00:00Z' }] })
+    expect(feedbackSummary([oneRun], 30).readiness).toMatchObject({ ready: false, strong: 2, runs: 1 })
+    // Only what came after the current version counts.
+    const both = [bad('1', '2026-11-21T00:00:00Z', 'Too long'), bad('2', '2026-11-22T00:00:00Z', 'Wrong order')]
+    expect(feedbackSummary(both, 30, '2026-11-21T12:00:00Z').readiness).toMatchObject({ ready: false, strong: 1, runs: 1, since: '2026-11-21T12:00:00Z' })
+  })
+
+  it('shows the model the actions changed or denied and the questions asked again', async () => {
+    let asked = ''
+    const model = async (messages: { content: unknown }[]) => {
+      asked = String(messages[0].content)
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: '{"summary":"s","changes":[],"instructions":"Refund the order.","open":[]}' }] }
+    }
+    const s = feedbackSummary([
+      run('6', { decisions: [{ tool: 'refund', approved: false, reason: 'Check the order first', at: '2026-11-24T00:00:00Z' }] }),
+      run('7', { answers: [{ question: 'Which channel?', answer: '#support', at: '2026-11-25T00:00:00Z' }] }),
+      run('8', { answers: [{ question: 'Which channel?', answer: '#support', at: '2026-11-26T00:00:00Z' }] }),
+    ], 30)
+    await suggestImprovements(model as never, { title: 'Refunds', instructions: 'Refund the order.', tools: [], items: s.items })
+    expect(asked).toContain('<action tool="refund" denied="yes">Check the order first</action>')
+    expect(asked).toContain('<question asked_by_runs="2"><asked>Which channel?</asked><answer>#support</answer></question>')
+    expect(asked).not.toContain('<feedback')
   })
 })
