@@ -372,7 +372,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   details .ev-sides { margin-top: 8px; }
   @media (max-width: 760px) { .ev-sides { grid-template-columns: minmax(0, 1fr); } .ev-side + .ev-side { border-left: 0; border-top: 1px solid var(--line); } }
   .ev-compare { display: grid; gap: 14px; }
-  .ev-verdict { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: start; gap: 4px 14px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  .ev-verdict { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: start; gap: 4px 14px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
   .ev-verdict.better { border-color: var(--good); background: var(--good-soft); }
   .ev-verdict.worse { border-color: var(--bad); background: var(--bad-soft); }
   .ev-verdict.mixed { border-color: var(--warn); background: var(--warn-soft); }
@@ -382,7 +382,8 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ev-verdict.mixed .ev-verdict-icon { background: var(--warn); color: var(--bg); }
   .ev-verdict-head { margin: 0; font-size: 16px; font-weight: 650; color: var(--ink); line-height: 1.35; }
   .ev-verdict-next { margin: 2px 0 0; font-size: 13px; color: var(--ink-muted); }
-  .ev-verdict-actions { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+  .ev-verdict-actions { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+  .ev-verdict-actions:empty { display: none; }
   .ev-verdict-actions button, .ev-verdict > button { height: 32px; padding: 0 14px; border-radius: 8px; font-size: 13px; font-weight: 600; }
   .ev-stats { grid-column: 2 / -1; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-top: 10px; }
   .ev-stat { display: grid; gap: 1px; }
@@ -430,7 +431,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ev-outputs > summary { cursor: pointer; color: var(--ink-muted); font-size: 12.5px; }
   .ev-sides.is-one { grid-template-columns: minmax(0, 1fr); }
   .ev-improve-panel { padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; }
-  @media (max-width: 760px) { .ev-verdict { grid-template-columns: 36px minmax(0, 1fr); } .ev-verdict > button, .ev-verdict-actions { grid-column: 2; justify-self: start; } .ev-case-scores { margin-left: 0; } }
+  @media (max-width: 760px) { .ev-verdict { grid-template-columns: 36px minmax(0, 1fr); } .ev-verdict > button { grid-column: 2; justify-self: start; } .ev-case-scores { margin-left: 0; } }
   .ev-chip { display: inline-flex; align-items: center; justify-self: start; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--surface-2); font-size: 12px; font-weight: 600; color: var(--ink-muted); white-space: nowrap; }
   .ev-chip.better { background: var(--good-soft); color: var(--good); }
   .ev-chip.worse { background: var(--bad-soft); color: var(--bad); }
@@ -3210,9 +3211,10 @@ ${renderMarkdownScript}
       }
       var icon = tone === 'better' ? String.fromCharCode(10003) : tone === 'worse' ? String.fromCharCode(10007) : tone === 'mixed' ? String.fromCharCode(177) : '=';
       verdict = '<div class="ev-verdict ' + tone + '"><span class="ev-verdict-icon" aria-hidden="true">' + icon + '</span>' +
-        '<div class="ev-verdict-main"><p class="ev-verdict-head">' + escapeHtml(head) + '</p><p class="ev-verdict-next">' + escapeHtml(next) + '</p></div>' + action +
+        '<div class="ev-verdict-main"><p class="ev-verdict-head">' + escapeHtml(head) + '</p><p class="ev-verdict-next">' + escapeHtml(next) + '</p></div>' +
         (comparing ? '<div class="ev-stats ev-counts">' + ['better', 'same', 'worse', 'mixed'].filter(function (v) { return k[v]; }).map(function (v) { return '<span class="ev-chip ' + VERDICT[v][0] + '">' + k[v] + ' ' + VERDICT[v][1].toLowerCase() + '</span>'; }).join('') + '</div>' : '') +
-        '</div>';
+        // Its next steps, in a row under what it found.
+        action + '</div>';
     }
     var shown = round ? '<span class="hint ev-shown">' + (comparing ? 'The draft against published ' + escapeHtml(vLabel(round).replace('the published version', '')) : 'Results from ' + escapeHtml(vLabel(round))) + DOT + escapeHtml(new Date(round.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) + '</span>' : '';
     // The workflow's rule: its draft publishes only once evaluated, worse on no case.
