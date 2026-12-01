@@ -3095,7 +3095,8 @@ ${renderMarkdownScript}
       return '<span class="le-pill ' + (k.misses || k.unjudged ? 'bad' : 'good') + '" title="Cases whose result does all its instructions ask">' + k.meets + ' of ' + nCases + ' do all it asks</span> ' + when(r);
     };
     var details = function (r) {
-      return r ? '<details class="wf-eval-details"><summary>Details</summary>Ran with ' + escapeHtml(r.model) + DOT + 'judged by ' + escapeHtml(r.judge) + DOT + escapeHtml(new Date(r.at).toLocaleString()) + '</details>' : '';
+      return r ? '<details class="wf-eval-details"><summary>Details</summary>Ran with ' + escapeHtml(r.model) + DOT + 'judged by ' + escapeHtml(r.judge) + DOT + escapeHtml(new Date(r.at).toLocaleString()) +
+        (r.fromDraft ? DOT + 'from its test as a draft, published as it was tested' : '') + '</details>' : '';
     };
     var runBtn = function (forDraft, label, primary) {
       var mine = running && Boolean(running.draft) === forDraft;
@@ -3216,7 +3217,7 @@ ${renderMarkdownScript}
         // Its next steps, in a row under what it found.
         action + '</div>';
     }
-    var shown = round ? '<span class="hint ev-shown">' + (comparing ? 'The draft against published ' + escapeHtml(vLabel(round).replace('the published version', '')) : 'Results from ' + escapeHtml(vLabel(round))) + DOT + escapeHtml(new Date(round.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) + '</span>' : '';
+    var shown = round ? '<span class="hint ev-shown">' + (comparing ? 'The draft against published ' + escapeHtml(vLabel(round).replace('the published version', '')) : 'Results from ' + escapeHtml(vLabel(round)) + (round.fromDraft ? ', tested as a draft' : '')) + DOT + escapeHtml(new Date(round.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) + '</span>' : '';
     // The workflow's rule: its draft publishes only once evaluated, worse on no case.
     var rule = '<label class="ev-rule"><input type="checkbox" class="wfm-switch ev-require"' + (evals.requirePass ? ' checked' : '') + '>' +
       '<span><strong>Require a passing evaluation to publish</strong><span class="hint">A draft can then be published only after Evaluate draft, and only if it does worse than the published version on no case.</span></span></label>';

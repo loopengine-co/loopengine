@@ -158,6 +158,9 @@ export interface EvalRound {
   /** Set on a round that tested the draft, not a published version: when
    * that draft was saved, so a later edit shows the round is out of date. */
   draft?: { savedAt: string }
+  /** A published version's round taken from its test as a draft: the
+   * draft published as it was tested (adoptDraftEvaluation). */
+  fromDraft?: { savedAt: string }
   /** The workflow's model and the judge's, as "provider model". */
   model: string
   judge: string
@@ -657,6 +660,50 @@ export function startEvalRound(deps: EvalRunDeps): Promise<EvalRound> {
     writeEvals(deps.agentDir, deps.workflowId, { ...rest, rounds: [round, ...rest.rounds].slice(0, MAX_ROUNDS) })
     return round
   })()
+}
+
+/** A draft just published as `version`: when it was published as it was
+ * tested (its round against the published version is of this draft as
+ * saved), that test's results are the new version's, so they're kept as
+ * its round, each case with what it misses of its instructions. The next
+ * draft's comparison then reuses them instead of running it again.
+ * Returns whether there was such a test. */
+export function adoptDraftEvaluation(agentDir: string, workflowId: string, draftSavedAt: string, version: number): boolean {
+  const evals = readEvals(agentDir, workflowId)
+  const tested = evals.rounds.find((r) => r.mode === 'compare' && r.draft?.savedAt === draftSavedAt)
+  if (!tested) return false
+  const round: EvalRound = {
+    at: tested.at,
+    mode: 'instructions',
+    workflowVersion: version,
+    fromDraft: { savedAt: draftSavedAt },
+    model: tested.model,
+    judge: tested.judge,
+    cases: tested.cases.map(({ caseId, result, error, tools, standIns, seen, judgment }) => ({
+      caseId,
+      ...(result !== undefined ? { result } : {}),
+      ...(error !== undefined ? { error } : {}),
+      ...(tools ? { tools } : {}),
+      ...(standIns ? { standIns } : {}),
+      ...(seen ? { seen } : {}),
+      judgment: { summary: '', misses: judgment?.misses ?? [], ...(judgment?.judgeError ? { judgeError: true } : {}) },
+    })),
+  }
+  writeEvals(agentDir, workflowId, { ...evals, rounds: [round, ...evals.rounds].slice(0, MAX_ROUNDS) })
+  return true
+}
+
+/** The published version's results already had, by case, for a draft's
+ * comparison to use instead of running it again: from that version's
+ * latest round, its own or the published side of a draft's comparison. */
+export function publishedResults(evals: WorkflowEvals, version: number | undefined): Record<string, CaseRun> {
+  const last = evals.rounds.find((r) => r.workflowVersion === version && (r.mode === 'compare' || !r.draft))
+  const out: Record<string, CaseRun> = {}
+  for (const c of last?.cases ?? []) {
+    const had = last!.mode === 'compare' ? c.published : c
+    if (had?.result !== undefined && !had.error) out[c.caseId] = { result: had.result, tools: had.tools ?? [], ...(had.standIns ? { standIns: had.standIns } : {}), ...(had.seen ? { seen: had.seen } : {}) }
+  }
+  return out
 }
 
 /** Clears a running round that stopped before it finished. */

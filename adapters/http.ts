@@ -96,7 +96,7 @@ import { workflowHealth, type WorkflowHealth } from '#web/workflow-health.js'
 import { buildWorkflowAudit, type WorkflowAudit } from '#web/workflow-audit.js'
 import { workflowAuditReportHtml } from '#web/workflow-audit-report.js'
 import { compressResponses, serveConsoleAsset } from '#web/response-compression.js'
-import { EvidenceError, evalCaseDetail, improveFromEvaluation, pickJudge, setJudgeModel, type CaseRun, type EvalCaseDetail, type JudgedWorkflow, type SeenCall, type StandIn, draftEvalStatus, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, readEvals, removeEvalCase, runFeedbackFrom, startEvalRound, stopEvalRound } from '#web/workflow-evidence.js'
+import { EvidenceError, adoptDraftEvaluation, publishedResults, evalCaseDetail, improveFromEvaluation, pickJudge, setJudgeModel, type EvalCaseDetail, type JudgedWorkflow, type SeenCall, type StandIn, draftEvalStatus, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, readEvals, removeEvalCase, runFeedbackFrom, startEvalRound, stopEvalRound } from '#web/workflow-evidence.js'
 import { substituteParameters } from '#core/skillgarden/index.js'
 import { WorkflowRunner, getRun, getRunStore, listRuns, runsSince, searchRuns, workflowVersionOf, type WorkflowRun } from '#core/workflow-runs.js'
 import { CallbackUrlError, callbackSecret, deliverCallback, runCallbackPayload, type CallbackPending, type RunCallbackEvent } from '#core/run-callbacks.js'
@@ -1980,14 +1980,7 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
       }
       // A draft is judged against the published version case by case: its
       // results from the same version's last round are used again, not run again.
-      const reuse: Record<string, CaseRun> = {}
-      if (draft) {
-        const last = readEvals(dir, id).rounds.find((r) => r.mode && r.workflowVersion === workflowVersion && (r.mode === 'compare' || !r.draft))
-        for (const c of last?.cases ?? []) {
-          const had = last!.mode === 'compare' ? c.published : c
-          if (had?.result !== undefined && !had.error) reuse[c.caseId] = { result: had.result, tools: had.tools ?? [], ...(had.standIns ? { standIns: had.standIns } : {}), ...(had.seen ? { seen: had.seen } : {}) }
-        }
-      }
+      const reuse = draft ? publishedResults(readEvals(dir, id), workflowVersion) : {}
       const published = readWorkflow(dir, id) ?? workflow
       const live = draft ? await runModel(agentName, id) : tested
       const round = startEvalRound({
@@ -2156,6 +2149,8 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       const previous = await noteWorkflowVersion(agentName, id)
       await publishDraft(agentName, workflow, draft)
       const version = await noteWorkflowVersion(agentName, id, { by: changedBy(req), reason: note || (draft.restoredFrom ? `Restored version ${draft.restoredFrom}` : 'Published') })
+      // Published as it was tested: that test is the new version's evaluation.
+      if (version) adoptDraftEvaluation(dir, id, draft.savedAt, version)
       return json(200, { version: version ?? null, previous: previous ?? null, changes })
     }
     // The workflow's versions, newest first, and restoring one: its

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readWorkflow, readWorkspacePolicies, setWorkflowFields, workflowRunMessage, writeWorkspacePolicies } from '#core/workflows.js'
-import { addEvalCase, compareCase, improveFromEvaluation, pickJudge, setJudgeModel, workflowChanges, trimSeen, draftEvalStatus, readEvals, runFeedbackFrom, startEvalRound, workflowScores } from '#web/workflow-evidence.js'
+import { addEvalCase, adoptDraftEvaluation, publishedResults, compareCase, improveFromEvaluation, pickJudge, setJudgeModel, workflowChanges, trimSeen, draftEvalStatus, readEvals, runFeedbackFrom, startEvalRound, workflowScores } from '#web/workflow-evidence.js'
 import type { WorkflowRun } from '#core/workflow-runs.js'
 import type { ModelCall } from '#core/run-agent.js'
 
@@ -191,6 +191,28 @@ describe('a workflow evidence', () => {
     expect(asked).not.toContain('Draft same')
     expect(asked).toContain('What the draft changes: instructions')
     await expect(improveFromEvaluation(model, { published, draft, cases: [{ params: {}, result: judged('same') }] })).rejects.toThrow(/nothing to fix/)
+  })
+
+  it("keeps a draft's test as the new version's evaluation when it's published as tested, so the next draft reuses it", async () => {
+    const dir = agentWithWorkflow()
+    const a = addEvalCase(dir, 'reply', { params: { order_number: 'EM-1' } })
+    const judge = judgeSays('{"verdict": "better", "summary": "Better.", "better": ["Tracking"], "worse": [], "draft_misses": [{"rule": "Sign it", "why": "No signature."}], "published_misses": []}')
+    const savedAt = '2026-11-30T10:00:00.000Z'
+    await startEvalRound({
+      agentDir: dir, workflowId: 'reply', model: 'm', judgeLabel: 'j', judge, draft: { savedAt }, workflowVersion: 4,
+      workflow: { instructions: 'Reply with tracking.' },
+      baseline: { workflow: { instructions: 'Reply.' }, reuse: { [a.id]: { result: 'Published', tools: [] } }, runCase: async () => ({ result: 'Published', tools: [] }) },
+      runCase: async () => ({ result: 'Draft with tracking', tools: [] }),
+    })
+    // Edited after its test: nothing carries over.
+    expect(adoptDraftEvaluation(dir, 'reply', '2026-11-30T11:00:00.000Z', 5)).toBe(false)
+    expect(adoptDraftEvaluation(dir, 'reply', savedAt, 5)).toBe(true)
+    const adopted = readEvals(dir, 'reply').rounds[0]!
+    expect(adopted).toMatchObject({ mode: 'instructions', workflowVersion: 5, fromDraft: { savedAt }, model: 'm', cases: [{ caseId: a.id, result: 'Draft with tracking', judgment: { summary: '', misses: [{ rule: 'Sign it' }] } }] })
+    // The next draft is compared with version 5 without running it.
+    expect(publishedResults(readEvals(dir, 'reply'), 5)).toEqual({ [a.id]: { result: 'Draft with tracking', tools: [] } })
+    // Version 4's results came from the published side of the comparison.
+    expect(publishedResults(readEvals(dir, 'reply'), 4)).toEqual({ [a.id]: { result: 'Published', tools: [] } })
   })
 
   it("gives the judge a whole front page: table padding squeezed, and a reply that's still too long marked cut", () => {
