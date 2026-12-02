@@ -254,7 +254,7 @@ ${renderMarkdownScript}
   }
 
   function stateHtml(item) {
-    if (item.waiting && item.waiting.indexOf('improve') !== -1) return '<span class="ib-state good">Ready to improve</span>';
+    if (item.waiting && item.waiting.indexOf('improve') !== -1) return item.nudgeKind === 'regressed' ? '<span class="ib-state bad">Got worse</span>' : '<span class="ib-state good">Ready to improve</span>';
     if (item.waiting && item.waiting.length) return '<span class="ib-state warn">' + (item.waiting.indexOf('approval') !== -1 ? 'Approval needed' : 'Question for you') + '</span>';
     if (item.status === 'running') return '<span class="ib-state run">Running</span>';
     if (item.status === 'awaiting_approval') return '<span class="ib-state warn">Waiting</span>';

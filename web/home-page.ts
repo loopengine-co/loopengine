@@ -198,7 +198,7 @@ ${consoleShellScript}
   var STATES = { needs: ['warn', 'Needs you'], running: ['run', 'Running'], completed: ['good', 'Completed'], failed: ['bad', 'Failed'] };
   function rowHtml(i) {
     var improve = i.waiting && i.waiting.indexOf('improve') !== -1;
-    var st = improve ? ['good', 'Ready to improve'] : i.waiting && i.waiting.length ? ['warn', i.waiting.indexOf('approval') !== -1 ? 'Approval needed' : 'Question for you'] : (STATES[i.state] || ['', i.state]);
+    var st = improve ? (i.nudgeKind === 'regressed' ? ['bad', 'Got worse'] : ['good', 'Ready to improve']) : i.waiting && i.waiting.length ? ['warn', i.waiting.indexOf('approval') !== -1 ? 'Approval needed' : 'Question for you'] : (STATES[i.state] || ['', i.state]);
     // A workflow ready to improve opens its Feedback tab.
     var href = improve ? '/agents/config?agent=' + encodeURIComponent(i.agent) + '&tab=workflows&workflow=' + encodeURIComponent(i.workflowId) + '&wtab=' + encodeURIComponent(i.openTab || 'feedback') : '/inbox?item=' + encodeURIComponent(i.id);
     return '<a class="hm-row" href="' + esc(href) + '">' +

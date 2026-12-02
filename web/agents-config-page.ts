@@ -554,6 +554,13 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-fb-item-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
   .wf-fb-item-head .hint { margin-left: auto; }
   .wf-fb-note { margin: 0; overflow-wrap: anywhere; }
+  .wf-imp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; border-radius: 12px; font-size: 13.5px; margin-bottom: 14px; background: var(--bg); border: 1px solid var(--line); }
+  .wf-imp > span:first-child { flex: 1 1 260px; }
+  .wf-imp.is-good { background: var(--good-soft); border-color: transparent; }
+  .wf-imp.is-warn { background: var(--warn-soft); border-color: transparent; }
+  .wf-imp.is-bad { background: var(--bad-soft); border-color: transparent; }
+  .wf-imp-actions { display: inline-flex; gap: 6px; }
+  .wf-imp-status:empty { display: none; }
   .wf-fb-nudge { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-radius: 12px; background: var(--good-soft); color: var(--ink); font-size: 13.5px; margin-bottom: 14px; }
   .wf-fb-cases { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; }
   .wf-fb-cases input { margin-top: 3px; }
@@ -2092,7 +2099,8 @@ ${renderMarkdownScript}
       .then(function (h) {
         if (want !== activityQuery()) return;
         body.style.opacity = '';
-        body.innerHTML = workflowHealthHtml(h);
+        body.innerHTML = improvementBannerHtml(h.improvement) + workflowHealthHtml(h);
+        wireImprovementBanner(body, decodeURIComponent(base.split('/')[2]), card, base);
         // The versions that ran in this range, newest first; one picked
         // stays listed even when it didn't run in a shorter range.
         var versions = (h.versionsRun || []).map(function (v) { return v == null ? 'none' : String(v); });
@@ -4434,6 +4442,47 @@ ${renderMarkdownScript}
     return 'not worth improving yet' + since + (r.why ? ': ' + r.why : '');
   }
 
+  // How a published Self-Improve version is doing (web/workflow-health.ts's
+  // ImprovementOutcome), in a line on the Activity and Feedback tabs: still
+  // watching, fixed, not fixed yet (suggest again, or restore the version
+  // before), or got worse (restore it).
+  function improvementBannerHtml(o) {
+    if (!o) return '';
+    var tone = { watching: 'neutral', improved: 'good', unchanged: 'warn', regressed: 'bad' }[o.status] || 'neutral';
+    var restore = '<button type="button" class="' + (o.status === 'regressed' ? 'primary' : 'plain') + ' wf-imp-restore" data-version="' + o.previousVersion + '">Restore v' + o.previousVersion + '</button>';
+    var actions = o.status === 'improved' ? '<button type="button" class="plain wf-imp-dismiss">Done</button>'
+      : o.status === 'unchanged' ? '<button type="button" class="plain wf-imp-suggest">Suggest again</button>' + restore
+      : o.status === 'regressed' ? restore : '';
+    return '<div class="wf-imp is-' + tone + '"><span>' + escapeHtml(o.text) + '</span>' + (actions ? '<span class="wf-imp-actions">' + actions + '</span>' : '') + '<span class="hint wf-imp-status" role="status"></span></div>';
+  }
+  function wireImprovementBanner(box, name, card, base) {
+    var bar = box.querySelector('.wf-imp');
+    if (!bar) return;
+    var status = bar.querySelector('.wf-imp-status');
+    var dismiss = bar.querySelector('.wf-imp-dismiss');
+    if (dismiss) dismiss.addEventListener('click', function () {
+      dismiss.disabled = true;
+      fetchJsonRetryOnce(base + '/improvement', { method: 'DELETE' }).then(function (r) { if (r.ok) bar.remove(); else dismiss.disabled = false; });
+    });
+    var again = bar.querySelector('.wf-imp-suggest');
+    if (again) again.addEventListener('click', function () {
+      showWorkflowTab(card, 'feedback');
+      var go = card.querySelector('.wf-fb-go');
+      if (go && !go.disabled) go.click();
+    });
+    var restore = bar.querySelector('.wf-imp-restore');
+    // The version before becomes the draft, to review and publish.
+    if (restore) restore.addEventListener('click', function () {
+      restore.disabled = true;
+      status.textContent = 'Restoring' + String.fromCharCode(8230);
+      fetchJsonRetryOnce(base + '/versions/' + restore.dataset.version + '/restore', { method: 'POST' }).then(function (r) {
+        if (!r.ok) { restore.disabled = false; status.textContent = r.body.error || 'Could not restore it'; return; }
+        status.textContent = 'v' + restore.dataset.version + ' is the draft now: Review and publish (at the top) to make it live.';
+        refreshDraft(name, card);
+      });
+    });
+  }
+
   function loadWorkflowFeedback(name, card, base) {
     var box = card.querySelector('.wf-fb');
     if (!box) return;
@@ -4449,6 +4498,7 @@ ${renderMarkdownScript}
         '<section class="wf-section"><div class="wf-sub-row"><h4 class="wf-sub">What people said</h4><span class="hint">Last ' + f.days + ' days</span></div>' +
           '<div class="wf-fb-stats">' + stat('', f.total + '<span class="hint" style="font-size:13px;font-weight:400"> of ' + f.runs + '</span>', 'runs got feedback') + stat('good', f.good, 'Good') + stat('bad', f.bad, 'Needs work') + stat('', f.edited, 'Changed before use') + stat('', f.overruled, 'Actions denied or changed') + '</div>' +
           (srcs ? '<div class="wf-fb-sources">From ' + srcs + '</div>' : '') + '</section>' +
+        improvementBannerHtml(f.improvement) +
         (f.nudge ? '<div class="wf-fb-nudge"><span><b>Ready to improve.</b> ' + escapeHtml(f.nudge.summary) + '</span><button type="button" class="wf-link wf-fb-notnow">Not now</button></div>' : '') +
         '<section class="wf-fb-improve"><h3>Improve this workflow</h3>' +
           '<p>Reads the results people marked <b>needs work</b>, changed, or commented on, the actions they denied or changed before they ran, and the questions runs keep asking, and suggests changes to the prompt. Nothing changes until you add them to the draft and publish it.</p>' +
@@ -4476,6 +4526,7 @@ ${renderMarkdownScript}
         if (banner) banner.remove();
         suggestImprovements(name, card, base, box);
       });
+      wireImprovementBanner(box, name, card, base);
       var notNow = box.querySelector('.wf-fb-notnow');
       if (notNow) notNow.addEventListener('click', function () {
         notNow.disabled = true;

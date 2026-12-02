@@ -61,6 +61,9 @@ export interface NudgeRecord {
   sentTo: ('inbox' | 'chat' | 'app')[]
   /** The draft prepared first, if one was. */
   prepared?: PreparedDraft
+  /** "regressed": not a nudge to improve, but a Self-Improve version
+   * that got worse (web/workflow-health.ts), with the one to restore. */
+  kind?: 'regressed'
 }
 
 /** Every workflow's latest nudge, by "agent/workflowId". */

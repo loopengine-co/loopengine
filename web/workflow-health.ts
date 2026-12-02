@@ -150,3 +150,128 @@ export function workflowHealth(runs: WorkflowRun[], costs: RunCosts, options: { 
 
   return { days, since, total: numbers(inPeriod, costs), versions, daily, alerts: healthAlerts(inPeriod, now) }
 }
+
+// ---------- after a Self-Improve publish ----------
+
+/** What a Self-Improve version was published to fix, to watch it by: a
+ * tool's actions people kept denying or changing, a question runs kept
+ * asking, results marked bad or rewritten, or, for a rule asked to be
+ * remembered (or no one pattern), flagged runs in general. */
+export type ImprovementFocus =
+  | { kind: 'tool'; tool: string }
+  | { kind: 'question'; question: string }
+  | { kind: 'results' }
+  | { kind: 'general' }
+
+/** A Self-Improve draft published as `version`, replacing `previousVersion`
+ * (the one to restore if it got worse). */
+export interface ImprovementWatch {
+  version: number
+  previousVersion: number
+  publishedAt: string
+  summary: string
+  focus: ImprovementFocus
+  /** A regression was already reported (Inbox and chat), once. */
+  alerted?: boolean
+  /** Someone dismissed its verdict. */
+  dismissed?: boolean
+}
+
+export type ImprovementStatus = 'watching' | 'improved' | 'unchanged' | 'regressed'
+
+/** How a Self-Improve version is doing against the one it replaced. */
+export interface ImprovementOutcome {
+  status: ImprovementStatus
+  /** In a line, for the banner and the messaging app. */
+  text: string
+  version: number
+  previousVersion: number
+  /** Finished runs of each. */
+  runs: number
+  previousRuns: number
+  /** The rate watched (the focus, or what got worse), each version. */
+  rate?: number
+  previousRate?: number
+}
+
+/** Runs of the new version before its regressions are judged. */
+export const REGRESSION_MIN_RUNS = 3
+/** Runs (or days) before a fix is judged. */
+export const CONFIRM_MIN_RUNS = 5
+
+/** The focus of what people flagged (FeedbackReadiness's signals): the
+ * tool with the most runs denied or changed, a question runs kept asking,
+ * results, or general. */
+export function improvementFocus(signals: { kind: string; runId: string; tool?: string; note?: string; remember?: boolean }[]): ImprovementFocus {
+  const byTool = new Map<string, Set<string>>()
+  for (const s of signals) if (s.tool && (s.kind === 'action_changed' || s.kind === 'action_denied')) byTool.set(s.tool, (byTool.get(s.tool) ?? new Set()).add(s.runId))
+  const tool = [...byTool].sort((a, b) => b[1].size - a[1].size)[0]
+  if (tool && tool[1].size >= 2) return { kind: 'tool', tool: tool[0] }
+  const question = signals.find((s) => s.kind === 'question_repeated' && s.note)
+  if (question) return { kind: 'question', question: question.note! }
+  if (signals.some((s) => s.remember)) return { kind: 'general' }
+  if (signals.filter((s) => s.kind === 'result_needs_work' || s.kind === 'result_changed' || s.kind === 'note').length >= 2) return { kind: 'results' }
+  return tool ? { kind: 'tool', tool: tool[0] } : { kind: 'general' }
+}
+
+const questionKey = (q: string) => q.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
+/** Whether a run shows the focus. */
+function shows(run: WorkflowRun, focus: ImprovementFocus): boolean {
+  const overruled = (tool?: string) => (run.decisions ?? []).some((d) => (!tool || d.tool === tool) && (!d.approved || d.edited))
+  const f = run.feedback
+  const badResult = Boolean(f && (f.verdict === 'bad' || f.edit === 'heavy'))
+  if (focus.kind === 'tool') return overruled(focus.tool)
+  if (focus.kind === 'question') return (run.answers ?? []).some((a) => questionKey(a.question) === questionKey(focus.question))
+  if (focus.kind === 'results') return badResult
+  // Flagged at all: a result marked bad or changed, a note not on a good
+  // one, something asked to be remembered, an action overruled.
+  return badResult || Boolean(f && (f.edit === 'light' || f.remember || (f.note && f.verdict !== 'good'))) || overruled()
+}
+
+function focusLabel(focus: ImprovementFocus): string {
+  return focus.kind === 'tool' ? `${focus.tool} overrides`
+    : focus.kind === 'question' ? `runs asking "${focus.question.length > 60 ? focus.question.slice(0, 59) + '…' : focus.question}"`
+    : focus.kind === 'results' ? 'results marked bad or rewritten'
+    : 'flagged runs'
+}
+
+/** How the watched version is doing against the one it replaced, from
+ * both versions' runs. Got worse is checked as soon as it has
+ * REGRESSION_MIN_RUNS finished runs: failures, overruled actions or bad
+ * results at 25% or more, and at least double or 15 points above the
+ * version before. Fixed or not is judged once it has CONFIRM_MIN_RUNS
+ * finished runs, or has run `settleDays`: improved when the focus's rate
+ * fell by half or to none; unchanged when it didn't; watching until then. */
+export function improvementOutcome(runs: WorkflowRun[], watch: ImprovementWatch, now = Date.now(), settleDays = 3): ImprovementOutcome {
+  const finished = (v: number) => runs.filter((r) => workflowVersionOf(r) === v && (r.status === 'done' || r.status === 'error'))
+  const curr = finished(watch.version)
+  const prev = finished(watch.previousVersion)
+  const base = { version: watch.version, previousVersion: watch.previousVersion, runs: curr.length, previousRuns: prev.length }
+  const share = (rs: WorkflowRun[], test: (r: WorkflowRun) => boolean) => (rs.length ? rs.filter(test).length / rs.length : 0)
+  const v = `v${watch.version}`
+  const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+  if (curr.length >= REGRESSION_MIN_RUNS) {
+    const measures: [string, (r: WorkflowRun) => boolean][] = [
+      ['failures', (r) => r.status === 'error'],
+      ['overruled actions', (r) => (r.decisions ?? []).some((d) => !d.approved || d.edited)],
+      ['results marked bad', (r) => r.feedback?.verdict === 'bad'],
+    ]
+    for (const [name, test] of measures) {
+      const r = share(curr, test)
+      const p = share(prev, test)
+      if (r >= 0.25 && (r >= 2 * p || r >= p + 0.15)) {
+        return { status: 'regressed', ...base, rate: r, previousRate: p, text: `${v} got worse: ${name} jumped ${pct(p)} → ${pct(r)} (${plural(curr.length, 'run')}).` }
+      }
+    }
+  }
+  const r = share(curr, (run) => shows(run, watch.focus))
+  const p = share(prev, (run) => shows(run, watch.focus))
+  const age = (now - Date.parse(watch.publishedAt)) / DAY
+  const label = focusLabel(watch.focus)
+  if (curr.length && (curr.length >= CONFIRM_MIN_RUNS || age >= settleDays)) {
+    if (r === 0 || (p > 0 && r <= p / 2)) return { status: 'improved', ...base, rate: r, previousRate: p, text: `${v} fixed it: ${label} dropped ${pct(p)} → ${pct(r)} (${plural(curr.length, 'run')}).` }
+    return { status: 'unchanged', ...base, rate: r, previousRate: p, text: `${v} hasn't reduced ${label} yet (${pct(p)} → ${pct(r)}, ${plural(curr.length, 'run')}).` }
+  }
+  return { status: 'watching', ...base, rate: r, previousRate: p, text: `Watching ${v} (${plural(curr.length, 'run')} so far): checking ${label}.` }
+}

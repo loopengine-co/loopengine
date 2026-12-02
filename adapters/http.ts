@@ -92,7 +92,7 @@ import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-adm
 import { auditPageFor } from '#web/audit-page.js'
 import { changeOf, describeChanges, keptBody, type FieldChange } from '#web/change-log.js'
 import { sessionUsage, usageBySession, type UsageRow } from '#core/usage.js'
-import { workflowHealth, type WorkflowHealth } from '#web/workflow-health.js'
+import { improvementFocus, improvementOutcome, workflowHealth, type ImprovementOutcome, type ImprovementWatch, type WorkflowHealth } from '#web/workflow-health.js'
 import { buildWorkflowAudit, type WorkflowAudit } from '#web/workflow-audit.js'
 import { workflowAuditReportHtml } from '#web/workflow-audit-report.js'
 import { compressResponses, serveConsoleAsset } from '#web/response-compression.js'
@@ -111,7 +111,7 @@ import { loopengineVersion } from '#core/version.js'
 import { describeUpgrade, runUpgrade, UpgradeError } from '#web/upgrade-admin.js'
 import { NotifierFileError } from '#core/notifier-file.js'
 import { decidePath, feedbackPath, verifyDecisionToken, verifyFeedbackToken } from '#core/approval-links.js'
-import { casesFromSuggestion, feedbackSummary, isActionable, ofVersion, suggestImprovements } from '#web/workflow-feedback.js'
+import { SETTLE_DAYS, casesFromSuggestion, feedbackSummary, isActionable, ofVersion, suggestImprovements } from '#web/workflow-feedback.js'
 import { modelOptions, otherDraftChanges, withTriedModel, type SeenModels } from '#web/workflow-model-trial.js'
 import { closeNudge, isOpen, nudgeKey, nudgePayload, preparedText, shouldNudge, type NudgeBook, type NudgeRecord, type PreparedDraft } from '#web/workflow-nudge.js'
 import { feedbackPageHtml } from '#web/feedback-page.js'
@@ -2088,7 +2088,14 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       const span = days > 0 && days <= 400 ? Math.round(days) : 30
       const { current, summary } = await workflowFeedback(agentName, id, span)
       const nudge = readNudges()[nudgeKey(agentName, id)]
-      return json(200, { ...summary, ...(current ? { version: current.number } : {}), ...(isOpen(nudge, current?.number) ? { nudge } : {}) })
+      const improvement = await improvementOf(agentName, id)
+      return json(200, { ...summary, ...(current ? { version: current.number } : {}), ...(isOpen(nudge, current?.number) ? { nudge } : {}), ...(improvement ? { improvement } : {}) })
+    }
+    // Dismissing the verdict on a Self-Improve version (DELETE /improvement).
+    if (id && action === 'improvement' && req.method === 'DELETE') {
+      const watch = readWatches()[nudgeKey(agentName, id)]
+      if (watch) saveWatch(agentName, id, { ...watch, dismissed: true })
+      return json(200, { dismissed: true })
     }
     // Where it says it has enough feedback to improve: PUT { inbox, chat,
     // app }, each true or false. DELETE /nudge: not now, for the one open.
@@ -2199,10 +2206,17 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       const body = await readJsonBody(req)
       const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : ''
       const previous = await noteWorkflowVersion(agentName, id)
+      // A Self-Improve draft: what people flagged on the version it
+      // replaces, to watch whether it's fixed.
+      const selfImproved = draft.savedBy === SELF_IMPROVE || note.startsWith('Self-Improve')
+      const focus = selfImproved ? improvementFocus((await workflowFeedback(agentName, id)).summary.readiness.signals) : undefined
       await publishDraft(agentName, workflow, draft)
       const version = await noteWorkflowVersion(agentName, id, { by: changedBy(req), reason: note || (draft.restoredFrom ? `Restored version ${draft.restoredFrom}` : 'Published') })
       // Published as it was tested: that test is the new version's evaluation.
       if (version) adoptDraftEvaluation(dir, id, draft.savedAt, version)
+      if (focus && version && previous && version !== previous) {
+        saveWatch(agentName, id, { version, previousVersion: previous, publishedAt: new Date().toISOString(), summary: note || 'Self-Improve', focus })
+      }
       return json(200, { version: version ?? null, previous: previous ?? null, changes })
     }
     // The workflow's versions, newest first, and restoring one: its
@@ -2658,6 +2672,8 @@ async function reportWorkflowRun(run: WorkflowRun): Promise<void> {
   }
   const event: RunCallbackEvent | undefined = run.status === 'done' ? 'run.done' : run.status === 'error' ? 'run.failed' : run.status === 'awaiting_approval' ? 'run.awaiting_approval' : undefined
   if (!event) return
+  // A Self-Improve version that got worse is reported at once.
+  if (run.workflow_id && (run.status === 'done' || run.status === 'error')) void checkImprovementWatch(run.agent, run.workflow_id).catch(() => {})
   if (run.status === 'done') void startChainedRuns(run)
   // For a host's run observer (core/run-events.ts); a failed run isn't reported.
   if (run.status !== 'error') reportRun({ agent: run.agent, source: 'workflow', id: run.run_id, via: run.source, usedTool: true })
@@ -2833,6 +2849,50 @@ async function prepareImproveDraft(agentName: string, id: string): Promise<Prepa
   }
 }
 
+// Watching a Self-Improve version (web/workflow-health.ts): what it was
+// published to fix, by workflow, in the audit database's meta.
+const WATCHES = 'improve_watches'
+
+function readWatches(): Record<string, ImprovementWatch> {
+  try {
+    return JSON.parse(readMeta(WATCHES) ?? '{}') as Record<string, ImprovementWatch>
+  } catch {
+    return {}
+  }
+}
+
+function saveWatch(agent: string, workflowId: string, watch: ImprovementWatch): void {
+  writeMeta(WATCHES, JSON.stringify({ ...readWatches(), [nudgeKey(agent, workflowId)]: watch }))
+}
+
+/** How the published Self-Improve version is doing, while it's the
+ * published one and its verdict isn't dismissed. */
+async function improvementOf(agent: string, workflowId: string): Promise<ImprovementOutcome | undefined> {
+  const watch = readWatches()[nudgeKey(agent, workflowId)]
+  if (!watch || watch.dismissed || watch.version !== currentVersion(agent, workflowId)?.number) return undefined
+  const runs = await runsSince(agent, workflowId, new Date(Date.now() - 60 * 86_400_000).toISOString())
+  return improvementOutcome(runs, watch, Date.now(), SETTLE_DAYS)
+}
+
+// After a run ends or gets feedback: a Self-Improve version that got
+// worse is reported at once, once, to the Inbox and the messaging app,
+// with the version to restore.
+async function checkImprovementWatch(agent: string, workflowId: string): Promise<void> {
+  const watch = readWatches()[nudgeKey(agent, workflowId)]
+  const entry = getEntry(agent)
+  if (!watch || watch.alerted || !entry || !auditDb()) return
+  const outcome = await improvementOf(agent, workflowId)
+  if (outcome?.status !== 'regressed') return
+  saveWatch(agent, workflowId, { ...watch, alerted: true })
+  const workflow = readWorkflow(agentDir(agent), workflowId)
+  const channels = workflow?.improveNudges ?? { inbox: true, chat: true, app: true }
+  const url = feedbackTabUrl(agent, workflowId, entry.config, 'activity')
+  const sentTo: NudgeRecord['sentTo'] = []
+  if (channels.inbox) sentTo.push('inbox')
+  if (channels.chat && announceToChat(entry.config, `*${workflow?.title ?? workflowId}*: ${outcome.text} Restore v${watch.previousVersion}?${url ? `\n[Review](${url})` : ''}`)) sentTo.push('chat')
+  saveNudge(agent, workflowId, { version: watch.version, sentAt: new Date().toISOString(), signals: 0, open: channels.inbox, summary: `${outcome.text} Restore v${watch.previousVersion}?`, sentTo, kind: 'regressed' })
+}
+
 /** Closes a workflow's open nudge: someone said not now, or asked for
  * suggestions. */
 async function closeImproveNudge(agent: string, workflowId: string): Promise<void> {
@@ -2843,12 +2903,13 @@ async function closeImproveNudge(agent: string, workflowId: string): Promise<voi
 }
 
 /** Workflows ready to improve, still waiting on a person, for the Inbox. */
-function openNudges(): { agent: string; workflowId: string; sentAt: string; summary: string; tab?: string }[] {
+function openNudges(): { agent: string; workflowId: string; sentAt: string; summary: string; tab?: string; kind?: 'regressed' }[] {
   return Object.entries(readNudges()).flatMap(([key, record]) => {
     const [agent, workflowId] = key.split('/')
     if (!agent || !workflowId || !getEntry(agent) || !readWorkflow(agentDir(agent), workflowId)) return []
     const tested = record.prepared && (record.prepared.state === 'passed' || record.prepared.state === 'failed')
-    return isOpen(record, currentVersion(agent, workflowId)?.number) ? [{ agent, workflowId, sentAt: record.sentAt, summary: record.summary, ...(tested ? { tab: 'evaluation' } : {}) }] : []
+    const tab = record.kind === 'regressed' ? 'activity' : tested ? 'evaluation' : undefined
+    return isOpen(record, currentVersion(agent, workflowId)?.number) ? [{ agent, workflowId, sentAt: record.sentAt, summary: record.summary, ...(tab ? { tab } : {}), ...(record.kind ? { kind: record.kind } : {}) }] : []
   })
 }
 
@@ -2928,12 +2989,13 @@ function versionMatches(run: WorkflowRun, version: string | null): boolean {
 // A workflow's health over the last `days` days (web/workflow-health.ts):
 // its runs (of one version, when asked), and each run's cost where every
 // model call has a price; and every version that ran in those days.
-async function healthOf(agent: string, workflowId: string, days = 30, version: string | null = null): Promise<WorkflowHealth & { versionsRun: (number | null)[] }> {
+async function healthOf(agent: string, workflowId: string, days = 30, version: string | null = null): Promise<WorkflowHealth & { versionsRun: (number | null)[]; improvement?: ImprovementOutcome }> {
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
   const all = await runsSince(agent, workflowId, since)
   const versionsRun = [...new Set(all.map((r) => workflowVersionOf(r) ?? null))].sort((a, b) => (b ?? 0) - (a ?? 0))
   const runs = all.filter((r) => versionMatches(r, version))
-  return { ...workflowHealth(runs, runCosts(agent, runs), { days }), versionsRun }
+  const improvement = await improvementOf(agent, workflowId)
+  return { ...workflowHealth(runs, runCosts(agent, runs), { days }), versionsRun, ...(improvement ? { improvement } : {}) }
 }
 
 // Each run's cost in US dollars, where every model call has a price.
@@ -3038,7 +3100,7 @@ function inboxDepsFor(req: IncomingMessage): InboxDeps {
 }
 
 // Workflow runs, whatever starts them, each recorded apart from schedules.
-const workflowRunner = new WorkflowRunner({ execute: executeUnattendedRun, onChange: reportWorkflowRun, versionsFor: async (agent, workflowId) => ({ workflow: await noteWorkflowVersion(agent, workflowId), policies: notePolicies() }), outputSchemaFor: (agent, workflowId) => (getEntry(agent) ? readWorkflow(agentDir(agent), workflowId)?.outputSchema : undefined), onFeedback: (run) => checkImproveNudge(run.agent, run.workflow_id) })
+const workflowRunner = new WorkflowRunner({ execute: executeUnattendedRun, onChange: reportWorkflowRun, versionsFor: async (agent, workflowId) => ({ workflow: await noteWorkflowVersion(agent, workflowId), policies: notePolicies() }), outputSchemaFor: (agent, workflowId) => (getEntry(agent) ? readWorkflow(agentDir(agent), workflowId)?.outputSchema : undefined), onFeedback: async (run) => { await checkImprovementWatch(run.agent, run.workflow_id); await checkImproveNudge(run.agent, run.workflow_id) } })
 
 // A schedule or a webhook in a line, as a workflow version and its draft
 // show them.
@@ -6497,7 +6559,7 @@ const server = createServer(async (req, res) => {
       await handleWorkflowDraft(req, res, decodeURIComponent(draftMatch[1]), draftMatch[2], draftMatch[3], draftMatch[4], draftMatch[5])
       return
     }
-    const agentWorkflowsMatch = pathname.match(/^\/agents\/([^/]+)\/workflows(?:\/([a-z0-9-]+))?(?:\/(run|runs|preview|messages|versions|health|publish|feedback|improve|nudges|nudge))?(?:\/([1-9][0-9]*)\/restore)?$/)
+    const agentWorkflowsMatch = pathname.match(/^\/agents\/([^/]+)\/workflows(?:\/([a-z0-9-]+))?(?:\/(run|runs|preview|messages|versions|health|publish|feedback|improve|nudges|nudge|improvement))?(?:\/([1-9][0-9]*)\/restore)?$/)
     if (agentWorkflowsMatch && (!agentWorkflowsMatch[4] || agentWorkflowsMatch[3] === 'versions')) {
       await handleAgentWorkflows(req, res, decodeURIComponent(agentWorkflowsMatch[1]), agentWorkflowsMatch[2], agentWorkflowsMatch[3], agentWorkflowsMatch[4] ? Number(agentWorkflowsMatch[4]) : undefined)
       return

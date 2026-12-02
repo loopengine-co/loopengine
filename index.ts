@@ -25,7 +25,7 @@ export { eventText, eventsCsv, eventAction, caseRow, type AuditCaseRow, type Eve
 export { auditPageHtml, auditPageFor } from '#web/audit-page.js'
 export { buildWorkflowAudit, lineDiff, type WorkflowAudit, type WorkflowAuditInput, type AuditCounts, type AuditPerson, type AuditDecision, type AuditVersion, type AuditCase } from '#web/workflow-audit.js'
 export { workflowAuditReportHtml } from '#web/workflow-audit-report.js'
-export { workflowHealth, healthAlerts, type WorkflowHealth, type HealthNumbers, type HealthVersion, type HealthDay, type HealthAlert, type HealthMeasure } from '#web/workflow-health.js'
+export { workflowHealth, healthAlerts, improvementFocus, improvementOutcome, REGRESSION_MIN_RUNS, CONFIRM_MIN_RUNS, type ImprovementWatch, type ImprovementOutcome, type ImprovementFocus, type ImprovementStatus, type WorkflowHealth, type HealthNumbers, type HealthVersion, type HealthDay, type HealthAlert, type HealthMeasure } from '#web/workflow-health.js'
 export { setRunObserver, reportRun, usedTool, type RunEvent, type RunEventSource, type RunObserver } from '#core/run-events.js'
 export { readNotifierFile, writeNotifierFile, removeNotifierFile, validateNotifierFile, notifierConfigFromFile, NotifierFileError, NOTIFIER_SECRET_VARS, type NotifierFile, type MessagingApprover } from '#core/notifier-file.js'
 export { listDeliveries, recordDelivery, type NotifierDelivery } from '#core/notifier-deliveries.js'

@@ -51,6 +51,8 @@ export interface InboxNudge {
   summary: string
   /** The workflow tab it opens: "evaluation" for a tested draft, else its Feedback. */
   tab?: string
+  /** "regressed": a Self-Improve version that got worse. */
+  kind?: 'regressed'
 }
 
 /** A case put away: when, and by whom. */
@@ -94,8 +96,10 @@ export interface InboxItem {
    * failed. */
   summary: string
   archived?: InboxArchived
-  /** For a workflow ready to improve: the tab its row opens. */
+  /** For a workflow ready to improve: the tab its row opens, and
+   * "regressed" for a Self-Improve version that got worse. */
   openTab?: string
+  nudgeKind?: 'regressed'
 }
 
 /** The Inbox's views: everything not archived; what waits on a person
@@ -208,8 +212,8 @@ export async function listInbox(deps: InboxDeps, filter: { view?: InboxView | 'a
     const wfTitle = deps.workflowTitle(n.agent, n.workflowId) ?? n.workflowId
     items.push({
       id: NUDGE + n.agent + '/' + n.workflowId, title: wfTitle, agent: n.agent, agentLabel: label(n.agent), workflowId: n.workflowId, workflowTitle: wfTitle,
-      status: 'done', state: 'needs', waiting: ['improve'], startedAt: n.sentAt, waitingSince: n.sentAt, lastActivity: n.sentAt, outcome: 'Ready to improve',
-      summary: short(n.summary, SUMMARY_MAX), ...(n.tab ? { openTab: n.tab } : {}),
+      status: 'done', state: 'needs', waiting: ['improve'], startedAt: n.sentAt, waitingSince: n.sentAt, lastActivity: n.sentAt, outcome: n.kind === 'regressed' ? 'Got worse' : 'Ready to improve',
+      summary: short(n.summary, SUMMARY_MAX), ...(n.tab ? { openTab: n.tab } : {}), ...(n.kind ? { nudgeKind: n.kind } : {}),
     })
   }
   const open = items.filter((i) => i.waiting.length).length
