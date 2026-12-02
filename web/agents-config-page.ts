@@ -2287,7 +2287,7 @@ ${renderMarkdownScript}
     var chat = workflowChatAppName();
     var chatTxt = escapeHtml(chatName || '');
     var toApp = d.decisions_to === 'callback';
-    var nudges = w.improveNudges || { inbox: true, chat: true, app: true };
+    var nudges = w.improveNudges || { inbox: true, chat: true, app: true, autoPublish: false };
     var appsHref = '?agent=' + encodeURIComponent(agentName) + '&amp;tab=messaging';
     var row = function (title, hint, control, below) {
       return '<div class="wfm-row"><div class="wfm-text"><div class="wfm-k">' + title + '</div><div class="hint">' + hint + '</div>' + (below || '') + '</div>' +
@@ -2320,6 +2320,7 @@ ${renderMarkdownScript}
         row('Inbox', 'A row that opens the tested draft, until it' + RSQ + 's published or someone says not now.', sw('nudgeInbox', nudges.inbox, 'Tell the Inbox')) +
         row(chatName ? 'In ' + chatTxt : 'In chat', chatName ? 'A message saying how the draft did, with a link to review and publish it.' : 'Once a messaging app is connected.', sw('nudgeChat', nudges.chat, 'Tell the messaging app')) +
         row('Your app', 'A signed <code>workflow.ready_to_improve</code> event to each address its runs send updates to, and to the agent' + RSQ + 's webhook.', sw('nudgeApp', nudges.app, 'Tell your app')) +
+        row('Publish it on its own', 'Only when the draft is better on the flagged runs, worse on none of its eval cases (at least two others besides), changes nothing but the instructions, and leaves no question for you. If the new version then gets worse, the one before comes back on its own. You' + RSQ + 're told either way.', sw('nudgeAuto', nudges.autoPublish, 'Publish it on its own')) +
       '</div>' +
       '<h4 class="wfm-h">Your app <span class="hint">optional</span></h4>' +
       '<div class="wfm-list"><div class="wfm-row wfm-app"><div class="wfm-text"><div class="hint">Give an address and your app gets each run' + RSQ + 's result or failure, and its approvals and questions, as signed JSON (a webhook).</div>' +
@@ -5055,7 +5056,7 @@ ${renderMarkdownScript}
       var nudgeBoxes = msgForm.querySelectorAll('.wf-msg-nudges input');
       for (var nb = 0; nb < nudgeBoxes.length; nb++) {
         nudgeBoxes[nb].addEventListener('change', function () {
-          var body = { inbox: msgForm.nudgeInbox.checked, chat: msgForm.nudgeChat.checked, app: msgForm.nudgeApp.checked };
+          var body = { inbox: msgForm.nudgeInbox.checked, chat: msgForm.nudgeChat.checked, app: msgForm.nudgeApp.checked, autoPublish: msgForm.nudgeAuto.checked };
           msgResult.textContent = 'Saving' + String.fromCharCode(8230);
           fetchJsonRetryOnce(base + '/nudges', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) {
             msgResult.textContent = r.ok ? 'Saved.' : (r.body.error || 'Could not save');

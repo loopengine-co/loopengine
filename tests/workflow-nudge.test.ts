@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { readWorkflow, setImproveNudges } from '#core/workflows.js'
 import { listInbox } from '#web/inbox-admin.js'
 import { feedbackSummary, type FeedbackReadiness } from '#web/workflow-feedback.js'
-import { MORE_AFTER_CLOSE, closeNudge, flaggedText, isOpen, nudgePayload, nudgeText, preparedText, shouldNudge, type NudgeRecord, type PreparedDraft } from '#web/workflow-nudge.js'
+import { MORE_AFTER_CLOSE, autoPublishable, closeNudge, flaggedText, isOpen, nudgePayload, nudgeText, preparedText, shouldNudge, type NudgeRecord, type PreparedDraft } from '#web/workflow-nudge.js'
 import { WorkflowRunner, type WorkflowRun } from '#core/workflow-runs.js'
 
 const run = (id: string, over: Partial<WorkflowRun> = {}): WorkflowRun => ({
@@ -86,6 +86,16 @@ describe('a nudge to improve a workflow', () => {
     expect(preparedText({ title: 'D', version: 3, prepared: p({ state: 'untested', total: 0 }) }).summary).toBe('Draft ready from feedback since v3, not tested: it has no eval cases to test it on. It changes one thing: Keep it under 200 words.')
   })
 
+  it('publishes a draft on its own only when every check holds', () => {
+    const p = (over: Partial<PreparedDraft>): PreparedDraft => ({ state: 'passed', changes: ['Keep it under 200 words'], open: [], better: 3, same: 2, worse: 0, mixed: 0, total: 5, flagged: 3, flaggedBetter: 3, ...over })
+    expect(autoPublishable(p({}), ['instructions'])).toBeUndefined()
+    expect(autoPublishable(p({ state: 'failed' }), ['instructions'])).toBe('it did not pass its evaluation')
+    expect(autoPublishable(p({ open: ['Which currency?'] }), ['instructions'])).toBe('it has questions only a person can answer')
+    expect(autoPublishable(p({ flaggedBetter: 1 }), ['instructions'])).toBe('it is not better on the flagged runs')
+    expect(autoPublishable(p({ total: 4 }), ['instructions'])).toBe('it was tested on fewer than 2 other cases')
+    expect(autoPublishable(p({}), ['instructions', 'model'])).toBe('it changes more than the instructions')
+  })
+
   it('gives an app each signal, and where to get the suggestions', () => {
     const p = nudgePayload({ agent: 'cs', workflowId: 'refunds', title: 'Refunds', version: 3, readiness: ready() })
     expect(p).toMatchObject({ event: 'workflow.ready_to_improve', agent: 'cs', workflow_id: 'refunds', version: 3, readiness: { strong: 2, weak: 0, runs: 2 }, improve_path: '/agents/cs/workflows/refunds/improve' })
@@ -117,7 +127,11 @@ describe('where a workflow sends its nudges', () => {
     writeFileSync(file, '---\nname: refunds\ndescription: refunds\nworkflow: true\ntitle: Refunds\n---\n\nRefund the order.\n')
     expect(readWorkflow(dir, 'refunds')?.improveNudges).toBeUndefined()
     setImproveNudges(dir, 'refunds', { inbox: true, chat: false, app: true })
-    expect(readWorkflow(dir, 'refunds')?.improveNudges).toEqual({ inbox: true, chat: false, app: true })
+    expect(readWorkflow(dir, 'refunds')?.improveNudges).toEqual({ inbox: true, chat: false, app: true, autoPublish: false })
+    // Publishing on its own is off unless set.
+    setImproveNudges(dir, 'refunds', { autoPublish: true })
+    expect(readWorkflow(dir, 'refunds')?.improveNudges).toEqual({ inbox: true, chat: true, app: true, autoPublish: true })
+    expect(readFileSync(file, 'utf8')).toContain('auto_publish: true')
     expect(readFileSync(file, 'utf8')).toContain('improve_nudges:')
     expect(readWorkflow(dir, 'refunds')?.instructions).toBe('Refund the order.')
     setImproveNudges(dir, 'refunds', {})

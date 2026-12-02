@@ -100,7 +100,7 @@ export interface Workflow {
   delivery?: WorkflowDelivery
   /** Where it says when there's enough feedback to improve it
    * (web/workflow-nudge.ts): set only when one is turned off. */
-  improveNudges?: { inbox: boolean; chat: boolean; app: boolean }
+  improveNudges?: { inbox: boolean; chat: boolean; app: boolean; autoPublish: boolean }
 }
 
 export interface WorkflowDelivery {
@@ -282,18 +282,21 @@ function workflowFrom(id: string, frontmatter: Record<string, unknown>, body: st
 function improveNudgesFrom(value: unknown): Workflow['improveNudges'] {
   if (!value || typeof value !== 'object') return undefined
   const v = value as Record<string, unknown>
-  const out = { inbox: v.inbox !== false, chat: v.chat !== false, app: v.app !== false }
-  return out.inbox && out.chat && out.app ? undefined : out
+  // auto_publish: publish a tested draft without a person, when it passes
+  // (adapters/http.ts's autoPublishable); off unless set.
+  const out = { inbox: v.inbox !== false, chat: v.chat !== false, app: v.app !== false, autoPublish: v.auto_publish === true }
+  return out.inbox && out.chat && out.app && !out.autoPublish ? undefined : out
 }
 
 /** Sets where a workflow says it has enough feedback to improve; nothing
  * else changes. */
-export function setImproveNudges(agentDir: string, id: string, channels: { inbox?: boolean; chat?: boolean; app?: boolean }): void {
+export function setImproveNudges(agentDir: string, id: string, channels: { inbox?: boolean; chat?: boolean; app?: boolean; autoPublish?: boolean }): void {
   const path = skillPath(agentDir, id)
   const skill = readSkillFile(path, id)
   if (!skill || !workflowFrom(id, skill.frontmatter, skill.body)) throw new Error(`No workflow ${id}.`)
   const frontmatter = { ...skill.frontmatter }
-  const off = Object.fromEntries((['inbox', 'chat', 'app'] as const).filter((k) => channels[k] === false).map((k) => [k, false]))
+  const off: Record<string, boolean> = Object.fromEntries((['inbox', 'chat', 'app'] as const).filter((k) => channels[k] === false).map((k) => [k, false]))
+  if (channels.autoPublish === true) off.auto_publish = true
   if (Object.keys(off).length) frontmatter.improve_nudges = off
   else delete frontmatter.improve_nudges
   writeSkillFile(path, frontmatter, skill.body)

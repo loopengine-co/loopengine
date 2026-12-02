@@ -114,7 +114,7 @@ import { createRollbackToken, decidePath, feedbackPath, verifyDecisionToken, ver
 import { SETTLE_DAYS, casesFromSuggestion, feedbackSummary, isActionable, ofVersion, suggestImprovements } from '#web/workflow-feedback.js'
 import { modelOptions, otherDraftChanges, withTriedModel, type SeenModels } from '#web/workflow-model-trial.js'
 import { rollbackPageHtml } from '#web/rollback-page.js'
-import { closeNudge, isOpen, nudgeKey, nudgePayload, preparedText, shouldNudge, type NudgeBook, type NudgeRecord, type PreparedDraft } from '#web/workflow-nudge.js'
+import { autoPublishable, closeNudge, isOpen, nudgeKey, nudgePayload, preparedText, shouldNudge, type NudgeBook, type NudgeRecord, type PreparedDraft } from '#web/workflow-nudge.js'
 import { feedbackPageHtml } from '#web/feedback-page.js'
 import { renderDecideGonePage, renderDecideInvalidPage, renderDecidePage } from '#web/decide-page.js'
 import { agentApprovers, agentMessagingIdentities, agentTelegramWebhookInfo, announceToChat, announceToNotifier, announceToWebhooks, clickAllowed, connectionPublicUrl, conversationsOn, describeAgentNotifier, jobAllowed, jobsOn, listAgentPending, listAgentSlackChannels, listAgentSlackMembers, listAgentTelegramPeople, removeAgentNotifier, saveAgentNotifier, setAgentApprovers, setAgentPrimaryNotifier, setupAgentTelegramWebhook, slackClickAllowed, slackCredentialsFor, telegramCredentialsFor, testAgentNotifier, hasChatApp, hasNotifier, type TwoWayApp } from '#web/notifier-admin.js'
@@ -2107,7 +2107,7 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
     if (id && action === 'nudges' && req.method === 'PUT') {
       if (!readWorkflow(dir, id)) return json(404, { error: `No workflow ${id}.` })
       const body = await readJsonBody(req)
-      setImproveNudges(dir, id, { inbox: body.inbox !== false, chat: body.chat !== false, app: body.app !== false })
+      setImproveNudges(dir, id, { inbox: body.inbox !== false, chat: body.chat !== false, app: body.app !== false, autoPublish: body.autoPublish === true })
       return json(200, readWorkflow(dir, id))
     }
     if (id && action === 'nudge' && req.method === 'DELETE') {
@@ -2729,8 +2729,9 @@ async function checkImproveNudge(agent: string, workflowId: string): Promise<voi
   // Without the audit database there are no versions, and nowhere to
   // remember a nudge was sent.
   if (!entry || !workflow || !auditDb() || nudging.has(key)) return
-  const channels = workflow.improveNudges ?? { inbox: true, chat: true, app: true }
-  if (!channels.inbox && !channels.chat && !channels.app) return
+  const channels = workflow.improveNudges ?? { inbox: true, chat: true, app: true, autoPublish: false }
+  // Nobody to tell and nothing to publish on its own: nothing to do.
+  if (!channels.inbox && !channels.chat && !channels.app && !channels.autoPublish) return
   nudging.add(key)
   try {
     const { current, runs, summary } = await workflowFeedback(agent, workflowId)
@@ -2746,6 +2747,23 @@ async function checkImproveNudge(agent: string, workflowId: string): Promise<voi
     if (prepared.state === 'no_change' || prepared.state === 'error') {
       saveNudge(agent, workflowId, { ...attempt, open: false, summary: prepared.state === 'no_change' ? 'The feedback didn\'t call for a change.' : 'A draft couldn\'t be prepared.', sentTo: [] })
       return
+    }
+    // Opted in, and it passes every check: published without a person.
+    if (channels.autoPublish) {
+      const published = await autoPublish(agent, workflowId, prepared)
+      if (published) {
+        const url = feedbackTabUrl(agent, workflowId, entry.config, 'activity')
+        const text = autoPublishedText(workflow.title, published, prepared)
+        if (channels.chat) announceToChat(entry.config, `${text}${url ? `\n[Review](${url})` : ''}`)
+        if (channels.app) {
+          const payload = { ...nudgePayload({ agent, workflowId, title: workflow.title, version: current?.number, readiness, reviewUrl: url }), draft: prepared, published: published.version }
+          void Promise.all([...new Set(workflow.delivery?.callback_url ? [workflow.delivery.callback_url] : [])].map((u) => deliverCallback(u, 'workflow.ready_to_improve', payload).catch(() => {})))
+          announceToWebhooks(entry.config, 'workflow_ready_to_improve', payload, defaultWebhook)
+        }
+        // Nothing waits on a person: on record, not in the Inbox.
+        saveNudge(agent, workflowId, { ...attempt, version: published.version, open: false, summary: text, sentTo: channels.chat ? ['chat'] : [] })
+        return
+      }
     }
     const tested = prepared.state === 'passed' || prepared.state === 'failed'
     const reviewUrl = feedbackTabUrl(agent, workflowId, entry.config, tested ? 'evaluation' : 'feedback')
@@ -2855,6 +2873,34 @@ async function handleRollbackLink(req: IncomingMessage, res: ServerResponse, tok
   return html(200, rollbackPageHtml({ state: 'ask', title: workflow.title, from: link.from, to: link.to, ...(outcome?.status === 'regressed' ? { why: outcome.text } : {}) }))
 }
 
+/** Publishes the prepared draft without a person, when autoPublishable;
+ * watched as a Self-Improve version that rolls back on its own if it gets
+ * worse. Undefined when it isn't published (then a person reviews it). */
+async function autoPublish(agent: string, id: string, prepared: PreparedDraft): Promise<{ version: number; previous: number } | undefined> {
+  const dir = agentDir(agent)
+  const workflow = readWorkflow(dir, id)
+  const draft = readDraft(projectDir(), agent, id)
+  if (!workflow || !draft || draft.savedBy !== SELF_IMPROVE || draft.messages || draft.schedules || draft.webhooks) return undefined
+  const { changes } = await draftStates(agent, workflow, draft)
+  const why = autoPublishable(prepared, changes.map((c) => c.field))
+  if (why) { console.log(`[loopengine] ${agent}/${id}: not published on its own, as ${why}`); return undefined }
+  const evaluation = draftEvalStatus(readEvals(dir, id), draft.savedAt)
+  if (evaluation.state !== 'passed') return undefined
+  const previous = await noteWorkflowVersion(agent, id)
+  const focus = improvementFocus((await workflowFeedback(agent, id)).summary.readiness.signals)
+  await publishDraft(agent, workflow, draft)
+  const version = await noteWorkflowVersion(agent, id, { by: SELF_IMPROVE, reason: `Self-Improve, published on its own: ${prepared.changes.join('; ') || 'changes from feedback'}` })
+  if (!version || !previous || version === previous) return undefined
+  adoptDraftEvaluation(dir, id, draft.savedAt, version)
+  saveWatch(agent, id, { version, previousVersion: previous, publishedAt: new Date().toISOString(), summary: 'Self-Improve, published on its own', focus, auto: true })
+  return { version, previous }
+}
+
+function autoPublishedText(title: string, published: { version: number; previous: number }, p: PreparedDraft): string {
+  const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+  return `*${title}* improved itself to v${published.version}: better on ${p.flaggedBetter} of ${plural(p.flagged, 'flagged run')}, worse on none of ${plural(p.total, 'eval case')}. ${p.changes.length ? `It ${p.changes.length === 1 ? 'changes one thing' : `makes ${p.changes.length} changes`}: ${p.changes.slice(0, 2).join('; ')}. ` : ''}If it gets worse, v${published.previous} comes back on its own.`
+}
+
 // Who a draft Self-Improve prepared is saved by: a draft by anyone else is
 // a person's, never overwritten.
 const SELF_IMPROVE = 'Self-Improve'
@@ -2935,7 +2981,19 @@ async function checkImprovementWatch(agent: string, workflowId: string): Promise
   if (outcome?.status !== 'regressed') return
   saveWatch(agent, workflowId, { ...watch, alerted: true })
   const workflow = readWorkflow(agentDir(agent), workflowId)
-  const channels = workflow?.improveNudges ?? { inbox: true, chat: true, app: true }
+  const channels = workflow?.improveNudges ?? { inbox: true, chat: true, app: true, autoPublish: false }
+  // Published without a person: rolled back without one, then said.
+  if (watch.auto) {
+    try {
+      const done = await rollBack(agent, workflowId, SELF_IMPROVE)
+      const text = `${outcome.text} v${done.to} is live again${done.version ? ` (as v${done.version})` : ''}.`
+      if (channels.chat) announceToChat(entry.config, `*${workflow?.title ?? workflowId}*: ${text}`)
+      saveNudge(agent, workflowId, { ...(done.version ? { version: done.version } : {}), sentAt: new Date().toISOString(), signals: 0, open: channels.inbox, summary: text, sentTo: channels.inbox ? ['inbox'] : [], kind: 'regressed' })
+      return
+    } catch (err) {
+      console.error(`[loopengine] rolling back ${agent}/${workflowId}:`, err instanceof Error ? err.message : err)
+    }
+  }
   const url = feedbackTabUrl(agent, workflowId, entry.config, 'activity')
   const sentTo: NudgeRecord['sentTo'] = []
   if (channels.inbox) sentTo.push('inbox')

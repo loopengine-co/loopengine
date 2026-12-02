@@ -133,6 +133,23 @@ export function nudgeText(input: { title: string; version?: number; readiness: F
   return { summary: summary + quote, text: `*${input.title}* has enough feedback to improve${since}: ${flaggedText(input.readiness.signals)}.${quote}${review}` }
 }
 
+/** Whether a prepared draft may be published without a person: it passed
+ * (better somewhere, worse nowhere), leaves no question only a person can
+ * answer, is better on the flagged runs it came from, was also tested on
+ * at least AUTO_PUBLISH_OTHER_CASES other cases, and changes only the
+ * instructions (never its tools, inputs, model, triggers, messages or the
+ * agent's approval rules, which aren't part of a draft). */
+export const AUTO_PUBLISH_OTHER_CASES = 2
+export function autoPublishable(prepared: PreparedDraft, changes: string[]): string | undefined {
+  if (prepared.state !== 'passed') return 'it did not pass its evaluation'
+  if (prepared.open.length) return 'it has questions only a person can answer'
+  if (!prepared.flagged || prepared.flaggedBetter * 2 < prepared.flagged) return 'it is not better on the flagged runs'
+  if (prepared.total - prepared.flagged < AUTO_PUBLISH_OTHER_CASES) return `it was tested on fewer than ${AUTO_PUBLISH_OTHER_CASES} other cases`
+  if (prepared.worse || prepared.mixed) return 'it does worse on a case'
+  if (changes.some((c) => c !== 'instructions')) return 'it changes more than the instructions'
+  return undefined
+}
+
 /** The nudge for a prepared draft: how it did, and where to review it. */
 export function preparedText(input: { title: string; version?: number; prepared: PreparedDraft; reviewUrl?: string }): { summary: string; text: string } {
   const p = input.prepared

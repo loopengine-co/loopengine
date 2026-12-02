@@ -310,7 +310,14 @@ trigger:
   `run_id`, `kind`, `tool` and `note` when there is one), `draft` (its
   `state`: `passed`, better on some case and worse on none, `failed` or
   `untested`; its `changes`, `open` questions and how each case came out)
-  and `review_url`. Publishing it stays with a person. At most one per
+  and `review_url`. Publishing it stays with a person, unless the
+  workflow opts in to publishing it on its own (Messaging tab, or
+  `{ "autoPublish": true }` on `.../nudges`): then a draft that is better
+  on the flagged runs, worse on none of its eval cases (at least two
+  others besides), changes nothing but the instructions and leaves no
+  question for a person is published without one (`published` in the
+  payload), and if that version then gets worse the one before comes back
+  on its own. At most one per
   version, and one a day; when the feedback calls for no change, nobody
   is told. The agent's webhook gets it too, as `workflow_ready_to_improve`,
   and the Inbox and messaging app get a nudge; the workflow's Messaging

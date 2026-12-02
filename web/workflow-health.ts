@@ -171,6 +171,9 @@ export interface ImprovementWatch {
   publishedAt: string
   summary: string
   focus: ImprovementFocus
+  /** Published without a person (auto-publish): a regression rolls it
+   * back on its own, then says so. */
+  auto?: boolean
   /** A regression was already reported (Inbox and chat), once. */
   alerted?: boolean
   /** Someone dismissed its verdict. */
