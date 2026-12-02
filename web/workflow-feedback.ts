@@ -345,7 +345,8 @@ export const IMPROVE_PROMPT = `You improve an AI workflow from what people said 
 Find what the feedback says should change: mistakes that recur, rules the agent missed, the tone, length or format people keep fixing, facts it needed and didn't have. An action changed before it ran shows what it should have asked for; one denied with a reason is a rule it should follow; a question runs keep asking is a fact the prompt should state (use the answer people gave). Then change the prompt as little as it takes to fix them:
 - Keep everything that works, word for word: its structure, its rules, its examples. Edit or add only what the feedback supports; never remove a rule because one run broke it.
 - Write each change as a plain instruction the agent can follow, in the prompt's own style and language. Put it where it belongs (a rule with the rules, an example with the examples).
-- Never invent facts, policies, prices or names that aren't in the prompt or the feedback. When a fix needs a fact you don't have, say so in "open" instead.
+- Never invent facts, policies, prices or names that aren't in the prompt, the feedback or the person's answers. When a fix needs a fact you don't have, say so in "open" instead.
+- <clarifications> holds a person's answers to questions you asked before: they are facts. Write each into the prompt where it belongs, in its style (a limit with the rules it limits), and don't ask it again.
 - Ignore feedback that is about one case only, or that contradicts other feedback, unless a pattern is clear.
 - Good feedback tells you what to keep: don't change what people marked good.
 
@@ -407,6 +408,8 @@ export async function suggestImprovements(model: ModelCall, input: {
   /** Results marked good, for what to keep (from any version); else the
    * good ones among `items`. */
   keep?: FeedbackItem[]
+  /** A person's answers to the questions a suggestion asked ("open"). */
+  answers?: { question: string; answer: string }[]
 }): Promise<ImproveSuggestion> {
   const learn = input.items.filter(isActionable).slice(0, 14)
   const keep = (input.keep ?? input.items).filter((i) => !isActionable(i) && i.verdict === 'good').slice(0, 4)
@@ -424,7 +427,8 @@ export async function suggestImprovements(model: ModelCall, input: {
     `<result_format>${input.output ?? 'none'}</result_format>\n\n` +
     `Its tools: ${input.tools.length ? input.tools.join(', ') : 'none'}\n\n` +
     `Feedback to learn from, all on runs of this prompt (newest first):\n${learn.map((i, n) => block(i, n + 1)).join('\n')}\n\n` +
-    (keep.length ? `Results people marked good (keep what made them good):\n${keep.map((i, n) => block(i, n + 1)).join('\n')}` : '')
+    (keep.length ? `Results people marked good (keep what made them good):\n${keep.map((i, n) => block(i, n + 1)).join('\n')}\n\n` : '') +
+    (input.answers?.length ? `<clarifications>\n${input.answers.map((a) => `<answer question="${a.question.replace(/"/g, "'")}">${a.answer}</answer>`).join('\n')}\n</clarifications>` : '')
   const response = await model([{ role: 'user', content }], IMPROVE_PROMPT, [])
   const text = response.content.filter((b) => b.type === 'text').map((b) => b.text ?? '').join('')
   const match = /\{[\s\S]*\}/.exec(text)

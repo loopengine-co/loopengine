@@ -548,7 +548,10 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-fb-changes { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
   .wf-fb-changes li { display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); font-size: 13.5px; }
   .wf-fb-changes li span { font-size: 12.5px; color: var(--ink-muted); }
-  .wf-fb-open { margin: 0; padding-left: 18px; font-size: 13px; color: var(--warn); }
+  .wf-fb-open { display: grid; gap: 10px; }
+  .wf-fb-q { display: grid; gap: 4px; font-size: 13.5px; }
+  .wf-fb-q > span { color: var(--warn); }
+  .wf-fb-q input { width: 100%; box-sizing: border-box; }
   .wf-fb-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
   .wf-fb-item { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; font-size: 13.5px; }
   .wf-fb-item-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
@@ -4544,21 +4547,29 @@ ${renderMarkdownScript}
   // Self-Improve: ask for suggestions, show them (each change and why, the
   // prompt's diff, questions only a person can
   // answer), and add what's chosen to the draft.
-  function suggestImprovements(name, card, base, box) {
+  // answers: what a person said to the questions it asked last time,
+  // written into the prompt this time.
+  function suggestImprovements(name, card, base, box, answers) {
+    answers = answers || [];
     var go = box.querySelector('.wf-fb-go');
     var panel = box.querySelector('.wf-fb-sugg');
     go.disabled = true;
     go.textContent = 'Reading the feedback' + String.fromCharCode(8230);
     panel.hidden = false;
-    panel.innerHTML = '<p class="hint" style="margin:0">This takes a minute: the model reads each result and what people said about it.</p>';
-    fetchJsonRetryOnce(base + '/improve', { method: 'POST' }).then(function (r) {
+    panel.innerHTML = '<p class="hint" style="margin:0">' + (answers.length ? 'Writing your answers into the prompt' : 'This takes a minute: the model reads each result and what people said about it') + String.fromCharCode(8230) + '</p>';
+    fetchJsonRetryOnce(base + '/improve', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(answers.length ? { answers: answers } : {}) }).then(function (r) {
       go.disabled = false;
       go.textContent = 'Suggest again';
       if (!r.ok) { panel.innerHTML = '<p class="error">' + escapeHtml(r.body.error || 'Could not suggest improvements') + '</p>'; return; }
       var sg = r.body;
       var changed = sg.instructions !== sg.from.instructions;
       if (!changed) {
-        panel.innerHTML = '<p style="margin:0"><span class="le-pill good">No changes needed</span> ' + escapeHtml(sg.summary || 'The feedback doesn' + RSQ + 't call for changes to the prompt.') + '</p>';
+        // It may need a fact first: its questions, to answer here.
+        panel.innerHTML = (sg.open.length
+          ? '<p style="margin:0">' + escapeHtml(sg.summary || 'It needs an answer before it can change the prompt.') + '</p>'
+          : '<p style="margin:0"><span class="le-pill good">No changes needed</span> ' + escapeHtml(sg.summary || 'The feedback doesn' + RSQ + 't call for changes to the prompt.') + '</p>') +
+          openQuestionsHtml(sg.open);
+        wireOpenQuestions(panel, name, card, base, box, answers);
         return;
       }
       panel.innerHTML =
@@ -4567,10 +4578,11 @@ ${renderMarkdownScript}
         (changed ? '<h4>// The prompt, changed' + (sg.from.drafted ? ' (from its draft)' : '') + '</h4>' + versionDiffHtml(sg.from.instructions, sg.instructions) +
           '<label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" class="wf-fb-take-prompt" checked> Add these prompt changes</label>' +
           evalCasesOfferHtml(sg.evalCases) : '') +
-        (sg.open.length ? '<h4>// Only you can answer</h4><ul class="wf-fb-open">' + sg.open.map(function (q) { return '<li>' + escapeHtml(q) + '</li>'; }).join('') + '</ul>' : '') +
+        openQuestionsHtml(sg.open) +
         '<div class="wf-fb-improve-bar"><button type="button" class="wf-fb-add">Add to draft</button><button type="button" class="le-btn-dark wf-fb-add wf-fb-add-publish" data-publish-offer hidden>Add and review</button><span class="hint wf-fb-add-status">Then Evaluate to check it does better.</span></div>' +
         '<p class="hint" style="margin:0">Suggested by ' + escapeHtml(sg.model) + ' from ' + sg.basedOn + ' piece' + (sg.basedOn === 1 ? '' : 's') + ' of feedback.</p>';
       offerPublish(panel);
+      wireOpenQuestions(panel, name, card, base, box, answers);
       var addButtons = panel.querySelectorAll('.wf-fb-add');
       for (var ab = 0; ab < addButtons.length; ab++) addButtons[ab].addEventListener('click', function (ev) {
         var btn = ev.currentTarget;
@@ -4631,6 +4643,27 @@ ${renderMarkdownScript}
           refreshDraft(name, card);
         });
       });
+    });
+  }
+
+  // The questions only a person can answer, each with a box for the
+  // answer; Apply answers & re-suggest writes them into the prompt.
+  function openQuestionsHtml(open) {
+    if (!open || !open.length) return '';
+    return '<h4>// Only you can answer</h4><div class="wf-fb-open">' + open.map(function (q, i) {
+      return '<label class="wf-fb-q"><span>' + escapeHtml(q) + '</span><input type="text" class="wf-fb-answer" data-question="' + escapeHtml(q) + '" maxlength="1000" placeholder="Your answer"></label>';
+    }).join('') + '<div class="wf-fb-improve-bar"><button type="button" class="wf-fb-apply">Apply answers &amp; re-suggest</button><span class="hint wf-fb-apply-status">Leave one empty to skip it.</span></div></div>';
+  }
+  function wireOpenQuestions(panel, name, card, base, box, before) {
+    var apply = panel.querySelector('.wf-fb-apply');
+    if (!apply) return;
+    apply.addEventListener('click', function () {
+      var given = [].slice.call(panel.querySelectorAll('.wf-fb-answer')).filter(function (i) { return i.value.trim(); })
+        .map(function (i) { return { question: i.dataset.question, answer: i.value.trim() }; });
+      if (!given.length) { panel.querySelector('.wf-fb-apply-status').textContent = 'Answer at least one question first.'; return; }
+      // Earlier answers stay, unless answered again.
+      var asked = given.map(function (a) { return a.question; });
+      suggestImprovements(name, card, base, box, before.filter(function (a) { return asked.indexOf(a.question) === -1; }).concat(given));
     });
   }
 

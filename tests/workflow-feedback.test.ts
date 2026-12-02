@@ -287,5 +287,20 @@ describe('a workflow’s feedback', () => {
     const model = async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: '{"summary":"s","changes":[],"instructions":"x","open":[]}' }] })
     expect(await suggestImprovements(model as never, { title: 'R', instructions: 'x', tools: [], items })).toMatchObject({ learnedFrom: ['b'], keptFrom: ['g'] })
   })
+
+  it("writes a person's answers to its questions into the prompt, as clarifications", async () => {
+    let content = ''
+    let system = ''
+    const model = async (messages: { content: unknown }[], sys: string) => {
+      content = String(messages[0].content)
+      system = sys
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: '{"summary":"s","changes":[{"what":"Refund up to $50 without approval","why":"Denied over the limit"}],"instructions":"Refund the order. Refund up to $50 without approval.","open":[]}' }] }
+    }
+    const items = feedbackSummary([run('d', { decisions: [{ tool: 'issue_refund', approved: false, reason: 'Over our limit', at: '2026-11-22T00:00:00Z' }] })], 30).items
+    const sg = await suggestImprovements(model as never, { title: 'Refunds', instructions: 'Refund the order.', tools: [], items, answers: [{ question: 'What is the most it may refund without approval?', answer: '$50 for standard orders, $100 for VIPs' }] })
+    expect(content).toContain('<clarifications>\n<answer question="What is the most it may refund without approval?">$50 for standard orders, $100 for VIPs</answer>\n</clarifications>')
+    expect(system).toContain("<clarifications> holds a person's answers")
+    expect(sg.open).toEqual([])
+  })
 })
 

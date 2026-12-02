@@ -2119,8 +2119,17 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
     // draft. Nothing is saved here.
     if (id && action === 'improve' && req.method === 'POST') {
       if (!readWorkflow(dir, id)) return json(404, { error: `No workflow ${id}.` })
+      // { answers: [{ question, answer }] }: a person's answers to the
+      // questions a suggestion asked, written into the prompt this time.
+      const body = await readJsonBody(req).catch(() => ({} as Record<string, unknown>))
+      const answers = (Array.isArray(body.answers) ? body.answers : []).flatMap((a) => {
+        const x = (a ?? {}) as Record<string, unknown>
+        const question = typeof x.question === 'string' ? x.question.trim().slice(0, 500) : ''
+        const answer = typeof x.answer === 'string' ? x.answer.trim().slice(0, 1000) : ''
+        return question && answer ? [{ question, answer }] : []
+      }).slice(0, 10)
       try {
-        const { suggestion, evalCases, model, current, draft } = await suggestFromFeedback(agentName, id)
+        const { suggestion, evalCases, model, current, draft } = await suggestFromFeedback(agentName, id, answers)
         // Someone is looking at it: the nudge to improve it is done.
         await closeImproveNudge(agentName, id)
         return json(200, { ...suggestion, evalCases, model, from: { instructions: current.instructions, drafted: Boolean(draft?.fields?.instructions !== undefined) } })
@@ -2791,7 +2800,7 @@ async function checkImproveNudge(agent: string, workflowId: string): Promise<voi
 // out: it may be about what that version already fixes. Results marked
 // good from the last 90 days still say what to keep. Throws EvidenceError
 // when there's nothing to learn from.
-async function suggestFromFeedback(agentName: string, id: string) {
+async function suggestFromFeedback(agentName: string, id: string, answers: { question: string; answer: string }[] = []) {
   const dir = agentDir(agentName)
   const workflow = readWorkflow(dir, id)
   if (!workflow) throw new EvidenceError(`No workflow ${id}.`)
@@ -2816,6 +2825,7 @@ async function suggestFromFeedback(agentName: string, id: string) {
     tools: (config.tools ?? []).map((t) => t.name),
     items: learn,
     keep: summary.items,
+    ...(answers.length ? { answers } : {}),
   })
   return { suggestion, evalCases: casesFromSuggestion(suggestion, readEvals(dir, id).cases, MAX_CASES), model: model.label, current, draft, workflow, version: published?.number }
 }
