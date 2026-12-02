@@ -62,11 +62,19 @@ export interface FeedbackItem {
   answers?: FeedbackAnswer[]
 }
 
-/** Whether there's enough feedback to act on since `since` (the current
- * version, when known): a piece marked "remember this for next time"
- * (the person says it's a rule, so one is enough); else at least two
- * strong signals, or one strong and two weak, from at least two runs, so
- * one bad day doesn't rewrite a workflow.
+/** Whether it's worth improving the workflow from what people said since
+ * `since` (the current version, when known). A piece marked "remember
+ * this for next time" is enough on its own: the person says it's a rule.
+ * Otherwise every check must hold:
+ * - enough: at least two strong signals, or one strong and two weak;
+ * - share: from at least 2 runs, and at least FLAGGED_SHARE of the runs
+ *   since the version (two complaints in 500 runs are noise);
+ * - pattern: they point to one problem: one tool's action changed or
+ *   denied twice or more, a question runs keep asking, or two or more
+ *   results flagged; not scattered, unrelated complaints;
+ * - settled: the version has run for SETTLE_DAYS, as its first runs are
+ *   often not typical.
+ * `why` says, in words, the first check that doesn't hold.
  * Strong: an approval changed before it ran, one denied with a reason, a
  * result changed a lot, one marked needs work with a note, a question runs
  * keep asking (once per question). Weak: a result marked needs work with
@@ -77,8 +85,15 @@ export interface FeedbackReadiness {
   ready: boolean
   strong: number
   weak: number
+  /** Runs with a signal, and finished runs since the version. */
   runs: number
+  runsSince?: number
   since?: string
+  /** What the feedback points to, when it points to one problem:
+   * "issue_refund changed or denied 2 times". */
+  pattern?: string
+  /** Why it isn't ready yet, when it isn't. */
+  why?: string
   /** Each signal counted, newest first (at most 20). */
   signals: FeedbackSignal[]
 }
@@ -148,7 +163,7 @@ function resultSignal(f: { verdict?: string; edit?: string; note?: string; remem
  * latest feedback given on its result, and the approvals decided and
  * questions answered while it ran), and whether there's enough of it
  * since `since` to act on. */
-export function feedbackSummary(runs: WorkflowRun[], days: number, since?: string): FeedbackSummary {
+export function feedbackSummary(runs: WorkflowRun[], days: number, since?: string, now = Date.now()): FeedbackSummary {
   const ended = runs.filter((r) => r.status === 'done' || r.status === 'error')
   const finished = ended.filter((r) => r.status === 'done')
   // Questions more than one run asked, with how many.
@@ -193,6 +208,7 @@ export function feedbackSummary(runs: WorkflowRun[], days: number, since?: strin
       ...(decisions.length ? { decisions } : {}), ...(answers.length ? { answers } : {}),
     })
   }
+  const runsSince = finished.filter((r) => !since || r.started_at > since).length
   items.sort((a, b) => b.at.localeCompare(a.at))
   const given = finished.filter((r) => r.feedback)
   return {
@@ -203,11 +219,16 @@ export function feedbackSummary(runs: WorkflowRun[], days: number, since?: strin
     overruled: items.filter((i) => i.decisions).length,
     repeated: [...askedBy.values()].filter((s) => s.size >= 2).length,
     sources, items: items.slice(0, 100), actionable: items.filter(isActionable).length,
-    readiness: readinessOf(items, since),
+    readiness: readinessOf(items, since, runsSince, now),
   }
 }
 
-function readinessOf(items: FeedbackItem[], since?: string): FeedbackReadiness {
+/** The share of runs since the version that must be flagged. */
+export const FLAGGED_SHARE = 0.05
+/** Days a new version runs before it's judged. */
+export const SETTLE_DAYS = 3
+
+function readinessOf(items: FeedbackItem[], since: string | undefined, runsSince: number, now: number): FeedbackReadiness {
   const after = (at: string) => !since || at > since
   const signals: FeedbackSignal[] = []
   const questions = new Set<string>()
@@ -237,9 +258,36 @@ function readinessOf(items: FeedbackItem[], since?: string): FeedbackReadiness {
   // Runs with a signal; a question counts for every run that asked it.
   const runs = new Set(signals.map((x) => x.runId))
   for (const i of items) if (i.answers?.some((a) => after(a.at))) runs.add(i.runId)
+  const pattern = patternOf(signals)
+  const needed = Math.max(2, Math.ceil(runsSince * FLAGGED_SHARE))
+  const age = since ? (now - Date.parse(since)) / 86_400_000 : Infinity
+  const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
   // Marked "remember this for next time": one is enough.
-  const asked = signals.some((x) => x.remember)
-  return { ready: asked || (runs.size >= 2 && (strong >= 2 || (strong >= 1 && weak >= 2))), strong, weak, runs: runs.size, ...(since ? { since } : {}), signals: signals.slice(0, 20) }
+  const why = signals.some((x) => x.remember) ? undefined
+    : !(strong >= 2 || (strong >= 1 && weak >= 2)) ? (signals.length ? `${plural(signals.length, 'signal')} so far: needs two strong ones, or one strong and two weak` : 'no feedback to act on yet')
+    : runs.size < needed ? `${plural(runs.size, 'run')} of ${runsSince} flagged: needs ${needed}`
+    : !pattern ? "the feedback doesn't point to one problem yet"
+    : age < SETTLE_DAYS ? `the version is ${age < 1 ? 'under a day' : plural(Math.floor(age), 'day')} old: it runs ${SETTLE_DAYS} days before it's judged`
+    : undefined
+  return {
+    ready: !why, strong, weak, runs: runs.size, runsSince, ...(since ? { since } : {}), ...(pattern ? { pattern } : {}), ...(why ? { why } : {}),
+    signals: signals.slice(0, 20),
+  }
+}
+
+/** What the signals point to, if one problem: one tool's actions changed
+ * or denied twice or more, a question runs keep asking, or two or more
+ * results flagged. */
+function patternOf(signals: FeedbackSignal[]): string | undefined {
+  const byTool = new Map<string, number>()
+  for (const s of signals) if (s.tool && (s.kind === 'action_changed' || s.kind === 'action_denied')) byTool.set(s.tool, (byTool.get(s.tool) ?? 0) + 1)
+  const tool = [...byTool].sort((a, b) => b[1] - a[1]).find(([, n]) => n >= 2)
+  if (tool) return `${tool[0]} changed or denied ${tool[1]} times`
+  const asked = signals.filter((s) => s.kind === 'question_repeated').length
+  if (asked) return asked === 1 ? 'a question runs keep asking' : `${asked} questions runs keep asking`
+  const results = signals.filter((s) => s.kind === 'result_needs_work' || s.kind === 'result_changed' || s.kind === 'note').length
+  if (results >= 2) return `${results} results flagged`
+  return undefined
 }
 
 export const IMPROVE_PROMPT = `You improve an AI workflow from what people said about its results. You get its prompt (what the agent follows on every run), its result format, its tools, and feedback on recent runs: each run's inputs, the result it gave, whether a person marked it good or bad, their note, and the text they actually used when they changed the result; the actions people denied (and why, when they said) or changed before they ran (what the agent asked for, and what ran instead); and questions runs keep asking, with a person's answer. Feedback with remember="yes" is a person asking for it to be followed from now on: make it part of the prompt as a general rule, even when it's the only one, unless it contradicts the prompt's own rules (then say so in "open").

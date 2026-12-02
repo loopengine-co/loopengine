@@ -17,13 +17,21 @@ const ready = (): FeedbackReadiness => feedbackSummary([
   run('2', { feedback: { verdict: 'bad', note: 'Keep the order number', at: '2026-11-22T00:00:00Z' } }),
 ], 30).readiness
 
+// Two results flagged: one problem, worth improving.
+const worth = (): FeedbackReadiness => feedbackSummary([
+  run('1', { feedback: { verdict: 'bad', note: 'Keep the order number', at: '2026-11-21T00:00:00Z' } }),
+  run('2', { feedback: { verdict: 'bad', note: 'Say the order number', at: '2026-11-22T00:00:00Z' } }),
+], 30).readiness
+
 const NOW = Date.parse('2026-11-30T00:00:00Z')
 const sent = (over: Partial<NudgeRecord> = {}): NudgeRecord => ({ version: 3, sentAt: '2026-11-28T00:00:00Z', signals: 2, open: true, summary: 's', sentTo: ['inbox'], ...over })
 
 describe('a nudge to improve a workflow', () => {
   it('goes once there is enough feedback, once per version, at most once a day', () => {
-    const r = ready()
-    expect(r).toMatchObject({ ready: true, strong: 2, runs: 2 })
+    // A changed refund and an unrelated note: no one problem yet.
+    expect(ready()).toMatchObject({ ready: false, why: "the feedback doesn't point to one problem yet" })
+    const r = worth()
+    expect(r).toMatchObject({ ready: true, strong: 2, runs: 2, pattern: '2 results flagged' })
     expect(shouldNudge({ ...r, ready: false }, undefined, 3, NOW)).toBe(false)
     expect(shouldNudge(r, undefined, 3, NOW)).toBe(true)
     // Already sent for this version, and still open.
@@ -40,7 +48,7 @@ describe('a nudge to improve a workflow', () => {
     expect(isOpen(closed, 3)).toBe(false)
     expect(isOpen(sent(), 3)).toBe(true)
     expect(isOpen(sent(), 4)).toBe(false)
-    const r = ready()
+    const r = worth()
     expect(shouldNudge(r, closed, 3, NOW)).toBe(false)
     const more = { ...r, weak: r.weak + MORE_AFTER_CLOSE }
     expect(shouldNudge(more, closed, 3, NOW)).toBe(true)

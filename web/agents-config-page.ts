@@ -4421,14 +4421,13 @@ ${renderMarkdownScript}
         '<pre>' + escapeHtml(i.result || '(none)') + '</pre>' + (i.final ? '<pre>' + escapeHtml(i.final) + '</pre>' : '') + '</div></details></li>';
   }
 
-  // Whether there's enough feedback since its current version to act on
-  // (FeedbackReadiness in web/workflow-feedback.ts).
+  // Whether it's worth improving from what people said since its current
+  // version, and why not yet (FeedbackReadiness in web/workflow-feedback.ts).
   function readinessText(f) {
     var r = f.readiness || {};
     var since = f.version ? ' since v' + f.version : '';
-    if (r.ready) return 'enough' + since + ' to act on';
-    var n = r.strong + r.weak;
-    return n ? n + ' signal' + (n === 1 ? '' : 's') + since + ', not enough yet to act on' : 'nothing new' + since;
+    if (r.ready) return 'worth improving' + since + (r.pattern ? ': ' + r.pattern : '');
+    return 'not worth improving yet' + since + (r.why ? ': ' + r.why : '');
   }
 
   function loadWorkflowFeedback(name, card, base) {
