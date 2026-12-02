@@ -2699,7 +2699,7 @@ const currentVersion = (agent: string, workflowId: string) => listVersions({ age
 async function workflowFeedback(agent: string, workflowId: string, days = 30) {
   const current = currentVersion(agent, workflowId)
   const runs = await runsSince(agent, workflowId, new Date(Date.now() - days * 86_400_000).toISOString())
-  return { current, runs, summary: feedbackSummary(runs, days, current?.at) }
+  return { current, runs, summary: feedbackSummary(runs, days, current ? { at: current.at, number: current.number } : undefined) }
 }
 
 /** The Feedback tab of a workflow, as a link people can open. */

@@ -90,9 +90,52 @@ describe('a workflow’s feedback', () => {
     // Two strong signals in one run aren't enough.
     const oneRun = run('1', { feedback: { verdict: 'bad', note: 'x', at: '2026-11-21T00:00:00Z' }, decisions: [{ tool: 'refund', approved: false, reason: 'No', at: '2026-11-21T00:00:00Z' }] })
     expect(feedbackSummary([oneRun], 30).readiness).toMatchObject({ ready: false, strong: 2, runs: 1 })
-    // Only what came after the current version counts.
+    // Only the current version's runs count, by when they ran: run 2's
+    // feedback came after the version, but the run itself was before it.
     const both = [bad('1', '2026-11-21T00:00:00Z', 'Too long'), bad('2', '2026-11-22T00:00:00Z', 'Wrong order')]
-    expect(feedbackSummary(both, 30, '2026-11-21T12:00:00Z').readiness).toMatchObject({ ready: false, strong: 1, runs: 1, since: '2026-11-21T12:00:00Z' })
+    expect(feedbackSummary(both, 30, '2026-11-21T12:00:00Z').readiness).toMatchObject({ ready: false, strong: 0, runs: 0, since: '2026-11-21T12:00:00Z' })
+    // Or by the version a run recorded, when it did.
+    const tagged = [run('1', { versions: { workflow: 3 }, feedback: { verdict: 'bad', note: 'a', at: '2026-11-21T00:00:00Z' } }), run('2', { versions: { workflow: 4 }, feedback: { verdict: 'bad', note: 'b', at: '2026-11-22T00:00:00Z' } })]
+    expect(feedbackSummary(tagged, 30, { at: '2026-11-01T00:00:00Z', number: 4 }).readiness).toMatchObject({ strong: 1, runs: 1, runsSince: 1 })
+  })
+
+  it('takes a run marked good as what to keep, unless it was changed or asked to be remembered', () => {
+    const good = (id: string, f: object) => run(id, { feedback: { verdict: 'good', at: '2026-11-22T00:00:00Z', ...f } })
+    expect(feedbackSummary([good('1', { note: 'Great, keep this' })], 30).readiness.signals).toEqual([])
+    expect(feedbackSummary([good('1', { edit: 'light', final: 'x' })], 30).readiness.signals).toMatchObject([{ kind: 'result_changed', strength: 'weak' }])
+    expect(feedbackSummary([good('1', { note: 'Keep this format', remember: true })], 30).readiness).toMatchObject({ ready: true, signals: [{ remember: true }] })
+  })
+
+  it('counts a tool and a question by the runs that show them, and caps the runs needed', () => {
+    const since = '2026-11-20T00:00:00Z'
+    const NOW = Date.parse('2026-12-02T00:00:00Z')
+    // One run where the refund was changed twice: one case, not a pattern.
+    const twice = run('1', { started_at: '2026-11-25T00:00:00Z', decisions: [
+      { tool: 'issue_refund', approved: true, edited: true, before: 1, after: 2, at: '2026-11-25T00:00:00Z' },
+      { tool: 'issue_refund', approved: true, edited: true, before: 3, after: 4, at: '2026-11-25T00:01:00Z' },
+    ] })
+    const other = run('2', { started_at: '2026-11-26T00:00:00Z', feedback: { verdict: 'bad', at: '2026-11-26T00:00:00Z' } })
+    expect(feedbackSummary([twice, other], 30, since, NOW).readiness).toMatchObject({ ready: false, why: "the feedback doesn't point to one problem yet" })
+    // A question asked once before the version and once after isn't asked again.
+    const ask = (id: string, at: string) => run(id, { started_at: at, answers: [{ question: 'Which channel?', answer: '#ops', at }] })
+    expect(feedbackSummary([ask('1', '2026-11-10T00:00:00Z'), ask('2', '2026-11-25T00:00:00Z')], 30, since, NOW).readiness.signals).toEqual([])
+    expect(feedbackSummary([ask('1', '2026-11-24T00:00:00Z'), ask('2', '2026-11-25T00:00:00Z')], 30, since, NOW).readiness).toMatchObject({ runs: 2, signals: [{ kind: 'question_repeated' }] })
+    // However busy: ten runs with one problem are enough.
+    const bad = (id: string) => run(id, { started_at: '2026-11-25T00:00:00Z', feedback: { verdict: 'bad', note: 'Too long', at: '2026-11-25T01:00:00Z' } })
+    const fine = (id: string) => run(id, { started_at: '2026-11-25T00:00:00Z' })
+    const busy = [...Array.from({ length: 10 }, (_, i) => bad(`b${i}`)), ...Array.from({ length: 990 }, (_, i) => fine(`f${i}`))]
+    expect(feedbackSummary(busy, 30, since, NOW).readiness).toMatchObject({ ready: true, runs: 10, runsSince: 1000 })
+  })
+
+  it("doesn't wait for a new version to settle when it's plainly worse", () => {
+    const NOW = Date.parse('2026-12-02T00:00:00Z')
+    const since = '2026-12-01T12:00:00Z'
+    const bad = (id: string) => run(id, { started_at: '2026-12-01T13:00:00Z', feedback: { verdict: 'bad', note: 'Wrong totals', at: '2026-12-01T14:00:00Z' } })
+    const fine = (id: string) => run(id, { started_at: '2026-12-01T13:00:00Z' })
+    // 2 of 4 flagged: worth it, but the version is new.
+    expect(feedbackSummary([bad('1'), bad('2'), fine('3'), fine('4')], 30, since, NOW).readiness.why).toMatch(/under a day old/)
+    // 3 of 6 flagged: plainly worse, judged now.
+    expect(feedbackSummary([bad('1'), bad('2'), bad('3'), fine('4'), fine('5'), fine('6')], 30, since, NOW).readiness).toMatchObject({ ready: true })
   })
 
   it('shows the model the actions changed or denied and the questions asked again', async () => {
@@ -151,7 +194,7 @@ describe('a workflow’s feedback', () => {
     expect(feedbackSummary(many, 30, since, NOW).readiness).toMatchObject({ ready: false, why: '2 runs of 100 flagged: needs 5' })
     // A refund changed twice: one tool, one problem.
     const refund = (id: string, at: string) => run(id, { started_at: at, decisions: [{ tool: 'issue_refund', approved: true, edited: true, before: { a: 80 }, after: { a: 48 }, at }] })
-    expect(feedbackSummary([refund('1', '2026-11-25T00:00:00Z'), refund('2', '2026-11-26T00:00:00Z')], 30, since, NOW).readiness).toMatchObject({ ready: true, pattern: 'issue_refund changed or denied 2 times' })
+    expect(feedbackSummary([refund('1', '2026-11-25T00:00:00Z'), refund('2', '2026-11-26T00:00:00Z')], 30, since, NOW).readiness).toMatchObject({ ready: true, pattern: 'issue_refund changed or denied in 2 runs' })
     // A refund changed and a send denied: two different problems.
     const deny = run('2', { started_at: '2026-11-26T00:00:00Z', decisions: [{ tool: 'send_email', approved: false, reason: 'Not yet', at: '2026-11-26T00:00:00Z' }] })
     expect(feedbackSummary([refund('1', '2026-11-25T00:00:00Z'), deny], 30, since, NOW).readiness).toMatchObject({ ready: false, why: "the feedback doesn't point to one problem yet" })

@@ -66,14 +66,18 @@ export interface FeedbackItem {
  * `since` (the current version, when known). A piece marked "remember
  * this for next time" is enough on its own: the person says it's a rule.
  * Otherwise every check must hold:
+ * Only feedback on the current version's runs counts (by the version a
+ * run recorded, else by when it started), whenever it was given.
  * - enough: at least two strong signals, or one strong and two weak;
- * - share: from at least 2 runs, and at least FLAGGED_SHARE of the runs
- *   since the version (two complaints in 500 runs are noise);
+ * - share: from at least 2 runs, and at least FLAGGED_SHARE of the
+ *   version's runs, at most MAX_FLAGGED_NEEDED (two complaints in 500
+ *   runs are noise; ten runs with one problem are enough however busy);
  * - pattern: they point to one problem: one tool's action changed or
- *   denied twice or more, a question runs keep asking, or two or more
- *   results flagged; not scattered, unrelated complaints;
+ *   denied in two or more runs, a question two or more of its runs asked,
+ *   or two or more results flagged; not scattered, unrelated complaints;
  * - settled: the version has run for SETTLE_DAYS, as its first runs are
- *   often not typical.
+ *   often not typical, unless it's plainly worse (SEVERE_RUNS runs and
+ *   SEVERE_SHARE of its runs flagged).
  * `why` says, in words, the first check that doesn't hold.
  * Strong: an approval changed before it ran, one denied with a reason, a
  * result changed a lot, one marked needs work with a note, a question runs
@@ -154,6 +158,8 @@ export function isActionable(f: { verdict?: string; edit?: string; note?: string
 
 /** What a result's feedback weighs toward readiness (FeedbackReadiness). */
 function resultSignal(f: { verdict?: string; edit?: string; note?: string; remember?: boolean }): 'strong' | 'weak' | undefined {
+  // Marked good: what to keep, unless it was changed before use or asked to be remembered.
+  if (f.verdict === 'good' && !f.remember && f.edit !== 'light' && f.edit !== 'heavy') return undefined
   if (f.remember || f.edit === 'heavy' || (f.verdict === 'bad' && f.note)) return 'strong'
   if (f.verdict === 'bad' || f.edit === 'light' || f.note) return 'weak'
   return undefined
@@ -161,10 +167,30 @@ function resultSignal(f: { verdict?: string; edit?: string; note?: string; remem
 
 /** A workflow's feedback over `days`, from its runs (each carries the
  * latest feedback given on its result, and the approvals decided and
- * questions answered while it ran), and whether there's enough of it
- * since `since` to act on. */
-export function feedbackSummary(runs: WorkflowRun[], days: number, since?: string, now = Date.now()): FeedbackSummary {
+ * questions answered while it ran), and whether it's worth improving from
+ * what people said about the current version's runs. `version`: that
+ * version's number and when it was published (a string: just when). */
+export function feedbackSummary(runs: WorkflowRun[], days: number, version?: string | { at?: string; number?: number }, now = Date.now()): FeedbackSummary {
+  const since = typeof version === 'string' ? version : version?.at
+  const number = typeof version === 'string' ? undefined : version?.number
   const ended = runs.filter((r) => r.status === 'done' || r.status === 'error')
+  // The current version's runs: by the version a run recorded, else by
+  // when it started. Feedback given later on an older version's run
+  // isn't about this one.
+  const ofVersion = (r: WorkflowRun) => {
+    const v = r.versions?.workflow ?? r.versions?.brief
+    return number !== undefined && v !== undefined ? v === number : !since || r.started_at > since
+  }
+  const current = new Set(ended.filter(ofVersion).map((r) => r.run_id))
+  // Questions more than one of the current version's runs asked.
+  const askedNow = new Map<string, Set<string>>()
+  for (const r of ended) {
+    if (!current.has(r.run_id)) continue
+    for (const a of r.answers ?? []) {
+      const k = questionKey(a.question)
+      if (k) askedNow.set(k, (askedNow.get(k) ?? new Set()).add(r.run_id))
+    }
+  }
   const finished = ended.filter((r) => r.status === 'done')
   // Questions more than one run asked, with how many.
   const askedBy = new Map<string, Set<string>>()
@@ -208,7 +234,8 @@ export function feedbackSummary(runs: WorkflowRun[], days: number, since?: strin
       ...(decisions.length ? { decisions } : {}), ...(answers.length ? { answers } : {}),
     })
   }
-  const runsSince = finished.filter((r) => !since || r.started_at > since).length
+  // Ended runs, as flagged runs can be: a run a denial stopped is one.
+  const runsSince = current.size
   items.sort((a, b) => b.at.localeCompare(a.at))
   const given = finished.filter((r) => r.feedback)
   return {
@@ -219,55 +246,64 @@ export function feedbackSummary(runs: WorkflowRun[], days: number, since?: strin
     overruled: items.filter((i) => i.decisions).length,
     repeated: [...askedBy.values()].filter((s) => s.size >= 2).length,
     sources, items: items.slice(0, 100), actionable: items.filter(isActionable).length,
-    readiness: readinessOf(items, since, runsSince, now),
+    readiness: readinessOf(items.filter((i) => current.has(i.runId)), askedNow, since, runsSince, now),
   }
 }
 
-/** The share of runs since the version that must be flagged. */
+/** The share of the version's runs that must be flagged, and at most how
+ * many runs that comes to: ten runs with the same problem are enough,
+ * however busy the workflow (people react to few of its runs). */
 export const FLAGGED_SHARE = 0.05
-/** Days a new version runs before it's judged. */
+export const MAX_FLAGGED_NEEDED = 10
+/** Days a new version runs before it's judged; unless it's plainly worse:
+ * SEVERE_RUNS runs or more flagged, and SEVERE_SHARE of its runs. */
 export const SETTLE_DAYS = 3
+export const SEVERE_RUNS = 3
+export const SEVERE_SHARE = 0.25
 
-function readinessOf(items: FeedbackItem[], since: string | undefined, runsSince: number, now: number): FeedbackReadiness {
-  const after = (at: string) => !since || at > since
+/** `items`: the current version's runs with feedback. `askedNow`: each
+ * question, by the current version's runs that asked it. */
+function readinessOf(items: FeedbackItem[], askedNow: Map<string, Set<string>>, since: string | undefined, runsSince: number, now: number): FeedbackReadiness {
   const signals: FeedbackSignal[] = []
   const questions = new Set<string>()
+  const runs = new Set<string>()
   for (const i of items) {
     // A result's feedback is one signal, however much it says.
-    const r = after(i.at) ? resultSignal(i) : undefined
+    const r = resultSignal(i)
     if (r) {
       const kind = i.edit === 'heavy' || (i.edit === 'light' && i.verdict !== 'bad') ? 'result_changed' : i.verdict === 'bad' ? 'result_needs_work' : 'note'
       signals.push({ runId: i.runId, kind, strength: r, at: i.at, ...(i.note ? { note: i.note } : {}), ...(i.remember ? { remember: true } : {}) })
     }
     for (const d of i.decisions ?? []) {
-      if (!after(d.at)) continue
       signals.push({ runId: i.runId, kind: d.edited ? 'action_changed' : 'action_denied', strength: d.edited || d.reason ? 'strong' : 'weak', at: d.at, tool: d.tool, ...(d.reason ? { note: d.reason } : {}) })
     }
     for (const a of i.answers ?? []) {
-      if (!after(a.at)) continue
-      // Counted once, however many runs asked it.
       const k = questionKey(a.question)
+      const askers = askedNow.get(k)
+      if (!askers || askers.size < 2) continue
+      // Every run that asked it is flagged; the question counts once.
+      for (const id of askers) runs.add(id)
       if (questions.has(k)) continue
       questions.add(k)
       signals.push({ runId: i.runId, kind: 'question_repeated', strength: 'strong', at: a.at, note: a.question })
     }
   }
   signals.sort((a, b) => b.at.localeCompare(a.at))
+  for (const x of signals) runs.add(x.runId)
   const strong = signals.filter((x) => x.strength === 'strong').length
   const weak = signals.length - strong
-  // Runs with a signal; a question counts for every run that asked it.
-  const runs = new Set(signals.map((x) => x.runId))
-  for (const i of items) if (i.answers?.some((a) => after(a.at))) runs.add(i.runId)
   const pattern = patternOf(signals)
-  const needed = Math.max(2, Math.ceil(runsSince * FLAGGED_SHARE))
+  const needed = Math.min(MAX_FLAGGED_NEEDED, Math.max(2, Math.ceil(runsSince * FLAGGED_SHARE)))
   const age = since ? (now - Date.parse(since)) / 86_400_000 : Infinity
+  // A new version that's plainly worse isn't left to settle.
+  const severe = runs.size >= SEVERE_RUNS && runs.size >= runsSince * SEVERE_SHARE
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
   // Marked "remember this for next time": one is enough.
   const why = signals.some((x) => x.remember) ? undefined
     : !(strong >= 2 || (strong >= 1 && weak >= 2)) ? (signals.length ? `${plural(signals.length, 'signal')} so far: needs two strong ones, or one strong and two weak` : 'no feedback to act on yet')
     : runs.size < needed ? `${plural(runs.size, 'run')} of ${runsSince} flagged: needs ${needed}`
     : !pattern ? "the feedback doesn't point to one problem yet"
-    : age < SETTLE_DAYS ? `the version is ${age < 1 ? 'under a day' : plural(Math.floor(age), 'day')} old: it runs ${SETTLE_DAYS} days before it's judged`
+    : age < SETTLE_DAYS && !severe ? `the version is ${age < 1 ? 'under a day' : plural(Math.floor(age), 'day')} old: it runs ${SETTLE_DAYS} days before it's judged`
     : undefined
   return {
     ready: !why, strong, weak, runs: runs.size, runsSince, ...(since ? { since } : {}), ...(pattern ? { pattern } : {}), ...(why ? { why } : {}),
@@ -279,10 +315,11 @@ function readinessOf(items: FeedbackItem[], since: string | undefined, runsSince
  * or denied twice or more, a question runs keep asking, or two or more
  * results flagged. */
 function patternOf(signals: FeedbackSignal[]): string | undefined {
-  const byTool = new Map<string, number>()
-  for (const s of signals) if (s.tool && (s.kind === 'action_changed' || s.kind === 'action_denied')) byTool.set(s.tool, (byTool.get(s.tool) ?? 0) + 1)
-  const tool = [...byTool].sort((a, b) => b[1] - a[1]).find(([, n]) => n >= 2)
-  if (tool) return `${tool[0]} changed or denied ${tool[1]} times`
+  // By run: one run where a refund was changed twice is one case.
+  const byTool = new Map<string, Set<string>>()
+  for (const s of signals) if (s.tool && (s.kind === 'action_changed' || s.kind === 'action_denied')) byTool.set(s.tool, (byTool.get(s.tool) ?? new Set()).add(s.runId))
+  const tool = [...byTool].map(([t, ids]) => [t, ids.size] as const).sort((a, b) => b[1] - a[1]).find(([, n]) => n >= 2)
+  if (tool) return `${tool[0]} changed or denied in ${tool[1]} runs`
   const asked = signals.filter((s) => s.kind === 'question_repeated').length
   if (asked) return asked === 1 ? 'a question runs keep asking' : `${asked} questions runs keep asking`
   const results = signals.filter((s) => s.kind === 'result_needs_work' || s.kind === 'result_changed' || s.kind === 'note').length
