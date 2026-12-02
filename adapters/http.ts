@@ -1961,7 +1961,7 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
       const live = await runModel(agentName, id)
       if (modelLabelOf(live.config) === `${provider} ${model}`) return json(400, { error: `It already runs on ${provider} ${model}.` })
       const about = { by: changedBy(req), basedOn: await noteWorkflowVersion(agentName, id) }
-      changeDraft(projectDir(), agentName, id, about, (d) => ({ ...d, fields: withTriedModel(before, { provider, model }, getEntry(agentName)?.config.model) }))
+      changeDraft(projectDir(), agentName, id, about, (d) => ({ ...d, fields: withTriedModel(workflow, before, { provider, model }, getEntry(agentName)?.config.model) }))
       trying = true
     }
     // { draft: true } tests the draft (its instructions, inputs and model)

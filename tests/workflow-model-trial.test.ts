@@ -39,8 +39,11 @@ describe('trying another model on a workflow', () => {
     expect(otherDraftChanges(workflow, undefined)).toEqual([])
     expect(otherDraftChanges(workflow, { savedAt: 'x', fields: { model: { provider: 'openai', model: 'gpt-5-mini' } } })).toEqual([])
     expect(otherDraftChanges(workflow, { savedAt: 'x', fields: { instructions: 'Do it well.', model: { provider: 'openai', model: 'gpt-5-mini' } } })).toEqual(['instructions'])
-    expect(withTriedModel(undefined, { provider: 'openai', model: 'gpt-5-mini' }, { provider: 'openai', model: 'gpt-5' })).toEqual({ model: { provider: 'openai', model: 'gpt-5-mini' } })
+    // With its instructions and inputs, which publishing writes.
+    expect(withTriedModel(workflow, undefined, { provider: 'openai', model: 'gpt-5-mini' }, { provider: 'openai', model: 'gpt-5' })).toEqual({ instructions: 'Do it.', parameters: {}, model: { provider: 'openai', model: 'gpt-5-mini' } })
     // The agent's own model: the workflow follows the agent's.
-    expect(withTriedModel(undefined, { provider: 'openai', model: 'gpt-5' }, { provider: 'openai', model: 'gpt-5' })).toEqual({ model: null })
+    expect(withTriedModel(workflow, undefined, { provider: 'openai', model: 'gpt-5' }, { provider: 'openai', model: 'gpt-5' })).toMatchObject({ model: null })
+    // A model-only draft stays model-only.
+    expect(otherDraftChanges(workflow, { savedAt: 'x', fields: withTriedModel(workflow, undefined, { provider: 'openai', model: 'gpt-5-mini' }, undefined) })).toEqual([])
   })
 })

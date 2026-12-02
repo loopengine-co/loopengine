@@ -66,8 +66,10 @@ export function otherDraftChanges(workflow: Workflow, draft: WorkflowDraft | und
 }
 
 /** The draft's fields with `model` set: null for the agent's own model
- * (the workflow then runs on whatever the agent does). */
-export function withTriedModel(draft: WorkflowDraft | undefined, model: { provider: string; model: string }, agentModel: { provider?: string; model?: string } | undefined): NonNullable<WorkflowDraft['fields']> {
+ * (the workflow then runs on whatever the agent does). Like the editor's,
+ * they carry the instructions and inputs, which publishing writes. */
+export function withTriedModel(workflow: Workflow, draft: WorkflowDraft | undefined, model: { provider: string; model: string }, agentModel: { provider?: string; model?: string } | undefined): NonNullable<WorkflowDraft['fields']> {
+  const current = withDraft(workflow, draft?.fields)
   const own = agentModel?.provider === model.provider && agentModel.model === model.model
-  return { ...draft?.fields, model: own ? null : { provider: model.provider, model: model.model } }
+  return { instructions: current.instructions, parameters: current.parameters, ...draft?.fields, model: own ? null : { provider: model.provider, model: model.model } }
 }

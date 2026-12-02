@@ -686,7 +686,10 @@ export function adoptDraftEvaluation(agentDir: string, workflowId: string, draft
       ...(tools ? { tools } : {}),
       ...(standIns ? { standIns } : {}),
       ...(seen ? { seen } : {}),
-      judgment: { summary: '', misses: judgment?.misses ?? [], ...(judgment?.judgeError ? { judgeError: true } : {}) },
+      // A run that failed misses finishing, as when the version is evaluated on its own.
+      judgment: error !== undefined
+        ? { summary: '', misses: [{ rule: 'Finishes its run', why: error.slice(0, 300) }] }
+        : { summary: '', misses: judgment?.misses ?? [], ...(judgment?.judgeError ? { judgeError: true } : {}) },
     })),
   }
   writeEvals(agentDir, workflowId, { ...evals, rounds: [round, ...evals.rounds].slice(0, MAX_ROUNDS) })

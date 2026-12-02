@@ -215,6 +215,20 @@ describe('a workflow evidence', () => {
     expect(publishedResults(readEvals(dir, 'reply'), 4)).toEqual({ [a.id]: { result: 'Published', tools: [] } })
   })
 
+  it("counts a case whose run failed as missing, once its draft's test is the new version's", async () => {
+    const dir = agentWithWorkflow()
+    const a = addEvalCase(dir, 'reply', { params: { order_number: 'EM-1' } })
+    const savedAt = '2026-11-30T10:00:00.000Z'
+    await startEvalRound({
+      agentDir: dir, workflowId: 'reply', model: 'm', judgeLabel: 'j', judge: judgeSays('{}'), draft: { savedAt }, workflowVersion: 4,
+      workflow: { instructions: 'Reply.' },
+      baseline: { workflow: { instructions: 'Reply.' }, reuse: {}, runCase: async () => { throw new Error('401 bad key') } },
+      runCase: async () => { throw new Error('401 bad key') },
+    })
+    expect(adoptDraftEvaluation(dir, 'reply', savedAt, 5)).toBe(true)
+    expect(readEvals(dir, 'reply').rounds[0]!.cases[0]).toMatchObject({ caseId: a.id, judgment: { misses: [{ rule: 'Finishes its run', why: '401 bad key' }] } })
+  })
+
   it("gives the judge a whole front page: table padding squeezed, and a reply that's still too long marked cut", () => {
     const row = (n: number) => `| ${n}. |     |     | [Story ${n}](https://example.com/${n}) |     |     |\n`
     const page = Array.from({ length: 30 }, (_, i) => row(i + 1)).join('') + '| 30. | [The Claude fursona](https://example.com/fursona) |'
