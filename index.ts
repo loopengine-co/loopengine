@@ -403,6 +403,7 @@ export { feedbackSummary, suggestImprovements, isActionable, ofVersion, casesFro
 export { modelOptions, otherDraftChanges, withTriedModel, NEW_FOR_DAYS, type ModelOption, type SeenModels } from './web/workflow-model-trial.js'
 export { autoPublishable, AUTO_PUBLISH_OTHER_CASES, shouldNudge, isOpen as isNudgeOpen, closeNudge, flaggedText, nudgeText, preparedText, nudgePayload, nudgeKey, MORE_AFTER_CLOSE, type NudgeChannels, type NudgeRecord, type NudgeBook, type PreparedDraft } from './web/workflow-nudge.js'
 export { feedbackPageHtml } from './web/feedback-page.js'
+export { rollbackPageHtml } from './web/rollback-page.js'
 export { listInbox, getInboxCase, timelineOf, RECENT_DAYS, INBOX_VIEWS, type InboxView, type InboxDeps, type InboxItem, type InboxCase, type InboxPending, type InboxStep, type InboxState, type InboxArchived } from './web/inbox-admin.js'
 export { readArchived, setArchived } from './web/inbox-archive.js'
 export { startTurnTrace, type TurnTrace } from './core/trace.js'
