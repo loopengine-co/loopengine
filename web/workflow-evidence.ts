@@ -103,6 +103,9 @@ export interface EvalCase {
   params: Record<string, string>
   /** The run it was saved from. */
   fromRun?: string
+  /** Added by Self-Improve (the runs behind a suggestion), not saved by a
+   * person: the only cases rotated out to make room (rotatableCases). */
+  auto?: boolean
   createdAt: string
 }
 
@@ -214,7 +217,7 @@ export function readEvals(agentDir: string, workflowId: string): WorkflowEvals {
     // Cases as they are now (an older one's expected result is left behind),
     // and rounds judged against the instructions (older ones checked
     // success criteria, which are gone).
-    const cases = (Array.isArray(raw.cases) ? raw.cases : []).map(({ id, params, fromRun, createdAt }) => ({ id, params: params ?? {}, ...(fromRun ? { fromRun } : {}), createdAt }))
+    const cases = (Array.isArray(raw.cases) ? raw.cases : []).map(({ id, params, fromRun, auto, createdAt }) => ({ id, params: params ?? {}, ...(fromRun ? { fromRun } : {}), ...(auto ? { auto: true } : {}), createdAt }))
     const rounds = (Array.isArray(raw.rounds) ? raw.rounds : []).filter((r) => r && (r.mode === 'compare' || r.mode === 'instructions'))
     const judge = raw.judge && typeof raw.judge.provider === 'string' && typeof raw.judge.model === 'string' ? { judge: { provider: raw.judge.provider, model: raw.judge.model } } : {}
     return { cases, rounds, ...(raw.running ? { running: raw.running } : {}), ...(raw.requirePass ? { requirePass: true } : {}), ...judge }
@@ -232,16 +235,40 @@ function writeEvals(agentDir: string, workflowId: string, evals: WorkflowEvals):
   renameSync(temp, file)
 }
 
+/** Cases Self-Improve added that can make room for new ones: each passed
+ * in every evaluation it was part of (better or the same as the published
+ * version, or doing all its instructions ask; its run finishing), in at
+ * least ROTATE_AFTER_ROUNDS of them. Oldest first. A case a person saved
+ * is never one. */
+export const ROTATE_AFTER_ROUNDS = 2
+export function rotatableCases(evals: WorkflowEvals): string[] {
+  const passed = (c: EvalCaseResult, mode: EvalRound['mode']) => !c.error && !c.judgment?.judgeError && (mode === 'compare' ? c.judgment?.verdict === 'better' || c.judgment?.verdict === 'same' : Boolean(c.judgment) && !c.judgment!.misses.length)
+  return evals.cases
+    .filter((c) => c.auto)
+    .filter((c) => {
+      const seen = evals.rounds.flatMap((r) => r.cases.filter((x) => x.caseId === c.id).map((x) => passed(x, r.mode)))
+      return seen.length >= ROTATE_AFTER_ROUNDS && seen.every(Boolean)
+    })
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .map((c) => c.id)
+}
+
 /** Adds a case: a past run (its inputs, and the tool replies it got, to
- * replay), or just `params`. */
-export function addEvalCase(agentDir: string, workflowId: string, input: { run?: WorkflowRun; params?: Record<string, string> }): EvalCase {
-  const evals = readEvals(agentDir, workflowId)
-  if (evals.cases.length >= MAX_CASES) throw new EvidenceError(`A workflow keeps up to ${MAX_CASES} eval cases; remove one first.`)
+ * replay), or just `params`. `auto`: Self-Improve adds it; when the
+ * workflow has MAX_CASES, the oldest rotatable one makes room, else it
+ * isn't added. */
+export function addEvalCase(agentDir: string, workflowId: string, input: { run?: WorkflowRun; params?: Record<string, string>; auto?: boolean }): EvalCase {
+  let evals = readEvals(agentDir, workflowId)
+  if (evals.cases.length >= MAX_CASES) {
+    const out = input.auto ? rotatableCases(evals)[0] : undefined
+    if (!out) throw new EvidenceError(`A workflow keeps up to ${MAX_CASES} eval cases; remove one first.`)
+    evals = { ...evals, cases: evals.cases.filter((c) => c.id !== out) }
+  }
   const params = input.run?.params ?? input.params ?? {}
   // A past run is a case even with no inputs: it ran with none.
   if (!input.run && !Object.keys(params).length) throw new EvidenceError('An eval case needs a run to come from, or its inputs.')
   if (input.run && evals.cases.some((c) => c.fromRun === input.run!.run_id)) throw new EvidenceError('That run is already an eval case.')
-  const c: EvalCase = { id: randomUUID().slice(0, 8), params, ...(input.run ? { fromRun: input.run.run_id } : {}), createdAt: new Date().toISOString() }
+  const c: EvalCase = { id: randomUUID().slice(0, 8), params, ...(input.run ? { fromRun: input.run.run_id } : {}), ...(input.auto ? { auto: true } : {}), createdAt: new Date().toISOString() }
   writeEvals(agentDir, workflowId, { ...evals, cases: [...evals.cases, c] })
   return c
 }

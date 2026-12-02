@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readWorkflow, readWorkspacePolicies, setWorkflowFields, workflowRunMessage, writeWorkspacePolicies } from '#core/workflows.js'
-import { addEvalCase, adoptDraftEvaluation, publishedResults, compareCase, improveFromEvaluation, pickJudge, setJudgeModel, workflowChanges, trimSeen, draftEvalStatus, readEvals, runFeedbackFrom, startEvalRound, workflowScores } from '#web/workflow-evidence.js'
+import { addEvalCase, rotatableCases, adoptDraftEvaluation, publishedResults, compareCase, improveFromEvaluation, pickJudge, setJudgeModel, workflowChanges, trimSeen, draftEvalStatus, readEvals, runFeedbackFrom, startEvalRound, workflowScores } from '#web/workflow-evidence.js'
 import type { WorkflowRun } from '#core/workflow-runs.js'
 import type { ModelCall } from '#core/run-agent.js'
 
@@ -227,6 +227,38 @@ describe('a workflow evidence', () => {
     })
     expect(adoptDraftEvaluation(dir, 'reply', savedAt, 5)).toBe(true)
     expect(readEvals(dir, 'reply').rounds[0]!.cases[0]).toMatchObject({ caseId: a.id, judgment: { misses: [{ rule: 'Finishes its run', why: '401 bad key' }] } })
+  })
+
+  it("makes room at 30 cases only with Self-Improve's cases that keep passing, never a person's", () => {
+    const dir = agentWithWorkflow()
+    const mine = addEvalCase(dir, 'reply', { params: { order_number: 'A-1' } })
+    const autos = Array.from({ length: 29 }, (_, i) => addEvalCase(dir, 'reply', { params: { order_number: `B-${i}` }, auto: true }))
+    expect(readEvals(dir, 'reply').cases).toHaveLength(30)
+    expect(mine.auto).toBeUndefined()
+    expect(autos[0]!.auto).toBe(true)
+    // Full, and none has passed twice yet: a person's add and Self-Improve's are both refused.
+    expect(() => addEvalCase(dir, 'reply', { params: { order_number: 'C-1' } })).toThrow(/up to 30 eval cases/)
+    expect(() => addEvalCase(dir, 'reply', { params: { order_number: 'C-1' }, auto: true })).toThrow(/up to 30 eval cases/)
+    // Two rounds: every case passes, except autos[0] once (worse), and mine.
+    const round = (verdict: (id: string) => 'better' | 'same' | 'worse') => ({
+      at: new Date().toISOString(), mode: 'compare' as const, model: 'm', judge: 'j',
+      cases: readEvals(dir, 'reply').cases.map((c) => ({ caseId: c.id, result: 'x', judgment: { verdict: verdict(c.id), summary: '', misses: [] } })),
+    })
+    const evals = readEvals(dir, 'reply')
+    const two = { ...evals, rounds: [round((id) => (id === autos[0]!.id ? 'worse' : 'same')), round(() => 'better')] }
+    // Not autos[0] (it did worse once), not mine (a person saved it): autos[1] is the oldest that kept passing.
+    expect(rotatableCases(two)[0]).toBe(autos[1]!.id)
+    expect(rotatableCases(two)).not.toContain(mine.id)
+    expect(rotatableCases(two)).not.toContain(autos[0]!.id)
+    writeFileSync(join(dir, 'skills', 'reply', 'evals.json'), JSON.stringify(two))
+    const added = addEvalCase(dir, 'reply', { params: { order_number: 'C-1' }, auto: true })
+    const after = readEvals(dir, 'reply').cases.map((c) => c.id)
+    expect(after).toHaveLength(30)
+    expect(after).toContain(added.id)
+    expect(after).not.toContain(autos[1]!.id)
+    expect(after).toContain(mine.id)
+    // A person's add still doesn't push anything out.
+    expect(() => addEvalCase(dir, 'reply', { params: { order_number: 'C-2' } })).toThrow(/up to 30 eval cases/)
   })
 
   it("gives the judge a whole front page: table padding squeezed, and a reply that's still too long marked cut", () => {

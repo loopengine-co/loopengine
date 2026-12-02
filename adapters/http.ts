@@ -96,7 +96,7 @@ import { improvementFocus, improvementOutcome, workflowHealth, type ImprovementO
 import { buildWorkflowAudit, type WorkflowAudit } from '#web/workflow-audit.js'
 import { workflowAuditReportHtml } from '#web/workflow-audit-report.js'
 import { compressResponses, serveConsoleAsset } from '#web/response-compression.js'
-import { EvidenceError, MAX_CASES, type EvalRound, adoptDraftEvaluation, publishedResults, evalCaseDetail, improveFromEvaluation, pickJudge, setJudgeModel, type EvalCaseDetail, type JudgedWorkflow, type SeenCall, type StandIn, draftEvalStatus, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, readEvals, removeEvalCase, runFeedbackFrom, startEvalRound, stopEvalRound } from '#web/workflow-evidence.js'
+import { EvidenceError, MAX_CASES, rotatableCases, type EvalRound, adoptDraftEvaluation, publishedResults, evalCaseDetail, improveFromEvaluation, pickJudge, setJudgeModel, type EvalCaseDetail, type JudgedWorkflow, type SeenCall, type StandIn, draftEvalStatus, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, readEvals, removeEvalCase, runFeedbackFrom, startEvalRound, stopEvalRound } from '#web/workflow-evidence.js'
 import { substituteParameters } from '#core/skillgarden/index.js'
 import { WorkflowRunner, getRun, getRunStore, listRuns, runsSince, searchRuns, workflowVersionOf, type WorkflowRun } from '#core/workflow-runs.js'
 import { CallbackUrlError, callbackSecret, deliverCallback, runCallbackPayload, type CallbackPending, type RunCallbackEvent } from '#core/run-callbacks.js'
@@ -1945,7 +1945,8 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
       const run = typeof body.runId === 'string' ? await getRun(agentName, body.runId) : undefined
       if (typeof body.runId === 'string' && (!run || run.workflow_id !== id)) return json(404, { error: 'No such run of this workflow.' })
       const params = body.params && typeof body.params === 'object' ? validateParams(workflow, body.params) : undefined
-      const added = addEvalCase(dir, id, { ...(run ? { run } : {}), ...(params ? { params } : {}) })
+      // { auto: true }: Self-Improve's runs (the panel's checkbox), which can make room for themselves.
+      const added = addEvalCase(dir, id, { ...(run ? { run } : {}), ...(params ? { params } : {}), ...(body.auto === true ? { auto: true } : {}) })
       return json(201, { ...readEvals(dir, id), added })
     }
     // Runs worth saving as cases, from the last 30 days.
@@ -2827,7 +2828,9 @@ async function suggestFromFeedback(agentName: string, id: string, answers: { que
     keep: summary.items,
     ...(answers.length ? { answers } : {}),
   })
-  return { suggestion, evalCases: casesFromSuggestion(suggestion, readEvals(dir, id).cases, MAX_CASES), model: model.label, current, draft, workflow, version: published?.number }
+  // Room for its runs: free places, and Self-Improve's cases that can make room.
+  const evals = readEvals(dir, id)
+  return { suggestion, evalCases: casesFromSuggestion(suggestion, evals.cases, MAX_CASES + rotatableCases(evals).length), model: model.label, current, draft, workflow, version: published?.number }
 }
 
 // A saved version as the editor's fields: its inputs, model, instructions,
@@ -2933,7 +2936,7 @@ async function prepareImproveDraft(agentName: string, id: string): Promise<Prepa
     // The runs it learned from (and, with no cases yet, good ones) as cases.
     for (const runId of [...evalCases.flagged, ...evalCases.good]) {
       const run = await getRun(agentName, runId)
-      if (run) try { addEvalCase(dir, id, { run }) } catch {}
+      if (run) try { addEvalCase(dir, id, { run, auto: true }) } catch {}
     }
     const cases = readEvals(dir, id).cases
     const none = { better: 0, same: 0, worse: 0, mixed: 0, total: cases.length, flaggedBetter: 0, flagged: 0 }

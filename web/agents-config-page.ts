@@ -3263,7 +3263,7 @@ ${renderMarkdownScript}
     var known = caseDetails[w.id] || {};
     var picked = evals.cases.map(function (c, i) {
       var values = Object.keys(c.params || {}).map(function (k) { var v = String(c.params[k]); return escapeHtml(k) + ': ' + escapeHtml(v.length > 60 ? v.slice(0, 60) + ELL : v); }).join(DOT);
-      return '<li class="ev-pick" data-case="' + escapeHtml(c.id) + '"><details class="ev-pick-d" data-keep="pick-' + escapeHtml(c.id) + '"><summary><span class="ev-pick-head"><strong>Case ' + (i + 1) + '</strong><span class="hint">' + (values || 'no inputs') + '</span></span>' +
+      return '<li class="ev-pick" data-case="' + escapeHtml(c.id) + '"><details class="ev-pick-d" data-keep="pick-' + escapeHtml(c.id) + '"><summary><span class="ev-pick-head"><strong>Case ' + (i + 1) + '</strong>' + (c.auto ? '<span class="ev-chip" title="Self-Improve added it from the runs behind a suggestion. Once it keeps passing, it can make room for newer ones when the workflow has 30 cases; cases you save never do.">Added by Self-Improve</span>' : '') + '<span class="hint">' + (values || 'no inputs') + '</span></span>' +
         '<span class="ev-pick-from">' + casePickFrom(c, known[c.id], known.loaded) + '</span></summary>' +
         '<div class="ev-pick-body">' + casePickBody(w, c, known[c.id], known.loaded) + '</div></details>' +
         '<button type="button" class="wf-link wf-case-remove">Remove</button></li>';
@@ -4611,7 +4611,7 @@ ${renderMarkdownScript}
         var casesAdded = 0, evalsNow = null;
         caseRuns.forEach(function (runId) {
           steps.push(function (prev) {
-            return fetchJsonRetryOnce(base + '/evals/cases', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ runId: runId }) })
+            return fetchJsonRetryOnce(base + '/evals/cases', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ runId: runId, auto: true }) })
               .then(function (r) { if (r.ok) { casesAdded++; evalsNow = r.body; } return prev; });
           });
         });
