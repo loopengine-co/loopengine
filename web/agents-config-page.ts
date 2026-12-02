@@ -555,6 +555,10 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-fb-item-head .hint { margin-left: auto; }
   .wf-fb-note { margin: 0; overflow-wrap: anywhere; }
   .wf-fb-nudge { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-radius: 12px; background: var(--good-soft); color: var(--ink); font-size: 13.5px; margin-bottom: 14px; }
+  .wf-fb-cases { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; }
+  .wf-fb-cases input { margin-top: 3px; }
+  .wf-fb-cases > span { display: grid; gap: 2px; }
+  .wf-fb-cases .hint { font-size: 12.5px; }
   .wf-fb-act { display: grid; gap: 4px; padding: 8px 10px; border-radius: 10px; background: var(--bg); font-size: 13px; }
   .wf-fb-act .wf-fb-pair { margin-top: 0; }
   .wf-fb-item details summary { cursor: pointer; font-size: 12.5px; color: var(--ink-muted); }
@@ -4507,7 +4511,8 @@ ${renderMarkdownScript}
         (sg.summary ? '<p style="margin:0;color:var(--ink)">' + escapeHtml(sg.summary) + '</p>' : '') +
         (sg.changes.length ? '<h4>// Suggested changes</h4><ul class="wf-fb-changes">' + sg.changes.map(function (c) { return '<li><strong>' + escapeHtml(c.what) + '</strong>' + (c.why ? '<span>' + escapeHtml(c.why) + '</span>' : '') + '</li>'; }).join('') + '</ul>' : '') +
         (changed ? '<h4>// The prompt, changed' + (sg.from.drafted ? ' (from its draft)' : '') + '</h4>' + versionDiffHtml(sg.from.instructions, sg.instructions) +
-          '<label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" class="wf-fb-take-prompt" checked> Add these prompt changes</label>' : '') +
+          '<label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" class="wf-fb-take-prompt" checked> Add these prompt changes</label>' +
+          evalCasesOfferHtml(sg.evalCases) : '') +
         (sg.open.length ? '<h4>// Only you can answer</h4><ul class="wf-fb-open">' + sg.open.map(function (q) { return '<li>' + escapeHtml(q) + '</li>'; }).join('') + '</ul>' : '') +
         '<div class="wf-fb-improve-bar"><button type="button" class="wf-fb-add">Add to draft</button><button type="button" class="le-btn-dark wf-fb-add wf-fb-add-publish" data-publish-offer hidden>Add and review</button><span class="hint wf-fb-add-status">Then Evaluate to check it does better.</span></div>' +
         '<p class="hint" style="margin:0">Suggested by ' + escapeHtml(sg.model) + ' from ' + sg.basedOn + ' piece' + (sg.basedOn === 1 ? '' : 's') + ' of feedback.</p>';
@@ -4518,7 +4523,9 @@ ${renderMarkdownScript}
         var andPublish = btn.classList.contains('wf-fb-add-publish');
         var status = panel.querySelector('.wf-fb-add-status');
         var takePrompt = changed && panel.querySelector('.wf-fb-take-prompt') && panel.querySelector('.wf-fb-take-prompt').checked;
-        if (!takePrompt) { status.textContent = 'Tick the prompt changes to add them.'; return; }
+        var caseBox = panel.querySelector('.wf-fb-take-cases');
+        var caseRuns = caseBox && caseBox.checked ? sg.evalCases.flagged.concat(sg.evalCases.good) : [];
+        if (!takePrompt && !caseRuns.length) { status.textContent = 'Tick the prompt changes to add them.'; return; }
         for (var d = 0; d < addButtons.length; d++) addButtons[d].disabled = true;
         status.textContent = (andPublish ? 'Publishing' : 'Adding') + String.fromCharCode(8230);
         var id = card.dataset.workflow;
@@ -4532,24 +4539,57 @@ ${renderMarkdownScript}
             output: w.output || '', outputSchema: w.outputSchema ? JSON.stringify(w.outputSchema, null, 2) : '', model: w.model || null,
           }) });
         });
+        // The flagged runs (and, with no cases yet, good ones) as eval cases:
+        // Evaluate checks the fix on them, and every later version too. One
+        // that can't be added (already a case, or the case limit) is skipped.
+        var casesAdded = 0, evalsNow = null;
+        caseRuns.forEach(function (runId) {
+          steps.push(function (prev) {
+            return fetchJsonRetryOnce(base + '/evals/cases', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ runId: runId }) })
+              .then(function (r) { if (r.ok) { casesAdded++; evalsNow = r.body; } return prev; });
+          });
+        });
         steps.reduce(function (p, step) {
-          return p.then(function (prev) { if (prev && !prev.ok) return prev; return step(); });
+          return p.then(function (prev) { if (prev && !prev.ok) return prev; return step(prev); });
         }, Promise.resolve(null)).then(function (last) {
           return last && last.ok && andPublish ? publishSavedDraft(base, ('Self-Improve: ' + (sg.summary || 'changes from feedback')).slice(0, 480)) : last;
         }).then(function (last) {
           if (last && !last.ok) { for (var e = 0; e < addButtons.length; e++) addButtons[e].disabled = false; status.textContent = last.body.error || 'Could not add them'; return; }
           for (var h = 0; h < addButtons.length; h++) addButtons[h].hidden = addButtons[h] !== btn;
+          // The Evaluation tab shows the new cases at once.
+          if (evalsNow && workflowsById[id]) {
+            var ev = { cases: evalsNow.cases, rounds: evalsNow.rounds };
+            ['running', 'requirePass', 'judge'].forEach(function (k) { if (evalsNow[k] !== undefined) ev[k] = evalsNow[k]; });
+            workflowsById[id].evals = ev;
+            var evPanel = card.querySelector('.wf-panel[data-panel="evaluation"]');
+            if (evPanel) { evPanel.innerHTML = workflowEvaluationHtml(workflowsById[id]); loadCandidates(name, card, base); loadCaseDetails(card, base); loadJudge(card, base); loadModelTry(card, base); }
+          }
+          var cases = casesAdded + ' run' + (casesAdded === 1 ? '' : 's') + ' as eval cases';
+          if (!takePrompt) { btn.textContent = casesAdded ? 'Added ' + cases : 'No runs added'; status.textContent = casesAdded ? 'See them on the Evaluation tab.' : 'They' + RSQ + 're already eval cases, or the workflow has its 30.'; return; }
+          var withCases = casesAdded ? ', and ' + cases : '';
           if (andPublish) {
-            btn.textContent = 'Added to the draft';
+            btn.textContent = 'Added to the draft' + withCases;
             status.textContent = 'Review and publish is open: evaluate the draft there before it goes live.';
             return;
           }
-          btn.textContent = 'Added to the draft';
+          btn.textContent = 'Added to the draft' + withCases;
           status.innerHTML = 'Review and publish the draft (at the top) to make it live, then run Evaluate to check it does better.';
           refreshDraft(name, card);
         });
       });
     });
+  }
+
+  // With a suggestion: its flagged runs (and, for a workflow with no eval
+  // cases yet, good ones) to save as eval cases, ticked unless unticked.
+  function evalCasesOfferHtml(offer) {
+    if (!offer || !(offer.flagged.length + offer.good.length)) return '';
+    var runs = function (n, kind) { return n + ' ' + kind + ' run' + (n === 1 ? '' : 's'); };
+    var what = [offer.flagged.length ? runs(offer.flagged.length, 'flagged') : '', offer.good.length ? runs(offer.good.length, 'good') : ''].filter(Boolean).join(' and ');
+    var why = offer.good.length
+      ? 'Evaluate then checks the fix on the flagged ones, and that what worked still works; every later version is tested on them too.'
+      : 'Evaluate then checks the fix on them, and every later version is tested on them too.';
+    return '<label class="wf-fb-cases"><input type="checkbox" class="wf-fb-take-cases" checked><span>Add ' + what + ' as eval cases<span class="hint">' + why + '</span></span></label>';
   }
 
   function workflowVersionsHtml() {

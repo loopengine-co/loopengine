@@ -365,6 +365,31 @@ export interface ImproveSuggestion {
   open: string[]
   /** How many pieces of feedback it read. */
   basedOn: number
+  /** The runs it learned from (newest first), and those it kept as
+   * results to keep. */
+  learnedFrom: string[]
+  keptFrom: string[]
+}
+
+/** Runs from a suggestion to save as eval cases, so Evaluate checks the
+ * fix on them and every later version is tested on them: up to
+ * NEW_FLAGGED_CASES runs it learned from, not cases already; and, for a
+ * workflow with no cases yet, up to BASELINE_GOOD_CASES runs marked good,
+ * so the new prompt is also checked against what already worked. Never
+ * past `maxCases`. */
+export const NEW_FLAGGED_CASES = 3
+export const BASELINE_GOOD_CASES = 2
+export function casesFromSuggestion(suggestion: Pick<ImproveSuggestion, 'learnedFrom' | 'keptFrom'>, cases: { fromRun?: string }[], maxCases: number): { flagged: string[]; good: string[] } {
+  const saved = new Set(cases.flatMap((c) => (c.fromRun ? [c.fromRun] : [])))
+  let room = Math.max(0, maxCases - cases.length)
+  const pick = (ids: string[], n: number) => {
+    const out = ids.filter((id) => !saved.has(id)).slice(0, Math.min(n, room))
+    room -= out.length
+    return out
+  }
+  const flagged = pick(suggestion.learnedFrom, NEW_FLAGGED_CASES)
+  const good = cases.length ? [] : pick(suggestion.keptFrom, BASELINE_GOOD_CASES)
+  return { flagged, good }
 }
 
 /** Changes to a workflow's prompt, suggested from
@@ -421,5 +446,7 @@ export async function suggestImprovements(model: ModelCall, input: {
     instructions,
     open: (Array.isArray(parsed.open) ? parsed.open : []).map((o) => str(o, 300)).filter(Boolean).slice(0, 5),
     basedOn: learn.length + keep.length,
+    learnedFrom: learn.map((i) => i.runId),
+    keptFrom: keep.map((i) => i.runId),
   }
 }

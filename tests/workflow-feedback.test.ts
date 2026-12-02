@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createFeedbackToken, verifyFeedbackToken } from '#core/approval-links.js'
-import { feedbackSummary, isActionable, ofVersion, suggestImprovements } from '#web/workflow-feedback.js'
+import { casesFromSuggestion, feedbackSummary, isActionable, ofVersion, suggestImprovements } from '#web/workflow-feedback.js'
 import { feedbackSourceOf, runFeedbackFrom } from '#web/workflow-evidence.js'
 import type { WorkflowRun } from '#core/workflow-runs.js'
 
@@ -268,6 +268,24 @@ describe('a workflow’s feedback', () => {
     const again = feedbackSummary([ask('q2', 2, '2026-11-20T00:00:00Z'), ask('q3', 2, '2026-11-21T00:00:00Z')], 30, version)
     expect(again).toMatchObject({ actionable: 2, repeated: 1 })
     expect(again.items[0]!.answers).toEqual([expect.objectContaining({ question: 'Which channel?', asked: 2 })])
+  })
+
+  it('proposes flagged runs as eval cases, and good ones too when there are none yet', async () => {
+    const sg = { learnedFrom: ['b1', 'b2', 'b3', 'b4'], keptFrom: ['g1', 'g2', 'g3'] }
+    // No cases yet: three flagged to check the fix, two good to check what worked still works.
+    expect(casesFromSuggestion(sg, [], 30)).toEqual({ flagged: ['b1', 'b2', 'b3'], good: ['g1', 'g2'] })
+    // Cases already: only flagged runs, not ones already saved.
+    expect(casesFromSuggestion(sg, [{ fromRun: 'b1' }, {}], 30)).toEqual({ flagged: ['b2', 'b3', 'b4'], good: [] })
+    // Never past the limit.
+    expect(casesFromSuggestion(sg, Array.from({ length: 29 }, () => ({})), 30)).toEqual({ flagged: ['b1'], good: [] })
+    expect(casesFromSuggestion(sg, [], 4)).toEqual({ flagged: ['b1', 'b2', 'b3'], good: ['g1'] })
+    // The suggestion says which runs it learned from and kept.
+    const items = feedbackSummary([
+      run('b', { feedback: { verdict: 'bad', note: 'Wrong currency', at: '2026-11-19T01:00:00Z' } }),
+      run('g', { feedback: { verdict: 'good', at: '2026-11-18T01:00:00Z' } }),
+    ], 30).items
+    const model = async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: '{"summary":"s","changes":[],"instructions":"x","open":[]}' }] })
+    expect(await suggestImprovements(model as never, { title: 'R', instructions: 'x', tools: [], items })).toMatchObject({ learnedFrom: ['b'], keptFrom: ['g'] })
   })
 })
 

@@ -201,7 +201,7 @@ export interface WorkflowEvals {
   judge?: { provider: string; model: string }
 }
 
-const MAX_CASES = 30
+export const MAX_CASES = 30
 const MAX_ROUNDS = 10
 
 function evalsFile(agentDir: string, workflowId: string): string {

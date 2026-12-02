@@ -96,7 +96,7 @@ import { workflowHealth, type WorkflowHealth } from '#web/workflow-health.js'
 import { buildWorkflowAudit, type WorkflowAudit } from '#web/workflow-audit.js'
 import { workflowAuditReportHtml } from '#web/workflow-audit-report.js'
 import { compressResponses, serveConsoleAsset } from '#web/response-compression.js'
-import { EvidenceError, adoptDraftEvaluation, publishedResults, evalCaseDetail, improveFromEvaluation, pickJudge, setJudgeModel, type EvalCaseDetail, type JudgedWorkflow, type SeenCall, type StandIn, draftEvalStatus, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, readEvals, removeEvalCase, runFeedbackFrom, startEvalRound, stopEvalRound } from '#web/workflow-evidence.js'
+import { EvidenceError, MAX_CASES, adoptDraftEvaluation, publishedResults, evalCaseDetail, improveFromEvaluation, pickJudge, setJudgeModel, type EvalCaseDetail, type JudgedWorkflow, type SeenCall, type StandIn, draftEvalStatus, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, readEvals, removeEvalCase, runFeedbackFrom, startEvalRound, stopEvalRound } from '#web/workflow-evidence.js'
 import { substituteParameters } from '#core/skillgarden/index.js'
 import { WorkflowRunner, getRun, getRunStore, listRuns, runsSince, searchRuns, workflowVersionOf, type WorkflowRun } from '#core/workflow-runs.js'
 import { CallbackUrlError, callbackSecret, deliverCallback, runCallbackPayload, type CallbackPending, type RunCallbackEvent } from '#core/run-callbacks.js'
@@ -111,7 +111,7 @@ import { loopengineVersion } from '#core/version.js'
 import { describeUpgrade, runUpgrade, UpgradeError } from '#web/upgrade-admin.js'
 import { NotifierFileError } from '#core/notifier-file.js'
 import { decidePath, feedbackPath, verifyDecisionToken, verifyFeedbackToken } from '#core/approval-links.js'
-import { feedbackSummary, isActionable, ofVersion, suggestImprovements } from '#web/workflow-feedback.js'
+import { casesFromSuggestion, feedbackSummary, isActionable, ofVersion, suggestImprovements } from '#web/workflow-feedback.js'
 import { modelOptions, otherDraftChanges, withTriedModel, type SeenModels } from '#web/workflow-model-trial.js'
 import { closeNudge, isOpen, nudgeKey, nudgePayload, nudgeText, shouldNudge, type NudgeBook, type NudgeRecord } from '#web/workflow-nudge.js'
 import { feedbackPageHtml } from '#web/feedback-page.js'
@@ -2123,7 +2123,9 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
         })
         // Someone is looking at it: the nudge to improve it is done.
         await closeImproveNudge(agentName, id)
-        return json(200, { ...suggestion, model: model.label, from: { instructions: current.instructions, drafted: Boolean(draft?.fields?.instructions !== undefined) } })
+        // The runs to save as eval cases with it, for the person to keep or untick.
+        const evalCases = casesFromSuggestion(suggestion, readEvals(dir, id).cases, MAX_CASES)
+        return json(200, { ...suggestion, evalCases, model: model.label, from: { instructions: current.instructions, drafted: Boolean(draft?.fields?.instructions !== undefined) } })
       } catch (err) {
         if (err instanceof EvidenceError) return json(400, { error: err.message })
         throw err
