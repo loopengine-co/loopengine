@@ -410,6 +410,9 @@ export async function suggestImprovements(model: ModelCall, input: {
   keep?: FeedbackItem[]
   /** A person's answers to the questions a suggestion asked ("open"). */
   answers?: { question: string; answer: string }[]
+  /** The published prompt, when `instructions` is a draft that changes
+   * it: the feedback is on the published one's runs. */
+  published?: string
 }): Promise<ImproveSuggestion> {
   const learn = input.items.filter(isActionable).slice(0, 14)
   const keep = (input.keep ?? input.items).filter((i) => !isActionable(i) && i.verdict === 'good').slice(0, 4)
@@ -426,7 +429,10 @@ export async function suggestImprovements(model: ModelCall, input: {
   const content = `The workflow: ${input.title}\n\n<prompt>\n${input.instructions.slice(0, 20000)}\n</prompt>\n\n` +
     `<result_format>${input.output ?? 'none'}</result_format>\n\n` +
     `Its tools: ${input.tools.length ? input.tools.join(', ') : 'none'}\n\n` +
-    `Feedback to learn from, all on runs of this prompt (newest first):\n${learn.map((i, n) => block(i, n + 1)).join('\n')}\n\n` +
+    (input.published !== undefined
+      ? `<published_prompt>\n${input.published.slice(0, 20000)}\n</published_prompt>\n\nThe prompt above (<prompt>) is a draft, not yet published, that changes the published one. The feedback below is on runs of the published prompt: improve the draft, and don't redo what it already changes.\n\nFeedback to learn from, all on runs of the published prompt (newest first):\n`
+      : 'Feedback to learn from, all on runs of this prompt (newest first):\n') +
+    `${learn.map((i, n) => block(i, n + 1)).join('\n')}\n\n` +
     (keep.length ? `Results people marked good (keep what made them good):\n${keep.map((i, n) => block(i, n + 1)).join('\n')}\n\n` : '') +
     (input.answers?.length ? `<clarifications>\n${input.answers.map((a) => `<answer question="${a.question.replace(/"/g, "'")}">${a.answer}</answer>`).join('\n')}\n</clarifications>` : '')
   const response = await model([{ role: 'user', content }], IMPROVE_PROMPT, [])

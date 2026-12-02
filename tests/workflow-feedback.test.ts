@@ -302,5 +302,23 @@ describe('a workflow’s feedback', () => {
     expect(system).toContain("<clarifications> holds a person's answers")
     expect(sg.open).toEqual([])
   })
+
+  it('tells the model when the prompt it improves is a draft, and which prompt the feedback is about', async () => {
+    let content = ''
+    const model = async (messages: { content: unknown }[]) => {
+      content = String(messages[0].content)
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: '{"summary":"s","changes":[],"instructions":"x","open":[]}' }] }
+    }
+    const items = feedbackSummary([run('b', { feedback: { verdict: 'bad', note: 'Too long', at: '2026-11-22T00:00:00Z' } })], 30).items
+    await suggestImprovements(model as never, { title: 'R', instructions: 'Reply in 3 sentences.', tools: [], items, published: 'Reply.' })
+    expect(content).toContain('<prompt>\nReply in 3 sentences.\n</prompt>')
+    expect(content).toContain('<published_prompt>\nReply.\n</published_prompt>')
+    expect(content).toContain('all on runs of the published prompt')
+    expect(content).not.toContain('all on runs of this prompt')
+    // Without a draft, the feedback is on this prompt.
+    await suggestImprovements(model as never, { title: 'R', instructions: 'Reply.', tools: [], items })
+    expect(content).toContain('all on runs of this prompt')
+    expect(content).not.toContain('<published_prompt>')
+  })
 })
 

@@ -2801,11 +2801,14 @@ async function checkImproveNudge(agent: string, workflowId: string): Promise<voi
 // out: it may be about what that version already fixes. Results marked
 // good from the last 90 days still say what to keep. Throws EvidenceError
 // when there's nothing to learn from.
-async function suggestFromFeedback(agentName: string, id: string, answers: { question: string; answer: string }[] = []) {
+// `fromPublished`: start from the published workflow, whatever draft is
+// open (Self-Improve's background job); else from the draft, when there is
+// one, told apart from the published prompt the feedback is about.
+async function suggestFromFeedback(agentName: string, id: string, answers: { question: string; answer: string }[] = [], fromPublished = false) {
   const dir = agentDir(agentName)
   const workflow = readWorkflow(dir, id)
   if (!workflow) throw new EvidenceError(`No workflow ${id}.`)
-  const draft = readDraft(projectDir(), agentName, id)
+  const draft = fromPublished ? undefined : readDraft(projectDir(), agentName, id)
   const current = withDraft(workflow, draft?.fields)
   const published = currentVersion(agentName, id)
   const version = published ? { at: published.at, number: published.number } : undefined
@@ -2827,6 +2830,8 @@ async function suggestFromFeedback(agentName: string, id: string, answers: { que
     items: learn,
     keep: summary.items,
     ...(answers.length ? { answers } : {}),
+    // The feedback is on the published prompt's runs; a draft that changes it is the one to improve.
+    ...(current.instructions !== workflow.instructions ? { published: workflow.instructions } : {}),
   })
   // Room for its runs: free places, and Self-Improve's cases that can make room.
   const evals = readEvals(dir, id)
@@ -2927,12 +2932,14 @@ async function prepareImproveDraft(agentName: string, id: string): Promise<Prepa
   if (before && before.savedBy !== SELF_IMPROVE) return undefined
   const none = { changes: [], open: [], better: 0, same: 0, worse: 0, mixed: 0, total: 0, flaggedBetter: 0, flagged: 0 }
   try {
-    const { suggestion, evalCases, workflow, version } = await suggestFromFeedback(agentName, id)
+    // From the published workflow: an earlier Self-Improve draft (one that
+    // didn't pass, say) isn't built on, but replaced.
+    const { suggestion, evalCases, workflow, version } = await suggestFromFeedback(agentName, id, [], true)
     const base = { changes: suggestion.changes.map((c) => c.what), open: suggestion.open, ...(version ? { version } : {}) }
-    if (suggestion.instructions.trim() === withDraft(workflow, before?.fields).instructions.trim()) return { state: 'no_change', ...base, better: 0, same: 0, worse: 0, mixed: 0, total: 0, flaggedBetter: 0, flagged: 0 }
+    if (suggestion.instructions.trim() === workflow.instructions.trim()) return { state: 'no_change', ...base, better: 0, same: 0, worse: 0, mixed: 0, total: 0, flaggedBetter: 0, flagged: 0 }
     // Into the draft, as the editor would save it.
-    const { title: _t, description: _d, ...edited } = workflowEdit(dir, id, draftEditInput(workflow, before, { instructions: suggestion.instructions }))
-    changeDraft(projectDir(), agentName, id, { by: SELF_IMPROVE, basedOn: await noteWorkflowVersion(agentName, id) }, (d) => ({ ...d, fields: { ...before?.fields, ...edited } }))
+    const { title: _t, description: _d, ...edited } = workflowEdit(dir, id, draftEditInput(workflow, undefined, { instructions: suggestion.instructions }))
+    changeDraft(projectDir(), agentName, id, { by: SELF_IMPROVE, basedOn: await noteWorkflowVersion(agentName, id) }, (d) => ({ ...d, fields: edited }))
     // The runs it learned from (and, with no cases yet, good ones) as cases.
     for (const runId of [...evalCases.flagged, ...evalCases.good]) {
       const run = await getRun(agentName, runId)
