@@ -564,6 +564,15 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-imp.is-bad { background: var(--bad-soft); border-color: transparent; }
   .wf-imp-actions { display: inline-flex; gap: 6px; }
   .wf-imp-status:empty { display: none; }
+  .wf-fb-nudge-box { display: grid; gap: 10px; margin-bottom: 14px; }
+  .wf-fb-nudge-box .wf-fb-nudge { margin-bottom: 0; }
+  .wf-fb-nudge-box h4 { margin: 0; font-size: 12px; color: var(--ink-faint); font-family: var(--font-mono); font-weight: 500; }
+  .wf-fb-notnow { white-space: nowrap; }
+  .wf-fb-auto { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; margin-top: 4px; }
+  .wf-fb-auto input { margin-top: 3px; }
+  .wf-fb-auto > span { display: grid; gap: 2px; }
+  .wf-fb-auto .hint { font-size: 12.5px; }
+  .wf-fb-auto-status:empty { display: none; }
   .wf-fb-nudge { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-radius: 12px; background: var(--good-soft); color: var(--ink); font-size: 13.5px; margin-bottom: 14px; }
   .wf-fb-cases { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; }
   .wf-fb-cases input { margin-top: 3px; }
@@ -4437,6 +4446,13 @@ ${renderMarkdownScript}
         '<pre>' + escapeHtml(i.result || '(none)') + '</pre>' + (i.final ? '<pre>' + escapeHtml(i.final) + '</pre>' : '') + '</div></details></li>';
   }
 
+  // The nudge's label: how the draft prepared for it did.
+  function nudgeLabel(prep) {
+    if (!prep) return 'Ready to improve.';
+    if (prep.open && prep.open.length) return 'Needs your input.';
+    return prep.state === 'passed' ? 'Draft ready to review.' : prep.state === 'failed' ? 'Draft not ready.' : prep.state === 'untested' ? 'Draft ready, not tested.' : 'Ready to improve.';
+  }
+
   // Whether it's worth improving from what people said since its current
   // version, and why not yet (FeedbackReadiness in web/workflow-feedback.ts).
   function readinessText(f) {
@@ -4497,6 +4513,10 @@ ${renderMarkdownScript}
       if (!r.ok) { box.innerHTML = '<p class="error">Could not load its feedback: ' + escapeHtml(r.body.error || 'unknown error') + '</p>'; return; }
       var f = r.body;
       var w = workflowsById[id] || {};
+      var nudges = w.improveNudges || { inbox: true, chat: true, app: true, autoPublish: false };
+      var nudge = f.nudge && f.nudge.kind !== 'regressed' ? f.nudge : null;
+      var prep = nudge && nudge.prepared;
+      var prepared = prep && w.draft && (prep.state === 'passed' || prep.state === 'failed' || prep.state === 'untested');
       var toChat = (w.delivery && w.delivery.result_to_chat) || (w.schedules || []).some(function (x) { return x.notify && x.status !== 'cancelled'; });
       var srcs = Object.keys(f.sources || {}).map(function (k) { return '<span class="wf-fb-src">' + escapeHtml(FB_SOURCES[k] || k) + ' ' + f.sources[k] + '</span>'; }).join('');
       var stat = function (cls, n, label) { return '<div class="wf-fb-stat ' + cls + '"><b>' + n + '</b><span>' + label + '</span></div>'; };
@@ -4505,12 +4525,21 @@ ${renderMarkdownScript}
           '<div class="wf-fb-stats">' + stat('', f.total + '<span class="hint" style="font-size:13px;font-weight:400"> of ' + f.runs + '</span>', 'runs got feedback') + stat('good', f.good, 'Good') + stat('bad', f.bad, 'Needs work') + stat('', f.edited, 'Changed before use') + stat('', f.overruled, 'Actions denied or changed') + '</div>' +
           (srcs ? '<div class="wf-fb-sources">From ' + srcs + '</div>' : '') + '</section>' +
         improvementBannerHtml(f.improvement) +
-        (f.nudge ? '<div class="wf-fb-nudge"><span><b>Ready to improve.</b> ' + escapeHtml(f.nudge.summary) + '</span><button type="button" class="wf-link wf-fb-notnow">Not now</button></div>' : '') +
+        // A regression has the line above, with Restore: not this too.
+        (nudge ? '<div class="wf-fb-nudge-box"><div class="wf-fb-nudge"><span><b>' + nudgeLabel(prep) + '</b> ' + escapeHtml(nudge.summary) + '</span><button type="button" class="wf-link wf-fb-notnow">Not now</button></div>' +
+          // Questions the prepared draft left for a person: answered here, no new suggestion first.
+          (prep && prep.open && prep.open.length ? openQuestionsHtml(prep.open) : '') + '</div>' : '') +
         '<section class="wf-fb-improve"><h3>Improve this workflow</h3>' +
           '<p>Reads the results people marked <b>needs work</b>, changed, or commented on, the actions they denied or changed before they ran, and the questions runs keep asking, and suggests changes to the prompt. Nothing changes until you add them to the draft and publish it.</p>' +
-          '<div class="wf-fb-improve-bar"><button type="button" class="le-btn-dark wf-fb-go"' + (f.actionable ? '' : ' disabled') + '>Suggest improvements</button>' +
+          '<div class="wf-fb-improve-bar">' +
+            // A draft prepared and tested already: reviewing it comes first.
+            (prepared ? '<button type="button" class="le-btn-dark wf-fb-review">Review prepared draft</button><button type="button" class="plain wf-fb-go"' + (f.actionable ? '' : ' disabled') + '>Suggest again</button>'
+              : '<button type="button" class="le-btn-dark wf-fb-go"' + (f.actionable ? '' : ' disabled') + '>Suggest improvements</button>') +
             '<span class="hint">' + (f.actionable ? f.actionable + ' run' + (f.actionable === 1 ? '' : 's') + ' to learn from' + DOT + readinessText(f) : 'Nothing to learn from yet: mark a result as needs work, change it, or add a note; or deny or change one of its actions with a reason.') + '</span></div>' +
-          '<div class="wf-fb-sugg" hidden></div></section>' +
+          '<div class="wf-fb-sugg" hidden></div>' +
+          // Self-Improve publishing on its own: here too, besides the Messaging tab.
+          '<label class="wf-fb-auto"><input type="checkbox" class="wf-fb-auto-on"' + (nudges.autoPublish ? ' checked' : '') + '><span><b>Publish improvements on its own</b><span class="hint">When a prepared draft is better on the flagged runs, worse on none of its eval cases, changes only the instructions and leaves no question for you. If that version gets worse, the one before comes back on its own. Where you' + RSQ + 're told: <a href="#" class="wf-link wf-fb-to-messages">Messaging</a>.</span><span class="hint wf-fb-auto-status" role="status"></span></span></label>' +
+          '</section>' +
         '<section class="wf-section"><h4 class="wf-sub">Feedback</h4>' +
           (f.items.length ? '<ul class="wf-fb-list">' + f.items.map(function (i) { return feedbackItemHtml(i, name); }).join('') + '</ul>' : '<p class="hint" style="margin:0">None yet.</p>') + '</section>' +
         '<section class="wf-section"><h4 class="wf-sub">Where feedback comes from</h4><div class="wf-fb-ways">' +
@@ -4528,17 +4557,37 @@ ${renderMarkdownScript}
       box.addEventListener('click', trace);
       var go = box.querySelector('.wf-fb-go');
       if (go) go.addEventListener('click', function () {
-        var banner = box.querySelector('.wf-fb-nudge');
+        var banner = box.querySelector('.wf-fb-nudge-box');
         if (banner) banner.remove();
         suggestImprovements(name, card, base, box);
       });
       wireImprovementBanner(box, name, card, base);
+      var nudgeBox = box.querySelector('.wf-fb-nudge-box');
+      if (nudgeBox) wireOpenQuestions(nudgeBox, name, card, base, box, []);
+      var review = box.querySelector('.wf-fb-review');
+      if (review) review.addEventListener('click', function () { showWorkflowTab(card, 'evaluation'); });
+      var toMessages = box.querySelector('.wf-fb-to-messages');
+      if (toMessages) toMessages.addEventListener('click', function (ev) { ev.preventDefault(); showWorkflowTab(card, 'messages'); });
+      var auto = box.querySelector('.wf-fb-auto-on');
+      if (auto) auto.addEventListener('change', function () {
+        var st = box.querySelector('.wf-fb-auto-status');
+        st.textContent = 'Saving' + String.fromCharCode(8230);
+        var body = { inbox: nudges.inbox, chat: nudges.chat, app: nudges.app, autoPublish: auto.checked };
+        fetchJsonRetryOnce(base + '/nudges', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) {
+          if (!r.ok) { auto.checked = !auto.checked; st.textContent = r.body.error || 'Could not save'; return; }
+          st.textContent = auto.checked ? 'On: a draft that passes is published on its own.' : 'Off: you review and publish each draft.';
+          if (workflowsById[id]) workflowsById[id].improveNudges = r.body.improveNudges;
+          // The Messaging tab's switch says the same.
+          var other = card.querySelector('input[name="nudgeAuto"]');
+          if (other) other.checked = auto.checked;
+        });
+      });
       var notNow = box.querySelector('.wf-fb-notnow');
       if (notNow) notNow.addEventListener('click', function () {
         notNow.disabled = true;
         fetchJsonRetryOnce(base + '/nudge', { method: 'DELETE' }).then(function (r) {
           if (!r.ok) { notNow.disabled = false; return; }
-          box.querySelector('.wf-fb-nudge').remove();
+          box.querySelector('.wf-fb-nudge-box').remove();
         });
       });
     });
