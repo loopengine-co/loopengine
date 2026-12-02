@@ -111,7 +111,7 @@ import { loopengineVersion } from '#core/version.js'
 import { describeUpgrade, runUpgrade, UpgradeError } from '#web/upgrade-admin.js'
 import { NotifierFileError } from '#core/notifier-file.js'
 import { decidePath, feedbackPath, verifyDecisionToken, verifyFeedbackToken } from '#core/approval-links.js'
-import { feedbackSummary, suggestImprovements } from '#web/workflow-feedback.js'
+import { feedbackSummary, isActionable, ofVersion, suggestImprovements } from '#web/workflow-feedback.js'
 import { modelOptions, otherDraftChanges, withTriedModel, type SeenModels } from '#web/workflow-model-trial.js'
 import { closeNudge, isOpen, nudgeKey, nudgePayload, nudgeText, shouldNudge, type NudgeBook, type NudgeRecord } from '#web/workflow-nudge.js'
 import { feedbackPageHtml } from '#web/feedback-page.js'
@@ -2097,7 +2097,19 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       if (!workflow) return json(404, { error: `No workflow ${id}.` })
       const draft = readDraft(projectDir(), agentName, id)
       const current = withDraft(workflow, draft?.fields)
-      const summary = feedbackSummary(await runsSince(agentName, id, new Date(Date.now() - 90 * 86_400_000).toISOString()), 90)
+      // Learn only from the published version's runs: feedback on an older
+      // version's may be about what it already fixes. Results marked good
+      // from the last 90 days still say what to keep.
+      const published = currentVersion(agentName, id)
+      const version = published ? { at: published.at, number: published.number } : undefined
+      const runs = await runsSince(agentName, id, new Date(Date.now() - 90 * 86_400_000).toISOString())
+      const summary = feedbackSummary(runs, 90, version)
+      const ofCurrent = new Set(runs.filter((r) => ofVersion(r, version)).map((r) => r.run_id))
+      const learn = summary.items.filter((i) => ofCurrent.has(i.runId))
+      if (!learn.some(isActionable) && summary.items.some(isActionable)) {
+        const whose = published ? `v${published.number}'s` : "this version's"
+        return json(400, { error: `There's no feedback on ${whose} runs to learn from yet. Feedback on older versions isn't used, as this version may already fix it.` })
+      }
       const config = getEntry(agentName)!.config
       const model = await evalJudge(config)
       try {
@@ -2106,7 +2118,8 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
           instructions: current.instructions,
           ...(current.output ? { output: current.output } : {}),
           tools: (config.tools ?? []).map((t) => t.name),
-          items: summary.items,
+          items: learn,
+          keep: summary.items,
         })
         // Someone is looking at it: the nudge to improve it is done.
         await closeImproveNudge(agentName, id)

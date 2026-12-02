@@ -133,8 +133,8 @@ export interface FeedbackSummary {
   sources: Partial<Record<FeedbackSource | 'unknown', number>>
   /** Newest first. */
   items: FeedbackItem[]
-  /** Runs with something to learn from (isActionable): what Self-Improve
-   * reads. */
+  /** The current version's runs with something to learn from
+   * (isActionable): what Self-Improve reads. */
   actionable: number
   readiness: FeedbackReadiness
 }
@@ -148,6 +148,20 @@ const inLine = (value: unknown, max: number) => excerpt(typeof value === 'string
 
 /** A question as runs ask it, to tell when they ask the same one. */
 const questionKey = (q: string) => q.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
+/** A workflow version: its number and when it was published. */
+export interface WorkflowVersionRef {
+  at?: string
+  number?: number
+}
+
+/** Whether a run is the version's: by the version it recorded, else by
+ * when it started. Feedback given later on an older version's run isn't
+ * about this one, which may already fix it. */
+export function ofVersion(run: Pick<WorkflowRun, 'started_at' | 'versions'>, version: WorkflowVersionRef | undefined): boolean {
+  const v = run.versions?.workflow ?? run.versions?.brief
+  return version?.number !== undefined && v !== undefined ? v === version.number : !version?.at || run.started_at > version.at
+}
 
 /** Whether a run's feedback says something to learn from: a result marked
  * needs work, changed or with a note, an approval denied or changed, or a
@@ -170,18 +184,11 @@ function resultSignal(f: { verdict?: string; edit?: string; note?: string; remem
  * questions answered while it ran), and whether it's worth improving from
  * what people said about the current version's runs. `version`: that
  * version's number and when it was published (a string: just when). */
-export function feedbackSummary(runs: WorkflowRun[], days: number, version?: string | { at?: string; number?: number }, now = Date.now()): FeedbackSummary {
-  const since = typeof version === 'string' ? version : version?.at
-  const number = typeof version === 'string' ? undefined : version?.number
+export function feedbackSummary(runs: WorkflowRun[], days: number, version?: string | WorkflowVersionRef, now = Date.now()): FeedbackSummary {
+  const ref: WorkflowVersionRef | undefined = typeof version === 'string' ? { at: version } : version
+  const since = ref?.at
   const ended = runs.filter((r) => r.status === 'done' || r.status === 'error')
-  // The current version's runs: by the version a run recorded, else by
-  // when it started. Feedback given later on an older version's run
-  // isn't about this one.
-  const ofVersion = (r: WorkflowRun) => {
-    const v = r.versions?.workflow ?? r.versions?.brief
-    return number !== undefined && v !== undefined ? v === number : !since || r.started_at > since
-  }
-  const current = new Set(ended.filter(ofVersion).map((r) => r.run_id))
+  const current = new Set(ended.filter((r) => ofVersion(r, ref)).map((r) => r.run_id))
   // Questions more than one of the current version's runs asked.
   const askedNow = new Map<string, Set<string>>()
   for (const r of ended) {
@@ -245,7 +252,9 @@ export function feedbackSummary(runs: WorkflowRun[], days: number, version?: str
     edited: given.filter((r) => r.feedback!.edit === 'light' || r.feedback!.edit === 'heavy').length,
     overruled: items.filter((i) => i.decisions).length,
     repeated: [...askedBy.values()].filter((s) => s.size >= 2).length,
-    sources, items: items.slice(0, 100), actionable: items.filter(isActionable).length,
+    sources, items: items.slice(0, 100),
+    // What Self-Improve reads: the current version's runs.
+    actionable: items.filter((i) => current.has(i.runId) && isActionable(i)).length,
     readiness: readinessOf(items.filter((i) => current.has(i.runId)), askedNow, since, runsSince, now),
   }
 }
@@ -364,10 +373,14 @@ export async function suggestImprovements(model: ModelCall, input: {
   instructions: string
   output?: string
   tools: string[]
+  /** Feedback to learn from: on the current version's runs. */
   items: FeedbackItem[]
+  /** Results marked good, for what to keep (from any version); else the
+   * good ones among `items`. */
+  keep?: FeedbackItem[]
 }): Promise<ImproveSuggestion> {
   const learn = input.items.filter(isActionable).slice(0, 14)
-  const keep = input.items.filter((i) => !isActionable(i) && i.verdict === 'good').slice(0, 4)
+  const keep = (input.keep ?? input.items).filter((i) => !isActionable(i) && i.verdict === 'good').slice(0, 4)
   if (!learn.length) throw new EvidenceError('There is no feedback to learn from yet: mark a result bad, change it, or add a note, from the Inbox, a messaging app or the API; or deny or change one of its actions with a reason.')
   const block = (i: FeedbackItem, n: number) =>
     `<run n="${n}">\n<inputs>${i.inputs || 'none'}</inputs>\n<result>${i.result}</result>\n` +
@@ -381,7 +394,7 @@ export async function suggestImprovements(model: ModelCall, input: {
   const content = `The workflow: ${input.title}\n\n<prompt>\n${input.instructions.slice(0, 20000)}\n</prompt>\n\n` +
     `<result_format>${input.output ?? 'none'}</result_format>\n\n` +
     `Its tools: ${input.tools.length ? input.tools.join(', ') : 'none'}\n\n` +
-    `Feedback to learn from (newest first):\n${learn.map((i, n) => block(i, n + 1)).join('\n')}\n\n` +
+    `Feedback to learn from, all on runs of this prompt (newest first):\n${learn.map((i, n) => block(i, n + 1)).join('\n')}\n\n` +
     (keep.length ? `Results people marked good (keep what made them good):\n${keep.map((i, n) => block(i, n + 1)).join('\n')}` : '')
   const response = await model([{ role: 'user', content }], IMPROVE_PROMPT, [])
   const text = response.content.filter((b) => b.type === 'text').map((b) => b.text ?? '').join('')

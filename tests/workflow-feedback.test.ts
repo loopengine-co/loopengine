@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createFeedbackToken, verifyFeedbackToken } from '#core/approval-links.js'
-import { feedbackSummary, isActionable, suggestImprovements } from '#web/workflow-feedback.js'
+import { feedbackSummary, isActionable, ofVersion, suggestImprovements } from '#web/workflow-feedback.js'
 import { feedbackSourceOf, runFeedbackFrom } from '#web/workflow-evidence.js'
 import type { WorkflowRun } from '#core/workflow-runs.js'
 
@@ -206,6 +206,37 @@ describe('a workflow’s feedback', () => {
     // Asked to remember: none of that applies.
     const remembered = run('1', { started_at: '2026-12-01T12:00:00Z', feedback: { verdict: 'bad', note: 'Keep the order number', remember: true, at: '2026-12-01T13:00:00Z' } })
     expect(feedbackSummary([remembered, ...Array.from({ length: 98 }, (_, i) => fine(`f${i}`))], 30, '2026-12-01T00:00:00Z', NOW).readiness.ready).toBe(true)
+  })
+
+  it("learns only from the current version's runs: v1's fixed complaints don't reach v2's suggestions", async () => {
+    // v1: five runs marked "too long". v2 fixed that; two of its runs say "wrong currency".
+    const v1 = Array.from({ length: 5 }, (_, i) => run(`a${i}`, { started_at: '2026-11-10T00:00:00Z', versions: { workflow: 1 }, feedback: { verdict: 'bad', note: 'Too long, keep it under 3 sentences', at: '2026-11-11T00:00:00Z' } }))
+    // A v1 run marked good: still a fair example of what to keep.
+    const kept = run('g1', { started_at: '2026-11-10T00:00:00Z', versions: { workflow: 1 }, result: 'Refunded $84 for order 12.', feedback: { verdict: 'good', at: '2026-11-11T00:00:00Z' } })
+    // Feedback given on a v1 run after v2 was published: still about v1.
+    const late = run('a9', { started_at: '2026-11-14T00:00:00Z', versions: { workflow: 1 }, feedback: { verdict: 'bad', note: 'Too long', at: '2026-11-20T00:00:00Z' } })
+    const v2 = ['b1', 'b2'].map((id) => run(id, { started_at: '2026-11-18T00:00:00Z', versions: { workflow: 2 }, feedback: { verdict: 'bad', note: 'Wrong currency: use EUR', at: '2026-11-19T00:00:00Z' } }))
+    const runs = [...v1, kept, late, ...v2]
+    const version = { at: '2026-11-15T00:00:00Z', number: 2 }
+    expect(ofVersion(late, version)).toBe(false)
+    expect(ofVersion(v2[0]!, version)).toBe(true)
+    // A run from before versions were recorded: by when it started.
+    expect(ofVersion(run('x', { started_at: '2026-11-16T00:00:00Z' }), version)).toBe(true)
+    const s = feedbackSummary(runs, 90, version)
+    // The tab still lists everything; only v2's count as what to learn from.
+    expect(s.items).toHaveLength(9)
+    expect(s.actionable).toBe(2)
+    let asked = ''
+    const model = async (messages: { content: unknown }[]) => {
+      asked = String(messages[0].content)
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: '{"summary":"s","changes":[],"instructions":"Reply in 3 sentences.","open":[]}' }] }
+    }
+    const learn = s.items.filter((i) => runs.find((r) => r.run_id === i.runId && ofVersion(r, version)))
+    await suggestImprovements(model as never, { title: 'Refunds', instructions: 'Reply in 3 sentences.', tools: [], items: learn, keep: s.items })
+    expect(asked).toContain('Wrong currency')
+    expect(asked).not.toContain('Too long')
+    expect(asked).toContain('Refunded $84 for order 12.')
+    expect(asked).toContain('all on runs of this prompt')
   })
 })
 
