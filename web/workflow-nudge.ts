@@ -1,16 +1,16 @@
-// Telling people when a workflow has enough feedback to improve: once
-// what people said since its current version is enough to act on
-// (FeedbackReadiness in ./workflow-feedback.ts), a nudge goes to the
-// Inbox, the messaging app and the apps that run it (their callback
-// addresses, and the agent's webhook), each of which the workflow can
-// turn off. It names what people flagged and links to the workflow's
-// Feedback tab, where the suggestions are made: nothing here calls a model
-// or changes the workflow.
+// Telling people a workflow has a tested draft to publish: once what
+// people said about its current version is worth acting on
+// (FeedbackReadiness in ./workflow-feedback.ts), the server suggests
+// changes, puts them in the draft, adds the runs behind them as eval cases
+// and evaluates the draft (PreparedDraft), then a nudge says how it did:
+// to the Inbox, the messaging app and the apps that run it (their
+// callback addresses, and the agent's webhook), each of which the
+// workflow can turn off. A person still publishes it.
 //
-// One nudge per version: another only after it's closed (someone said
-// "not now" or asked for suggestions) and three more signals came in, or
-// someone asked it to remember something, or once a new version is
-// published; and at most one a day per workflow.
+// One attempt per version: another only after it's closed (someone said
+// "not now" or asked for suggestions, or it came to nothing) and three
+// more signals came in, or someone asked it to remember something, or
+// once a new version is published; and at most one a day per workflow.
 import type { FeedbackReadiness, FeedbackSignal } from './workflow-feedback.js'
 
 /** Where a workflow's nudges go; each on unless turned off. */
@@ -18,6 +18,29 @@ export interface NudgeChannels {
   inbox: boolean
   chat: boolean
   app: boolean
+}
+
+/** A draft prepared once a workflow is worth improving: its prompt
+ * changed from the feedback, the runs behind it added as eval cases, and
+ * evaluated against the published version. `passed`: better on some
+ * case, worse on none; `failed`: worse or mixed somewhere, or better on
+ * none; `untested`: no cases to test it on; `no_change`: the feedback
+ * didn't call for a change; `error`: it couldn't be made (no model to
+ * suggest or judge with, or a failure). A person still publishes it. */
+export interface PreparedDraft {
+  state: 'passed' | 'failed' | 'untested' | 'no_change' | 'error'
+  version?: number
+  changes: string[]
+  /** Questions only a person can answer. */
+  open: string[]
+  better: number
+  same: number
+  worse: number
+  mixed: number
+  total: number
+  /** The cases from the runs it learned from, and how many came out better. */
+  flagged: number
+  flaggedBetter: number
 }
 
 /** A workflow's latest nudge. */
@@ -36,6 +59,8 @@ export interface NudgeRecord {
   closedSignals?: number
   /** Where it went. */
   sentTo: ('inbox' | 'chat' | 'app')[]
+  /** The draft prepared first, if one was. */
+  prepared?: PreparedDraft
 }
 
 /** Every workflow's latest nudge, by "agent/workflowId". */
@@ -103,6 +128,28 @@ export function nudgeText(input: { title: string; version?: number; readiness: F
   const quote = said ? ` “${said.length > 160 ? said.slice(0, 159) + '…' : said}”` : ''
   const review = input.reviewUrl ? `\n[Review suggested changes](${input.reviewUrl})` : '\nReview suggested changes on its Feedback tab.'
   return { summary: summary + quote, text: `*${input.title}* has enough feedback to improve${since}: ${flaggedText(input.readiness.signals)}.${quote}${review}` }
+}
+
+/** The nudge for a prepared draft: how it did, and where to review it. */
+export function preparedText(input: { title: string; version?: number; prepared: PreparedDraft; reviewUrl?: string }): { summary: string; text: string } {
+  const p = input.prepared
+  const since = input.version ? ` since v${input.version}` : ''
+  const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+  const link = (label: string) => (input.reviewUrl ? `\n[${label}](${input.reviewUrl})` : '')
+  const open = p.open.length ? ` Only you can answer: ${p.open.join(' ')}` : ''
+  const changed = p.changes.length ? ` It ${p.changes.length === 1 ? 'changes one thing' : `makes ${p.changes.length} changes`}: ${p.changes.slice(0, 2).join('; ')}${p.changes.length > 2 ? '…' : ''}.` : ''
+  if (p.state === 'passed') {
+    const flagged = p.flagged ? `better on ${p.flaggedBetter} of ${plural(p.flagged, 'flagged run')}, ` : `better on ${plural(p.better, 'case')}, `
+    const summary = `Draft ready from feedback${since}: ${flagged}worse on none of ${plural(p.total, 'eval case')}.${changed}`
+    return { summary: summary + open, text: `*${input.title}*: ${summary.charAt(0).toLowerCase() + summary.slice(1)}${open}${link('Review and publish')}` }
+  }
+  if (p.state === 'failed') {
+    const how = p.worse + p.mixed ? `worse on ${p.worse + p.mixed} of ${plural(p.total, 'eval case')}` : `no better on any of ${plural(p.total, 'eval case')}`
+    const summary = `A draft from feedback${since} isn't ready: ${how}.${changed}`
+    return { summary: summary + open, text: `*${input.title}*: ${summary.charAt(0).toLowerCase() + summary.slice(1)}${open}${link('Review the feedback')}` }
+  }
+  const summary = `Draft ready from feedback${since}, not tested: it has no eval cases to test it on.${changed}`
+  return { summary: summary + open, text: `*${input.title}*: ${summary.charAt(0).toLowerCase() + summary.slice(1)}${open}${link('Review it')}` }
 }
 
 /** The signed JSON an app gets (event workflow.ready_to_improve). */

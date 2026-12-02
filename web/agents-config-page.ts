@@ -2307,10 +2307,10 @@ ${renderMarkdownScript}
           '<div class="wf-msg-notice"' + (d.chat_notice ? '' : ' hidden') + '><input name="msgNotice" maxlength="1000" placeholder="Run started" value="' + escapeHtml(d.chat_notice || '') + '"><span class="hint">{{name}} puts in an input' + RSQ + 's value, e.g. {{topic}}.</span></div>') : '') +
         (chatName ? row('When a run finishes or fails', 'Its result, or what went wrong, posted to ' + chatTxt + '.', sw('msgResult', Boolean(d.result_to_chat), 'Post each result')) : '') +
       '</div>' +
-      '<h4 class="wfm-h">When there' + RSQ + 's enough feedback to improve it</h4>' +
+      '<h4 class="wfm-h">When it' + RSQ + 's worth improving</h4><p class="hint" style="margin:-4px 0 8px">LoopEngine suggests changes from the feedback, puts them in the draft, adds the runs behind them as eval cases and evaluates the draft, then tells you how it did, so you only review and publish. A draft someone saved is never replaced.</p>' +
       '<div class="wfm-list wf-msg-nudges">' +
-        row('Inbox', 'A row that opens its Feedback tab, until someone asks for suggestions or says not now.', sw('nudgeInbox', nudges.inbox, 'Tell the Inbox')) +
-        row(chatName ? 'In ' + chatTxt : 'In chat', chatName ? 'A message saying what people flagged, with a link to review it.' : 'Once a messaging app is connected.', sw('nudgeChat', nudges.chat, 'Tell the messaging app')) +
+        row('Inbox', 'A row that opens the tested draft, until it' + RSQ + 's published or someone says not now.', sw('nudgeInbox', nudges.inbox, 'Tell the Inbox')) +
+        row(chatName ? 'In ' + chatTxt : 'In chat', chatName ? 'A message saying how the draft did, with a link to review and publish it.' : 'Once a messaging app is connected.', sw('nudgeChat', nudges.chat, 'Tell the messaging app')) +
         row('Your app', 'A signed <code>workflow.ready_to_improve</code> event to each address its runs send updates to, and to the agent' + RSQ + 's webhook.', sw('nudgeApp', nudges.app, 'Tell your app')) +
       '</div>' +
       '<h4 class="wfm-h">Your app <span class="hint">optional</span></h4>' +

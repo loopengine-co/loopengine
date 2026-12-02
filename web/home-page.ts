@@ -200,7 +200,7 @@ ${consoleShellScript}
     var improve = i.waiting && i.waiting.indexOf('improve') !== -1;
     var st = improve ? ['good', 'Ready to improve'] : i.waiting && i.waiting.length ? ['warn', i.waiting.indexOf('approval') !== -1 ? 'Approval needed' : 'Question for you'] : (STATES[i.state] || ['', i.state]);
     // A workflow ready to improve opens its Feedback tab.
-    var href = improve ? '/agents/config?agent=' + encodeURIComponent(i.agent) + '&tab=workflows&workflow=' + encodeURIComponent(i.workflowId) + '&wtab=feedback' : '/inbox?item=' + encodeURIComponent(i.id);
+    var href = improve ? '/agents/config?agent=' + encodeURIComponent(i.agent) + '&tab=workflows&workflow=' + encodeURIComponent(i.workflowId) + '&wtab=' + encodeURIComponent(i.openTab || 'feedback') : '/inbox?item=' + encodeURIComponent(i.id);
     return '<a class="hm-row" href="' + esc(href) + '">' +
       '<span class="hm-row-main"><span class="hm-row-title">' + esc(i.title) + '</span>' +
         '<span class="hm-row-sub">' + esc(i.agentLabel || i.agent) + DOT + esc(i.workflowTitle) + (i.summary ? DOT + esc(i.summary) : '') + '</span></span>' +

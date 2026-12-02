@@ -285,7 +285,7 @@ ${renderMarkdownScript}
   // A workflow ready to improve opens its Feedback tab, where the
   // suggestions are made.
   function feedbackHref(i) {
-    return '/agents/config?agent=' + encodeURIComponent(i.agent) + '&tab=workflows&workflow=' + encodeURIComponent(i.workflowId) + '&wtab=feedback';
+    return '/agents/config?agent=' + encodeURIComponent(i.agent) + '&tab=workflows&workflow=' + encodeURIComponent(i.workflowId) + '&wtab=' + encodeURIComponent(i.openTab || 'feedback');
   }
 
   function itemHtml(i) {

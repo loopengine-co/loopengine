@@ -49,6 +49,8 @@ export interface InboxNudge {
   workflowId: string
   sentAt: string
   summary: string
+  /** The workflow tab it opens: "evaluation" for a tested draft, else its Feedback. */
+  tab?: string
 }
 
 /** A case put away: when, and by whom. */
@@ -92,6 +94,8 @@ export interface InboxItem {
    * failed. */
   summary: string
   archived?: InboxArchived
+  /** For a workflow ready to improve: the tab its row opens. */
+  openTab?: string
 }
 
 /** The Inbox's views: everything not archived; what waits on a person
@@ -205,7 +209,7 @@ export async function listInbox(deps: InboxDeps, filter: { view?: InboxView | 'a
     items.push({
       id: NUDGE + n.agent + '/' + n.workflowId, title: wfTitle, agent: n.agent, agentLabel: label(n.agent), workflowId: n.workflowId, workflowTitle: wfTitle,
       status: 'done', state: 'needs', waiting: ['improve'], startedAt: n.sentAt, waitingSince: n.sentAt, lastActivity: n.sentAt, outcome: 'Ready to improve',
-      summary: short(n.summary, SUMMARY_MAX),
+      summary: short(n.summary, SUMMARY_MAX), ...(n.tab ? { openTab: n.tab } : {}),
     })
   }
   const open = items.filter((i) => i.waiting.length).length

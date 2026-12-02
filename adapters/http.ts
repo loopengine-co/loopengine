@@ -96,7 +96,7 @@ import { workflowHealth, type WorkflowHealth } from '#web/workflow-health.js'
 import { buildWorkflowAudit, type WorkflowAudit } from '#web/workflow-audit.js'
 import { workflowAuditReportHtml } from '#web/workflow-audit-report.js'
 import { compressResponses, serveConsoleAsset } from '#web/response-compression.js'
-import { EvidenceError, MAX_CASES, adoptDraftEvaluation, publishedResults, evalCaseDetail, improveFromEvaluation, pickJudge, setJudgeModel, type EvalCaseDetail, type JudgedWorkflow, type SeenCall, type StandIn, draftEvalStatus, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, readEvals, removeEvalCase, runFeedbackFrom, startEvalRound, stopEvalRound } from '#web/workflow-evidence.js'
+import { EvidenceError, MAX_CASES, type EvalRound, adoptDraftEvaluation, publishedResults, evalCaseDetail, improveFromEvaluation, pickJudge, setJudgeModel, type EvalCaseDetail, type JudgedWorkflow, type SeenCall, type StandIn, draftEvalStatus, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, readEvals, removeEvalCase, runFeedbackFrom, startEvalRound, stopEvalRound } from '#web/workflow-evidence.js'
 import { substituteParameters } from '#core/skillgarden/index.js'
 import { WorkflowRunner, getRun, getRunStore, listRuns, runsSince, searchRuns, workflowVersionOf, type WorkflowRun } from '#core/workflow-runs.js'
 import { CallbackUrlError, callbackSecret, deliverCallback, runCallbackPayload, type CallbackPending, type RunCallbackEvent } from '#core/run-callbacks.js'
@@ -113,7 +113,7 @@ import { NotifierFileError } from '#core/notifier-file.js'
 import { decidePath, feedbackPath, verifyDecisionToken, verifyFeedbackToken } from '#core/approval-links.js'
 import { casesFromSuggestion, feedbackSummary, isActionable, ofVersion, suggestImprovements } from '#web/workflow-feedback.js'
 import { modelOptions, otherDraftChanges, withTriedModel, type SeenModels } from '#web/workflow-model-trial.js'
-import { closeNudge, isOpen, nudgeKey, nudgePayload, nudgeText, shouldNudge, type NudgeBook, type NudgeRecord } from '#web/workflow-nudge.js'
+import { closeNudge, isOpen, nudgeKey, nudgePayload, preparedText, shouldNudge, type NudgeBook, type NudgeRecord, type PreparedDraft } from '#web/workflow-nudge.js'
 import { feedbackPageHtml } from '#web/feedback-page.js'
 import { renderDecideGonePage, renderDecideInvalidPage, renderDecidePage } from '#web/decide-page.js'
 import { agentApprovers, agentMessagingIdentities, agentTelegramWebhookInfo, announceToChat, announceToNotifier, announceToWebhooks, clickAllowed, connectionPublicUrl, conversationsOn, describeAgentNotifier, jobAllowed, jobsOn, listAgentPending, listAgentSlackChannels, listAgentSlackMembers, listAgentTelegramPeople, removeAgentNotifier, saveAgentNotifier, setAgentApprovers, setAgentPrimaryNotifier, setupAgentTelegramWebhook, slackClickAllowed, slackCredentialsFor, telegramCredentialsFor, testAgentNotifier, hasChatApp, hasNotifier, type TwoWayApp } from '#web/notifier-admin.js'
@@ -1851,6 +1851,80 @@ function judgedWorkflow(w: Workflow, config: AgentConfig): JudgedWorkflow {
   return { instructions: w.instructions, parameters: w.parameters, ...(w.output ? { output: w.output } : {}), ...(w.outputSchema ? { outputSchema: w.outputSchema } : {}), model: modelLabelOf(config) }
 }
 
+// Starts an evaluation round in the background: the published version's
+// cases against its instructions, or (`useDraft`) the draft against the
+// published version. Resolves once started, with the round's own promise,
+// which settles when it's done.
+async function startEvaluation(agentName: string, id: string, useDraft: boolean): Promise<{ round: Promise<EvalRound> }> {
+  const dir = agentDir(agentName)
+  const workflow = readWorkflow(dir, id)
+  if (!workflow) throw new EvidenceError(`No workflow ${id}.`)
+  const draft = useDraft ? readDraft(projectDir(), agentName, id) : undefined
+  if (useDraft && !draft) throw new EvidenceError('There is no draft to test.')
+  const testedWorkflow = (): Workflow => (draft ? withDraft(readWorkflow(dir, id) ?? workflow, draft.fields) : readWorkflow(dir, id) ?? workflow)
+  const first = testedWorkflow()
+  const tested = await runModel(agentName, id, draft ? first : undefined)
+  const judge = await evalJudge(tested.config, readEvals(dir, id).judge)
+  // The published version: the one tested, or the one a draft is compared with.
+  const workflowVersion = await noteWorkflowVersion(agentName, id)
+  // One test run of a case, of the draft or of the published version.
+  const caseRunner = (useDraft: boolean) => async (c: { params: Record<string, string>; fromRun?: string }) => {
+    const current = useDraft && draft ? withDraft(readWorkflow(dir, id) ?? workflow, draft.fields) : readWorkflow(dir, id) ?? workflow
+    const message = await composeWorkflowMessage(agentName, current, c.params)
+    const { config, modelCall } = await runModel(agentName, id, useDraft ? current : undefined)
+    // The case's own run's calls, replayed for the calls a test
+    // doesn't make.
+    const source = c.fromRun ? await getRun(agentName, c.fromRun) : undefined
+    const replay = source ? recordedCalls(await sessions.getHistory(`default:${process.env.LOOPENGINE_ENV ?? 'production'}:${agentName}:${source.session_id}`).catch(() => [])) : []
+    const standIns: StandIn[] = []
+    const result = await runAgent(config, modelCall, message, [], {
+      tenant: 'default',
+      sessionId: `eval-${randomUUID().slice(0, 8)}`,
+      runningSkill: id,
+      evalMode: { replay, onStandIn: (call) => standIns.push(call) },
+      approver: { requestApproval: async () => false },
+      questionHandler: { requestQuestion: async () => NO_HUMAN_ANSWER },
+    })
+    // Every call it made, run or not (a test run doesn't run those
+    // that need approval; asking counts as calling).
+    const tools = result.newMessages.flatMap((m) => (m.role === 'assistant' && Array.isArray(m.content) ? m.content.flatMap((b) => (b.type === 'tool_use' && b.name ? [b.name] : [])) : []))
+    // What each call got back (made, or replayed), for the judge to check
+    // claims about its sources against.
+    const calls = new Map<string, { tool: string; input: Record<string, unknown> }>()
+    const seen: SeenCall[] = []
+    for (const m of result.newMessages) {
+      if (!Array.isArray(m.content)) continue
+      for (const b of m.content) {
+        if (b.type === 'tool_use' && b.id && b.name) calls.set(b.id, { tool: b.name, input: (b.input ?? {}) as Record<string, unknown> })
+        else if (b.type === 'tool_result' && b.tool_use_id && calls.has(b.tool_use_id)) seen.push({ ...calls.get(b.tool_use_id)!, output: typeof b.content === 'string' ? b.content : JSON.stringify(b.content ?? '') })
+      }
+    }
+    return { result: result.text, tools, standIns, seen }
+  }
+  // A draft is judged against the published version case by case: its
+  // results from the same version's last round are used again, not run again.
+  const reuse = draft ? publishedResults(readEvals(dir, id), workflowVersion) : {}
+  const published = readWorkflow(dir, id) ?? workflow
+  const live = draft ? await runModel(agentName, id) : tested
+  const round = startEvalRound({
+    agentDir: dir,
+    workflowId: id,
+    ...(draft ? { draft: { savedAt: draft.savedAt } } : {}),
+    ...(workflowVersion ? { workflowVersion } : {}),
+    workflow: judgedWorkflow(first, tested.config),
+    ...(draft ? { baseline: { workflow: judgedWorkflow(published, live.config), reuse, runCase: caseRunner(false) } } : {}),
+    model: modelLabelOf(tested.config),
+    judgeLabel: judge.label,
+    judge: judge.call,
+    runCase: caseRunner(Boolean(draft)),
+  })
+  void round.catch((err) => {
+    console.error(`[loopengine] eval round for ${agentName}/${id} failed:`, err)
+    stopEvalRound(dir, id)
+  })
+  return { round }
+}
+
 // A workflow's eval cases (web/workflow-evidence.ts): list them, add a
 // case (from a past run, or inputs), remove one, and run every case as a
 // test run: a draft's results judged against the published version's, or
@@ -1968,69 +2042,8 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
     // against the published version, before it's published.
     if ((part === 'run' || trying) && req.method === 'POST') {
       const body = trying ? { draft: true } : await readJsonBody(req)
-      const draft = body.draft === true ? readDraft(projectDir(), agentName, id) : undefined
-      if (body.draft === true && !draft) return json(400, { error: 'There is no draft to test.' })
-      const testedWorkflow = (): Workflow => (draft ? withDraft(readWorkflow(dir, id) ?? workflow, draft.fields) : readWorkflow(dir, id) ?? workflow)
-      const first = testedWorkflow()
-      const tested = await runModel(agentName, id, draft ? first : undefined)
-      const judge = await evalJudge(tested.config, readEvals(dir, id).judge)
-      // The published version: the one tested, or the one a draft is compared with.
-      const workflowVersion = await noteWorkflowVersion(agentName, id)
-      // One test run of a case, of the draft or of the published version.
-      const caseRunner = (useDraft: boolean) => async (c: { params: Record<string, string>; fromRun?: string }) => {
-        const current = useDraft && draft ? withDraft(readWorkflow(dir, id) ?? workflow, draft.fields) : readWorkflow(dir, id) ?? workflow
-        const message = await composeWorkflowMessage(agentName, current, c.params)
-        const { config, modelCall } = await runModel(agentName, id, useDraft ? current : undefined)
-        // The case's own run's calls, replayed for the calls a test
-        // doesn't make.
-        const source = c.fromRun ? await getRun(agentName, c.fromRun) : undefined
-        const replay = source ? recordedCalls(await sessions.getHistory(`default:${process.env.LOOPENGINE_ENV ?? 'production'}:${agentName}:${source.session_id}`).catch(() => [])) : []
-        const standIns: StandIn[] = []
-        const result = await runAgent(config, modelCall, message, [], {
-          tenant: 'default',
-          sessionId: `eval-${randomUUID().slice(0, 8)}`,
-          runningSkill: id,
-          evalMode: { replay, onStandIn: (call) => standIns.push(call) },
-          approver: { requestApproval: async () => false },
-          questionHandler: { requestQuestion: async () => NO_HUMAN_ANSWER },
-        })
-        // Every call it made, run or not (a test run doesn't run those
-        // that need approval; asking counts as calling).
-        const tools = result.newMessages.flatMap((m) => (m.role === 'assistant' && Array.isArray(m.content) ? m.content.flatMap((b) => (b.type === 'tool_use' && b.name ? [b.name] : [])) : []))
-        // What each call got back (made, or replayed), for the judge to check
-        // claims about its sources against.
-        const calls = new Map<string, { tool: string; input: Record<string, unknown> }>()
-        const seen: SeenCall[] = []
-        for (const m of result.newMessages) {
-          if (!Array.isArray(m.content)) continue
-          for (const b of m.content) {
-            if (b.type === 'tool_use' && b.id && b.name) calls.set(b.id, { tool: b.name, input: (b.input ?? {}) as Record<string, unknown> })
-            else if (b.type === 'tool_result' && b.tool_use_id && calls.has(b.tool_use_id)) seen.push({ ...calls.get(b.tool_use_id)!, output: typeof b.content === 'string' ? b.content : JSON.stringify(b.content ?? '') })
-          }
-        }
-        return { result: result.text, tools, standIns, seen }
-      }
-      // A draft is judged against the published version case by case: its
-      // results from the same version's last round are used again, not run again.
-      const reuse = draft ? publishedResults(readEvals(dir, id), workflowVersion) : {}
-      const published = readWorkflow(dir, id) ?? workflow
-      const live = draft ? await runModel(agentName, id) : tested
-      const round = startEvalRound({
-        agentDir: dir,
-        workflowId: id,
-        ...(draft ? { draft: { savedAt: draft.savedAt } } : {}),
-        ...(workflowVersion ? { workflowVersion } : {}),
-        workflow: judgedWorkflow(first, tested.config),
-        ...(draft ? { baseline: { workflow: judgedWorkflow(published, live.config), reuse, runCase: caseRunner(false) } } : {}),
-        model: modelLabelOf(tested.config),
-        judgeLabel: judge.label,
-        judge: judge.call,
-        runCase: caseRunner(Boolean(draft)),
-      })
-      void round.catch((err) => {
-        console.error(`[loopengine] eval round for ${agentName}/${id} failed:`, err)
-        stopEvalRound(dir, id)
-      })
+      if (body.draft === true && !readDraft(projectDir(), agentName, id)) return json(400, { error: 'There is no draft to test.' })
+      await startEvaluation(agentName, id, body.draft === true)
       return json(202, readEvals(dir, id))
     }
     return json(404, { error: 'not found' })
@@ -2093,39 +2106,12 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
     // Self-Improve: changes to its prompt a model suggests from that feedback, for a person to review and add to the
     // draft. Nothing is saved here.
     if (id && action === 'improve' && req.method === 'POST') {
-      const workflow = readWorkflow(dir, id)
-      if (!workflow) return json(404, { error: `No workflow ${id}.` })
-      const draft = readDraft(projectDir(), agentName, id)
-      const current = withDraft(workflow, draft?.fields)
-      // Learn only from the published version's runs: feedback on an older
-      // version's may be about what it already fixes. Results marked good
-      // from the last 90 days still say what to keep.
-      const published = currentVersion(agentName, id)
-      const version = published ? { at: published.at, number: published.number } : undefined
-      const runs = await runsSince(agentName, id, new Date(Date.now() - 90 * 86_400_000).toISOString())
-      const summary = feedbackSummary(runs, 90, version)
-      const ofCurrent = new Set(runs.filter((r) => ofVersion(r, version)).map((r) => r.run_id))
-      const learn = summary.items.filter((i) => ofCurrent.has(i.runId))
-      if (!learn.some(isActionable) && summary.items.some(isActionable)) {
-        const whose = published ? `v${published.number}'s` : "this version's"
-        return json(400, { error: `There's no feedback on ${whose} runs to learn from yet. Feedback on older versions isn't used, as this version may already fix it.` })
-      }
-      const config = getEntry(agentName)!.config
-      const model = await evalJudge(config)
+      if (!readWorkflow(dir, id)) return json(404, { error: `No workflow ${id}.` })
       try {
-        const suggestion = await suggestImprovements(model.call, {
-          title: current.title,
-          instructions: current.instructions,
-          ...(current.output ? { output: current.output } : {}),
-          tools: (config.tools ?? []).map((t) => t.name),
-          items: learn,
-          keep: summary.items,
-        })
+        const { suggestion, evalCases, model, current, draft } = await suggestFromFeedback(agentName, id)
         // Someone is looking at it: the nudge to improve it is done.
         await closeImproveNudge(agentName, id)
-        // The runs to save as eval cases with it, for the person to keep or untick.
-        const evalCases = casesFromSuggestion(suggestion, readEvals(dir, id).cases, MAX_CASES)
-        return json(200, { ...suggestion, evalCases, model: model.label, from: { instructions: current.instructions, drafted: Boolean(draft?.fields?.instructions !== undefined) } })
+        return json(200, { ...suggestion, evalCases, model, from: { instructions: current.instructions, drafted: Boolean(draft?.fields?.instructions !== undefined) } })
       } catch (err) {
         if (err instanceof EvidenceError) return json(400, { error: err.message })
         throw err
@@ -2718,9 +2704,9 @@ async function workflowFeedback(agent: string, workflowId: string, days = 30) {
 }
 
 /** The Feedback tab of a workflow, as a link people can open. */
-function feedbackTabUrl(agent: string, workflowId: string, config?: AgentConfig): string | undefined {
+function feedbackTabUrl(agent: string, workflowId: string, config?: AgentConfig, tab = 'feedback'): string | undefined {
   const base = publicBaseUrl(config ? (connectionPublicUrl(config, 'slack') || connectionPublicUrl(config, 'telegram')) : undefined)
-  return base ? `${base}/agents/config?agent=${encodeURIComponent(agent)}&tab=workflows&workflow=${encodeURIComponent(workflowId)}&wtab=feedback` : undefined
+  return base ? `${base}/agents/config?agent=${encodeURIComponent(agent)}&tab=workflows&workflow=${encodeURIComponent(workflowId)}&wtab=${tab}` : undefined
 }
 
 async function checkImproveNudge(agent: string, workflowId: string): Promise<void> {
@@ -2737,25 +2723,113 @@ async function checkImproveNudge(agent: string, workflowId: string): Promise<voi
     const { current, runs, summary } = await workflowFeedback(agent, workflowId)
     const readiness = summary.readiness
     if (!shouldNudge(readiness, readNudges()[key], current?.number)) return
-    const reviewUrl = feedbackTabUrl(agent, workflowId, entry.config)
-    const message = nudgeText({ title: workflow.title, version: current?.number, readiness, reviewUrl })
+    // Worth improving: prepare a tested draft, and tell people how it did.
+    // A person's draft open: try again on later feedback, once it's gone.
+    const prepared = await prepareImproveDraft(agent, workflowId)
+    if (!prepared) return
+    const attempt = { ...(current ? { version: current.number } : {}), sentAt: new Date().toISOString(), signals: readiness.strong + readiness.weak, prepared }
+    // Nothing to change, or it couldn't be made: nobody is told, and it
+    // isn't tried again until more feedback comes in or a new version.
+    if (prepared.state === 'no_change' || prepared.state === 'error') {
+      saveNudge(agent, workflowId, { ...attempt, open: false, summary: prepared.state === 'no_change' ? 'The feedback didn\'t call for a change.' : 'A draft couldn\'t be prepared.', sentTo: [] })
+      return
+    }
+    const tested = prepared.state === 'passed' || prepared.state === 'failed'
+    const reviewUrl = feedbackTabUrl(agent, workflowId, entry.config, tested ? 'evaluation' : 'feedback')
+    const message = preparedText({ title: workflow.title, version: current?.number, prepared, reviewUrl })
     const sentTo: NudgeRecord['sentTo'] = []
     if (channels.inbox) sentTo.push('inbox')
     if (channels.chat && announceToChat(entry.config, message.text)) sentTo.push('chat')
     if (channels.app) {
-      const payload = nudgePayload({ agent, workflowId, title: workflow.title, version: current?.number, readiness, reviewUrl })
+      const payload = { ...nudgePayload({ agent, workflowId, title: workflow.title, version: current?.number, readiness, reviewUrl }), draft: prepared }
       // The addresses its runs since the version sent their updates to, and the workflow's own.
       const urls = new Set([...runs.filter((r) => r.callback_url && (!current || r.started_at > current.at)).map((r) => r.callback_url!), ...(workflow.delivery?.callback_url ? [workflow.delivery.callback_url] : [])])
       for (const url of urls) void deliverCallback(url, 'workflow.ready_to_improve', payload).catch(() => {})
       const hooked = announceToWebhooks(entry.config, 'workflow_ready_to_improve', payload, defaultWebhook)
       if (urls.size || hooked) sentTo.push('app')
     }
-    saveNudge(agent, workflowId, {
-      ...(current ? { version: current.number } : {}), sentAt: new Date().toISOString(), signals: readiness.strong + readiness.weak,
-      open: channels.inbox, summary: message.summary, sentTo,
-    })
+    saveNudge(agent, workflowId, { ...attempt, open: channels.inbox, summary: message.summary, sentTo })
   } finally {
     nudging.delete(key)
+  }
+}
+
+// Changes to a workflow's prompt suggested from what people said about
+// its published version's runs (web/workflow-feedback.ts), with the runs to
+// save as eval cases with it. Feedback on an older version's runs is left
+// out: it may be about what that version already fixes. Results marked
+// good from the last 90 days still say what to keep. Throws EvidenceError
+// when there's nothing to learn from.
+async function suggestFromFeedback(agentName: string, id: string) {
+  const dir = agentDir(agentName)
+  const workflow = readWorkflow(dir, id)
+  if (!workflow) throw new EvidenceError(`No workflow ${id}.`)
+  const draft = readDraft(projectDir(), agentName, id)
+  const current = withDraft(workflow, draft?.fields)
+  const published = currentVersion(agentName, id)
+  const version = published ? { at: published.at, number: published.number } : undefined
+  const runs = await runsSince(agentName, id, new Date(Date.now() - 90 * 86_400_000).toISOString())
+  const summary = feedbackSummary(runs, 90, version)
+  const ofCurrent = new Set(runs.filter((r) => ofVersion(r, version)).map((r) => r.run_id))
+  const learn = summary.items.filter((i) => ofCurrent.has(i.runId))
+  if (!learn.some(isActionable) && summary.items.some(isActionable)) {
+    const whose = published ? `v${published.number}'s` : "this version's"
+    throw new EvidenceError(`There's no feedback on ${whose} runs to learn from yet. Feedback on older versions isn't used, as this version may already fix it.`)
+  }
+  const config = getEntry(agentName)!.config
+  const model = await evalJudge(config)
+  const suggestion = await suggestImprovements(model.call, {
+    title: current.title,
+    instructions: current.instructions,
+    ...(current.output ? { output: current.output } : {}),
+    tools: (config.tools ?? []).map((t) => t.name),
+    items: learn,
+    keep: summary.items,
+  })
+  return { suggestion, evalCases: casesFromSuggestion(suggestion, readEvals(dir, id).cases, MAX_CASES), model: model.label, current, draft, workflow, version: published?.number }
+}
+
+// Who a draft Self-Improve prepared is saved by: a draft by anyone else is
+// a person's, never overwritten.
+const SELF_IMPROVE = 'Self-Improve'
+
+/** A tested draft, prepared once a workflow is worth improving
+ * (web/workflow-nudge.ts's PreparedDraft); undefined while a person's
+ * draft is open, which is never replaced. */
+async function prepareImproveDraft(agentName: string, id: string): Promise<PreparedDraft | undefined> {
+  const dir = agentDir(agentName)
+  const before = readDraft(projectDir(), agentName, id)
+  if (before && before.savedBy !== SELF_IMPROVE) return undefined
+  const none = { changes: [], open: [], better: 0, same: 0, worse: 0, mixed: 0, total: 0, flaggedBetter: 0, flagged: 0 }
+  try {
+    const { suggestion, evalCases, workflow, version } = await suggestFromFeedback(agentName, id)
+    const base = { changes: suggestion.changes.map((c) => c.what), open: suggestion.open, ...(version ? { version } : {}) }
+    if (suggestion.instructions.trim() === withDraft(workflow, before?.fields).instructions.trim()) return { state: 'no_change', ...base, better: 0, same: 0, worse: 0, mixed: 0, total: 0, flaggedBetter: 0, flagged: 0 }
+    // Into the draft, as the editor would save it.
+    const { title: _t, description: _d, ...edited } = workflowEdit(dir, id, draftEditInput(workflow, before, { instructions: suggestion.instructions }))
+    changeDraft(projectDir(), agentName, id, { by: SELF_IMPROVE, basedOn: await noteWorkflowVersion(agentName, id) }, (d) => ({ ...d, fields: { ...before?.fields, ...edited } }))
+    // The runs it learned from (and, with no cases yet, good ones) as cases.
+    for (const runId of [...evalCases.flagged, ...evalCases.good]) {
+      const run = await getRun(agentName, runId)
+      if (run) try { addEvalCase(dir, id, { run }) } catch {}
+    }
+    const cases = readEvals(dir, id).cases
+    const none = { better: 0, same: 0, worse: 0, mixed: 0, total: cases.length, flaggedBetter: 0, flagged: 0 }
+    if (!cases.length) return { state: 'untested', ...base, ...none }
+    const done = await (await startEvaluation(agentName, id, true)).round
+    const flaggedCases = new Set(cases.filter((c) => c.fromRun && suggestion.learnedFrom.includes(c.fromRun)).map((c) => c.id))
+    const count = { ...none }
+    for (const c of done.cases) {
+      const v = c.judgment?.judgeError ? undefined : c.judgment?.verdict
+      if (v) count[v]++
+      if (flaggedCases.has(c.caseId)) { count.flagged++; if (v === 'better') count.flaggedBetter++ }
+    }
+    return { state: count.better && !count.worse && !count.mixed ? 'passed' : 'failed', ...base, ...count }
+  } catch (err) {
+    // No model to suggest or judge with, the cases already running, or a
+    // failure: recorded, so it isn't retried on every piece of feedback.
+    console.error(`[loopengine] preparing a draft for ${agentName}/${id}:`, err instanceof Error ? err.message : err)
+    return { state: 'error', ...none }
   }
 }
 
@@ -2769,11 +2843,12 @@ async function closeImproveNudge(agent: string, workflowId: string): Promise<voi
 }
 
 /** Workflows ready to improve, still waiting on a person, for the Inbox. */
-function openNudges(): { agent: string; workflowId: string; sentAt: string; summary: string }[] {
+function openNudges(): { agent: string; workflowId: string; sentAt: string; summary: string; tab?: string }[] {
   return Object.entries(readNudges()).flatMap(([key, record]) => {
     const [agent, workflowId] = key.split('/')
     if (!agent || !workflowId || !getEntry(agent) || !readWorkflow(agentDir(agent), workflowId)) return []
-    return isOpen(record, currentVersion(agent, workflowId)?.number) ? [{ agent, workflowId, sentAt: record.sentAt, summary: record.summary }] : []
+    const tested = record.prepared && (record.prepared.state === 'passed' || record.prepared.state === 'failed')
+    return isOpen(record, currentVersion(agent, workflowId)?.number) ? [{ agent, workflowId, sentAt: record.sentAt, summary: record.summary, ...(tested ? { tab: 'evaluation' } : {}) }] : []
   })
 }
 
