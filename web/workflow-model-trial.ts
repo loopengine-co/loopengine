@@ -20,7 +20,7 @@ export interface ModelOption {
   new: boolean
   /** Its latest test on this workflow, as a draft against the published
    * version. */
-  tried?: { at: string; better: number; same: number; worse: number; mixed: number; workflowVersion?: number }
+  tried?: { at: string; better: number; same: number; worse: number; mixed: number; notCompared: number; workflowVersion?: number }
 }
 
 /** When each model was first seen, by "provider model". */
@@ -49,8 +49,9 @@ export function modelOptions(input: { available: { provider: string; models: str
 function lastTry(rounds: EvalRound[], model: string): ModelOption['tried'] {
   const round = rounds.filter((r) => r.mode === 'compare' && r.model === model).sort((a, b) => b.at.localeCompare(a.at))[0]
   if (!round) return undefined
-  const count = { better: 0, same: 0, worse: 0, mixed: 0 }
+  const count = { better: 0, same: 0, worse: 0, mixed: 0, notCompared: 0 }
   for (const c of round.cases) {
+    if (c.judgment?.notCompared) { count.notCompared++; continue }
     const v = c.judgment?.judgeError ? undefined : c.judgment?.verdict
     if (v) count[v]++
   }
@@ -66,8 +67,10 @@ export function otherDraftChanges(workflow: Workflow, draft: WorkflowDraft | und
 }
 
 /** The draft's fields with `model` set: null for the agent's own model
- * (the workflow then runs on whatever the agent does). */
-export function withTriedModel(draft: WorkflowDraft | undefined, model: { provider: string; model: string }, agentModel: { provider?: string; model?: string } | undefined): NonNullable<WorkflowDraft['fields']> {
+ * (the workflow then runs on whatever the agent does). Like the editor's,
+ * they carry the instructions and inputs, which publishing writes. */
+export function withTriedModel(workflow: Workflow, draft: WorkflowDraft | undefined, model: { provider: string; model: string }, agentModel: { provider?: string; model?: string } | undefined): NonNullable<WorkflowDraft['fields']> {
+  const current = withDraft(workflow, draft?.fields)
   const own = agentModel?.provider === model.provider && agentModel.model === model.model
-  return { ...draft?.fields, model: own ? null : { provider: model.provider, model: model.model } }
+  return { instructions: current.instructions, parameters: current.parameters, ...draft?.fields, model: own ? null : { provider: model.provider, model: model.model } }
 }

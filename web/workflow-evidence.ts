@@ -180,7 +180,7 @@ export interface EvalRunning {
   stage?: 'run' | 'run-published' | 'judge'
   /** The cases done so far: the draft's verdict, or how many things its
    * instructions ask that it missed. */
-  finished?: { verdict?: CaseJudgment['verdict']; misses: number; error?: boolean; judgeError?: boolean }[]
+  finished?: { verdict?: CaseJudgment['verdict']; misses: number; error?: boolean; judgeError?: boolean; notCompared?: boolean }[]
 }
 
 export interface WorkflowEvals {
@@ -293,6 +293,8 @@ export interface CaseJudgment {
   publishedMisses?: InstructionMiss[]
   /** The judge gave no usable answer: nothing is known of this case. */
   judgeError?: boolean
+  /** Both runs failed, so there was nothing to compare: no verdict. */
+  notCompared?: boolean
 }
 
 const JUDGING_RULES = `- Judge substance, not wording: the same facts and decisions in other words are the same.
@@ -394,7 +396,8 @@ export async function compareCase(judge: ModelCall, input: { params: Record<stri
   if ('error' in after.run || 'error' in before.run) {
     const ok = 'error' in after.run ? before : after
     const one = 'error' in ok.run ? undefined : await judgeAgainstInstructions(judge, { params: input.params, ...ok })
-    if ('error' in after.run && 'error' in before.run) return { verdict: 'same', summary: 'Both runs failed.', misses: [], publishedMisses: [] }
+    // Nothing to compare: not "the same", which would read as a pass.
+    if ('error' in after.run && 'error' in before.run) return { summary: `Both runs failed, not compared. The draft's: ${after.run.error.slice(0, 160)}`, misses: [], publishedMisses: [], notCompared: true }
     if ('error' in after.run) return { verdict: 'worse', summary: `The draft's run failed: ${after.run.error.slice(0, 200)}`, worse: ['Its run failed'], misses: [], publishedMisses: one?.misses ?? [] }
     return { verdict: 'better', summary: `The published version's run failed; the draft's finished.`, better: ['Its run finished'], misses: one?.misses ?? [], publishedMisses: [], ...(one?.judgeError ? { judgeError: true } : {}) }
   }
@@ -532,14 +535,18 @@ export function setRequirePass(agentDir: string, workflowId: string, on: unknown
  * - `untested`: never evaluated against the published version; `stale`:
  *   changed since, or cases were added since;
  * - `broken`: on some case its result is worse than the published one's,
- *   or worse on something (`mixed`), by case number in `broken`; else `passed`.
+ *   or worse on something (`mixed`), by case number in `broken`;
+ * - `incomplete`: worse on none, but some case wasn't compared (both runs
+ *   failed) or couldn't be judged, by case number in `incomplete`;
+ * - else `passed`: every case compared, worse on none.
  * With how many cases came out better, the same, worse or mixed. */
 export interface DraftEvalStatus {
-  state: 'no_cases' | 'untested' | 'stale' | 'broken' | 'passed'
+  state: 'no_cases' | 'untested' | 'stale' | 'broken' | 'incomplete' | 'passed'
   total: number
-  verdicts?: { better: number; same: number; worse: number; mixed: number; unjudged: number }
+  verdicts?: { better: number; same: number; worse: number; mixed: number; unjudged: number; notCompared: number }
   publishedVersion?: number
   broken?: number[]
+  incomplete?: number[]
   requirePass: boolean
 }
 
@@ -551,14 +558,19 @@ export function draftEvalStatus(evals: WorkflowEvals, draftSavedAt: string): Dra
   if (!tested) return { state: draftRounds.length ? 'stale' : 'untested', ...base }
   const byCase = new Map(tested.cases.map((c) => [c.caseId, c]))
   if (evals.cases.some((c) => !byCase.has(c.id))) return { state: 'stale', ...base }
-  const verdicts = { better: 0, same: 0, worse: 0, mixed: 0, unjudged: 0 }
+  const verdicts = { better: 0, same: 0, worse: 0, mixed: 0, unjudged: 0, notCompared: 0 }
   const broken: number[] = []
+  const incomplete: number[] = []
   evals.cases.forEach((c, i) => {
-    const v = byCase.get(c.id)!.judgment?.verdict
-    verdicts[v ?? 'unjudged']++
+    const j = byCase.get(c.id)!.judgment
+    const v = j?.judgeError ? undefined : j?.verdict
+    if (j?.notCompared) verdicts.notCompared++
+    else verdicts[v ?? 'unjudged']++
     if (v === 'worse' || v === 'mixed') broken.push(i + 1)
+    else if (!v) incomplete.push(i + 1)
   })
-  return { state: broken.length ? 'broken' : 'passed', ...base, verdicts, ...(tested.workflowVersion ? { publishedVersion: tested.workflowVersion } : {}), ...(broken.length ? { broken } : {}) }
+  const state = broken.length ? 'broken' : incomplete.length ? 'incomplete' : 'passed'
+  return { state, ...base, verdicts, ...(tested.workflowVersion ? { publishedVersion: tested.workflowVersion } : {}), ...(broken.length ? { broken } : {}), ...(incomplete.length ? { incomplete } : {}) }
 }
 
 /** `$name` in the instructions, as a case's input of that name; others left as written. */
@@ -644,7 +656,7 @@ export function startEvalRound(deps: EvalRunDeps): Promise<EvalRound> {
         judgment = await judgeAgainstInstructions(deps.judge, { params: c.params, workflow: deps.workflow, run })
       }
       results.push({ caseId: c.id, ...caseRunOf(run), judgment, ...(published ? { published: caseRunOf(published) } : {}) })
-      finished.push({ ...(judgment.verdict ? { verdict: judgment.verdict } : {}), misses: judgment.misses.length, ...('error' in run ? { error: true } : {}), ...(judgment.judgeError ? { judgeError: true } : {}) })
+      finished.push({ ...(judgment.verdict ? { verdict: judgment.verdict } : {}), misses: judgment.misses.length, ...('error' in run ? { error: true } : {}), ...(judgment.judgeError ? { judgeError: true } : {}), ...(judgment.notCompared ? { notCompared: true } : {}) })
       progress()
     }
     const round: EvalRound = {
@@ -686,7 +698,10 @@ export function adoptDraftEvaluation(agentDir: string, workflowId: string, draft
       ...(tools ? { tools } : {}),
       ...(standIns ? { standIns } : {}),
       ...(seen ? { seen } : {}),
-      judgment: { summary: '', misses: judgment?.misses ?? [], ...(judgment?.judgeError ? { judgeError: true } : {}) },
+      // A run that failed misses finishing, as when the version is evaluated on its own.
+      judgment: error !== undefined
+        ? { summary: '', misses: [{ rule: 'Finishes its run', why: error.slice(0, 300) }] }
+        : { summary: '', misses: judgment?.misses ?? [], ...(judgment?.judgeError ? { judgeError: true } : {}) },
     })),
   }
   writeEvals(agentDir, workflowId, { ...evals, rounds: [round, ...evals.rounds].slice(0, MAX_ROUNDS) })
