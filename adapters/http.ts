@@ -110,9 +110,10 @@ import { reportRun, usedTool } from '#core/run-events.js'
 import { loopengineVersion } from '#core/version.js'
 import { describeUpgrade, runUpgrade, UpgradeError } from '#web/upgrade-admin.js'
 import { NotifierFileError } from '#core/notifier-file.js'
-import { decidePath, feedbackPath, verifyDecisionToken, verifyFeedbackToken } from '#core/approval-links.js'
+import { createRollbackToken, decidePath, feedbackPath, verifyDecisionToken, verifyFeedbackToken, verifyRollbackToken } from '#core/approval-links.js'
 import { SETTLE_DAYS, casesFromSuggestion, feedbackSummary, isActionable, ofVersion, suggestImprovements } from '#web/workflow-feedback.js'
 import { modelOptions, otherDraftChanges, withTriedModel, type SeenModels } from '#web/workflow-model-trial.js'
+import { rollbackPageHtml } from '#web/rollback-page.js'
 import { closeNudge, isOpen, nudgeKey, nudgePayload, preparedText, shouldNudge, type NudgeBook, type NudgeRecord, type PreparedDraft } from '#web/workflow-nudge.js'
 import { feedbackPageHtml } from '#web/feedback-page.js'
 import { renderDecideGonePage, renderDecideInvalidPage, renderDecidePage } from '#web/decide-page.js'
@@ -2091,6 +2092,10 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       const improvement = await improvementOf(agentName, id)
       return json(200, { ...summary, ...(current ? { version: current.number } : {}), ...(isOpen(nudge, current?.number) ? { nudge } : {}), ...(improvement ? { improvement } : {}) })
     }
+    // Rolling a Self-Improve version back to the one before, live at once (POST /rollback).
+    if (id && action === 'rollback' && req.method === 'POST') {
+      return json(200, await rollBack(agentName, id, changedBy(req)))
+    }
     // Dismissing the verdict on a Self-Improve version (DELETE /improvement).
     if (id && action === 'improvement' && req.method === 'DELETE') {
       const watch = readWatches()[nudgeKey(agentName, id)]
@@ -2237,15 +2242,7 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       const version = getVersion({ agent: agentName, workflowId: id, kind: 'workflow' }, restoreNumber)
       if (!version) return json(404, { error: `No version ${restoreNumber} of ${id}.` })
       const basedOn = await noteWorkflowVersion(agentName, id)
-      const saved = workflowFromContent(version.content)
-      const fields: WorkflowFields = {
-        instructions: saved.instructions,
-        parameters: (saved.parameters as Workflow['parameters'] | undefined) ?? workflow.parameters,
-        output: saved.output ?? null,
-        ...(saved.title !== undefined ? { model: saved.model ?? null } : {}),
-        // A version from before output schemas were recorded leaves it be.
-        ...(version.content.includes('\n## Output schema\n') ? { outputSchema: saved.outputSchema ?? null } : {}),
-      }
+      const fields = versionFields(workflow, version)
       const fieldsSame = !draftChanges({ workflow, delivery: undefined, triggers: [] }, { workflow: withDraft(workflow, fields), delivery: undefined, triggers: [] }).length
       // Its tools' permissions (the agent's, shared by its other
       // workflows) and its triggers (live webhooks and schedules) stay as
@@ -2805,6 +2802,59 @@ async function suggestFromFeedback(agentName: string, id: string) {
   return { suggestion, evalCases: casesFromSuggestion(suggestion, readEvals(dir, id).cases, MAX_CASES), model: model.label, current, draft, workflow, version: published?.number }
 }
 
+// A saved version as the editor's fields: its inputs, model, instructions,
+// result format and output schema (from when those were recorded).
+function versionFields(workflow: Workflow, version: Version): WorkflowFields {
+  const saved = workflowFromContent(version.content)
+  return {
+    instructions: saved.instructions,
+    parameters: (saved.parameters as Workflow['parameters'] | undefined) ?? workflow.parameters,
+    output: saved.output ?? null,
+    ...(saved.title !== undefined ? { model: saved.model ?? null } : {}),
+    // A version from before output schemas were recorded leaves it be.
+    ...(version.content.includes('\n## Output schema\n') ? { outputSchema: saved.outputSchema ?? null } : {}),
+  }
+}
+
+/** Puts a Self-Improve version that got worse back to the one before, live
+ * at once: the version before's fields are published as the next version.
+ * A draft someone is working on stays as it is, and a workflow that
+ * requires a passing evaluation doesn't stop it: it was live before. Only
+ * while the watched version is still the published one. */
+async function rollBack(agent: string, id: string, by: string): Promise<{ version?: number; to: number }> {
+  const dir = agentDir(agent)
+  const workflow = readWorkflow(dir, id)
+  const watch = readWatches()[nudgeKey(agent, id)]
+  if (!workflow || !watch) throw new WorkflowError('There is no Self-Improve version to roll back.')
+  if (currentVersion(agent, id)?.number !== watch.version) throw new WorkflowError(`v${watch.version} isn't the published version any more, so there's nothing to roll back.`)
+  const before = getVersion({ agent, workflowId: id, kind: 'workflow' }, watch.previousVersion)
+  if (!before) throw new WorkflowError(`No version ${watch.previousVersion} of ${id}.`)
+  const outcome = await improvementOf(agent, id)
+  await publishDraft(agent, workflow, { fields: versionFields(workflow, before), restoredFrom: watch.previousVersion, savedAt: new Date().toISOString(), savedBy: by })
+  const version = await noteWorkflowVersion(agent, id, { by, reason: `Restored version ${watch.previousVersion}${outcome?.status === 'regressed' ? `: ${outcome.text}` : ''}` })
+  saveWatch(agent, id, { ...watch, dismissed: true })
+  return { ...(version ? { version } : {}), to: watch.previousVersion }
+}
+
+// GET /rollback/<token>: what got worse, and a button; POST: roll back.
+async function handleRollbackLink(req: IncomingMessage, res: ServerResponse, token: string): Promise<void> {
+  const html = (status: number, body: string): void => { res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(body) }
+  const link = verifyRollbackToken(token)
+  const workflow = link && getEntry(link.agent) ? readWorkflow(agentDir(link.agent), link.workflowId) : undefined
+  if (!link || !workflow) return html(404, rollbackPageHtml({ state: 'invalid' }))
+  if (currentVersion(link.agent, link.workflowId)?.number !== link.from) return html(409, rollbackPageHtml({ state: 'gone', title: workflow.title, message: `v${link.from} isn't the published version any more, so there's nothing to roll back.` }))
+  if (req.method === 'POST') {
+    try {
+      const done = await rollBack(link.agent, link.workflowId, 'someone with the rollback link')
+      return html(200, rollbackPageHtml({ state: 'done', title: workflow.title, to: done.to, ...(done.version ? { version: done.version } : {}) }))
+    } catch (err) {
+      return html(409, rollbackPageHtml({ state: 'gone', title: workflow.title, message: err instanceof Error ? err.message : String(err) }))
+    }
+  }
+  const outcome = await improvementOf(link.agent, link.workflowId)
+  return html(200, rollbackPageHtml({ state: 'ask', title: workflow.title, from: link.from, to: link.to, ...(outcome?.status === 'regressed' ? { why: outcome.text } : {}) }))
+}
+
 // Who a draft Self-Improve prepared is saved by: a draft by anyone else is
 // a person's, never overwritten.
 const SELF_IMPROVE = 'Self-Improve'
@@ -2889,7 +2939,11 @@ async function checkImprovementWatch(agent: string, workflowId: string): Promise
   const url = feedbackTabUrl(agent, workflowId, entry.config, 'activity')
   const sentTo: NudgeRecord['sentTo'] = []
   if (channels.inbox) sentTo.push('inbox')
-  if (channels.chat && announceToChat(entry.config, `*${workflow?.title ?? workflowId}*: ${outcome.text} Restore v${watch.previousVersion}?${url ? `\n[Review](${url})` : ''}`)) sentTo.push('chat')
+  // One click to put the version before back live: a signed link (no sign-in) to a page with the button.
+  const base = publicBaseUrl(connectionPublicUrl(entry.config, 'slack') || connectionPublicUrl(entry.config, 'telegram'))
+  const restore = base ? `${base}/rollback/${createRollbackToken(agent, workflowId, watch.version, watch.previousVersion)}` : undefined
+  const links = [restore ? `[Restore v${watch.previousVersion}](${restore})` : '', url ? `[Review](${url})` : ''].filter(Boolean).join(' \u00b7 ')
+  if (channels.chat && announceToChat(entry.config, `*${workflow?.title ?? workflowId}*: ${outcome.text}${links ? `\n${links}` : ` Restore v${watch.previousVersion} from its Activity tab.`}`)) sentTo.push('chat')
   saveNudge(agent, workflowId, { version: watch.version, sentAt: new Date().toISOString(), signals: 0, open: channels.inbox, summary: `${outcome.text} Restore v${watch.previousVersion}?`, sentTo, kind: 'regressed' })
 }
 
@@ -6010,6 +6064,12 @@ const server = createServer(async (req, res) => {
     await tracked(() => handleFeedbackLink(req, res, feedbackLinkMatch[1]))
     return
   }
+  // A signed rollback link, from a Self-Improve version's regression alert.
+  const rollbackLinkMatch = (req.method === 'GET' || req.method === 'POST') && (req.url ?? '/').split('?')[0].match(/^\/rollback\/([A-Za-z0-9_.-]+)$/)
+  if (rollbackLinkMatch) {
+    await tracked(() => handleRollbackLink(req, res, rollbackLinkMatch[1]))
+    return
+  }
   const decideMatch = (req.method === 'GET' || req.method === 'POST') && (req.url ?? '/').split('?')[0].match(/^\/decide\/([A-Za-z0-9_.-]+)$/)
   if (decideMatch) {
     try {
@@ -6559,7 +6619,7 @@ const server = createServer(async (req, res) => {
       await handleWorkflowDraft(req, res, decodeURIComponent(draftMatch[1]), draftMatch[2], draftMatch[3], draftMatch[4], draftMatch[5])
       return
     }
-    const agentWorkflowsMatch = pathname.match(/^\/agents\/([^/]+)\/workflows(?:\/([a-z0-9-]+))?(?:\/(run|runs|preview|messages|versions|health|publish|feedback|improve|nudges|nudge|improvement))?(?:\/([1-9][0-9]*)\/restore)?$/)
+    const agentWorkflowsMatch = pathname.match(/^\/agents\/([^/]+)\/workflows(?:\/([a-z0-9-]+))?(?:\/(run|runs|preview|messages|versions|health|publish|feedback|improve|nudges|nudge|improvement|rollback))?(?:\/([1-9][0-9]*)\/restore)?$/)
     if (agentWorkflowsMatch && (!agentWorkflowsMatch[4] || agentWorkflowsMatch[3] === 'versions')) {
       await handleAgentWorkflows(req, res, decodeURIComponent(agentWorkflowsMatch[1]), agentWorkflowsMatch[2], agentWorkflowsMatch[3], agentWorkflowsMatch[4] ? Number(agentWorkflowsMatch[4]) : undefined)
       return

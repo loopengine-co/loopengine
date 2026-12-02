@@ -97,6 +97,32 @@ export function createFeedbackToken(agent: string, runId: string, source: string
   return `${body}.${sign(body)}`
 }
 
+/** A signed link to roll a workflow back from a version that got worse
+ * (web/workflow-health.ts) to the one before: who has it can restore it,
+ * no sign-in, for 7 days, and only while `from` is the published version. */
+const ROLLBACK_LINK_TTL_MS = 7 * 24 * 3_600_000
+
+export function createRollbackToken(agent: string, workflowId: string, from: number, to: number, nowMs = Date.now()): string {
+  const body = Buffer.from(JSON.stringify({ r: 'rollback', a: agent, w: workflowId, from, to, exp: nowMs + ROLLBACK_LINK_TTL_MS })).toString('base64url')
+  return `${body}.${sign(body)}`
+}
+
+export function verifyRollbackToken(token: string, nowMs = Date.now()): { agent: string; workflowId: string; from: number; to: number } | null {
+  const [body, signature] = token.split('.')
+  if (!body || !signature) return null
+  const expected = Buffer.from(sign(body))
+  const actual = Buffer.from(signature)
+  if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return null
+  try {
+    const p = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as Record<string, unknown>
+    if (p.r !== 'rollback' || typeof p.a !== 'string' || typeof p.w !== 'string' || typeof p.from !== 'number' || typeof p.to !== 'number' || typeof p.exp !== 'number') return null
+    if (nowMs > p.exp) return null
+    return { agent: p.a, workflowId: p.w, from: p.from, to: p.to }
+  } catch {
+    return null
+  }
+}
+
 /** The run, agent and source a feedback token names, or null for a
  * malformed, tampered or expired one. */
 export function verifyFeedbackToken(token: string, nowMs = Date.now()): { runId: string; agent: string; source: string } | null {

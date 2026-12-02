@@ -4471,14 +4471,16 @@ ${renderMarkdownScript}
       if (go && !go.disabled) go.click();
     });
     var restore = bar.querySelector('.wf-imp-restore');
-    // The version before becomes the draft, to review and publish.
+    // One click: the version before is live again, as the next version. A
+    // draft someone is working on stays as it is.
     if (restore) restore.addEventListener('click', function () {
       restore.disabled = true;
       status.textContent = 'Restoring' + String.fromCharCode(8230);
-      fetchJsonRetryOnce(base + '/versions/' + restore.dataset.version + '/restore', { method: 'POST' }).then(function (r) {
+      fetchJsonRetryOnce(base + '/rollback', { method: 'POST' }).then(function (r) {
         if (!r.ok) { restore.disabled = false; status.textContent = r.body.error || 'Could not restore it'; return; }
-        status.textContent = 'v' + restore.dataset.version + ' is the draft now: Review and publish (at the top) to make it live.';
-        refreshDraft(name, card);
+        bar.className = 'wf-imp is-good';
+        bar.innerHTML = '<span>v' + r.body.to + ' is live again' + (r.body.version ? ' (saved as v' + r.body.version + ')' : '') + '.</span>';
+        loadWorkflowsSection(name);
       });
     });
   }
