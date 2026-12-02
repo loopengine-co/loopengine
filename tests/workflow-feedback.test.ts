@@ -44,7 +44,10 @@ describe('a workflow’s feedback', () => {
     expect(s.items.map((i) => i.runId)).toEqual(['3', '2', '1'])
     expect(s.items[0].final).toContain('order 12')
     expect(isActionable({ verdict: 'good' })).toBe(false)
-    expect(isActionable({ verdict: 'good', note: 'but shorter' })).toBe(true)
+    // A note on a result marked good is what to keep, unless asked to remember it.
+    expect(isActionable({ verdict: 'good', note: 'Great job!' })).toBe(false)
+    expect(isActionable({ verdict: 'good', note: 'Keep this format', remember: true })).toBe(true)
+    expect(isActionable({ note: 'Shorter please' })).toBe(true)
   })
 
   it('suggests changes from the feedback worth learning from', async () => {
@@ -237,6 +240,34 @@ describe('a workflow’s feedback', () => {
     expect(asked).not.toContain('Too long')
     expect(asked).toContain('Refunded $84 for order 12.')
     expect(asked).toContain('all on runs of this prompt')
+  })
+
+  it("keeps a good result's note as an example, and a question asked once in each of two versions isn't asked again", async () => {
+    const version = { at: '2026-11-15T00:00:00Z', number: 2 }
+    const praised = run('p', { started_at: '2026-11-18T00:00:00Z', versions: { workflow: 2 }, result: 'Short and right.', feedback: { verdict: 'good', note: 'Great job!', at: '2026-11-18T01:00:00Z' } })
+    const s = feedbackSummary([praised], 30, version)
+    // The only feedback on v2 is praise: nothing to learn from, so nothing to suggest.
+    expect(s.actionable).toBe(0)
+    let asked = ''
+    const model = async (messages: { content: unknown }[]) => {
+      asked = String(messages[0].content)
+      return { stop_reason: 'end_turn', content: [] }
+    }
+    await expect(suggestImprovements(model as never, { title: 'R', instructions: 'x', tools: [], items: s.items })).rejects.toThrow(/no feedback to learn from/)
+    // Next to real feedback, it's shown as a result to keep.
+    const bad = run('b', { started_at: '2026-11-19T00:00:00Z', versions: { workflow: 2 }, feedback: { verdict: 'bad', note: 'Wrong currency', at: '2026-11-19T01:00:00Z' } })
+    const both = feedbackSummary([praised, bad], 30, version)
+    await suggestImprovements((async (messages: { content: unknown }[]) => { asked = String(messages[0].content); return { stop_reason: 'end_turn', content: [{ type: 'text', text: '{"summary":"s","changes":[],"instructions":"x","open":[]}' }] } }) as never, { title: 'R', instructions: 'x', tools: [], items: both.items })
+    expect(asked.split('Results people marked good')[1]).toContain('Short and right.')
+    expect(asked.split('Results people marked good')[0]).not.toContain('Great job!')
+    // "Which channel?" once in v1 and once in v2: not a question runs keep asking.
+    const ask = (id: string, v: number, at: string) => run(id, { started_at: at, versions: { workflow: v }, answers: [{ question: 'Which channel?', answer: '#ops', at }] })
+    const split = feedbackSummary([ask('q1', 1, '2026-11-10T00:00:00Z'), ask('q2', 2, '2026-11-20T00:00:00Z')], 30, version)
+    expect(split).toMatchObject({ items: [], actionable: 0, repeated: 0 })
+    // Twice in v2: it is.
+    const again = feedbackSummary([ask('q2', 2, '2026-11-20T00:00:00Z'), ask('q3', 2, '2026-11-21T00:00:00Z')], 30, version)
+    expect(again).toMatchObject({ actionable: 2, repeated: 1 })
+    expect(again.items[0]!.answers).toEqual([expect.objectContaining({ question: 'Which channel?', asked: 2 })])
   })
 })
 

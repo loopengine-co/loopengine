@@ -127,7 +127,7 @@ export interface FeedbackSummary {
   edited: number
   /** Runs with an approval denied or changed before it ran. */
   overruled: number
-  /** Questions more than one run asked. */
+  /** Questions more than one of the current version's runs asked. */
   repeated: number
   /** Feedback by where it came from. */
   sources: Partial<Record<FeedbackSource | 'unknown', number>>
@@ -164,10 +164,11 @@ export function ofVersion(run: Pick<WorkflowRun, 'started_at' | 'versions'>, ver
 }
 
 /** Whether a run's feedback says something to learn from: a result marked
- * needs work, changed or with a note, an approval denied or changed, or a
- * question runs keep asking. */
+ * needs work, changed, or with a note (not on one marked good: "Great
+ * job!" is what to keep), anything asked to be remembered, an approval
+ * denied or changed, or a question its version's runs keep asking. */
 export function isActionable(f: { verdict?: string; edit?: string; note?: string; remember?: boolean; decisions?: FeedbackDecision[]; answers?: FeedbackAnswer[] }): boolean {
-  return f.remember === true || f.verdict === 'bad' || f.edit === 'light' || f.edit === 'heavy' || Boolean(f.note) || Boolean(f.decisions?.length) || Boolean(f.answers?.length)
+  return f.remember === true || f.verdict === 'bad' || f.edit === 'light' || f.edit === 'heavy' || (Boolean(f.note) && f.verdict !== 'good') || Boolean(f.decisions?.length) || Boolean(f.answers?.length)
 }
 
 /** What a result's feedback weighs toward readiness (FeedbackReadiness). */
@@ -199,12 +200,15 @@ export function feedbackSummary(runs: WorkflowRun[], days: number, version?: str
     }
   }
   const finished = ended.filter((r) => r.status === 'done')
-  // Questions more than one run asked, with how many.
+  // Questions more than one run asked, within a version: the current
+  // one's runs together, each older version's apart. Once in v1 and once
+  // in v2 isn't asked again.
+  const groupOf = (r: WorkflowRun) => (current.has(r.run_id) ? 'current' : `v${r.versions?.workflow ?? r.versions?.brief ?? '?'}`)
   const askedBy = new Map<string, Set<string>>()
   for (const r of ended) {
     for (const a of r.answers ?? []) {
       const k = questionKey(a.question)
-      if (k) askedBy.set(k, (askedBy.get(k) ?? new Set()).add(r.run_id))
+      if (k) askedBy.set(`${groupOf(r)}|${k}`, (askedBy.get(`${groupOf(r)}|${k}`) ?? new Set()).add(r.run_id))
     }
   }
   const items: FeedbackItem[] = []
@@ -219,7 +223,7 @@ export function feedbackSummary(runs: WorkflowRun[], days: number, version?: str
     const seen = new Set<string>()
     const answers = (r.answers ?? []).flatMap((a): FeedbackAnswer[] => {
       const k = questionKey(a.question)
-      const asked = askedBy.get(k)?.size ?? 0
+      const asked = askedBy.get(`${groupOf(r)}|${k}`)?.size ?? 0
       if (asked < 2 || seen.has(k)) return []
       seen.add(k)
       return [{ question: excerpt(a.question, 300), answer: excerpt(a.answer, 300), at: a.at, asked, ...(a.by ? { by: a.by } : {}) }]
@@ -251,7 +255,7 @@ export function feedbackSummary(runs: WorkflowRun[], days: number, version?: str
     bad: given.filter((r) => r.feedback!.verdict === 'bad').length,
     edited: given.filter((r) => r.feedback!.edit === 'light' || r.feedback!.edit === 'heavy').length,
     overruled: items.filter((i) => i.decisions).length,
-    repeated: [...askedBy.values()].filter((s) => s.size >= 2).length,
+    repeated: [...askedNow.values()].filter((s) => s.size >= 2).length,
     sources, items: items.slice(0, 100),
     // What Self-Improve reads: the current version's runs.
     actionable: items.filter((i) => current.has(i.runId) && isActionable(i)).length,
