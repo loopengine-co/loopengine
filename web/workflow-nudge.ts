@@ -9,7 +9,8 @@
 //
 // One nudge per version: another only after it's closed (someone said
 // "not now" or asked for suggestions) and three more signals came in, or
-// once a new version is published; and at most one a day per workflow.
+// someone asked it to remember something, or once a new version is
+// published; and at most one a day per workflow.
 import type { FeedbackReadiness, FeedbackSignal } from './workflow-feedback.js'
 
 /** Where a workflow's nudges go; each on unless turned off. */
@@ -54,6 +55,8 @@ export function shouldNudge(readiness: FeedbackReadiness, last: NudgeRecord | un
   if (now - Date.parse(last.sentAt) < DAY) return false
   if (last.version !== version) return true
   if (last.open) return false
+  // Asked to remember something since: that alone is enough.
+  if (readiness.signals.some((s) => s.remember && s.at > (last.closedAt ?? last.sentAt))) return true
   return readiness.strong + readiness.weak >= (last.closedSignals ?? last.signals) + MORE_AFTER_CLOSE
 }
 
@@ -88,6 +91,13 @@ export function flaggedText(signals: FeedbackSignal[]): string {
  * version, the latest thing someone said, and where to review it. */
 export function nudgeText(input: { title: string; version?: number; readiness: FeedbackReadiness; reviewUrl?: string }): { summary: string; text: string } {
   const since = input.version ? ` since v${input.version}` : ''
+  // Asked to remember: that, in their words, first.
+  const remembered = input.readiness.signals.find((s) => s.remember)
+  if (remembered) {
+    const what = remembered.note ? ` \u201c${remembered.note.length > 160 ? remembered.note.slice(0, 159) + '\u2026' : remembered.note}\u201d` : ' a corrected result'
+    const review = input.reviewUrl ? `\n[Review suggested changes](${input.reviewUrl})` : '\nReview suggested changes on its Feedback tab.'
+    return { summary: `Asked to remember for next time:${what}`, text: `*${input.title}*: someone asked it to remember for next time:${what}${review}` }
+  }
   const said = input.readiness.signals.find((s) => s.note && s.kind !== 'question_repeated')?.note
   const summary = `Enough feedback to improve${since}: ${flaggedText(input.readiness.signals)}.`
   const quote = said ? ` “${said.length > 160 ? said.slice(0, 159) + '…' : said}”` : ''
@@ -106,7 +116,7 @@ export function nudgePayload(input: { agent: string; workflowId: string; title: 
     ...(input.version ? { version: input.version } : {}),
     ...(r.since ? { since: r.since } : {}),
     readiness: { strong: r.strong, weak: r.weak, runs: r.runs },
-    signals: r.signals.map((s) => ({ run_id: s.runId, kind: s.kind, strength: s.strength, at: s.at, ...(s.tool ? { tool: s.tool } : {}), ...(s.note ? { note: s.note } : {}) })),
+    signals: r.signals.map((s) => ({ run_id: s.runId, kind: s.kind, strength: s.strength, at: s.at, ...(s.tool ? { tool: s.tool } : {}), ...(s.note ? { note: s.note } : {}), ...(s.remember ? { remember: true } : {}) })),
     ...(input.reviewUrl ? { review_url: input.reviewUrl } : {}),
     // POST with an API key: the suggested changes, as JSON. Nothing is saved.
     improve_path: `/agents/${encodeURIComponent(input.agent)}/workflows/${encodeURIComponent(input.workflowId)}/improve`,

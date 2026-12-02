@@ -47,6 +47,8 @@ export interface FeedbackItem {
   verdict?: 'good' | 'bad'
   edit?: 'none' | 'light' | 'heavy'
   note?: string
+  /** "Remember this for next time": a rule to follow from now on. */
+  remember?: boolean
   by?: string
   source?: FeedbackSource
   /** The run's inputs, in a line. */
@@ -61,8 +63,10 @@ export interface FeedbackItem {
 }
 
 /** Whether there's enough feedback to act on since `since` (the current
- * version, when known): at least two strong signals, or one strong and two
- * weak, from at least two runs, so one bad day doesn't rewrite a workflow.
+ * version, when known): a piece marked "remember this for next time"
+ * (the person says it's a rule, so one is enough); else at least two
+ * strong signals, or one strong and two weak, from at least two runs, so
+ * one bad day doesn't rewrite a workflow.
  * Strong: an approval changed before it ran, one denied with a reason, a
  * result changed a lot, one marked needs work with a note, a question runs
  * keep asking (once per question). Weak: a result marked needs work with
@@ -89,6 +93,8 @@ export interface FeedbackSignal {
   /** What the person said: their note, why they denied it, or the
    * question asked again. */
   note?: string
+  /** Marked "remember this for next time". */
+  remember?: boolean
 }
 
 export interface FeedbackSummary {
@@ -127,13 +133,13 @@ const questionKey = (q: string) => q.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '
 /** Whether a run's feedback says something to learn from: a result marked
  * needs work, changed or with a note, an approval denied or changed, or a
  * question runs keep asking. */
-export function isActionable(f: { verdict?: string; edit?: string; note?: string; decisions?: FeedbackDecision[]; answers?: FeedbackAnswer[] }): boolean {
-  return f.verdict === 'bad' || f.edit === 'light' || f.edit === 'heavy' || Boolean(f.note) || Boolean(f.decisions?.length) || Boolean(f.answers?.length)
+export function isActionable(f: { verdict?: string; edit?: string; note?: string; remember?: boolean; decisions?: FeedbackDecision[]; answers?: FeedbackAnswer[] }): boolean {
+  return f.remember === true || f.verdict === 'bad' || f.edit === 'light' || f.edit === 'heavy' || Boolean(f.note) || Boolean(f.decisions?.length) || Boolean(f.answers?.length)
 }
 
 /** What a result's feedback weighs toward readiness (FeedbackReadiness). */
-function resultSignal(f: { verdict?: string; edit?: string; note?: string }): 'strong' | 'weak' | undefined {
-  if (f.edit === 'heavy' || (f.verdict === 'bad' && f.note)) return 'strong'
+function resultSignal(f: { verdict?: string; edit?: string; note?: string; remember?: boolean }): 'strong' | 'weak' | undefined {
+  if (f.remember || f.edit === 'heavy' || (f.verdict === 'bad' && f.note)) return 'strong'
   if (f.verdict === 'bad' || f.edit === 'light' || f.note) return 'weak'
   return undefined
 }
@@ -178,7 +184,7 @@ export function feedbackSummary(runs: WorkflowRun[], days: number, since?: strin
     const at = [f?.at, ...decisions.map((d) => d.at), ...answers.map((a) => a.at)].filter((x): x is string => Boolean(x)).sort().at(-1)!
     items.push({
       runId: r.run_id, at,
-      ...(f?.verdict ? { verdict: f.verdict } : {}), ...(f?.edit ? { edit: f.edit } : {}), ...(f?.note ? { note: f.note } : {}),
+      ...(f?.verdict ? { verdict: f.verdict } : {}), ...(f?.edit ? { edit: f.edit } : {}), ...(f?.note ? { note: f.note } : {}), ...(f?.remember ? { remember: true } : {}),
       ...(f?.by ? { by: f.by } : {}), ...(f?.source ? { source: f.source } : {}),
       inputs: excerpt(Object.entries(r.params ?? {}).map(([k, v]) => `${k}: ${v}`).join(' · '), 200),
       result: excerpt(r.result, 600),
@@ -210,7 +216,7 @@ function readinessOf(items: FeedbackItem[], since?: string): FeedbackReadiness {
     const r = after(i.at) ? resultSignal(i) : undefined
     if (r) {
       const kind = i.edit === 'heavy' || (i.edit === 'light' && i.verdict !== 'bad') ? 'result_changed' : i.verdict === 'bad' ? 'result_needs_work' : 'note'
-      signals.push({ runId: i.runId, kind, strength: r, at: i.at, ...(i.note ? { note: i.note } : {}) })
+      signals.push({ runId: i.runId, kind, strength: r, at: i.at, ...(i.note ? { note: i.note } : {}), ...(i.remember ? { remember: true } : {}) })
     }
     for (const d of i.decisions ?? []) {
       if (!after(d.at)) continue
@@ -231,10 +237,12 @@ function readinessOf(items: FeedbackItem[], since?: string): FeedbackReadiness {
   // Runs with a signal; a question counts for every run that asked it.
   const runs = new Set(signals.map((x) => x.runId))
   for (const i of items) if (i.answers?.some((a) => after(a.at))) runs.add(i.runId)
-  return { ready: runs.size >= 2 && (strong >= 2 || (strong >= 1 && weak >= 2)), strong, weak, runs: runs.size, ...(since ? { since } : {}), signals: signals.slice(0, 20) }
+  // Marked "remember this for next time": one is enough.
+  const asked = signals.some((x) => x.remember)
+  return { ready: asked || (runs.size >= 2 && (strong >= 2 || (strong >= 1 && weak >= 2))), strong, weak, runs: runs.size, ...(since ? { since } : {}), signals: signals.slice(0, 20) }
 }
 
-export const IMPROVE_PROMPT = `You improve an AI workflow from what people said about its results. You get its prompt (what the agent follows on every run), its result format, its tools, and feedback on recent runs: each run's inputs, the result it gave, whether a person marked it good or bad, their note, and the text they actually used when they changed the result; the actions people denied (and why, when they said) or changed before they ran (what the agent asked for, and what ran instead); and questions runs keep asking, with a person's answer.
+export const IMPROVE_PROMPT = `You improve an AI workflow from what people said about its results. You get its prompt (what the agent follows on every run), its result format, its tools, and feedback on recent runs: each run's inputs, the result it gave, whether a person marked it good or bad, their note, and the text they actually used when they changed the result; the actions people denied (and why, when they said) or changed before they ran (what the agent asked for, and what ran instead); and questions runs keep asking, with a person's answer. Feedback with remember="yes" is a person asking for it to be followed from now on: make it part of the prompt as a general rule, even when it's the only one, unless it contradicts the prompt's own rules (then say so in "open").
 
 Find what the feedback says should change: mistakes that recur, rules the agent missed, the tone, length or format people keep fixing, facts it needed and didn't have. An action changed before it ran shows what it should have asked for; one denied with a reason is a rule it should follow; a question runs keep asking is a fact the prompt should state (use the answer people gave). Then change the prompt as little as it takes to fix them:
 - Keep everything that works, word for word: its structure, its rules, its examples. Edit or add only what the feedback supports; never remove a rule because one run broke it.
@@ -278,7 +286,7 @@ export async function suggestImprovements(model: ModelCall, input: {
   if (!learn.length) throw new EvidenceError('There is no feedback to learn from yet: mark a result bad, change it, or add a note, from the Inbox, a messaging app or the API; or deny or change one of its actions with a reason.')
   const block = (i: FeedbackItem, n: number) =>
     `<run n="${n}">\n<inputs>${i.inputs || 'none'}</inputs>\n<result>${i.result}</result>\n` +
-    (i.verdict || i.edit || i.note ? `<feedback verdict="${i.verdict ?? 'none'}" edited="${i.edit ?? 'no'}">${i.note ?? ''}</feedback>\n` : '') +
+    (i.verdict || i.edit || i.note ? `<feedback verdict="${i.verdict ?? 'none'}" edited="${i.edit ?? 'no'}"${i.remember ? ' remember="yes"' : ''}>${i.note ?? ''}</feedback>\n` : '') +
     (i.final ? `<used_instead>${i.final}</used_instead>\n` : '') +
     (i.decisions ?? []).map((d) => d.edited
       ? `<action tool="${d.tool}" changed_before_it_ran="yes"><asked_for>${d.before}</asked_for><ran_instead>${d.after}</ran_instead></action>\n`

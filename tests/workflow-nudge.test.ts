@@ -44,6 +44,9 @@ describe('a nudge to improve a workflow', () => {
     expect(shouldNudge(r, closed, 3, NOW)).toBe(false)
     const more = { ...r, weak: r.weak + MORE_AFTER_CLOSE }
     expect(shouldNudge(more, closed, 3, NOW)).toBe(true)
+    // Or someone asked it to remember something since.
+    const asked = { ...r, signals: [{ runId: '9', kind: 'result_needs_work' as const, strength: 'strong' as const, at: '2026-11-29T00:00:00Z', note: 'Sign it', remember: true }, ...r.signals] }
+    expect(shouldNudge(asked, closed, 3, NOW)).toBe(true)
   })
 
   it('says what people flagged and links to review it', () => {
@@ -54,6 +57,14 @@ describe('a nudge to improve a workflow', () => {
     expect(m.text).toContain('“Keep the order number”')
     expect(m.text).toContain('[Review suggested changes](https://le.example/agents/config?wtab=feedback)')
     expect(m.summary).toBe('Enough feedback to improve since v3: 1 action changed before it ran, 1 result marked needs work. “Keep the order number”')
+  })
+
+  it('leads with what someone asked it to remember', () => {
+    const r = feedbackSummary([run('1', { feedback: { verdict: 'bad', note: 'Keep the order number', remember: true, at: '2026-11-22T00:00:00Z' } })], 30).readiness
+    const m = nudgeText({ title: 'Refunds', version: 3, readiness: r, reviewUrl: 'https://le.example/f' })
+    expect(m.summary).toBe('Asked to remember for next time: \u201cKeep the order number\u201d')
+    expect(m.text).toBe('*Refunds*: someone asked it to remember for next time: \u201cKeep the order number\u201d\n[Review suggested changes](https://le.example/f)')
+    expect(nudgePayload({ agent: 'cs', workflowId: 'refunds', title: 'Refunds', readiness: r }).signals).toEqual([expect.objectContaining({ remember: true })])
   })
 
   it('gives an app each signal, and where to get the suggestions', () => {

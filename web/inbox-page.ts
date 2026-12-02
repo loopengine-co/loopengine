@@ -115,6 +115,10 @@ ${themeHeadHtml}<style>${devUiCss}
   .ib-fb-form textarea { width: 100%; box-sizing: border-box; min-height: 64px; font-size: 13.5px; border-radius: 9px; }
   .ib-fb-form textarea.ib-fb-final { min-height: 140px; margin-top: 6px; }
   .ib-fb-form details summary { cursor: pointer; font-size: 13px; color: var(--ink-muted); }
+  .ib-fb-remember { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; cursor: pointer; }
+  .ib-fb-remember input { margin-top: 3px; }
+  .ib-fb-remember > span { display: grid; gap: 2px; }
+  .ib-fb-remember .hint { font-size: 12.5px; }
   .ib-fb-given { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13.5px; }
   .ib-fb-given .ib-fb-change { margin-left: auto; height: 28px; padding: 0 10px; font-size: 12.5px; }
   @media (max-width: 860px) {
@@ -505,6 +509,7 @@ ${renderMarkdownScript}
     if (!canDecide()) return f ? '<li class="ib-fb"><span class="hint">Feedback: ' + esc(f.verdict === 'good' ? 'Good' : f.verdict === 'bad' ? 'Needs work' : 'given') + (f.note ? DOT + esc(f.note) : '') + '</span></li>' : '';
     var given = f ? '<div class="ib-fb-given"><span class="ib-state ' + (f.verdict === 'bad' ? 'bad' : 'good') + '">' + (f.verdict === 'bad' ? 'Needs work' : f.verdict === 'good' ? 'Good' : 'Feedback given') + '</span>' +
         (f.note ? '<span>' + String.fromCharCode(8220) + esc(f.note) + String.fromCharCode(8221) + '</span>' : '') +
+        (f.remember ? '<span class="ib-state">Remember for next time</span>' : '') +
         '<span class="hint">' + esc((f.by ? f.by + DOT : '') + ago(f.at)) + '</span><button type="button" class="ib-fb-change">Change</button></div>' : '';
     return '<li class="ib-fb" data-run="' + esc(run.run_id) + '">' + given +
       '<div class="ib-fb-ask"' + (f ? ' hidden' : '') + '><span class="ib-fb-q">How did it do?</span>' +
@@ -513,6 +518,7 @@ ${renderMarkdownScript}
       '<form class="ib-fb-form" hidden>' +
         '<textarea name="note" maxlength="1000" placeholder="What should change? (optional) e.g. give the tracking number, keep it shorter">' + esc(f && f.note ? f.note : '') + '</textarea>' +
         '<details><summary>Fix the result yourself (optional)</summary><textarea name="final" class="ib-fb-final">' + esc(f && f.final != null ? f.final : (run.result || '')) + '</textarea><span class="hint">Change it to what you' + String.fromCharCode(8217) + 'd actually send. The workflow learns from the difference.</span></details>' +
+        '<label class="ib-fb-remember"><input type="checkbox" name="remember"' + (f && f.remember ? ' checked' : '') + '><span><b>Remember this for next time</b><span class="hint">The workflow learns it once it' + String.fromCharCode(8217) + 's checked on past runs.</span></span></label>' +
         '<div class="ib-actions"><button type="submit" class="ib-btn">Send feedback</button><button type="button" class="ib-btn plain ib-fb-cancel">Cancel</button><span class="hint ib-fb-result" role="status"></span></div>' +
       '</form></li>';
   }
@@ -545,6 +551,7 @@ ${renderMarkdownScript}
       if (note) body.note = note;
       var final = form.querySelector('textarea[name="final"]').value;
       if (final !== (run.result || '')) body.final = final;
+      if (form.querySelector('input[name="remember"]').checked) body.remember = true;
       var send = form.querySelector('[type="submit"]');
       send.disabled = true;
       result.textContent = 'Sending' + ELLIPSIS;

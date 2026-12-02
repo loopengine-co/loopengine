@@ -4396,12 +4396,13 @@ ${renderMarkdownScript}
 
   function feedbackItemHtml(i, name) {
     var verdict = i.verdict === 'good' ? '<span class="le-pill good">Good</span>' : i.verdict === 'bad' ? '<span class="le-pill bad">Needs work</span>' : '';
+    var remember = i.remember ? '<span class="le-pill good" title="Asked to follow this from now on">Remember for next time</span>' : '';
     var edit = i.edit === 'heavy' ? '<span class="le-pill warn">Changed a lot</span>' : i.edit === 'light' ? '<span class="le-pill neutral">Changed a little</span>' : i.edit === 'none' ? '<span class="le-pill neutral">Used as is</span>' : '';
     var when = new Date(i.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     var overruled = (i.decisions || []).length ? '<span class="le-pill warn">' + ((i.decisions || []).some(function (d) { return d.edited; }) ? 'Action changed' : 'Action denied') + '</span>' : '';
     var asked = (i.answers || []).length ? '<span class="le-pill neutral">Asked again</span>' : '';
     var given = i.verdict || i.edit || i.note;
-    return '<li class="wf-fb-item"><div class="wf-fb-item-head">' + verdict + edit + overruled + asked +
+    return '<li class="wf-fb-item"><div class="wf-fb-item-head">' + verdict + edit + remember + overruled + asked +
         (given ? '<span class="wf-fb-src">' + escapeHtml(FB_SOURCES[i.source || 'unknown'] || i.source) + '</span>' : '') +
         (i.by ? '<span class="hint" style="margin-left:0">' + escapeHtml(i.by) + '</span>' : '') +
         '<span class="hint">' + escapeHtml(when) + (i.workflowVersion ? DOT + 'v' + i.workflowVersion : '') + DOT + '<a href="#" class="wf-link wf-fb-trace" data-run="' + escapeHtml(i.runId) + '">trace</a></span></div>' +
@@ -4457,7 +4458,7 @@ ${renderMarkdownScript}
           '<div class="wf-fb-way"><b>Inbox</b><span>Under each finished run' + RSQ + 's conversation: Good or Needs work, a note, and the result as it should have been.</span></div>' +
           '<div class="wf-fb-way"><b>Messaging apps</b><span>' + (toChat ? 'Each result posted to chat ends with Good and Needs work links.' : 'Turn on ' + String.fromCharCode(8220) + 'result to chat' + String.fromCharCode(8221) + ' in Messaging, and each result posted ends with Good and Needs work links.') + '</span></div>' +
           '<div class="wf-fb-way"><b>Other platforms</b><span>Each finished run' + RSQ + 's callback has a <code>feedback_url</code> to post to.</span>' +
-            '<span>Or with an API key:</span><pre>POST /agents/' + escapeHtml(name) + '/runs/&lt;runId&gt;/feedback' + String.fromCharCode(10) + '{ "verdict": "bad", "note": "...", "final": "...", "source": "api", "by": "jane@acme.com" }</pre></div>' +
+            '<span>Or with an API key:</span><pre>POST /agents/' + escapeHtml(name) + '/runs/&lt;runId&gt;/feedback' + String.fromCharCode(10) + '{ "verdict": "bad", "note": "...", "final": "...", "remember": true, "source": "api", "by": "jane@acme.com" }</pre></div>' +
         '</div></section>';
       var trace = function (ev) {
         var a = ev.target.closest('.wf-fb-trace');

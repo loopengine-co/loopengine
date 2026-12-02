@@ -28,6 +28,9 @@ ${themeHeadHtml}<style>${devUiCss}
   .fb textarea, .fb input[type="text"] { width: 100%; font-size: 14px; border-radius: 10px; padding: 10px 12px; }
   .fb textarea { min-height: 80px; }
   .fb details summary { cursor: pointer; font-size: 13.5px; color: var(--ink-muted); }
+  .fb-remember { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; cursor: pointer; }
+  .fb-remember input { margin-top: 3px; }
+  .fb-remember > span { display: grid; gap: 2px; }
   .fb details[open] summary { margin-bottom: 8px; }
   .fb .send { height: 42px; border-radius: 11px; border: 0; background: var(--primary); color: var(--on-primary); font-size: 14.5px; font-weight: 600; }
   .fb .hint { font-size: 12.5px; color: var(--ink-muted); margin: 0; }
@@ -55,6 +58,7 @@ ${themeHeadHtml}<style>${devUiCss}
     </div>
     <label><span class="fb-k">// What should change? (optional)</span><textarea name="note" maxlength="1000" placeholder="e.g. It should give the tracking number, and keep it shorter">${esc(given?.note ?? '')}</textarea></label>
     <details><summary>Fix the result yourself (optional)</summary><textarea name="final" maxlength="50000" style="min-height:160px">${esc(given?.final ?? view.result)}</textarea><p class="hint">Change it to what you'd actually send. The workflow learns from the difference.</p></details>
+    <label class="fb-remember"><input type="checkbox" name="remember"${given?.remember ? ' checked' : ''}><span><b>Remember this for next time</b><span class="hint">The workflow learns it once it's checked on past runs.</span></span></label>
     <label><span class="fb-k">// Your name (optional)</span><input type="text" name="name" maxlength="80" placeholder="So the team knows who said it"></label>
     ${view.error ? `<p class="error">${esc(view.error)}</p>` : ''}
     <button type="submit" class="send">Send feedback</button>

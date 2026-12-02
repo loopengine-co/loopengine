@@ -141,6 +141,9 @@ export interface RunFeedback {
   edit?: 'none' | 'light' | 'heavy'
   final?: string
   note?: string
+  /** "Remember this for next time": the person asks for this to be
+   * followed from now on, a rule, not a one-off. */
+  remember?: boolean
   /** Where it came from. */
   source?: FeedbackSource
   /** Who gave it: the person signed in, a name given with a link, or

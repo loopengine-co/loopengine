@@ -74,10 +74,16 @@ export function runFeedbackFrom(run: WorkflowRun, body: Record<string, unknown>,
   const final = typeof body.final === 'string' ? body.final.slice(0, 50000) : undefined
   const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim().slice(0, 1000) : undefined
   if (!verdict && final === undefined) throw new EvidenceError('Send final (the text actually used) or verdict ("good" or "bad").')
+  const edit = final !== undefined ? editAmount(run.result ?? '', final) : undefined
+  // "Remember this for next time" (a form sends "on"): there must be
+  // something to remember, a note or a changed result.
+  const remember = body.remember === true || body.remember === 'on' || body.remember === 'true'
+  if (remember && !note && (!edit || edit === 'none')) throw new EvidenceError('Say what to remember: add a note, or change the result to what it should have been.')
   return {
     ...(verdict ? { verdict } : {}),
-    ...(final !== undefined ? { final, edit: editAmount(run.result ?? '', final) } : {}),
+    ...(final !== undefined ? { final, edit: edit! } : {}),
     ...(note ? { note } : {}),
+    ...(remember ? { remember: true } : {}),
     ...(given.source ? { source: given.source } : {}),
     ...(given.by ? { by: given.by.slice(0, 120) } : {}),
     at: new Date().toISOString(),

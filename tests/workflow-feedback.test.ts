@@ -111,4 +111,32 @@ describe('a workflow’s feedback', () => {
     expect(asked).toContain('<question asked_by_runs="2"><asked>Which channel?</asked><answer>#support</answer></question>')
     expect(asked).not.toContain('<feedback')
   })
+
+  it('remembers for next time only what it can: a note or a changed result', () => {
+    expect(runFeedbackFrom(run('1'), { verdict: 'bad', note: 'Keep the order number', remember: true })).toMatchObject({ remember: true, note: 'Keep the order number' })
+    // A form's checkbox.
+    expect(runFeedbackFrom(run('1'), { verdict: 'bad', final: 'Refunded $84 for order 12.', remember: 'on' })).toMatchObject({ remember: true })
+    expect(() => runFeedbackFrom(run('1'), { verdict: 'bad', remember: true })).toThrow(/Say what to remember/)
+    expect(() => runFeedbackFrom(run('1'), { verdict: 'good', final: 'Refunded $84.', remember: true })).toThrow(/Say what to remember/)
+    expect(runFeedbackFrom(run('1'), { verdict: 'bad', note: 'x' }).remember).toBeUndefined()
+  })
+
+  it('is ready to act on with one piece asked to be remembered, and tells the model it is a rule', async () => {
+    const one = [run('1', { feedback: { verdict: 'bad', note: 'Keep the order number', remember: true, at: '2026-11-21T00:00:00Z' } })]
+    const s = feedbackSummary(one, 30)
+    expect(s.readiness).toMatchObject({ ready: true, strong: 1, runs: 1 })
+    expect(s.readiness.signals[0]).toMatchObject({ remember: true, note: 'Keep the order number' })
+    expect(s.items[0]!.remember).toBe(true)
+    // Without it, the same piece isn't enough.
+    expect(feedbackSummary([run('1', { feedback: { verdict: 'bad', note: 'Keep the order number', at: '2026-11-21T00:00:00Z' } })], 30).readiness.ready).toBe(false)
+    let asked = ''
+    const model = async (messages: { content: unknown }[], system: string) => {
+      asked = String(messages[0].content) + system
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: '{"summary":"s","changes":[],"instructions":"Refund the order.","open":[]}' }] }
+    }
+    await suggestImprovements(model as never, { title: 'Refunds', instructions: 'Refund the order.', tools: [], items: s.items })
+    expect(asked).toContain('remember="yes">Keep the order number</feedback>')
+    expect(asked).toContain('make it part of the prompt as a general rule, even when it')
+  })
 })
+
