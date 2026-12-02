@@ -329,6 +329,12 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ev-run-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .ev-run-v { display: flex; align-items: center; gap: 8px; font-size: 15px; }
   .ev-run .hint { margin: 0; }
+  .ev-try { display: grid; gap: 8px; padding-top: 14px; margin-top: 6px; border-top: 1px solid var(--line); }
+  .ev-try .ev-sub { margin: 0; }
+  .ev-try-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .ev-try-select { flex: 1 1 240px; min-width: 0; }
+  .ev-try-new { margin: 0; font-size: 13.5px; }
+  .ev-try .hint { margin: 0; }
   .ev-run .wf-evals-run.primary, .ev-run .wf-evals-run.primary:hover:not(:disabled) { height: 32px; padding: 0 16px; border-radius: 8px; font-size: 13px; font-weight: 600; background: var(--primary); border: 1px solid var(--primary); color: var(--on-primary); }
   .ev-run .wf-evals-run:disabled { opacity: .45; }
   .ev-sec-run .ev-rule { margin: 0; }
@@ -3253,7 +3259,45 @@ ${renderMarkdownScript}
         (workflowPageId ? '<h5 class="ev-sub">Suggested from recent runs</h5><div class="wf-candidates"><p class="hint" style="margin:0">Looking through its runs' + ELL + '</p></div>' : '')) +
       '</div><div class="ev-col ev-col-run">' + stepSection(2, w.draft ? 'Evaluate the draft' : 'Evaluate', !w.draft ? (pubRound ? resultOf(pubRound) : '<span class="ev-none">Not run yet</span>') : draftRound ? resultOf(draftRound) : '<span class="ev-none">Draft not tested yet</span>', '',
         rule + '<div class="ev-judge">' + judgeHtml(judgeInfo[w.id]) + '</div>' + evaluate + progress + (running ? '' : (verdict ? '<div class="ev-compare">' + verdict + (comparing ? '<div class="ev-improve-panel wf-fb-sugg" hidden></div>' : '') + '</div>' : '') +
-        (round ? '<div class="wf-sub-row ev-results-head"><h5 class="ev-sub">Each case</h5>' + shown + '</div><ul class="wf-cases ev-cases">' + cases + '</ul>' : '')), 'ev-sec-run') + '</div></div>';
+        (round ? '<div class="wf-sub-row ev-results-head"><h5 class="ev-sub">Each case</h5>' + shown + '</div><ul class="wf-cases ev-cases">' + cases + '</ul>' : '') +
+        (running ? '' : '<div class="ev-try">' + modelTryHtml(modelTryInfo[w.id]) + '</div>')), 'ev-sec-run') + '</div></div>';
+  }
+
+  // Trying another model (GET .../evals/models): the models it could run
+  // on, new ones first, each with how it did when tried; Try it puts the
+  // chosen one in the draft and evaluates the draft. Kept so a refresh
+  // shows it at once.
+  var modelTryInfo = {};
+  function modelTryHtml(info) {
+    var head = '<h5 class="ev-sub">Try another model</h5>';
+    if (!info) return head + '<p class="hint" style="margin:0">Looking up its models' + String.fromCharCode(8230) + '</p>';
+    if (!info.options.length) return head + '<p class="hint" style="margin:0">No other model has a key yet: add one under <a href="/config?section=models">Models</a> to try it here.</p>';
+    var day = function (at) { return new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
+    var tried = function (t) {
+      return 'tried ' + day(t.at) + ': ' + [t.better ? t.better + ' better' : '', t.same ? t.same + ' same' : '', t.worse ? t.worse + ' worse' : '', t.mixed ? t.mixed + ' mixed' : ''].filter(Boolean).join(', ');
+    };
+    var fresh = info.options.filter(function (o) { return o.new && !o.tried; });
+    var opts = info.options.map(function (o, i) {
+      var note = [o.new ? 'new' : '', o.tried ? tried(o.tried) : ''].filter(Boolean).join(DOT);
+      return '<option value="' + i + '">' + escapeHtml(o.provider + ' ' + o.model) + (note ? escapeHtml(DOT + note) : '') + '</option>';
+    }).join('');
+    var why = !info.cases ? 'Add an eval case first: a model is tried on the cases.'
+      : info.otherChanges.length ? 'The draft also changes its ' + escapeHtml(info.otherChanges.join(', ')) + ': publish or discard that first, so the test shows what the model alone does.'
+      : '';
+    return head +
+      (fresh.length ? '<p class="ev-try-new"><span class="le-pill good">New</span> ' + fresh.map(function (o) { return '<b>' + escapeHtml(o.provider + ' ' + o.model) + '</b>'; }).join(', ') + (fresh.length === 1 ? ' was' : ' were') + ' added: see how this workflow does on ' + (fresh.length === 1 ? 'it' : 'them') + '.</p>' : '') +
+      '<div class="ev-try-row"><select class="ev-try-select" aria-label="Model to try">' + opts + '</select><button type="button" class="plain ev-try-go"' + (why ? ' disabled' : '') + '>Try it</button></div>' +
+      '<p class="hint ev-try-why">' + (why || 'Puts it in the draft and evaluates the draft against the published version (' + escapeHtml(info.current || 'the agent' + RSQ + 's model') + ') on every case. Nothing changes until you publish the draft.') + '</p>';
+  }
+  function loadModelTry(card, base) {
+    if (!card.querySelector('.ev-try')) return;
+    fetchJsonRetryOnce(base + '/evals/models').then(function (r) {
+      var box = card.querySelector('.ev-try');
+      if (!box) return;
+      if (!r.ok) { box.innerHTML = '<p class="hint" style="margin:0">' + escapeHtml(r.body.error || 'Couldn' + RSQ + 't look up its models.') + '</p>'; return; }
+      modelTryInfo[card.dataset.workflow] = r.body;
+      box.innerHTML = modelTryHtml(r.body);
+    });
   }
 
   // Worth testing: runs from the last 30 days that would make good eval
@@ -4811,6 +4855,22 @@ ${renderMarkdownScript}
     loadCandidates(name, card, base);
     loadCaseDetails(card, base);
     loadJudge(card, base);
+    loadModelTry(card, base);
+    // Try another model: into the draft, and evaluate it.
+    card.addEventListener('click', function (ev) {
+      var go = ev.target.closest && ev.target.closest('.ev-try-go');
+      if (!go) return;
+      var info = modelTryInfo[card.dataset.workflow];
+      var pick = info && info.options[Number(card.querySelector('.ev-try-select').value)];
+      if (!pick) return;
+      go.disabled = true;
+      go.textContent = 'Starting' + String.fromCharCode(8230);
+      fetchJsonRetryOnce(base + '/evals/try', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ provider: pick.provider, model: pick.model }) }).then(function (r) {
+        if (!r.ok) { go.disabled = false; go.textContent = 'Try it'; var why = card.querySelector('.ev-try-why'); if (why) why.textContent = r.body.error || 'Couldn' + RSQ + 't start it.'; return; }
+        workflowTabs[card.dataset.workflow] = 'evaluation';
+        loadWorkflowsSection(name);
+      });
+    });
     // The judge: the workflow's own choice, or automatic.
     card.addEventListener('change', function (ev) {
       var sel = ev.target.closest && ev.target.closest('.ev-judge-select');

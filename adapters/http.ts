@@ -112,6 +112,7 @@ import { describeUpgrade, runUpgrade, UpgradeError } from '#web/upgrade-admin.js
 import { NotifierFileError } from '#core/notifier-file.js'
 import { decidePath, feedbackPath, verifyDecisionToken, verifyFeedbackToken } from '#core/approval-links.js'
 import { feedbackSummary, suggestImprovements } from '#web/workflow-feedback.js'
+import { modelOptions, otherDraftChanges, withTriedModel, type SeenModels } from '#web/workflow-model-trial.js'
 import { closeNudge, isOpen, nudgeKey, nudgePayload, nudgeText, shouldNudge, type NudgeBook, type NudgeRecord } from '#web/workflow-nudge.js'
 import { feedbackPageHtml } from '#web/feedback-page.js'
 import { renderDecideGonePage, renderDecideInvalidPage, renderDecidePage } from '#web/decide-page.js'
@@ -1928,15 +1929,45 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
     // The judge: the one it uses now (its own, or chosen automatically, and
     // why) and the models it could use.
     if (part === 'judge' && !caseId && req.method === 'GET') {
-      const { config } = await runModel(agentName, id)
+      // With a draft, the judge of the draft's evaluation: picked against the model it tests.
+      const draft = readDraft(projectDir(), agentName, id)
+      const { config } = await runModel(agentName, id, draft ? withDraft(workflow, draft.fields) : undefined)
       const chosen = readEvals(dir, id).judge
       const pick = pickJudge(judgeOptions(), { ...(config.model?.provider ? { provider: config.model.provider } : {}), ...(config.model?.model ? { model: config.model.model } : {}) }, chosen)
       return json(200, { judge: pick ?? null, chosen: chosen ?? null, workflowModel: modelLabelOf(config), options: judgeOptions() })
     }
+    // Trying another model (web/workflow-model-trial.ts): GET .../evals/models
+    // the models it could run on, new ones marked, with how each did when
+    // tried; POST .../evals/try { provider, model } puts one in the draft
+    // and evaluates the draft against the published version.
+    if (part === 'models' && !caseId && req.method === 'GET') {
+      const { config } = await runModel(agentName, id)
+      const saved = readMeta(SEEN_MODELS)
+      const { options, seen } = modelOptions({ available: judgeOptions(), current: modelLabelOf(config), rounds: readEvals(dir, id).rounds, ...(saved ? { seen: JSON.parse(saved) as SeenModels } : {}) })
+      if (JSON.stringify(seen) !== saved) writeMeta(SEEN_MODELS, JSON.stringify(seen))
+      const draft = readDraft(projectDir(), agentName, id)
+      return json(200, { current: modelLabelOf(config), options, otherChanges: otherDraftChanges(workflow, draft), cases: readEvals(dir, id).cases.length })
+    }
+    let trying = false
+    if (part === 'try' && !caseId && req.method === 'POST') {
+      const body = await readJsonBody(req)
+      const provider = typeof body.provider === 'string' ? body.provider.trim() : ''
+      const model = typeof body.model === 'string' ? body.model.trim() : ''
+      if (!judgeOptions().some((o) => o.provider === provider && o.models.includes(model))) return json(400, { error: `${provider} ${model} isn't one of the models with a key: add it under Models first.`.trim() })
+      if (!readEvals(dir, id).cases.length) return json(400, { error: 'Add an eval case first: a model is tried on the cases.' })
+      const before = readDraft(projectDir(), agentName, id)
+      const other = otherDraftChanges(workflow, before)
+      if (other.length) return json(409, { error: `The draft also changes its ${other.join(', ')}: publish or discard those first, so the test shows what the model alone does.` })
+      const live = await runModel(agentName, id)
+      if (modelLabelOf(live.config) === `${provider} ${model}`) return json(400, { error: `It already runs on ${provider} ${model}.` })
+      const about = { by: changedBy(req), basedOn: await noteWorkflowVersion(agentName, id) }
+      changeDraft(projectDir(), agentName, id, about, (d) => ({ ...d, fields: withTriedModel(before, { provider, model }, getEntry(agentName)?.config.model) }))
+      trying = true
+    }
     // { draft: true } tests the draft (its instructions, inputs and model)
     // against the published version, before it's published.
-    if (part === 'run' && req.method === 'POST') {
-      const body = await readJsonBody(req)
+    if ((part === 'run' || trying) && req.method === 'POST') {
+      const body = trying ? { draft: true } : await readJsonBody(req)
       const draft = body.draft === true ? readDraft(projectDir(), agentName, id) : undefined
       if (body.draft === true && !draft) return json(400, { error: 'There is no draft to test.' })
       const testedWorkflow = (): Workflow => (draft ? withDraft(readWorkflow(dir, id) ?? workflow, draft.fields) : readWorkflow(dir, id) ?? workflow)
@@ -2646,6 +2677,8 @@ async function reportWorkflowRun(run: WorkflowRun): Promise<void> {
 // the apps that run it. Each workflow's latest nudge is kept in the audit
 // database's meta, under NUDGES.
 const NUDGES = 'improve_nudges'
+// When each model with a key was first seen (web/workflow-model-trial.ts).
+const SEEN_MODELS = 'models_seen'
 const nudging = new Set<string>()
 
 function readNudges(): NudgeBook {
@@ -6325,7 +6358,7 @@ const server = createServer(async (req, res) => {
         return void reply(err instanceof EvidenceError ? 400 : 500, { error: err instanceof Error ? err.message : String(err) })
       }
     }
-    const evalsMatch = pathname.match(/^\/agents\/([^/]+)\/workflows\/([a-z0-9-]+)\/evals(?:\/(run|cases|candidates|settings|judge|improve))?(?:\/([a-z0-9]+))?$/)
+    const evalsMatch = pathname.match(/^\/agents\/([^/]+)\/workflows\/([a-z0-9-]+)\/evals(?:\/(run|cases|candidates|settings|judge|improve|models|try))?(?:\/([a-z0-9]+))?$/)
     if (evalsMatch) {
       await handleWorkflowEvals(req, res, decodeURIComponent(evalsMatch[1]), evalsMatch[2], evalsMatch[3], evalsMatch[4])
       return

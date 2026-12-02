@@ -400,6 +400,7 @@ export { homeOverview, workflowsOverview, startsOf, type HomeOverview, type Work
 export { homePageHtml } from './web/home-page.js'
 export { schedulesPageHtml } from './web/schedules-page.js'
 export { feedbackSummary, suggestImprovements, isActionable, IMPROVE_PROMPT, type FeedbackItem, type FeedbackDecision, type FeedbackAnswer, type FeedbackReadiness, type FeedbackSignal, type FeedbackSummary, type ImproveSuggestion } from './web/workflow-feedback.js'
+export { modelOptions, otherDraftChanges, withTriedModel, NEW_FOR_DAYS, type ModelOption, type SeenModels } from './web/workflow-model-trial.js'
 export { shouldNudge, isOpen as isNudgeOpen, closeNudge, flaggedText, nudgeText, nudgePayload, nudgeKey, MORE_AFTER_CLOSE, type NudgeChannels, type NudgeRecord, type NudgeBook } from './web/workflow-nudge.js'
 export { feedbackPageHtml } from './web/feedback-page.js'
 export { listInbox, getInboxCase, timelineOf, RECENT_DAYS, INBOX_VIEWS, type InboxView, type InboxDeps, type InboxItem, type InboxCase, type InboxPending, type InboxStep, type InboxState, type InboxArchived } from './web/inbox-admin.js'
