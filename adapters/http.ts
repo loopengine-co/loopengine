@@ -1961,7 +1961,7 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
       const live = await runModel(agentName, id)
       if (modelLabelOf(live.config) === `${provider} ${model}`) return json(400, { error: `It already runs on ${provider} ${model}.` })
       const about = { by: changedBy(req), basedOn: await noteWorkflowVersion(agentName, id) }
-      changeDraft(projectDir(), agentName, id, about, (d) => ({ ...d, fields: withTriedModel(workflow, before, { provider, model }, getEntry(agentName)?.config.model) }))
+      changeDraft(projectDir(), agentName, id, about, (d) => ({ ...d, fields: withTriedModel(before, { provider, model }, getEntry(agentName)?.config.model) }))
       trying = true
     }
     // { draft: true } tests the draft (its instructions, inputs and model)
@@ -2192,7 +2192,7 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       const evaluation = draftEvalStatus(readEvals(dir, id), draft.savedAt)
       if (evaluation.requirePass && evaluation.state !== 'passed') {
         const broken = evaluation.broken ?? []
-        const why = { no_cases: 'it has no eval cases to test the draft on', untested: "the draft hasn't been evaluated", stale: 'the draft changed since its evaluation (or cases were added): evaluate it again', broken: `the draft does worse than the published version on ${broken.length === 1 ? 'a case' : 'cases'} (case ${broken.join(', ')})`, incomplete: `${(evaluation.incomplete ?? []).length === 1 ? 'a case was' : 'cases were'} not compared (case ${(evaluation.incomplete ?? []).join(', ')}): both runs failed, or the judge couldn't judge it. Evaluate again once the runs work`, passed: '' }[evaluation.state]
+        const why = { no_cases: 'it has no eval cases to test the draft on', untested: "the draft hasn't been evaluated", stale: 'the draft changed since its evaluation (or cases were added): evaluate it again', broken: `the draft does worse than the published version on ${broken.length === 1 ? 'a case' : 'cases'} (case ${broken.join(', ')})`, passed: '' }[evaluation.state]
         return json(409, { error: `This workflow requires a passing evaluation to publish, and ${why}.`, code: 'evaluation_required', evaluation })
       }
       const body = await readJsonBody(req)

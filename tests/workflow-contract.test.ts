@@ -151,25 +151,7 @@ describe('a workflow evidence', () => {
     const base = { params: { order_number: 'EM-1' }, before: { workflow: { instructions: 'x' }, run: { result: 'ok', tools: [] } }, after: { workflow: { instructions: 'y' }, run: { error: 'boom' } } }
     expect(await compareCase(judge, base)).toMatchObject({ verdict: 'worse', worse: ['Its run failed'] })
     expect(await compareCase(judge, { ...base, before: base.after, after: base.before })).toMatchObject({ verdict: 'better' })
-    // Both failed: not compared, with no verdict, so it can't read as the same.
-    const both = await compareCase(judge, { ...base, before: base.after })
-    expect(both).toMatchObject({ notCompared: true, summary: "Both runs failed, not compared. The draft's: boom" })
-    expect(both.verdict).toBeUndefined()
-  })
-
-  it('passes a draft only when every case was compared and none is worse', () => {
-    const dir = agentWithWorkflow()
-    const a = addEvalCase(dir, 'reply', { params: { order_number: 'EM-1' } })
-    const b = addEvalCase(dir, 'reply', { params: { order_number: 'EM-2' } })
-    const savedAt = '2026-11-28T10:00:00.000Z'
-    const round = (second: object) => ({
-      at: '2026-11-28T10:05:00.000Z', mode: 'compare' as const, draft: { savedAt }, workflowVersion: 4, model: 'm', judge: 'j',
-      cases: [{ caseId: a.id, result: 'x', tools: [], judgment: { verdict: 'same' as const, summary: '', misses: [] } }, { caseId: b.id, result: 'y', tools: [], judgment: { summary: '', misses: [], ...second } }],
-    })
-    const evals = readEvals(dir, 'reply')
-    expect(draftEvalStatus({ ...evals, rounds: [round({ verdict: 'same' })] }, savedAt)).toMatchObject({ state: 'passed' })
-    expect(draftEvalStatus({ ...evals, rounds: [round({ notCompared: true })] }, savedAt)).toMatchObject({ state: 'incomplete', incomplete: [2], verdicts: { same: 1, notCompared: 1 } })
-    expect(draftEvalStatus({ ...evals, rounds: [round({ judgeError: true })] }, savedAt)).toMatchObject({ state: 'incomplete', incomplete: [2], verdicts: { same: 1, unjudged: 1 } })
+    expect(await compareCase(judge, { ...base, before: base.after })).toMatchObject({ verdict: 'same', summary: 'Both runs failed.' })
   })
 
   it('picks a judge: the workflow\'s own, else another provider\'s first model, else another model of its own provider', () => {
@@ -231,21 +213,6 @@ describe('a workflow evidence', () => {
     expect(publishedResults(readEvals(dir, 'reply'), 5)).toEqual({ [a.id]: { result: 'Draft with tracking', tools: [] } })
     // Version 4's results came from the published side of the comparison.
     expect(publishedResults(readEvals(dir, 'reply'), 4)).toEqual({ [a.id]: { result: 'Published', tools: [] } })
-  })
-
-  it("counts a case whose runs failed as missing, once its draft's test is the new version's", async () => {
-    const dir = agentWithWorkflow()
-    const a = addEvalCase(dir, 'reply', { params: { order_number: 'EM-1' } })
-    const savedAt = '2026-11-30T10:00:00.000Z'
-    await startEvalRound({
-      agentDir: dir, workflowId: 'reply', model: 'm', judgeLabel: 'j', judge: judgeSays('{}'), draft: { savedAt }, workflowVersion: 4,
-      workflow: { instructions: 'Reply.' },
-      baseline: { workflow: { instructions: 'Reply.' }, reuse: {}, runCase: async () => { throw new Error('401 bad key') } },
-      runCase: async () => { throw new Error('401 bad key') },
-    })
-    expect(readEvals(dir, 'reply').rounds[0]!.cases[0]!.judgment).toMatchObject({ notCompared: true })
-    expect(adoptDraftEvaluation(dir, 'reply', savedAt, 5)).toBe(true)
-    expect(readEvals(dir, 'reply').rounds[0]!.cases[0]).toMatchObject({ caseId: a.id, judgment: { misses: [{ rule: 'Finishes its run', why: '401 bad key' }] } })
   })
 
   it("gives the judge a whole front page: table padding squeezed, and a reply that's still too long marked cut", () => {

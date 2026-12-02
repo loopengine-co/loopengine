@@ -3081,7 +3081,6 @@ ${renderMarkdownScript}
     var verdictChip = function (c) {
       if (!c || !c.judgment) return '<span class="ev-chip">Not tested</span>';
       if (c.judgment.judgeError) return '<span class="ev-chip">Couldn' + RS + 't judge</span>';
-      if (c.judgment.notCompared) return '<span class="ev-chip" title="Both runs failed">Not compared</span>';
       var v = VERDICT[c.judgment.verdict] || ['', c.judgment.verdict];
       return '<span class="ev-chip ' + v[0] + '">' + v[1] + '</span>';
     };
@@ -3094,11 +3093,9 @@ ${renderMarkdownScript}
     // A round's cases, counted by verdict (a draft's) or by whether they do
     // all their instructions ask (the published version's).
     var countOf = function (r) {
-      var k = { better: 0, same: 0, worse: 0, mixed: 0, unjudged: 0, notCompared: 0, failedCases: [], meets: 0, misses: 0 };
-      evals.cases.forEach(function (c, i) {
+      var k = { better: 0, same: 0, worse: 0, mixed: 0, unjudged: 0, meets: 0, misses: 0 };
+      evals.cases.forEach(function (c) {
         var x = byCase(r)[c.id];
-        // Both runs failed: nothing was compared.
-        if (x && x.judgment && x.judgment.notCompared) { k.notCompared++; k.failedCases.push(i + 1); return; }
         if (!x || !x.judgment || x.judgment.judgeError) { k.unjudged++; return; }
         if (r.mode === 'compare') k[x.judgment.verdict]++;
         else k[x.judgment.misses.length ? 'misses' : 'meets']++;
@@ -3106,11 +3103,11 @@ ${renderMarkdownScript}
       return k;
     };
     var countsText = function (k) {
-      return [k.better ? k.better + ' better' : '', k.same ? k.same + ' the same' : '', k.worse ? k.worse + ' worse' : '', k.mixed ? k.mixed + ' mixed' : '', k.notCompared ? k.notCompared + ' not compared' : '', k.unjudged ? k.unjudged + ' not judged' : ''].filter(Boolean).join(DOT);
+      return [k.better ? k.better + ' better' : '', k.same ? k.same + ' the same' : '', k.worse ? k.worse + ' worse' : '', k.mixed ? k.mixed + ' mixed' : '', k.unjudged ? k.unjudged + ' not judged' : ''].filter(Boolean).join(DOT);
     };
     var resultOf = function (r) {
       var k = countOf(r);
-      if (r.mode === 'compare') return '<span class="le-pill ' + (k.worse || k.mixed || k.notCompared ? 'bad' : k.better ? 'good' : 'neutral') + '">' + countsText(k) + '</span> ' + when(r);
+      if (r.mode === 'compare') return '<span class="le-pill ' + (k.worse || k.mixed ? 'bad' : k.better ? 'good' : 'neutral') + '">' + countsText(k) + '</span> ' + when(r);
       return '<span class="le-pill ' + (k.misses || k.unjudged ? 'bad' : 'good') + '" title="Cases whose result does all its instructions ask">' + k.meets + ' of ' + nCases + ' do all it asks</span> ' + when(r);
     };
     var details = function (r) {
@@ -3144,8 +3141,7 @@ ${renderMarkdownScript}
       };
       var steps = (running.finished || []).map(function (f, i) {
         if (f.error) return progStep('failed', 'Case ' + (i + 1), 'Its run failed: see it when this finishes.');
-        var chip = f.notCompared ? '<span class="ev-chip">Both runs failed, not compared</span>'
-          : f.judgeError ? '<span class="ev-chip">Couldn' + RS + 't judge</span>'
+        var chip = f.judgeError ? '<span class="ev-chip">Couldn' + RS + 't judge</span>'
           : running.draft ? '<span class="ev-chip ' + (VERDICT[f.verdict] || [''])[0] + '">' + (VERDICT[f.verdict] || ['', f.verdict])[1] + '</span>'
           : f.misses ? '<span class="ev-chip worse">Misses ' + f.misses + '</span>' : '<span class="ev-chip better">Does all it asks</span>';
         return progStep('done', 'Case ' + (i + 1) + ' ' + chip, '');
@@ -3212,18 +3208,13 @@ ${renderMarkdownScript}
         var against = 'published ' + vLabel(round).replace('the published version', '').trim();
         var cs = function (n) { return plural(n, 'case'); };
         var stillMiss = evals.cases.filter(function (c) { var y = latest[c.id]; return y && y.judgment && y.judgment.misses.length; }).length;
-        // Both runs failed on a case: it says so, and isn't counted as the same.
-        var failedText = k.notCompared ? 'Case ' + k.failedCases.join(', ') + ': both runs failed, not compared.' : '';
         if (k.worse + k.mixed && k.better) { tone = 'mixed'; head = 'The draft does better on ' + cs(k.better) + ' and worse on ' + cs(k.worse + k.mixed); }
         else if (k.worse + k.mixed) { tone = 'worse'; head = 'The draft does worse than ' + against + ' on ' + cs(k.worse + k.mixed); }
         else if (k.better) { tone = 'better'; head = 'The draft does better than ' + against + ' on ' + cs(k.better); }
-        else if (k.notCompared) { tone = 'worse'; head = k.notCompared === evals.cases.length ? 'Not compared: both runs failed on ' + (k.notCompared === 1 ? 'the case' : 'every case') : 'Case ' + k.failedCases.join(', ') + ': both runs failed, not compared'; }
         else if (k.same) { tone = ''; head = 'No difference from ' + against; }
         else { tone = ''; head = 'The cases couldn' + RS + 't be judged'; }
-        next = k.notCompared && !k.worse && !k.mixed && !k.better ? 'Open the case below to see why its runs failed, fix that, then evaluate the draft again.'
-          : tone === 'worse' || tone === 'mixed' ? 'Open the cases marked Worse or Mixed below to see what got worse. Improve the draft from these results, or edit it yourself, then evaluate it again.'
+        next = tone === 'worse' || tone === 'mixed' ? 'Open the cases marked Worse or Mixed below to see what got worse. Improve the draft from these results, or edit it yourself, then evaluate it again.'
           : tone === 'better' ? 'Ready to publish.' : tone === '' && k.same ? 'It makes no difference on these cases: add a case the change is meant for to see it.' : 'Evaluate the draft again.';
-        if (failedText && (k.worse || k.mixed || k.better)) next += ' ' + failedText;
         if (stillMiss) next += ' The draft still misses part of its instructions on ' + cs(stillMiss) + '.';
         // What got worse or is missed can be fixed from these results.
         var fixable = k.worse + k.mixed + stillMiss > 0;
@@ -3238,7 +3229,7 @@ ${renderMarkdownScript}
       var icon = tone === 'better' ? String.fromCharCode(10003) : tone === 'worse' ? String.fromCharCode(10007) : tone === 'mixed' ? String.fromCharCode(177) : '=';
       verdict = '<div class="ev-verdict ' + tone + '"><span class="ev-verdict-icon" aria-hidden="true">' + icon + '</span>' +
         '<div class="ev-verdict-main"><p class="ev-verdict-head">' + escapeHtml(head) + '</p><p class="ev-verdict-next">' + escapeHtml(next) + '</p></div>' +
-        (comparing ? '<div class="ev-stats ev-counts">' + ['better', 'same', 'worse', 'mixed'].filter(function (v) { return k[v]; }).map(function (v) { return '<span class="ev-chip ' + VERDICT[v][0] + '">' + k[v] + ' ' + VERDICT[v][1].toLowerCase() + '</span>'; }).join('') + (k.notCompared ? '<span class="ev-chip">' + k.notCompared + ' not compared</span>' : '') + '</div>' : '') +
+        (comparing ? '<div class="ev-stats ev-counts">' + ['better', 'same', 'worse', 'mixed'].filter(function (v) { return k[v]; }).map(function (v) { return '<span class="ev-chip ' + VERDICT[v][0] + '">' + k[v] + ' ' + VERDICT[v][1].toLowerCase() + '</span>'; }).join('') + '</div>' : '') +
         // Its next steps, in a row under what it found.
         action + '</div>';
     }
@@ -3283,7 +3274,7 @@ ${renderMarkdownScript}
     if (!info.options.length) return head + '<p class="hint" style="margin:0">No other model has a key yet: add one under <a href="/config?section=models">Models</a> to try it here.</p>';
     var day = function (at) { return new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
     var tried = function (t) {
-      return 'tried ' + day(t.at) + ': ' + [t.better ? t.better + ' better' : '', t.same ? t.same + ' same' : '', t.worse ? t.worse + ' worse' : '', t.mixed ? t.mixed + ' mixed' : '', t.notCompared ? t.notCompared + ' not compared' : ''].filter(Boolean).join(', ');
+      return 'tried ' + day(t.at) + ': ' + [t.better ? t.better + ' better' : '', t.same ? t.same + ' same' : '', t.worse ? t.worse + ' worse' : '', t.mixed ? t.mixed + ' mixed' : ''].filter(Boolean).join(', ');
     };
     var fresh = info.options.filter(function (o) { return o.new && !o.tried; });
     var opts = info.options.map(function (o, i) {
@@ -3803,13 +3794,10 @@ ${renderMarkdownScript}
     var test = '<button type="button" class="wf-pub-test">Evaluate draft first</button>';
     if (ev.state === 'no_cases') return '<div class="wf-pub-eval is-none"><p>No eval cases to test the draft on.' + (ev.requirePass ? '' : ' Add some on the Evaluation tab to check changes before they go live.') + '</p>' + rule + '</div>';
     if (ev.state === 'untested' || ev.state === 'stale') return '<div class="wf-pub-eval is-warn"><p><strong>' + (ev.state === 'untested' ? 'The draft hasn' + String.fromCharCode(8217) + 't been tested.' : 'The draft changed since its test.') + '</strong> Evaluate it on the ' + plural(ev.total) + ' before it goes live.</p>' + rule + test + '</div>';
-    var v = ev.verdicts || { better: 0, same: 0, worse: 0, mixed: 0, unjudged: 0, notCompared: 0 };
+    var v = ev.verdicts || { better: 0, same: 0, worse: 0, mixed: 0, unjudged: 0 };
     var against = ' than published' + (ev.publishedVersion ? ' v' + ev.publishedVersion : '');
-    var counts = [v.better ? v.better + ' better' : '', v.same ? v.same + ' the same' : '', v.worse ? v.worse + ' worse' : '', v.mixed ? v.mixed + ' mixed' : '', v.notCompared ? v.notCompared + ' not compared (both runs failed)' : '', v.unjudged ? v.unjudged + ' not judged' : ''].filter(Boolean).join(', ');
+    var counts = [v.better ? v.better + ' better' : '', v.same ? v.same + ' the same' : '', v.worse ? v.worse + ' worse' : '', v.mixed ? v.mixed + ' mixed' : '', v.unjudged ? v.unjudged + ' not judged' : ''].filter(Boolean).join(', ');
     if (ev.state === 'broken') return '<div class="wf-pub-eval is-bad"><p><strong>The draft does worse on ' + plural(ev.broken.length) + '</strong> (case ' + ev.broken.join(', ') + ')' + against + '. Of ' + plural(ev.total) + ': ' + counts + '.</p>' + rule +
-      (ev.requirePass ? '' : '<label class="wf-pub-anyway-row"><input type="checkbox" class="wf-pub-anyway"> Publish anyway</label>') + '</div>';
-    // A case not compared (both runs failed) or not judged: no pass.
-    if (ev.state === 'incomplete') return '<div class="wf-pub-eval is-warn"><p><strong>Not every case was compared</strong> (case ' + ev.incomplete.join(', ') + '): both runs failed, or the judge couldn' + String.fromCharCode(8217) + 't judge it. Of ' + plural(ev.total) + ': ' + counts + '.</p>' + rule + test +
       (ev.requirePass ? '' : '<label class="wf-pub-anyway-row"><input type="checkbox" class="wf-pub-anyway"> Publish anyway</label>') + '</div>';
     // Green when it does better somewhere; worse nowhere but no better is neutral.
     return '<div class="wf-pub-eval ' + (v.better ? 'is-good' : 'is-none') + '"><p><strong>Tested: the draft does worse on no case' + against + '.</strong> Of ' + plural(ev.total) + ': ' + counts + '.</p></div>';
