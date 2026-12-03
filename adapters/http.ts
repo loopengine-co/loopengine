@@ -86,7 +86,7 @@ import {
 import { readSkill, writeSkill, deleteSkill, SkillInvalidIdError, SkillNotFoundError } from '#web/skills-admin.js'
 import { listDeclaredEnvVars, setEnvVar, unsetEnvVar, setAgentEnvVar, unsetAgentEnvVar, EnvVarNameError } from '#web/env-admin.js'
 import { agentDirFor, createAgentEnv } from '#core/agent-env.js'
-import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, setImproveNudges, setWorkflowDelivery, setWorkflowTodos, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, writeWorkspacePolicies, type Workflow, type WorkflowFields } from '#core/workflows.js'
+import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, improveNudgeChannels, setImproveNudges, setWorkflowDelivery, setWorkflowTodos, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, writeWorkspacePolicies, type Workflow, type WorkflowFields } from '#core/workflows.js'
 import { auditDb, listTraceSpans, workflowContent, workflowFromContent, withoutRetired, type Version, type WorkflowSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
 import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-admin.js'
 import { auditPageFor } from '#web/audit-page.js'
@@ -2751,7 +2751,7 @@ async function checkImproveNudge(agent: string, workflowId: string): Promise<voi
   // Without the audit database there are no versions, and nowhere to
   // remember a nudge was sent.
   if (!entry || !workflow || !auditDb() || nudging.has(key)) return
-  const channels = workflow.improveNudges ?? { inbox: true, chat: true, app: true, autoPublish: false }
+  const channels = improveNudgeChannels(workflow)
   // Nobody to tell and nothing to publish on its own: nothing to do.
   if (!channels.inbox && !channels.chat && !channels.app && !channels.autoPublish) return
   nudging.add(key)
@@ -3013,7 +3013,7 @@ async function checkImprovementWatch(agent: string, workflowId: string): Promise
   if (outcome?.status !== 'regressed') return
   saveWatch(agent, workflowId, { ...watch, alerted: true })
   const workflow = readWorkflow(agentDir(agent), workflowId)
-  const channels = workflow?.improveNudges ?? { inbox: true, chat: true, app: true, autoPublish: false }
+  const channels = workflow ? improveNudgeChannels(workflow) : { inbox: true, chat: true, app: false, autoPublish: false }
   // Published without a person: rolled back without one, then said.
   if (watch.auto) {
     try {

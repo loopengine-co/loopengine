@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { readWorkflow, setImproveNudges } from '#core/workflows.js'
+import { improveNudgeChannels, readWorkflow, setImproveNudges, setWorkflowDelivery } from '#core/workflows.js'
 import { listInbox } from '#web/inbox-admin.js'
 import { feedbackSummary, type FeedbackReadiness } from '#web/workflow-feedback.js'
 import { MORE_AFTER_CLOSE, autoPublishable, closeNudge, flaggedText, isOpen, nudgePayload, nudgeText, preparedText, shouldNudge, type NudgeRecord, type PreparedDraft } from '#web/workflow-nudge.js'
@@ -126,17 +126,32 @@ describe('where a workflow sends its nudges', () => {
     const file = join(dir, 'skills', 'refunds', 'SKILL.md')
     writeFileSync(file, '---\nname: refunds\ndescription: refunds\nworkflow: true\ntitle: Refunds\n---\n\nRefund the order.\n')
     expect(readWorkflow(dir, 'refunds')?.improveNudges).toBeUndefined()
+    // Your app: off by default without an address for it.
+    expect(improveNudgeChannels(readWorkflow(dir, 'refunds')!)).toEqual({ inbox: true, chat: true, app: false, autoPublish: false })
+    setImproveNudges(dir, 'refunds', { inbox: true, chat: false, app: false })
+    expect(readWorkflow(dir, 'refunds')?.improveNudges).toEqual({ inbox: true, chat: false, autoPublish: false })
     setImproveNudges(dir, 'refunds', { inbox: true, chat: false, app: true })
     expect(readWorkflow(dir, 'refunds')?.improveNudges).toEqual({ inbox: true, chat: false, app: true, autoPublish: false })
     // Publishing on its own is off unless set.
     setImproveNudges(dir, 'refunds', { autoPublish: true })
-    expect(readWorkflow(dir, 'refunds')?.improveNudges).toEqual({ inbox: true, chat: true, app: true, autoPublish: true })
+    expect(readWorkflow(dir, 'refunds')?.improveNudges).toEqual({ inbox: true, chat: true, autoPublish: true })
     expect(readFileSync(file, 'utf8')).toContain('auto_publish: true')
     expect(readFileSync(file, 'utf8')).toContain('improve_nudges:')
     expect(readWorkflow(dir, 'refunds')?.instructions).toBe('Refund the order.')
     setImproveNudges(dir, 'refunds', {})
     expect(readWorkflow(dir, 'refunds')?.improveNudges).toBeUndefined()
     expect(readFileSync(file, 'utf8')).not.toContain('improve_nudges')
+  })
+
+  it('tells your app by default once the workflow has an address for it', () => {
+    dir = mkdtempSync(join(tmpdir(), 'le-nudge-'))
+    mkdirSync(join(dir, 'skills', 'refunds'), { recursive: true })
+    writeFileSync(join(dir, 'skills', 'refunds', 'SKILL.md'), '---\nname: refunds\ndescription: refunds\nworkflow: true\ntitle: Refunds\n---\n\nRefund the order.\n')
+    setWorkflowDelivery(dir, 'refunds', { callback_url: 'https://example.com/hooks/le' })
+    expect(improveNudgeChannels(readWorkflow(dir, 'refunds')!).app).toBe(true)
+    setImproveNudges(dir, 'refunds', { app: false })
+    expect(readWorkflow(dir, 'refunds')?.improveNudges).toEqual({ inbox: true, chat: true, app: false, autoPublish: false })
+    expect(improveNudgeChannels(readWorkflow(dir, 'refunds')!).app).toBe(false)
   })
 })
 

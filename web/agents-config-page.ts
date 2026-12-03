@@ -568,8 +568,8 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-fb-nudge-box .wf-fb-nudge { margin-bottom: 0; }
   .wf-fb-nudge-box h4 { margin: 0; font-size: 12px; color: var(--ink-faint); font-family: var(--font-mono); font-weight: 500; }
   .wf-fb-notnow { white-space: nowrap; }
-  .wf-fb-auto { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; margin-top: 4px; }
-  .wf-fb-auto input { margin-top: 3px; }
+  .wf-fb-auto { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; margin-top: 4px; }
+  .wf-fb-auto input.wfm-switch { flex-shrink: 0; margin-top: 1px; }
   .wf-fb-auto > span { display: grid; gap: 2px; }
   .wf-fb-auto .hint { font-size: 12.5px; }
   .wf-fb-auto-status:empty { display: none; }
@@ -2290,6 +2290,13 @@ ${renderMarkdownScript}
     return ['slack', 'telegram', 'lark'].indexOf(workflowsMeta.messaging) !== -1 ? workflowChatName() : null;
   }
 
+  // Where it says it's worth improving (core/workflows.ts's
+  // improveNudgeChannels): your app only by default when it has an address.
+  function nudgeChannels(w) {
+    var n = w.improveNudges || {};
+    return { inbox: n.inbox !== false, chat: n.chat !== false, app: typeof n.app === 'boolean' ? n.app : Boolean(w.delivery && w.delivery.callback_url), autoPublish: n.autoPublish === true };
+  }
+
   // Its Messaging tab: where every run's messages go, however it starts,
   // as a grid of what happens in a run (rows) by where it can go
   // (columns): the agent's messaging app, the Inbox and your app's
@@ -2304,7 +2311,7 @@ ${renderMarkdownScript}
     var chat = workflowChatAppName();
     var chatTxt = escapeHtml(chatName || '');
     var toApp = d.decisions_to === 'callback';
-    var nudges = w.improveNudges || { inbox: true, chat: true, app: true, autoPublish: false };
+    var nudges = nudgeChannels(w);
     var appsHref = '?agent=' + encodeURIComponent(agentName) + '&amp;tab=messaging';
     var row = function (title, hint, control, below) {
       return '<div class="wfm-row"><div class="wfm-text"><div class="wfm-k">' + title + '</div><div class="hint">' + hint + '</div>' + (below || '') + '</div>' +
@@ -2337,7 +2344,6 @@ ${renderMarkdownScript}
         row('Inbox', 'A row that opens the tested draft, until it' + RSQ + 's published or someone says not now.', sw('nudgeInbox', nudges.inbox, 'Tell the Inbox')) +
         row(chatName ? 'In ' + chatTxt : 'In chat', chatName ? 'A message saying how the draft did, with a link to review and publish it.' : 'Once a messaging app is connected.', sw('nudgeChat', nudges.chat, 'Tell the messaging app')) +
         row('Your app', 'A signed <code>workflow.ready_to_improve</code> event to each address its runs send updates to, and to the agent' + RSQ + 's webhook.', sw('nudgeApp', nudges.app, 'Tell your app')) +
-        row('Publish it on its own', 'Only when the draft is better on the flagged runs, worse on none of its eval cases (at least two others besides), changes nothing but the instructions, and leaves no question for you. If the new version then gets worse, the one before comes back on its own. You' + RSQ + 're told either way.', sw('nudgeAuto', nudges.autoPublish, 'Publish it on its own')) +
       '</div>' +
       '<h4 class="wfm-h">Your app <span class="hint">optional</span></h4>' +
       '<div class="wfm-list"><div class="wfm-row wfm-app"><div class="wfm-text"><div class="hint">Give an address and your app gets each run' + RSQ + 's result or failure, and its approvals and questions, as signed JSON (a webhook).</div>' +
@@ -4547,7 +4553,7 @@ ${renderMarkdownScript}
       if (!r.ok) { box.innerHTML = '<p class="error">Could not load its feedback: ' + escapeHtml(r.body.error || 'unknown error') + '</p>'; return; }
       var f = r.body;
       var w = workflowsById[id] || {};
-      var nudges = w.improveNudges || { inbox: true, chat: true, app: true, autoPublish: false };
+      var nudges = nudgeChannels(w);
       var nudge = f.nudge && f.nudge.kind !== 'regressed' ? f.nudge : null;
       var prep = nudge && nudge.prepared;
       var prepared = prep && w.draft && (prep.state === 'passed' || prep.state === 'failed' || prep.state === 'untested');
@@ -4572,7 +4578,7 @@ ${renderMarkdownScript}
             '<span class="hint">' + (f.actionable ? f.actionable + ' run' + (f.actionable === 1 ? '' : 's') + ' to learn from' + DOT + readinessText(f) : 'Nothing to learn from yet: mark a result as needs work, change it, or add a note; or deny or change one of its actions with a reason.') + '</span></div>' +
           '<div class="wf-fb-sugg" hidden></div>' +
           // Self-Improve publishing on its own: here too, besides the Messaging tab.
-          '<label class="wf-fb-auto"><input type="checkbox" class="wf-fb-auto-on"' + (nudges.autoPublish ? ' checked' : '') + '><span><b>Publish improvements on its own</b><span class="hint">When a prepared draft is better on the flagged runs, worse on none of its eval cases, changes only the instructions and leaves no question for you. If that version gets worse, the one before comes back on its own. Where you' + RSQ + 're told: <a href="#" class="wf-link wf-fb-to-messages">Messaging</a>.</span><span class="hint wf-fb-auto-status" role="status"></span></span></label>' +
+          '<label class="wf-fb-auto"><input type="checkbox" class="wfm-switch wf-fb-auto-on"' + (nudges.autoPublish ? ' checked' : '') + ' aria-label="Publish improvements on its own"><span><b>Publish improvements on its own</b><span class="hint">When a prepared draft is better on the flagged runs, worse on none of its eval cases, changes only the instructions and leaves no question for you. If that version gets worse, the one before comes back on its own. Where you' + RSQ + 're told: <a href="#" class="wf-link wf-fb-to-messages">Messaging</a>.</span><span class="hint wf-fb-auto-status" role="status"></span></span></label>' +
           '</section>' +
         '<section class="wf-section"><h4 class="wf-sub">Feedback</h4>' +
           (f.items.length ? '<ul class="wf-fb-list">' + f.items.map(function (i) { return feedbackItemHtml(i, name); }).join('') + '</ul>' : '<p class="hint" style="margin:0">None yet.</p>') + '</section>' +
@@ -4606,14 +4612,12 @@ ${renderMarkdownScript}
       if (auto) auto.addEventListener('change', function () {
         var st = box.querySelector('.wf-fb-auto-status');
         st.textContent = 'Saving' + String.fromCharCode(8230);
-        var body = { inbox: nudges.inbox, chat: nudges.chat, app: nudges.app, autoPublish: auto.checked };
+        var now = nudgeChannels(workflowsById[id] || w);
+        var body = { inbox: now.inbox, chat: now.chat, app: now.app, autoPublish: auto.checked };
         fetchJsonRetryOnce(base + '/nudges', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) {
           if (!r.ok) { auto.checked = !auto.checked; st.textContent = r.body.error || 'Could not save'; return; }
           st.textContent = auto.checked ? 'On: a draft that passes is published on its own.' : 'Off: you review and publish each draft.';
           if (workflowsById[id]) workflowsById[id].improveNudges = r.body.improveNudges;
-          // The Messaging tab's switch says the same.
-          var other = card.querySelector('input[name="nudgeAuto"]');
-          if (other) other.checked = auto.checked;
         });
       });
       var notNow = box.querySelector('.wf-fb-notnow');
@@ -5173,7 +5177,7 @@ ${renderMarkdownScript}
       var nudgeBoxes = msgForm.querySelectorAll('.wf-msg-nudges input');
       for (var nb = 0; nb < nudgeBoxes.length; nb++) {
         nudgeBoxes[nb].addEventListener('change', function () {
-          var body = { inbox: msgForm.nudgeInbox.checked, chat: msgForm.nudgeChat.checked, app: msgForm.nudgeApp.checked, autoPublish: msgForm.nudgeAuto.checked };
+          var body = { inbox: msgForm.nudgeInbox.checked, chat: msgForm.nudgeChat.checked, app: msgForm.nudgeApp.checked, autoPublish: nudgeChannels(workflowsById[id] || {}).autoPublish };
           msgResult.textContent = 'Saving' + String.fromCharCode(8230);
           fetchJsonRetryOnce(base + '/nudges', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) {
             msgResult.textContent = r.ok ? 'Saved.' : (r.body.error || 'Could not save');
