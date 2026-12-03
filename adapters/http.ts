@@ -87,7 +87,7 @@ import {
 import { readSkill, writeSkill, deleteSkill, SkillInvalidIdError, SkillNotFoundError } from '#web/skills-admin.js'
 import { listDeclaredEnvVars, setEnvVar, unsetEnvVar, setAgentEnvVar, unsetAgentEnvVar, EnvVarNameError } from '#web/env-admin.js'
 import { agentDirFor, createAgentEnv } from '#core/agent-env.js'
-import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, improveNudgeChannels, setImproveNudges, setWorkflowDelivery, setWorkflowTodos, namesTool, setWorkflowTools, toolsItUses, workflowToolNames, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, writeWorkspacePolicies, type Workflow, type WorkflowFields } from '#core/workflows.js'
+import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, improveNudgeChannels, setImproveNudges, setWorkflowDelivery, setWorkflowTodos, namesTool, setWorkflowTools, workflowToolNames, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, writeWorkspacePolicies, type Workflow, type WorkflowFields } from '#core/workflows.js'
 import { auditDb, listTraceSpans, workflowContent, workflowFromContent, withoutRetired, type Version, type WorkflowSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
 import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-admin.js'
 import { auditPageFor } from '#web/audit-page.js'
@@ -1832,29 +1832,22 @@ async function workflowRunTools(agentName: string, workflow: Workflow | undefine
 }
 
 // When an agent gets more tools (an app added, or more of its tools): each
-// of its workflows with no list (offered every tool) gets one of what it
-// uses (core/workflows.ts's toolsItUses), so the new tools aren't sent
-// with its runs. Returns the workflows given a list.
+// of its workflows with no list (offered every tool) keeps the tools the
+// agent had before, so the new ones aren't sent with its runs and nothing
+// it may use, however rarely, is taken away. Narrowing further is "Use
+// only the tools it needs" on its Workflow tab. Returns those given a list.
 async function keepWorkflowTools(agentName: string, before: string[]): Promise<string[]> {
   const added = (await agentToolNames(agentName)).filter((t) => !before.includes(t))
   if (!added.length) return []
   const dir = agentDir(agentName)
-  const since = new Date(Date.now() - 30 * 86_400_000).toISOString()
-  const env = process.env.LOOPENGINE_ENV ?? 'production'
   const pinned: string[] = []
   for (const workflow of readWorkflows(dir)) {
     if (workflow.allowedTools) continue
-    const runs = (await runsSince(agentName, workflow.id, since).catch(() => [])).slice(0, 20)
-    const called = new Set<string>()
-    for (const run of runs) {
-      const history = await sessions.getHistory(`default:${env}:${agentName}:${run.session_id}`).catch(() => [])
-      for (const m of history) if (Array.isArray(m.content)) for (const b of m.content) if (b.type === 'tool_use' && b.name) called.add(b.name)
-    }
-    setWorkflowTools(dir, workflow.id, toolsItUses(before, runs.length ? [...called] : undefined))
-    await noteWorkflowVersion(agentName, workflow.id, { reason: `Tools: only those it uses, as the agent got ${added.length} more` }).catch(() => undefined)
+    setWorkflowTools(dir, workflow.id, before)
+    await noteWorkflowVersion(agentName, workflow.id, { reason: `Tools: the ${before.length} it had, not the ${added.length} the agent just got` }).catch(() => undefined)
     pinned.push(workflow.id)
   }
-  if (pinned.length) console.log(`[loopengine] ${agentName}: ${added.length} new tool(s); ${pinned.join(', ')} now offered only the tools they use`)
+  if (pinned.length) console.log(`[loopengine] ${agentName}: ${added.length} new tool(s); ${pinned.join(', ')} keep the tools they had`)
   return pinned
 }
 

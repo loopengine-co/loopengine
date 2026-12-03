@@ -330,17 +330,6 @@ export function namesTool(text: string, tool: string): boolean {
   return new RegExp(`(^|[^A-Za-z0-9_])${tool.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Za-z0-9_])`).test(text)
 }
 
-/** A list for a workflow that had none (every tool), when its agent gets
- * more tools: what it used, so the new ones aren't sent with its runs and
- * nothing it uses is taken away. `called`: the tools its recent runs
- * called, undefined when it has none; then every tool it had (`before`).
- * Those its instructions name stay offered either way. */
-export function toolsItUses(before: string[], called: string[] | undefined): string[] {
-  if (!called) return [...before]
-  const used = new Set(called)
-  return before.filter((t) => used.has(t))
-}
-
 /** The agent's tools (by name) a workflow's runs are offered: its list
  * and those its instructions name; undefined when it has no list, and
  * every tool is offered. */

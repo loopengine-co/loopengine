@@ -8485,7 +8485,7 @@ ${renderMarkdownScript}
         delete agentApps.pickers[ability];
         // Its workflows that were offered every tool now keep to theirs.
         var kept = r.body.workflowsKept || [];
-        agentApps.notice = kept.length ? (kept.length === 1 ? 'Its workflow ' + kept[0] + ' is' : kept.length + ' of its workflows are') + ' now offered only the tools ' + (kept.length === 1 ? 'it uses' : 'they use') + ', so the new tools aren' + String.fromCharCode(8217) + 't sent with their runs. Change it on a workflow' + String.fromCharCode(8217) + 's Workflow tab.' : '';
+        agentApps.notice = kept.length ? (kept.length === 1 ? 'Its workflow ' + kept[0] + ' keeps' : kept.length + ' of its workflows keep') + ' the tools ' + (kept.length === 1 ? 'it' : 'they') + ' had, so the new ones aren' + String.fromCharCode(8217) + 't sent with their runs. Offer them, or narrow a workflow to what it needs, on its Workflow tab.' : '';
         // The Installed table and the counts change too.
         loadAbilitiesTab(name);
       })
