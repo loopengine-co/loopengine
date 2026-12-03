@@ -74,13 +74,16 @@ describe('a workflow’s feedback', () => {
       return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(reply) }] }
     }
     const s = feedbackSummary(runs, 30)
-    const sg = await suggestImprovements(model as never, { title: 'Refunds', instructions: 'Refund the order.', tools: ['lookup_order', 'send_email'], available: [{ name: 'web_search', description: 'Searches the web' }], removable: ['send_email'], items: s.items })
+    const sg = await suggestImprovements(model as never, { title: 'Refunds', instructions: 'Refund the order.', tools: ['lookup_order', 'send_email'], described: { lookup_order: 'Finds an order' }, available: [{ name: 'web_search', description: 'Searches the web' }], removable: ['send_email'], items: s.items })
+    expect(asked).toContain('- lookup_order: Finds an order')
+    expect(asked).toContain('<removable_tools>send_email</removable_tools>')
     expect(asked).toContain('<available_tools>')
     expect(asked).toContain('web_search: Searches the web')
     expect(sg.addTools).toEqual([{ name: 'web_search', why: 'Said it could not look it up' }])
     expect(sg.removeTools).toEqual([{ name: 'send_email', why: 'Never needed' }])
     expect(suggestedToolList(['send_email', 'issue_refund'], sg)).toEqual(['issue_refund', 'web_search'])
-    // A workflow offered every tool has no list to change.
+    // A workflow offered every tool starts from all of the agent's tools.
+    expect(suggestedToolList(undefined, sg, ['lookup_order', 'send_email', 'web_search'])).toEqual(['lookup_order', 'web_search'])
     expect(suggestedToolList(undefined, sg)).toBeUndefined()
     // Without available tools, no tool changes are taken.
     const plain = await suggestImprovements(model as never, { title: 'Refunds', instructions: 'Refund the order.', tools: ['lookup_order'], items: s.items })

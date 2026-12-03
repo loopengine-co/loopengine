@@ -2246,11 +2246,10 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
         return question && answer ? [{ question, answer }] : []
       }).slice(0, 10)
       try {
-        const { suggestion, evalCases, model, current, draft } = await suggestFromFeedback(agentName, id, answers)
+        const { suggestion, evalCases, model, current, draft, toolList } = await suggestFromFeedback(agentName, id, answers)
         // Someone is looking at it: the nudge to improve it is done.
         await closeImproveNudge(agentName, id)
-        // Its tool list as it stands, and with the suggested tool changes made.
-        const toolList = suggestedToolList(current.allowedTools, suggestion)
+        // Its tool list with the suggested tool changes made (toolList).
         return json(200, { ...suggestion, evalCases, model, ...(toolList ? { toolList } : {}), from: { instructions: current.instructions, drafted: Boolean(draft?.fields?.instructions !== undefined), ...(current.allowedTools ? { allowedTools: current.allowedTools } : {}) } })
       } catch (err) {
         if (err instanceof EvidenceError) return json(400, { error: err.message })
@@ -2948,8 +2947,9 @@ async function suggestFromFeedback(agentName: string, id: string, answers: { que
   }
   const config = getEntry(agentName)!.config
   const model = await evalJudge(config)
-  // The tools its runs are offered; with its own list, the agent's others
-  // it could be offered too, and those on its list it could stop being.
+  // The tools its runs are offered, from the agent's full list: the others
+  // it could be offered too, and those it could stop being (not those its
+  // instructions name), each with what it does.
   const catalog = await agentToolPermissions(agentName)
   const names = catalog.map((t) => t.name)
   const offered = workflowToolNames(current, names) ?? names
@@ -2958,10 +2958,9 @@ async function suggestFromFeedback(agentName: string, id: string, answers: { que
     instructions: current.instructions,
     ...(current.output ? { output: current.output } : {}),
     tools: offered,
-    ...(current.allowedTools ? {
-      available: catalog.filter((t) => !offered.includes(t.name)).map((t) => ({ name: t.name, description: t.description })),
-      removable: current.allowedTools.filter((t) => names.includes(t) && !namesTool(current.instructions, t)),
-    } : {}),
+    described: Object.fromEntries(catalog.map((t) => [t.name, t.description])),
+    available: catalog.filter((t) => !offered.includes(t.name)).map((t) => ({ name: t.name, description: t.description })),
+    removable: offered.filter((t) => !namesTool(current.instructions, t)),
     items: learn,
     keep: summary.items,
     ...(answers.length ? { answers } : {}),
@@ -2970,7 +2969,7 @@ async function suggestFromFeedback(agentName: string, id: string, answers: { que
   })
   // Room for its runs: free places, and Self-Improve's cases that can make room.
   const evals = readEvals(dir, id)
-  return { suggestion, evalCases: casesFromSuggestion(suggestion, evals.cases, MAX_CASES + rotatableCases(evals).length), model: model.label, current, draft, workflow, version: published?.number }
+  return { suggestion, evalCases: casesFromSuggestion(suggestion, evals.cases, MAX_CASES + rotatableCases(evals).length), model: model.label, current, draft, workflow, version: published?.number, toolList: suggestedToolList(current.allowedTools, suggestion, names) }
 }
 
 // A saved version as the editor's fields: its inputs, model, instructions,
@@ -3071,9 +3070,9 @@ async function prepareImproveDraft(agentName: string, id: string): Promise<Prepa
   try {
     // From the published workflow: an earlier Self-Improve draft (one that
     // didn't pass, say) isn't built on, but replaced.
-    const { suggestion, evalCases, workflow, version } = await suggestFromFeedback(agentName, id, [], true)
+    const { suggestion, evalCases, workflow, version, toolList } = await suggestFromFeedback(agentName, id, [], true)
     const base = { changes: [...suggestion.changes.map((c) => c.what), ...suggestion.addTools.map((t) => `offer ${t.name}`), ...suggestion.removeTools.map((t) => `stop offering ${t.name}`)], open: suggestion.open, ...(version ? { version } : {}) }
-    const tools = suggestedToolList(workflow.allowedTools, suggestion)
+    const tools = toolList
     if (suggestion.instructions.trim() === workflow.instructions.trim() && !tools) return { state: 'no_change', ...base, better: 0, same: 0, worse: 0, mixed: 0, total: 0, flaggedBetter: 0, flagged: 0 }
     // Into the draft, as the editor would save it, with its tools changed too.
     const { title: _t, description: _d, ...edited } = workflowEdit(dir, id, draftEditInput(workflow, undefined, { instructions: suggestion.instructions, ...(tools ? { allowedTools: tools } : {}) }))

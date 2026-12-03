@@ -350,9 +350,9 @@ Find what the feedback says should change: mistakes that recur, rules the agent 
 - Ignore feedback that is about one case only, or that contradicts other feedback, unless a pattern is clear.
 - Good feedback tells you what to keep: don't change what people marked good.
 
-Its tools are what each run is offered. When <available_tools> is given, the tools too can change, as little as the feedback calls for:
+Its tools are what each run is offered, picked from every tool the agent has. When <available_tools> is given, the tools too can change, as little as the feedback calls for:
 - Add one of <available_tools> only when the feedback shows a run needed it: it said it couldn't do something one of them does, or a person had to do it by hand. Name it in the prompt where it's used.
-- Remove one of its tools only when the feedback shows runs misuse it and the job doesn't need it.
+- Remove one of its tools (in <removable_tools>) only when the feedback shows runs misuse it, or use it where another of its tools fits, and the job doesn't need it.
 - Never add or remove a tool for one unusual case, and never one that isn't listed.
 
 Reply with JSON only:
@@ -360,7 +360,7 @@ Reply with JSON only:
  "changes": [{"what": "<the change, in a short sentence>", "why": "<the feedback behind it, briefly>"}],
  "instructions": "<the whole prompt, with the changes made>",
  "add_tools": [{"name": "<one of available_tools>", "why": "<the feedback behind it>"}],
- "remove_tools": [{"name": "<one of its tools>", "why": "<the feedback behind it>"}],
+ "remove_tools": [{"name": "<one of removable_tools>", "why": "<the feedback behind it>"}],
  "open": ["<a question only a person can answer, if any>"]}
 Leave "add_tools" and "remove_tools" empty when the tools should stay as they are, and always when there's no <available_tools>.
 If the feedback doesn't call for any change, keep "instructions" exactly as given, and leave "changes" empty.`
@@ -384,12 +384,16 @@ export interface ImproveSuggestion {
   keptFrom: string[]
 }
 
-/** A workflow's tool list with a suggestion's tool changes made: undefined
- * when it has no list (every tool) or the suggestion changes none. */
-export function suggestedToolList(current: string[] | undefined, suggestion: Pick<ImproveSuggestion, 'addTools' | 'removeTools'>): string[] | undefined {
-  if (!current || (!suggestion.addTools.length && !suggestion.removeTools.length)) return undefined
+/** A workflow's tool list with a suggestion's tool changes made (one with
+ * no list starts from `all`, the agent's tools): undefined when the
+ * suggestion changes none. */
+export function suggestedToolList(current: string[] | undefined, suggestion: Pick<ImproveSuggestion, 'addTools' | 'removeTools'>, all?: string[]): string[] | undefined {
+  // A workflow offered every tool starts from all of them: removing one
+  // gives it a list of the rest.
+  const base = current ?? all
+  if (!base || (!suggestion.addTools.length && !suggestion.removeTools.length)) return undefined
   const removed = new Set(suggestion.removeTools.map((t) => t.name))
-  return [...new Set([...current, ...suggestion.addTools.map((t) => t.name)])].filter((t) => !removed.has(t))
+  return [...new Set([...base, ...suggestion.addTools.map((t) => t.name)])].filter((t) => !removed.has(t))
 }
 
 /** Runs from a suggestion to save as eval cases, so Evaluate checks the
@@ -424,11 +428,13 @@ export async function suggestImprovements(model: ModelCall, input: {
   output?: string
   /** The tools its runs are offered. */
   tools: string[]
-  /** The agent's other tools, each with what it does, that it could be
-   * offered: given only for a workflow with its own tool list. */
+  /** What each tool does, by name, for those it's offered and the rest. */
+  described?: Record<string, string>
+  /** The agent's other tools, from its full list, that it could be offered
+   * (none for a workflow offered every tool). Given: tool changes can be
+   * suggested. */
   available?: { name: string; description: string }[]
-  /** Its tools it can stop being offered (those on its list, not those its
-   * instructions name). */
+  /** Its tools it can stop being offered: not those its instructions name. */
   removable?: string[]
   /** Feedback to learn from: on the current version's runs. */
   items: FeedbackItem[]
@@ -455,8 +461,11 @@ export async function suggestImprovements(model: ModelCall, input: {
     '</run>'
   const content = `The workflow: ${input.title}\n\n<prompt>\n${input.instructions.slice(0, 20000)}\n</prompt>\n\n` +
     `<result_format>${input.output ?? 'none'}</result_format>\n\n` +
-    `Its tools: ${input.tools.length ? input.tools.join(', ') : 'none'}\n\n` +
-    (input.available ? `<available_tools>\n${input.available.slice(0, 80).map((t) => `- ${t.name}: ${t.description.slice(0, 160)}`).join('\n') || '(none)'}\n</available_tools>\n\n` : '') +
+    (input.described
+      ? `<tools>\n${input.tools.map((t) => `- ${t}${input.described![t] ? `: ${input.described![t]!.slice(0, 160)}` : ''}`).join('\n') || '(none)'}\n</tools>\n\n`
+      : `Its tools: ${input.tools.length ? input.tools.join(', ') : 'none'}\n\n`) +
+    (input.available ? `<available_tools>\n${input.available.slice(0, 80).map((t) => `- ${t.name}: ${t.description.slice(0, 160)}`).join('\n') || "(none: it's offered every tool the agent has)"}\n</available_tools>\n\n` +
+      `<removable_tools>${(input.removable ?? []).join(', ') || 'none'}</removable_tools>\n\n` : '') +
     (input.published !== undefined
       ? `<published_prompt>\n${input.published.slice(0, 20000)}\n</published_prompt>\n\nThe prompt above (<prompt>) is a draft, not yet published, that changes the published one. The feedback below is on runs of the published prompt: improve the draft, and don't redo what it already changes.\n\nFeedback to learn from, all on runs of the published prompt (newest first):\n`
       : 'Feedback to learn from, all on runs of this prompt (newest first):\n') +
