@@ -62,12 +62,18 @@ export interface HttpToolSpec {
 const TOOL_NAME_PATTERN = /^[a-z][a-z0-9_]*$/
 const FIELD_NAME_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]*$/
 const ENV_VAR_PATTERN = /^[A-Z_][A-Z0-9_]*$/
+const BLOCKED_HTTP_TOOL_ENV_PATTERN = /^(?:LOOPENGINE_|LD_|DYLD_|NODE_OPTIONS$|NODE_EXTRA_CA_CERTS$|NODE_TLS_REJECT_UNAUTHORIZED$|PATH$|HOME$|SHELL$|USER$)/
 
-// Same escaping bin/cli.ts's own local tsStringLiteral uses for a
-// single-quoted literal — duplicated here rather than imported, since
-// it's two lines and not worth a cross-module export for.
+// Escapes a string for a single-quoted TS literal, including line breaks
+// so a multi-line description cannot produce invalid TypeScript.
 function tsStringLiteral(value: string): string {
-  return "'" + value.replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'"
+  return "'" + value
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029') + "'"
 }
 
 // snake_case tool name -> camelCase export identifier, e.g.
@@ -110,6 +116,9 @@ function compileFieldTemplate(template: string, fieldNames: Set<string>, wrap: (
 }
 
 function generateToolCode(spec: HttpToolSpec): string {
+  if (!/^https?:\/\//i.test(spec.url.trim())) {
+    throw new HttpToolNameError(`URL "${spec.url}" must start with http:// or https://.`)
+  }
   const fieldNames = new Set(spec.fields.map((f) => f.name))
   for (const field of spec.fields) {
     if (!FIELD_NAME_PATTERN.test(field.name)) {
@@ -134,6 +143,9 @@ function generateToolCode(spec: HttpToolSpec): string {
       if (match[1]) {
         if (!ENV_VAR_PATTERN.test(match[1])) {
           throw new HttpToolNameError(`"{{${match[1]}}}" isn't a valid env var name (uppercase letters, digits, underscore).`)
+        }
+        if (BLOCKED_HTTP_TOOL_ENV_PATTERN.test(match[1])) {
+          throw new HttpToolNameError(`"{{${match[1]}}}" is a reserved LoopEngine or system env var and cannot be read by an HTTP tool.`)
         }
         envVars.add(match[1])
         compiled += '${' + match[1] + '}'
@@ -376,9 +388,14 @@ export async function createHttpTool(agentName: string, spec: HttpToolSpec): Pro
  * which is exactly the signal the route handler uses to decide whether
  * to even show an Edit button for it. */
 export function readHttpToolSpec(agentName: string, toolName: string): HttpToolSpec | null {
+  if (!TOOL_NAME_PATTERN.test(toolName)) return null
   const sidecarPath = specSidecarPath(join(agentDir(agentName), 'tools'), toolName)
   if (!existsSync(sidecarPath)) return null
-  return JSON.parse(readFileSync(sidecarPath, 'utf8')) as HttpToolSpec
+  try {
+    return JSON.parse(readFileSync(sidecarPath, 'utf8')) as HttpToolSpec
+  } catch {
+    return null
+  }
 }
 
 /** Every tool name in this agent's tools/ dir with a saved spec — i.e.

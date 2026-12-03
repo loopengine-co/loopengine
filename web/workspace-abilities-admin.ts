@@ -60,6 +60,9 @@ function refuseSymlinks(dir: string): void {
   }
 }
 
+/** Largest total extracted size accepted from an archive upload. */
+const MAX_EXTRACTED_BYTES = 100 * 1024 * 1024
+
 /** Stores an uploaded ability (a .zip or .tgz, or a folder's files) as
  * the workspace's copy, recorded as upload:<name>. */
 export async function installUploadedAbility(upload: AbilityUpload): Promise<WorkspaceAbility> {
@@ -77,14 +80,65 @@ export async function installUploadedAbility(upload: AbilityUpload): Promise<Wor
       writeFileSync(archive, data)
       const run = promisify(execFile)
       if (/\.zip$/i.test(fileName)) {
-        const { stdout } = await run('unzip', ['-Z1', archive]).catch(() => run('unzip', ['-l', archive]))
-        // `unzip -l` (busybox) lists sizes and dates first; the name is last.
-        for (const line of stdout.split('\n')) {
-          const name = line.trim().split(/\s+/).slice(/^\d/.test(line.trim()) ? 3 : 0).join(' ')
-          if (name && !/^-+$|^Name$|^Archive:|files?$/.test(name)) safeRelativePath(name)
+        // Inspect permissions, sizes, and entry names BEFORE extracting so a
+        // symlink entry or zip bomb cannot write outside `out` or fill disk.
+        const detail = await run('unzip', ['-Z', '-l', archive]).catch(() => null)
+        if (detail) {
+          let totalBytes = 0
+          for (const raw of detail.stdout.split('\n')) {
+            const line = raw.trim()
+            if (!line || line.startsWith('Archive:') || line.startsWith('Zip file size:') || /^\d+\s+files?,/.test(line)) continue
+            const m = line.match(/^([a-zA-Z?-]{10})\s+\S+\s+\S+\s+(\d+)\s+\S+\s+\d+\s+\S+\s+\S+\s+(.+)$/)
+            if (!m) continue
+            const [, mode, sizeStr, name] = m
+            if (mode.startsWith('l')) throw new WorkspaceAbilityError(`The upload has a link (${name}), so it was refused`)
+            totalBytes += Number(sizeStr)
+            if (totalBytes > MAX_EXTRACTED_BYTES) throw new WorkspaceAbilityError('The extracted upload is larger than 100 MB')
+            safeRelativePath(name)
+          }
+        }
+        // Always check every raw filename with `-Z1` (one name per line, no headers),
+        // falling back to anchored busybox `unzip -l` parsing.
+        const z1 = await run('unzip', ['-Z1', archive]).catch(() => null)
+        if (z1) {
+          for (const line of z1.stdout.split('\n')) {
+            const name = line.replace(/\r$/, '')
+            if (name) safeRelativePath(name)
+          }
+        } else {
+          const { stdout } = await run('unzip', ['-l', archive])
+          let totalBytes = 0
+          for (const raw of stdout.split('\n')) {
+            const line = raw.trim()
+            if (!line || line.startsWith('Archive:') || /^-+$/.test(line) || /^Length\s+/.test(line) || /^\d+\s+\d+\s+files?$/.test(line)) continue
+            const parts = line.split(/\s+/)
+            if (/^\d+$/.test(parts[0]) && parts.length >= 4) {
+              totalBytes += Number(parts[0])
+              if (totalBytes > MAX_EXTRACTED_BYTES) throw new WorkspaceAbilityError('The extracted upload is larger than 100 MB')
+              const name = parts.slice(3).join(' ')
+              if (name) safeRelativePath(name)
+            }
+          }
         }
         await run('unzip', ['-q', archive, '-d', out])
       } else if (/\.(tgz|tar\.gz)$/i.test(fileName)) {
+        // Inspect entry types (reject symlinks/hardlinks) and uncompressed sizes before extracting.
+        const verbose = await run('tar', ['-tzvf', archive]).catch(() => null)
+        if (verbose) {
+          let totalBytes = 0
+          for (const raw of verbose.stdout.split('\n')) {
+            const line = raw.trim()
+            if (!line) continue
+            if (line.startsWith('l') || line.startsWith('h')) {
+              throw new WorkspaceAbilityError('The upload has a link, so it was refused')
+            }
+            const sizeMatch = line.match(/^\S+\s+\S+\s+(\d+)\s+/)
+            if (sizeMatch) {
+              totalBytes += Number(sizeMatch[1])
+              if (totalBytes > MAX_EXTRACTED_BYTES) throw new WorkspaceAbilityError('The extracted upload is larger than 100 MB')
+            }
+          }
+        }
         const { stdout } = await run('tar', ['-tzf', archive])
         for (const name of stdout.split('\n')) if (name.trim()) safeRelativePath(name.trim())
         await run('tar', ['-xzf', archive, '-C', out])

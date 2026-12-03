@@ -162,9 +162,14 @@ export function listDeclaredEnvVars(agentName: string): DeclaredEnvVar[] {
   return [...rows.values()]
 }
 
+const RESERVED_ENV_VAR_PATTERN = /^(?:LD_|DYLD_|NODE_OPTIONS$|NODE_EXTRA_CA_CERTS$|NODE_TLS_REJECT_UNAUTHORIZED$|PATH$|HOME$|SHELL$|USER$|TMPDIR$|TEMP$|TMP$|HTTP_PROXY$|HTTPS_PROXY$|ALL_PROXY$|NO_PROXY$|LOOPENGINE_(?:ADMIN_AUTH|TRUSTED_PROXY_SECRET|CALLBACK_SECRET|APPROVAL_SECRET|PUBLIC_URL|ALLOW_LOCAL_CALLBACKS|EXIT_ON_CODE_CHANGE|SCHEDULER|SCHEDULER_DIR|CHECKPOINTS_DIR|AUDIT_DIR|REDIS_URL|REQUIRE_REVIEW|ENV)$)/
+
 function assertEnvVarName(name: string): void {
   if (!ENV_VAR_NAME_PATTERN.test(name)) {
     throw new EnvVarNameError(`"${name}" isn't a valid env var name (uppercase letters, digits, underscore, not starting with a digit).`)
+  }
+  if (RESERVED_ENV_VAR_PATTERN.test(name)) {
+    throw new EnvVarNameError(`"${name}" is a reserved system or LoopEngine runtime variable and cannot be modified through the agent env API.`)
   }
 }
 

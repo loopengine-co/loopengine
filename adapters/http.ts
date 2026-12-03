@@ -27,10 +27,10 @@
 import { UNATTENDED_NOTE } from '#core/unattended.js'
 import { execFile } from 'node:child_process'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
-import { createReadStream, existsSync, readFileSync, rmSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { extname, join, resolve as resolvePath, sep } from 'node:path'
+import { basename, extname, join, relative, resolve as resolvePath, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { getEntry, listAgents, projectDir, registerAgent, unregisterAgent, updateAgent, type RegistryEntry } from '../core/agent-registry.js'
@@ -285,12 +285,29 @@ function resolveTenant(
   return result === undefined ? { ok: false } : { ok: true, value: result }
 }
 
-function readRawBody(req: IncomingMessage): Promise<string> {
+class RequestBodyTooLargeError extends Error {}
+
+const MAX_BODY_BYTES = 2 * 1024 * 1024
+
+function readRawBody(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<string> {
   return new Promise((resolve, reject) => {
-    let data = ''
-    req.on('data', (chunk) => (data += chunk))
-    req.on('end', () => resolve(data))
-    req.on('error', reject)
+    const chunks: Buffer[] = []
+    let size = 0
+    let done = false
+    req.on('data', (chunk: Buffer | string) => {
+      if (done) return
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+      size += buf.length
+      if (size > maxBytes) {
+        done = true
+        reject(new RequestBodyTooLargeError('Request body too large'))
+        req.destroy()
+        return
+      }
+      chunks.push(buf)
+    })
+    req.on('end', () => { if (!done) resolve(Buffer.concat(chunks).toString('utf8')) })
+    req.on('error', (err) => { if (!done) reject(err) })
   })
 }
 
@@ -306,12 +323,13 @@ function readLimitedRawBuffer(req: IncomingMessage, maxBytes: number): Promise<B
       if (size > maxBytes) {
         over = true
         resolve(null)
+        req.destroy()
         return
       }
       chunks.push(chunk)
     })
     req.on('end', () => { if (!over) resolve(Buffer.concat(chunks)) })
-    req.on('error', reject)
+    req.on('error', (err) => { if (!over) reject(err) })
   })
 }
 
@@ -344,21 +362,11 @@ function readLimitedJsonBody(req: IncomingMessage, maxBytes: number): Promise<Re
 // Each request's JSON body once read, for the change log.
 const readBodies = new WeakMap<IncomingMessage, Record<string, unknown>>()
 
-function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    let data = ''
-    req.on('data', (chunk) => (data += chunk))
-    req.on('end', () => {
-      try {
-        const body = data ? (JSON.parse(data) as Record<string, unknown>) : {}
-        readBodies.set(req, body)
-        resolve(body)
-      } catch (err) {
-        reject(err)
-      }
-    })
-    req.on('error', reject)
-  })
+async function readJsonBody(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
+  const data = await readRawBody(req, maxBytes)
+  const body = data ? (JSON.parse(data) as Record<string, unknown>) : {}
+  readBodies.set(req, body)
+  return body
 }
 
 interface ParsedRequest {
@@ -546,7 +554,6 @@ function parseGatewayToolEntry(body: Record<string, unknown>): { ok: true; value
     return { ok: false, error: 'slugs must be a non-empty array of strings' }
   }
   const entry: GatewayToolEntry = { provider: 'composio', name: body.name, slugs: body.slugs as string[] }
-  if (typeof body.cliCommand === 'string' && body.cliCommand) entry.cliCommand = body.cliCommand
   return { ok: true, value: entry }
 }
 
@@ -687,6 +694,10 @@ function parseHttpToolBody(body: Record<string, unknown>): { ok: true; value: Ht
 // gateway-tools.ts's own "a rule is opt-in, omitting it falls through
 // to default_decision" precedent — never a hardcoded default here.
 async function handleHttpToolPost(req: IncomingMessage, res: ServerResponse, agentName: string): Promise<void> {
+  if (!secretsProtected) {
+    res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Creating an HTTP tool writes executable code on this server, so it needs LOOPENGINE_ADMIN_AUTH set first.' }))
+    return
+  }
   const entry = getEntry(agentName)
   if (!entry) {
     res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
@@ -760,6 +771,10 @@ function handleHttpToolGet(res: ServerResponse, agentName: string, toolName: str
 }
 
 async function handleHttpToolPut(req: IncomingMessage, res: ServerResponse, agentName: string, toolName: string): Promise<void> {
+  if (!secretsProtected) {
+    res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Editing an HTTP tool writes executable code on this server, so it needs LOOPENGINE_ADMIN_AUTH set first.' }))
+    return
+  }
   const entry = getEntry(agentName)
   if (!entry) {
     res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
@@ -782,11 +797,13 @@ async function handleHttpToolPut(req: IncomingMessage, res: ServerResponse, agen
     tool = result.tool
   } catch (err) {
     const status =
-      err instanceof HttpToolNotFoundError || err instanceof HttpToolNotEditableError
-        ? 409
-        : err instanceof HttpToolNameError || err instanceof HttpToolIndexShapeError
-          ? 400
-          : 500
+      err instanceof HttpToolNotFoundError
+        ? 404
+        : err instanceof HttpToolNotEditableError
+          ? 409
+          : err instanceof HttpToolNameError || err instanceof HttpToolIndexShapeError
+            ? 400
+            : 500
     res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
     return
   }
@@ -2795,9 +2812,8 @@ async function handleFeedbackLink(req: IncomingMessage, res: ServerResponse, tok
   let body: Record<string, unknown>
   if (wantsJson) body = await readJsonBody(req)
   else {
-    const chunks: Buffer[] = []
-    for await (const chunk of req) chunks.push(chunk as Buffer)
-    body = Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString('utf8')))
+    const raw = await readRawBody(req)
+    body = Object.fromEntries(new URLSearchParams(raw))
     if (typeof body.final === 'string' && body.final === (run.result ?? '')) delete body.final
   }
   const source = feedbackSourceOf(link.source) ?? 'link'
@@ -5562,18 +5578,29 @@ async function handleLocalFile(req: IncomingMessage, res: ServerResponse): Promi
     return
   }
 
-  const root = process.cwd()
+  const root = realpathSync(process.cwd())
   const resolved = resolvePath(root, relativePath)
   if (resolved !== root && !resolved.startsWith(root + sep)) {
     res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'local-file: path escapes this deployment\'s own project directory' }))
     return
   }
 
+  let realResolved: string
   let stats: Awaited<ReturnType<typeof stat>>
   try {
-    stats = await stat(resolved)
+    realResolved = realpathSync(resolved)
+    stats = await stat(realResolved)
   } catch {
     res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `local-file: no such file "${relativePath}"` }))
+    return
+  }
+  if (realResolved !== root && !realResolved.startsWith(root + sep)) {
+    res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'local-file: path escapes this deployment\'s own project directory' }))
+    return
+  }
+  const relSegments = relative(root, realResolved).split(sep)
+  if (relSegments.some((seg) => seg.startsWith('.'))) {
+    res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'local-file: dotfiles and hidden directories cannot be served' }))
     return
   }
   if (!stats.isFile()) {
@@ -5581,13 +5608,21 @@ async function handleLocalFile(req: IncomingMessage, res: ServerResponse): Promi
     return
   }
 
-  const contentType = LOCAL_FILE_CONTENT_TYPES[extname(resolved).toLowerCase()] ?? 'application/octet-stream'
-  const headers: Record<string, string> = { 'content-type': contentType, 'content-length': String(stats.size) }
+  const contentType = LOCAL_FILE_CONTENT_TYPES[extname(realResolved).toLowerCase()]
+  if (!contentType) {
+    res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'local-file: only media and archive files (.png, .jpg, .webp, .gif, .zip, .pdf) may be served' }))
+    return
+  }
+  const headers: Record<string, string> = { 'content-type': contentType, 'content-length': String(stats.size), 'x-content-type-options': 'nosniff' }
   if (disposition === 'attachment') {
-    headers['content-disposition'] = `attachment; filename="${filename || relativePath.split('/').pop()}"`
+    const rawName = basename(filename || realResolved)
+    const safeName = rawName.replace(/["\\\r\n;]/g, '_').replace(/[^\x20-\x7e]/g, '_') || 'download'
+    headers['content-disposition'] = `attachment; filename="${safeName}"`
   }
   res.writeHead(200, headers)
-  createReadStream(resolved).pipe(res)
+  const stream = createReadStream(realResolved)
+  stream.on('error', () => { if (!res.writableEnded) res.end() })
+  stream.pipe(res)
 }
 
 // Opt-in (LOOPENGINE_EXIT_ON_CODE_CHANGE=1): Node caches an imported
@@ -6332,6 +6367,34 @@ const server = createServer(async (req, res) => {
     return
   }
 
+  // CSRF defense on authenticated mutating requests from browsers:
+  // reject cross-site browser requests (Sec-Fetch-Site: cross-site or
+  // an Origin header whose host doesn't match this server's Host or
+  // LOOPENGINE_PUBLIC_URL). Non-browser API clients omit both headers.
+  if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH' || req.method === 'DELETE') {
+    const fetchSite = String(req.headers['sec-fetch-site'] ?? '').toLowerCase()
+    if (fetchSite === 'cross-site') {
+      res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'cross-site request refused' }))
+      return
+    }
+    const originHeader = req.headers.origin
+    if (typeof originHeader === 'string' && originHeader) {
+      let originHost = ''
+      try { originHost = new URL(originHeader).host.toLowerCase() } catch { /* invalid origin */ }
+      const allowedHosts = new Set<string>()
+      const hostHeader = String(req.headers.host ?? '').toLowerCase()
+      if (hostHeader) allowedHosts.add(hostHeader)
+      const publicUrl = process.env.LOOPENGINE_PUBLIC_URL?.trim()
+      if (publicUrl) {
+        try { allowedHosts.add(new URL(publicUrl).host.toLowerCase()) } catch { /* ignore */ }
+      }
+      if (!originHost || (allowedHosts.size > 0 && !allowedHosts.has(originHost))) {
+        res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'cross-origin request refused' }))
+        return
+      }
+    }
+  }
+
   // The host's own calls (its waker, over the private network): what's
   // running, and firing what's due. They're signed as the system (sub
   // "system", which no person's identity has), so a person's role
@@ -6372,7 +6435,16 @@ const server = createServer(async (req, res) => {
   // A setting changed: recorded in the change log once it succeeds.
   // What it was before is read now, and what it is after once it's done,
   // so the log says what changed, not just that something did.
-  const change = changeOf(req.method ?? 'GET', (req.url ?? '/').split('?')[0])
+  let change: ReturnType<typeof changeOf>
+  try {
+    change = changeOf(req.method ?? 'GET', (req.url ?? '/').split('?')[0])
+  } catch (err) {
+    if (err instanceof URIError) {
+      res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'malformed URL encoding' }))
+      return
+    }
+    throw err
+  }
   if (change) {
     const path = (req.url ?? '/').split('?')[0]
     const snapshot = () => settingsSnapshot(change.agent, change.workflowId, path)
@@ -7069,6 +7141,10 @@ const server = createServer(async (req, res) => {
     }
     const policyRestore = req.method === 'POST' && pathname.match(/^\/config\/policies\/versions\/([1-9][0-9]*)\/restore$/)
     if (policyRestore) {
+      if (!secretsProtected) {
+        res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Refusing to change settings without LOOPENGINE_ADMIN_AUTH configured: set it first, or edit policies.md in the project.' }))
+        return
+      }
       const version = getVersion({ agent: '', workflowId: '', kind: 'policies' }, Number(policyRestore[1]))
       const json = (status: number, body: unknown) => res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
       if (!version) return void json(404, { error: `No version ${policyRestore[1]} of the shared policies.` })
@@ -7461,6 +7537,10 @@ const server = createServer(async (req, res) => {
       return
     }
     if (pathname === '/abilities/workspace' && (req.method === 'POST' || req.method === 'DELETE')) {
+      if (!secretsProtected) {
+        res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Managing workspace abilities installs code on this server, so it needs LOOPENGINE_ADMIN_AUTH set first.' }))
+        return
+      }
       try {
         if (req.method === 'POST') {
           const spec = (await readJsonBody(req)).spec
@@ -7480,6 +7560,10 @@ const server = createServer(async (req, res) => {
     // An ability uploaded from the browser (a .zip/.tgz, or a folder's
     // files, base64), stored in the workspace like one from a source.
     if (pathname === '/abilities/workspace/upload' && req.method === 'POST') {
+      if (!secretsProtected) {
+        res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Uploading a workspace ability installs code on this server, so it needs LOOPENGINE_ADMIN_AUTH set first.' }))
+        return
+      }
       try {
         // Base64 adds a third, plus the JSON around it.
         const body = await readLimitedJsonBody(req, Math.ceil(MAX_UPLOAD_BYTES * 1.4) + 64 * 1024)
@@ -7612,6 +7696,10 @@ const server = createServer(async (req, res) => {
     console.error('[loopengine] unhandled error in request handler:', err)
     if (res.headersSent) {
       res.end()
+    } else if (err instanceof RequestBodyTooLargeError) {
+      res.writeHead(413, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err.message }))
+    } else if (err instanceof URIError) {
+      res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'malformed URL encoding' }))
     } else {
       res.writeHead(500, { 'content-type': 'application/json' }).end(JSON.stringify({ error: String(err) }))
     }

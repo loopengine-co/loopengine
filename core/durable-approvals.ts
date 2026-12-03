@@ -114,19 +114,29 @@ export class FileCheckpointStore implements CheckpointStore {
     mkdirSync(this.indexDir, { recursive: true })
   }
 
-  private checkpointPath(id: string): string {
-    return path.join(this.checkpointsDir, `${id}.json`)
+  private safeId(id: string): string | null {
+    if (!id || id.includes('/') || id.includes('\\') || id.includes('..') || id.includes('\0')) return null
+    return id
   }
 
-  private indexPath(pendingId: string): string {
-    return path.join(this.indexDir, pendingId)
+  private checkpointPath(id: string): string {
+    const safe = this.safeId(id)
+    if (!safe) throw new Error(`Invalid checkpoint id: ${id}`)
+    return path.join(this.checkpointsDir, `${safe}.json`)
+  }
+
+  private indexPath(pendingId: string): string | null {
+    const safe = this.safeId(pendingId)
+    return safe ? path.join(this.indexDir, safe) : null
   }
 
   async create(input: CreateCheckpointInput): Promise<TurnCheckpoint> {
     const checkpoint: TurnCheckpoint = { id: randomUUID(), closed: false, createdAt: new Date().toISOString(), ...input }
     writeFileSync(this.checkpointPath(checkpoint.id), JSON.stringify(checkpoint))
     for (const pendingId of Object.keys(checkpoint.outstanding)) {
-      writeFileSync(this.indexPath(pendingId), checkpoint.id)
+      const idx = this.indexPath(pendingId)
+      if (!idx) throw new Error(`Invalid pendingId: ${pendingId}`)
+      writeFileSync(idx, checkpoint.id)
     }
     return checkpoint
   }
@@ -136,7 +146,7 @@ export class FileCheckpointStore implements CheckpointStore {
     fn: (checkpoint: TurnCheckpoint | undefined) => Promise<{ checkpoint: TurnCheckpoint | undefined; result: T }>,
   ): Promise<T> {
     const indexPath = this.indexPath(pendingId)
-    if (!existsSync(indexPath)) return (await fn(undefined)).result
+    if (!indexPath || !existsSync(indexPath)) return (await fn(undefined)).result
 
     const checkpointId = readFileSync(indexPath, 'utf8')
     return fileMutex.run(checkpointId, async () => {
@@ -152,7 +162,10 @@ export class FileCheckpointStore implements CheckpointStore {
       if (checkpoint) {
         if (checkpoint.closed) {
           rmSync(checkpointPath, { force: true })
-          for (const id of [...Object.keys(current?.outstanding ?? {})]) rmSync(this.indexPath(id), { force: true })
+          for (const id of [...Object.keys(current?.outstanding ?? {})]) {
+            const p = this.indexPath(id)
+            if (p) rmSync(p, { force: true })
+          }
         } else {
           writeFileSync(checkpointPath, JSON.stringify(checkpoint))
         }
@@ -163,7 +176,7 @@ export class FileCheckpointStore implements CheckpointStore {
 
   async get(pendingId: string): Promise<TurnCheckpoint | undefined> {
     const indexPath = this.indexPath(pendingId)
-    if (!existsSync(indexPath)) return undefined
+    if (!indexPath || !existsSync(indexPath)) return undefined
     const checkpointPath = this.checkpointPath(readFileSync(indexPath, 'utf8'))
     if (!existsSync(checkpointPath)) return undefined
     const checkpoint = JSON.parse(readFileSync(checkpointPath, 'utf8')) as TurnCheckpoint

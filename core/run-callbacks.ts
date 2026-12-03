@@ -63,14 +63,25 @@ function allowLocal(): boolean {
  * not on the public internet. */
 export function isPrivateAddress(address: string): boolean {
   const ip = address.toLowerCase().replace(/^\[|\]$/g, '')
-  const v4 = ip.startsWith('::ffff:') ? ip.slice(7) : ip
+  let v4 = ip.startsWith('::ffff:') ? ip.slice(7) : ip
+  // Node's WHATWG URL normalizes IPv4-mapped IPv6 like [::ffff:127.0.0.1]
+  // to "[::ffff:7f00:1]" (two 16-bit hex groups). Decode that to dotted-quad
+  // IPv4 so loopback/link-local/RFC1918 checks catch it too.
+  if (ip.startsWith('::ffff:') && isIP(v4) !== 4) {
+    const hex = v4.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/)
+    if (hex) {
+      const hi = parseInt(hex[1], 16)
+      const lo = parseInt(hex[2], 16)
+      v4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`
+    }
+  }
   if (isIP(v4) === 4) {
     const [a, b] = v4.split('.').map(Number) as [number, number]
     return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
       (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224
   }
   if (isIP(ip) === 6) {
-    return ip === '::' || ip === '::1' || /^f[cd]/.test(ip) || /^fe[89ab]/.test(ip) || ip.startsWith('ff')
+    return ip === '::' || ip === '::1' || ip.startsWith('::ffff:') || /^f[cd]/.test(ip) || /^fe[89ab]/.test(ip) || ip.startsWith('ff')
   }
   return false
 }

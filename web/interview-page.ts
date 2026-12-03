@@ -199,7 +199,8 @@ ${consoleShellScript}
   function checklistHtml(items) {
     if (!items.length) return '<p>Nothing else to set up.</p>';
     return '<ul style="margin:0;padding-left:18px">' + items.map(function (it) {
-      return '<li>' + (it.href ? '<a href="' + esc(it.href) + '">' + esc(it.label) + '</a>' : esc(it.label)) + '</li>';
+      var h = typeof it.href === 'string' && (it.href.indexOf('https://') === 0 || it.href.indexOf('http://') === 0 || (it.href.charAt(0) === '/' && it.href.charAt(1) !== '/')) ? it.href : '';
+      return '<li>' + (h ? '<a href="' + esc(h) + '">' + esc(it.label) + '</a>' : esc(it.label)) + '</li>';
     }).join('') + '</ul>';
   }
 

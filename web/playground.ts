@@ -584,6 +584,15 @@ ${consoleShellScript}
     var hrPattern = new RegExp('^(---|' + bs + '*' + bs + '*' + bs + '*)' + bs + 's*$');
     var ulPattern = new RegExp('^[-*]' + bs + 's+(.*)$');
     var olPattern = new RegExp('^' + bs + 'd+' + bs + '.' + bs + 's+(.*)$');
+    function safeUrl(raw, allowMailto) {
+      if (!raw || typeof raw !== 'string') return '';
+      var s = raw.trim();
+      var lo = s.toLowerCase();
+      if (lo.indexOf('https://') === 0 || lo.indexOf('http://') === 0) return s;
+      if (allowMailto && lo.indexOf('mailto:') === 0) return s;
+      if (s.charAt(0) === '/' && s.charAt(1) !== '/') return s;
+      return '';
+    }
     // Runs before linkPattern — an already-replaced image's own <img> tag
     // has no literal "[...](...)" text left in it for linkPattern to
     // also (mis)match.
@@ -592,8 +601,14 @@ ${consoleShellScript}
         .replace(inlineCodePattern, '<code>$1</code>')
         .replace(boldPattern, '<strong>$1</strong>')
         .replace(italicPattern, '<em>$1</em>')
-        .replace(imagePattern, '<img src="$2" alt="$1" class="msg-plain-img" data-full-src="$2">')
-        .replace(linkPattern, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+        .replace(imagePattern, function (_, alt, src) {
+          var safe = safeUrl(src, false);
+          return safe ? '<img src="' + safe + '" alt="' + alt + '" class="msg-plain-img" data-full-src="' + safe + '">' : alt;
+        })
+        .replace(linkPattern, function (_, label, href) {
+          var safe = safeUrl(href, true);
+          return safe ? '<a href="' + safe + '" target="_blank" rel="noopener noreferrer">' + label + '</a>' : label;
+        });
     }
     function flushParagraph() {
       if (paragraph.length) {
@@ -679,9 +694,12 @@ ${consoleShellScript}
       'g',
     );
     html = html.replace(previewMergePattern, function (match, src, alt, href) {
+      var safeSrc = safeUrl(src, false);
+      var safeHref = safeUrl(href, false);
+      if (!safeSrc || !safeHref) return match;
       return '<span class="msg-preview-wrap">' +
-        '<img src="' + src + '" alt="' + alt + '" class="msg-preview-img" data-full-src="' + src + '" data-download-href="' + href + '">' +
-        '<a href="' + href + '" class="msg-download-icon" target="_blank" rel="noopener noreferrer" title="Download" aria-label="Download">&#8681;</a>' +
+        '<img src="' + safeSrc + '" alt="' + alt + '" class="msg-preview-img" data-full-src="' + safeSrc + '" data-download-href="' + safeHref + '">' +
+        '<a href="' + safeHref + '" class="msg-download-icon" target="_blank" rel="noopener noreferrer" title="Download" aria-label="Download">&#8681;</a>' +
         '</span>';
     });
 
@@ -693,13 +711,20 @@ ${consoleShellScript}
   var lightboxDownload = document.getElementById('lightboxDownload');
   var lightboxClose = document.getElementById('lightboxClose');
 
+  function isSafeLightboxUrl(raw) {
+    if (!raw || typeof raw !== 'string') return false;
+    var s = raw.trim(), lo = s.toLowerCase();
+    return lo.indexOf('https://') === 0 || lo.indexOf('http://') === 0 || (s.charAt(0) === '/' && s.charAt(1) !== '/');
+  }
+
   function openImageLightbox(src, downloadHref) {
+    if (!isSafeLightboxUrl(src)) return;
     lightboxImage.src = src;
     // A plain image (no download link — see renderMessageMarkdown's own
     // doc comment on .msg-plain-img) has no downloadHref at all; hiding
     // the button beats pointing it at '' (a dead link that would just
     // reload the page) or at src (opens inline, not an actual download).
-    if (downloadHref) {
+    if (isSafeLightboxUrl(downloadHref)) {
       lightboxDownload.href = downloadHref;
       lightboxDownload.style.display = '';
     } else {

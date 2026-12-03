@@ -448,8 +448,9 @@ export const consoleShellScript: string = `<script>
         if (si.mode === 'hosted') {
           var roleName = si.role && si.role !== 'owner' ? si.role.charAt(0).toUpperCase() + si.role.slice(1) : '';
           initial = (si.email || '?').charAt(0).toUpperCase();
+          var dashUrl = typeof si.dashboardUrl === 'string' && (si.dashboardUrl.indexOf('https://') === 0 || si.dashboardUrl.indexOf('http://') === 0) ? si.dashboardUrl : '';
           card = '<span class="le-who-name">' + esc(si.email || 'Signed in') + (roleName ? ' (' + esc(roleName) + ')' : '') + '</span>' +
-            (si.dashboardUrl ? '<a href="' + esc(si.dashboardUrl) + '">Dashboard</a>' : '');
+            (dashUrl ? '<a href="' + esc(dashUrl) + '">Dashboard</a>' : '');
         } else {
           initial = '?';
           card = '<span class="le-who-name">' + (si.mode === 'basic' ? 'Signed in with Basic Auth' : 'No sign-in configured') + '</span>';

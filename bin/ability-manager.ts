@@ -19,7 +19,7 @@
 import { createHash } from 'node:crypto'
 import { execFile, execFileSync } from 'node:child_process'
 import { promisify } from 'node:util'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { parse as parseYaml } from 'yaml'
@@ -329,7 +329,23 @@ function sha256(content: string): string {
  * — the last of which is what this module's own tests point at, so no
  * real network call is needed there; see ABILITIES.md's "Publishing an
  * ability" section). */
+function assertSafeAbilitySpec(spec: string): void {
+  if (!spec || spec.startsWith('-')) {
+    throw new AbilityManifestError(`Invalid ability spec '${spec}' — spec cannot be empty or start with '-'.`)
+  }
+}
+
+function resolveInsideAbility(abilityDir: string, relPath: string, kind: string): string {
+  const root = resolve(abilityDir)
+  const target = resolve(root, relPath)
+  if (target !== root && !target.startsWith(root + sep)) {
+    throw new AbilityManifestError(`Manifest ${kind} path '${relPath}' escapes the ability directory.`)
+  }
+  return target
+}
+
 export function fetchAbilityDir(spec: string): string {
+  assertSafeAbilitySpec(spec)
   const workDir = mkdtempSync(join(tmpdir(), 'loopengine-ability-'))
   // The private sources' tokens (core/ability-sources.ts), only for this
   // npm pack: never in the spec, so they aren't written anywhere.
@@ -355,6 +371,7 @@ export function fetchAbilityDir(spec: string): string {
  * for browsing (the console's ability details), where an install's
  * stop-the-world fetch would freeze every other request. */
 export async function fetchAbilityDirAsync(spec: string): Promise<string> {
+  assertSafeAbilitySpec(spec)
   const workDir = mkdtempSync(join(tmpdir(), 'loopengine-ability-'))
   const auth = abilityFetchAuth()
   try {
@@ -473,7 +490,7 @@ function checkLoopengineVersion(manifest: AbilityManifest, installedRangeOverrid
 
 function parseActauthRules(abilityDir: string, manifest: AbilityManifest): ActauthRuleInput[] {
   if (!manifest.actauth) return []
-  const rulesPath = join(abilityDir, manifest.actauth)
+  const rulesPath = resolveInsideAbility(abilityDir, manifest.actauth, 'actauth')
   if (!existsSync(rulesPath)) {
     throw new AbilityManifestError(`Manifest references actauth file '${manifest.actauth}', which doesn't exist in the ability.`)
   }
@@ -647,7 +664,7 @@ export async function installAbility(agentName: string, spec: string, options: F
     for (const [i, toolFile] of toolFiles.entries()) {
       const bareToolName = basename(toolFile, '.ts')
       const installedToolName = toolNames[i]
-      const code = readFileSync(join(abilityDir, toolFile), 'utf8')
+      const code = readFileSync(resolveInsideAbility(abilityDir, toolFile, 'tool'), 'utf8')
       const destPath = join(toolsDir, `${installedToolName}.ts`)
       writeFileSync(destPath, code)
       contentHashes[`tools/${installedToolName}.ts`] = sha256(code)
@@ -687,7 +704,7 @@ export async function installAbility(agentName: string, spec: string, options: F
   // check that already ran against it).
   for (const [i, skillDir] of skillDirs.entries()) {
     const skillId = skillIds[i]
-    const srcPath = join(abilityDir, skillDir)
+    const srcPath = resolveInsideAbility(abilityDir, skillDir, 'skill')
     const destPath = join(skillsDirPath, skillId)
     // dirname(destPath), not skillsDirPath — a namespaced skillId
     // ("<abilityName>/<skillId>") needs its own intermediate directory

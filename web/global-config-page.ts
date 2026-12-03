@@ -750,9 +750,15 @@ ${consoleShellScript}
   function appLetter(title) {
     return '<span class="app-letter" aria-hidden="true">' + escapeHtml((title || '?').charAt(0).toUpperCase()) + '</span>';
   }
+  function safeWebUrl(u) {
+    if (!u || typeof u !== 'string') return '';
+    var s = u.trim(), lo = s.toLowerCase();
+    return (lo.indexOf('https://') === 0 || lo.indexOf('http://') === 0 || (s.charAt(0) === '/' && s.charAt(1) !== '/')) ? s : '';
+  }
   function appIcon(app) {
-    return app.icon
-      ? '<img class="app-icon" src="' + escapeHtml(app.icon) + '" alt="" data-title="' + escapeHtml(app.title || '') + '" loading="lazy" referrerpolicy="no-referrer">'
+    var iconUrl = safeWebUrl(app.icon);
+    return iconUrl
+      ? '<img class="app-icon" src="' + escapeHtml(iconUrl) + '" alt="" data-title="' + escapeHtml(app.title || '') + '" loading="lazy" referrerpolicy="no-referrer">'
       : appLetter(app.title);
   }
   // An icon that doesn't load becomes the app's first letter.
@@ -1190,9 +1196,10 @@ ${consoleShellScript}
 
   function renderSettings(d) {
     var si = d.signIn || {};
+    var dashUrl = safeWebUrl(si.dashboardUrl);
     var signIn = si.mode === 'hosted'
       ? 'Managed by your LoopEngine Cloud account' + (si.email ? ' (' + escapeHtml(si.email) + ')' : '') +
-        (si.dashboardUrl ? ' &middot; <a href="' + escapeHtml(si.dashboardUrl) + '">Dashboard</a>' : '')
+        (dashUrl ? ' &middot; <a href="' + escapeHtml(dashUrl) + '">Dashboard</a>' : '')
       : si.mode === 'basic'
         ? 'Basic Auth (<code>LOOPENGINE_ADMIN_AUTH</code>)'
         : '<span class="error">None: anyone who can reach this workspace can use it.</span><span class="hint"> Set <code>LOOPENGINE_ADMIN_AUTH</code>.</span>';

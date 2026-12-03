@@ -173,8 +173,13 @@ export const newWorkflowDialogScript: string = `<script>
     }
     var missing = (job.planned.requirements || []).filter(function (r) { return !r.ready; });
     if (missing.length) {
+      var safeHref = function (u) {
+        if (!u || typeof u !== 'string') return '';
+        var s = u.trim(), lo = s.toLowerCase();
+        return (lo.indexOf('https://') === 0 || lo.indexOf('http://') === 0 || (s.charAt(0) === '/' && s.charAt(1) !== '/')) ? s : '';
+      };
       show('<h3>Before it can be created</h3><p>' + esc(p.name) + ' needs ' + (missing.length === 1 ? 'this' : 'these') + ' first. Add ' + (missing.length === 1 ? 'it' : 'them') + ' (it opens in a new tab), then check again.</p>' +
-        '<ul class="wo-list">' + missing.map(function (r) { return '<li><span class="wo-tag bad">Missing</span><strong>' + esc(r.title) + '</strong><span class="wo-k">' + esc(r.todo || '') + '</span>' + (r.href ? '<a href="' + esc(r.href) + '" target="_blank" rel="noopener">Open</a>' : '') + '</li>'; }).join('') + '</ul>' +
+        '<ul class="wo-list">' + missing.map(function (r) { var h = safeHref(r.href); return '<li><span class="wo-tag bad">Missing</span><strong>' + esc(r.title) + '</strong><span class="wo-k">' + esc(r.todo || '') + '</span>' + (h ? '<a href="' + esc(h) + '" target="_blank" rel="noopener">Open</a>' : '') + '</li>'; }).join('') + '</ul>' +
         '<div class="wo-row-actions"><button type="button" class="le-btn-dark" data-wo="recheck">Check again</button><span class="wo-k" data-wo="recheck-status"></span></div>');
       statusBox.querySelector('[data-wo="recheck"]').addEventListener('click', function (ev) {
         ev.currentTarget.disabled = true;
@@ -221,7 +226,10 @@ export const newWorkflowDialogScript: string = `<script>
     if (c.loadError) left.push('<li><span class="wo-tag bad">Error</span>The agent didn' + String.fromCharCode(8217) + 't load: ' + esc(c.loadError) + '</li>');
     ((c.abilities && c.abilities.failed) || []).forEach(function (f) { left.push('<li><span class="wo-tag bad">Not installed</span><strong>' + esc(f.name) + '</strong><span class="wo-k">' + esc(f.error) + '</span></li>'); });
     (c.keptDecisions || []).forEach(function (k) { left.push('<li><span class="wo-tag warn">Kept</span><code>' + esc(k.tool) + '</code> still ' + esc(KEPT[k.has] || k.has) + '; the workflow wanted it to ' + esc(WANTED[k.wants] || k.wants) + '. Change it on the agent' + String.fromCharCode(8217) + 's Permissions tab.</li>'); });
-    (c.checklist || []).forEach(function (it) { left.push('<li><span class="wo-tag warn">To do</span>' + (it.href ? '<a href="' + esc(it.href) + '">' + esc(it.label) + '</a>' : esc(it.label)) + '</li>'); });
+    (c.checklist || []).forEach(function (it) {
+      var h = typeof it.href === 'string' && (it.href.indexOf('https://') === 0 || it.href.indexOf('http://') === 0 || (it.href.charAt(0) === '/' && it.href.charAt(1) !== '/')) ? it.href : '';
+      left.push('<li><span class="wo-tag warn">To do</span>' + (h ? '<a href="' + esc(h) + '">' + esc(it.label) + '</a>' : esc(it.label)) + '</li>');
+    });
     show('<h3>' + esc(c.workflow) + ' is ready</h3><p>Added to ' + esc(agentName(c.agent)) + '.</p>' +
       (left.length ? '<div class="wo-k">Left to set up</div><ul class="wo-list">' + left.join('') + '</ul>' : '<p class="wo-k"><span class="wo-tag good">Ready</span> Nothing left to set up.</p>') +
       '<div class="wo-row-actions"><a class="le-btn-dark" href="' + href + '">Open the workflow</a>' +
