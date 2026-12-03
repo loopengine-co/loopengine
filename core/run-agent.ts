@@ -363,6 +363,19 @@ export interface PendingItem {
  * estimate token usage — neither needs to understand tool_use/tool_result
  * structure, so this is a one-way, read-only projection, never something
  * that needs to be un-projected back. */
+/** What a call is reminded of once the conversation is past its soft
+ * context limit (budget.ts). */
+export const BUDGET_REMINDER = 'This conversation is getting close to its context limit. Wrap up the current step concisely, and ask tools for no more than you need.'
+
+/** `messages` with `text` added to the last one, a user message, as a
+ * copy: what's sent to the model, never what's kept. */
+export function withReminder(messages: Message[], text: string): Message[] {
+  const last = messages.at(-1)
+  if (!last || last.role !== 'user') return [...messages, { role: 'user', content: text }]
+  const content = typeof last.content === 'string' ? `${last.content}\n\n${text}` : [...last.content, { type: 'text', text }]
+  return [...messages.slice(0, -1), { ...last, content }]
+}
+
 function flattenForBudget(message: Message): BudgetMessage {
   if (typeof message.content === 'string') return { role: message.role, content: message.content }
   const text = message.content
@@ -919,56 +932,58 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
   // attached to its tools' first result once (ability-skills.ts).
   const seenSkills = skillsInHistory(messages)
 
-  const recovery = new Recovery<Message[]>({
-    onPromptTooLong: async (currentMessages) => {
-      // newMessages (this turn's own content — not durably stored
-      // anywhere else yet) must never be handed to the compactor at all.
-      // An earlier version of this reconciliation tried to recover
-      // newMessages *after* compaction by reusing whatever the
-      // compactor's synthetic head contained — that's unsound: its cheap
-      // "drain" stage doesn't produce a head at all, it just deletes old
-      // messages outright, trusting there's a durable copy elsewhere.
-      // That trust is only valid for the *prior* portion; only that
-      // portion is safe to compact at all.
-      const priorCount = currentMessages.length - newMessages.length
-      const priorPortion = currentMessages.slice(0, priorCount)
+  // Compacts the conversation to fit: earlier history first, else this
+  // run's own tool results. Used when a call comes back "prompt too long",
+  // and before a call once usage is over the hard limit.
+  const compactNow = async (currentMessages: Message[]): Promise<Message[]> => {
+    // newMessages (this turn's own content — not durably stored
+    // anywhere else yet) must never be handed to the compactor at all.
+    // An earlier version of this reconciliation tried to recover
+    // newMessages *after* compaction by reusing whatever the
+    // compactor's synthetic head contained — that's unsound: its cheap
+    // "drain" stage doesn't produce a head at all, it just deletes old
+    // messages outright, trusting there's a durable copy elsewhere.
+    // That trust is only valid for the *prior* portion; only that
+    // portion is safe to compact at all.
+    const priorCount = currentMessages.length - newMessages.length
+    const priorPortion = currentMessages.slice(0, priorCount)
 
-      const result = await compactor.recover(priorPortion.map(flattenForBudget))
-      if (result.action === 'unchanged') {
-        // Nothing older to compact (a workflow run, or any first turn):
-        // this run's own tool results are shortened instead, earlier
-        // turns first, so the retry isn't the same request that failed.
-        const shortened = shrinkRunToolResults(newMessages)
-        log({ type: 'prompt:compaction', from: currentMessages.length, to: currentMessages.length })
-        if (!shortened) return currentMessages
-        messages = [...priorPortion, ...newMessages]
-        return messages
-      }
-      log({ type: 'prompt:compaction', from: currentMessages.length, to: result.messages.length + newMessages.length })
+    const result = await compactor.recover(priorPortion.map(flattenForBudget))
+    if (result.action === 'unchanged') {
+      // Nothing older to compact (a workflow run, or any first turn):
+      // this run's own tool results are shortened instead, earlier
+      // turns first, so the retry isn't the same request that failed.
+      const shortened = shrinkRunToolResults(newMessages)
+      log({ type: 'prompt:compaction', from: currentMessages.length, to: currentMessages.length })
+      if (!shortened) return currentMessages
+      messages = [...priorPortion, ...newMessages]
+      return messages
+    }
+    log({ type: 'prompt:compaction', from: currentMessages.length, to: result.messages.length + newMessages.length })
 
-      // Same tail-preservation reuse as before, just scoped to
-      // priorPortion alone now — newMessages is appended back whole,
-      // always, regardless of how large it's grown this turn.
-      const preservedTailCount = Math.min(tailMessages, priorPortion.length)
-      const structuredTail = priorPortion.slice(priorPortion.length - preservedTailCount)
-      const newHead = result.messages.slice(0, result.messages.length - preservedTailCount)
-      const recovered = [...newHead, ...structuredTail, ...newMessages]
+    // Same tail-preservation reuse as before, just scoped to
+    // priorPortion alone now — newMessages is appended back whole,
+    // always, regardless of how large it's grown this turn.
+    const preservedTailCount = Math.min(tailMessages, priorPortion.length)
+    const structuredTail = priorPortion.slice(priorPortion.length - preservedTailCount)
+    const newHead = result.messages.slice(0, result.messages.length - preservedTailCount)
+    const recovered = [...newHead, ...structuredTail, ...newMessages]
 
-      // Recovery.call() only ever returns {value, recoveries, truncated} —
-      // it never hands back whatever `currentMessages` became after a
-      // retry, so recovery would otherwise only ever affect the one
-      // retried call. Reassigning the outer `messages` binding here (this
-      // hook is the only place that has both the recovered array and a
-      // reason to persist it) is what makes recovery durable: every
-      // subsequent budgetTracker.check() in this loop, and the `history`
-      // this function eventually returns, both see the compacted
-      // conversation from this point on — not the original, ever-growing
-      // one. newMessages itself needs no reconciliation at all — it was
-      // never part of what could be compacted away.
-      messages = recovered
-      return recovered
-    },
-  })
+    // Recovery.call() only ever returns {value, recoveries, truncated} —
+    // it never hands back whatever `currentMessages` became after a
+    // retry, so recovery would otherwise only ever affect the one
+    // retried call. Reassigning the outer `messages` binding here (this
+    // hook is the only place that has both the recovered array and a
+    // reason to persist it) is what makes recovery durable: every
+    // subsequent budgetTracker.check() in this loop, and the `history`
+    // this function eventually returns, both see the compacted
+    // conversation from this point on — not the original, ever-growing
+    // one. newMessages itself needs no reconciliation at all — it was
+    // never part of what could be compacted away.
+    messages = recovered
+    return recovered
+  }
+  const recovery = new Recovery<Message[]>({ onPromptTooLong: compactNow })
 
   trace.start({
     system: systemPrompt,
@@ -992,9 +1007,19 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
       return { text, history: messages, newMessages, stopReason: 'max_turns' }
     }
 
-    const budget = budgetTracker.check(messages.map(flattenForBudget))
+    let budget = budgetTracker.check(messages.map(flattenForBudget))
     log({ type: 'budget:check', ...budget })
-    if (budget.action === 'nudge' && budget.nudge) pushMessage(budget.nudge)
+    // Over the hard limit: compact before sending, not after the provider
+    // refuses it.
+    if (budget.action === 'over_hard_limit') {
+      await compactNow(messages)
+      budget = budgetTracker.check(messages.map(flattenForBudget))
+    }
+    // Past the soft limit: a reminder to wrap up, on this call only. It's
+    // added to the latest message as sent, never kept in the history (so
+    // it isn't repeated turn after turn), and not to the system prompt (so
+    // a cached prompt stays cached).
+    const reminder = budget.action === 'ok' ? undefined : BUDGET_REMINDER
 
     // recovery.call()'s own return also includes `recoveries` (which of
     // its three failure modes fired this call) and `truncated` — not
@@ -1009,7 +1034,7 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
       const started = Date.now()
       let result: ModelResponse
       try {
-        result = await modelCall(msgs, systemPrompt, toolSchemas)
+        result = await modelCall(reminder ? withReminder(msgs, reminder) : msgs, systemPrompt, toolSchemas)
       } catch (err) {
         trace.llm({ sent: msgs, error: err, durationMs: Date.now() - started, model: modelLabel })
         throw err

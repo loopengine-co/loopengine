@@ -76,3 +76,42 @@ describe('a run whose own tool results outgrow the context', () => {
     expect(results[1]!.content).toBe('P'.repeat(35_000))
   })
 })
+
+describe('a run close to its context budget', () => {
+  const config = (overrides: Partial<AgentConfig> = {}): AgentConfig => ({ name: 'test-agent', systemPrompt: 'You are a test agent.', rules: [{ scopePattern: 'default/production/test-agent', tool: 'fetch', decision: 'allow' }], defaultDecision: 'deny', ...overrides })
+  const page = (n: number): ToolDefinition => ({ name: 'fetch', description: 'Fetches a page', input_schema: { type: 'object', properties: {} }, execute: async () => 'P'.repeat(n) })
+  const toolUse = (id: string): ModelResponse => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id, name: 'fetch', input: {} }] })
+  const text = (m: Message) => (typeof m.content === 'string' ? m.content : m.content.map((b) => b.text ?? b.content ?? '').join(' '))
+
+  it('reminds each call once past the soft limit, and never keeps the reminder', async () => {
+    const reminded: number[] = []
+    const modelCall: ModelCall = vi.fn(async (messages) => {
+      reminded.push(messages.filter((m) => text(m).includes('close to its context limit')).length)
+      return modelCall.mock.calls.length < 6 ? toolUse(`t${modelCall.mock.calls.length}`) : { stop_reason: 'end_turn', content: [{ type: 'text', text: 'done' }] }
+    })
+    // 2,000 tokens of budget: each page is 1,500 characters (~375 tokens), so the fourth passes 70%.
+    const out = await runAgent(config({ tools: [page(1_500)], contextBudgetTokens: 2_000 }), modelCall, 'Read the pages.', [])
+    expect(out.text).toBe('done')
+    // Not at first; once past 70%, on the latest message of that call only.
+    expect(reminded[0]).toBe(0)
+    expect(reminded.slice(-1)[0]).toBe(1)
+    expect(Math.max(...reminded)).toBe(1)
+    expect(out.history.some((m) => text(m).includes('close to its context limit'))).toBe(false)
+    expect(out.history.some((m) => m.role === 'system')).toBe(false)
+  })
+
+  it('compacts before sending once over the hard limit, instead of waiting to be refused', async () => {
+    const events: LoopEvent[] = []
+    let biggest = 0
+    const modelCall: ModelCall = vi.fn(async (messages) => {
+      biggest = Math.max(biggest, JSON.stringify(messages).length)
+      return modelCall.mock.calls.length < 3 ? toolUse(`t${modelCall.mock.calls.length}`) : { stop_reason: 'end_turn', content: [{ type: 'text', text: 'done' }] }
+    })
+    // 5,000 tokens (~20,000 characters) of budget; two 12,000-character pages are over 92%.
+    const out = await runAgent(config({ tools: [page(12_000)], contextBudgetTokens: 5_000 }), modelCall, 'Read the pages.', [], { onEvent: (e) => events.push(e) })
+    expect(out.text).toBe('done')
+    expect(events.some((e) => e.type === 'prompt:compaction')).toBe(true)
+    // The first page was shortened before the call, so no request carried both whole.
+    expect(biggest).toBeLessThan(24_000)
+  })
+})
