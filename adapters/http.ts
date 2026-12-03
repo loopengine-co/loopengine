@@ -2922,10 +2922,10 @@ async function autoPublish(agent: string, id: string, prepared: PreparedDraft): 
   const previous = await noteWorkflowVersion(agent, id)
   const focus = improvementFocus((await workflowFeedback(agent, id)).summary.readiness.signals)
   await publishDraft(agent, workflow, draft)
-  const version = await noteWorkflowVersion(agent, id, { by: SELF_IMPROVE, reason: `Self-Improve, published on its own: ${prepared.changes.join('; ') || 'changes from feedback'}` })
+  const version = await noteWorkflowVersion(agent, id, { by: SELF_IMPROVE, reason: `Self-Improve, auto-published: ${prepared.changes.join('; ') || 'changes from feedback'}` })
   if (!version || !previous || version === previous) return undefined
   adoptDraftEvaluation(dir, id, draft.savedAt, version)
-  saveWatch(agent, id, { version, previousVersion: previous, publishedAt: new Date().toISOString(), summary: 'Self-Improve, published on its own', focus, auto: true })
+  saveWatch(agent, id, { version, previousVersion: previous, publishedAt: new Date().toISOString(), summary: 'Self-Improve, auto-published', focus, auto: true })
   return { version, previous }
 }
 

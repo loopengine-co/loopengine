@@ -566,11 +566,17 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-fb-nudge-box .wf-fb-nudge { margin-bottom: 0; }
   .wf-fb-nudge-box h4 { margin: 0; font-size: 12px; color: var(--ink-faint); font-family: var(--font-mono); font-weight: 500; }
   .wf-fb-notnow { white-space: nowrap; }
-  .wf-fb-auto { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; margin-top: 4px; }
-  .wf-fb-auto input.wfm-switch { flex-shrink: 0; margin-top: 1px; }
-  .wf-fb-auto > span { display: grid; gap: 2px; }
-  .wf-fb-auto .hint { font-size: 12.5px; }
+  .wf-fb-improve-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+  .wf-fb-auto { display: inline-flex; gap: 10px; align-items: center; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+  .wf-fb-auto input.wfm-switch { flex-shrink: 0; }
+  .wf-fb-auto-more { margin-top: -6px; font-size: 12.5px; }
+  .wf-fb-auto-more summary { cursor: pointer; color: var(--ink-muted); }
+  .wf-fb-auto-more p { margin: 6px 0 0; }
   .wf-fb-auto-status:empty { display: none; }
+  .wf-version-auto { margin-left: 2px; }
+  .wf-versions-auto { margin: 0 0 10px; }
+  .wf-versions-auto[hidden], .wf-page-auto[hidden] { display: none; }
+  button.wf-page-auto { font: inherit; font-size: inherit; font-weight: 600; color: var(--accent-ink); background: var(--accent-soft); border-color: transparent; cursor: pointer; }
   .wf-fb-nudge { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-radius: 12px; background: var(--good-soft); color: var(--ink); font-size: 13.5px; margin-bottom: 14px; }
   .wf-fb-cases { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; }
   .wf-fb-cases input { margin-top: 3px; }
@@ -3459,6 +3465,7 @@ ${renderMarkdownScript}
               '<span class="wf-page-meta-item"><span class="wf-page-last">' + workflowLastRunHtml(last) + '</span></span>' +
               // Filled by loadWorkflowVersions.
               '<span class="wf-page-meta-item wf-page-version-item" hidden><span class="wf-page-meta-k">Version</span><span class="wf-page-version"></span></span>' +
+              '<button type="button" class="wf-page-meta-item wf-page-auto" data-goto-tab="feedback" title="Improvements that pass their checks are published on their own. Change on Feedback."' + (nudgeChannels(w).autoPublish ? '' : ' hidden') + '>Auto-publish</button>' +
               (w.jobs && w.jobs.length ? '<span class="wf-page-meta-item"><span class="wf-page-meta-k">For goal</span><span>' + w.jobs.map(function (j) { return '<a href="/goals?goal=' + encodeURIComponent(j.id) + '">' + escapeHtml(j.title) + '</a>'; }).join(', ') + '</span></span>' : '') +
             '</div></div>' +
           '</header>' +
@@ -4580,7 +4587,11 @@ ${renderMarkdownScript}
         (nudge ? '<div class="wf-fb-nudge-box"><div class="wf-fb-nudge"><span><b>' + nudgeLabel(prep) + '</b> ' + escapeHtml(nudge.summary) + '</span><button type="button" class="wf-link wf-fb-notnow">Not now</button></div>' +
           // Questions the prepared draft left for a person: answered here, no new suggestion first.
           (prep && prep.open && prep.open.length ? openQuestionsHtml(prep.open) : '') + '</div>' : '') +
-        '<section class="wf-fb-improve"><h3>Improve this workflow</h3>' +
+        '<section class="wf-fb-improve"><div class="wf-fb-improve-head"><h3>Improve this workflow</h3>' +
+          // Auto-publish: a prepared draft that passes is published without a person.
+          '<label class="wf-fb-auto"><span>Auto-publish improvements</span><input type="checkbox" class="wfm-switch wf-fb-auto-on"' + (nudges.autoPublish ? ' checked' : '') + ' aria-label="Auto-publish improvements"></label></div>' +
+          '<details class="wf-fb-auto-more"><summary>' + (nudges.autoPublish ? 'Auto-publish is on: how it decides' : 'What auto-publish does') + '</summary><p class="hint">A prepared draft is published without anyone pressing Publish only when it' + RSQ + 's better on the flagged runs, worse on none of its eval cases, changes only the instructions and leaves no question for you. If that version gets worse, the one before comes back on its own. Where you' + RSQ + 're told: <a href="#" class="wf-link wf-fb-to-messages">Messaging</a>.</p></details>' +
+          '<span class="hint wf-fb-auto-status" role="status"></span>' +
           '<p>Reads the results people marked <b>needs work</b>, changed, or commented on, the actions they denied or changed before they ran, and the questions runs keep asking, and suggests changes to the prompt. Nothing changes until you add them to the draft and publish it.</p>' +
           '<div class="wf-fb-improve-bar">' +
             // A draft prepared and tested already: reviewing it comes first.
@@ -4588,8 +4599,6 @@ ${renderMarkdownScript}
               : '<button type="button" class="le-btn-dark wf-fb-go"' + (f.actionable ? '' : ' disabled') + '>Suggest improvements</button>') +
             '<span class="hint">' + (f.actionable ? f.actionable + ' run' + (f.actionable === 1 ? '' : 's') + ' to learn from' + DOT + readinessText(f) : 'Nothing to learn from yet: mark a result as needs work, change it, or add a note; or deny or change one of its actions with a reason.') + '</span></div>' +
           '<div class="wf-fb-sugg" hidden></div>' +
-          // Auto-publish: a prepared draft that passes is published without a person.
-          '<label class="wf-fb-auto"><input type="checkbox" class="wfm-switch wf-fb-auto-on"' + (nudges.autoPublish ? ' checked' : '') + ' aria-label="Auto-publish improvements"><span><b>Auto-publish improvements</b><span class="hint">When a prepared draft is better on the flagged runs, worse on none of its eval cases, changes only the instructions and leaves no question for you. If that version gets worse, the one before comes back on its own. Where you' + RSQ + 're told: <a href="#" class="wf-link wf-fb-to-messages">Messaging</a>.</span><span class="hint wf-fb-auto-status" role="status"></span></span></label>' +
           '</section>' +
         '<section class="wf-section"><h4 class="wf-sub">Feedback</h4>' +
           (f.items.length ? '<ul class="wf-fb-list">' + f.items.map(function (i) { return feedbackItemHtml(i, name); }).join('') + '</ul>' : '<p class="hint" style="margin:0">None yet.</p>') + '</section>' +
@@ -4628,6 +4637,13 @@ ${renderMarkdownScript}
         fetchJsonRetryOnce(base + '/nudges', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) {
           if (!r.ok) { auto.checked = !auto.checked; st.textContent = r.body.error || 'Could not save'; return; }
           st.textContent = auto.checked ? 'On: a draft that passes is published on its own.' : 'Off: you review and publish each draft.';
+          var sum = box.querySelector('.wf-fb-auto-more summary');
+          if (sum) sum.textContent = auto.checked ? 'Auto-publish is on: how it decides' : 'What auto-publish does';
+          // The page's Auto-publish tag says the same.
+          var tag = card.querySelector('.wf-page-auto');
+          if (tag) tag.hidden = !auto.checked;
+          var vnote = card.querySelector('.wf-versions-auto');
+          if (vnote) vnote.hidden = !auto.checked;
           if (workflowsById[id]) workflowsById[id].improveNudges = r.body.improveNudges;
         });
       });
@@ -4775,6 +4791,12 @@ ${renderMarkdownScript}
       ? 'Evaluate then checks the fix on the flagged ones, and that what worked still works; every later version is tested on them too.'
       : 'Evaluate then checks the fix on them, and every later version is tested on them too.';
     return '<label class="wf-fb-cases"><input type="checkbox" class="wf-fb-take-cases" checked><span>Add ' + what + ' as eval cases<span class="hint">' + why + '</span></span></label>';
+  }
+
+  // A version Self-Improve published without a person (adapters/http.ts's
+  // autoPublish), by its note: "auto-published", or the wording before.
+  function autoPublished(v) {
+    return v.by === 'Self-Improve' && /^Self-Improve, (auto-published|published on its own)/.test(v.reason || '');
   }
 
   function workflowVersionsHtml() {
@@ -4978,7 +5000,9 @@ ${renderMarkdownScript}
       return older.length ? older[0] : null;
     };
     var hasDraft = Boolean(workflowsById[card.dataset.workflow] && workflowsById[card.dataset.workflow].draft);
-    box.innerHTML = '<p class="hint" style="margin:0">Every published change is numbered and kept. Restoring one makes it the draft' + (hasDraft ? ' (replacing what the draft changes in the prompt, inputs, model and result format)' : '') + ': review it, then publish it as version ' + (versions[0].number + 1) + '.</p>' +
+    var autoOn = nudgeChannels(workflowsById[card.dataset.workflow] || {}).autoPublish;
+    box.innerHTML = '<p class="wf-versions-auto hint"' + (autoOn ? '' : ' hidden') + '><span class="le-pill accent">Auto-publish is on</span> Improvements that pass their checks are published as new versions on their own. <a href="#" class="wf-link wf-versions-to-feedback">Change on Feedback</a></p>' +
+      '<p class="hint" style="margin:0">Every published change is numbered and kept. Restoring one makes it the draft' + (hasDraft ? ' (replacing what the draft changes in the prompt, inputs, model and result format)' : '') + ': review it, then publish it as version ' + (versions[0].number + 1) + '.</p>' +
       '<ol class="wf-version-cards">' + versions.map(function (v) {
         var isCurrent = v.number === current.number;
         var prev = previous(v);
@@ -4986,6 +5010,7 @@ ${renderMarkdownScript}
         return '<li class="wf-version-card' + (isCurrent ? ' is-current' : '') + '" data-version="' + v.number + '">' +
           '<div class="wf-version-head"><strong>Version ' + v.number + '</strong>' +
             (isCurrent ? '<span class="le-pill good">In use</span>' : '') +
+            (autoPublished(v) ? '<span class="le-pill accent wf-version-auto" title="Published by Self-Improve, without anyone pressing Publish">Auto-published</span>' : '') +
             '<span class="hint">' + about + '</span>' +
             '<span class="wf-version-actions">' +
               '<button type="button" class="wf-version-view" aria-pressed="false">View</button>' +
@@ -4998,6 +5023,8 @@ ${renderMarkdownScript}
           '<span class="hint wf-version-status" role="status"></span>' +
         '</li>';
       }).join('') + '</ol>';
+    var toFeedback = box.querySelector('.wf-versions-to-feedback');
+    if (toFeedback) toFeedback.addEventListener('click', function (ev) { ev.preventDefault(); showWorkflowTab(card, 'feedback'); });
     box.querySelector('.wf-version-cards').addEventListener('click', function (ev) {
       var item = ev.target.closest('li[data-version]');
       var btn = ev.target.closest('button');
