@@ -365,9 +365,12 @@ export class RedisSessionStore extends SessionKnitStore {
     // overlap with the next one — each renewal only schedules the next
     // after the previous has settled.
     let lockLost = false
+    let released = false
     let renewTimer: ReturnType<typeof setTimeout> | undefined
     const scheduleRenewal = (): void => {
+      if (released) return
       renewTimer = setTimeout(async () => {
+        if (released) return
         try {
           if (!(await this.renewLock(lockKey, token))) {
             lockLost = true
@@ -379,7 +382,7 @@ export class RedisSessionStore extends SessionKnitStore {
           // again next tick; the TTL still bounds how long we can be
           // wrong about still holding it.
         }
-        scheduleRenewal()
+        if (!released) scheduleRenewal()
       }, Math.floor(this.lockTtlMs / 3))
     }
     scheduleRenewal()
@@ -399,6 +402,7 @@ export class RedisSessionStore extends SessionKnitStore {
       }
       return result
     } finally {
+      released = true
       clearTimeout(renewTimer)
       // Only delete if we still hold it — otherwise we'd release a lock our
       // TTL already expired and a different request has since acquired.

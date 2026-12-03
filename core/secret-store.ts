@@ -66,7 +66,38 @@ function projectEnvFilePath(): string {
 function serializeEnvValue(value: string): string {
   if (!/[\s#"'\\]/.test(value) && value !== '') return value
   if (!value.includes("'")) return `'${value}'`
-  return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+  return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r/g, '\\r').replace(/\n/g, '\\n')}"`
+}
+
+/** Finds the inclusive [start, end] line range of `NAME=...` in `lines`,
+ * including continuation lines of a multi-line single- or double-quoted value. */
+function findEnvEntryRange(lines: string[], name: string): [number, number] | undefined {
+  const prefix = `${name}=`
+  const start = lines.findIndex((line) => line.startsWith(prefix))
+  if (start === -1) return undefined
+  const rest = lines[start].slice(prefix.length)
+  if (rest.startsWith("'")) {
+    // Single-quoted values have no backslash escapes: end is the line with the closing `'`.
+    if (rest.length >= 2 && rest.endsWith("'")) return [start, start]
+    for (let i = start + 1; i < lines.length; i++) {
+      if (lines[i].endsWith("'")) return [start, i]
+    }
+    return [start, lines.length - 1]
+  }
+  if (rest.startsWith('"')) {
+    const endsWithUnescapedQuote = (s: string, minIdx: number): boolean => {
+      if (!s.endsWith('"') || s.length - 1 < minIdx) return false
+      let slashes = 0
+      for (let j = s.length - 2; j >= minIdx && s[j] === '\\'; j--) slashes++
+      return slashes % 2 === 0
+    }
+    if (endsWithUnescapedQuote(rest, 1)) return [start, start]
+    for (let i = start + 1; i < lines.length; i++) {
+      if (endsWithUnescapedQuote(lines[i], 0)) return [start, i]
+    }
+    return [start, lines.length - 1]
+  }
+  return [start, start]
 }
 
 /** Upserts `NAME=VALUE` into the .env file at `path`, preserving every
@@ -75,8 +106,8 @@ function upsertEnvFileLine(path: string, name: string, value: string): void {
   const lines = existsSync(path) ? readFileSync(path, 'utf8').split('\n') : []
   const newLine = `${name}=${serializeEnvValue(value)}`
 
-  const existingIndex = lines.findIndex((line) => line.startsWith(`${name}=`))
-  if (existingIndex === -1) {
+  const range = findEnvEntryRange(lines, name)
+  if (!range) {
     // Drop a single trailing blank line (from the file's own final
     // newline splitting into an empty last element) before appending,
     // so this doesn't accumulate a growing gap of blank lines across
@@ -84,7 +115,7 @@ function upsertEnvFileLine(path: string, name: string, value: string): void {
     if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
     lines.push(newLine)
   } else {
-    lines[existingIndex] = newLine
+    lines.splice(range[0], range[1] - range[0] + 1, newLine)
   }
 
   writeEnvFile(path, lines.join('\n') + '\n')
@@ -104,8 +135,14 @@ function writeEnvFile(path: string, content: string): void {
 function removeEnvFileLine(path: string, name: string): void {
   if (!existsSync(path)) return
   const lines = readFileSync(path, 'utf8').split('\n')
-  const filtered = lines.filter((line) => !line.startsWith(`${name}=`))
-  if (filtered.length !== lines.length) writeEnvFile(path, filtered.join('\n').replace(/\n*$/, '\n'))
+  let changed = false
+  for (;;) {
+    const range = findEnvEntryRange(lines, name)
+    if (!range) break
+    lines.splice(range[0], range[1] - range[0] + 1)
+    changed = true
+  }
+  if (changed) writeEnvFile(path, lines.join('\n').replace(/\n*$/, '\n'))
 }
 
 /** The project's .env for shared values, agents/<name>/.env for each

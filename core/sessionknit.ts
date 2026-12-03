@@ -77,7 +77,9 @@ export class FileStorage<TMessage> implements Storage<TMessage> {
     if (!this.timers.has(sessionId)) {
       const timer = setTimeout(() => {
         this.timers.delete(sessionId)
-        void this.drain(sessionId)
+        void this.drain(sessionId).catch((err) => {
+          console.error(`[loopengine] sessionknit drain failed for '${sessionId}':`, err)
+        })
       }, this.debounceMs)
       this.timers.set(sessionId, timer)
     }
@@ -98,8 +100,15 @@ export class FileStorage<TMessage> implements Storage<TMessage> {
     this.pending.delete(sessionId)
 
     const path = this.pathFor(sessionId)
-    await mkdir(dirname(path), { recursive: true })
-    await appendFile(path, `${lines.join('\n')}\n`)
+    try {
+      await mkdir(dirname(path), { recursive: true })
+      await appendFile(path, `${lines.join('\n')}\n`)
+    } catch (err) {
+      // Re-queue failed lines ahead of any newer entries appended while writing.
+      const newer = this.pending.get(sessionId) ?? []
+      this.pending.set(sessionId, [...lines, ...newer])
+      throw err
+    }
   }
 
   async readAll(sessionId: string): Promise<SessionEntry<TMessage>[]> {
@@ -194,22 +203,26 @@ export function reconstructChain<TMessage>(
   }
 
   // Walk parentId back to the root, collecting root-to-leaf order.
+  // Guard against cycles in corrupted logs.
   const path: SessionEntry<TMessage>[] = []
+  const visited = new Set<string>()
   let current: SessionEntry<TMessage> | undefined = target
-  while (current) {
+  while (current && !visited.has(current.id)) {
+    visited.add(current.id)
     path.unshift(current)
     current = current.parentId !== null ? byId.get(current.parentId) : undefined
   }
 
   // Topology repair.
   const repaired: SessionEntry<TMessage>[] = []
+  const emitted = new Set(path.map((n) => n.id))
   for (let i = 0; i < path.length; i++) {
     const node = path[i]!
     repaired.push(node)
-    const nextOnPath = path[i + 1]?.id
     const siblings = childrenOf.get(node.id) ?? []
     for (const sibling of siblings) {
-      if (sibling.id !== nextOnPath) {
+      if (!emitted.has(sibling.id)) {
+        emitted.add(sibling.id)
         repaired.push(sibling)
       }
     }

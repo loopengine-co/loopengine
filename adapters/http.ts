@@ -155,7 +155,7 @@ import { WorkspaceAbilityError, addWorkspaceAbility, listWorkspaceAbilities, rem
 import { WORKFLOW_EXAMPLES } from '#core/system-agents/workflow-examples.js'
 import { WORKFLOW_EXAMPLE_MESSAGES } from '#core/system-agents/workflow-example-messages.js'
 import { McpServerInputError, getMcpServer, ownMcpServer, removeSavedMcpServer, saveMcpServer, savedMcpServers, searchMcpServers, type McpDirectoryServer } from '#core/mcp-directory.js'
-import { isMcpAuthError, listMcpServerTools, resolveMcpManifest } from '#core/mcp-abilities.js'
+import { closeMcpConnections, isMcpAuthError, listMcpServerTools, resolveMcpManifest } from '#core/mcp-abilities.js'
 import { McpAbilityGenerationError, generateMcpAbility, mcpAbilityNames } from '#core/mcp-ability-generator.js'
 import { McpSignInError, finishMcpSignIn, mcpOAuthEnvName, mcpSignInSupport, startMcpSignIn } from '#core/mcp-oauth.js'
 import { readAbilityDetails } from '#core/ability-details.js'
@@ -5225,12 +5225,21 @@ async function resolvePendingApproval(res: ServerResponse, pendingId: string, bo
           // chance to resolve this call.
           return { checkpoint, result: { kind: 'validation-error', error: validationError } }
         }
+        if (editedArgs) {
+          const environment = process.env.LOOPENGINE_ENV ?? 'production'
+          const [ruleDecision, rule] = loadRules(entry.config).resolve(item.tool, editedArgs, { tenant: checkpoint.tenant, environment, agent: checkpoint.agent })
+          if (ruleDecision === 'deny') {
+            return { checkpoint, result: { kind: 'validation-error', error: `a permission rule${rule?.name ? ` (${rule.name})` : ''} doesn't allow those edited arguments` } }
+          }
+        }
         try {
+          const timeoutMs = entry.config.toolTimeoutMs ?? 30_000
           const output = await tool.execute(editedArgs ?? item.args, {
             agentName: entry.config.name,
             tenant: checkpoint.tenant,
             sessionId: checkpoint.sessionId,
             env: createAgentEnv(entry.config.name, agentDirFor(entry.config)),
+            signal: timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined,
           })
           // The agent's own history still shows the arguments it asked
           // for, so say when the approver changed them; otherwise its
@@ -7797,6 +7806,7 @@ async function warmAgentTools(): Promise<void> {
 // grace period is — there's no persistent job queue here surviving a
 // process restart, just this one process's own event loop.
 async function shutdown() {
+  if (shuttingDown) return
   console.log('[loopengine] shutting down — draining in-flight requests...')
   shuttingDown = true
   scheduler.stop()
@@ -7828,6 +7838,8 @@ async function shutdown() {
   if (outcome === 'timeout') {
     console.log(`[loopengine] shutdown grace period (${graceMs}ms) elapsed with connections still open — exiting anyway`)
   }
+  await closeMcpConnections().catch(() => {})
+  await checkpoints.close().catch(() => {})
   await sessions.close()
   process.exit(0)
 }

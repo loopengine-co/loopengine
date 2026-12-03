@@ -143,14 +143,28 @@ export function toMessageParams(message: Message): ChatMessage[] {
     return [result]
   }
 
-  // Every non-assistant, block-structured Message this loop ever builds is
-  // one turn's tool_result blocks bundled together (see run-agent.ts's
-  // pushMessage calls) — expand each into its own `role: 'tool'` message.
-  return message.content.map((block) => ({
-    role: 'tool',
-    tool_call_id: block.tool_use_id!,
-    content: block.content ?? '',
-  }))
+  // Non-assistant block-structured messages contain tool_result blocks, and
+  // may also carry trailing text blocks (e.g. run-agent.ts's soft context
+  // budget reminder). Emit each tool_result as a `role: 'tool'` message and
+  // any text blocks as a trailing `role: 'user'` message so OpenAI-compatible
+  // providers never receive `{ role: 'tool', tool_call_id: undefined }`.
+  const out: ChatMessageWithReasoning[] = []
+  const trailingText: string[] = []
+  for (const block of message.content) {
+    if (block.type === 'tool_result') {
+      out.push({
+        role: 'tool',
+        tool_call_id: block.tool_use_id!,
+        content: block.content ?? '',
+      })
+    } else if (block.type === 'text' && block.text) {
+      trailingText.push(block.text)
+    }
+  }
+  if (trailingText.length) {
+    out.push({ role: 'user', content: trailingText.join('\n') })
+  }
+  return out
 }
 
 export function toStopReason(finishReason: string): string {

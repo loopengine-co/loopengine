@@ -9,7 +9,10 @@
     "skipLibCheck": true,
     "declaration": true,
     "outDir": "dist",
-    "rootDir": "."
+    "rootDir": ".",
+    "paths": {
+      "loopengine": ["./index.ts"]
+    }
   },
   "include": ["*.ts", "adapters/*.ts", "bin/*.ts", "core/*.ts", "core/model-calls/*.ts", "core/system-tools/*.ts", "core/skillgarden/*.ts", "web/*.ts", "agents/**/*.ts", "examples/notifier-handler/*.ts", "scripts/*.ts"]
 }

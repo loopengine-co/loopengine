@@ -1042,6 +1042,16 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
     const preservedTailCount = Math.min(tailMessages, priorPortion.length)
     const structuredTail = priorPortion.slice(priorPortion.length - preservedTailCount)
     const newHead = result.messages.slice(0, result.messages.length - preservedTailCount)
+    // Never start the preserved tail on an orphaned tool_result user message
+    // whose matching assistant tool_use was summarized into newHead.
+    while (
+      structuredTail.length > 0 &&
+      structuredTail[0].role === 'user' &&
+      Array.isArray(structuredTail[0].content) &&
+      structuredTail[0].content.some((b) => b.type === 'tool_result')
+    ) {
+      structuredTail.shift()
+    }
     const recovered = [...newHead, ...structuredTail, ...newMessages]
 
     // Recovery.call() only ever returns {value, recoveries, truncated} —
@@ -1252,14 +1262,24 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         continue
       }
       if (block.name === 'Skill' && skillGarden) {
+        const skillName = typeof block.input?.skill === 'string' ? block.input.skill : ''
         const rawParams = block.input?.params
         const params = rawParams && typeof rawParams === 'object' && !Array.isArray(rawParams)
           ? Object.fromEntries(Object.entries(rawParams as Record<string, unknown>).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, String(v)]))
           : undefined
-        const body = skillGarden.invoke(block.input!.skill as string, block.input?.args as string | undefined, params)
-        log({ type: 'skill:loaded', skill: block.input!.skill as string })
-        seenSkills.add(block.input!.skill as string)
-        resultBlocks.push({ type: 'tool_result', tool_use_id: block.id!, content: body })
+        try {
+          const body = skillGarden.invoke(skillName, block.input?.args as string | undefined, params)
+          log({ type: 'skill:loaded', skill: skillName })
+          seenSkills.add(skillName)
+          resultBlocks.push({ type: 'tool_result', tool_use_id: block.id!, content: body })
+        } catch (err) {
+          resultBlocks.push({
+            type: 'tool_result',
+            tool_use_id: block.id!,
+            content: `ERROR: ${err instanceof Error ? err.message : String(err)}`,
+            is_error: true,
+          })
+        }
         continue
       }
 

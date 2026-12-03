@@ -38,8 +38,12 @@ export function agentAsTool(config: AgentConfig, createModelCall: () => ModelCal
     // this function isn't in a position to make. Callers that know their
     // specific subagent is read-only can still set `safe: true` on the
     // returned object themselves.
-    execute: async (input) => {
-      const result = await runAgent(config, createModelCall(), String(input.request))
+    execute: async (input, ctx) => {
+      const result = await runAgent(config, createModelCall(), String(input.request), [], {
+        ...(ctx?.tenant ? { tenant: ctx.tenant } : {}),
+        ...(ctx?.sessionId ? { sessionId: ctx.sessionId } : {}),
+        ...(ctx?.signal ? { signal: ctx.signal } : {}),
+      })
       return result.text
     },
   }
