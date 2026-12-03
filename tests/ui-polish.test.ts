@@ -35,12 +35,14 @@ describe('Batch 3 workspace UI polish', () => {
     expect(playgroundHtml).toContain('function safeUrl(')
   })
 
-  it('groups the console rail into Work and Setup with Schedules under Workflows and Audit under Settings', () => {
+  it('groups the console rail into Work and Setup (Models, Apps, Agents, Audit, Settings) with Schedules under Workflows', () => {
     expect(consoleSidebarHtml).toContain('<span class="le-rail-group">Work</span>')
     expect(consoleSidebarHtml).toContain('<span class="le-rail-group">Setup</span>')
-    expect(consoleSidebarHtml).toContain('data-le-section="apps"')
+    const setup = consoleSidebarHtml.slice(consoleSidebarHtml.indexOf('<span class="le-rail-group">Setup</span>'))
+    const order = ['models', 'apps', 'agents', 'audit', 'settings'].map((s) => setup.indexOf(`data-le-section="${s}"`))
+    expect(order.every((at) => at > 0)).toBe(true)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
     expect(consoleSidebarHtml).toContain('data-le-nav="schedules"')
-    expect(consoleSidebarHtml).toContain('data-le-nav="audit"')
     const scripts = [...consoleShellScript.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])
     expect(scripts.length).toBe(1)
     expect(() => new Function(scripts[0])).not.toThrow()

@@ -49,8 +49,14 @@ const INBOX_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" str
 // A target, for Goals.
 const GOALS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>'
 
-// A 2x2 grid, for Apps & Models.
+// A 2x2 grid, for Apps.
 const APPS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>'
+
+// A chip, for Models.
+const MODELS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="10" y="10" width="4" height="4"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>'
+
+// A clipboard with lines, for the Audit log.
+const AUDIT_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 2h6v4H9z"/><path d="M9 11h6M9 15h4"/></svg>'
 
 // A panel with its side folding in, for collapsing the menu.
 const COLLAPSE_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path d="m15 10-2 2 2 2"/></svg>'
@@ -58,7 +64,7 @@ const COLLAPSE_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" 
 const SETTINGS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>'
 
 // One column: each section with its icon and name (Work: Inbox, Goals,
-// Workflows; Setup: Agents, Apps & Models, Settings), the current one's
+// Workflows; Setup: Models, Apps, Agents, Audit, Settings), the current one's
 // list open under it (its agents, its workflows) with + to make a new
 // one. Collapsed (remembered in the browser), it's icons only, each name
 // shown on pointing.
@@ -78,25 +84,15 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
       <a class="le-sub-link" href="/schedules" data-le-nav="schedules">Schedules</a>
     </div>
     <span class="le-rail-group">Setup</span>
+    <a class="le-rail-item" href="/config?section=models" data-le-nav-head="models" data-le-section="models">${MODELS_ICON}<span class="le-label">Models</span></a>
+    <a class="le-rail-item" href="/config?section=apps" data-le-nav-head="apps" data-le-section="apps">${APPS_ICON}<span class="le-label">Apps</span></a>
     <div class="le-rail-row" data-le-row="agents"><a class="le-rail-item" href="/agents" data-le-nav-head="agents" data-le-section="agents">${AGENTS_ICON}<span class="le-label">Agents</span></a><a class="le-rail-new" href="/agents?new=1" title="New agent" aria-label="New agent">+</a></div>
     <div class="le-sub" data-le-pane="agents">
       <ul class="le-agent-list" id="leAgentList"></ul>
       <a class="le-sub-link" href="/interview" data-le-nav="interview" id="leFirstAgent" hidden>Find your first agent</a>
     </div>
-    <a class="le-rail-item" href="/config?section=apps" data-le-nav-head="apps" data-le-section="apps">${APPS_ICON}<span class="le-label">Apps &amp; Models</span></a>
-    <div class="le-sub" data-le-pane="apps">
-      <nav class="le-settings-menu" aria-label="Apps and Models">
-        <a href="/config?section=apps" data-le-nav="apps">Apps</a>
-        <a href="/config?section=models" data-le-nav="models">Models</a>
-      </nav>
-    </div>
+    <a class="le-rail-item" href="/audit" data-le-nav-head="audit" data-le-section="audit">${AUDIT_ICON}<span class="le-label">Audit</span></a>
     <a class="le-rail-item" href="/config?section=settings" data-le-nav-head="settings" data-le-section="settings">${SETTINGS_ICON}<span class="le-label">Settings</span></a>
-    <div class="le-sub" data-le-pane="settings">
-      <nav class="le-settings-menu" aria-label="Settings">
-        <a href="/config?section=settings" data-le-nav="settings">General</a>
-        <a href="/audit" data-le-nav="audit">Audit log</a>
-      </nav>
-    </div>
     <span class="le-rail-gap"></span>
     <button type="button" class="le-rail-item le-theme-btn" id="leThemeBtn" aria-label="Theme"></button>
     <div class="le-who" id="leWho" hidden></div>
@@ -413,8 +409,8 @@ export const consoleShellScript: string = `<script>
     : page === 'agent-config' && params.get('tab') === 'workflows' && params.get('workflow') ? 'workflows'
     : page === 'agents' || page === 'agent-config' || page === 'chat' || page === 'interview' ? 'agents'
     : page === 'workflows' || page === 'workflows-overview' || page === 'schedules' ? 'workflows'
-    : page === 'config' ? (section === 'settings' ? 'settings' : 'apps')
-    : page === 'audit' ? 'settings'
+    : page === 'config' ? (section === 'settings' ? 'settings' : section === 'abilities' || section === 'gateways' || section === 'apps' ? 'apps' : 'models')
+    : page === 'audit' ? 'audit'
     : page === 'inbox' ? 'inbox'
     : '';
   var railItems = document.querySelectorAll('[data-le-section]');
@@ -443,8 +439,8 @@ export const consoleShellScript: string = `<script>
     setCollapsed(on);
     try { if (on) localStorage.setItem(COLLAPSED_KEY, '1'); else localStorage.removeItem(COLLAPSED_KEY); } catch (e) {}
   });
-  var settingsHead = document.querySelector('[data-le-nav-head="settings"]');
-  if (settingsHead && page === 'config') settingsHead.setAttribute('aria-current', 'page');
+  var currentHead = section0 && document.querySelector('[data-le-nav-head="' + section0 + '"]');
+  if (currentHead) currentHead.setAttribute('aria-current', 'page');
   var footLinks = document.querySelectorAll('[data-le-nav]');
   for (var i = 0; i < footLinks.length; i++) {
     if (footLinks[i].getAttribute('data-le-nav') === foot) footLinks[i].setAttribute('aria-current', 'page');
