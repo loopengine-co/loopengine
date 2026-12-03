@@ -1472,9 +1472,24 @@ async function handleAgentApp(req: IncomingMessage, res: ServerResponse, agent: 
         return typeof e.remote === 'string' && decided(e.decision) ? [{ remote: e.remote, decision: e.decision }] : []
       })
     if (!choice.length) return json(400, { error: 'Choose at least one tool, or remove the app from the agent instead.' })
+    // Tools the app's server offers now but the workspace's copy of the app
+    // doesn't list yet (it gained some since it was connected): bring that
+    // list up to date first, as Check for new tools does; a tool still not
+    // on it is left out rather than failing the rest.
+    const saved = (): string[] => {
+      try {
+        return (JSON.parse(readFileSync(join(dir, 'loopengine.ability.json'), 'utf8')) as { mcp?: { tools?: string[] } }).mcp?.tools ?? []
+      } catch {
+        return []
+      }
+    }
+    if (choice.some((c) => !saved().includes(c.remote))) await refreshAppTools(app.spec, envValue).catch(() => undefined)
+    const listed = saved()
+    const usable = choice.filter((c) => listed.includes(c.remote))
+    if (!usable.length) return json(400, { error: `${app.title}'s tools couldn't be read from its server just now: try again, or Check for new tools on the Apps page.` })
     const before = await agentToolNames(agent)
-    if (agentAppTools(ability)[agent]) configureAgentMcpTools(agent, ability, dir, choice)
-    else await installAbility(agent, app.spec, { mcpTools: choice.map((c) => c.remote), mcpDecisions: Object.fromEntries(choice.map((c) => [c.remote, c.decision])) })
+    if (agentAppTools(ability)[agent]) configureAgentMcpTools(agent, ability, dir, usable)
+    else await installAbility(agent, app.spec, { mcpTools: usable.map((c) => c.remote), mcpDecisions: Object.fromEntries(usable.map((c) => [c.remote, c.decision])) })
     const kept = await keepWorkflowTools(agent, before)
     return json(200, { ...(await view()), ...(kept.length ? { workflowsKept: kept } : {}) })
   } catch (err) {

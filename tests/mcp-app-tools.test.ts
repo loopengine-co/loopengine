@@ -95,6 +95,23 @@ describe('a connected app', () => {
 })
 
 describe('adding an app to an agent', () => {
+  it('can add every tool its server offers now, once the app is brought up to date with them', async () => {
+    const spec = await connect()
+    // Connected before the server had createThing: its list lacks it.
+    const manifestPath = join(spec.replace(/^file:/, ''), 'loopengine.ability.json')
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    manifest.mcp.tools = manifest.mcp.tools.filter((t: string) => t !== 'createThing')
+    writeFileSync(manifestPath, JSON.stringify(manifest))
+    const every = (await appTools(spec, env, {})).map((t) => t.remote)
+    expect(every).toContain('createThing')
+    // As the Apps tab got it: refused, all of it, for the one new tool.
+    await expect(install(spec, { mcpTools: every })).rejects.toThrow(/has no tool named createThing/)
+    // Brought up to date first (adapters/http.ts does so when a tool isn't listed): all of them.
+    await refreshAppTools(spec, env)
+    await install(spec, { mcpTools: every })
+    expect(await loaded()).toContain('fake_create_thing')
+  })
+
   it('gets just the chosen tools, with the permissions chosen', async () => {
     const spec = await connect()
     await install(spec, { mcpTools: ['listThings', 'createThing'], mcpDecisions: { createThing: 'deny' } })
