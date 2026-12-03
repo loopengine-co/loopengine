@@ -27,6 +27,8 @@ function fakeRunner(opts: { latest: string; latestTemplate?: string; upgrade: 'o
     if (cmd === 'npm') return ''
     // npx create-loopengine@latest upgrade --json --keep-edited
     writeFileSync(join(cwd, 'adapters', 'http.ts'), 'new http\n')
+    // A file new in the template, which the project didn't have.
+    writeFileSync(join(cwd, 'adapters', 'http-helpers.ts'), 'new helpers\n')
     writeFileSync(join(cwd, 'package.json'), `{"dependencies":{"loopengine":"^${opts.latest}"}}\n`)
     const result = { fromVersion: '0.0.1', toVersion: '9.9.9', files: [{ file: 'adapters/http.ts', status: 'updated' }, { file: 'agent-registry.ts', status: 'kept' }], dependencies: [{ name: 'loopengine', from: '^0.0.1', to: `^${opts.latest}` }] }
     if (opts.upgrade === 'ok') return JSON.stringify(result) + '\n'
@@ -122,6 +124,8 @@ describe('runUpgrade', () => {
       setUpgradeRunner(fakeRunner({ latest: '99.0.0', upgrade }))
       await expect(runUpgrade({ busy: () => false, projectDir: dir })).rejects.toThrow(UpgradeError)
       expect(readFileSync(join(dir, 'adapters', 'http.ts'), 'utf8')).toBe('old http\n')
+      // What the upgrade added is gone again, so the old http.ts runs as before.
+      expect(existsSync(join(dir, 'adapters', 'http-helpers.ts'))).toBe(false)
       expect(readFileSync(join(dir, 'package.json'), 'utf8')).toContain('^0.0.1')
       expect(existsSync(join(dir, '.upgrade-backups', 'pending'))).toBe(false)
     }

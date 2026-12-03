@@ -20,7 +20,7 @@ import semver from 'semver'
 import { loopengineVersion } from '../core/version.js'
 
 /** Everything `create-loopengine upgrade` may rewrite. */
-const UPGRADED_FILES = ['adapters/http.ts', 'adapters/cli.ts', 'agent-registry.ts', 'tsconfig.json', '.gitignore', 'package.json', 'package-lock.json', '.create-loopengine.json']
+const UPGRADED_FILES = ['adapters/http.ts', 'adapters/http-helpers.ts', 'adapters/cli.ts', 'agent-registry.ts', 'tsconfig.json', '.gitignore', 'package.json', 'package-lock.json', '.create-loopengine.json']
 const BACKUP_DIR = '.upgrade-backups'
 const KEEP_BACKUPS = 3
 
@@ -156,10 +156,13 @@ function backup(projectDir: string): string {
   return dir
 }
 
+// Each file as it was; one the upgrade added (adapters/http-helpers.ts in
+// a project from before it) is removed again.
 function restore(projectDir: string, dir: string): void {
   for (const file of UPGRADED_FILES) {
     const saved = join(dir, file)
     if (existsSync(saved)) copyFileSync(saved, join(projectDir, file))
+    else rmSync(join(projectDir, file), { force: true })
   }
 }
 
