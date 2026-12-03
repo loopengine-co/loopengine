@@ -365,6 +365,19 @@ export interface PendingItem {
  * that needs to be un-projected back. */
 /** What a call is reminded of once the conversation is past its soft
  * context limit (budget.ts). */
+/** How many times a reply cut off at the model's output limit is
+ * continued (or a cut-off tool call asked again) before the run gives up
+ * and says so. */
+export const MAX_CONTINUATIONS = 2
+const CONTINUE_CUT_REPLY = 'Your reply was cut off at the output limit. Continue exactly where it stopped: no repeating, no preamble.'
+const REDO_CUT_TOOL_CALL = 'Your reply was cut off at the output limit in the middle of a tool call, so the call was not made. Make it again, with shorter arguments if you can.'
+const CUT_OFF_NOTE = '\n\n[Cut off: this reply reached the model\'s output limit.]'
+
+/** A response's text: every text block, in order. */
+function textOf(content: ModelContentBlock[]): string {
+  return content.filter((b) => b.type === 'text').map((b) => b.text ?? '').join('')
+}
+
 export const BUDGET_REMINDER = 'This conversation is getting close to its context limit. Wrap up the current step concisely, and ask tools for no more than you need.'
 
 /** `messages` with `text` added to the last one, a user message, as a
@@ -997,6 +1010,10 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
 
   let turn = 0
   let nudges = 0
+  // A reply cut off at the output limit: how often it was continued this
+  // run, and its text so far.
+  let continuations = 0
+  let partial = ''
 
   for (;;) {
     turn++
@@ -1055,17 +1072,44 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
       return result
     }, messages)
 
+    // Cut off at the output limit in a tool call: its arguments may be
+    // incomplete, so it isn't run. The rest of the reply is kept, and the
+    // model is asked to make the call again.
+    const cut = response.stop_reason === 'max_tokens'
+    if (cut && response.content.some((b) => b.type === 'tool_use') && continuations < MAX_CONTINUATIONS) {
+      continuations++
+      const kept = response.content.filter((b) => b.type !== 'tool_use')
+      pushMessage({ role: 'assistant', content: kept.some((b) => b.type === 'text') ? kept : [...kept, { type: 'text', text: '(cut off)' }] })
+      pushMessage({ role: 'user', content: REDO_CUT_TOOL_CALL })
+      log({ type: 'loop:truncated', toolCall: true, continued: true })
+      continue
+    }
+
     // The model's full response — text and tool_use blocks alike, with
     // real ids — becomes this turn's assistant message verbatim. Every
     // tool_use block emitted here gets a matching tool_result pushed
     // below before the loop continues; a real model API expects exactly
     // that pairing on the next request, not a prose summary of it.
-    pushMessage({ role: 'assistant', content: response.content })
-
-    const toolUseBlocks = response.content.filter((b) => b.type === 'tool_use')
+    // (Still cut off in a tool call after MAX_CONTINUATIONS: its calls are
+    // dropped, not run half-written.)
+    const toolUseBlocks = cut ? [] : response.content.filter((b) => b.type === 'tool_use')
+    const kept = cut ? response.content.filter((b) => b.type !== 'tool_use') : response.content
+    pushMessage({ role: 'assistant', content: kept.length ? kept : [{ type: 'text', text: '(cut off)' }] })
 
     if (toolUseBlocks.length === 0) {
-      const text = response.content.find((b) => b.type === 'text')?.text ?? ''
+      // A final answer cut off at the output limit: the model goes on from
+      // where it stopped, and the parts are joined. After MAX_CONTINUATIONS
+      // it says it was cut off, not passed off as finished.
+      if (cut && continuations < MAX_CONTINUATIONS) {
+        continuations++
+        partial += textOf(response.content)
+        pushMessage({ role: 'user', content: CONTINUE_CUT_REPLY })
+        log({ type: 'loop:truncated', toolCall: false, continued: true })
+        continue
+      }
+      if (cut) log({ type: 'loop:truncated', toolCall: false, continued: false })
+      const text = partial + textOf(response.content) + (cut ? CUT_OFF_NOTE : '')
+      partial = ''
       // Nobody can answer a question in an unattended run's last reply:
       // it goes back for the agent to ask with a call.
       if (unattended && nudges < MAX_UNATTENDED_NUDGES && (await asksThePerson(modelCall, text))) {
@@ -1086,7 +1130,7 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
     // an approval/question card with zero explanation, and only ever see
     // this sentence later, after a refresh replays stored history —
     // confirmed live.
-    const preambleText = response.content.find((b) => b.type === 'text')?.text
+    const preambleText = textOf(response.content)
     if (preambleText) log({ type: 'assistant:text', text: preambleText })
 
     const resultBlocks: ModelContentBlock[] = []

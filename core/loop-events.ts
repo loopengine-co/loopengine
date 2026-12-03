@@ -137,6 +137,16 @@ export interface LoopMaxTurnsEvent {
   maxTurns: number
 }
 
+/** A reply stopped at the model's output limit. `toolCall`: it was cut off
+ * in a tool call, which isn't run (its arguments may be incomplete).
+ * `continued`: the model was asked to go on (or to make the call again);
+ * else this is the last part, and the answer says it was cut off. */
+export interface LoopTruncatedEvent {
+  type: 'loop:truncated'
+  toolCall: boolean
+  continued: boolean
+}
+
 /** A human denied at least one requested tool call this turn — the whole
  * turn stops right there (see RunAgentResult.stopReason). */
 export interface LoopDeniedEvent {
@@ -189,6 +199,7 @@ export type RunAgentLoopEvent =
   | SkillLoadEvent
   | LoopSkippedEvent
   | LoopMaxTurnsEvent
+  | LoopTruncatedEvent
   | LoopDeniedEvent
   | PendingApprovalEvent
   | PendingQuestionEvent

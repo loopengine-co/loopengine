@@ -115,3 +115,43 @@ describe('a run close to its context budget', () => {
     expect(biggest).toBeLessThan(24_000)
   })
 })
+
+describe('a reply cut off at the output limit', () => {
+  const config = (overrides: Partial<AgentConfig> = {}): AgentConfig => ({ name: 'test-agent', systemPrompt: 'You are a test agent.', rules: [{ scopePattern: 'default/production/test-agent', tool: 'fetch', decision: 'allow' }], defaultDecision: 'deny', ...overrides })
+  const cut = (...content: ModelResponse['content']): ModelResponse => ({ stop_reason: 'max_tokens', content })
+  const done = (text: string): ModelResponse => ({ stop_reason: 'end_turn', content: [{ type: 'text', text }] })
+
+  it('goes on where it stopped and joins the parts, every text block kept', async () => {
+    const events: LoopEvent[] = []
+    const replies = [cut({ type: 'text', text: 'Part one, ' }, { type: 'text', text: 'and two, ' }), done('and the end.')]
+    const modelCall: ModelCall = vi.fn(async () => replies.shift()!)
+    const out = await runAgent(config(), modelCall, 'Write it.', [], { onEvent: (e) => events.push(e) })
+    expect(out.text).toBe('Part one, and two, and the end.')
+    expect(events.filter((e) => e.type === 'loop:truncated')).toEqual([{ type: 'loop:truncated', toolCall: false, continued: true }])
+    expect(out.history.some((m) => typeof m.content === 'string' && m.content.startsWith('Your reply was cut off'))).toBe(true)
+  })
+
+  it('says so when it is still cut off after the continuations', async () => {
+    const modelCall: ModelCall = vi.fn(async () => cut({ type: 'text', text: 'more ' }))
+    const out = await runAgent(config(), modelCall, 'Write it.', [])
+    expect(modelCall).toHaveBeenCalledTimes(3)
+    expect(out.text).toBe("more more more \n\n[Cut off: this reply reached the model's output limit.]")
+  })
+
+  it("doesn't run a tool call cut off half-written, and asks for it again", async () => {
+    const ran: unknown[] = []
+    const fetchTool: ToolDefinition = { name: 'fetch', description: 'Fetches', input_schema: { type: 'object', properties: {} }, execute: async (input) => { ran.push(input); return 'page' } }
+    const replies: ModelResponse[] = [
+      cut({ type: 'text', text: 'Fetching.' }, { type: 'tool_use', id: 't1', name: 'fetch', input: { url: 'https://exa' } }),
+      { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't2', name: 'fetch', input: { url: 'https://example.com' } }] },
+      done('Fetched it.'),
+    ]
+    const modelCall: ModelCall = vi.fn(async () => replies.shift()!)
+    const out = await runAgent(config({ tools: [fetchTool] }), modelCall, 'Fetch it.', [])
+    expect(out.text).toBe('Fetched it.')
+    expect(ran).toEqual([{ url: 'https://example.com' }])
+    // The cut call isn't in the history unanswered: only the complete one, with its result.
+    const uses = out.history.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === 'tool_use').map((b) => b.id)
+    expect(uses).toEqual(['t2'])
+  })
+})
