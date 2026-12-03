@@ -97,10 +97,13 @@ async function runCall(call: ToolCall, stop?: AbortSignal): Promise<LaneResult> 
   }
 }
 
-/** Runs lanes in order; calls within a parallel lane run concurrently.
- * Every call resolves to a LaneResult regardless of success or failure —
- * one call throwing never rejects the batch, it just carries the error
- * in its own slot. */
+/** Runs lanes in order; calls within a parallel lane run concurrently,
+ * and each lane's results are yielded as its calls finish (the fastest
+ * first, not held back by the slowest), so a caller can report each one
+ * at once. Every call resolves to a LaneResult regardless of success or
+ * failure — one call throwing never rejects the batch, it just carries
+ * the error in its own slot. A caller that needs the calls' own order
+ * puts them back in it by id. */
 export async function* runLanes(lanes: Lane[], stop?: AbortSignal): AsyncGenerator<LaneResult> {
   for (const lane of lanes) {
     if (lane.mode === 'solo') {
@@ -109,8 +112,10 @@ export async function* runLanes(lanes: Lane[], stop?: AbortSignal): AsyncGenerat
       continue
     }
 
-    const results = await Promise.all(lane.calls.map((call) => runCall(call, stop)))
-    for (const result of results) {
+    const running = new Map(lane.calls.map((call, i) => [i, runCall(call, stop).then((result) => ({ i, result }))]))
+    while (running.size) {
+      const { i, result } = await Promise.race(running.values())
+      running.delete(i)
       yield result
     }
   }

@@ -1425,6 +1425,9 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
       // several calls ran in the same parallel lane. The old
       // flattened-text design could only link by tool *name*, ambiguous
       // the moment two calls to the same tool ran in one turn.
+      // Each result is reported as its call finishes; they go into the
+      // history in the order the calls were made.
+      const laneBlocks: ModelContentBlock[] = []
       for await (const result of toolLane.run(approvedCalls, signal)) {
         const asJson = result.status === 'fulfilled' ? JSON.stringify(result.value) : `ERROR: ${result.error}`
         // Text goes to the model as it is: quoting it again would escape
@@ -1453,7 +1456,7 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
             log({ type: 'loop:repeated_error', tool: result.name, count, stopped: false })
           }
         } else failing.delete(key)
-        resultBlocks.push({
+        laneBlocks[approvedCalls.findIndex((c) => c.id === result.id)] = {
           type: 'tool_result',
           tool_use_id: result.id,
           // Capped: one large page or JSON reply can't fill the context
@@ -1461,7 +1464,7 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
           content: capToolResult(summary, maxToolResult) + skills.text + repeated,
           is_error: result.status === 'rejected',
           reason: meta?.reason,
-        })
+        }
         // Always emitted — this is what turns the earlier 'tool:started'
         // event's "Running…" placeholder into the real outcome (matched
         // by the same id), for every call regardless of how it got
@@ -1478,6 +1481,7 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
           statusText: result.status === 'fulfilled' ? 'Approved.' : 'Error.',
         })
       }
+      resultBlocks.push(...laneBlocks.filter(Boolean))
 
       // At least one call this batch is durably pending — resultBlocks is
       // incomplete (missing an entry for every pending item) and must

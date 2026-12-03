@@ -14,10 +14,13 @@ describe('the tool lane', () => {
       { id: 'b', name: 'quick', execute: async () => 'ok' },
     ]
     const results = await collect(new ToolLane({ isSafe: () => true }).run(calls)) as { id: string; status: string; error?: unknown; value?: unknown }[]
-    expect(results[0]).toMatchObject({ id: 'a', status: 'rejected' })
-    expect(results[0]!.error).toBeInstanceOf(ToolTimeoutError)
-    expect(String(results[0]!.error)).toContain('hangs timed out after 0s')
-    expect(results[1]).toMatchObject({ id: 'b', status: 'fulfilled', value: 'ok' })
+    // The quick one first: it isn't held back by the one that hangs.
+    expect(results.map((r) => r.id)).toEqual(['b', 'a'])
+    const hung = results.find((r) => r.id === 'a')!
+    expect(hung).toMatchObject({ status: 'rejected' })
+    expect(hung.error).toBeInstanceOf(ToolTimeoutError)
+    expect(String(hung.error)).toContain('hangs timed out after 0s')
+    expect(results.find((r) => r.id === 'b')).toMatchObject({ status: 'fulfilled', value: 'ok' })
     // The tool was told, so it could stop early.
     expect(signalled?.aborted).toBe(true)
   })
@@ -99,5 +102,32 @@ describe('a call that keeps failing the same way', () => {
     const out = await runAgent(config([lookup]), modelCall, 'Look it up.', [])
     expect(out.text).toBe('gave up')
     expect(results(out.history).some((r) => r.includes('failed 3 times'))).toBe(false)
+  })
+})
+
+describe('parallel tool calls', () => {
+  const wait = (ms: number, value: string) => new Promise<string>((r) => setTimeout(() => r(value), ms))
+
+  it('are yielded as they finish, the fastest first', async () => {
+    const calls: ToolCall[] = [
+      { id: 'slow', name: 'slow', execute: () => wait(60, 'slow') },
+      { id: 'fast', name: 'fast', execute: () => wait(5, 'fast') },
+    ]
+    const out = await collect(new ToolLane({ isSafe: () => true }).run(calls)) as { id: string }[]
+    expect(out.map((r) => r.id)).toEqual(['fast', 'slow'])
+  })
+
+  it('are reported as they finish, and kept in the history in the order they were made', async () => {
+    const tool = (name: string, ms: number): ToolDefinition => ({ name, description: 'x', input_schema: { type: 'object', properties: {} }, safe: true, execute: () => wait(ms, name) })
+    const replies: ModelResponse[] = [
+      { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't1', name: 'slow', input: {} }, { type: 'tool_use', id: 't2', name: 'fast', input: {} }] },
+      { stop_reason: 'end_turn', content: [{ type: 'text', text: 'done' }] },
+    ]
+    const reported: string[] = []
+    const cfg: AgentConfig = { name: 'test-agent', systemPrompt: 'x', defaultDecision: 'deny', tools: [tool('slow', 60), tool('fast', 5)], rules: ['slow', 'fast'].map((t) => ({ scopePattern: 'default/production/test-agent', tool: t, decision: 'allow' as const })) }
+    const out = await runAgent(cfg, vi.fn(async () => replies.shift()!) as ModelCall, 'Go.', [], { onEvent: (e) => { if (e.type === 'tool:result') reported.push(e.tool) } })
+    expect(reported).toEqual(['fast', 'slow'])
+    const results = out.history.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === 'tool_result')
+    expect(results.map((b) => b.tool_use_id)).toEqual(['t1', 't2'])
   })
 })
