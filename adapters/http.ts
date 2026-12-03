@@ -2596,6 +2596,9 @@ async function executeUnattendedRun(agent: string, message: string, rawSessionId
     const tools = /denied: (.+?)\. Send/.exec(outcome.text)?.[1] ?? 'a tool call'
     throw new Error(`Not allowed: ${tools}. A permission rule denies it; change it in the Permissions tab to let it ask instead.`)
   }
+  // Stopped on a call that kept failing the same way: the run failed,
+  // its "Stopped: …" isn't a result to post or chain on.
+  if (outcome.stopReason === 'repeated_error') throw new Error(outcome.text.replace(/^Stopped: /, ''))
   return { kind: 'done', text: outcome.text }
 }
 
