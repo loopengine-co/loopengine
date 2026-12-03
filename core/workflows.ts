@@ -325,9 +325,14 @@ export function setWorkflowTools(agentDir: string, id: string, tools: string[] |
   writeSkillFile(path, frontmatter, skill.body)
 }
 
-/** Whether `text` names `tool`, as a whole word. */
+/** Whether `text` names `tool`: a compound name (issue_refund,
+ * firecrawl_search, x.search) as a whole word; a plain word (search,
+ * email) only in backticks, as `search`, since "search the order and
+ * send an email" doesn't mean the tools called search and email. */
 export function namesTool(text: string, tool: string): boolean {
-  return new RegExp(`(^|[^A-Za-z0-9_])${tool.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Za-z0-9_])`).test(text)
+  const escaped = tool.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  if (!/[_.-]/.test(tool)) return text.includes(`\`${tool}\``)
+  return new RegExp(`(^|[^A-Za-z0-9_])${escaped}($|[^A-Za-z0-9_])`).test(text)
 }
 
 /** The agent's tools (by name) a workflow's runs are offered: its list

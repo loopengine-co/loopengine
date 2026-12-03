@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runAgent, type ModelCall, type ModelResponse, type ToolSchema } from '#core/run-agent.js'
 import type { AgentConfig, ToolDefinition } from '#core/agent-config.js'
-import { readWorkflow, setWorkflowFields, setWorkflowTools, workflowToolNames, type Workflow } from '#core/workflows.js'
+import { namesTool, readWorkflow, setWorkflowFields, setWorkflowTools, workflowToolNames, type Workflow } from '#core/workflows.js'
 import { workflowContent, workflowFromContent } from '#core/audit-store.js'
 import { draftChanges, draftEditInput, withDraft } from '#web/workflow-drafts.js'
 
@@ -34,6 +34,24 @@ describe("the tools a workflow's runs are offered", () => {
     expect(workflowToolNames(readWorkflow(dir, 'refunds')!, agentTools)).toEqual(['issue_refund', 'send_email'])
     setWorkflowTools(dir, 'refunds', null)
     expect(readFileSync(join(dir, 'skills', 'refunds', 'SKILL.md'), 'utf8')).not.toContain('allowed_tools')
+  })
+})
+
+describe('a tool its instructions name', () => {
+  it('is a compound name as a whole word, or a plain word only in backticks', () => {
+    const text = 'Search the order with lookup_order and send an email; use `fetch` for the page.'
+    expect(namesTool(text, 'lookup_order')).toBe(true)
+    expect(namesTool(text, 'lookup')).toBe(false)
+    expect(namesTool(text, 'order')).toBe(false)
+    // Plain English words aren't tool names unless in backticks.
+    expect(namesTool(text, 'search')).toBe(false)
+    expect(namesTool(text, 'email')).toBe(false)
+    expect(namesTool(text, 'fetch')).toBe(true)
+    expect(namesTool('Use x.search, then get-order.', 'x.search')).toBe(true)
+    expect(namesTool('Use x.search, then get-order.', 'get-order')).toBe(true)
+    expect(namesTool('Use firecrawl_search_v2.', 'firecrawl_search')).toBe(false)
+    // So a workflow saying "search" isn't forced to keep a tool called search.
+    expect(workflowToolNames({ allowedTools: [], instructions: text }, ['search', 'email', 'fetch', 'lookup_order'])).toEqual(['fetch', 'lookup_order'])
   })
 })
 

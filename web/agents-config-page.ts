@@ -2509,13 +2509,7 @@ ${renderMarkdownScript}
     (w.tools || []).forEach(function (t) { named[t.name] = true; });
     var agentTools = workflowsMeta.agentTools || w.tools || [];
     var listed = w.allowedTools ? w.allowedTools.reduce(function (m, n) { m[n] = true; return m; }, {}) : null;
-    var inPrompt = function (n) {
-      var text = w.instructions || '';
-      for (var at = text.indexOf(n); at !== -1; at = text.indexOf(n, at + 1)) {
-        if (!/[A-Za-z0-9_]/.test(text.charAt(at - 1)) && !/[A-Za-z0-9_]/.test(text.charAt(at + n.length))) return true;
-      }
-      return false;
-    };
+    var inPrompt = function (n) { return textNamesTool(w.instructions, n); };
     var all = listed ? agentTools.filter(function (t) { return listed[t.name] || inPrompt(t.name); }) : agentTools;
     var groups = { allow: [], ask: [], deny: [] };
     all.forEach(function (t) { (groups[t.decision] || groups.ask).push(t.name); });
@@ -2630,9 +2624,13 @@ ${renderMarkdownScript}
       workflowBriefHtml(w);
   }
 
-  // Whether text names tool n, as a whole word (core/workflows.ts's namesTool).
+  // Whether text names tool n (core/workflows.ts's namesTool): a compound
+  // name (issue_refund) as a whole word; a plain word (search) only in
+  // backticks.
   function textNamesTool(text, n) {
     text = text || '';
+    var tick = String.fromCharCode(96);
+    if (!/[_.-]/.test(n)) return text.indexOf(tick + n + tick) !== -1;
     for (var at = text.indexOf(n); at !== -1; at = text.indexOf(n, at + 1)) {
       if (!/[A-Za-z0-9_]/.test(text.charAt(at - 1)) && !/[A-Za-z0-9_]/.test(text.charAt(at + n.length))) return true;
     }
