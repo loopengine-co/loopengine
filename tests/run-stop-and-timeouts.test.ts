@@ -68,3 +68,36 @@ describe('a run', () => {
     expect(results(out.history)).toEqual([expect.objectContaining({ tool_use_id: 't1', is_error: true })])
   })
 })
+
+describe('a call that keeps failing the same way', () => {
+  const config = (tools: ToolDefinition[]): AgentConfig => ({ name: 'test-agent', systemPrompt: 'x', rules: [{ scopePattern: 'default/production/test-agent', tool: 'lookup', decision: 'allow' }], defaultDecision: 'deny', tools })
+  const call = (n: number, input: Record<string, unknown> = { order: 'A-1' }): ModelResponse => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: `t${n}`, name: 'lookup', input }] })
+  const results = (history: Message[]) => history.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === 'tool_result').map((b) => String(b.content))
+
+  it('is told to stop repeating it on the third failure, and the run stops on the fifth', async () => {
+    const lookup: ToolDefinition = { name: 'lookup', description: 'x', input_schema: { type: 'object', properties: {} }, execute: async () => { throw new Error('order service is down') } }
+    let n = 0
+    const modelCall: ModelCall = vi.fn(async () => call(++n))
+    const out = await runAgent(config([lookup]), modelCall, 'Look it up.', [])
+    expect(out.stopReason).toBe('repeated_error')
+    expect(modelCall).toHaveBeenCalledTimes(5)
+    expect(out.text).toBe('Stopped: lookup failed 5 times in a row with the same error: Error: order service is down')
+    const r = results(out.history)
+    expect(r).toHaveLength(5)
+    expect(r[1]).not.toContain('failed 2 times')
+    expect(r[2]).toContain('This exact call has now failed 3 times in a row with the same error.')
+    expect(r[3]).toContain('failed 4 times in a row')
+  })
+
+  it('starts over when the error changes or the input does', async () => {
+    let fails = 0
+    const lookup: ToolDefinition = { name: 'lookup', description: 'x', input_schema: { type: 'object', properties: {} }, execute: async () => { throw new Error(`error ${++fails % 2}`) } }
+    let n = 0
+    // Alternating errors, then a different input: never three of the same in a row.
+    const replies = [call(1), call(2), call(3), call(4), call(5, { order: 'B-2' }), { stop_reason: 'end_turn', content: [{ type: 'text', text: 'gave up' }] } as ModelResponse]
+    const modelCall: ModelCall = vi.fn(async () => replies[n++]!)
+    const out = await runAgent(config([lookup]), modelCall, 'Look it up.', [])
+    expect(out.text).toBe('gave up')
+    expect(results(out.history).some((r) => r.includes('failed 3 times'))).toBe(false)
+  })
+})

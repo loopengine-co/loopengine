@@ -327,7 +327,7 @@ export interface RunAgentResult {
    * not by accident. runAgent() does no I/O (see this module's own
    * header comment): turning `pending` into a durable TurnCheckpoint
    * (core/durable-approvals.ts) is the caller's job. */
-  stopReason?: 'max_turns' | 'denied' | 'pending_approval' | 'pending_question' | 'aborted'
+  stopReason?: 'max_turns' | 'denied' | 'pending_approval' | 'pending_question' | 'aborted' | 'repeated_error'
   /** Set only when stopReason is 'pending_approval' or 'pending_question'. */
   pending?: {
     /** tool_result blocks already computed this batch — safely
@@ -386,6 +386,12 @@ function untilStopped<T>(promise: Promise<T>, signal: AbortSignal | undefined): 
     promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', onStop))
   })
 }
+
+/** The same call (tool and input) failing with the same error this many
+ * times in a row: its result says to stop repeating it; and this many,
+ * the run stops (stopReason 'repeated_error'). */
+export const REPEATED_ERROR_WARN = 3
+export const REPEATED_ERROR_STOP = 5
 
 export const MAX_CONTINUATIONS = 2
 const CONTINUE_CUT_REPLY = 'Your reply was cut off at the output limit. Continue exactly where it stopped: no repeating, no preamble.'
@@ -1034,6 +1040,10 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
 
   let turn = 0
   let nudges = 0
+  // Each call (tool and input) failing the same way, in a row: its error
+  // and how often. A success, or a different error, starts it over.
+  const failing = new Map<string, { error: string; count: number }>()
+  let stuck: { tool: string; error: string; count: number } | undefined
   const stopped = (): RunAgentResult => {
     log({ type: 'loop:stopped' })
     return { text: 'Stopped: the run was cancelled before it finished.', history: messages, newMessages, stopReason: 'aborted' }
@@ -1429,12 +1439,26 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         recordKnownUrlsFromResult(asJson, knownUrlsByBase)
         const skills = result.status === 'fulfilled' ? skillsForResult(result.name, toolSkills, seenSkills, skillText) : { text: '', attached: [] }
         for (const skill of skills.attached) log({ type: 'skill:loaded', skill })
+        // The same call failing the same way, again: say so, then stop.
+        const key = `${result.name}\u0000${inputKey(meta?.args ?? {})}`
+        let repeated = ''
+        if (result.status === 'rejected') {
+          const error = String(result.error)
+          const before = failing.get(key)
+          const count = before && before.error === error ? before.count + 1 : 1
+          failing.set(key, { error, count })
+          if (count >= REPEATED_ERROR_STOP) stuck = { tool: result.name, error, count }
+          else if (count >= REPEATED_ERROR_WARN) {
+            repeated = `\n\nThis exact call has now failed ${count} times in a row with the same error. Don't repeat it: try a different approach, or stop and say what's blocking you.`
+            log({ type: 'loop:repeated_error', tool: result.name, count, stopped: false })
+          }
+        } else failing.delete(key)
         resultBlocks.push({
           type: 'tool_result',
           tool_use_id: result.id,
           // Capped: one large page or JSON reply can't fill the context
           // on its own. The log above keeps it whole.
-          content: capToolResult(summary, maxToolResult) + skills.text,
+          content: capToolResult(summary, maxToolResult) + skills.text + repeated,
           is_error: result.status === 'rejected',
           reason: meta?.reason,
         })
@@ -1482,6 +1506,15 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
     }
 
     pushMessage({ role: 'user', content: resultBlocks })
+
+    // A call that kept failing the same way, after being told: the run
+    // stops, every call answered, rather than spending turns on it.
+    if (stuck) {
+      log({ type: 'loop:repeated_error', tool: stuck.tool, count: stuck.count, stopped: true })
+      const text = `Stopped: ${stuck.tool} failed ${stuck.count} times in a row with the same error: ${stuck.error.length > 300 ? stuck.error.slice(0, 299) + '\u2026' : stuck.error}`
+      pushMessage({ role: 'assistant', content: text })
+      return { text, history: messages, newMessages, stopReason: 'repeated_error' }
+    }
 
     // Stop here, don't loop back for another model call — same reasoning
     // Claude Code itself stops and waits for you rather than working
@@ -1638,8 +1671,13 @@ export interface EvalModeOptions {
 
 // The same input, whatever order its keys are in.
 function sameInput(a: unknown, b: unknown): boolean {
+  return inputKey(a) === inputKey(b)
+}
+
+/** An input as text, its keys in order: the same input, the same text. */
+function inputKey(v: unknown): string {
   const norm = (v: unknown): unknown => (Array.isArray(v) ? v.map(norm) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([x], [y]) => x.localeCompare(y)).map(([k, x]) => [k, norm(x)])) : v)
-  return JSON.stringify(norm(a)) === JSON.stringify(norm(b))
+  return JSON.stringify(norm(v)) ?? ''
 }
 
 // Free text the model writes afresh each time ("objective": "Find

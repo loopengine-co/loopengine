@@ -438,7 +438,7 @@ export interface AgentConfig {
     sessionId?: string
     channel?: ApproverChannel
     text: string
-    stopReason?: 'max_turns' | 'denied' | 'aborted'
+    stopReason?: 'max_turns' | 'denied' | 'aborted' | 'repeated_error'
   }) => void | Promise<void>
   /** Resolves the ActAuth tenant for a request, from headers (never the
    * body: tenant feeds permission decisions directly, so it has to come

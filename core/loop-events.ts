@@ -132,6 +132,16 @@ export interface LoopSkippedEvent {
 }
 
 /** Hit config.maxTurns without the model producing a final answer. */
+/** The same tool call (tool and input) failed with the same error
+ * REPEATED_ERROR_WARN times in a row (its result says not to repeat it),
+ * or REPEATED_ERROR_STOP times (`stopped`: the run stops). */
+export interface LoopRepeatedErrorEvent {
+  type: 'loop:repeated_error'
+  tool: string
+  count: number
+  stopped: boolean
+}
+
 /** The run was stopped (RunAgentOptions.signal) before it finished. */
 export interface LoopStoppedEvent {
   type: 'loop:stopped'
@@ -206,6 +216,7 @@ export type RunAgentLoopEvent =
   | LoopMaxTurnsEvent
   | LoopTruncatedEvent
   | LoopStoppedEvent
+  | LoopRepeatedErrorEvent
   | LoopDeniedEvent
   | PendingApprovalEvent
   | PendingQuestionEvent
@@ -243,7 +254,7 @@ export type QuestionPendingEvent = { type: 'question:pending' } & PendingQuestio
 export interface DoneEvent {
   type: 'done'
   text: string
-  stopReason?: 'max_turns' | 'denied' | 'pending_approval' | 'pending_question' | 'aborted'
+  stopReason?: 'max_turns' | 'denied' | 'pending_approval' | 'pending_question' | 'aborted' | 'repeated_error'
 }
 
 /** Something failed after the response was already committed (SSE
