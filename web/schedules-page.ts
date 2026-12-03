@@ -212,7 +212,10 @@ ${consoleShellScript}
 
   function api(method, path, body) {
     return fetch(path, { method: method, headers: body ? { 'content-type': 'application/json', accept: 'application/json' } : { accept: 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' })
-      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); });
+      .then(function (r) {
+        return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: false, body: { error: 'Server returned HTTP ' + r.status } }; });
+      })
+      .catch(function (err) { return { ok: false, body: { error: (err && err.message) || 'Network error' } }; });
   }
   function wfHref(agent, id, tab) {
     return '/agents/config?agent=' + encodeURIComponent(agent) + '&tab=workflows&workflow=' + encodeURIComponent(id) + (tab ? '&wtab=' + tab : '');
@@ -341,7 +344,7 @@ ${consoleShellScript}
       (free.length ? '<h3 class="sc-section-title">Put a workflow on a timer</h3><div class="le-grid sc-adds">' +
         free.slice(0, 9).map(function (w) {
           return '<button type="button" class="sc-add" data-add="' + esc(w.agent + '/' + w.id) + '"><b>' + esc(w.title) + '</b>' + (w.description && w.description !== w.title ? '<span>' + esc(w.description) + '</span>' : '') + '<small>' + esc(w.agentLabel) + '</small></button>';
-        }).join('') + (free.length % 3 ? new Array(3 - (free.length % 3) + 1).join('<div class="sc-add" aria-hidden="true" style="cursor:default"></div>') : '') + '</div>' : '');
+        }).join('') + (Math.min(free.length, 9) % 3 ? new Array(3 - (Math.min(free.length, 9) % 3) + 1).join('<div class="sc-add" aria-hidden="true" style="cursor:default"></div>') : '') + '</div>' : '');
   }
 
   // The week shown: Monday to Sunday, weekOffset weeks from this one.

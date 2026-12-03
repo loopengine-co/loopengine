@@ -86,7 +86,8 @@ export const devUiCss: string = `
     border-radius: 8px;
     padding: 6px 10px;
   }
-  input:focus, textarea:focus, select:focus { border-color: var(--ink-faint); outline: none; }
+  input:focus, textarea:focus, select:focus { border-color: var(--ink-faint); }
+  input:focus:not(:focus-visible), textarea:focus:not(:focus-visible), select:focus:not(:focus-visible) { outline: none; }
   textarea { line-height: 1.45; }
   button {
     cursor: pointer;
@@ -287,12 +288,12 @@ export const devUiCss: string = `
   .le-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--surface); }
   .le-seg button, .le-seg a { border: 0; background: none; height: 30px; padding: 0 13px; border-radius: 8px; font-size: 13px; font-weight: 500; color: var(--ink-muted); text-decoration: none; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
   .le-seg button:hover:not(:disabled), .le-seg a:hover { background: var(--surface-2); color: var(--ink); }
-  .le-seg [aria-selected="true"], .le-seg [aria-pressed="true"], .le-seg button[aria-selected="true"]:hover:not(:disabled), .le-seg button[aria-pressed="true"]:hover:not(:disabled), .le-seg a[aria-selected="true"]:hover, .le-seg a[aria-pressed="true"]:hover { background: var(--bg); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
+  .le-seg [aria-selected="true"], .le-seg [aria-pressed="true"], .le-seg [aria-checked="true"], .le-seg button[aria-selected="true"]:hover:not(:disabled), .le-seg button[aria-pressed="true"]:hover:not(:disabled), .le-seg button[aria-checked="true"]:hover:not(:disabled), .le-seg a[aria-selected="true"]:hover, .le-seg a[aria-pressed="true"]:hover, .le-seg a[aria-checked="true"]:hover { background: var(--bg); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
   .le-btn-dark { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 15px; border-radius: 10px; border: 0; background: var(--primary); color: var(--on-primary); font-size: 13.5px; font-weight: 600; text-decoration: none; cursor: pointer; white-space: nowrap; }
   .le-btn-dark:hover:not(:disabled) { background: var(--primary); opacity: .88; }
   .le-search { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: 10px; background: var(--surface); color: var(--ink-faint); min-width: 200px; }
   .le-search input { border: 0; background: none; padding: 0; height: 100%; font-size: 13px; flex: 1; min-width: 0; }
-  .le-search input:focus { outline: none; }
+  .le-search input:focus:not(:focus-visible) { outline: none; }
   /* A big, light title: a sentence, with its key words darker. */
   .le-display { margin: 0; font-size: 40px; line-height: 1.12; font-weight: 400; letter-spacing: -0.03em; color: var(--ink); }
   .le-display .soft { color: var(--ink-faint); }

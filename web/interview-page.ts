@@ -69,7 +69,10 @@ ${consoleShellScript}
   }
   function api(method, path, body) {
     return fetch(path, { method: method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' })
-      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); });
+      .then(function (r) {
+        return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: false, body: { error: 'Server returned HTTP ' + r.status } }; });
+      })
+      .catch(function (err) { return { ok: false, body: { error: (err && err.message) || 'Network error' } }; });
   }
   function setUrl(id) {
     var url = new URL(location.href);

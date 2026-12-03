@@ -597,8 +597,13 @@ ${consoleShellScript}
     // has no literal "[...](...)" text left in it for linkPattern to
     // also (mis)match.
     function inlineFormat(text) {
-      return text
-        .replace(inlineCodePattern, '<code>$1</code>')
+      var codeSpans = [];
+      var withPlaceholders = text.replace(inlineCodePattern, function (_, code) {
+        var idx = codeSpans.length;
+        codeSpans.push('<code>' + code + '</code>');
+        return '\\u0000CODE' + idx + '\\u0000';
+      });
+      var formatted = withPlaceholders
         .replace(boldPattern, '<strong>$1</strong>')
         .replace(italicPattern, '<em>$1</em>')
         .replace(imagePattern, function (_, alt, src) {
@@ -609,6 +614,7 @@ ${consoleShellScript}
           var safe = safeUrl(href, true);
           return safe ? '<a href="' + safe + '" target="_blank" rel="noopener noreferrer">' + label + '</a>' : label;
         });
+      return formatted.replace(new RegExp('\\u0000CODE(' + bs + 'd+)\\u0000', 'g'), function (_, i) { return codeSpans[Number(i)]; });
     }
     function flushParagraph() {
       if (paragraph.length) {
@@ -677,6 +683,7 @@ ${consoleShellScript}
       }
       paragraph.push(line.trim());
     }
+    if (inCode) html += '<pre><code>' + codeBuffer + '</code></pre>';
     flushParagraph();
     closeList();
 
@@ -1322,6 +1329,7 @@ ${consoleShellScript}
     fetch('/agents/' + encodeURIComponent(item.agent) + '/sessions/' + encodeURIComponent(item.sessionId))
       .then(function (r) { return r.json(); })
       .then(function (data) {
+        if (sessionId !== item.sessionId) return;
         var history = data.history || [];
         var lastRenderedUserText = null;
         var toolCallsById = {};
@@ -1365,18 +1373,20 @@ ${consoleShellScript}
       });
   }
 
-  function checkForPendingItems(agent, sessionId) {
-    var resumeContext = { agent: agent, sessionId: sessionId };
-    fetch('/agents/' + encodeURIComponent(agent) + '/sessions/' + encodeURIComponent(sessionId) + '/questions')
+  function checkForPendingItems(agent, targetSessionId) {
+    var resumeContext = { agent: agent, sessionId: targetSessionId };
+    fetch('/agents/' + encodeURIComponent(agent) + '/sessions/' + encodeURIComponent(targetSessionId) + '/questions')
       .then(function (r) { return r.json(); })
       .then(function (data) {
+        if (sessionId !== targetSessionId) return;
         var questions = data.questions || [];
         for (var i = 0; i < questions.length; i++) appendQuestionCard(questions[i], resumeContext);
       })
       .catch(function () {});
-    fetch('/agents/' + encodeURIComponent(agent) + '/sessions/' + encodeURIComponent(sessionId) + '/approvals')
+    fetch('/agents/' + encodeURIComponent(agent) + '/sessions/' + encodeURIComponent(targetSessionId) + '/approvals')
       .then(function (r) { return r.json(); })
       .then(function (data) {
+        if (sessionId !== targetSessionId) return;
         var approvals = data.approvals || [];
         for (var i = 0; i < approvals.length; i++) appendApprovalCard(approvals[i], resumeContext);
       })
@@ -1742,6 +1752,7 @@ ${consoleShellScript}
           return reader.read().then(function (chunk) {
             if (chunk.done) {
               buffer += decoder.decode();
+              if (buffer.trim()) handleFrame(buffer);
               finish();
               return;
             }

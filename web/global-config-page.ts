@@ -1186,7 +1186,7 @@ ${consoleShellScript}
   function wireThemeSeg() {
     var seg = document.getElementById('themeSeg');
     if (!seg) return;
-    var draw = function () { seg.querySelectorAll('[data-theme-pick]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.themePick === leShell.getTheme())); }); };
+    var draw = function () { seg.querySelectorAll('[data-theme-pick]').forEach(function (b) { b.setAttribute('aria-checked', String(b.dataset.themePick === leShell.getTheme())); }); };
     seg.addEventListener('click', function (ev) {
       var b = ev.target.closest && ev.target.closest('[data-theme-pick]');
       if (b) leShell.setTheme(b.dataset.themePick);
@@ -1220,7 +1220,7 @@ ${consoleShellScript}
     return group('Workspace',
         row('Appearance', 'System follows your computer. Kept in this browser; the theme button in the left rail changes it too.',
           '<div class="le-seg" role="radiogroup" aria-label="Theme" id="themeSeg">' +
-            ['system', 'light', 'dark'].map(function (t) { return '<button type="button" role="radio" data-theme-pick="' + t + '" aria-pressed="' + (leShell.getTheme() === t) + '">' + { system: 'System', light: 'Light', dark: 'Dark' }[t] + '</button>'; }).join('') + '</div>') +
+            ['system', 'light', 'dark'].map(function (t) { return '<button type="button" role="radio" data-theme-pick="' + t + '" aria-checked="' + (leShell.getTheme() === t) + '">' + { system: 'System', light: 'Light', dark: 'Dark' }[t] + '</button>'; }).join('') + '</div>') +
         (d.timeZone ? row('Time zone', 'For times of day in schedules and templates: &ldquo;daily at 09:00&rdquo; runs at 9:00 here, through clock changes.', '<div id="timeZoneBox">' + loading + '</div>') : '') +
         row('Publishing', 'A change to what a workflow does (its prompt, inputs, model or result) becomes a new version when published. Schedules, webhooks and messaging change at once, and show in Audit.', '<div id="publishingBox"></div>')) +
       group('Every workflow',

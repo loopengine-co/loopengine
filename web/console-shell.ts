@@ -426,6 +426,9 @@ export const consoleShellScript: string = `<script>
       railItems[rj].addEventListener('focus', function (ev) { showPane(ev.currentTarget.getAttribute('data-le-section'), true); });
     }
     sidebar.addEventListener('mouseleave', function () { showPane(section0, false); });
+    sidebar.addEventListener('focusout', function (ev) {
+      if (!ev.relatedTarget || !sidebar.contains(ev.relatedTarget)) showPane(section0, false);
+    });
   }
   var settingsHead = document.querySelector('[data-le-nav-head="settings"]');
   if (settingsHead && page === 'config') settingsHead.setAttribute('aria-current', 'page');

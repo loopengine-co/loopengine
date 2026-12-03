@@ -47,7 +47,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   #empty { color: var(--ink-muted); font-size: 13px; padding: 24px; }
   .env-cell { display: grid; gap: 6px; }
   .schedule-result { max-width: 420px; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: 12.5px; }
-  .schedule-result-full { max-width: 900px; max-height: 70vh; overflow: auto; margin: 6px 0 0; padding: 10px; border: 1px solid var(--le-line, #e5e7eb); border-radius: 6px; background: var(--le-surface, #f6f7f9); }
+  .schedule-result-full { max-width: 900px; max-height: 70vh; overflow: auto; margin: 6px 0 0; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
   .schedule-result-details { margin-top: 5px; }
   .schedule-result-details summary { cursor: pointer; color: var(--ink-muted); font-size: 12px; }
   .workflow-markdown { display: block; max-width: 420px; max-height: 6.2em; overflow: hidden; white-space: normal; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.5; }
@@ -56,14 +56,14 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .workflow-markdown h1, .workflow-markdown h2, .workflow-markdown h3, .workflow-markdown h4, .workflow-markdown h5, .workflow-markdown h6 { margin: .35em 0 .25em; font-size: 1.05em; line-height: 1.3; }
   .workflow-markdown ul, .workflow-markdown ol { margin: .2em 0 .45em; padding-left: 1.5em; }
   .workflow-markdown li { margin: .1em 0; }
-  .workflow-markdown pre { margin: .35em 0; padding: 8px 10px; overflow-x: auto; border-radius: 5px; background: var(--le-surface, #f6f7f9); }
-  .workflow-markdown code { padding: 1px 4px; border-radius: 4px; background: var(--le-surface, #f6f7f9); font: 11.5px/1.4 var(--le-mono, ui-monospace, monospace); }
+  .workflow-markdown pre { margin: .35em 0; padding: 8px 10px; overflow-x: auto; border-radius: 5px; background: var(--surface); }
+  .workflow-markdown code { padding: 1px 4px; border-radius: 4px; background: var(--surface); font: 11.5px/1.4 var(--font-mono); }
   .workflow-markdown pre code { padding: 0; background: transparent; }
-  .workflow-markdown a { color: var(--le-accent, #0f766e); }
+  .workflow-markdown a { color: var(--accent); }
   .workflow-markdown-table { max-width: 100%; overflow-x: auto; margin: .35em 0 .6em; }
   .workflow-markdown table { border-collapse: collapse; width: max-content; min-width: 100%; font-size: 12px; }
-  .workflow-markdown th, .workflow-markdown td { padding: 5px 8px; border: 1px solid var(--le-line, #e5e7eb); text-align: left; vertical-align: top; }
-  .workflow-markdown th { background: var(--le-surface, #f6f7f9); font-weight: 650; }
+  .workflow-markdown th, .workflow-markdown td { padding: 5px 8px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+  .workflow-markdown th { background: var(--surface); font-weight: 650; }
   .workflow-markdown-full { max-width: 900px; max-height: 70vh; overflow: auto; }
   .workflow-run-entry .workflow-markdown { max-width: none; }
   .schedule-history { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 8px; }
@@ -902,25 +902,25 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
     .wf-tab-head, .wf-card-head { flex-direction: column; }
     .wf-card-actions { max-width: none; justify-content: flex-start; }
   }
-  .workflow-run-entry { padding: 10px 12px; border: 1px solid var(--le-line, #e5e7eb); border-radius: 8px; background: var(--le-bg, #fff); display: grid; gap: 8px; }
+  .workflow-run-entry { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); display: grid; gap: 8px; }
   .workflow-run-entry-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .workflow-run-time { font-size: 12px; }
   .workflow-run-source { margin-left: auto; font-size: 11px; }
   .workflow-run-entry-label { color: var(--ink-muted); font-size: 10px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; margin-bottom: 4px; }
   .workflow-run-params { display: flex; flex-wrap: wrap; gap: 5px; }
-  .workflow-run-params span { padding: 3px 7px; border-radius: 5px; background: var(--le-surface, #f6f7f9); font-size: 11px; overflow-wrap: anywhere; }
-  .workflow-option-value { display: inline-flex; align-items: center; padding: 3px 7px; border: 1px solid var(--le-line, #e5e7eb); border-radius: 6px; background: var(--le-bg, #fff); color: var(--ink, #1f2937); font-size: 11px; line-height: 1.3; }
+  .workflow-run-params span { padding: 3px 7px; border-radius: 5px; background: var(--surface); font-size: 11px; overflow-wrap: anywhere; }
+  .workflow-option-value { display: inline-flex; align-items: center; padding: 3px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink, #1f2937); font-size: 11px; line-height: 1.3; }
   .workflow-run-entry .schedule-result { max-width: none; }
   form.add-source .schedule-when { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
   form.add-source .schedule-when label { display: inline; font-size: 13px; }
   form.add-source .schedule-when input[type="radio"] { width: auto; margin: 0; }
   form.add-source .schedule-when input[type="number"] { width: 80px; }
   form.add-source .schedule-when select, form.add-source .schedule-when input[type="datetime-local"] { width: auto; }
-  .workflow-card.workflow-focus { box-shadow: 0 0 0 2px var(--le-accent, #0f766e); transition: box-shadow 0.3s; }
-  tr.schedule-focus td { background: var(--le-accent-soft, #e6f4ef); transition: background 0.3s; }
+  .workflow-card.workflow-focus { box-shadow: 0 0 0 2px var(--accent); transition: box-shadow 0.3s; }
+  tr.schedule-focus td { background: var(--accent-soft); transition: background 0.3s; }
   .workflow-run-notify { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
   .workflow-run-notify input { width: auto; margin: 0; }
-  .workflow-steps-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; margin: 6px 0 0; padding: 8px 10px; border-radius: 6px; background: var(--le-surface, #f6f7f9); }
+  .workflow-steps-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; margin: 6px 0 0; padding: 8px 10px; border-radius: 6px; background: var(--surface); }
   .workflow-params { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
   .workflow-params[hidden] { display: none; }
   .workflow-hooks[hidden] { display: none; }
@@ -1055,9 +1055,9 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
     .hd-head, .hd-foot { padding-left: 16px; padding-right: 16px; }
     .hd-body { padding: 0 16px; }
   }
-  .workflow-hook { border-top: 1px solid var(--le-line, #e5e7eb); padding: 8px 0; }
-  .hook-url { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; margin: 6px 0; border-radius: 6px; background: var(--le-surface, #f6f7f9); font-size: 13px; }
-  .hook-url input { font-family: var(--le-mono, monospace); font-size: 12.5px; }
+  .workflow-hook { border-top: 1px solid var(--line); padding: 8px 0; }
+  .hook-url { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; margin: 6px 0; border-radius: 6px; background: var(--surface); font-size: 13px; }
+  .hook-url input { font-family: var(--font-mono); font-size: 12.5px; }
   .hook-steps { margin: 6px 0; padding-left: 20px; display: grid; gap: 8px; font-size: 13px; }
   .hook-steps .hook-url { margin: 4px 0 0; }
   .workflow-param-rows { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
@@ -1066,9 +1066,9 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wp-instructions-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
   .wp-instructions-head label { flex: 1 1 260px; }
   .wp-long-note { margin: -6px 0 0; }
-  .wp-preview-text { max-height: 50vh; overflow: auto; white-space: pre-wrap; word-break: break-word; margin: 4px 0 0; padding: 10px 12px; border-radius: 6px; background: var(--le-surface, #f6f7f9); font-family: var(--font-mono); font-size: 12.5px; }
+  .wp-preview-text { max-height: 50vh; overflow: auto; white-space: pre-wrap; word-break: break-word; margin: 4px 0 0; padding: 10px 12px; border-radius: 6px; background: var(--surface); font-family: var(--font-mono); font-size: 12.5px; }
   .workflow-param-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-  .workflow-param-row .wp-name { width: 160px; font-family: var(--le-mono, monospace); }
+  .workflow-param-row .wp-name { width: 160px; font-family: var(--font-mono); }
   .workflow-param-row .wp-desc { flex: 1; min-width: 200px; }
   .workflow-param-row select.wp-type { width: auto; flex: 0 0 140px; }
   .workflow-param-row .wp-limits { display: flex; gap: 6px; flex-basis: 100%; padding-left: 166px; }
@@ -3498,8 +3498,9 @@ ${renderMarkdownScript}
         next = tone === 'worse' || tone === 'mixed' ? 'Open the cases marked Worse or Mixed below to see what got worse. Improve the draft from these results, or edit it yourself, then evaluate it again.'
           : tone === 'better' ? 'Ready to publish.' : tone === '' && k.same ? 'It makes no difference on these cases: add a case the change is meant for to see it.' : 'Evaluate the draft again.';
         if (stillMiss) next += ' The draft still misses part of its instructions on ' + cs(stillMiss) + '.';
-        // What got worse or is missed can be fixed from these results.
-        var fixable = k.worse + k.mixed + stillMiss > 0;
+        // What got worse, is missed, broke by chance, or only partly worked can be fixed from these results.
+        var stillOther = evals.cases.filter(function (c) { var y = latest[c.id]; var j = y && y.judgment; return j && ((j.chanceBreaks && j.chanceBreaks.length) || (j.change && (j.change.result === 'didnt' || j.change.result === 'partly'))); }).length;
+        var fixable = k.worse + k.mixed + stillMiss + stillOther > 0;
         action = '<div class="ev-verdict-actions">' + (fixable ? '<button type="button" class="primary ev-improve">Improve the draft from these results</button>' : '') +
           (tone === 'better' || (tone === '' && k.same) ? '<button type="button" class="' + (fixable ? 'plain' : 'primary') + ' ev-go-publish">Review and publish</button>' : tone ? '<button type="button" class="plain ev-go-edit">Edit draft</button>' : '') + '</div>';
       } else {
@@ -6261,7 +6262,7 @@ ${renderMarkdownScript}
     var note = detail.querySelector('#pendingNote');
     if (note) {
       note.innerHTML = n
-        ? '<div class="approvals-nudge">' + (n === 1 ? '1 request is' : n + ' requests are') + ' waiting for a decision. <a href="?tab=messaging" data-tab="messaging">See Messaging</a></div>'
+        ? '<div class="approvals-nudge">' + (n === 1 ? '1 request is' : n + ' requests are') + ' waiting for a decision. <a href="?agent=' + encodeURIComponent(currentName || '') + '&tab=messaging" data-tab="messaging">See Messaging</a></div>'
         : '';
     }
   }

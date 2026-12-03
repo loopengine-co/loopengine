@@ -56,8 +56,13 @@ export const renderMarkdownScript: string = `
     var ulPattern = new RegExp('^[-*]' + bs + 's+(.*)$');
     var olPattern = new RegExp('^' + bs + 'd+' + bs + '.' + bs + 's+(.*)$');
     function inlineFormat(text) {
-      return text
-        .replace(inlineCodePattern, '<code>$1</code>')
+      var codeSpans = [];
+      var withPlaceholders = text.replace(inlineCodePattern, function (_, code) {
+        var idx = codeSpans.length;
+        codeSpans.push('<code>' + code + '</code>');
+        return '\\u0000CODE' + idx + '\\u0000';
+      });
+      var formatted = withPlaceholders
         .replace(boldPattern, '<strong>$1</strong>')
         .replace(italicPattern, '<em>$1</em>')
         .replace(linkPattern, function (_, label, href) {
@@ -65,6 +70,7 @@ export const renderMarkdownScript: string = `
           var safeHref = lowerHref.indexOf('https://') === 0 || lowerHref.indexOf('http://') === 0 || lowerHref.indexOf('mailto:') === 0;
           return safeHref ? '<a href="' + href + '" target="_blank" rel="noopener noreferrer">' + label + '</a>' : label;
         });
+      return formatted.replace(new RegExp('\\u0000CODE(' + bs + 'd+)\\u0000', 'g'), function (_, i) { return codeSpans[Number(i)]; });
     }
     function flushParagraph() {
       if (paragraph.length) {
@@ -163,6 +169,7 @@ export const renderMarkdownScript: string = `
       }
       paragraph.push(line.trim());
     }
+    if (inCode) html += '<pre><code>' + codeBuffer + '</code></pre>';
     flushParagraph();
     closeList();
     return html || '<p class="hint">Nothing to preview yet.</p>';

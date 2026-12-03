@@ -541,7 +541,11 @@ ${renderMarkdownScript}
       form.hidden = false;
       form.querySelector('textarea[name="note"]').focus();
     });
-    form.querySelector('.ib-fb-cancel').addEventListener('click', function () { form.hidden = true; });
+    form.querySelector('.ib-fb-cancel').addEventListener('click', function () {
+      form.hidden = true;
+      var given = box.querySelector('.ib-fb-given');
+      if (given) { given.hidden = false; ask.hidden = true; }
+    });
     form.addEventListener('submit', function (ev) {
       ev.preventDefault();
       var result = form.querySelector('.ib-fb-result');
@@ -707,7 +711,7 @@ ${renderMarkdownScript}
         if (deny) deny.addEventListener('click', function (ev) {
           var b = ev.currentTarget;
           var reason = card.querySelector('.ib-deny-reason');
-          if (b.getAttribute('data-confirming') !== '1') { b.setAttribute('data-confirming', '1'); b.textContent = 'Deny'; reason.hidden = false; reason.focus(); return; }
+          if (b.getAttribute('data-confirming') !== '1') { b.setAttribute('data-confirming', '1'); b.textContent = 'Confirm deny'; reason.hidden = false; reason.focus(); return; }
           var body = { decision: 'deny' };
           if (reason.value.trim()) body.reason = reason.value.trim();
           send(card, '/pending-approvals/' + encodeURIComponent(id) + '/resolve', body);

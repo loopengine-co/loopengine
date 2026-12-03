@@ -232,7 +232,10 @@ ${consoleShellScript}
   }
   function api(method, path, body) {
     return fetch(path, { method: method, headers: body ? { 'content-type': 'application/json', accept: 'application/json' } : { accept: 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' })
-      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); });
+      .then(function (r) {
+        return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: false, body: { error: 'Server returned HTTP ' + r.status } }; });
+      })
+      .catch(function (err) { return { ok: false, body: { error: (err && err.message) || 'Network error' } }; });
   }
   function focusLabel(f) {
     var hit = FOCUS.filter(function (x) { return x[0] === f; })[0];
@@ -387,7 +390,11 @@ ${consoleShellScript}
     dlg.addEventListener('close', function () { dlg.remove(); });
     dlg.addEventListener('click', function (ev) { if (ev.target === dlg) dlg.close(); });
     dlg.querySelector('[data-dlg-cancel]').addEventListener('click', function () { dlg.close(); });
-    dlg.querySelector('form').addEventListener('submit', function (ev) { ev.preventDefault(); });
+    dlg.querySelector('form').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var btn = dlg.querySelector('#glSubmit');
+      if (btn && !btn.disabled) btn.click();
+    });
     wireNewGoal(dlg, function () { dlg.close(); });
     dlg.showModal();
     dlg.querySelector('#glGoal').focus();
