@@ -1825,11 +1825,49 @@ type ToolGroup = { group: string; kind: 'app' | 'ability' | 'composio' | 'own' |
 const KNOWN_SITES: Record<string, string> = { x: 'x.com', twitter: 'x.com', gmail: 'gmail.com', google: 'google.com', github: 'github.com', slack: 'slack.com', notion: 'notion.so', linear: 'linear.app', hubspot: 'hubspot.com', shopify: 'shopify.com', stripe: 'stripe.com', firecrawl: 'firecrawl.dev', reddit: 'reddit.com', telegram: 'telegram.org', lark: 'larksuite.com', airtable: 'airtable.com', jira: 'atlassian.com', zendesk: 'zendesk.com', intercom: 'intercom.com', salesforce: 'salesforce.com', calendar: 'calendar.google.com', drive: 'drive.google.com', sheets: 'sheets.google.com' }
 function toolGroupIcon(name: string, apps: { title: string; id: string; site: string; icon?: string }[]): string | undefined {
   const key = name.toLowerCase().replace(/^@[^/]+\//, '').replace(/^(lp|mcp)-/, '')
-  // Whole names only: "x" isn't Dropbox for being in its id.
-  const app = apps.find((a) => a.title.toLowerCase() === key || a.site.split('.')[0] === key || a.id.toLowerCase().split(/[^a-z0-9]+/).includes(key) && key.length > 2)
+  // By its own name or site only: "x" isn't Dropbox, nor "github" another
+  // vendor's server for GitHub, for being in an id.
+  const app = apps.find((a) => a.title.toLowerCase() === key || a.site.split('.')[0] === key)
   if (app?.icon) return app.icon
   const site = app?.site ?? KNOWN_SITES[key]
   return site ? `https://icons.duckduckgo.com/ip3/${site}.ico` : undefined
+}
+
+// An installed ability or app as people see it: the app's own title when
+// it's a connected app, else its short name; its logo, as toolGroupIcon.
+type AppsCatalog = { title: string; id: string; site: string; url: string; icon?: string }[]
+// A short name as it's written: GitHub, not Github.
+const PROPER_NAMES: Record<string, string> = { github: 'GitHub', gitlab: 'GitLab', hubspot: 'HubSpot', linkedin: 'LinkedIn', youtube: 'YouTube', paypal: 'PayPal', clickup: 'ClickUp', gmail: 'Gmail', x: 'X' }
+function properName(short: string): string {
+  return PROPER_NAMES[short.toLowerCase()] ?? (short.length <= 2 ? short.toUpperCase() : short.charAt(0).toUpperCase() + short.slice(1))
+}
+function abilityGroup(ability: string, isApp: boolean, connected: Map<string, { id?: string; url: string; title: string }>, apps: AppsCatalog): ToolGroup {
+  const app = connected.get(ability)
+  const short = ability.replace(/^@[^/]+\//, '').replace(/^(lp|mcp)-/, '')
+  const title = app?.title ?? properName(short)
+  const catalog = app ? apps.find((a) => a.id === app.id || a.url === app.url) : undefined
+  const icon = catalog?.icon ?? toolGroupIcon(app?.title ?? short, apps)
+  return { group: title, kind: isApp ? 'app' : 'ability', ...(icon ? { icon } : {}) }
+}
+
+/** What an agent has installed, for its card on the Agents page: each app
+ * and ability (and Composio source), by name, kind and logo. */
+function agentKit(agentName: string, described: { apps: AppsCatalog; connected: { ability: string; id?: string; url: string; title: string }[] }): { title: string; kind: ToolGroup['kind']; icon?: string }[] {
+  const connected = new Map(described.connected.map((c) => [c.ability, c]))
+  const kit: { title: string; kind: ToolGroup['kind']; icon?: string }[] = []
+  try {
+    for (const a of listInstalledAbilities(agentName)) {
+      const g = abilityGroup(a.name, Boolean(a.mcp), connected, described.apps)
+      kit.push({ title: g.group, kind: g.kind, ...(g.icon ? { icon: g.icon } : {}) })
+    }
+  } catch {}
+  try {
+    for (const source of readGatewayToolsFromDir(agentDir(agentName)).map((e) => e.name)) {
+      const icon = toolGroupIcon(source, described.apps)
+      kit.push({ title: properName(source), kind: 'composio', ...(icon ? { icon } : {}) })
+    }
+  } catch {}
+  return kit
 }
 
 async function agentToolPermissions(agentName: string): Promise<({ name: string; decision: string; description: string; tokens: number } & ToolGroup)[]> {
@@ -1853,12 +1891,7 @@ async function agentToolPermissions(agentName: string): Promise<({ name: string;
     const connected = new Map(described.connected.map((c) => [c.ability, c]))
     const records = JSON.parse(readFileSync(join(dir, '.loopengine-abilities.json'), 'utf8')) as Record<string, { tools?: string[]; mcp?: { tools?: { name: string }[] } }>
     for (const [ability, record] of Object.entries(records)) {
-      const app = connected.get(ability)
-      const short = ability.replace(/^@[^/]+\//, '').replace(/^(lp|mcp)-/, '')
-      const title = app?.title ?? (short.length <= 2 ? short.toUpperCase() : short.charAt(0).toUpperCase() + short.slice(1))
-      const catalog = app ? apps.find((a) => a.id === app.id || a.url === app.url) : undefined
-      const icon = catalog?.icon ?? toolGroupIcon(app?.title ?? short, apps)
-      const group: ToolGroup = { group: title, kind: record.mcp ? 'app' : 'ability', ...(icon ? { icon } : {}) }
+      const group = abilityGroup(ability, Boolean(record.mcp), connected, apps)
       for (const t of [...(record.tools ?? []), ...(record.mcp?.tools ?? []).map((m) => m.name)]) fromAbility.set(t, group)
     }
   } catch {}
@@ -1869,7 +1902,7 @@ async function agentToolPermissions(agentName: string): Promise<({ name: string;
       const source = sources.find((n) => t.name.startsWith(`${n}_`))
       if (!source) return { group: 'Connected apps', kind: 'composio' }
       const icon = toolGroupIcon(source, apps)
-      return { group: source.charAt(0).toUpperCase() + source.slice(1), kind: 'composio', ...(icon ? { icon } : {}) }
+      return { group: properName(source), kind: 'composio', ...(icon ? { icon } : {}) }
     }
     return fromAbility.get(t.name) ?? { group: 'Its own tools', kind: 'own' }
   }
@@ -6639,7 +6672,7 @@ const server = createServer(async (req, res) => {
         return
       }
       res.writeHead(200, { 'content-type': 'application/json' }).end(
-        JSON.stringify({ agents: listAgents().map((name) => ({ name, ...(getEntry(name)!.config.displayName ? { displayName: getEntry(name)!.config.displayName } : {}), systemPrompt: getEntry(name)!.config.systemPrompt, toSet: agentSettingsToSet(name) })) }),
+        JSON.stringify({ agents: ((described) => listAgents().map((name) => ({ name, ...(getEntry(name)!.config.displayName ? { displayName: getEntry(name)!.config.displayName } : {}), systemPrompt: getEntry(name)!.config.systemPrompt, toSet: agentSettingsToSet(name), kit: agentKit(name, described) })))(describeApps()) }),
       )
       return
     }

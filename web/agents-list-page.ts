@@ -39,6 +39,18 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}
   .ag-chip.good { background: var(--good-soft); border-color: transparent; color: var(--good); font-weight: 600; }
   .ag-chip.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn); font-weight: 600; }
   a.ag-chip:hover { color: var(--ink); border-color: var(--ink-faint); }
+  /* Its apps and abilities: logo and name, quiet. */
+  .ag-kits { display: flex; flex-wrap: wrap; gap: 4px 12px; text-decoration: none; }
+  .ag-kit { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-muted); white-space: nowrap; }
+  .ag-kits:hover .ag-kit { color: var(--ink); }
+  .ag-kit-icon { position: relative; width: 18px; height: 18px; flex: none; border-radius: 5px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-faint); display: inline-grid; place-items: center; overflow: hidden; }
+  .ag-kit-icon svg { width: 11px; height: 11px; }
+  .ag-kit-icon img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 2px; box-sizing: border-box; background: var(--bg); }
+  /* A workflow: in the theme's colour. */
+  .ag-chip.ag-wf { color: var(--accent-ink); font-weight: 500; }
+  a.ag-chip.ag-wf:hover { color: var(--accent-ink); border-color: var(--accent-ink); background: var(--accent-soft); }
+  .ag-add-wf { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 7px; border: 1px dashed var(--ink-faint); font-size: 12px; font-weight: 500; color: var(--ink-muted); text-decoration: none; white-space: nowrap; }
+  .ag-add-wf:hover { border-style: solid; border-color: var(--ink-muted); color: var(--ink); background: var(--surface); }
   .ag-actions { display: flex; gap: 8px; align-items: center; }
   .ag-actions a { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 9px; font-size: 13px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); color: var(--ink); background: var(--bg); }
   .ag-actions a:hover { background: var(--surface); }
@@ -142,6 +154,12 @@ ${consoleShellScript}
   var cancelNewAgentBtn = document.getElementById('cancelNewAgentBtn');
   var search = document.getElementById('agSearch');
   var GLYPH_FLOW = '${WORKFLOW_GLYPH}';
+  var KIT_KIND = { app: 'App', ability: 'Ability', composio: 'Via Composio' };
+  var KIT_ICONS = {
+    app: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6"/><path d="M15 2v6"/><path d="M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/></svg>',
+    ability: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="m3 7 9 5 9-5"/><path d="M12 12v10"/></svg>'
+  };
+  KIT_ICONS.composio = KIT_ICONS.app;
   var ICON_AGENT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/></svg>';
 
   var agents = [];
@@ -159,17 +177,28 @@ ${consoleShellScript}
     var qs = '?agent=' + encodeURIComponent(agent.name);
     var list = workflowsBy ? workflowsBy[agent.name] || [] : null;
     var live = list ? list.filter(function (w) { return w.live; }).length : 0;
+    // What it has installed: each app and ability by its logo and name.
+    var kit = (agent.kit || []).map(function (k) {
+      var fallback = KIT_ICONS[k.kind] || KIT_ICONS.ability;
+      return '<span class="ag-kit" title="' + escapeHtml(k.title + ' (' + (KIT_KIND[k.kind] || k.kind) + ')') + '"><span class="ag-kit-icon" aria-hidden="true">' + fallback +
+        (k.icon ? '<img src="' + escapeHtml(k.icon) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : '') + '</span>' + escapeHtml(k.title) + '</span>';
+    }).join('');
+    // Adding one: an action, grey and dashed, unlike a workflow's own chip.
+    var addWorkflow = '<a class="ag-add-wf" href="/workflows?new=1&' + qs.slice(1) + '">+ Add a workflow</a>';
     var chips = list === null ? '<span class="ag-chip">' + String.fromCharCode(8230) + '</span>'
       : list.length
-        ? '<span class="ag-chip strong">' + list.length + (list.length === 1 ? ' workflow' : ' workflows') + '</span>' + (live ? '<span class="ag-chip good">' + live + ' running</span>' : '') +
-          list.slice(0, 3).map(function (w) { return '<a class="ag-chip" href="/agents/config' + qs + '&tab=workflows&workflow=' + encodeURIComponent(w.id) + '" title="' + escapeHtml(w.title) + '">' + GLYPH_FLOW + escapeHtml(w.title) + '</a>'; }).join('') +
-          (list.length > 3 ? '<span class="hint">+' + (list.length - 3) + ' more</span>' : '')
-        : '<a class="ag-chip" href="/workflows?new=1&' + qs.slice(1) + '">' + GLYPH_FLOW + 'No workflows yet: give it one</a>';
+        // Its workflows themselves (their chips are the count), and how many are live.
+        ? (live ? '<span class="ag-chip good">' + live + ' running</span>' : '') +
+          list.slice(0, 3).map(function (w) { return '<a class="ag-chip ag-wf" href="/agents/config' + qs + '&tab=workflows&workflow=' + encodeURIComponent(w.id) + '" title="' + escapeHtml(w.title) + '">' + GLYPH_FLOW + escapeHtml(w.title) + '</a>'; }).join('') +
+          (list.length > 3 ? '<span class="hint">+' + (list.length - 3) + ' more</span>' : '') + addWorkflow
+        // None yet: an action, not something that looks like a workflow.
+        : addWorkflow;
     return '<div class="ag-card">' +
       '<div class="ag-card-head"><span class="ag-icon' + (live ? ' live' : '') + '">' + ICON_AGENT + '</span>' +
         '<span class="ag-card-text"><a class="ag-card-title" href="/agents/config' + qs + '">' + escapeHtml(agent.displayName || agent.name) + (agent.displayName ? '<span class="ag-id">' + escapeHtml(agent.name) + '</span>' : '') + '</a>' +
           (agent.systemPrompt ? '<span class="ag-card-desc">' + escapeHtml(agent.systemPrompt) + '</span>' : '') + '</span>' +
         '<span class="ag-actions"><a class="dark" href="/playground' + qs + '">Chat</a><a href="/agents/config' + qs + '">Open</a></span></div>' +
+      (kit ? '<a class="ag-kits" href="/agents/config' + qs + '&tab=abilities" title="Its apps and abilities">' + kit + '</a>' : '') +
       '<div class="ag-chips">' + chips + (agent.toSet ? '<a class="ag-chip warn" href="/agents/config' + qs + '&tab=env">' + agent.toSet + (agent.toSet === 1 ? ' setting' : ' settings') + ' to set</a>' : '') + '</div>' +
     '</div>';
   }
