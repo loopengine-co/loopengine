@@ -384,6 +384,45 @@ export interface ImproveSuggestion {
   keptFrom: string[]
 }
 
+/** A tool's description in a line: its first sentence, at most `max`
+ * characters, cut at a word. */
+export function shortDescription(text: string, max = 80): string {
+  const first = text.replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s/)[0] ?? ''
+  return first.length <= max ? first : `${first.slice(0, max).replace(/\s+\S*$/, '')}…`
+}
+
+// Up to this many tools are described; the rest by name, up to the next
+// limit; past it, how many more there are. Nothing is dropped unsaid.
+export const DESCRIBED_TOOLS = 200
+export const NAMED_TOOLS = 400
+
+/** The tools a workflow could be offered, for Self-Improve: grouped by
+ * app, the apps it already uses tools of (`usedApps`) first, each with a
+ * short description. */
+export function availableToolsText(available: { name: string; description: string; group?: string }[], usedApps: string[] = []): string {
+  const groupOf = (t: { group?: string }) => t.group || 'Other tools'
+  const used = new Set(usedApps)
+  const groups = new Map<string, typeof available>()
+  for (const t of available) groups.set(groupOf(t), [...(groups.get(groupOf(t)) ?? []), t])
+  const order = [...groups.keys()].sort((a, b) => Number(used.has(b)) - Number(used.has(a)) || a.localeCompare(b))
+  const lines: string[] = []
+  let shown = 0
+  for (const g of order) {
+    const described: string[] = []
+    const named: string[] = []
+    for (const t of groups.get(g)!) {
+      if (shown < DESCRIBED_TOOLS) described.push(`- ${t.name}${t.description ? `: ${shortDescription(t.description)}` : ''}`)
+      else if (shown < NAMED_TOOLS) named.push(t.name)
+      else continue
+      shown++
+    }
+    if (!described.length && !named.length) continue
+    lines.push(`${g}${used.has(g) ? ' (it already uses this app)' : ''}:`, ...described, ...(named.length ? [`- also: ${named.join(', ')}`] : []))
+  }
+  if (available.length > shown) lines.push(`… and ${available.length - shown} more tools not listed`)
+  return lines.join('\n')
+}
+
 /** A workflow's tool list with a suggestion's tool changes made (one with
  * no list starts from `all`, the agent's tools): undefined when the
  * suggestion changes none. */
@@ -431,9 +470,12 @@ export async function suggestImprovements(model: ModelCall, input: {
   /** What each tool does, by name, for those it's offered and the rest. */
   described?: Record<string, string>
   /** The agent's other tools, from its full list, that it could be offered
-   * (none for a workflow offered every tool). Given: tool changes can be
-   * suggested. */
-  available?: { name: string; description: string }[]
+   * (none for a workflow offered every tool), each with the app or ability
+   * it comes from. Given: tool changes can be suggested. */
+  available?: { name: string; description: string; group?: string }[]
+  /** The apps (groups) of the tools it's offered now: their other tools
+   * come first. */
+  usedApps?: string[]
   /** Its tools it can stop being offered: not those its instructions name. */
   removable?: string[]
   /** Feedback to learn from: on the current version's runs. */
@@ -462,9 +504,9 @@ export async function suggestImprovements(model: ModelCall, input: {
   const content = `The workflow: ${input.title}\n\n<prompt>\n${input.instructions.slice(0, 20000)}\n</prompt>\n\n` +
     `<result_format>${input.output ?? 'none'}</result_format>\n\n` +
     (input.described
-      ? `<tools>\n${input.tools.map((t) => `- ${t}${input.described![t] ? `: ${input.described![t]!.slice(0, 160)}` : ''}`).join('\n') || '(none)'}\n</tools>\n\n`
+      ? `<tools>\n${input.tools.map((t, i) => `- ${t}${input.described![t] && i < DESCRIBED_TOOLS ? `: ${shortDescription(input.described![t]!, 100)}` : ''}`).join('\n') || '(none)'}\n</tools>\n\n`
       : `Its tools: ${input.tools.length ? input.tools.join(', ') : 'none'}\n\n`) +
-    (input.available ? `<available_tools>\n${input.available.slice(0, 80).map((t) => `- ${t.name}: ${t.description.slice(0, 160)}`).join('\n') || "(none: it's offered every tool the agent has)"}\n</available_tools>\n\n` +
+    (input.available ? `<available_tools>\n${availableToolsText(input.available, input.usedApps) || "(none: it's offered every tool the agent has)"}\n</available_tools>\n\n` +
       `<removable_tools>${(input.removable ?? []).join(', ') || 'none'}</removable_tools>\n\n` : '') +
     (input.published !== undefined
       ? `<published_prompt>\n${input.published.slice(0, 20000)}\n</published_prompt>\n\nThe prompt above (<prompt>) is a draft, not yet published, that changes the published one. The feedback below is on runs of the published prompt: improve the draft, and don't redo what it already changes.\n\nFeedback to learn from, all on runs of the published prompt (newest first):\n`

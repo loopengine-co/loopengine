@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createFeedbackToken, verifyFeedbackToken } from '#core/approval-links.js'
-import { casesFromSuggestion, feedbackSummary, isActionable, ofVersion, suggestImprovements, suggestedToolList } from '#web/workflow-feedback.js'
+import { DESCRIBED_TOOLS, NAMED_TOOLS, availableToolsText, casesFromSuggestion, feedbackSummary, isActionable, ofVersion, shortDescription, suggestImprovements, suggestedToolList } from '#web/workflow-feedback.js'
 import { feedbackSourceOf, runFeedbackFrom } from '#web/workflow-evidence.js'
 import type { WorkflowRun } from '#core/workflow-runs.js'
 
@@ -89,6 +89,24 @@ describe('a workflow’s feedback', () => {
     const plain = await suggestImprovements(model as never, { title: 'Refunds', instructions: 'Refund the order.', tools: ['lookup_order'], items: s.items })
     expect([plain.addTools, plain.removeTools]).toEqual([[], []])
     expect(suggestedToolList(['a'], plain)).toBeUndefined()
+  })
+
+  it('lists every tool it could be offered by app, the apps it uses first, and says how many it leaves out', () => {
+    expect(shortDescription('Searches the web for pages. Returns titles and links.')).toBe('Searches the web for pages.')
+    expect(shortDescription('x'.repeat(30) + ' ' + 'y'.repeat(70), 80)).toBe('x'.repeat(30) + '…')
+    const text = availableToolsText([
+      { name: 'slack_post', description: 'Posts a message.', group: 'Slack' },
+      { name: 'firecrawl_map', description: 'Maps a site. Long details follow here.', group: 'Firecrawl' },
+    ], ['Firecrawl'])
+    expect(text).toBe('Firecrawl (it already uses this app):\n- firecrawl_map: Maps a site.\nSlack:\n- slack_post: Posts a message.')
+    // Past the limits: names only, then how many more.
+    const many = Array.from({ length: NAMED_TOOLS + 5 }, (_, i) => ({ name: `t_${i}`, description: 'Does a thing.', group: 'Big' }))
+    const long = availableToolsText(many)
+    expect(long.split('\n').filter((l) => l.startsWith('- t_')).length).toBe(DESCRIBED_TOOLS)
+    expect(long).toContain(`- also: t_${DESCRIBED_TOOLS}, `)
+    expect(long).toContain(`t_${NAMED_TOOLS - 1}`)
+    expect(long).not.toContain(`t_${NAMED_TOOLS},`)
+    expect(long.endsWith('… and 5 more tools not listed')).toBe(true)
   })
 
   it('refuses when there is nothing to learn from', async () => {
