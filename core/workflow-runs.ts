@@ -24,7 +24,7 @@ import path from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { auditDb, recordEvent, retentionDays, schedulerDir } from './audit-store.js'
 import { KeyedMutex } from './session-store.js'
-import type { CallbackDelivery } from './run-callbacks.js'
+import type { CallbackDelivery, RunAppEvent, RunDecisionsTo } from './run-callbacks.js'
 import { MAX_OUTPUT_RETRIES, checkOutput, outputRetryMessage, type JsonSchema } from './output-schema.js'
 
 export type WorkflowRunStatus = 'running' | 'awaiting_approval' | 'done' | 'error'
@@ -78,8 +78,10 @@ export interface WorkflowRun {
   callback_url?: string
   /** "callback": its approvals and questions go only to callback_url,
    * never to the agent's messaging app, and the app that gets them
-   * answers through the API. */
-  decisions_to?: 'callback'
+   * answers through the API. "inbox": only to the Inbox. */
+  decisions_to?: RunDecisionsTo
+  /** Which moments callback_url is told about (appGets). */
+  app_events?: RunAppEvent[]
   /** A message posted to the agent's messaging app when it starts. */
   chat_notice?: string
   /** Something asked for that couldn't be done, e.g. a chat notice with
@@ -156,7 +158,7 @@ export type RunOutcome = { kind: 'done'; text: string } | { kind: 'pending'; pen
 
 /** Runs the agent once: what a scheduled task's fire does. A workflow's
  * run says which workflow, for its own model. */
-export type ExecuteRun = (agent: string, message: string, sessionId: string, options?: { workflowId?: string; decisionsTo?: 'callback' }) => Promise<RunOutcome>
+export type ExecuteRun = (agent: string, message: string, sessionId: string, options?: { workflowId?: string; decisionsTo?: RunDecisionsTo }) => Promise<RunOutcome>
 
 const MAX_FINISHED_PER_AGENT = 500
 const SESSION_PREFIX = 'run-'
@@ -481,7 +483,8 @@ export interface StartRunInput {
   message: string
   result_to_chat?: boolean
   callback_url?: string
-  decisions_to?: 'callback'
+  decisions_to?: RunDecisionsTo
+  app_events?: RunAppEvent[]
   chat_notice?: string
   warnings?: string[]
   trigger_id?: string
@@ -546,6 +549,7 @@ export class WorkflowRunner {
       ...(input.result_to_chat ? { result_to_chat: true } : {}),
       ...(input.callback_url ? { callback_url: input.callback_url } : {}),
       ...(input.decisions_to ? { decisions_to: input.decisions_to } : {}),
+      ...(input.app_events ? { app_events: input.app_events } : {}),
       ...(input.chat_notice ? { chat_notice: input.chat_notice } : {}),
       ...(input.warnings?.length ? { warnings: input.warnings } : {}),
       ...(input.trigger_id ? { trigger_id: input.trigger_id } : {}),
@@ -569,7 +573,7 @@ export class WorkflowRunner {
    * for a workflow task): recorded as a run of the workflow, then run the
    * usual way. Returns the outcome for the scheduler, and throws what the
    * run threw, so the schedule's own history records it too. */
-  async runForSchedule(input: { agent: string; workflow_id: string; params?: Record<string, string>; task_id: string; task_name?: string; message: string; session_id: string } & Pick<StartRunInput, 'result_to_chat' | 'callback_url' | 'decisions_to' | 'chat_notice' | 'warnings'>): Promise<RunOutcome> {
+  async runForSchedule(input: { agent: string; workflow_id: string; params?: Record<string, string>; task_id: string; task_name?: string; message: string; session_id: string } & Pick<StartRunInput, 'result_to_chat' | 'callback_url' | 'decisions_to' | 'app_events' | 'chat_notice' | 'warnings'>): Promise<RunOutcome> {
     const run: WorkflowRun = {
       run_id: randomUUID(),
       agent: input.agent,
@@ -581,6 +585,7 @@ export class WorkflowRunner {
       ...(input.result_to_chat ? { result_to_chat: true } : {}),
       ...(input.callback_url ? { callback_url: input.callback_url } : {}),
       ...(input.decisions_to ? { decisions_to: input.decisions_to } : {}),
+      ...(input.app_events ? { app_events: input.app_events } : {}),
       ...(input.chat_notice ? { chat_notice: input.chat_notice } : {}),
       ...(input.warnings?.length ? { warnings: input.warnings } : {}),
       ...(await this.versionsOf(input.agent, input.workflow_id)),

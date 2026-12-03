@@ -36,6 +36,25 @@ export class CallbackUrlError extends Error {}
  * (web/workflow-nudge.ts), sent to the addresses its runs used. */
 export type RunCallbackEvent = 'run.started' | 'run.done' | 'run.failed' | 'run.awaiting_approval' | 'workflow.ready_to_improve'
 
+/** Where a run's approvals and questions go besides the Inbox: "callback",
+ * only to its callback_url (the app answers them through the API);
+ * "inbox", only the Inbox. Left out: the agent's messaging app. */
+export type RunDecisionsTo = 'callback' | 'inbox'
+
+/** Which of a run's moments its callback_url is told about: when it
+ * starts, stops for an approval or question, and finishes or fails. */
+export type RunAppEvent = 'started' | 'decisions' | 'finished'
+export const RUN_APP_EVENTS: readonly RunAppEvent[] = ['started', 'decisions', 'finished']
+
+/** Whether a run's callback is told about `event`. Without app_events:
+ * every decision, finish and failure, and its start only when the app
+ * answers its decisions. The app that answers decisions always gets them. */
+export function appGets(run: { app_events?: RunAppEvent[]; decisions_to?: RunDecisionsTo }, event: RunAppEvent): boolean {
+  if (event === 'decisions' && run.decisions_to === 'callback') return true
+  if (run.app_events) return run.app_events.includes(event)
+  return event === 'started' ? run.decisions_to === 'callback' : true
+}
+
 function allowLocal(): boolean {
   return process.env.LOOPENGINE_ALLOW_LOCAL_CALLBACKS === '1'
 }

@@ -17,7 +17,7 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { KeyedMutex } from './session-store.js'
-import { checkCallbackUrl } from './run-callbacks.js'
+import { RUN_APP_EVENTS, checkCallbackUrl, type RunAppEvent, type RunDecisionsTo } from './run-callbacks.js'
 import type { Workflow } from './workflows.js'
 
 /** Whose signature scheme a trigger checks. "standard" is Standard
@@ -88,8 +88,10 @@ export interface WorkflowTrigger {
   /** Where each run's updates are posted (core/run-callbacks.ts). */
   callback_url?: string
   /** "callback": each run's approvals and questions go only to
-   * callback_url, not to the agent's messaging app. */
-  decisions_to?: 'callback'
+   * callback_url; "inbox": only the Inbox. Else the messaging app too. */
+  decisions_to?: RunDecisionsTo
+  /** Which moments callback_url is told about (core/run-callbacks.ts's appGets). */
+  app_events?: RunAppEvent[]
   /** A message posted to the agent's messaging app when a run starts;
    * {{path}} is filled from the payload, e.g. {{data.object.amount}}. */
   chat_notice?: string
@@ -234,9 +236,9 @@ export function resultToChat(trigger: Pick<WorkflowTrigger, 'result_to_chat' | '
  * shared by webhook triggers and runs started over the API. Throws
  * `makeError` saying what's wrong. */
 export function checkRunDelivery<E extends Error>(
-  input: { result_to_chat?: unknown; notify?: unknown; callback_url?: unknown; decisions?: unknown; chat_notice?: unknown },
+  input: { result_to_chat?: unknown; notify?: unknown; callback_url?: unknown; decisions?: unknown; chat_notice?: unknown; app_events?: unknown },
   makeError: (message: string) => E,
-): { result_to_chat?: true; callback_url?: string; decisions_to?: 'callback'; chat_notice?: string } {
+): { result_to_chat?: true; callback_url?: string; decisions_to?: RunDecisionsTo; chat_notice?: string; app_events?: RunAppEvent[] } {
   const toChat = input.result_to_chat ?? input.notify
   if (toChat !== undefined && toChat !== null && typeof toChat !== 'boolean') throw makeError('result_to_chat must be true or false')
   let callbackUrl: string | undefined
@@ -248,8 +250,13 @@ export function checkRunDelivery<E extends Error>(
     }
   }
   const decisions = input.decisions === undefined || input.decisions === null || input.decisions === '' || input.decisions === 'chat' ? undefined : input.decisions
-  if (decisions !== undefined && decisions !== 'callback') throw makeError('decisions must be "callback" (send approvals and questions to callback_url) or left out')
-  if (decisions && !callbackUrl) throw makeError('decisions "callback" needs a callback_url to send the run\'s approvals and questions to')
+  if (decisions !== undefined && decisions !== 'callback' && decisions !== 'inbox') throw makeError('decisions must be "callback" (send approvals and questions to callback_url), "inbox" (only the Inbox) or left out')
+  if (decisions === 'callback' && !callbackUrl) throw makeError('decisions "callback" needs a callback_url to send the run\'s approvals and questions to')
+  let appEvents: RunAppEvent[] | undefined
+  if (input.app_events !== undefined && input.app_events !== null) {
+    if (!Array.isArray(input.app_events) || !input.app_events.every((e) => RUN_APP_EVENTS.includes(e as RunAppEvent))) throw makeError('app_events must list any of "started", "decisions" and "finished"')
+    appEvents = RUN_APP_EVENTS.filter((e) => (input.app_events as unknown[]).includes(e))
+  }
   let notice: string | undefined
   if (input.chat_notice !== undefined && input.chat_notice !== null) {
     if (typeof input.chat_notice !== 'string') throw makeError('chat_notice must be text')
@@ -259,8 +266,9 @@ export function checkRunDelivery<E extends Error>(
   return {
     ...(toChat === true ? { result_to_chat: true as const } : {}),
     ...(callbackUrl ? { callback_url: callbackUrl } : {}),
-    ...(decisions ? { decisions_to: 'callback' as const } : {}),
+    ...(decisions ? { decisions_to: decisions as RunDecisionsTo } : {}),
     ...(notice ? { chat_notice: notice } : {}),
+    ...(appEvents && callbackUrl ? { app_events: appEvents } : {}),
   }
 }
 

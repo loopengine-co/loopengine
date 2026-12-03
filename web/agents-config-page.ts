@@ -199,13 +199,11 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wfm-k { font-size: 13.5px; font-weight: 600; color: var(--ink); }
   .wfm-text .hint { margin: 0; }
   .wfm-ctl { flex-shrink: 0; }
-  .wfm .wf-msg-decide-note:empty { display: none; }
-  .wfm .wf-msg-decide-note { color: var(--accent-ink); }
   .wfm-always { font-size: 12.5px; color: var(--good); font-weight: 600; }
+  .wfm-sub { margin: -4px 0 8px; }
+  input.wfm-switch:disabled { opacity: .5; cursor: not-allowed; }
   .wfm .wf-msg-notice { margin-top: 8px; max-width: 420px; }
   .wfm-app input[name="msgUrl"] { margin-top: 8px; max-width: 520px; }
-  .wfm-seg button { height: 30px; padding: 0 12px; font-size: 12.5px; }
-  .wfm-seg button:disabled { opacity: .45; cursor: not-allowed; }
   input.wfm-switch { appearance: none; -webkit-appearance: none; position: relative; width: 36px; height: 21px; margin: 0; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--ink-faint) 45%, transparent); cursor: pointer; transition: background .15s; }
   input.wfm-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 15px; height: 15px; border-radius: 50%; background: var(--bg); box-shadow: 0 1px 2px rgba(0, 0, 0, .2); transition: left .15s; }
   input.wfm-switch:checked { background: var(--primary); }
@@ -2298,55 +2296,68 @@ ${renderMarkdownScript}
   }
 
   // Its Messaging tab: where every run's messages go, however it starts,
-  // as a grid of what happens in a run (rows) by where it can go
-  // (columns): the agent's messaging app, the Inbox and your app's
-  // address. What can't be turned off is shown ticked and locked: the
-  // Inbox keeps every run (web/inbox-admin.ts); your app gets nothing
-  // without an address, and with one gets every decision, finish and
-  // failure (adapters/http.ts, reportWorkflowRun).
+  // moment by moment (a run starts, stops for an approval or question,
+  // finishes or fails; and the workflow is worth improving), each with the
+  // same three places: the Inbox, the agent's messaging app and your app.
+  // What can't be turned off is shown on and locked: the Inbox keeps every
+  // run (web/inbox-admin.ts). Your app's switches need its address, below;
+  // what each sends is core/run-callbacks.ts's appGets.
   function workflowMessagesHtml(w, agentName) {
     var d = draftedDelivery(w) || w.delivery || {};
     var RSQ = String.fromCharCode(8217);
     var chatName = workflowChatName();
     var chat = workflowChatAppName();
     var chatTxt = escapeHtml(chatName || '');
-    var toApp = d.decisions_to === 'callback';
+    var hasUrl = Boolean(d.callback_url);
     var nudges = nudgeChannels(w);
     var appsHref = '?agent=' + encodeURIComponent(agentName) + '&amp;tab=messaging';
+    // Without app_events: every decision, finish and failure, and the start
+    // only when your app answers the decisions (appGets).
+    var appOn = function (ev) {
+      if (ev === 'decisions' && d.decisions_to === 'callback') return true;
+      if (d.app_events) return d.app_events.indexOf(ev) !== -1;
+      return ev === 'started' ? d.decisions_to === 'callback' : true;
+    };
     var row = function (title, hint, control, below) {
       return '<div class="wfm-row"><div class="wfm-text"><div class="wfm-k">' + title + '</div><div class="hint">' + hint + '</div>' + (below || '') + '</div>' +
         '<div class="wfm-ctl">' + control + '</div></div>';
     };
-    var sw = function (name, on, label) { return '<input type="checkbox" class="wfm-switch" name="' + name + '"' + (on ? ' checked' : '') + ' aria-label="' + label + '">'; };
+    var sw = function (name, on, label, disabled, title) {
+      return '<input type="checkbox" class="wfm-switch" name="' + name + '"' + (on ? ' checked' : '') + (disabled ? ' disabled' : '') + (title ? ' title="' + escapeHtml(title) + '"' : '') + ' aria-label="' + label + '">';
+    };
+    var locked = function (label) { return sw('', true, label, true, 'Always on'); };
+    var noChat = 'No messaging app yet: <a href="' + appsHref + '">connect Slack, Telegram or Lark</a>.';
+    var chatRowTitle = chatName ? 'In ' + chatTxt : 'Messaging app';
+    var appHint = function (what) { return what + '<span class="wfm-needs-url"' + (hasUrl ? ' hidden' : '') + '> Add your app' + RSQ + 's address below first.</span>'; };
+    var appSw = function (name, ev, label) { return sw(name, hasUrl && appOn(ev), label, !hasUrl, hasUrl ? '' : 'Add your app' + RSQ + 's address below first'); };
+    var section = function (title, hint, rows, cls) {
+      return '<h4 class="wfm-h">' + title + '</h4>' + (hint ? '<p class="hint wfm-sub">' + hint + '</p>' : '') + '<div class="wfm-list' + (cls ? ' ' + cls : '') + '">' + rows + '</div>';
+    };
     // Webhooks saved with settings of their own: their runs use those.
     var own = (w.triggers || []).filter(function (t) { return t.callback || t.decisions_to || t.chat_notice || t.result_to_chat; });
     return '<form class="wf-msg-form wfm">' +
       (draftedDelivery(w) ? draftNoteHtml('Where messages go is changed in the draft: runs follow the published setting until then.') : '') +
       '<p class="wfm-intro">What you hear about this workflow' + RSQ + 's runs, and where, however a run starts: Run now, a schedule, a webhook or the API.</p>' +
-      '<div class="wfm-list">' +
-        row('Inbox', 'Every run is a conversation there: follow it, and answer its approvals and questions.', '<span class="wfm-always">Always on</span>') +
-        row('Approvals and questions', 'Where they' + RSQ + 're answered. The Inbox can always answer them too.',
-          '<input type="checkbox" name="msgDecisionsChat" hidden' + (toApp ? '' : ' checked') + '>' +
-          '<span class="le-seg wfm-seg" role="radiogroup" aria-label="Where approvals and questions are answered">' +
-            '<button type="button" role="radio" data-decide="chat">' + (chatName ? 'In ' + chatTxt : 'In the Inbox') + '</button>' +
-            '<button type="button" role="radio" data-decide="app">By your app</button></span>',
-          '<div class="hint wf-msg-decide-note"></div>') +
-      '</div>' +
-      '<h4 class="wfm-h">' + (chatName ? 'In ' + chatTxt : 'In chat') + '</h4>' +
-      '<div class="wfm-list">' +
-        (chatName ? '' : '<div class="wfm-row wfm-empty"><div class="wfm-text"><div class="hint">No messaging app yet. <a href="' + appsHref + '">Connect Slack, Telegram or Lark</a> to post runs to chat and answer approvals there.</div></div></div>') +
-        (chat ? row('When a run starts', 'A short note in ' + chatTxt + ' that it began.', sw('msgNoticeOn', Boolean(d.chat_notice), 'Post a note when a run starts'),
-          '<div class="wf-msg-notice"' + (d.chat_notice ? '' : ' hidden') + '><input name="msgNotice" maxlength="1000" placeholder="Run started" value="' + escapeHtml(d.chat_notice || '') + '"><span class="hint">{{name}} puts in an input' + RSQ + 's value, e.g. {{topic}}.</span></div>') : '') +
-        (chatName ? row('When a run finishes or fails', 'Its result, or what went wrong, posted to ' + chatTxt + '.', sw('msgResult', Boolean(d.result_to_chat), 'Post each result')) : '') +
-      '</div>' +
-      '<h4 class="wfm-h">When it' + RSQ + 's worth improving</h4><p class="hint" style="margin:-4px 0 8px">LoopEngine suggests changes from the feedback, puts them in the draft, adds the runs behind them as eval cases and evaluates the draft, then tells you how it did, so you only review and publish. A draft someone saved is never replaced.</p>' +
-      '<div class="wfm-list wf-msg-nudges">' +
+      section('When a run starts', '',
+        row('Inbox', 'Each run is a conversation there from its start: follow it as it goes.', locked('Inbox: always on')) +
+        row(chatRowTitle, chat ? 'A short note that it began.' : noChat, sw('msgNoticeOn', Boolean(chat && d.chat_notice), 'Post a note when a run starts', !chat),
+          chat ? '<div class="wf-msg-notice"' + (d.chat_notice ? '' : ' hidden') + '><input name="msgNotice" maxlength="1000" placeholder="' + escapeHtml(w.title) + ' started" value="' + escapeHtml(d.chat_notice || '') + '"><span class="hint">{{name}} puts in an input' + RSQ + 's value, e.g. {{topic}}.</span></div>' : '') +
+        row('Your app', appHint('A signed <code>run.started</code> event.'), appSw('appStarted', 'started', 'Tell your app when a run starts'))) +
+      section('Approvals and questions', 'A run waits for them, for days if it has to. Any place that gets them can answer, and the Inbox always can.',
+        row('Inbox', 'Approve, deny or edit, and answer questions, from the run' + RSQ + 's conversation.', locked('Inbox: always on')) +
+        row(chatRowTitle, chatName ? 'Posted to ' + chatTxt + ', to answer there.' : noChat, sw('decideChat', Boolean(chatName) && !d.decisions_to, 'Send approvals and questions to the messaging app', !chatName)) +
+        row('Your app', appHint('A signed <code>run.awaiting_approval</code> event, with what' + RSQ + 's asked. With the messaging app off, your app answers them through the API.'), appSw('appDecisions', 'decisions', 'Tell your app about approvals and questions'))) +
+      section('When a run finishes or fails', '',
+        row('Inbox', 'Its result, or what went wrong, with Good and Needs work to say how it did.', locked('Inbox: always on')) +
+        row(chatRowTitle, chatName ? 'Its result, or what went wrong, posted to ' + chatTxt + '.' : noChat, sw('msgResult', Boolean(chatName && d.result_to_chat), 'Post each result', !chatName)) +
+        row('Your app', appHint('A signed <code>run.done</code> or <code>run.failed</code> event, with the result.'), appSw('appFinished', 'finished', 'Tell your app when a run finishes or fails'))) +
+      section('When it' + RSQ + 's worth improving', 'LoopEngine suggests changes from the feedback, puts them in the draft, adds the runs behind them as eval cases and evaluates the draft, then tells you how it did, so you only review and publish. A draft someone saved is never replaced.',
         row('Inbox', 'A row that opens the tested draft, until it' + RSQ + 's published or someone says not now.', sw('nudgeInbox', nudges.inbox, 'Tell the Inbox')) +
-        row(chatName ? 'In ' + chatTxt : 'In chat', chatName ? 'A message saying how the draft did, with a link to review and publish it.' : 'Once a messaging app is connected.', sw('nudgeChat', nudges.chat, 'Tell the messaging app')) +
-        row('Your app', 'A signed <code>workflow.ready_to_improve</code> event to each address its runs send updates to, and to the agent' + RSQ + 's webhook.', sw('nudgeApp', nudges.app, 'Tell your app')) +
-      '</div>' +
+        row(chatRowTitle, chatName ? 'A message saying how the draft did, with a link to review and publish it.' : noChat, sw('nudgeChat', Boolean(chatName) && nudges.chat, 'Tell the messaging app', !chatName)) +
+        row('Your app', 'A signed <code>workflow.ready_to_improve</code> event to its address, and to the agent' + RSQ + 's webhook. On by default once it has an address.', sw('nudgeApp', nudges.app, 'Tell your app')),
+        'wf-msg-nudges') +
       '<h4 class="wfm-h">Your app <span class="hint">optional</span></h4>' +
-      '<div class="wfm-list"><div class="wfm-row wfm-app"><div class="wfm-text"><div class="hint">Give an address and your app gets each run' + RSQ + 's result or failure, and its approvals and questions, as signed JSON (a webhook).</div>' +
+      '<div class="wfm-list"><div class="wfm-row wfm-app"><div class="wfm-text"><div class="hint">Where the Your app switches above send, as signed JSON (a webhook).</div>' +
         '<input name="msgUrl" inputmode="url" placeholder="https://example.com/hooks/loopengine" value="' + escapeHtml(d.callback_url || '') + '"></div></div></div>' +
       (own.length
         ? '<div class="wf-msg-own">' + own.map(function (t) {
@@ -5124,35 +5135,23 @@ ${renderMarkdownScript}
     var msgForm = card.querySelector('.wf-msg-form');
     if (msgForm) {
       var msgResult = msgForm.querySelector('.wf-msg-result');
-      var decideChat = msgForm.msgDecisionsChat;
-      var decideNote = msgForm.querySelector('.wf-msg-decide-note');
-      var decideSeg = msgForm.querySelector('.wfm-seg');
-      var chatLabel = decideSeg.querySelector('[data-decide="chat"]').textContent;
-      // Approvals and questions go to your app only once it has an
-      // address; it then gets every result and decision as well, and a
-      // note when each run starts if it's the one answering.
+      var appSwitches = [msgForm.appStarted, msgForm.appDecisions, msgForm.appFinished];
+      // Your app's switches need its address: off and locked without one;
+      // typed in, they come on at what it gets by default.
+      var hadUrl = Boolean(msgForm.msgUrl.value.trim());
       var syncMsgForm = function () {
-        var url = msgForm.msgUrl.value.trim();
-        if (!url) decideChat.checked = true;
-        var toApp = Boolean(url) && !decideChat.checked;
-        decideSeg.querySelectorAll('[data-decide]').forEach(function (b) {
-          var mine = (b.dataset.decide === 'app') === toApp;
-          b.setAttribute('aria-checked', String(mine));
-          b.setAttribute('aria-pressed', String(mine));
-          if (b.dataset.decide === 'app') { b.disabled = !url; b.title = url ? '' : 'Add your app' + String.fromCharCode(8217) + 's address below first'; }
+        var url = Boolean(msgForm.msgUrl.value.trim());
+        appSwitches.forEach(function (box) {
+          box.disabled = !url;
+          box.title = url ? '' : 'Add your app' + String.fromCharCode(8217) + 's address below first';
+          if (!url) box.checked = false;
+          else if (!hadUrl) box.checked = box !== msgForm.appStarted;
         });
-        decideNote.textContent = !url ? ''
-          : toApp ? 'Your app answers approvals and questions (through the API), and gets a note when each run starts.'
-          : 'Your app is told about approvals and questions too; they' + String.fromCharCode(8217) + 're answered ' + chatLabel.charAt(0).toLowerCase() + chatLabel.slice(1) + '.';
+        msgForm.querySelectorAll('.wfm-needs-url').forEach(function (n) { n.hidden = url; });
+        hadUrl = url;
       };
-      decideSeg.addEventListener('click', function (ev) {
-        var b = ev.target.closest('[data-decide]');
-        if (!b || b.disabled) return;
-        decideChat.checked = b.dataset.decide === 'chat';
-        syncMsgForm();
-      });
       msgForm.msgUrl.addEventListener('input', syncMsgForm);
-      if (msgForm.msgNoticeOn) msgForm.msgNoticeOn.addEventListener('change', function () {
+      if (msgForm.msgNoticeOn && msgForm.msgNotice) msgForm.msgNoticeOn.addEventListener('change', function () {
         var notice = msgForm.querySelector('.wf-msg-notice');
         notice.hidden = !msgForm.msgNoticeOn.checked;
         if (msgForm.msgNoticeOn.checked) msgForm.msgNotice.focus();
@@ -5163,9 +5162,15 @@ ${renderMarkdownScript}
         ev.preventDefault();
         var url = msgForm.msgUrl.value.trim();
         var body = {};
-        if (url) body.callback_url = url;
-        if (url && !decideChat.checked) body.decisions = 'callback';
-        if (msgForm.msgNoticeOn && msgForm.msgNoticeOn.checked && msgForm.msgNotice.value.trim()) body.chat_notice = msgForm.msgNotice.value.trim();
+        if (url) {
+          body.callback_url = url;
+          body.app_events = ['started', 'decisions', 'finished'].filter(function (e, i) { return appSwitches[i].checked; });
+        }
+        // Approvals and questions: the messaging app too (left out), your
+        // app answering them ("callback"), or only the Inbox. Without a
+        // messaging app they wait in the Inbox anyway: nothing is pinned.
+        if (!msgForm.decideChat.disabled && !msgForm.decideChat.checked) body.decisions = url && msgForm.appDecisions.checked ? 'callback' : 'inbox';
+        if (msgForm.msgNoticeOn && msgForm.msgNoticeOn.checked && msgForm.msgNotice) body.chat_notice = msgForm.msgNotice.value.trim() || msgForm.msgNotice.placeholder;
         if (msgForm.msgResult && msgForm.msgResult.checked) body.result_to_chat = true;
         msgResult.textContent = 'Saving' + String.fromCharCode(8230);
         fetchJsonRetryOnce(base + '/messages', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) {
@@ -5177,7 +5182,9 @@ ${renderMarkdownScript}
       var nudgeBoxes = msgForm.querySelectorAll('.wf-msg-nudges input');
       for (var nb = 0; nb < nudgeBoxes.length; nb++) {
         nudgeBoxes[nb].addEventListener('change', function () {
-          var body = { inbox: msgForm.nudgeInbox.checked, chat: msgForm.nudgeChat.checked, app: msgForm.nudgeApp.checked, autoPublish: nudgeChannels(workflowsById[id] || {}).autoPublish };
+          var was = nudgeChannels(workflowsById[id] || {});
+          // A locked switch (no messaging app yet) keeps what's saved.
+          var body = { inbox: msgForm.nudgeInbox.checked, chat: msgForm.nudgeChat.disabled ? was.chat : msgForm.nudgeChat.checked, app: msgForm.nudgeApp.checked, autoPublish: was.autoPublish };
           msgResult.textContent = 'Saving' + String.fromCharCode(8230);
           fetchJsonRetryOnce(base + '/nudges', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) {
             msgResult.textContent = r.ok ? 'Saved.' : (r.body.error || 'Could not save');

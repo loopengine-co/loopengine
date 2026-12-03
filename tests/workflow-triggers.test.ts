@@ -8,6 +8,7 @@ import {
   checkRunDelivery, fillChatNotice, publicTrigger, recordDelivery, rotateTrigger, setTriggerStore, updateTrigger, valueAt, verifySenderSignature,
 } from '#core/workflow-triggers.js'
 import type { Workflow } from '#core/workflows.js'
+import { appGets } from '#core/run-callbacks.js'
 
 let dir: string
 beforeEach(() => {
@@ -212,6 +213,21 @@ describe('where a run sends its result, decisions and notice', () => {
     expect(() => checkRunDelivery({ decisions: 'callback' }, err)).toThrow('needs a callback_url')
     expect(() => checkRunDelivery({ callback_url: 'https://ops.example.com/le', decisions: 'email' }, err)).toThrow('decisions must be "callback"')
     expect(checkRunDelivery({ decisions: 'chat' }, err)).toEqual({})
+    // Only the Inbox: no address needed.
+    expect(checkRunDelivery({ decisions: 'inbox' }, err)).toEqual({ decisions_to: 'inbox' })
+  })
+
+  it('tells the app about the moments it picks, or by default every decision, finish and failure', () => {
+    const url = 'https://ops.example.com/le'
+    expect(checkRunDelivery({ callback_url: url, app_events: ['finished', 'started'] }, err)).toEqual({ callback_url: url, app_events: ['started', 'finished'] })
+    expect(checkRunDelivery({ callback_url: url, app_events: [] }, err)).toEqual({ callback_url: url, app_events: [] })
+    expect(checkRunDelivery({ app_events: ['started'] }, err)).toEqual({})
+    expect(() => checkRunDelivery({ callback_url: url, app_events: ['paid'] }, err)).toThrow('app_events must list')
+    expect(['started', 'decisions', 'finished'].map((e) => appGets({}, e as 'started'))).toEqual([false, true, true])
+    expect(appGets({ decisions_to: 'callback' }, 'started')).toBe(true)
+    expect(appGets({ app_events: ['started'] }, 'finished')).toBe(false)
+    // The app that answers decisions always gets them.
+    expect(appGets({ app_events: [], decisions_to: 'callback' }, 'decisions')).toBe(true)
   })
 
   it('fills a chat notice from the payload, leaving missing paths empty', () => {

@@ -54,6 +54,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import { parseSkillFile } from './skillgarden/index.js'
 import { checkOutputSchema, outputSchemaInstructions, type JsonSchema } from './output-schema.js'
 import { checkInputValue, inputSpecFrom, type InputSpec } from './input-schema.js'
+import { RUN_APP_EVENTS, type RunAppEvent, type RunDecisionsTo } from './run-callbacks.js'
 
 /** One of a workflow's inputs: what it is, whether a run must give it,
  * and optionally its type and limits (core/input-schema.ts). */
@@ -116,8 +117,12 @@ export interface WorkflowTodo {
 export interface WorkflowDelivery {
   /** Gets each run's updates (core/run-callbacks.ts). */
   callback_url?: string
-  /** "callback": approvals and questions go only to callback_url. */
-  decisions_to?: 'callback'
+  /** "callback": approvals and questions go only to callback_url;
+   * "inbox": only the Inbox. Else the messaging app too. */
+  decisions_to?: RunDecisionsTo
+  /** Which moments callback_url is told about; left out, appGets's
+   * defaults (core/run-callbacks.ts). */
+  app_events?: RunAppEvent[]
   /** Posted to the messaging app when a run starts; {{name}} is filled
    * from the run's inputs. */
   chat_notice?: string
@@ -178,9 +183,12 @@ function deliveryFrom(value: unknown): WorkflowDelivery | undefined {
   const d = value as Record<string, unknown>
   const callbackUrl = typeof d.callback_url === 'string' && d.callback_url.trim() ? d.callback_url.trim() : undefined
   const notice = typeof d.chat_notice === 'string' && d.chat_notice.trim() ? d.chat_notice.trim() : undefined
+  const appEvents = Array.isArray(d.app_events) ? RUN_APP_EVENTS.filter((e) => (d.app_events as unknown[]).includes(e)) : undefined
   const delivery: WorkflowDelivery = {
     ...(callbackUrl ? { callback_url: callbackUrl } : {}),
     ...(callbackUrl && d.decisions === 'callback' ? { decisions_to: 'callback' as const } : {}),
+    ...(d.decisions === 'inbox' ? { decisions_to: 'inbox' as const } : {}),
+    ...(callbackUrl && appEvents ? { app_events: appEvents } : {}),
     ...(notice ? { chat_notice: notice } : {}),
     ...(d.result_to_chat === true ? { result_to_chat: true } : {}),
   }
@@ -194,6 +202,7 @@ function deliveryFrontmatter(delivery: WorkflowDelivery | null | undefined): Rec
   return {
     ...(d.callback_url ? { callback_url: d.callback_url } : {}),
     ...(d.decisions_to ? { decisions: d.decisions_to } : {}),
+    ...(d.app_events ? { app_events: d.app_events } : {}),
     ...(d.chat_notice ? { chat_notice: d.chat_notice } : {}),
     ...(d.result_to_chat ? { result_to_chat: true } : {}),
   }

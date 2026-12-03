@@ -149,6 +149,9 @@ describe('where a workflow sends its nudges', () => {
     writeFileSync(join(dir, 'skills', 'refunds', 'SKILL.md'), '---\nname: refunds\ndescription: refunds\nworkflow: true\ntitle: Refunds\n---\n\nRefund the order.\n')
     setWorkflowDelivery(dir, 'refunds', { callback_url: 'https://example.com/hooks/le' })
     expect(improveNudgeChannels(readWorkflow(dir, 'refunds')!).app).toBe(true)
+    // Which moments it's told about, and decisions only in the Inbox, kept.
+    setWorkflowDelivery(dir, 'refunds', { callback_url: 'https://example.com/hooks/le', app_events: ['finished'], decisions_to: 'inbox' })
+    expect(readWorkflow(dir, 'refunds')?.delivery).toEqual({ callback_url: 'https://example.com/hooks/le', app_events: ['finished'], decisions_to: 'inbox' })
     setImproveNudges(dir, 'refunds', { app: false })
     expect(readWorkflow(dir, 'refunds')?.improveNudges).toEqual({ inbox: true, chat: true, app: false, autoPublish: false })
     expect(improveNudgeChannels(readWorkflow(dir, 'refunds')!).app).toBe(false)

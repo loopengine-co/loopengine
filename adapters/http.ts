@@ -99,7 +99,7 @@ import { compressResponses, serveConsoleAsset } from '#web/response-compression.
 import { EvidenceError, MAX_CASES, rotatableCases, type EvalRound, adoptDraftEvaluation, publishedResults, evalCaseDetail, improveFromEvaluation, pickJudge, setJudgeModel, type EvalCaseDetail, type JudgedWorkflow, type SeenCall, type StandIn, draftEvalStatus, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, readEvals, removeEvalCase, runFeedbackFrom, startEvalRound, stopEvalRound } from '#web/workflow-evidence.js'
 import { substituteParameters } from '#core/skillgarden/index.js'
 import { WorkflowRunner, getRun, getRunStore, listRuns, runsSince, searchRuns, workflowVersionOf, type WorkflowRun } from '#core/workflow-runs.js'
-import { CallbackUrlError, callbackSecret, deliverCallback, runCallbackPayload, type CallbackPending, type RunCallbackEvent } from '#core/run-callbacks.js'
+import { CallbackUrlError, appGets, callbackSecret, deliverCallback, runCallbackPayload, type CallbackPending, type RunAppEvent, type RunCallbackEvent, type RunDecisionsTo } from '#core/run-callbacks.js'
 import {
   TriggerError, checkRunDelivery, createTrigger, deliveryId, fillChatNotice, findTriggerByToken, getTriggerStore, listTriggers, paramsFromPayload, parsePayload, passesFilter,
   publicTrigger, recordDelivery, resultToChat, rotateTrigger, updateTrigger, verifySenderSignature, applyTriggerSettings, checkTriggerSettings, type WorkflowTrigger,
@@ -2573,7 +2573,7 @@ async function composeWorkflowMessage(_agent: string, workflow: Workflow, params
 // One unattended agent turn: a scheduled task firing, or a workflow run
 // started by hand or by an app (core/workflow-runs.ts), on the workflow's
 // own model when it has one.
-async function executeUnattendedRun(agent: string, message: string, rawSessionId: string, options: { workflowId?: string; decisionsTo?: 'callback' } = {}): Promise<{ kind: 'done'; text: string } | { kind: 'pending'; pendingIds: string[] }> {
+async function executeUnattendedRun(agent: string, message: string, rawSessionId: string, options: { workflowId?: string; decisionsTo?: RunDecisionsTo } = {}): Promise<{ kind: 'done'; text: string } | { kind: 'pending'; pendingIds: string[] }> {
   const entry = getEntry(agent)
   if (!entry) throw new Error(`no agent named "${agent}" in this project`)
   const { config, modelCall } = await runModel(agent, options.workflowId)
@@ -2592,7 +2592,10 @@ async function executeUnattendedRun(agent: string, message: string, rawSessionId
       // nothing is sent to the agent's messaging app.
       ...(options.decisionsTo === 'callback'
         ? { approver: idOnlyApprover, questionHandler: idOnlyQuestions, callerDecides: true }
-        // With no messaging app, they wait in the Inbox (web/inbox-page.ts).
+        // Only the Inbox, or with no messaging app: they wait in the Inbox
+        // (web/inbox-page.ts).
+        : options.decisionsTo === 'inbox'
+        ? { approver: idOnlyApprover, questionHandler: idOnlyQuestions }
         : { approver: defaultHttpWebhookNotifier ?? idOnlyApprover, questionHandler: defaultHttpWebhookNotifier ?? idOnlyQuestions }),
     })
     if (result.pending) await createCheckpointFromPending(agent, tenant, rawSessionId, result.pending)
@@ -2686,7 +2689,7 @@ async function reportWorkflowRun(run: WorkflowRun): Promise<void> {
   if (run.status === 'running') {
     const entry = getEntry(run.agent)
     if (run.chat_notice && entry) announceToChat(entry.config, run.chat_notice)
-    if (run.callback_url && run.decisions_to === 'callback') await deliverRunCallback(run, 'run.started')
+    if (run.callback_url && appGets(run, 'started')) await deliverRunCallback(run, 'run.started')
     return
   }
   const event: RunCallbackEvent | undefined = run.status === 'done' ? 'run.done' : run.status === 'error' ? 'run.failed' : run.status === 'awaiting_approval' ? 'run.awaiting_approval' : undefined
@@ -2704,7 +2707,7 @@ async function reportWorkflowRun(run: WorkflowRun): Promise<void> {
     const feedback = run.status === 'done' ? (channel: string) => feedbackLinkFor(run, channel, entry.config) : undefined
     announceToNotifier(entry.config, text, { runId: run.run_id, workflowId: run.workflow_id, status: run.status, result: run.result ?? null, error: run.error ?? null }, defaultWebhook, feedback)
   }
-  if (run.callback_url) await deliverRunCallback(run, event)
+  if (run.callback_url && appGets(run, event === 'run.awaiting_approval' ? 'decisions' : 'finished')) await deliverRunCallback(run, event)
 }
 
 // Telling people when a workflow has enough feedback to improve
@@ -3087,15 +3090,17 @@ async function runPending(run: WorkflowRun): Promise<CallbackPending[]> {
 // asked for (a webhook's or an API call's own callback_url, and its
 // notice, already filled in), else what its workflow's contract says, its
 // notice filled from the run's inputs.
-type RunDelivery = { result_to_chat?: true; callback_url?: string; decisions_to?: 'callback'; chat_notice?: string; warnings?: string[] }
+type RunDelivery = { result_to_chat?: true; callback_url?: string; decisions_to?: RunDecisionsTo; app_events?: RunAppEvent[]; chat_notice?: string; warnings?: string[] }
 function runDelivery(agent: string, workflowId: string, params: Record<string, string>, own: Omit<RunDelivery, 'warnings'> = {}): RunDelivery {
   const contract = workflowId ? readWorkflow(agentDir(agent), workflowId)?.delivery : undefined
   const from = own.callback_url ? own : contract
-  const callback = from?.callback_url ? { callback_url: from.callback_url, ...(from.decisions_to ? { decisions_to: from.decisions_to } : {}) } : {}
+  // A run's own address comes with its own settings; else the workflow's.
+  const callback = from?.callback_url ? { callback_url: from.callback_url, ...(from.decisions_to === 'callback' ? { decisions_to: 'callback' as const } : {}), ...(from.app_events ? { app_events: from.app_events } : {}) } : {}
+  const inboxOnly = !('decisions_to' in callback) && (own.decisions_to === 'inbox' || (!own.callback_url && own.decisions_to === undefined && contract?.decisions_to === 'inbox'))
   const notice = own.chat_notice ?? (contract?.chat_notice ? fillChatNotice(contract.chat_notice, params) : undefined)
   const warnings = chatWarnings(agent, { result_to_chat: own.result_to_chat || contract?.result_to_chat, chat_notice: notice })
   const toChat = own.result_to_chat || contract?.result_to_chat
-  return { ...(toChat ? { result_to_chat: true as const } : {}), ...callback, ...(notice ? { chat_notice: notice } : {}), ...(warnings.length ? { warnings } : {}) }
+  return { ...(toChat ? { result_to_chat: true as const } : {}), ...callback, ...(inboxOnly ? { decisions_to: 'inbox' as const } : {}), ...(notice ? { chat_notice: notice } : {}), ...(warnings.length ? { warnings } : {}) }
 }
 
 // Why a run's chat messages can't be sent: a notice needs a messaging
@@ -3554,7 +3559,7 @@ function settingsSnapshot(agent: string | undefined, workflowId: string | undefi
     'result format': w.output ?? '',
     inputs: Object.keys(w.parameters).map((k) => `${k}${w.parameters[k].required ? '' : ' (optional)'}`).join(', '),
     model: w.model ? `${w.model.provider} ${w.model.model}` : 'the agent’s',
-    'messages to': [w.delivery?.callback_url ? `your app (${w.delivery.callback_url})` : '', w.delivery?.decisions_to === 'callback' ? 'decisions to your app' : '', w.delivery?.result_to_chat ? 'result to chat' : '', w.delivery?.chat_notice ? `start notice “${w.delivery.chat_notice}”` : ''].filter(Boolean).join(', '),
+    'messages to': [w.delivery?.callback_url ? `your app (${w.delivery.callback_url})` : '', w.delivery?.decisions_to === 'callback' ? 'decisions to your app' : w.delivery?.decisions_to === 'inbox' ? 'decisions only in the Inbox' : '', w.delivery?.result_to_chat ? 'result to chat' : '', w.delivery?.chat_notice ? `start notice “${w.delivery.chat_notice}”` : ''].filter(Boolean).join(', '),
     'eval cases': cases,
   }
 }
@@ -5256,6 +5261,8 @@ async function respondAfterResolutionNow(res: ServerResponse, finalCheckpoint: T
       // run whose decisions go to its callback keeps sending them there.
       ...(resumedRun?.decisions_to === 'callback'
         ? { approver: idOnlyApprover, questionHandler: idOnlyQuestions, callerDecides: true }
+        : resumedRun?.decisions_to === 'inbox' && !fromJobThread
+        ? { approver: idOnlyApprover, questionHandler: idOnlyQuestions }
         : {
             // A workflow run's next decision waits in the Inbox, like its first.
             approver: fromJobThread ? threadApprover : defaultHttpWebhookNotifier ?? (resumedRun ? idOnlyApprover : createTrackedApprover(finalCheckpoint.sessionId)),
