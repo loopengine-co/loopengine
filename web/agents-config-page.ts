@@ -1014,8 +1014,6 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ed-actions { position: sticky; bottom: -20px; z-index: 1; display: flex; justify-content: flex-end; gap: 8px; margin: 6px -24px -20px; padding: 14px 24px; border-top: 1px solid var(--line); background: var(--surface); }
   .ed-actions button { height: 38px; padding: 0 16px; border-radius: 8px; font-weight: 600; flex: none; white-space: nowrap; }
   .edit-dialog [data-dialog-cancel] { display: inline-block !important; }
-  .ov-name { margin: 0; font-size: 15px; }
-  .ov-name code { font-size: 12.5px; }
   dialog.workflow-editor-dialog { width: min(760px, calc(100vw - 24px)); }
   /* The workflow editor: a head with its buttons, the instructions on the
      left, inputs and more options on the right. */
@@ -1164,15 +1162,16 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ov-hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding: 36px 22px 28px; border: 1px solid var(--line); border-bottom: 0; }
   .ov-hero .le-mascot { flex: none; margin-bottom: -6px; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, .12)); }
   .ov-hero-text { display: grid; gap: 10px; min-width: 0; }
-  .ov-hero-sub { margin: 0; font-size: 15px; line-height: 1.5; color: var(--ink-muted); max-width: 72ch; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-  .ov-section-title { margin: 0; padding: 30px 22px 16px; font-size: 22px; font-weight: 400; letter-spacing: -0.02em; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+  .ov-hero-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .ov-hero-title h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .ov-hero-sub { margin: 0; font-size: 15px; line-height: 1.5; color: var(--ink-muted); max-width: 72ch; white-space: pre-wrap; }
   .ov-cards.le-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .ov-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ov-settings > section { margin: 0; padding: 20px 22px; background: var(--bg); min-width: 0; }
   .ov-settings > section.ov-wide { grid-column: 1 / -1; }
   .ov-settings pre { margin: 0; }
   @media (max-width: 1100px) { .ov-cards.le-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 860px) { .ov-hero { padding: 24px 22px 20px; } .ov-hero .le-mascot { display: none; } .ov-settings, .ov-cards.le-grid { grid-template-columns: minmax(0, 1fr); } .ov-section-title { padding: 24px 22px 14px; } }
+  @media (max-width: 860px) { .ov-hero { padding: 24px 22px 20px; } .ov-hero .le-mascot { display: none; } .ov-settings, .ov-cards.le-grid { grid-template-columns: minmax(0, 1fr); } }
   section { margin-bottom: 28px; }
   section h3 {
     font-size: 15px;
@@ -1227,7 +1226,6 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font-size: 13px; }
   .kv dt { color: var(--ink-muted); }
   .kv dd .hint { margin-left: 6px; }
-  #systemPromptDisplay { font-family: inherit; font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; background: var(--surface); }
   .kv dd { margin: 0; }
   .error { color: var(--bad); font-size: 13px; }
   .hint { font-size: 11px; color: var(--ink-muted); }
@@ -1262,12 +1260,16 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .agent-delete .delete-btn { height: 34px; border-radius: 8px; padding: 0 14px; }
   /* Advanced: a jump bar to its parts; Composio's tools as a list. */
   .adv-nav { margin: 0 0 28px; }
-  .rl-actions { display: inline-flex; align-items: center; gap: 6px; flex: none; }
-  .rl-actions > button { height: 28px; padding: 0 10px; border-radius: 7px; font-size: 12px; }
-  .rl-actions > .delete-btn { background: var(--bg); border-color: var(--line); color: var(--bad); }
-  .rl-actions > .delete-btn:hover:not(:disabled) { background: var(--bad-soft); border-color: var(--bad-soft); }
-  .rl-row .pm-note code { font-size: 11px; background: none; padding: 0; }
   .advanced-part { scroll-margin-top: 16px; }
+  /* A tab's second part (Apps' keys, Settings' Advanced): set apart from the first. */
+  .tab-panel.tab-part { margin-top: 36px; padding-top: 28px; border-top: 1px solid var(--line); }
+  .tab-panel.tab-part::before { display: block; margin: 0 0 12px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
+  /* Overview's workflows: part of one column with its intro. */
+  .tab-panel.tab-part[data-tab-panel="workflows"] { margin-top: 0; padding: 20px 22px 22px; border: 1px solid var(--line); border-top: 0; }
+  .tab-panel.tab-part[data-tab-panel="workflows"]::before { content: "Workflows"; font-size: 15px; margin-bottom: 8px; }
+  .tab-panel.tab-part[data-tab-panel="workflows"] #workflowsSection { margin-bottom: 0; }
+  .tab-panel.tab-part[data-tab-panel="env"]::before { content: "Keys"; }
+  .tab-panel.tab-part[data-tab-panel="advanced"]::before { content: "Advanced"; }
   [data-tab-panel="advanced"] .tool-list { list-style: none; margin: 10px 0 0; border: 1px solid var(--line); }
   [data-tab-panel="advanced"] .tool-list li { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 10px 14px; margin: 0; border: 0; border-radius: 0; background: none; }
   [data-tab-panel="advanced"] .tool-list li + li { border-top: 1px solid var(--line); }
@@ -1981,9 +1983,9 @@ ${renderMarkdownScript}
         (cfg.skills.length + (cfg.skills.length === 1 ? ' skill' : ' skills')) + (toolNames.length ? ' \u00b7 ' + escapeHtml(toolNames.slice(0, 2).join(', ') + (toolNames.length > 2 ? ', \u2026' : '')) : '')) +
       card('actauth', 'Permissions', rules.length + (rules.length === 1 ? ' rule' : ' rules'),
         (asks ? asks + ' ask you first \u00b7 ' : '') + escapeHtml(defaultDecisionText(cfg.permissions.defaultDecision).toLowerCase())) +
-      card('messaging', 'Messaging Apps', '<span id="ovMessagingValue">&hellip;</span>', '<span id="ovMessagingDetail">Loading&hellip;</span>') +
+      card('messaging', 'Messaging', '<span id="ovMessagingValue">&hellip;</span>', '<span id="ovMessagingDetail">Loading&hellip;</span>') +
       card('schedules', 'Schedules', '<span id="ovSchedulesValue">&hellip;</span>', '<span id="ovSchedulesDetail">Loading&hellip;</span>') +
-      card('env', 'Environment', 'Settings', '<span data-le-env-count="' + escapeHtml(cfg.name) + '">' + leShell.envCountHtml(cfg.name) + '</span> Values your installed abilities read') +
+      card('env', 'Keys', 'Values', '<span data-le-env-count="' + escapeHtml(cfg.name) + '">' + leShell.envCountHtml(cfg.name) + '</span> Values your installed abilities read') +
     '</div>';
   }
 
@@ -5812,31 +5814,13 @@ ${renderMarkdownScript}
     if (!dialog.open) dialog.showModal();
   }
 
+  // Overview: its intro, its model and limits; its workflows under them.
+  function paintOverview(cfg) {
+    var o = detail.querySelector('[data-tab-panel="overview"]');
+    if (o) o.innerHTML = renderOverviewHtml(cfg);
+  }
+
   function renderOverviewHtml(cfg) {
-    // The name people see; the id is fixed (its folder, API address and
-    // saved records all use it).
-    var nameSection =
-      '<h3>Name <button type="button" class="edit-btn" id="editDisplayNameBtn">Edit</button></h3>' +
-      '<p class="ov-name"><span id="displayNameDisplay">' + escapeHtml(cfg.displayName || cfg.name) + '</span>' +
-        ' <span class="muted">&middot; id <code>' + escapeHtml(cfg.name) + '</code></span></p>' +
-      editDialogHtml('<h3>Edit name</h3>', '<p>The name shown in the sidebar and at the top of its pages. Its id, <code>' + escapeHtml(cfg.name) + '</code>, stays the same: its API address and saved runs use it.</p>',
-        '<form class="add-source" id="displayNameForm" style="display:none">' +
-          '<label>Name<input type="text" name="displayName" maxlength="60" placeholder="' + escapeHtml(cfg.name) + '" value="' + escapeHtml(cfg.displayName || '') + '"></label>' +
-          '<p class="hint" style="margin:0">Leave it empty to show the id.</p>' +
-          '<div class="error" id="displayNameError"></div>' +
-          '<div class="ed-actions"><button type="button" data-dialog-cancel>Cancel</button><button type="submit" class="primary">Save</button></div>' +
-        '</form>');
-
-    var systemPromptSection =
-      '<h3>Instructions <button type="button" class="edit-btn" id="editSystemPromptBtn">Edit</button></h3>' +
-      '<pre id="systemPromptDisplay">' + escapeHtml(cfg.systemPrompt) + '</pre>' +
-      editDialogHtml('<h3>Edit instructions</h3>', '<p>What the agent reads on every run: who it is and the rules it always follows.</p>',
-        '<form class="add-source" id="systemPromptForm" style="display:none">' +
-          '<textarea name="systemPrompt" class="ed-tall">' + escapeHtml(cfg.systemPrompt) + '</textarea>' +
-          '<div class="error" id="systemPromptError"></div>' +
-          '<div class="ed-actions"><button type="button" id="cancelSystemPromptBtn" data-dialog-cancel>Cancel</button><button type="submit" class="primary">Save</button></div>' +
-        '</form>');
-
     // Only editable when cfg.model is the resolved {provider, model,
     // maxTokens} object — a custom createModelCall (the string case) has
     // no config.model at all for agent-file-admin.ts's editAgentFile to
@@ -5884,16 +5868,26 @@ ${renderMarkdownScript}
         '</form>');
     }
 
+    // Its name and instructions, with Edit beside the name. The name is
+    // what people see; the id is fixed (its folder, API address and saved
+    // records all use it).
+    var agentDialog = editDialogHtml('<h3>Edit agent</h3>', '<p>Its name, and what it reads on every run: who it is and the rules it always follows.</p>',
+      '<form class="add-source" id="agentForm" style="display:none">' +
+        '<label>Name<input type="text" name="displayName" maxlength="60" placeholder="' + escapeHtml(cfg.name) + '" value="' + escapeHtml(cfg.displayName || '') + '"></label>' +
+        '<p class="hint" style="margin:0">Leave it empty to show the id, <code>' + escapeHtml(cfg.name) + '</code>, which stays the same: its API address and saved runs use it.</p>' +
+        '<label>Instructions<textarea name="systemPrompt" class="ed-tall">' + escapeHtml(cfg.systemPrompt) + '</textarea></label>' +
+        '<div class="error" id="agentFormError"></div>' +
+        '<div class="ed-actions"><button type="button" data-dialog-cancel>Cancel</button><button type="submit" class="primary">Save</button></div>' +
+      '</form>');
     var mascotTpl = document.getElementById('ovMascot');
-    return '<div class="ov-hero"><div class="ov-hero-text"><h2 class="le-display">' + escapeHtml(cfg.displayName || cfg.name) + '</h2>' +
-        (cfg.systemPrompt ? '<p class="ov-hero-sub">' + escapeHtml(cfg.systemPrompt) + '</p>' : '') + '</div>' + (mascotTpl ? mascotTpl.innerHTML : '') + '</div>' +
-      renderOverviewCards(cfg) +
-      '<h3 class="ov-section-title">Settings</h3>' +
+    return '<div class="ov-hero"><div class="ov-hero-text"><div class="ov-hero-title"><h2 class="le-display">' + escapeHtml(cfg.displayName || cfg.name) + '</h2>' +
+        '<button type="button" class="edit-btn" id="editAgentBtn">Edit</button></div>' +
+        (cfg.systemPrompt ? '<p class="ov-hero-sub">' + escapeHtml(cfg.systemPrompt) + '</p>' : '') + '</div>' + (mascotTpl ? mascotTpl.innerHTML : '') + agentDialog + '</div>' +
+      // Its model and limits side by side under its intro; its workflows
+      // under them, all one column.
       '<div class="le-grid ov-settings">' +
-      '<section>' + nameSection + '</section>' +
       '<section>' + modelSection + '</section>' +
-      '<section class="ov-wide">' + systemPromptSection + '</section>' +
-      '<section class="ov-wide"><h3>Limits <button type="button" class="edit-btn" id="editLimitsBtn">Edit</button></h3>' +
+      '<section><h3>Limits <button type="button" class="edit-btn" id="editLimitsBtn">Edit</button></h3>' +
         '<dl class="kv kv-wide" id="limitsDisplay">' +
           '<dt>Model turns per run</dt><dd>' + escapeHtml(cfg.maxTurns) + ' <span class="hint">then the run stops</span></dd>' +
           '<dt>Conversation size</dt><dd>' + escapeHtml(Number(cfg.contextBudgetTokens).toLocaleString()) + ' tokens <span class="hint">older steps are summarised beyond this</span></dd>' +
@@ -5970,86 +5964,49 @@ ${renderMarkdownScript}
   }
 
   function wireOverviewHandlers(name) {
-    var overviewPanel = detail.querySelector('[data-tab-panel="overview"]');
+    // Overview's edit buttons: the agent (by its name), its model above its
+    // workflows, its limits below them.
+    var overviewPanel = detail;
     if (!overviewPanel) return;
 
-    var editDisplayNameBtn = overviewPanel.querySelector('#editDisplayNameBtn');
-    if (editDisplayNameBtn) {
-      var displayNameForm = overviewPanel.querySelector('#displayNameForm');
-      var displayNameError = overviewPanel.querySelector('#displayNameError');
-      editDisplayNameBtn.addEventListener('click', function () {
-        displayNameForm.style.display = '';
-        openEditDialog(displayNameForm);
-        displayNameForm.querySelector('input').select();
+    // Edit agent: its name and instructions, saved together.
+    var editAgentBtn = overviewPanel.querySelector('#editAgentBtn');
+    if (editAgentBtn) {
+      var agentForm = overviewPanel.querySelector('#agentForm');
+      var agentFormError = overviewPanel.querySelector('#agentFormError');
+      editAgentBtn.addEventListener('click', function () {
+        agentForm.style.display = '';
+        openEditDialog(agentForm);
+        agentForm.querySelector('input').select();
       });
-      displayNameForm.querySelector('[data-dialog-cancel]').addEventListener('click', function () {
-        displayNameForm.style.display = 'none';
-        displayNameError.textContent = '';
+      agentForm.querySelector('[data-dialog-cancel]').addEventListener('click', function () {
+        agentForm.style.display = 'none';
+        agentFormError.textContent = '';
       });
-      displayNameForm.addEventListener('submit', function (ev) {
+      agentForm.addEventListener('submit', function (ev) {
         ev.preventDefault();
-        displayNameError.textContent = '';
-        var submitBtn = displayNameForm.querySelector('button[type="submit"]');
+        agentFormError.textContent = '';
+        var submitBtn = agentForm.querySelector('button[type="submit"]');
         submitBtn.disabled = true;
         fetch('/agents/' + encodeURIComponent(name), {
           method: 'PUT',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ displayName: displayNameForm.querySelector('input[name="displayName"]').value }),
+          body: JSON.stringify({
+            displayName: agentForm.querySelector('input[name="displayName"]').value,
+            systemPrompt: agentForm.querySelector('textarea[name="systemPrompt"]').value,
+          }),
         })
           .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
           .then(function (result) {
             if (!result.ok) throw new Error(result.body.error || 'request failed');
             currentCfg = result.body;
-            overviewPanel.innerHTML = renderOverviewHtml(result.body);
+            paintOverview(result.body);
             fillOverviewCards(currentName);
             wireOverviewHandlers(name);
             leShell.setDisplayName(name, result.body.displayName || '');
           })
           .catch(function (err) {
-            displayNameError.textContent = err.message;
-            submitBtn.disabled = false;
-          });
-      });
-    }
-
-    var editSystemPromptBtn = overviewPanel.querySelector('#editSystemPromptBtn');
-    if (editSystemPromptBtn) {
-      var systemPromptDisplay = overviewPanel.querySelector('#systemPromptDisplay');
-      var systemPromptForm = overviewPanel.querySelector('#systemPromptForm');
-      var systemPromptError = overviewPanel.querySelector('#systemPromptError');
-
-      editSystemPromptBtn.addEventListener('click', function () {
-        systemPromptForm.style.display = '';
-        openEditDialog(systemPromptForm);
-        systemPromptForm.querySelector('textarea').focus();
-      });
-      overviewPanel.querySelector('#cancelSystemPromptBtn').addEventListener('click', function () {
-        systemPromptForm.style.display = 'none';
-        systemPromptDisplay.style.display = '';
-        editSystemPromptBtn.style.display = '';
-        systemPromptError.textContent = '';
-      });
-      systemPromptForm.addEventListener('submit', function (ev) {
-        ev.preventDefault();
-        systemPromptError.textContent = '';
-        var value = systemPromptForm.querySelector('textarea[name="systemPrompt"]').value;
-        var submitBtn = systemPromptForm.querySelector('button[type="submit"]');
-        submitBtn.disabled = true;
-        fetch('/agents/' + encodeURIComponent(name), {
-          method: 'PUT',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ systemPrompt: value }),
-        })
-          .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-          .then(function (result) {
-            if (!result.ok) throw new Error(result.body.error || 'request failed');
-            currentCfg = result.body;
-            overviewPanel.innerHTML = renderOverviewHtml(result.body);
-            fillOverviewCards(currentName);
-            wireOverviewHandlers(name);
-          })
-          .catch(function (err) {
-            systemPromptError.textContent = err.message;
+            agentFormError.textContent = err.message;
             submitBtn.disabled = false;
           });
       });
@@ -6111,7 +6068,7 @@ ${renderMarkdownScript}
           .then(function (result) {
             if (!result.ok) throw new Error(result.body.error || 'request failed');
             currentCfg = result.body;
-            overviewPanel.innerHTML = renderOverviewHtml(result.body);
+            paintOverview(result.body);
             fillOverviewCards(currentName);
             wireOverviewHandlers(name);
           })
@@ -6158,7 +6115,7 @@ ${renderMarkdownScript}
           .then(function (result) {
             if (!result.ok) throw new Error(result.body.error || 'request failed');
             currentCfg = result.body;
-            overviewPanel.innerHTML = renderOverviewHtml(result.body);
+            paintOverview(result.body);
             fillOverviewCards(currentName);
             wireOverviewHandlers(name);
           })
@@ -6266,26 +6223,6 @@ ${renderMarkdownScript}
       }).join('') + '</div>';
   }
 
-  function renderActauthRuleRow(r) {
-    var actionsHtml = r.name
-      ? '<button type="button" class="edit-rule-btn" data-name="' + escapeHtml(r.name) + '">Edit</button> ' +
-        '<button type="button" class="delete-btn delete-rule-btn" data-name="' + escapeHtml(r.name) + '" title="Remove this rule" aria-label="Remove this rule">Delete</button>'
-      // A rule with no "name" in the YAML has nothing this tab's
-      // update/removeActauthRule (both keyed by name) can address — left
-      // visible, but not editable here.
-      : '<span class="hint">unnamed — edit actauth.yml directly</span>';
-    // Advanced's rule editor: every rule in full, name and scope included.
-    return '<div class="pm-row rl-row">' +
-      '<div class="pm-name"><code>' + escapeHtml(r.tool) + '</code>' +
-        '<span class="pm-note">' + (r.scope === '*/*' ? 'Everyone' : 'Only <code>' + escapeHtml(r.scope) + '</code>') + ' &middot; ' + abilityCellHtml(r) +
-          (r.name ? ' &middot; rule <code>' + escapeHtml(r.name) + '</code>' : '') + '</span></div>' +
-      '<div class="rl-actions">' + (r.name
-        ? decisionSwitch(r.decision, 'Decision for ' + r.name, 'data-rule="' + escapeHtml(r.name) + '"')
-        : '<span class="le-pill ' + escapeHtml(r.decision) + '">' + escapeHtml(DECISION_LABELS[r.decision] || r.decision) + '</span>') +
-        actionsHtml + '</div>' +
-      '</div>';
-  }
-
   // The App/Ability column: an app by its name (Stripe), an ability by
   // its package name.
   function abilityCellHtml(x) {
@@ -6297,7 +6234,7 @@ ${renderMarkdownScript}
   // or never run, and what anything else does; then every tool the agent
   // has, grouped by where it comes from, each with Allow / Ask me / Never
   // (saved at once: its rule for everyone is updated, or added). Rules in
-  // full (scopes, names, adding and removing) are in Advanced.
+  // full (scopes, names, adding and removing) are under it, in Permission rules.
   function renderPermissionsHtml(cfg) {
     var tools = cfg.tools || [];
     var groups = [];
@@ -6319,7 +6256,7 @@ ${renderMarkdownScript}
     var stat = function (d, label) {
       return '<div class="pm-stat pm-' + d + '"><span class="pm-stat-k">' + label + '</span><span class="pm-stat-v" data-pm-count="' + d + '">0</span></div>';
     };
-    return '<p class="muted pm-intro">Decide which tool calls run on their own, which wait for you to approve, and which never run. A change is saved at once. Rules for one tenant or environment are in <a href="?tab=advanced" data-tab="advanced">Advanced</a>.</p>' +
+    return '<p class="muted pm-intro">Decide which tool calls run on their own, which wait for you to approve, and which never run. A change is saved at once. Rules for one tenant or environment are below, with every rule.</p>' +
       '<div class="le-grid pm-stats">' + stat('allow', 'Run on their own') + stat('ask', 'Ask you first') + stat('deny', 'Never run') +
         '<div class="pm-stat pm-default"><span class="pm-stat-k">Anything else</span>' +
           decisionSwitch(cfg.defaultDecision, 'Decision when no rule matches', 'id="defaultDecisionSwitch"') +
@@ -6369,14 +6306,10 @@ ${renderMarkdownScript}
     });
   }
 
-  // Advanced's Permission rules: every rule in actauth.yml, with its name
-  // and scope, to edit, remove or add.
+  // Under Permission rules' switches: Add a rule, for one tenant or
+  // environment or a group of tools (the switches set the rest).
   function renderRulesEditorHtml(cfg) {
-    var rulesHtml = cfg.rules.length
-      ? '<div class="pm-list">' + cfg.rules.map(renderActauthRuleRow).join('') + '</div>'
-      : '<p class="hint">No rules yet: every tool call gets the decision for when no rule matches.</p>';
-    return '<p class="muted" style="margin:0 0 12px">Every rule in <code>actauth.yml</code>. The first rule that matches a call decides it; Who narrows a rule to a tenant and environment (<code>*/*</code> is everyone).</p>' +
-      rulesHtml + '<p class="error" id="rulesError" style="margin:6px 0 0"></p>' +
+    return '<p class="error" id="rulesError" style="margin:6px 0 0"></p>' +
       '<div style="margin-top:16px"><button type="button" class="open-rule-form">Add a rule</button></div>' +
       editDialogHtml('<h3 id="ruleFormHeading">Add a rule</h3>', '<p>The first rule that matches a call decides it.</p>',
         '<form class="add-source" id="ruleForm">' +
@@ -7573,20 +7506,11 @@ ${renderMarkdownScript}
     return detail.querySelector('#advancedRulesContent');
   }
 
-  // Permissions (one switch per tool, and the default) and Advanced's rule
-  // editor (per-rule switches, Edit, Delete, Add a rule).
+  // Permission rules: one switch per tool, the default, and Add a rule.
   function wireActauthHandlers(name, cfg) {
     var perm = actauthContentEl();
     var content = advancedRulesEl();
     if (!content || !perm) return;
-    var editingRuleName = null;
-
-    function ruleByName(ruleName) {
-      for (var i = 0; i < cfg.rules.length; i++) {
-        if (cfg.rules[i].name === ruleName) return cfg.rules[i];
-      }
-      return null;
-    }
 
     function resetRuleForm() {
       var form = content.querySelector('#ruleForm');
@@ -7596,48 +7520,6 @@ ${renderMarkdownScript}
       content.querySelector('#ruleSubmitBtn').textContent = 'Add';
       content.querySelector('#ruleCancelBtn').style.display = 'none';
       content.querySelector('#ruleFormError').textContent = '';
-      editingRuleName = null;
-    }
-
-    var deleteButtons = content.querySelectorAll('.delete-rule-btn');
-    for (var i = 0; i < deleteButtons.length; i++) {
-      deleteButtons[i].addEventListener('click', function (ev) {
-        var btn = ev.currentTarget;
-        var ruleName = btn.getAttribute('data-name');
-        if (!confirm('Remove rule "' + ruleName + '"?')) return;
-        btn.disabled = true;
-        fetch('/agents/' + encodeURIComponent(name) + '/actauth/rules/' + encodeURIComponent(ruleName), { method: 'DELETE' })
-          .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-          .then(function (result) {
-            if (!result.ok) throw new Error(result.body.error || 'request failed');
-            applyActauthConfig(name, result.body);
-            refreshOverviewPanel(name);
-          })
-          .catch(function (err) {
-            alert('Could not remove: ' + err.message);
-            btn.disabled = false;
-          });
-      });
-    }
-
-    var editButtons = content.querySelectorAll('.edit-rule-btn');
-    for (var i = 0; i < editButtons.length; i++) {
-      editButtons[i].addEventListener('click', function (ev) {
-        var ruleName = ev.currentTarget.getAttribute('data-name');
-        var rule = ruleByName(ruleName);
-        if (!rule) return;
-        content.querySelector('#ruleNameInput').value = rule.name;
-        content.querySelector('#ruleNameInput').disabled = true;
-        content.querySelector('#ruleScopeInput').value = rule.scope;
-        content.querySelector('#ruleToolInput').value = rule.tool;
-        content.querySelector('#ruleDecisionInput').value = rule.decision;
-        content.querySelector('#ruleFormHeading').textContent = 'Edit rule "' + rule.name + '"';
-        content.querySelector('#ruleSubmitBtn').textContent = 'Save';
-        content.querySelector('#ruleCancelBtn').style.display = '';
-        content.querySelector('#ruleFormError').textContent = '';
-        editingRuleName = rule.name;
-        openEditDialog(content.querySelector('#ruleForm'));
-      });
     }
 
     content.querySelector('#ruleCancelBtn').addEventListener('click', resetRuleForm);
@@ -7659,13 +7541,7 @@ ${renderMarkdownScript}
       var submitBtn = content.querySelector('#ruleSubmitBtn');
       submitBtn.disabled = true;
 
-      var request = editingRuleName
-        ? fetch('/agents/' + encodeURIComponent(name) + '/actauth/rules/' + encodeURIComponent(editingRuleName), {
-            method: 'PUT',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ scope: scope, tool: tool, decision: decision }),
-          })
-        : fetch('/agents/' + encodeURIComponent(name) + '/actauth/rules', {
+      var request = fetch('/agents/' + encodeURIComponent(name) + '/actauth/rules', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ name: data.get('name'), scope: scope, tool: tool, decision: decision }),
@@ -7711,21 +7587,6 @@ ${renderMarkdownScript}
             errorEl.textContent = 'Could not save: ' + err.message;
           });
       });
-    }
-
-    var ruleSwitches = content.querySelectorAll('.decision-switch[data-rule]');
-    for (var s = 0; s < ruleSwitches.length; s++) {
-      (function (group) {
-        var rule = ruleByName(group.getAttribute('data-rule'));
-        if (!rule) return;
-        wireDecisionSwitch(group, content.querySelector('#rulesError'), function (decision) {
-          return fetch('/agents/' + encodeURIComponent(name) + '/actauth/rules/' + encodeURIComponent(rule.name), {
-            method: 'PUT',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ scope: rule.scope, tool: rule.tool, decision: decision }),
-          });
-        });
-      })(ruleSwitches[s]);
     }
 
     var toolSwitches = perm.querySelectorAll('.decision-switch[data-tool]');
@@ -8821,7 +8682,7 @@ ${renderMarkdownScript}
   // describeGatewayTools), a real cost not worth paying up front. ----
 
   function renderToolsTabHtml(cfg) {
-    return '<p class="muted" style="margin:0 0 20px">Everything this agent can call. <strong>Permission</strong> is set in the Permissions tab.</p>' +
+    return '<p class="muted" style="margin:0 0 20px">Everything this agent can call. <strong>Permission</strong> is set under Permission rules, below.</p>' +
       '<section><h3>Your tools (' + cfg.localTools.length + ')</h3>' + renderLocalTools(cfg.localTools) +
       '<div class="admin-subsection"><button type="button" class="open-http-tool-form">Create an HTTP tool</button>' +
         editDialogHtml('<h3 id="httpToolFormHeading">Create an HTTP tool</h3>', '<p>A tool that calls a web address, with the fields the agent fills in.</p>', renderHttpToolFormHtml()) + '</div>' +
@@ -9407,13 +9268,20 @@ ${renderMarkdownScript}
 
   // ---- Tab switching + agent selection ----
 
-  var CONFIG_TABS = ['overview', 'workflows', 'abilities', 'actauth', 'messaging', 'schedules', 'env', 'advanced'];
-  // The old Tools and Skills tabs: now parts of Advanced. A link to one
-  // opens Advanced at that part.
-  // The Apps tab keeps the id 'abilities'; ?tab=apps opens it too.
-  var TAB_ALIASES = { tools: 'advanced', skills: 'advanced', apps: 'abilities' };
+  var CONFIG_TABS = ['overview', 'workflows', 'abilities', 'messaging', 'schedules', 'settings'];
+  // A tab can show more than one panel, in this order: Apps, its apps and
+  // abilities then the keys they need; Settings: tools, skills, then permission rules.
+  // Overview: its intro, its workflows, then its details. A workflow's own page
+  // (?tab=workflows&workflow=<id>) is still the workflows panel alone.
+  var TAB_PANELS = { overview: ['overview', 'workflows'], abilities: ['abilities', 'env'], settings: ['advanced'] };
+  // Older tabs, and parts of one: opened in the tab that has them now, at
+  // that part (the old Tools and Skills tabs are parts of Advanced; the
+  // Apps tab keeps the id 'abilities', and ?tab=apps opens it too).
+  var TAB_ALIASES = { tools: 'settings', skills: 'settings', apps: 'abilities', env: 'abilities', keys: 'abilities', actauth: 'settings', permissions: 'settings', advanced: 'settings' };
+  var TAB_PARTS = { workflows: '[data-tab-panel="workflows"]', tools: '#advanced-tools', skills: '#advanced-skills', env: '[data-tab-panel="env"]', keys: '[data-tab-panel="env"]', actauth: '#advanced-rules', permissions: '#advanced-rules' };
 
   function resolveTab(tab) {
+    if (tab === 'workflows' && !workflowPageId) return 'overview';
     tab = TAB_ALIASES[tab] || tab;
     return CONFIG_TABS.indexOf(tab) === -1 ? 'overview' : tab;
   }
@@ -9427,27 +9295,37 @@ ${renderMarkdownScript}
     var url = new URL(location.href);
     if (tab === 'overview') url.searchParams.delete('tab'); else url.searchParams.set('tab', tab);
     history.replaceState(null, '', url.pathname + url.search);
+    var shown = TAB_PANELS[tab] || [tab];
     var panels = detail.querySelectorAll('.tab-panel');
     for (var i = 0; i < panels.length; i++) {
-      panels[i].style.display = panels[i].dataset.tabPanel === tab ? 'block' : 'none';
+      panels[i].style.display = shown.indexOf(panels[i].dataset.tabPanel) !== -1 ? 'block' : 'none';
     }
-    if (tab === 'advanced' && gatewayLoadedFor !== currentName) {
+    // Its panels in their order, one after another.
+    shown.forEach(function (id, k) {
+      var el = detail.querySelector('.tab-panel[data-tab-panel="' + id + '"]');
+      if (!el) return;
+      el.classList.toggle('tab-part', k > 0);
+      if (k > 0) { var prev = detail.querySelector('.tab-panel[data-tab-panel="' + shown[k - 1] + '"]'); if (prev && prev.nextSibling !== el) prev.parentNode.insertBefore(el, prev.nextSibling); }
+    });
+    var has = function (id) { return shown.indexOf(id) !== -1; };
+    if (has('advanced') && gatewayLoadedFor !== currentName) {
       loadGatewayTab(currentName);
     }
-    // Opened through an old Tools or Skills link: scroll to that part.
-    if (TAB_ALIASES[requested]) {
-      var part = detail.querySelector('#advanced-' + requested);
-      if (part) part.scrollIntoView({ block: 'start' });
+    // Opened through an older tab's link: scroll to that part.
+    if (TAB_PARTS[requested]) {
+      var part = detail.querySelector(TAB_PARTS[requested]);
+      // Again once what's above it has loaded and moved it down.
+      if (part) [50, 700, 1600].forEach(function (ms) { setTimeout(function () { if (currentTab === tab) part.scrollIntoView({ block: 'start' }); }, ms); });
     }
-    if ((tab === 'actauth' || tab === 'advanced') && actauthLoadedFor !== currentName) {
+    if (has('advanced') && actauthLoadedFor !== currentName) {
       loadActauthTab(currentName);
     }
     if (tab === 'messaging') loadApprovalsSection(currentName);
-    if (tab === 'actauth') refreshPendingCount(currentName);
-    if (tab === 'env' && envLoadedFor !== currentName) {
+    if (has('advanced')) refreshPendingCount(currentName);
+    if (has('env') && envLoadedFor !== currentName) {
       loadEnvTab(currentName);
     }
-    if (tab === 'abilities' && abilitiesLoadedFor !== currentName) {
+    if (has('abilities') && abilitiesLoadedFor !== currentName) {
       loadAbilitiesTab(currentName);
     }
     if (tab === 'schedules') loadSchedulesTab(currentName);
@@ -9471,7 +9349,7 @@ ${renderMarkdownScript}
         currentCfg = cfg;
         var overviewPanel = detail.querySelector('[data-tab-panel="overview"]');
         if (overviewPanel) {
-          overviewPanel.innerHTML = renderOverviewHtml(cfg);
+          paintOverview(cfg);
           fillOverviewCards(currentName);
           wireOverviewHandlers(name);
         }
@@ -9515,7 +9393,7 @@ ${renderMarkdownScript}
         var overviewPanel = detail.querySelector('[data-tab-panel="overview"]');
         var skillsPanel = skillsPanelEl();
         if (overviewPanel) {
-          overviewPanel.innerHTML = renderOverviewHtml(cfg);
+          paintOverview(cfg);
           fillOverviewCards(currentName);
           wireOverviewHandlers(name);
         }
@@ -9563,7 +9441,7 @@ ${renderMarkdownScript}
       // own skills. Each part keeps its old data-tab-panel name, which the
       // code that redraws it looks for; only .tab-panel is shown or hidden.
       '<div class="tab-panel" data-tab-panel="advanced">' +
-        '<p class="muted pm-intro">For building your own: tools and skills that don&#39;t come from an app or ability, Composio tools, subagents, and permission rules in full. What each ability adds is in its Details on the Apps tab.</p>' +
+        '<p class="muted pm-intro">Its own tools and skills (those that don&#39;t come from an app or ability, Composio tools and subagents), then what it may do on its own: its permission rules. What each ability adds is in its Details on the Apps tab.</p>' +
         '<nav class="le-seg adv-nav" aria-label="Advanced">' +
           [['advanced-tools', 'Tools'], ['advanced-skills', 'Skills'], ['advanced-rules', 'Permission rules'], ['advanced-delete', 'Delete agent']].map(function (x) {
             return '<button type="button" data-adv-jump="' + x[0] + '">' + x[1] + '</button>';
@@ -9572,12 +9450,13 @@ ${renderMarkdownScript}
         '<div data-tab-panel="tools">' + renderToolsTabHtml(cfg) + '</div>' +
         '<h2 class="advanced-part" id="advanced-skills">Skills</h2>' +
         '<div data-tab-panel="skills">' + renderSkillsTabHtml(cfg) + '</div>' +
+        // Permission rules: a switch per tool and the default, and Add a rule.
         '<h2 class="advanced-part" id="advanced-rules">Permission rules</h2>' +
+        renderActauthTabPlaceholder() +
         '<div id="advancedRulesContent"><p class="hint">Loading&hellip;</p></div>' +
         '<h2 class="advanced-part" id="advanced-delete">Delete this agent</h2>' +
         renderDeleteAgentHtml(cfg) +
       '</div>' +
-      '<div class="tab-panel" data-tab-panel="actauth">' + renderActauthTabPlaceholder() + '</div>' +
       '<div class="tab-panel" data-tab-panel="messaging">' + renderMessagingTabPlaceholder() + '</div>' +
       '<div class="tab-panel" data-tab-panel="env">' + renderEnvTabPlaceholder() + '</div>' +
       '<div class="tab-panel" data-tab-panel="abilities">' + renderAbilitiesTabPlaceholder() + '</div>' +

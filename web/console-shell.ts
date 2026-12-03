@@ -125,9 +125,14 @@ export const consoleShellScript: string = `<script>
   // Composio, subagents): what an agent can do is shown per app and
   // ability on the Apps tab (id 'abilities', so older links still work).
   // ?tab=tools and ?tab=skills still open Advanced.
+  // Five, each a question: what it is and does (its workflows, on
+  // Overview; ?tab=workflows opens there), talking to it, what it can use
+  // (its apps and abilities, with the keys they need), how it reaches you,
+  // and what it may do and everything else (Settings: its tools, skills,
+  // then permission rules). ?tab=env, actauth and advanced still open their part.
   var TABS = [
-    ['overview', 'Overview'], ['workflows', 'Workflows'], ['chat', 'Chat'],
-    ['abilities', 'Apps'], ['messaging', 'Messaging'], ['env', 'Keys'], ['actauth', 'Permissions'], ['advanced', 'Advanced']
+    ['overview', 'Overview'], ['chat', 'Chat'],
+    ['abilities', 'Apps'], ['messaging', 'Messaging'], ['settings', 'Settings']
   ];
 
   function esc(s) {
@@ -341,10 +346,10 @@ export const consoleShellScript: string = `<script>
       return '<span class="le-chip' + (c.mono ? ' mono' : '') + '">' + esc(c.text) + '</span>';
     }).join('');
     var tabs = TABS.map(function (t) {
-      var count = t[0] === 'env'
-        ? '<span data-le-env-count="' + esc(opts.name) + '">' + envCountHtml(opts.name) + '</span>'
-        : (counts[t[0]] != null ? '<span class="le-count">' + counts[t[0]] + '</span>' : '');
-      return '<a class="le-tab" data-tab="' + t[0] + '" href="' + tabHref(opts.name, t[0]) + '" aria-selected="' + (t[0] === opts.tab) + '">' + t[1] + count + '</a>';
+      // Apps: how many, and the keys its apps and abilities still need.
+      var count = (counts[t[0]] != null ? '<span class="le-count">' + counts[t[0]] + '</span>' : '') +
+        (t[0] === 'abilities' ? '<span data-le-env-count="' + esc(opts.name) + '">' + envCountHtml(opts.name) + '</span>' : '');
+      return '<a class="le-tab" data-tab="' + t[0] + '" href="' + tabHref(opts.name, t[0]) + '" aria-selected="' + (t[0] === (opts.tab === 'workflows' ? 'overview' : opts.tab)) + '">' + t[1] + count + '</a>';
     }).join('');
     // A top bar like the other pages': where you are (Agents / its name),
     // its model and permissions as chips; then its tabs, as a segmented
@@ -360,7 +365,9 @@ export const consoleShellScript: string = `<script>
 
   function setTab(tab) {
     var links = document.querySelectorAll('.le-tab');
-    for (var i = 0; i < links.length; i++) links[i].setAttribute('aria-selected', String(links[i].getAttribute('data-tab') === tab));
+    // A workflow's own page is under Overview, where its workflows are.
+    var on = tab === 'workflows' ? 'overview' : tab;
+    for (var i = 0; i < links.length; i++) links[i].setAttribute('aria-selected', String(links[i].getAttribute('data-tab') === on));
     if (tab === 'overview') params.delete('tab'); else params.set('tab', tab);
     renderList();
   }
