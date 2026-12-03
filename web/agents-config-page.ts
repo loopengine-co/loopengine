@@ -3517,8 +3517,8 @@ ${renderMarkdownScript}
     }
     var shown = round ? '<span class="hint ev-shown">' + (comparing ? 'The draft against published ' + escapeHtml(vLabel(round).replace('the published version', '')) : 'Results from ' + escapeHtml(vLabel(round)) + (round.fromDraft ? ', tested as a draft' : '')) + DOT + escapeHtml(new Date(round.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) + '</span>' : '';
     // The workflow's rule: its draft publishes only once evaluated, worse on no case.
-    var rule = '<label class="ev-rule"><input type="checkbox" class="wfm-switch ev-require"' + (evals.requirePass ? ' checked' : '') + '>' +
-      '<span><strong>Require a passing evaluation to publish</strong><span class="hint">A draft can then be published only after Evaluate draft, and only if it does worse than the published version on no case.</span></span></label>';
+    var rule = '<label class="ev-rule"><input type="checkbox" class="wfm-switch ev-require"' + (evals.requirePass !== false ? ' checked' : '') + '>' +
+      '<span><strong>Require a passing evaluation to publish</strong><span class="hint">On by default. A draft can be published only after Evaluate draft, and only if it does worse than the published version on no case. With no eval cases yet, a draft is published untested.</span></span></label>';
     // A step of the page: its number, what to do, and where it stands.
     var stepSection = function (n, title, status, hint, body, cls) {
       return '<section class="wf-section ev-sec' + (cls ? ' ' + cls : '') + '" id="ev-step-' + n + '"><div class="ev-sec-head"><span class="ev-step-n">' + n + '</span><h4 class="wf-sub">' + title + '</h4><span class="ev-sec-status">' + status + '</span></div>' +
@@ -4199,9 +4199,9 @@ ${renderMarkdownScript}
   function publishEvalHtml(ev) {
     if (!ev) return '';
     var plural = function (n) { return n + (n === 1 ? ' case' : ' cases'); };
-    var rule = ev.requirePass && ev.state !== 'passed' ? '<p class="wf-pub-rule">This workflow requires a passing evaluation to publish.</p>' : '';
+    var rule = ev.requirePass && ev.state !== 'passed' && ev.state !== 'no_cases' ? '<p class="wf-pub-rule">This workflow requires a passing evaluation to publish (Evaluation tab).</p>' : '';
     var test = '<button type="button" class="wf-pub-test">Evaluate draft first</button>';
-    if (ev.state === 'no_cases') return '<div class="wf-pub-eval is-none"><p>No eval cases to test the draft on.' + (ev.requirePass ? '' : ' Add some on the Evaluation tab to check changes before they go live.') + '</p>' + rule + '</div>';
+    if (ev.state === 'no_cases') return '<div class="wf-pub-eval is-none"><p>No eval cases to test the draft on, so it' + String.fromCharCode(8217) + 's published untested. Add some on the Evaluation tab to check changes before they go live' + (ev.requirePass ? ': from then on, a draft must pass them to publish.' : '.') + '</p></div>';
     if (ev.state === 'untested' || ev.state === 'stale') return '<div class="wf-pub-eval is-warn"><p><strong>' + (ev.state === 'untested' ? 'The draft hasn' + String.fromCharCode(8217) + 't been tested.' : 'The draft changed since its test.') + '</strong> Evaluate it on the ' + plural(ev.total) + ' before it goes live.</p>' + rule + test + '</div>';
     var v = ev.verdicts || { better: 0, same: 0, worse: 0, mixed: 0, unjudged: 0 };
     var against = ' than published' + (ev.publishedVersion ? ' v' + ev.publishedVersion : '');
@@ -4249,7 +4249,7 @@ ${renderMarkdownScript}
       var go = body.querySelector('.wf-pub-go');
       // Blocked by the workflow's rule, or held until "Publish anyway".
       var ev = v.evaluation;
-      var blocked = ev && ev.requirePass && ev.state !== 'passed';
+      var blocked = ev && ev.requirePass && ev.state !== 'passed' && ev.state !== 'no_cases';
       var anyway = body.querySelector('.wf-pub-anyway');
       if (blocked) go.disabled = true;
       else if (anyway) {

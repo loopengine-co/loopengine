@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readWorkflow, readWorkspacePolicies, setWorkflowFields, workflowRunMessage, writeWorkspacePolicies } from '#core/workflows.js'
-import { addEvalCase, changeBlock, rotatableCases, adoptDraftEvaluation, publishedResults, compareCase, improveFromEvaluation, pickJudge, setJudgeModel, workflowChanges, trimSeen, draftEvalStatus, readEvals, runFeedbackFrom, startEvalRound, workflowScores } from '#web/workflow-evidence.js'
+import { addEvalCase, changeBlock, rotatableCases, adoptDraftEvaluation, publishedResults, compareCase, improveFromEvaluation, pickJudge, setJudgeModel, workflowChanges, trimSeen, draftEvalStatus, readEvals, setRequirePass, runFeedbackFrom, startEvalRound, workflowScores } from '#web/workflow-evidence.js'
 import type { WorkflowRun } from '#core/workflow-runs.js'
 import type { ModelCall } from '#core/run-agent.js'
 
@@ -183,6 +183,19 @@ describe('a workflow evidence', () => {
     expect(asked).toContain('<change>\nIn its instructions:\n+ - End with the article.')
     expect(asked).toContain('The change: partly. Ends with a note.')
     expect(asked).toContain('Broke only because of what this run chose:\n- Invents a capability')
+  })
+
+  it('requires a passing evaluation to publish unless turned off, and keeps only off in its file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'le-require-'))
+    mkdirSync(join(dir, 'skills', 'reply'), { recursive: true })
+    expect(readEvals(dir, 'reply').requirePass).toBe(true)
+    expect(draftEvalStatus(readEvals(dir, 'reply'), 'x')).toMatchObject({ state: 'no_cases', requirePass: true })
+    setRequirePass(dir, 'reply', false)
+    expect(readEvals(dir, 'reply').requirePass).toBe(false)
+    expect(readFileSync(join(dir, 'skills', 'reply', 'evals.json'), 'utf8')).toContain('"requirePass": false')
+    setRequirePass(dir, 'reply', true)
+    expect(readEvals(dir, 'reply').requirePass).toBe(true)
+    expect(readFileSync(join(dir, 'skills', 'reply', 'evals.json'), 'utf8')).not.toContain('requirePass')
   })
 
   it('picks a judge: the workflow\'s own, else another provider\'s first model, else another model of its own provider', () => {

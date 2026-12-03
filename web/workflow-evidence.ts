@@ -199,7 +199,8 @@ export interface WorkflowEvals {
   /** Set while a round is running; `draft` when it's testing the draft. */
   running?: EvalRunning
   /** Its draft can be published only once evaluated, breaking no case
-   * (draftEvalStatus's `passed`). */
+   * (draftEvalStatus's `passed`); one with no eval cases isn't held up.
+   * On unless turned off (saved as false). */
   requirePass?: boolean
   /** The model that judges its evaluations; when not set, pickJudge's. */
   judge?: { provider: string; model: string }
@@ -221,9 +222,9 @@ export function readEvals(agentDir: string, workflowId: string): WorkflowEvals {
     const cases = (Array.isArray(raw.cases) ? raw.cases : []).map(({ id, params, fromRun, auto, createdAt }) => ({ id, params: params ?? {}, ...(fromRun ? { fromRun } : {}), ...(auto ? { auto: true } : {}), createdAt }))
     const rounds = (Array.isArray(raw.rounds) ? raw.rounds : []).filter((r) => r && (r.mode === 'compare' || r.mode === 'instructions'))
     const judge = raw.judge && typeof raw.judge.provider === 'string' && typeof raw.judge.model === 'string' ? { judge: { provider: raw.judge.provider, model: raw.judge.model } } : {}
-    return { cases, rounds, ...(raw.running ? { running: raw.running } : {}), ...(raw.requirePass ? { requirePass: true } : {}), ...judge }
+    return { cases, rounds, ...(raw.running ? { running: raw.running } : {}), requirePass: raw.requirePass !== false, ...judge }
   } catch {
-    return { cases: [], rounds: [] }
+    return { cases: [], rounds: [], requirePass: true }
   }
 }
 
@@ -232,7 +233,9 @@ function writeEvals(agentDir: string, workflowId: string, evals: WorkflowEvals):
   if (!existsSync(dirname(file))) throw new EvidenceError(`No workflow ${workflowId}.`)
   mkdirSync(dirname(file), { recursive: true })
   const temp = `${file}.${process.pid}.tmp`
-  writeFileSync(temp, `${JSON.stringify(evals, null, 2)}\n`)
+  // Requiring a pass is the default: only off is kept.
+  const { requirePass, ...rest } = evals
+  writeFileSync(temp, `${JSON.stringify(requirePass === false ? { ...rest, requirePass: false } : rest, null, 2)}\n`)
   renameSync(temp, file)
 }
 
@@ -604,7 +607,8 @@ export function setRequirePass(agentDir: string, workflowId: string, on: unknown
   if (typeof on !== 'boolean') throw new EvidenceError('requirePass must be true or false.')
   const evals = readEvals(agentDir, workflowId)
   const { requirePass: _was, ...rest } = evals
-  writeEvals(agentDir, workflowId, on ? { ...rest, requirePass: true } : rest)
+  // On is the default: only off is saved.
+  writeEvals(agentDir, workflowId, on ? rest : { ...rest, requirePass: false })
   return readEvals(agentDir, workflowId)
 }
 
@@ -625,7 +629,7 @@ export interface DraftEvalStatus {
 }
 
 export function draftEvalStatus(evals: WorkflowEvals, draftSavedAt: string): DraftEvalStatus {
-  const base = { total: evals.cases.length, requirePass: Boolean(evals.requirePass) }
+  const base = { total: evals.cases.length, requirePass: evals.requirePass !== false }
   if (!evals.cases.length) return { state: 'no_cases', ...base }
   const draftRounds = evals.rounds.filter((r) => r.draft && r.mode === 'compare')
   const tested = draftRounds.find((r) => r.draft!.savedAt === draftSavedAt)

@@ -2362,10 +2362,11 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       if (!draft) return json(400, { error: 'There is no draft to publish: change the workflow and save a draft first.', code: 'no_draft' })
       const { changes } = await draftStates(agentName, workflow, draft)
       if (!changes.length) return json(400, { error: 'The draft is the same as the published workflow: there is nothing to publish.', code: 'unchanged' })
-      // A workflow that requires it publishes only a draft evaluated on
-      // every case that does worse on none.
+      // A workflow that requires it (the default) publishes only a draft
+      // evaluated on every case that does worse on none; one with no eval
+      // cases has nothing to test it on, and isn't held up.
       const evaluation = draftEvalStatus(readEvals(dir, id), draft.savedAt)
-      if (evaluation.requirePass && evaluation.state !== 'passed') {
+      if (evaluation.requirePass && evaluation.state !== 'passed' && evaluation.state !== 'no_cases') {
         const broken = evaluation.broken ?? []
         const why = { no_cases: 'it has no eval cases to test the draft on', untested: "the draft hasn't been evaluated", stale: 'the draft changed since its evaluation (or cases were added): evaluate it again', broken: `the draft does worse than the published version on ${broken.length === 1 ? 'a case' : 'cases'} (case ${broken.join(', ')})`, passed: '' }[evaluation.state]
         return json(409, { error: `This workflow requires a passing evaluation to publish, and ${why}.`, code: 'evaluation_required', evaluation })
