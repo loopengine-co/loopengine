@@ -18,8 +18,9 @@
 // (web/change-log.ts's describeChanges), and the version it will be.
 // One draft per workflow, kept in the project at
 // .loopengine/workflow-drafts/<agent>/<workflow>.json.
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { existsSync, readFileSync, unlinkSync } from 'node:fs'
+import { join } from 'node:path'
+import { writeJsonAtomic } from './atomic-json.js'
 import { describeChanges, type FieldChange } from './change-log.js'
 import { inputSchemaOf } from '../core/input-schema.js'
 import type { Workflow, WorkflowDelivery, WorkflowFields } from '../core/workflows.js'
@@ -88,9 +89,7 @@ export function changeDraft(projectDir: string, agent: string, workflowId: strin
     if (existsSync(path)) unlinkSync(path)
     return undefined
   }
-  mkdirSync(dirname(path), { recursive: true })
-  writeFileSync(`${path}.tmp`, JSON.stringify(next, null, 2) + '\n')
-  renameSync(`${path}.tmp`, path)
+  writeJsonAtomic(path, next)
   return next
 }
 

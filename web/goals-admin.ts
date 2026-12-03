@@ -36,6 +36,7 @@ import { join } from 'node:path'
 import type { ModelCall } from '../core/run-agent.js'
 import { agentName, runGoalPipeline, shapeJob, type GoalBrief, type GoalContext, type GoalNeed, type LeverChoice, type PlannedGoalWorkflow, type PlannedGroup } from '../core/system-agents/goal-planner.js'
 import { activePlaybook, addToLocalPlaybook, type GoalFocus } from '../core/system-agents/goal-playbooks.js'
+import { writeJsonAtomic } from './atomic-json.js'
 
 export type GoalJobState = 'suggested' | 'active' | 'done' | 'discarded'
 
@@ -207,11 +208,7 @@ const now = () => new Date().toISOString()
 const newId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`
 
 function write(deps: GoalsDeps, goal: Goal): Goal {
-  mkdirSync(goalsDir(deps), { recursive: true })
-  const file = goalFile(deps, goal.id)
-  const temp = `${file}.${process.pid}.tmp`
-  writeFileSync(temp, `${JSON.stringify(goal, null, 2)}\n`)
-  renameSync(temp, file)
+  writeJsonAtomic(goalFile(deps, goal.id), goal)
   return goal
 }
 
@@ -330,8 +327,7 @@ export function writeGoalSettings(deps: GoalsDeps, input: { about?: unknown; bus
     ...(input.businessKind === null ? {} : input.businessKind !== undefined ? { businessKind: input.businessKind as BusinessKind } : current.businessKind ? { businessKind: current.businessKind } : {}),
     ...(input.shareLeverStats !== undefined ? { shareLeverStats: input.shareLeverStats as boolean } : current.shareLeverStats !== undefined ? { shareLeverStats: current.shareLeverStats } : {}),
   }
-  mkdirSync(goalsDir(deps), { recursive: true })
-  writeFileSync(join(goalsDir(deps), 'about.json'), `${JSON.stringify(next, null, 2)}\n`)
+  writeJsonAtomic(join(goalsDir(deps), 'about.json'), next)
   return next
 }
 

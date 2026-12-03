@@ -24,6 +24,7 @@ import { FEEDBACK_SOURCES, type FeedbackSource, type RunFeedback, type WorkflowR
 import { checkOutput, type JsonSchema } from '#core/output-schema.js'
 import { editAmount } from './goals-admin.js'
 import { lineDiff } from './workflow-audit.js'
+import { writeJsonAtomic } from './atomic-json.js'
 
 export class EvidenceError extends Error {}
 
@@ -231,12 +232,9 @@ export function readEvals(agentDir: string, workflowId: string): WorkflowEvals {
 function writeEvals(agentDir: string, workflowId: string, evals: WorkflowEvals): void {
   const file = evalsFile(agentDir, workflowId)
   if (!existsSync(dirname(file))) throw new EvidenceError(`No workflow ${workflowId}.`)
-  mkdirSync(dirname(file), { recursive: true })
-  const temp = `${file}.${process.pid}.tmp`
   // Requiring a pass is the default: only off is kept.
   const { requirePass, ...rest } = evals
-  writeFileSync(temp, `${JSON.stringify(requirePass === false ? { ...rest, requirePass: false } : rest, null, 2)}\n`)
-  renameSync(temp, file)
+  writeJsonAtomic(file, requirePass === false ? { ...rest, requirePass: false } : rest)
 }
 
 /** Cases Self-Improve added that can make room for new ones: each passed

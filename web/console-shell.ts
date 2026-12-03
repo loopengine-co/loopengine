@@ -682,6 +682,7 @@ export const consoleShellScript: string = `<script>
   function toggleAbilityDetails(btn) {
     var tr = btn.closest('tr');
     var host = tr ? null : btn.closest('[data-details-host]');
+    if (!tr && !host) return;
     var next = tr ? tr.nextElementSibling : host.querySelector('.ability-details-row');
     if (next && next.classList.contains('ability-details-row')) {
       next.remove();
@@ -744,6 +745,24 @@ export const consoleShellScript: string = `<script>
     });
   }
 
-  window.leShell = { getTheme: getTheme, setTheme: setTheme, adminNote: adminNote, loadError: function () { return loadError; }, ready: ready, settings: function () { return settings; }, getJson: getJson, reloadGoals: reloadGoals, reloadJobs: reloadJobs, reloadWorkflows: reloadWorkflows, reloadInboxCount: reloadInboxCount, renderHead: renderHead, setTab: setTab, setActive: setActive, setDisplayName: setDisplayName, displayNameOf: displayNameOf, esc: esc, tabHref: tabHref, envCountHtml: envCountHtml, setCount: setCount, wireModelPicker: wireModelPicker, loadProviderKeys: loadProviderKeys, applyProviderKeys: applyProviderKeys, abilityOriginBadge: abilityOriginBadge, toggleAbilityDetails: toggleAbilityDetails };
+  function safeWebUrl(u) {
+    if (!u || typeof u !== 'string') return '';
+    var s = u.trim(), lo = s.toLowerCase();
+    return (lo.indexOf('https://') === 0 || lo.indexOf('http://') === 0 || (s.charAt(0) === '/' && s.charAt(1) !== '/')) ? s : '';
+  }
+  function ago(iso) {
+    var t = typeof iso === 'number' ? iso : Date.parse(iso);
+    if (!isFinite(t)) return '';
+    var s = Math.max(0, Math.floor((Date.now() - t) / 1000));
+    if (s < 60) return 'just now';
+    var m = Math.floor(s / 60);
+    if (m < 60) return m + 'm ago';
+    var h = Math.floor(m / 60);
+    if (h < 24) return h + 'h ago';
+    var d = Math.floor(h / 24);
+    return d + 'd ago';
+  }
+
+  window.leShell = { getTheme: getTheme, setTheme: setTheme, adminNote: adminNote, loadError: function () { return loadError; }, ready: ready, settings: function () { return settings; }, getJson: getJson, reloadGoals: reloadGoals, reloadJobs: reloadJobs, reloadWorkflows: reloadWorkflows, reloadInboxCount: reloadInboxCount, renderHead: renderHead, setTab: setTab, setActive: setActive, setDisplayName: setDisplayName, displayNameOf: displayNameOf, esc: esc, safeWebUrl: safeWebUrl, ago: ago, tabHref: tabHref, envCountHtml: envCountHtml, setCount: setCount, wireModelPicker: wireModelPicker, loadProviderKeys: loadProviderKeys, applyProviderKeys: applyProviderKeys, abilityOriginBadge: abilityOriginBadge, toggleAbilityDetails: toggleAbilityDetails };
 })();
 </script>`

@@ -33,6 +33,16 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { basename, extname, join, relative, resolve as resolvePath, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
+import {
+  RequestBodyTooLargeError,
+  checkCrossOriginMutation,
+  getReadBody,
+  readJsonBody,
+  readLimitedJsonBody,
+  readLimitedRawBuffer,
+  readRawBody,
+  sanitizeContentDispositionFilename,
+} from './http-helpers.js'
 import { getEntry, listAgents, projectDir, registerAgent, unregisterAgent, updateAgent, type RegistryEntry } from '../core/agent-registry.js'
 import { loadAgentModule, synthesizeCreateModelCall } from '#core/discover-agents.js'
 import {
@@ -285,89 +295,7 @@ function resolveTenant(
   return result === undefined ? { ok: false } : { ok: true, value: result }
 }
 
-class RequestBodyTooLargeError extends Error {}
-
-const MAX_BODY_BYTES = 2 * 1024 * 1024
-
-function readRawBody(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = []
-    let size = 0
-    let done = false
-    req.on('data', (chunk: Buffer | string) => {
-      if (done) return
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
-      size += buf.length
-      if (size > maxBytes) {
-        done = true
-        reject(new RequestBodyTooLargeError('Request body too large'))
-        req.destroy()
-        return
-      }
-      chunks.push(buf)
-    })
-    req.on('end', () => { if (!done) resolve(Buffer.concat(chunks).toString('utf8')) })
-    req.on('error', (err) => { if (!done) reject(err) })
-  })
-}
-
-/** The raw request body, refused past `maxBytes` (null then). */
-function readLimitedRawBuffer(req: IncomingMessage, maxBytes: number): Promise<Buffer | null> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = []
-    let size = 0
-    let over = false
-    req.on('data', (chunk: Buffer) => {
-      if (over) return
-      size += chunk.length
-      if (size > maxBytes) {
-        over = true
-        resolve(null)
-        req.destroy()
-        return
-      }
-      chunks.push(chunk)
-    })
-    req.on('end', () => { if (!over) resolve(Buffer.concat(chunks)) })
-    req.on('error', (err) => { if (!over) reject(err) })
-  })
-}
-
-/** readJsonBody with a size cap, for uploads: a body past `maxBytes` is
- * refused before it's all read. */
-function readLimitedJsonBody(req: IncomingMessage, maxBytes: number): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = []
-    let size = 0
-    req.on('data', (chunk: Buffer) => {
-      size += chunk.length
-      if (size > maxBytes) {
-        reject(new WorkspaceAbilityError('The upload is larger than 25 MB'))
-        req.destroy()
-        return
-      }
-      chunks.push(chunk)
-    })
-    req.on('end', () => {
-      try {
-        resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {})
-      } catch (err) {
-        reject(err)
-      }
-    })
-    req.on('error', reject)
-  })
-}
-
-// Each request's JSON body once read, for the change log.
-const readBodies = new WeakMap<IncomingMessage, Record<string, unknown>>()
-
-async function readJsonBody(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
-  const data = await readRawBody(req, maxBytes)
-  const body = data ? (JSON.parse(data) as Record<string, unknown>) : {}
-  readBodies.set(req, body)
-  return body
-}
+// Request body readers live in ./http-helpers.ts.
 
 interface ParsedRequest {
   entry: RegistryEntry
@@ -5644,9 +5572,7 @@ async function handleLocalFile(req: IncomingMessage, res: ServerResponse): Promi
   }
   const headers: Record<string, string> = { 'content-type': contentType, 'content-length': String(stats.size), 'x-content-type-options': 'nosniff' }
   if (disposition === 'attachment') {
-    const rawName = basename(filename || realResolved)
-    const safeName = rawName.replace(/["\\\r\n;]/g, '_').replace(/[^\x20-\x7e]/g, '_') || 'download'
-    headers['content-disposition'] = `attachment; filename="${safeName}"`
+    headers['content-disposition'] = `attachment; filename="${sanitizeContentDispositionFilename(filename || realResolved)}"`
   }
   res.writeHead(200, headers)
   const stream = createReadStream(realResolved)
@@ -6396,32 +6322,10 @@ const server = createServer(async (req, res) => {
     return
   }
 
-  // CSRF defense on authenticated mutating requests from browsers:
-  // reject cross-site browser requests (Sec-Fetch-Site: cross-site or
-  // an Origin header whose host doesn't match this server's Host or
-  // LOOPENGINE_PUBLIC_URL). Non-browser API clients omit both headers.
-  if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH' || req.method === 'DELETE') {
-    const fetchSite = String(req.headers['sec-fetch-site'] ?? '').toLowerCase()
-    if (fetchSite === 'cross-site') {
-      res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'cross-site request refused' }))
-      return
-    }
-    const originHeader = req.headers.origin
-    if (typeof originHeader === 'string' && originHeader) {
-      let originHost = ''
-      try { originHost = new URL(originHeader).host.toLowerCase() } catch { /* invalid origin */ }
-      const allowedHosts = new Set<string>()
-      const hostHeader = String(req.headers.host ?? '').toLowerCase()
-      if (hostHeader) allowedHosts.add(hostHeader)
-      const publicUrl = process.env.LOOPENGINE_PUBLIC_URL?.trim()
-      if (publicUrl) {
-        try { allowedHosts.add(new URL(publicUrl).host.toLowerCase()) } catch { /* ignore */ }
-      }
-      if (!originHost || (allowedHosts.size > 0 && !allowedHosts.has(originHost))) {
-        res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'cross-origin request refused' }))
-        return
-      }
-    }
+  const csrfError = checkCrossOriginMutation(req)
+  if (csrfError) {
+    res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: csrfError }))
+    return
   }
 
   // The host's own calls (its waker, over the private network): what's
@@ -6486,7 +6390,7 @@ const server = createServer(async (req, res) => {
     if (!change.workflowId) for (const id of touched) await noteWorkflowVersion(change.agent!, id).catch(() => undefined)
     res.once('finish', () => void (async () => {
       if (res.statusCode < 200 || res.statusCode >= 300) return
-      const body = keptBody(path, readBodies.get(req))
+      const body = keptBody(path, getReadBody(req))
       const after = before ? snapshot() : undefined
       const changes = before && after ? describeChanges(before, after) : []
       const about = { by: changedBy(req), reason: change.label }

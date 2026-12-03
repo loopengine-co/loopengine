@@ -3,9 +3,10 @@
 // the project at .loopengine/inbox-archive.json as { <case id>: { at, by } }.
 // A case that's waiting on a person is never hidden: it shows in Needs
 // attention archived or not.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { InboxArchived } from './inbox-admin.js'
+import { writeJsonAtomic } from './atomic-json.js'
 
 const archivePath = (projectDir: string) => join(projectDir, '.loopengine', 'inbox-archive.json')
 
@@ -29,8 +30,6 @@ export function setArchived(projectDir: string, ids: string[], archived: boolean
     else delete all[id]
   }
   const path = archivePath(projectDir)
-  mkdirSync(dirname(path), { recursive: true })
-  writeFileSync(`${path}.tmp`, JSON.stringify(all, null, 2) + '\n')
-  renameSync(`${path}.tmp`, path)
+  writeJsonAtomic(path, all)
   return all
 }
