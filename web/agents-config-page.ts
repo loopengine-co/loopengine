@@ -1531,6 +1531,10 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ab-card { display: grid; gap: 12px; align-content: start; padding: 20px 22px; background: var(--bg); min-width: 0; }
   .ab-card:has(.ability-details-row), .ab-card:has(.app-pick) { grid-column: 1 / -1; }
   .ab-card .sched-icon svg { width: 16px; height: 16px; }
+  .ab-card .sched-icon { position: relative; overflow: hidden; }
+  .ab-card .sched-icon .ab-app-icon { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 3px; box-sizing: border-box; background: var(--bg); }
+  .ab-card.is-added { box-shadow: inset 0 0 0 2px var(--good, #2e7d32); background: color-mix(in srgb, var(--good, #2e7d32) 6%, var(--bg)); }
+  .ab-added-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--good, #2e7d32); border-color: transparent; color: #fff; font-weight: 600; }
   .ab-sub { font-size: 12px; color: var(--ink-faint); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ab-desc { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink-muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
   .ab-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: auto; }
@@ -8068,6 +8072,8 @@ ${renderMarkdownScript}
       detailsHtml + actionHtml + '<button type="button" class="delete-btn ability-uninstall-btn" data-name="' + escapeHtml(a.name) + '">Remove</button>');
   }
 
+  var ADDED_CHIP = '<span class="sched-chip ab-added-chip"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Added to this agent</span>';
+
   // An official or private ability not installed here yet: its
   // details show the permissions it ships with.
   function renderAbilitySearchResultRow(pkg, installedNames, spec) {
@@ -8076,10 +8082,11 @@ ${renderMarkdownScript}
     var actionHtml = installed ? '' : '<button type="button" class="primary ability-install-btn" data-spec="' + escapeHtml(installSpec) + '">Add</button>';
     var detailsSpec = spec || (pkg.version ? pkg.name + '@' + pkg.version : pkg.name);
     var desc = String(pkg.description || '').replace(/^A loopengine ability: */i, '');
-    return abCard(AB_ICON_ABILITY, abName(pkg.name), pkg.version ? 'v' + escapeHtml(pkg.version) : '',
+    var card = abCard(AB_ICON_ABILITY, abName(pkg.name), pkg.version ? 'v' + escapeHtml(pkg.version) : '',
       escapeHtml(desc.charAt(0).toUpperCase() + desc.slice(1)),
-      installed ? '<span class="sched-chip strong">On this agent</span>' : '',
+      installed ? ADDED_CHIP : '',
       '<button type="button" class="ability-details-btn" data-spec="' + escapeHtml(detailsSpec) + '">Details</button>' + actionHtml);
+    return installed ? card.replace('<div class="ab-card"', '<div class="ab-card is-added"') : card;
   }
 
   function renderAbilitiesConfigHtml(data) {
@@ -8417,6 +8424,8 @@ ${renderMarkdownScript}
       .then(function (d) {
         if (currentName !== name) return;
         agentApps.connected = d.connected || [];
+        // The catalog: each app's logo, category and what it does.
+        agentApps.catalog = d.apps || [];
         agentApps.canChange = Boolean(d.canConnect);
         if (!agentApps.connected.length && !abilitiesPanePicked && abilitiesPane === 'apps') {
           var official = content.querySelector('[data-ab-pane="official"]');
@@ -8443,16 +8452,25 @@ ${renderMarkdownScript}
       return;
     }
     var notice = agentApps.notice ? '<p class="' + (agentApps.noticeBad ? 'error' : 'hint') + ' app-pick-notice">' + escapeHtml(agentApps.notice) + '</p>' : '';
-    el.innerHTML = notice + abGrid(agentApps.connected.map(function (c) {
+    // Those on this agent first, plainly marked; each with what it is and
+    // its tools (Details), like an ability's card.
+    var catalog = agentApps.catalog || [];
+    var sorted = agentApps.connected.slice().sort(function (a, b) { return Number(b.agents.indexOf(name) !== -1) - Number(a.agents.indexOf(name) !== -1) || a.title.localeCompare(b.title); });
+    el.innerHTML = notice + abGrid(sorted.map(function (c) {
       var added = c.agents.indexOf(name) !== -1;
       var open = agentApps.pickers[c.ability];
-      return abCard(AB_ICON_APP, escapeHtml(c.title), escapeHtml(c.ability), '',
-        added ? '<span class="sched-chip strong">On this agent</span>' : '',
-        // Add: in one click, with all its tools; Choose tools changes them after.
-        (added || open
-          ? '<button type="button" class="app-pick-open" data-ability="' + escapeHtml(c.ability) + '">' + (open ? 'Close' : 'Choose tools') + '</button>'
-          : '<button type="button" class="app-add primary" data-ability="' + escapeHtml(c.ability) + '" data-title="' + escapeHtml(c.title) + '"' + (agentApps.adding === c.ability ? ' disabled' : '') + '>' + (agentApps.adding === c.ability ? 'Adding' + String.fromCharCode(8230) : 'Add') + '</button>'),
+      var entry = catalog.filter(function (a) { return a.id === c.id || a.url === c.url; })[0] || {};
+      var icon = entry.icon ? '<img class="ab-app-icon" src="' + escapeHtml(entry.icon) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' + AB_ICON_APP : AB_ICON_APP;
+      var n = (c.tools || []).length;
+      var sub = [entry.category, n ? n + ' tool' + (n === 1 ? '' : 's') : ''].filter(Boolean).join(DOT);
+      var button = added || open
+        ? '<button type="button" class="app-pick-open" data-ability="' + escapeHtml(c.ability) + '">' + (open ? 'Close' : 'Choose tools') + '</button>'
+        : '<button type="button" class="app-add primary" data-ability="' + escapeHtml(c.ability) + '" data-title="' + escapeHtml(c.title) + '"' + (agentApps.adding === c.ability ? ' disabled' : '') + '>' + (agentApps.adding === c.ability ? 'Adding' + String.fromCharCode(8230) : 'Add') + '</button>';
+      var card = abCard(icon, escapeHtml(c.title), escapeHtml(sub || c.ability), escapeHtml(entry.description || ''),
+        added ? ADDED_CHIP : '',
+        '<button type="button" class="ability-details-btn" data-spec="' + escapeHtml(c.spec) + '" data-agent="' + escapeHtml(name) + '">Details</button>' + button,
         open ? pickerHtml(c.ability) : '');
+      return added ? card.replace('<div class="ab-card"', '<div class="ab-card is-added"') : card;
     }));
   }
 
