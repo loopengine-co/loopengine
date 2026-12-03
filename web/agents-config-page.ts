@@ -2301,6 +2301,27 @@ ${renderMarkdownScript}
     return { inbox: n.inbox !== false, chat: n.chat !== false, app: typeof n.app === 'boolean' ? n.app : Boolean(w.delivery && w.delivery.callback_url), autoPublish: n.autoPublish === true };
   }
 
+  // The Messaging tab's improving section, in words for whether fixes are
+  // auto-published (adapters/http.ts's checkImproveNudge: a fix that goes
+  // live is told to chat and your app; one that needs a person, everywhere).
+  function nudgeText(auto) {
+    var RSQ = String.fromCharCode(8217);
+    var code = '<code>workflow.ready_to_improve</code>';
+    return auto ? {
+      title: 'When it improves itself',
+      hint: 'Auto-publish is on: a fix that passes its checks goes live by itself. You' + RSQ + 're told when one does, and asked only when one needs you: it didn' + RSQ + 't pass its checks or has a question. A version that gets worse is put back by itself, and you' + RSQ + 're told.',
+      inbox: 'A row when a fix needs you, until it' + RSQ + 's published or someone says not now. Fixes that went live are in Versions.',
+      chat: 'A message when a fix goes live, saying what changed; and when one needs you, with a link to review it.',
+      app: 'A signed ' + code + ' event when a fix goes live (with its version) or needs you, to its address and the agent' + RSQ + 's webhook. On by default once it has an address.',
+    } : {
+      title: 'When it' + RSQ + 's worth improving',
+      hint: 'LoopEngine suggests changes from the feedback, puts them in the draft, adds the runs behind them as eval cases and evaluates the draft, then tells you how it did, so you only review and publish. A draft someone saved is never replaced.',
+      inbox: 'A row that opens the tested draft, until it' + RSQ + 's published or someone says not now.',
+      chat: 'A message saying how the draft did, with a link to review and publish it.',
+      app: 'A signed ' + code + ' event to its address, and to the agent' + RSQ + 's webhook. On by default once it has an address.',
+    };
+  }
+
   // Its Messaging tab: where every run's messages go, however it starts,
   // moment by moment (a run starts, stops for an approval or question,
   // finishes or fails; and the workflow is worth improving), each with the
@@ -2357,11 +2378,14 @@ ${renderMarkdownScript}
         row('Inbox', 'Its result, or what went wrong, with Good and Needs work to say how it did.', locked('Inbox: always on')) +
         row(chatRowTitle, chatName ? 'Its result, or what went wrong, posted to ' + chatTxt + '.' : noChat, sw('msgResult', Boolean(chatName && d.result_to_chat), 'Post each result', !chatName)) +
         row('Your app', appHint('A signed <code>run.done</code> or <code>run.failed</code> event, with the result.'), appSw('appFinished', 'finished', 'Tell your app when a run finishes or fails'))) +
-      section('When it' + RSQ + 's worth improving', 'LoopEngine suggests changes from the feedback, puts them in the draft, adds the runs behind them as eval cases and evaluates the draft, then tells you how it did, so you only review and publish. A draft someone saved is never replaced.',
-        row('Inbox', 'A row that opens the tested draft, until it' + RSQ + 's published or someone says not now.', sw('nudgeInbox', nudges.inbox, 'Tell the Inbox')) +
-        row(chatRowTitle, chatName ? 'A message saying how the draft did, with a link to review and publish it.' : noChat, sw('nudgeChat', Boolean(chatName) && nudges.chat, 'Tell the messaging app', !chatName)) +
-        row('Your app', 'A signed <code>workflow.ready_to_improve</code> event to its address, and to the agent' + RSQ + 's webhook. On by default once it has an address.', sw('nudgeApp', nudges.app, 'Tell your app')),
-        'wf-msg-nudges') +
+      // Worded for what it does: with auto-publish on, it tells you when a
+      // fix goes live, and asks only when one needs you.
+      '<h4 class="wfm-h wf-msg-nudges-h">' + nudgeText(nudges.autoPublish).title + '</h4><p class="hint wfm-sub wf-msg-nudges-sub">' + nudgeText(nudges.autoPublish).hint + '</p>' +
+      '<div class="wfm-list wf-msg-nudges">' +
+        row('Inbox', '<span class="wf-msg-nudge-inbox">' + nudgeText(nudges.autoPublish).inbox + '</span>', sw('nudgeInbox', nudges.inbox, 'Tell the Inbox')) +
+        row(chatRowTitle, chatName ? '<span class="wf-msg-nudge-chat">' + nudgeText(nudges.autoPublish).chat + '</span>' : noChat, sw('nudgeChat', Boolean(chatName) && nudges.chat, 'Tell the messaging app', !chatName)) +
+        row('Your app', '<span class="wf-msg-nudge-app">' + nudgeText(nudges.autoPublish).app + '</span>', sw('nudgeApp', nudges.app, 'Tell your app')) +
+      '</div>' +
       '<h4 class="wfm-h">Your app <span class="hint">optional</span></h4>' +
       '<div class="wfm-list"><div class="wfm-row wfm-app"><div class="wfm-text"><div class="hint">Where the Your app switches above send, as signed JSON (a webhook).</div>' +
         '<input name="msgUrl" inputmode="url" placeholder="https://example.com/hooks/loopengine" value="' + escapeHtml(d.callback_url || '') + '"></div></div></div>' +
@@ -4644,6 +4668,14 @@ ${renderMarkdownScript}
           if (tag) tag.hidden = !auto.checked;
           var vnote = card.querySelector('.wf-versions-auto');
           if (vnote) vnote.hidden = !auto.checked;
+          // The Messaging tab's improving section, worded to match.
+          var t = nudgeText(auto.checked);
+          var fill = function (sel, html) { var el = card.querySelector(sel); if (el) el.innerHTML = html; };
+          fill('.wf-msg-nudges-h', t.title);
+          fill('.wf-msg-nudges-sub', t.hint);
+          fill('.wf-msg-nudge-inbox', t.inbox);
+          fill('.wf-msg-nudge-chat', t.chat);
+          fill('.wf-msg-nudge-app', t.app);
           if (workflowsById[id]) workflowsById[id].improveNudges = r.body.improveNudges;
         });
       });
