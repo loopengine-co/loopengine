@@ -789,6 +789,10 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-tools .wf-ov-head .wf-tools-choose { margin-left: auto; }
   .wf-tools-all-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 14px; border-radius: 10px; background: var(--warn-soft, #fff8e1); font-size: 13.5px; }
   .wf-tools-groups { display: grid; gap: 8px; }
+  .ev-change { margin: 0 0 8px; font-size: 13.5px; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+  .ev-fold { margin: 6px 0; font-size: 13px; }
+  .ev-fold > summary { cursor: pointer; color: var(--ink-muted); }
+  .ev-fold > .ev-points { margin-top: 6px; }
   .wf-fb-tools-note { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--warn-soft, #fff8e1); font-size: 13px; }
   .wf-fb-tools-note[hidden] { display: none; }
   .wf-tools-group { display: grid; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
@@ -3443,6 +3447,14 @@ ${renderMarkdownScript}
     var missesBlock = function (title, misses) {
       return misses && misses.length ? '<div class="ev-points is-miss"><span class="ev-points-k">' + title + '</span><ul>' + misses.map(function (m) { return '<li><strong>' + escapeHtml(m.rule) + '</strong>' + (m.why ? ': ' + escapeHtml(m.why) : '') + '</li>'; }).join('') + '</ul></div>' : '';
     };
+    // Did the change work: the first thing a case says (CaseJudgment.change).
+    var CHANGE = { worked: ['good', 'The change worked'], partly: ['warn', 'The change partly worked'], didnt: ['bad', 'The change didn' + String.fromCharCode(8217) + 't work'], untested: ['neutral', 'This case doesn' + String.fromCharCode(8217) + 't test the change'] };
+    var changeBlock = function (c) {
+      if (!c || !CHANGE[c.result]) return '';
+      return '<p class="ev-change"><span class="le-pill ' + CHANGE[c.result][0] + '">' + CHANGE[c.result][1] + '</span>' + (c.why ? ' ' + escapeHtml(c.why) : '') + '</p>';
+    };
+    // Folded: what varies run to run, and each side's misses.
+    var foldBlock = function (label, html) { return html ? '<details class="ev-fold"><summary>' + label + '</summary>' + html + '</details>' : ''; };
     var pubName = escapeHtml('Published ' + vLabel(round).replace('the published version', '').trim()).trim() || 'Published';
     var latest = byCase(round);
     var cases = evals.cases.map(function (c, i) {
@@ -3454,8 +3466,10 @@ ${renderMarkdownScript}
       var bad = comparing ? j.verdict === 'worse' || j.verdict === 'mixed' : j.misses.length > 0;
       var body = (j.summary ? '<p class="ev-case-summary">' + escapeHtml(j.summary) + '</p>' : '') +
         (comparing
-          ? listBlock('is-better', 'Better', j.better) + listBlock('is-worse', 'Worse', j.worse) +
-            missesBlock('The draft misses from its instructions', j.misses) + missesBlock(pubName + ' misses from its instructions', j.publishedMisses) +
+          ? changeBlock(j.change) +
+            listBlock('is-worse', j.change ? 'Got worse on rules both versions share' : 'Worse', j.worse) + listBlock('is-better', j.change ? 'Got better on rules both versions share' : 'Better', j.better) +
+            foldBlock('Other differences (' + (j.variation || []).length + ', vary from run to run: not counted)', listBlock('is-vary', '', j.variation)) +
+            foldBlock('Rules each misses (draft: ' + (j.misses || []).length + DOT + pubName + ': ' + (j.publishedMisses || []).length + ')', missesBlock('The draft misses from its instructions', j.misses) + missesBlock(pubName + ' misses from its instructions', j.publishedMisses)) +
             standInsHtml(pubName + ': ', x.published) + standInsHtml('Draft: ', x)
           : missesBlock('Misses from its instructions', j.misses) + standInsHtml('', x)) +
         '<details class="ev-outputs"><summary>' + (comparing ? 'See what each one wrote' : 'See what it wrote') + '</summary><div class="ev-sides' + (comparing ? '' : ' is-one') + '">' +

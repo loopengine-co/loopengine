@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readWorkflow, readWorkspacePolicies, setWorkflowFields, workflowRunMessage, writeWorkspacePolicies } from '#core/workflows.js'
-import { addEvalCase, rotatableCases, adoptDraftEvaluation, publishedResults, compareCase, improveFromEvaluation, pickJudge, setJudgeModel, workflowChanges, trimSeen, draftEvalStatus, readEvals, runFeedbackFrom, startEvalRound, workflowScores } from '#web/workflow-evidence.js'
+import { addEvalCase, changeBlock, rotatableCases, adoptDraftEvaluation, publishedResults, compareCase, improveFromEvaluation, pickJudge, setJudgeModel, workflowChanges, trimSeen, draftEvalStatus, readEvals, runFeedbackFrom, startEvalRound, workflowScores } from '#web/workflow-evidence.js'
 import type { WorkflowRun } from '#core/workflow-runs.js'
 import type { ModelCall } from '#core/run-agent.js'
 
@@ -152,6 +152,21 @@ describe('a workflow evidence', () => {
     expect(await compareCase(judge, base)).toMatchObject({ verdict: 'worse', worse: ['Its run failed'] })
     expect(await compareCase(judge, { ...base, before: base.after, after: base.before })).toMatchObject({ verdict: 'better' })
     expect(await compareCase(judge, { ...base, before: base.after })).toMatchObject({ verdict: 'same', summary: 'Both runs failed.' })
+  })
+
+  it('tells the judge the exact lines a draft changes, and keeps whether the change worked apart from what varies by run', async () => {
+    const before = { instructions: 'Write a post.\n\nRules:\n- Keep it Markdown.', output: 'Markdown' }
+    const after = { instructions: 'Write a post.\n\nRules:\n- Keep it Markdown.\n- End with the article itself.', output: 'Markdown' }
+    expect(changeBlock(before, after)).toBe('<change>\nIn its instructions:\n+ - End with the article itself.\n</change>\n\n')
+    expect(changeBlock(before, { ...before, model: 'other' })).toBe('')
+    let sent = ''
+    const judge: ModelCall = async (messages) => {
+      sent = String(messages[0]!.content)
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ change: { result: 'worked', why: 'It ends with the article.' }, verdict: 'better', summary: 'The change worked.', better: [], worse: [], variation: ['A different scenario: a damaged mug, not a Stripe dispute'], draft_misses: [], published_misses: [{ rule: 'End with the article', why: 'Adds a review note.' }] }) }] }
+    }
+    const j = await compareCase(judge, { params: {}, before: { workflow: before, run: { result: 'a', tools: [] } }, after: { workflow: after, run: { result: 'b', tools: [] } } })
+    expect(sent).toContain('<change>\nIn its instructions:\n+ - End with the article itself.')
+    expect(j).toMatchObject({ verdict: 'better', change: { result: 'worked', why: 'It ends with the article.' }, variation: ['A different scenario: a damaged mug, not a Stripe dispute'], worse: [] })
   })
 
   it('picks a judge: the workflow\'s own, else another provider\'s first model, else another model of its own provider', () => {

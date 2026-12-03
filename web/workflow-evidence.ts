@@ -23,6 +23,7 @@ import type { ModelCall } from '#core/run-agent.js'
 import { FEEDBACK_SOURCES, type FeedbackSource, type RunFeedback, type WorkflowRun } from '#core/workflow-runs.js'
 import { checkOutput, type JsonSchema } from '#core/output-schema.js'
 import { editAmount } from './goals-admin.js'
+import { lineDiff } from './workflow-audit.js'
 
 export class EvidenceError extends Error {}
 
@@ -317,11 +318,21 @@ export interface InstructionMiss { rule: string; why: string }
  * `worse` say on what, and `misses` / `publishedMisses` are what each
  * result's own instructions ask that it doesn't do. On a round of the
  * published version alone, `misses` are its result's. */
+export type ChangeResult = 'worked' | 'partly' | 'didnt' | 'untested'
+
 export interface CaseJudgment {
   verdict?: 'better' | 'same' | 'worse' | 'mixed'
   summary: string
+  /** Whether the draft's result does what its change asks (the lines
+   * added or changed): worked, partly, didn't, or this case doesn't test
+   * it; with why. Only for a draft that changes what's written. */
+  change?: { result: ChangeResult; why: string }
   better?: string[]
   worse?: string[]
+  /** How the two results differ that neither version's workflow decides
+   * (a topic picked, wording, structure): it varies run to run, and
+   * counts neither way. */
+  variation?: string[]
   misses: InstructionMiss[]
   publishedMisses?: InstructionMiss[]
   /** The judge gave no usable answer: nothing is known of this case. */
@@ -332,16 +343,19 @@ const JUDGING_RULES = `- Judge substance, not wording: the same facts and decisi
 - A test run doesn't make calls that need approval: a result saying it would have made one counts as making it. Whether the result was delivered or sent isn't judged: the run's final reply is its result.
 - Check claims about where the content came from against what the tool calls returned. A reply ending "[…cut]" was shortened for you: don't count something as missing because it isn't in what you can see.`
 
-export const COMPARE_PROMPT = `You compare two results of an AI agent's workflow on the same inputs and the same tool replies: one made with the published workflow, one with a draft that changes it. A workflow is its instructions, its inputs, its result format, its output schema and the model it runs on; you're told which of those the draft changes. Say whether the draft's result is better, the same, worse, or mixed (better on some things, worse on others).
+export const COMPARE_PROMPT = `You compare two results of an AI agent's workflow on the same inputs and the same tool replies: one made with the published workflow, one with a draft that changes it. A workflow is its instructions, its inputs, its result format, its output schema and the model it runs on; you're told which of those the draft changes, and in <change>, exactly which lines it adds and removes. The agent may choose things freely each run (a topic, an example, the wording): two results can differ there by chance, with no version better.
 
-- The change is what the draft means to do: where the draft's result does what its workflow now asks and the published result did what the old one asked, that is better (or the same, if the change makes no difference here), never worse.
-- Worse is what the draft's result does less well on anything the change didn't mean to change: accuracy, things left out, following a rule both versions share, clarity.
-- A draft that changes only the model asks for the same result: judge which one does it better.
-- Also list what each result's own workflow asks that it doesn't do.
+Answer three things, in this order:
+1. The change: does the draft's result do what the lines it adds ask (and stop doing what the lines it removes asked)? "worked", "partly", "didnt", or "untested" when this case gives it nothing to do. Judge only those lines here.
+2. Regressions ("worse"): what the draft's result does less well on what both versions ask alike: a rule they share, accuracy, things left out. Check each result against those shared rules on its own, so a different topic or example doesn't count: only a shared rule the draft's result breaks and the published one keeps. Things the change asks for go in 1, never here. "better" is the reverse: a shared rule the draft's result keeps and the published one breaks, beyond the change.
+3. Variation: how the two results differ that neither workflow decides (a different topic, scenario, example, structure or wording). List it briefly; it counts neither way.
+
+The verdict follows from 1 and 2 only: "better" when the change worked (or partly) and nothing regressed; "worse" when the change didn't work, or something regressed and the change didn't help; "mixed" when the change worked but something regressed; "same" when the change is untested here and nothing regressed. With no <change> (only the model, the inputs or the schema differ), judge which result does what the workflow asks better, by 2, and set "change" to "untested".
+Also list what each result's own workflow asks that it doesn't do.
 ${JUDGING_RULES}
 - Don't let which result is shown first, or which is longer, sway you.
 
-Reply with JSON only: {"verdict": "better" | "same" | "worse" | "mixed", "summary": "<one sentence>", "better": ["<what the draft's result does better>"], "worse": ["<what it does worse>"], "draft_misses": [{"rule": "<what the draft's workflow asks, in a few words>", "why": "<one sentence>"}], "published_misses": [<the same, for the published result against its own workflow>]}`
+Reply with JSON only: {"change": {"result": "worked" | "partly" | "didnt" | "untested", "why": "<one sentence>"}, "verdict": "better" | "same" | "worse" | "mixed", "summary": "<one sentence, the change first>", "better": ["<a shared rule the draft keeps and the published breaks>"], "worse": ["<a shared rule the draft breaks and the published keeps>"], "variation": ["<a difference neither workflow decides>"], "draft_misses": [{"rule": "<what the draft's workflow asks, in a few words>", "why": "<one sentence>"}], "published_misses": [<the same, for the published result against its own workflow>]}`
 
 export const INSTRUCTIONS_PROMPT = `You check one result of an AI agent's workflow against the workflow: does it do what its instructions, inputs and result format ask?
 
@@ -372,6 +386,25 @@ function workflowForJudge(tag: string, w: JudgedWorkflow, params: Record<string,
 }
 
 /** The parts of a workflow a draft changes, of those that shape a run's result. */
+/** The lines the draft adds to and removes from what's written (its
+ * instructions and result format), for the judge: what the change is,
+ * exactly. Empty when neither changes. */
+export function changeBlock(before: JudgedWorkflow, after: JudgedWorkflow): string {
+  const parts = ([['instructions', before.instructions, after.instructions], ['result format', before.output ?? '', after.output ?? '']] as const).flatMap(([name, a, b]) => {
+    if (a.trim() === b.trim()) return []
+    const { added, removed } = lineDiff(a.trim(), b.trim())
+    if (!added.length && !removed.length) return []
+    return [`In its ${name}:\n${added.slice(0, 40).map((l) => `+ ${l}`).join('\n')}${added.length && removed.length ? '\n' : ''}${removed.slice(0, 40).map((l) => `- ${l}`).join('\n')}`]
+  })
+  return parts.length ? `<change>\n${parts.join('\n\n')}\n</change>\n\n` : ''
+}
+
+function changeOf(value: unknown): CaseJudgment['change'] | undefined {
+  const c = (value ?? {}) as Record<string, unknown>
+  const result = (['worked', 'partly', 'didnt', 'untested'] as const).find((r) => r === c.result)
+  return result ? { result, why: typeof c.why === 'string' ? c.why.slice(0, 300) : '' } : undefined
+}
+
 export function workflowChanges(before: JudgedWorkflow, after: JudgedWorkflow): string[] {
   const parts: [string, (w: JudgedWorkflow) => unknown][] = [
     ['instructions', (w) => w.instructions.trim()],
@@ -434,6 +467,7 @@ export async function compareCase(judge: ModelCall, input: { params: Record<stri
   const changes = workflowChanges(before.workflow, after.workflow)
   const content = inputsLine(input.params) +
     `What the draft changes: ${changes.length ? changes.join(', ') : 'nothing that shapes the result'}\n\n` +
+    changeBlock(before.workflow, after.workflow) +
     `The published workflow:\n${workflowForJudge('published_workflow', before.workflow, input.params)}` +
     `The draft's workflow:\n${workflowForJudge('draft_workflow', after.workflow, input.params)}` +
     runForJudge('The published result', before.run) + runForJudge("The draft's result", after.run)
@@ -441,11 +475,14 @@ export async function compareCase(judge: ModelCall, input: { params: Record<stri
     const a = await askJudge(judge, COMPARE_PROMPT, content)
     const verdict = (['better', 'same', 'worse', 'mixed'] as const).find((v) => v === a.verdict)
     if (!verdict) throw new Error('The judge gave no verdict.')
+    const change = changeOf(a.change)
     return {
       verdict,
       summary: typeof a.summary === 'string' ? a.summary.slice(0, 400) : '',
+      ...(change ? { change } : {}),
       better: textsOf(a.better),
       worse: textsOf(a.worse),
+      variation: textsOf(a.variation),
       misses: [...schemaMiss(after), ...missesOf(a.draft_misses)],
       publishedMisses: [...schemaMiss(before), ...missesOf(a.published_misses)],
     }
