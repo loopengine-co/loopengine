@@ -124,6 +124,15 @@ describe('workflow examples', () => {
     expect([task.status, task.workflow_id]).toEqual(['paused', 'answer-customer-emails'])
   })
 
+  it('keeps a step created without a tool as a to-do on the workflow', async () => {
+    const plan = structuredClone(workflowExample('customer-email-replies')!.plan) as WorkflowPlan
+    plan.steps = [...plan.steps, { title: 'Check the order', kind: 'tool', missing: 'an app for the store' }]
+    const agent = { name: 'support', tools: [], abilities: [], rules: [], defaultDecision: 'ask' as const, messaging: 'slack' }
+    const created = await createWorkflow({ plan, agent: 'support' }, deps({ agentInfo: async () => [agent] }))
+    expect(created.checklist[0].label).toBe('Find or add a tool for "Check the order": an app for the store')
+    expect(readWorkflow(join(scratch.root, 'support'), plan.id)!.todos).toEqual([{ step: 'Check the order', missing: 'an app for the store' }])
+  })
+
   it("isn't created until its apps are connected and the agent has messaging", async () => {
     const plan = structuredClone(workflowExample('inbox-to-tasks')!.plan) as WorkflowPlan
     const agent = { name: 'ops', tools: [], abilities: [], rules: [], defaultDecision: 'ask' as const, messaging: null }

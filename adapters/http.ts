@@ -86,7 +86,7 @@ import {
 import { readSkill, writeSkill, deleteSkill, SkillInvalidIdError, SkillNotFoundError } from '#web/skills-admin.js'
 import { listDeclaredEnvVars, setEnvVar, unsetEnvVar, setAgentEnvVar, unsetAgentEnvVar, EnvVarNameError } from '#web/env-admin.js'
 import { agentDirFor, createAgentEnv } from '#core/agent-env.js'
-import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, setImproveNudges, setWorkflowDelivery, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, writeWorkspacePolicies, type Workflow, type WorkflowFields } from '#core/workflows.js'
+import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, setImproveNudges, setWorkflowDelivery, setWorkflowTodos, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, writeWorkspacePolicies, type Workflow, type WorkflowFields } from '#core/workflows.js'
 import { auditDb, listTraceSpans, workflowContent, workflowFromContent, withoutRetired, type Version, type WorkflowSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
 import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-admin.js'
 import { auditPageFor } from '#web/audit-page.js'
@@ -2109,6 +2109,15 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       if (!readWorkflow(dir, id)) return json(404, { error: `No workflow ${id}.` })
       const body = await readJsonBody(req)
       setImproveNudges(dir, id, { inbox: body.inbox !== false, chat: body.chat !== false, app: body.app !== false, autoPublish: body.autoPublish === true })
+      return json(200, readWorkflow(dir, id))
+    }
+    // A step it was created without a tool for, marked done: DELETE
+    // /todos { step }.
+    if (id && action === 'todos' && req.method === 'DELETE') {
+      const workflow = readWorkflow(dir, id)
+      if (!workflow) return json(404, { error: `No workflow ${id}.` })
+      const body = await readJsonBody(req).catch(() => ({} as Record<string, unknown>))
+      setWorkflowTodos(dir, id, (workflow.todos ?? []).filter((t) => t.step !== body.step))
       return json(200, readWorkflow(dir, id))
     }
     if (id && action === 'nudge' && req.method === 'DELETE') {
@@ -6700,7 +6709,7 @@ const server = createServer(async (req, res) => {
       await handleWorkflowDraft(req, res, decodeURIComponent(draftMatch[1]), draftMatch[2], draftMatch[3], draftMatch[4], draftMatch[5])
       return
     }
-    const agentWorkflowsMatch = pathname.match(/^\/agents\/([^/]+)\/workflows(?:\/([a-z0-9-]+))?(?:\/(run|runs|preview|messages|versions|health|publish|feedback|improve|nudges|nudge|improvement|rollback))?(?:\/([1-9][0-9]*)\/restore)?$/)
+    const agentWorkflowsMatch = pathname.match(/^\/agents\/([^/]+)\/workflows(?:\/([a-z0-9-]+))?(?:\/(run|runs|preview|messages|versions|health|publish|feedback|improve|nudges|nudge|improvement|rollback|todos))?(?:\/([1-9][0-9]*)\/restore)?$/)
     if (agentWorkflowsMatch && (!agentWorkflowsMatch[4] || agentWorkflowsMatch[3] === 'versions')) {
       await handleAgentWorkflows(req, res, decodeURIComponent(agentWorkflowsMatch[1]), agentWorkflowsMatch[2], agentWorkflowsMatch[3], agentWorkflowsMatch[4] ? Number(agentWorkflowsMatch[4]) : undefined)
       return

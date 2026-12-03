@@ -101,6 +101,16 @@ export interface Workflow {
   /** Where it says when there's enough feedback to improve it
    * (web/workflow-nudge.ts): set only when one is turned off. */
   improveNudges?: { inbox: boolean; chat: boolean; app: boolean; autoPublish: boolean }
+  /** Steps it was created without a tool for, until someone marks each
+   * done (front matter `todos`). */
+  todos?: WorkflowTodo[]
+}
+
+/** A step a workflow was created without a tool for. */
+export interface WorkflowTodo {
+  step: string
+  /** What's missing, as the planner said. */
+  missing: string
 }
 
 export interface WorkflowDelivery {
@@ -274,7 +284,28 @@ function workflowFrom(id: string, frontmatter: Record<string, unknown>, body: st
     ...(outputSchemaFrom(frontmatter.output_schema) ? { outputSchema: outputSchemaFrom(frontmatter.output_schema) } : {}),
     ...(deliveryFrom(frontmatter.delivery) ? { delivery: deliveryFrom(frontmatter.delivery) } : {}),
     ...(improveNudgesFrom(frontmatter.improve_nudges) ? { improveNudges: improveNudgesFrom(frontmatter.improve_nudges) } : {}),
+    ...(todosFrom(frontmatter.todos).length ? { todos: todosFrom(frontmatter.todos) } : {}),
   }
+}
+
+function todosFrom(value: unknown): WorkflowTodo[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((t) => {
+    const v = t && typeof t === 'object' ? (t as Record<string, unknown>) : {}
+    return typeof v.step === 'string' && v.step.trim() ? [{ step: v.step.trim().slice(0, 200), missing: typeof v.missing === 'string' ? v.missing.trim().slice(0, 300) : '' }] : []
+  }).slice(0, 20)
+}
+
+/** Sets the steps a workflow still needs a tool for; none removes them. */
+export function setWorkflowTodos(agentDir: string, id: string, todos: WorkflowTodo[]): void {
+  const path = skillPath(agentDir, id)
+  const skill = readSkillFile(path, id)
+  if (!skill || !workflowFrom(id, skill.frontmatter, skill.body)) throw new Error(`No workflow ${id}.`)
+  const frontmatter = { ...skill.frontmatter }
+  const list = todosFrom(todos)
+  if (list.length) frontmatter.todos = list.map((t) => ({ step: t.step, ...(t.missing ? { missing: t.missing } : {}) }))
+  else delete frontmatter.todos
+  writeSkillFile(path, frontmatter, skill.body)
 }
 
 // `improve_nudges` in its front matter names the ones turned off, e.g.

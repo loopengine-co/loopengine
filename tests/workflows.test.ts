@@ -4,9 +4,9 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ModelCall, ModelResponse } from '#core/run-agent.js'
 import { WEBHOOK_WITHOUT_PARAMETERS, planParameters, planWorkflowWithModel, validateWorkflowPlan, workflowTemplate, type WorkflowPlannerTools } from '#core/system-agents/workflow-planner.js'
-import { clearWorkflowFields, readWorkflow, readWorkflows, setWorkflowFields, validateParams, workflowPreviewMessage, workflowRunMessage, WorkflowParamsError } from '#core/workflows.js'
+import { clearWorkflowFields, readWorkflow, readWorkflows, setWorkflowFields, setWorkflowTodos, validateParams, workflowPreviewMessage, workflowRunMessage, WorkflowParamsError } from '#core/workflows.js'
 import { FileSchedulerStore, cancelScheduledTask, createScheduledTask, getScheduledTask, listScheduledTasks, setSchedulerStore } from '#core/scheduler.js'
-import { checkWorkflowForAgent, checkWorkflowRequirements, forgetWorkflow, listAgentWorkflows, moveScheduleResultsToWorkflows, planWorkflow, postWorkflowResults, prepareWorkflowRun, updateWorkflow, updateWorkflowMessages, type WorkflowAgentInfo, type WorkflowAppStatus, type WorkflowPlanDeps } from '#web/workflow-admin.js'
+import { appToolsOffText, checkWorkflowForAgent, checkWorkflowRequirements, forgetWorkflow, listAgentWorkflows, moveScheduleResultsToWorkflows, planWorkflow, postWorkflowResults, prepareWorkflowRun, updateWorkflow, updateWorkflowMessages, type WorkflowAgentInfo, type WorkflowAppStatus, type WorkflowPlanDeps } from '#web/workflow-admin.js'
 import { FileRunStore, WorkflowRunner, setRunStore } from '#core/workflow-runs.js'
 import { FileTriggerStore, createTrigger, listTriggers, setTriggerStore } from '#core/workflow-triggers.js'
 
@@ -756,5 +756,65 @@ describe('the planner and webhooks', () => {
     expect(plan.trigger.kind).toBe('schedule')
     expect(plan.webhook).toMatchObject({ sender: 'custom', header: 'X-EM-Signature' })
     expect(validateWorkflowPlan({ ...base, trigger: { kind: 'webhook', description: 'x' }, webhook: { sender: 'custom', name: 'a', header: 'bad header!' } })!.webhook).not.toHaveProperty('header')
+  })
+})
+
+describe('steps left without a tool', () => {
+  const base = {
+    name: 'Reference check', summary: 'Reviews a reference', trigger: { kind: 'on_request', description: 'When asked' },
+    skill: { description: 'd', body: 'Review the reference.' }, startMessage: 'Review it.', rules: [], fit: { matches: true, reason: '' },
+  }
+  const missing = { ...base, steps: [{ title: 'Review reference and source', kind: 'tool', missing: 'an open-web search' }] }
+  const fixed = { ...base, steps: [{ title: 'Review reference and source', kind: 'tool', tool: 'firecrawl_search', mcp: 'io.github.firecrawl/firecrawl-mcp-server' }] }
+  const run = async (saves: unknown[], appToolsOff?: string) => {
+    const replies: string[] = []
+    let turn = 0
+    const model = (async (messages: { content: unknown }[]) => {
+      const last = messages[messages.length - 1].content
+      if (Array.isArray(last)) for (const b of last as { content?: string }[]) if (b.content) replies.push(b.content)
+      return { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: `s${turn}`, name: 'save_plan', input: saves[Math.min(turn++, saves.length - 1)] }] }
+    }) as unknown as ModelCall
+    const result = await planWorkflowWithModel(model, 'review a reference and its source', tools([], []), '', appToolsOff ? { appToolsOff } : {})
+    return { result, replies }
+  }
+
+  it("sends a plan with a missing step back once when the agent's apps can turn on more tools", async () => {
+    const off = 'Firecrawl (id io.github.firecrawl/firecrawl-mcp-server): firecrawl_search, firecrawl_map'
+    const { result, replies } = await run([missing, fixed], off)
+    expect(replies[0]).toMatch(/^not saved: "Review reference and source" is marked missing/)
+    expect(replies[0]).toContain(off)
+    expect(result.plan?.steps[0]).toMatchObject({ tool: 'firecrawl_search' })
+    // Kept missing the second time: saved as it is.
+    expect((await run([missing, missing], off)).result.plan?.steps[0].missing).toBe('an open-web search')
+    // Nothing to turn on: saved the first time.
+    const none = await run([missing])
+    expect(none.replies).toEqual([])
+    expect(none.result.plan?.steps[0].missing).toBe('an open-web search')
+  })
+
+  it("lists the tools each of the agent's apps can turn on", () => {
+    const a = agent({ apps: [
+      { id: 'io.github.firecrawl/firecrawl-mcp-server', title: 'Firecrawl', url: 'https://mcp.firecrawl.dev/v2/mcp', tools: ['firecrawl_scrape'], all: ['firecrawl_scrape', 'firecrawl_search', 'firecrawl_map'].map((n) => ({ name: n, remote: n })) },
+      { id: 'all-on', title: 'All on', url: 'https://x.test/mcp', tools: ['x_a'], all: [{ name: 'x_a', remote: 'a' }] },
+    ] })
+    expect(appToolsOffText(a)).toBe('Firecrawl (id io.github.firecrawl/firecrawl-mcp-server): firecrawl_search, firecrawl_map')
+    expect(appToolsOffText(agent())).toBe('')
+  })
+
+  it('keeps the steps a workflow still needs a tool for until each is done', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wf-todos-'))
+    try {
+      writeSkill(dir, 'reference-check', 'workflow: true\ntitle: Reference check\n', 'Review the reference.')
+      setWorkflowTodos(dir, 'reference-check', [{ step: 'Review reference and source', missing: 'an open-web search' }, { step: 'Post it', missing: '' }])
+      expect(readWorkflow(dir, 'reference-check')!.todos).toEqual([{ step: 'Review reference and source', missing: 'an open-web search' }, { step: 'Post it', missing: '' }])
+      // Saving the workflow keeps them.
+      setWorkflowFields(dir, 'reference-check', { title: 'Reference check', instructions: 'Review the reference, then post it.' })
+      expect(readWorkflow(dir, 'reference-check')!.todos).toHaveLength(2)
+      setWorkflowTodos(dir, 'reference-check', [])
+      expect(readWorkflow(dir, 'reference-check')!.todos).toBeUndefined()
+      expect(readFileSync(join(dir, 'skills', 'reference-check', 'SKILL.md'), 'utf8')).not.toContain('todos')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

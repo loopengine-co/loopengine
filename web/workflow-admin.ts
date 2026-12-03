@@ -17,7 +17,7 @@ import { checkRunDelivery, createTrigger, getTriggerStore, listTriggers, publicT
 import { mcpAbilityNames, type GeneratedMcpAbility, type McpAbilityRequest } from '../core/mcp-ability-generator.js'
 import type { McpDirectoryServer } from '../core/mcp-directory.js'
 import { contextToolsFor, type AppToolInputs } from '../core/mcp-apps.js'
-import { clearWorkflowFields, migrateWorkflowsFile, readWorkflow, readWorkflows, setWorkflowDelivery, setWorkflowFields, validateParams, workflowRunMessage, type Workflow, type WorkflowDelivery, type WorkflowFields, type WorkflowModel } from '../core/workflows.js'
+import { clearWorkflowFields, migrateWorkflowsFile, readWorkflow, readWorkflows, setWorkflowDelivery, setWorkflowFields, setWorkflowTodos, validateParams, workflowRunMessage, type Workflow, type WorkflowDelivery, type WorkflowFields, type WorkflowModel } from '../core/workflows.js'
 import { checkOutputSchema, type JsonSchema } from '../core/output-schema.js'
 import { checkInputSpec, type InputSpec } from '../core/input-schema.js'
 import { readEvals, workflowScores, type WorkflowEvals, type WorkflowScores } from './workflow-evidence.js'
@@ -158,6 +158,15 @@ export function resolveAgentAppTools(plan: WorkflowPlan, agent: WorkflowAgentInf
       if (!entry.tools.includes(remote)) entry.tools.push(remote)
     } else plan.apps = [...(plan.apps ?? []), { id: app.id, title: app.title, tools: [remote] }]
   }
+}
+
+/** The tools the agent's apps can turn on, by app, for the planner:
+ * "Firecrawl (id x): firecrawl_search, firecrawl_map". Empty when none. */
+export function appToolsOffText(agent: WorkflowAgentInfo): string {
+  return (agent.apps ?? []).flatMap((a) => {
+    const off = (a.all ?? []).map((t) => t.name).filter((n) => !a.tools.includes(n))
+    return a.id && off.length ? [`${a.title} (id ${a.id}): ${off.slice(0, 30).join(', ')}`] : []
+  }).join('; ')
 }
 
 /** What the planner reads about the agent first. */
@@ -474,7 +483,7 @@ export async function planWorkflow(description: unknown, agentName: unknown, mod
   const agents = await tools.agentInfo()
   const agent = agents.find((a) => a.name === agentName)
   if (!agent) throw new WorkflowError(typeof agentName === 'string' && agentName ? `There's no agent named ${agentName}.` : 'Choose the agent the workflow goes into.')
-  const result = await planWorkflowWithModel(modelCall, text, tools, agentBrief(agent))
+  const result = await planWorkflowWithModel(modelCall, text, tools, agentBrief(agent), { appToolsOff: appToolsOffText(agent) })
   if (!result.plan) throw new WorkflowError(result.reply || 'Could not draft this workflow; try describing the steps more plainly.')
   const plan = result.plan
   resolveConnections(plan, agents)
@@ -774,6 +783,9 @@ export async function createWorkflow(input: { plan?: unknown; agent?: unknown; t
   }
 
   markWorkflow(deps.agentDir(agent.name), typeof input.workflowContext === 'string' ? input.workflowContext.slice(0, 6000) : '')
+  // Steps with no tool stay on the workflow's page until marked done.
+  const todos = plan.steps.flatMap((s) => (s.missing ? [{ step: s.title, missing: s.missing }] : []))
+  if (todos.length) setWorkflowTodos(deps.agentDir(agent.name), plan.id, todos)
   const hook = await makePlannedWebhook(plan, agent.name, deps.agentDir(agent.name))
   return {
     agent: agent.name,

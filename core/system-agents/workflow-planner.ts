@@ -192,7 +192,7 @@ How to plan:
    - the person chooses or answers ("ask me which", "let me pick"): kind "ask", tool "system_ask_user" (built in, no ability). Say what options are offered. It reaches them through the agent's messaging app by itself, so don't add a separate step to post to Slack or another chat first, and don't install a chat ability just to ask.
    - the person reviews or approves before something happens ("let me review it", "before it's sent"): kind "approval", on the tool that does that thing; its rule becomes "ask".
    - the agent's own work (writing, summarising, choosing): kind "other".
-   - nothing found can do it: set "missing" to what's needed, and add it to gaps.
+   - nothing found can do it: set "missing" to what's needed, and add it to gaps. Check the agent's apps first, the tools they can turn on included: an app the agent has is never missing, and a step it can do with a tool that's only to be turned on isn't either.
 3. Rules: every tool the workflow uses gets one. Reading and searching: allow. Anything a person should see first (sending, publishing, paying, creating something others see): ask. Never set deny unless asked.
 4. Skill: the agent's instructions for this job, written as a brief to a capable colleague, not a script. The agent is a model that reads every run and handles each case on its own judgment, so tell it what the job is and what it must know, not each move. In this order, plain text, no markdown headings, a blank line between parts:
    - The job, in a few sentences: what comes in, what a good result is, and who it's for or where it goes. Name the tools it uses for each part of the work ("Look up order $order_number with get_order_details, its shipments and refunds"), as what to check or do, not as a sequence. Say what to do when something is missing, fails or doesn't fit.
@@ -525,12 +525,21 @@ async function abilityList(tools: WorkflowPlannerTools): Promise<string> {
   ].join('\n\n')
 }
 
-export async function planWorkflowWithModel(modelCall: ModelCall, description: string, tools: WorkflowPlannerTools, agentBrief = ''): Promise<WorkflowPlanResult> {
+/** Options for planWorkflowWithModel. */
+export interface WorkflowPlanOptions {
+  /** The tools the agent's apps can turn on, by app: "Firecrawl (id x):
+   * firecrawl_search, firecrawl_map". A plan with a step left missing is
+   * sent back once to look at them first. */
+  appToolsOff?: string
+}
+
+export async function planWorkflowWithModel(modelCall: ModelCall, description: string, tools: WorkflowPlannerTools, agentBrief = '', options: WorkflowPlanOptions = {}): Promise<WorkflowPlanResult> {
   const abilities = await abilityList(tools)
   const messages: Message[] = [{ role: 'user', content: `${agentBrief ? `${agentBrief}\n\n` : ''}${abilities}\n\nPlan this workflow:\n\n${description}` }]
   let nudges = 0
   let retries = 0
   let sentBackWebhook = false
+  let sentBackMissing = false
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
     let response
     try {
@@ -589,6 +598,15 @@ export async function planWorkflowWithModel(modelCall: ModelCall, description: s
               sentBackWebhook = true
               plan = undefined
               output = 'not saved: the webhook fills no parameters, so a run would not know which event it is about. Declare a parameter for what each event is about (e.g. dispute_id), write $name in startMessage and the skill where it is used, map it in webhook.mapping, and call save_plan again.'
+              break
+            }
+            // Sent back once: a step left missing that one of the
+            // agent's apps could do with a tool it can turn on.
+            if (plan && options.appToolsOff && !sentBackMissing && plan.steps.some((s) => s.missing && !s.tool)) {
+              sentBackMissing = true
+              const steps = plan.steps.filter((s) => s.missing && !s.tool).map((s) => `"${s.title}"`).join(', ')
+              plan = undefined
+              output = `not saved: ${steps} ${steps.includes('", "') ? 'are' : 'is'} marked missing, but the agent's apps can turn on these tools: ${options.appToolsOff}. Call mcp_server_tools with an app's id to see what they do. Where one does the step (searching or mapping the web counts for finding pages), use it: set "mcp" to the app's id and "tool" to its name, and Create turns it on. Leave a step missing only if none fits, then call save_plan again.`
               break
             }
             output = plan ? 'saved' : 'that plan needs a name, summary, at least one step and a skill body; fix and call again'

@@ -782,6 +782,11 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wp-model-row { display: flex; gap: 8px; flex-wrap: wrap; }
   .wf-draft { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--warn, #d9a400); border-radius: 10px; background: var(--warn-soft, #fff8e1); font-size: 13.5px; }
   .wf-draft-actions { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+  .wf-todos { margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--warn, #d9a400); border-radius: 10px; background: var(--warn-soft, #fff8e1); font-size: 13.5px; }
+  .wf-todos ul { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; }
+  .wf-todos li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+  .wf-todos li > span:first-child { flex: 1 1 260px; }
+  .wf-todo-actions { display: inline-flex; align-items: center; gap: 10px; }
   .wf-publish { display: grid; gap: 12px; }
   .wf-publish h4 { margin: 4px 0 0; font-size: 13px; }
   .wf-pub-version { margin: 0; }
@@ -3441,6 +3446,7 @@ ${renderMarkdownScript}
             '</div></div>' +
           '</header>' +
           workflowDraftBannerHtml(w) +
+          workflowTodosHtml(w, name) +
           '<div class="wf-row-body wf-page-body">' +
             '<div class="wf-tabs" role="tablist">' + tabBtn('overview', 'Workflow') + tabBtn('activity', 'Activity') + tabBtn('triggers', 'Triggers') + tabBtn('messages', 'Messaging') + tabBtn('feedback', 'Feedback') + tabBtn('evaluation', 'Evaluation') + tabBtn('versions', 'Versions') + '</div>' +
             panel('overview', workflowOverviewHtml(w, name, params)) +
@@ -3470,6 +3476,7 @@ ${renderMarkdownScript}
         '<div class="wf-row-body"' + (open ? '' : ' hidden') + '>' +
           // What it does, in full, once it's open (the row shows just its name).
           (w.description && w.description !== w.title ? '<p class="wf-desc">' + escapeHtml(w.description) + '</p>' : '') +
+          workflowTodosHtml(w, name) +
           '<div class="wf-tabs" role="tablist">' + tabBtn('overview', 'Workflow') + tabBtn('activity', 'Activity') + tabBtn('triggers', 'Triggers') + tabBtn('messages', 'Messaging') + tabBtn('feedback', 'Feedback') + tabBtn('evaluation', 'Evaluation') + tabBtn('versions', 'Versions') + '</div>' +
           panel('overview', workflowOverviewHtml(w, name, params)) +
           panel('versions', workflowVersionsHtml()) +
@@ -3772,6 +3779,33 @@ ${renderMarkdownScript}
     return '<div class="wf-draft" role="status"><span class="le-pill warn">Draft</span>' +
       '<span>Not published' + (d.savedBy ? ': saved by ' + escapeHtml(d.savedBy) : ': saved') + ', ' + escapeHtml(at) + '. Runs use the published workflow until you publish it.</span>' +
       '<span class="wf-draft-actions"><button type="button" class="primary wf-draft-publish">Review and publish</button><button type="button" class="wf-draft-edit">Edit draft</button><button type="button" class="delete-btn wf-draft-discard">Discard</button></span></div>';
+  }
+
+  // The steps it was created without a tool for (core/workflows.ts's
+  // todos): where to add one, and Done once it has it.
+  function workflowTodosHtml(w, name) {
+    if (!w.todos || !w.todos.length) return '';
+    var apps = '/agents/config?agent=' + encodeURIComponent(name) + '&tab=abilities';
+    return '<div class="wf-todos" role="status"><strong>To do</strong><ul>' + w.todos.map(function (t) {
+      return '<li><span>Find or add a tool for <b>' + escapeHtml(t.step) + '</b>' + (t.missing ? ': ' + escapeHtml(t.missing) : '') + '</span>' +
+        '<span class="wf-todo-actions"><a href="' + apps + '">Abilities and apps</a><button type="button" class="plain wf-todo-done" data-step="' + escapeHtml(t.step) + '">Done</button></span></li>';
+    }).join('') + '</ul><span class="hint">Then edit the workflow so that step uses the tool.</span></div>';
+  }
+  function wireTodos(name, card) {
+    var id = card.dataset.workflow;
+    var buttons = card.querySelectorAll('.wf-todo-done');
+    for (var i = 0; i < buttons.length; i++) buttons[i].addEventListener('click', function (ev) {
+      var btn = ev.currentTarget;
+      btn.disabled = true;
+      fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(id) + '/todos', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ step: btn.dataset.step }) }).then(function (r) {
+        if (!r.ok) { btn.disabled = false; return; }
+        if (workflowsById[id]) workflowsById[id].todos = r.body.todos;
+        var li = btn.closest('li');
+        var box = btn.closest('.wf-todos');
+        if (li) li.remove();
+        if (box && !box.querySelector('li')) box.remove();
+      });
+    });
   }
 
   // Its draft's banner: review and publish, edit it, or discard it.
@@ -5027,6 +5061,7 @@ ${renderMarkdownScript}
     for (var t = 0; t < tabs.length; t++) tabs[t].addEventListener('click', function (ev) { showWorkflowTab(card, ev.currentTarget.dataset.tab); });
     loadWorkflowVersions(name, card, base);
     wireDraftBanner(name, card);
+    wireTodos(name, card);
     loadWorkflowHealth(card, base);
     loadCandidates(name, card, base);
     loadCaseDetails(card, base);
