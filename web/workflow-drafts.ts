@@ -114,6 +114,7 @@ export function withDraft(workflow: Workflow, fields: WorkflowFields | undefined
     ...(fields.output !== undefined ? { output: fields.output ?? undefined } : {}),
     ...(fields.outputSchema !== undefined ? { outputSchema: (fields.outputSchema ?? undefined) as Workflow['outputSchema'] } : {}),
     ...(fields.model !== undefined ? { model: fields.model ?? undefined } : {}),
+    ...(fields.allowedTools !== undefined ? { allowedTools: fields.allowedTools ?? undefined } : {}),
   }
 }
 
@@ -126,6 +127,8 @@ export function draftEditInput(workflow: Workflow, draft: WorkflowDraft | undefi
     ...body,
     ...(body.instructions === undefined ? { instructions: current.instructions } : {}),
     ...(body.parameters === undefined ? { parameters: current.parameters ?? {} } : {}),
+    // The tools it's offered, as the draft has them, unless the edit sets them.
+    ...(body.allowedTools === undefined && draft?.fields?.allowedTools !== undefined ? { allowedTools: draft.fields.allowedTools } : {}),
   }
 }
 
@@ -156,6 +159,7 @@ function comparable(s: DraftState): Record<string, string> {
     'result format': w.output ?? '',
     'output schema': w.outputSchema ? JSON.stringify(w.outputSchema, null, 2) : '',
     model: w.model ? `${w.model.provider} ${w.model.model}` : 'the agent’s',
+    tools: w.allowedTools ? [...w.allowedTools].sort().join('\n') || 'only those its instructions name' : 'every tool the agent has',
     messaging: messagesText(s.delivery),
     triggers: [...s.triggers].sort().join('\n'),
   }

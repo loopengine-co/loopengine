@@ -602,6 +602,9 @@ export interface WorkflowSnapshot {
   /** The agent's tools its instructions name, each with its permission
    * (allow, ask or deny): the workflow's contract. */
   tools: { name: string; permission: string }[]
+  /** Its own list of the agent's tools its runs are offered (besides
+   * those its instructions name); not set: every tool. */
+  allowedTools?: string[]
   instructions: string
   output?: string
   /** The JSON Schema its result must match (core/output-schema.ts). */
@@ -624,6 +627,8 @@ export function workflowContent(w: WorkflowSnapshot): string {
     `\n\n## Input schema\n\n${json(inputSchemaOf(w.parameters as Parameters<typeof inputSchemaOf>[0]))}` +
     `\n\n## Model\n\n${w.model ? `${w.model.provider}/${w.model.model}` : "The agent's"}` +
     `\n\n## Tools\n\n${list(w.tools.map((t) => `- ${t.name}: ${t.permission}`))}` +
+    // Only for a workflow with its own list, so one without reads as before.
+    (w.allowedTools ? `\n\n## Tool list\n\n${list(w.allowedTools.map((t) => `- ${t}`))}` : '') +
     `\n\n## Output schema\n\n${w.outputSchema ? json(w.outputSchema) : 'None'}\n`
   return head + INSTRUCTIONS_HEADING + w.instructions + (w.output?.trim() ? RESULT_HEADING + w.output.trim() : '')
 }
@@ -690,6 +695,7 @@ export function workflowFromContent(content: string): Partial<WorkflowSnapshot> 
     parameters: inputSchema ? parametersFromSchema(inputSchema) : {},
     ...(inputSchema ? { inputSchema } : {}),
     ...(model ? { model: { provider: model[1]!, model: model[2]! } } : {}),
+    ...(section('Tool list') !== undefined ? { allowedTools: lines('Tool list') } : {}),
     ...(section('Tools') !== undefined ? { tools: lines('Tools').flatMap((l) => { const m = l.match(/^(.+): (\S+)$/); return m ? [{ name: m[1]!, permission: m[2]! }] : [] }) } : {}),
     ...(outputSchema ? { outputSchema } : {}),
     ...split(content.slice(at + INSTRUCTIONS_HEADING.length)),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createFeedbackToken, verifyFeedbackToken } from '#core/approval-links.js'
-import { casesFromSuggestion, feedbackSummary, isActionable, ofVersion, suggestImprovements } from '#web/workflow-feedback.js'
+import { casesFromSuggestion, feedbackSummary, isActionable, ofVersion, suggestImprovements, suggestedToolList } from '#web/workflow-feedback.js'
 import { feedbackSourceOf, runFeedbackFrom } from '#web/workflow-evidence.js'
 import type { WorkflowRun } from '#core/workflow-runs.js'
 
@@ -64,6 +64,28 @@ describe('a workflow’s feedback', () => {
     expect(sg.changes).toEqual([{ what: 'Keep replies under 80 words', why: 'Marked too long' }])
     expect(sg.open).toEqual(['What is the refund window?'])
     expect(sg.basedOn).toBe(3)
+  })
+
+  it('suggests tools to offer or stop offering, only among those it was shown', async () => {
+    let asked = ''
+    const reply = { summary: 'Runs could not search the web.', changes: [], instructions: 'Refund the order.', add_tools: [{ name: 'web_search', why: 'Said it could not look it up' }, { name: 'made_up', why: 'x' }], remove_tools: [{ name: 'send_email', why: 'Never needed' }, { name: 'lookup_order', why: 'named' }], open: [] }
+    const model = async (messages: { content: unknown }[]) => {
+      asked = String(messages[0].content)
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(reply) }] }
+    }
+    const s = feedbackSummary(runs, 30)
+    const sg = await suggestImprovements(model as never, { title: 'Refunds', instructions: 'Refund the order.', tools: ['lookup_order', 'send_email'], available: [{ name: 'web_search', description: 'Searches the web' }], removable: ['send_email'], items: s.items })
+    expect(asked).toContain('<available_tools>')
+    expect(asked).toContain('web_search: Searches the web')
+    expect(sg.addTools).toEqual([{ name: 'web_search', why: 'Said it could not look it up' }])
+    expect(sg.removeTools).toEqual([{ name: 'send_email', why: 'Never needed' }])
+    expect(suggestedToolList(['send_email', 'issue_refund'], sg)).toEqual(['issue_refund', 'web_search'])
+    // A workflow offered every tool has no list to change.
+    expect(suggestedToolList(undefined, sg)).toBeUndefined()
+    // Without available tools, no tool changes are taken.
+    const plain = await suggestImprovements(model as never, { title: 'Refunds', instructions: 'Refund the order.', tools: ['lookup_order'], items: s.items })
+    expect([plain.addTools, plain.removeTools]).toEqual([[], []])
+    expect(suggestedToolList(['a'], plain)).toBeUndefined()
   })
 
   it('refuses when there is nothing to learn from', async () => {

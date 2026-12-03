@@ -112,7 +112,7 @@ import { loopengineVersion } from '#core/version.js'
 import { describeUpgrade, runUpgrade, UpgradeError } from '#web/upgrade-admin.js'
 import { NotifierFileError } from '#core/notifier-file.js'
 import { createRollbackToken, decidePath, feedbackPath, verifyDecisionToken, verifyFeedbackToken, verifyRollbackToken } from '#core/approval-links.js'
-import { SETTLE_DAYS, casesFromSuggestion, feedbackSummary, isActionable, ofVersion, suggestImprovements } from '#web/workflow-feedback.js'
+import { SETTLE_DAYS, casesFromSuggestion, feedbackSummary, isActionable, ofVersion, suggestImprovements, suggestedToolList } from '#web/workflow-feedback.js'
 import { modelOptions, otherDraftChanges, withTriedModel, type SeenModels } from '#web/workflow-model-trial.js'
 import { rollbackPageHtml } from '#web/rollback-page.js'
 import { autoPublishable, closeNudge, isOpen, nudgeKey, nudgePayload, preparedText, shouldNudge, type NudgeBook, type NudgeRecord, type PreparedDraft } from '#web/workflow-nudge.js'
@@ -1851,6 +1851,7 @@ async function keepWorkflowTools(agentName: string, before: string[]): Promise<s
       for (const m of history) if (Array.isArray(m.content)) for (const b of m.content) if (b.type === 'tool_use' && b.name) called.add(b.name)
     }
     setWorkflowTools(dir, workflow.id, toolsItUses(before, runs.length ? [...called] : undefined))
+    await noteWorkflowVersion(agentName, workflow.id, { reason: `Tools: only those it uses, as the agent got ${added.length} more` }).catch(() => undefined)
     pinned.push(workflow.id)
   }
   if (pinned.length) console.log(`[loopengine] ${agentName}: ${added.length} new tool(s); ${pinned.join(', ')} now offered only the tools they use`)
@@ -2207,7 +2208,14 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       if (!readWorkflow(dir, id)) return json(404, { error: `No workflow ${id}.` })
       const body = await readJsonBody(req)
       if (body.tools !== null && !(Array.isArray(body.tools) && body.tools.every((t: unknown) => typeof t === 'string'))) return json(400, { error: 'tools must be a list of tool names, or null for every tool.' })
-      setWorkflowTools(dir, id, body.tools as string[] | null)
+      const was = readWorkflow(dir, id)!.allowedTools
+      const now = body.tools as string[] | null
+      setWorkflowTools(dir, id, now)
+      // A new version, saying what changed.
+      const added = (now ?? []).filter((t) => !(was ?? []).includes(t))
+      const removed = (was ?? []).filter((t) => !(now ?? []).includes(t))
+      const reason = now === null ? 'Tools: every tool the agent has' : !was ? `Tools: only ${now.length ? now.join(', ') : 'those its instructions name'}` : `Tools: ${[added.length ? `added ${added.join(', ')}` : '', removed.length ? `removed ${removed.join(', ')}` : ''].filter(Boolean).join('; ') || 'unchanged'}`
+      await noteWorkflowVersion(agentName, id, { by: changedBy(req), reason }).catch(() => undefined)
       return json(200, readWorkflow(dir, id))
     }
     // A step it was created without a tool for, marked done: DELETE
@@ -2241,7 +2249,9 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
         const { suggestion, evalCases, model, current, draft } = await suggestFromFeedback(agentName, id, answers)
         // Someone is looking at it: the nudge to improve it is done.
         await closeImproveNudge(agentName, id)
-        return json(200, { ...suggestion, evalCases, model, from: { instructions: current.instructions, drafted: Boolean(draft?.fields?.instructions !== undefined) } })
+        // Its tool list as it stands, and with the suggested tool changes made.
+        const toolList = suggestedToolList(current.allowedTools, suggestion)
+        return json(200, { ...suggestion, evalCases, model, ...(toolList ? { toolList } : {}), from: { instructions: current.instructions, drafted: Boolean(draft?.fields?.instructions !== undefined), ...(current.allowedTools ? { allowedTools: current.allowedTools } : {}) } })
       } catch (err) {
         if (err instanceof EvidenceError) return json(400, { error: err.message })
         throw err
@@ -2938,11 +2948,20 @@ async function suggestFromFeedback(agentName: string, id: string, answers: { que
   }
   const config = getEntry(agentName)!.config
   const model = await evalJudge(config)
+  // The tools its runs are offered; with its own list, the agent's others
+  // it could be offered too, and those on its list it could stop being.
+  const catalog = await agentToolPermissions(agentName)
+  const names = catalog.map((t) => t.name)
+  const offered = workflowToolNames(current, names) ?? names
   const suggestion = await suggestImprovements(model.call, {
     title: current.title,
     instructions: current.instructions,
     ...(current.output ? { output: current.output } : {}),
-    tools: (config.tools ?? []).map((t) => t.name),
+    tools: offered,
+    ...(current.allowedTools ? {
+      available: catalog.filter((t) => !offered.includes(t.name)).map((t) => ({ name: t.name, description: t.description })),
+      removable: current.allowedTools.filter((t) => names.includes(t) && !namesTool(current.instructions, t)),
+    } : {}),
     items: learn,
     keep: summary.items,
     ...(answers.length ? { answers } : {}),
@@ -2965,6 +2984,8 @@ function versionFields(workflow: Workflow, version: Version): WorkflowFields {
     ...(saved.title !== undefined ? { model: saved.model ?? null } : {}),
     // A version from before output schemas were recorded leaves it be.
     ...(version.content.includes('\n## Output schema\n') ? { outputSchema: saved.outputSchema ?? null } : {}),
+    // Its tool list; one with none offered every tool.
+    ...(version.content.includes('\n## Tools\n') ? { allowedTools: saved.allowedTools ?? null } : {}),
   }
 }
 
@@ -3051,10 +3072,11 @@ async function prepareImproveDraft(agentName: string, id: string): Promise<Prepa
     // From the published workflow: an earlier Self-Improve draft (one that
     // didn't pass, say) isn't built on, but replaced.
     const { suggestion, evalCases, workflow, version } = await suggestFromFeedback(agentName, id, [], true)
-    const base = { changes: suggestion.changes.map((c) => c.what), open: suggestion.open, ...(version ? { version } : {}) }
-    if (suggestion.instructions.trim() === workflow.instructions.trim()) return { state: 'no_change', ...base, better: 0, same: 0, worse: 0, mixed: 0, total: 0, flaggedBetter: 0, flagged: 0 }
-    // Into the draft, as the editor would save it.
-    const { title: _t, description: _d, ...edited } = workflowEdit(dir, id, draftEditInput(workflow, undefined, { instructions: suggestion.instructions }))
+    const base = { changes: [...suggestion.changes.map((c) => c.what), ...suggestion.addTools.map((t) => `offer ${t.name}`), ...suggestion.removeTools.map((t) => `stop offering ${t.name}`)], open: suggestion.open, ...(version ? { version } : {}) }
+    const tools = suggestedToolList(workflow.allowedTools, suggestion)
+    if (suggestion.instructions.trim() === workflow.instructions.trim() && !tools) return { state: 'no_change', ...base, better: 0, same: 0, worse: 0, mixed: 0, total: 0, flaggedBetter: 0, flagged: 0 }
+    // Into the draft, as the editor would save it, with its tools changed too.
+    const { title: _t, description: _d, ...edited } = workflowEdit(dir, id, draftEditInput(workflow, undefined, { instructions: suggestion.instructions, ...(tools ? { allowedTools: tools } : {}) }))
     changeDraft(projectDir(), agentName, id, { by: SELF_IMPROVE, basedOn: await noteWorkflowVersion(agentName, id) }, (d) => ({ ...d, fields: edited }))
     // The runs it learned from (and, with no cases yet, good ones) as cases.
     for (const runId of [...evalCases.flagged, ...evalCases.good]) {
@@ -3592,7 +3614,9 @@ async function noteWorkflowVersion(agent: string, workflowId: string, about: { b
   // A version from before tools were part of it: the next one says so,
   // rather than "changed outside the console".
   const older = !about.reason && latest && !latest.content.includes('\n## Workflow\n')
-  return noteVersion({ agent, workflowId, kind: 'workflow' }, content, older ? { ...about, reason: 'Now also records its tools' } : about)
+  // One from before tool lists were part of it, for a workflow with one.
+  const listed = !about.reason && latest && !older && content.includes('\n## Tool list\n') && !latest.content.includes('\n## Tool list\n') && withoutRetired(latest.content) === content.replace(/\n\n## Tool list\n\n[\s\S]*?(?=\n\n## )/, '')
+  return noteVersion({ agent, workflowId, kind: 'workflow' }, content, older ? { ...about, reason: 'Now also records its tools' } : listed ? { ...about, reason: 'Now also records its tool list' } : about)
 }
 
 // Everything a workflow version holds (core/audit-store.ts): the
@@ -3612,6 +3636,7 @@ async function workflowSnapshot(agent: string, workflowId: string): Promise<Work
     parameters: { ...workflow.parameters } as WorkflowSnapshot['parameters'],
     ...(workflow.model ? { model: workflow.model } : {}),
     tools: toolsOf(workflow.instructions, workflow.allowedTools).map((t) => ({ name: t.name, permission: t.decision })),
+    ...(workflow.allowedTools ? { allowedTools: [...workflow.allowedTools].sort() } : {}),
     instructions: workflow.instructions,
     ...(workflow.output ? { output: workflow.output } : {}),
     ...(workflow.outputSchema ? { outputSchema: workflow.outputSchema } : {}),

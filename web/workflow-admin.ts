@@ -959,8 +959,8 @@ export async function prepareWorkflowRun(agentName: string, agentDir: string, id
 /** The contract fields an edit gives: `model` ({ provider, model }, or
  * null for the agent's) and `output` (text). Left out, each keeps what's
  * saved. */
-export function contractFields(input: Record<string, unknown>): { model?: WorkflowModel | null; output?: string | null; outputSchema?: JsonSchema | null } {
-  const fields: { model?: WorkflowModel | null; output?: string | null; outputSchema?: JsonSchema | null; delivery?: WorkflowDelivery | null } = {}
+export function contractFields(input: Record<string, unknown>): { model?: WorkflowModel | null; output?: string | null; outputSchema?: JsonSchema | null; allowedTools?: string[] | null } {
+  const fields: { model?: WorkflowModel | null; output?: string | null; outputSchema?: JsonSchema | null; delivery?: WorkflowDelivery | null; allowedTools?: string[] | null } = {}
   if (input.model !== undefined) {
     const m = input.model as Record<string, unknown> | null | string
     if (m === null || m === '') fields.model = null
@@ -992,6 +992,12 @@ export function contractFields(input: Record<string, unknown>): { model?: Workfl
     else {
       fields.delivery = deliveryOf(input.delivery as Record<string, unknown>)
     }
+  }
+  // The agent's tools its runs are offered: names, or null for every tool.
+  if (input.allowedTools !== undefined) {
+    if (input.allowedTools === null) fields.allowedTools = null
+    else if (Array.isArray(input.allowedTools) && input.allowedTools.every((t) => typeof t === 'string')) fields.allowedTools = [...new Set(input.allowedTools as string[])]
+    else throw new WorkflowError('allowedTools must be a list of tool names, or null for every tool.')
   }
   return fields
 }

@@ -4918,7 +4918,9 @@ ${renderMarkdownScript}
       go.textContent = 'Suggest again';
       if (!r.ok) { panel.innerHTML = '<p class="error">' + escapeHtml(r.body.error || 'Could not suggest improvements') + '</p>'; return; }
       var sg = r.body;
-      var changed = sg.instructions !== sg.from.instructions;
+      var promptChanged = sg.instructions !== sg.from.instructions;
+      var toolsChanged = Boolean(sg.toolList);
+      var changed = promptChanged || toolsChanged;
       if (!changed) {
         // It may need a fact first: its questions, to answer here.
         panel.innerHTML = (sg.open.length
@@ -4931,9 +4933,14 @@ ${renderMarkdownScript}
       panel.innerHTML =
         (sg.summary ? '<p style="margin:0;color:var(--ink)">' + escapeHtml(sg.summary) + '</p>' : '') +
         (sg.changes.length ? '<h4>// Suggested changes</h4><ul class="wf-fb-changes">' + sg.changes.map(function (c) { return '<li><strong>' + escapeHtml(c.what) + '</strong>' + (c.why ? '<span>' + escapeHtml(c.why) + '</span>' : '') + '</li>'; }).join('') + '</ul>' : '') +
-        (changed ? '<h4>// The prompt, changed' + (sg.from.drafted ? ' (from its draft)' : '') + '</h4>' + versionDiffHtml(sg.from.instructions, sg.instructions) +
-          '<label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" class="wf-fb-take-prompt" checked> Add these prompt changes</label>' +
-          evalCasesOfferHtml(sg.evalCases) : '') +
+        (promptChanged ? '<h4>// The prompt, changed' + (sg.from.drafted ? ' (from its draft)' : '') + '</h4>' + versionDiffHtml(sg.from.instructions, sg.instructions) +
+          '<label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" class="wf-fb-take-prompt" checked> Add these prompt changes</label>' : '') +
+        // Tools its runs would be offered, or no longer: each with the feedback behind it.
+        (toolsChanged ? '<h4>// Its tools, changed</h4><ul class="wf-fb-changes wf-fb-tools">' +
+            sg.addTools.map(function (t) { return '<li><strong><span class="le-pill good">Offer</span> <code>' + escapeHtml(t.name) + '</code></strong>' + (t.why ? '<span>' + escapeHtml(t.why) + '</span>' : '') + '</li>'; }).join('') +
+            sg.removeTools.map(function (t) { return '<li><strong><span class="le-pill bad">Stop offering</span> <code>' + escapeHtml(t.name) + '</code></strong>' + (t.why ? '<span>' + escapeHtml(t.why) + '</span>' : '') + '</li>'; }).join('') +
+          '</ul><label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" class="wf-fb-take-tools" checked> Add these tool changes</label>' : '') +
+        (changed ? evalCasesOfferHtml(sg.evalCases) : '') +
         openQuestionsHtml(sg.open) +
         '<div class="wf-fb-improve-bar"><button type="button" class="wf-fb-add">Add to draft</button><button type="button" class="le-btn-dark wf-fb-add wf-fb-add-publish" data-publish-offer hidden>Add and review</button><span class="hint wf-fb-add-status">Then Evaluate to check it does better.</span></div>' +
         '<p class="hint" style="margin:0">Suggested by ' + escapeHtml(sg.model) + ' from ' + sg.basedOn + ' piece' + (sg.basedOn === 1 ? '' : 's') + ' of feedback.</p>';
@@ -4944,10 +4951,11 @@ ${renderMarkdownScript}
         var btn = ev.currentTarget;
         var andPublish = btn.classList.contains('wf-fb-add-publish');
         var status = panel.querySelector('.wf-fb-add-status');
-        var takePrompt = changed && panel.querySelector('.wf-fb-take-prompt') && panel.querySelector('.wf-fb-take-prompt').checked;
+        var takePrompt = promptChanged && panel.querySelector('.wf-fb-take-prompt') && panel.querySelector('.wf-fb-take-prompt').checked;
+        var takeTools = toolsChanged && panel.querySelector('.wf-fb-take-tools') && panel.querySelector('.wf-fb-take-tools').checked;
         var caseBox = panel.querySelector('.wf-fb-take-cases');
         var caseRuns = caseBox && caseBox.checked ? sg.evalCases.flagged.concat(sg.evalCases.good) : [];
-        if (!takePrompt && !caseRuns.length) { status.textContent = 'Tick the prompt changes to add them.'; return; }
+        if (!takePrompt && !takeTools && !caseRuns.length) { status.textContent = 'Tick the changes to add them.'; return; }
         for (var d = 0; d < addButtons.length; d++) addButtons[d].disabled = true;
         status.textContent = (andPublish ? 'Publishing' : 'Adding') + String.fromCharCode(8230);
         var id = card.dataset.workflow;
@@ -4955,11 +4963,13 @@ ${renderMarkdownScript}
         // The whole editor form, as the workflow stands in its draft, with
         // the prompt changed: the draft keeps everything else as it is.
         var steps = [];
-        if (takePrompt) steps.push(function () {
-          return fetchJsonRetryOnce(base + '/draft', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
-            title: w.title, description: w.description, instructions: sg.instructions, parameters: w.parameters || {},
+        if (takePrompt || takeTools) steps.push(function () {
+          var fields = {
+            title: w.title, description: w.description, instructions: takePrompt ? sg.instructions : w.instructions, parameters: w.parameters || {},
             output: w.output || '', outputSchema: w.outputSchema ? JSON.stringify(w.outputSchema, null, 2) : '', model: w.model || null,
-          }) });
+          };
+          if (takeTools) fields.allowedTools = sg.toolList;
+          return fetchJsonRetryOnce(base + '/draft', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields) });
         });
         // The flagged runs (and, with no cases yet, good ones) as eval cases:
         // Evaluate checks the fix on them, and every later version too. One
@@ -4987,7 +4997,7 @@ ${renderMarkdownScript}
             if (evPanel) { evPanel.innerHTML = workflowEvaluationHtml(workflowsById[id]); loadCandidates(name, card, base); loadCaseDetails(card, base); loadJudge(card, base); loadModelTry(card, base); }
           }
           var cases = casesAdded + ' run' + (casesAdded === 1 ? '' : 's') + ' as eval cases';
-          if (!takePrompt) { btn.textContent = casesAdded ? 'Added ' + cases : 'No runs added'; status.textContent = casesAdded ? 'See them on the Evaluation tab.' : 'They' + RSQ + 're already eval cases, or the workflow has its 30.'; return; }
+          if (!takePrompt && !takeTools) { btn.textContent = casesAdded ? 'Added ' + cases : 'No runs added'; status.textContent = casesAdded ? 'See them on the Evaluation tab.' : 'They' + RSQ + 're already eval cases, or the workflow has its 30.'; return; }
           var withCases = casesAdded ? ', and ' + cases : '';
           if (andPublish) {
             btn.textContent = 'Added to the draft' + withCases;
@@ -5165,6 +5175,8 @@ ${renderMarkdownScript}
       (f.outputSchema ? '<details class="wf-schema"><summary>Output schema</summary><pre>' + escapeHtml(JSON.stringify(f.outputSchema, null, 2)) + '</pre></details>' : ''));
     if (versionFull(v)) rows += row('Model', escapeHtml(versionModelText(f.model)));
     if (f.tools) rows += row('Tools', list(f.tools, 'None named in its prompt', versionToolHtml));
+    // Its own tool list (versions since it was kept): runs were offered only these.
+    if (f.tools) rows += row('Offered', f.allowedTools ? (f.allowedTools.length ? f.allowedTools.map(function (t) { return '<code>' + escapeHtml(t) + '</code>'; }).join(', ') + ' <span class="hint">and any its instructions name</span>' : '<span class="hint">Only the tools its instructions name</span>') : '<span class="hint">Every tool the agent has</span>');
     return '<div class="wf-vd">' + rows + '</div>' + (versionFull(v) ? '' : '<p class="hint" style="margin:6px 0 0">An early version: only its prompt and result format were kept.</p>');
   }
 
@@ -5222,6 +5234,12 @@ ${renderMarkdownScript}
         if (was && was.permission !== t.permission) tools.push('<div><code>' + escapeHtml(t.name) + '</code>: ' + fromTo(PERMISSIONS[was.permission] || was.permission, PERMISSIONS[t.permission] || t.permission) + '</div>');
       });
       if (tools.length) add('Tools', tools.join(''), tools.length + ' changed');
+      // Its tool list: tools offered, or no longer; or every tool, or a list.
+      var la = a.allowedTools, lb = b.allowedTools;
+      var offered = [];
+      if (la && lb) offered = setDiff(la, lb, function (t) { return t; }, function (t) { return '<code>' + escapeHtml(t) + '</code>'; });
+      else if (la || lb) offered.push('<div>' + fromTo(la ? 'only ' + (la.join(', ') || 'those its instructions name') : 'every tool', lb ? 'only ' + (lb.join(', ') || 'those its instructions name') : 'every tool') + '</div>');
+      if (offered.length) add('Tools offered', offered.join(''), offered.length + ' changed');
     }
     var unrecorded = !full ? '<p class="hint" style="margin:0">Version ' + (versionFull(prev) ? v.number : prev.number) + ' kept only its prompt and result format, so only those are compared.</p>' : '';
     if (!parts.length) return intro + unrecorded + '<p class="hint" style="margin:0">Nothing it holds changed' + (v.reason ? ': ' + escapeHtml(v.reason) : '') + '.</p>';

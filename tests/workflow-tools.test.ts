@@ -4,7 +4,9 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runAgent, type ModelCall, type ModelResponse, type ToolSchema } from '#core/run-agent.js'
 import type { AgentConfig, ToolDefinition } from '#core/agent-config.js'
-import { readWorkflow, setWorkflowFields, setWorkflowTools, toolsItUses, workflowToolNames } from '#core/workflows.js'
+import { readWorkflow, setWorkflowFields, setWorkflowTools, toolsItUses, workflowToolNames, type Workflow } from '#core/workflows.js'
+import { workflowContent, workflowFromContent } from '#core/audit-store.js'
+import { draftChanges, draftEditInput, withDraft } from '#web/workflow-drafts.js'
 
 describe("the tools a workflow's runs are offered", () => {
   let dir = ''
@@ -65,5 +67,37 @@ describe('a run offered only some tools', () => {
     expect(result).toMatchObject({ tool_use_id: 't1', is_error: true })
     expect(String(result.content)).toContain('lookup_order')
     expect(out.text).toBe('done')
+  })
+})
+
+describe("a workflow's tool list in its versions and drafts", () => {
+  const snap = { agent: 'cs', workflowId: 'refunds', title: 'Refunds', description: '', parameters: {}, tools: [{ name: 'lookup_order', permission: 'allow' }], instructions: 'Refund it.' }
+
+  it('is kept in a version, and a workflow without one reads as before', () => {
+    expect(workflowContent(snap)).not.toContain('Tool list')
+    expect(workflowFromContent(workflowContent(snap)).allowedTools).toBeUndefined()
+    expect(workflowFromContent(workflowContent({ ...snap, allowedTools: ['issue_refund', 'lookup_order'] })).allowedTools).toEqual(['issue_refund', 'lookup_order'])
+    expect(workflowFromContent(workflowContent({ ...snap, allowedTools: [] })).allowedTools).toEqual([])
+  })
+
+  it('is saved with the fields, carried by a draft, and shown among what publishing changes', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'le-wf-tools-'))
+    try {
+      mkdirSync(join(dir, 'skills', 'refunds'), { recursive: true })
+      writeFileSync(join(dir, 'skills', 'refunds', 'SKILL.md'), '---\nname: refunds\ndescription: refunds\nworkflow: true\ntitle: Refunds\nallowed_tools:\n  - lookup_order\n---\n\nRefund it.\n')
+      const w = readWorkflow(dir, 'refunds')!
+      setWorkflowFields(dir, 'refunds', { title: 'Refunds', instructions: 'Refund it.', allowedTools: ['lookup_order', 'issue_refund'] })
+      expect(readWorkflow(dir, 'refunds')!.allowedTools).toEqual(['lookup_order', 'issue_refund'])
+      setWorkflowFields(dir, 'refunds', { title: 'Refunds', instructions: 'Refund it.', allowedTools: null })
+      expect(readWorkflow(dir, 'refunds')!.allowedTools).toBeUndefined()
+      // A draft's tools, kept by an edit that doesn't give them.
+      const draft = { fields: { instructions: 'Refund it.', allowedTools: ['issue_refund'] }, savedAt: 'x' }
+      expect(withDraft(w, draft.fields).allowedTools).toEqual(['issue_refund'])
+      expect(draftEditInput(w, draft as never, { instructions: 'Refund it now.' }).allowedTools).toEqual(['issue_refund'])
+      const state = (x: Workflow) => ({ workflow: x, delivery: undefined, triggers: [] })
+      expect(draftChanges(state(w), state(withDraft(w, draft.fields))).map((c) => c.field)).toEqual(['tools'])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

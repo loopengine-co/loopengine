@@ -154,6 +154,9 @@ export interface WorkflowFields {
    * checkOutputSchema: an invalid one throws OutputSchemaError. */
   outputSchema?: unknown
   delivery?: WorkflowDelivery | null
+  /** The agent's tools its runs are offered (allowed_tools); null offers
+   * every tool, left out keeps what's saved. */
+  allowedTools?: string[] | null
 }
 
 export class WorkflowParamsError extends Error {}
@@ -453,6 +456,10 @@ export function setWorkflowFields(agentDir: string, id: string, fields: Workflow
     const saved = deliveryFrontmatter(fields.delivery)
     if (saved) frontmatter.delivery = saved
     else delete frontmatter.delivery
+  }
+  if (fields.allowedTools !== undefined) {
+    if (fields.allowedTools === null) delete frontmatter.allowed_tools
+    else frontmatter.allowed_tools = allowedToolsFrom(fields.allowedTools) ?? []
   }
   // Lookups done before the agent (removed): a save drops the old key.
   delete frontmatter.gather
