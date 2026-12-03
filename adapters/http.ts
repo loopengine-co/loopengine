@@ -1463,10 +1463,14 @@ async function handleAgentApp(req: IncomingMessage, res: ServerResponse, agent: 
     if (!secretsProtected) return json(403, { error: 'Changing an agent\'s tools needs LOOPENGINE_ADMIN_AUTH set first.' })
     const body = await readJsonBody(req)
     const decided = (d: unknown): d is 'allow' | 'ask' | 'deny' => d === 'allow' || d === 'ask' || d === 'deny'
-    const choice = (Array.isArray(body.tools) ? body.tools : []).flatMap((t: unknown) => {
-      const e = (t ?? {}) as { remote?: unknown; decision?: unknown }
-      return typeof e.remote === 'string' && decided(e.decision) ? [{ remote: e.remote, decision: e.decision }] : []
-    })
+    // { all: true }: every tool the app offers, each at its default
+    // permission (Add, in one click); else the tools chosen.
+    const choice = body.all === true
+      ? (await appTools(app.spec, envValue, {})).map((t) => ({ remote: t.remote, decision: t.decision }))
+      : (Array.isArray(body.tools) ? body.tools : []).flatMap((t: unknown) => {
+        const e = (t ?? {}) as { remote?: unknown; decision?: unknown }
+        return typeof e.remote === 'string' && decided(e.decision) ? [{ remote: e.remote, decision: e.decision }] : []
+      })
     if (!choice.length) return json(400, { error: 'Choose at least one tool, or remove the app from the agent instead.' })
     const before = await agentToolNames(agent)
     if (agentAppTools(ability)[agent]) configureAgentMcpTools(agent, ability, dir, choice)

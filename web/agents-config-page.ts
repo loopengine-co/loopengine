@@ -8441,13 +8441,16 @@ ${renderMarkdownScript}
       el.innerHTML = '<div class="ab-empty">No apps connected yet. <a href="/config?section=apps">Connect one on the Apps page</a>, then add it here.</div>';
       return;
     }
-    var notice = agentApps.notice ? '<p class="hint app-pick-notice">' + escapeHtml(agentApps.notice) + '</p>' : '';
+    var notice = agentApps.notice ? '<p class="' + (agentApps.noticeBad ? 'error' : 'hint') + ' app-pick-notice">' + escapeHtml(agentApps.notice) + '</p>' : '';
     el.innerHTML = notice + abGrid(agentApps.connected.map(function (c) {
       var added = c.agents.indexOf(name) !== -1;
       var open = agentApps.pickers[c.ability];
       return abCard(AB_ICON_APP, escapeHtml(c.title), escapeHtml(c.ability), '',
         added ? '<span class="sched-chip strong">On this agent</span>' : '',
-        '<button type="button" class="app-pick-open' + (open || added ? '' : ' primary') + '" data-ability="' + escapeHtml(c.ability) + '">' + (open ? 'Close' : added ? 'Choose tools' : 'Add') + '</button>',
+        // Add: in one click, with all its tools; Choose tools changes them after.
+        (added || open
+          ? '<button type="button" class="app-pick-open" data-ability="' + escapeHtml(c.ability) + '">' + (open ? 'Close' : 'Choose tools') + '</button>'
+          : '<button type="button" class="app-add primary" data-ability="' + escapeHtml(c.ability) + '" data-title="' + escapeHtml(c.title) + '"' + (agentApps.adding === c.ability ? ' disabled' : '') + '>' + (agentApps.adding === c.ability ? 'Adding' + String.fromCharCode(8230) : 'Add') + '</button>'),
         open ? pickerHtml(c.ability) : '');
     }));
   }
@@ -8529,11 +8532,35 @@ ${renderMarkdownScript}
       .catch(function (err) { p.busy = false; p.message = err.message; p.messageBad = true; renderAgentApps(); });
   }
 
+  // Adds an app with all its tools at their default permissions, in one
+  // click (PUT { all: true }).
+  function addApp(ability, title) {
+    var name = agentApps.name;
+    agentApps.adding = ability;
+    agentApps.notice = '';
+    renderAgentApps();
+    fetch('/agents/' + encodeURIComponent(name) + '/apps/' + encodeURIComponent(ability), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ all: true }) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (r) {
+        agentApps.adding = null;
+        if (!r.ok) { agentApps.notice = 'Could not add ' + (title || ability) + ': ' + (r.body.error || 'unknown error'); agentApps.noticeBad = true; renderAgentApps(); return; }
+        var n = (r.body.tools || []).filter(function (t) { return t.selected; }).length;
+        var kept = r.body.workflowsKept || [];
+        agentApps.noticeBad = false;
+        agentApps.notice = 'Added ' + (title || ability) + ' with ' + n + ' tool' + (n === 1 ? '' : 's') + ' (read-only ones run on their own, the rest ask you first). Choose tools to change them.' +
+          (kept.length ? ' ' + (kept.length === 1 ? 'Its workflow ' + kept[0] + ' keeps' : kept.length + ' of its workflows keep') + ' the tools ' + (kept.length === 1 ? 'it' : 'they') + ' had, so the new ones aren' + String.fromCharCode(8217) + 't sent with their runs.' : '');
+        loadAbilitiesTab(name);
+      })
+      .catch(function (err) { agentApps.adding = null; agentApps.notice = err.message; agentApps.noticeBad = true; renderAgentApps(); });
+  }
+
   function onAgentAppsClick(ev) {
     var t = ev.target;
     if (!t.dataset || !t.dataset.ability) return;
     var ability = t.dataset.ability;
-    if (t.classList.contains('app-pick-open')) {
+    if (t.classList.contains('app-add')) {
+      addApp(ability, t.dataset.title || ability);
+    } else if (t.classList.contains('app-pick-open')) {
       if (agentApps.pickers[ability]) { delete agentApps.pickers[ability]; renderAgentApps(); }
       else openPicker(ability);
     } else if (t.classList.contains('app-pick-readonly') || t.classList.contains('app-pick-none') || t.classList.contains('app-pick-all')) {
