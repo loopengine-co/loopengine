@@ -1184,6 +1184,17 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         continue
       }
 
+      // A tool the agent doesn't have (a name the model made up, or one
+      // from an earlier setup): an error result, before any approval is
+      // asked for, so nobody is asked to approve a tool that isn't there.
+      if (!toolsByName.has(block.name!)) {
+        const known = toolSchemas.map((t) => t.name).join(', ')
+        const content = `Unknown tool: ${block.name}. It isn't one of this agent's tools; use one of: ${known || 'none'}.`
+        resultBlocks.push({ type: 'tool_result', tool_use_id: block.id!, content, is_error: true })
+        log({ type: 'tool:result', id: block.id!, tool: block.name!, args: block.input ?? {}, detailText: 'unknown tool', statusText: 'Not run: no such tool.' })
+        continue
+      }
+
       // A test run: a call the case's own run made gets the reply it got
       // then (the same tool, the same identifying arguments), so a test
       // sees what that run saw, today's web page or not. Of the rest, only

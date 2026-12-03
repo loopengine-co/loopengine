@@ -155,3 +155,24 @@ describe('a reply cut off at the output limit', () => {
     expect(uses).toEqual(['t2'])
   })
 })
+
+describe('a call to a tool the agent does not have', () => {
+  it('gets a clear error, with no approval asked for, and the run carries on', async () => {
+    const asked: string[] = []
+    const echo: ToolDefinition = { name: 'echo', description: 'Echoes', input_schema: { type: 'object', properties: {} }, execute: async () => 'echoed' }
+    const replies: ModelResponse[] = [
+      { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't1', name: 'teleport', input: { to: 'mars' } }] },
+      { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Used echo instead.' }] },
+    ]
+    const modelCall: ModelCall = vi.fn(async () => replies.shift()!)
+    const out = await runAgent({ name: 'test-agent', systemPrompt: 'x', rules: [], defaultDecision: 'ask', tools: [echo] }, modelCall, 'Go.', [], {
+      approver: { requestApproval: async (req: { tool: string }) => { asked.push(req.tool); return true } } as never,
+    })
+    expect(out.text).toBe('Used echo instead.')
+    expect(asked).toEqual([])
+    const result = out.history.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).find((b) => b.type === 'tool_result')!
+    expect(result).toMatchObject({ tool_use_id: 't1', is_error: true })
+    expect(result.content).toContain('Unknown tool: teleport.')
+    expect(result.content).toContain('echo')
+  })
+})
