@@ -690,8 +690,8 @@ export async function createWorkflow(input: { plan?: unknown; agent?: unknown; t
     }
   }
 
-  // Apps (connected to the workspace, checked above): added with just the
-  // tools the steps use, or those tools turned on when the agent has the
+  // Apps (connected to the workspace, checked above): added with all their
+  // tools, or the tools the steps use turned on when the agent has the
   // app already.
   const appsToConnect: string[] = []
   for (const app of plan.apps ?? []) {
@@ -719,7 +719,12 @@ export async function createWorkflow(input: { plan?: unknown; agent?: unknown; t
         installed.push(app.title)
         continue
       }
-      await deps.installAbility(agent.name, spec, toAdd.length ? { mcpTools: toAdd } : {})
+      // An app new to the agent comes with all its tools, at their default
+      // permissions: this workflow's runs are offered only those it uses
+      // (its allowed_tools), and the next workflow finds the rest there.
+      const every = deps.appForSpec?.(spec)?.tools.map((t) => t.remote) ?? []
+      const tools = [...new Set([...every, ...toAdd])]
+      await deps.installAbility(agent.name, spec, tools.length ? { mcpTools: tools } : {})
       installed.push(app.title)
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)

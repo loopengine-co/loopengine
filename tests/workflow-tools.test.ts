@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runAgent, type ModelCall, type ModelResponse, type ToolSchema } from '#core/run-agent.js'
 import type { AgentConfig, ToolDefinition } from '#core/agent-config.js'
-import { readWorkflow, setWorkflowFields, setWorkflowTools, workflowToolNames } from '#core/workflows.js'
+import { readWorkflow, setWorkflowFields, setWorkflowTools, toolsItUses, workflowToolNames } from '#core/workflows.js'
 
 describe("the tools a workflow's runs are offered", () => {
   let dir = ''
@@ -32,6 +32,15 @@ describe("the tools a workflow's runs are offered", () => {
     expect(workflowToolNames(readWorkflow(dir, 'refunds')!, agentTools)).toEqual(['issue_refund', 'send_email'])
     setWorkflowTools(dir, 'refunds', null)
     expect(readFileSync(join(dir, 'skills', 'refunds', 'SKILL.md'), 'utf8')).not.toContain('allowed_tools')
+  })
+})
+
+describe('a workflow with no list, when its agent gets more tools', () => {
+  it('keeps the tools its recent runs called, or every tool it had when it has no runs', () => {
+    const before = ['lookup_order', 'issue_refund', 'send_email']
+    expect(toolsItUses(before, ['issue_refund', 'firecrawl_search', 'issue_refund'])).toEqual(['issue_refund'])
+    expect(toolsItUses(before, [])).toEqual([])
+    expect(toolsItUses(before, undefined)).toEqual(before)
   })
 })
 

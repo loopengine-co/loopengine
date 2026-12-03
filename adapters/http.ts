@@ -86,7 +86,7 @@ import {
 import { readSkill, writeSkill, deleteSkill, SkillInvalidIdError, SkillNotFoundError } from '#web/skills-admin.js'
 import { listDeclaredEnvVars, setEnvVar, unsetEnvVar, setAgentEnvVar, unsetAgentEnvVar, EnvVarNameError } from '#web/env-admin.js'
 import { agentDirFor, createAgentEnv } from '#core/agent-env.js'
-import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, improveNudgeChannels, setImproveNudges, setWorkflowDelivery, setWorkflowTodos, namesTool, setWorkflowTools, workflowToolNames, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, writeWorkspacePolicies, type Workflow, type WorkflowFields } from '#core/workflows.js'
+import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, improveNudgeChannels, setImproveNudges, setWorkflowDelivery, setWorkflowTodos, namesTool, setWorkflowTools, toolsItUses, workflowToolNames, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, writeWorkspacePolicies, type Workflow, type WorkflowFields } from '#core/workflows.js'
 import { auditDb, listTraceSpans, workflowContent, workflowFromContent, withoutRetired, type Version, type WorkflowSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
 import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-admin.js'
 import { auditPageFor } from '#web/audit-page.js'
@@ -1436,7 +1436,7 @@ async function handleAgentApp(req: IncomingMessage, res: ServerResponse, agent: 
         installed: Boolean(mine),
         tools: all.map((t) => {
           const chosen = mine?.find((m) => m.remote === t.remote)
-          return { remote: t.remote, name: t.name, description: t.description, ...(t.readOnly !== undefined ? { readOnly: t.readOnly } : {}), ...(t.destructive ? { destructive: true } : {}), default: t.decision, selected: Boolean(chosen), decision: chosen?.decision ?? t.decision }
+          return { remote: t.remote, name: t.name, description: t.description, ...(t.readOnly !== undefined ? { readOnly: t.readOnly } : {}), ...(t.destructive ? { destructive: true } : {}), default: t.decision, selected: mine ? Boolean(chosen) : true, decision: chosen?.decision ?? t.decision }
         }),
       }
     }
@@ -1450,9 +1450,11 @@ async function handleAgentApp(req: IncomingMessage, res: ServerResponse, agent: 
       return typeof e.remote === 'string' && decided(e.decision) ? [{ remote: e.remote, decision: e.decision }] : []
     })
     if (!choice.length) return json(400, { error: 'Choose at least one tool, or remove the app from the agent instead.' })
+    const before = await agentToolNames(agent)
     if (agentAppTools(ability)[agent]) configureAgentMcpTools(agent, ability, dir, choice)
     else await installAbility(agent, app.spec, { mcpTools: choice.map((c) => c.remote), mcpDecisions: Object.fromEntries(choice.map((c) => [c.remote, c.decision])) })
-    return json(200, await view())
+    const kept = await keepWorkflowTools(agent, before)
+    return json(200, { ...(await view()), ...(kept.length ? { workflowsKept: kept } : {}) })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     if (err instanceof AbilityManifestError || err instanceof AbilityCollisionError || err instanceof AppToolsError) return json(400, { error: message })
@@ -1663,6 +1665,7 @@ async function handleWorkflows(req: IncomingMessage, res: ServerResponse, pathna
     }
     if (action === 'create' && req.method === 'POST') {
       const body = await readJsonBody(req)
+      const toolsBefore = typeof body.agent === 'string' && getEntry(body.agent) ? await agentToolNames(body.agent) : undefined
       const created = await createWorkflow(body, {
         addAppTools: async (agent, spec, tools) => addAgentAppTools(agent, spec, tools),
         appStatus: workflowAppStatus,
@@ -1703,6 +1706,9 @@ async function handleWorkflows(req: IncomingMessage, res: ServerResponse, pathna
       // first version, credited to them.
       const by = changedBy(req)
       await noteWorkflowVersion(created.agent, created.workflowId, { by, reason: 'Created' }).catch(() => undefined)
+      // An app it added gives the agent more tools: its other workflows
+      // keep to the ones they use.
+      if (toolsBefore) await keepWorkflowTools(created.agent, toolsBefore).catch(() => [])
       recordEvent({ agent: created.agent, workflow_id: created.workflowId, kind: 'change', by, data: { label: 'Created a workflow', method: 'POST', path: '/workflows/create', title: created.workflow } })
       // The planned webhook's URL, shown once on the done screen.
       if (created.webhook) {
@@ -1822,6 +1828,32 @@ async function agentToolNames(agentName: string): Promise<string[]> {
 async function workflowRunTools(agentName: string, workflow: Workflow | undefined): Promise<string[] | undefined> {
   if (!workflow?.allowedTools) return undefined
   return workflowToolNames(workflow, await agentToolNames(agentName))
+}
+
+// When an agent gets more tools (an app added, or more of its tools): each
+// of its workflows with no list (offered every tool) gets one of what it
+// uses (core/workflows.ts's toolsItUses), so the new tools aren't sent
+// with its runs. Returns the workflows given a list.
+async function keepWorkflowTools(agentName: string, before: string[]): Promise<string[]> {
+  const added = (await agentToolNames(agentName)).filter((t) => !before.includes(t))
+  if (!added.length) return []
+  const dir = agentDir(agentName)
+  const since = new Date(Date.now() - 30 * 86_400_000).toISOString()
+  const env = process.env.LOOPENGINE_ENV ?? 'production'
+  const pinned: string[] = []
+  for (const workflow of readWorkflows(dir)) {
+    if (workflow.allowedTools) continue
+    const runs = (await runsSince(agentName, workflow.id, since).catch(() => [])).slice(0, 20)
+    const called = new Set<string>()
+    for (const run of runs) {
+      const history = await sessions.getHistory(`default:${env}:${agentName}:${run.session_id}`).catch(() => [])
+      for (const m of history) if (Array.isArray(m.content)) for (const b of m.content) if (b.type === 'tool_use' && b.name) called.add(b.name)
+    }
+    setWorkflowTools(dir, workflow.id, toolsItUses(before, runs.length ? [...called] : undefined))
+    pinned.push(workflow.id)
+  }
+  if (pinned.length) console.log(`[loopengine] ${agentName}: ${added.length} new tool(s); ${pinned.join(', ')} now offered only the tools they use`)
+  return pinned
 }
 
 async function agentToolPermissions(agentName: string): Promise<{ name: string; decision: string }[]> {

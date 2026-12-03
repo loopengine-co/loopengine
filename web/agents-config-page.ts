@@ -8163,7 +8163,8 @@ ${renderMarkdownScript}
       el.innerHTML = '<div class="ab-empty">No apps connected yet. <a href="/config?section=apps">Connect one on the Apps page</a>, then add it here.</div>';
       return;
     }
-    el.innerHTML = abGrid(agentApps.connected.map(function (c) {
+    var notice = agentApps.notice ? '<p class="hint app-pick-notice">' + escapeHtml(agentApps.notice) + '</p>' : '';
+    el.innerHTML = notice + abGrid(agentApps.connected.map(function (c) {
       var added = c.agents.indexOf(name) !== -1;
       var open = agentApps.pickers[c.ability];
       return abCard(AB_ICON_APP, escapeHtml(c.title), escapeHtml(c.ability), '',
@@ -8182,12 +8183,13 @@ ${renderMarkdownScript}
     var shown = p.tools.filter(function (t) { return !f || (t.remote + ' ' + t.description).toLowerCase().indexOf(f) !== -1; });
     var disabled = agentApps.canChange && !p.busy ? '' : ' disabled';
     return '<div class="app-pick">' +
-      '<p class="hint" style="margin:0">Choose the tools this agent can use, and what each may do on its own: Allow runs it, Ask me waits for your OK, Never blocks it. Each starts at the app' + String.fromCharCode(8217) + 's default.</p>' +
+      '<p class="hint" style="margin:0">' + (p.installed ? 'The tools this agent can use' : 'All its tools are selected') + ', and what each may do on its own: Allow runs it, Ask me waits for your OK, Never blocks it. Each starts at the app' + String.fromCharCode(8217) + 's default: read-only tools run on their own, the rest ask you first. A workflow' + String.fromCharCode(8217) + 's runs are offered only the tools it uses.</p>' +
       '<div class="app-pick-bar">' +
         (p.tools.length > 12 ? '<input type="search" class="app-pick-filter" data-ability="' + escapeHtml(ability) + '" placeholder="Filter tools" value="' + escapeHtml(p.filter || '') + '" aria-label="Filter tools">' : '') +
+        '<button type="button" class="app-pick-all" data-ability="' + escapeHtml(ability) + '"' + disabled + '>Select all</button>' +
         '<button type="button" class="app-pick-readonly" data-ability="' + escapeHtml(ability) + '"' + disabled + '>Select read-only tools</button>' +
         '<button type="button" class="app-pick-none" data-ability="' + escapeHtml(ability) + '"' + disabled + '>Clear</button>' +
-        '<span class="hint">' + chosen + ' of ' + p.tools.length + ' selected' + (chosen > 20 ? '. That' + String.fromCharCode(8217) + 's a lot: more tools make an agent slower to choose and likelier to pick the wrong one.' : '') + '</span>' +
+        '<span class="hint">' + chosen + ' of ' + p.tools.length + ' selected' + (chosen > 20 ? '. Chat with the agent sees every one of them; its workflows, only those they use.' : '') + '</span>' +
       '</div>' +
       '<div class="app-pick-list">' + shown.map(function (t) {
         return '<label class="app-pick-tool"><input type="checkbox" class="app-pick-check" data-ability="' + escapeHtml(ability) + '" data-tool="' + escapeHtml(t.remote) + '"' + (t.selected ? ' checked' : '') + disabled + '>' +
@@ -8240,6 +8242,9 @@ ${renderMarkdownScript}
         p.busy = false;
         if (!r.ok) { p.message = r.body.error || 'Could not save.'; p.messageBad = true; renderAgentApps(); return; }
         delete agentApps.pickers[ability];
+        // Its workflows that were offered every tool now keep to theirs.
+        var kept = r.body.workflowsKept || [];
+        agentApps.notice = kept.length ? (kept.length === 1 ? 'Its workflow ' + kept[0] + ' is' : kept.length + ' of its workflows are') + ' now offered only the tools ' + (kept.length === 1 ? 'it uses' : 'they use') + ', so the new tools aren' + String.fromCharCode(8217) + 't sent with their runs. Change it on a workflow' + String.fromCharCode(8217) + 's Workflow tab.' : '';
         // The Installed table and the counts change too.
         loadAbilitiesTab(name);
       })
@@ -8253,9 +8258,10 @@ ${renderMarkdownScript}
     if (t.classList.contains('app-pick-open')) {
       if (agentApps.pickers[ability]) { delete agentApps.pickers[ability]; renderAgentApps(); }
       else openPicker(ability);
-    } else if (t.classList.contains('app-pick-readonly') || t.classList.contains('app-pick-none')) {
+    } else if (t.classList.contains('app-pick-readonly') || t.classList.contains('app-pick-none') || t.classList.contains('app-pick-all')) {
       var readOnly = t.classList.contains('app-pick-readonly');
-      agentApps.pickers[ability].tools.forEach(function (tool) { tool.selected = readOnly ? tool.default === 'allow' : false; });
+      var every = t.classList.contains('app-pick-all');
+      agentApps.pickers[ability].tools.forEach(function (tool) { tool.selected = every || (readOnly ? tool.default === 'allow' : false); });
       renderAgentApps();
     } else if (t.classList.contains('app-pick-save')) {
       savePicker(ability);

@@ -138,6 +138,24 @@ describe('workflow examples', () => {
     expect(offered.some((t) => t.startsWith('system_'))).toBe(false)
   })
 
+  it('adds an app new to the agent with all its tools, and offers the workflow only those it uses', async () => {
+    const plan = structuredClone(workflowExample('customer-email-replies')!.plan) as WorkflowPlan
+    plan.steps = [...plan.steps, { title: 'Find the page', kind: 'tool', tool: 'firecrawl_search' }]
+    plan.apps = [{ id: 'firecrawl', title: 'Firecrawl', tools: ['firecrawl_search'] }]
+    const agent = { name: 'support', tools: [], abilities: [], rules: [], defaultDecision: 'ask' as const, messaging: 'slack' }
+    const calls: { spec: string; options?: { mcpTools?: string[] } }[] = []
+    await createWorkflow({ plan, agent: 'support' }, deps({
+      agentInfo: async () => [agent],
+      prepareApp: async () => 'file:/apps/firecrawl',
+      appForSpec: () => ({ id: 'firecrawl', title: 'Firecrawl', tools: ['firecrawl_search', 'firecrawl_scrape', 'firecrawl_map'].map((n) => ({ name: n, remote: n })) }),
+      installAbility: async (_name, spec, options) => void calls.push({ spec, options }),
+    }))
+    expect(calls.find((c) => c.spec === 'file:/apps/firecrawl')?.options).toEqual({ mcpTools: ['firecrawl_search', 'firecrawl_scrape', 'firecrawl_map'] })
+    const offered = readWorkflow(join(scratch.root, 'support'), plan.id)!.allowedTools!
+    expect(offered).toContain('firecrawl_search')
+    expect(offered).not.toContain('firecrawl_scrape')
+  })
+
   it("isn't created until its apps are connected and the agent has messaging", async () => {
     const plan = structuredClone(workflowExample('inbox-to-tasks')!.plan) as WorkflowPlan
     const agent = { name: 'ops', tools: [], abilities: [], rules: [], defaultDecision: 'ask' as const, messaging: null }
