@@ -11,7 +11,7 @@
 // literal.
 import { devUiCss, themeHeadHtml } from './dev-ui-styles.js'
 import { consoleShellScript, consoleSidebarHtml } from './console-shell.js'
-import { MASCOT_CSS, mascotSvg } from './mascot.js'
+import { MASCOT_CSS, PAGE_ART_CSS, goalArtSvg } from './mascot.js'
 
 const goalsPageTemplate: string = `<!doctype html>
 <html lang="en">
@@ -19,7 +19,7 @@ const goalsPageTemplate: string = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Goals</title>
-${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}
+${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PAGE_ART_CSS}
   .gl { max-width: 1120px; display: grid; gap: 0; }
   .gl textarea { width: 100%; box-sizing: border-box; min-height: 64px; font: inherit; font-size: 15px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); resize: vertical; }
   .gl textarea:focus, .gl select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -201,7 +201,7 @@ ${consoleSidebarHtml}
   <div class="le-scroll"><div class="le-page"><div class="gl" id="glPage"><p class="hint">Loading&hellip;</p></div></div></div>
 </main>
 </div>
-<template id="glMascot">${mascotSvg(92)}</template>
+<template id="glMascot">${goalArtSvg(92)}</template>
 ${consoleShellScript}
 <script>
 (function () {

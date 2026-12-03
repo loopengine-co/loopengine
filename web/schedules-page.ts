@@ -22,7 +22,7 @@
 // placeholders, since it lives inside a template literal.
 import { devUiCss, themeHeadHtml } from './dev-ui-styles.js'
 import { AGENT_GLYPH, MESSAGE_GLYPH, WORKFLOW_GLYPH, consoleShellScript, consoleSidebarHtml } from './console-shell.js'
-import { MASCOT_CSS, mascotSvg } from './mascot.js'
+import { MASCOT_CSS, PAGE_ART_CSS, scheduleArtSvg } from './mascot.js'
 
 export const schedulesPageHtml: string = `<!doctype html>
 <html lang="en">
@@ -30,7 +30,7 @@ export const schedulesPageHtml: string = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Schedules</title>
-${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}
+${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PAGE_ART_CSS}
   .sc { max-width: 1120px; display: grid; gap: 0; }
   .sc-hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding: 36px 22px 28px; border: 1px solid var(--line); border-bottom: 0; }
   .sc-hero .le-mascot { flex: none; margin-bottom: -6px; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, .12)); }
@@ -66,7 +66,10 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}
   .sc-add { display: grid; gap: 6px; align-content: start; padding: 22px; border: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: 0; background: var(--bg); text-align: left; height: auto; cursor: pointer; transition: background .15s; }
   .sc-add:hover:not(:disabled) { background: var(--surface); }
   .sc-add b { font-size: 15px; font-weight: 600; color: var(--ink); }
-  .sc-add span { font-size: 13px; color: var(--ink-muted); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  /* A workflow's icon beside its title, as on a schedule's card. */
+  .sc-add-head { display: flex; align-items: center; gap: 12px; min-width: 0; margin-bottom: 4px; }
+  .sc-add-head .sc-icon { flex: none; }
+  .sc-add > span:not(.sc-add-head) { font-size: 13px; color: var(--ink-muted); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .sc-add small { font-size: 12px; color: var(--ink-faint); }
   .sc-empty { padding: 40px 32px; text-align: center; color: var(--ink-muted); font-size: 14px; background: var(--bg); grid-column: 1 / -1; }
   /* Calendar: a week, a column a day. */
@@ -159,7 +162,7 @@ ${consoleSidebarHtml}
   </div></div>
 </main>
 </div>
-<template id="scMascot">${mascotSvg(92)}</template>
+<template id="scMascot">${scheduleArtSvg(92)}</template>
 <dialog class="sc-dialog" id="scDialog" aria-labelledby="scDlgTitle">
   <form method="dialog" id="scForm" novalidate>
     <div class="sc-dlg-head"><h2 id="scDlgTitle">Create schedule</h2><button type="button" id="scCancel">Cancel</button><button type="submit" class="primary" id="scSave">Save</button></div>
@@ -344,7 +347,7 @@ ${consoleShellScript}
         : '<p class="sc-empty">' + (q ? 'No schedule matches.' : 'No schedules yet. Add one to run a workflow every day, every week, or once.') + '</p>') + '</div>' +
       (free.length ? '<h3 class="sc-section-title">Put a workflow on a timer</h3><div class="le-grid sc-adds">' +
         free.slice(0, 9).map(function (w) {
-          return '<button type="button" class="sc-add" data-add="' + esc(w.agent + '/' + w.id) + '"><b>' + esc(w.title) + '</b>' + (w.description && w.description !== w.title ? '<span>' + esc(w.description) + '</span>' : '') + '<small>' + esc(w.agentLabel) + '</small></button>';
+          return '<button type="button" class="sc-add" data-add="' + esc(w.agent + '/' + w.id) + '"><span class="sc-add-head"><span class="sc-icon" title="Workflow">' + GLYPH_FLOW + '</span><b>' + esc(w.title) + '</b></span>' + (w.description && w.description !== w.title ? '<span>' + esc(w.description) + '</span>' : '') + '<small>' + esc(w.agentLabel) + '</small></button>';
         }).join('') + (Math.min(free.length, 9) % 3 ? new Array(3 - (Math.min(free.length, 9) % 3) + 1).join('<div class="sc-add" aria-hidden="true" style="cursor:default"></div>') : '') + '</div>' : '');
   }
 

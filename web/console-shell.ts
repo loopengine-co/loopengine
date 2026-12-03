@@ -52,6 +52,9 @@ const GOALS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" str
 // A 2x2 grid, for Apps.
 const APPS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>'
 
+// A clock, for Schedules.
+const SCHEDULES_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>'
+
 // A chip, for Models.
 const MODELS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="10" y="10" width="4" height="4"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>'
 
@@ -64,7 +67,7 @@ const COLLAPSE_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" 
 const SETTINGS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>'
 
 // One column: each section with its icon and name (Work: Inbox, Goals,
-// Workflows; Setup: Models, Apps, Agents, Audit, Settings), the current one's
+// Workflows, Schedules; Setup: Models, Apps, Agents, Audit, Settings), the current one's
 // list open under it (its agents, its workflows) with + to make a new
 // one. Collapsed (remembered in the browser), it's icons only, each name
 // shown on pointing.
@@ -81,8 +84,8 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
     <div class="le-rail-row" data-le-row="workflows"><a class="le-rail-item" href="/workflows" data-le-nav-head="workflows" data-le-section="workflows">${WORKFLOWS_ICON}<span class="le-label">Workflows</span></a><a class="le-rail-new" href="/workflows?new=1" title="New workflow" aria-label="New workflow">+</a></div>
     <div class="le-sub" data-le-pane="workflows">
       <ul class="le-agent-list le-goal-list le-wf-list" id="leWorkflowList"></ul>
-      <a class="le-sub-link" href="/schedules" data-le-nav="schedules">Schedules</a>
     </div>
+    <a class="le-rail-item" href="/schedules" data-le-nav-head="schedules" data-le-section="schedules">${SCHEDULES_ICON}<span class="le-label">Schedules</span></a>
     <span class="le-rail-group">Setup</span>
     <a class="le-rail-item" href="/config?section=models" data-le-nav-head="models" data-le-section="models">${MODELS_ICON}<span class="le-label">Models</span></a>
     <a class="le-rail-item" href="/config?section=apps" data-le-nav-head="apps" data-le-section="apps">${APPS_ICON}<span class="le-label">Apps</span></a>
@@ -408,7 +411,8 @@ export const consoleShellScript: string = `<script>
   var section0 = page === 'goals' ? 'goals'
     : page === 'agent-config' && params.get('tab') === 'workflows' && params.get('workflow') ? 'workflows'
     : page === 'agents' || page === 'agent-config' || page === 'chat' || page === 'interview' ? 'agents'
-    : page === 'workflows' || page === 'workflows-overview' || page === 'schedules' ? 'workflows'
+    : page === 'workflows' || page === 'workflows-overview' ? 'workflows'
+    : page === 'schedules' ? 'schedules'
     : page === 'config' ? (section === 'settings' ? 'settings' : section === 'abilities' || section === 'gateways' || section === 'apps' ? 'apps' : 'models')
     : page === 'audit' ? 'audit'
     : page === 'inbox' ? 'inbox'

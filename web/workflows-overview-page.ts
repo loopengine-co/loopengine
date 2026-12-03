@@ -5,7 +5,7 @@
 // template placeholders, since it lives inside a template literal.
 import { devUiCss, themeHeadHtml } from './dev-ui-styles.js'
 import { AGENT_GLYPH, consoleShellScript, consoleSidebarHtml } from './console-shell.js'
-import { MASCOT_CSS, mascotSvg } from './mascot.js'
+import { MASCOT_CSS, PAGE_ART_CSS, workflowArtSvg } from './mascot.js'
 import { newWorkflowDialogCss, newWorkflowDialogHtml, newWorkflowDialogScript } from './new-workflow-dialog.js'
 
 export const workflowsOverviewPageHtml: string = `<!doctype html>
@@ -14,7 +14,7 @@ export const workflowsOverviewPageHtml: string = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Workflows</title>
-${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
+${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PAGE_ART_CSS}${newWorkflowDialogCss}
   .wo { max-width: 1120px; display: grid; gap: 0; }
   .wo-hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding: 36px 22px 28px; border: 1px solid var(--line); border-bottom: 0; }
   .wo-hero .le-mascot { flex: none; margin-bottom: -6px; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, .12)); }
@@ -92,7 +92,7 @@ ${consoleSidebarHtml}
   <div class="le-scroll"><div class="le-page"><div class="wo" id="woPage"><p class="hint">Loading&hellip;</p></div></div></div>
 </main>
 </div>
-<template id="woMascot">${mascotSvg(92)}</template>
+<template id="woMascot">${workflowArtSvg(92)}</template>
 ${newWorkflowDialogHtml}
 ${consoleShellScript}
 ${newWorkflowDialogScript}
