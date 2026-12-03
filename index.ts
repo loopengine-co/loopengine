@@ -167,6 +167,7 @@ export {
   listComposioConnections,
   listComposioTools,
   loadGatewayToolsFromDir,
+  readGatewayToolsFromDir,
   removeGatewayTool,
   removeGatewayToolSlug,
   GatewayToolExistsError,

@@ -786,12 +786,36 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wp-model-row { display: flex; gap: 8px; flex-wrap: wrap; }
   .wf-draft { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--warn, #d9a400); border-radius: 10px; background: var(--warn-soft, #fff8e1); font-size: 13.5px; }
   .wf-draft-actions { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
-  .wf-tool-chip { display: inline-flex; align-items: center; gap: 2px; }
-  .wf-tools-remove { border: 0; background: none; padding: 0 2px; margin: 0; font-size: 13px; line-height: 1; color: var(--ink-muted); cursor: pointer; }
-  .wf-tools-remove:hover { color: var(--bad, #c0392b); }
-  .wf-tools-ctl { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
-  .wf-tools-add { max-width: 280px; font-size: 12.5px; }
-  .wf-tools-status:empty { display: none; }
+  .wf-tools .wf-ov-head .wf-tools-choose { margin-left: auto; }
+  .wf-tools-all-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 14px; border-radius: 10px; background: var(--warn-soft, #fff8e1); font-size: 13.5px; }
+  .wf-tools-group { display: grid; grid-template-columns: minmax(110px, 160px) minmax(0, 1fr); gap: 4px 12px; padding: 6px 0; align-items: baseline; }
+  .wf-tools-group + .wf-tools-group { border-top: 1px solid var(--line); }
+  .wf-tools-app { font-size: 12.5px; font-weight: 600; color: var(--ink-muted); }
+  .wf-tools-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .wf-tool { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-family: var(--mono, ui-monospace, monospace); padding: 2px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); }
+  .wf-tool-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--good, #2e7d32); flex-shrink: 0; }
+  .wf-tool.ask .wf-tool-dot { background: var(--warn, #d9a400); }
+  .wf-tool.deny .wf-tool-dot { background: var(--bad, #c0392b); }
+  .wf-tools-sum { margin: 8px 0 0; }
+  .wf-tools-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 6px 0 0; }
+  .wf-tools-legend .wf-tool { font-family: inherit; border: 0; padding: 0; background: none; }
+  .wf-tp { margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 10px; background: var(--surface, var(--bg)); }
+  .wf-tp[hidden] { display: none; }
+  .wf-tp-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .wf-tp-filter { flex: 1 1 200px; max-width: 320px; }
+  .wf-tp-list { max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+  .wf-tp-group + .wf-tp-group { border-top: 1px solid var(--line); }
+  .wf-tp-ghead { display: flex; gap: 8px; align-items: center; padding: 8px 12px; font-size: 13px; background: var(--surface-2, var(--surface)); position: sticky; top: 0; cursor: pointer; }
+  .wf-tp-tool { display: flex; gap: 10px; align-items: flex-start; padding: 7px 12px 7px 28px; font-size: 13px; cursor: pointer; }
+  .wf-tp-tool:hover { background: var(--surface); }
+  .wf-tp-tool.is-fixed { cursor: default; }
+  .wf-tp-tool input { margin-top: 3px; }
+  .wf-tp-main { display: grid; gap: 2px; min-width: 0; }
+  .wf-tp-name { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+  .wf-tp-name .wf-tool { font-family: inherit; border: 0; padding: 0; background: none; font-size: 12px; color: var(--ink-muted); }
+  .wf-tp-desc { font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .wf-tp-foot { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; }
+  .wf-tp-actions { display: inline-flex; gap: 6px; }
   .wf-todos { margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--warn, #d9a400); border-radius: 10px; background: var(--warn-soft, #fff8e1); font-size: 13.5px; }
   .wf-todos ul { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; }
   .wf-todos li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
@@ -2480,8 +2504,7 @@ ${renderMarkdownScript}
     var tools = [];
     var toolHtml = function (n) {
       if (!listed) return named[n] ? '<code class="wf-cb-named" title="Named in its prompt">' + escapeHtml(n) + '</code>' : '<code>' + escapeHtml(n) + '</code>';
-      return inPrompt(n) ? '<code class="wf-cb-named" title="Named in its instructions: always offered">' + escapeHtml(n) + '</code>'
-        : '<code class="wf-tool-chip">' + escapeHtml(n) + '<button type="button" class="wf-tools-remove" data-tool="' + escapeHtml(n) + '" aria-label="Stop offering ' + escapeHtml(n) + '" title="Stop offering it">' + String.fromCharCode(215) + '</button></code>';
+      return inPrompt(n) ? '<code class="wf-cb-named" title="Named in its instructions: always offered">' + escapeHtml(n) + '</code>' : '<code>' + escapeHtml(n) + '</code>';
     };
     [['allow', 'runs on its own'], ['ask', 'asks you first'], ['deny', 'never runs']].forEach(function (g) {
       var list = groups[g[0]].slice().sort(function (a, b) { return Number(!named[a]) - Number(!named[b]) || a.localeCompare(b); });
@@ -2491,15 +2514,7 @@ ${renderMarkdownScript}
     if (!agentTools.length) tools.push('none: the agent has no tools');
     else if (listed && !all.length) tools.push('none of the agent' + RSQ + 's tools');
     tools.push('built in: asking a person a question' + (listed ? '' : ', and scheduling') + ' ' + hint('(always allowed)'));
-    if (listed) {
-      var others = agentTools.filter(function (t) { return !listed[t.name] && !inPrompt(t.name); });
-      tools.push('<span class="wf-tools-ctl">' + (others.length ? '<select class="wf-tools-add" aria-label="Offer another tool"><option value="">+ Offer another tool (' + others.length + ')</option>' + others.map(function (t) { return '<option value="' + escapeHtml(t.name) + '">' + escapeHtml(t.name) + '</option>'; }).join('') + '</select>' : '') +
-        '<button type="button" class="wf-link wf-tools-all">Offer every tool instead</button><span class="hint wf-tools-status" role="status"></span></span>');
-      tools.push(hint('Each run is offered only these, so every model call carries fewer tool definitions and the model has fewer wrong tools to pick. A tool its instructions name (in bold) is always offered. Permissions are the agent' + RSQ + 's, shared by all its workflows.'));
-    } else {
-      tools.push('<span class="wf-tools-ctl"><button type="button" class="wf-link wf-tools-only">Offer only the tools it uses</button><span class="hint wf-tools-status" role="status"></span></span>');
-      tools.push(hint('A run is offered every one of the agent' + RSQ + 's tools, not only those its prompt names (in bold), and each model call carries all their definitions. Permissions are the agent' + RSQ + 's, shared by all its workflows, and are shown here as they apply before a call' + RSQ + 's values are known: a rule on the values can decide a call differently.'));
-    }
+    tools.push(hint((listed ? 'Each run is offered only these, besides the built-in ones; a tool its instructions name (in bold) always is. ' : 'A run is offered every one of the agent' + RSQ + 's tools, not only those its prompt names (in bold). ') + 'Change which in Tools, above. Permissions are the agent' + RSQ + 's, shared by all its workflows, and are shown here as they apply before a call' + RSQ + 's values are known: a rule on the values can decide a call differently.'));
 
     var output = [];
     if (w.outputSchema) {
@@ -2579,6 +2594,7 @@ ${renderMarkdownScript}
     if (w.delivery && w.delivery.callback_url) goesTo.push('sent to ' + escapeHtml(w.delivery.callback_url));
     return '<section class="wf-section wf-ov-instr">' + head('Instructions', '<span class="hint">What the agent is told on every run</span><button type="button" class="wf-ov-edit">Edit</button>') +
         '<div class="wf-ov-text">' + instructionsHtml(w.instructions) + '</div></section>' +
+      workflowToolsHtml(w) +
       '<div class="le-grid wf-ov-facts">' +
         '<div class="wf-ov-fact"><span class="wf-ov-k">Inputs' + (draftInputs ? ' <span class="le-pill warn" title="The published inputs are shown; Edit draft shows the draft' + RSQ + 's">Changed in the draft</span>' : '') + '</span>' + (inputs.length
           ? '<ul class="wf-ov-inputs">' + inputs.map(function (k) {
@@ -2594,6 +2610,92 @@ ${renderMarkdownScript}
       '</div>' +
       '<details class="wf-section wf-ov-more"><summary>What every run is held to <span class="hint">model, tools, approvals, limits</span></summary>' + workflowContractHtml(w, name, params) + '</details>' +
       workflowBriefHtml(w);
+  }
+
+  // Whether text names tool n, as a whole word (core/workflows.ts's namesTool).
+  function textNamesTool(text, n) {
+    text = text || '';
+    for (var at = text.indexOf(n); at !== -1; at = text.indexOf(n, at + 1)) {
+      if (!/[A-Za-z0-9_]/.test(text.charAt(at - 1)) && !/[A-Za-z0-9_]/.test(text.charAt(at + n.length))) return true;
+    }
+    return false;
+  }
+  var TOOL_DECISION = { allow: 'Runs on its own', ask: 'Asks you first', deny: 'Never runs' };
+  function tokensText(n) { return n >= 1000 ? (Math.round(n / 100) / 10).toLocaleString() + 'k' : String(n); }
+  // The agent's tools by the app or ability each comes from, in order.
+  function toolGroups(tools) {
+    var order = [];
+    var by = {};
+    tools.forEach(function (t) {
+      var g = t.group || 'Its own tools';
+      if (!by[g]) { by[g] = []; order.push(g); }
+      by[g].push(t);
+    });
+    order.sort(function (a, b) { return a === b ? 0 : a === 'Its own tools' ? -1 : b === 'Its own tools' ? 1 : a.localeCompare(b); });
+    return order.map(function (g) { return { name: g, tools: by[g] }; });
+  }
+  // Which of the agent's tools its runs are offered (core/workflows.ts's
+  // workflowToolNames): its list and those its instructions name; every
+  // tool when it has no list.
+  function offeredTools(w) {
+    var all = workflowsMeta.agentTools || [];
+    if (!w.allowedTools) return all;
+    var listed = {};
+    w.allowedTools.forEach(function (n) { listed[n] = true; });
+    return all.filter(function (t) { return listed[t.name] || textNamesTool(w.instructions, t.name); });
+  }
+  function sumTokens(tools) { return tools.reduce(function (n, t) { return n + (t.tokens || 0); }, 0); }
+
+  // The Workflow tab's Tools: what each run is offered, by app, with what
+  // their definitions add to every model call; Choose tools to change it.
+  function workflowToolsHtml(w) {
+    var all = workflowsMeta.agentTools || [];
+    var head = '<div class="wf-ov-head"><h4 class="wf-sub">Tools</h4><span class="hint">What each run can use</span>' + (all.length ? '<button type="button" class="wf-tools-choose">Choose tools</button>' : '') + '</div>';
+    if (!all.length) return '<section class="wf-section wf-tools">' + head + '<p class="hint" style="margin:0">The agent has no tools yet. Add apps or abilities on its <a href="?agent=' + encodeURIComponent(currentName) + '&amp;tab=abilities">Abilities</a> tab.</p></section>';
+    var offered = offeredTools(w);
+    var body;
+    if (!w.allowedTools) {
+      body = '<div class="wf-tools-all-note"><span>Each run is offered <b>all ' + all.length + '</b> of the agent' + RSQ + 's tools, about ' + tokensText(sumTokens(all)) + ' tokens on every model call.</span>' +
+        '<button type="button" class="primary wf-tools-only">Use only the tools it needs</button></div>' +
+        '<p class="hint" style="margin:0">Picks the tools its instructions name. Fewer tools make each run cheaper and the model less likely to pick the wrong one; you can add more any time.</p>';
+    } else {
+      var chips = toolGroups(offered).map(function (g) {
+        return '<div class="wf-tools-group"><span class="wf-tools-app">' + escapeHtml(g.name) + '</span><span class="wf-tools-chips">' + g.tools.map(function (t) {
+          var fixed = textNamesTool(w.instructions, t.name);
+          return '<span class="wf-tool ' + escapeHtml(t.decision) + '" title="' + escapeHtml((t.description ? t.description + ' ' : '') + '(' + (TOOL_DECISION[t.decision] || t.decision) + (fixed ? '; named in its instructions' : '') + ')') + '"><span class="wf-tool-dot" aria-hidden="true"></span>' + escapeHtml(t.name) + '</span>';
+        }).join('') + '</span></div>';
+      }).join('');
+      body = (chips || '<p class="hint" style="margin:0">None of the agent' + RSQ + 's tools: it only writes, decides and asks you.</p>') +
+        '<p class="hint wf-tools-sum">' + offered.length + ' of ' + all.length + ' tools' + DOT + 'about ' + tokensText(sumTokens(offered)) + ' tokens per model call' + (all.length > offered.length ? ', instead of ' + tokensText(sumTokens(all)) + ' with every tool' : '') + '</p>' +
+        '<p class="hint wf-tools-legend"><span class="wf-tool allow"><span class="wf-tool-dot"></span>runs on its own</span><span class="wf-tool ask"><span class="wf-tool-dot"></span>asks you first</span><span class="wf-tool deny"><span class="wf-tool-dot"></span>never runs</span><span>Asking a person a question is always there.</span></p>';
+    }
+    return '<section class="wf-section wf-tools">' + head + body + '<div class="wf-tp" hidden></div></section>';
+  }
+
+  // Choose tools: every tool the agent has, by app, to tick; those its
+  // instructions name stay on. Counts and tokens follow the ticks.
+  function toolPickerHtml(w, picked, filter) {
+    var all = workflowsMeta.agentTools || [];
+    var f = (filter || '').toLowerCase();
+    var groups = toolGroups(all).map(function (g) {
+      var shown = g.tools.filter(function (t) { return !f || (t.name + ' ' + (t.description || '') + ' ' + g.name).toLowerCase().indexOf(f) !== -1; });
+      if (!shown.length) return '';
+      var on = g.tools.filter(function (t) { return picked[t.name]; }).length;
+      return '<div class="wf-tp-group"><label class="wf-tp-ghead"><input type="checkbox" class="wf-tp-gcheck" data-group="' + escapeHtml(g.name) + '"' + (on === g.tools.length ? ' checked' : '') + '><b>' + escapeHtml(g.name) + '</b><span class="hint">' + on + ' of ' + g.tools.length + '</span></label>' +
+        shown.map(function (t) {
+          var fixed = textNamesTool(w.instructions, t.name);
+          return '<label class="wf-tp-tool' + (fixed ? ' is-fixed' : '') + '"><input type="checkbox" class="wf-tp-check" data-tool="' + escapeHtml(t.name) + '"' + (picked[t.name] || fixed ? ' checked' : '') + (fixed ? ' disabled' : '') + '>' +
+            '<span class="wf-tp-main"><span class="wf-tp-name"><code>' + escapeHtml(t.name) + '</code><span class="wf-tool ' + escapeHtml(t.decision) + '"><span class="wf-tool-dot"></span>' + (TOOL_DECISION[t.decision] || escapeHtml(t.decision)) + '</span>' + (fixed ? '<span class="hint">named in its instructions</span>' : '') + '</span>' +
+            (t.description ? '<span class="hint wf-tp-desc">' + escapeHtml(t.description) + '</span>' : '') + '</span></label>';
+        }).join('') + '</div>';
+    }).join('');
+    var chosen = all.filter(function (t) { return picked[t.name] || textNamesTool(w.instructions, t.name); });
+    return '<div class="wf-tp-bar">' + (all.length > 8 ? '<input type="search" class="wf-tp-filter" placeholder="Search tools" aria-label="Search tools" value="' + escapeHtml(filter || '') + '">' : '') +
+        '<button type="button" class="wf-tp-named">Only what its instructions name</button><button type="button" class="wf-tp-every">Select all</button></div>' +
+      '<div class="wf-tp-list">' + (groups || '<p class="hint" style="margin:6px">No tool matches.</p>') + '</div>' +
+      '<div class="wf-tp-foot"><span class="hint wf-tp-count"><b>' + chosen.length + ' of ' + all.length + '</b> tools' + DOT + 'about ' + tokensText(sumTokens(chosen)) + ' tokens per model call</span>' +
+        '<span class="wf-tp-actions"><button type="button" class="wf-tp-cancel">Cancel</button><button type="button" class="primary wf-tp-save">Save</button></span></div>' +
+      '<p class="hint" style="margin:0">Applies from its next run. Permissions are the agent' + RSQ + 's, set on its Abilities tab.' + (w.allowedTools ? ' <button type="button" class="wf-link wf-tp-all">Offer every tool instead</button>' : '') + '</p>';
   }
 
   // The shared policies every workflow reads, and the message it was
@@ -3893,29 +3995,75 @@ ${renderMarkdownScript}
     });
   }
 
-  // The tools its runs are offered (the Workflow tab's What every run is
-  // held to): stop offering one, offer another, or every tool.
+  // The Workflow tab's Tools: limit it to what it uses, or Choose tools
+  // (ticks by app, search, Save). Saved straight away; its next run
+  // follows it.
   function wireToolList(name, card) {
     var id = card.dataset.workflow;
-    var save = function (list, status) {
-      if (status) status.textContent = 'Saving' + String.fromCharCode(8230);
+    var section = card.querySelector('.wf-tools');
+    if (!section) return;
+    var panel = section.querySelector('.wf-tp');
+    var w = function () { return workflowsById[id] || {}; };
+    var picked = {};
+    var filter = '';
+    var save = function (list, btn) {
+      if (btn) { btn.disabled = true; btn.textContent = 'Saving' + String.fromCharCode(8230); }
       fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(id) + '/tools', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tools: list }) }).then(function (r) {
-        if (!r.ok) { if (status) status.textContent = r.body.error || 'Could not save'; return; }
+        if (!r.ok) { if (btn) { btn.disabled = false; btn.textContent = 'Save'; } return; }
         workflowTabs[id] = 'overview';
         loadWorkflowsSection(name);
       });
     };
-    var current = function () { return ((workflowsById[id] || {}).allowedTools || []).slice(); };
-    card.addEventListener('click', function (ev) {
-      var status = card.querySelector('.wf-tools-status');
-      var rm = ev.target.closest('.wf-tools-remove');
-      if (rm) { save(current().filter(function (n) { return n !== rm.dataset.tool; }), status); return; }
-      if (ev.target.closest('.wf-tools-all')) { save(null, status); return; }
-      // Only what it uses: the tools its instructions name.
-      if (ev.target.closest('.wf-tools-only')) save(((workflowsById[id] || {}).tools || []).map(function (t) { return t.name; }), status);
+    var draw = function () {
+      var keep = panel.querySelector('.wf-tp-list');
+      var top = keep ? keep.scrollTop : 0;
+      panel.innerHTML = toolPickerHtml(w(), picked, filter);
+      var list = panel.querySelector('.wf-tp-list');
+      if (list) list.scrollTop = top;
+    };
+    var open = function () {
+      picked = {};
+      offeredTools(w()).forEach(function (t) { picked[t.name] = true; });
+      filter = '';
+      panel.hidden = false;
+      draw();
+      var chooseBtn = section.querySelector('.wf-tools-choose');
+      if (chooseBtn) chooseBtn.textContent = 'Close';
+    };
+    var close = function () {
+      panel.hidden = true;
+      panel.innerHTML = '';
+      var chooseBtn = section.querySelector('.wf-tools-choose');
+      if (chooseBtn) chooseBtn.textContent = 'Choose tools';
+    };
+    section.addEventListener('click', function (ev) {
+      var t = ev.target;
+      if (t.closest('.wf-tools-choose')) { if (panel.hidden) open(); else close(); return; }
+      if (t.closest('.wf-tools-only')) { save((w().tools || []).map(function (x) { return x.name; }), t.closest('button')); return; }
+      if (t.closest('.wf-tp-cancel')) { close(); return; }
+      if (t.closest('.wf-tp-all')) { save(null, t.closest('button')); return; }
+      if (t.closest('.wf-tp-every')) { (workflowsMeta.agentTools || []).forEach(function (x) { picked[x.name] = true; }); draw(); return; }
+      if (t.closest('.wf-tp-named')) { picked = {}; draw(); return; }
+      if (t.closest('.wf-tp-save')) {
+        // Those its instructions name are offered anyway: the list keeps the rest.
+        save((workflowsMeta.agentTools || []).filter(function (x) { return picked[x.name] && !textNamesTool(w().instructions, x.name); }).map(function (x) { return x.name; }), t.closest('button'));
+      }
     });
-    var add = card.querySelector('.wf-tools-add');
-    if (add) add.addEventListener('change', function () { if (add.value) save(current().concat([add.value]), card.querySelector('.wf-tools-status')); });
+    section.addEventListener('change', function (ev) {
+      var t = ev.target;
+      if (t.classList.contains('wf-tp-check')) { picked[t.dataset.tool] = t.checked; draw(); }
+      else if (t.classList.contains('wf-tp-gcheck')) {
+        (workflowsMeta.agentTools || []).forEach(function (x) { if ((x.group || 'Its own tools') === t.dataset.group) picked[x.name] = t.checked; });
+        draw();
+      }
+    });
+    section.addEventListener('input', function (ev) {
+      if (!ev.target.classList.contains('wf-tp-filter')) return;
+      filter = ev.target.value;
+      draw();
+      var input = panel.querySelector('.wf-tp-filter');
+      if (input) { input.focus(); input.setSelectionRange(filter.length, filter.length); }
+    });
   }
 
   // Its draft's banner: review and publish, edit it, or discard it.

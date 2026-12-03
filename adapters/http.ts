@@ -76,6 +76,7 @@ import {
   listComposioConnections,
   listComposioTools,
   loadGatewayToolsFromDir,
+  readGatewayToolsFromDir,
   removeGatewayTool,
   removeGatewayToolSlug,
   GatewayToolExistsError,
@@ -1856,13 +1857,53 @@ async function keepWorkflowTools(agentName: string, before: string[]): Promise<s
   return pinned
 }
 
-async function agentToolPermissions(agentName: string): Promise<{ name: string; decision: string }[]> {
+// Each tool with what a person choosing a workflow's tools needs: what it
+// does, the app or ability it comes from, and about how many tokens its
+// definition adds to every model call it's offered on.
+async function agentToolPermissions(agentName: string): Promise<{ name: string; decision: string; description: string; group: string; tokens: number }[]> {
   const entry = getEntry(agentName)
   if (!entry) return []
-  const names = await agentToolNames(agentName)
+  const dir = agentDir(agentName)
+  let own: ToolDefinition[] = []
+  let subagents: ToolDefinition[] = []
+  let gateway: ToolDefinition[] = []
+  try {
+    own = entry.config.tools ?? (await loadDefaultTools(entry.config))
+    subagents = await loadSubagentAsTools(entry.config)
+    gateway = await loadGatewayToolsFromDir(dir)
+  } catch {}
+  // Which installed ability or app each tool came with.
+  const fromAbility = new Map<string, string>()
+  try {
+    const records = JSON.parse(readFileSync(join(dir, '.loopengine-abilities.json'), 'utf8')) as Record<string, { tools?: string[]; mcp?: { tools?: { name: string }[] } }>
+    const titles = new Map(describeApps().connected.map((c) => [c.ability, c.title]))
+    for (const [ability, record] of Object.entries(records)) {
+      const title = titles.get(ability) ?? ability.replace(/^@[^/]+\//, '').replace(/^(lp|mcp)-/, '')
+      for (const t of [...(record.tools ?? []), ...(record.mcp?.tools ?? []).map((m) => m.name)]) fromAbility.set(t, title)
+    }
+  } catch {}
+  const sources = (() => { try { return readGatewayToolsFromDir(dir).map((e) => e.name) } catch { return [] } })()
+  const named = (n: string) => n.charAt(0).toUpperCase() + n.slice(1)
+  const groupOf = (t: ToolDefinition): string => {
+    if (subagents.includes(t)) return 'Other agents'
+    if (gateway.includes(t)) return named(sources.find((n) => t.name.startsWith(`${n}_`)) ?? 'Connected apps')
+    const ability = fromAbility.get(t.name)
+    return ability ? named(ability) : 'Its own tools'
+  }
   const rules = loadRules(entry.config)
   const scope = { tenant: 'default', environment: process.env.LOOPENGINE_ENV ?? 'production', agent: agentName }
-  return names.map((n) => ({ name: n, decision: String(rules.resolve(n, {}, scope)[0]) }))
+  const seen = new Set<string>()
+  return [...own, ...subagents, ...gateway].flatMap((t) => {
+    if (seen.has(t.name)) return []
+    seen.add(t.name)
+    return [{
+      name: t.name,
+      decision: String(rules.resolve(t.name, {}, scope)[0]),
+      description: (t.description ?? '').replace(/\s+/g, ' ').trim().slice(0, 240),
+      group: groupOf(t),
+      tokens: Math.ceil(JSON.stringify({ name: t.name, description: t.description, input_schema: t.input_schema }).length / 4),
+    }]
+  })
 }
 
 // The agent's tools a workflow's instructions name, each with its
