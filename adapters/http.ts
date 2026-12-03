@@ -1861,7 +1861,21 @@ async function keepWorkflowTools(agentName: string, before: string[]): Promise<s
 // Each tool with what a person choosing a workflow's tools needs: what it
 // does, the app or ability it comes from, and about how many tokens its
 // definition adds to every model call it's offered on.
-async function agentToolPermissions(agentName: string): Promise<{ name: string; decision: string; description: string; group: string; tokens: number }[]> {
+// Where a tool comes from, for people: its app's or ability's name, what
+// kind of thing that is, and a logo when there's one to show (the app
+// catalog's icon, else a favicon for the site its name suggests).
+type ToolGroup = { group: string; kind: 'app' | 'ability' | 'composio' | 'own' | 'agent'; icon?: string }
+const KNOWN_SITES: Record<string, string> = { x: 'x.com', twitter: 'x.com', gmail: 'gmail.com', google: 'google.com', github: 'github.com', slack: 'slack.com', notion: 'notion.so', linear: 'linear.app', hubspot: 'hubspot.com', shopify: 'shopify.com', stripe: 'stripe.com', firecrawl: 'firecrawl.dev', reddit: 'reddit.com', telegram: 'telegram.org', lark: 'larksuite.com', airtable: 'airtable.com', jira: 'atlassian.com', zendesk: 'zendesk.com', intercom: 'intercom.com', salesforce: 'salesforce.com', calendar: 'calendar.google.com', drive: 'drive.google.com', sheets: 'sheets.google.com' }
+function toolGroupIcon(name: string, apps: { title: string; id: string; site: string; icon?: string }[]): string | undefined {
+  const key = name.toLowerCase().replace(/^@[^/]+\//, '').replace(/^(lp|mcp)-/, '')
+  // Whole names only: "x" isn't Dropbox for being in its id.
+  const app = apps.find((a) => a.title.toLowerCase() === key || a.site.split('.')[0] === key || a.id.toLowerCase().split(/[^a-z0-9]+/).includes(key) && key.length > 2)
+  if (app?.icon) return app.icon
+  const site = app?.site ?? KNOWN_SITES[key]
+  return site ? `https://icons.duckduckgo.com/ip3/${site}.ico` : undefined
+}
+
+async function agentToolPermissions(agentName: string): Promise<({ name: string; decision: string; description: string; tokens: number } & ToolGroup)[]> {
   const entry = getEntry(agentName)
   if (!entry) return []
   const dir = agentDir(agentName)
@@ -1874,22 +1888,33 @@ async function agentToolPermissions(agentName: string): Promise<{ name: string; 
     gateway = await loadGatewayToolsFromDir(dir)
   } catch {}
   // Which installed ability or app each tool came with.
-  const fromAbility = new Map<string, string>()
+  const fromAbility = new Map<string, ToolGroup>()
+  let apps: { title: string; id: string; site: string; url: string; icon?: string }[] = []
   try {
+    const described = describeApps()
+    apps = described.apps
+    const connected = new Map(described.connected.map((c) => [c.ability, c]))
     const records = JSON.parse(readFileSync(join(dir, '.loopengine-abilities.json'), 'utf8')) as Record<string, { tools?: string[]; mcp?: { tools?: { name: string }[] } }>
-    const titles = new Map(describeApps().connected.map((c) => [c.ability, c.title]))
     for (const [ability, record] of Object.entries(records)) {
-      const title = titles.get(ability) ?? ability.replace(/^@[^/]+\//, '').replace(/^(lp|mcp)-/, '')
-      for (const t of [...(record.tools ?? []), ...(record.mcp?.tools ?? []).map((m) => m.name)]) fromAbility.set(t, title)
+      const app = connected.get(ability)
+      const short = ability.replace(/^@[^/]+\//, '').replace(/^(lp|mcp)-/, '')
+      const title = app?.title ?? (short.length <= 2 ? short.toUpperCase() : short.charAt(0).toUpperCase() + short.slice(1))
+      const catalog = app ? apps.find((a) => a.id === app.id || a.url === app.url) : undefined
+      const icon = catalog?.icon ?? toolGroupIcon(app?.title ?? short, apps)
+      const group: ToolGroup = { group: title, kind: record.mcp ? 'app' : 'ability', ...(icon ? { icon } : {}) }
+      for (const t of [...(record.tools ?? []), ...(record.mcp?.tools ?? []).map((m) => m.name)]) fromAbility.set(t, group)
     }
   } catch {}
   const sources = (() => { try { return readGatewayToolsFromDir(dir).map((e) => e.name) } catch { return [] } })()
-  const named = (n: string) => n.charAt(0).toUpperCase() + n.slice(1)
-  const groupOf = (t: ToolDefinition): string => {
-    if (subagents.includes(t)) return 'Other agents'
-    if (gateway.includes(t)) return named(sources.find((n) => t.name.startsWith(`${n}_`)) ?? 'Connected apps')
-    const ability = fromAbility.get(t.name)
-    return ability ? named(ability) : 'Its own tools'
+  const groupOf = (t: ToolDefinition): ToolGroup => {
+    if (subagents.includes(t)) return { group: 'Other agents', kind: 'agent' }
+    if (gateway.includes(t)) {
+      const source = sources.find((n) => t.name.startsWith(`${n}_`))
+      if (!source) return { group: 'Connected apps', kind: 'composio' }
+      const icon = toolGroupIcon(source, apps)
+      return { group: source.charAt(0).toUpperCase() + source.slice(1), kind: 'composio', ...(icon ? { icon } : {}) }
+    }
+    return fromAbility.get(t.name) ?? { group: 'Its own tools', kind: 'own' }
   }
   const rules = loadRules(entry.config)
   const scope = { tenant: 'default', environment: process.env.LOOPENGINE_ENV ?? 'production', agent: agentName }
@@ -1901,7 +1926,7 @@ async function agentToolPermissions(agentName: string): Promise<{ name: string; 
       name: t.name,
       decision: String(rules.resolve(t.name, {}, scope)[0]),
       description: (t.description ?? '').replace(/\s+/g, ' ').trim().slice(0, 240),
-      group: groupOf(t),
+      ...groupOf(t),
       tokens: Math.ceil(JSON.stringify({ name: t.name, description: t.description, input_schema: t.input_schema }).length / 4),
     }]
   })

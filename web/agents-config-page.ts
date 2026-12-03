@@ -788,10 +788,16 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-draft-actions { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
   .wf-tools .wf-ov-head .wf-tools-choose { margin-left: auto; }
   .wf-tools-all-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 14px; border-radius: 10px; background: var(--warn-soft, #fff8e1); font-size: 13.5px; }
-  .wf-tools-group { display: grid; grid-template-columns: minmax(110px, 160px) minmax(0, 1fr); gap: 4px 12px; padding: 6px 0; align-items: baseline; }
+  .wf-tools-group { display: grid; gap: 8px; padding: 10px 0; }
   .wf-tools-group + .wf-tools-group { border-top: 1px solid var(--line); }
-  .wf-tools-app { font-size: 12.5px; font-weight: 600; color: var(--ink-muted); }
-  .wf-tools-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .wf-tools-app, .wf-tp-ghead { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .wf-gi { position: relative; width: 22px; height: 22px; flex: none; border-radius: 6px; border: 1px solid var(--line); background: var(--surface, var(--bg)); color: var(--ink-muted); display: inline-flex; align-items: center; justify-content: center; overflow: hidden; }
+  .wf-gi svg { width: 14px; height: 14px; }
+  .wf-gi img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--bg); padding: 2px; box-sizing: border-box; }
+  .wf-gname { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+  .wf-gkind { font-size: 11.5px; color: var(--ink-muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; line-height: 18px; }
+  .wf-tools-app .hint { margin-left: auto; }
+  .wf-tools-chips { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 30px; }
   .wf-tool { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-family: var(--mono, ui-monospace, monospace); padding: 2px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); }
   .wf-tool-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--good, #2e7d32); flex-shrink: 0; }
   .wf-tool.ask .wf-tool-dot { background: var(--warn, #d9a400); }
@@ -805,7 +811,8 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-tp-filter { flex: 1 1 200px; max-width: 320px; }
   .wf-tp-list { max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
   .wf-tp-group + .wf-tp-group { border-top: 1px solid var(--line); }
-  .wf-tp-ghead { display: flex; gap: 8px; align-items: center; padding: 8px 12px; font-size: 13px; background: var(--surface-2, var(--surface)); position: sticky; top: 0; cursor: pointer; }
+  .wf-tp-ghead { padding: 8px 12px; font-size: 13px; background: var(--surface-2, var(--surface)); position: sticky; top: 0; z-index: 1; cursor: pointer; }
+  .wf-tp-ghead .hint { margin-left: auto; }
   .wf-tp-tool { display: flex; gap: 10px; align-items: flex-start; padding: 7px 12px 7px 28px; font-size: 13px; cursor: pointer; }
   .wf-tp-tool:hover { background: var(--surface); }
   .wf-tp-tool.is-fixed { cursor: default; }
@@ -2622,17 +2629,33 @@ ${renderMarkdownScript}
   }
   var TOOL_DECISION = { allow: 'Runs on its own', ask: 'Asks you first', deny: 'Never runs' };
   function tokensText(n) { return n >= 1000 ? (Math.round(n / 100) / 10).toLocaleString() + 'k' : String(n); }
-  // The agent's tools by the app or ability each comes from, in order.
+  // The agent's tools by the app or ability each comes from, in order:
+  // its own first, then apps and abilities by name, other agents last.
   function toolGroups(tools) {
     var order = [];
     var by = {};
     tools.forEach(function (t) {
       var g = t.group || 'Its own tools';
-      if (!by[g]) { by[g] = []; order.push(g); }
-      by[g].push(t);
+      if (!by[g]) { by[g] = { name: g, kind: t.kind || 'own', icon: t.icon, tools: [] }; order.push(g); }
+      by[g].tools.push(t);
     });
-    order.sort(function (a, b) { return a === b ? 0 : a === 'Its own tools' ? -1 : b === 'Its own tools' ? 1 : a.localeCompare(b); });
-    return order.map(function (g) { return { name: g, tools: by[g] }; });
+    var rank = function (g) { return by[g].kind === 'own' ? 0 : by[g].kind === 'agent' ? 2 : 1; };
+    order.sort(function (a, b) { return rank(a) - rank(b) || a.localeCompare(b); });
+    return order.map(function (g) { return by[g]; });
+  }
+  var TOOL_KIND = { app: 'App', ability: 'Ability', composio: 'Via Composio', own: 'Built for this agent', agent: 'Another agent' };
+  var TOOL_KIND_ICON = {
+    app: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6"/><path d="M15 2v6"/><path d="M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/></svg>',
+    ability: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="m3 7 9 5 9-5"/><path d="M12 12v10"/></svg>',
+    own: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg>',
+    agent: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4"/><circle cx="9" cy="14" r="1"/><circle cx="15" cy="14" r="1"/></svg>',
+  };
+  // A group's logo, or its kind's icon when it has none or it won't load.
+  function toolGroupHeadHtml(g, extra) {
+    var fallback = TOOL_KIND_ICON[g.kind] || TOOL_KIND_ICON.app;
+    var img = g.icon ? '<img src="' + escapeHtml(g.icon) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : '';
+    return '<span class="wf-gi" aria-hidden="true">' + fallback + img + '</span><span class="wf-gname">' + escapeHtml(g.name) + '</span>' +
+      '<span class="wf-gkind">' + (TOOL_KIND[g.kind] || '') + '</span>' + (extra || '');
   }
   // Which of the agent's tools its runs are offered (core/workflows.ts's
   // workflowToolNames): its list and those its instructions name; every
@@ -2660,7 +2683,8 @@ ${renderMarkdownScript}
         '<p class="hint" style="margin:0">Picks the tools its instructions name. Fewer tools make each run cheaper and the model less likely to pick the wrong one; you can add more any time.</p>';
     } else {
       var chips = toolGroups(offered).map(function (g) {
-        return '<div class="wf-tools-group"><span class="wf-tools-app">' + escapeHtml(g.name) + '</span><span class="wf-tools-chips">' + g.tools.map(function (t) {
+        var of = (workflowsMeta.agentTools || []).filter(function (t) { return (t.group || 'Its own tools') === g.name; }).length;
+        return '<div class="wf-tools-group"><div class="wf-tools-app">' + toolGroupHeadHtml(g, '<span class="hint">' + g.tools.length + ' of its ' + of + ' tool' + (of === 1 ? '' : 's') + '</span>') + '</div><span class="wf-tools-chips">' + g.tools.map(function (t) {
           var fixed = textNamesTool(w.instructions, t.name);
           return '<span class="wf-tool ' + escapeHtml(t.decision) + '" title="' + escapeHtml((t.description ? t.description + ' ' : '') + '(' + (TOOL_DECISION[t.decision] || t.decision) + (fixed ? '; named in its instructions' : '') + ')') + '"><span class="wf-tool-dot" aria-hidden="true"></span>' + escapeHtml(t.name) + '</span>';
         }).join('') + '</span></div>';
@@ -2681,7 +2705,7 @@ ${renderMarkdownScript}
       var shown = g.tools.filter(function (t) { return !f || (t.name + ' ' + (t.description || '') + ' ' + g.name).toLowerCase().indexOf(f) !== -1; });
       if (!shown.length) return '';
       var on = g.tools.filter(function (t) { return picked[t.name]; }).length;
-      return '<div class="wf-tp-group"><label class="wf-tp-ghead"><input type="checkbox" class="wf-tp-gcheck" data-group="' + escapeHtml(g.name) + '"' + (on === g.tools.length ? ' checked' : '') + '><b>' + escapeHtml(g.name) + '</b><span class="hint">' + on + ' of ' + g.tools.length + '</span></label>' +
+      return '<div class="wf-tp-group"><label class="wf-tp-ghead"><input type="checkbox" class="wf-tp-gcheck" data-group="' + escapeHtml(g.name) + '"' + (on === g.tools.length ? ' checked' : '') + ' aria-label="All of ' + escapeHtml(g.name) + '">' + toolGroupHeadHtml(g, '<span class="hint">' + on + ' of ' + g.tools.length + ' on</span>') + '</label>' +
         shown.map(function (t) {
           var fixed = textNamesTool(w.instructions, t.name);
           return '<label class="wf-tp-tool' + (fixed ? ' is-fixed' : '') + '"><input type="checkbox" class="wf-tp-check" data-tool="' + escapeHtml(t.name) + '"' + (picked[t.name] || fixed ? ' checked' : '') + (fixed ? ' disabled' : '') + '>' +
