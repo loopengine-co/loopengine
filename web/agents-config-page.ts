@@ -818,8 +818,12 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-tp-filter { flex: 1 1 200px; max-width: 320px; }
   .wf-tp-list { max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
   .wf-tp-group + .wf-tp-group { border-top: 1px solid var(--line); }
-  .wf-tp-ghead { padding: 8px 12px; font-size: 13px; background: var(--surface-2, var(--surface)); position: sticky; top: 0; z-index: 1; cursor: pointer; }
-  .wf-tp-ghead .hint { margin-left: auto; }
+  .wf-tp-ghead { display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-size: 13px; background: var(--surface-2, var(--surface)); }
+  .wf-tp-group.is-open .wf-tp-ghead { position: sticky; top: 0; z-index: 1; border-bottom: 1px solid var(--line); }
+  .wf-tp-gtoggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 4px 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+  .wf-tp-gtoggle .hint { margin-left: auto; white-space: nowrap; }
+  .wf-tp-chev { width: 8px; height: 8px; flex: none; border-right: 2px solid var(--ink-muted); border-bottom: 2px solid var(--ink-muted); transform: rotate(-45deg); transition: transform .15s; margin-right: 2px; }
+  .wf-tp-gtoggle[aria-expanded="true"] .wf-tp-chev { transform: rotate(45deg); }
   .wf-tp-tool { display: flex; gap: 10px; align-items: flex-start; padding: 7px 12px 7px 28px; font-size: 13px; cursor: pointer; }
   .wf-tp-tool:hover { background: var(--surface); }
   .wf-tp-tool.is-fixed { cursor: default; }
@@ -2710,14 +2714,23 @@ ${renderMarkdownScript}
 
   // Choose tools: every tool the agent has, by app, to tick; those its
   // instructions name stay on. Counts and tokens follow the ticks.
-  function toolPickerHtml(w, picked, filter) {
+  // Each app folds: its header (tick it for all its tools, click it to
+  // open) is always in view, so no app's list is a long scroll away.
+  // Searching opens every app with a match.
+  function toolPickerHtml(w, picked, filter, expanded) {
     var all = workflowsMeta.agentTools || [];
     var f = (filter || '').toLowerCase();
+    expanded = expanded || {};
     var groups = toolGroups(all).map(function (g) {
       var shown = g.tools.filter(function (t) { return !f || (t.name + ' ' + (t.description || '') + ' ' + g.name).toLowerCase().indexOf(f) !== -1; });
       if (!shown.length) return '';
-      var on = g.tools.filter(function (t) { return picked[t.name]; }).length;
-      return '<div class="wf-tp-group"><label class="wf-tp-ghead"><input type="checkbox" class="wf-tp-gcheck" data-group="' + escapeHtml(g.name) + '"' + (on === g.tools.length ? ' checked' : '') + ' aria-label="All of ' + escapeHtml(g.name) + '">' + toolGroupHeadHtml(g, '<span class="hint">' + on + ' of ' + g.tools.length + ' on</span>') + '</label>' +
+      var on = g.tools.filter(function (t) { return picked[t.name] || textNamesTool(w.instructions, t.name); }).length;
+      var open = Boolean(f) || Boolean(expanded[g.name]);
+      var head = '<div class="wf-tp-ghead"><input type="checkbox" class="wf-tp-gcheck" data-group="' + escapeHtml(g.name) + '"' + (on === g.tools.length ? ' checked' : on ? ' data-some="1"' : '') + ' aria-label="All of ' + escapeHtml(g.name) + '">' +
+        '<button type="button" class="wf-tp-gtoggle" data-group="' + escapeHtml(g.name) + '" aria-expanded="' + open + '"><span class="wf-tp-chev" aria-hidden="true"></span>' +
+          toolGroupHeadHtml(g, '<span class="hint">' + (f ? shown.length + ' match' + (shown.length === 1 ? '' : 'es') + DOT : '') + on + ' of ' + g.tools.length + ' on</span>') + '</button></div>';
+      if (!open) return '<div class="wf-tp-group">' + head + '</div>';
+      return '<div class="wf-tp-group is-open">' + head +
         shown.map(function (t) {
           var fixed = textNamesTool(w.instructions, t.name);
           return '<label class="wf-tp-tool' + (fixed ? ' is-fixed' : '') + '"><input type="checkbox" class="wf-tp-check" data-tool="' + escapeHtml(t.name) + '"' + (picked[t.name] || fixed ? ' checked' : '') + (fixed ? ' disabled' : '') + '>' +
@@ -4042,6 +4055,7 @@ ${renderMarkdownScript}
     var w = function () { return workflowsById[id] || {}; };
     var picked = {};
     var filter = '';
+    var expanded = {};
     var save = function (list, btn) {
       if (btn) { btn.disabled = true; btn.textContent = 'Saving' + String.fromCharCode(8230); }
       fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(id) + '/tools', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tools: list }) }).then(function (r) {
@@ -4053,14 +4067,20 @@ ${renderMarkdownScript}
     var draw = function () {
       var keep = panel.querySelector('.wf-tp-list');
       var top = keep ? keep.scrollTop : 0;
-      panel.innerHTML = toolPickerHtml(w(), picked, filter);
+      panel.innerHTML = toolPickerHtml(w(), picked, filter, expanded);
       var list = panel.querySelector('.wf-tp-list');
       if (list) list.scrollTop = top;
+      // Some of an app's tools on: its box shows it.
+      panel.querySelectorAll('.wf-tp-gcheck[data-some]').forEach(function (c) { c.indeterminate = true; });
     };
     var open = function () {
       picked = {};
       offeredTools(w()).forEach(function (t) { picked[t.name] = true; });
       filter = '';
+      // Open: the apps it uses tools of, or the only one.
+      expanded = {};
+      var groups = toolGroups(workflowsMeta.agentTools || []);
+      groups.forEach(function (g) { if (groups.length === 1 || g.tools.some(function (t) { return picked[t.name]; })) expanded[g.name] = true; });
       panel.hidden = false;
       draw();
       var chooseBtn = section.querySelector('.wf-tools-choose');
@@ -4094,6 +4114,8 @@ ${renderMarkdownScript}
       }
       if (t.closest('.wf-tools-only')) { save((w().tools || []).map(function (x) { return x.name; }), t.closest('button')); return; }
       if (t.closest('.wf-tp-cancel')) { close(); return; }
+      var toggle = t.closest('.wf-tp-gtoggle');
+      if (toggle) { expanded[toggle.dataset.group] = toggle.getAttribute('aria-expanded') !== 'true'; draw(); return; }
       if (t.closest('.wf-tp-all')) { save(null, t.closest('button')); return; }
       if (t.closest('.wf-tp-every')) { (workflowsMeta.agentTools || []).forEach(function (x) { picked[x.name] = true; }); draw(); return; }
       if (t.closest('.wf-tp-named')) { picked = {}; draw(); return; }
