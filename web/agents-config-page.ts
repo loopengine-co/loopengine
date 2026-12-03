@@ -788,8 +788,15 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-draft-actions { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
   .wf-tools .wf-ov-head .wf-tools-choose { margin-left: auto; }
   .wf-tools-all-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 14px; border-radius: 10px; background: var(--warn-soft, #fff8e1); font-size: 13.5px; }
-  .wf-tools-group { display: grid; gap: 8px; padding: 10px 0; }
-  .wf-tools-group + .wf-tools-group { border-top: 1px solid var(--line); }
+  .wf-tools-groups { display: grid; gap: 8px; }
+  .wf-tools-group { display: grid; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+  .wf-tool-btn { position: relative; cursor: pointer; color: var(--ink); }
+  .wf-tool-btn:hover, .wf-tool-btn[aria-expanded="true"] { border-color: var(--ink-muted); background: var(--surface, var(--bg)); }
+  .wf-tool-btn[data-tip]:hover::after { content: attr(data-tip); position: absolute; left: 0; top: calc(100% + 6px); z-index: 5; width: max-content; max-width: 320px; white-space: normal; padding: 7px 10px; border-radius: 8px; background: var(--ink); color: var(--bg); font: 400 12px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; text-align: left; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); pointer-events: none; }
+  .wf-tool-btn[aria-expanded="true"]::after { display: none; }
+  .wf-tool-info { padding: 10px 12px; border-radius: 8px; background: var(--surface, var(--bg)); border: 1px solid var(--line); font-size: 13px; display: grid; gap: 4px; }
+  .wf-tool-info[hidden] { display: none; }
+  .wf-tool-info code { font-size: 12.5px; }
   .wf-tools-app, .wf-tp-ghead { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .wf-gi { position: relative; width: 22px; height: 22px; flex: none; border-radius: 6px; border: 1px solid var(--line); background: var(--surface, var(--bg)); color: var(--ink-muted); display: inline-flex; align-items: center; justify-content: center; overflow: hidden; }
   .wf-gi svg { width: 14px; height: 14px; }
@@ -797,7 +804,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-gname { font-size: 13.5px; font-weight: 600; color: var(--ink); }
   .wf-gkind { font-size: 11.5px; color: var(--ink-muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; line-height: 18px; }
   .wf-tools-app .hint { margin-left: auto; }
-  .wf-tools-chips { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 30px; }
+  .wf-tools-chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .wf-tool { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-family: var(--mono, ui-monospace, monospace); padding: 2px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); }
   .wf-tool-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--good, #2e7d32); flex-shrink: 0; }
   .wf-tool.ask .wf-tool-dot { background: var(--warn, #d9a400); }
@@ -2682,15 +2689,20 @@ ${renderMarkdownScript}
         '<button type="button" class="primary wf-tools-only">Use only the tools it needs</button></div>' +
         '<p class="hint" style="margin:0">Picks the tools its instructions name. Fewer tools make each run cheaper and the model less likely to pick the wrong one; you can add more any time.</p>';
     } else {
+      // Each app a card: its header, then its tools, each a button that
+      // says what it does (on hover, and in full when clicked).
       var chips = toolGroups(offered).map(function (g) {
         var of = (workflowsMeta.agentTools || []).filter(function (t) { return (t.group || 'Its own tools') === g.name; }).length;
-        return '<div class="wf-tools-group"><div class="wf-tools-app">' + toolGroupHeadHtml(g, '<span class="hint">' + g.tools.length + ' of its ' + of + ' tool' + (of === 1 ? '' : 's') + '</span>') + '</div><span class="wf-tools-chips">' + g.tools.map(function (t) {
-          var fixed = textNamesTool(w.instructions, t.name);
-          return '<span class="wf-tool ' + escapeHtml(t.decision) + '" title="' + escapeHtml((t.description ? t.description + ' ' : '') + '(' + (TOOL_DECISION[t.decision] || t.decision) + (fixed ? '; named in its instructions' : '') + ')') + '"><span class="wf-tool-dot" aria-hidden="true"></span>' + escapeHtml(t.name) + '</span>';
-        }).join('') + '</span></div>';
+        return '<div class="wf-tools-group"><div class="wf-tools-app">' + toolGroupHeadHtml(g, '<span class="hint">' + g.tools.length + ' of its ' + of + ' tool' + (of === 1 ? '' : 's') + '</span>') + '</div>' +
+          '<div class="wf-tools-chips">' + g.tools.map(function (t) {
+            var desc = t.description || 'No description.';
+            var tip = desc.length > 200 ? desc.slice(0, 200).replace(/\\s+\\S*$/, '') + String.fromCharCode(8230) + ' (click for more)' : desc;
+            return '<button type="button" class="wf-tool wf-tool-btn ' + escapeHtml(t.decision) + '" data-tool="' + escapeHtml(t.name) + '" data-tip="' + escapeHtml(tip) + '" aria-expanded="false"><span class="wf-tool-dot" aria-hidden="true"></span>' + escapeHtml(t.name) + '</button>';
+          }).join('') + '</div><div class="wf-tool-info" hidden></div></div>';
       }).join('');
-      body = (chips || '<p class="hint" style="margin:0">None of the agent' + RSQ + 's tools: it only writes, decides and asks you.</p>') +
-        '<p class="hint wf-tools-sum">' + offered.length + ' of ' + all.length + ' tools' + DOT + 'about ' + tokensText(sumTokens(offered)) + ' tokens per model call' + (all.length > offered.length ? ', instead of ' + tokensText(sumTokens(all)) + ' with every tool' : '') + '</p>' +
+      var n = offered.length;
+      body = (chips ? '<div class="wf-tools-groups">' + chips + '</div>' : '<p class="hint" style="margin:0">None of the agent' + RSQ + 's tools: it only writes, decides and asks you.</p>') +
+        '<p class="hint wf-tools-sum">Each run is offered <b>' + n + '</b> of the agent' + RSQ + 's ' + all.length + ' tools' + DOT + 'about ' + tokensText(sumTokens(offered)) + ' tokens of tool definitions per model call' + (all.length > n ? ' (all ' + all.length + ' would be ' + tokensText(sumTokens(all)) + ')' : '') + '.</p>' +
         '<p class="hint wf-tools-legend"><span class="wf-tool allow"><span class="wf-tool-dot"></span>runs on its own</span><span class="wf-tool ask"><span class="wf-tool-dot"></span>asks you first</span><span class="wf-tool deny"><span class="wf-tool-dot"></span>never runs</span><span>Asking a person a question is always there.</span></p>';
     }
     return '<section class="wf-section wf-tools">' + head + body + '<div class="wf-tp" hidden></div></section>';
@@ -4063,6 +4075,23 @@ ${renderMarkdownScript}
     section.addEventListener('click', function (ev) {
       var t = ev.target;
       if (t.closest('.wf-tools-choose')) { if (panel.hidden) open(); else close(); return; }
+      // A tool: what it does, in full, under its app; again to close.
+      var chip = t.closest('.wf-tool-btn');
+      if (chip) {
+        var group = chip.closest('.wf-tools-group');
+        var info = group.querySelector('.wf-tool-info');
+        var was = chip.getAttribute('aria-expanded') === 'true';
+        group.querySelectorAll('.wf-tool-btn').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
+        if (was) { info.hidden = true; return; }
+        var tool = (workflowsMeta.agentTools || []).filter(function (x) { return x.name === chip.dataset.tool; })[0] || {};
+        var fixed = textNamesTool(w().instructions, chip.dataset.tool);
+        info.innerHTML = '<div><code>' + escapeHtml(chip.dataset.tool) + '</code> <span class="wf-tool ' + escapeHtml(tool.decision || '') + '" style="border:0;padding:0;background:none;font-family:inherit"><span class="wf-tool-dot"></span>' + (TOOL_DECISION[tool.decision] || '') + '</span></div>' +
+          '<div>' + escapeHtml(tool.description || 'No description.') + '</div>' +
+          '<div class="hint">' + (fixed ? 'Named in its instructions, so always offered.' : 'On its tool list: remove it with Choose tools.') + (tool.tokens ? ' About ' + tokensText(tool.tokens) + ' tokens per model call.' : '') + '</div>';
+        info.hidden = false;
+        chip.setAttribute('aria-expanded', 'true');
+        return;
+      }
       if (t.closest('.wf-tools-only')) { save((w().tools || []).map(function (x) { return x.name; }), t.closest('button')); return; }
       if (t.closest('.wf-tp-cancel')) { close(); return; }
       if (t.closest('.wf-tp-all')) { save(null, t.closest('button')); return; }
