@@ -8,11 +8,32 @@
 // own slot rather than rejecting the whole batch.
 
 /** A tool call is just a callable with identity — this module doesn't
- * know or care what a "tool" is beyond that. */
+ * know or care what a "tool" is beyond that. `execute` gets a signal that
+ * fires when the call times out or the run is stopped, for a tool that
+ * can stop early (a fetch it can cancel); one that can't is abandoned,
+ * not awaited. */
 export interface ToolCall {
   id: string
   name: string
-  execute: () => Promise<unknown>
+  execute: (signal: AbortSignal) => Promise<unknown>
+  /** Give up on it after this long: it fails with a ToolTimeoutError. */
+  timeoutMs?: number
+}
+
+/** A call that ran longer than its timeoutMs. */
+export class ToolTimeoutError extends Error {
+  constructor(name: string, ms: number) {
+    super(`${name} timed out after ${Math.round(ms / 1000)}s`)
+    this.name = 'ToolTimeoutError'
+  }
+}
+
+/** The run was stopped while the call was running. */
+export class ToolStoppedError extends Error {
+  constructor() {
+    super('the run was stopped')
+    this.name = 'ToolStoppedError'
+  }
 }
 
 /** Host-provided: does this specific call belong in a parallel lane?
@@ -55,12 +76,24 @@ export function buildLanes(calls: ToolCall[], isSafe: SafetyClassifier): Lane[] 
   return lanes
 }
 
-async function runCall(call: ToolCall): Promise<LaneResult> {
+async function runCall(call: ToolCall, stop?: AbortSignal): Promise<LaneResult> {
+  const own = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const onStop = () => own.abort(new ToolStoppedError())
   try {
-    const value = await call.execute()
+    if (stop?.aborted) throw new ToolStoppedError()
+    stop?.addEventListener('abort', onStop, { once: true })
+    const value = await new Promise<unknown>((resolve, reject) => {
+      own.signal.addEventListener('abort', () => reject(own.signal.reason), { once: true })
+      if (call.timeoutMs) timer = setTimeout(() => own.abort(new ToolTimeoutError(call.name, call.timeoutMs!)), call.timeoutMs)
+      call.execute(own.signal).then(resolve, reject)
+    })
     return { id: call.id, name: call.name, status: 'fulfilled', value }
   } catch (error) {
     return { id: call.id, name: call.name, status: 'rejected', error }
+  } finally {
+    clearTimeout(timer)
+    stop?.removeEventListener('abort', onStop)
   }
 }
 
@@ -68,15 +101,15 @@ async function runCall(call: ToolCall): Promise<LaneResult> {
  * Every call resolves to a LaneResult regardless of success or failure —
  * one call throwing never rejects the batch, it just carries the error
  * in its own slot. */
-export async function* runLanes(lanes: Lane[]): AsyncGenerator<LaneResult> {
+export async function* runLanes(lanes: Lane[], stop?: AbortSignal): AsyncGenerator<LaneResult> {
   for (const lane of lanes) {
     if (lane.mode === 'solo') {
       const call = lane.calls[0]
-      if (call) yield await runCall(call)
+      if (call) yield await runCall(call, stop)
       continue
     }
 
-    const results = await Promise.all(lane.calls.map(runCall))
+    const results = await Promise.all(lane.calls.map((call) => runCall(call, stop)))
     for (const result of results) {
       yield result
     }
@@ -102,8 +135,9 @@ export class ToolLane {
     return buildLanes(calls, this.isSafe)
   }
 
-  /** Builds the plan and executes it. */
-  async *run(calls: ToolCall[]): AsyncGenerator<LaneResult> {
-    yield* runLanes(this.plan(calls))
+  /** Builds the plan and executes it. `stop`: the run's signal; when it
+   * fires, calls still running fail with ToolStoppedError. */
+  async *run(calls: ToolCall[], stop?: AbortSignal): AsyncGenerator<LaneResult> {
+    yield* runLanes(this.plan(calls), stop)
   }
 }

@@ -132,6 +132,11 @@ export interface LoopSkippedEvent {
 }
 
 /** Hit config.maxTurns without the model producing a final answer. */
+/** The run was stopped (RunAgentOptions.signal) before it finished. */
+export interface LoopStoppedEvent {
+  type: 'loop:stopped'
+}
+
 export interface LoopMaxTurnsEvent {
   type: 'loop:max_turns'
   maxTurns: number
@@ -200,6 +205,7 @@ export type RunAgentLoopEvent =
   | LoopSkippedEvent
   | LoopMaxTurnsEvent
   | LoopTruncatedEvent
+  | LoopStoppedEvent
   | LoopDeniedEvent
   | PendingApprovalEvent
   | PendingQuestionEvent
@@ -237,7 +243,7 @@ export type QuestionPendingEvent = { type: 'question:pending' } & PendingQuestio
 export interface DoneEvent {
   type: 'done'
   text: string
-  stopReason?: 'max_turns' | 'denied' | 'pending_approval' | 'pending_question'
+  stopReason?: 'max_turns' | 'denied' | 'pending_approval' | 'pending_question' | 'aborted'
 }
 
 /** Something failed after the response was already committed (SSE

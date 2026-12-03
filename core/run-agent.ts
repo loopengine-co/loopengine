@@ -150,6 +150,10 @@ export interface Message {
 export type ModelCall = (messages: Message[], system: string, tools: ToolSchema[]) => Promise<ModelResponse>
 
 export interface RunAgentOptions {
+  /** Stops the run: it ends at the next safe point (a model call in flight
+   * is let go, tool calls still running get an error result) with
+   * stopReason 'aborted'. A disconnected client, say. */
+  signal?: AbortSignal
   /** Emitted at each loop step for callers that want visibility (logging, UI, tests) —
    * see loop-events.ts's own header comment for why this is a single typed
    * union rather than a string name plus untyped detail. Default: no-op. */
@@ -323,7 +327,7 @@ export interface RunAgentResult {
    * not by accident. runAgent() does no I/O (see this module's own
    * header comment): turning `pending` into a durable TurnCheckpoint
    * (core/durable-approvals.ts) is the caller's job. */
-  stopReason?: 'max_turns' | 'denied' | 'pending_approval' | 'pending_question'
+  stopReason?: 'max_turns' | 'denied' | 'pending_approval' | 'pending_question' | 'aborted'
   /** Set only when stopReason is 'pending_approval' or 'pending_question'. */
   pending?: {
     /** tool_result blocks already computed this batch — safely
@@ -368,6 +372,21 @@ export interface PendingItem {
 /** How many times a reply cut off at the model's output limit is
  * continued (or a cut-off tool call asked again) before the run gives up
  * and says so. */
+/** How long a tool call may run by default (AgentConfig.toolTimeoutMs,
+ * ToolDefinition.timeoutMs). */
+export const DEFAULT_TOOL_TIMEOUT_MS = 5 * 60_000
+
+/** `promise`, or a rejection as soon as `signal` fires. */
+function untilStopped<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return promise
+  if (signal.aborted) return Promise.reject(new Error('the run was stopped'))
+  return new Promise<T>((resolve, reject) => {
+    const onStop = () => reject(new Error('the run was stopped'))
+    signal.addEventListener('abort', onStop, { once: true })
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', onStop))
+  })
+}
+
 export const MAX_CONTINUATIONS = 2
 const CONTINUE_CUT_REPLY = 'Your reply was cut off at the output limit. Continue exactly where it stopped: no repeating, no preamble.'
 const REDO_CUT_TOOL_CALL = 'Your reply was cut off at the output limit in the middle of a tool call, so the call was not made. Make it again, with shorter arguments if you can.'
@@ -621,6 +640,9 @@ interface TurnContext {
   compactor: Compactor
   gate: Gate
   toolLane: ToolLane
+  /** RunAgentOptions.signal, and how long a tool call may run. */
+  signal: AbortSignal | undefined
+  toolTimeoutMs: number
   maxTurns: number
   tailMessages: number
   /** The real, unmodified ask_user ToolDefinition this call built (see
@@ -877,6 +899,8 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
     gate,
     toolLane,
     maxToolResult,
+    signal: options.signal,
+    toolTimeoutMs: config.toolTimeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS,
     maxTurns,
     tailMessages,
     askUserTool,
@@ -922,7 +946,7 @@ async function runLoop(ctx: TurnContext, messages: Message[], newMessages: Messa
 }
 
 async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Message[], newMessages: Message[], starterMessage: Message): Promise<RunAgentResult> {
-  const { modelCall, maxToolResult, log: logEvent, scope, sessionId, skillGarden, runningSkill, toolSkills, skillText, toolsByName, systemToolInstances, toolSchemas, systemPrompt, budgetTracker, compactor, gate, toolLane, maxTurns, tailMessages, askUserTool, questionHandler, toolContext, modelLabel, evalMode, unattended } = ctx
+  const { modelCall, maxToolResult, signal, toolTimeoutMs, log: logEvent, scope, sessionId, skillGarden, runningSkill, toolSkills, skillText, toolsByName, systemToolInstances, toolSchemas, systemPrompt, budgetTracker, compactor, gate, toolLane, maxTurns, tailMessages, askUserTool, questionHandler, toolContext, modelLabel, evalMode, unattended } = ctx
 
   const log = (event: LoopEvent): void => {
     trace.event(event)
@@ -1010,6 +1034,10 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
 
   let turn = 0
   let nudges = 0
+  const stopped = (): RunAgentResult => {
+    log({ type: 'loop:stopped' })
+    return { text: 'Stopped: the run was cancelled before it finished.', history: messages, newMessages, stopReason: 'aborted' }
+  }
   // A reply cut off at the output limit: how often it was continued this
   // run, and its text so far.
   let continuations = 0
@@ -1017,6 +1045,8 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
 
   for (;;) {
     turn++
+    // Stopped: ends here, between steps, with every tool call answered.
+    if (signal?.aborted) return stopped()
     if (turn > maxTurns) {
       const text = `Stopped after ${maxTurns} turns without a final answer — the agent may be stuck in a loop.`
       pushMessage({ role: 'assistant', content: text })
@@ -1047,11 +1077,14 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
     // comment for the removed 'recovery:summary').
     // Recorded inside the retried call, not after it, so a retry that
     // spent tokens and then failed is still counted.
-    const { value: response } = await recovery.call(async (msgs) => {
+    let response: ModelResponse
+    try {
+    ;({ value: response } = await recovery.call(async (msgs) => {
       const started = Date.now()
       let result: ModelResponse
       try {
-        result = await modelCall(reminder ? withReminder(msgs, reminder) : msgs, systemPrompt, toolSchemas)
+        // A model call in flight when the run is stopped is let go.
+        result = await untilStopped(modelCall(reminder ? withReminder(msgs, reminder) : msgs, systemPrompt, toolSchemas), signal)
       } catch (err) {
         trace.llm({ sent: msgs, error: err, durationMs: Date.now() - started, model: modelLabel })
         throw err
@@ -1070,7 +1103,11 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         })
       }
       return result
-    }, messages)
+    }, messages))
+    } catch (err) {
+      if (signal?.aborted) return stopped()
+      throw err
+    }
 
     // Cut off at the output limit in a tool call: its arguments may be
     // incomplete, so it isn't run. The rest of the reply is kept, and the
@@ -1267,7 +1304,8 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         approvedCalls.push({
           id: block.id!,
           name: block.name!,
-          execute: () => toolsByName.get(block.name!)!.execute(block.input ?? {}, toolContext),
+          execute: (callSignal) => toolsByName.get(block.name!)!.execute(block.input ?? {}, { ...toolContext, signal: callSignal }),
+          timeoutMs: toolsByName.get(block.name!)!.timeoutMs ?? toolTimeoutMs,
         })
         continue
       }
@@ -1289,7 +1327,8 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         approvedCalls.push({
           id: block.id!,
           name: block.name!,
-          execute: () => toolsByName.get(block.name!)!.execute(block.input ?? {}, toolContext),
+          execute: (callSignal) => toolsByName.get(block.name!)!.execute(block.input ?? {}, { ...toolContext, signal: callSignal }),
+          timeoutMs: toolsByName.get(block.name!)!.timeoutMs ?? toolTimeoutMs,
         })
       } else if (decision.decision === 'pending') {
         // No 'tool:started'/'tool:result' here — unlike a live 'ask',
@@ -1376,7 +1415,7 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
       // several calls ran in the same parallel lane. The old
       // flattened-text design could only link by tool *name*, ambiguous
       // the moment two calls to the same tool ran in one turn.
-      for await (const result of toolLane.run(approvedCalls)) {
+      for await (const result of toolLane.run(approvedCalls, signal)) {
         const asJson = result.status === 'fulfilled' ? JSON.stringify(result.value) : `ERROR: ${result.error}`
         // Text goes to the model as it is: quoting it again would escape
         // every quote and newline, more tokens for the same words.

@@ -287,6 +287,10 @@ export interface ToolContext {
   tenant: string
   sessionId?: string
   env: AgentEnv
+  /** Fires when this call times out or the run is stopped: pass it on (to
+   * fetch, say) to stop early. A tool that doesn't is abandoned, not
+   * awaited. */
+  signal?: AbortSignal
 }
 
 export interface ToolDefinition extends ToolSchema {
@@ -299,6 +303,9 @@ export interface ToolDefinition extends ToolSchema {
    * comment for why a classifier function (call-level, agent-level) is
    * the more powerful of the two and takes full precedence when given. */
   safe?: boolean
+  /** Give up on a call after this long (its result is an error); default
+   * AgentConfig.toolTimeoutMs, else 5 minutes. */
+  timeoutMs?: number
 }
 
 export interface AgentConfig {
@@ -431,7 +438,7 @@ export interface AgentConfig {
     sessionId?: string
     channel?: ApproverChannel
     text: string
-    stopReason?: 'max_turns' | 'denied'
+    stopReason?: 'max_turns' | 'denied' | 'aborted'
   }) => void | Promise<void>
   /** Resolves the ActAuth tenant for a request, from headers (never the
    * body: tenant feeds permission decisions directly, so it has to come
@@ -461,6 +468,10 @@ export interface AgentConfig {
   skillsDirs?: string[]
   skillIndexBudgetTokens?: number
   contextBudgetTokens?: number
+  /** How long a tool call may run before it's given up on (its result is
+   * an error saying it timed out), unless the tool sets its own
+   * timeoutMs. Default 5 minutes. */
+  toolTimeoutMs?: number
   /** The most of one tool result the model is shown, in characters
    * (tool-result-limits.ts): the start of a longer one, with a note of how
    * much was cut. Default MAX_TOOL_RESULT_CHARS (40,000, about 10,000

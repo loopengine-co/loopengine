@@ -458,7 +458,8 @@ function toolDefinition(dir: string, abilityName: string, mcp: InstalledMcpRecor
       for (const [name, value] of Object.entries(defaultValues(mcp.server.defaults, ctx.env))) {
         if (name in properties && (args[name] === undefined || args[name] === '')) args[name] = value
       }
-      const call = async () => (await getClient(dir, abilityName, server)).callTool({ name: tool.remote, arguments: args })
+      // The call's signal (a timeout, or the run stopped) cancels the request.
+      const call = async () => (await getClient(dir, abilityName, server)).callTool({ name: tool.remote, arguments: args }, undefined, ctx.signal ? { signal: ctx.signal } : undefined)
       let result: Awaited<ReturnType<typeof call>>
       try {
         result = await call()
