@@ -333,6 +333,11 @@ export interface CaseJudgment {
    * (a topic picked, wording, structure): it varies run to run, and
    * counts neither way. */
   variation?: string[]
+  /** Shared rules the draft's result broke because of what it chose this
+   * run (its topic or example), not because of the change: the published
+   * version could as well. A problem with the workflow, not counted
+   * against the draft. */
+  chanceBreaks?: string[]
   misses: InstructionMiss[]
   publishedMisses?: InstructionMiss[]
   /** The judge gave no usable answer: nothing is known of this case. */
@@ -347,15 +352,15 @@ export const COMPARE_PROMPT = `You compare two results of an AI agent's workflow
 
 Answer three things, in this order:
 1. The change: does the draft's result do what the lines it adds ask (and stop doing what the lines it removes asked)? "worked", "partly", "didnt", or "untested" when this case gives it nothing to do. Judge only those lines here.
-2. Regressions ("worse"): what the draft's result does less well on what both versions ask alike: a rule they share, accuracy, things left out. Check each result against those shared rules on its own, so a different topic or example doesn't count: only a shared rule the draft's result breaks and the published one keeps. Things the change asks for go in 1, never here. "better" is the reverse: a shared rule the draft's result keeps and the published one breaks, beyond the change.
+2. Regressions ("worse"): what the draft's result does less well on what both versions ask alike: a rule they share, accuracy, things left out. Check each result against those shared rules on its own, so a different topic or example doesn't count: only a shared rule the draft's result breaks and the published one keeps. Things the change asks for go in 1, never here. Then ask of each: did the change plausibly cause it (what the change asks for leads to it, or the draft's instructions now allow it)? If it came instead with what this run happened to choose (its topic or example made the rule easy to break, and the published workflow would break it just as well on that choice), put it in "chance_breaks", not "worse". "better" is the reverse: a shared rule the draft's result keeps and the published one breaks, beyond the change; leave out what only came with a different choice.
 3. Variation: how the two results differ that neither workflow decides (a different topic, scenario, example, structure or wording). List it briefly; it counts neither way.
 
-The verdict follows from 1 and 2 only: "better" when the change worked (or partly) and nothing regressed; "worse" when the change didn't work, or something regressed and the change didn't help; "mixed" when the change worked but something regressed; "same" when the change is untested here and nothing regressed. With no <change> (only the model, the inputs or the schema differ), judge which result does what the workflow asks better, by 2, and set "change" to "untested".
+The verdict follows from 1 and "worse"/"better" only (never "chance_breaks"): "better" when the change worked (or partly) and nothing regressed; "worse" when the change didn't work, or something regressed and the change didn't help; "mixed" when the change worked but something regressed; "same" when the change is untested here and nothing regressed. With no <change> (only the model, the inputs or the schema differ), judge which result does what the workflow asks better, by 2, and set "change" to "untested".
 Also list what each result's own workflow asks that it doesn't do.
 ${JUDGING_RULES}
 - Don't let which result is shown first, or which is longer, sway you.
 
-Reply with JSON only: {"change": {"result": "worked" | "partly" | "didnt" | "untested", "why": "<one sentence>"}, "verdict": "better" | "same" | "worse" | "mixed", "summary": "<one sentence, the change first>", "better": ["<a shared rule the draft keeps and the published breaks>"], "worse": ["<a shared rule the draft breaks and the published keeps>"], "variation": ["<a difference neither workflow decides>"], "draft_misses": [{"rule": "<what the draft's workflow asks, in a few words>", "why": "<one sentence>"}], "published_misses": [<the same, for the published result against its own workflow>]}`
+Reply with JSON only: {"change": {"result": "worked" | "partly" | "didnt" | "untested", "why": "<one sentence>"}, "verdict": "better" | "same" | "worse" | "mixed", "summary": "<one sentence, the change first>", "better": ["<a shared rule the draft keeps and the published breaks>"], "worse": ["<a shared rule the draft breaks and the published keeps>"], "variation": ["<a difference neither workflow decides>"], "chance_breaks": ["<a shared rule the draft's result broke because of what it chose this run, and how>"], "draft_misses": [{"rule": "<what the draft's workflow asks, in a few words>", "why": "<one sentence>"}], "published_misses": [<the same, for the published result against its own workflow>]}`
 
 export const INSTRUCTIONS_PROMPT = `You check one result of an AI agent's workflow against the workflow: does it do what its instructions, inputs and result format ask?
 
@@ -465,9 +470,10 @@ export async function compareCase(judge: ModelCall, input: { params: Record<stri
     return { verdict: 'better', summary: `The published version's run failed; the draft's finished.`, better: ['Its run finished'], misses: one?.misses ?? [], publishedMisses: [], ...(one?.judgeError ? { judgeError: true } : {}) }
   }
   const changes = workflowChanges(before.workflow, after.workflow)
+  const written = changeBlock(before.workflow, after.workflow)
   const content = inputsLine(input.params) +
     `What the draft changes: ${changes.length ? changes.join(', ') : 'nothing that shapes the result'}\n\n` +
-    changeBlock(before.workflow, after.workflow) +
+    written +
     `The published workflow:\n${workflowForJudge('published_workflow', before.workflow, input.params)}` +
     `The draft's workflow:\n${workflowForJudge('draft_workflow', after.workflow, input.params)}` +
     runForJudge('The published result', before.run) + runForJudge("The draft's result", after.run)
@@ -475,7 +481,8 @@ export async function compareCase(judge: ModelCall, input: { params: Record<stri
     const a = await askJudge(judge, COMPARE_PROMPT, content)
     const verdict = (['better', 'same', 'worse', 'mixed'] as const).find((v) => v === a.verdict)
     if (!verdict) throw new Error('The judge gave no verdict.')
-    const change = changeOf(a.change)
+    // Only a draft that changes what's written has a change to check.
+    const change = written ? changeOf(a.change) : undefined
     return {
       verdict,
       summary: typeof a.summary === 'string' ? a.summary.slice(0, 400) : '',
@@ -483,6 +490,7 @@ export async function compareCase(judge: ModelCall, input: { params: Record<stri
       better: textsOf(a.better),
       worse: textsOf(a.worse),
       variation: textsOf(a.variation),
+      chanceBreaks: textsOf(a.chance_breaks),
       misses: [...schemaMiss(after), ...missesOf(a.draft_misses)],
       publishedMisses: [...schemaMiss(before), ...missesOf(a.published_misses)],
     }
@@ -506,10 +514,11 @@ export async function judgeAgainstInstructions(judge: ModelCall, input: { params
 
 // ---------- improving a draft from its evaluation ----------
 
-export const IMPROVE_FROM_EVAL_PROMPT = `You improve the draft of an AI agent's workflow from how it did on its eval cases. You get the published workflow and the draft (its instructions, inputs, result format, output schema and model), which of those the draft changes, and for each case: the draft's result and the published one's, the judge's verdict, what the draft did better, what it did worse, and what it misses of its own workflow.
+export const IMPROVE_FROM_EVAL_PROMPT = `You improve the draft of an AI agent's workflow from how it did on its eval cases. You get the published workflow and the draft (its instructions, inputs, result format, output schema and model), which of those the draft changes, in <change> exactly which lines it adds and removes, and for each case: the draft's result and the published one's, the judge's verdict, whether the change worked, what the draft did better, what it did worse, what it broke only because of what that run chose (its topic or example), and what it misses of its own workflow.
 
 Change the draft's instructions as little as it takes to fix what got worse and what it misses, while keeping what the draft does better:
-- Keep the draft's change: what it now asks that the published workflow didn't is what the person wants. Fix how it's done, never undo it.
+- Keep the draft's change (the lines in <change>): what it now asks that the published workflow didn't is what the person wants. Where the change didn't work or only partly did, make those lines clearer; never undo them.
+- A rule broken only because of what a run chose is a gap in the shared rules: tighten that rule where it helps, without making the workflow narrower than it is.
 - Keep everything else word for word: its structure, its rules, its examples. Edit or add only what the cases show is needed.
 - Write each change as a plain instruction the agent can follow, in the instructions' own style and language, where it belongs.
 - Fix the pattern, not the one case: don't write in a case's facts (its stories, names, numbers).
@@ -525,18 +534,20 @@ If nothing in the instructions would help, keep "instructions" exactly as given 
  * worse or is missed, fixed while what's better is kept. For a person
  * to review and add to the draft; nothing is saved here. */
 export async function improveFromEvaluation(model: ModelCall, input: { published: JudgedWorkflow; draft: JudgedWorkflow; cases: { params: Record<string, string>; result: EvalCaseResult }[] }): Promise<{ summary: string; changes: { what: string; why: string }[]; instructions: string; basedOn: number }> {
-  const learn = input.cases.filter((c) => c.result.judgment && (c.result.judgment.verdict === 'worse' || c.result.judgment.verdict === 'mixed' || c.result.judgment.misses.length))
+  const learn = input.cases.filter((c) => c.result.judgment && (c.result.judgment.verdict === 'worse' || c.result.judgment.verdict === 'mixed' || c.result.judgment.misses.length || c.result.judgment.chanceBreaks?.length || c.result.judgment.change?.result === 'didnt' || c.result.judgment.change?.result === 'partly'))
   if (!learn.length) throw new EvidenceError('The draft does worse on no case and misses nothing: there is nothing to fix from this evaluation.')
   const lines = (title: string, items: string[] | undefined) => (items?.length ? `${title}:\n${items.map((x) => `- ${x}`).join('\n')}\n` : '')
   const block = (c: (typeof learn)[number], n: number) => {
     const j = c.result.judgment!
     const run = (label: string, r: Pick<EvalCaseResult, 'result' | 'error'> | undefined) => (r?.error ? `${label}: the run failed: ${r.error.slice(0, 300)}\n` : `${label}:\n<result>\n${(r?.result ?? '').slice(0, 6000)}\n</result>\n`)
-    return `<case n="${n}">\n${inputsLine(c.params)}Verdict: ${j.verdict ?? 'not judged'}. ${j.summary}\n` +
-      lines('Better', j.better) + lines('Worse', j.worse) + lines('The draft misses', j.misses.map((m) => `${m.rule}: ${m.why}`)) +
+    const change = j.change ? `The change: ${j.change.result === 'didnt' ? "didn't work" : j.change.result === 'untested' ? 'not tested by this case' : j.change.result}${j.change.why ? `. ${j.change.why}` : ''}\n` : ''
+    return `<case n="${n}">\n${inputsLine(c.params)}Verdict: ${j.verdict ?? 'not judged'}. ${j.summary}\n` + change +
+      lines('Better', j.better) + lines('Worse', j.worse) + lines('Broke only because of what this run chose', j.chanceBreaks) + lines('The draft misses', j.misses.map((m) => `${m.rule}: ${m.why}`)) +
       run('The draft\'s result', c.result) + run('The published result', c.result.published) + '</case>'
   }
   const changes = workflowChanges(input.published, input.draft)
   const content = `What the draft changes: ${changes.length ? changes.join(', ') : 'nothing that shapes the result'}\n\n` +
+    changeBlock(input.published, input.draft) +
     `The published workflow:\n${workflowForJudge('published_workflow', input.published, {})}` +
     `The draft's workflow:\n${workflowForJudge('draft_workflow', input.draft, {})}` +
     `The cases to learn from:\n${learn.map((c, n) => block(c, n + 1)).join('\n')}`

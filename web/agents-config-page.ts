@@ -789,6 +789,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-tools .wf-ov-head .wf-tools-choose { margin-left: auto; }
   .wf-tools-all-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 14px; border-radius: 10px; background: var(--warn-soft, #fff8e1); font-size: 13.5px; }
   .wf-tools-groups { display: grid; gap: 8px; }
+  .ev-points.is-chance { border-left: 3px solid var(--warn, #d9a400); padding-left: 10px; }
   .ev-change { margin: 0 0 8px; font-size: 13.5px; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
   .ev-fold { margin: 6px 0; font-size: 13px; }
   .ev-fold > summary { cursor: pointer; color: var(--ink-muted); }
@@ -3468,6 +3469,8 @@ ${renderMarkdownScript}
         (comparing
           ? changeBlock(j.change) +
             listBlock('is-worse', j.change ? 'Got worse on rules both versions share' : 'Worse', j.worse) + listBlock('is-better', j.change ? 'Got better on rules both versions share' : 'Better', j.better) +
+            // A shared rule broken because of what this run chose: worth fixing, not the change's fault.
+            listBlock('is-chance', 'Broke a shared rule this run (not counted against the draft: it came with the topic or example this run chose, and the published version could do the same)', j.chanceBreaks) +
             foldBlock('Other differences (' + (j.variation || []).length + ', vary from run to run: not counted)', listBlock('is-vary', '', j.variation)) +
             foldBlock('Rules each misses (draft: ' + (j.misses || []).length + DOT + pubName + ': ' + (j.publishedMisses || []).length + ')', missesBlock('The draft misses from its instructions', j.misses) + missesBlock(pubName + ' misses from its instructions', j.publishedMisses)) +
             standInsHtml(pubName + ': ', x.published) + standInsHtml('Draft: ', x)

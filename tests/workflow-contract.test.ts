@@ -169,6 +169,22 @@ describe('a workflow evidence', () => {
     expect(j).toMatchObject({ verdict: 'better', change: { result: 'worked', why: 'It ends with the article.' }, variation: ['A different scenario: a damaged mug, not a Stripe dispute'], worse: [] })
   })
 
+  it("keeps a rule broken by a run's own choice apart, has no change to check on a model-only draft, and tells the improver the change and how it did", async () => {
+    const answer = { change: { result: 'untested', why: '' }, verdict: 'same', summary: 'Same.', better: [], worse: [], variation: [], chance_breaks: ['Invents a refund capability, as its refund topic invites'], draft_misses: [], published_misses: [] }
+    const judge: ModelCall = async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(answer) }] })
+    const w = { instructions: 'Write a post.', model: 'deepseek a' }
+    const j = await compareCase(judge, { params: {}, before: { workflow: w, run: { result: 'a', tools: [] } }, after: { workflow: { ...w, model: 'openai b' }, run: { result: 'b', tools: [] } } })
+    expect(j.change).toBeUndefined()
+    expect(j.chanceBreaks).toEqual(['Invents a refund capability, as its refund topic invites'])
+    let asked = ''
+    const improver: ModelCall = async (messages) => { asked = String(messages[0]!.content); return { stop_reason: 'end_turn', content: [{ type: 'text', text: '{"summary":"s","changes":[],"instructions":"x"}' }] } }
+    const judgment = { verdict: 'same' as const, summary: 'Same.', change: { result: 'partly' as const, why: 'Ends with a note.' }, misses: [], chanceBreaks: ['Invents a capability'] }
+    await improveFromEvaluation(improver, { published: { instructions: 'Write a post.' }, draft: { instructions: 'Write a post.\n- End with the article.' }, cases: [{ params: {}, result: { caseId: 'c1', result: 'b', judgment } as never }] })
+    expect(asked).toContain('<change>\nIn its instructions:\n+ - End with the article.')
+    expect(asked).toContain('The change: partly. Ends with a note.')
+    expect(asked).toContain('Broke only because of what this run chose:\n- Invents a capability')
+  })
+
   it('picks a judge: the workflow\'s own, else another provider\'s first model, else another model of its own provider', () => {
     const keys = [{ provider: 'anthropic', models: ['claude-opus-5-5', 'claude-sonnet-5-5'] }, { provider: 'openai', models: ['gpt-6.2-sol'] }]
     const tested = { provider: 'anthropic', model: 'claude-opus-5-5' }
