@@ -789,6 +789,8 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-tools .wf-ov-head .wf-tools-choose { margin-left: auto; }
   .wf-tools-all-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 14px; border-radius: 10px; background: var(--warn-soft, #fff8e1); font-size: 13.5px; }
   .wf-tools-groups { display: grid; gap: 8px; }
+  .wf-fb-tools-note { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--warn-soft, #fff8e1); font-size: 13px; }
+  .wf-fb-tools-note[hidden] { display: none; }
   .wf-tools-group { display: grid; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
   .wf-tool-btn { position: relative; cursor: pointer; color: var(--ink); }
   .wf-tool-btn:hover, .wf-tool-btn[aria-expanded="true"] { border-color: var(--ink-muted); background: var(--surface, var(--bg)); }
@@ -5012,13 +5014,32 @@ ${renderMarkdownScript}
         (toolsChanged ? '<h4>// Its tools, changed</h4><ul class="wf-fb-changes wf-fb-tools">' +
             sg.addTools.map(function (t) { return '<li><strong><span class="le-pill good">Offer</span> <code>' + escapeHtml(t.name) + '</code></strong>' + (t.why ? '<span>' + escapeHtml(t.why) + '</span>' : '') + '</li>'; }).join('') +
             sg.removeTools.map(function (t) { return '<li><strong><span class="le-pill bad">Stop offering</span> <code>' + escapeHtml(t.name) + '</code></strong>' + (t.why ? '<span>' + escapeHtml(t.why) + '</span>' : '') + '</li>'; }).join('') +
-          '</ul><label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" class="wf-fb-take-tools" checked> Add these tool changes</label>' : '') +
+          '</ul><label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" class="wf-fb-take-tools" checked> Add these tool changes</label>' +
+          '<p class="wf-fb-tools-note" hidden></p>' : '') +
         (changed ? evalCasesOfferHtml(sg.evalCases) : '') +
         openQuestionsHtml(sg.open) +
         '<div class="wf-fb-improve-bar"><button type="button" class="wf-fb-add">Add to draft</button><button type="button" class="le-btn-dark wf-fb-add wf-fb-add-publish" data-publish-offer hidden>Add and review</button><span class="hint wf-fb-add-status">Then Evaluate to check it does better.</span></div>' +
         '<p class="hint" style="margin:0">Suggested by ' + escapeHtml(sg.model) + ' from ' + sg.basedOn + ' piece' + (sg.basedOn === 1 ? '' : 's') + ' of feedback.</p>';
       offerPublish(panel);
       wireOpenQuestions(panel, name, card, base, box, answers);
+      // A tool to offer that the changed prompt names is offered with the
+      // prompt anyway (named tools always are): say so when only the prompt
+      // changes are ticked.
+      var namedNew = (sg.addTools || []).filter(function (t) { return textNamesTool(sg.instructions, t.name) && !textNamesTool(sg.from.instructions, t.name); }).map(function (t) { return t.name; });
+      var toolsNote = panel.querySelector('.wf-fb-tools-note');
+      var mismatch = function () {
+        var p = panel.querySelector('.wf-fb-take-prompt');
+        var t = panel.querySelector('.wf-fb-take-tools');
+        return Boolean(namedNew.length && p && p.checked && t && !t.checked);
+      };
+      var syncToolsNote = function () {
+        if (!toolsNote) return;
+        toolsNote.hidden = !mismatch();
+        toolsNote.innerHTML = namedNew.map(function (n) { return '<code>' + escapeHtml(n) + '</code>'; }).join(', ') + (namedNew.length === 1 ? ' is' : ' are') +
+          ' named in the changed prompt, so its runs are offered ' + (namedNew.length === 1 ? 'it' : 'them') + ' with the prompt changes anyway. To leave ' + (namedNew.length === 1 ? 'it' : 'them') + ' out, untick the prompt changes too, or add them and edit the prompt in the draft.';
+      };
+      panel.querySelectorAll('.wf-fb-take-prompt, .wf-fb-take-tools').forEach(function (c) { c.addEventListener('change', syncToolsNote); });
+      syncToolsNote();
       var addButtons = panel.querySelectorAll('.wf-fb-add');
       for (var ab = 0; ab < addButtons.length; ab++) addButtons[ab].addEventListener('click', function (ev) {
         var btn = ev.currentTarget;
@@ -5072,6 +5093,7 @@ ${renderMarkdownScript}
           var cases = casesAdded + ' run' + (casesAdded === 1 ? '' : 's') + ' as eval cases';
           if (!takePrompt && !takeTools) { btn.textContent = casesAdded ? 'Added ' + cases : 'No runs added'; status.textContent = casesAdded ? 'See them on the Evaluation tab.' : 'They' + RSQ + 're already eval cases, or the workflow has its 30.'; return; }
           var withCases = casesAdded ? ', and ' + cases : '';
+          if (takePrompt && !takeTools && namedNew.length) withCases += ' (' + namedNew.join(', ') + ' offered too: the prompt names ' + (namedNew.length === 1 ? 'it' : 'them') + ')';
           if (andPublish) {
             btn.textContent = 'Added to the draft' + withCases;
             status.textContent = 'Review and publish is open: evaluate the draft there before it goes live.';
