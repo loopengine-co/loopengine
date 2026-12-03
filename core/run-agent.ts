@@ -28,6 +28,7 @@ import { resolveHttpNotifier } from './http-notifier.js'
 import type { LoopEvent } from './loop-events.js'
 import { startTurnTrace, type TurnTrace } from './trace.js'
 import { CRASH_RECOVERY_CONTINUATION } from './session-store.js'
+import { MAX_TOOL_RESULT_CHARS, capToolResult, shrinkRunToolResults } from './tool-result-limits.js'
 export { systemTools } from './system-tools/index.js'
 export type * from './loop-events.js'
 
@@ -577,6 +578,8 @@ export async function loadSubagentAsTools(config: AgentConfig): Promise<ToolDefi
  * along with whatever messages/starter message is actually theirs. */
 interface TurnContext {
   modelCall: ModelCall
+  /** The most of one tool result the model is shown (tool-result-limits.ts). */
+  maxToolResult: number
   log: (event: LoopEvent) => void
   scope: Scope
   sessionId: string | undefined
@@ -712,6 +715,7 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   // Also the tail-preservation window recover() below relies on — kept as
   // one named constant so the two can never drift out of sync.
   const tailMessages = 4
+  const maxToolResult = config.maxToolResultChars ?? MAX_TOOL_RESULT_CHARS
   // Two separate objects, not one — budget.ts's BudgetTracker (read-only
   // check) and compaction.ts's Compactor (the actual recovery) are
   // deliberately distinct capabilities now, constructed with the same
@@ -846,6 +850,7 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
     compactor,
     gate,
     toolLane,
+    maxToolResult,
     maxTurns,
     tailMessages,
     askUserTool,
@@ -891,7 +896,7 @@ async function runLoop(ctx: TurnContext, messages: Message[], newMessages: Messa
 }
 
 async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Message[], newMessages: Message[], starterMessage: Message): Promise<RunAgentResult> {
-  const { modelCall, log: logEvent, scope, sessionId, skillGarden, runningSkill, toolSkills, skillText, toolsByName, systemToolInstances, toolSchemas, systemPrompt, budgetTracker, compactor, gate, toolLane, maxTurns, tailMessages, askUserTool, questionHandler, toolContext, modelLabel, evalMode, unattended } = ctx
+  const { modelCall, maxToolResult, log: logEvent, scope, sessionId, skillGarden, runningSkill, toolSkills, skillText, toolsByName, systemToolInstances, toolSchemas, systemPrompt, budgetTracker, compactor, gate, toolLane, maxTurns, tailMessages, askUserTool, questionHandler, toolContext, modelLabel, evalMode, unattended } = ctx
 
   const log = (event: LoopEvent): void => {
     trace.event(event)
@@ -929,8 +934,17 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
       const priorPortion = currentMessages.slice(0, priorCount)
 
       const result = await compactor.recover(priorPortion.map(flattenForBudget))
+      if (result.action === 'unchanged') {
+        // Nothing older to compact (a workflow run, or any first turn):
+        // this run's own tool results are shortened instead, earlier
+        // turns first, so the retry isn't the same request that failed.
+        const shortened = shrinkRunToolResults(newMessages)
+        log({ type: 'prompt:compaction', from: currentMessages.length, to: currentMessages.length })
+        if (!shortened) return currentMessages
+        messages = [...priorPortion, ...newMessages]
+        return messages
+      }
       log({ type: 'prompt:compaction', from: currentMessages.length, to: result.messages.length + newMessages.length })
-      if (result.action === 'unchanged') return currentMessages
 
       // Same tail-preservation reuse as before, just scoped to
       // priorPortion alone now — newMessages is appended back whole,
@@ -1116,7 +1130,7 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         if (standIn || at >= 0) {
           const recorded = at >= 0 ? evalMode.replay.splice(at, 1)[0] : undefined
           const content = recorded
-            ? recorded.result
+            ? capToolResult(recorded.result, maxToolResult)
             : "not run: this is a test run, so a call that changes something, or would need approval, isn't made. Assume it worked as you asked, carry on, and say in your result that you would have made it."
           resultBlocks.push({ type: 'tool_result', tool_use_id: block.id!, content, ...(recorded?.failed ? { is_error: true } : {}) })
           evalMode.onStandIn?.({ tool: block.name!, input, replayed: Boolean(recorded) })
@@ -1299,7 +1313,9 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         resultBlocks.push({
           type: 'tool_result',
           tool_use_id: result.id,
-          content: summary + skills.text,
+          // Capped: one large page or JSON reply can't fill the context
+          // on its own. The log above keeps it whole.
+          content: capToolResult(summary, maxToolResult) + skills.text,
           is_error: result.status === 'rejected',
           reason: meta?.reason,
         })

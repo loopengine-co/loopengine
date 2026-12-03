@@ -461,6 +461,11 @@ export interface AgentConfig {
   skillsDirs?: string[]
   skillIndexBudgetTokens?: number
   contextBudgetTokens?: number
+  /** The most of one tool result the model is shown, in characters
+   * (tool-result-limits.ts): the start of a longer one, with a note of how
+   * much was cut. Default MAX_TOOL_RESULT_CHARS (40,000, about 10,000
+   * tokens). */
+  maxToolResultChars?: number
   /** How compaction.ts's Compactor compresses old history once a turn
    * goes over contextBudgetTokens. Omitted entirely defaults to
    * TruncatingSummarizer — a real, dependency-free fallback that just

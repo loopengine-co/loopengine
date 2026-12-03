@@ -418,3 +418,4 @@ export { adoptDraftEvaluation, publishedResults, draftEvalStatus, compareCase, i
 export { applyTriggerSettings } from './core/workflow-triggers.js'
 export { parseScheduleInput } from './core/scheduler.js'
 export { workflowEdit, checkWorkflowMessages } from './web/workflow-admin.js'
+export { MAX_TOOL_RESULT_CHARS, capToolResult, shrinkToolResults, shrinkRunToolResults } from './core/tool-result-limits.js'

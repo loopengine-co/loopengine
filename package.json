@@ -32,6 +32,8 @@
     "dist/core/run-agent.d.ts",
     "dist/core/known-urls.js",
     "dist/core/known-urls.d.ts",
+    "dist/core/tool-result-limits.js",
+    "dist/core/tool-result-limits.d.ts",
     "dist/core/storage-signers",
     "dist/core/loop-events.js",
     "dist/core/loop-events.d.ts",
