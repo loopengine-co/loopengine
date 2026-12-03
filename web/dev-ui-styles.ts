@@ -168,37 +168,64 @@ export const devUiCss: string = `
 
   /* ---------- app shell (web/console-shell.ts) ---------- */
   .le-app { display: grid; grid-template-columns: auto minmax(0, 1fr); height: 100%; background: var(--canvas); }
-  /* Two columns: the sections, and what's in the current one. */
+  /* One column: each section by icon and name, the current one's list open under it. */
   .le-sidebar { position: relative; background: var(--sidebar); display: flex; min-height: 0; }
-  .le-rail { width: 62px; flex: none; display: flex; flex-direction: column; gap: 2px; padding: 12px 6px 10px; min-height: 0; }
-  .le-brand { display: grid; place-items: center; height: 36px; margin-bottom: 8px; text-decoration: none; }
+  .le-rail { width: 236px; flex: none; display: flex; flex-direction: column; gap: 1px; padding: 12px 10px 10px; min-height: 0; overflow-y: auto; overflow-x: hidden; transition: width .15s; }
+  .le-rail-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 0 0 6px; }
+  .le-brand { display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 4px; min-width: 0; text-decoration: none; color: var(--ink); }
   .le-brand-mark { width: 28px; height: 28px; border-radius: 9px; background: var(--accent); display: grid; place-items: center; flex-shrink: 0; }
-  .le-rail-item { position: relative; display: grid; place-items: center; height: 40px; padding: 0; border-radius: 10px; color: var(--ink-muted); text-decoration: none; font-size: 11px; font-weight: 600; }
-  .le-rail-item .le-nav-icon { width: 19px; height: 19px; }
-  /* Icons only: each one's name shows beside it on hover. */
-  .le-rail-item > span:not(.le-inbox-count) { position: absolute; left: calc(100% + 8px); top: 50%; transform: translate(-4px, -50%); padding: 4px 9px; border-radius: 7px; background: var(--primary); color: var(--on-primary); font-size: 12px; font-weight: 500; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .12s, transform .12s; z-index: 60; }
-  .le-rail-item:hover > span:not(.le-inbox-count), .le-rail-item:focus-visible > span:not(.le-inbox-count) { opacity: 1; transform: translate(0, -50%); }
+  .le-brand-name { font-size: 14.5px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
+  .le-collapse-btn { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border: 0; border-radius: 8px; background: none; color: var(--ink-faint); cursor: pointer; }
+  .le-collapse-btn:hover { background: var(--surface-2); color: var(--ink); }
+  .le-collapse-btn .le-nav-icon { width: 17px; height: 17px; }
+  .le-rail-item { position: relative; display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; flex: none; min-width: 0; border-radius: 9px; color: var(--ink-muted); text-decoration: none; font-size: 13.5px; font-weight: 500; }
+  .le-rail-item .le-nav-icon { width: 18px; height: 18px; flex: none; }
+  .le-rail-item .le-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
   .le-rail-item:hover { background: var(--surface-2); color: var(--ink); }
-  .le-rail-item.is-current { background: var(--bg); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .06); }
+  .le-rail-item.is-current { background: var(--bg); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .06); }
   .le-rail-item.is-current .le-nav-icon { color: var(--accent-ink); }
-  .le-rail-item .le-inbox-count { position: absolute; top: 2px; right: 4px; margin: 0; padding: 0 5px; font-size: 10px; }
+  .le-rail-item .le-inbox-count { margin: 0 0 0 auto; padding: 0 6px; font-size: 10.5px; }
   .le-inbox-count[hidden] { display: none; }
-  .le-rail-gap { flex: 1; }
-  button.le-rail-item { width: 100%; border: 0; background: none; cursor: pointer; font: inherit; }
+  /* A section with things to make: + beside it, shown on pointing (always on the current one). */
+  /* The row is the pill (its hover and current look), with + inside it at the right. */
+  .le-rail-row { display: flex; align-items: center; border-radius: 9px; }
+  .le-rail-row:hover { background: var(--surface-2); }
+  .le-rail-row.is-current { background: var(--bg); box-shadow: 0 1px 2px rgba(0, 0, 0, .06); }
+  .le-rail-row .le-rail-item { flex: 1; background: none; box-shadow: none; }
+  .le-rail-row .le-rail-item:hover { background: none; }
+  .le-rail-new { display: grid; place-items: center; width: 26px; height: 26px; flex: none; margin-right: 5px; border-radius: 7px; color: var(--ink-faint); text-decoration: none; font-size: 17px; line-height: 1; opacity: 0; transition: opacity .1s; }
+  .le-rail-row:hover .le-rail-new, .le-rail-row.is-current .le-rail-new, .le-rail-new:focus-visible { opacity: 1; }
+  .le-rail-new:hover { background: var(--surface-2); color: var(--ink); }
+  .le-rail-row.is-current .le-rail-new:hover { background: var(--surface); }
+  .le-rail-group { display: block; padding: 0 10px; font-size: 10.5px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-faint); margin: 14px 0 4px; user-select: none; }
+  .le-rail-top + .le-rail-group { margin-top: 6px; }
+  .le-rail-sep { display: none; }
+  .le-rail-gap { flex: 1; min-height: 12px; }
+  button.le-rail-item { width: 100%; flex: none; border: 0; background: none; cursor: pointer; font: inherit; font-size: 13.5px; }
   button.le-rail-item:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); }
+  /* The current section's list, under it. */
+  .le-sub { display: none; margin: 2px 0 8px 19px; padding-left: 8px; border-left: 1px solid var(--line); }
+  .le-sub.is-shown { display: block; }
+  .le-sub .le-agent-list { padding: 0; max-height: 42vh; }
+  .le-sub .le-settings-menu { padding: 0; }
+  .le-sub .le-sub-link { display: block; margin: 2px 0 0; padding: 7px 10px; }
+  .le-sub .le-sub-link[hidden] { display: none; }
+  /* Collapsed: icons only, each name beside it on pointing. */
+  .le-sidebar.is-collapsed .le-rail { width: 62px; padding: 12px 6px 10px; }
+  .le-sidebar.is-collapsed .le-rail-top { flex-direction: column; gap: 4px; }
+  .le-sidebar.is-collapsed .le-brand { padding: 0; }
+  .le-sidebar.is-collapsed .le-brand-name, .le-sidebar.is-collapsed .le-sub, .le-sidebar.is-collapsed .le-rail-new { display: none; }
+  .le-sidebar.is-collapsed .le-collapse-btn .le-nav-icon { transform: scaleX(-1); }
+  .le-sidebar.is-collapsed .le-rail-group { padding: 0; text-align: center; font-size: 9.5px; margin: 8px 0 2px; }
+  .le-sidebar.is-collapsed .le-rail-item { justify-content: center; padding: 0; height: 40px; flex: none; }
+  .le-sidebar.is-collapsed .le-rail-item .le-label { position: absolute; left: calc(100% + 8px); top: 50%; flex: none; overflow: visible; transform: translate(-4px, -50%); padding: 4px 9px; border-radius: 7px; background: var(--primary); color: var(--on-primary); font-size: 12px; font-weight: 500; opacity: 0; pointer-events: none; transition: opacity .12s, transform .12s; z-index: 60; }
+  .le-sidebar.is-collapsed .le-rail-item:hover .le-label, .le-sidebar.is-collapsed .le-rail-item:focus-visible .le-label { opacity: 1; transform: translate(0, -50%); }
+  .le-sidebar.is-collapsed .le-rail-item .le-inbox-count { position: absolute; top: 2px; right: 4px; padding: 0 5px; font-size: 10px; }
+  .le-sidebar.is-collapsed .le-rail-row { display: block; background: none; box-shadow: none; }
+  .le-sidebar.is-collapsed .le-rail-row .le-rail-item:hover { background: var(--surface-2); }
+  .le-sidebar.is-collapsed .le-rail-row.is-current .le-rail-item { background: var(--bg); box-shadow: 0 1px 2px rgba(0, 0, 0, .06); }
   .le-nav-icon { width: 15px; height: 15px; flex-shrink: 0; }
   .le-glyph { width: 13px; height: 13px; flex-shrink: 0; margin-right: 5px; opacity: .8; }
-  .le-panel { width: 228px; flex: none; display: flex; flex-direction: column; min-height: 0; padding-top: 14px; }
-  .le-panel[hidden] { display: none; }
-  .le-sidebar.previewing .le-panel { position: absolute; left: 100%; top: 0; bottom: 0; z-index: 30; background: var(--sidebar); border: 1px solid var(--line); border-width: 0 1px 0 0; box-shadow: 8px 0 24px rgba(0, 0, 0, .12); }
-  .le-pane { display: none; flex-direction: column; min-height: 0; flex: 1; }
-  .le-pane.is-shown { display: flex; }
-  .le-pane-head { display: flex; justify-content: space-between; align-items: center; padding: 6px 16px 10px; }
-  .le-pane-head a { color: var(--ink); font-size: 15px; font-weight: 650; text-decoration: none; }
-  .le-pane-head a:hover { text-decoration: underline; }
-  .le-pane-head a.le-pane-new { font-size: 12.5px; font-weight: 600; color: var(--accent-ink); }
-  .le-pane-head a.le-pane-new[aria-current="page"] { text-decoration: underline; }
-  .le-pane .le-agent-list { max-height: none; }
   .le-goal-item .le-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   /* Workflows: each with its agent under its name. */
   .le-wf-list .le-agent-item { align-items: start; }
@@ -221,13 +248,14 @@ export const devUiCss: string = `
   .le-dot.tint { background: var(--accent); }
   .le-dot.pending { background: #E8B06A; }
   .le-inbox-count { margin-left: auto; font-size: 11px; padding: 0 7px; }
-  .le-inbox-only .le-rail-item:not([data-le-section="inbox"]), .le-inbox-only .le-panel { display: none; }
+  .le-inbox-only .le-rail-item:not([data-le-section="inbox"]):not(.le-theme-btn), .le-inbox-only .le-rail-row, .le-inbox-only .le-rail-group, .le-inbox-only .le-sub { display: none; }
   .le-dot.idle { background: var(--ink-faint); }
   .le-settings-menu { display: grid; gap: 2px; padding: 0 8px; }
   .le-settings-menu a { padding: 8px 10px; border-radius: 8px; color: var(--ink-muted); text-decoration: none; font-size: 13px; }
   .le-settings-menu a:hover { background: var(--surface-2); color: var(--ink); }
   .le-settings-menu a[aria-current="page"] { background: var(--bg); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .06); }
-  .le-who { position: relative; display: grid; place-items: center; padding-top: 8px; }
+  .le-who { position: relative; display: flex; align-items: center; padding: 8px 6px 0; }
+  .le-sidebar.is-collapsed .le-who { justify-content: center; padding: 8px 0 0; }
   .le-who[hidden] { display: none; }
   .le-who-badge { width: 30px; height: 30px; border-radius: 50%; border: 0; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; cursor: default; }
   .le-who-card { position: absolute; left: calc(100% - 4px); bottom: 0; z-index: 40; display: none; gap: 6px; min-width: 200px; max-width: 280px; padding: 10px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .14); font-size: 12.5px; color: var(--ink-muted); }
@@ -313,7 +341,6 @@ export const devUiCss: string = `
     .le-app { grid-template-columns: minmax(0, 1fr); }
     .le-sidebar { position: fixed; inset: 0 auto 0 0; z-index: 20; transform: translateX(-100%); transition: transform .2s; box-shadow: 0 0 24px rgba(0, 0, 0, .25); }
     .le-app.nav-open .le-sidebar { transform: none; }
-    .le-panel { width: 204px; }
     .le-menu-btn { display: block; }
     .le-head, .le-page { padding-left: 16px; padding-right: 16px; }
     .le-main { margin: 0; border-radius: 0; border: 0; box-shadow: none; }

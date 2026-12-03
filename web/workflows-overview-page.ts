@@ -84,7 +84,7 @@ ${consoleSidebarHtml}
   <header class="le-topbar">
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Workflows</h1>
-    <span class="le-seg" role="tablist" aria-label="View" id="woViews"><button type="button" role="tab" data-view="list" aria-selected="true">Your workflows</button><button type="button" role="tab" data-view="examples" aria-selected="false">Examples</button></span>
+    <span class="le-seg" role="tablist" aria-label="View" id="woViews"><button type="button" role="tab" data-view="list" aria-selected="true">Your workflows</button><button type="button" role="tab" data-view="examples" aria-selected="false">Examples</button><a href="/schedules">Schedules</a></span>
     <span class="le-topbar-gap"></span>
     <label class="le-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="woSearch" placeholder="Search workflows" aria-label="Search workflows"></label>
     <a class="le-btn-dark" href="/workflows?new=1" id="woNewBtn">+ New workflow</a>
@@ -131,7 +131,7 @@ ${newWorkflowDialogScript}
   function hero(sub, title) {
     return '<div class="wo-hero"><div><h2 class="le-display">' + (title || 'Your workflows') + '</h2><p class="le-display-sub">' + sub + '</p></div>' + mascot + '</div>';
   }
-  var TILES = '<a class="wo-tile" href="/workflows?new=1" data-new-workflow><b>Describe a workflow</b><span>Say what the agent should do in a sentence or two, and it' + String.fromCharCode(8217) + 's built for you.</span></a>' +
+  var TILES = '<a class="wo-tile" href="/workflows?new=1" data-new-workflow><b>+ New workflow</b><span>Say what the agent should do in a sentence or two, and it' + String.fromCharCode(8217) + 's built for you.</span></a>' +
     '<a class="wo-tile" href="/workflows?view=examples" data-to-view="examples"><b>Start from an example</b><span>A workflow for a common task, to change to fit and build.</span></a>';
 
   // ---- Examples: ready-to-adapt workflows (GET /workflows); opening one
@@ -222,17 +222,11 @@ ${newWorkflowDialogScript}
     var s = d.summary;
     var q = (search.value || '').trim().toLowerCase();
     var shown = d.workflows.filter(function (w) { return !q || [w.title, w.agentLabel, w.starts.join(' ')].join(' ').toLowerCase().indexOf(q) !== -1; });
-    var stats = '<div class="le-grid wo-cols4">' +
-        '<a class="wo-stat' + (s.waiting ? ' warn' : '') + '" href="/inbox"><b>' + s.waiting + '</b><span>Waiting for you</span></a>' +
-        '<div class="wo-stat"><b>' + s.runsThisWeek + '</b><span>Runs in the last 7 days</span></div>' +
-        '<div class="wo-stat' + (s.failedThisWeek ? ' bad' : '') + '"><b>' + s.failedThisWeek + '</b><span>Failed in the last 7 days</span></div>' +
-        '<div class="wo-stat"><b>' + s.workflows + '</b><span>' + (s.workflows === 1 ? 'Workflow' : 'Workflows') + '</span></div>' +
-      '</div>';
-    var cells = shown.map(cardHtml);
-    page.innerHTML = hero(plural(s.workflows, 'workflow', 'workflows') + ': how each one starts, how it' + String.fromCharCode(8217) + 's been going, and what' + String.fromCharCode(8217) + 's waiting for you.') + stats +
-      '<h3 class="wo-section-title">All workflows</h3>' +
-      '<div class="le-grid wo-cols2">' + (cells.length ? cells.join('') + (cells.length % 2 ? '<div class="wo-filler" aria-hidden="true"></div>' : '') : '<p class="wo-empty">No workflow matches.</p>') + '</div>' +
-      (q ? '' : '<h3 class="wo-section-title">Add a workflow</h3><div class="le-grid wo-cols2">' + TILES + '</div>');
+    // As the Agents page: the cards, then New workflow and the examples
+    // as two more in the same grid.
+    var cells = shown.map(cardHtml).concat(q ? [] : [TILES]);
+    page.innerHTML = hero(plural(s.workflows, 'workflow', 'workflows') + (s.runsThisWeek ? ', ' + plural(s.runsThisWeek, 'run', 'runs') + ' in the last 7 days' : '') + '. Open one to run it, see how it' + String.fromCharCode(8217) + 's going, or improve it.') +
+      '<div class="le-grid wo-cols2">' + (shown.length || !q ? cells.join('') + ((shown.length + (q ? 0 : 2)) % 2 ? '<div class="wo-filler" aria-hidden="true"></div>' : '') : '<p class="wo-empty">No workflow matches.</p>') + '</div>';
   }
   search.addEventListener('input', function () { if (data || view === 'examples') render(); });
 

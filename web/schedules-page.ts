@@ -146,6 +146,7 @@ ${consoleSidebarHtml}
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Schedules</h1>
     <span class="le-seg" role="tablist" aria-label="View">
+      <a href="/workflows">Workflows</a>
       <button type="button" role="tab" data-view="list" aria-selected="true">Schedules</button>
       <button type="button" role="tab" data-view="calendar" aria-selected="false">Calendar</button>
     </span>

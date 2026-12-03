@@ -3,6 +3,7 @@ import { renderMarkdownScript } from '#web/markdown-script.js'
 import { agentsConfigPageHtml } from '#web/agents-config-page.js'
 import { devUiCss } from '#web/dev-ui-styles.js'
 import { playgroundHtml } from '#web/playground.js'
+import { consoleSidebarHtml, consoleShellScript } from '#web/console-shell.js'
 
 describe('Batch 3 workspace UI polish', () => {
   it('renders inline code without corrupting markdown markers inside backticks and flushes unclosed code fences', () => {
@@ -32,5 +33,16 @@ describe('Batch 3 workspace UI polish', () => {
       expect(() => new Function(s)).not.toThrow()
     }
     expect(playgroundHtml).toContain('function safeUrl(')
+  })
+
+  it('groups the console rail into Work and Setup with Schedules under Workflows and Audit under Settings', () => {
+    expect(consoleSidebarHtml).toContain('<span class="le-rail-group">Work</span>')
+    expect(consoleSidebarHtml).toContain('<span class="le-rail-group">Setup</span>')
+    expect(consoleSidebarHtml).toContain('data-le-section="apps"')
+    expect(consoleSidebarHtml).toContain('data-le-nav="schedules"')
+    expect(consoleSidebarHtml).toContain('data-le-nav="audit"')
+    const scripts = [...consoleShellScript.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])
+    expect(scripts.length).toBe(1)
+    expect(() => new Function(scripts[0])).not.toThrow()
   })
 })
