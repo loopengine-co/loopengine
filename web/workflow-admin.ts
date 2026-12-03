@@ -17,7 +17,7 @@ import { checkRunDelivery, createTrigger, getTriggerStore, listTriggers, publicT
 import { mcpAbilityNames, type GeneratedMcpAbility, type McpAbilityRequest } from '../core/mcp-ability-generator.js'
 import type { McpDirectoryServer } from '../core/mcp-directory.js'
 import { contextToolsFor, type AppToolInputs } from '../core/mcp-apps.js'
-import { clearWorkflowFields, migrateWorkflowsFile, readWorkflow, readWorkflows, setWorkflowDelivery, setWorkflowFields, setWorkflowTodos, validateParams, workflowRunMessage, type Workflow, type WorkflowDelivery, type WorkflowFields, type WorkflowModel } from '../core/workflows.js'
+import { clearWorkflowFields, migrateWorkflowsFile, readWorkflow, readWorkflows, setWorkflowDelivery, setWorkflowFields, setWorkflowTodos, setWorkflowTools, validateParams, workflowRunMessage, type Workflow, type WorkflowDelivery, type WorkflowFields, type WorkflowModel } from '../core/workflows.js'
 import { checkOutputSchema, type JsonSchema } from '../core/output-schema.js'
 import { checkInputSpec, type InputSpec } from '../core/input-schema.js'
 import { readEvals, workflowScores, type WorkflowEvals, type WorkflowScores } from './workflow-evidence.js'
@@ -783,6 +783,9 @@ export async function createWorkflow(input: { plan?: unknown; agent?: unknown; t
   }
 
   markWorkflow(deps.agentDir(agent.name), typeof input.workflowContext === 'string' ? input.workflowContext.slice(0, 6000) : '')
+  // Its runs are offered the tools its steps and rules use (and any its
+  // instructions name), not every tool the agent has.
+  setWorkflowTools(deps.agentDir(agent.name), plan.id, [...new Set([...plan.steps.flatMap((s) => (s.tool ? [s.tool] : [])), ...plan.rules.map((r) => r.tool)])].filter((t) => !t.startsWith('system_')))
   // Steps with no tool stay on the workflow's page until marked done.
   const todos = plan.steps.flatMap((s) => (s.missing ? [{ step: s.title, missing: s.missing }] : []))
   if (todos.length) setWorkflowTodos(deps.agentDir(agent.name), plan.id, todos)

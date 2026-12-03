@@ -241,6 +241,11 @@ export interface RunAgentOptions {
    * and a Skill call for it anyway gets a line saying so, not the body a
    * second time. */
   runningSkill?: string
+  /** Only these of the agent's tools are offered (a workflow's run: the
+   * tools it uses, core/workflows.ts's workflowToolNames), besides the
+   * built-in ones. A call to another gets an error naming those it has.
+   * Not set: every tool. */
+  onlyTools?: string[]
   /** Whoever started this run handles its decisions (a workflow run
    * started with "decisions": "callback"): `approver` and
    * `questionHandler` apply even on the `http` channel, the agent's
@@ -725,7 +730,7 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   // thousand tokens) on every call of every run; chat keeps them.
   const scheduleTools = config.selfScheduling === false || options.runningSkill ? [] : createScheduleTools(config.name, { agentDir: agentDirFor(config) })
 
-  const tools = dedupeToolsByName([
+  const allTools = dedupeToolsByName([
     ...systemTools,
     askUserTool,
     ...scheduleTools,
@@ -733,6 +738,11 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
     ...(await loadSubagentAsTools(config)),
     ...(await loadGatewayToolsFromDir(join(process.cwd(), 'agents', config.name))),
   ])
+  // A workflow's run is offered the tools it uses, not every tool's
+  // definition on every model call; the built-in ones always.
+  const builtIn = new Set<ToolDefinition>([...systemTools, askUserTool, ...scheduleTools])
+  const only = options.onlyTools ? new Set(options.onlyTools) : undefined
+  const tools = only ? allTools.filter((t) => builtIn.has(t) || only.has(t.name)) : allTools
 
   // Omitted entirely (undefined): default to this agent's own
   // agents/<name>/skills — the folder-form convention every agent in

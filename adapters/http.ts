@@ -86,7 +86,7 @@ import {
 import { readSkill, writeSkill, deleteSkill, SkillInvalidIdError, SkillNotFoundError } from '#web/skills-admin.js'
 import { listDeclaredEnvVars, setEnvVar, unsetEnvVar, setAgentEnvVar, unsetAgentEnvVar, EnvVarNameError } from '#web/env-admin.js'
 import { agentDirFor, createAgentEnv } from '#core/agent-env.js'
-import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, improveNudgeChannels, setImproveNudges, setWorkflowDelivery, setWorkflowTodos, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, writeWorkspacePolicies, type Workflow, type WorkflowFields } from '#core/workflows.js'
+import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, improveNudgeChannels, setImproveNudges, setWorkflowDelivery, setWorkflowTodos, namesTool, setWorkflowTools, workflowToolNames, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, writeWorkspacePolicies, type Workflow, type WorkflowFields } from '#core/workflows.js'
 import { auditDb, listTraceSpans, workflowContent, workflowFromContent, withoutRetired, type Version, type WorkflowSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
 import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-admin.js'
 import { auditPageFor } from '#web/audit-page.js'
@@ -1780,7 +1780,7 @@ async function workflowsView(agentName: string): Promise<Record<string, unknown>
     workflows: workflows.map((w) => ({
       ...w,
       ...(jobsOf.get(`${agentName}|${w.id}`)?.length ? { jobs: jobsOf.get(`${agentName}|${w.id}`) } : {}),
-      tools: toolsOf(w.instructions),
+      tools: toolsOf(w.instructions, w.allowedTools),
       // Its inputs as one JSON Schema, for apps that start it.
       inputSchema: inputSchemaOf(w.parameters),
       // Its draft, not live yet (web/workflow-drafts.ts): the editor opens
@@ -1805,14 +1805,29 @@ async function workflowsView(agentName: string): Promise<Record<string, unknown>
 // rules give a call to it (allow, ask or deny), worked out without the
 // call's arguments, so a rule on arguments may decide a real call
 // differently.
+async function agentToolNames(agentName: string): Promise<string[]> {
+  const entry = getEntry(agentName)
+  if (!entry) return []
+  try {
+    const all = [...(entry.config.tools ?? (await loadDefaultTools(entry.config))), ...(await loadSubagentAsTools(entry.config)), ...(await loadGatewayToolsFromDir(agentDir(agentName)))]
+    return [...new Set(all.map((t) => t.name))]
+  } catch {
+    return []
+  }
+}
+
+// The tools a workflow's run is offered (core/workflows.ts's
+// workflowToolNames): its list and those its instructions name; every
+// tool for one with no list.
+async function workflowRunTools(agentName: string, workflow: Workflow | undefined): Promise<string[] | undefined> {
+  if (!workflow?.allowedTools) return undefined
+  return workflowToolNames(workflow, await agentToolNames(agentName))
+}
+
 async function agentToolPermissions(agentName: string): Promise<{ name: string; decision: string }[]> {
   const entry = getEntry(agentName)
   if (!entry) return []
-  let names: string[] = []
-  try {
-    const all = [...(entry.config.tools ?? (await loadDefaultTools(entry.config))), ...(await loadSubagentAsTools(entry.config)), ...(await loadGatewayToolsFromDir(agentDir(agentName)))]
-    names = [...new Set(all.map((t) => t.name))]
-  } catch {}
+  const names = await agentToolNames(agentName)
   const rules = loadRules(entry.config)
   const scope = { tenant: 'default', environment: process.env.LOOPENGINE_ENV ?? 'production', agent: agentName }
   return names.map((n) => ({ name: n, decision: String(rules.resolve(n, {}, scope)[0]) }))
@@ -1821,10 +1836,10 @@ async function agentToolPermissions(agentName: string): Promise<{ name: string; 
 // The agent's tools a workflow's instructions name, each with its
 // permission: what its versions record. Returns a lookup, so one read of
 // the agent's tools serves all its workflows.
-async function contractTools(agentName: string): Promise<(instructions: string) => { name: string; decision: string }[]> {
+// `also`: the tools its runs are offered besides (its list).
+async function contractTools(agentName: string): Promise<(instructions: string, also?: string[]) => { name: string; decision: string }[]> {
   const tools = await agentToolPermissions(agentName)
-  const escape = (n: string) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return (instructions) => tools.filter((t) => new RegExp(`(^|[^A-Za-z0-9_])${escape(t.name)}($|[^A-Za-z0-9_])`).test(instructions))
+  return (instructions, also = []) => tools.filter((t) => also.includes(t.name) || namesTool(instructions, t.name))
 }
 
 // The providers with a key, each with its models best first (the Models
@@ -1873,6 +1888,7 @@ async function startEvaluation(agentName: string, id: string, useDraft: boolean)
     const current = useDraft && draft ? withDraft(readWorkflow(dir, id) ?? workflow, draft.fields) : readWorkflow(dir, id) ?? workflow
     const message = await composeWorkflowMessage(agentName, current, c.params)
     const { config, modelCall } = await runModel(agentName, id, useDraft ? current : undefined)
+    const onlyTools = await workflowRunTools(agentName, current)
     // The case's own run's calls, replayed for the calls a test
     // doesn't make.
     const source = c.fromRun ? await getRun(agentName, c.fromRun) : undefined
@@ -1882,6 +1898,7 @@ async function startEvaluation(agentName: string, id: string, useDraft: boolean)
       tenant: 'default',
       sessionId: `eval-${randomUUID().slice(0, 8)}`,
       runningSkill: id,
+      ...(onlyTools ? { onlyTools } : {}),
       evalMode: { replay, onStandIn: (call) => standIns.push(call) },
       approver: { requestApproval: async () => false },
       questionHandler: { requestQuestion: async () => NO_HUMAN_ANSWER },
@@ -2109,6 +2126,15 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       if (!readWorkflow(dir, id)) return json(404, { error: `No workflow ${id}.` })
       const body = await readJsonBody(req)
       setImproveNudges(dir, id, { inbox: body.inbox !== false, chat: body.chat !== false, app: body.app !== false, autoPublish: body.autoPublish === true })
+      return json(200, readWorkflow(dir, id))
+    }
+    // The agent's tools its runs are offered: PUT { tools: [names] }, or
+    // { tools: null } for every tool the agent has.
+    if (id && action === 'tools' && req.method === 'PUT') {
+      if (!readWorkflow(dir, id)) return json(404, { error: `No workflow ${id}.` })
+      const body = await readJsonBody(req)
+      if (body.tools !== null && !(Array.isArray(body.tools) && body.tools.every((t: unknown) => typeof t === 'string'))) return json(400, { error: 'tools must be a list of tool names, or null for every tool.' })
+      setWorkflowTools(dir, id, body.tools as string[] | null)
       return json(200, readWorkflow(dir, id))
     }
     // A step it was created without a tool for, marked done: DELETE
@@ -2577,6 +2603,7 @@ async function executeUnattendedRun(agent: string, message: string, rawSessionId
   const entry = getEntry(agent)
   if (!entry) throw new Error(`no agent named "${agent}" in this project`)
   const { config, modelCall } = await runModel(agent, options.workflowId)
+  const onlyTools = options.workflowId ? await workflowRunTools(agent, readWorkflow(agentDir(agent), options.workflowId)) : undefined
   const tenant = 'default'
   const environment = process.env.LOOPENGINE_ENV ?? 'production'
   const outcome = await sessions.withSession(`${tenant}:${environment}:${agent}:${rawSessionId}`, async (history) => {
@@ -2588,6 +2615,7 @@ async function executeUnattendedRun(agent: string, message: string, rawSessionId
       unattended: true,
       // Its instructions are in the message: not offered again as a skill.
       ...(options.workflowId ? { runningSkill: options.workflowId } : {}),
+      ...(onlyTools ? { onlyTools } : {}),
       // Decisions for the run's callback wait here until its app answers;
       // nothing is sent to the agent's messaging app.
       ...(options.decisionsTo === 'callback'
@@ -3510,7 +3538,7 @@ async function workflowSnapshot(agent: string, workflowId: string): Promise<Work
     description: workflow.description,
     parameters: { ...workflow.parameters } as WorkflowSnapshot['parameters'],
     ...(workflow.model ? { model: workflow.model } : {}),
-    tools: toolsOf(workflow.instructions).map((t) => ({ name: t.name, permission: t.decision })),
+    tools: toolsOf(workflow.instructions, workflow.allowedTools).map((t) => ({ name: t.name, permission: t.decision })),
     instructions: workflow.instructions,
     ...(workflow.output ? { output: workflow.output } : {}),
     ...(workflow.outputSchema ? { outputSchema: workflow.outputSchema } : {}),
@@ -5252,11 +5280,13 @@ async function respondAfterResolutionNow(res: ServerResponse, finalCheckpoint: T
     // A workflow run resumes on the model it started on.
     const resumedRun = await workflowRunner.forSession(finalCheckpoint.sessionId)
     const resumed = await runModel(finalCheckpoint.agent, resumedRun?.workflow_id)
+    const resumedTools = resumedRun?.workflow_id ? await workflowRunTools(finalCheckpoint.agent, readWorkflow(agentDir(finalCheckpoint.agent), resumedRun.workflow_id)) : undefined
     const result = await resumeAgent(resumed.config, resumed.modelCall, history, finalCheckpoint.resultsSoFar, {
       tenant: finalCheckpoint.tenant,
       sessionId: finalCheckpoint.sessionId,
       channel: 'http',
       ...(resumedRun?.workflow_id ? { runningSkill: resumedRun.workflow_id } : {}),
+      ...(resumedTools ? { onlyTools: resumedTools } : {}),
       // A job thread's run keeps asking in its thread (runJobTurn), and a
       // run whose decisions go to its callback keeps sending them there.
       ...(resumedRun?.decisions_to === 'callback'
@@ -6716,7 +6746,7 @@ const server = createServer(async (req, res) => {
       await handleWorkflowDraft(req, res, decodeURIComponent(draftMatch[1]), draftMatch[2], draftMatch[3], draftMatch[4], draftMatch[5])
       return
     }
-    const agentWorkflowsMatch = pathname.match(/^\/agents\/([^/]+)\/workflows(?:\/([a-z0-9-]+))?(?:\/(run|runs|preview|messages|versions|health|publish|feedback|improve|nudges|nudge|improvement|rollback|todos))?(?:\/([1-9][0-9]*)\/restore)?$/)
+    const agentWorkflowsMatch = pathname.match(/^\/agents\/([^/]+)\/workflows(?:\/([a-z0-9-]+))?(?:\/(run|runs|preview|messages|versions|health|publish|feedback|improve|nudges|nudge|improvement|rollback|todos|tools))?(?:\/([1-9][0-9]*)\/restore)?$/)
     if (agentWorkflowsMatch && (!agentWorkflowsMatch[4] || agentWorkflowsMatch[3] === 'versions')) {
       await handleAgentWorkflows(req, res, decodeURIComponent(agentWorkflowsMatch[1]), agentWorkflowsMatch[2], agentWorkflowsMatch[3], agentWorkflowsMatch[4] ? Number(agentWorkflowsMatch[4]) : undefined)
       return

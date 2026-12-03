@@ -786,6 +786,12 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wp-model-row { display: flex; gap: 8px; flex-wrap: wrap; }
   .wf-draft { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--warn, #d9a400); border-radius: 10px; background: var(--warn-soft, #fff8e1); font-size: 13.5px; }
   .wf-draft-actions { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+  .wf-tool-chip { display: inline-flex; align-items: center; gap: 2px; }
+  .wf-tools-remove { border: 0; background: none; padding: 0 2px; margin: 0; font-size: 13px; line-height: 1; color: var(--ink-muted); cursor: pointer; }
+  .wf-tools-remove:hover { color: var(--bad, #c0392b); }
+  .wf-tools-ctl { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+  .wf-tools-add { max-width: 280px; font-size: 12.5px; }
+  .wf-tools-status:empty { display: none; }
   .wf-todos { margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--warn, #d9a400); border-radius: 10px; background: var(--warn-soft, #fff8e1); font-size: 13.5px; }
   .wf-todos ul { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; }
   .wf-todos li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
@@ -2454,21 +2460,46 @@ ${renderMarkdownScript}
     }) : ['none: every run is the same'];
     inputs.push(hint('Checked before a run starts: a missing required input, any other input, or a value of the wrong type or outside its limits is refused (an app' + RSQ + 's call gets 400, a webhook 422, a schedule' + RSQ + 's run fails).'));
 
-    // Every tool the agent has, by permission; those its prompt names first.
+    // The tools its runs are offered, by permission: its list and those
+    // its instructions name (core/workflows.ts's workflowToolNames), or,
+    // with no list, every tool the agent has, those its prompt names first.
     var named = {};
     (w.tools || []).forEach(function (t) { named[t.name] = true; });
-    var all = workflowsMeta.agentTools || w.tools || [];
+    var agentTools = workflowsMeta.agentTools || w.tools || [];
+    var listed = w.allowedTools ? w.allowedTools.reduce(function (m, n) { m[n] = true; return m; }, {}) : null;
+    var inPrompt = function (n) {
+      var text = w.instructions || '';
+      for (var at = text.indexOf(n); at !== -1; at = text.indexOf(n, at + 1)) {
+        if (!/[A-Za-z0-9_]/.test(text.charAt(at - 1)) && !/[A-Za-z0-9_]/.test(text.charAt(at + n.length))) return true;
+      }
+      return false;
+    };
+    var all = listed ? agentTools.filter(function (t) { return listed[t.name] || inPrompt(t.name); }) : agentTools;
     var groups = { allow: [], ask: [], deny: [] };
     all.forEach(function (t) { (groups[t.decision] || groups.ask).push(t.name); });
     var tools = [];
+    var toolHtml = function (n) {
+      if (!listed) return named[n] ? '<code class="wf-cb-named" title="Named in its prompt">' + escapeHtml(n) + '</code>' : '<code>' + escapeHtml(n) + '</code>';
+      return inPrompt(n) ? '<code class="wf-cb-named" title="Named in its instructions: always offered">' + escapeHtml(n) + '</code>'
+        : '<code class="wf-tool-chip">' + escapeHtml(n) + '<button type="button" class="wf-tools-remove" data-tool="' + escapeHtml(n) + '" aria-label="Stop offering ' + escapeHtml(n) + '" title="Stop offering it">' + String.fromCharCode(215) + '</button></code>';
+    };
     [['allow', 'runs on its own'], ['ask', 'asks you first'], ['deny', 'never runs']].forEach(function (g) {
       var list = groups[g[0]].slice().sort(function (a, b) { return Number(!named[a]) - Number(!named[b]) || a.localeCompare(b); });
       if (!list.length) return;
-      tools.push('<span class="wf-cb-tools">' + list.map(function (n) { return named[n] ? '<code class="wf-cb-named" title="Named in its prompt">' + escapeHtml(n) + '</code>' : '<code>' + escapeHtml(n) + '</code>'; }).join(', ') + '</span><span class="wf-cb-decision ' + g[0] + '">' + g[1] + '</span>');
+      tools.push('<span class="wf-cb-tools">' + list.map(toolHtml).join(', ') + '</span><span class="wf-cb-decision ' + g[0] + '">' + g[1] + '</span>');
     });
-    if (!all.length) tools.push('none: the agent has no tools');
-    tools.push('built in: asking a person a question, and scheduling ' + hint('(always allowed)'));
-    tools.push(hint('A run can call any of the agent' + RSQ + 's tools, not only those its prompt names (in bold). Permissions are the agent' + RSQ + 's, shared by all its workflows, and are shown here as they apply before a call' + RSQ + 's values are known: a rule on the values can decide a call differently.'));
+    if (!agentTools.length) tools.push('none: the agent has no tools');
+    else if (listed && !all.length) tools.push('none of the agent' + RSQ + 's tools');
+    tools.push('built in: asking a person a question' + (listed ? '' : ', and scheduling') + ' ' + hint('(always allowed)'));
+    if (listed) {
+      var others = agentTools.filter(function (t) { return !listed[t.name] && !inPrompt(t.name); });
+      tools.push('<span class="wf-tools-ctl">' + (others.length ? '<select class="wf-tools-add" aria-label="Offer another tool"><option value="">+ Offer another tool (' + others.length + ')</option>' + others.map(function (t) { return '<option value="' + escapeHtml(t.name) + '">' + escapeHtml(t.name) + '</option>'; }).join('') + '</select>' : '') +
+        '<button type="button" class="wf-link wf-tools-all">Offer every tool instead</button><span class="hint wf-tools-status" role="status"></span></span>');
+      tools.push(hint('Each run is offered only these, so every model call carries fewer tool definitions and the model has fewer wrong tools to pick. A tool its instructions name (in bold) is always offered. Permissions are the agent' + RSQ + 's, shared by all its workflows.'));
+    } else {
+      tools.push('<span class="wf-tools-ctl"><button type="button" class="wf-link wf-tools-only">Offer only the tools it uses</button><span class="hint wf-tools-status" role="status"></span></span>');
+      tools.push(hint('A run is offered every one of the agent' + RSQ + 's tools, not only those its prompt names (in bold), and each model call carries all their definitions. Permissions are the agent' + RSQ + 's, shared by all its workflows, and are shown here as they apply before a call' + RSQ + 's values are known: a rule on the values can decide a call differently.'));
+    }
 
     var output = [];
     if (w.outputSchema) {
@@ -2491,7 +2522,13 @@ ${renderMarkdownScript}
     var result = ['returned to whoever started it ' + hint('(Run now, or the app' + RSQ + 's API call)')];
     var notified = (w.delivery && w.delivery.result_to_chat) || (w.schedules || []).some(function (x) { return x.notify && x.status !== 'cancelled'; }) || (w.triggers || []).some(function (t) { return t.result_to_chat; });
     if (notified) result.push('posted to ' + escapeHtml(workflowsMeta.messaging ? (APP_NAMES[workflowsMeta.messaging] || workflowsMeta.messaging) : 'the messaging app') + (w.delivery && w.delivery.result_to_chat ? '' : ' ' + hint('(for the schedules and webhooks set to send it)')) + ', or its error if it fails');
-    if (w.delivery && w.delivery.callback_url) result.push('posted to ' + escapeHtml(w.delivery.callback_url) + ' when it finishes, fails or waits for a decision ' + hint('(signed)'));
+    if (w.delivery && w.delivery.callback_url) {
+      // What your app is told (core/run-callbacks.ts's appGets).
+      var dv = w.delivery;
+      var gets = function (ev) { return (ev === 'decisions' && dv.decisions_to === 'callback') || (dv.app_events ? dv.app_events.indexOf(ev) !== -1 : ev !== 'started' || dv.decisions_to === 'callback'); };
+      var when = [gets('started') ? 'starts' : '', gets('finished') ? 'finishes or fails' : '', gets('decisions') ? 'waits for a decision' : ''].filter(Boolean);
+      result.push(when.length ? 'posted to ' + escapeHtml(dv.callback_url) + ' when it ' + when.join(', ') + ' ' + hint('(signed)') : 'not posted to ' + escapeHtml(dv.callback_url) + ' ' + hint('(its switches on Messaging are off)'));
+    }
     if ((w.triggers || []).some(function (t) { return t.callback; })) result.push('posted to each webhook' + RSQ + 's update address, for runs it starts');
 
     var asked = [
@@ -3856,6 +3893,31 @@ ${renderMarkdownScript}
     });
   }
 
+  // The tools its runs are offered (the Workflow tab's What every run is
+  // held to): stop offering one, offer another, or every tool.
+  function wireToolList(name, card) {
+    var id = card.dataset.workflow;
+    var save = function (list, status) {
+      if (status) status.textContent = 'Saving' + String.fromCharCode(8230);
+      fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(id) + '/tools', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tools: list }) }).then(function (r) {
+        if (!r.ok) { if (status) status.textContent = r.body.error || 'Could not save'; return; }
+        workflowTabs[id] = 'overview';
+        loadWorkflowsSection(name);
+      });
+    };
+    var current = function () { return ((workflowsById[id] || {}).allowedTools || []).slice(); };
+    card.addEventListener('click', function (ev) {
+      var status = card.querySelector('.wf-tools-status');
+      var rm = ev.target.closest('.wf-tools-remove');
+      if (rm) { save(current().filter(function (n) { return n !== rm.dataset.tool; }), status); return; }
+      if (ev.target.closest('.wf-tools-all')) { save(null, status); return; }
+      // Only what it uses: the tools its instructions name.
+      if (ev.target.closest('.wf-tools-only')) save(((workflowsById[id] || {}).tools || []).map(function (t) { return t.name; }), status);
+    });
+    var add = card.querySelector('.wf-tools-add');
+    if (add) add.addEventListener('change', function () { if (add.value) save(current().concat([add.value]), card.querySelector('.wf-tools-status')); });
+  }
+
   // Its draft's banner: review and publish, edit it, or discard it.
   function wireDraftBanner(name, card) {
     var id = card.dataset.workflow;
@@ -5136,6 +5198,7 @@ ${renderMarkdownScript}
     loadWorkflowVersions(name, card, base);
     wireDraftBanner(name, card);
     wireTodos(name, card);
+    wireToolList(name, card);
     loadWorkflowHealth(card, base);
     loadCandidates(name, card, base);
     loadCaseDetails(card, base);

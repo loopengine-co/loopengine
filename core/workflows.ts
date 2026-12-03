@@ -105,6 +105,10 @@ export interface Workflow {
   /** Steps it was created without a tool for, until someone marks each
    * done (front matter `todos`). */
   todos?: WorkflowTodo[]
+  /** The agent's tools its runs are offered (front matter `allowed_tools`),
+   * besides those its instructions name and the built-in ones. Not set:
+   * every tool the agent has, as for a workflow from before the list. */
+  allowedTools?: string[]
 }
 
 /** A step a workflow was created without a tool for. */
@@ -294,7 +298,42 @@ function workflowFrom(id: string, frontmatter: Record<string, unknown>, body: st
     ...(deliveryFrom(frontmatter.delivery) ? { delivery: deliveryFrom(frontmatter.delivery) } : {}),
     ...(improveNudgesFrom(frontmatter.improve_nudges) ? { improveNudges: improveNudgesFrom(frontmatter.improve_nudges) } : {}),
     ...(todosFrom(frontmatter.todos).length ? { todos: todosFrom(frontmatter.todos) } : {}),
+    ...(allowedToolsFrom(frontmatter.allowed_tools) ? { allowedTools: allowedToolsFrom(frontmatter.allowed_tools) } : {}),
   }
+}
+
+const TOOL_NAME = /^[A-Za-z0-9_.-]{1,128}$/
+
+// An empty list is kept: its runs are offered only the built-in tools.
+function allowedToolsFrom(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  return [...new Set(value.filter((t): t is string => typeof t === 'string' && TOOL_NAME.test(t)))].slice(0, 200)
+}
+
+/** Sets the agent's tools a workflow's runs are offered; null offers every
+ * tool the agent has. */
+export function setWorkflowTools(agentDir: string, id: string, tools: string[] | null): void {
+  const path = skillPath(agentDir, id)
+  const skill = readSkillFile(path, id)
+  if (!skill || !workflowFrom(id, skill.frontmatter, skill.body)) throw new Error(`No workflow ${id}.`)
+  const frontmatter = { ...skill.frontmatter }
+  if (tools === null) delete frontmatter.allowed_tools
+  else frontmatter.allowed_tools = allowedToolsFrom(tools) ?? []
+  writeSkillFile(path, frontmatter, skill.body)
+}
+
+/** Whether `text` names `tool`, as a whole word. */
+export function namesTool(text: string, tool: string): boolean {
+  return new RegExp(`(^|[^A-Za-z0-9_])${tool.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Za-z0-9_])`).test(text)
+}
+
+/** The agent's tools (by name) a workflow's runs are offered: its list
+ * and those its instructions name; undefined when it has no list, and
+ * every tool is offered. */
+export function workflowToolNames(workflow: Pick<Workflow, 'allowedTools' | 'instructions'>, agentTools: string[]): string[] | undefined {
+  if (!workflow.allowedTools) return undefined
+  const listed = new Set(workflow.allowedTools)
+  return agentTools.filter((t) => listed.has(t) || namesTool(workflow.instructions, t))
 }
 
 function todosFrom(value: unknown): WorkflowTodo[] {

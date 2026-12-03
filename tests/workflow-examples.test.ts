@@ -131,6 +131,11 @@ describe('workflow examples', () => {
     const created = await createWorkflow({ plan, agent: 'support' }, deps({ agentInfo: async () => [agent] }))
     expect(created.checklist[0].label).toBe('Find or add a tool for "Check the order": an app for the store')
     expect(readWorkflow(join(scratch.root, 'support'), plan.id)!.todos).toEqual([{ step: 'Check the order', missing: 'an app for the store' }])
+    // Its runs are offered the tools its steps and rules use.
+    const offered = readWorkflow(join(scratch.root, 'support'), plan.id)!.allowedTools!
+    expect(offered.length).toBeGreaterThan(0)
+    for (const step of plan.steps) if (step.tool && !step.tool.startsWith('system_')) expect(offered).toContain(step.tool)
+    expect(offered.some((t) => t.startsWith('system_'))).toBe(false)
   })
 
   it("isn't created until its apps are connected and the agent has messaging", async () => {
