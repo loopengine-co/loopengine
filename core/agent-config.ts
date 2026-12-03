@@ -477,6 +477,12 @@ export interface AgentConfig {
    * much was cut. Default MAX_TOOL_RESULT_CHARS (40,000, about 10,000
    * tokens). */
   maxToolResultChars?: number
+  /** Past this many of its own tools, a call is sent only the built-in
+   * ones and use_tools, with the rest listed by name to load when needed
+   * (core/tools-on-demand.ts). A number sets the limit (default 20), false
+   * always sends every tool. A workflow's run with its own tool list
+   * isn't affected. */
+  toolsOnDemand?: boolean | number
   /** How compaction.ts's Compactor compresses old history once a turn
    * goes over contextBudgetTokens. Omitted entirely defaults to
    * TruncatingSummarizer — a real, dependency-free fallback that just

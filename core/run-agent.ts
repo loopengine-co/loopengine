@@ -29,6 +29,7 @@ import type { LoopEvent } from './loop-events.js'
 import { startTurnTrace, type TurnTrace } from './trace.js'
 import { CRASH_RECOVERY_CONTINUATION } from './session-store.js'
 import { MAX_TOOL_RESULT_CHARS, capToolResult, shrinkRunToolResults } from './tool-result-limits.js'
+import { OnDemandTools, ON_DEMAND_THRESHOLD, USE_TOOLS, USE_TOOLS_SCHEMA } from './tools-on-demand.js'
 export { systemTools } from './system-tools/index.js'
 export type * from './loop-events.js'
 
@@ -656,6 +657,9 @@ interface TurnContext {
   toolTimeoutMs: number
   maxTurns: number
   tailMessages: number
+  /** Its own tools, loaded when needed (core/tools-on-demand.ts), when it
+   * has more than its limit and this isn't a workflow run with its list. */
+  onDemand?: OnDemandTools
   /** The real, unmodified ask_user ToolDefinition this call built (see
    * systemToolInstances' own doc comment on why identity, not name,
    * is what makes a same-named override a deliberate opt-out) — the
@@ -888,9 +892,21 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
     })
   }
 
-  const systemPrompt = skillIndex.length
+  // Many tools of its own: only the built-in ones and use_tools go with a
+  // call, the rest listed by name to load when needed.
+  const limit = config.toolsOnDemand === false ? Infinity : typeof config.toolsOnDemand === 'number' ? config.toolsOnDemand : ON_DEMAND_THRESHOLD
+  const ownTools = tools.filter((t) => !builtIn.has(t))
+  const onDemand = !options.onlyTools && ownTools.length > limit ? new OnDemandTools(ownTools.map(({ name, description, input_schema }) => ({ name, description, input_schema }))) : undefined
+  if (onDemand) {
+    const own = new Set(ownTools.map((t) => t.name))
+    for (let i = toolSchemas.length - 1; i >= 0; i--) if (own.has(toolSchemas[i]!.name)) toolSchemas.splice(i, 1)
+    toolSchemas.push(USE_TOOLS_SCHEMA)
+  }
+
+  const withSkills = skillIndex.length
     ? `${config.systemPrompt}\n\nAvailable skills:\n${skillIndex.map((s) => `- ${s.name}: ${s.description}`).join('\n')}`
     : config.systemPrompt
+  const systemPrompt = onDemand ? `${withSkills}\n\n${onDemand.index()}` : withSkills
 
   // Nothing else in this loop bounds a model stuck re-requesting the same
   // (or ping-ponging) tool calls forever — checked before spending a model
@@ -910,6 +926,7 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
     systemToolInstances,
     toolSchemas,
     systemPrompt,
+    ...(onDemand ? { onDemand } : {}),
     budgetTracker,
     compactor,
     gate,
@@ -962,7 +979,7 @@ async function runLoop(ctx: TurnContext, messages: Message[], newMessages: Messa
 }
 
 async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Message[], newMessages: Message[], starterMessage: Message): Promise<RunAgentResult> {
-  const { modelCall, maxToolResult, signal, toolTimeoutMs, log: logEvent, scope, sessionId, skillGarden, runningSkill, toolSkills, skillText, toolsByName, systemToolInstances, toolSchemas, systemPrompt, budgetTracker, compactor, gate, toolLane, maxTurns, tailMessages, askUserTool, questionHandler, toolContext, modelLabel, evalMode, unattended } = ctx
+  const { modelCall, maxToolResult, signal, toolTimeoutMs, log: logEvent, scope, sessionId, skillGarden, runningSkill, toolSkills, skillText, toolsByName, systemToolInstances, toolSchemas, systemPrompt, budgetTracker, compactor, gate, toolLane, maxTurns, tailMessages, askUserTool, questionHandler, toolContext, modelLabel, evalMode, unattended, onDemand } = ctx
 
   const log = (event: LoopEvent): void => {
     trace.event(event)
@@ -984,6 +1001,11 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
   // Skills the conversation already has, so an ability's skill is
   // attached to its tools' first result once (ability-skills.ts).
   const seenSkills = skillsInHistory(messages)
+  // Tools the conversation already used come loaded.
+  if (onDemand) {
+    const used = onDemand.loadUsed(messages, toolSchemas)
+    if (used.length) log({ type: 'tools:loaded', tools: used, used: true })
+  }
 
   // Compacts the conversation to fit: earlier history first, else this
   // run's own tool results. Used when a call comes back "prompt too long",
@@ -1241,12 +1263,26 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         continue
       }
 
+      // Tools loaded when needed: use_tools answers here, not gated (it
+      // runs nothing), and its tools go with the next model call.
+      if (onDemand && block.name === USE_TOOLS) {
+        const answer = onDemand.answer(block.input, toolSchemas)
+        if (answer.loaded.length) log({ type: 'tools:loaded', tools: answer.loaded })
+        resultBlocks.push({ type: 'tool_result', tool_use_id: block.id!, content: answer.content, ...(answer.isError ? { is_error: true } : {}) })
+        continue
+      }
+      // A tool of its own called before it was loaded: it runs as any
+      // call does (gated as usual), and is loaded from here on.
+      if (onDemand && toolsByName.has(block.name!) && !onDemand.loaded.has(block.name!) && onDemand.all.has(block.name!)) onDemand.load([block.name!], toolSchemas)
+
       // A tool the agent doesn't have (a name the model made up, or one
       // from an earlier setup): an error result, before any approval is
       // asked for, so nobody is asked to approve a tool that isn't there.
       if (!toolsByName.has(block.name!)) {
         const known = toolSchemas.map((t) => t.name).join(', ')
-        const content = `Unknown tool: ${block.name}. It isn't one of this agent's tools; use one of: ${known || 'none'}.`
+        const content = onDemand
+          ? `Unknown tool: ${block.name}. It isn't one of this agent's tools: load one from the list in the system prompt with ${USE_TOOLS}, or find one with its query.`
+          : `Unknown tool: ${block.name}. It isn't one of this agent's tools; use one of: ${known || 'none'}.`
         resultBlocks.push({ type: 'tool_result', tool_use_id: block.id!, content, is_error: true })
         log({ type: 'tool:result', id: block.id!, tool: block.name!, args: block.input ?? {}, detailText: 'unknown tool', statusText: 'Not run: no such tool.' })
         continue

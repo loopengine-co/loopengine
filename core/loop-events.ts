@@ -131,6 +131,14 @@ export interface LoopSkippedEvent {
   deniedTools: string[]
 }
 
+/** Tools loaded for the turn (core/tools-on-demand.ts): those its
+ * conversation already used (`used`), or those the model asked for. */
+export interface ToolsLoadedEvent {
+  type: 'tools:loaded'
+  tools: string[]
+  used?: boolean
+}
+
 /** Hit config.maxTurns without the model producing a final answer. */
 /** The same tool call (tool and input) failed with the same error
  * REPEATED_ERROR_WARN times in a row (its result says not to repeat it),
@@ -212,6 +220,7 @@ export type RunAgentLoopEvent =
   | ToolResultEvent
   | ToolLaneResultEvent
   | SkillLoadEvent
+  | ToolsLoadedEvent
   | LoopSkippedEvent
   | LoopMaxTurnsEvent
   | LoopTruncatedEvent
