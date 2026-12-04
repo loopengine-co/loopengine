@@ -96,7 +96,79 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-ov-edit { margin-left: auto; height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; }
   .wf-ov-text { white-space: pre-wrap; overflow-wrap: anywhere; padding: 18px 20px; border: 1px solid var(--line); background: var(--bg); font-size: 14px; line-height: 1.65; }
   mark.wf-var { background: var(--accent-soft); color: var(--accent-ink); padding: 0 3px; border-radius: 4px; font-family: var(--font-mono); font-size: 12.5px; }
-  .wf-ov-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 22px 0; }
+  .wf-ov-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; }
+  /* The Overview tab: one column of sections, each headed the same way
+     (title, hint, action on the right) and spaced the same, no rules
+     between them. */
+  .wf-ov { display: grid; gap: 34px; min-width: 0; }
+  .wf-ov > .wf-section { margin: 0; padding: 0; border: 0; gap: 12px; }
+  .wf-ov .wf-ov-head { align-items: center; margin: 0; min-height: 30px; }
+  .wf-ov .wf-ov-head .wf-sub { font-size: 16px; font-weight: 600; letter-spacing: 0; }
+  .wf-ov .wf-ov-head .hint { font-size: 12.5px; }
+  .wf-ov .wf-ov-text { border-radius: 12px; }
+  .wf-ov .wf-ov-k { font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ink); }
+  .wf-ov .wf-ov-fact { font-size: 13.5px; }
+  .wf-ov .wf-original { margin: 0; }
+  .wf-ov .wf-way h4 { font-size: 14.5px; font-weight: 600; letter-spacing: 0; }
+  /* Overview's status strip: last run, next run, what needs you; Run now. */
+  .wf-status { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 28px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+  .wf-st-item { display: grid; gap: 4px; min-width: 0; }
+  .wf-st-k { font-size: 12px; color: var(--ink-faint); }
+  .wf-st-v { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--ink); }
+  .wf-st-v.muted { font-weight: 400; color: var(--ink-muted); }
+  .wf-st-item.is-warn .wf-st-v { color: var(--warn-ink, var(--ink)); }
+  a.wf-st-wait { text-decoration: none; padding: 1px 8px; border-radius: 6px; background: var(--warn-soft, #fff4d6); }
+  .wf-st-row { display: inline-flex; align-items: center; gap: 10px; }
+  .wf-st-runs { font-size: 12.5px; }
+  .wf-st-actions { margin-left: auto; display: flex; gap: 8px; }
+  .wf-st-actions button, .wf-st-actions .wf-ov-edit { margin-left: 0; height: 34px; padding: 0 16px; border-radius: 9px; font-size: 13px; font-weight: 600; }
+  .wf-ov .wf-ov-head .wf-ov-edit { margin-left: auto; }
+  /* The two groups: what it does (a draft), how it runs (at once). */
+  .wf-ov-group { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding-bottom: 10px; border-bottom: 1px solid var(--line); margin-bottom: -14px; }
+  .wf-ov-group h3 { margin: 0; font-size: 20px; font-weight: 500; letter-spacing: -0.01em; }
+  .wf-ov-group-how { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-muted); }
+  .wf-ov .wf-ways { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 1000px) { .wf-ov .wf-ways { grid-template-columns: minmax(0, 1fr); } }
+  /* The messages table: a column not usable yet is left out; locked cells say Always. */
+  .wfm-no-chat th:nth-child(3), .wfm-no-chat td:nth-child(3), .wfm-no-app th:nth-child(4), .wfm-no-app td:nth-child(4) { display: none; }
+  .wfm-always { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--ink-muted); }
+  .wf-msg-foot:has(.wf-msg-result:empty) { display: none; }
+  /* For developers: folded at the foot. */
+  .wf-ov > .wf-dev { border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; }
+  .wf-dev > summary { cursor: pointer; list-style: none; }
+  .wf-dev > summary::-webkit-details-marker { display: none; }
+  .wf-dev > summary::before { content: "\\25B8"; margin-right: 6px; color: var(--ink-muted); }
+  .wf-dev[open] > summary::before { content: "\\25BE"; }
+  .wf-dev-body { display: grid; gap: 20px; margin-top: 16px; }
+  .wf-dev-part { display: grid; gap: 6px; min-width: 0; }
+  .wf-dev .wfm-app { margin: 0; }
+  .wf-dev .wf-dev-url { max-width: 520px; }
+  /* Fewer lines: on Overview, what a section holds sits on a soft fill
+     instead of in a ruled box, and space separates the sections. */
+  .wf-page .wf-page-hero { border: 0; padding: 8px 0 22px; }
+  .wf-ov .wf-status, .wf-ov > .wf-dev { border: 0; background: var(--surface); }
+  .wf-ov-group { margin-bottom: -12px; }
+  .wf-ov .wf-ov-text, .wf-ov .wf-model-row, .wf-ov .wf-tools-group { border: 0; background: var(--surface); border-radius: 12px; }
+  .wf-ov .wf-ov-facts, .wf-ov .wf-ways { border: 0; gap: 10px; }
+  .wf-ov .wf-ov-facts > *, .wf-ov .wf-way { border: 0; background: var(--surface); border-radius: 12px; }
+  .wf-ov .wfm-grid { border: 0; border-radius: 12px; background: var(--surface); }
+  .wf-ov .wfm-grid thead th { background: none; }
+  .wf-ov .wfm-grid th, .wf-ov .wfm-grid td { border-top: 2px solid var(--bg); border-bottom: 0; box-shadow: none; }
+  .wf-ov .wfm-grid thead th { border-top: 0; }
+  .wf-page .wf-row-foot { border-top: 0; }
+  /* Model › Change: the agent's model, or one of its own. */
+  .wf-model-form { display: grid; gap: 12px; }
+  .wf-model-form .wf-model-opt { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--surface); cursor: pointer; }
+  .wf-model-form .wf-model-opt input[type="radio"] { flex: none; width: 16px; height: 16px; margin: 2px 0 0; padding: 0; }
+  .wf-model-opt > span { display: grid; gap: 2px; }
+  .wf-model-opt .hint { font-size: 12.5px; }
+  .wf-model-pick { display: grid; gap: 10px; padding: 2px 0 0; }
+  .wf-model-pick label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
+  .wf-model-pick select, .wf-model-pick input { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; font-weight: 400; }
+  .wf-model-form .ed-actions { margin-top: 6px; }
+  .wf-model-pick[hidden] { display: none; }
+  .wf-tools-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 18px; }
+  .wf-tools-foot p { margin: 0; }
   .wf-ov-fact { display: grid; gap: 6px; align-content: start; justify-items: start; padding: 16px 18px; background: var(--bg); min-width: 0; font-size: 13px; }
   .wf-ov-k { font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-faint); }
   .wf-ov-v { overflow-wrap: anywhere; }
@@ -455,6 +527,11 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wfm-grid td { width: 18%; }
   .wfm-grid .wfm-switch { margin: 0 auto; display: block; }
   .wfm .wf-msg-notice, .wfm .wfm-app { display: grid; gap: 6px; margin-top: 14px; max-width: 520px; }
+  .wfm .wfm-app { max-width: 640px; }
+  .wfm-app-what { line-height: 1.5; }
+  .wfm-app-how { margin-top: 8px; max-width: 640px; font-size: 12.5px; }
+  .wfm-app-how summary { cursor: pointer; color: var(--ink-muted); }
+  .wfm-app-how p { margin: 6px 0 0; line-height: 1.55; }
   .wfm .wf-msg-notice[hidden], .wfm .wfm-needs-url[hidden] { display: none; }
   .wfm .wfm-note { margin: 10px 0 0; }
   .wf-model-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
@@ -2077,7 +2154,7 @@ ${renderMarkdownScript}
     return '<div class="wf-api">' +
       '<pre>POST ' + escapeHtml(apiUrl) + String.fromCharCode(10) + escapeHtml(example) + '</pre>' +
       '<p class="hint" style="margin:0">' + (paramNames.length ? '<code>params</code>: ' + paramNames.map(function (p) { return '<code>' + escapeHtml(p) + '</code>' + (w.parameters[p].required ? ' (required)' : '') + (w.parameters[p].description ? ', ' + escapeHtml(w.parameters[p].description) : ''); }).join('; ') + '. ' : 'It takes no params. ') +
-        'Optional: <code>"wait": true</code> answers with the result once the run finishes; without it you get the run' + String.fromCharCode(8217) + 's id back at once. Each run follows <strong>Where its messages go</strong>, below, for where its updates, approvals and result go. An app can send its own <code>"callback_url"</code> (and <code>"decisions": "callback"</code>) to get this run' + String.fromCharCode(8217) + 's updates itself.</p>' +
+        'Optional: <code>"wait": true</code> answers with the result once the run finishes; without it you get the run' + String.fromCharCode(8217) + 's id back at once. Each run follows <strong>Where its messages go</strong>, above, for where its updates, approvals and result go. An app can send its own <code>"callback_url"</code> (and <code>"decisions": "callback"</code>) to get this run' + String.fromCharCode(8217) + 's updates itself.</p>' +
       '</div>';
   }
 
@@ -2421,23 +2498,26 @@ ${renderMarkdownScript}
   // improveNudgeChannels): your app only by default when it has an address.
   function nudgeChannels(w) {
     var n = w.improveNudges || {};
-    return { inbox: n.inbox !== false, chat: n.chat !== false, app: typeof n.app === 'boolean' ? n.app : Boolean(w.delivery && w.delivery.callback_url), autoPublish: n.autoPublish === true };
+    return { inbox: true, chat: n.chat !== false, app: typeof n.app === 'boolean' ? n.app : Boolean(w.delivery && w.delivery.callback_url), autoPublish: n.autoPublish === true };
   }
 
   // The Messaging tab's improving section, in words for whether fixes are
   // auto-published (adapters/http.ts's checkImproveNudge: a fix that goes
   // live is told to chat and your app; one that needs a person, everywhere).
+  var LOCK_ICON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
   function nudgeText(auto) {
     var RSQ = String.fromCharCode(8217);
     var code = '<code>workflow.ready_to_improve</code>';
     return auto ? {
       title: 'When an improvement goes live',
+      short: 'A fix that went live by itself, or one that needs you',
       hint: 'Auto-improve is on: a fix that passes its checks goes live by itself. You' + RSQ + 're told when one does, and asked only when one needs you: it didn' + RSQ + 't pass its checks or has a question. A version that gets worse is put back by itself, and you' + RSQ + 're told.',
       inbox: 'A row when a fix needs you, until it' + RSQ + 's published or someone says not now. Fixes that went live are in Versions.',
       chat: 'A message when a fix goes live, saying what changed; and when one needs you, with a link to review it.',
       app: 'A signed ' + code + ' event when a fix goes live (with its version) or needs you, to its address and the agent' + RSQ + 's webhook. On by default once it has an address.',
     } : {
       title: 'When an improvement is ready',
+      short: 'A fix drafted from feedback and tested, for you to review',
       hint: 'LoopEngine suggests changes from the feedback, puts them in the draft, adds the runs behind them as test cases and tests the draft, then tells you how it did, so you only review and publish. A draft someone saved is never replaced.',
       inbox: 'A row that opens the tested draft, until it' + RSQ + 's published or someone says not now.',
       chat: 'A message saying how the draft did, with a link to review and publish it.',
@@ -2471,8 +2551,9 @@ ${renderMarkdownScript}
     var sw = function (name, on, label, disabled, title) {
       return '<input type="checkbox" class="wfm-switch" name="' + name + '"' + (on ? ' checked' : '') + (disabled ? ' disabled' : '') + (title ? ' title="' + escapeHtml(title) + '"' : '') + ' aria-label="' + label + '">';
     };
-    var locked = function (label) { return sw('', true, label, true, 'Always on'); };
-    var appSw = function (name, ev, label) { return sw(name, hasUrl && appOn(ev), label, !hasUrl, hasUrl ? '' : 'Add your app' + RSQ + 's address below first'); };
+    // The Inbox keeps every run: said, not a switch that can't move.
+    var locked = function (label) { return '<span class="wfm-always" title="The Inbox keeps every run, so this can' + RSQ + 't be turned off" aria-label="' + label + '">' + LOCK_ICON + 'Always</span>'; };
+    var appSw = function (name, ev, label) { return sw(name, hasUrl && appOn(ev), label, !hasUrl, hasUrl ? '' : 'Give your app' + RSQ + 's address under For developers first'); };
     // Webhooks saved with settings of their own: their runs use those.
     var own = (w.triggers || []).filter(function (t) { return t.callback || t.decisions_to || t.chat_notice || t.result_to_chat; });
     // One table: each moment of a run (a row) by where it can go (a column).
@@ -2483,34 +2564,53 @@ ${renderMarkdownScript}
     var tip = function (text) { return escapeHtml(text); };
     return '<form class="wf-msg-form wfm">' +
       (draftedDelivery(w) ? draftNoteHtml('Where messages go is changed in the draft: runs follow the published setting until then.') : '') +
-      '<table class="wfm-grid"><thead><tr><th></th><th>Inbox</th><th>' + (chatName ? chatTxt : 'Messaging app') + '</th><th>Your app</th></tr></thead><tbody>' +
-        tr('When a run starts', '', locked('Inbox: always on'),
+      // A column that can't be used yet is left out: the messaging app's
+      // until one is connected, your app's until it has an address.
+      '<table class="wfm-grid' + (chatName ? '' : ' wfm-no-chat') + (hasUrl ? '' : ' wfm-no-app') + '"><thead><tr><th></th><th>Inbox</th><th>' + (chatName ? chatTxt : 'Messaging app') + '</th><th>Your app</th></tr></thead><tbody>' +
+        tr('When a run starts', 'A heads-up that it has begun', locked('Inbox: always on'),
           sw('msgNoticeOn', Boolean(chat && d.chat_notice), 'Post a note when a run starts', !chat, chat ? 'A short note that it began' : ''),
           appSw('appStarted', 'started', 'Tell your app when a run starts (run.started)')) +
-        tr('Approvals and questions', 'The Inbox can always answer', locked('Inbox: always on'),
+        tr('Approvals and questions', 'When it needs your OK, or an answer, to go on', locked('Inbox: always on'),
           sw('decideChat', Boolean(chatName) && !d.decisions_to, 'Send approvals and questions to the messaging app', !chatName, chatName ? 'Posted there, to answer there' : ''),
           appSw('appDecisions', 'decisions', 'Tell your app about approvals and questions (run.awaiting_approval); with the messaging app off, it answers them through the API')) +
         tr('When it finishes or fails', 'Its result, or what went wrong', locked('Inbox: always on'),
           sw('msgResult', Boolean(chatName && d.result_to_chat), 'Post each result', !chatName, chatName ? 'Its result, with Good and Needs work links' : ''),
           appSw('appFinished', 'finished', 'Tell your app when a run finishes or fails (run.done, run.failed)')) +
         // Worded for whether fixes are auto-published; saved as switched.
-        tr(nudgeText(nudges.autoPublish).title, 'Saved as you switch it', sw('nudgeInbox', nudges.inbox, 'Tell the Inbox', false, tip('A row to review the fix')),
+        tr(nudgeText(nudges.autoPublish).title, '<span class="wf-msg-nudges-short">' + nudgeText(nudges.autoPublish).short + '</span>', locked('Inbox: always on, a row to review the fix'),
           sw('nudgeChat', Boolean(chatName) && nudges.chat, 'Tell the messaging app', !chatName, chatName ? tip('A message saying how the fix did') : ''),
           sw('nudgeApp', nudges.app, 'Tell your app', false, tip('A signed workflow.ready_to_improve event')), 'wf-msg-nudges', 'wf-msg-nudges-h') +
       '</tbody></table>' +
       (chat ? '<label class="wf-msg-notice"' + (d.chat_notice ? '' : ' hidden') + '><span class="wfm-k">Note posted when a run starts</span><input name="msgNotice" maxlength="1000" placeholder="' + escapeHtml(w.title) + ' started" value="' + escapeHtml(d.chat_notice || '') + '"><span class="hint">{{name}} puts in an input' + RSQ + 's value, e.g. {{topic}}.</span></label>' : '') +
       (chatName ? '' : '<p class="hint wfm-note">No messaging app yet: <a href="' + appsHref + '">connect Slack, Telegram or Lark</a> to use that column.</p>') +
-      '<label class="wfm-app"><span class="wfm-k">Your app' + RSQ + 's address <span class="hint">optional: where its column sends, as signed JSON</span></span>' +
-        '<input name="msgUrl" inputmode="url" placeholder="https://example.com/hooks/loopengine" value="' + escapeHtml(d.callback_url || '') + '">' +
-        '<span class="hint wfm-needs-url"' + (hasUrl ? ' hidden' : '') + '>Its column turns on once there' + RSQ + 's an address.</span></label>' +
+      '<p class="hint wfm-note wfm-needs-url"' + (hasUrl ? ' hidden' : '') + '>Your own app can get these too: give its address under <a href="#" class="wf-link wf-to-dev">For developers</a>, below.</p>' +
       (own.length
         ? '<div class="wf-msg-own">' + own.map(function (t) {
             return '<p class="hint" style="margin:0">The ' + escapeHtml(t.name) + ' webhook has settings of its own, so its runs use those instead. ' +
               '<button type="button" class="wf-msg-clear-hook" data-trigger="' + escapeHtml(t.trigger_id) + '">Use these instead</button></p>';
           }).join('') + '</div>'
         : '') +
-      '<div class="wf-msg-foot"><span class="hint wf-msg-result" role="status">Every run from now on follows it.</span><button type="submit" class="primary">Save</button></div>' +
+      '<div class="wf-msg-foot"><span class="hint wf-msg-result" role="status"></span></div>' +
       '</form>';
+  }
+
+  // For developers, folded at the foot of Overview: starting a run from
+  // code (the API), the address its updates go to in your own app, and
+  // its id. Its address saves as it's changed, like the switches above.
+  function workflowDevHtml(w, name) {
+    var d = draftedDelivery(w) || w.delivery || {};
+    var RSQ = String.fromCharCode(8217);
+    return '<details class="wf-section wf-dev"><summary class="wf-ov-head"><h4 class="wf-sub">For developers</h4><span class="hint">Start runs from your code, and send its updates to your own app</span></summary>' +
+      '<div class="wf-dev-body">' +
+        '<div class="wf-dev-part"><span class="wfm-k">Start a run from your app (API)</span><span class="hint">Call this address with an API key.</span>' + workflowApiHtml(w, name) + '</div>' +
+        '<label class="wf-dev-part wfm-app"><span class="wfm-k">Send updates to your own app</span>' +
+          '<span class="hint wfm-app-what">If your team has its own app or backend, LoopEngine can send it this workflow' + RSQ + 's updates: the ones switched on in the <b>Your app</b> column above. Give the web address (webhook URL) it should receive them at. No app of your own? Leave it empty.</span>' +
+          '<input class="wf-dev-url" name="msgUrl" inputmode="url" placeholder="https://your-app.com/hooks/loopengine" value="' + escapeHtml(d.callback_url || '') + '">' +
+          '<span class="hint wf-dev-url-status" role="status"></span></label>' +
+        '<details class="wfm-app-how"><summary>How your app receives them</summary><p class="hint">Each update is a <code>POST</code> with a JSON body: the event (<code>run.started</code>, <code>run.awaiting_approval</code>, <code>run.done</code>, <code>run.failed</code> or <code>workflow.ready_to_improve</code>) and the run. ' +
+          'It' + RSQ + 's signed: the <code>X-LoopEngine-Signature</code> header is <code>t=&lt;time&gt;,v1=&lt;HMAC-SHA256 of "&lt;time&gt;.&lt;body&gt;"&gt;</code> with your workspace' + RSQ + 's callback secret (<a href="/runs/callback-secret" target="_blank" rel="noopener">see it</a>), so your app can check it came from here. Only https addresses on the public internet are accepted.</p></details>' +
+        '<div class="wf-dev-part"><span class="wfm-k">Workflow ID</span><span><code>' + escapeHtml(w.id) + '</code> <span class="hint">used by the API, schedules and webhooks</span></span></div>' +
+      '</div></details>';
   }
 
   // Its Triggers tab: the four ways a run starts, each in its own box
@@ -2522,15 +2622,15 @@ ${renderMarkdownScript}
       return '<section class="wf-way wf-way-' + key + '"' + '><h4>' + title + '</h4><p class="wf-way-what">' + what + '</p>' + body + '</section>';
     };
     return '<div class="wf-ways">' +
-      way('run', 'Run now', 'Starts a run right away, from here. Follow it in Runs.', workflowRunBarHtml(w, params)) +
-      way('schedule', 'Schedule', 'Runs it on a timer, like every day at 9:00. Its approvals and questions go where you set below, under Where its messages go.',
+      way('run', 'Run now', 'Starts a run right away. Follow it in Runs.', workflowRunBarHtml(w, params)) +
+      way('schedule', 'Schedule', 'Runs it on a timer, like every day at 9:00.',
         (schedules || '<p class="hint" style="margin:0">None yet.</p>') +
         '<div><button type="button" class="workflow-add-schedule">+ Schedule</button></div>') +
-      way('webhook', 'Webhook', 'Another app (Stripe, GitHub, Shopify or your own) calls a private address when something happens, and each call starts a run.',
+      way('webhook', 'When another app says so', 'Stripe, GitHub, Shopify or your own app calls a private address (a webhook) when something happens, and each call starts a run.',
         '<div class="workflow-hooks"></div>' +
         (hasHooks ? '' : '<p class="hint wf-hooks-none" style="margin:0">None yet.</p>') +
         '<div class="workflow-hooks-add"' + (w.webhooksWaiting ? ' hidden' : '') + '><button type="button" class="workflow-hooks-btn">+ Webhook</button></div>') +
-      way('api', 'API', 'Your own app starts a run by calling this address with an API key.', workflowApiHtml(w, name)) +
+      // Starting it from code is under For developers.
       '</div>';
   }
 
@@ -2567,19 +2667,19 @@ ${renderMarkdownScript}
         '<div class="wf-ov-text">' + instructionsHtml(w.instructions) + '</div></section>' +
       workflowModelHtml(w) +
       workflowToolsHtml(w) +
+      '<section class="wf-section wf-ov-io">' + head('Inputs and reply', '<span class="hint">What a run is given, and what it gives back</span>') +
       '<div class="le-grid wf-ov-facts">' +
         '<div class="wf-ov-fact"><span class="wf-ov-k">Inputs' + (draftInputs ? ' <span class="le-pill warn" title="The published inputs are shown; Edit draft shows the draft' + RSQ + 's">Changed in the draft</span>' : '') + '</span>' + (inputs.length
           ? '<ul class="wf-ov-inputs">' + inputs.map(function (k) {
               var p = w.parameters[k] || {};
               return '<li><code>' + escapeHtml(k) + '</code>' + (p.required ? '<span class="le-pill neutral">required</span>' : '') + (p.description ? '<span class="hint">' + escapeHtml(p.description) + '</span>' : '') + '</li>';
             }).join('') + '</ul>'
-          : '<span class="wf-ov-v">None: it runs the same way each time.</span>') + '</div>' +
-        // How it starts and where its messages go have their own sections below.
-        '<div class="wf-ov-fact"><span class="wf-ov-k">Result format</span>' + (w.output
-            ? '<span class="hint">The final reply must be:</span><span class="wf-ov-v wf-ov-quote">' + escapeHtml(w.output) + '</span>'
-            : '<span class="wf-ov-v">Not set: the agent replies in its own words.</span>') + '</div>' +
+          : '<span class="wf-ov-v">None: it does the same thing every run.</span>') + '</div>' +
+        '<div class="wf-ov-fact"><span class="wf-ov-k">What it replies with</span>' + (w.output
+            ? '<span class="wf-ov-v wf-ov-quote">' + escapeHtml(w.output) + '</span>'
+            : '<span class="wf-ov-v">Its own words: no set format.</span>') + '</div>' +
       '</div>' +
-      workflowBriefHtml(w);
+      workflowBriefHtml(w) + '</section>';
   }
 
   // The model its runs use: its own, or the agent's; changed in its editor.
@@ -2592,7 +2692,7 @@ ${renderMarkdownScript}
     return '<section class="wf-section wf-model"><div class="wf-ov-head"><h4 class="wf-sub">Model</h4><span class="hint">What each run thinks with</span><button type="button" class="wf-model-change">Change</button></div>' +
       '<div class="wf-model-row"><span class="wf-model-name">' + escapeHtml(model) + '</span>' + (provider ? '<span class="le-pill neutral">' + escapeHtml(provider) + '</span>' : '') +
         '<span class="hint">' + (own ? 'This workflow' + String.fromCharCode(8217) + 's own, instead of the agent' + String.fromCharCode(8217) + 's (' + escapeHtml(agentModel) + ').' : 'The agent' + String.fromCharCode(8217) + 's model. Set one for this workflow alone with Change.') + '</span></div>' +
-      '<p class="hint" style="margin:0">To compare another model on its test cases first, use Try another model in Draft &amp; Test.</p></section>';
+      '</section>';
   }
 
   // Whether text names tool n (core/workflows.ts's namesTool): a compound
@@ -2623,7 +2723,7 @@ ${renderMarkdownScript}
     order.sort(function (a, b) { return rank(a) - rank(b) || a.localeCompare(b); });
     return order.map(function (g) { return by[g]; });
   }
-  var TOOL_KIND = { app: 'App', ability: 'Ability', composio: 'Via Composio', own: 'Built for this agent', agent: 'Another agent' };
+  var TOOL_KIND = { app: 'App', ability: 'App', composio: 'Via Composio', own: 'Built for this agent', agent: 'Another agent' };
   var TOOL_KIND_ICON = {
     app: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6"/><path d="M15 2v6"/><path d="M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/></svg>',
     ability: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="m3 7 9 5 9-5"/><path d="M12 12v10"/></svg>',
@@ -2698,8 +2798,9 @@ ${renderMarkdownScript}
       }).join('');
       var n = offered.length;
       body = (chips ? '<div class="wf-tools-groups">' + chips + '</div>' : '<p class="hint" style="margin:0">None of the agent' + RSQ + 's tools: it only writes, decides and asks you.</p>') +
-        '<p class="hint wf-tools-sum">Each run is offered <b>' + n + '</b> of the agent' + RSQ + 's ' + all.length + ' tools' + DOT + 'about ' + tokensText(sumTokens(offered)) + ' tokens of tool definitions per model call' + (all.length > n ? ' (all ' + all.length + ' would be ' + tokensText(sumTokens(all)) + ')' : '') + '.</p>' +
-        '<p class="hint wf-tools-legend"><span class="wf-tool allow"><span class="wf-tool-dot"></span>runs on its own</span><span class="wf-tool ask"><span class="wf-tool-dot"></span>asks you first</span><span class="wf-tool deny"><span class="wf-tool-dot"></span>never runs</span><span>Asking a person a question is always there.</span></p>';
+        // The cost in tokens on pointing: it matters to few.
+        '<div class="wf-tools-foot"><p class="hint wf-tools-sum" title="' + escapeHtml('About ' + tokensText(sumTokens(offered)) + ' tokens of tool definitions per model call' + (all.length > n ? ' (all ' + all.length + ' would be ' + tokensText(sumTokens(all)) + ')' : '') + '. Fewer tools: cheaper runs, and fewer wrong picks.') + '">Uses <b>' + n + '</b> of the agent' + RSQ + 's ' + all.length + ' tools.</p>' +
+        '<p class="hint wf-tools-legend"><span class="wf-tool allow"><span class="wf-tool-dot"></span>runs on its own</span><span class="wf-tool ask"><span class="wf-tool-dot"></span>asks you first</span><span class="wf-tool deny"><span class="wf-tool-dot"></span>never runs</span><span>It can always ask you a question.</span></p></div>';
     }
     return '<section class="wf-section wf-tools">' + head + draftNote + body + '<div class="wf-tp" hidden></div></section>';
   }
@@ -3679,7 +3780,7 @@ ${renderMarkdownScript}
               '<span class="wf-page-meta-item"><span class="wf-page-meta-k">Starts</span><span class="wf-page-starts">' + workflowStartsSummary(w) + '</span></span>' +
               '<span class="wf-page-meta-item"><span class="wf-page-last">' + workflowLastRunHtml(last) + '</span></span>' +
               // Filled by loadWorkflowVersions.
-              '<span class="wf-page-meta-item wf-page-version-item" hidden><span class="wf-page-meta-k">Version</span><span class="wf-page-version"></span></span>' +
+              '<span class="wf-page-meta-item wf-page-version-item" title="See past versions or go back to an earlier one" hidden><span class="wf-page-meta-k">Live</span><span class="wf-page-version"></span></span>' +
               '<button type="button" class="wf-page-meta-item wf-page-auto" data-goto-tab="draft" title="Improvements that pass their checks are published on their own. Change it in Draft &amp; Test."' + (nudgeChannels(w).autoPublish ? '' : ' hidden') + '>Auto-improve</button>' +
               (w.jobs && w.jobs.length ? '<span class="wf-page-meta-item"><span class="wf-page-meta-k">For goal</span><span>' + w.jobs.map(function (j) { return '<a href="/goals?goal=' + encodeURIComponent(j.id) + '">' + escapeHtml(j.title) + '</a>'; }).join(', ') + '</span></span>' : '') +
             '</div></div>' +
@@ -3693,7 +3794,7 @@ ${renderMarkdownScript}
             panel('draft', workflowDraftTestHtml(w)) +
             panel('history', workflowVersionsHtml()) +
             '<div class="hint workflow-result"></div>' +
-            '<div class="wf-row-foot"><span class="hint">ID <code>' + escapeHtml(w.id) + '</code>, used by the API, schedules and webhooks</span><button type="button" class="wf-remove workflow-forget" title="Its schedules and webhooks go; its instructions stay as a skill for Chat">Remove</button></div>' +
+            '<div class="wf-row-foot"><span></span><button type="button" class="wf-remove workflow-forget" title="Its schedules and webhooks go; its instructions stay as a skill for Chat">Remove</button></div>' +
           '</div>' +
         '</article>';
       }
@@ -4221,7 +4322,7 @@ ${renderMarkdownScript}
         return;
       }
       body.innerHTML =
-        '<p class="wf-pub-version">' + (v.current ? 'Publishing makes this <strong>version ' + v.next + '</strong>, replacing version ' + v.current + ' for every run from now on.' : 'Publishing makes this the version every run uses from now on.') + '</p>' +
+        '<p class="wf-pub-version">' + (v.current ? 'Publishing makes this <strong>v' + v.next + '</strong> live ' + String.fromCharCode(8212) + ' <strong>v' + v.current + '</strong> is kept in Versions so you can go back anytime.' : 'Publishing makes this live ' + String.fromCharCode(8212) + ' every published change is saved in Versions so you can go back anytime.') + '</p>' +
         (v.stale ? '<p class="wf-pub-stale">The published workflow changed since this draft began (it was version ' + v.draft.basedOn + '). Publishing replaces those changes with the draft' + String.fromCharCode(8217) + 's: check below.</p>' : '') +
         '<h4>What' + String.fromCharCode(8217) + 's changed</h4>' + changeDetailsHtml({ changes: v.changes }) +
         publishEvalHtml(v.evaluation) +
@@ -4782,9 +4883,50 @@ ${renderMarkdownScript}
   // Overview: what it does, then how it starts (its triggers, in full) and
   // where its messages go (folded: a long form, set once).
   function workflowOverviewTabHtml(w, name, params) {
-    return workflowOverviewHtml(w, name, params) +
-      '<section class="wf-sec wf-sec-triggers"><h3 class="wf-sec-title">How it starts</h3>' + workflowTriggersHtml(w, name, params) + '</section>' +
-      '<details class="wf-sec wf-sec-messages" open><summary class="wf-sec-title">Where its messages go <span class="hint">the Inbox, your messaging app and your app, run by run</span></summary>' + workflowMessagesHtml(w, name) + '</details>';
+    // One column of sections, each the same: its title, a short hint and
+    // its action, then what it holds.
+    var head = function (title, hint) { return '<div class="wf-ov-head"><h4 class="wf-sub">' + title + '</h4><span class="hint">' + hint + '</span></div>'; };
+    // Two groups, each saying how its changes take effect: how it works
+    // (its instructions, model, tools, inputs, schedules and webhooks)
+    // goes into a draft, live once published; who hears about it is saved
+    // as it's switched.
+    var group = function (title, how) { return '<div class="wf-ov-group"><h3>' + title + '</h3><span class="wf-ov-group-how">' + how + '</span></div>'; };
+    return '<div class="wf-ov">' + workflowStatusHtml(w) +
+      group('How it works', '<span class="le-pill warn">Draft</span> Changes here go into a draft, and go live when you publish it. Run now, Pause and Resume act at once.') +
+      workflowOverviewHtml(w, name, params) +
+      '<section class="wf-section wf-sec-triggers">' + head('How it starts', 'Now, on a schedule, or when another app says so') + workflowTriggersHtml(w, name, params) + '</section>' +
+      group('Who hears about it', '<span class="le-pill good">Live</span> Saved as you switch, for every run from now on.') +
+      // The group's heading says what the table is; it needs no title of its own.
+      '<section class="wf-section wf-sec-messages">' + workflowMessagesHtml(w, name) + '</section>' +
+      workflowDevHtml(w, name) + '</div>';
+  }
+
+  // The top of Overview: is it OK? Its last run, its next, what waits for
+  // you; then Run now and Edit.
+  function workflowStatusHtml(w) {
+    var last = workflowLastRun(w);
+    var when = function (t) { return new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+    var lastHtml = !last ? '<span class="wf-st-v muted">No runs yet</span>'
+      : '<span class="wf-st-v">' + (last.status === 'done' ? '<span class="le-pill good">Done</span>'
+          : last.status === 'error' ? '<span class="le-pill bad">Failed</span>'
+          : last.status === 'awaiting_approval' ? '<span class="le-pill ask">Waiting</span>'
+          : '<span class="le-pill accent">Running</span>') + ' ' + escapeHtml(when(last.started_at)) + '</span>';
+    var next = (w.schedules || []).filter(function (x) { return x.status === 'scheduled' && x.nextRunAt; })
+      .map(function (x) { return x.nextRunAt; }).sort()[0];
+    var hooks = w.webhooks || 0;
+    var nextHtml = next ? '<span class="wf-st-v">' + escapeHtml(when(next)) + '</span>'
+      : '<span class="wf-st-v muted">' + (hooks ? 'When another app calls it' : 'When someone runs it') + '</span>';
+    var waiting = (w.recentRuns || []).filter(function (r) { return r.status === 'awaiting_approval'; }).length;
+    var waitHtml = waiting
+      ? '<a class="wf-st-v wf-st-wait" href="/inbox">' + waiting + ' waiting for you</a>'
+      : '<span class="wf-st-v muted">Nothing</span>';
+    var item = function (k, v, cls) { return '<div class="wf-st-item' + (cls ? ' ' + cls : '') + '"><span class="wf-st-k">' + k + '</span>' + v + '</div>'; };
+    return '<div class="wf-status">' +
+      item('Last run', '<span class="wf-st-row">' + lastHtml + (last ? '<button type="button" class="wf-link wf-st-runs" data-goto-tab="runs">See runs</button>' : '') + '</span>') +
+      item('Next run', nextHtml) +
+      item('Needs you', waitHtml, waiting ? 'is-warn' : '') +
+      '<div class="wf-st-actions"><button type="button" class="wf-ov-edit">Edit</button><button type="button" class="le-btn-dark wf-st-run">Run now</button></div>' +
+    '</div>';
   }
 
   // Draft & Test's cards: sparks for Auto-improve, a shield with a tick
@@ -5390,7 +5532,7 @@ ${renderMarkdownScript}
 
   function renderWorkflowVersions(name, card, box, base, data) {
     var versions = data.versions || [];
-    if (!versions.length) { box.innerHTML = '<p class="hint" style="margin:0">No versions yet: the first is numbered when it' + RSQ + 's first run or published.</p>'; return; }
+    if (!versions.length) { box.innerHTML = '<p class="hint" style="margin:0">No saved versions yet ' + String.fromCharCode(8212) + ' your first snapshot is saved automatically when this workflow runs or when you publish an edit.</p>'; return; }
     var current = versions.filter(function (v) { return v.number === data.current; })[0] || versions[0];
     var byNumber = {};
     versions.forEach(function (v) { byNumber[v.number] = v; });
@@ -5402,27 +5544,28 @@ ${renderMarkdownScript}
     var hasDraft = Boolean(workflowsById[card.dataset.workflow] && workflowsById[card.dataset.workflow].draft);
     var autoOn = nudgeChannels(workflowsById[card.dataset.workflow] || {}).autoPublish;
     box.innerHTML = '<p class="wf-versions-auto hint"' + (autoOn ? '' : ' hidden') + '><span class="le-pill accent">Auto-improve is on</span> Improvements that pass their checks are published as new versions on their own. <a href="#" class="wf-link wf-versions-to-feedback">Change it in Draft &amp; Test</a></p>' +
-      '<p class="hint" style="margin:0">Every published change is numbered and kept. Restoring one makes it the draft' + (hasDraft ? ' (replacing what the draft changes in the prompt, inputs, model and result format)' : '') + ': review it, then publish it as version ' + (versions[0].number + 1) + '.</p>' +
+      '<p class="hint" style="margin:0">Every time you publish, LoopEngine saves a copy. Check what changed anytime, or restore an earlier version if results drop ' + (hasDraft ? '(restoring loads it into your current draft so you can review before publishing).' : '(restoring loads it as a draft so you can review before publishing).') + '</p>' +
       '<ol class="wf-version-cards">' + versions.map(function (v) {
         var isCurrent = v.number === current.number;
         var prev = previous(v);
         var about = [v.by ? 'by ' + escapeHtml(v.by) : '', escapeHtml(versionWhen(v))].filter(Boolean).join(DOT);
         return '<li class="wf-version-card' + (isCurrent ? ' is-current' : '') + '" data-version="' + v.number + '">' +
           '<div class="wf-version-head"><strong>Version ' + v.number + '</strong>' +
-            (isCurrent ? '<span class="le-pill good">In use</span>' : '') +
-            (autoPublished(v) ? '<span class="le-pill accent wf-version-auto" title="Published by Self-Improve, without anyone pressing Publish">Auto-improved</span>' : '') +
+            (isCurrent ? '<span class="le-pill good">Live now</span>' : '') +
+            (autoPublished(v) ? '<span class="le-pill accent wf-version-auto" title="Published by Auto-improve, without anyone pressing Publish">Auto-improved</span>' : '') +
             '<span class="hint">' + about + '</span>' +
             '<span class="wf-version-actions">' +
               '<button type="button" class="wf-version-view" aria-pressed="false">View</button>' +
-              (prev ? '<button type="button" class="wf-version-compare" aria-pressed="false" title="What changed from version ' + prev.number + '">Compare</button>' : '') +
-              (isCurrent ? '' : '<button type="button" class="wf-version-restore">Restore</button>') +
+              (prev ? '<button type="button" class="wf-version-compare" aria-pressed="false" title="See what changed from version ' + prev.number + '">What changed</button>' : '') +
+              (isCurrent ? '' : '<button type="button" class="wf-version-restore" title="Load this version into your draft so you can review and publish it">Restore</button>') +
             '</span></div>' +
           (v.reason ? '<p class="wf-version-reason">' + escapeHtml(v.reason) + '</p>' : '') +
           '<div class="wf-version-text" hidden></div>' +
           '<div class="wf-version-diff" hidden></div>' +
           '<span class="hint wf-version-status" role="status"></span>' +
         '</li>';
-      }).join('') + '</ol>';
+      }).join('') + '</ol>' +
+      (versions.length === 1 ? '<p class="hint" style="margin:8px 0 0">This is your starting version. Future edits you publish in Draft &amp; Test will appear here so you can compare changes or roll back anytime.</p>' : '');
     var toFeedback = box.querySelector('.wf-versions-to-feedback');
     if (toFeedback) toFeedback.addEventListener('click', function (ev) { ev.preventDefault(); showWorkflowTab(card, 'feedback'); });
     box.querySelector('.wf-version-cards').addEventListener('click', function (ev) {
@@ -5508,7 +5651,8 @@ ${renderMarkdownScript}
     // Draft & Test's own buttons: edit (the editor, as Edit workflow), and
     // review and publish (as the draft banner's).
     card.addEventListener('click', function (ev) {
-      if (ev.target.closest('.wf-step-edit') || ev.target.closest('.wf-model-change')) { var e = card.querySelector('.workflow-edit'); if (e) e.click(); }
+      if (ev.target.closest('.wf-model-change')) openWorkflowModelDialog(name, card);
+      else if (ev.target.closest('.wf-step-edit')) { var e = card.querySelector('.workflow-edit'); if (e) e.click(); }
       else if (ev.target.closest('.wf-step-publish')) openPublishDialog(name, workflowsById[card.dataset.workflow]);
       else if (ev.target.closest('.wf-step-discard')) {
         var btn = ev.target.closest('.wf-step-discard');
@@ -5570,6 +5714,16 @@ ${renderMarkdownScript}
       var tabs = card.querySelector('.wf-tabs');
       if (go.dataset.gotoTab === 'overview' && tabs) tabs.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
+    // The status strip's Run now: at once when it takes no inputs; else
+    // to the Run now box, where its inputs are filled in.
+    var stRun = card.querySelector('.wf-st-run');
+    if (stRun) stRun.addEventListener('click', function () {
+      var box = card.querySelector('.wf-way-run');
+      var input = box && box.querySelector('.workflow-params input, .workflow-params textarea, .workflow-params select');
+      if (input) { box.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(function () { input.focus(); }, 400); return; }
+      var run = box && box.querySelector('.workflow-run');
+      if (run) run.click();
+    });
     // Opens the workflow's page on its Triggers tab.
     var triggersBtn = card.querySelector('.workflow-triggers-open');
     if (triggersBtn) triggersBtn.addEventListener('click', function () { location.href = workflowPageHref(name, id, 'triggers'); });
@@ -5577,32 +5731,30 @@ ${renderMarkdownScript}
     var msgForm = card.querySelector('.wf-msg-form');
     if (msgForm) {
       var msgResult = msgForm.querySelector('.wf-msg-result');
+      var msgTable = msgForm.querySelector('.wfm-grid');
       var appSwitches = [msgForm.appStarted, msgForm.appDecisions, msgForm.appFinished];
-      // Your app's switches need its address: off and locked without one;
-      // typed in, they come on at what it gets by default.
-      var hadUrl = Boolean(msgForm.msgUrl.value.trim());
+      // Your app's address is under For developers; its column shows once
+      // there is one, its switches on at what it gets by default.
+      var urlInput = card.querySelector('.wf-dev-url');
+      var urlStatus = card.querySelector('.wf-dev-url-status');
+      var urlNow = function () { return urlInput ? urlInput.value.trim() : ''; };
+      var hadUrl = Boolean(urlNow());
       var syncMsgForm = function () {
-        var url = Boolean(msgForm.msgUrl.value.trim());
+        var url = Boolean(urlNow());
         appSwitches.forEach(function (box) {
           box.disabled = !url;
-          box.title = url ? '' : 'Add your app' + String.fromCharCode(8217) + 's address below first';
+          box.title = url ? '' : 'Give your app' + String.fromCharCode(8217) + 's address under For developers first';
           if (!url) box.checked = false;
           else if (!hadUrl) box.checked = box !== msgForm.appStarted;
         });
+        if (msgTable) msgTable.classList.toggle('wfm-no-app', !url);
         msgForm.querySelectorAll('.wfm-needs-url').forEach(function (n) { n.hidden = url; });
         hadUrl = url;
       };
-      msgForm.msgUrl.addEventListener('input', syncMsgForm);
-      if (msgForm.msgNoticeOn && msgForm.msgNotice) msgForm.msgNoticeOn.addEventListener('change', function () {
-        var notice = msgForm.querySelector('.wf-msg-notice');
-        notice.hidden = !msgForm.msgNoticeOn.checked;
-        if (msgForm.msgNoticeOn.checked) msgForm.msgNotice.focus();
-      });
-      syncMsgForm();
-      var reloadOnMessages = function () { workflowTabs[id] = 'messages'; loadWorkflowsSection(name); };
-      msgForm.addEventListener('submit', function (ev) {
-        ev.preventDefault();
-        var url = msgForm.msgUrl.value.trim();
+      // Every switch saves as it's switched: there's no Save button.
+      // A switch whose save is refused goes back to how it was.
+      var saveMessages = function (statusEl, changed) {
+        var url = urlNow();
         var body = {};
         if (url) {
           body.callback_url = url;
@@ -5614,11 +5766,41 @@ ${renderMarkdownScript}
         if (!msgForm.decideChat.disabled && !msgForm.decideChat.checked) body.decisions = url && msgForm.appDecisions.checked ? 'callback' : 'inbox';
         if (msgForm.msgNoticeOn && msgForm.msgNoticeOn.checked && msgForm.msgNotice) body.chat_notice = msgForm.msgNotice.value.trim() || msgForm.msgNotice.placeholder;
         if (msgForm.msgResult && msgForm.msgResult.checked) body.result_to_chat = true;
-        msgResult.textContent = 'Saving' + String.fromCharCode(8230);
+        var st = statusEl || msgResult;
+        st.textContent = 'Saving' + String.fromCharCode(8230);
         fetchJsonRetryOnce(base + '/messages', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) {
-          if (!r.ok) { msgResult.textContent = r.body.error || 'Could not save'; return; }
-          reloadOnMessages();
+          st.textContent = r.ok ? 'Saved. Every run from now on follows it.' : (r.body.error || 'Could not save');
+          if (!r.ok && changed && changed.type === 'checkbox') changed.checked = !changed.checked;
+          if (r.ok && workflowsById[id] && r.body && r.body.delivery !== undefined) workflowsById[id].delivery = r.body.delivery;
+        }).catch(function (err) {
+          st.textContent = (err && err.message) || 'Could not save';
+          if (changed && changed.type === 'checkbox') changed.checked = !changed.checked;
         });
+      };
+      if (urlInput) {
+        urlInput.addEventListener('input', syncMsgForm);
+        urlInput.addEventListener('change', function () { syncMsgForm(); saveMessages(urlStatus); });
+      }
+      ['msgNoticeOn', 'decideChat', 'msgResult', 'appStarted', 'appDecisions', 'appFinished'].forEach(function (n) {
+        if (msgForm[n]) msgForm[n].addEventListener('change', function () { saveMessages(null, msgForm[n]); });
+      });
+      if (msgForm.msgNotice) msgForm.msgNotice.addEventListener('change', function () { saveMessages(); });
+      if (msgForm.msgNoticeOn && msgForm.msgNotice) msgForm.msgNoticeOn.addEventListener('change', function () {
+        var notice = msgForm.querySelector('.wf-msg-notice');
+        notice.hidden = !msgForm.msgNoticeOn.checked;
+        if (msgForm.msgNoticeOn.checked) msgForm.msgNotice.focus();
+      });
+      msgForm.addEventListener('submit', function (ev) { ev.preventDefault(); saveMessages(); });
+      syncMsgForm();
+      var reloadOnMessages = function () { workflowTabs[id] = 'messages'; loadWorkflowsSection(name); };
+      var toDev = msgForm.querySelector('.wf-to-dev');
+      if (toDev) toDev.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        var dev = card.querySelector('.wf-dev');
+        if (!dev) return;
+        dev.open = true;
+        dev.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (urlInput) setTimeout(function () { urlInput.focus(); }, 400);
       });
       // The nudges save as they change, apart from the form.
       var nudgeBoxes = msgForm.querySelectorAll('.wf-msg-nudges input');
@@ -5626,7 +5808,7 @@ ${renderMarkdownScript}
         nudgeBoxes[nb].addEventListener('change', function () {
           var was = nudgeChannels(workflowsById[id] || {});
           // A locked switch (no messaging app yet) keeps what's saved.
-          var body = { inbox: msgForm.nudgeInbox.checked, chat: msgForm.nudgeChat.disabled ? was.chat : msgForm.nudgeChat.checked, app: msgForm.nudgeApp.checked, autoPublish: was.autoPublish };
+          var body = { inbox: true, chat: msgForm.nudgeChat.disabled ? was.chat : msgForm.nudgeChat.checked, app: msgForm.nudgeApp.checked, autoPublish: was.autoPublish };
           msgResult.textContent = 'Saving' + String.fromCharCode(8230);
           fetchJsonRetryOnce(base + '/nudges', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) {
             msgResult.textContent = r.ok ? 'Saved.' : (r.body.error || 'Could not save');
@@ -5674,6 +5856,7 @@ ${renderMarkdownScript}
         var t = nudgeText(autoBox.checked);
         var fill = function (sel, html) { var el = card.querySelector(sel); if (el) el.innerHTML = html; };
         fill('.wf-msg-nudges-h', t.title);
+        fill('.wf-msg-nudges-short', t.short);
         fill('.wf-msg-nudges-sub', t.hint);
         fill('.wf-msg-nudge-inbox', t.inbox);
         fill('.wf-msg-nudge-chat', t.chat);
@@ -5884,6 +6067,69 @@ ${renderMarkdownScript}
       if (next) schedulesDetail.push('Next run ' + escapeHtml(new Date(next).toLocaleString()));
       set('ovSchedulesDetail', schedulesDetail.join(' \u00b7 ') || (active.length ? 'None due' : 'Run this agent on a timer'));
     });
+  }
+
+  // Overview's Model › Change: just the model, in a small dialog. The
+  // agent's own, or one for this workflow (provider, then the models its
+  // key lists); saved into the draft like the rest of How it works.
+  function openWorkflowModelDialog(name, card) {
+    var w = workflowsById[card.dataset.workflow];
+    if (!w) return;
+    var RSQ = String.fromCharCode(8217);
+    var cur = (w.draft && w.draft.fields && w.draft.fields.model !== undefined) ? w.draft.fields.model : w.model;
+    var own = Boolean(cur && cur.model);
+    var agentModel = workflowsMeta.agentModel || '';
+    var old = document.querySelector('dialog.wf-model-dialog');
+    if (old) old.remove();
+    var holder = document.createElement('div');
+    holder.innerHTML = editDialogHtml('<h3>Model</h3>', '<p>What each run of ' + escapeHtml(w.title) + ' thinks with. Saved into the draft, and live once you publish it.</p>',
+      '<form class="wf-model-form">' +
+        '<label class="wf-model-opt"><input type="radio" name="which" value="agent"' + (own ? '' : ' checked') + '><span><b>The agent' + RSQ + 's model</b>' + (agentModel ? '<span class="hint">' + escapeHtml(agentModel) + '</span>' : '') + '</span></label>' +
+        '<label class="wf-model-opt"><input type="radio" name="which" value="own"' + (own ? ' checked' : '') + '><span><b>One for this workflow only</b><span class="hint">e.g. a cheaper model for a simple job</span></span></label>' +
+        '<div class="wf-model-pick"' + (own ? '' : ' hidden') + '>' +
+          '<label>Provider<select name="provider">' + ['openai', 'anthropic', 'gemini', 'deepseek', 'kimi', 'glm', 'xai', 'meta'].map(function (p) {
+            return '<option value="' + p + '"' + ((cur && cur.provider ? cur.provider : (agentModel.split(' ')[0] || 'openai')) === p ? ' selected' : '') + '>' + escapeHtml(providerName(p)) + '</option>';
+          }).join('') + '</select></label>' +
+          '<label>Model<input type="text" name="modelName" value="' + escapeHtml(own ? cur.model : '') + '"></label>' +
+        '</div>' +
+        '<div class="error wf-model-error"></div>' +
+        '<div class="ed-actions"><button type="button" data-dialog-cancel>Cancel</button><button type="submit" class="primary">Save to draft</button></div>' +
+      '</form>');
+    var dialog = holder.firstChild;
+    dialog.classList.add('wf-model-dialog');
+    document.body.appendChild(dialog);
+    var form = dialog.querySelector('form');
+    var pick = form.querySelector('.wf-model-pick');
+    var wired = false;
+    var sync = function () {
+      var mine = form.which.value === 'own';
+      pick.hidden = !mine;
+      // The model list loads once a model of its own is wanted.
+      if (mine && !wired) { wired = true; leShell.wireModelPicker(form); }
+    };
+    Array.prototype.forEach.call(form.querySelectorAll('input[name="which"]'), function (r) { r.addEventListener('change', sync); });
+    sync();
+    form.querySelector('[data-dialog-cancel]').addEventListener('click', function () { setTimeout(function () { dialog.remove(); }, 0); });
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var err = form.querySelector('.wf-model-error');
+      err.textContent = '';
+      var mine = form.which.value === 'own';
+      var model = mine ? form.modelName.value.trim() : '';
+      if (mine && !model) { err.textContent = 'Choose a model, or use the agent' + RSQ + 's.'; return; }
+      var btn = form.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      btn.textContent = 'Saving' + String.fromCharCode(8230);
+      var base = '/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(w.id);
+      fetchJsonRetryOnce(base + '/draft', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: mine ? { provider: form.provider.value, model: model } : null }) }).then(function (r) {
+        if (!r.ok) { btn.disabled = false; btn.textContent = 'Save to draft'; err.textContent = r.body.error || 'Could not save'; return; }
+        dialog.close();
+        dialog.remove();
+        workflowTabs[w.id] = 'overview';
+        loadWorkflowsSection(name);
+      }).catch(function (e2) { btn.disabled = false; btn.textContent = 'Save to draft'; err.textContent = (e2 && e2.message) || 'Could not save'; });
+    });
+    openEditDialog(form);
   }
 
   // An edit form in a dialog, written in place, so its handlers find its

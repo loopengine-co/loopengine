@@ -366,13 +366,15 @@ export function setWorkflowTodos(agentDir: string, id: string, todos: WorkflowTo
 
 // `improve_nudges` in its front matter names the ones turned off, e.g.
 // { chat: false }; `app` is set either way, else it follows whether the
-// workflow has an address for its app (improveNudgeChannels).
+// workflow has an address for its app (improveNudgeChannels). The Inbox
+// is always told, like it has every run: an `inbox: false` written before
+// is ignored.
 function improveNudgesFrom(value: unknown): Workflow['improveNudges'] {
   if (!value || typeof value !== 'object') return undefined
   const v = value as Record<string, unknown>
   // auto_publish: publish a tested draft without a person, when it passes
   // (adapters/http.ts's autoPublishable); off unless set.
-  const out = { inbox: v.inbox !== false, chat: v.chat !== false, ...(typeof v.app === 'boolean' ? { app: v.app } : {}), autoPublish: v.auto_publish === true }
+  const out = { inbox: true, chat: v.chat !== false, ...(typeof v.app === 'boolean' ? { app: v.app } : {}), autoPublish: v.auto_publish === true }
   return out.inbox && out.chat && out.app === undefined && !out.autoPublish ? undefined : out
 }
 
@@ -381,7 +383,7 @@ function improveNudgesFrom(value: unknown): Workflow['improveNudges'] {
  * address for it. */
 export function improveNudgeChannels(workflow: Pick<Workflow, 'improveNudges' | 'delivery'>): { inbox: boolean; chat: boolean; app: boolean; autoPublish: boolean } {
   const n = workflow.improveNudges
-  return { inbox: n?.inbox ?? true, chat: n?.chat ?? true, app: n?.app ?? Boolean(workflow.delivery?.callback_url), autoPublish: n?.autoPublish ?? false }
+  return { inbox: true, chat: n?.chat ?? true, app: n?.app ?? Boolean(workflow.delivery?.callback_url), autoPublish: n?.autoPublish ?? false }
 }
 
 /** Sets where a workflow says it has enough feedback to improve; nothing
@@ -392,7 +394,7 @@ export function setImproveNudges(agentDir: string, id: string, channels: { inbox
   const workflow = skill && workflowFrom(id, skill.frontmatter, skill.body)
   if (!skill || !workflow) throw new Error(`No workflow ${id}.`)
   const frontmatter = { ...skill.frontmatter }
-  const off: Record<string, boolean> = Object.fromEntries((['inbox', 'chat'] as const).filter((k) => channels[k] === false).map((k) => [k, false]))
+  const off: Record<string, boolean> = channels.chat === false ? { chat: false } : {}
   if (typeof channels.app === 'boolean' && channels.app !== Boolean(workflow.delivery?.callback_url)) off.app = channels.app
   if (channels.autoPublish === true) off.auto_publish = true
   if (Object.keys(off).length) frontmatter.improve_nudges = off
