@@ -4,6 +4,7 @@ import { agentsConfigPageHtml } from '#web/agents-config-page.js'
 import { devUiCss } from '#web/dev-ui-styles.js'
 import { playgroundHtml } from '#web/playground.js'
 import { consoleSidebarHtml, consoleShellScript } from '#web/console-shell.js'
+import { newWorkflowDialogScript } from '#web/new-workflow-dialog.js'
 
 describe('Batch 3 workspace UI polish', () => {
   it('renders inline code without corrupting markdown markers inside backticks and flushes unclosed code fences', () => {
@@ -60,5 +61,22 @@ describe('Batch 3 workspace UI polish', () => {
     expect(agentsConfigPageHtml).toContain('wf-dt-controls')
     expect(agentsConfigPageHtml).toContain('Auto-improve')
     expect(agentsConfigPageHtml).toContain('Test before publishing')
+  })
+
+  it('parses newWorkflowDialogScript cleanly and counts placeholder brackets without false positives on markdown links or checkboxes', () => {
+    const scripts = [...newWorkflowDialogScript.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])
+    expect(scripts.length).toBe(1)
+    expect(() => new Function(scripts[0])).not.toThrow()
+
+    const match = scripts[0].match(/function countBrackets\(text\) \{[\s\S]*?\n  \}/)
+    expect(match).toBeTruthy()
+    const countBrackets = new Function(`${match![0]}; return countBrackets`)() as (s: string) => number
+    expect(countBrackets('Return window: [30 days]. See [our docs](https://example.com) and [ref][1].\n- [ ] pending\n- [x] done\nSupport email: [help@example.com]')).toBe(2)
+    expect(countBrackets('Return window: 30 days. See [our docs](https://example.com).\n- [X] done')).toBe(0)
+
+    expect(scripts[0]).toContain('if (text.length < 15)')
+    expect(scripts[0]).toContain('function scheduleWatch(')
+    expect(scripts[0]).toContain('data-wo="sched-left"')
+    expect(scripts[0]).toContain('data-tested')
   })
 })

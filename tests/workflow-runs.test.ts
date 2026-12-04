@@ -172,4 +172,14 @@ describe('workflow runs', () => {
     expect(await getScheduledTask(task.task_id)).toMatchObject({ last_status: 'ok', last_result: 'did: Write the US digest.' })
     expect(await listRuns('cs', { workflowId: 'weekly-digest' })).toMatchObject([{ source: 'schedule', task_id: task.task_id, task_name: 'US digest', params: { region: 'US' }, status: 'done' }])
   })
+
+  it('forwards test and inbox-only decisions to execute and records them on the run', async () => {
+    const execute = vi.fn<ExecuteRun>(async () => ({ kind: 'done', text: 'Checked safely.' }))
+    const runner = new WorkflowRunner({ execute })
+    const run = await runner.start({ ...input, decisions_to: 'inbox', test: true })
+    await runner.idle()
+
+    expect(execute).toHaveBeenCalledWith('cs', input.message, run.session_id, { workflowId: 'refund-check', decisionsTo: 'inbox', test: true })
+    expect(await getRun('cs', run.run_id)).toMatchObject({ decisions_to: 'inbox', test: true, status: 'done' })
+  })
 })

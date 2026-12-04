@@ -1505,6 +1505,32 @@ describe('AgentConfig.httpNotifier', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('keeps a test run (askBeforeChanges + callerDecides) off the agent\'s httpNotifier even for an allowed write tool', async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const modelCall: ModelCall = vi.fn(async () => toolUseResponse({ id: 't1', name: 'send_email', input: { to: 'a@b.com' } }))
+    const sendEmail: ToolDefinition = {
+      name: 'send_email',
+      description: 'Send an email',
+      input_schema: { type: 'object', properties: {} },
+      execute: vi.fn(async () => 'sent'),
+    }
+    const config = baseConfig({
+      tools: [sendEmail],
+      rules: [{ scopePattern: 'default/production/test-agent', tool: 'send_email', decision: 'allow' }],
+      httpNotifier: { channel: 'webhook', config: { webhookUrl: 'https://example.com/hook', webhookSecret: 'shh' }, events: ['approval', 'question', 'run_start', 'run_finish'] },
+    })
+    const approver = { requestApproval: async () => false, requestDurableApproval: vi.fn(() => ({ pendingId: 'test-inbox-1' })) }
+
+    const result = await runAgent(config, modelCall, 'send it', [], { channel: 'http', askBeforeChanges: true, callerDecides: true, approver })
+
+    expect(result.stopReason).toBe('pending_approval')
+    expect(result.pending?.outstanding.map((o) => o.pendingId)).toEqual(['test-inbox-1'])
+    expect(sendEmail.execute).not.toHaveBeenCalled()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('fires onRunStart/onRunFinish via httpNotifier on the http channel when neither is set directly', async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)

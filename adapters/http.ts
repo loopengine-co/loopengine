@@ -2732,14 +2732,11 @@ async function executeUnattendedRun(agent: string, message: string, rawSessionId
       ...(onlyTools ? { onlyTools } : {}),
       // A test run: what changes something asks first.
       ...(options.test ? { askBeforeChanges: true } : {}),
-      // Decisions for the run's callback wait here until its app answers;
-      // nothing is sent to the agent's messaging app.
-      ...(options.decisionsTo === 'callback'
+      // Decisions for a callback, Inbox-only, or test run wait here and
+      // never consult the agent's messaging app (callerDecides suppresses
+      // AgentConfig.httpNotifier).
+      ...(options.decisionsTo === 'callback' || options.decisionsTo === 'inbox'
         ? { approver: idOnlyApprover, questionHandler: idOnlyQuestions, callerDecides: true }
-        // Only the Inbox, or with no messaging app: they wait in the Inbox
-        // (web/inbox-page.ts).
-        : options.decisionsTo === 'inbox'
-        ? { approver: idOnlyApprover, questionHandler: idOnlyQuestions }
         : { approver: defaultHttpWebhookNotifier ?? idOnlyApprover, questionHandler: defaultHttpWebhookNotifier ?? idOnlyQuestions }),
     })
     if (result.pending) await createCheckpointFromPending(agent, tenant, rawSessionId, result.pending)
@@ -5435,12 +5432,11 @@ async function respondAfterResolutionNow(res: ServerResponse, finalCheckpoint: T
       ...(resumedTools ? { onlyTools: resumedTools } : {}),
       // A test run keeps asking before each change after a decision too.
       ...(resumedRun?.test ? { askBeforeChanges: true } : {}),
-      // A job thread's run keeps asking in its thread (runJobTurn), and a
-      // run whose decisions go to its callback keeps sending them there.
-      ...(resumedRun?.decisions_to === 'callback'
+      // A job thread's run keeps asking in its thread (runJobTurn); a
+      // callback, Inbox-only, or test run keeps its decisions off the
+      // agent's messaging app.
+      ...(resumedRun?.decisions_to === 'callback' || (resumedRun?.decisions_to === 'inbox' && !fromJobThread)
         ? { approver: idOnlyApprover, questionHandler: idOnlyQuestions, callerDecides: true }
-        : resumedRun?.decisions_to === 'inbox' && !fromJobThread
-        ? { approver: idOnlyApprover, questionHandler: idOnlyQuestions }
         : {
             // A workflow run's next decision waits in the Inbox, like its first.
             approver: fromJobThread ? threadApprover : defaultHttpWebhookNotifier ?? (resumedRun ? idOnlyApprover : createTrackedApprover(finalCheckpoint.sessionId)),
