@@ -101,8 +101,11 @@ export interface InboxItem {
   openTab?: string
   nudgeKind?: 'regressed'
   /** What it waits on, each by id: an approval (with its tool) or a
-   * question, for a page to answer it where it shows it (Home). */
-  pending?: { pendingId: string; kind: 'approval' | 'question'; tool: string }[]
+   * question, for a page to answer it where it shows it (Home). `details`:
+   * its arguments in a line ("to: bob@…, amount: 42"), only when they all
+   * fit (a few plain values), so a page knows what it's approving; none
+   * when they don't, and it should open the case instead. */
+  pending?: { pendingId: string; kind: 'approval' | 'question'; tool: string; reason?: string; details?: string }[]
 }
 
 /** The Inbox's views: everything not archived; what waits on a person
@@ -162,6 +165,16 @@ function questionOf(p: InboxPending): string {
   return typeof p.args.question === 'string' ? p.args.question : p.reason
 }
 
+/** A pending decision as an item carries it: its reason, and its
+ * arguments in a line when they're a few plain values (else none). */
+function pendingView(p: InboxPending): NonNullable<InboxItem['pending']>[number] {
+  const args = Object.entries(p.args ?? {})
+  const plainValues = args.length <= 4 && args.every(([, v]) => v === null || ['string', 'number', 'boolean'].includes(typeof v))
+  const clip = (v: unknown) => { const t = String(v).replace(/\s+/g, ' ').trim(); return t.length > 60 ? `${t.slice(0, 60)}…` : t }
+  const details = plainValues ? (args.length ? args.map(([k, v]) => `${k}: ${clip(v)}`).join(', ') : 'no arguments') : undefined
+  return { pendingId: p.pendingId, kind: p.kind, tool: p.tool, ...(p.reason ? { reason: short(plain(p.reason), 160) } : {}), ...(details ? { details } : {}) }
+}
+
 /** `view`: "needs" (waiting on a person, oldest first, however long),
  * "recent" (the last RECENT_DAYS days, latest first), or "auto" (needs
  * when anything waits, else recent). `open` is the older name for needs. */
@@ -191,7 +204,7 @@ export async function listInbox(deps: InboxDeps, filter: { view?: InboxView | 'a
       waiting: [...new Set(waits.map((p) => p.kind))], startedAt: run.started_at, ...(run.finished_at ? { finishedAt: run.finished_at } : {}), ...(lastBy ? { lastBy } : {}),
       ...(waits.length ? { waitingSince: since ?? run.started_at } : {}), lastActivity: waits.length && since && since > lastActivity ? since : lastActivity, outcome: outcomeOf(run, waits.length > 0),
       summary: short(plain(summary), SUMMARY_MAX), ...(archived[run.run_id] && !waits.length ? { archived: archived[run.run_id] } : {}),
-      ...(waits.length ? { pending: waits.map((p) => ({ pendingId: p.pendingId, kind: p.kind, tool: p.tool })) } : {}),
+      ...(waits.length ? { pending: waits.map(pendingView) } : {}),
     }
   })
   // An approval it waits on reads best in the agent's own words, from
@@ -210,7 +223,7 @@ export async function listInbox(deps: InboxDeps, filter: { view?: InboxView | 'a
       id: OUTSIDE + p.pendingId, title: short(p.kind === 'question' ? questionOf(p) : `Approve ${p.tool}`, 120), agent: p.agent, agentLabel: label(p.agent), workflowId: '', workflowTitle: 'Chat',
       status: 'awaiting_approval', state: 'needs', waiting: [p.kind], startedAt: at, waitingSince: at, lastActivity: at, outcome: 'Waiting',
       summary: short(plain(p.kind === 'question' ? questionOf(p) : `Wants to run ${p.tool}.`), SUMMARY_MAX),
-      pending: [{ pendingId: p.pendingId, kind: p.kind, tool: p.tool }],
+      pending: [pendingView(p)],
     })
   }
   for (const n of deps.nudges?.() ?? []) {

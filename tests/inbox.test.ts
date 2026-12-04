@@ -47,6 +47,24 @@ function deps(runs: WorkflowRun[], open: InboxPending[]): InboxDeps {
 }
 
 describe('the Inbox', () => {
+  it("carries what each case waits on, with an approval's arguments in a line only when they're a few plain values", async () => {
+    const now = Date.parse('2026-11-24T12:00:00.000Z')
+    const runs = [
+      run({ run_id: 'plain', status: 'awaiting_approval', session_id: 's2', started_at: '2026-11-24T00:00:00.000Z' }),
+      run({ run_id: 'nested', status: 'awaiting_approval', session_id: 's3', started_at: '2026-11-24T00:00:00.000Z' }),
+    ]
+    const waits = [
+      pending({ pendingId: 'a1', kind: 'approval', tool: 'issue_refund', args: { order: '#1042', amount: 48.5 }, reason: 'asks first', sessionId: 's2' }),
+      pending({ pendingId: 'a2', kind: 'approval', tool: 'send_email', args: { to: 'bob@example.com', body: { html: '<p>Hi</p>' } }, reason: 'asks first', sessionId: 's3' }),
+    ]
+    const { items } = await listInbox(deps(runs, waits), { view: 'needs', now })
+    const byId = Object.fromEntries(items.map((i) => [i.id, i]))
+    expect(byId.plain!.pending).toEqual([{ pendingId: 'a1', kind: 'approval', tool: 'issue_refund', reason: 'asks first', details: 'order: #1042, amount: 48.5' }])
+    // Nested arguments don't fit in a line: no details, so it's opened to decide.
+    expect(byId.nested!.pending![0]).not.toHaveProperty('details')
+  })
+
+
   it('shows what needs you, however long it has waited, the longest first; else the last 7 days', async () => {
     const now = Date.parse('2026-11-24T12:00:00.000Z')
     const runs = [

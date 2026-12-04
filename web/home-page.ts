@@ -119,6 +119,8 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .hm-acts { display: inline-flex; gap: 6px; }
   .hm-acts button, .hm-acts a { height: 28px; padding: 0 10px; border-radius: 8px; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; text-decoration: none; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; }
   .hm-acts .go { background: var(--primary); color: var(--on-primary); border-color: transparent; }
+  .hm-row-args { font-size: 12.5px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hm-row-args code { font-size: 12px; }
   .hm-acts button:disabled { opacity: .5; }
   .hm-callout { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 18px; background: var(--warn-soft); font-size: 13.5px; }
   .hm-callout + .hm-callout { border-top: 1px solid var(--bg); }
@@ -149,6 +151,11 @@ ${consoleSidebarHtml}
   </header>
   <div class="le-scroll"><div class="le-page hm-page">
     <div class="hm">
+      <script>
+        // Day 30 on the last visit: laid out that way before the first
+        // paint, so the day 1 hero never flashes and collapses.
+        try { if (localStorage.getItem('loopengine.home-active') === '1') document.currentScript.parentNode.classList.add('hm-active'); } catch (e) {}
+      </script>
       <div class="hm-top">
       <section class="hm-hero">
         <h2 class="hm-q"><span class="soft" id="hmGreet">Hello,</span>what should your agents take care of?</h2>
@@ -341,16 +348,20 @@ ${newWorkflowDialogScript}
   // Approve / Deny right here.
   function waitRowHtml(i) {
     var base = rowHtml(i);
-    var one = i.pending && i.pending.length === 1 && i.pending[0].kind === 'approval' ? i.pending[0] : null;
+    // Approved here only when what it approves can be shown in a line;
+    // anything more opens the case.
+    var one = i.pending && i.pending.length === 1 && i.pending[0].kind === 'approval' && i.pending[0].details ? i.pending[0] : null;
     var tool = i.pending && i.pending.filter(function (p) { return p.kind === 'approval'; })[0];
     if (!one && !tool) return base;
     var href = '/inbox?item=' + encodeURIComponent(i.id);
     var st = i.waiting.indexOf('question') !== -1 ? ['warn', 'Question for you'] : ['warn', 'Approval needed'];
     return '<div class="hm-row">' +
       '<span class="hm-row-main"><span class="hm-row-title"><a href="' + esc(href) + '">' + esc(i.title) + '</a></span>' +
-        '<span class="hm-row-sub">' + esc(i.agentLabel || i.agent) + DOT + 'wants to run ' + esc(tool.tool) + (i.summary ? DOT + esc(i.summary) : '') + '</span></span>' +
+        '<span class="hm-row-sub">' + esc(i.agentLabel || i.agent) + DOT + 'wants to run ' + esc(tool.tool) + (i.summary ? DOT + esc(i.summary) : '') + '</span>' +
+        (one ? '<span class="hm-row-args"><code>' + esc(one.tool) + '</code> ' + esc(one.details) + (one.reason ? '<span class="hint"> ' + String.fromCharCode(8212) + ' ' + esc(one.reason) + '</span>' : '') + '</span>' : '') + '</span>' +
       '<span class="hm-row-side"><span class="hm-state ' + st[0] + '">' + esc(st[1]) + '</span>' +
-        (one ? '<span class="hm-acts"><button type="button" class="go" data-decide="approve" data-pending="' + esc(one.pendingId) + '">Approve</button><button type="button" data-decide="deny" data-pending="' + esc(one.pendingId) + '">Deny</button><a href="' + esc(href) + '">Open</a></span>' : '<span>' + esc(ago(i.waitingSince || i.lastActivity)) + '</span>') +
+        (one ? '<span class="hm-acts"><button type="button" class="go" data-decide="approve" data-pending="' + esc(one.pendingId) + '">Approve</button><button type="button" data-decide="deny" data-pending="' + esc(one.pendingId) + '">Deny</button><a href="' + esc(href) + '">Open</a></span>'
+          : '<span class="hm-acts"><a class="go" href="' + esc(href) + '">Open to decide</a></span>') +
       '</span></div>';
   }
   function statHtml(n, label, href, tone) {
@@ -376,6 +387,7 @@ ${newWorkflowDialogScript}
       var flows = (ov && ov.workflows) || [];
       var active = flows.length > 0;
       hm.classList.toggle('hm-active', active);
+      try { if (active) localStorage.setItem('loopengine.home-active', '1'); else localStorage.removeItem('loopengine.home-active'); } catch (e) {}
       var needs = items.filter(function (i) { return i.state === 'needs'; });
       var rest = items.filter(function (i) { return i.state !== 'needs'; }).slice(0, 6);
       var waiting = document.getElementById('hmWaiting');
@@ -449,7 +461,18 @@ ${newWorkflowDialogScript}
     };
     t.disabled = true;
     if (t.hasAttribute('data-decide')) {
-      post('/pending-approvals/' + encodeURIComponent(t.getAttribute('data-pending')) + '/resolve', { decision: t.getAttribute('data-decide') }).then(load).catch(fail);
+      // Both locked while it's sent (approving runs the action, which can
+      // take a moment), saying which.
+      var acts = t.closest('.hm-acts');
+      var both = acts ? acts.querySelectorAll('[data-decide]') : [t];
+      Array.prototype.forEach.call(both, function (b) { b.disabled = true; });
+      var label = t.textContent;
+      t.textContent = t.getAttribute('data-decide') === 'approve' ? 'Approving' + String.fromCharCode(8230) : 'Denying' + String.fromCharCode(8230);
+      post('/pending-approvals/' + encodeURIComponent(t.getAttribute('data-pending')) + '/resolve', { decision: t.getAttribute('data-decide') }).then(load).catch(function (err) {
+        Array.prototype.forEach.call(both, function (b) { b.disabled = false; });
+        t.textContent = label;
+        fail(err);
+      });
     } else if (t.hasAttribute('data-resume')) {
       post('/schedules/' + encodeURIComponent(t.getAttribute('data-resume')) + '/resume').then(load).catch(fail);
     } else {
