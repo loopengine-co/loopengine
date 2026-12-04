@@ -134,11 +134,10 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wfm-always { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--ink-muted); }
   .wf-msg-foot:has(.wf-msg-result:empty) { display: none; }
   /* For developers: folded at the foot. */
-  .wf-ov > .wf-dev { border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; }
+  .wf-ov > .wf-dev { display: block; border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; }
   .wf-dev > summary { cursor: pointer; list-style: none; }
   .wf-dev > summary::-webkit-details-marker { display: none; }
-  .wf-dev > summary::before { content: "\\25B8"; margin-right: 6px; color: var(--ink-muted); }
-  .wf-dev[open] > summary::before { content: "\\25BE"; }
+  .wf-dev > summary { display: flex; align-items: center; }
   .wf-dev-body { display: grid; gap: 20px; margin-top: 16px; }
   .wf-dev-part { display: grid; gap: 6px; min-width: 0; }
   .wf-dev .wfm-app { margin: 0; }
@@ -180,14 +179,40 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-panel[data-panel="runs"] .wf-run-row { background: var(--surface); }
   .wf-panel[data-panel="runs"] .wf-run-row:hover:not(:disabled) { background: var(--surface-2); }
   .wf-panel[data-panel="runs"] .wf-fb-stat, .wf-panel[data-panel="runs"] .wf-fb-way { border: 0; background: var(--surface); }
-  .wf-fb-from { border-radius: 14px; padding: 14px 18px; background: var(--surface); }
-  .wf-fb-from > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; cursor: pointer; list-style: none; }
+  /* Block, not grid: a closed details keeps a slot for its content, and a
+     grid gap would add space under its title. */
+  .wf-panel[data-panel="runs"] .wf-fb > .wf-fb-from { display: block; border-radius: 14px; padding: 16px 20px; background: var(--surface); }
+  .wf-fb-from > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; cursor: pointer; list-style: none; }
   .wf-fb-from > summary::-webkit-details-marker { display: none; }
-  .wf-fb-from > summary::before { content: "\\25B8"; color: var(--ink-muted); }
-  .wf-fb-from[open] > summary::before { content: "\\25BE"; }
+  /* Folded parts (this, For developers): a chevron that turns when open. */
+  .wf-fb-from > summary::before, .wf-dev > summary::before { content: ""; flex: none; width: 7px; height: 7px; margin: 0 6px 0 2px; border-right: 2px solid var(--ink-muted); border-bottom: 2px solid var(--ink-muted); transform: rotate(-45deg); transition: transform .15s; }
+  .wf-fb-from[open] > summary::before, .wf-dev[open] > summary::before { transform: rotate(45deg); }
   .wf-fb-from > summary .wf-sub { margin: 0; }
   .wf-fb-from[open] .wf-fb-ways { margin-top: 14px; }
-  .wf-fb-from .wf-fb-way { background: var(--bg); }
+  .wf-panel[data-panel="runs"] .wf-fb-from .wf-fb-way { background: var(--bg); }
+  /* Draft & Test, as clean as Overview: the numbered steps headed like
+     its groups, sections headed like its sections, soft fills instead of
+     ruled boxes, and no rules between steps. */
+  .wf-panel[data-panel="draft"] .wf-dt-card { border: 0; background: var(--surface); box-shadow: none; }
+  .wf-panel[data-panel="draft"] .wf-dt-card.is-on { background: var(--accent-soft); box-shadow: none; }
+  .wf-panel[data-panel="draft"] .wf-dt-icon { border: 0; background: var(--bg); }
+  .wf-panel[data-panel="draft"] .wf-step { padding-bottom: 0; }
+  .wf-panel[data-panel="draft"] .wf-step + .wf-step { border-top: 0; padding-top: 36px; }
+  .wf-panel[data-panel="draft"] .wf-step-head { padding-bottom: 10px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
+  .wf-panel[data-panel="draft"] .wf-step-head h3 { font-size: 20px; font-weight: 500; }
+  .wf-panel[data-panel="draft"] .wf-step-bar { border: 0; background: var(--surface); border-radius: 12px; }
+  .wf-panel[data-panel="draft"] .wf-fb-improve { border: 0; background: var(--surface); border-radius: 12px; margin-bottom: 0; }
+  .wf-panel[data-panel="draft"] .wf-fb-improve h3, .wf-panel[data-panel="draft"] .wf-steps .ev-sec-head .wf-sub { font-size: 16px; font-weight: 600; letter-spacing: 0; }
+  .wf-panel[data-panel="draft"] .wf-steps .ev-col-cases, .wf-panel[data-panel="draft"] .wf-steps .ev-col-run { border: 0; padding: 0; border-radius: 0; }
+  .wf-panel[data-panel="draft"] .wf-steps .ev-col-run { margin-top: 28px; }
+  .wf-panel[data-panel="draft"] .wf-cand-list, .wf-panel[data-panel="draft"] .ev-step.ev-run, .wf-panel[data-panel="draft"] .ev-judge { border: 0; background: var(--surface); border-radius: 12px; }
+  .wf-panel[data-panel="draft"] .ev-try { border-top: 0; padding-top: 4px; }
+  /* Versions, and Runs' feedback list, as clean as Overview: one soft
+     block, its rows apart by a thin gap; the live version tinted. */
+  .wf-panel[data-panel="history"] .wf-version-cards, .wf-panel[data-panel="runs"] .wf-fb-list { border: 0; border-radius: 12px; overflow: hidden; background: var(--surface); }
+  .wf-panel[data-panel="history"] .wf-version-card, .wf-panel[data-panel="runs"] .wf-fb-item { background: var(--surface); }
+  .wf-panel[data-panel="history"] .wf-version-card + .wf-version-card, .wf-panel[data-panel="runs"] .wf-fb-item + .wf-fb-item { border-top: 2px solid var(--bg); }
+  .wf-panel[data-panel="history"] .wf-version-card.is-current { background: var(--accent-soft); box-shadow: none; }
   .wf-tools-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 18px; }
   .wf-tools-foot p { margin: 0; }
   .wf-ov-fact { display: grid; gap: 6px; align-content: start; justify-items: start; padding: 16px 18px; background: var(--bg); min-width: 0; font-size: 13px; }
@@ -945,6 +970,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ev-change { margin: 0 0 8px; font-size: 13.5px; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
   .ev-fold { margin: 6px 0; font-size: 13px; }
   .ev-fold > summary { cursor: pointer; color: var(--ink-muted); }
+  .ev-fold > summary .hint { margin-left: 6px; font-size: 12px; }
   .ev-fold > .ev-points { margin-top: 6px; }
   .wf-fb-tools-note { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--warn-soft, #fff8e1); font-size: 13px; }
   .wf-fb-tools-note[hidden] { display: none; }
@@ -3652,7 +3678,7 @@ ${renderMarkdownScript}
         evaluate + progress + (running ? '' : (verdict ? '<div class="ev-compare">' + verdict + (comparing ? '<div class="ev-improve-panel wf-fb-sugg" hidden></div>' : '') + '</div>' : '') +
         (round ? '<div class="wf-sub-row ev-results-head"><h5 class="ev-sub">Each case</h5>' + shown + '</div><ul class="wf-cases ev-cases">' + cases + '</ul>' : '') +
         '<details class="ev-fold" data-keep="ev-judge" style="margin-top:12px"><summary>Judge model</summary><div class="ev-judge" style="margin-top:8px">' + judgeHtml(judgeInfo[w.id]) + '</div></details>' +
-        (running ? '' : '<details class="ev-fold" data-keep="ev-try"><summary>Try another model</summary><div class="ev-try" style="margin-top:8px">' + modelTryHtml(modelTryInfo[w.id]) + '</div></details>')), 'ev-sec-run') + '</div></div>';
+        (running ? '' : '<details class="ev-fold" data-keep="ev-try"><summary>Compare with another model <span class="hint">does a different model do this better, or for less?</span></summary><div class="ev-try" style="margin-top:8px">' + modelTryHtml(modelTryInfo[w.id]) + '</div></details>')), 'ev-sec-run') + '</div></div>';
   }
 
   // Trying another model (GET .../evals/models): the models it could run
@@ -3662,7 +3688,7 @@ ${renderMarkdownScript}
   var modelTryInfo = {};
   function modelTryHtml(info) {
     if (!info) return '<p class="hint" style="margin:0">Looking up its models' + String.fromCharCode(8230) + '</p>';
-    if (!info.options.length) return '<p class="hint" style="margin:0">No other model has a key yet: add one under <a href="/config?section=models">Models</a> to try it here.</p>';
+    if (!info.options.length) return '<p class="hint" style="margin:0">No other model has a key yet: add one under <a href="/config?section=models">Models</a> to compare it here.</p>';
     var day = function (at) { return new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
     var tried = function (t) {
       return 'tried ' + day(t.at) + ': ' + [t.better ? t.better + ' better' : '', t.same ? t.same + ' same' : '', t.worse ? t.worse + ' worse' : '', t.mixed ? t.mixed + ' mixed' : ''].filter(Boolean).join(', ');
@@ -3672,12 +3698,12 @@ ${renderMarkdownScript}
       var note = [o.new ? 'new' : '', o.tried ? tried(o.tried) : ''].filter(Boolean).join(DOT);
       return '<option value="' + i + '">' + escapeHtml(o.provider + ' ' + o.model) + (note ? escapeHtml(DOT + note) : '') + '</option>';
     }).join('');
-    var why = !info.cases ? 'Add a test case first: a model is tried on your test cases.'
+    var why = !info.cases ? 'Add a test case first: the models are compared on your test cases.'
       : info.otherChanges.length ? 'The draft also changes its ' + escapeHtml(info.otherChanges.join(', ')) + ': publish or discard that first, so the test shows what the model alone does.'
       : '';
     return (fresh.length ? '<p class="ev-try-new"><span class="le-pill good">New</span> ' + fresh.map(function (o) { return '<b>' + escapeHtml(o.provider + ' ' + o.model) + '</b>'; }).join(', ') + (fresh.length === 1 ? ' was' : ' were') + ' added: see how this workflow does on ' + (fresh.length === 1 ? 'it' : 'them') + '.</p>' : '') +
-      '<div class="ev-try-row"><select class="ev-try-select" aria-label="Model to try">' + opts + '</select><button type="button" class="plain ev-try-go"' + (why ? ' disabled' : '') + '>Try it</button></div>' +
-      '<p class="hint ev-try-why">' + (why || 'Puts it in the draft and tests it against the published version (' + escapeHtml(info.current || 'the agent' + RSQ + 's model') + ') on every test case. Nothing changes until you publish the draft.') + '</p>';
+      '<div class="ev-try-row"><select class="ev-try-select" aria-label="Model to try">' + opts + '</select><button type="button" class="plain ev-try-go"' + (why ? ' disabled' : '') + '>Compare</button></div>' +
+      '<p class="hint ev-try-why">' + (why || 'Runs your test cases with the model you pick and with today' + RSQ + 's (' + escapeHtml(info.current || 'the agent' + RSQ + 's model') + '), and shows which did better, case by case. The model you pick goes into the draft; runs keep using today' + RSQ + 's until you publish it.') + '</p>';
   }
   function loadModelTry(card, base) {
     if (!card.querySelector('.ev-try')) return;
@@ -5690,7 +5716,7 @@ ${renderMarkdownScript}
     loadCaseDetails(card, base);
     loadJudge(card, base);
     loadModelTry(card, base);
-    // Try another model: into the draft, and evaluate it.
+    // Compare with another model: into the draft, and evaluate it.
     card.addEventListener('click', function (ev) {
       var go = ev.target.closest && ev.target.closest('.ev-try-go');
       if (!go) return;
@@ -5700,7 +5726,7 @@ ${renderMarkdownScript}
       go.disabled = true;
       go.textContent = 'Starting' + String.fromCharCode(8230);
       fetchJsonRetryOnce(base + '/evals/try', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ provider: pick.provider, model: pick.model }) }).then(function (r) {
-        if (!r.ok) { go.disabled = false; go.textContent = 'Try it'; var why = card.querySelector('.ev-try-why'); if (why) why.textContent = r.body.error || 'Couldn' + RSQ + 't start it.'; return; }
+        if (!r.ok) { go.disabled = false; go.textContent = 'Compare'; var why = card.querySelector('.ev-try-why'); if (why) why.textContent = r.body.error || 'Couldn' + RSQ + 't start it.'; return; }
         workflowTabs[card.dataset.workflow] = 'evaluation';
         loadWorkflowsSection(name);
       });
