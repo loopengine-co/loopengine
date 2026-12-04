@@ -167,6 +167,27 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-model-pick select, .wf-model-pick input { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; font-weight: 400; }
   .wf-model-form .ed-actions { margin-top: 6px; }
   .wf-model-pick[hidden] { display: none; }
+  /* The Runs tab, as clean as Overview: the same headings and spacing,
+     soft fills instead of ruled boxes, how feedback arrives folded. */
+  .wf-panel[data-panel="runs"] .wf-sub { font-size: 16px; font-weight: 600; letter-spacing: 0; }
+  .wf-panel[data-panel="runs"] .wf-act-main > .wf-section + .wf-section { margin-top: 34px; padding-top: 0; border-top: 0; }
+  .wf-panel[data-panel="runs"] .wf-fb { display: grid; gap: 34px; margin-top: 34px; }
+  .wf-panel[data-panel="runs"] .wf-fb > .wf-section { margin: 0; padding: 0; border: 0; }
+  .wf-panel[data-panel="runs"] .wf-scores { border: 0; gap: 10px; }
+  .wf-panel[data-panel="runs"] .wf-score { border: 0; border-radius: 12px; background: var(--surface); }
+  .wf-panel[data-panel="runs"] .wf-run-rows { border: 0; border-radius: 12px; overflow: hidden; background: var(--surface); }
+  .wf-panel[data-panel="runs"] .wf-run-rows > li + li { border-top: 2px solid var(--bg); }
+  .wf-panel[data-panel="runs"] .wf-run-row { background: var(--surface); }
+  .wf-panel[data-panel="runs"] .wf-run-row:hover:not(:disabled) { background: var(--surface-2); }
+  .wf-panel[data-panel="runs"] .wf-fb-stat, .wf-panel[data-panel="runs"] .wf-fb-way { border: 0; background: var(--surface); }
+  .wf-fb-from { border-radius: 14px; padding: 14px 18px; background: var(--surface); }
+  .wf-fb-from > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; cursor: pointer; list-style: none; }
+  .wf-fb-from > summary::-webkit-details-marker { display: none; }
+  .wf-fb-from > summary::before { content: "\\25B8"; color: var(--ink-muted); }
+  .wf-fb-from[open] > summary::before { content: "\\25BE"; }
+  .wf-fb-from > summary .wf-sub { margin: 0; }
+  .wf-fb-from[open] .wf-fb-ways { margin-top: 14px; }
+  .wf-fb-from .wf-fb-way { background: var(--bg); }
   .wf-tools-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 18px; }
   .wf-tools-foot p { margin: 0; }
   .wf-ov-fact { display: grid; gap: 6px; align-content: start; justify-items: start; padding: 16px 18px; background: var(--bg); min-width: 0; font-size: 13px; }
@@ -5111,12 +5132,13 @@ ${renderMarkdownScript}
           (srcs ? '<div class="wf-fb-sources">From ' + srcs + '</div>' : '') + '</section>' +
         '<section class="wf-section"><h4 class="wf-sub">Feedback</h4>' +
           (f.items.length ? '<ul class="wf-fb-list">' + f.items.map(function (i) { return feedbackItemHtml(i, name); }).join('') + '</ul>' : '<p class="hint" style="margin:0">None yet.</p>') + '</section>' +
-        '<section class="wf-section"><h4 class="wf-sub">Where feedback comes from</h4><div class="wf-fb-ways">' +
+        // How people give feedback: folded, like Overview's For developers.
+        '<details class="wf-section wf-fb-from"><summary><h4 class="wf-sub">Where feedback comes from</h4><span class="hint">The Inbox, your messaging app, or your own app</span></summary><div class="wf-fb-ways">' +
           '<div class="wf-fb-way"><b>Inbox</b><span>Under each finished run' + RSQ + 's conversation: Good or Needs work, a note, and the result as it should have been.</span></div>' +
           '<div class="wf-fb-way"><b>Messaging apps</b><span>' + (toChat ? 'Each result posted to chat ends with Good and Needs work links.' : 'Turn on ' + String.fromCharCode(8220) + 'result to chat' + String.fromCharCode(8221) + ' in Messaging, and each result posted ends with Good and Needs work links.') + '</span></div>' +
           '<div class="wf-fb-way"><b>Other platforms</b><span>Each finished run' + RSQ + 's callback has a <code>feedback_url</code> to post to.</span>' +
             '<span>Or with an API key:</span><pre>POST /agents/' + escapeHtml(name) + '/runs/&lt;runId&gt;/feedback' + String.fromCharCode(10) + '{ "verdict": "bad", "note": "...", "final": "...", "remember": true, "source": "api", "by": "jane@acme.com" }</pre></div>' +
-        '</div></section>';
+        '</div></details>';
       if (imp) imp.innerHTML =
         // A regression has the line above, with Restore: not this too.
         (nudge ? '<div class="wf-fb-nudge-box"><div class="wf-fb-nudge"><span><b>' + nudgeLabel(prep) + '</b> ' + escapeHtml(nudge.summary) + '</span><button type="button" class="wf-link wf-fb-notnow">Not now</button></div>' +
