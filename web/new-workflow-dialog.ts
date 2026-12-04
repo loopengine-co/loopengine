@@ -16,10 +16,21 @@ export const newWorkflowDialogCss: string = `
   /* New workflow, in a dialog like New agent and Create schedule. */
   .wo-dialog { width: min(920px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); color: var(--ink); box-shadow: 0 24px 60px rgba(0, 0, 0, .22); overflow: hidden; }
   .wo-dialog::backdrop { background: rgba(20, 24, 25, .35); backdrop-filter: blur(3px); }
-  .wo-dialog form { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-height: calc(100vh - 50px); margin: 0; }
+  .wo-dialog form { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; max-height: calc(100vh - 50px); margin: 0; }
   .wo-dlg-head { display: flex; align-items: center; gap: 8px; padding: 16px 22px; border-bottom: 1px solid var(--line); }
   .wo-dlg-head h2 { margin: 0 auto 0 0; font-size: 18px; font-weight: 500; }
   .wo-dlg-head button { height: 34px; padding: 0 14px; border-radius: 9px; font-size: 13px; }
+  .wo-steps { list-style: none; margin: 0; padding: 10px 22px; display: flex; flex-wrap: wrap; gap: 8px 18px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: 12.5px; color: var(--ink-faint); }
+  .wo-step { display: inline-flex; align-items: center; gap: 7px; }
+  .wo-step-n { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg); color: var(--ink-faint); font-size: 11px; font-weight: 600; display: inline-grid; place-items: center; }
+  .wo-step.is-active { color: var(--ink); font-weight: 600; }
+  .wo-step.is-active .wo-step-n { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+  .wo-step.is-done { color: var(--ink-muted); }
+  .wo-step.is-done .wo-step-n { border-color: transparent; background: var(--good-soft); color: var(--good); }
+  .wo-beat { display: grid; gap: 14px; }
+  .wo-beat[hidden] { display: none; }
+  .wo-nudge { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 14px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); font-size: 13px; }
+  .wo-nudge[hidden] { display: none; }
   .wo-dlg-body { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); overflow: auto; }
   .wo-dlg-col { display: grid; align-content: start; }
   .wo-dlg-col + .wo-dlg-col { border-left: 1px solid var(--line); background: var(--surface); }
@@ -95,6 +106,12 @@ export const newWorkflowDialogCss: string = `
 export const newWorkflowDialogHtml: string = `<dialog class="wo-dialog" id="woDialog" aria-labelledby="woDlgTitle">
   <form id="woForm">
     <div class="wo-dlg-head"><h2 id="woDlgTitle">New workflow</h2><button type="button" id="woCancel">Cancel</button><button type="submit" class="primary" id="woBuild">Build</button></div>
+    <ol class="wo-steps" id="woSteps" aria-label="Setup steps">
+      <li class="wo-step is-active" data-step="1"><span class="wo-step-n">1</span><span>Describe</span></li>
+      <li class="wo-step" data-step="2"><span class="wo-step-n">2</span><span>Connect</span></li>
+      <li class="wo-step" data-step="3"><span class="wo-step-n">3</span><span>Configure</span></li>
+      <li class="wo-step" data-step="4"><span class="wo-step-n">4</span><span>Test &amp; turn on</span></li>
+    </ol>
     <div class="wo-dlg-status" id="woStatus" hidden></div>
     <div class="wo-dlg-body" id="woFormBody">
       <div class="wo-dlg-col">
@@ -105,7 +122,8 @@ export const newWorkflowDialogHtml: string = `<dialog class="wo-dialog" id="woDi
         <div class="wo-field"><label for="woText">Your workflow</label><textarea id="woText" placeholder="Every Monday, find blog ideas on the web, ask me on Slack to pick one, draft it, and let me review it before it goes up."></textarea><p class="hint">What starts it, the steps in order, and where you want to choose or approve.</p></div>
       </div>
       <div class="wo-dlg-col">
-        <div class="wo-field"><span class="wo-field-k">What happens next</span><p class="hint">LoopEngine builds it on the agent: each step matched to a tool, where it asks you, and its permissions. It stops to tell you if something it needs is missing, and when it's done, what's left to set up. This can take a few minutes.</p></div>
+        <div class="wo-field"><span class="wo-field-k">What happens next</span><p class="hint">LoopEngine builds it on the agent: each step matched to a tool, where it asks you, and its permissions. You'll connect any missing apps, review permissions, and run one safe test right here.</p></div>
+        <div class="wo-field"><span class="wo-field-k">Only know the outcome, not the steps?</span><p class="hint"><button type="button" class="wo-link" id="woToGoals">Let LoopEngine suggest workflows from your goal &rarr;</button></p></div>
         <div class="wo-field"><span class="wo-field-k">Rather start from something ready-made?</span><p class="hint"><a href="/workflows?view=examples">Choose a workflow example</a>, or <a href="/interview">find your first agent</a>.</p></div>
       </div>
     </div>
@@ -236,6 +254,23 @@ export const newWorkflowDialogScript: string = `<script>
       return name;
     });
   }
+  var stepsEl = document.getElementById('woSteps');
+  function setStep(n) {
+    if (!stepsEl) return;
+    stepsEl.querySelectorAll('.wo-step').forEach(function (el) {
+      var idx = Number(el.getAttribute('data-step'));
+      el.classList.toggle('is-active', idx === n);
+      el.classList.toggle('is-done', idx < n);
+      var num = el.querySelector('.wo-step-n');
+      if (num) num.textContent = idx < n ? String.fromCharCode(10003) : String(idx);
+    });
+  }
+  function goToGoals() {
+    var said = document.getElementById('woText').value.trim();
+    location.href = '/goals?new=1' + (said.length >= 5 ? '&go=1&text=' + encodeURIComponent(said) : '');
+  }
+  var toGoalsBtn = document.getElementById('woToGoals');
+  if (toGoalsBtn) toGoalsBtn.addEventListener('click', goToGoals);
   function openNew(opts) {
     opts = opts || {};
     wantAgent = opts.agent || '';
@@ -243,6 +278,7 @@ export const newWorkflowDialogScript: string = `<script>
     startNow = Boolean(opts.go);
     if (typeof opts.description === 'string') document.getElementById('woText').value = opts.description;
     foot.textContent = '';
+    setStep(1);
     if (!dlg.open) dlg.showModal();
     document.getElementById('woText').focus();
     // Asked again each time it opens: an agent or a key added since (by
@@ -278,10 +314,11 @@ export const newWorkflowDialogScript: string = `<script>
   var KEPT = { allow: 'runs on its own', ask: 'asks you first', deny: 'never runs' };
   var WANTED = { allow: 'run on its own', ask: 'ask you first', deny: 'never run' };
   var building = null;
-  function show(html) { formBody.hidden = true; statusBox.hidden = false; buildBtn.hidden = true; statusBox.innerHTML = html; foot.textContent = ''; }
+  function show(html) { formBody.hidden = true; statusBox.hidden = false; buildBtn.hidden = true; statusBox.innerHTML = html; statusBox.scrollTop = 0; foot.textContent = ''; }
   function backToForm(error) {
     building = null;
     connecting = null;
+    setStep(1);
     statusBox.hidden = true; formBody.hidden = false; buildBtn.hidden = false; buildBtn.disabled = false; cancelBtn.textContent = 'Cancel';
     foot.innerHTML = error ? '<span class="error">' + esc(error) + '</span>' : '';
   }
@@ -352,6 +389,7 @@ export const newWorkflowDialogScript: string = `<script>
   }
   function connectStep(job, missing) {
     connecting = job;
+    setStep(2);
     var p = job.planned.plan;
     var apps = missing.filter(function (r) { return r.kind === 'app' && r.id; });
     var other = missing.filter(function (r) { return !(r.kind === 'app' && r.id); });
@@ -487,7 +525,7 @@ export const newWorkflowDialogScript: string = `<script>
         }).join('') + '<div class="wo-cc-row"><button type="button" class="le-btn-dark" data-save-keys>Save</button><span class="wo-k" data-msg>Saved to ' + esc(agentName(c.agent)) + String.fromCharCode(8217) + 's keys; never shown again.</span></div></div></div>';
     }).join('') + '</div>';
   }
-  function wireKeyCards(c) {
+  function wireKeyCards(c, onChange) {
     var items = (c.checklist || []).filter(function (it) { return it.keys && it.keys.length; });
     if (!items.length) return;
     // Where each is kept (the agent's own, or the workspace's), as its Keys tab has it.
@@ -518,6 +556,7 @@ export const newWorkflowDialogScript: string = `<script>
           card.querySelectorAll('input[data-key]').forEach(function (inp) { if (inp.value.trim()) { inp.value = ''; inp.placeholder = 'Saved'; inp.disabled = true; } });
           if (!left) { card.classList.add('is-done'); card.querySelector('.wo-tag').className = 'wo-tag good'; card.querySelector('.wo-tag').textContent = 'Saved'; msg.textContent = 'Saved.'; }
           else { btn.disabled = false; msg.textContent = 'Saved. ' + left + ' still to fill in.'; }
+          if (onChange) onChange();
         }).catch(function (err) { btn.disabled = false; msg.innerHTML = '<span class="error">' + esc(err.message) + '</span>'; });
       });
     });
@@ -531,14 +570,14 @@ export const newWorkflowDialogScript: string = `<script>
     if (!c.workflowId || c.loadError) return '';
     return '<div class="wo-k">What it may do</div><div class="wo-cc" data-perms><div class="wo-cc-body"><p class="wo-k" style="margin:0">Loading its tools' + ELLIPSIS + '</p></div></div>';
   }
-  function wirePermCard(c, wfPromise) {
+  function wirePermCard(c, wfPromise, onEmpty) {
     var card = statusBox.querySelector('[data-perms]');
     if (!card) return;
     var body = card.querySelector('.wo-cc-body');
     var base = '/agents/' + encodeURIComponent(c.agent);
     wfPromise.then(function (w) {
       var tools = (w && w.tools) || [];
-      if (!tools.length) { card.previousElementSibling.remove(); card.remove(); return; }
+      if (!tools.length) { card.previousElementSibling.remove(); card.remove(); if (onEmpty) onEmpty(); return; }
       var row = function (t) {
         return '<div class="wo-perm" data-tool="' + esc(t.name) + '"><code>' + esc(t.name) + '</code><span class="wo-pills" role="group" aria-label="' + esc(t.name) + '">' +
           DECIDE.map(function (x) { return '<button type="button" data-d="' + x[0] + '" aria-pressed="' + (t.decision === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</span>' +
@@ -596,7 +635,7 @@ export const newWorkflowDialogScript: string = `<script>
         '<div class="wo-cc-body"><textarea data-spec disabled>Loading' + ELLIPSIS + '</textarea><div class="wo-cc-row"><button type="button" class="le-btn-dark" data-spec-save disabled>Save</button><span class="wo-k" data-msg></span></div></div></div>';
     }).join('') + '</div>';
   }
-  function wireSpecCards(c) {
+  function wireSpecCards(c, onChange) {
     statusBox.querySelectorAll('[data-spec-skill]').forEach(function (card) {
       var id = card.getAttribute('data-spec-skill');
       var url = '/agents/' + encodeURIComponent(c.agent) + '/skills/' + encodeURIComponent(id);
@@ -604,11 +643,20 @@ export const newWorkflowDialogScript: string = `<script>
       var btn = card.querySelector('[data-spec-save]');
       var msg = card.querySelector('[data-msg]');
       var description = '';
+      var syncTag = function () {
+        var left = countBrackets(area.value);
+        var tag = card.querySelector('.wo-tag');
+        if (!left) { card.classList.add('is-done'); tag.className = 'wo-tag good'; tag.textContent = 'Filled in'; }
+        else { card.classList.remove('is-done'); tag.className = 'wo-tag warn'; tag.textContent = 'To fill in'; }
+        if (onChange) onChange();
+        return left;
+      };
       fetch(url, { cache: 'no-store' }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Could not open it.'); return j; }); }).then(function (sk) {
         description = sk.description || '';
         area.value = sk.body || '';
         area.disabled = false;
         btn.disabled = false;
+        syncTag();
       }).catch(function (err) { area.value = ''; msg.innerHTML = '<span class="error">' + esc(err.message) + '</span>'; });
       btn.addEventListener('click', function () {
         btn.disabled = true;
@@ -617,11 +665,8 @@ export const newWorkflowDialogScript: string = `<script>
           .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Could not save it.'); }); })
           .then(function () {
             btn.disabled = false;
-            var left = countBrackets(area.value);
+            var left = syncTag();
             msg.textContent = left ? 'Saved. ' + left + ' [bracket' + (left === 1 ? '' : 's') + '] still to fill in.' : 'Saved.';
-            var tag = card.querySelector('.wo-tag');
-            if (!left) { tag.className = 'wo-tag good'; tag.textContent = 'Filled in'; }
-            else { tag.className = 'wo-tag warn'; tag.textContent = 'To fill in'; }
           })
           .catch(function (err) { btn.disabled = false; msg.innerHTML = '<span class="error">' + esc(err.message) + '</span>'; });
       });
@@ -791,7 +836,8 @@ export const newWorkflowDialogScript: string = `<script>
     };
     go();
   }
-  // Done: what was made, and what's left to set up.
+  // Done: two focused beats — Configure (keys, permissions, specifics) then
+  // Test & turn on — so everything isn't dumped into one tall modal at once.
   function done(c, goal) {
     building = null;
     forGoal = null;
@@ -811,20 +857,75 @@ export const newWorkflowDialogScript: string = `<script>
       var h = safeHref(it.href);
       left.push('<li><span class="wo-tag warn">To do</span>' + (h ? '<a href="' + esc(h) + '">' + esc(it.label) + '</a>' : esc(it.label)) + '</li>');
     });
-    show('<h3>' + esc(c.workflow) + ' is ready</h3><p>Added to ' + esc(agentName(c.agent)) + '.</p>' +
-      keyCards(c) + permCard(c) + specCards(c) + tryCard(c) +
-      (left.length ? '<div class="wo-k">Left to set up</div><ul class="wo-list">' + left.join('') + '</ul>' : (keyCards(c) ? '' : '<p class="wo-k"><span class="wo-tag good">Ready</span> Nothing left to set up.</p>')) +
+    var keysHtml = keyCards(c);
+    var permsHtml = permCard(c);
+    var specsHtml = specCards(c);
+    var hasConfig = Boolean(keysHtml || permsHtml || specsHtml);
+    var arrow = String.fromCharCode(8594);
+    var configPane = hasConfig
+      ? '<div class="wo-beat" data-beat="config"><h3>Set up ' + esc(c.workflow) + '</h3><p>Added to ' + esc(agentName(c.agent)) + '. Fill in what it needs and check what it may do before running a test.</p>' +
+          keysHtml + permsHtml + specsHtml +
+          '<div class="wo-row-actions"><button type="button" class="le-btn-dark" data-go-test>Continue to test ' + arrow + '</button><span class="wo-k" data-config-hint></span></div></div>'
+      : '';
+    var testPane = '<div class="wo-beat" data-beat="test"' + (hasConfig ? ' hidden' : '') + '><h3>' + (tryCard(c) ? 'Test ' + esc(c.workflow) : esc(c.workflow) + ' is ready') + '</h3><p>Added to ' + esc(agentName(c.agent)) + '.' + (tryCard(c) ? ' Run it once safely, then turn it on when you' + String.fromCharCode(8217) + 're happy with it.' : '') + '</p>' +
+      '<div class="wo-nudge" data-test-nudge hidden></div>' +
+      tryCard(c) +
+      (left.length ? '<div class="wo-k">Left to set up</div><ul class="wo-list">' + left.join('') + '</ul>' : '<p class="wo-k"><span class="wo-tag good">Ready</span> Nothing left to set up.</p>') +
       '<div class="wo-row-actions"><a class="le-btn-dark" href="' + href + '">Open the workflow</a>' +
-        (goal ? '<a class="wo-plain" href="/goals?goal=' + encodeURIComponent(goal.goal) + '">Back to your goal</a>' : '<a class="wo-plain" href="/playground?agent=' + encodeURIComponent(c.agent) + '">Try it in Chat</a>') + '</div>');
+        (hasConfig ? '<button type="button" class="wo-plain" data-go-config>Back to configure</button>' : '') +
+        (goal ? '<a class="wo-plain" href="/goals?goal=' + encodeURIComponent(goal.goal) + '">Back to your goal</a>' : '<a class="wo-plain" href="/playground?agent=' + encodeURIComponent(c.agent) + '">Try it in Chat</a>') + '</div></div>';
+    show(configPane + testPane);
     cancelBtn.textContent = 'Close';
+    function setBeat(which) {
+      var cfg = statusBox.querySelector('[data-beat="config"]');
+      var tst = statusBox.querySelector('[data-beat="test"]');
+      if (cfg) cfg.hidden = which !== 'config';
+      if (tst) tst.hidden = which !== 'test';
+      setStep(which === 'config' ? 3 : 4);
+      statusBox.scrollTop = 0;
+    }
+    function syncReadiness() {
+      var missingKeys = statusBox.querySelectorAll('[data-keys]:not(.is-done)').length;
+      var missingSpecs = statusBox.querySelectorAll('[data-spec-skill]:not(.is-done)').length;
+      var parts = [];
+      if (missingKeys) parts.push(missingKeys === 1 ? 'ability keys' : missingKeys + ' key groups');
+      if (missingSpecs) parts.push(missingSpecs === 1 ? 'your policy specifics' : missingSpecs + ' policy skills');
+      var hint = statusBox.querySelector('[data-config-hint]');
+      if (hint) hint.textContent = parts.length ? 'Still unfilled: ' + parts.join(' and ') + ' (you can fill them in now or skip ahead).' : 'All set ' + String.fromCharCode(8212) + ' ready to test.';
+      var nudge = statusBox.querySelector('[data-test-nudge]');
+      if (nudge) {
+        if (parts.length) {
+          nudge.hidden = false;
+          nudge.innerHTML = '<span>Still unfilled: ' + esc(parts.join(' and ')) + '. The test run may fail without them.</span><button type="button" class="wo-link" data-nudge-back>Fill them in first</button>';
+          nudge.querySelector('[data-nudge-back]').addEventListener('click', function () { setBeat('config'); });
+        } else {
+          nudge.hidden = true;
+          nudge.innerHTML = '';
+        }
+      }
+    }
+    var goTest = statusBox.querySelector('[data-go-test]');
+    if (goTest) goTest.addEventListener('click', function () { syncReadiness(); setBeat('test'); });
+    var goConfig = statusBox.querySelector('[data-go-config]');
+    if (goConfig) goConfig.addEventListener('click', function () { setBeat('config'); });
+    setBeat(hasConfig ? 'config' : 'test');
+    syncReadiness();
     var wfPromise = c.workflowId && !c.loadError
       ? fetch('/agents/' + encodeURIComponent(c.agent) + '/workflows', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
           return (d.workflows || []).filter(function (x) { return x.id === c.workflowId; })[0] || null;
         })
       : Promise.resolve(null);
-    wireKeyCards(c);
-    wirePermCard(c, wfPromise);
-    wireSpecCards(c);
+    wireKeyCards(c, syncReadiness);
+    wirePermCard(c, wfPromise, function () {
+      if (!keysHtml && !specsHtml) {
+        var cfg = statusBox.querySelector('[data-beat="config"]');
+        if (cfg) cfg.remove();
+        var back = statusBox.querySelector('[data-go-config]');
+        if (back) back.remove();
+        setBeat('test');
+      }
+    });
+    wireSpecCards(c, syncReadiness);
     wireTryCard(c, wfPromise);
     var copy = statusBox.querySelector('[data-wo="hook-copy"]');
     if (copy) copy.addEventListener('click', function () { var input = statusBox.querySelector('[data-wo="hook-url"]'); input.select(); if (navigator.clipboard) navigator.clipboard.writeText(input.value); copy.textContent = 'Copied'; });
@@ -839,7 +940,12 @@ export const newWorkflowDialogScript: string = `<script>
     var agent = agentSelect.value;
     var text = document.getElementById('woText').value.trim();
     if (!agent) { foot.innerHTML = '<span class="error">Choose the agent it goes into.</span>'; return; }
-    if (text.length < 15) { foot.innerHTML = '<span class="error">Describe the workflow in a sentence or two: what starts it, the steps, and where you want to decide.</span>'; return; }
+    if (text.length < 15) {
+      foot.innerHTML = '<span class="error">Describe the workflow in a sentence or two (what starts it and its steps)</span> ' + String.fromCharCode(8212) + ' <button type="button" class="wo-link" data-to-goals>or let Goals suggest workflows</button>';
+      var toG = foot.querySelector('[data-to-goals]');
+      if (toG) toG.addEventListener('click', goToGoals);
+      return;
+    }
     var fresh = agent === NEW_AGENT;
     if (fresh ? !keyedProvider() : built && !built.ready) { document.getElementById('woKey').hidden = false; foot.innerHTML = '<span class="error">Add a model key first, above.</span>'; return; }
     building = { agent: agent, description: text, started: Date.now(), goal: forGoal };

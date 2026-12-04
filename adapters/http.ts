@@ -961,6 +961,27 @@ async function handleInterviews(req: IncomingMessage, res: ServerResponse, pathn
 // plans best in the evals, tests/evals/), else an agent's model with its
 // key, else any provider with a key, so a workspace with no agents yet
 // can still plan.
+// First configured model across every supported provider (from models.yaml,
+// falling back to live listing when a workspace omits a provider from its
+// models.yaml), so Goals can plan and scaffold agents on any saved key.
+async function configuredProviderModels(): Promise<AgentModelConfig[]> {
+  const configured = describeModelProviders([], () => undefined).providers.filter((p) => p.configured)
+  const lists = readModelsFile().models as Record<string, string[] | undefined>
+  const out: AgentModelConfig[] = []
+  for (const p of configured) {
+    let model = lists[p.provider]?.[0]
+    if (!model && p.provider !== 'anthropic') {
+      try {
+        model = (await listProviderModels(p.provider)).models[0]
+      } catch {}
+    }
+    if (model || p.provider === 'anthropic') {
+      out.push((model ? { provider: p.provider, model } : { provider: p.provider }) as AgentModelConfig)
+    }
+  }
+  return out
+}
+
 async function goalModelCall(): Promise<ModelCall> {
   const candidates: AgentModelConfig[] = []
   if (process.env.OPENAI_API_KEY) candidates.push({ provider: 'openai', model: 'gpt-6.1-sol' } as AgentModelConfig)
@@ -969,7 +990,15 @@ async function goalModelCall(): Promise<ModelCall> {
     if (picked) candidates.push(picked.model as AgentModelConfig)
   } catch {}
   if (process.env.ANTHROPIC_API_KEY) candidates.push({ provider: 'anthropic', model: 'claude-opus-5-5' } as AgentModelConfig)
-  if (process.env.DEEPSEEK_API_KEY) candidates.push({ provider: 'deepseek', model: 'deepseek-v4-flash' } as AgentModelConfig)
+  if (process.env.DEEPSEEK_API_KEY) candidates.push({ provider: 'deepseek', model: 'deepseek-v4-pro' } as AgentModelConfig)
+  const seen = new Set(candidates.map((c) => `${c.provider}:${'model' in c ? c.model ?? '' : ''}`))
+  for (const fallback of await configuredProviderModels()) {
+    const key = `${fallback.provider}:${'model' in fallback ? fallback.model ?? '' : ''}`
+    if (!seen.has(key)) {
+      seen.add(key)
+      candidates.push(fallback)
+    }
+  }
   for (const model of candidates) {
     try {
       return (await synthesizeCreateModelCall({ ...model, maxTokens: 16000 } as AgentModelConfig))()
@@ -994,6 +1023,7 @@ const goalsDeps: GoalsDeps = {
       model = pickInterviewModel(interviewAgents())?.model as AgentModelConfig | undefined
     } catch {}
     if (!model && process.env.OPENAI_API_KEY) model = { provider: 'openai', model: 'gpt-6-luna' } as AgentModelConfig
+    if (!model) model = (await configuredProviderModels())[0]
     const parsed = parseAgentTemplateOptions({ systemPrompt: instructions, ...(model ? { model } : {}) })
     if (!parsed.ok) throw new GoalError(parsed.error)
     const indexPath = await scaffoldAgent(projectDir(), name, parsed.value)

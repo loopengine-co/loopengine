@@ -48,6 +48,21 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}
   .hm-connect { display: flex; align-items: center; gap: 8px; padding: 10px 16px 9px; font-size: 13px; color: var(--ink-muted); text-decoration: none; }
   .hm-connect:hover { color: var(--ink); }
   .hm-connect svg { width: 15px; height: 15px; flex: none; }
+  .hm-keycard { width: 100%; max-width: 620px; margin-top: 14px; padding: 14px 16px; border-radius: 14px; background: var(--warn-soft); display: grid; gap: 8px; box-sizing: border-box; }
+  .hm-keycard[hidden] { display: none; }
+  .hm-keycard-title { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+  .hm-keycard-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .hm-keycard select { height: 36px; border-radius: 9px; font-size: 13px; width: auto; }
+  .hm-keycard input[type="password"] { flex: 1; min-width: 200px; height: 36px; border-radius: 9px; font-size: 13px; }
+  .hm-keycard .le-btn-dark { height: 36px; padding: 0 14px; border-radius: 9px; font-size: 13px; font-weight: 600; }
+  .hm-guide { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .hm-guide-step { padding: 18px 20px; background: var(--bg); display: grid; gap: 6px; align-content: start; }
+  .hm-guide-n { width: 22px; height: 22px; border-radius: 50%; background: var(--surface); color: var(--ink-muted); font-size: 11.5px; font-weight: 700; display: grid; place-items: center; }
+  .hm-guide-step b { font-size: 14px; font-weight: 600; color: var(--ink); }
+  .hm-guide-step span { font-size: 12.5px; line-height: 1.45; color: var(--ink-muted); }
+  .hm-guide-foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; padding: 12px 20px; background: var(--surface); font-size: 13px; color: var(--ink-muted); }
+  .hm-guide-foot a { color: var(--accent-ink); font-weight: 600; text-decoration: none; }
+  .hm-guide-foot a:hover { text-decoration: underline; }
   .hm-ideas { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .hm-top { display: grid; }
   .hm-top .hm-ideas { border-top: 0; }
@@ -80,7 +95,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}
   @media (max-width: 720px) {
     .hm-hero { padding: 32px 18px 30px; }
     .hm-q { font-size: 30px; }
-    .hm-ideas { grid-template-columns: minmax(0, 1fr); }
+    .hm-ideas, .hm-guide { grid-template-columns: minmax(0, 1fr); }
     .hm-row { grid-template-columns: minmax(0, 1fr); }
     .hm-row-side { justify-items: start; grid-auto-flow: column; justify-content: start; gap: 8px; }
   }
@@ -115,6 +130,16 @@ ${consoleSidebarHtml}
             </div>
           </form>
           <a class="hm-connect" href="/config?section=apps"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>Connect your apps to give your agents more to work with</a>
+        </div>
+        <div class="hm-keycard" id="hmKeyCard" hidden>
+          <span class="hm-keycard-title">First, add an AI model key</span>
+          <p class="hint" style="margin:0">Paste an API key from your preferred provider to plan and run workflows. Kept in your workspace settings.</p>
+          <div class="hm-keycard-row">
+            <select id="hmKeyProvider" aria-label="Model provider"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="gemini">Google Gemini</option><option value="deepseek">DeepSeek</option><option value="xai">xAI</option><option value="kimi">Kimi</option><option value="glm">GLM</option><option value="meta">Meta</option></select>
+            <input type="password" id="hmKeyValue" autocomplete="off" placeholder="API key" aria-label="API key">
+            <button type="button" class="le-btn-dark" id="hmKeySave">Save</button>
+          </div>
+          <p class="hint" id="hmKeyMsg" style="margin:0"></p>
         </div>
       </section>
       <div class="le-grid hm-ideas" id="hmIdeas">
@@ -207,6 +232,37 @@ ${consoleShellScript}
       '<span class="hm-row-side"><span class="hm-state ' + st[0] + '">' + esc(st[1]) + '</span><span>' + esc(ago(i.waitingSince || i.lastActivity)) + '</span></span></a>';
   }
 
+  // First-run model key setup right on Home when no provider has a key yet.
+  fetch('/config/models', { cache: 'no-store' })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (m) {
+      if (!m || !Array.isArray(m.providers)) return;
+      if (m.providers.some(function (p) { return p.configured; })) return;
+      var card = document.getElementById('hmKeyCard');
+      var prov = document.getElementById('hmKeyProvider');
+      var inp = document.getElementById('hmKeyValue');
+      var btn = document.getElementById('hmKeySave');
+      var msg = document.getElementById('hmKeyMsg');
+      card.hidden = false;
+      if (m.canSave === false) msg.innerHTML = '<span class="error">Only your workspace admin can add a model key. Ask them to add one under Models.</span>';
+      inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); btn.click(); } });
+      btn.addEventListener('click', function () {
+        var key = inp.value.trim();
+        if (!key) { msg.innerHTML = '<span class="error">Paste the key first.</span>'; inp.focus(); return; }
+        btn.disabled = true;
+        msg.textContent = 'Saving' + String.fromCharCode(8230);
+        fetch('/config/models/' + encodeURIComponent(prov.value) + '/key', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: key }) })
+          .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Could not save it.'); }); })
+          .then(function () {
+            inp.value = '';
+            card.hidden = true;
+            text.focus();
+          })
+          .catch(function (err) { btn.disabled = false; msg.innerHTML = '<span class="error">' + esc(err.message) + '</span>'; });
+      });
+    })
+    .catch(function () {});
+
   // Waiting for you (its own block, when anything waits), then the latest
   // runs that don't.
   fetch('/inbox/items?view=all', { headers: { accept: 'application/json' }, cache: 'no-store' })
@@ -221,8 +277,18 @@ ${consoleShellScript}
         waiting.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Waiting for you ' + String.fromCharCode(183) + ' ' + needs.length + '</p><a href="/inbox?view=needs">Open the Inbox ' + String.fromCharCode(8594) + '</a></div>' +
           '<div class="le-grid hm-list">' + needs.slice(0, 5).map(rowHtml).join('') + '</div>';
       }
-      document.getElementById('hmRecent').innerHTML = '<div class="hm-section-head"><p class="hm-label">// Latest runs</p>' + (rest.length ? '<a href="/workflows">All workflows ' + String.fromCharCode(8594) + '</a>' : '') + '</div>' +
-        '<div class="le-grid hm-list">' + (rest.length ? rest.map(rowHtml).join('') : '<p class="hm-empty">No runs yet. Describe something above, and the workflows your agents build will show their runs here.</p>') + '</div>';
+      if (rest.length) {
+        document.getElementById('hmRecent').innerHTML = '<div class="hm-section-head"><p class="hm-label">// Latest runs</p><a href="/workflows">All workflows ' + String.fromCharCode(8594) + '</a></div>' +
+          '<div class="le-grid hm-list">' + rest.map(rowHtml).join('') + '</div>';
+      } else {
+        document.getElementById('hmRecent').innerHTML = '<div class="hm-section-head"><p class="hm-label">// How getting started works</p><a href="/workflows?view=examples">Browse examples ' + String.fromCharCode(8594) + '</a></div>' +
+          '<div class="le-grid hm-guide">' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Describe a goal or workflow</b><span>Pick Suggest workflows for an outcome, or One workflow if you already know the steps.</span></div>' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">2</span><b>Connect &amp; configure in place</b><span>Sign in to needed apps, choose Allow / Ask me / Never per tool, and fill in your specifics.</span></div>' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">3</span><b>Test safely, then turn on</b><span>Run once with every change asking you first, then turn on the schedule when it looks right.</span></div>' +
+            '<div class="hm-guide-foot"><span>Rather start from a template?</span><a href="/workflows?view=examples">Browse workflow examples</a><a href="/workflows?new=1">+ New workflow</a></div>' +
+          '</div>';
+      }
     })
     .catch(function (err) { document.getElementById('hmRecent').innerHTML = '<p class="error">Couldn' + String.fromCharCode(8217) + 't load your runs: ' + esc(err.message) + '</p>'; });
 })();

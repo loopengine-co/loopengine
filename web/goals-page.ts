@@ -176,6 +176,12 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PAGE_ART_CSS}
   .gl-share { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px; line-height: 1.45; }
   .gl-share input { margin-top: 2px; }
   .gl-form details summary { cursor: pointer; }
+  .gl-keycard { display: grid; gap: 8px; padding: 14px 16px; border-radius: 12px; background: var(--warn-soft); }
+  .gl-keycard[hidden] { display: none; }
+  .gl-keycard-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .gl-keycard select { height: 36px; border-radius: 9px; font-size: 13.5px; width: auto; }
+  .gl-keycard input[type="password"] { flex: 1; min-width: 220px; height: 36px; border-radius: 9px; font-size: 13.5px; }
+  .gl-keycard .le-btn-dark { height: 36px; padding: 0 14px; border-radius: 9px; font-size: 13px; font-weight: 600; }
   .hint { font-size: 12.5px; color: var(--ink-muted); }
   .error { font-size: 13px; color: var(--bad); margin: 0; }
   @media (max-width: 860px) {
@@ -223,7 +229,7 @@ ${consoleShellScript}
   var startText = (new URLSearchParams(location.search).get('text') || '').slice(0, 500);
   // From Home's box (&go=1): suggest at once, without a second click.
   var autoStart = Boolean(startText) && new URLSearchParams(location.search).get('go') === '1';
-  var state = { addOpen: false, addDraft: '', addShare: false, addNotice: null, flows: {}, openJobs: {}, goals: [], about: '', settings: {}, current: null, creating: startNew, showDiscarded: false, justDiscarded: null, error: '', poll: null, startedAt: 0 };
+  var state = { addOpen: false, addDraft: '', addShare: false, addNotice: null, flows: {}, openJobs: {}, goals: [], about: '', settings: {}, models: { loaded: false, ready: true, canSave: true }, current: null, creating: startNew, showDiscarded: false, justDiscarded: null, error: '', poll: null, startedAt: 0 };
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -252,8 +258,11 @@ ${consoleShellScript}
   }
 
   function load(selectId) {
-    api('GET', '/goals').then(function (r) {
+    Promise.all([api('GET', '/goals'), api('GET', '/config/models')]).then(function (both) {
+      var r = both[0], mr = both[1];
       if (!r.ok) { page.innerHTML = '<p class="error">Could not load goals: ' + esc(r.body.error || 'unknown error') + '</p>'; return; }
+      var providers = (mr.ok && mr.body && mr.body.providers) || [];
+      state.models = { loaded: mr.ok, ready: !mr.ok || providers.some(function (p) { return p.configured; }), canSave: !mr.ok || mr.body.canSave !== false };
       state.goals = r.body.goals || [];
       state.about = r.body.about || '';
       state.settings = r.body.settings || {};
@@ -361,10 +370,41 @@ ${consoleShellScript}
     return 'About you or your business ' + (state.about ? '(saved, used for every goal)' : '(optional, makes suggestions fit you)');
   }
 
+  function keyCardHtml(note) {
+    if (!state.models || !state.models.loaded || state.models.ready) return '';
+    return '<div class="gl-keycard" data-keycard><span class="gl-field-k">First, a model</span>' +
+      '<p class="hint" style="margin:0">' + esc(note || 'LoopEngine needs an AI model to suggest workflows for your goal. Paste a key from one of these; it' + String.fromCharCode(8217) + 's kept in your workspace' + String.fromCharCode(8217) + 's settings.') + '</p>' +
+      '<div class="gl-keycard-row"><select data-key-provider><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="gemini">Google Gemini</option><option value="deepseek">DeepSeek</option><option value="xai">xAI</option><option value="kimi">Kimi</option><option value="glm">GLM</option><option value="meta">Meta</option></select>' +
+      '<input type="password" data-key-value autocomplete="off" placeholder="API key" aria-label="API key"><button type="button" class="le-btn-dark" data-key-save>Save</button></div>' +
+      '<p class="hint" style="margin:0" data-key-msg>' + (state.models.canSave === false ? '<span class="error">Only your workspace admin can add a model key. Ask them to add one under Models.</span>' : '') + '</p></div>';
+  }
+  function wireKeyCard(root, onReady) {
+    var card = root.querySelector('[data-keycard]');
+    if (!card) return;
+    var providerEl = card.querySelector('[data-key-provider]');
+    var input = card.querySelector('[data-key-value]');
+    var btn = card.querySelector('[data-key-save]');
+    var msg = card.querySelector('[data-key-msg]');
+    if (input) input.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); btn.click(); } });
+    btn.addEventListener('click', function () {
+      var key = input.value.trim();
+      if (!key) { msg.innerHTML = '<span class="error">Paste the key first.</span>'; input.focus(); return; }
+      btn.disabled = true;
+      msg.textContent = 'Saving' + ELLIPSIS;
+      api('PUT', '/config/models/' + encodeURIComponent(providerEl.value) + '/key', { key: key }).then(function (r) {
+        if (!r.ok) { btn.disabled = false; msg.innerHTML = '<span class="error">' + esc((r.body && r.body.error) || 'Could not save it.') + '</span>'; return; }
+        input.value = '';
+        state.models.ready = true;
+        card.hidden = true;
+        if (onReady) onReady();
+      });
+    });
+  }
+
   // The first goal, or one handed over from Home: the whole page.
   function newGoalHtml() {
     return '<div class="gl-hero"><div class="gl-hero-text"><h2 class="le-display">What should your agents <span class="soft">take care of?</span></h2><p class="le-display-sub">Big or small: work to hand off, or a result to reach. LoopEngine suggests the workflows it needs.</p></div>' + mascot + '</div>' +
-      '<div class="le-grid gl-cols1"><div class="gl-form">' + goalFieldHtml() +
+      '<div class="le-grid gl-cols1"><div class="gl-form">' + keyCardHtml() + goalFieldHtml() +
       '<details' + (state.about ? '' : ' open') + '><summary class="hint">' + aboutLabel() + '</summary><div class="gl-about">' + aboutFieldsHtml() + '</div></details>' +
       '<div class="gl-row"><button type="button" class="le-btn-dark" id="glSubmit">Suggest workflows</button><span class="hint" id="glSubmitStatus"></span></div>' +
     '</div></div>';
@@ -381,7 +421,7 @@ ${consoleShellScript}
     dlg.innerHTML = '<form method="dialog">' +
       '<div class="gl-dlg-head"><h2 id="glDlgTitle">New goal</h2><button type="button" data-dlg-cancel>Cancel</button><button type="submit" class="primary" id="glSubmit">Suggest workflows</button></div>' +
       '<div class="gl-dlg-body">' +
-        '<div class="gl-dlg-col"><div class="gl-field">' + goalFieldHtml() + '<p class="hint" style="margin:0">Big or small: work to hand off, or a result to reach. LoopEngine reads your workspace and suggests the workflows it needs, in about a minute.</p></div></div>' +
+        '<div class="gl-dlg-col"><div class="gl-field">' + keyCardHtml() + goalFieldHtml() + '<p class="hint" style="margin:0">Big or small: work to hand off, or a result to reach. LoopEngine reads your workspace and suggests the workflows it needs, in about a minute.</p></div></div>' +
         '<div class="gl-dlg-col"><div class="gl-field"><span class="gl-field-k">' + aboutLabel() + '</span>' + aboutFieldsHtml() + '</div></div>' +
       '</div>' +
       '<div class="gl-dlg-foot"><span id="glSubmitStatus"></span></div>' +
@@ -397,7 +437,8 @@ ${consoleShellScript}
     });
     wireNewGoal(dlg, function () { dlg.close(); });
     dlg.showModal();
-    dlg.querySelector('#glGoal').focus();
+    var focusTarget = dlg.querySelector('[data-key-value]') || dlg.querySelector('#glGoal');
+    if (focusTarget) focusTarget.focus();
   }
 
   // The new-goal fields, in the page or the dialog: examples fill the box;
@@ -411,12 +452,20 @@ ${consoleShellScript}
       });
     });
     var submit = root.querySelector('#glSubmit');
+    var status = root.querySelector('#glSubmitStatus');
+    var pendingAuto = false;
+    var needsKey = function () { return Boolean(state.models && state.models.loaded && !state.models.ready); };
     if (submit) submit.addEventListener('click', function () {
       var goal = root.querySelector('#glGoal').value.trim();
       startText = '';
       var aboutBox = root.querySelector('#glAbout');
-      var status = root.querySelector('#glSubmitStatus');
       if (goal.length < 5) { status.textContent = 'Say what your agents should take care of first.'; return; }
+      if (needsKey()) {
+        status.innerHTML = '<span class="error">Add a model key first, above.</span>';
+        var keyInp = root.querySelector('[data-key-value]');
+        if (keyInp) keyInp.focus();
+        return;
+      }
       submit.disabled = true;
       status.textContent = 'Starting' + ELLIPSIS;
       api('POST', '/goals', { goal: goal, about: aboutBox ? aboutBox.value : state.about }).then(function (r) {
@@ -431,7 +480,21 @@ ${consoleShellScript}
         render();
       });
     });
-    if (submit && autoStart && !done) { autoStart = false; submit.click(); }
+    wireKeyCard(root, function () {
+      if (status) status.textContent = '';
+      if (pendingAuto && submit) { pendingAuto = false; submit.click(); }
+    });
+    if (submit && autoStart && !done) {
+      autoStart = false;
+      if (needsKey()) {
+        pendingAuto = true;
+        if (status) status.textContent = 'Save a model key above and your workflows will be suggested automatically.';
+        var keyInp = root.querySelector('[data-key-value]');
+        if (keyInp) keyInp.focus();
+      } else {
+        submit.click();
+      }
+    }
     var kind = root.querySelector('#glKind');
     if (kind) kind.addEventListener('change', function () { saveSettings({ businessKind: kind.value || null }); });
     var share = root.querySelector('#glShare');
@@ -697,7 +760,7 @@ ${consoleShellScript}
         '<div class="gl-chips">' + focusChip + (g.brief && g.brief.measure ? '<span class="gl-chip"><span class="gl-chip-k">Measured by</span> ' + esc(g.brief.measure) + '</span>' : '') +
           (focus.indexOf('x-') === 0 ? '<span class="gl-chip" title="No focus in the playbook fit this goal, so its planner named one and wrote the approaches it needed. They stay in this workspace for next time.">Written for your goals</span>' : '') + '</div>' +
         (planning ? '<p class="gl-status"><span class="gl-spinner" aria-hidden="true"></span>Suggesting workflows' + ELLIPSIS + (secs ? ' ' + secs + 's.' : '') + ' It reads your workspace first; this takes about a minute.</p>' : '') +
-        (g.status === 'failed' ? '<p class="error">' + esc(g.error || 'Planning failed.') + '</p>' : '') +
+        (g.status === 'failed' ? '<p class="error">' + esc(g.error || 'Planning failed.') + '</p>' + keyCardHtml('Add a model key to retry suggesting workflows for this goal.') : '') +
       '</div>' + mascot + '</div>' +
     '<div class="le-grid gl-cols3">' + stat(kept.length, kept.length === 1 ? 'workflow built' : 'workflows built') + stat(suggested.length, suggested.length === 1 ? 'suggestion to review' : 'suggestions to review') + stat(0, 'runs waiting for you', 'glWaiting') + '</div>' +
     (setup.length ? section('Before you start', 'Do these first, so its workflows can run') +
@@ -744,6 +807,16 @@ ${consoleShellScript}
     if (!state.current) return;
     var g = state.current;
     var base = '/goals/' + encodeURIComponent(g.id);
+    if (g.status === 'failed') {
+      wireKeyCard(page, function () {
+        api('POST', base + '/generate', {}).then(function (r) {
+          if (!r.ok) { state.error = r.body.error || 'Could not retry.'; render(); return; }
+          state.startedAt = Date.now();
+          replaceGoal(r.body.goal);
+          render();
+        });
+      });
+    }
     var more = document.getElementById('glMore');
     if (more) more.addEventListener('click', function () {
       more.disabled = true;

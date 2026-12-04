@@ -4,7 +4,9 @@ import { agentsConfigPageHtml } from '#web/agents-config-page.js'
 import { devUiCss } from '#web/dev-ui-styles.js'
 import { playgroundHtml } from '#web/playground.js'
 import { consoleSidebarHtml, consoleShellScript } from '#web/console-shell.js'
-import { newWorkflowDialogScript } from '#web/new-workflow-dialog.js'
+import { newWorkflowDialogHtml, newWorkflowDialogScript } from '#web/new-workflow-dialog.js'
+import { homePageHtml } from '#web/home-page.js'
+import { goalsPageHtml } from '#web/goals-page.js'
 
 describe('Batch 3 workspace UI polish', () => {
   it('renders inline code without corrupting markdown markers inside backticks and flushes unclosed code fences', () => {
@@ -74,9 +76,29 @@ describe('Batch 3 workspace UI polish', () => {
     expect(countBrackets('Return window: [30 days]. See [our docs](https://example.com) and [ref][1].\n- [ ] pending\n- [x] done\nSupport email: [help@example.com]')).toBe(2)
     expect(countBrackets('Return window: 30 days. See [our docs](https://example.com).\n- [X] done')).toBe(0)
 
+    expect(newWorkflowDialogHtml).toContain('id="woSteps"')
+    expect(newWorkflowDialogHtml).toContain('id="woToGoals"')
     expect(scripts[0]).toContain('if (text.length < 15)')
     expect(scripts[0]).toContain('function scheduleWatch(')
     expect(scripts[0]).toContain('data-wo="sched-left"')
     expect(scripts[0]).toContain('data-tested')
+    expect(scripts[0]).toContain('data-beat="config"')
+    expect(scripts[0]).toContain('data-beat="test"')
+    expect(scripts[0]).toContain('data-test-nudge')
+  })
+
+  it('parses homePageHtml and goalsPageHtml inline scripts cleanly with inline model-key onboarding', () => {
+    for (const html of [homePageHtml, goalsPageHtml]) {
+      const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])
+      expect(scripts.length).toBeGreaterThan(0)
+      for (const s of scripts) {
+        expect(() => new Function(s)).not.toThrow()
+      }
+    }
+    expect(homePageHtml).toContain('id="hmKeyCard"')
+    expect(homePageHtml).toContain('hm-guide-step')
+    expect(goalsPageHtml).toContain('function keyCardHtml(')
+    expect(goalsPageHtml).toContain('function wireKeyCard(')
+    expect(goalsPageHtml).toContain('pendingAuto')
   })
 })
