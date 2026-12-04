@@ -30,6 +30,10 @@ export interface WorkflowOverviewRow {
   /** Decisions on its recent runs. */
   approved: number
   refused: number
+  /** Its next scheduled run, and its schedules that are paused (each with
+   * its id, to turn on). */
+  nextRunAt?: string
+  paused?: { taskId: string; describe: string }[]
 }
 
 export interface WorkflowsOverview {
@@ -72,6 +76,11 @@ export function workflowsOverview(input: {
       waiting: input.waiting.filter((i) => i.agent === agent && i.workflowId === view.id && i.waiting.length).length,
       approved: view.scores?.approvals.approved ?? 0,
       refused: view.scores?.approvals.refused ?? 0,
+      ...(() => {
+        const next = view.schedules.filter((s) => s.status !== 'paused' && s.nextRunAt).map((s) => s.nextRunAt!).sort()[0]
+        const paused = view.schedules.filter((s) => s.status === 'paused').map((s) => ({ taskId: s.taskId, describe: s.describe }))
+        return { ...(next ? { nextRunAt: next } : {}), ...(paused.length ? { paused } : {}) }
+      })(),
     }
   })
   // Waiting ones first, then the most recently run, then by name.

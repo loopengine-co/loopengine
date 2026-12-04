@@ -7,11 +7,16 @@
 // connect apps, three ideas to start from, then what's waiting for you
 // and the latest runs, from the Inbox's data (/inbox/items), each opening
 // its conversation. Every workflow, as a table, is at /workflows.
+// Once there are workflows (day 30, not day 1), it leads with what needs
+// you, a pulse of the week (/home/overview), schedules still paused to turn
+// on, and the workflows themselves, with the hero made compact and the
+// starter ideas gone. New workflow opens its dialog right here.
 // Like the other console pages, its inline script avoids backslashes and
 // template placeholders, since it lives inside a template literal.
 import { devUiCss, themeHeadHtml } from './dev-ui-styles.js'
 import { consoleShellScript, consoleSidebarHtml } from './console-shell.js'
 import { MASCOT_CSS, mascotSvg } from './mascot.js'
+import { newWorkflowDialogCss, newWorkflowDialogHtml, newWorkflowDialogScript } from './new-workflow-dialog.js'
 
 const IDEA_ICONS = {
   mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>',
@@ -25,7 +30,7 @@ export const homePageHtml: string = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Home</title>
-${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}
+${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .hm { width: 100%; max-width: 860px; margin: 0 auto; display: grid; gap: 44px; padding: 0 0 56px; }
   /* The hero, between two guide lines. */
   .hm-hero { position: relative; display: grid; justify-items: center; gap: 0; padding: 7vh 56px 44px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
@@ -72,6 +77,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}
   .hm-idea-icon { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 11px; border: 1px solid var(--line); background: var(--bg); color: var(--ink-muted); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
   .hm-idea-icon svg { width: 18px; height: 18px; }
   .hm-section { display: grid; gap: 12px; }
+  .hm-section[hidden] { display: none; }
   .hm-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
   .hm-label { margin: 0; font-size: 12px; color: var(--ink-faint); font-family: var(--font-mono); }
   .hm-section-head a { font-size: 12.5px; font-weight: 600; color: var(--ink-muted); text-decoration: none; }
@@ -90,6 +96,36 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}
   .hm-state.bad { background: var(--bad-soft); color: var(--bad); }
   .hm-state.run { background: var(--accent-soft); color: var(--accent-ink); }
   .hm-page { padding-top: 0; max-width: none; }
+  /* Day 30: what needs you and the week's pulse first, a compact hero, the
+     starter ideas gone. */
+  .hm.hm-active { gap: 28px; padding-top: 22px; }
+  .hm.hm-active .hm-hero { padding: 26px 40px 24px; border-top: 1px solid var(--line); }
+  .hm.hm-active .hm-q { font-size: 24px; margin-bottom: 16px; }
+  .hm.hm-active .hm-q .soft { display: inline; margin-right: .3em; }
+  .hm.hm-active .hm-mascot, .hm.hm-active #hmIdeas { display: none; }
+  .hm.hm-active #hmWaiting { order: -3; }
+  .hm.hm-active #hmPulse { order: -2; }
+  .hm.hm-active .hm-top { order: -1; }
+  .hm.hm-active #hmRecent { order: 3; }
+  .hm-pulse { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .hm-stat { display: grid; gap: 2px; padding: 14px 18px; background: var(--bg); color: var(--ink); text-decoration: none; }
+  .hm-stat:hover { background: var(--surface); }
+  .hm-stat b { font-size: 24px; font-weight: 500; letter-spacing: -0.02em; }
+  .hm-stat span { font-size: 12.5px; color: var(--ink-muted); }
+  .hm-stat.is-warn b { color: var(--warn); }
+  .hm-stat.is-bad b { color: var(--bad); }
+  .hm-row .hm-row-title a { color: inherit; text-decoration: none; }
+  .hm-row .hm-row-title a:hover { text-decoration: underline; }
+  .hm-acts { display: inline-flex; gap: 6px; }
+  .hm-acts button, .hm-acts a { height: 28px; padding: 0 10px; border-radius: 8px; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; text-decoration: none; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; }
+  .hm-acts .go { background: var(--primary); color: var(--on-primary); border-color: transparent; }
+  .hm-acts button:disabled { opacity: .5; }
+  .hm-callout { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 18px; background: var(--warn-soft); font-size: 13.5px; }
+  .hm-callout + .hm-callout { border-top: 1px solid var(--bg); }
+  .hm-callout .hm-acts { margin-left: auto; }
+  .hm-chips { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .hm-chip { padding: 2px 9px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); font-size: 12px; color: var(--ink); }
+  @media (max-width: 720px) { .hm-pulse { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .hint { font-size: 12.5px; color: var(--ink-muted); }
   .error { font-size: 13px; color: var(--bad); margin: 0; }
   @media (max-width: 720px) {
@@ -109,7 +145,7 @@ ${consoleSidebarHtml}
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Home</h1>
     <span class="le-topbar-gap"></span>
-    <a class="le-btn-dark" href="/workflows?new=1">+ New workflow</a>
+    <a class="le-btn-dark" href="/workflows?new=1" id="hmNew">+ New workflow</a>
   </header>
   <div class="le-scroll"><div class="le-page hm-page">
     <div class="hm">
@@ -129,7 +165,7 @@ ${consoleSidebarHtml}
               <button type="submit" class="hm-send" id="hmSend" aria-label="Send" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg></button>
             </div>
           </form>
-          <a class="hm-connect" href="/config?section=apps"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>Connect your apps to give your agents more to work with</a>
+          <a class="hm-connect" id="hmConnect" href="/config?section=apps"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v6"/><path d="M15 2v6"/><path d="M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/></svg>Connect your apps to give your agents more to work with</a>
         </div>
         <div class="hm-keycard" id="hmKeyCard" hidden>
           <span class="hm-keycard-title">First, add an AI model key</span>
@@ -143,18 +179,22 @@ ${consoleSidebarHtml}
         </div>
       </section>
       <div class="le-grid hm-ideas" id="hmIdeas">
-        <button type="button" class="hm-idea"><span class="hm-idea-icon">${IDEA_ICONS.mail}</span><span>Answer every customer email within a day</span></button>
-        <button type="button" class="hm-idea"><span class="hm-idea-icon">${IDEA_ICONS.chart}</span><span>Send me a sales summary every Monday</span></button>
-        <button type="button" class="hm-idea"><span class="hm-idea-icon">${IDEA_ICONS.invoice}</span><span>Follow up on unpaid invoices each week</span></button>
+        <button type="button" class="hm-idea" data-mode="goal" title="An outcome: your agents suggest the workflows it takes"><span class="hm-idea-icon">${IDEA_ICONS.mail}</span><span>Answer every customer email within a day</span></button>
+        <button type="button" class="hm-idea" data-mode="one" title="One workflow: a trigger and its steps"><span class="hm-idea-icon">${IDEA_ICONS.chart}</span><span>Every Monday at 9:00, summarise last week's Stripe sales and send it to me</span></button>
+        <button type="button" class="hm-idea" data-mode="one" title="One workflow: a trigger and its steps"><span class="hm-idea-icon">${IDEA_ICONS.invoice}</span><span>Every week, find unpaid invoices and draft a reminder for each, asking me before sending</span></button>
       </div>
       </div>
       <section class="hm-section" id="hmWaiting" hidden></section>
+      <section class="hm-section" id="hmPulse" hidden></section>
+      <section class="hm-section" id="hmFlows" hidden></section>
       <section class="hm-section" id="hmRecent"><div class="hm-section-head"><p class="hm-label">// Latest runs</p></div><p class="hint">Loading&hellip;</p></section>
     </div>
   </div></div>
 </main>
 </div>
+${newWorkflowDialogHtml}
 ${consoleShellScript}
+${newWorkflowDialogScript}
 <script>
 (function () {
   var esc = window.leShell.esc;
@@ -178,20 +218,34 @@ ${consoleShellScript}
   text.addEventListener('keydown', function (ev) {
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); if (!send.disabled) go(); }
   });
+  // One workflow opens New workflow here, filled in and building at once;
+  // Suggest workflows starts a goal on its own page.
   function go() {
     var said = text.value.trim();
+    if (mode === 'one' && window.leNewWorkflow) return window.leNewWorkflow.open({ description: said, agent: agentPick.value || undefined, go: Boolean(agentPick.value) });
     if (mode === 'one') location.href = '/workflows?new=1&description=' + encodeURIComponent(said) + (agentPick.value ? '&agent=' + encodeURIComponent(agentPick.value) : '');
     else location.href = '/goals?new=1&go=1&text=' + encodeURIComponent(said);
   }
+  // What to type, said for each mode.
+  var PLACEHOLDER = {
+    goal: 'Describe an outcome, e.g. Answer every customer email within a day',
+    one: 'Describe the trigger and steps, e.g. Every Monday at 9:00, summarise Stripe revenue and post it to Slack',
+  };
+  function setMode(m) {
+    mode = m;
+    document.querySelectorAll('.hm-box .le-seg [data-mode]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-mode') === m)); });
+    agentPick.hidden = m !== 'one';
+    text.placeholder = PLACEHOLDER[m];
+  }
+  setMode('goal');
+  var newBtn = document.getElementById('hmNew');
+  newBtn.addEventListener('click', function (ev) { if (!window.leNewWorkflow) return; ev.preventDefault(); window.leNewWorkflow.open({}); });
   document.getElementById('hmForm').addEventListener('submit', function (ev) { ev.preventDefault(); if (!send.disabled) go(); });
   // Suggest workflows, or One workflow (for the agent chosen).
   document.querySelector('.hm-box .le-seg').addEventListener('click', function (ev) {
     var b = ev.target.closest('[data-mode]');
     if (!b) return;
-    mode = b.getAttribute('data-mode');
-    var all = this.querySelectorAll('[data-mode]');
-    for (var i = 0; i < all.length; i++) all[i].setAttribute('aria-pressed', String(all[i] === b));
-    agentPick.hidden = mode !== 'one';
+    setMode(b.getAttribute('data-mode'));
     text.focus();
   });
   window.leShell.ready.then(function (agents) {
@@ -201,6 +255,8 @@ ${consoleShellScript}
     var b = ev.target.closest('.hm-idea');
     if (!b) return;
     text.value = b.textContent.trim();
+    // Each idea is an outcome or a workflow: the mode follows it.
+    if (b.getAttribute('data-mode')) setMode(b.getAttribute('data-mode'));
     sync();
     text.focus();
   });
@@ -263,34 +319,152 @@ ${consoleShellScript}
     })
     .catch(function () {});
 
-  // Waiting for you (its own block, when anything waits), then the latest
-  // runs that don't.
-  fetch('/inbox/items?view=all', { headers: { accept: 'application/json' }, cache: 'no-store' })
-    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-    .then(function (d) {
-      var items = d.items || [];
+  // Everything below the box comes from two reads, done again while
+  // something runs and whenever the tab comes back: the Inbox's items
+  // (what waits, the latest runs) and the workspace's overview (its
+  // workflows and the week). Day 1 (no workflows yet) keeps the hero and
+  // the getting-started guide; day 30 leads with what needs you.
+  var ARROW = ' ' + String.fromCharCode(8594);
+  var hm = document.querySelector('.hm');
+  function when(iso) {
+    var d = new Date(iso);
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var day = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - today) / 86400000);
+    var time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    return day === 0 ? 'today ' + time : day === 1 ? 'tomorrow ' + time : d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + ' ' + time;
+  }
+  function post(url, body) {
+    return fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || 'That didn' + String.fromCharCode(8217) + 't go through.'); return j; }); });
+  }
+  // A waiting case: what it wants to run, and for a single approval,
+  // Approve / Deny right here.
+  function waitRowHtml(i) {
+    var base = rowHtml(i);
+    var one = i.pending && i.pending.length === 1 && i.pending[0].kind === 'approval' ? i.pending[0] : null;
+    var tool = i.pending && i.pending.filter(function (p) { return p.kind === 'approval'; })[0];
+    if (!one && !tool) return base;
+    var href = '/inbox?item=' + encodeURIComponent(i.id);
+    var st = i.waiting.indexOf('question') !== -1 ? ['warn', 'Question for you'] : ['warn', 'Approval needed'];
+    return '<div class="hm-row">' +
+      '<span class="hm-row-main"><span class="hm-row-title"><a href="' + esc(href) + '">' + esc(i.title) + '</a></span>' +
+        '<span class="hm-row-sub">' + esc(i.agentLabel || i.agent) + DOT + 'wants to run ' + esc(tool.tool) + (i.summary ? DOT + esc(i.summary) : '') + '</span></span>' +
+      '<span class="hm-row-side"><span class="hm-state ' + st[0] + '">' + esc(st[1]) + '</span>' +
+        (one ? '<span class="hm-acts"><button type="button" class="go" data-decide="approve" data-pending="' + esc(one.pendingId) + '">Approve</button><button type="button" data-decide="deny" data-pending="' + esc(one.pendingId) + '">Deny</button><a href="' + esc(href) + '">Open</a></span>' : '<span>' + esc(ago(i.waitingSince || i.lastActivity)) + '</span>') +
+      '</span></div>';
+  }
+  function statHtml(n, label, href, tone) {
+    return '<a class="hm-stat' + (tone && n ? ' is-' + tone : '') + '" href="' + href + '"><b>' + n + '</b><span>' + label + '</span></a>';
+  }
+  function flowRowHtml(w) {
+    var href = '/agents/config?agent=' + encodeURIComponent(w.agent) + '&tab=workflows&workflow=' + encodeURIComponent(w.id);
+    var last = w.lastRun ? (w.lastRun.status === 'error' ? ['bad', 'Last run failed'] : w.lastRun.status === 'running' ? ['run', 'Running'] : w.lastRun.status === 'awaiting_approval' ? ['warn', 'Waiting'] : ['good', 'Last run ' + ago(w.lastRun.at).toLowerCase()]) : ['', 'No runs yet'];
+    var next = w.nextRunAt ? 'Next ' + when(w.nextRunAt) : (w.starts || []).join(', ');
+    return '<div class="hm-row"><span class="hm-row-main"><span class="hm-row-title"><a href="' + esc(href) + '">' + esc(w.title) + '</a></span>' +
+      '<span class="hm-row-sub">' + esc(w.agentLabel || w.agent) + DOT + esc(next) + '</span></span>' +
+      '<span class="hm-row-side"><span class="hm-state ' + last[0] + '">' + esc(last[1]) + '</span>' +
+      '<span class="hm-acts"><button type="button" data-run-agent="' + esc(w.agent) + '" data-run-id="' + esc(w.id) + '">Run now</button><a href="' + esc(href) + '">Open</a></span></span></div>';
+  }
+  var pollTimer = null;
+  function load() {
+    return Promise.all([
+      fetch('/inbox/items?view=all', { headers: { accept: 'application/json' }, cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }),
+      fetch('/home/overview', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
+    ]).then(function (got) {
+      var items = got[0].items || [];
+      var ov = got[1];
+      var flows = (ov && ov.workflows) || [];
+      var active = flows.length > 0;
+      hm.classList.toggle('hm-active', active);
       var needs = items.filter(function (i) { return i.state === 'needs'; });
       var rest = items.filter(function (i) { return i.state !== 'needs'; }).slice(0, 6);
       var waiting = document.getElementById('hmWaiting');
+      waiting.hidden = !needs.length;
       if (needs.length) {
-        waiting.hidden = false;
-        waiting.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Waiting for you ' + String.fromCharCode(183) + ' ' + needs.length + '</p><a href="/inbox?view=needs">Open the Inbox ' + String.fromCharCode(8594) + '</a></div>' +
-          '<div class="le-grid hm-list">' + needs.slice(0, 5).map(rowHtml).join('') + '</div>';
+        waiting.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Waiting for you ' + String.fromCharCode(183) + ' ' + needs.length + '</p><a href="/inbox?view=needs">Open the Inbox' + ARROW + '</a></div>' +
+          '<div class="le-grid hm-list">' + needs.slice(0, 5).map(waitRowHtml).join('') + '</div>';
       }
+      // The week, once there are workflows.
+      var pulse = document.getElementById('hmPulse');
+      pulse.hidden = !active;
+      if (active) {
+        var sum = ov.summary || {};
+        var live = flows.filter(function (w) { return w.live; }).length;
+        pulse.innerHTML = '<div class="le-grid hm-pulse">' +
+          statHtml(live + '<span style="font-size:14px;color:var(--ink-faint)"> of ' + flows.length + '</span>', 'Live workflows', '/workflows', '') +
+          statHtml(sum.runsThisWeek || 0, 'Runs this week', '/inbox?view=all', '') +
+          statHtml(sum.waiting || needs.length || 0, 'Waiting for you', '/inbox?view=needs', 'warn') +
+          statHtml(sum.failedThisWeek || 0, 'Failed this week', '/inbox?view=failed', 'bad') + '</div>';
+      }
+      // Its workflows: schedules still paused (to turn on), then each with
+      // its next run, Run now and Open.
+      var box = document.getElementById('hmFlows');
+      box.hidden = !active;
+      if (active) {
+        var paused = [];
+        flows.forEach(function (w) { (w.paused || []).forEach(function (p) { paused.push({ w: w, p: p }); }); });
+        var shown = flows.slice().sort(function (a, b) { return (b.live - a.live) || String((b.lastRun && b.lastRun.at) || '').localeCompare(String((a.lastRun && a.lastRun.at) || '')); }).slice(0, 6);
+        box.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Your workflows</p><a href="/workflows">All workflows' + ARROW + '</a></div>' +
+          (paused.length ? '<div class="le-grid hm-list">' + paused.slice(0, 3).map(function (x) {
+            return '<div class="hm-callout"><span><b>' + esc(x.w.title) + '</b>: its schedule, ' + esc(x.p.describe) + ', is paused. Turn it on once it works.</span><span class="hm-acts"><button type="button" class="go" data-resume="' + esc(x.p.taskId) + '">Turn on</button></span></div>';
+          }).join('') + '</div>' : '') +
+          '<div class="le-grid hm-list">' + shown.map(flowRowHtml).join('') + '</div><p class="hint" style="margin:0" data-flow-msg></p>';
+      }
+      var recent = document.getElementById('hmRecent');
       if (rest.length) {
-        document.getElementById('hmRecent').innerHTML = '<div class="hm-section-head"><p class="hm-label">// Latest runs</p><a href="/workflows">All workflows ' + String.fromCharCode(8594) + '</a></div>' +
+        recent.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Latest runs</p><a href="/inbox?view=all">All runs' + ARROW + '</a></div>' +
           '<div class="le-grid hm-list">' + rest.map(rowHtml).join('') + '</div>';
+      } else if (active) {
+        recent.innerHTML = '';
       } else {
-        document.getElementById('hmRecent').innerHTML = '<div class="hm-section-head"><p class="hm-label">// How getting started works</p><a href="/workflows?view=examples">Browse examples ' + String.fromCharCode(8594) + '</a></div>' +
+        recent.innerHTML = '<div class="hm-section-head"><p class="hm-label">// How getting started works</p><a href="/workflows?view=examples">Browse examples' + ARROW + '</a></div>' +
           '<div class="le-grid hm-guide">' +
             '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Describe a goal or workflow</b><span>Pick Suggest workflows for an outcome, or One workflow if you already know the steps.</span></div>' +
             '<div class="hm-guide-step"><span class="hm-guide-n">2</span><b>Connect &amp; configure in place</b><span>Sign in to needed apps, choose Allow / Ask me / Never per tool, and fill in your specifics.</span></div>' +
             '<div class="hm-guide-step"><span class="hm-guide-n">3</span><b>Test safely, then turn on</b><span>Run once with every change asking you first, then turn on the schedule when it looks right.</span></div>' +
-            '<div class="hm-guide-foot"><span>Rather start from a template?</span><a href="/workflows?view=examples">Browse workflow examples</a><a href="/workflows?new=1">+ New workflow</a></div>' +
+            '<div class="hm-guide-foot"><span>Rather start from a template?</span><a href="/workflows?view=examples">Browse workflow examples</a><a href="/workflows?new=1" data-new-workflow>+ New workflow</a></div>' +
           '</div>';
       }
-    })
-    .catch(function (err) { document.getElementById('hmRecent').innerHTML = '<p class="error">Couldn' + String.fromCharCode(8217) + 't load your runs: ' + esc(err.message) + '</p>'; });
+      // Kept fresh while something runs or waits.
+      if (pollTimer) clearTimeout(pollTimer);
+      var busy = items.some(function (i) { return i.state === 'running' || i.state === 'needs'; });
+      if (busy) pollTimer = setTimeout(function () { if (!document.hidden) load(); }, 20000);
+    }).catch(function (err) { document.getElementById('hmRecent').innerHTML = '<p class="error">Couldn' + String.fromCharCode(8217) + 't load your runs: ' + esc(err.message) + '</p>'; });
+  }
+  load();
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) load(); });
+  document.addEventListener('le-workflow-built', function () { load(); });
+  // Approve / Deny, Turn on, Run now: done here, then the page looks again.
+  document.querySelector('.hm').addEventListener('click', function (ev) {
+    var t = ev.target.closest('[data-decide], [data-resume], [data-run-id], [data-new-workflow]');
+    if (!t) return;
+    if (t.hasAttribute('data-new-workflow')) { if (window.leNewWorkflow) { ev.preventDefault(); window.leNewWorkflow.open({}); } return; }
+    var msg = document.querySelector('[data-flow-msg]');
+    // Said beside the button (or under Your workflows), never in a dialog.
+    var fail = function (err) {
+      t.disabled = false;
+      if (msg && !t.hasAttribute('data-decide')) { msg.innerHTML = '<span class="error">' + esc(err.message) + '</span>'; return; }
+      t.title = err.message;
+      t.insertAdjacentHTML('afterend', '<span class="error" style="font-size:12px">' + esc(err.message) + '</span>');
+    };
+    t.disabled = true;
+    if (t.hasAttribute('data-decide')) {
+      post('/pending-approvals/' + encodeURIComponent(t.getAttribute('data-pending')) + '/resolve', { decision: t.getAttribute('data-decide') }).then(load).catch(fail);
+    } else if (t.hasAttribute('data-resume')) {
+      post('/schedules/' + encodeURIComponent(t.getAttribute('data-resume')) + '/resume').then(load).catch(fail);
+    } else {
+      post('/agents/' + encodeURIComponent(t.getAttribute('data-run-agent')) + '/workflows/' + encodeURIComponent(t.getAttribute('data-run-id')) + '/run', { source: 'console' })
+        .then(function () { t.textContent = 'Started'; if (msg) msg.textContent = ''; setTimeout(load, 1500); }).catch(fail);
+    }
+  });
+
+  // The apps your agents can already reach, under the box.
+  fetch('/config/apps', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+    var names = ((d && d.connected) || []).map(function (c) { return c.title; }).filter(Boolean);
+    if (!names.length) return;
+    var link = document.getElementById('hmConnect');
+    link.innerHTML = '<span class="hm-chips">' + names.slice(0, 6).map(function (n) { return '<span class="hm-chip">' + esc(n) + '</span>'; }).join('') + (names.length > 6 ? '<span class="hm-chip">+' + (names.length - 6) + '</span>' : '') + '</span><span>+ Connect an app</span>';
+  }).catch(function () {});
 })();
 </script>
 </body>
