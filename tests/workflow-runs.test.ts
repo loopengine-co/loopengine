@@ -59,6 +59,28 @@ describe('workflow runs', () => {
     await expect(runner.settleFromResume('sched-abc', { text: 'x' })).resolves.toBeUndefined()
   })
 
+  it('look at a denial again once the run it was made in ends, as feedback (it counts only then)', async () => {
+    const seen: string[] = []
+    const runner = new WorkflowRunner({ execute: async () => ({ kind: 'pending', pendingIds: ['p1'] }), onFeedback: (r) => { seen.push(r.status) } })
+    const run = await runner.start(input)
+    await runner.idle()
+    await runner.recordDecision(run.session_id, { tool: 'issue_refund', approved: false, reason: 'Over the limit' })
+    await runner.settleFromResume(run.session_id, { text: 'Not refunded.' })
+    await new Promise((r) => setTimeout(r, 0))
+    // Once while it waited, and again when it ended.
+    expect(seen).toEqual(['awaiting_approval', 'done'])
+
+    // An approval let through unchanged isn't feedback.
+    const quiet: string[] = []
+    const plain = new WorkflowRunner({ execute: async () => ({ kind: 'pending', pendingIds: ['p1'] }), onFeedback: (r) => { quiet.push(r.status) } })
+    const other = await plain.start(input)
+    await plain.idle()
+    await plain.recordDecision(other.session_id, { tool: 'issue_refund', approved: true })
+    await plain.settleFromResume(other.session_id, { text: 'Refunded.' })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(quiet).toEqual(['awaiting_approval'])
+  })
+
   it('turn a run a restart cut off into an error, keeping one waiting on a decision', async () => {
     const hang = new WorkflowRunner({ execute: () => new Promise(() => {}) })
     const cut = await hang.start(input)

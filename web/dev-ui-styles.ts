@@ -20,6 +20,7 @@
 const DARK_TOKENS = `
       color-scheme: dark;
       --bg: #101617; --canvas: #070b0c; --surface: #151d1e; --surface-2: #1c2627; --sidebar: var(--canvas);
+      --fill: #1b2526; --fill-hover: #232f30;
       --ink: #e8eded; --ink-muted: #a2b0ae; --ink-faint: #6b7a78; --line: #222d2e; --code-bg: #141c1d;
       --primary: #eef2f1; --on-primary: #0c1112;
       --accent: #57cdb8; --accent-ink: #7ee0cd; --accent-soft: #16302c; --on-accent: #06221d;
@@ -39,6 +40,10 @@ export const devUiCss: string = `
     --canvas: #f2f3f2;
     --surface: #f5f6f5;
     --surface-2: #ebedec;
+    /* A soft fill that holds a section's content, apart from the page
+       in both themes (in dark, --surface is too close to --bg). */
+    --fill: #f4f5f4;
+    --fill-hover: #ebedec;
     --sidebar: var(--canvas);
     --ink: #111516;
     --ink-muted: #51595a;

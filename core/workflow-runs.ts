@@ -671,7 +671,13 @@ export class WorkflowRunner {
   }
 
   private async finish(runId: string, end: { status: 'done' | 'error'; result?: string; error?: string; output?: unknown; output_errors?: string[] }): Promise<void> {
-    this.changed(await getRunStore().update(runId, (r) => r && { ...r, ...end, pending_ids: undefined, finished_at: new Date().toISOString() }))
+    const run = await getRunStore().update(runId, (r) => r && { ...r, ...end, pending_ids: undefined, finished_at: new Date().toISOString() })
+    this.changed(run)
+    // Approvals decided and questions answered while it ran count once it
+    // has ended (a waiting run isn't counted yet), so they're looked at
+    // again now: a denial or a question runs keep asking can call for an
+    // improvement, as feedback on a result does.
+    if (run && ((run.decisions ?? []).some((d) => !d.approved || d.edited) || (run.answers ?? []).length)) this.fedBack(run)
   }
 
   /** A paused run resumed after a decision (the server calls this from

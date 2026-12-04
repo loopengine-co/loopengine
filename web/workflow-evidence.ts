@@ -80,7 +80,7 @@ export function runFeedbackFrom(run: WorkflowRun, body: Record<string, unknown>,
   // "Remember this for next time" (a form sends "on"): there must be
   // something to remember, a note or a changed result.
   const remember = body.remember === true || body.remember === 'on' || body.remember === 'true'
-  if (remember && !note && (!edit || edit === 'none')) throw new EvidenceError('Say what to remember: add a note, or change the result to what it should have been.')
+  if (remember && !note && (!edit || edit === 'none')) throw new EvidenceError('Say what to always follow: add a note, or change the result to what it should have been.')
   return {
     ...(verdict ? { verdict } : {}),
     ...(final !== undefined ? { final, edit: edit! } : {}),
@@ -623,11 +623,14 @@ export function setRequirePass(agentDir: string, workflowId: string, on: unknown
  *   or worse on something (`mixed`), by case number in `broken`; else `passed`.
  * With how many cases came out better, the same, worse or mixed. */
 export interface DraftEvalStatus {
-  state: 'no_cases' | 'untested' | 'stale' | 'broken' | 'passed'
+  /** unjudged: a case its judge couldn't judge (an error, a rate
+   * limit) or whose run failed without a verdict; it isn't a pass. */
+  state: 'no_cases' | 'untested' | 'stale' | 'broken' | 'unjudged' | 'passed'
   total: number
   verdicts?: { better: number; same: number; worse: number; mixed: number; unjudged: number }
   publishedVersion?: number
   broken?: number[]
+  unjudged?: number[]
   requirePass: boolean
 }
 
@@ -641,12 +644,17 @@ export function draftEvalStatus(evals: WorkflowEvals, draftSavedAt: string): Dra
   if (evals.cases.some((c) => !byCase.has(c.id))) return { state: 'stale', ...base }
   const verdicts = { better: 0, same: 0, worse: 0, mixed: 0, unjudged: 0 }
   const broken: number[] = []
+  const unjudged: number[] = []
   evals.cases.forEach((c, i) => {
-    const v = byCase.get(c.id)!.judgment?.verdict
+    const judgment = byCase.get(c.id)!.judgment
+    // A judge that failed hasn't judged it, whatever verdict it carries.
+    const v = judgment?.judgeError ? undefined : judgment?.verdict
     verdicts[v ?? 'unjudged']++
     if (v === 'worse' || v === 'mixed') broken.push(i + 1)
+    else if (!v) unjudged.push(i + 1)
   })
-  return { state: broken.length ? 'broken' : 'passed', ...base, verdicts, ...(tested.workflowVersion ? { publishedVersion: tested.workflowVersion } : {}), ...(broken.length ? { broken } : {}) }
+  const state = broken.length ? 'broken' : unjudged.length ? 'unjudged' : 'passed'
+  return { state, ...base, verdicts, ...(tested.workflowVersion ? { publishedVersion: tested.workflowVersion } : {}), ...(broken.length ? { broken } : {}), ...(unjudged.length ? { unjudged } : {}) }
 }
 
 /** `$name` in the instructions, as a case's input of that name; others left as written. */

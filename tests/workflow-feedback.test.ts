@@ -205,8 +205,8 @@ describe('a workflow’s feedback', () => {
     expect(runFeedbackFrom(run('1'), { verdict: 'bad', note: 'Keep the order number', remember: true })).toMatchObject({ remember: true, note: 'Keep the order number' })
     // A form's checkbox.
     expect(runFeedbackFrom(run('1'), { verdict: 'bad', final: 'Refunded $84 for order 12.', remember: 'on' })).toMatchObject({ remember: true })
-    expect(() => runFeedbackFrom(run('1'), { verdict: 'bad', remember: true })).toThrow(/Say what to remember/)
-    expect(() => runFeedbackFrom(run('1'), { verdict: 'good', final: 'Refunded $84.', remember: true })).toThrow(/Say what to remember/)
+    expect(() => runFeedbackFrom(run('1'), { verdict: 'bad', remember: true })).toThrow(/Say what to always follow/)
+    expect(() => runFeedbackFrom(run('1'), { verdict: 'good', final: 'Refunded $84.', remember: true })).toThrow(/Say what to always follow/)
     expect(runFeedbackFrom(run('1'), { verdict: 'bad', note: 'x' }).remember).toBeUndefined()
   })
 

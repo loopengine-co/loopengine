@@ -111,7 +111,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-ov .wf-original { margin: 0; }
   .wf-ov .wf-way h4 { font-size: 14.5px; font-weight: 600; letter-spacing: 0; }
   /* Overview's status strip: last run, next run, what needs you; Run now. */
-  .wf-status { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 28px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+  .wf-status { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 28px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--fill); }
   .wf-st-item { display: grid; gap: 4px; min-width: 0; }
   .wf-st-k { font-size: 12px; color: var(--ink-faint); }
   .wf-st-v { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--ink); }
@@ -145,19 +145,19 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   /* Fewer lines: on Overview, what a section holds sits on a soft fill
      instead of in a ruled box, and space separates the sections. */
   .wf-page .wf-page-hero { border: 0; padding: 8px 0 22px; }
-  .wf-ov .wf-status, .wf-ov > .wf-dev { border: 0; background: var(--surface); }
+  .wf-ov .wf-status, .wf-ov > .wf-dev { border: 0; background: var(--fill); }
   .wf-ov-group { margin-bottom: -12px; }
-  .wf-ov .wf-ov-text, .wf-ov .wf-model-row, .wf-ov .wf-tools-group { border: 0; background: var(--surface); border-radius: 12px; }
+  .wf-ov .wf-ov-text, .wf-ov .wf-model-row, .wf-ov .wf-tools-group { border: 0; background: var(--fill); border-radius: 12px; }
   .wf-ov .wf-ov-facts, .wf-ov .wf-ways { border: 0; gap: 10px; }
-  .wf-ov .wf-ov-facts > *, .wf-ov .wf-way { border: 0; background: var(--surface); border-radius: 12px; }
-  .wf-ov .wfm-grid { border: 0; border-radius: 12px; background: var(--surface); }
+  .wf-ov .wf-ov-facts > *, .wf-ov .wf-way { border: 0; background: var(--fill); border-radius: 12px; }
+  .wf-ov .wfm-grid { border: 0; border-radius: 12px; background: var(--fill); }
   .wf-ov .wfm-grid thead th { background: none; }
   .wf-ov .wfm-grid th, .wf-ov .wfm-grid td { border-top: 2px solid var(--bg); border-bottom: 0; box-shadow: none; }
   .wf-ov .wfm-grid thead th { border-top: 0; }
   .wf-page .wf-row-foot { border-top: 0; }
   /* Model › Change: the agent's model, or one of its own. */
   .wf-model-form { display: grid; gap: 12px; }
-  .wf-model-form .wf-model-opt { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--surface); cursor: pointer; }
+  .wf-model-form .wf-model-opt { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--fill); cursor: pointer; }
   .wf-model-form .wf-model-opt input[type="radio"] { flex: none; width: 16px; height: 16px; margin: 2px 0 0; padding: 0; }
   .wf-model-opt > span { display: grid; gap: 2px; }
   .wf-model-opt .hint { font-size: 12.5px; }
@@ -173,15 +173,15 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .wf-panel[data-panel="runs"] .wf-fb { display: grid; gap: 34px; margin-top: 34px; }
   .wf-panel[data-panel="runs"] .wf-fb > .wf-section { margin: 0; padding: 0; border: 0; }
   .wf-panel[data-panel="runs"] .wf-scores { border: 0; gap: 10px; }
-  .wf-panel[data-panel="runs"] .wf-score { border: 0; border-radius: 12px; background: var(--surface); }
-  .wf-panel[data-panel="runs"] .wf-run-rows { border: 0; border-radius: 12px; overflow: hidden; background: var(--surface); }
+  .wf-panel[data-panel="runs"] .wf-score { border: 0; border-radius: 12px; background: var(--fill); }
+  .wf-panel[data-panel="runs"] .wf-run-rows { border: 0; border-radius: 12px; overflow: hidden; background: var(--fill); }
   .wf-panel[data-panel="runs"] .wf-run-rows > li + li { border-top: 2px solid var(--bg); }
-  .wf-panel[data-panel="runs"] .wf-run-row { background: var(--surface); }
-  .wf-panel[data-panel="runs"] .wf-run-row:hover:not(:disabled) { background: var(--surface-2); }
-  .wf-panel[data-panel="runs"] .wf-fb-stat, .wf-panel[data-panel="runs"] .wf-fb-way { border: 0; background: var(--surface); }
+  .wf-panel[data-panel="runs"] .wf-run-row { background: var(--fill); }
+  .wf-panel[data-panel="runs"] .wf-run-row:hover:not(:disabled) { background: var(--fill-hover); }
+  .wf-panel[data-panel="runs"] .wf-fb-stat, .wf-panel[data-panel="runs"] .wf-fb-way { border: 0; background: var(--fill); }
   /* Block, not grid: a closed details keeps a slot for its content, and a
      grid gap would add space under its title. */
-  .wf-panel[data-panel="runs"] .wf-fb > .wf-fb-from { display: block; border-radius: 14px; padding: 16px 20px; background: var(--surface); }
+  .wf-panel[data-panel="runs"] .wf-fb > .wf-fb-from { display: block; border-radius: 14px; padding: 16px 20px; background: var(--fill); }
   .wf-fb-from > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; cursor: pointer; list-style: none; }
   .wf-fb-from > summary::-webkit-details-marker { display: none; }
   /* Folded parts (this, For developers): a chevron that turns when open. */
@@ -193,24 +193,24 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   /* Draft & Test, as clean as Overview: the numbered steps headed like
      its groups, sections headed like its sections, soft fills instead of
      ruled boxes, and no rules between steps. */
-  .wf-panel[data-panel="draft"] .wf-dt-card { border: 0; background: var(--surface); box-shadow: none; }
+  .wf-panel[data-panel="draft"] .wf-dt-card { border: 0; background: var(--fill); box-shadow: none; }
   .wf-panel[data-panel="draft"] .wf-dt-card.is-on { background: var(--accent-soft); box-shadow: none; }
   .wf-panel[data-panel="draft"] .wf-dt-icon { border: 0; background: var(--bg); }
   .wf-panel[data-panel="draft"] .wf-step { padding-bottom: 0; }
   .wf-panel[data-panel="draft"] .wf-step + .wf-step { border-top: 0; padding-top: 36px; }
   .wf-panel[data-panel="draft"] .wf-step-head { padding-bottom: 10px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
   .wf-panel[data-panel="draft"] .wf-step-head h3 { font-size: 20px; font-weight: 500; }
-  .wf-panel[data-panel="draft"] .wf-step-bar { border: 0; background: var(--surface); border-radius: 12px; }
-  .wf-panel[data-panel="draft"] .wf-fb-improve { border: 0; background: var(--surface); border-radius: 12px; margin-bottom: 0; }
+  .wf-panel[data-panel="draft"] .wf-step-bar { border: 0; background: var(--fill); border-radius: 12px; }
+  .wf-panel[data-panel="draft"] .wf-fb-improve { border: 0; background: var(--fill); border-radius: 12px; margin-bottom: 0; }
   .wf-panel[data-panel="draft"] .wf-fb-improve h3, .wf-panel[data-panel="draft"] .wf-steps .ev-sec-head .wf-sub { font-size: 16px; font-weight: 600; letter-spacing: 0; }
   .wf-panel[data-panel="draft"] .wf-steps .ev-col-cases, .wf-panel[data-panel="draft"] .wf-steps .ev-col-run { border: 0; padding: 0; border-radius: 0; }
   .wf-panel[data-panel="draft"] .wf-steps .ev-col-run { margin-top: 28px; }
-  .wf-panel[data-panel="draft"] .wf-cand-list, .wf-panel[data-panel="draft"] .ev-step.ev-run, .wf-panel[data-panel="draft"] .ev-judge { border: 0; background: var(--surface); border-radius: 12px; }
+  .wf-panel[data-panel="draft"] .wf-cand-list, .wf-panel[data-panel="draft"] .ev-step.ev-run, .wf-panel[data-panel="draft"] .ev-judge { border: 0; background: var(--fill); border-radius: 12px; }
   .wf-panel[data-panel="draft"] .ev-try { border-top: 0; padding-top: 4px; }
   /* Versions, and Runs' feedback list, as clean as Overview: one soft
      block, its rows apart by a thin gap; the live version tinted. */
-  .wf-panel[data-panel="history"] .wf-version-cards, .wf-panel[data-panel="runs"] .wf-fb-list { border: 0; border-radius: 12px; overflow: hidden; background: var(--surface); }
-  .wf-panel[data-panel="history"] .wf-version-card, .wf-panel[data-panel="runs"] .wf-fb-item { background: var(--surface); }
+  .wf-panel[data-panel="history"] .wf-version-cards, .wf-panel[data-panel="runs"] .wf-fb-list { border: 0; border-radius: 12px; overflow: hidden; background: var(--fill); }
+  .wf-panel[data-panel="history"] .wf-version-card, .wf-panel[data-panel="runs"] .wf-fb-item { background: var(--fill); }
   .wf-panel[data-panel="history"] .wf-version-card + .wf-version-card, .wf-panel[data-panel="runs"] .wf-fb-item + .wf-fb-item { border-top: 2px solid var(--bg); }
   .wf-panel[data-panel="history"] .wf-version-card.is-current { background: var(--accent-soft); box-shadow: none; }
   .wf-tools-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 18px; }
@@ -2176,7 +2176,9 @@ ${renderMarkdownScript}
           '<button type="button" class="workflow-schedule-edit" data-task="' + escapeHtml(x.taskId) + '">Edit</button>' +
           (x.status === 'paused' ? '<button type="button" class="workflow-schedule-action" data-id="' + escapeHtml(x.taskId) + '" data-action="resume">Resume</button>'
             : x.status === 'scheduled' ? '<button type="button" class="workflow-schedule-action" data-id="' + escapeHtml(x.taskId) + '" data-action="pause">Pause</button>' : '') +
-          '<button type="button" class="delete-btn workflow-schedule-action" data-id="' + escapeHtml(x.taskId) + '" data-action="cancel">Remove in draft</button>' +
+          // Into the draft, as it says (Undo puts it back): the live
+          // schedule keeps running until the draft is published.
+          '<button type="button" class="delete-btn workflow-schedule-draft" data-id="' + escapeHtml(x.taskId) + '" data-action="remove">Remove in draft</button>' +
         '</span></div>';
     }).join('');
   }
@@ -2731,13 +2733,17 @@ ${renderMarkdownScript}
 
   // The model its runs use: its own, or the agent's; changed in its editor.
   function workflowModelHtml(w) {
+    // The draft's model, when it changes it: what Change saved, marked Draft.
+    var draftFields = w.draft && w.draft.fields;
+    var drafted = Boolean(draftFields && draftFields.model !== undefined && JSON.stringify(draftFields.model || null) !== JSON.stringify(w.model || null));
+    if (drafted) w = Object.assign({}, w, { model: draftFields.model });
     var own = w.model && w.model.model;
     var agentModel = workflowsMeta.agentModel || '';
     var parts = own ? [w.model.provider, w.model.model] : agentModel.split(' ');
     var provider = parts[0] || '';
     var model = parts.slice(1).join(' ') || agentModel || 'Not set';
     return '<section class="wf-section wf-model"><div class="wf-ov-head"><h4 class="wf-sub">Model</h4><span class="hint">What each run thinks with</span><button type="button" class="wf-model-change">Change</button></div>' +
-      '<div class="wf-model-row"><span class="wf-model-name">' + escapeHtml(model) + '</span>' + (provider ? '<span class="le-pill neutral">' + escapeHtml(provider) + '</span>' : '') +
+      '<div class="wf-model-row">' + (drafted ? '<span class="le-pill warn" title="Changed in the draft: runs use the published model until it' + String.fromCharCode(8217) + 's published">Draft</span>' : '') + '<span class="wf-model-name">' + escapeHtml(model) + '</span>' + (provider ? '<span class="le-pill neutral">' + escapeHtml(provider) + '</span>' : '') +
         '<span class="hint">' + (own ? 'This workflow' + String.fromCharCode(8217) + 's own, instead of the agent' + String.fromCharCode(8217) + 's (' + escapeHtml(agentModel) + ').' : 'The agent' + String.fromCharCode(8217) + 's model. Set one for this workflow alone with Change.') + '</span></div>' +
       '</section>';
   }
@@ -3324,7 +3330,16 @@ ${renderMarkdownScript}
       fetchJsonRetryOnce(base + '/evals/cases', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ runId: t.execution_id }) }).then(function (r) {
         if (!r.ok) { btn.disabled = false; panel.innerHTML = '<p class="error">' + escapeHtml(r.body.error || 'Could not save it') + '</p>'; return; }
         saved();
-        if (w && w.evals) w.evals.cases = (w.evals.cases || []).concat([{ fromRun: t.execution_id }]);
+        // The workflow's test cases as the server now has them (the new
+        // one with its id and inputs), and step 2 drawn from them.
+        var now = workflowsById[id];
+        if (now && r.body && r.body.cases) {
+          var ev = Object.assign({}, now.evals || {}, { cases: r.body.cases, rounds: r.body.rounds || (now.evals && now.evals.rounds) || [] });
+          ['running', 'requirePass', 'judge'].forEach(function (k) { if (r.body[k] !== undefined) ev[k] = r.body[k]; });
+          now.evals = ev;
+          var evPanel = card.querySelector('.wf-eval-host');
+          if (evPanel) { evPanel.innerHTML = workflowEvaluationHtml(now); loadCandidates(name, card, base); loadCaseDetails(card, base); loadJudge(card, base); loadModelTry(card, base); }
+        }
         panel.innerHTML = '<p style="margin:0"><span class="le-pill good">Saved</span> It' + RSQ + 's one of this workflow' + RSQ + 's test cases now. <a href="#" class="wf-link wf-trace-evals">See them in Draft &amp; Test</a></p>';
         panel.querySelector('.wf-trace-evals').addEventListener('click', function (ev) { ev.preventDefault(); closeRunTrace(card); showWorkflowTab(card, 'evaluation'); });
       });
@@ -3938,12 +3953,32 @@ ${renderMarkdownScript}
   // doesn't redraw the card under someone typing.
   var workflowEditing = false;
   // Whether redrawing the cards now would lose something: a dialog open,
-  // or a webhook secret or a run's values being typed.
+  // a panel open (Choose tools, Improve from feedback's suggestions), or a
+  // webhook secret or a run's values being typed. An input still holding
+  // its default value hasn't been touched, so it doesn't count.
   function workflowInputInUse() {
     if (document.querySelector('dialog[open]')) return true;
-    var inputs = detail.querySelectorAll('.workflow-hooks input, .workflow-params textarea, .workflow-params input');
-    for (var i = 0; i < inputs.length; i++) if (inputs[i].value || inputs[i] === document.activeElement) return true;
+    if (detail.querySelector('.wf-tp:not([hidden]), .wf-fb-sugg:not([hidden])')) return true;
+    var inputs = detail.querySelectorAll('.workflow-hooks input, .workflow-params textarea, .workflow-params input, .workflow-params select');
+    for (var i = 0; i < inputs.length; i++) {
+      var el = inputs[i];
+      if (el === document.activeElement) return true;
+      var changed = el.tagName === 'SELECT' ? Array.prototype.some.call(el.options, function (o) { return o.selected !== o.defaultSelected; }) : el.value !== el.defaultValue;
+      if (changed) return true;
+    }
     return false;
+  }
+  // While something runs, the cards are redrawn every few seconds; while
+  // redrawing would lose something, it waits and looks again, rather than
+  // stopping for good.
+  function scheduleWorkflowsRefresh(name) {
+    if (workflowsRefreshTimer) clearTimeout(workflowsRefreshTimer);
+    workflowsRefreshTimer = setTimeout(function () {
+      workflowsRefreshTimer = null;
+      if (currentName !== name || currentTab !== 'workflows') return;
+      if (workflowEditing || workflowInputInUse()) { scheduleWorkflowsRefresh(name); return; }
+      loadWorkflowsSection(name);
+    }, 3000);
   }
 
   function loadWorkflowsSection(name) {
@@ -3988,7 +4023,7 @@ ${renderMarkdownScript}
       openPendingWorkflowEdit();
       // Keep a running run's status current while the Overview is open.
       var running = workflows.some(function (w) { return (w.recentRuns || []).some(function (x) { return x.status === 'running'; }) || (w.evals && w.evals.running); });
-      if (running && currentTab === 'workflows') workflowsRefreshTimer = setTimeout(function () { if (!workflowEditing && !workflowInputInUse()) loadWorkflowsSection(name); }, 3000);
+      if (running && currentTab === 'workflows') scheduleWorkflowsRefresh(name);
     });
   }
 
@@ -4259,7 +4294,8 @@ ${renderMarkdownScript}
         chip.setAttribute('aria-expanded', 'true');
         return;
       }
-      if (t.closest('.wf-tools-only')) { save((w().tools || []).map(function (x) { return x.name; }), t.closest('button')); return; }
+      // The tools its instructions name, as the draft has them.
+      if (t.closest('.wf-tools-only')) { save((workflowsMeta.agentTools || []).filter(function (x) { return textNamesTool(effectiveInstructions(w()), x.name); }).map(function (x) { return x.name; }), t.closest('button')); return; }
       if (t.closest('.wf-tp-cancel')) { close(); return; }
       var toggle = t.closest('.wf-tp-gtoggle');
       if (toggle) { expanded[toggle.dataset.group] = toggle.getAttribute('aria-expanded') !== 'true'; draw(); return; }
@@ -4268,7 +4304,7 @@ ${renderMarkdownScript}
       if (t.closest('.wf-tp-named')) { picked = {}; draw(); return; }
       if (t.closest('.wf-tp-save')) {
         // Those its instructions name are offered anyway: the list keeps the rest.
-        save((workflowsMeta.agentTools || []).filter(function (x) { return picked[x.name] && !textNamesTool(w().instructions, x.name); }).map(function (x) { return x.name; }), t.closest('button'));
+        save((workflowsMeta.agentTools || []).filter(function (x) { return picked[x.name] && !textNamesTool(effectiveInstructions(w()), x.name); }).map(function (x) { return x.name; }), t.closest('button'));
       }
     });
     section.addEventListener('change', function (ev) {
@@ -4336,6 +4372,8 @@ ${renderMarkdownScript}
     var v = ev.verdicts || { better: 0, same: 0, worse: 0, mixed: 0, unjudged: 0 };
     var against = ' than published' + (ev.publishedVersion ? ' v' + ev.publishedVersion : '');
     var counts = [v.better ? v.better + ' better' : '', v.same ? v.same + ' the same' : '', v.worse ? v.worse + ' worse' : '', v.mixed ? v.mixed + ' mixed' : '', v.unjudged ? v.unjudged + ' not judged' : ''].filter(Boolean).join(', ');
+    // A case the judge couldn't judge (an error, a rate limit) isn't a pass.
+    if (ev.state === 'unjudged') return '<div class="wf-pub-eval is-warn"><p><strong>' + plural((ev.unjudged || []).length) + ' couldn' + String.fromCharCode(8217) + 't be judged</strong> (case ' + (ev.unjudged || []).join(', ') + '), so the test isn' + String.fromCharCode(8217) + 't finished. Of ' + plural(ev.total) + ': ' + counts + '.</p>' + rule + test + '</div>';
     if (ev.state === 'broken') return '<div class="wf-pub-eval is-bad"><p><strong>The draft does worse on ' + plural(ev.broken.length) + '</strong> (case ' + ev.broken.join(', ') + ')' + against + '. Of ' + plural(ev.total) + ': ' + counts + '.</p>' + rule +
       (ev.requirePass ? '' : '<label class="wf-pub-anyway-row"><input type="checkbox" class="wf-pub-anyway"> Publish anyway</label>') + '</div>';
     // Green when it does better somewhere; worse nowhere but no better is neutral.
@@ -4992,12 +5030,19 @@ ${renderMarkdownScript}
     var step = function (n, title, hint, body, state) {
       return '<section class="wf-step' + (state ? ' is-' + state : '') + '"><div class="wf-step-head"><span class="wf-step-n">' + n + '</span><h3>' + title + '</h3>' + (hint ? '<span class="hint">' + hint + '</span>' : '') + '</div><div class="wf-step-body">' + body + '</div></section>';
     };
-    // How a change goes live: Auto-improve and Test before publishing,
+    // How a change goes live: Test before publishing, then Auto-improve,
     // each a card with its icon, what it does and its switch.
     var autoOn = nudges.autoPublish;
     var testOn = evals.requirePass !== false;
     var pill = function (on, cls) { return '<span class="le-pill ' + (on ? 'accent' : 'neutral') + ' ' + cls + '">' + (on ? 'On' : 'Off') + '</span>'; };
     var controls = '<div class="wf-dt-controls">' +
+      '<div class="wf-dt-card is-test' + (testOn ? ' is-on' : '') + '">' +
+        '<span class="wf-dt-icon">' + DT_ICON_TEST + '</span>' +
+        '<div class="wf-dt-text"><span class="wf-dt-card-title">Test before publishing ' + pill(testOn, 'wf-test-pill') + '</span>' +
+          '<p class="hint">Drafts can only go live after passing every test case. If you haven' + RSQ + 't added any yet, you can still publish.</p></div>' +
+        '<label class="wf-dt-switch"><input type="checkbox" class="wfm-switch ev-require"' + (testOn ? ' checked' : '') + ' aria-label="Test before publishing"></label>' +
+        '<div class="wf-dt-foot"><span class="hint wf-req-status" role="status"></span></div>' +
+      '</div>' +
       '<div class="wf-dt-card is-auto' + (autoOn ? ' is-on' : '') + '">' +
         '<span class="wf-dt-icon">' + DT_ICON_AUTO + '</span>' +
         '<div class="wf-dt-text"><span class="wf-dt-card-title">Auto-improve ' + pill(autoOn, 'wf-auto-pill') + '</span>' +
@@ -5007,13 +5052,6 @@ ${renderMarkdownScript}
           '<details class="wf-fb-auto-more"><summary>' + (autoOn ? 'How it decides' : 'What auto-improve does') + '</summary><p class="hint">A prepared draft goes live without anyone pressing Publish only when it' + RSQ + 's better on the flagged runs, worse on none of its test cases, changes only the instructions and leaves no question for you. Where you' + RSQ + 're told: <a href="#" class="wf-link wf-fb-to-messages">Messaging</a>.</p></details>' +
           '<span class="hint wf-fb-auto-status" role="status"></span>' +
         '</div>' +
-      '</div>' +
-      '<div class="wf-dt-card is-test' + (testOn ? ' is-on' : '') + '">' +
-        '<span class="wf-dt-icon">' + DT_ICON_TEST + '</span>' +
-        '<div class="wf-dt-text"><span class="wf-dt-card-title">Test before publishing ' + pill(testOn, 'wf-test-pill') + '</span>' +
-          '<p class="hint">Drafts can only go live after passing every test case. If you haven' + RSQ + 't added any yet, you can still publish.</p></div>' +
-        '<label class="wf-dt-switch"><input type="checkbox" class="wfm-switch ev-require"' + (testOn ? ' checked' : '') + ' aria-label="Test before publishing"></label>' +
-        '<div class="wf-dt-foot"><span class="hint wf-req-status" role="status"></span></div>' +
       '</div>' +
     '</div>';
     var nCases = (evals.cases || []).length;
@@ -5051,7 +5089,7 @@ ${renderMarkdownScript}
 
   function feedbackItemHtml(i, name) {
     var verdict = i.verdict === 'good' ? '<span class="le-pill good">Good</span>' : i.verdict === 'bad' ? '<span class="le-pill bad">Needs work</span>' : '';
-    var remember = i.remember ? '<span class="le-pill good" title="Asked to follow this from now on">Remember for next time</span>' : '';
+    var remember = i.remember ? '<span class="le-pill good" title="Asked to follow this from now on">Always follow this</span>' : '';
     var edit = i.edit === 'heavy' ? '<span class="le-pill warn">Changed a lot</span>' : i.edit === 'light' ? '<span class="le-pill neutral">Changed a little</span>' : i.edit === 'none' ? '<span class="le-pill neutral">Used as is</span>' : '';
     var when = new Date(i.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     var overruled = (i.decisions || []).length ? '<span class="le-pill warn">' + ((i.decisions || []).some(function (d) { return d.edited; }) ? 'Action changed' : 'Action denied') + '</span>' : '';
@@ -5251,7 +5289,7 @@ ${renderMarkdownScript}
           '<p class="wf-fb-tools-note" hidden></p>' : '') +
         (changed ? evalCasesOfferHtml(sg.evalCases) : '') +
         openQuestionsHtml(sg.open) +
-        '<div class="wf-fb-improve-bar"><button type="button" class="wf-fb-add">Add to draft</button><button type="button" class="le-btn-dark wf-fb-add wf-fb-add-publish" data-publish-offer hidden>Add and review</button><span class="hint wf-fb-add-status">Then Evaluate to check it does better.</span></div>' +
+        '<div class="wf-fb-improve-bar"><button type="button" class="wf-fb-add">Add to draft</button><button type="button" class="le-btn-dark wf-fb-add wf-fb-add-publish" data-publish-offer hidden>Add and review</button><span class="hint wf-fb-add-status">Then test the draft in step 2, before you publish it.</span></div>' +
         '<p class="hint" style="margin:0">Suggested by ' + escapeHtml(sg.model) + ' from ' + sg.basedOn + ' piece' + (sg.basedOn === 1 ? '' : 's') + ' of feedback.</p>';
       offerPublish(panel);
       wireOpenQuestions(panel, name, card, base, box, answers);
@@ -5335,7 +5373,12 @@ ${renderMarkdownScript}
             return;
           }
           btn.textContent = 'Added to the draft' + withCases;
-          status.innerHTML = 'Review and publish the draft (at the top) to make it live, then run Evaluate to check it does better.';
+          status.innerHTML = 'Next: test the draft in step 2, then publish it in step 3.';
+          // Draft & Test shows the draft now (step 1 done, step 2 to test it,
+          // step 3 to publish), and step 2 is where to go next.
+          workflowTabs[id] = 'draft';
+          pendingWfSection = TAB_SECTION.evaluation;
+          setTimeout(function () { loadWorkflowsSection(name); }, 1200);
           refreshDraft(name, card);
         });
       });
@@ -5649,7 +5692,15 @@ ${renderMarkdownScript}
         return;
       }
       if (btn.classList.contains('wf-version-restore')) {
-        if (btn.getAttribute('data-confirming') !== '1') { btn.setAttribute('data-confirming', '1'); btn.textContent = 'Click again to restore as a draft'; return; }
+        // A draft open with changes is replaced by the version: said first.
+        var open = workflowsById[card.dataset.workflow] && workflowsById[card.dataset.workflow].draft;
+        var hasEdits = Boolean(open && open.fields && Object.keys(open.fields).length);
+        if (btn.getAttribute('data-confirming') !== '1') {
+          btn.setAttribute('data-confirming', '1');
+          btn.textContent = hasEdits ? 'Click again: replaces your draft' + String.fromCharCode(8217) + 's changes' : 'Click again to restore as a draft';
+          if (hasEdits) item.querySelector('.wf-version-status').textContent = 'Your draft has unpublished changes to its instructions, model, tools or inputs. Restoring puts version ' + v.number + String.fromCharCode(8217) + 's in their place; its schedules, webhooks and messages stay.';
+          return;
+        }
         btn.disabled = true;
         var status = item.querySelector('.wf-version-status');
         status.textContent = 'Making a draft from version ' + v.number + String.fromCharCode(8230);
@@ -6045,9 +6096,8 @@ ${renderMarkdownScript}
       scheduleBtns[sb].addEventListener('click', function (ev) {
         var btn = ev.currentTarget;
         var action = btn.dataset.action;
-        if (action === 'cancel' && btn.dataset.confirming !== '1') { btn.dataset.confirming = '1'; btn.textContent = 'Click again to remove'; return; }
         btn.disabled = true;
-        // Schedules are live at once (and in Audit): removing one cancels it.
+        // Pause and Resume act on the live schedule at once (and in Audit).
         var request = fetchJsonRetryOnce('/schedules/' + encodeURIComponent(btn.dataset.id) + '/' + action, { method: 'POST' });
         request.then(function () {
           loadWorkflowsSection(name);
@@ -6153,7 +6203,20 @@ ${renderMarkdownScript}
       var mine = form.which.value === 'own';
       pick.hidden = !mine;
       // The model list loads once a model of its own is wanted.
-      if (mine && !wired) { wired = true; leShell.wireModelPicker(form); }
+      if (mine && !wired) {
+        wired = true;
+        leShell.wireModelPicker(form);
+        // A workflow's own model is named: the picker's "(provider
+        // default)" choice (Anthropic's) isn't one it can save, so it's
+        // left out, and the first listed model is picked instead.
+        var list = form.querySelector('select[aria-label="Model name"]');
+        if (list && window.MutationObserver) new MutationObserver(function () {
+          var blank = list.querySelector('option[value=""]');
+          if (!blank) return;
+          blank.remove();
+          if (!list.value && list.options.length) { list.selectedIndex = 0; list.dispatchEvent(new Event('change')); }
+        }).observe(list, { childList: true });
+      }
     };
     Array.prototype.forEach.call(form.querySelectorAll('input[name="which"]'), function (r) { r.addEventListener('change', sync); });
     sync();
@@ -6653,7 +6716,7 @@ ${renderMarkdownScript}
     var stat = function (d, label) {
       return '<div class="pm-stat pm-' + d + '"><span class="pm-stat-k">' + label + '</span><span class="pm-stat-v" data-pm-count="' + d + '">0</span></div>';
     };
-    return '<p class="muted pm-intro">Decide which tool calls run on their own, which wait for you to approve, and which never run. A change is saved at once. Rules for one tenant or environment are below, with every rule.</p>' +
+    return '<p class="muted pm-intro">Decide which tool calls run on their own, which wait for you to approve, and which never run. A change is saved at once.</p>' +
       '<div class="le-grid pm-stats">' + stat('allow', 'Run on their own') + stat('ask', 'Ask you first') + stat('deny', 'Never run') +
         '<div class="pm-stat pm-default"><span class="pm-stat-k">Anything else</span>' +
           decisionSwitch(cfg.defaultDecision, 'Decision when no rule matches', 'id="defaultDecisionSwitch"') +
@@ -8901,7 +8964,8 @@ ${renderMarkdownScript}
 
   function renderSkillsTabHtml(cfg) {
     var listHtml = cfg.skills.length ? cfg.skills.map(renderSkillCard).join('') : '<p class="hint">No skills yet.</p>';
-    return '<section><h3>Skills (' + cfg.skills.length + ')</h3><div id="skillList">' + listHtml + '</div></section>' +
+    // Under Settings' own Skills heading: no second one.
+    return '<section><div id="skillList">' + listHtml + '</div></section>' +
       '<section><button type="button" class="open-skill-form">Add a skill</button>' +
       editDialogHtml('<h3 id="skillFormHeading">Add a skill</h3>', '<p>Know-how the agent opens when a request matches its description.</p>',
         '<form class="add-source" id="skillForm">' +
@@ -9079,8 +9143,9 @@ ${renderMarkdownScript}
   // describeGatewayTools), a real cost not worth paying up front. ----
 
   function renderToolsTabHtml(cfg) {
-    return '<p class="muted" style="margin:0 0 20px">Everything this agent can call. <strong>Permission</strong> is set under Permission rules, below.</p>' +
-      '<section><h3>Your tools (' + cfg.localTools.length + ')</h3>' + renderLocalTools(cfg.localTools) +
+    // Under Settings' own Tools heading: its tools straight away, then
+    // Composio's and its subagents, which keep headings of their own.
+    return '<section>' + renderLocalTools(cfg.localTools) +
       '<div class="admin-subsection"><button type="button" class="open-http-tool-form">Create an HTTP tool</button>' +
         editDialogHtml('<h3 id="httpToolFormHeading">Create an HTTP tool</h3>', '<p>A tool that calls a web address, with the fields the agent fills in.</p>', renderHttpToolFormHtml()) + '</div>' +
       '</section>' +

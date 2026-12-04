@@ -1316,6 +1316,22 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
       if (evalMode) {
         const tool = toolsByName.get(block.name!)
         const input = block.input ?? {}
+        // A question: nobody is there to answer a test run, so it isn't
+        // asked (asking would wait on a person, or on stdin, until the
+        // test times out).
+        if (tool === askUserTool) {
+          resultBlocks.push({ type: 'tool_result', tool_use_id: block.id!, content: "not asked: this is a test run, with nobody to answer. Go on with your best judgment, and say in your result what you would have asked." })
+          evalMode.onStandIn?.({ tool: block.name!, input, replayed: false })
+          log({ type: 'tool:result', id: block.id!, tool: block.name!, args: input, detailText: 'test run', statusText: 'Not asked (test run).' })
+          continue
+        }
+        // A tool its rules never let run is refused, as in a real run, not
+        // stood in for as if it had worked.
+        if (tool && !systemToolInstances.has(tool) && evalMode.rules.resolve(block.name!, input, scope)[0] === 'deny') {
+          resultBlocks.push({ type: 'tool_result', tool_use_id: block.id!, content: `Denied: ${block.name} never runs for this agent (its permission is Never).`, is_error: true })
+          log({ type: 'tool:result', id: block.id!, tool: block.name!, args: input, detailText: 'test run', statusText: 'Denied (its permission is Never).' })
+          continue
+        }
         const reads = tool && !evalMode.neverRun.has(tool) && evalMode.readOnly({ id: block.id!, name: block.name!, execute: async () => undefined })
         const ownTool = tool && systemToolInstances.has(tool) && !evalMode.neverRun.has(tool)
         const standIn = tool && !ownTool && !(reads && evalMode.rules.resolve(block.name!, input, scope)[0] === 'allow')

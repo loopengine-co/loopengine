@@ -1941,11 +1941,16 @@ function judgeOptions(): { provider: string; models: string[] }[] {
 // A judge for eval results (web/workflow-evidence.ts's pickJudge): the
 // workflow's own choice, else a model other than the one being tested
 // (models favour their own writing), another provider's when there's one.
-async function evalJudge(tested: AgentConfig, chosen?: { provider: string; model: string }): Promise<{ call: ModelCall; label: string }> {
+// `maxTokens`: room for its reply. A verdict is short; Self-Improve writes
+// back the whole instructions (and a reasoning model spends tokens before
+// it answers), so it gets far more, or its JSON is cut off.
+const JUDGE_MAX_TOKENS = 4000
+const IMPROVE_MAX_TOKENS = 16000
+async function evalJudge(tested: AgentConfig, chosen?: { provider: string; model: string }, maxTokens = JUDGE_MAX_TOKENS): Promise<{ call: ModelCall; label: string }> {
   const pick = pickJudge(judgeOptions(), { ...(tested.model?.provider ? { provider: tested.model.provider } : {}), ...(tested.model?.model ? { model: tested.model.model } : {}) }, chosen)
   if (!pick) throw new EvidenceError("No judge model is ready: add a key for another provider under Models, or choose this workflow's judge on its Evaluation tab.")
   try {
-    return { call: (await synthesizeCreateModelCall({ provider: pick.provider, model: pick.model, maxTokens: 2000 } as AgentModelConfig))(), label: `${pick.provider} ${pick.model}` }
+    return { call: (await synthesizeCreateModelCall({ provider: pick.provider, model: pick.model, maxTokens } as AgentModelConfig))(), label: `${pick.provider} ${pick.model}` }
   } catch (err) {
     throw new EvidenceError(`The judge model ${pick.provider} ${pick.model} isn't ready: ${err instanceof Error ? err.message : String(err)}`)
   }
@@ -2099,7 +2104,7 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
       const published = readWorkflow(dir, id) ?? workflow
       const drafted = withDraft(published, draft.fields)
       const [live, tested] = await Promise.all([runModel(agentName, id), runModel(agentName, id, drafted)])
-      const model = await evalJudge(tested.config)
+      const model = await evalJudge(tested.config, undefined, IMPROVE_MAX_TOKENS)
       const byId = new Map(evals.cases.map((c) => [c.id, c]))
       const suggestion = await improveFromEvaluation(model.call, {
         published: judgedWorkflow(published, live.config),
@@ -2348,7 +2353,8 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       const evaluation = draftEvalStatus(readEvals(dir, id), draft.savedAt)
       if (evaluation.requirePass && evaluation.state !== 'passed' && evaluation.state !== 'no_cases') {
         const broken = evaluation.broken ?? []
-        const why = { no_cases: 'it has no eval cases to test the draft on', untested: "the draft hasn't been evaluated", stale: 'the draft changed since its evaluation (or cases were added): evaluate it again', broken: `the draft does worse than the published version on ${broken.length === 1 ? 'a case' : 'cases'} (case ${broken.join(', ')})`, passed: '' }[evaluation.state]
+        const unjudged = evaluation.unjudged ?? []
+        const why = { no_cases: 'it has no eval cases to test the draft on', untested: "the draft hasn't been evaluated", stale: 'the draft changed since its evaluation (or cases were added): evaluate it again', broken: `the draft does worse than the published version on ${broken.length === 1 ? 'a case' : 'cases'} (case ${broken.join(', ')})`, unjudged: `${unjudged.length === 1 ? 'a case' : 'cases'} (case ${unjudged.join(', ')}) couldn't be judged: evaluate it again`, passed: '' }[evaluation.state]
         return json(409, { error: `This workflow requires a passing evaluation to publish, and ${why}.`, code: 'evaluation_required', evaluation })
       }
       const body = await readJsonBody(req)
@@ -2387,6 +2393,9 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       const basedOn = await noteWorkflowVersion(agentName, id)
       const fields = versionFields(workflow, version)
       const fieldsSame = !draftChanges({ workflow, delivery: undefined, triggers: [] }, { workflow: withDraft(workflow, fields), delivery: undefined, triggers: [] }).length
+      // The same as the published workflow: nothing to restore, and a
+      // draft someone has open stays as it is (it isn't emptied).
+      if (fieldsSame) return json(200, { ...(await draftView(agentName, workflow)), changes: [] })
       // Its tools' permissions (the agent's, shared by its other
       // workflows) and its triggers (live webhooks and schedules) stay as
       // they are.
@@ -2961,7 +2970,7 @@ async function suggestFromFeedback(agentName: string, id: string, answers: { que
     throw new EvidenceError(`There's no feedback on ${whose} runs to learn from yet. Feedback on older versions isn't used, as this version may already fix it.`)
   }
   const config = getEntry(agentName)!.config
-  const model = await evalJudge(config)
+  const model = await evalJudge(config, undefined, IMPROVE_MAX_TOKENS)
   // The tools its runs are offered, from the agent's full list: the others
   // it could be offered too, and those it could stop being (not those its
   // instructions name), each with what it does.
@@ -3018,7 +3027,8 @@ async function rollBack(agent: string, id: string, by: string): Promise<{ versio
   const before = getVersion({ agent, workflowId: id, kind: 'workflow' }, watch.previousVersion)
   if (!before) throw new WorkflowError(`No version ${watch.previousVersion} of ${id}.`)
   const outcome = await improvementOf(agent, id)
-  await publishDraft(agent, workflow, { fields: versionFields(workflow, before), restoredFrom: watch.previousVersion, savedAt: new Date().toISOString(), savedBy: by })
+  // A draft someone is working on stays as it is.
+  await publishDraft(agent, workflow, { fields: versionFields(workflow, before), restoredFrom: watch.previousVersion, savedAt: new Date().toISOString(), savedBy: by }, true)
   const version = await noteWorkflowVersion(agent, id, { by, reason: `Restored version ${watch.previousVersion}${outcome?.status === 'regressed' ? `: ${outcome.text}` : ''}` })
   saveWatch(agent, id, { ...watch, dismissed: true })
   return { ...(version ? { version } : {}), to: watch.previousVersion }
@@ -3109,7 +3119,9 @@ async function prepareImproveDraft(agentName: string, id: string): Promise<Prepa
       if (v) count[v]++
       if (flaggedCases.has(c.caseId)) { count.flagged++; if (v === 'better') count.flaggedBetter++ }
     }
-    return { state: count.better && !count.worse && !count.mixed ? 'passed' : 'failed', ...base, ...count }
+    // A case its judge couldn't judge isn't a pass.
+    const judged = count.better + count.same + count.worse + count.mixed === done.cases.length
+    return { state: judged && count.better && !count.worse && !count.mixed ? 'passed' : 'failed', ...base, ...count }
   } catch (err) {
     // No model to suggest or judge with, the cases already running, or a
     // failure: recorded, so it isn't retried on every piece of feedback.
@@ -3453,7 +3465,10 @@ async function draftView(agent: string, workflow: Workflow): Promise<{ draft: Wo
 // ones take their new settings, removed ones are deleted) and the
 // schedules (added ones made, removed ones cancelled). Then the draft is
 // gone.
-async function publishDraft(agent: string, workflow: Workflow, draft: WorkflowDraft): Promise<void> {
+// `keepSaved`: the draft given isn't the one saved (a rollback publishes
+// an earlier version's fields), so the saved one, someone's work in
+// progress, stays.
+async function publishDraft(agent: string, workflow: Workflow, draft: WorkflowDraft, keepSaved = false): Promise<void> {
   const dir = agentDir(agent)
   if (draft.fields) setWorkflowFields(dir, workflow.id, { ...draft.fields, title: workflow.title })
   if (draft.messages) setWorkflowDelivery(dir, workflow.id, draft.messages.delivery)
@@ -3464,7 +3479,7 @@ async function publishDraft(agent: string, workflow: Workflow, draft: WorkflowDr
     await createScheduledTask({ agent, workflow_id: workflow.id, schedule: d.schedule as CreateScheduledTaskInput['schedule'], ...(d.params ? { params: d.params } : {}), ...(d.task_name ? { task_name: d.task_name } : {}), ...(d.notify ? { notify: true } : {}) })
   }
   for (const taskId of draft.schedules?.remove ?? []) await cancelScheduledTask(taskId).catch(() => undefined)
-  discardDraft(projectDir(), agent, workflow.id)
+  if (!keepSaved) discardDraft(projectDir(), agent, workflow.id)
 }
 
 // A workflow's draft, part by part (web/workflow-drafts.ts): the editor
