@@ -39,6 +39,9 @@ export interface WorkflowRun {
    * one-off job assigned to the agent (workflow_id is then empty), or
    * another run it follows in a job's chain. */
   source: 'console' | 'api' | 'schedule' | 'webhook' | 'assignment' | 'chain'
+  /** A test run, from New workflow's Run once to test: every action that
+   * changes something waits for a person, whatever its permission. */
+  test?: boolean
   /** For an assignment or a chained run: the goal and the job it's for. */
   job?: { goal: string; job: string }
   /** For a chained run: the run it follows, and how many runs came before
@@ -158,7 +161,8 @@ export type RunOutcome = { kind: 'done'; text: string } | { kind: 'pending'; pen
 
 /** Runs the agent once: what a scheduled task's fire does. A workflow's
  * run says which workflow, for its own model. */
-export type ExecuteRun = (agent: string, message: string, sessionId: string, options?: { workflowId?: string; decisionsTo?: RunDecisionsTo }) => Promise<RunOutcome>
+/** `test`: a test run (WorkflowRun.test): what changes something asks first. */
+export type ExecuteRun = (agent: string, message: string, sessionId: string, options?: { workflowId?: string; decisionsTo?: RunDecisionsTo; test?: boolean }) => Promise<RunOutcome>
 
 const MAX_FINISHED_PER_AGENT = 500
 const SESSION_PREFIX = 'run-'
@@ -491,6 +495,7 @@ export interface StartRunInput {
   job?: { goal: string; job: string }
   chained_from?: string
   chain_depth?: number
+  test?: boolean
 }
 
 export class WorkflowRunner {
@@ -553,6 +558,7 @@ export class WorkflowRunner {
       ...(input.chat_notice ? { chat_notice: input.chat_notice } : {}),
       ...(input.warnings?.length ? { warnings: input.warnings } : {}),
       ...(input.trigger_id ? { trigger_id: input.trigger_id } : {}),
+      ...(input.test ? { test: true } : {}),
       ...(input.job ? { job: input.job } : {}),
       ...(input.chained_from ? { chained_from: input.chained_from, chain_depth: input.chain_depth ?? 1 } : {}),
       ...(await this.versionsOf(input.agent, input.workflow_id)),
@@ -598,7 +604,7 @@ export class WorkflowRunner {
     await this.prune(input.agent)
     this.changed(run)
     try {
-      const outcome = await this.execute(run.agent, run.message, run.session_id, { workflowId: run.workflow_id, ...(run.decisions_to ? { decisionsTo: run.decisions_to } : {}) })
+      const outcome = await this.execute(run.agent, run.message, run.session_id, { workflowId: run.workflow_id, ...(run.decisions_to ? { decisionsTo: run.decisions_to } : {}), ...(run.test ? { test: true } : {}) })
       if (outcome.kind === 'pending') {
         this.changed(await getRunStore().update(run.run_id, (r) => r && { ...r, status: 'awaiting_approval', pending_ids: outcome.pendingIds }))
         return outcome
@@ -624,7 +630,7 @@ export class WorkflowRunner {
 
   private async run(run: WorkflowRun): Promise<void> {
     try {
-      const outcome = await this.execute(run.agent, run.message, run.session_id, { workflowId: run.workflow_id, ...(run.decisions_to ? { decisionsTo: run.decisions_to } : {}) })
+      const outcome = await this.execute(run.agent, run.message, run.session_id, { workflowId: run.workflow_id, ...(run.decisions_to ? { decisionsTo: run.decisions_to } : {}), ...(run.test ? { test: true } : {}) })
       if (outcome.kind === 'pending') {
         this.changed(await getRunStore().update(run.run_id, (r) => r && { ...r, status: 'awaiting_approval', pending_ids: outcome.pendingIds }))
         return
@@ -661,7 +667,7 @@ export class WorkflowRunner {
       }
       retries++
       await getRunStore().update(run.run_id, (r) => r && { ...r, output_retries: retries, output_errors: check.errors })
-      const outcome = await this.execute(run.agent, outputRetryMessage(check.errors), run.session_id, { workflowId: run.workflow_id, ...(run.decisions_to ? { decisionsTo: run.decisions_to } : {}) })
+      const outcome = await this.execute(run.agent, outputRetryMessage(check.errors), run.session_id, { workflowId: run.workflow_id, ...(run.decisions_to ? { decisionsTo: run.decisions_to } : {}), ...(run.test ? { test: true } : {}) })
       if (outcome.kind === 'pending') {
         this.changed(await getRunStore().update(run.run_id, (r) => r && { ...r, status: 'awaiting_approval', pending_ids: outcome.pendingIds }))
         return outcome

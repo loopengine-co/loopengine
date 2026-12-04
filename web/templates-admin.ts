@@ -58,6 +58,13 @@ export interface LegacyTemplateCreateDeps {
 export interface TemplateChecklistItem {
   label: string
   href?: string
+  /** Keys this item asks for, for a page to take them in place (each
+   * set on the agent's Keys); `oneOf`: any one of them is enough. */
+  keys?: string[]
+  oneOf?: boolean
+  /** A skill of the agent's to fill in (a policy with [brackets]), for a
+   * page to edit in place. */
+  skill?: string
 }
 
 /** A template as the page's cards show it. */
@@ -93,7 +100,8 @@ export interface CreatedTemplateAgent {
   abilities: { installed: string[]; failed: { name: string; error: string }[] }
   checklist: TemplateChecklistItem[]
   exampleMessage?: string
-  schedule?: { description: string; timeZone?: string; next_run_at?: string }
+  /** taskId: the schedule made, paused, for a page to turn on. */
+  schedule?: { description: string; timeZone?: string; next_run_at?: string; taskId?: string }
   /** Set when the schedule couldn't be created; the agent still was. */
   scheduleError?: string
   /** Set when the agent was written but couldn't be loaded. */
@@ -177,9 +185,9 @@ export function templateChecklist(template: StarterTemplate, name: string, deps:
 
   const missing = keyGroups(template).filter((names) => !names.some((n) => deps.envValue(name, n)))
   const single = missing.filter((g) => g.length === 1).map((g) => g[0])
-  if (single.length) items.push({ label: `Add ${single.length === 1 ? 'its key' : 'its keys'}: ${single.join(', ')}`, href: tab('env') })
+  if (single.length) items.push({ label: `Add ${single.length === 1 ? 'its key' : 'its keys'}: ${single.join(', ')}`, href: tab('env'), keys: single })
   for (const group of missing.filter((g) => g.length > 1)) {
-    items.push({ label: `Add one of ${group.slice(0, -1).join(', ')} or ${group.at(-1)}`, href: tab('env') })
+    items.push({ label: `Add one of ${group.slice(0, -1).join(', ')} or ${group.at(-1)}`, href: tab('env'), keys: group, oneOf: true })
   }
 
   // A schedule or webhook that sends each result needs the same connection.
@@ -196,7 +204,10 @@ export function templateChecklist(template: StarterTemplate, name: string, deps:
   for (const skill of webhookWorkflows) {
     items.push({ label: `Add a webhook to the "${skill.workflow!.title}" workflow with "Message me the result when it finishes" on, then paste its URL into the app that sends the alerts`, href: tab('workflows') })
   }
-  for (const note of template.setup.notes ?? []) items.push({ label: note })
+  for (const note of template.setup.notes ?? []) {
+    const skill = /into its ([a-z0-9-]+) skill/.exec(note)?.[1]
+    items.push({ label: note, ...(skill ? { skill } : {}) })
+  }
   if (template.setup.schedule) {
     items.push({ label: `Turn on its schedule (${describeTemplateSchedule(template.setup.schedule)}) once it works in Chat`, href: tab('schedules') })
   }

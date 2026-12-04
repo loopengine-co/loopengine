@@ -120,9 +120,9 @@ describe('templates', () => {
     expect(created.schedule).toEqual({ description: 'every 10 minutes', timeZone: expect.any(String) })
     const tab = (t: string) => `/agents/config?agent=customer-email-replies&tab=${t}`
     expect(created.checklist).toEqual([
-      { label: 'Add its keys: GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN, SHOPIFY_STORE_DOMAIN, SHOPIFY_ADMIN_TOKEN', href: tab('env') },
+      { label: 'Add its keys: GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN, SHOPIFY_STORE_DOMAIN, SHOPIFY_ADMIN_TOKEN', href: tab('env'), keys: ['GMAIL_CLIENT_ID', 'GMAIL_CLIENT_SECRET', 'GMAIL_REFRESH_TOKEN', 'SHOPIFY_STORE_DOMAIN', 'SHOPIFY_ADMIN_TOKEN'] },
       { label: 'Choose where approval requests go: Slack, email, Lark or a webhook', href: tab('messaging') },
-      { label: 'Write your policies into its support-policies skill (Advanced → Skills): the agent answers from it and nothing else' },
+      { label: 'Write your policies into its support-policies skill (Advanced → Skills): the agent answers from it and nothing else', skill: 'support-policies' },
       { label: 'Turn on its schedule (every 10 minutes) once it works in Chat', href: tab('schedules') },
     ])
     expect(created.exampleMessage).toBe('Handle new customer emails in the support inbox.')

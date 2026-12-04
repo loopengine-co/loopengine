@@ -996,7 +996,12 @@ ${consoleShellScript}
     params.delete('signed_in');
     params.delete('signin_error');
     history.replaceState(null, '', location.pathname + '?' + params.toString());
-    if (error) { signInNote = { text: 'Not connected: ' + error, bad: true }; renderApps(); return; }
+    // Opened from New workflow's Connect (a small window): it's told
+    // how it went, and this window closes once the app is connected.
+    var opener = null;
+    try { opener = window.opener && window.opener !== window && window.opener.location.origin === location.origin ? window.opener : null; } catch (e) { opener = null; }
+    var tell = function (data) { if (opener) try { opener.postMessage(data, location.origin); } catch (e) {} };
+    if (error) { tell({ type: 'le-app-signin-error', id: id, error: error }); signInNote = { text: 'Not connected: ' + error, bad: true }; renderApps(); return; }
     var title = id;
     (apps.apps || []).concat(apps.saved || []).forEach(function (a) { if (a.id === id) title = a.title; });
     signInNote = { text: 'Signed in to ' + title + '. Connecting it' + String.fromCharCode(8230) + ' it looks at the app' + String.fromCharCode(8217) + 's tools and sets their permissions, which can take a minute.' };
@@ -1007,11 +1012,18 @@ ${consoleShellScript}
         if (!r.ok) throw new Error(r.body.error || 'request failed');
         if (r.body.signIn) { location.href = r.body.signIn; return; }
         apps = r.body;
+        if (opener) {
+          tell({ type: 'le-app-connected', id: id });
+          signInNote = { text: 'Connected ' + title + '. You can close this window.' };
+          renderApps();
+          setTimeout(function () { window.close(); }, 800);
+          return;
+        }
         signInNote = { text: 'Connected ' + title + '. Choose what agents may do with it below, then add it to an agent from its Apps tab.' };
         if (r.body.connectedAbility) loadTools(r.body.connectedAbility, false);
         else renderApps();
       })
-      .catch(function (err) { signInNote = { text: 'Signed in, but ' + title + ' didn' + String.fromCharCode(8217) + 't connect: ' + err.message, bad: true }; renderApps(); });
+      .catch(function (err) { tell({ type: 'le-app-signin-error', id: id, error: err.message }); signInNote = { text: 'Signed in, but ' + title + ' didn' + String.fromCharCode(8217) + 't connect: ' + err.message, bad: true }; renderApps(); });
   }
 
   document.getElementById('appsContent').addEventListener('click', function (ev) {

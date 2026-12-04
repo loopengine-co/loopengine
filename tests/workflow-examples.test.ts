@@ -156,11 +156,11 @@ describe('workflow examples', () => {
     expect(offered).not.toContain('firecrawl_scrape')
   })
 
-  it("isn't created until its apps are connected and the agent has messaging", async () => {
+  it("isn't created until its apps are connected (messaging isn't needed: the Inbox has them)", async () => {
     const plan = structuredClone(workflowExample('inbox-to-tasks')!.plan) as WorkflowPlan
     const agent = { name: 'ops', tools: [], abilities: [], rules: [], defaultDecision: 'ask' as const, messaging: null }
     await expect(createWorkflow({ plan, agent: 'ops' }, deps({ agentInfo: async () => [agent], appStatus: async () => ({ state: 'missing', title: 'GitHub' }) })))
-      .rejects.toThrow(/Before creating it: Connect GitHub on the Apps page; it's added to ops when you create it, with search_issues, issue_write and add_issue_comment; Set up ops's Messaging/)
+      .rejects.toThrow(/Before creating it: Connect GitHub on the Apps page; it's added to ops when you create it, with search_issues, issue_write and add_issue_comment\.?$/)
     expect(scratch.steps).toEqual([])
     expect(readWorkflow(join(scratch.root, 'ops'), 'inbox-to-tasks')).toBeUndefined()
     await expect(createWorkflow({ plan }, deps({ agentInfo: async () => [agent] }))).rejects.toThrow(/Choose the agent/)

@@ -237,13 +237,13 @@ describe("what a workflow needs from its agent", () => {
     id === 'stripe' ? { state: 'ready', title: 'Stripe' } : id === 'linear' ? { state: 'connected', title: 'Linear' } : { state: 'missing', title: 'Notion' }
   const plan = () => ({ ...validateWorkflowPlan(RAW_PLAN)!, apps: [{ id: 'stripe', title: 'Stripe', tools: ['list_disputes'] }, { id: 'linear', title: 'Linear', tools: ['create_issue'] }, { id: 'notion', title: 'Notion', tools: ['search'] }] })
 
-  it('lists each app as on the agent, added on Create (connected), or to connect first; and messaging it lacks', async () => {
+  it('lists each app as on the agent, added on Create (connected), or to connect first; and, without messaging, the Inbox (not a blocker)', async () => {
     const { requirements } = await checkWorkflowRequirements({ plan: plan(), agent: 'web-agent' }, { agentInfo: async () => [agent({ messaging: null })], appStatus })
     expect(requirements).toEqual([
       { kind: 'app', id: 'stripe', title: 'Stripe', ready: true },
       { kind: 'app', id: 'linear', title: 'Linear', ready: true, note: 'Added to web-agent when you create it, with create_issue' },
       { kind: 'app', id: 'notion', title: 'Notion', ready: false, todo: "Connect Notion on the Apps page; it's added to web-agent when you create it, with search", href: '/config?section=apps' },
-      { kind: 'messaging', title: 'Messaging Apps', ready: false, todo: "Set up web-agent's Messaging Apps (Slack, email, Lark or a webhook), so its questions and approvals reach you when you're not in Chat", href: '/agents/config?agent=web-agent&tab=messaging' },
+      { kind: 'messaging', title: 'Inbox', ready: true, note: "Its questions and approvals reach you in your Inbox. To get them in Slack, Telegram or Lark too, connect one on web-agent's Messaging tab", href: '/agents/config?agent=web-agent&tab=messaging' },
     ])
   })
 

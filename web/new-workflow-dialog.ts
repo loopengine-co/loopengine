@@ -51,6 +51,42 @@ export const newWorkflowDialogCss: string = `
   .wo-plain:hover { background: var(--surface); }
   .wo-hook { display: flex; gap: 8px; }
   .wo-hook input { flex: 1; min-width: 0; height: 34px; border-radius: 9px; font-family: var(--font-mono); font-size: 12px; }
+  /* Step 3, in place: a card per app to connect, and the keys it needs. */
+  .wo-ccs { display: grid; gap: 10px; }
+  .wo-cc { display: grid; gap: 10px; padding: 14px 16px; border-radius: 12px; background: var(--fill, var(--surface)); }
+  .wo-cc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .wo-cc-head strong { font-size: 15px; }
+  .wo-cc-body { display: grid; gap: 8px; }
+  .wo-cc-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .wo-cc input[type="password"], .wo-cc input[type="text"] { flex: 1; min-width: 220px; height: 36px; border-radius: 9px; font-size: 13.5px; }
+  .wo-cc .le-btn-dark, .wo-cc .wo-plain { height: 36px; padding: 0 14px; border-radius: 9px; font-size: 13px; font-weight: 600; }
+  .wo-link { border: 0; background: none; padding: 0; color: var(--accent-ink); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .wo-cc .error { margin: 0; font-size: 13px; }
+  .wo-cc.is-done { background: var(--good-soft); }
+  .wo-key-k { font-family: var(--font-mono); font-size: 12px; min-width: 200px; }
+  /* Step 5: run it once here, its approvals in place, then turn it on. */
+  .wo-try-out { display: grid; gap: 10px; }
+  .wo-try-out:empty { display: none; }
+  .wo-try-res { margin: 0; max-height: 220px; overflow: auto; padding: 10px 12px; border-radius: 9px; background: var(--bg); font-family: inherit; font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .wo-ask { display: grid; gap: 8px; padding: 12px 14px; border-radius: 10px; background: var(--bg); border: 1px solid var(--warn); }
+  .wo-ask code { font-size: 12.5px; }
+  .wo-ask pre { margin: 0; max-height: 160px; overflow: auto; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-muted); }
+  /* Step 1 (a model key) and Step 4 (permissions, your specifics). */
+  .wo-keycard { display: grid; gap: 8px; padding: 14px 16px; border-radius: 12px; background: var(--warn-soft); }
+  .wo-keycard[hidden] { display: none; }
+  .wo-keycard .wo-cc-row select { height: 36px; border-radius: 9px; font-size: 13.5px; width: auto; }
+  .wo-perm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .wo-perm:first-child { border-top: 0; }
+  .wo-perm code { font-size: 12.5px; }
+  .wo-perm .wo-k { flex-basis: 100%; }
+  .wo-pills { display: inline-flex; margin-left: auto; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .wo-pills button { height: 28px; padding: 0 10px; border: 0; border-radius: 0; background: var(--bg); color: var(--ink-muted); font-size: 12px; font-weight: 600; cursor: pointer; }
+  .wo-pills button + button { border-left: 1px solid var(--line); }
+  .wo-pills button[aria-pressed="true"][data-d="allow"] { background: var(--good-soft); color: var(--good); }
+  .wo-pills button[aria-pressed="true"][data-d="ask"] { background: var(--warn-soft); color: var(--warn); }
+  .wo-pills button[aria-pressed="true"][data-d="deny"] { background: var(--bad-soft); color: var(--bad); }
+  .wo-cc details summary { cursor: pointer; font-size: 12.5px; color: var(--ink-muted); }
+  .wo-cc textarea[data-spec] { width: 100%; min-height: 180px; box-sizing: border-box; border-radius: 9px; font-size: 13px; line-height: 1.5; font-family: var(--font-mono); }
   .wo-dlg-foot { padding: 12px 22px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-muted); min-height: 46px; display: flex; align-items: center; }
   .wo-dlg-foot:has(#woFoot:empty) { display: none; }
   @media (max-width: 860px) { .wo-dlg-body { grid-template-columns: minmax(0, 1fr); } .wo-dlg-col + .wo-dlg-col { border-left: 0; border-top: 1px solid var(--line); } }
@@ -62,6 +98,9 @@ export const newWorkflowDialogHtml: string = `<dialog class="wo-dialog" id="woDi
     <div class="wo-dlg-status" id="woStatus" hidden></div>
     <div class="wo-dlg-body" id="woFormBody">
       <div class="wo-dlg-col">
+        <div class="wo-field wo-keycard" id="woKey" hidden><span class="wo-field-k">First, a model</span><p class="hint" id="woKeyWhy">LoopEngine needs an AI model to plan and run your workflows. Paste a key from one of these; it's kept in your workspace's settings.</p>
+          <div class="wo-cc-row"><select id="woKeyProvider"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="gemini">Google Gemini</option><option value="deepseek">DeepSeek</option><option value="xai">xAI</option><option value="kimi">Kimi</option><option value="glm">GLM</option><option value="meta">Meta</option></select><input type="password" id="woKeyValue" autocomplete="off" placeholder="API key" aria-label="API key"><button type="button" class="le-btn-dark" id="woKeySave">Save</button></div>
+          <p class="hint" id="woKeyMsg"></p></div>
         <div class="wo-field"><label for="woAgent">Agent</label><select id="woAgent"><option value="">Loading&hellip;</option></select><p class="hint">The agent that runs it, with its tools and permissions.</p></div>
         <div class="wo-field"><label for="woText">Your workflow</label><textarea id="woText" placeholder="Every Monday, find blog ideas on the web, ask me on Slack to pick one, draft it, and let me review it before it goes up."></textarea><p class="hint">What starts it, the steps in order, and where you want to choose or approve.</p></div>
       </div>
@@ -92,6 +131,75 @@ export const newWorkflowDialogScript: string = `<script>
   // A goal's suggestion being built: linked to it once it's made.
   var forGoal = null;
   var startNow = false;
+  // Step 1: the model. Without one, a key is asked for right here, before
+  // anything else (none needed once a provider's key is saved).
+  var NEW_AGENT = '__new';
+  var models = { providers: [], agents: [] };
+  function keyedProvider() {
+    var pref = ['openai', 'anthropic', 'gemini', 'deepseek', 'xai', 'kimi', 'glm', 'meta'];
+    var on = (models.providers || []).filter(function (p) { return p.configured; }).map(function (p) { return p.provider; });
+    return pref.filter(function (p) { return on.indexOf(p) !== -1; })[0] || on[0] || '';
+  }
+  function providerOf(agent) {
+    var a = (models.agents || []).filter(function (x) { return x.agent === agent; })[0];
+    return a ? a.provider : '';
+  }
+  function loadModels() {
+    return fetch('/config/models', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (m) {
+      models = m || models;
+      var card = document.getElementById('woKey');
+      // The planner uses an agent's model: with agents, theirs needs its
+      // key; with none, any provider's key will do (the new agent uses it).
+      var hasAgents = agentSelect.value !== NEW_AGENT && (built.agents || []).length > 0;
+      var need = hasAgents ? !built.ready : !keyedProvider();
+      card.hidden = !need;
+      if (need) {
+        var p = hasAgents ? providerOf((built.agents[0] && (built.agents[0].name || built.agents[0])) || '') : '';
+        if (p) document.getElementById('woKeyProvider').value = p;
+        document.getElementById('woKeyWhy').textContent = hasAgents && p
+          ? 'Your agents use ' + p + ', which has no key yet. Paste one to plan and run workflows; it' + String.fromCharCode(8217) + 's kept in your workspace' + String.fromCharCode(8217) + 's settings.'
+          : 'LoopEngine needs an AI model to plan and run your workflows. Paste a key from one of these; it' + String.fromCharCode(8217) + 's kept in your workspace' + String.fromCharCode(8217) + 's settings.';
+        if (m && m.canSave === false) document.getElementById('woKeyMsg').innerHTML = '<span class="error">Only your workspace admin can add a model key. Ask them to add one under Models.</span>';
+      }
+      foot.textContent = '';
+    }).catch(function () {});
+  }
+  document.getElementById('woKeySave').addEventListener('click', function () {
+    var provider = document.getElementById('woKeyProvider').value;
+    var input = document.getElementById('woKeyValue');
+    var msg = document.getElementById('woKeyMsg');
+    if (!input.value.trim()) { msg.innerHTML = '<span class="error">Paste the key first.</span>'; input.focus(); return; }
+    var btn = this;
+    btn.disabled = true;
+    msg.textContent = 'Saving' + ELLIPSIS;
+    fetch('/config/models/' + encodeURIComponent(provider) + '/key', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: input.value.trim() }) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Could not save it.'); }); })
+      .then(function () {
+        input.value = '';
+        msg.textContent = 'Saved.';
+        btn.disabled = false;
+        // Ready now? Look again.
+        return fetch('/workflows', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) { built.ready = d.ready; return loadModels(); });
+      })
+      .catch(function (err) { btn.disabled = false; msg.innerHTML = '<span class="error">' + esc(err.message) + '</span>'; });
+  });
+  // Step 2: an agent made for a workflow (none yet, or the job isn't the
+  // chosen one's kind of work): named after the job, on a model with a key.
+  function makeAgent(label, about, provider) {
+    var taken = (built.agents || []).map(function (a) { return typeof a === 'string' ? a : a.name; });
+    var stem = String(label || 'assistant').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'assistant';
+    var name = stem;
+    for (var i = 2; taken.indexOf(name) !== -1; i++) name = stem + '-' + i;
+    var body = { name: name, systemPrompt: 'You do one job for your team: ' + label + '. ' + (about || '') + ' Ask before anything risky.' };
+    if (provider) body.model = { provider: provider };
+    return api('/agents', body).then(function (r) {
+      if (!r.ok) throw new Error(r.body.error || 'Could not make the agent.');
+      (built.agents = built.agents || []).push({ name: name });
+      if (!agentSelect.querySelector('option[value="' + CSS.escape(name) + '"]')) agentSelect.insertAdjacentHTML('beforeend', '<option value="' + esc(name) + '">' + esc(name) + '</option>');
+      if (window.leShell && window.leShell.reloadAgents) window.leShell.reloadAgents();
+      return name;
+    });
+  }
   function openNew(opts) {
     opts = opts || {};
     wantAgent = opts.agent || '';
@@ -109,10 +217,13 @@ export const newWorkflowDialogScript: string = `<script>
       agentSelect.innerHTML = (agents.length === 1 ? '' : '<option value="">Choose an agent</option>') + agents.map(function (a) {
         return '<option value="' + esc(a.name) + '">' + esc(a.displayName || a.name) + '</option>';
       }).join('');
+      // No agent yet: one is made for the workflow (Step 2), never
+      // "create an agent first".
+      if (!agents.length) agentSelect.innerHTML = '<option value="' + NEW_AGENT + '">A new agent, made for it</option>';
       if (wantAgent) agentSelect.value = wantAgent;
-      if (startNow && agents.length && d.ready) { startNow = false; form.requestSubmit(); return; }
-      if (!agents.length) foot.innerHTML = '<span class="error">There are no agents yet. <a href="/agents?new=1">Create one</a> first.</span>';
-      else if (!d.ready) foot.innerHTML = '<span class="error">Building needs a model: set one on an agent and add its key under <a href="/config?section=models">Models</a>.</span>';
+      return loadModels().then(function () {
+        if (startNow && agents.length && d.ready) { startNow = false; form.requestSubmit(); }
+      });
     }).catch(function (err) { foot.innerHTML = '<span class="error">' + esc(err.message) + '</span>'; });
   }
   document.getElementById('woCancel').addEventListener('click', function () { dlg.close(); });
@@ -131,6 +242,7 @@ export const newWorkflowDialogScript: string = `<script>
   function show(html) { formBody.hidden = true; statusBox.hidden = false; buildBtn.hidden = true; statusBox.innerHTML = html; foot.textContent = ''; }
   function backToForm(error) {
     building = null;
+    connecting = null;
     statusBox.hidden = true; formBody.hidden = false; buildBtn.hidden = false; buildBtn.disabled = false; cancelBtn.textContent = 'Cancel';
     foot.innerHTML = error ? '<span class="error">' + esc(error) + '</span>' : '';
   }
@@ -167,34 +279,390 @@ export const newWorkflowDialogScript: string = `<script>
     var p = job.planned.plan;
     if (p.fit && p.fit.matches === false && !job.fitOk) {
       show('<h3>This doesn' + String.fromCharCode(8217) + 't look like ' + esc(agentName(job.agent)) + String.fromCharCode(8217) + 's work</h3><p>' + esc(p.fit.reason) + ' A new agent keeps its instructions, apps and permissions separate.</p>' +
-        '<div class="wo-row-actions"><a class="le-btn-dark" href="/agents?new=1&workflow=' + encodeURIComponent(job.description) + '">Create a new agent for it</a><button type="button" class="wo-plain" data-wo="fit-ok">Add it to ' + esc(agentName(job.agent)) + ' anyway</button></div>');
+        '<div class="wo-row-actions"><button type="button" class="le-btn-dark" data-wo="fit-new">Make a dedicated agent for it (recommended)</button><button type="button" class="wo-plain" data-wo="fit-ok">Add it to ' + esc(agentName(job.agent)) + ' anyway</button></div><p class="wo-k" data-wo="fit-msg"></p>');
       statusBox.querySelector('[data-wo="fit-ok"]').addEventListener('click', function () { job.fitOk = true; next(job); });
-      return;
-    }
-    var missing = (job.planned.requirements || []).filter(function (r) { return !r.ready; });
-    if (missing.length) {
-      var safeHref = function (u) {
-        if (!u || typeof u !== 'string') return '';
-        var s = u.trim(), lo = s.toLowerCase();
-        return (lo.indexOf('https://') === 0 || lo.indexOf('http://') === 0 || (s.charAt(0) === '/' && s.charAt(1) !== '/')) ? s : '';
-      };
-      show('<h3>Before it can be created</h3><p>' + esc(p.name) + ' needs ' + (missing.length === 1 ? 'this' : 'these') + ' first. Add ' + (missing.length === 1 ? 'it' : 'them') + ' (it opens in a new tab), then check again.</p>' +
-        '<ul class="wo-list">' + missing.map(function (r) { var h = safeHref(r.href); return '<li><span class="wo-tag bad">Missing</span><strong>' + esc(r.title) + '</strong><span class="wo-k">' + esc(r.todo || '') + '</span>' + (h ? '<a href="' + esc(h) + '" target="_blank" rel="noopener">Open</a>' : '') + '</li>'; }).join('') + '</ul>' +
-        '<div class="wo-row-actions"><button type="button" class="le-btn-dark" data-wo="recheck">Check again</button><span class="wo-k" data-wo="recheck-status"></span></div>');
-      statusBox.querySelector('[data-wo="recheck"]').addEventListener('click', function (ev) {
+      // Made here, on the same model as the one it was planned for, then
+      // checked again for what it needs.
+      statusBox.querySelector('[data-wo="fit-new"]').addEventListener('click', function (ev) {
         ev.currentTarget.disabled = true;
-        statusBox.querySelector('[data-wo="recheck-status"]').textContent = 'Checking' + ELLIPSIS;
-        api('/workflows/check', { plan: p, agent: job.planned.agent || job.agent }).then(function (r) {
-          if (!r.ok) return backToForm(r.body.error || 'Could not check.');
-          job.planned.requirements = r.body.requirements;
-          job.planned.check = r.body.check;
-          next(job);
-        }).catch(function (err) { backToForm(err.message); });
+        statusBox.querySelector('[data-wo="fit-msg"]').textContent = 'Making the agent' + ELLIPSIS;
+        makeAgent(p.name, p.description || job.description, providerOf(job.agent) || keyedProvider()).then(function (name) {
+          if (building !== job) return;
+          job.agent = name;
+          job.planned.agent = name;
+          job.fitOk = true;
+          recheck(job);
+        }).catch(function (err) { statusBox.querySelector('[data-wo="fit-msg"]').innerHTML = '<span class="error">' + esc(err.message) + '</span>'; });
       });
       return;
     }
+    var missing = (job.planned.requirements || []).filter(function (r) { return !r.ready; });
+    if (missing.length) return connectStep(job, missing);
     create(job);
   }
+  // Step 3, in place: each app the plan needs and isn't connected gets a
+  // card to connect it right here (a key, a sign-in in a small window, or
+  // nothing at all), and once every one is, it's created on its own. A
+  // sign-in window tells this one when it's done (le-app-connected).
+  var connecting = null;
+  function cap(t) { return t ? t.charAt(0).toUpperCase() + t.slice(1) : t; }
+  function connectStep(job, missing) {
+    connecting = job;
+    var p = job.planned.plan;
+    var apps = missing.filter(function (r) { return r.kind === 'app' && r.id; });
+    var other = missing.filter(function (r) { return !(r.kind === 'app' && r.id); });
+    show('<h3>Connect what it needs</h3><p>' + esc(p.name) + ' uses ' + (missing.length === 1 ? 'this' : 'these') + '. Connect ' + (missing.length === 1 ? 'it' : 'them') + ' here, and it' + String.fromCharCode(8217) + 's created as soon as ' + (missing.length === 1 ? 'it' + String.fromCharCode(8217) + 's' : 'they' + String.fromCharCode(8217) + 're all') + ' ready. Keys go straight to your workspace' + String.fromCharCode(8217) + 's settings.</p>' +
+      '<div class="wo-ccs">' + apps.map(function (r) {
+        return '<div class="wo-cc" data-app="' + esc(r.id) + '"><div class="wo-cc-head"><strong>' + esc(r.title) + '</strong><span class="wo-tag bad">Not connected</span></div>' +
+          (r.todo ? '<span class="wo-k">' + esc(cap(r.todo.replace(/^Connect [^;]*; /, ''))) + '</span>' : '') +
+          '<div class="wo-cc-body"><p class="wo-k">Checking how it connects' + ELLIPSIS + '</p></div></div>';
+      }).join('') + other.map(function (r) {
+        return '<div class="wo-cc"><div class="wo-cc-head"><strong>' + esc(r.title) + '</strong><span class="wo-tag bad">Missing</span></div><span class="wo-k">' + esc(r.todo || '') + '</span></div>';
+      }).join('') + '</div>' +
+      '<div class="wo-row-actions"><span class="wo-k" data-wo="recheck-status"></span><button type="button" class="wo-link" data-wo="recheck">Check again</button></div>');
+    apps.forEach(function (r) { connectCard(job, statusBox.querySelector('[data-app="' + CSS.escape(r.id) + '"]'), r); });
+    statusBox.querySelector('[data-wo="recheck"]').addEventListener('click', function () { recheck(job); });
+  }
+  // Whether it's all there now: on to create it, or still waiting.
+  function recheck(job) {
+    var st = statusBox.querySelector('[data-wo="recheck-status"]');
+    if (st) st.textContent = 'Checking' + ELLIPSIS;
+    api('/workflows/check', { plan: job.planned.plan, agent: job.planned.agent || job.agent }).then(function (r) {
+      if (building !== job) return;
+      if (!r.ok) { if (st) st.textContent = r.body.error || 'Could not check.'; return; }
+      job.planned.requirements = r.body.requirements;
+      job.planned.check = r.body.check;
+      next(job);
+    }).catch(function (err) { if (st) st.textContent = err.message; });
+  }
+  function connectCard(job, card, req) {
+    var body = card.querySelector('.wo-cc-body');
+    fetch('/config/apps/connect-options?id=' + encodeURIComponent(req.id), { cache: 'no-store' })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (r) { drawConnect(job, card, req, r.ok ? r.body : { title: req.title, signIn: false, open: false }); })
+      .catch(function () { drawConnect(job, card, req, { title: req.title, signIn: false, open: false }); });
+  }
+  function drawConnect(job, card, req, o, mode) {
+    var body = card.querySelector('.wo-cc-body');
+    var title = esc(o.title || req.title);
+    mode = mode || (o.signIn ? 'signin' : o.open ? 'open' : 'key');
+    var others = [];
+    if (mode !== 'signin' && o.signIn) others.push('<button type="button" class="wo-link" data-mode="signin">Sign in instead</button>');
+    if (mode !== 'key') others.push('<button type="button" class="wo-link" data-mode="key">Use an API key instead</button>');
+    if (mode !== 'open' && o.open) others.push('<button type="button" class="wo-link" data-mode="open">Connect without a key</button>');
+    body.innerHTML = (mode === 'signin'
+        ? '<div class="wo-cc-row"><button type="button" class="le-btn-dark" data-go="signin">Connect ' + title + '</button><span class="wo-k">You approve it on ' + title + String.fromCharCode(8217) + 's site, in a small window.</span></div>'
+        : mode === 'open'
+          ? '<div class="wo-cc-row"><button type="button" class="le-btn-dark" data-go="none">Connect ' + title + '</button><span class="wo-k">It needs no key or sign-in.</span></div>'
+          : '<div class="wo-cc-row"><input type="password" autocomplete="off" placeholder="' + title + ' API key" aria-label="' + title + ' API key"><button type="button" class="le-btn-dark" data-go="key">Connect</button></div>') +
+      (others.length ? '<div class="wo-cc-row">' + others.join('') + '</div>' : '') +
+      '<p class="wo-k" data-msg></p>';
+    body.querySelectorAll('[data-mode]').forEach(function (b) { b.addEventListener('click', function () { drawConnect(job, card, req, o, b.getAttribute('data-mode')); }); });
+    var go = body.querySelector('[data-go]');
+    var input = body.querySelector('input');
+    if (input) input.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); go.click(); } });
+    go.addEventListener('click', function () {
+      var how = go.getAttribute('data-go');
+      var msg = body.querySelector('[data-msg]');
+      var payload = how === 'key' ? { id: req.id, key: input.value.trim() } : { id: req.id, method: how };
+      if (how === 'key' && !payload.key) { msg.innerHTML = '<span class="error">Paste its API key first.</span>'; input.focus(); return; }
+      // Opened now, while this is still the click, so it isn't blocked.
+      var win = how === 'signin' ? window.open('about:blank', 'le-connect-' + req.id, 'width=560,height=720') : null;
+      go.disabled = true;
+      msg.textContent = how === 'signin' ? 'Opening ' + (o.title || req.title) + String.fromCharCode(8217) + 's sign-in' + ELLIPSIS : 'Connecting' + ELLIPSIS + ' it looks at its tools, which can take a minute.';
+      api('/config/apps/connect', payload).then(function (r) {
+        if (!r.ok) throw new Error(r.body.error || 'Could not connect it.');
+        if (r.body.signIn) {
+          if (win && !win.closed) { win.location.href = r.body.signIn; msg.textContent = 'Finish signing in, in the window that opened. This updates on its own.'; }
+          else msg.innerHTML = 'Your browser blocked the window: <a href="' + esc(r.body.signIn) + '" target="_blank" rel="noopener">open the sign-in</a>, then come back here.';
+          go.disabled = false;
+          return;
+        }
+        if (win) win.close();
+        card.classList.add('is-done');
+        msg.textContent = 'Connected.';
+        recheck(job);
+      }).catch(function (err) {
+        if (win) win.close();
+        go.disabled = false;
+        msg.innerHTML = '<span class="error">' + esc(err.message) + '</span>';
+      });
+    });
+  }
+  // From the sign-in window, once the app is connected (or it failed).
+  window.addEventListener('message', function (ev) {
+    if (ev.origin !== location.origin || !ev.data || !connecting || building !== connecting) return;
+    if (ev.data.type === 'le-app-connected') recheck(connecting);
+    else if (ev.data.type === 'le-app-signin-error') {
+      // A failed sign-in doesn't say which app: shown under the cards.
+      var card = ev.data.id ? statusBox.querySelector('[data-app="' + CSS.escape(String(ev.data.id)) + '"]') : null;
+      var msg = (card && card.querySelector('[data-msg]')) || statusBox.querySelector('[data-wo="recheck-status"]');
+      if (msg) msg.innerHTML = '<span class="error">Not connected: ' + esc(ev.data.error || 'the sign-in didn' + String.fromCharCode(8217) + 't finish') + '</span>';
+    }
+  });
+
+  // The keys a new workflow's abilities still need, taken in place: each
+  // saved on the agent (its Keys), never shown again once set.
+  function keyCards(c) {
+    var items = (c.checklist || []).filter(function (it) { return it.keys && it.keys.length; });
+    if (!items.length) return '';
+    return '<div class="wo-k">Its keys</div><div class="wo-ccs">' + items.map(function (it, i) {
+      return '<div class="wo-cc" data-keys="' + i + '"><div class="wo-cc-head"><strong>' + (it.oneOf ? 'Any one of these' : 'Keys it needs') + '</strong><span class="wo-tag warn">Not set</span></div>' +
+        '<div class="wo-cc-body">' + it.keys.map(function (k) {
+          return '<div class="wo-cc-row"><span class="wo-key-k">' + esc(k) + '</span><input type="password" autocomplete="off" data-key="' + esc(k) + '" aria-label="' + esc(k) + '"></div>';
+        }).join('') + '<div class="wo-cc-row"><button type="button" class="le-btn-dark" data-save-keys>Save</button><span class="wo-k" data-msg>Saved to ' + esc(agentName(c.agent)) + String.fromCharCode(8217) + 's keys; never shown again.</span></div></div></div>';
+    }).join('') + '</div>';
+  }
+  function wireKeyCards(c) {
+    var items = (c.checklist || []).filter(function (it) { return it.keys && it.keys.length; });
+    if (!items.length) return;
+    // Where each is kept (the agent's own, or the workspace's), as its Keys tab has it.
+    var slots = fetch('/agents/' + encodeURIComponent(c.agent) + '/env', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (rows) {
+      var by = {};
+      (Array.isArray(rows) ? rows : []).forEach(function (v) { if (!by[v.name] || (v.slot === 'agent' && v.scope === 'agent')) by[v.name] = v.slot; });
+      return by;
+    }).catch(function () { return {}; });
+    statusBox.querySelectorAll('[data-keys]').forEach(function (card) {
+      var it = items[Number(card.getAttribute('data-keys'))];
+      var btn = card.querySelector('[data-save-keys]');
+      var msg = card.querySelector('[data-msg]');
+      btn.addEventListener('click', function () {
+        var values = [];
+        card.querySelectorAll('input[data-key]').forEach(function (inp) { if (inp.value.trim()) values.push({ name: inp.getAttribute('data-key'), value: inp.value.trim() }); });
+        if (!values.length) { msg.innerHTML = '<span class="error">' + (it.oneOf ? 'Fill in one of them.' : 'Fill them in first.') + '</span>'; return; }
+        btn.disabled = true;
+        msg.textContent = 'Saving' + ELLIPSIS;
+        slots.then(function (by) {
+          return values.reduce(function (prev, v) {
+            return prev.then(function () {
+              return fetch('/agents/' + encodeURIComponent(c.agent) + '/env/' + encodeURIComponent(v.name) + '?slot=' + encodeURIComponent(by[v.name] || 'shared'), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value: v.value }) })
+                .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Could not save ' + v.name); }); });
+            });
+          }, Promise.resolve());
+        }).then(function () {
+          var left = it.oneOf ? 0 : it.keys.length - values.length;
+          card.querySelectorAll('input[data-key]').forEach(function (inp) { if (inp.value.trim()) { inp.value = ''; inp.placeholder = 'Saved'; inp.disabled = true; } });
+          if (!left) { card.classList.add('is-done'); card.querySelector('.wo-tag').className = 'wo-tag good'; card.querySelector('.wo-tag').textContent = 'Saved'; msg.textContent = 'Saved.'; }
+          else { btn.disabled = false; msg.textContent = 'Saved. ' + left + ' still to fill in.'; }
+        }).catch(function (err) { btn.disabled = false; msg.innerHTML = '<span class="error">' + esc(err.message) + '</span>'; });
+      });
+    });
+  }
+
+  // Step 4: what it may do on its own. Each tool it uses, with Allow /
+  // Ask me / Never, saved as clicked; those that change something first,
+  // those that only read folded away.
+  var DECIDE = [['allow', 'Allow'], ['ask', 'Ask me'], ['deny', 'Never']];
+  function permCard(c) {
+    if (!c.workflowId || c.loadError) return '';
+    return '<div class="wo-k">What it may do</div><div class="wo-cc" data-perms><div class="wo-cc-body"><p class="wo-k" style="margin:0">Loading its tools' + ELLIPSIS + '</p></div></div>';
+  }
+  function wirePermCard(c) {
+    var card = statusBox.querySelector('[data-perms]');
+    if (!card) return;
+    var body = card.querySelector('.wo-cc-body');
+    var base = '/agents/' + encodeURIComponent(c.agent);
+    fetch(base + '/workflows', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+      var w = (d.workflows || []).filter(function (x) { return x.id === c.workflowId; })[0];
+      var tools = (w && w.tools) || [];
+      if (!tools.length) { card.previousElementSibling.remove(); card.remove(); return; }
+      var row = function (t) {
+        return '<div class="wo-perm" data-tool="' + esc(t.name) + '"><code>' + esc(t.name) + '</code><span class="wo-pills" role="group" aria-label="' + esc(t.name) + '">' +
+          DECIDE.map(function (x) { return '<button type="button" data-d="' + x[0] + '" aria-pressed="' + (t.decision === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</span>' +
+          (t.description ? '<span class="wo-k">' + esc(t.description.length > 140 ? t.description.slice(0, 140) + ELLIPSIS : t.description) + '</span>' : '') + '</div>';
+      };
+      var changes = tools.filter(function (t) { return !t.reads; });
+      var reads = tools.filter(function (t) { return t.reads; });
+      body.innerHTML = '<span class="wo-k" style="margin:0">Saved as you click. A test run asks before anything that changes something either way.</span>' +
+        (changes.length ? '<div>' + changes.map(row).join('') + '</div>' : '') +
+        (reads.length ? '<details' + (changes.length ? '' : ' open') + '><summary>' + reads.length + ' that only read</summary><div>' + reads.map(row).join('') + '</div></details>' : '') +
+        '<p class="wo-k" style="margin:0" data-msg></p>';
+      body.querySelectorAll('.wo-pills button').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var rowEl = b.closest('[data-tool]');
+          var tool = rowEl.getAttribute('data-tool');
+          var before = rowEl.querySelector('[aria-pressed="true"]');
+          var press = function (el) { rowEl.querySelectorAll('.wo-pills button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === el)); }); };
+          press(b);
+          fetch(base + '/actauth/tools/' + encodeURIComponent(tool), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ decision: b.getAttribute('data-d') }) })
+            .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Could not save it.'); }); })
+            .then(function () { body.querySelector('[data-msg]').textContent = 'Saved.'; })
+            .catch(function (err) { press(before); body.querySelector('[data-msg]').innerHTML = '<span class="error">' + esc(err.message) + '</span>'; });
+        });
+      });
+    }).catch(function () { body.innerHTML = '<p class="wo-k" style="margin:0">Set them on the agent' + String.fromCharCode(8217) + 's Settings.</p>'; });
+  }
+  // Step 4: your specifics. A skill it answers from (a policy with
+  // [brackets] to replace), to fill in right here.
+  function specCards(c) {
+    var items = (c.checklist || []).filter(function (it) { return it.skill; });
+    if (!items.length) return '';
+    return '<div class="wo-k">Your specifics</div><div class="wo-ccs">' + items.map(function (it) {
+      return '<div class="wo-cc" data-spec-skill="' + esc(it.skill) + '"><div class="wo-cc-head"><strong>' + esc(it.skill.replace(/-/g, ' ').replace(/^./, function (x) { return x.toUpperCase(); })) + '</strong><span class="wo-tag warn">To fill in</span></div>' +
+        '<span class="wo-k">Replace each [bracket] with your own. It answers from this and nothing else, so it never guesses.</span>' +
+        '<div class="wo-cc-body"><textarea data-spec disabled>Loading' + ELLIPSIS + '</textarea><div class="wo-cc-row"><button type="button" class="le-btn-dark" data-spec-save disabled>Save</button><span class="wo-k" data-msg></span></div></div></div>';
+    }).join('') + '</div>';
+  }
+  function wireSpecCards(c) {
+    statusBox.querySelectorAll('[data-spec-skill]').forEach(function (card) {
+      var id = card.getAttribute('data-spec-skill');
+      var url = '/agents/' + encodeURIComponent(c.agent) + '/skills/' + encodeURIComponent(id);
+      var area = card.querySelector('textarea');
+      var btn = card.querySelector('[data-spec-save]');
+      var msg = card.querySelector('[data-msg]');
+      var description = '';
+      fetch(url, { cache: 'no-store' }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Could not open it.'); return j; }); }).then(function (sk) {
+        description = sk.description || '';
+        area.value = sk.body || '';
+        area.disabled = false;
+        btn.disabled = false;
+      }).catch(function (err) { area.value = ''; msg.innerHTML = '<span class="error">' + esc(err.message) + '</span>'; });
+      btn.addEventListener('click', function () {
+        btn.disabled = true;
+        msg.textContent = 'Saving' + ELLIPSIS;
+        fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ description: description, body: area.value }) })
+          .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Could not save it.'); }); })
+          .then(function () {
+            btn.disabled = false;
+            // [brackets] still there (no regular expression: this script can't hold a backslash).
+            var left = area.value.split('[').length - 1;
+            msg.textContent = left ? 'Saved. ' + left + ' [bracket' + (left === 1 ? '' : 's') + '] still to fill in.' : 'Saved.';
+            if (!left) { card.querySelector('.wo-tag').className = 'wo-tag good'; card.querySelector('.wo-tag').textContent = 'Filled in'; }
+          })
+          .catch(function (err) { btn.disabled = false; msg.innerHTML = '<span class="error">' + esc(err.message) + '</span>'; });
+      });
+    });
+  }
+
+  // Step 5: run it once right here. Whatever it would change (send, pay,
+  // post) asks first, whatever its permission says (a test run), and the
+  // approval or question shows here to answer. Once it worked, its
+  // schedule can be turned on from here.
+  function tryCard(c) {
+    if (!c.workflowId || c.loadError) return '';
+    return '<div class="wo-k">Try it</div><div class="wo-cc" data-try><div class="wo-cc-head"><strong>Run it once to test</strong></div>' +
+      '<span class="wo-k">Anything that would change something (send, pay, post) asks you first, right here, so trying it is safe.</span>' +
+      '<div class="wo-cc-body"><div data-try-params></div><div class="wo-cc-row"><button type="button" class="le-btn-dark" data-try-go>Run once to test</button></div><div class="wo-try-out" data-try-out></div></div></div>';
+  }
+  function wireTryCard(c) {
+    var card = statusBox.querySelector('[data-try]');
+    if (!card) return;
+    var base = '/agents/' + encodeURIComponent(c.agent);
+    var go = card.querySelector('[data-try-go]');
+    var out = card.querySelector('[data-try-out]');
+    var paramsBox = card.querySelector('[data-try-params]');
+    var params = {};
+    // Its inputs, to fill in for this run.
+    fetch(base + '/workflows', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+      var w = (d.workflows || []).filter(function (x) { return x.id === c.workflowId; })[0];
+      params = (w && w.parameters) || {};
+      paramsBox.innerHTML = Object.keys(params).map(function (k) {
+        var p = params[k] || {};
+        return '<div class="wo-cc-row"><span class="wo-key-k">' + esc(k) + (p.required ? ' *' : '') + '</span><input type="text" data-param="' + esc(k) + '" placeholder="' + esc(p.description || '') + '"></div>';
+      }).join('');
+    }).catch(function () {});
+    var stop = false;
+    dlg.addEventListener('close', function () { stop = true; }, { once: true });
+    go.addEventListener('click', function () {
+      var values = {};
+      var missing = '';
+      paramsBox.querySelectorAll('input[data-param]').forEach(function (inp) {
+        var k = inp.getAttribute('data-param');
+        if (inp.value.trim()) values[k] = inp.value.trim();
+        else if (params[k] && params[k].required && !missing) missing = k;
+      });
+      if (missing) { out.innerHTML = '<p class="error" style="margin:0">Fill in ' + esc(missing) + ' first.</p>'; return; }
+      go.disabled = true;
+      go.textContent = 'Running' + ELLIPSIS;
+      out.innerHTML = '<p class="wo-progress"><span class="wo-spinner" aria-hidden="true"></span><span>Starting' + ELLIPSIS + '</span></p>';
+      api(base + '/workflows/' + encodeURIComponent(c.workflowId) + '/run', { test: true, source: 'console', params: values }).then(function (r) {
+        if (!r.ok) throw new Error(r.body.error || 'Could not start it.');
+        watch(r.body.runId);
+      }).catch(function (err) { again('<p class="error" style="margin:0">' + esc(err.message) + '</p>'); });
+    });
+    function again(html) {
+      out.innerHTML = html;
+      go.disabled = false;
+      go.textContent = 'Run again';
+    }
+    var shown = '';
+    function watch(runId) {
+      if (stop) return;
+      fetch(base + '/runs/' + encodeURIComponent(runId), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (run) {
+        if (stop) return;
+        if (run.status === 'running') {
+          if (shown !== 'running') { shown = 'running'; out.innerHTML = '<p class="wo-progress"><span class="wo-spinner" aria-hidden="true"></span><span>Running' + ELLIPSIS + ' it reads and works things out first.</span></p>'; }
+          return setTimeout(function () { watch(runId); }, 2000);
+        }
+        if (run.status === 'awaiting_approval') return asks(runId, run.pending_ids || []);
+        if (run.status === 'error') return again('<p class="error" style="margin:0">It failed: ' + esc(run.error || 'unknown error') + '</p>');
+        shown = 'done';
+        worked(run);
+      }).catch(function () { setTimeout(function () { watch(runId); }, 3000); });
+    }
+    // What it waits on: each approval or question, to answer here.
+    function asks(runId, ids) {
+      var key = 'asks:' + ids.join(',');
+      if (shown === key) return setTimeout(function () { watch(runId); }, 2500);
+      fetch(base + '/pending', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+        if (stop) return;
+        var items = (d.pending || []).filter(function (p) { return ids.indexOf(p.pendingId) !== -1; });
+        if (!items.length) return setTimeout(function () { watch(runId); }, 2000);
+        shown = key;
+        out.innerHTML = '<p class="wo-k" style="margin:0">It' + String.fromCharCode(8217) + 's waiting for you:</p>' + items.map(function (p) {
+          if (p.kind === 'question') {
+            var q = (p.args && p.args.question) || p.reason || 'It has a question.';
+            var opts = (p.args && p.args.options) || [];
+            return '<div class="wo-ask" data-pending="' + esc(p.pendingId) + '" data-kind="question"><strong>' + esc(q) + '</strong>' +
+              (opts.length ? '<div class="wo-cc-row">' + opts.map(function (o) { return '<button type="button" class="wo-plain" data-answer="' + esc(o) + '">' + esc(o) + '</button>'; }).join('') + '</div>'
+                : '<div class="wo-cc-row"><input type="text" data-answer-text placeholder="Your answer"><button type="button" class="le-btn-dark" data-answer-send>Answer</button></div>') + '</div>';
+          }
+          var args = p.args ? JSON.stringify(p.args, null, 2) : '';
+          return '<div class="wo-ask" data-pending="' + esc(p.pendingId) + '" data-kind="approval"><span>It wants to run <code>' + esc(p.tool) + '</code>' + (p.reason ? '<span class="wo-k"> ' + String.fromCharCode(8212) + ' ' + esc(p.reason) + '</span>' : '') + '</span>' +
+            (args && args !== '{}' ? '<pre>' + esc(args.length > 1500 ? args.slice(0, 1500) + ELLIPSIS : args) + '</pre>' : '') +
+            '<div class="wo-cc-row"><button type="button" class="le-btn-dark" data-decide="approve">Approve</button><button type="button" class="wo-plain" data-decide="deny">Deny</button><span class="wo-k">A test: approving really runs it.</span></div></div>';
+        }).join('');
+        out.querySelectorAll('.wo-ask').forEach(function (box) {
+          var id = box.getAttribute('data-pending');
+          var send = function (path, body) {
+            box.querySelectorAll('button, input').forEach(function (b) { b.disabled = true; });
+            api(path, body).then(function (r) {
+              if (!r.ok) throw new Error(r.body.error || 'That didn' + String.fromCharCode(8217) + 't go through.');
+              box.innerHTML = '<span class="wo-k">Sent. Carrying on' + ELLIPSIS + '</span>';
+              shown = '';
+              setTimeout(function () { watch(runId); }, 1200);
+            }).catch(function (err) { box.querySelectorAll('button, input').forEach(function (b) { b.disabled = false; }); box.insertAdjacentHTML('beforeend', '<p class="error" style="margin:0">' + esc(err.message) + '</p>'); });
+          };
+          box.querySelectorAll('[data-decide]').forEach(function (b) { b.addEventListener('click', function () { send('/pending-approvals/' + encodeURIComponent(id) + '/resolve', { decision: b.getAttribute('data-decide') }); }); });
+          box.querySelectorAll('[data-answer]').forEach(function (b) { b.addEventListener('click', function () { send('/pending-questions/' + encodeURIComponent(id) + '/answer', { answer: b.getAttribute('data-answer') }); }); });
+          var text = box.querySelector('[data-answer-text]');
+          if (text) box.querySelector('[data-answer-send]').addEventListener('click', function () { if (text.value.trim()) send('/pending-questions/' + encodeURIComponent(id) + '/answer', { answer: text.value.trim() }); });
+        });
+        setTimeout(function () { watch(runId); }, 2500);
+      }).catch(function () { setTimeout(function () { watch(runId); }, 3000); });
+    }
+    // It worked: its result, and turning it on.
+    function worked(run) {
+      var sched = c.schedule && c.schedule.taskId ? c.schedule : null;
+      out.innerHTML = '<p style="margin:0"><span class="wo-tag good">Worked</span> Its result:</p><pre class="wo-try-res">' + esc(run.result || '(no reply)') + '</pre>' +
+        // Open the workflow is below, with Try it in Chat.
+        (sched ? '<div class="wo-cc-row"><button type="button" class="le-btn-dark" data-turn-on>Turn the schedule on (' + esc(sched.description) + ')</button></div><p class="wo-k" style="margin:0" data-turn-msg></p>' : '');
+      go.disabled = false;
+      go.textContent = 'Run again';
+      card.querySelector('.wo-cc-head').insertAdjacentHTML('beforeend', '<span class="wo-tag good">Tested</span>');
+      var on = out.querySelector('[data-turn-on]');
+      if (on) on.addEventListener('click', function () {
+        on.disabled = true;
+        api('/schedules/' + encodeURIComponent(sched.taskId) + '/resume', {}).then(function (r) {
+          if (!r.ok) throw new Error((r.body && r.body.error) || 'Could not turn it on.');
+          on.textContent = 'Schedule on';
+          out.querySelector('[data-turn-msg]').textContent = 'It runs ' + sched.description + ' from now on. Pause it any time on the workflow' + String.fromCharCode(8217) + 's Overview.';
+          if (window.leShell && window.leShell.reloadWorkflows) window.leShell.reloadWorkflows();
+        }).catch(function (err) { on.disabled = false; out.querySelector('[data-turn-msg]').innerHTML = '<span class="error">' + esc(err.message) + '</span>'; });
+      });
+    }
+  }
+
   function create(job) {
     var p = job.planned.plan;
     var agent = job.planned.agent || job.agent;
@@ -227,14 +695,20 @@ export const newWorkflowDialogScript: string = `<script>
     ((c.abilities && c.abilities.failed) || []).forEach(function (f) { left.push('<li><span class="wo-tag bad">Not installed</span><strong>' + esc(f.name) + '</strong><span class="wo-k">' + esc(f.error) + '</span></li>'); });
     (c.keptDecisions || []).forEach(function (k) { left.push('<li><span class="wo-tag warn">Kept</span><code>' + esc(k.tool) + '</code> still ' + esc(KEPT[k.has] || k.has) + '; the workflow wanted it to ' + esc(WANTED[k.wants] || k.wants) + '. Change it on the agent' + String.fromCharCode(8217) + 's Permissions tab.</li>'); });
     (c.checklist || []).forEach(function (it) {
+      if ((it.keys && it.keys.length) || it.skill) return;
       var h = typeof it.href === 'string' && (it.href.indexOf('https://') === 0 || it.href.indexOf('http://') === 0 || (it.href.charAt(0) === '/' && it.href.charAt(1) !== '/')) ? it.href : '';
       left.push('<li><span class="wo-tag warn">To do</span>' + (h ? '<a href="' + esc(h) + '">' + esc(it.label) + '</a>' : esc(it.label)) + '</li>');
     });
     show('<h3>' + esc(c.workflow) + ' is ready</h3><p>Added to ' + esc(agentName(c.agent)) + '.</p>' +
-      (left.length ? '<div class="wo-k">Left to set up</div><ul class="wo-list">' + left.join('') + '</ul>' : '<p class="wo-k"><span class="wo-tag good">Ready</span> Nothing left to set up.</p>') +
+      keyCards(c) + permCard(c) + specCards(c) + tryCard(c) +
+      (left.length ? '<div class="wo-k">Left to set up</div><ul class="wo-list">' + left.join('') + '</ul>' : (keyCards(c) ? '' : '<p class="wo-k"><span class="wo-tag good">Ready</span> Nothing left to set up.</p>')) +
       '<div class="wo-row-actions"><a class="le-btn-dark" href="' + href + '">Open the workflow</a>' +
         (goal ? '<a class="wo-plain" href="/goals?goal=' + encodeURIComponent(goal.goal) + '">Back to your goal</a>' : '<a class="wo-plain" href="/playground?agent=' + encodeURIComponent(c.agent) + '">Try it in Chat</a>') + '</div>');
     cancelBtn.textContent = 'Close';
+    wireKeyCards(c);
+    wirePermCard(c);
+    wireSpecCards(c);
+    wireTryCard(c);
     var copy = statusBox.querySelector('[data-wo="hook-copy"]');
     if (copy) copy.addEventListener('click', function () { var input = statusBox.querySelector('[data-wo="hook-url"]'); input.select(); if (navigator.clipboard) navigator.clipboard.writeText(input.value); copy.textContent = 'Copied'; });
     // The page behind, and the sidebar, with it.
@@ -249,10 +723,20 @@ export const newWorkflowDialogScript: string = `<script>
     var text = document.getElementById('woText').value.trim();
     if (!agent) { foot.innerHTML = '<span class="error">Choose the agent it goes into.</span>'; return; }
     if (text.length < 10) { foot.innerHTML = '<span class="error">Say what the workflow should do: what starts it and its steps.</span>'; return; }
-    if (built && !built.ready) { foot.innerHTML = '<span class="error">Building needs a model: set one on an agent and add its key under <a href="/config?section=models">Models</a>.</span>'; return; }
+    var fresh = agent === NEW_AGENT;
+    if (fresh ? !keyedProvider() : built && !built.ready) { document.getElementById('woKey').hidden = false; foot.innerHTML = '<span class="error">Add a model key first, above.</span>'; return; }
     building = { agent: agent, description: text, started: Date.now(), goal: forGoal };
     cancelBtn.textContent = 'Cancel';
-    plan(building);
+    if (!fresh) return plan(building);
+    // No agent yet: one is made for it first, on the model with a key.
+    var job = building;
+    progress('Making an agent for it' + ELLIPSIS);
+    makeAgent(text.split(/[.,;:!?]/)[0].split(' ').slice(0, 5).join(' '), text, keyedProvider()).then(function (name) {
+      if (building !== job) return;
+      job.agent = name;
+      job.fitOk = true;
+      plan(job);
+    }).catch(function (err) { backToForm(err.message); });
   });
   window.leNewWorkflow = { open: openNew };
 })();

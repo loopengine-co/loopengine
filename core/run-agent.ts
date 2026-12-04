@@ -151,6 +151,11 @@ export interface Message {
 export type ModelCall = (messages: Message[], system: string, tools: ToolSchema[]) => Promise<ModelResponse>
 
 export interface RunAgentOptions {
+  /** A test run (a new workflow's first): every tool that changes
+   * something asks first, whatever its own permission says, so trying it
+   * never sends, pays or posts on its own. A tool set to Never still never
+   * runs; one that only reads runs as usual. */
+  askBeforeChanges?: boolean
   /** Stops the run: it ends at the next safe point (a model call in flight
    * is let go, tool calls still running get an error result) with
    * stopReason 'aborted'. A disconnected client, say. */
@@ -697,6 +702,17 @@ interface TurnContext {
   unattended?: boolean
 }
 
+/** RunAgentOptions.askBeforeChanges: the agent's rules, with an ask-first
+ * rule ahead of them for each of its tools that changes something (isn't
+ * safe, isn't a system tool) and isn't set to Never. */
+function withAskBeforeChanges(own: RuleSet, tools: ToolDefinition[], system: Set<ToolDefinition>, config: AgentConfig, scope: Scope): RuleSet {
+  const reads = (t: ToolDefinition) => (config.isSafeTool ? config.isSafeTool({ id: '', name: t.name, execute: async () => undefined }) : t.safe === true)
+  const asks = tools
+    .filter((t) => !system.has(t) && !reads(t) && own.resolve(t.name, {}, scope)[0] !== 'deny')
+    .map((t) => ({ name: `test-run-asks-${t.name}`, scopePattern: `${scope.tenant}/${scope.environment}/${scope.agent}`, tool: t.name, decision: 'ask' as Decision }))
+  return new RuleSet([...asks, ...own.rules], own.defaultDecision)
+}
+
 async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, options: RunAgentOptions): Promise<TurnContext> {
   const log = options.onEvent ?? (() => {})
   // tenant: resolved by the caller (adapters/http.ts calls
@@ -806,7 +822,11 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
     tailMessages,
     summarizer: config.summarizer,
   })
-  const rules = loadRules(config)
+  const ownRules = loadRules(config)
+  // A test run: an ask-first rule for each tool that changes something,
+  // scoped to this exact tenant, environment and agent so it's matched
+  // before the agent's own rules (the most specific scope sorts first).
+  const rules = options.askBeforeChanges ? withAskBeforeChanges(ownRules, tools, new Set<ToolDefinition>([...systemTools, askUserTool, ...scheduleTools]), config, scope) : ownRules
   // AgentConfig.httpNotifier only ever stands in for the http channel —
   // see its own doc comment for why cli/http_stream never consult it at
   // all, not even as a fallback.

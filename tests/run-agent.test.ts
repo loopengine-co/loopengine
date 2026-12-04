@@ -225,6 +225,48 @@ describe('runAgent', () => {
     ])
   })
 
+  it('a test run (askBeforeChanges) asks before a tool that changes something, even one allowed; one that only reads, or is set to Never, keeps its rule', async () => {
+    let calls: Array<Array<{ id: string; name: string; input: Record<string, unknown> }>> = []
+    let call = 0
+    const modelCall: ModelCall = vi.fn(async () => {
+      const next = calls[call++]
+      return next ? toolUseResponse(...next) : textResponse('done')
+    })
+    const tool = (name: string, safe = false): ToolDefinition => ({ name, description: name, input_schema: { type: 'object', properties: {} }, execute: async () => name + ' ran', ...(safe ? { safe: true } : {}) })
+    const requestApproval = vi.fn(async () => true)
+    const config = baseConfig({
+      tools: [tool('send_email'), tool('read_inbox', true), tool('delete_all')],
+      rules: [
+        { scopePattern: 'default/production/test-agent', tool: 'send_email', decision: 'allow' },
+        { scopePattern: 'default/production/test-agent', tool: 'read_inbox', decision: 'allow' },
+        { scopePattern: 'default/production/test-agent', tool: 'delete_all', decision: 'deny' },
+      ],
+    })
+    const results = (r: { history: Message[] }) => Object.fromEntries(toolResults(r.history).map((x) => [x.tool_use_id, x]))
+
+    // The allowed send asks first; the read runs on its own.
+    calls = [[{ id: 't1', name: 'send_email', input: {} }, { id: 't2', name: 'read_inbox', input: {} }]]
+    const tested = await runAgent(config, modelCall, 'go', [], { channel: 'http', approver: { requestApproval }, askBeforeChanges: true })
+    expect(requestApproval).toHaveBeenCalledTimes(1)
+    expect(results(tested).t1).toMatchObject({ content: 'send_email ran', reason: expect.stringContaining('human approved') })
+    expect(results(tested).t2.content).toBe('read_inbox ran')
+
+    // One set to Never still never runs, and nobody is asked.
+    call = 0
+    requestApproval.mockClear()
+    calls = [[{ id: 't3', name: 'delete_all', input: {} }]]
+    const never = await runAgent(config, modelCall, 'go', [], { channel: 'http', approver: { requestApproval }, askBeforeChanges: true })
+    expect(requestApproval).not.toHaveBeenCalled()
+    expect(results(never).t3.is_error).toBe(true)
+
+    // Without it, the allowed send runs on its own.
+    call = 0
+    calls = [[{ id: 't1', name: 'send_email', input: {} }]]
+    const live = await runAgent(config, modelCall, 'go', [], { channel: 'http', approver: { requestApproval } })
+    expect(requestApproval).not.toHaveBeenCalled()
+    expect(results(live).t1.content).toBe('send_email ran')
+  })
+
   it('feeds a denied tool call back as an is_error tool_result, distinct from a successful one', async () => {
     let call = 0
     const modelCall: ModelCall = vi.fn(async () => {

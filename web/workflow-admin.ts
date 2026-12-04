@@ -106,7 +106,8 @@ export async function workflowRequirements(plan: WorkflowPlan, agent: WorkflowAg
   if (need) {
     out.push(agent.messaging
       ? { kind: 'messaging', title: `Messaging (${agent.messaging})`, ready: true }
-      : { kind: 'messaging', title: 'Messaging Apps', ready: false, todo: `Set up ${agent.name}'s Messaging Apps (Slack, email, Lark or a webhook), so ${need} when you're not in Chat`, href: tab('messaging') })
+      // Not a blocker: without a messaging app, they wait in the Inbox.
+      : { kind: 'messaging', title: 'Inbox', ready: true, note: `${need.charAt(0).toUpperCase() + need.slice(1)} in your Inbox. To get them in Slack, Telegram or Lark too, connect one on ${agent.name}'s Messaging tab`, href: tab('messaging') })
   }
   return out
 }
@@ -781,7 +782,7 @@ export async function createWorkflow(input: { plan?: unknown; agent?: unknown; t
         task_name: plan.name,
       })
       await pauseScheduledTask(task.task_id)
-      schedule = { description: plan.trigger.description, timeZone: workspaceTimeZone(), ...(startAt ? { next_run_at: startAt } : {}) }
+      schedule = { description: plan.trigger.description, timeZone: workspaceTimeZone(), ...(startAt ? { next_run_at: startAt } : {}), taskId: task.task_id }
     } catch (err) {
       scheduleError = err instanceof Error ? err.message : String(err)
     }
