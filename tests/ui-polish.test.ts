@@ -50,4 +50,15 @@ describe('Batch 3 workspace UI polish', () => {
     expect(scripts.length).toBe(1)
     expect(() => new Function(scripts[0])).not.toThrow()
   })
+
+  it('parses agents-config-page inline script cleanly and features Auto-improve with Test before publishing', () => {
+    const scripts = [...agentsConfigPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])
+    expect(scripts.length).toBeGreaterThan(0)
+    for (const s of scripts) {
+      expect(() => new Function(s)).not.toThrow()
+    }
+    expect(agentsConfigPageHtml).toContain('wf-dt-controls')
+    expect(agentsConfigPageHtml).toContain('Auto-improve')
+    expect(agentsConfigPageHtml).toContain('Test before publishing')
+  })
 })

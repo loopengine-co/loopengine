@@ -159,6 +159,8 @@ describe('a workflow evidence', () => {
     const after = { instructions: 'Write a post.\n\nRules:\n- Keep it Markdown.\n- End with the article itself.', output: 'Markdown' }
     expect(changeBlock(before, after)).toBe('<change>\nIn its instructions:\n+ - End with the article itself.\n</change>\n\n')
     expect(changeBlock(before, { ...before, model: 'other' })).toBe('')
+    expect(workflowChanges({ ...before, allowedTools: ['a'] }, { ...before, allowedTools: ['a', 'b'] })).toEqual(['tools'])
+    expect(workflowChanges({ ...before, allowedTools: ['a', 'b'] }, { ...before, allowedTools: ['b', 'a'] })).toEqual([])
     let sent = ''
     const judge: ModelCall = async (messages) => {
       sent = String(messages[0]!.content)

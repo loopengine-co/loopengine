@@ -1953,7 +1953,7 @@ async function evalJudge(tested: AgentConfig, chosen?: { provider: string; model
 
 // A workflow version as the judge reads it: what shapes a run's result.
 function judgedWorkflow(w: Workflow, config: AgentConfig): JudgedWorkflow {
-  return { instructions: w.instructions, parameters: w.parameters, ...(w.output ? { output: w.output } : {}), ...(w.outputSchema ? { outputSchema: w.outputSchema } : {}), model: modelLabelOf(config) }
+  return { instructions: w.instructions, parameters: w.parameters, ...(w.output ? { output: w.output } : {}), ...(w.outputSchema ? { outputSchema: w.outputSchema } : {}), model: modelLabelOf(config), ...(w.allowedTools ? { allowedTools: w.allowedTools } : {}) }
 }
 
 // Starts an evaluation round in the background: the published version's

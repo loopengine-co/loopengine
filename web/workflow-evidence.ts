@@ -377,6 +377,8 @@ export interface JudgedWorkflow {
   outputSchema?: JsonSchema
   /** The model it runs on, as "provider model". */
   model?: string
+  /** Tool names offered to runs, or undefined when every agent tool is offered. */
+  allowedTools?: string[]
 }
 
 type Judged = { workflow: JudgedWorkflow; run: CaseRun | { error: string } }
@@ -384,11 +386,13 @@ type Judged = { workflow: JudgedWorkflow; run: CaseRun | { error: string } }
 /** A workflow version as the judge reads it, its inputs filled in with the case's. */
 function workflowForJudge(tag: string, w: JudgedWorkflow, params: Record<string, string>): string {
   const inputs = Object.entries(w.parameters ?? {}).map(([name, spec]) => `- ${name}${spec.required ? ' (required)' : ''}${spec.description ? `: ${spec.description}` : ''}`).join('\n')
+  const tools = w.allowedTools ? (w.allowedTools.length ? [...w.allowedTools].sort().join(', ') : 'only those named in instructions') : 'every agent tool'
   return `<${tag}>\n<instructions>\n${withInputs(w.instructions, params).slice(0, 12000)}\n</instructions>\n` +
     `<inputs>\n${inputs || 'none'}\n</inputs>\n` +
     `<result_format>\n${w.output?.trim() || 'none'}\n</result_format>\n` +
     `<output_schema>\n${w.outputSchema ? JSON.stringify(w.outputSchema) : 'none'}\n</output_schema>\n` +
-    `<model>${w.model || 'the agent’s'}</model>\n</${tag}>\n\n`
+    `<model>${w.model || 'the agent’s'}</model>\n` +
+    `<tools>${tools}</tools>\n</${tag}>\n\n`
 }
 
 /** The parts of a workflow a draft changes, of those that shape a run's result. */
@@ -418,6 +422,7 @@ export function workflowChanges(before: JudgedWorkflow, after: JudgedWorkflow): 
     ['result format', (w) => w.output?.trim() ?? ''],
     ['output schema', (w) => w.outputSchema ?? null],
     ['model', (w) => w.model ?? ''],
+    ['tools', (w) => (w.allowedTools ? [...w.allowedTools].sort() : null)],
   ]
   return parts.filter(([, of]) => !sameJson(of(before), of(after))).map(([name]) => name)
 }

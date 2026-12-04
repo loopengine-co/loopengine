@@ -258,7 +258,14 @@ export const devUiCss: string = `
   .le-sidebar.is-collapsed .le-who { justify-content: center; padding: 8px 0 0; }
   .le-who[hidden] { display: none; }
   .le-who-badge { width: 30px; height: 30px; border-radius: 50%; border: 0; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; cursor: default; }
-  .le-who-card { position: absolute; left: calc(100% - 4px); bottom: 0; z-index: 40; display: none; gap: 6px; min-width: 200px; max-width: 280px; padding: 10px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .14); font-size: 12.5px; color: var(--ink-muted); }
+  /* Who's signed in, on pointing at the badge: above it, inside the menu
+     (the menu scrolls, so anything past its edge would be cut off);
+     beside the menu when it's folded to icons. A strip between the two
+     keeps it open on the way to its link. */
+  .le-who-card { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 40; display: none; gap: 6px; padding: 10px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .14); font-size: 12.5px; color: var(--ink-muted); }
+  .le-who-card::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 8px; }
+  .le-sidebar.is-collapsed .le-who-card { position: fixed; left: 58px; right: auto; bottom: 10px; width: 240px; }
+  .le-sidebar.is-collapsed .le-who-card::after { top: 0; bottom: 0; left: -14px; right: auto; width: 14px; height: auto; }
   .le-who:hover .le-who-card, .le-who:focus-within .le-who-card { display: grid; }
   .le-who-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .le-who-card a { color: var(--accent-ink); font-weight: 600; text-decoration: none; }
