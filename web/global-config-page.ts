@@ -249,7 +249,6 @@ ${consoleShellScript}
 <script>
 (function () {
   var main = document.querySelector('main');
-  var sectionButtons = document.querySelectorAll('.section-btn');
   var currentSection = 'models';
   var loadedSections = {};
 
@@ -259,18 +258,11 @@ ${consoleShellScript}
     });
   }
 
-  function badge(ok, yesLabel, noLabel) {
-    return '<span class="badge ' + (ok ? 'badge-custom' : 'badge-default') + '">' + escapeHtml(ok ? yesLabel : noLabel) + '</span>';
-  }
-
   // ---- Models section ----
 
   // Each provider's logo (web/provider-icons.ts), shown beside its name.
   var PROVIDER_ICONS = ${JSON.stringify(PROVIDER_ICONS)};
   var PROVIDER_NAMES = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini', meta: 'Meta', xai: 'xAI', deepseek: 'DeepSeek', kimi: 'Kimi', glm: 'GLM' };
-  function providerName(provider) {
-    return '<span class="provider-name">' + (PROVIDER_ICONS[provider] || '') + '<span>' + escapeHtml(PROVIDER_NAMES[provider] || provider) + '</span></span>';
-  }
 
   // The Models page: a card per provider (its key, and who uses it), then
   // the model each agent uses. A key form opens inside its card.
@@ -1671,9 +1663,6 @@ ${consoleShellScript}
 
   function switchSection(section) {
     currentSection = section;
-    for (var i = 0; i < sectionButtons.length; i++) {
-      sectionButtons[i].classList.toggle('active', sectionButtons[i].dataset.section === section);
-    }
     var panels = main.querySelectorAll('.section-panel');
     for (var j = 0; j < panels.length; j++) {
       panels[j].style.display = panels[j].dataset.sectionPanel === section ? 'contents' : 'none';
@@ -1681,10 +1670,6 @@ ${consoleShellScript}
     if (section === 'models' && !loadedSections.models) loadModels();
     if (section === 'apps' && !loadedSections.apps) loadApps();
     if (section === 'settings' && !loadedSections.settings) loadSettings();
-  }
-
-  for (var i = 0; i < sectionButtons.length; i++) {
-    sectionButtons[i].addEventListener('click', function (ev) { switchSection(ev.currentTarget.dataset.section); });
   }
 
   // Deep-linked from the console sidebar's Models/Abilities/Settings

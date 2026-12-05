@@ -25,14 +25,12 @@
 // history. What counts as "the same session" is deliberately not this
 // file's call — see AgentConfig.sessionIdFor and defaultSessionIdFor below.
 import { UNATTENDED_NOTE } from '#core/unattended.js'
-import { execFile } from 'node:child_process'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { createReadStream, existsSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { basename, extname, join, relative, resolve as resolvePath, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { promisify } from 'node:util'
 import {
   RequestBodyTooLargeError,
   checkCrossOriginMutation,
@@ -80,7 +78,6 @@ import {
 import { globalConfigPageHtml } from '../web/global-config-page.js'
 import {
   addGatewayTool,
-  agentDir,
   disconnectComposioAccount,
   describeGatewayTools,
   listComposioConnections,
@@ -96,7 +93,7 @@ import {
 } from '#core/gateway-tools.js'
 import { readSkill, writeSkill, deleteSkill, SkillInvalidIdError, SkillNotFoundError } from '#web/skills-admin.js'
 import { listDeclaredEnvVars, setEnvVar, unsetEnvVar, setAgentEnvVar, unsetAgentEnvVar, EnvVarNameError } from '#web/env-admin.js'
-import { agentDirFor, createAgentEnv } from '#core/agent-env.js'
+import { agentDir, agentDirFor, createAgentEnv } from '#core/agent-env.js'
 import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, improveNudgeChannels, setImproveNudges, setWorkflowDelivery, setWorkflowTodos, namesTool, setWorkflowTools, workflowToolNames, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, writeWorkspacePolicies, type Workflow, type WorkflowFields } from '#core/workflows.js'
 import { auditDb, listTraceSpans, workflowContent, workflowFromContent, withoutRetired, type Version, type WorkflowSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
 import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-admin.js'
@@ -4387,28 +4384,11 @@ async function handleAbilityUninstallDelete(res: ServerResponse, agentName: stri
   }
 }
 
-const execFileAsync = promisify(execFile)
-const NPM_INSTALL_DEPS_TIMEOUT_MS = 180_000
-
-// Runs `npm install <deps>` in the project's own root (process.cwd(),
-// same convention web/env-admin.ts's own envFilePath() already
-// establishes) — the real npm packages an installed ability's tool code
-// imports (e.g. sharp, jszip) that installAbility itself never touches
-// (it only ever copies the ability's own files, deliberately never
-// package.json/node_modules — see installAbility's own doc comment).
-// Meaningfully more consequential than installing an ability's files:
-// this mutates the whole project's package.json/lockfile and runs
-// arbitrary npm lifecycle scripts, so same refuse-outright-without-
-// LOOPENGINE_ADMIN_AUTH posture as installing/upgrading an ability
-// itself. `deps` is read back off this ability's own persisted
-// provenance record (InstalledAbilityRecord.dependencies), never taken
-// from the request body — accepting an arbitrary client-supplied package
-// list here would let anyone who can reach this route install anything
-// on the server, not just what an already-installed ability actually
-// declared. execFile (array argv, no shell) rather than exec/a template
-// string — a dependency name is whatever text an ability's own
-// package.json happened to declare, not something to trust for shell
-// interpolation.
+// Runs `npm install <deps>` (via core/ability-dependencies.ts) for whichever
+// npm packages an installed ability's provenance record declared are missing
+// from the project's node_modules. Mutates package.json/lockfile and runs
+// npm lifecycle scripts, so it requires LOOPENGINE_ADMIN_AUTH. `deps` is read
+// strictly from the persisted InstalledAbilityRecord, never from the request body.
 async function handleAbilityInstallDepsPost(req: IncomingMessage, res: ServerResponse, agentName: string, abilityName: string): Promise<void> {
   if (!secretsProtected) {
     res.writeHead(403, { 'content-type': 'application/json' }).end(
@@ -4431,10 +4411,8 @@ async function handleAbilityInstallDepsPost(req: IncomingMessage, res: ServerRes
     return
   }
   try {
-    // --include=dev: under NODE_ENV=production npm would otherwise drop
-    // devDependencies, including tsx, which runs this project.
-    await execFileAsync('npm', ['install', '--include=dev', ...deps], { cwd: process.cwd(), timeout: NPM_INSTALL_DEPS_TIMEOUT_MS })
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ installed: deps }))
+    const installed = await installMissingDependencies(deps)
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ installed }))
   } catch (err) {
     const stderr = err && typeof err === 'object' && 'stderr' in err ? String((err as { stderr: unknown }).stderr) : undefined
     res.writeHead(500, { 'content-type': 'application/json' }).end(
@@ -5487,10 +5465,27 @@ async function respondAfterResolutionNow(res: ServerResponse, finalCheckpoint: T
   })
 
   // A scheduled task's paused run (core/scheduler.ts), or a workflow run's
-  // (core/workflow-runs.ts), settles here.
+  // (core/workflow-runs.ts), settles here. For a scheduled workflow run,
+  // settle the workflow run first (running any output-schema validation or
+  // retry) before recording the final outcome on the schedule.
   const resumed = { text: responseBody.text, pendingIds: responseBody.pending?.map((p) => p.pendingId) }
-  void scheduler.settleFromResume(finalCheckpoint.sessionId, resumed).catch((err) => console.error('[loopengine] could not settle scheduled run:', err))
-  void workflowRunner.settleFromResume(finalCheckpoint.sessionId, resumed).catch((err) => console.error('[loopengine] could not settle workflow run:', err))
+  void (async () => {
+    const run = await workflowRunner.forSession(finalCheckpoint.sessionId)
+    if (run) {
+      await workflowRunner.settleFromResume(finalCheckpoint.sessionId, resumed)
+      const settled = await getRun(run.agent, run.run_id)
+      const schedOutcome = settled
+        ? {
+            text: settled.result ?? responseBody.text,
+            ...(settled.pending_ids?.length ? { pendingIds: settled.pending_ids } : {}),
+            ...(settled.status === 'error' ? { error: settled.error ?? 'The run failed.' } : {}),
+          }
+        : resumed
+      await scheduler.settleFromResume(finalCheckpoint.sessionId, schedOutcome)
+    } else {
+      await scheduler.settleFromResume(finalCheckpoint.sessionId, resumed)
+    }
+  })().catch((err) => console.error('[loopengine] could not settle resumed run:', err))
   if (fromJobThread) void settleJobFromResume(finalCheckpoint.agent, finalCheckpoint.sessionId, responseBody.text, responseBody.pending).catch((err) => console.error('[loopengine] could not answer in the job thread:', err))
   res.writeHead(200, { 'content-type': 'application/json' }).end(
     JSON.stringify({ text: responseBody.text, sessionId: finalCheckpoint.sessionId, ...(responseBody.stopReason ? { stopReason: responseBody.stopReason } : {}), ...(responseBody.pending ? { pending: responseBody.pending } : {}) }),
@@ -6187,7 +6182,7 @@ async function decideFromMessaging(pendingId: string, decision: MessagingDecisio
   const capture = captureResponse()
   const by = decision.by ? { by: decision.by } : {}
   if (decision.kind === 'answer') await answerPendingQuestion(capture.res, pendingId, { answer: decision.answer, ...by })
-  else await resolvePendingApproval(capture.res, pendingId, { decision: decision.kind, ...(decision.kind === 'approve' && decision.editedArgs ? { editedArgs: decision.editedArgs } : {}), ...by })
+  else await resolvePendingApproval(capture.res, pendingId, { decision: decision.kind, ...(decision.kind === 'approve' && decision.editedArgs ? { editedArgs: decision.editedArgs } : {}), ...(decision.kind === 'deny' && decision.reason ? { reason: decision.reason } : {}), ...by })
   const { status, body } = await capture.done
   if (status >= 400) return { error: typeof body.error === 'string' ? body.error : `HTTP ${status}` }
   if (body.alreadyResolved) return { alreadyResolved: true }

@@ -14,6 +14,7 @@
 // the thread is linked to it, so an approver can decide by replying
 // there). Once it's decided, the resumed run's answer is posted back
 // into the thread (settleJobThread).
+import { KeyedMutex } from '../session-store.js'
 import type { InboundMessage, MessagingConnector } from './connector.js'
 import { findJobThread, findJobThreadBySession, recordJobThread, recordThread, type JobThread } from './threads.js'
 
@@ -61,17 +62,7 @@ export function isJobMessage(agentDir: string, message: InboundMessage): boolean
 
 // One turn at a time per session: a second message waits for the first's
 // answer rather than racing it.
-const sessionLocks = new Map<string, Promise<unknown>>()
-function inSession<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  const previous = sessionLocks.get(key) ?? Promise.resolve()
-  const next = previous.then(fn, fn)
-  const settled = next.catch(() => {})
-  sessionLocks.set(key, settled)
-  void settled.then(() => {
-    if (sessionLocks.get(key) === settled) sessionLocks.delete(key)
-  })
-  return next
-}
+const sessionMutex = new KeyedMutex()
 
 /** Runs the agent on a job message and answers in its thread. */
 export async function handleJobMessage(message: InboundMessage, deps: JobDeps): Promise<void> {
@@ -96,7 +87,7 @@ export async function handleJobMessage(message: InboundMessage, deps: JobDeps): 
   // Recorded per message, so a resumed run answers in the thread of the
   // message that started it.
   recordJobThread(deps.agentDir, { app: message.app, conversation: message.conversation, ts: threadTs, sessionId })
-  await inSession(`${deps.agentName}:${sessionId}`, async () => {
+  await sessionMutex.run(`${deps.agentName}:${sessionId}`, async () => {
     let turn: JobTurn
     try {
       turn = await deps.runTurn(sessionId, text)

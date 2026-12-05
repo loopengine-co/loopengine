@@ -14,5 +14,5 @@
       "loopengine": ["./index.ts"]
     }
   },
-  "include": ["*.ts", "adapters/*.ts", "bin/*.ts", "core/*.ts", "core/model-calls/*.ts", "core/system-tools/*.ts", "core/skillgarden/*.ts", "web/*.ts", "agents/**/*.ts", "examples/notifier-handler/*.ts", "scripts/*.ts"]
+  "include": ["*.ts", "adapters/*.ts", "bin/*.ts", "core/**/*.ts", "web/*.ts", "agents/**/*.ts", "examples/notifier-handler/*.ts", "scripts/*.ts"]
 }

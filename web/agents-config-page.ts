@@ -1306,13 +1306,11 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .ov-hero-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .ov-hero-title h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   .ov-hero-sub { margin: 0; font-size: 15px; line-height: 1.5; color: var(--ink-muted); max-width: 72ch; white-space: pre-wrap; }
-  .ov-cards.le-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .ov-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ov-settings > section { margin: 0; padding: 20px 22px; background: var(--bg); min-width: 0; }
   .ov-settings > section.ov-wide { grid-column: 1 / -1; }
   .ov-settings pre { margin: 0; }
-  @media (max-width: 1100px) { .ov-cards.le-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 860px) { .ov-hero { padding: 24px 22px 20px; } .ov-hero .le-mascot { display: none; } .ov-settings, .ov-cards.le-grid { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 860px) { .ov-hero { padding: 24px 22px 20px; } .ov-hero .le-mascot { display: none; } .ov-settings { grid-template-columns: minmax(0, 1fr); } }
   section { margin-bottom: 28px; }
   section h3 {
     font-size: 15px;
@@ -1919,7 +1917,7 @@ ${newWorkflowDialogScript}
     var agent = q.get('agent');
     if (location.pathname !== '/agents/config' || !agent) return;
     var base = '/agents/' + encodeURIComponent(agent);
-    var urls = [base + '/config', base + '/notifier', base + '/pending', base + '/schedules', base + '/workflows'];
+    var urls = [base + '/config', base + '/notifier', base + '/pending', base + '/workflows'];
     var wf = q.get('tab') === 'workflows' && q.get('workflow');
     if (wf) {
       var b = base + '/workflows/' + encodeURIComponent(wf);
@@ -1973,10 +1971,6 @@ ${newWorkflowDialogScript}
   // the panels that read cfg (Overview, Skills) after a change, without
   // touching the Tools/Actauth tabs' own already-current state.
   var currentCfg = null;
-
-  function decisionClass(decision) {
-    return 'decision-' + decision;
-  }
 
   function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, function (c) {
@@ -2055,86 +2049,8 @@ ${renderMarkdownScript}
     return '<table><thead><tr><th>Name</th><th>What it does</th><th>Permission</th><th>Only reads</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>';
   }
 
-  // Overview's own tools table, unlike the Tools tab's three separately-
-  // headed sections (Local tools / Gateway Tools / Agent as Tools), is
-  // one flat list (cfg.tools) — without a Type column there's no way to
-  // tell, at a glance, where a given tool actually comes from. Built
-  // from cfg.localTools/cfg.gatewayTools/cfg.agentAsTools directly
-  // (same three arrays the Tools tab renders) rather than cfg.tools, so
-  // each row can be tagged with which one it came from — same order as
-  // the Tools tab's own sections, for consistency. Deliberately excludes
-  // cfg.systemTools/cfg.systemSkills — infrastructure every agent gets
-  // automatically (see run-agent.ts's systemTools/systemSkillsDir), not
-  // something an operator configured, so this page hides them rather
-  // than clutter the per-agent view with tools/skills that aren't
-  // actually specific to this agent.
-  function renderToolsWithType(cfg) {
-    var rows = [];
-    function addRows(tools, type) {
-      for (var i = 0; i < tools.length; i++) {
-        var t = tools[i];
-        rows.push(
-          '<tr><td><code>' + escapeHtml(t.name) + '</code></td>' +
-            '<td>' + escapeHtml(t.description) + '</td>' +
-            '<td>' + escapeHtml(type) + '</td>' +
-            '<td>' + (t.safe ? 'yes' : 'no') + '</td></tr>',
-        );
-      }
-    }
-    addRows(cfg.localTools, 'Local');
-    addRows(cfg.gatewayTools, 'Gateway');
-    addRows(cfg.agentAsTools, 'Agent as Tool');
-    if (!rows.length) return '<p class="muted">No tools.</p>';
-    return '<table><thead><tr><th>Name</th><th>Description</th><th>Type</th><th>Only reads</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>';
-  }
-
-  function renderSkills(skills) {
-    if (!skills.length) return '<p class="muted">No skills.</p>';
-    var rows = skills.map(function (s) {
-      return '<tr><td><code>' + escapeHtml(s.name) + '</code></td>' +
-        '<td>' + escapeHtml(s.description) + '</td></tr>';
-    }).join('');
-    return '<table><thead><tr><th>Name</th><th>Description</th></tr></thead><tbody>' + rows + '</tbody></table>';
-  }
-
-  // The top of Overview: one card per other tab, each a summary that
-  // links to the tab with the detail — Overview itself no longer repeats
-  // the full tool/skill/rule tables those tabs already show.
-  function renderOverviewCards(cfg) {
-    var rules = cfg.permissions.rules;
-    var asks = rules.filter(function (r) { return r.decision === 'ask'; }).length;
-    var toolNames = cfg.tools.map(function (t) { return t.name; });
-    var modelValue = typeof cfg.model === 'string' ? cfg.model : (cfg.model.model || cfg.model.provider);
-    var modelDetail = typeof cfg.model === 'string' ? 'custom createModelCall' : cfg.model.provider + (cfg.model.maxTokens != null ? ' \u00b7 max tokens ' + cfg.model.maxTokens : '');
-    function card(tab, label, value, detailText) {
-      var inner = '<span class="le-card-label"><span>' + label + '</span>' + (tab ? '<span aria-hidden="true">&rarr;</span>' : '') + '</span>' +
-        '<span class="le-card-value">' + value + '</span>' +
-        '<span class="le-card-detail">' + detailText + '</span>';
-      return tab
-        ? '<a class="le-card" data-tab="' + tab + '" href="' + leShell.tabHref(cfg.name, tab) + '">' + inner + '</a>'
-        : '<div class="le-card">' + inner + '</div>';
-    }
-    return '<div class="le-cards le-grid ov-cards">' +
-      card(null, 'Model', escapeHtml(modelValue), escapeHtml(modelDetail)) +
-      (cfg.abilityCount != null
-        ? card('abilities', 'Apps', String(cfg.abilityCount), cfg.abilityCount ? 'Apps and abilities added to this agent' : 'Add apps and abilities, with the tools you choose')
-        : card('abilities', 'Apps', 'Browse', 'Add apps and abilities, with the tools you choose')) +
-      card('workflows', 'Workflows', '<span id="ovWorkflowsValue">&hellip;</span>', '<span id="ovWorkflowsDetail">Loading&hellip;</span>') +
-      card('tools', 'Tools &amp; skills', cfg.tools.length + (cfg.tools.length === 1 ? ' tool' : ' tools'),
-        (cfg.skills.length + (cfg.skills.length === 1 ? ' skill' : ' skills')) + (toolNames.length ? ' \u00b7 ' + escapeHtml(toolNames.slice(0, 2).join(', ') + (toolNames.length > 2 ? ', \u2026' : '')) : '')) +
-      card('actauth', 'Permissions', rules.length + (rules.length === 1 ? ' rule' : ' rules'),
-        (asks ? asks + ' ask you first \u00b7 ' : '') + escapeHtml(defaultDecisionText(cfg.permissions.defaultDecision).toLowerCase())) +
-      card('messaging', 'Messaging', '<span id="ovMessagingValue">&hellip;</span>', '<span id="ovMessagingDetail">Loading&hellip;</span>') +
-      card('schedules', 'Schedules', '<span id="ovSchedulesValue">&hellip;</span>', '<span id="ovSchedulesDetail">Loading&hellip;</span>') +
-      card('env', 'Keys', 'Values', '<span data-le-env-count="' + escapeHtml(cfg.name) + '">' + leShell.envCountHtml(cfg.name) + '</span> Values your installed abilities read') +
-    '</div>';
-  }
-
   var APP_NAMES = { slack: 'Slack', telegram: 'Telegram', lark: 'Lark', webhook: 'Webhook', email: 'Email', database: 'Database', redis: 'Redis' };
 
-  // Messaging and Schedules come from their own endpoints, so their
-  // cards are filled in once those answer. Called after every render of
-  // Overview, which is also re-rendered after edits.
   // ---- Overview: the agent's workflows (web/workflow-admin.ts), added
   // from "Describe a workflow": each with its instructions, what starts it
   // (its real schedules and webhooks), its recent runs and Run now. ----
@@ -3888,28 +3804,6 @@ ${renderMarkdownScript}
     }).join('') + '</div>';
   }
 
-  // The Overview's Workflows tile: how many, the next scheduled run, and
-  // any waiting for a decision.
-  function fillWorkflowsCard(workflows) {
-    var value = detail.querySelector('#ovWorkflowsValue');
-    var detailEl = detail.querySelector('#ovWorkflowsDetail');
-    if (!value || !detailEl) return;
-    value.textContent = String(workflows.length);
-    var next = null;
-    var waiting = 0;
-    workflows.forEach(function (w) {
-      (w.schedules || []).forEach(function (x) {
-        if (x.waiting) waiting++;
-        if (x.status === 'scheduled' && x.nextRunAt && (!next || x.nextRunAt < next)) next = x.nextRunAt;
-      });
-      (w.recentRuns || []).forEach(function (r) { if (r.status === 'awaiting_approval') waiting++; });
-    });
-    var parts = [];
-    if (waiting) parts.push(waiting + ' waiting for a decision');
-    if (next) parts.push('next run ' + new Date(next).toLocaleString());
-    detailEl.textContent = parts.join(' \u00b7 ') || (workflows.length ? 'Run by hand, by an app or a webhook' : 'Build a workflow for this agent');
-  }
-
   var workflowsRefreshTimer = null;
   // Set by a workflow's "Add a schedule", for the Schedules tab's form.
   var pendingScheduleWorkflow = null;
@@ -3992,7 +3886,6 @@ ${renderMarkdownScript}
       if (!r.ok) { el.innerHTML = '<p class="error">Could not load workflows: ' + escapeHtml(r.body.error || 'unknown error') + '</p>'; return; }
       var workflows = r.body.workflows || [];
       workflowsMeta = { policies: r.body.policies || '', agentModel: r.body.agentModel || '', messaging: r.body.messaging || null, agentTools: r.body.agentTools || null, limits: r.body.limits || null };
-      fillWorkflowsCard(workflows);
       leShell.setCount('workflows', workflows.length);
       workflowsById = {};
       workflows.forEach(function (w) { workflowsById[w.id] = w; });
@@ -6137,33 +6030,12 @@ ${renderMarkdownScript}
     Promise.all([
       fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/notifier'),
       fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/pending'),
-      fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/schedules'),
     ]).then(function (results) {
       if (currentName !== name) return;
-      var set = function (id, html) { var el = detail.querySelector('#' + id); if (el) el.innerHTML = html; };
       var n = results[0].ok ? results[0].body : null;
       showMessagingCount(n);
       var pending = (results[1].ok && results[1].body.pending) || [];
-      var connected = n && (n.source === 'file' || n.source === 'code' || n.source === 'default');
-      set('ovMessagingValue', !n ? '&mdash;' : connected ? escapeHtml(APP_NAMES[n.channel] || n.channel) + (n.source === 'default' ? ' (default)' : '') : 'Not connected');
-      var messagingDetail = [];
-      if (pending.length) messagingDetail.push(pending.length + ' waiting for a decision');
-      if (n && connected && n.channel === 'slack' && n.plan !== 'free' && (!n.file || n.file.conversations !== false)) messagingDetail.push('answers replies in threads');
-      if (n && !connected) messagingDetail.push(n.missingSecret ? 'Saved, but its secret isn' + String.fromCharCode(8217) + 't set' : 'Send approvals and questions to Telegram, Slack, Lark, email or a webhook');
-      if (!messagingDetail.length && n) messagingDetail.push('Sends ' + escapeHtml((n.events || []).join(', ')));
-      set('ovMessagingDetail', messagingDetail.join(' \u00b7 '));
       showPendingCount(pending.length);
-
-      var tasks = (results[2].ok && results[2].body.tasks) || [];
-      var active = tasks.filter(function (t) { return t.status !== 'cancelled' && t.status !== 'done'; });
-      var waiting = active.filter(function (t) { return t.status === 'awaiting_approval'; }).length;
-      var next = active.map(function (t) { return t.next_run_at; }).filter(Boolean).sort()[0];
-      set('ovSchedulesValue', String(active.length));
-      leShell.setCount('schedules', active.length);
-      var schedulesDetail = [];
-      if (waiting) schedulesDetail.push(waiting + ' waiting for approval');
-      if (next) schedulesDetail.push('Next run ' + escapeHtml(new Date(next).toLocaleString()));
-      set('ovSchedulesDetail', schedulesDetail.join(' \u00b7 ') || (active.length ? 'None due' : 'Run this agent on a timer'));
     });
   }
 
@@ -6597,23 +6469,6 @@ ${renderMarkdownScript}
   // cfg.permissions' own expanded 3-segment scopePattern back through an
   // edit would permanently "expand" a hand-authored 2-segment rule the
   // moment anyone touched it. ----
-
-  function renderRules(permissions) {
-    var header = '<dl class="kv">' +
-      '<dt>Source</dt><dd>' + escapeHtml(permissions.source) + '</dd>' +
-      '<dt>Default decision</dt><dd class="' + decisionClass(permissions.defaultDecision) + '">' + escapeHtml(permissions.defaultDecision) + '</dd>' +
-      '</dl>';
-    if (!permissions.rules.length) return header + '<p class="muted">No explicit rules — every tool call falls through to the default decision above.</p>';
-    var rows = permissions.rules.map(function (r) {
-      return '<tr>' +
-        '<td><code>' + escapeHtml(r.scopePattern) + '</code></td>' +
-        '<td><code>' + escapeHtml(r.tool) + '</code></td>' +
-        '<td class="' + decisionClass(r.decision) + '">' + escapeHtml(r.decision) + '</td>' +
-        '<td>' + (r.when ? '<pre>' + escapeHtml(JSON.stringify(r.when, null, 2)) + '</pre>' : '') + '</td>' +
-        '</tr>';
-    }).join('');
-    return header + '<table style="margin-top:10px"><thead><tr><th>Scope</th><th>Tool</th><th>Decision</th><th>When</th></tr></thead><tbody>' + rows + '</tbody></table>';
-  }
 
   // ---- Actauth tab: editable — add/edit/delete rules and set
   // default_decision via actauth-admin.ts, working directly against the
@@ -7552,12 +7407,6 @@ ${renderMarkdownScript}
       try { return d.toLocaleString(undefined, { timeZone: schedulesTimeZone, timeZoneName: 'short' }); } catch (e) {}
     }
     return d.toLocaleString();
-  }
-
-  function scheduleText(s) {
-    // A repeating task's anchor is its first run, so it says when the
-    // later ones fall (e.g. every 1d from 9:00).
-    return s.run_at ? 'Once, ' + escapeHtml(fmtScheduleTime(s.run_at)) : 'Every ' + escapeHtml(s.every) + (s.anchor ? '<div class="hint">from ' + escapeHtml(fmtScheduleTime(s.anchor)) + '</div>' : '');
   }
 
   // How often, in words, as the Schedules page says it: Daily at 09:00,
@@ -9702,9 +9551,10 @@ ${renderMarkdownScript}
     if (!content) return;
     var section = detail.querySelector('#gatewayToolsSection');
     if (section) section.style.display = sources.length ? '' : 'none';
+    gatewayLoadedFor = name;
+    if (!sources.length) { content.innerHTML = ''; return; }
     content.innerHTML = renderGatewayHtml(sources);
     wireGatewayHandlers(name);
-    gatewayLoadedFor = name;
   }
 
   // force: true bypasses describeGatewayTools' own cache (see its own

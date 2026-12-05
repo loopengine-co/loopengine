@@ -30,7 +30,7 @@
 // "assignment" doers); they're kept in the file and left off the page.
 // Goals saved before jobs kept them as `workflows`, built ones with a
 // `built` link; they're read as jobs and saved that way next time.
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import type { ModelCall } from '../core/run-agent.js'

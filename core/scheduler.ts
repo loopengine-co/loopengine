@@ -21,9 +21,9 @@
 // once when it's back, then the schedule moves to the next future slot
 // (no burst of catch-up runs).
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, renameSync } from 'node:fs'
 import path from 'node:path'
-import { KeyedMutex } from './session-store.js'
+import { JsonDirStore } from './session-store.js'
 import { addCalendarDays, instantOf, nextTimeOfDay, parseTimeOfDay, parseTimestamp, wallTimeAt, workspaceTimeZone } from './time-zone.js'
 
 /** `time_zone` (repeating in whole days only): the zone whose calendar
@@ -139,56 +139,14 @@ export interface SchedulerStore {
   update(taskId: string, fn: (task: ScheduledTask | undefined) => ScheduledTask | undefined): Promise<ScheduledTask | undefined>
 }
 
-const fileMutex = new KeyedMutex()
-
 /** One JSON file per task under `<dir>/tasks/` — one server process. */
-export class FileSchedulerStore implements SchedulerStore {
-  private readonly dir: string
-
+export class FileSchedulerStore extends JsonDirStore<ScheduledTask> implements SchedulerStore {
   constructor(dir: string) {
-    this.dir = path.join(dir, 'tasks')
-  }
-
-  private file(taskId: string): string {
-    if (!/^[A-Za-z0-9_-]+$/.test(taskId)) throw new ScheduleError(`invalid task id "${taskId}"`)
-    return path.join(this.dir, `${taskId}.json`)
-  }
-
-  async list(): Promise<ScheduledTask[]> {
-    if (!existsSync(this.dir)) return []
-    const tasks: ScheduledTask[] = []
-    for (const name of readdirSync(this.dir)) {
-      if (!name.endsWith('.json')) continue
-      try {
-        tasks.push(JSON.parse(readFileSync(path.join(this.dir, name), 'utf8')) as ScheduledTask)
-      } catch {
-        // mid-write or removed between readdir and read
-      }
-    }
-    return tasks.sort((a, b) => a.created_at.localeCompare(b.created_at))
-  }
-
-  async get(taskId: string): Promise<ScheduledTask | undefined> {
-    const file = this.file(taskId)
-    return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as ScheduledTask) : undefined
-  }
-
-  async put(task: ScheduledTask): Promise<void> {
-    mkdirSync(this.dir, { recursive: true })
-    const file = this.file(task.task_id)
-    writeFileSync(file + '.tmp', JSON.stringify(task, null, 2))
-    renameSync(file + '.tmp', file)
-  }
-
-  async remove(taskId: string): Promise<void> {
-    rmSync(this.file(taskId), { force: true })
-  }
-
-  async update(taskId: string, fn: (task: ScheduledTask | undefined) => ScheduledTask | undefined): Promise<ScheduledTask | undefined> {
-    return fileMutex.run(taskId, async () => {
-      const next = fn(await this.get(taskId))
-      if (next) await this.put(next)
-      return next
+    super({
+      dir: path.join(dir, 'tasks'),
+      idOf: (task) => task.task_id,
+      invalidIdError: (taskId) => new ScheduleError(`invalid task id "${taskId}"`),
+      sort: (a, b) => a.created_at.localeCompare(b.created_at),
     })
   }
 }
@@ -593,12 +551,16 @@ export class Scheduler {
   /** A paused run resumed after a decision (adapters/http.ts calls this
    * from the resolve path): settle it, or record the next decision it's
    * now waiting on. */
-  async settleFromResume(sessionId: string, outcome: { text: string; pendingIds?: string[] }): Promise<void> {
+  async settleFromResume(sessionId: string, outcome: { text: string; pendingIds?: string[]; error?: string }): Promise<void> {
     if (!sessionId.startsWith('sched-')) return
     const task = (await getSchedulerStore().list()).find((t) => t.pending?.session_id === sessionId)
     if (!task) return
     if (outcome.pendingIds?.length) {
       await getSchedulerStore().update(task.task_id, (t) => t && t.pending && { ...t, pending: { ...t.pending, pending_ids: outcome.pendingIds! } })
+      return
+    }
+    if (outcome.error) {
+      await this.settle(task.task_id, task.pending!.ran_at, { status: 'error', error: outcome.error, session_id: sessionId })
       return
     }
     await this.settle(task.task_id, task.pending!.ran_at, { status: 'ok', result: outcome.text, session_id: sessionId })

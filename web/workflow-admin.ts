@@ -1114,10 +1114,6 @@ export async function forgetAgent(agentName: string, agentDir: string): Promise<
   return { schedules, webhooks }
 }
 
-export function agentDirIn(projectDir: string, name: string): string {
-  return join(projectDir, 'agents', name)
-}
-
 /** Before 0.3.85 a workflow's schedule could post each run's result to
  * chat itself (its notify box); that's the workflow's own setting now (its
  * Messaging tab, delivery.result_to_chat). Moves each live schedule's box

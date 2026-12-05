@@ -24,7 +24,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { agentDir } from '../core/gateway-tools.js'
+import { agentDir } from '../core/agent-env.js'
 import type { ToolDefinition } from '../core/agent-config.js'
 
 export class HttpToolNameError extends Error {}

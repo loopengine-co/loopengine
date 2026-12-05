@@ -24,7 +24,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from 'node:os'
 import { parse as parseYaml } from 'yaml'
 import semver from 'semver'
-import { agentDir } from '../core/gateway-tools.js'
+import { agentDir } from '../core/agent-env.js'
 import { abilityFetchAuth } from '../core/ability-sources.js'
 import { assertOfficialAbility } from '../core/official-abilities.js'
 import type { EnvScope } from '../core/agent-env.js'

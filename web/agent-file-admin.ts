@@ -36,7 +36,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import type TS from 'typescript'
-import { agentDir } from '../core/gateway-tools.js'
+import { agentDir } from '../core/agent-env.js'
 import { AgentModelError } from '../bin/cli.js'
 
 // Loaded on the first edit, not at import: typescript is ~9 MB of JS and

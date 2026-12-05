@@ -16,18 +16,11 @@ import { parse as parseYaml, parseDocument, stringify as stringifyYaml } from 'y
 import { connectComposioSource } from './mcpplug.js'
 import type { Decision } from 'actauth'
 import type { ToolDefinition } from './agent-config.js'
+import { agentDir } from './agent-env.js'
+
+export { agentDir }
 
 const execFileAsync = promisify(execFile)
-
-// gateway-tools.yml is plain data (see this file's own header comment),
-// not compiled code — same "resolved against process.cwd(), like
-// actauth.yml/skillsDirs, not import.meta.url" reasoning run-agent.ts's
-// own loadRules/skillsDirs defaults use, and unlike that file's tools/
-// subagents defaults (real compiled code, needing the built-alongside-
-// core/ fallback) this one doesn't need a dual-path check: the physical
-// file is at the same cwd-relative path whether it's this repo's own
-// agents/ or an external project's.
-const agentsRootDir = join(process.cwd(), 'agents')
 
 export interface ResolvedGatewayTool {
   name: string
@@ -72,15 +65,6 @@ interface GatewayToolsFile {
 
 function gatewayToolsPath(dir: string): string {
   return join(dir, 'gateway-tools.yml')
-}
-
-/** A top-level agent's real folder — exported so callers resolving other
- * per-agent paths (adapters/http.ts's describeAgent, computing the same
- * `dir` to hand to loadGatewayToolsFromDir) use the exact same base this
- * module's own registry read/writes do, rather than re-deriving it (e.g.
- * from process.cwd()) and risking the two drifting apart. */
-export function agentDir(agentName: string): string {
-  return join(agentsRootDir, agentName)
 }
 
 /** @deprecated A tool can read `ctx.agentName` (ToolContext, passed as

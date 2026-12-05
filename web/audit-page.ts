@@ -162,10 +162,6 @@ ${consoleShellScript}
     var a = filters.agents.filter(function (x) { return x.name === name; })[0];
     return a ? a.label : name;
   }
-  function workflowTitle(agent, id) {
-    var w = filters.workflows.filter(function (x) { return x.agent === agent && x.id === id; })[0];
-    return w ? w.title : id;
-  }
   function workflowHref(agent, id, tab) {
     return '/agents/config?agent=' + encodeURIComponent(agent) + '&tab=workflows&workflow=' + encodeURIComponent(id) + (tab ? '&wtab=' + tab : '');
   }

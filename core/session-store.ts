@@ -27,7 +27,7 @@
 // still serializes concurrent withSession calls for the same sessionId
 // itself (KeyedMutex / a Redis lock), same as before.
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { Redis } from 'ioredis'
@@ -101,6 +101,81 @@ export class KeyedMutex {
    * work across all keys has settled. */
   size(): number {
     return this.tails.size
+  }
+}
+
+export interface JsonDirStoreOptions<T> {
+  dir: string
+  idOf: (item: T) => string
+  invalidIdError: (id: string) => Error
+  sort?: (a: T, b: T) => number
+  /** Optional file mode passed to writeFileSync (e.g. 0o600 for secret hashes). */
+  mode?: number
+}
+
+const jsonDirMutex = new KeyedMutex()
+
+/** One JSON file per record under `dir`, with atomic `.tmp` rename and
+ * per-id serialization via KeyedMutex. Shared by FileSchedulerStore,
+ * FileRunStore, and FileTriggerStore. */
+export class JsonDirStore<T> {
+  private readonly dir: string
+  private readonly idOf: (item: T) => string
+  private readonly invalidIdError: (id: string) => Error
+  private readonly sort?: (a: T, b: T) => number
+  private readonly mode?: number
+
+  constructor(options: JsonDirStoreOptions<T>) {
+    this.dir = options.dir
+    this.idOf = options.idOf
+    this.invalidIdError = options.invalidIdError
+    this.sort = options.sort
+    this.mode = options.mode
+  }
+
+  private file(id: string): string {
+    if (!/^[A-Za-z0-9_-]+$/.test(id)) throw this.invalidIdError(id)
+    return path.join(this.dir, `${id}.json`)
+  }
+
+  async list(): Promise<T[]> {
+    if (!existsSync(this.dir)) return []
+    const items: T[] = []
+    for (const name of readdirSync(this.dir)) {
+      if (!name.endsWith('.json')) continue
+      try {
+        items.push(JSON.parse(readFileSync(path.join(this.dir, name), 'utf8')) as T)
+      } catch {
+        // Mid-write or removed between readdir and read.
+      }
+    }
+    return this.sort ? items.sort(this.sort) : items
+  }
+
+  async get(id: string): Promise<T | undefined> {
+    const file = this.file(id)
+    return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as T) : undefined
+  }
+
+  async put(item: T): Promise<void> {
+    mkdirSync(this.dir, { recursive: true })
+    const file = this.file(this.idOf(item))
+    const json = JSON.stringify(item, null, 2)
+    if (this.mode !== undefined) writeFileSync(file + '.tmp', json, { mode: this.mode })
+    else writeFileSync(file + '.tmp', json)
+    renameSync(file + '.tmp', file)
+  }
+
+  async remove(id: string): Promise<void> {
+    rmSync(this.file(id), { force: true })
+  }
+
+  async update(id: string, fn: (item: T | undefined) => T | undefined): Promise<T | undefined> {
+    return jsonDirMutex.run(`${this.dir}\0${id}`, async () => {
+      const next = fn(await this.get(id))
+      if (next) await this.put(next)
+      return next
+    })
   }
 }
 
@@ -302,6 +377,71 @@ export interface RedisSessionStoreOptions {
 const UNLOCK_IF_OWNER_SCRIPT = `if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end`
 const RENEW_IF_OWNER_SCRIPT = `if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("pexpire", KEYS[1], ARGV[2]) else return 0 end`
 
+export interface RedisLockOptions {
+  ttlMs: number
+  retryDelayMs: number
+  maxWaitMs: number
+  /** Human-readable target for error messages, e.g. `session 's1'`. */
+  target: string
+  /** Unref the renewal timer so a short lock does not keep the event loop alive. */
+  unrefTimer?: boolean
+  /** Optional error thrown after fn() settles if a renewal confirmed the lock was lost mid-flight. */
+  lockLostError?: () => Error
+}
+
+/** Single-instance Redis mutex (SET NX PX + recursive TTL renewal +
+ * compare-and-delete unlock). Shared by RedisSessionStore and
+ * RedisCheckpointStore. */
+export async function withRedisLock<T>(
+  redis: Redis,
+  lockKey: string,
+  options: RedisLockOptions,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const token = randomUUID()
+  const deadline = Date.now() + options.maxWaitMs
+  for (;;) {
+    const ok = await redis.set(lockKey, token, 'PX', options.ttlMs, 'NX')
+    if (ok) break
+    if (Date.now() > deadline) throw new Error(`timed out waiting for lock on ${options.target}`)
+    await new Promise((resolve) => setTimeout(resolve, options.retryDelayMs))
+  }
+
+  let lockLost = false
+  let released = false
+  let renewTimer: ReturnType<typeof setTimeout> | undefined
+  const scheduleRenewal = (): void => {
+    if (released) return
+    renewTimer = setTimeout(async () => {
+      if (released) return
+      try {
+        const renewed = await redis.eval(RENEW_IF_OWNER_SCRIPT, 1, lockKey, token, options.ttlMs)
+        if (renewed !== 1) {
+          lockLost = true
+          return
+        }
+      } catch {
+        // Transient network error — try again next tick while TTL holds.
+      }
+      if (!released) scheduleRenewal()
+    }, Math.floor(options.ttlMs / 3))
+    if (options.unrefTimer) renewTimer.unref?.()
+  }
+  scheduleRenewal()
+
+  try {
+    const result = await fn()
+    if (lockLost && options.lockLostError) {
+      throw options.lockLostError()
+    }
+    return result
+  } finally {
+    released = true
+    clearTimeout(renewTimer)
+    await redis.eval(UNLOCK_IF_OWNER_SCRIPT, 1, lockKey, token)
+  }
+}
+
 /** Redis-backed store for multi-instance deployments. Locking is a
  * single-instance-Redis lock (SET NX PX + a compare-and-delete unlock
  * script) — good enough as long as session state lives in one Redis; true
@@ -333,81 +473,23 @@ export class RedisSessionStore extends SessionKnitStore {
     return `session-lock:${sessionId}`
   }
 
-  /** True if we still (or again) hold the lock after this call — false
-   * means someone else's SET NX PX has already replaced ours. A thrown
-   * error here doesn't mean that on its own; it's treated as "try again
-   * next tick" by the caller, since a transient network blip renewing the
-   * TTL isn't proof the lock is actually gone. */
-  private async renewLock(lockKey: string, token: string): Promise<boolean> {
-    const result = await this.redis.eval(RENEW_IF_OWNER_SCRIPT, 1, lockKey, token, this.lockTtlMs)
-    return result === 1
-  }
-
   private async withLock<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
-    const lockKey = this.lockKeyFor(sessionId)
-    const token = randomUUID()
-    const deadline = Date.now() + this.lockMaxWaitMs
-    for (;;) {
-      const ok = await this.redis.set(lockKey, token, 'PX', this.lockTtlMs, 'NX')
-      if (ok) break
-      if (Date.now() > deadline) throw new Error(`timed out waiting for lock on session '${sessionId}'`)
-      await new Promise((resolve) => setTimeout(resolve, this.lockRetryDelayMs))
-    }
-
-    // Without renewal, a turn that runs longer than lockTtlMs (a real
-    // model call plus several tool round-trips easily can) would
-    // silently lose the lock mid-flight — a second concurrent request
-    // for the same session could then acquire it and run concurrently,
-    // interleaving appends into the same durable log. Renewing at a
-    // fraction of the TTL (not waiting until right before expiry) leaves
-    // real margin for a slow renewal call itself to still land in time.
-    // Recursive setTimeout, not setInterval, so a slow renewal can never
-    // overlap with the next one — each renewal only schedules the next
-    // after the previous has settled.
-    let lockLost = false
-    let released = false
-    let renewTimer: ReturnType<typeof setTimeout> | undefined
-    const scheduleRenewal = (): void => {
-      if (released) return
-      renewTimer = setTimeout(async () => {
-        if (released) return
-        try {
-          if (!(await this.renewLock(lockKey, token))) {
-            lockLost = true
-            return // confirmed gone — no point scheduling further renewals
-          }
-        } catch {
-          // Renewal call itself failed (network blip, etc.) — not proof
-          // the lock is lost, only a confirmed token mismatch is. Try
-          // again next tick; the TTL still bounds how long we can be
-          // wrong about still holding it.
-        }
-        if (!released) scheduleRenewal()
-      }, Math.floor(this.lockTtlMs / 3))
-    }
-    scheduleRenewal()
-
-    try {
-      const result = await fn()
-      if (lockLost) {
-        // fn() already ran to completion — there's no way to undo or
-        // cancel work already in flight, only to make the failure loud
-        // instead of silently returning as if mutual exclusion held the
-        // whole time. Whatever this turn wrote may be interleaved with a
-        // concurrent request's writes.
-        throw new Error(
-          `lock for session '${sessionId}' was lost mid-turn — a concurrent request may have run ` +
-            'against the same session; this turn\'s result should not be trusted',
-        )
-      }
-      return result
-    } finally {
-      released = true
-      clearTimeout(renewTimer)
-      // Only delete if we still hold it — otherwise we'd release a lock our
-      // TTL already expired and a different request has since acquired.
-      await this.redis.eval(UNLOCK_IF_OWNER_SCRIPT, 1, lockKey, token)
-    }
+    return withRedisLock(
+      this.redis,
+      this.lockKeyFor(sessionId),
+      {
+        ttlMs: this.lockTtlMs,
+        retryDelayMs: this.lockRetryDelayMs,
+        maxWaitMs: this.lockMaxWaitMs,
+        target: `session '${sessionId}'`,
+        lockLostError: () =>
+          new Error(
+            `lock for session '${sessionId}' was lost mid-turn — a concurrent request may have run ` +
+              "against the same session; this turn's result should not be trusted",
+          ),
+      },
+      fn,
+    )
   }
 }
 

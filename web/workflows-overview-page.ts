@@ -234,7 +234,7 @@ ${newWorkflowDialogScript}
   // the New workflow dialog (web/new-workflow-dialog.ts); a workflow built
   // there joins the list.
   document.addEventListener('click', function (ev) {
-    var a = ev.target.closest && ev.target.closest('#woNewBtn, [data-new-workflow], .le-pane[data-le-pane="workflows"] .le-pane-new');
+    var a = ev.target.closest && ev.target.closest('#woNewBtn, [data-new-workflow], [data-le-row="workflows"] .le-rail-new');
     if (!a || ev.metaKey || ev.ctrlKey) return;
     ev.preventDefault();
     window.leNewWorkflow.open({});

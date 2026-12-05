@@ -68,6 +68,75 @@ export interface OpenAIModelCallOptions {
   client?: OpenAI
 }
 
+export interface OpenAICompatibleModelCallOptions {
+  /** Defaults to the provider's API key env var. */
+  apiKey?: string
+  /** No hardcoded default — pass the model you actually want. */
+  model: string
+  maxTokens?: number
+  /** Override the provider's default OpenAI-compatible endpoint (e.g. a proxy/mirror). */
+  baseURL?: string
+  /** Inject a pre-configured client instead of building one from apiKey/baseURL — e.g. to pass a custom `fetch` in tests. */
+  client?: OpenAI
+}
+
+export interface OpenAICompatibleProviderPreset {
+  /** Factory name used in the missing-key error message (e.g. 'createDeepSeekModelCall'). */
+  name: string
+  /** Env var read when `options.apiKey` is omitted (e.g. 'DEEPSEEK_API_KEY'). */
+  envVar: string
+  /** Default OpenAI-compatible base URL when `options.baseURL` is omitted. */
+  defaultBaseURL: string
+  /** Token-limit request field: DeepSeek still lists `max_tokens`; newer providers use `max_completion_tokens`. */
+  tokenLimitField: 'max_tokens' | 'max_completion_tokens'
+}
+
+/** Shared factory for OpenAI-compatible Chat Completions providers
+ * (DeepSeek, Kimi, GLM, Gemini, xAI, Meta). */
+export function createOpenAICompatibleModelCall(
+  preset: OpenAICompatibleProviderPreset,
+  options: OpenAICompatibleModelCallOptions,
+): ModelCall {
+  if (!options.client && !options.apiKey && !process.env[preset.envVar]) {
+    // Fail with a provider-specific message rather than letting the OpenAI SDK
+    // throw "set OPENAI_API_KEY".
+    throw new Error(`${preset.name}: no apiKey given and ${preset.envVar} is not set.`)
+  }
+
+  const client =
+    options.client ??
+    new OpenAI({
+      // Explicitly null, not undefined, so the OpenAI SDK never silently falls
+      // back to OPENAI_API_KEY against another provider's endpoint.
+      apiKey: options.apiKey ?? process.env[preset.envVar] ?? null,
+      baseURL: options.baseURL ?? preset.defaultBaseURL,
+    })
+  const maxTokens = options.maxTokens ?? 4096
+
+  return async (messages: Message[], system: string, tools: ToolSchema[]): Promise<ModelResponse> => {
+    const tokenLimit =
+      preset.tokenLimitField === 'max_tokens'
+        ? { max_tokens: maxTokens }
+        : { max_completion_tokens: maxTokens }
+    const response = await client.chat.completions.create({
+      model: options.model,
+      ...tokenLimit,
+      messages: [{ role: 'system', content: system }, ...messages.flatMap(toMessageParams)],
+      tools: tools.length
+        ? tools.map((t) => ({
+            type: 'function',
+            function: { name: t.name, description: t.description, parameters: t.input_schema },
+          }))
+        : undefined,
+    })
+
+    const usage = response.usage
+      ? { input_tokens: response.usage.prompt_tokens, output_tokens: response.usage.completion_tokens }
+      : undefined
+    return { ...toModelResponse(response.choices[0]), usage }
+  }
+}
+
 /** A tool call's arguments. Some OpenAI-compatible models now and then
  * add something after the JSON object (a second copy, a stray character):
  * the first complete object is used then. Arguments cut off part-way still

@@ -83,7 +83,7 @@ export interface MessagingDeps {
 }
 
 /** by: who decided, as the chat app names them. */
-export type MessagingDecision = ({ kind: 'approve'; editedArgs?: Record<string, unknown> } | { kind: 'deny' } | { kind: 'answer'; answer: string }) & { by?: string }
+export type MessagingDecision = ({ kind: 'approve'; editedArgs?: Record<string, unknown> } | { kind: 'deny'; reason?: string } | { kind: 'answer'; answer: string }) & { by?: string }
 
 export interface DecisionOutcome {
   /** Couldn't be recorded (an invalid request, a server error). */
@@ -196,7 +196,12 @@ export async function handleInboundMessage(message: InboundMessage, deps: Messag
       // Said before the decision goes in: the run carries on inside
       // deps.decide and may post its next request before it returns.
       await say(verdict.decision === 'deny' ? `Denied by ${who}. Letting the agent know…` : `Answered by ${who}: "${answer}". The agent is carrying on…`)
-      const outcome = await deps.decide(link.pendingId, verdict.decision === 'answer' ? { kind: 'answer', answer: verdict.answer, by: who } : { kind: 'deny', by: who })
+      const outcome = await deps.decide(
+        link.pendingId,
+        verdict.decision === 'answer'
+          ? { kind: 'answer', answer: verdict.answer, by: who }
+          : { kind: 'deny', ...(verdict.reason ? { reason: verdict.reason } : {}), by: who },
+      )
       const after = followUpText(outcome)
       if (after) await say(after)
       if (!outcome.error && !outcome.alreadyResolved) {

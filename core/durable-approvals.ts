@@ -16,7 +16,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { Redis } from 'ioredis'
 import { auditDb } from './audit-store.js'
 import type { ModelContentBlock } from './run-agent.js'
-import { KeyedMutex } from './session-store.js'
+import { KeyedMutex, withRedisLock } from './session-store.js'
 
 export interface OutstandingItem {
   /** Which kind of durable decision this is — 'approval' (a gated tool
@@ -337,53 +337,18 @@ export class RedisCheckpointStore implements CheckpointStore {
   }
 
   private async withLock<T>(checkpointId: string, fn: () => Promise<T>): Promise<T> {
-    const token = randomUUID()
-    const key = this.lockKey(checkpointId)
-    const deadline = Date.now() + this.lockMaxWaitMs
-    for (;;) {
-      const ok = await this.redis.set(key, token, 'PX', this.lockTtlMs, 'NX')
-      if (ok) break
-      if (Date.now() > deadline) throw new Error(`timed out waiting for lock on checkpoint '${checkpointId}'`)
-      await new Promise((resolve) => setTimeout(resolve, this.lockRetryDelayMs))
-    }
-    let released = false
-    let renewTimer: ReturnType<typeof setTimeout> | undefined
-    const scheduleRenewal = (): void => {
-      if (released) return
-      renewTimer = setTimeout(async () => {
-        if (released) return
-        try {
-          const ok = await this.redis.eval(
-            `if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("pexpire", KEYS[1], ARGV[2]) else return 0 end`,
-            1,
-            key,
-            token,
-            String(this.lockTtlMs),
-          )
-          if (!ok) return
-        } catch {
-          // Transient error — try again next tick while TTL still holds.
-        }
-        if (!released) scheduleRenewal()
-      }, Math.floor(this.lockTtlMs / 3))
-      renewTimer.unref?.()
-    }
-    scheduleRenewal()
-    try {
-      return await fn()
-    } finally {
-      released = true
-      clearTimeout(renewTimer)
-      // Compare-and-delete, same script shape session-store.ts's own
-      // UNLOCK_IF_OWNER_SCRIPT uses — don't release a lock a slower
-      // caller's TTL expiry already handed to someone else.
-      await this.redis.eval(
-        `if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end`,
-        1,
-        key,
-        token,
-      )
-    }
+    return withRedisLock(
+      this.redis,
+      this.lockKey(checkpointId),
+      {
+        ttlMs: this.lockTtlMs,
+        retryDelayMs: this.lockRetryDelayMs,
+        maxWaitMs: this.lockMaxWaitMs,
+        target: `checkpoint '${checkpointId}'`,
+        unrefTimer: true,
+      },
+      fn,
+    )
   }
 
   async create(input: CreateCheckpointInput): Promise<TurnCheckpoint> {

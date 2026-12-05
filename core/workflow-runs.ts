@@ -19,11 +19,11 @@
 // `<LOOPENGINE_SCHEDULER_DIR or .scheduler>/runs/`, keeping only those.
 // Runs already in files are copied into the database once.
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { auditDb, recordEvent, retentionDays, schedulerDir } from './audit-store.js'
-import { KeyedMutex } from './session-store.js'
+import { JsonDirStore } from './session-store.js'
 import type { CallbackDelivery, RunAppEvent, RunDecisionsTo } from './run-callbacks.js'
 import { MAX_OUTPUT_RETRIES, checkOutput, outputRetryMessage, type JsonSchema } from './output-schema.js'
 
@@ -229,56 +229,14 @@ function matchesSearch(run: WorkflowRun, f: RunSearch): boolean {
     && (f.flag !== 'asked' || (run.answers ?? []).length > 0)
 }
 
-const fileMutex = new KeyedMutex()
-
 /** One JSON file per run under `<dir>/runs/` — one server process. */
-export class FileRunStore implements RunStore {
-  private readonly dir: string
-
+export class FileRunStore extends JsonDirStore<WorkflowRun> implements RunStore {
   constructor(dir: string) {
-    this.dir = path.join(dir, 'runs')
-  }
-
-  private file(runId: string): string {
-    if (!/^[A-Za-z0-9_-]+$/.test(runId)) throw new RunError(`invalid run id "${runId}"`)
-    return path.join(this.dir, `${runId}.json`)
-  }
-
-  async list(): Promise<WorkflowRun[]> {
-    if (!existsSync(this.dir)) return []
-    const runs: WorkflowRun[] = []
-    for (const name of readdirSync(this.dir)) {
-      if (!name.endsWith('.json')) continue
-      try {
-        runs.push(JSON.parse(readFileSync(path.join(this.dir, name), 'utf8')) as WorkflowRun)
-      } catch {
-        // A file being written, or not a run: skip it.
-      }
-    }
-    return runs.sort((a, b) => b.started_at.localeCompare(a.started_at))
-  }
-
-  async get(runId: string): Promise<WorkflowRun | undefined> {
-    const file = this.file(runId)
-    return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as WorkflowRun) : undefined
-  }
-
-  async put(run: WorkflowRun): Promise<void> {
-    mkdirSync(this.dir, { recursive: true })
-    const file = this.file(run.run_id)
-    writeFileSync(file + '.tmp', JSON.stringify(run, null, 2))
-    renameSync(file + '.tmp', file)
-  }
-
-  async remove(runId: string): Promise<void> {
-    rmSync(this.file(runId), { force: true })
-  }
-
-  async update(runId: string, fn: (run: WorkflowRun | undefined) => WorkflowRun | undefined): Promise<WorkflowRun | undefined> {
-    return fileMutex.run(runId, async () => {
-      const next = fn(await this.get(runId))
-      if (next) await this.put(next)
-      return next
+    super({
+      dir: path.join(dir, 'runs'),
+      idOf: (run) => run.run_id,
+      invalidIdError: (runId) => new RunError(`invalid run id "${runId}"`),
+      sort: (a, b) => b.started_at.localeCompare(a.started_at),
     })
   }
 }

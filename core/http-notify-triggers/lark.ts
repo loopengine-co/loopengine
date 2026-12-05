@@ -49,10 +49,11 @@ import { publicBaseUrl } from './webhook.js'
  * receiving-side example); must match exactly. */
 export const LARK_ANSWER_FIELD_TAG = 'answer_input'
 
-let cachedToken: { token: string; expiresAt: number } | undefined
+const cachedTokens = new Map<string, { token: string; expiresAt: number }>()
 
 async function getTenantAccessToken(appId: string, appSecret: string): Promise<string> {
-  if (cachedToken && cachedToken.expiresAt > Date.now() + 30_000) return cachedToken.token
+  const cached = cachedTokens.get(appId)
+  if (cached && cached.expiresAt > Date.now() + 30_000) return cached.token
   const res = await fetch('https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -60,8 +61,9 @@ async function getTenantAccessToken(appId: string, appSecret: string): Promise<s
   })
   const body = (await res.json()) as { code: number; msg: string; tenant_access_token: string; expire: number }
   if (body.code !== 0) throw new Error(`getTenantAccessToken failed: ${body.msg}`)
-  cachedToken = { token: body.tenant_access_token, expiresAt: Date.now() + body.expire * 1000 }
-  return cachedToken.token
+  const entry = { token: body.tenant_access_token, expiresAt: Date.now() + body.expire * 1000 }
+  cachedTokens.set(appId, entry)
+  return entry.token
 }
 
 /** The agent's own writing in a lark_md card: its Markdown shows as it

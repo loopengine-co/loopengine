@@ -9,8 +9,12 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentConfig, AgentEnv } from '#core/agent-config.js'
-import { agentDir } from './gateway-tools.js'
 import { agentEnvFilePath, getSecretStore } from './secret-store.js'
+
+/** A top-level agent's on-disk folder (`<cwd>/agents/<name>`). */
+export function agentDir(agentName: string): string {
+  return join(process.cwd(), 'agents', agentName)
+}
 
 /** How a declared ability env var (AbilityEnvDecl.scope) is shared
  * across the agents that install the ability:

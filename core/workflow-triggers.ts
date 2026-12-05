@@ -14,9 +14,8 @@
 // Stored like runs and schedules: one JSON file per trigger under
 // `<LOOPENGINE_SCHEDULER_DIR or .scheduler>/triggers/`.
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { KeyedMutex } from './session-store.js'
+import { JsonDirStore } from './session-store.js'
 import { RUN_APP_EVENTS, checkCallbackUrl, type RunAppEvent, type RunDecisionsTo } from './run-callbacks.js'
 import type { Workflow } from './workflows.js'
 
@@ -125,56 +124,15 @@ export interface TriggerStore {
   update(id: string, fn: (t: WorkflowTrigger | undefined) => WorkflowTrigger | undefined): Promise<WorkflowTrigger | undefined>
 }
 
-const fileMutex = new KeyedMutex()
-
 /** One JSON file per trigger under `<dir>/triggers/` — one server process. */
-export class FileTriggerStore implements TriggerStore {
-  private readonly dir: string
-
+export class FileTriggerStore extends JsonDirStore<WorkflowTrigger> implements TriggerStore {
   constructor(dir: string) {
-    this.dir = path.join(dir, 'triggers')
-  }
-
-  private file(id: string): string {
-    if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new TriggerError(`invalid trigger id "${id}"`)
-    return path.join(this.dir, `${id}.json`)
-  }
-
-  async list(): Promise<WorkflowTrigger[]> {
-    if (!existsSync(this.dir)) return []
-    const triggers: WorkflowTrigger[] = []
-    for (const name of readdirSync(this.dir)) {
-      if (!name.endsWith('.json')) continue
-      try {
-        triggers.push(JSON.parse(readFileSync(path.join(this.dir, name), 'utf8')) as WorkflowTrigger)
-      } catch {
-        // A file being written, or not a trigger: skip it.
-      }
-    }
-    return triggers.sort((a, b) => a.created_at.localeCompare(b.created_at))
-  }
-
-  async get(id: string): Promise<WorkflowTrigger | undefined> {
-    const file = this.file(id)
-    return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as WorkflowTrigger) : undefined
-  }
-
-  async put(trigger: WorkflowTrigger): Promise<void> {
-    mkdirSync(this.dir, { recursive: true })
-    const file = this.file(trigger.trigger_id)
-    writeFileSync(file + '.tmp', JSON.stringify(trigger, null, 2), { mode: 0o600 })
-    renameSync(file + '.tmp', file)
-  }
-
-  async remove(id: string): Promise<void> {
-    rmSync(this.file(id), { force: true })
-  }
-
-  async update(id: string, fn: (t: WorkflowTrigger | undefined) => WorkflowTrigger | undefined): Promise<WorkflowTrigger | undefined> {
-    return fileMutex.run(id, async () => {
-      const next = fn(await this.get(id))
-      if (next) await this.put(next)
-      return next
+    super({
+      dir: path.join(dir, 'triggers'),
+      idOf: (trigger) => trigger.trigger_id,
+      invalidIdError: (id) => new TriggerError(`invalid trigger id "${id}"`),
+      sort: (a, b) => a.created_at.localeCompare(b.created_at),
+      mode: 0o600,
     })
   }
 }

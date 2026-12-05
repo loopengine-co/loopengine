@@ -16,7 +16,7 @@
 //     version's, one call a case: better, the same, worse or mixed, and
 //     what each misses of its own instructions; the published version's
 //     alone is checked against its instructions. The latest 10 rounds are kept.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { ModelCall } from '#core/run-agent.js'

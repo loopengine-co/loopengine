@@ -15,7 +15,7 @@ import { ActauthRuleExistsError, addActauthRule, applyPlannedRules, setDefaultDe
 import { setAgentEnvVar } from './env-admin.js'
 import { freeAgentName } from './interview-admin.js'
 import { writeSkill } from './skills-admin.js'
-import { agentDir } from '../core/gateway-tools.js'
+import { agentDir } from '../core/agent-env.js'
 import { setWorkflowFields } from '../core/workflows.js'
 
 

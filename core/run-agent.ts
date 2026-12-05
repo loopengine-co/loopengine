@@ -756,7 +756,7 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
     ...scheduleTools,
     ...(config.tools ?? (await loadDefaultTools(config))),
     ...(await loadSubagentAsTools(config)),
-    ...(await loadGatewayToolsFromDir(join(process.cwd(), 'agents', config.name))),
+    ...(await loadGatewayToolsFromDir(agentDirFor(config))),
   ])
   // A workflow's run is offered the tools it uses, not every tool's
   // definition on every model call; the built-in ones always.
@@ -826,7 +826,7 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   // A test run: an ask-first rule for each tool that changes something,
   // scoped to this exact tenant, environment and agent so it's matched
   // before the agent's own rules (the most specific scope sorts first).
-  const rules = options.askBeforeChanges ? withAskBeforeChanges(ownRules, tools, new Set<ToolDefinition>([...systemTools, askUserTool, ...scheduleTools]), config, scope) : ownRules
+  const rules = options.askBeforeChanges ? withAskBeforeChanges(ownRules, tools, builtIn, config, scope) : ownRules
   // AgentConfig.httpNotifier only ever stands in for the http channel —
   // see its own doc comment for why cli/http_stream never consult it at
   // all, not even as a fallback.
@@ -875,7 +875,7 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   // ('ask' or 'deny', see loadRules' own doc comment) would otherwise
   // catch it, since neither system tool ever appears in an agent's own
   // actauth.yml.
-  const systemToolInstances = new Set<ToolDefinition>([...systemTools, askUserTool, ...scheduleTools])
+  const systemToolInstances = builtIn
   const toolSchemas: ToolSchema[] = tools.map(({ name, description, input_schema }) => ({
     name,
     description,
