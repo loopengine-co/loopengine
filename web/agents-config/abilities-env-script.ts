@@ -1,0 +1,977 @@
+// Actauth rule handlers, Environment/Keys tab, and Apps/Abilities + connected app tool picker.
+export const abilitiesEnvScript: string = `  function actauthContentEl() {
+    return detail.querySelector('#actauthContent');
+  }
+
+  function advancedRulesEl() {
+    return detail.querySelector('#advancedRulesContent');
+  }
+
+  // Permission rules: one switch per tool, the default, and Add a rule.
+  function wireActauthHandlers(name, cfg) {
+    var perm = actauthContentEl();
+    var content = advancedRulesEl();
+    if (!content || !perm) return;
+
+    function resetRuleForm() {
+      var form = content.querySelector('#ruleForm');
+      form.reset();
+      content.querySelector('#ruleNameInput').disabled = false;
+      content.querySelector('#ruleFormHeading').textContent = 'Add a rule';
+      content.querySelector('#ruleSubmitBtn').textContent = 'Add';
+      content.querySelector('#ruleCancelBtn').style.display = 'none';
+      content.querySelector('#ruleFormError').textContent = '';
+    }
+
+    content.querySelector('#ruleCancelBtn').addEventListener('click', resetRuleForm);
+    content.querySelector('.open-rule-form').addEventListener('click', function () {
+      resetRuleForm();
+      openEditDialog(content.querySelector('#ruleForm'));
+      content.querySelector('#ruleNameInput').focus();
+    });
+
+    var ruleForm = content.querySelector('#ruleForm');
+    ruleForm.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var errorEl = content.querySelector('#ruleFormError');
+      errorEl.textContent = '';
+      var data = new FormData(ruleForm);
+      var scope = data.get('scope');
+      var tool = data.get('tool');
+      var decision = data.get('decision');
+      var submitBtn = content.querySelector('#ruleSubmitBtn');
+      submitBtn.disabled = true;
+
+      var request = fetch('/agents/' + encodeURIComponent(name) + '/actauth/rules', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name: data.get('name'), scope: scope, tool: tool, decision: decision }),
+          });
+
+      request
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+        .then(function (result) {
+          if (!result.ok) throw new Error(result.body.error || 'request failed');
+          applyActauthConfig(name, result.body);
+          refreshOverviewPanel(name);
+        })
+        .catch(function (err) {
+          errorEl.textContent = err.message;
+          submitBtn.disabled = false;
+        });
+    });
+
+    // Allow / Ask me / Never: a click saves at once. The pressed button
+    // moves straight away and moves back if the save fails.
+    function wireDecisionSwitch(group, errorEl, save) {
+      group.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('button[data-decision]');
+        if (!btn || btn.getAttribute('aria-pressed') === 'true' || group.classList.contains('is-saving')) return;
+        var buttons = group.querySelectorAll('button[data-decision]');
+        var before = group.querySelector('button[aria-pressed="true"]');
+        function press(target) {
+          for (var k = 0; k < buttons.length; k++) buttons[k].setAttribute('aria-pressed', buttons[k] === target ? 'true' : 'false');
+        }
+        press(btn);
+        group.classList.add('is-saving');
+        errorEl.textContent = '';
+        save(btn.getAttribute('data-decision'))
+          .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+          .then(function (result) {
+            if (!result.ok) throw new Error(result.body.error || 'request failed');
+            applyActauthConfig(name, result.body);
+            refreshOverviewPanel(name);
+          })
+          .catch(function (err) {
+            press(before);
+            group.classList.remove('is-saving');
+            errorEl.textContent = 'Could not save: ' + err.message;
+          });
+      });
+    }
+
+    var toolSwitches = perm.querySelectorAll('.decision-switch[data-tool]');
+    for (var ts = 0; ts < toolSwitches.length; ts++) {
+      (function (group) {
+        var tool = group.getAttribute('data-tool');
+        wireDecisionSwitch(group, perm.querySelector('#toolsDecisionError'), function (decision) {
+          return fetch('/agents/' + encodeURIComponent(name) + '/actauth/tools/' + encodeURIComponent(tool), {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ decision: decision }),
+          });
+        });
+      })(toolSwitches[ts]);
+    }
+
+    wireDecisionSwitch(perm.querySelector('#defaultDecisionSwitch'), perm.querySelector('#defaultDecisionError'), function (decision) {
+      return fetch('/agents/' + encodeURIComponent(name) + '/actauth/default-decision', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ decision: decision }),
+      });
+    });
+  }
+
+  function applyActauthConfig(name, cfg) {
+    var content = actauthContentEl();
+    var advanced = advancedRulesEl();
+    if (!content || !advanced) return;
+    content.innerHTML = renderPermissionsHtml(cfg);
+    advanced.innerHTML = renderRulesEditorHtml(cfg);
+    wireActauthHandlers(name, cfg);
+    wirePermissionsView(content);
+    actauthLoadedFor = name;
+  }
+
+  function loadActauthTab(name) {
+    var content = actauthContentEl();
+    if (!content) return;
+    content.innerHTML = '<p class="hint">Loading&hellip;</p>';
+    var advanced = advancedRulesEl();
+    if (advanced) advanced.innerHTML = '<p class="hint">Loading&hellip;</p>';
+    fetch('/agents/' + encodeURIComponent(name) + '/actauth')
+      .then(function (r) { return r.json(); })
+      .then(function (cfg) {
+        if (currentName !== name) return;
+        applyActauthConfig(name, cfg);
+      })
+      .catch(function (err) {
+        if (currentName !== name) return;
+        content.innerHTML = '<p class="error">Could not load actauth rules: ' + escapeHtml(err.message) + '</p>';
+      });
+  }
+
+  // ---- Environment tab: every env var an ability (see ABILITIES.md,
+  // bin/ability-manager.ts) declared it needs for this agent, across
+  // every ability installed — status only, a value is never shown once
+  // set, matching env-admin.ts's own never-echo-a-secret rule. Lazily
+  // loaded the same way Actauth is, for the same reason (avoid a
+  // redundant fetch on every agent switch for a tab that isn't always
+  // opened). ----
+
+  function renderEnvTabPlaceholder() {
+    return '<section id="envSection"><div id="envContent"><p class="hint">Loading&hellip;</p></div></section>';
+  }
+
+  // One slot's cell: its current value (never a secret's), a form to set
+  // it, and Remove once set. Slot "shared" is the project .env, slot
+  // "agent" this agent's own agents/<name>/.env — see env-admin.ts's
+  // DeclaredEnvVar.slot. The form/button classes and data-* attributes
+  // are what wireEnvHandlers below binds to.
+  function renderEnvSlotCell(v) {
+    var status = !v.set
+      ? (v.slot === 'agent' && v.scope === 'agent'
+          ? '<span class="le-pill bad">missing</span>'
+          : v.slot === 'agent'
+            ? '<span class="hint">uses project-wide</span>'
+            : '<span class="hint">not set</span>')
+      : v.secret
+        ? '<span class="le-pill good">set</span>'
+        : '<code>' + escapeHtml(v.value || '') + '</code>';
+    if (v.set && v.source === 'legacy') {
+      status += ' <span class="hint" title="Read from the older prefixed project variable. Saving a value here moves it into this agent&#39;s own .env.">(from ' + escapeHtml(v.legacyName || '') + ')</span>';
+    }
+    var field = v.options
+      ? '<select name="value">' + v.options.map(function (opt) {
+          return '<option value="' + escapeHtml(opt) + '"' + (v.value === opt ? ' selected' : '') + '>' + escapeHtml(opt) + '</option>';
+        }).join('') + '</select>'
+      : v.multiline
+        ? '<textarea name="value" rows="4" placeholder="' + (v.set ? 'paste a new value to replace it' : 'paste the full value') + '" required></textarea>'
+        : '<input type="' + (v.secret ? 'password' : 'text') + '" name="value" placeholder="' + (v.set ? 'new value' : 'value') + '" required>';
+    var remove = v.set
+      ? '<button type="button" class="env-var-remove" data-name="' + escapeHtml(v.name) + '" data-slot="' + escapeHtml(v.slot) + '">Remove</button>'
+      : '';
+    return '<div class="env-cell"><div>' + status + '</div>' +
+      '<form class="add-source env-var-form env-inline" data-name="' + escapeHtml(v.name) + '" data-slot="' + escapeHtml(v.slot) + '">' +
+        field + '<button type="submit">' + (v.set ? 'Change' : 'Set') + '</button>' + remove +
+      '</form></div>';
+  }
+
+  var ENV_SCOPE_LABELS = {
+    shared: 'Shared by every agent',
+    overridable: 'Shared; an agent can set its own',
+    agent: 'Set per agent; never shared',
+  };
+
+  // One setting per row, its project-wide and per-agent values side by
+  // side, plus which one this agent's tools actually read.
+  function renderEnvSettingRow(shared, own) {
+    var v = own || shared;
+    var description = (shared && shared.description) || (own && own.description) || '';
+    var alsoDeclared = v.abilityNames.length > 1
+      ? ' <span class="hint" title="Also declared by: ' + escapeHtml(v.abilityNames.join(', ')) + '">(+' + (v.abilityNames.length - 1) + ' more)</span>'
+      : '';
+    var used = own && own.set
+      ? 'this agent'
+      : v.scope === 'agent'
+        ? '<span class="error">nothing &mdash; its tools fail</span>'
+        : shared && shared.set ? 'project-wide' : '<span class="hint">not set</span>';
+    return '<div class="ev-row">' +
+      '<div class="ev-name"><div class="ev-name-k"><code>' + escapeHtml(v.name) + '</code>' + (v.secret ? '<span class="le-pill neutral">secret</span>' : '') + alsoDeclared + '</div>' +
+        (description ? '<p class="ev-desc">' + escapeHtml(description) + '</p>' : '') +
+        '<span class="ev-meta">' + escapeHtml(ENV_SCOPE_LABELS[v.scope] || '') + ' &middot; this agent uses: ' + used + '</span></div>' +
+      '<div class="ev-slot"><span class="ev-slot-k">Project-wide</span>' + (shared ? renderEnvSlotCell(shared) : '<span class="hint">Not used</span>') + '</div>' +
+      '<div class="ev-slot"><span class="ev-slot-k">This agent</span>' + (own ? renderEnvSlotCell(own) : '<span class="hint">Not used</span>') + '</div>' +
+      '</div>';
+  }
+
+  function renderEnvAbilityCard(abilityName, vars) {
+    var names = [];
+    var bySlot = {};
+    vars.forEach(function (v) {
+      if (!bySlot[v.name]) { bySlot[v.name] = {}; names.push(v.name); }
+      bySlot[v.name][v.slot] = v;
+    });
+    var rows = names.map(function (n) { return renderEnvSettingRow(bySlot[n].shared, bySlot[n].agent); }).join('');
+    return '<section class="ev-group"><div class="pm-group-k">' + escapeHtml(abilityName) + '<span class="pm-group-n">' + names.length + '</span></div>' +
+      '<div class="pm-list">' + rows + '</div></section>';
+  }
+
+  function renderEnvConfigHtml(vars) {
+    var summaryHtml = '<p class="muted pm-intro">Keys and settings the agent' + String.fromCharCode(8217) + 's apps and abilities read, like an API key. A secret is never shown again once saved. A project-wide value is shared by every agent (the project <code>.env</code>); one set for this agent wins over it (<code>agents/&lt;name&gt;/.env</code>).</p>';
+    if (!vars.length) return summaryHtml + '<div class="ab-empty">Nothing to set. When this agent gets an ability that needs a key or setting (Gmail' + String.fromCharCode(8217) + 's, say), it shows up here. Add one on its <a href="?tab=abilities" data-tab="abilities">Apps</a> tab.</div>';
+    var missing = vars.filter(function (v) { return v.slot === 'agent' && v.scope === 'agent' && !v.set; }).length;
+    if (missing) summaryHtml += '<div class="approvals-nudge">' + (missing === 1 ? '1 setting is' : missing + ' settings are') + ' missing, so tools that need ' + (missing === 1 ? 'it' : 'them') + ' fail until set.</div>';
+
+    // Grouped by declaring ability, not a single flat list — a var
+    // declared by more than one ability (rare, but see renderEnvRow's
+    // own comment) appears once under each, since either ability's own
+    // card is a place an operator setting that ability up would
+    // reasonably look for it.
+    var byAbility = {};
+    var abilityNames = [];
+    vars.forEach(function (v) {
+      v.abilityNames.forEach(function (abilityName) {
+        if (!byAbility[abilityName]) {
+          byAbility[abilityName] = [];
+          abilityNames.push(abilityName);
+        }
+        byAbility[abilityName].push(v);
+      });
+    });
+    abilityNames.sort();
+
+    return summaryHtml + abilityNames.map(function (abilityName) {
+      return renderEnvAbilityCard(abilityName, byAbility[abilityName]);
+    }).join('');
+  }
+
+  function envContentEl() {
+    return detail.querySelector('#envContent');
+  }
+
+  function wireEnvHandlers(name) {
+    var content = envContentEl();
+    if (!content) return;
+    var forms = content.querySelectorAll('.env-var-form');
+    for (var i = 0; i < forms.length; i++) {
+      forms[i].addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var form = ev.currentTarget;
+        var varName = form.getAttribute('data-name');
+        var slot = form.getAttribute('data-slot');
+        var value = new FormData(form).get('value');
+        var submitBtn = form.querySelector('button[type="submit"]');
+        submitBtn.disabled = true;
+        fetch('/agents/' + encodeURIComponent(name) + '/env/' + encodeURIComponent(varName) + '?slot=' + encodeURIComponent(slot), {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ value: value }),
+        })
+          .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+          .then(function (result) {
+            if (!result.ok) throw new Error(result.body.error || 'request failed');
+            loadEnvTab(name);
+          })
+          .catch(function (err) {
+            alert('Could not set value: ' + err.message);
+            submitBtn.disabled = false;
+          });
+      });
+    }
+    var removeButtons = content.querySelectorAll('.env-var-remove');
+    for (var j = 0; j < removeButtons.length; j++) {
+      removeButtons[j].addEventListener('click', function (ev) {
+        var btn = ev.currentTarget;
+        var varName = btn.getAttribute('data-name');
+        var slot = btn.getAttribute('data-slot');
+        // A destructive action (clearing a configured value, possibly a
+        // secret nothing else has a copy of) gets the one confirm() this
+        // whole tab uses — every other action here is a plain upsert,
+        // nothing else to lose by clicking it again.
+        var what = slot === 'agent' ? 'the agent-specific value of ' + varName : varName;
+        if (!confirm('Remove ' + what + '? Any tool/ability relying on it falls back to its own default (if it has one) or starts failing until it is set again.')) return;
+        btn.disabled = true;
+        fetch('/agents/' + encodeURIComponent(name) + '/env/' + encodeURIComponent(varName) + '?slot=' + encodeURIComponent(slot), { method: 'DELETE' })
+          .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+          .then(function (result) {
+            if (!result.ok) throw new Error(result.body.error || 'request failed');
+            loadEnvTab(name);
+          })
+          .catch(function (err) {
+            alert('Could not remove value: ' + err.message);
+            btn.disabled = false;
+          });
+      });
+    }
+  }
+
+  function applyEnvConfig(name, vars) {
+    var content = envContentEl();
+    if (!content) return;
+    content.innerHTML = renderEnvConfigHtml(vars);
+    wireEnvHandlers(name);
+    envLoadedFor = name;
+  }
+
+  function loadEnvTab(name) {
+    var content = envContentEl();
+    if (!content) return;
+    content.innerHTML = '<p class="hint">Loading&hellip;</p>';
+    fetch('/agents/' + encodeURIComponent(name) + '/env')
+      .then(function (r) { return r.json(); })
+      .then(function (vars) {
+        if (currentName !== name) return;
+        applyEnvConfig(name, vars);
+      })
+      .catch(function (err) {
+        if (currentName !== name) return;
+        content.innerHTML = '<p class="error">Could not load environment variables: ' + escapeHtml(err.message) + '</p>';
+      });
+  }
+
+  // ---- Apps tab: what's already installed for this agent, a
+  // search box over official (@loopengine-co on npm) abilities,
+  // and a plain spec field for a private ability (a git URL, a local
+  // file:../path, or a private registry name) — both installs go
+  // through the same POST .../abilities, since installAbility itself
+  // already resolves any spec npm pack accepts (see
+  // bin/ability-manager.ts's own doc comment on fetchAbilityDir).
+  // Lazily loaded the same way Actauth/Environment are. ----
+
+  function renderAbilitiesTabPlaceholder() {
+    return '<section id="abilitiesSection"><div id="abilitiesContent"><p class="hint">Loading&hellip;</p></div></section>';
+  }
+
+  var AB_ICON_ABILITY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="m3 7 9 5 9-5"/><path d="M12 12v10"/></svg>';
+  var AB_ICON_APP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6"/><path d="M15 2v6"/><path d="M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/></svg>';
+  // Which list "Add more" shows: apps, official or private abilities.
+  // Apps first, unless none is connected and nobody picked one yet.
+  var abilitiesPane = 'apps';
+  var abilitiesPanePicked = false;
+
+  // A card in the tab's grids: icon, name and a line under it, a
+  // description, then chips and buttons. Details open at its end.
+  function abCard(icon, title, sub, desc, chips, actions, extra) {
+    return '<div class="ab-card" data-details-host>' +
+      '<div class="sched-card-head"><span class="sched-icon">' + icon + '</span>' +
+        '<span class="sched-card-text"><span class="sched-card-title">' + title + '</span>' + (sub ? '<span class="ab-sub">' + sub + '</span>' : '') + '</span></div>' +
+      (desc ? '<p class="ab-desc">' + desc + '</p>' : '') +
+      '<div class="ab-foot"><span class="sched-chips">' + chips + '</span><span class="ab-actions">' + actions + '</span></div>' +
+      (extra || '') +
+    '</div>';
+  }
+  function abGrid(cards) {
+    return '<div class="le-grid ab-cards">' + cards.join('') + (cards.length % 2 ? '<div class="ab-card ab-filler" aria-hidden="true"></div>' : '') + '</div>';
+  }
+  function abName(name) {
+    return escapeHtml(String(name).replace(/^@loopengine-co[/]/, ''));
+  }
+
+  function renderInstalledAbilityRow(a) {
+    // a.upToDate only ever comes back true when the npm registry lookup
+    // (handleAbilitiesGet's own fetchLatestAbilityVersion) actually
+    // succeeded and matched — a private/file:/git-installed ability, or
+    // any registry hiccup, leaves it false, so the button still shows
+    // rather than silently hiding on an unknown instead of a genuine
+    // "nothing to upgrade".
+    var actionHtml = a.upToDate ? '' : '<button type="button" class="ability-upgrade-btn" data-name="' + escapeHtml(a.name) + '">Upgrade</button>';
+    // Same reasoning as upToDate above — missingDependencies (see
+    // hasNodeModule) only ever hides this once the server actually
+    // found every dependency already present in node_modules; anything
+    // it can't confirm still shows the button.
+    var deps = a.missingDependencies || [];
+    if (deps.length) {
+      actionHtml += '<button type="button" class="ability-install-deps-btn" data-name="' + escapeHtml(a.name) + '" title="npm install ' + escapeHtml(deps.join(' ')) + '">Install deps</button>';
+    }
+    // Details: what it can do, with this agent's own permissions. Fetched
+    // by its install spec, pinned to the installed version for an npm name.
+    var spec = a.spec || a.name;
+    if (!/^(git[+:]|github:|https?:|file:|[.]|[/])/.test(spec) && spec.lastIndexOf('@') <= 0 && a.version) spec += '@' + a.version;
+    var detailsHtml = '<button type="button" class="ability-details-btn" data-spec="' + escapeHtml(spec) + '" data-agent="' + escapeHtml(currentName) + '">Details</button>';
+    var tools = (a.tools || []).concat(a.mcp ? a.mcp.tools.map(function (t) { return t.name; }) : []);
+    var isApp = a.origin && a.origin.kind === 'app';
+    var chips = '<span class="sched-chip strong">' + tools.length + (tools.length === 1 ? ' tool' : ' tools') + '</span>' +
+      (a.origin ? '<span class="sched-chip" title="' + escapeHtml(a.origin.label || '') + '">' + (isApp ? 'App' : a.origin.kind === 'private' ? 'Private' : a.origin.kind === 'official' ? 'Official' : 'Public') + '</span>' : '') +
+      (a.upToDate ? '' : '<span class="sched-chip warn">Update available</span>');
+    return abCard(isApp ? AB_ICON_APP : AB_ICON_ABILITY, abName(a.name), a.version ? 'v' + escapeHtml(a.version) : '',
+      tools.length ? escapeHtml(tools.join(', ')) : '', chips,
+      detailsHtml + actionHtml + '<button type="button" class="delete-btn ability-uninstall-btn" data-name="' + escapeHtml(a.name) + '">Remove</button>');
+  }
+
+  var ADDED_CHIP = '<span class="sched-chip ab-added-chip"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Added to this agent</span>';
+
+  // An official or private ability not installed here yet: its
+  // details show the permissions it ships with.
+  function renderAbilitySearchResultRow(pkg, installedNames, spec) {
+    var installSpec = spec || pkg.name;
+    var installed = installedNames.indexOf(pkg.name) !== -1;
+    var actionHtml = installed ? '' : '<button type="button" class="primary ability-install-btn" data-spec="' + escapeHtml(installSpec) + '">Add</button>';
+    var detailsSpec = spec || (pkg.version ? pkg.name + '@' + pkg.version : pkg.name);
+    var desc = String(pkg.description || '').replace(/^A loopengine ability: */i, '');
+    var card = abCard(AB_ICON_ABILITY, abName(pkg.name), pkg.version ? 'v' + escapeHtml(pkg.version) : '',
+      escapeHtml(desc.charAt(0).toUpperCase() + desc.slice(1)),
+      installed ? ADDED_CHIP : '',
+      '<button type="button" class="ability-details-btn" data-spec="' + escapeHtml(detailsSpec) + '">Details</button>' + actionHtml);
+    return installed ? card.replace('<div class="ab-card"', '<div class="ab-card is-added"') : card;
+  }
+
+  function renderAbilitiesConfigHtml(data) {
+    var installed = data.abilities || [];
+    var installedHtml = installed.length
+      ? abGrid(installed.map(renderInstalledAbilityRow))
+      : '<div class="ab-empty">Nothing yet. Add an app or ability from the list below, and its tools become this agent' + String.fromCharCode(8217) + 's.</div>';
+    var pane = function (id, label) {
+      return '<button type="button" role="tab" data-ab-pane="' + id + '" aria-selected="' + (abilitiesPane === id) + '">' + label + '</button>';
+    };
+    // What this agent has first; then what it could add: the workspace's
+    // connected apps, official abilities and private ones, one at a time.
+    return '<p class="muted ab-intro">Apps and abilities give this agent its tools. An <b>app</b> is a service connected once for the workspace (Gmail, Slack' + String.fromCharCode(8230) + '); an <b>ability</b> is a pack of tools and skills installed into this agent.</p>' +
+      '<h3>On this agent' + (installed.length ? ' (' + installed.length + ')' : '') + '</h3>' +
+      installedHtml +
+      '<p id="abilityUpgradeStatus" class="hint"></p>' +
+      // Installing by name or spec is on the console's Abilities page.
+      '<p id="abilityInstallStatus" class="hint"></p>' +
+      '<div class="ab-add-head"><h3>Add more</h3><div class="le-seg" role="tablist" aria-label="Add more">' +
+        pane('apps', 'Apps') + pane('official', 'Official abilities') + pane('private', 'Private abilities') + '</div></div>' +
+      '<div class="ab-pane" data-pane="apps"' + (abilitiesPane === 'apps' ? '' : ' hidden') + '>' +
+        '<p class="hint ab-pane-hint">Apps connected in this workspace. Add one and choose which of its tools this agent gets. <a href="/config?section=apps">Connect another app</a></p>' +
+        '<div id="agentApps"><p class="hint">Loading&hellip;</p></div></div>' +
+      '<div class="ab-pane" data-pane="official"' + (abilitiesPane === 'official' ? '' : ' hidden') + '>' +
+        '<form id="abilitySearchForm" class="ab-search"><label class="le-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" name="q" placeholder="Search abilities, e.g. gmail" aria-label="Search official abilities"></label><button type="submit">Search</button></form>' +
+        '<div id="abilitySearchResults"></div></div>' +
+      '<div class="ab-pane" data-pane="private"' + (abilitiesPane === 'private' ? '' : ' hidden') + '>' +
+        '<p class="hint ab-pane-hint">Your own abilities, installed in this workspace. <a href="/config?section=abilities#private-abilities">Install more</a></p>' +
+        '<div id="abilityPrivateResults"><p class="hint">Loading&hellip;</p></div></div>';
+  }
+
+  function abilitiesContentEl() {
+    return detail.querySelector('#abilitiesContent');
+  }
+
+  // Shared by both the search-results "Install" button and the
+  // spec-form submit — same endpoint either way, installAbility itself
+  // doesn't distinguish "found via search" from "pasted directly".
+  function installAbilitySpec(name, spec, statusEl, btn) {
+    if (btn) { btn.disabled = true; }
+    statusEl.className = 'hint';
+    statusEl.textContent = 'Installing ' + spec + '…';
+    fetch('/agents/' + encodeURIComponent(name) + '/abilities', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ spec: spec }),
+    })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (result) {
+        if (!result.ok) throw new Error(result.body.error || 'request failed');
+        // Same "is this dev or serve" distinction the CLI's own
+        // add-ability command prints after installing — a web install
+        // doesn't splice into an already-running server's in-memory
+        // registry any more than the CLI does (see installAbility's own
+        // doc comment on why), so the operator needs the same nudge here.
+        var message = 'Installed: ' + escapeHtml(result.body.installed.join(', ')) + '. Already running under npx loopengine dev? It becomes active automatically. Running under serve (or nothing yet)? Restart the server to pick it up.';
+        var deps = result.body.dependencies || [];
+        if (deps.length) {
+          // installAbility only ever copies the ability's own files —
+          // never touches package.json/node_modules — so a real npm
+          // dependency the ability's own tool code imports (e.g. sharp)
+          // has to be installed separately, or the tool fails at runtime
+          // with an opaque "Cannot find package" the very next time this
+          // agent's config is loaded. Surfaced here, loudly, instead of
+          // leaving that as a silent trap discovered later — the
+          // Installed table below now has its own "Install deps" button
+          // for exactly this (see handleAbilityInstallDepsPost).
+          message += ' <strong>This ability also needs: <code>' + escapeHtml(deps.join(', ')) + '</code></strong> — use the "Install deps" button below, or run <code>npm install ' + escapeHtml(deps.join(' ')) + '</code> yourself.';
+        }
+        statusEl.innerHTML = message;
+        loadAbilitiesTab(name);
+      })
+      .catch(function (err) {
+        statusEl.className = 'error';
+        statusEl.textContent = 'Could not install: ' + err.message;
+        if (btn) { btn.disabled = false; }
+      });
+  }
+
+  // Upgrades an already-installed ability to whatever it currently
+  // resolves to — same endpoint upgradeAbility (bin/ability-manager.ts)
+  // backs, which three-way merges tool/skill files instead of blindly
+  // overwriting a hand-edited one, so a merge conflict is a real,
+  // expected outcome here, not an error — surfaced distinctly from a
+  // request actually failing.
+  function upgradeAbility(name, abilityName, statusEl, btn) {
+    if (btn) { btn.disabled = true; }
+    statusEl.className = 'hint';
+    statusEl.textContent = 'Upgrading ' + abilityName + '…';
+    fetch('/agents/' + encodeURIComponent(name) + '/abilities/' + encodeURIComponent(abilityName) + '/upgrade', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (result) {
+        if (!result.ok) throw new Error(result.body.error || 'request failed');
+        var files = result.body.files || [];
+        // added/removed: new rules, and tool files a version dropped (its tools now come from the app's MCP server).
+        var updated = files.filter(function (f) { return f.status === 'updated' || f.status === 'added' || f.status === 'removed'; });
+        var conflicts = files.filter(function (f) { return f.status === 'conflict'; });
+        var message;
+        if (!files.length || (!updated.length && !conflicts.length)) {
+          message = escapeHtml(abilityName) + ' is already up to date.';
+        } else {
+          message = 'Upgraded ' + escapeHtml(abilityName) + ': ' + escapeHtml(updated.map(function (f) { return f.path; }).join(', ') || 'no files changed') +
+            '. Already running under npx loopengine dev? It becomes active automatically. Running under serve (or nothing yet)? Restart the server to pick it up.';
+          if (conflicts.length) {
+            message += ' <strong>' + conflicts.length + ' file(s) need resolving by hand: ' + escapeHtml(conflicts.map(function (f) { return f.path; }).join(', ')) + '</strong> — a hand-edited file with upstream changes too, left alone rather than overwritten.';
+          }
+        }
+        statusEl.className = conflicts.length ? 'error' : 'hint';
+        statusEl.innerHTML = message;
+        loadAbilitiesTab(name);
+      })
+      .catch(function (err) {
+        statusEl.className = 'error';
+        statusEl.textContent = 'Could not upgrade: ' + err.message;
+        if (btn) { btn.disabled = false; }
+      });
+  }
+
+  // Runs npm install for an ability's own missing dependencies
+  // (handleAbilityInstallDepsPost) — the server reads the dependency
+  // list back off this ability's own installed record, not anything
+  // this form could tamper with, so there's nothing to pass except
+  // which ability. Can take a while (a native module like sharp
+  // especially), so the button stays disabled and the status line says
+  // so rather than looking hung.
+  function installAbilityDeps(name, abilityName, statusEl, btn) {
+    if (btn) { btn.disabled = true; }
+    statusEl.className = 'hint';
+    statusEl.textContent = 'Running npm install for ' + abilityName + '’s dependencies… this can take a minute.';
+    fetch('/agents/' + encodeURIComponent(name) + '/abilities/' + encodeURIComponent(abilityName) + '/install-deps', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (result) {
+        if (!result.ok) throw new Error(result.body.error || 'request failed');
+        var installed = result.body.installed || [];
+        statusEl.className = 'hint';
+        statusEl.textContent = installed.length
+          ? 'Installed: ' + installed.join(', ') + '. Restart the server to pick it up.'
+          : abilityName + ' had no dependencies to install.';
+        loadAbilitiesTab(name);
+      })
+      .catch(function (err) {
+        statusEl.className = 'error';
+        statusEl.textContent = 'Could not install dependencies: ' + err.message;
+        if (btn) { btn.disabled = false; }
+      });
+  }
+
+  // Deletes an ability's tool/skill files and actauth rules
+  // (handleAbilityUninstallDelete / bin/ability-manager.ts's own
+  // removeAbility). A file hand-modified since install is left in place
+  // and reported back as refused rather than silently deleted — the
+  // confirm() below offers to retry with force once the operator has
+  // seen exactly which files those are, same two-step the CLI itself
+  // takes with --force. Always reloads the tab afterward: a partial
+  // uninstall (some files refused) still changes what is installed,
+  // it just does not remove the ability entirely from provenance.
+  function uninstallAbility(name, abilityName, statusEl, btn, force) {
+    if (btn) { btn.disabled = true; }
+    statusEl.className = 'hint';
+    statusEl.textContent = 'Uninstalling ' + abilityName + '...';
+    var url = '/agents/' + encodeURIComponent(name) + '/abilities/' + encodeURIComponent(abilityName) + (force ? '?force=true' : '');
+    fetch(url, { method: 'DELETE' })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (result) {
+        if (!result.ok) throw new Error(result.body.error || 'request failed');
+        var removed = result.body.removed || [];
+        var refused = result.body.refused || [];
+        if (refused.length && !force) {
+          var retry = confirm(
+            abilityName + ': ' + refused.length + ' file(s) were hand-modified since install and left in place (' + refused.join(', ') + '). Remove them anyway?',
+          );
+          if (retry) {
+            uninstallAbility(name, abilityName, statusEl, btn, true);
+            return;
+          }
+        }
+        statusEl.className = refused.length ? 'error' : 'hint';
+        statusEl.textContent = removed.length
+          ? 'Removed ' + removed.join(', ') + '.' + (refused.length ? ' Left in place (hand-modified): ' + refused.join(', ') + '.' : '')
+          : 'Nothing removed.';
+        if (btn) { btn.disabled = false; }
+        loadAbilitiesTab(name);
+      })
+      .catch(function (err) {
+        statusEl.className = 'error';
+        statusEl.textContent = 'Could not uninstall: ' + err.message;
+        if (btn) { btn.disabled = false; }
+      });
+  }
+
+  // The workspace's private abilities (installed from the console's
+  // Abilities page, core/workspace-abilities.ts), each with Details and
+  // Install into this agent. With none, a link to install some there.
+  function loadPrivateAbilitiesFor(name, content, installedNames) {
+    var el = content.querySelector('#abilityPrivateResults');
+    if (!el) return;
+    fetch('/abilities/workspace')
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (currentName !== name) return;
+        // Connected apps are listed under Apps, above.
+        var abilities = (d.abilities || []).filter(function (a) { return !a.app; });
+        if (!abilities.length) {
+          el.innerHTML = '<div class="ab-empty">No private abilities yet. <a href="/config?section=abilities#private-abilities">Install one for the workspace</a>, then add it here.</div>';
+          return;
+        }
+        el.innerHTML = abGrid(abilities.map(function (a) { return renderAbilitySearchResultRow(a, installedNames, a.spec); }));
+        var installBtns = el.querySelectorAll('.ability-install-btn');
+        for (var i = 0; i < installBtns.length; i++) {
+          installBtns[i].addEventListener('click', function (ev) {
+            installAbilitySpec(name, ev.currentTarget.dataset.spec, content.querySelector('#abilityInstallStatus'), ev.currentTarget);
+          });
+        }
+      })
+      .catch(function (err) { el.innerHTML = '<p class="error">Could not list private abilities: ' + escapeHtml(err.message) + '</p>'; });
+  }
+
+  // Shared by the initial (empty-query) load right after the tab opens
+  // and the search form's own submit — the empty-query case is just
+  // "list every published ability" (the keyword filter alone, no extra
+  // search text), so an operator sees what's out there immediately
+  // instead of having to search for something before anything shows up.
+  function runAbilitySearch(name, q, content, resultsEl, installedNames) {
+    resultsEl.innerHTML = '<p class="hint">Loading&hellip;</p>';
+    fetch('/agents/' + encodeURIComponent(name) + '/abilities/search' + (q ? '?q=' + encodeURIComponent(q) : ''))
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (result) {
+        if (!result.ok) throw new Error(result.body.error || 'search failed');
+        var results = result.body.results || [];
+        resultsEl.innerHTML = results.length
+          ? abGrid(results.map(function (pkg) { return renderAbilitySearchResultRow(pkg, installedNames); }))
+          : '<div class="ab-empty">No official abilities found.</div>';
+        var installBtns = resultsEl.querySelectorAll('.ability-install-btn');
+        for (var i = 0; i < installBtns.length; i++) {
+          installBtns[i].addEventListener('click', function (ev2) {
+            var btn = ev2.currentTarget;
+            installAbilitySpec(name, btn.dataset.spec, content.querySelector('#abilityInstallStatus'), btn);
+          });
+        }
+      })
+      .catch(function (err) {
+        resultsEl.innerHTML = '<p class="error">' + escapeHtml(err.message) + '</p>';
+      });
+  }
+
+  function wireAbilitiesHandlers(name, installedNames) {
+    var content = abilitiesContentEl();
+    if (!content) return;
+
+    // Details buttons anywhere in the tab, including search results that
+    // arrive later. The tab's container outlives each redraw, so wired once.
+    if (!content.dataset.detailsWired) {
+      content.dataset.detailsWired = '1';
+      content.addEventListener('click', function (ev) {
+        var btn = ev.target.closest && ev.target.closest('.ability-details-btn');
+        if (btn) leShell.toggleAbilityDetails(btn);
+      });
+    }
+
+    var upgradeStatusEl = content.querySelector('#abilityUpgradeStatus');
+    var upgradeBtns = content.querySelectorAll('.ability-upgrade-btn');
+    for (var u = 0; u < upgradeBtns.length; u++) {
+      upgradeBtns[u].addEventListener('click', function (ev) {
+        var btn = ev.currentTarget;
+        upgradeAbility(name, btn.dataset.name, upgradeStatusEl, btn);
+      });
+    }
+
+    var installDepsBtns = content.querySelectorAll('.ability-install-deps-btn');
+    for (var d = 0; d < installDepsBtns.length; d++) {
+      installDepsBtns[d].addEventListener('click', function (ev) {
+        var btn = ev.currentTarget;
+        installAbilityDeps(name, btn.dataset.name, upgradeStatusEl, btn);
+      });
+    }
+
+    var uninstallBtns = content.querySelectorAll('.ability-uninstall-btn');
+    for (var r = 0; r < uninstallBtns.length; r++) {
+      uninstallBtns[r].addEventListener('click', function (ev) {
+        var btn = ev.currentTarget;
+        var abilityName = btn.dataset.name;
+        if (!confirm('Remove ' + abilityName + ' from this agent? This deletes its tool and skill files and permission rules here.')) return;
+        uninstallAbility(name, abilityName, upgradeStatusEl, btn, false);
+      });
+    }
+
+    var searchForm = content.querySelector('#abilitySearchForm');
+    var resultsEl = content.querySelector('#abilitySearchResults');
+    if (searchForm && resultsEl) {
+      searchForm.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var q = new FormData(searchForm).get('q');
+        runAbilitySearch(name, q, content, resultsEl, installedNames);
+      });
+      // List every published ability immediately, not just after the
+      // operator explicitly searches for something.
+      runAbilitySearch(name, '', content, resultsEl, installedNames);
+    }
+    loadPrivateAbilitiesFor(name, content, installedNames);
+    loadAgentApps(name, content);
+    // Add more: one list at a time.
+    content.querySelectorAll('[data-ab-pane]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        abilitiesPane = btn.dataset.abPane;
+        abilitiesPanePicked = true;
+        content.querySelectorAll('[data-ab-pane]').forEach(function (b) { b.setAttribute('aria-selected', String(b === btn)); });
+        content.querySelectorAll('.ab-pane').forEach(function (p) { p.hidden = p.dataset.pane !== abilitiesPane; });
+      });
+    });
+  }
+
+  // ---- Apps: a connected app's tools for this agent ----
+  // The workspace's connected apps (the console's Apps page). Adding one,
+  // or Choose tools on one already added, opens a picker: each tool with a
+  // checkbox and this agent's permission for it; Save installs the app
+  // with just those tools, or changes the agent's choice.
+
+  var agentApps = { name: null, connected: [], pickers: {} };
+  var DECISION_NAMES = { allow: 'Allow', ask: 'Ask me', deny: 'Never' };
+
+  function loadAgentApps(name, content) {
+    var el = content.querySelector('#agentApps');
+    if (!el) return;
+    if (agentApps.name !== name) agentApps = { name: name, connected: [], pickers: {} };
+    fetch('/config/apps', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (currentName !== name) return;
+        agentApps.connected = d.connected || [];
+        // The catalog: each app's logo, category and what it does.
+        agentApps.catalog = d.apps || [];
+        agentApps.canChange = Boolean(d.canConnect);
+        if (!agentApps.connected.length && !abilitiesPanePicked && abilitiesPane === 'apps') {
+          var official = content.querySelector('[data-ab-pane="official"]');
+          if (official) { official.click(); abilitiesPanePicked = false; }
+        }
+        renderAgentApps();
+      })
+      .catch(function (err) { el.innerHTML = '<p class="error">Could not list apps: ' + escapeHtml(err.message) + '</p>'; });
+    if (!content.dataset.appsWired) {
+      content.dataset.appsWired = '1';
+      content.addEventListener('click', onAgentAppsClick);
+      content.addEventListener('change', onAgentAppsChange);
+      content.addEventListener('input', onAgentAppsInput);
+    }
+  }
+
+  function renderAgentApps() {
+    var content = abilitiesContentEl();
+    var el = content && content.querySelector('#agentApps');
+    if (!el) return;
+    var name = agentApps.name;
+    if (!agentApps.connected.length) {
+      el.innerHTML = '<div class="ab-empty">No apps connected yet. <a href="/config?section=apps">Connect one on the Apps page</a>, then add it here.</div>';
+      return;
+    }
+    var notice = agentApps.notice ? '<p class="' + (agentApps.noticeBad ? 'error' : 'hint') + ' app-pick-notice">' + escapeHtml(agentApps.notice) + '</p>' : '';
+    // Those on this agent first, plainly marked; each with what it is and
+    // its tools (Details), like an ability's card.
+    var catalog = agentApps.catalog || [];
+    var sorted = agentApps.connected.slice().sort(function (a, b) { return Number(b.agents.indexOf(name) !== -1) - Number(a.agents.indexOf(name) !== -1) || a.title.localeCompare(b.title); });
+    el.innerHTML = notice + abGrid(sorted.map(function (c) {
+      var added = c.agents.indexOf(name) !== -1;
+      var open = agentApps.pickers[c.ability];
+      var entry = catalog.filter(function (a) { return a.id === c.id || a.url === c.url; })[0] || {};
+      var icon = entry.icon ? '<img class="ab-app-icon" src="' + escapeHtml(entry.icon) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' + AB_ICON_APP : AB_ICON_APP;
+      var n = (c.tools || []).length;
+      var sub = [entry.category, n ? n + ' tool' + (n === 1 ? '' : 's') : ''].filter(Boolean).join(DOT);
+      var button = added || open
+        ? '<button type="button" class="app-pick-open" data-ability="' + escapeHtml(c.ability) + '">' + (open ? 'Close' : 'Choose tools') + '</button>'
+        : '<button type="button" class="app-add primary" data-ability="' + escapeHtml(c.ability) + '" data-title="' + escapeHtml(c.title) + '"' + (agentApps.adding === c.ability ? ' disabled' : '') + '>' + (agentApps.adding === c.ability ? 'Adding' + String.fromCharCode(8230) : 'Add') + '</button>';
+      var card = abCard(icon, escapeHtml(c.title), escapeHtml(sub || c.ability), escapeHtml(entry.description || ''),
+        added ? ADDED_CHIP : '',
+        '<button type="button" class="ability-details-btn" data-spec="' + escapeHtml(c.spec) + '" data-agent="' + escapeHtml(name) + '">Details</button>' + button,
+        open ? pickerHtml(c.ability) : '');
+      return added ? card.replace('<div class="ab-card"', '<div class="ab-card is-added"') : card;
+    }));
+  }
+
+  function pickerHtml(ability) {
+    var p = agentApps.pickers[ability];
+    if (p.error) return '<div class="app-pick"><p class="error" style="margin:0">' + escapeHtml(p.error) + '</p></div>';
+    if (!p.tools) return '<div class="app-pick"><p class="hint" style="margin:0">Asking the app for its tools' + String.fromCharCode(8230) + '</p></div>';
+    var chosen = p.tools.filter(function (t) { return t.selected; }).length;
+    var f = (p.filter || '').toLowerCase();
+    var shown = p.tools.filter(function (t) { return !f || (t.remote + ' ' + t.description).toLowerCase().indexOf(f) !== -1; });
+    var disabled = agentApps.canChange && !p.busy ? '' : ' disabled';
+    return '<div class="app-pick">' +
+      '<p class="hint" style="margin:0">' + (p.installed ? 'The tools this agent can use' : 'All its tools are selected') + ', and what each may do on its own: Allow runs it, Ask me waits for your OK, Never blocks it. Each starts at the app' + String.fromCharCode(8217) + 's default: read-only tools run on their own, the rest ask you first. A workflow' + String.fromCharCode(8217) + 's runs are offered only the tools it uses.</p>' +
+      '<div class="app-pick-bar">' +
+        (p.tools.length > 12 ? '<input type="search" class="app-pick-filter" data-ability="' + escapeHtml(ability) + '" placeholder="Filter tools" value="' + escapeHtml(p.filter || '') + '" aria-label="Filter tools">' : '') +
+        '<button type="button" class="app-pick-all" data-ability="' + escapeHtml(ability) + '"' + disabled + '>Select all</button>' +
+        '<button type="button" class="app-pick-readonly" data-ability="' + escapeHtml(ability) + '"' + disabled + '>Select read-only tools</button>' +
+        '<button type="button" class="app-pick-none" data-ability="' + escapeHtml(ability) + '"' + disabled + '>Clear</button>' +
+        '<span class="hint">' + chosen + ' of ' + p.tools.length + ' selected' + (chosen > 20 ? '. Chat with the agent sees every one of them; its workflows, only those they use.' : '') + '</span>' +
+      '</div>' +
+      '<div class="app-pick-list">' + shown.map(function (t) {
+        return '<label class="app-pick-tool"><input type="checkbox" class="app-pick-check" data-ability="' + escapeHtml(ability) + '" data-tool="' + escapeHtml(t.remote) + '"' + (t.selected ? ' checked' : '') + disabled + '>' +
+          '<span><code>' + escapeHtml(t.name) + '</code> ' +
+            '<select class="app-pick-decision" data-ability="' + escapeHtml(ability) + '" data-tool="' + escapeHtml(t.remote) + '" aria-label="Permission for ' + escapeHtml(t.name) + '"' + disabled + '>' +
+              ['allow', 'ask', 'deny'].map(function (d) { return '<option value="' + d + '"' + (d === t.decision ? ' selected' : '') + '>' + DECISION_NAMES[d] + '</option>'; }).join('') + '</select>' +
+            (t.destructive ? ' <span class="hint">destructive</span>' : t.readOnly ? ' <span class="hint">read-only</span>' : '') +
+            (t.description ? '<span class="hint app-pick-desc">' + escapeHtml(t.description) + '</span>' : '') +
+          '</span></label>';
+      }).join('') + '</div>' +
+      '<div class="app-pick-bar"><button type="button" class="app-pick-save" data-ability="' + escapeHtml(ability) + '"' + (chosen && !p.busy && agentApps.canChange ? '' : ' disabled') + '>' + (p.installed ? 'Save' : 'Add with ' + chosen + ' tool' + (chosen === 1 ? '' : 's')) + '</button>' +
+        (agentApps.canChange ? '' : leShell.adminNote('Changing an agent' + String.fromCharCode(8217) + 's tools needs <code>LOOPENGINE_ADMIN_AUTH</code> set.')) +
+        (p.message ? '<span class="' + (p.messageBad ? 'error' : 'hint') + '">' + escapeHtml(p.message) + '</span>' : '') + '</div>' +
+      '</div>';
+  }
+
+  function pickerTool(ability, remote) {
+    var tools = agentApps.pickers[ability].tools;
+    for (var i = 0; i < tools.length; i++) if (tools[i].remote === remote) return tools[i];
+    return null;
+  }
+
+  function openPicker(ability) {
+    var name = agentApps.name;
+    agentApps.pickers[ability] = { tools: null, filter: '' };
+    renderAgentApps();
+    fetch('/agents/' + encodeURIComponent(name) + '/apps/' + encodeURIComponent(ability), { cache: 'no-store' })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (r) {
+        var p = agentApps.pickers[ability];
+        if (!p || agentApps.name !== name) return;
+        if (!r.ok) p.error = r.body.error || 'Could not list its tools.';
+        else { p.tools = r.body.tools; p.installed = r.body.installed; }
+        renderAgentApps();
+      })
+      .catch(function (err) { var p = agentApps.pickers[ability]; if (p) { p.error = err.message; renderAgentApps(); } });
+  }
+
+  function savePicker(ability) {
+    var name = agentApps.name;
+    var p = agentApps.pickers[ability];
+    var tools = p.tools.filter(function (t) { return t.selected; }).map(function (t) { return { remote: t.remote, decision: t.decision }; });
+    p.busy = true;
+    p.message = 'Saving' + String.fromCharCode(8230);
+    p.messageBad = false;
+    renderAgentApps();
+    fetch('/agents/' + encodeURIComponent(name) + '/apps/' + encodeURIComponent(ability), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tools: tools }) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (r) {
+        p.busy = false;
+        if (!r.ok) { p.message = r.body.error || 'Could not save.'; p.messageBad = true; renderAgentApps(); return; }
+        delete agentApps.pickers[ability];
+        // Its workflows that were offered every tool now keep to theirs.
+        var kept = r.body.workflowsKept || [];
+        agentApps.notice = kept.length ? (kept.length === 1 ? 'Its workflow ' + kept[0] + ' keeps' : kept.length + ' of its workflows keep') + ' the tools ' + (kept.length === 1 ? 'it' : 'they') + ' had, so the new ones aren' + String.fromCharCode(8217) + 't sent with their runs. Offer them, or narrow a workflow to what it needs, on its Workflow tab.' : '';
+        // The Installed table and the counts change too.
+        loadAbilitiesTab(name);
+      })
+      .catch(function (err) { p.busy = false; p.message = err.message; p.messageBad = true; renderAgentApps(); });
+  }
+
+  // Adds an app with all its tools at their default permissions, in one
+  // click (PUT { all: true }).
+  function addApp(ability, title) {
+    var name = agentApps.name;
+    agentApps.adding = ability;
+    agentApps.notice = '';
+    renderAgentApps();
+    fetch('/agents/' + encodeURIComponent(name) + '/apps/' + encodeURIComponent(ability), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ all: true }) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (r) {
+        agentApps.adding = null;
+        if (!r.ok) { agentApps.notice = 'Could not add ' + (title || ability) + ': ' + (r.body.error || 'unknown error'); agentApps.noticeBad = true; renderAgentApps(); return; }
+        var n = (r.body.tools || []).filter(function (t) { return t.selected; }).length;
+        var kept = r.body.workflowsKept || [];
+        agentApps.noticeBad = false;
+        agentApps.notice = 'Added ' + (title || ability) + ' with ' + n + ' tool' + (n === 1 ? '' : 's') + ' (read-only ones run on their own, the rest ask you first). Choose tools to change them.' +
+          (kept.length ? ' ' + (kept.length === 1 ? 'Its workflow ' + kept[0] + ' keeps' : kept.length + ' of its workflows keep') + ' the tools ' + (kept.length === 1 ? 'it' : 'they') + ' had, so the new ones aren' + String.fromCharCode(8217) + 't sent with their runs.' : '');
+        loadAbilitiesTab(name);
+      })
+      .catch(function (err) { agentApps.adding = null; agentApps.notice = err.message; agentApps.noticeBad = true; renderAgentApps(); });
+  }
+
+  function onAgentAppsClick(ev) {
+    var t = ev.target;
+    if (!t.dataset || !t.dataset.ability) return;
+    var ability = t.dataset.ability;
+    if (t.classList.contains('app-add')) {
+      addApp(ability, t.dataset.title || ability);
+    } else if (t.classList.contains('app-pick-open')) {
+      if (agentApps.pickers[ability]) { delete agentApps.pickers[ability]; renderAgentApps(); }
+      else openPicker(ability);
+    } else if (t.classList.contains('app-pick-readonly') || t.classList.contains('app-pick-none') || t.classList.contains('app-pick-all')) {
+      var readOnly = t.classList.contains('app-pick-readonly');
+      var every = t.classList.contains('app-pick-all');
+      agentApps.pickers[ability].tools.forEach(function (tool) { tool.selected = every || (readOnly ? tool.default === 'allow' : false); });
+      renderAgentApps();
+    } else if (t.classList.contains('app-pick-save')) {
+      savePicker(ability);
+    }
+  }
+
+  function onAgentAppsChange(ev) {
+    var t = ev.target;
+    if (!t.dataset || !t.dataset.tool || !agentApps.pickers[t.dataset.ability]) return;
+    var tool = pickerTool(t.dataset.ability, t.dataset.tool);
+    if (!tool) return;
+    if (t.classList.contains('app-pick-check')) tool.selected = t.checked;
+    if (t.classList.contains('app-pick-decision')) { tool.decision = t.value; tool.selected = true; }
+    renderAgentApps();
+  }
+
+  function onAgentAppsInput(ev) {
+    var t = ev.target;
+    if (!t.classList.contains('app-pick-filter')) return;
+    agentApps.pickers[t.dataset.ability].filter = t.value;
+    renderAgentApps();
+    var again = abilitiesContentEl().querySelector('.app-pick-filter[data-ability="' + t.dataset.ability + '"]');
+    if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
+  }
+
+  function applyAbilitiesConfig(name, data) {
+    var content = abilitiesContentEl();
+    if (!content) return;
+    content.innerHTML = renderAbilitiesConfigHtml(data);
+    var installedNames = (data.abilities || []).map(function (a) { return a.name; });
+    // Keeps the tab badge right after an install or uninstall here.
+    leShell.setCount('abilities', installedNames.length);
+    wireAbilitiesHandlers(name, installedNames);
+    abilitiesLoadedFor = name;
+  }
+
+  function loadAbilitiesTab(name) {
+    var content = abilitiesContentEl();
+    if (!content) return;
+    content.innerHTML = '<p class="hint">Loading&hellip;</p>';
+    fetch('/agents/' + encodeURIComponent(name) + '/abilities')
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (currentName !== name) return;
+        applyAbilitiesConfig(name, data);
+      })
+      .catch(function (err) {
+        if (currentName !== name) return;
+        content.innerHTML = '<p class="error">Could not load abilities: ' + escapeHtml(err.message) + '</p>';
+      });
+  }`

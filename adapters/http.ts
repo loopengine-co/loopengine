@@ -26,11 +26,9 @@
 // file's call — see AgentConfig.sessionIdFor and defaultSessionIdFor below.
 import { UNATTENDED_NOTE } from '#core/unattended.js'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
-import { createReadStream, existsSync, readFileSync, realpathSync, rmSync } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { basename, extname, join, relative, resolve as resolvePath, sep } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { join } from 'node:path'
 import {
   RequestBodyTooLargeError,
   checkCrossOriginMutation,
@@ -39,7 +37,6 @@ import {
   readLimitedJsonBody,
   readLimitedRawBuffer,
   readRawBody,
-  sanitizeContentDispositionFilename,
 } from './http-helpers.js'
 import { getEntry, listAgents, projectDir, registerAgent, unregisterAgent, updateAgent, type RegistryEntry } from '../core/agent-registry.js'
 import { loadAgentModule, synthesizeCreateModelCall } from '#core/discover-agents.js'
@@ -75,26 +72,9 @@ import {
   setInterviewProject,
   type InterviewAgentSource,
 } from '../web/interview-admin.js'
-import { globalConfigPageHtml } from '../web/global-config-page.js'
-import {
-  addGatewayTool,
-  disconnectComposioAccount,
-  describeGatewayTools,
-  listComposioConnections,
-  listComposioTools,
-  loadGatewayToolsFromDir,
-  readGatewayToolsFromDir,
-  removeGatewayTool,
-  removeGatewayToolSlug,
-  GatewayToolExistsError,
-  GatewayToolNotFoundError,
-  type GatewayToolEntry,
-  type GatewayToolDecision,
-} from '#core/gateway-tools.js'
-import { readSkill, writeSkill, deleteSkill, SkillInvalidIdError, SkillNotFoundError } from '#web/skills-admin.js'
-import { listDeclaredEnvVars, setEnvVar, unsetEnvVar, setAgentEnvVar, unsetAgentEnvVar, EnvVarNameError } from '#web/env-admin.js'
+import { loadGatewayToolsFromDir, readGatewayToolsFromDir } from '#core/gateway-tools.js'
 import { agentDir, agentDirFor, createAgentEnv } from '#core/agent-env.js'
-import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, improveNudgeChannels, setImproveNudges, setWorkflowDelivery, setWorkflowTodos, namesTool, setWorkflowTools, workflowToolNames, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, writeWorkspacePolicies, type Workflow, type WorkflowFields } from '#core/workflows.js'
+import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, improveNudgeChannels, setImproveNudges, setWorkflowDelivery, setWorkflowTodos, namesTool, setWorkflowTools, workflowToolNames, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, type Workflow, type WorkflowFields } from '#core/workflows.js'
 import { auditDb, listTraceSpans, workflowContent, workflowFromContent, withoutRetired, type Version, type WorkflowSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
 import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-admin.js'
 import { auditPageFor } from '#web/audit-page.js'
@@ -105,7 +85,6 @@ import { buildWorkflowAudit, type WorkflowAudit } from '#web/workflow-audit.js'
 import { workflowAuditReportHtml } from '#web/workflow-audit-report.js'
 import { compressResponses, serveConsoleAsset } from '#web/response-compression.js'
 import { EvidenceError, MAX_CASES, rotatableCases, type EvalRound, adoptDraftEvaluation, publishedResults, evalCaseDetail, improveFromEvaluation, pickJudge, setJudgeModel, type EvalCaseDetail, type JudgedWorkflow, type SeenCall, type StandIn, draftEvalStatus, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, readEvals, removeEvalCase, runFeedbackFrom, startEvalRound, stopEvalRound } from '#web/workflow-evidence.js'
-import { substituteParameters } from '#core/skillgarden/index.js'
 import { WorkflowRunner, getRun, getRunStore, listRuns, runsSince, searchRuns, workflowVersionOf, type WorkflowRun } from '#core/workflow-runs.js'
 import { CallbackUrlError, appGets, callbackSecret, deliverCallback, runCallbackPayload, type CallbackPending, type RunAppEvent, type RunCallbackEvent, type RunDecisionsTo } from '#core/run-callbacks.js'
 import {
@@ -115,9 +94,6 @@ import {
 import { TRUSTED_PROXY_IDENTITY_HEADER, verifyProxyIdentity } from '#core/trusted-proxy.js'
 import { agentsFor, canDecide, inboxOnly, inboxOnlyAllows, roleLabel, workspaceRole, type WorkspaceRole } from '#core/workspace-roles.js'
 import { reportRun, usedTool } from '#core/run-events.js'
-import { loopengineVersion } from '#core/version.js'
-import { describeUpgrade, runUpgrade, UpgradeError } from '#web/upgrade-admin.js'
-import { NotifierFileError } from '#core/notifier-file.js'
 import { createRollbackToken, decidePath, feedbackPath, verifyDecisionToken, verifyFeedbackToken, verifyRollbackToken } from '#core/approval-links.js'
 import { SETTLE_DAYS, casesFromSuggestion, feedbackSummary, isActionable, ofVersion, suggestImprovements, suggestedToolList } from '#web/workflow-feedback.js'
 import { modelOptions, otherDraftChanges, withTriedModel, type SeenModels } from '#web/workflow-model-trial.js'
@@ -125,8 +101,8 @@ import { rollbackPageHtml } from '#web/rollback-page.js'
 import { autoPublishable, closeNudge, isOpen, nudgeKey, nudgePayload, preparedText, shouldNudge, type NudgeBook, type NudgeRecord, type PreparedDraft } from '#web/workflow-nudge.js'
 import { feedbackPageHtml } from '#web/feedback-page.js'
 import { renderDecideGonePage, renderDecideInvalidPage, renderDecidePage } from '#web/decide-page.js'
-import { agentApprovers, agentMessagingIdentities, agentTelegramWebhookInfo, announceToChat, announceToNotifier, announceToWebhooks, clickAllowed, connectionPublicUrl, conversationsOn, describeAgentNotifier, jobAllowed, jobsOn, listAgentPending, listAgentSlackChannels, listAgentSlackMembers, listAgentTelegramPeople, removeAgentNotifier, saveAgentNotifier, setAgentApprovers, setAgentPrimaryNotifier, setupAgentTelegramWebhook, slackClickAllowed, slackCredentialsFor, telegramCredentialsFor, testAgentNotifier, hasChatApp, hasNotifier, type TwoWayApp } from '#web/notifier-admin.js'
-import { Scheduler, ScheduleError, cancelScheduledTask, createScheduledTask, deleteScheduledTask, describeSchedule, parseScheduleInput, type CreateScheduledTaskInput, type Schedule, getScheduledTask, listScheduledTasks, nextScheduledWakeAt, pauseScheduledTask, resumeScheduledTask, runScheduledTaskNow, setScheduledTaskNotify, updateScheduledTask, type ScheduledTask, type ScheduledTaskRun } from '#core/scheduler.js'
+import { agentApprovers, announceToChat, announceToNotifier, announceToWebhooks, clickAllowed, connectionPublicUrl, conversationsOn, describeAgentNotifier, jobAllowed, jobsOn, listAgentPending, slackClickAllowed, slackCredentialsFor, telegramCredentialsFor, hasChatApp, hasNotifier, type TwoWayApp } from '#web/notifier-admin.js'
+import { Scheduler, ScheduleError, cancelScheduledTask, createScheduledTask, describeSchedule, parseScheduleInput, type CreateScheduledTaskInput, type Schedule, listScheduledTasks, nextScheduledWakeAt, type ScheduledTask, type ScheduledTaskRun } from '#core/scheduler.js'
 import { firstSighting, handleInboundMessage, handleMessagingAction, outcomeText, settleRequest, settleThreadChoice, type DecisionOutcome, type MessagingDecision, type MessagingDeps } from '#core/messaging/engine.js'
 import { handleJobMessage, isJobMessage, settleJobThread, type JobDeps, type JobTurn } from '#core/messaging/jobs.js'
 import { findJobThreadBySession, findThread, findThreadByPending } from '#core/messaging/threads.js'
@@ -135,11 +111,9 @@ import { formatArgs } from '#core/messaging/format-args.js'
 import { answerTelegramClick, createTelegramConnector, editTelegramMessage, parseTelegramUpdate, readTelegramThread, recordTelegramMessage, telegramBotUsername, telegramEscape, telegramRootOf, verifyTelegramRequest, type TelegramUpdate } from '#core/messaging/connectors/telegram/index.js'
 import { describeChange } from '#core/messaging/decide.js'
 import { createSlackConnector, openSlackAnswerModal, parseSlackEvent, parseSlackInteraction, replyInSlack, replyPrivatelyInSlack, slackArgs, slackEscape, slackOutcomeText, toSlackMrkdwn, verifySlackRequest } from '#core/messaging/connectors/slack/index.js'
-import { searchPublicAbilities, fetchLatestAbilityVersion } from '#web/abilities-admin.js'
-import { installMissingPackages } from '#core/ability-dependencies.js'
-import { describeAbilitySources, listPrivateAbilities, removeAbilitySourceFromConsole, saveAbilitySourceFromConsole } from '#web/ability-sources-admin.js'
+import { searchPublicAbilities } from '#web/abilities-admin.js'
 import { abilityDetails } from '#web/ability-details-admin.js'
-import { WorkflowError, checkWorkflowRequirements, createWorkflow, forgetAgent, forgetWorkflow, getPlanJob, listAgentWorkflows, migrateAgentWorkflows, moveScheduleResultsToWorkflows, noteForExistingAgent, planWorkflow, postWorkflowResults, prepareWorkflowRun, startPlanJob, updateWorkflow, updateWorkflowMessages, workflowEdit, checkWorkflowMessages, type WorkflowAgentInfo, type WorkflowAppStatus, type WorkflowMcpDeps } from '#web/workflow-admin.js'
+import { WorkflowError, checkWorkflowRequirements, createWorkflow, forgetAgent, forgetWorkflow, getPlanJob, listAgentWorkflows, migrateAgentWorkflows, moveScheduleResultsToWorkflows, noteForExistingAgent, planWorkflow, prepareWorkflowRun, startPlanJob, updateWorkflow, updateWorkflowMessages, workflowEdit, checkWorkflowMessages, type WorkflowAgentInfo, type WorkflowAppStatus, type WorkflowMcpDeps } from '#web/workflow-admin.js'
 import { goalsPageAs } from '#web/goals-page.js'
 import { inboxPageHtml, renderInboxOnlyPage } from '#web/inbox-page.js'
 import { workflowsOverviewPageHtml } from '#web/workflows-overview-page.js'
@@ -157,60 +131,33 @@ import { startPlaybookSync } from '#core/playbook-sync.js'
 import { GoalError, addJob, chainedRuns, jobsByWorkflow, editJob, goalView, migrateGoalFiles, type Goal, checkBuiltWorkflows, createGoal, deleteGoal, generateMore, getGoal, goalContextFrom, listGoals, markBuilt, prepareBuild, readGoalSettings, setWorkflowState, writeGoalSettings, type GoalsDeps } from '#web/goals-admin.js'
 import { sharesLeverStats, startLeverEventsSync } from '#web/lever-events-sync.js'
 import { createAgentNamesReporter } from '#web/agent-names-sync.js'
-import { MAX_UPLOAD_BYTES, installUploadedAbility, installWorkspaceAbility, type AbilityUpload } from '#web/workspace-abilities-admin.js'
-import { WorkspaceAbilityError, addWorkspaceAbility, listWorkspaceAbilities, removeWorkspaceAbility } from '#core/workspace-abilities.js'
+import { listWorkspaceAbilities } from '#core/workspace-abilities.js'
 import { WORKFLOW_EXAMPLES } from '#core/system-agents/workflow-examples.js'
 import { WORKFLOW_EXAMPLE_MESSAGES } from '#core/system-agents/workflow-example-messages.js'
-import { McpServerInputError, getMcpServer, ownMcpServer, removeSavedMcpServer, saveMcpServer, savedMcpServers, searchMcpServers, type McpDirectoryServer } from '#core/mcp-directory.js'
 import { closeMcpConnections, isMcpAuthError, listMcpServerTools, resolveMcpManifest } from '#core/mcp-abilities.js'
-import { McpAbilityGenerationError, generateMcpAbility, mcpAbilityNames } from '#core/mcp-ability-generator.js'
-import { McpSignInError, finishMcpSignIn, mcpOAuthEnvName, mcpSignInSupport, startMcpSignIn } from '#core/mcp-oauth.js'
+import { generateMcpAbility, mcpAbilityNames } from '#core/mcp-ability-generator.js'
 import { readAbilityDetails } from '#core/ability-details.js'
-import { AppToolsError, appCatalog, appServer, appTools, connectedApps, isAppAbility, loadAppIcons, refreshAppTools, setAppDefault, appToolInputs, type AgentAppTools } from '#core/mcp-apps.js'
-import { AbilitySourceError, abilityOrigin, readAbilitySources, type AbilitySource } from '#core/ability-sources.js'
-import {
-  installAbility,
-  upgradeAbility,
-  removeAbility,
-  listInstalledAbilities,
-  backfillDependencies,
-  configureAgentMcpTools,
-  AbilityAlreadyInstalledError,
-  AbilityCollisionError,
-  AbilityManifestError,
-  AbilityVersionError,
-  AbilityNotInstalledError,
-} from '#bin/ability-manager.js'
-import {
-  createHttpTool,
-  updateHttpTool,
-  readHttpToolSpec,
-  listEditableHttpToolNames,
-  HttpToolNameError,
-  HttpToolExistsError,
-  HttpToolIndexShapeError,
-  HttpToolNotFoundError,
-  HttpToolNotEditableError,
-  type HttpToolSpec,
-} from '#web/http-tool-admin.js'
-import {
-  readActauthConfig,
-  addActauthRule,
-  updateActauthRule,
-  removeActauthRule,
-  setDefaultDecision,
-  ActauthRuleExistsError,
-  ActauthRuleNotFoundError,
-} from '#web/actauth-admin.js'
-import { callCost, describeModelProviders, readModelsFile, describeGateways, setModelProviderKey, clearModelProviderKey, listProviderModels, ModelKeyError, describeTimeZone, setWorkspaceTimeZone, TimeZoneError, requireReview, setRequireReview } from '#web/global-config.js'
-import { workspaceTimeZone } from '#core/time-zone.js'
+import { appServer, appToolInputs, type AgentAppTools } from '#core/mcp-apps.js'
+import { listInstalledAbilities, configureAgentMcpTools } from '#bin/ability-manager.js'
+import { listEditableHttpToolNames } from '#web/http-tool-admin.js'
+import { readActauthConfig } from '#web/actauth-admin.js'
+import { callCost, describeModelProviders, readModelsFile, listProviderModels } from '#web/global-config.js'
 import { scaffoldAgent, AgentNameError, AgentExistsError, AgentModelError, type AgentTemplateOptions } from '#bin/cli.js'
 import { createTrackedApprover, listApprovals, decideApproval, findApproval } from '#web/web-approver.js'
 import { listQuestions, answerQuestion, findQuestion, createAskUserTool, createScheduleTools, type PendingQuestion } from '#core/system-tools/index.js'
 import { WebhookNotifier, publicBaseUrl } from '#core/http-notify-triggers/webhook.js'
-import type { Decision, PendingApproval } from 'actauth'
+import type { PendingApproval } from 'actauth'
 import type { LoopEvent } from '#core/loop-events.js'
-import { storageSigners } from '#core/storage-signers/index.js'
+import { describeTool, loadAllAgentTools, storageSessionKey } from '#web/http/respond.js'
+import { handleFilesRoute } from '#web/http/files-routes.js'
+import { createActauthRoutes } from '#web/http/actauth-routes.js'
+import { createToolsAdminRoutes } from '#web/http/tools-admin-routes.js'
+import { agentSettingsToSet, createSkillsEnvRoutes } from '#web/http/skills-env-routes.js'
+import { createNotifierRoutes } from '#web/http/notifier-routes.js'
+import { createAbilitiesRoutes, installAbilityAndDependencies } from '#web/http/abilities-routes.js'
+import { createSchedulesRoutes } from '#web/http/schedules-routes.js'
+import { createAppsRoutes } from '#web/http/apps-routes.js'
+import { createConfigRoutes } from '#web/http/config-routes.js'
 
 const sessions = createSessionStore()
 const checkpoints = createCheckpointStore()
@@ -369,27 +316,10 @@ async function parseRequest(req: IncomingMessage, agentName: string): Promise<Pa
 // omitting either would make this page lie about what runAgent()
 // actually resolves, exactly the drift its own reasoning above is meant
 // to prevent.
-function describeTool(t: { name: string; description: string; safe?: boolean; input_schema: Record<string, unknown> }) {
-  return { name: t.name, description: t.description, safe: t.safe === true, input_schema: t.input_schema }
-}
-
 async function describeAgent(entry: RegistryEntry): Promise<Record<string, unknown>> {
   const { config } = entry
-  // Which localTools the Tools tab's Edit button applies to — only the
-  // ones with a saved spec (web/http-tool-admin.ts's own sidecar file),
-  // i.e. only tools this same admin UI generated in the first place.
   const editableHttpToolNames = new Set(listEditableHttpToolNames(config.name))
-  // Kept separate (not just concatenated into one `tools` array — though
-  // that's still returned too, below, for Overview's own at-a-glance
-  // count) so the "Tools" tab can show where each one actually comes
-  // from: hand-written (agents/<name>/tools/), delegated to a subagent
-  // (agentAsTool), or registered through a gateway (gateway-tools.ts) —
-  // three different things an operator would reason about differently,
-  // flattened together they'd just look like an undifferentiated list.
-  const localTools = config.tools ?? (await loadDefaultTools(config))
-  const agentAsTools = await loadSubagentAsTools(config)
-  const gatewayTools = await loadGatewayToolsFromDir(agentDir(config.name))
-  const tools = [...localTools, ...agentAsTools, ...gatewayTools]
+  const { localTools, agentAsTools, gatewayTools, all: tools } = await loadAllAgentTools(config)
   const rules = loadRules(config)
   const rulesSource = Array.isArray(config.rules)
     ? 'inline'
@@ -465,332 +395,6 @@ async function describeAgent(entry: RegistryEntry): Promise<Record<string, unkno
     sessionIdFor: config.sessionIdFor ? 'custom' : 'default (client-supplied `sessionId` field)',
     tenantFor: config.tenantFor ? 'custom' : "none (every request is the 'default' tenant)",
   }
-}
-
-// Backs POST /agents/:name/gateway-tools — validates the body into a
-// GatewayToolEntry and hands it to gateway-tools.ts's addGatewayTool. Only
-// 'composio' is accepted today (gateway-tools.ts's own GatewayToolEntry
-// union is exactly that narrow); a second provider means one more arm
-// here, not a rewrite.
-function parseGatewayToolEntry(body: Record<string, unknown>): { ok: true; value: GatewayToolEntry } | { ok: false; error: string } {
-  if (body.provider !== 'composio') return { ok: false, error: `unsupported provider '${String(body.provider)}' — only 'composio' today` }
-  if (typeof body.name !== 'string' || !body.name) return { ok: false, error: 'name is required' }
-  if (!Array.isArray(body.slugs) || body.slugs.length === 0 || !body.slugs.every((s) => typeof s === 'string' && s)) {
-    return { ok: false, error: 'slugs must be a non-empty array of strings' }
-  }
-  const entry: GatewayToolEntry = { provider: 'composio', name: body.name, slugs: body.slugs as string[] }
-  return { ok: true, value: entry }
-}
-
-function isDecision(value: unknown): value is Decision {
-  return value === 'allow' || value === 'ask' || value === 'deny'
-}
-
-// Only the gateway-tools add route accepts 'auto' — actauth rules
-// themselves (handleActauthRulePost/Put, handleActauthDefaultDecisionPut)
-// still require a real Decision, since 'auto' only makes sense as "figure
-// out a decision per tool for this batch," not as a value a single rule
-// or default_decision could itself hold.
-function isGatewayToolDecision(value: unknown): value is GatewayToolDecision {
-  return isDecision(value) || value === 'auto'
-}
-
-async function handleToolSourcesGet(res: ServerResponse, agentName: string, force: boolean): Promise<void> {
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  const sources = await describeGatewayTools(agentName, { force })
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ sources }))
-}
-
-async function handleToolSourcesPost(req: IncomingMessage, res: ServerResponse, agentName: string): Promise<void> {
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  const body = await readJsonBody(req)
-  const parsed = parseGatewayToolEntry(body)
-  if (!parsed.ok) {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: parsed.error }))
-    return
-  }
-  const decision = isGatewayToolDecision(body.decision) ? body.decision : undefined
-  try {
-    addGatewayTool(agentName, parsed.value, decision)
-  } catch (err) {
-    const status = err instanceof GatewayToolExistsError ? 409 : 500
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-    return
-  }
-  const sources = await describeGatewayTools(agentName)
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ sources }))
-}
-
-function handleToolSourcesDelete(res: ServerResponse, agentName: string, sourceName: string): void {
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  try {
-    removeGatewayTool(agentName, sourceName)
-  } catch (err) {
-    const status = err instanceof GatewayToolNotFoundError ? 404 : 500
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-    return
-  }
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true }))
-}
-
-// Backs the per-tool remove icon in the Tools tab's Gateway Tools list
-// (as opposed to handleToolSourcesDelete above, which drops a whole
-// source). Returns the freshly-resolved sources, same as
-// handleToolSourcesPost — so the frontend can apply the result directly
-// instead of making a second, redundant GET for the same data.
-async function handleGatewayToolSlugDelete(res: ServerResponse, agentName: string, sourceName: string, slug: string): Promise<void> {
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  try {
-    removeGatewayToolSlug(agentName, sourceName, slug)
-  } catch (err) {
-    const status = err instanceof GatewayToolNotFoundError ? 404 : 500
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-    return
-  }
-  const sources = await describeGatewayTools(agentName)
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ sources }))
-}
-
-function parseHttpToolBody(body: Record<string, unknown>): { ok: true; value: HttpToolSpec; decision?: Decision } | { ok: false; error: string } {
-  if (typeof body.name !== 'string' || !body.name) return { ok: false, error: 'name is required' }
-  if (typeof body.description !== 'string' || !body.description) return { ok: false, error: 'description is required' }
-  if (!Array.isArray(body.fields) || !body.fields.every((f) => f && typeof f === 'object')) {
-    return { ok: false, error: 'fields must be an array' }
-  }
-  const fields = body.fields as Record<string, unknown>[]
-  for (const f of fields) {
-    if (typeof f.name !== 'string' || !f.name) return { ok: false, error: 'every field needs a name' }
-    if (f.type !== 'string' && f.type !== 'number' && f.type !== 'boolean') return { ok: false, error: `field "${f.name}" has an invalid type` }
-  }
-  const method = body.method
-  if (method !== 'GET' && method !== 'POST' && method !== 'PUT' && method !== 'PATCH' && method !== 'DELETE') {
-    return { ok: false, error: 'method must be one of GET, POST, PUT, PATCH, DELETE' }
-  }
-  if (typeof body.url !== 'string' || !body.url) return { ok: false, error: 'url is required' }
-  if (!Array.isArray(body.headers) || !body.headers.every((h) => h && typeof h === 'object' && typeof (h as Record<string, unknown>).key === 'string' && typeof (h as Record<string, unknown>).value === 'string')) {
-    return { ok: false, error: 'headers must be an array of {key, value} strings' }
-  }
-  if (body.responseJsonPath !== undefined && typeof body.responseJsonPath !== 'string') {
-    return { ok: false, error: 'responseJsonPath must be a string' }
-  }
-  if (body.decision !== undefined && !isDecision(body.decision)) {
-    return { ok: false, error: 'decision must be allow, ask, or deny' }
-  }
-
-  return {
-    ok: true,
-    value: {
-      name: body.name,
-      description: body.description,
-      fields: fields as unknown as HttpToolSpec['fields'],
-      method,
-      url: body.url,
-      headers: body.headers as HttpToolSpec['headers'],
-      sendFieldsAsJsonBody: body.sendFieldsAsJsonBody === true,
-      responseJsonPath: body.responseJsonPath as string | undefined,
-      safe: body.safe === true,
-    },
-    decision: body.decision as Decision | undefined,
-  }
-}
-
-// Backs the Tools tab's "Create an HTTP tool" form — generates a real
-// agents/:name/tools/<tool>.ts file (web/http-tool-admin.ts's
-// createHttpTool), then splices the freshly-imported ToolDefinition
-// straight into this process's own live registry via updateAgent
-// (core/agent-registry.ts) — the same "no restart needed" mechanism a
-// newly-created agent already gets (see registerAgent's own doc
-// comment), and deliberately not a reliance on tsx watch picking up the
-// new file: this way the tool is callable immediately under `serve`
-// (no watch) too, not just `dev`. An optional `decision` seeds one
-// actauth.yml rule via the already-existing addActauthRule, mirroring
-// gateway-tools.ts's own "a rule is opt-in, omitting it falls through
-// to default_decision" precedent — never a hardcoded default here.
-async function handleHttpToolPost(req: IncomingMessage, res: ServerResponse, agentName: string): Promise<void> {
-  if (!secretsProtected) {
-    res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Creating an HTTP tool writes executable code on this server, so it needs LOOPENGINE_ADMIN_AUTH set first.' }))
-    return
-  }
-  const entry = getEntry(agentName)
-  if (!entry) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  const body = await readJsonBody(req)
-  const parsed = parseHttpToolBody(body)
-  if (!parsed.ok) {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: parsed.error }))
-    return
-  }
-
-  // Resolved *before* createHttpTool writes anything to disk. Reading it
-  // after would risk a cold import of the freshly-written tools/index.ts
-  // (folder-form agents don't cache config.tools) — which already contains
-  // the new tool by then, so the ...currentTools, tool below would append
-  // it a second time.
-  const currentTools = entry.config.tools ?? (await loadDefaultTools(entry.config))
-
-  let tool: ToolDefinition
-  try {
-    const result = await createHttpTool(agentName, parsed.value)
-    tool = result.tool
-  } catch (err) {
-    const status = err instanceof HttpToolExistsError ? 409 : err instanceof HttpToolNameError || err instanceof HttpToolIndexShapeError ? 400 : 500
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-    return
-  }
-
-  updateAgent(agentName, { config: { tools: [...currentTools, tool] } })
-
-  if (parsed.decision) {
-    try {
-      addActauthRule(agentName, { name: `${parsed.value.name}-admin-created`, scope: '*/*', tool: parsed.value.name, decision: parsed.decision })
-    } catch (err) {
-      // The tool file and live registration above already succeeded —
-      // a rule-seeding failure (near-impossible: only real cause is a
-      // same-named rule already existing) shouldn't roll either back,
-      // just surface as a warning-shaped success so the operator can
-      // add the rule by hand via the Actauth tab instead.
-      res.writeHead(200, { 'content-type': 'application/json' }).end(
-        JSON.stringify({ tool: describeTool(tool), ruleWarning: err instanceof Error ? err.message : String(err) }),
-      )
-      return
-    }
-  }
-
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ tool: describeTool(tool) }))
-}
-
-// Backs the Tools tab's Edit button on a Local tool: GET populates the
-// form from the spec createHttpTool/updateHttpTool saved alongside the
-// generated file, PUT saves it back. 404s for any tool without a saved
-// spec (hand-written, or created before this sidecar existed) — same
-// signal describeAgent's own httpToolEditable flag uses to decide
-// whether to show the button at all, so this only ever rejects a request
-// the UI itself shouldn't have been able to send.
-function handleHttpToolGet(res: ServerResponse, agentName: string, toolName: string): void {
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  const spec = readHttpToolSpec(agentName, toolName)
-  if (!spec) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(
-      JSON.stringify({ error: `No admin-created HTTP tool named '${toolName}' for '${agentName}' — hand-written tools aren't editable through this form.` }),
-    )
-    return
-  }
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(spec))
-}
-
-async function handleHttpToolPut(req: IncomingMessage, res: ServerResponse, agentName: string, toolName: string): Promise<void> {
-  if (!secretsProtected) {
-    res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Editing an HTTP tool writes executable code on this server, so it needs LOOPENGINE_ADMIN_AUTH set first.' }))
-    return
-  }
-  const entry = getEntry(agentName)
-  if (!entry) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  const body = await readJsonBody(req)
-  const parsed = parseHttpToolBody(body)
-  if (!parsed.ok) {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: parsed.error }))
-    return
-  }
-
-  // Same ordering reasoning as handleHttpToolPost above: resolved before
-  // updateHttpTool touches disk.
-  const currentTools = entry.config.tools ?? (await loadDefaultTools(entry.config))
-
-  let tool: ToolDefinition
-  try {
-    const result = await updateHttpTool(agentName, toolName, parsed.value)
-    tool = result.tool
-  } catch (err) {
-    const status =
-      err instanceof HttpToolNotFoundError
-        ? 404
-        : err instanceof HttpToolNotEditableError
-          ? 409
-          : err instanceof HttpToolNameError || err instanceof HttpToolIndexShapeError
-            ? 400
-            : 500
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-    return
-  }
-
-  // Replaces the edited tool in place (same array position, same
-  // reference identity for everything else) rather than the create
-  // path's append — an edit doesn't seed a new actauth rule either,
-  // unlike creation: the tool's permission is unchanged by this, still
-  // governed by whatever rule (if any) creation seeded or an operator
-  // added since, editable separately via the Actauth tab.
-  const nextTools = currentTools.map((t) => (t.name === toolName ? tool : t))
-  updateAgent(agentName, { config: { tools: nextTools } })
-
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ tool: describeTool(tool) }))
-}
-
-// Backs GET /composio/connections and GET /composio/tools — not scoped
-// under /agents/:name/ like the routes above, deliberately: which apps
-// are connected and what they offer isn't a property of any one agent,
-// it's whatever Composio account is authenticated on this machine (via
-// `composio link <toolkit>`), the same one every agent's gateway tools
-// already draw from. These two back the add-a-source picker in
-// web/agents-config-page.ts's Gateway Tools section — see
-// listComposioConnections/listComposioTools's own doc comments for why
-// this doesn't need any extra setup beyond that.
-async function handleComposioConnections(res: ServerResponse): Promise<void> {
-  try {
-    const connections = await listComposioConnections()
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ connections }))
-  } catch (err) {
-    res.writeHead(502, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-  }
-}
-
-async function handleComposioTools(res: ServerResponse, toolkit: string | undefined): Promise<void> {
-  if (!toolkit) {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'toolkit query parameter is required' }))
-    return
-  }
-  try {
-    const tools = await listComposioTools(toolkit)
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ tools }))
-  } catch (err) {
-    res.writeHead(502, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-  }
-}
-
-// Backs the Gateways panel's own Disconnect control — see
-// disconnectComposioAccount's own doc comment for why there's no
-// Connect counterpart (composio login has no non-interactive path that
-// actually matches a credential an operator has on hand). Returns the
-// freshly-resolved gateways list on success, same "apply the response
-// directly instead of a second GET" pattern the gateway-tools routes
-// already use.
-async function handleComposioDisconnect(res: ServerResponse): Promise<void> {
-  try {
-    await disconnectComposioAccount()
-  } catch (err) {
-    res.writeHead(502, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-    return
-  }
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(await describeGateways()))
 }
 
 // Backs the agents list page's "Create new agent" button — reuses
@@ -1295,285 +899,7 @@ async function prepareWorkspaceApp(id: string): Promise<string | undefined> {
   return describeApps().connected.find((c) => c.id === id || c.ability === id || (server && c.url === server.url))?.spec
 }
 
-/** The workspace's own servers (mcp-servers.yml), for the Apps page. */
-type SavedServerView = { id: string; title: string; description: string; url: string; header?: string }
-
-function describeApps(): { apps: ReturnType<typeof appCatalog>; connected: ReturnType<typeof connectedApps>; saved: SavedServerView[]; canConnect: boolean } {
-  const agentAbilities: Record<string, string[]> = {}
-  for (const name of listAgents()) {
-    try {
-      agentAbilities[name] = listInstalledAbilities(name).map((a) => a.name)
-    } catch {}
-  }
-  const connected = connectedApps(listWorkspaceAbilities(), agentAbilities, (name) => process.env[name])
-  const saved = savedMcpServers().map((s) => ({ id: s.id, title: s.title, description: s.description, url: s.url, ...(s.auth?.header ? { header: s.auth.header } : {}) }))
-  return { apps: appCatalog(connected), connected, saved, canConnect: secretsProtected }
-}
-
-/** Connects a server: makes a workspace ability from it, with its key
- * saved in the workspace's settings, or with the sign-in saved for it.
- * A server that needs a sign-in it doesn't have yet isn't connected:
- * the result is then the address of its sign-in page, which sends the
- * browser back to /config/apps/oauth/callback (under `consoleBase`). */
-async function connectAppServer(server: McpDirectoryServer, key: string, consoleBase?: string, method?: 'signin'): Promise<{ connectedAbility: string } | { signIn: string }> {
-  const oauthEnv = mcpOAuthEnvName(mcpAbilityNames(server).prefix)
-  // Sign in, chosen: straight to the app's sign-in page, afresh.
-  if (method === 'signin') {
-    if (!consoleBase) throw new McpSignInError('Signing in needs the console\'s address.')
-    if (process.env[oauthEnv] !== undefined) await unsetEnvVar(oauthEnv)
-    return { signIn: await appSignInUrl(server, oauthEnv, consoleBase) }
-  }
-  let picked: ReturnType<typeof pickInterviewModel>
-  try {
-    picked = pickInterviewModel(interviewAgents())
-  } catch {
-    picked = undefined
-  }
-  const signedIn = !key && process.env[oauthEnv] !== undefined
-  let generated: Awaited<ReturnType<typeof generateMcpAbility>>
-  try {
-    generated = await generateMcpAbility({
-      server,
-      ...(key ? { key } : { signedIn }),
-      workflow: { name: `${server.title} for this workspace`, summary: `Everyday work with ${server.title}`, steps: [] },
-      ...(picked ? { modelCall: picked.modelCall } : {}),
-    })
-  } catch (err) {
-    if (key || !consoleBase || !(err instanceof McpAbilityGenerationError) || !err.needsAuth) throw err
-    // No key: sign in instead, when the app offers a sign-in. A saved
-    // sign-in it turned down is dropped first.
-    if (signedIn) await unsetEnvVar(oauthEnv)
-    return { signIn: await appSignInUrl(server, oauthEnv, consoleBase) }
-  }
-  try {
-    addWorkspaceAbility(generated.dir, `mcp:${server.url}`)
-  } finally {
-    rmSync(generated.dir, { recursive: true, force: true })
-  }
-  if (key && generated.keyEnv) await setEnvVar(generated.keyEnv, key)
-  return { connectedAbility: generated.name }
-}
-
-/** The address of an app's sign-in page, for a sign-in that comes back
- * to /config/apps/oauth/callback. */
-async function appSignInUrl(server: McpDirectoryServer, oauthEnv: string, consoleBase: string): Promise<string> {
-  const support = await mcpSignInSupport(server.url)
-  if (!support.ok) {
-    throw new McpAbilityGenerationError(support.reason === 'no-registration'
-      ? `${server.title} needs an API key: its sign-in only works for apps registered with ${server.title} by hand.`
-      : `${server.title} doesn't offer a sign-in. Connect it with an API key.`)
-  }
-  const { authorizeUrl } = await startMcpSignIn({ serverUrl: server.url, envName: oauthEnv, appId: server.id, appTitle: server.title, redirectUrl: `${consoleBase}/config/apps/oauth/callback`, discovery: support.discovery })
-  return authorizeUrl
-}
-
-/** How an app connects, so the Apps page offers only what works: a
- * sign-in (OAuth), and whether it connects with no key at all. Anything
- * else takes an API key. */
-async function appConnectOptions(server: McpDirectoryServer): Promise<{ signIn: boolean; open: boolean }> {
-  const within = <T>(p: Promise<T>, fallback: T) => Promise.race([p.catch(() => fallback), new Promise<T>((resolve) => setTimeout(() => resolve(fallback), 12_000))])
-  const [support, open] = await Promise.all([
-    within(mcpSignInSupport(server.url), { ok: false as const, reason: 'none' as const }),
-    within(
-      listMcpServerTools(
-        { url: server.url, ...(server.headers ? { headers: server.headers } : {}), ...(server.transport === 'sse' ? { transport: 'sse' as const } : {}), auth: { type: 'none' } },
-        { get: () => undefined, require: (n) => { throw new Error(`${n} is not set`) } },
-      ).then((tools) => tools.length > 0),
-      false,
-    ),
-  ])
-  return { signIn: support.ok, open }
-}
-
-/** Where an app's sign-in sends the browser back to: this console, as
- * LOOPENGINE_PUBLIC_URL names it or as the request reached it. */
-function consoleBaseUrl(req: IncomingMessage): string {
-  return (process.env.LOOPENGINE_PUBLIC_URL?.trim() || requestBaseUrl(req)).replace(/\/+$/, '')
-}
-
-async function handleAgentApp(req: IncomingMessage, res: ServerResponse, agent: string, ability: string): Promise<void> {
-  const json = (status: number, body: unknown): void => {
-    res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
-  }
-  try {
-    if (!getEntry(agent)) return json(404, { error: `unknown agent '${agent}'` })
-    const app = describeApps().connected.find((c) => c.ability === ability)
-    if (!app) return json(400, { error: 'That app isn\'t connected.' })
-    const dir = app.spec.replace(/^file:/, '')
-    const envValue = (name: string) => process.env[name]
-    const view = async () => {
-      const mine = agentAppTools(ability)[agent]
-      const all = await appTools(app.spec, envValue, {})
-      return {
-        app: { title: app.title, ability },
-        installed: Boolean(mine),
-        tools: all.map((t) => {
-          const chosen = mine?.find((m) => m.remote === t.remote)
-          return { remote: t.remote, name: t.name, description: t.description, ...(t.readOnly !== undefined ? { readOnly: t.readOnly } : {}), ...(t.destructive ? { destructive: true } : {}), default: t.decision, selected: mine ? Boolean(chosen) : true, decision: chosen?.decision ?? t.decision }
-        }),
-      }
-    }
-    if (req.method === 'GET') return json(200, await view())
-    if (req.method !== 'PUT') return json(404, { error: 'not found' })
-    if (!secretsProtected) return json(403, { error: 'Changing an agent\'s tools needs LOOPENGINE_ADMIN_AUTH set first.' })
-    const body = await readJsonBody(req)
-    const decided = (d: unknown): d is 'allow' | 'ask' | 'deny' => d === 'allow' || d === 'ask' || d === 'deny'
-    // { all: true }: every tool the app offers, each at its default
-    // permission (Add, in one click); else the tools chosen.
-    const choice = body.all === true
-      ? (await appTools(app.spec, envValue, {})).map((t) => ({ remote: t.remote, decision: t.decision }))
-      : (Array.isArray(body.tools) ? body.tools : []).flatMap((t: unknown) => {
-        const e = (t ?? {}) as { remote?: unknown; decision?: unknown }
-        return typeof e.remote === 'string' && decided(e.decision) ? [{ remote: e.remote, decision: e.decision }] : []
-      })
-    if (!choice.length) return json(400, { error: 'Choose at least one tool, or remove the app from the agent instead.' })
-    // Tools the app's server offers now but the workspace's copy of the app
-    // doesn't list yet (it gained some since it was connected): bring that
-    // list up to date first, as Check for new tools does; a tool still not
-    // on it is left out rather than failing the rest.
-    const saved = (): string[] => {
-      try {
-        return (JSON.parse(readFileSync(join(dir, 'loopengine.ability.json'), 'utf8')) as { mcp?: { tools?: string[] } }).mcp?.tools ?? []
-      } catch {
-        return []
-      }
-    }
-    if (choice.some((c) => !saved().includes(c.remote))) await refreshAppTools(app.spec, envValue).catch(() => undefined)
-    const listed = saved()
-    const usable = choice.filter((c) => listed.includes(c.remote))
-    if (!usable.length) return json(400, { error: `${app.title}'s tools couldn't be read from its server just now: try again, or Check for new tools on the Apps page.` })
-    const before = await agentToolNames(agent)
-    if (agentAppTools(ability)[agent]) configureAgentMcpTools(agent, ability, dir, usable)
-    else await installAbility(agent, app.spec, { mcpTools: usable.map((c) => c.remote), mcpDecisions: Object.fromEntries(usable.map((c) => [c.remote, c.decision])) })
-    const kept = await keepWorkflowTools(agent, before)
-    return json(200, { ...(await view()), ...(kept.length ? { workflowsKept: kept } : {}) })
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    if (err instanceof AbilityManifestError || err instanceof AbilityCollisionError || err instanceof AppToolsError) return json(400, { error: message })
-    console.error('[loopengine] agent app failed:', err)
-    return json(502, { error: message })
-  }
-}
-
-async function handleApps(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
-  const json = (status: number, body: unknown): void => {
-    res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
-  }
-  try {
-    if (pathname === '/config/apps' && req.method === 'GET') {
-      // Icons arrive from the registry on a first load; wait briefly.
-      await Promise.race([loadAppIcons(), new Promise((resolve) => setTimeout(resolve, 2500))])
-      return json(200, describeApps())
-    }
-    // How an app connects (sign-in, no key, or a key), asked when its
-    // Connect is clicked.
-    if (pathname === '/config/apps/connect-options' && req.method === 'GET') {
-      const id = new URL(req.url ?? '/', 'http://localhost').searchParams.get('id') ?? ''
-      const server = id ? await appServer(id) : undefined
-      if (!server) return json(400, { error: 'No such app.' })
-      return json(200, { title: server.title, ...(await appConnectOptions(server)) })
-    }
-    if (pathname === '/config/apps/search' && req.method === 'GET') {
-      const q = new URL(req.url ?? '/', 'http://localhost').searchParams.get('q')?.trim() ?? ''
-      if (q.length < 2) return json(400, { error: 'Type at least two letters.' })
-      return json(200, { servers: await searchMcpServers(q, 15) })
-    }
-    if (pathname === '/config/apps/connect' && req.method === 'POST') {
-      if (!secretsProtected) return json(403, { error: 'Connecting an app saves its key on this server, so it needs LOOPENGINE_ADMIN_AUTH set first.' })
-      const body = await readJsonBody(req)
-      const id = typeof body.id === 'string' ? body.id.trim() : ''
-      const key = typeof body.key === 'string' ? body.key.trim() : ''
-      const server = id ? await appServer(id) : undefined
-      if (!server) return json(400, { error: 'No such app.' })
-      const result = await connectAppServer(server, key, body.method === 'none' ? undefined : consoleBaseUrl(req), body.method === 'signin' ? 'signin' : undefined)
-      return json(200, { ...describeApps(), ...result })
-    }
-    // Back from an app's sign-in page: save the sign-in, then return to
-    // the Apps page, which finishes connecting the app with it.
-    if (pathname === '/config/apps/oauth/callback' && req.method === 'GET') {
-      const params = new URL(req.url ?? '/', 'http://localhost').searchParams
-      const back = (query: Record<string, string>) => {
-        res.writeHead(302, { location: `/config?${new URLSearchParams({ section: 'apps', ...query })}`, 'cache-control': 'no-store' }).end()
-      }
-      if (!secretsProtected) return back({ signin_error: 'Connecting an app needs LOOPENGINE_ADMIN_AUTH set first.' })
-      const error = params.get('error')
-      if (error) return back({ signin_error: error === 'access_denied' ? 'The sign-in was cancelled.' : `The app said: ${params.get('error_description') || error}` })
-      try {
-        const { appId } = await finishMcpSignIn(params.get('state') ?? '', params.get('code') ?? '')
-        return back({ signed_in: appId })
-      } catch (err) {
-        return back({ signin_error: err instanceof Error ? err.message : String(err) })
-      }
-    }
-    // Your own server, by its address: saved once it connects, so a
-    // mistyped address or a refused key leaves nothing behind.
-    if (pathname === '/config/apps/servers' && req.method === 'POST') {
-      if (!secretsProtected) return json(403, { error: 'Connecting an app saves its key on this server, so it needs LOOPENGINE_ADMIN_AUTH set first.' })
-      const body = await readJsonBody(req)
-      const server = ownMcpServer(body)
-      if (describeApps().connected.some((c) => c.url === server.url)) return json(400, { error: `${server.url} is already connected.` })
-      const key = body.method === 'key' && typeof body.key === 'string' ? body.key.trim() : ''
-      if (body.method === 'key' && !key) return json(400, { error: 'Paste the API key, or choose another way it connects.' })
-      const result = await connectAppServer(server, key, body.method === 'none' ? undefined : consoleBaseUrl(req), body.method === 'signin' ? 'signin' : undefined)
-      // Saved before a sign-in too: the Apps page connects it by its id
-      // once the sign-in comes back.
-      saveMcpServer(server)
-      return json(200, { ...describeApps(), ...result })
-    }
-    if (pathname === '/config/apps/servers' && req.method === 'DELETE') {
-      if (!secretsProtected) return json(403, { error: 'Removing a server needs LOOPENGINE_ADMIN_AUTH set first.' })
-      const id = new URL(req.url ?? '/', 'http://localhost').searchParams.get('id') ?? ''
-      const server = savedMcpServers().find((s) => s.id === id)
-      if (!server) return json(400, { error: 'There\'s no saved server with that id.' })
-      if (describeApps().connected.some((c) => c.url === server.url)) return json(400, { error: `Disconnect ${server.title} first.` })
-      removeSavedMcpServer(id)
-      return json(200, describeApps())
-    }
-    // A connected app's tools: everything its server offers, each with
-    // its default permission and the agents that use it. Defaults only
-    // affect agents that add a tool from now on.
-    if (pathname === '/config/apps/tools' || pathname === '/config/apps/refresh') {
-      const params = new URL(req.url ?? '/', 'http://localhost').searchParams
-      const body = req.method === 'POST' ? await readJsonBody(req) : {}
-      const ability = String(req.method === 'POST' ? body.ability ?? '' : params.get('ability') ?? '')
-      const app = listWorkspaceAbilities().find((a) => a.name === ability && isAppAbility(a))
-      if (!app) return json(400, { error: 'That app isn\'t connected.' })
-      const envValue = (name: string) => process.env[name]
-      const list = async (fresh = false) => appTools(app.spec, envValue, agentAppTools(app.name), { fresh })
-      if (req.method === 'GET') return json(200, { tools: await list(params.get('fresh') === '1') })
-      if (req.method !== 'POST') return json(404, { error: 'not found' })
-      if (!secretsProtected) return json(403, { error: 'Changing an app needs LOOPENGINE_ADMIN_AUTH set first.' })
-      if (pathname === '/config/apps/refresh') {
-        const changed = await refreshAppTools(app.spec, envValue)
-        return json(200, { tools: await list(), ...changed, ...describeApps() })
-      }
-      const tool = typeof body.tool === 'string' ? body.tool : ''
-      const decision = body.decision === 'allow' || body.decision === 'ask' || body.decision === 'deny' ? body.decision : undefined
-      if (!tool || !decision) return json(400, { error: 'tool and decision are required' })
-      setAppDefault(app.spec, tool, decision)
-      return json(200, { tools: await list() })
-    }
-    if (pathname === '/config/apps/connect' && req.method === 'DELETE') {
-      if (!secretsProtected) return json(403, { error: 'Disconnecting an app needs LOOPENGINE_ADMIN_AUTH set first.' })
-      const ability = new URL(req.url ?? '/', 'http://localhost').searchParams.get('ability') ?? ''
-      const found = listWorkspaceAbilities().find((a) => a.name === ability && isAppAbility(a))
-      if (!found) return json(400, { error: 'That app isn\'t connected.' })
-      // A sign-in is dropped with the app, so connecting it again signs
-      // in afresh. A key is kept, as it always was.
-      const oauthEnv = describeApps().connected.find((c) => c.ability === found.name)?.oauthEnv
-      removeWorkspaceAbility(found.name)
-      if (oauthEnv) await unsetEnvVar(oauthEnv)
-      return json(200, describeApps())
-    }
-    return json(404, { error: 'not found' })
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    if (err instanceof McpAbilityGenerationError || err instanceof WorkspaceAbilityError || err instanceof AppToolsError || err instanceof McpServerInputError || err instanceof McpSignInError) return json(400, { error: message })
-    if (isMcpAuthError(err)) return json(400, { error: 'The app turned down its saved key; reconnect it with a new one.' })
-    console.error('[loopengine] apps failed:', err)
-    return json(502, { error: message })
-  }
-}
+const describeApps = () => appsRoutes.describeApps()
 
 async function handleWorkflows(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
   const json = (status: number, body: unknown): void => {
@@ -1807,7 +1133,7 @@ async function agentToolNames(agentName: string): Promise<string[]> {
   const entry = getEntry(agentName)
   if (!entry) return []
   try {
-    const all = [...(entry.config.tools ?? (await loadDefaultTools(entry.config))), ...(await loadSubagentAsTools(entry.config)), ...(await loadGatewayToolsFromDir(agentDir(agentName)))]
+    const { all } = await loadAllAgentTools(entry.config)
     return [...new Set(all.map((t) => t.name))]
   } catch {
     return []
@@ -1907,9 +1233,10 @@ async function agentToolPermissions(agentName: string): Promise<({ name: string;
   let subagents: ToolDefinition[] = []
   let gateway: ToolDefinition[] = []
   try {
-    own = entry.config.tools ?? (await loadDefaultTools(entry.config))
-    subagents = await loadSubagentAsTools(entry.config)
-    gateway = await loadGatewayToolsFromDir(dir)
+    const loaded = await loadAllAgentTools(entry.config)
+    own = loaded.localTools
+    subagents = loaded.agentAsTools
+    gateway = loaded.gatewayTools
   } catch {}
   // Which installed ability or app each tool came with.
   const fromAbility = new Map<string, ToolGroup>()
@@ -2016,7 +1343,7 @@ async function startEvaluation(agentName: string, id: string, useDraft: boolean)
     // The case's own run's calls, replayed for the calls a test
     // doesn't make.
     const source = c.fromRun ? await getRun(agentName, c.fromRun) : undefined
-    const replay = source ? recordedCalls(await sessions.getHistory(`default:${process.env.LOOPENGINE_ENV ?? 'production'}:${agentName}:${source.session_id}`).catch(() => [])) : []
+    const replay = source ? recordedCalls(await sessions.getHistory(storageSessionKey(agentName, source.session_id)).catch(() => [])) : []
     const standIns: StandIn[] = []
     const result = await runAgent(config, modelCall, message, [], {
       tenant: 'default',
@@ -2101,7 +1428,7 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
       for (const c of readEvals(dir, id).cases) {
         const run = c.fromRun ? await getRun(agentName, c.fromRun) : undefined
         if (!run) continue
-        const history = await sessions.getHistory(`default:${process.env.LOOPENGINE_ENV ?? 'production'}:${agentName}:${run.session_id}`).catch(() => [])
+        const history = await sessions.getHistory(storageSessionKey(agentName, run.session_id)).catch(() => [])
         details[c.id] = evalCaseDetail(run, recordedCalls(history))
       }
       return json(200, { details })
@@ -2625,84 +1952,6 @@ async function handleEditAgent(req: IncomingMessage, res: ServerResponse, agentN
     return
   }
   res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(described))
-}
-
-// Backs the Skills tab's edit form (GET .../skills/:skillId to populate
-// it, PUT to save, DELETE to remove) — see skills-admin.ts's own doc
-// comment for why this only reaches flat (non-nested) skills.
-function handleSkillGet(res: ServerResponse, agentName: string, skillId: string): void {
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  try {
-    const skill = readSkill(agentName, skillId)
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(skill))
-  } catch (err) {
-    const status = err instanceof SkillNotFoundError ? 404 : err instanceof SkillInvalidIdError ? 400 : 500
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-  }
-}
-
-async function handleSkillPut(req: IncomingMessage, res: ServerResponse, agentName: string, skillId: string): Promise<void> {
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  const body = await readJsonBody(req)
-  if (typeof body.description !== 'string' || !body.description) {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'description is required' }))
-    return
-  }
-  if (typeof body.body !== 'string' || !body.body) {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'body is required' }))
-    return
-  }
-  try {
-    writeSkill(agentName, skillId, { description: body.description, body: body.body })
-  } catch (err) {
-    const status = err instanceof SkillInvalidIdError ? 400 : 500
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-    return
-  }
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true }))
-}
-
-function handleSkillDelete(res: ServerResponse, agentName: string, skillId: string): void {
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  try {
-    deleteSkill(agentName, skillId)
-  } catch (err) {
-    const status = err instanceof SkillNotFoundError ? 404 : err instanceof SkillInvalidIdError ? 400 : 500
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-    return
-  }
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true }))
-}
-
-// Backs the Admin UI's "Environment" section — every env var an ability
-// (see ABILITIES.md, bin/ability-manager.ts) declared it needs for this
-// agent, with set/not-set status only. Read-only, so no extra auth gate
-// beyond the normal Basic Auth middleware every admin route already has.
-// How many of an agent's own settings are still unset (the sidebar's
-// "n to set"), sent with GET /agents so the sidebar needs no call per agent.
-function agentSettingsToSet(agentName: string): number {
-  try {
-    return listDeclaredEnvVars(agentName).filter((v) => v.slot === 'agent' && v.scope === 'agent' && !v.set).length
-  } catch {
-    return 0
-  }
-}
-
-function handleEnvGet(res: ServerResponse, agentName: string): void {
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(listDeclaredEnvVars(agentName)))
 }
 
 // ---- Scheduled tasks (core/scheduler.ts). A task fires through the same
@@ -3301,7 +2550,7 @@ function chatWarnings(agent: string, asked: { result_to_chat?: boolean; chat_not
 const inboxDeps: InboxDeps = {
   runs: () => getRunStore().list(),
   pending: async () => (await Promise.all(listAgents().map(async (agent) => (await listAgentPending(checkpoints, agent)).map((p) => ({ ...p, agent }))))).flat(),
-  history: (run) => sessions.getHistory(`default:${process.env.LOOPENGINE_ENV ?? 'production'}:${run.agent}:${run.session_id}`),
+  history: (run) => sessions.getHistory(storageSessionKey(run.agent, run.session_id)),
   workflowTitle: (agent, workflowId) => (workflowId && getEntry(agent) ? readWorkflow(agentDir(agent), workflowId)?.title : undefined),
   run: (runId) => (/^[A-Za-z0-9_-]+$/.test(runId) ? getRunStore().get(runId) : Promise.resolve(undefined)),
   usage: (run) => pricedUsage(sessionUsage(run.agent, run.session_id)),
@@ -3823,269 +3072,6 @@ const scheduler = new Scheduler({
   onSettled: announceScheduledRun,
 })
 
-function scheduleJson(res: ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
-}
-
-// The agent's tasks, a workflow task with its workflow's name and current
-// start message (or `workflow_missing` once the workflow is gone), and
-// the agent's workflows, for the New schedule form's choice.
-async function handleSchedulesGet(res: ServerResponse, agentName: string): Promise<void> {
-  if (!getEntry(agentName)) return scheduleJson(res, 404, { error: `unknown agent '${agentName}'` })
-  await migrateAgentWorkflows(agentName, agentDir(agentName))
-  const workflows = readWorkflows(agentDir(agentName))
-  const tasks = (await listScheduledTasks({ agent: agentName })).map((t) => {
-    if (!t.workflow_id) return t
-    const workflow = workflows.find((w) => w.id === t.workflow_id)
-    // Its start message as this task's runs see it, parameters filled in.
-    // An older workflow's start message, else its instructions' first line.
-    const lead = workflow && (workflow.startMessage || workflow.instructions.split('\n').find((line) => line.trim()) || '')
-    const startMessage = workflow && substituteParameters(lead!, t.params ?? {}, { declared: Object.keys(workflow.parameters) })
-    return workflow ? { ...t, workflow: { id: workflow.id, title: workflow.title, description: workflow.description, start_message: startMessage } } : { ...t, workflow_missing: true }
-  })
-  scheduleJson(res, 200, {
-    tasks,
-    workflows: workflows.map((w) => ({ id: w.id, title: w.title, description: w.description, start_message: w.startMessage || w.instructions.split('\n').find((line) => line.trim()) || '', parameters: w.parameters })),
-    time_zone: workspaceTimeZone(),
-  })
-}
-
-async function handleSchedulesPost(req: IncomingMessage, res: ServerResponse, agentName: string): Promise<void> {
-  if (!getEntry(agentName)) return scheduleJson(res, 404, { error: `unknown agent '${agentName}'` })
-  const body = await readJsonBody(req)
-  const workflowId = typeof body.workflow_id === 'string' && body.workflow_id ? body.workflow_id : undefined
-  let params: Record<string, string> | undefined
-  if (workflowId) {
-    const workflow = readWorkflow(agentDir(agentName), workflowId)
-    if (!workflow) return scheduleJson(res, 400, { error: `${agentName} has no workflow "${workflowId}"` })
-    try {
-      params = validateParams(workflow, body.params)
-    } catch (err) {
-      return scheduleJson(res, 400, { error: err instanceof Error ? err.message : String(err) })
-    }
-  }
-  try {
-    const task = await createScheduledTask({
-      agent: agentName,
-      message: typeof body.message === 'string' ? body.message : undefined,
-      workflow_id: workflowId,
-      ...(params && Object.keys(params).length ? { params } : {}),
-      schedule: (body.schedule ?? {}) as { run_at?: unknown; every?: unknown; start_at?: unknown; at?: unknown; weekday?: unknown },
-      task_name: typeof body.task_name === 'string' ? body.task_name : undefined,
-      // A workflow's result setting is the workflow's (its Messages tab).
-      notify: !workflowId && (body.result_to_chat ?? body.notify) === true,
-    })
-    if (workflowId && (body.result_to_chat ?? body.notify) === true) postWorkflowResults(agentDir(agentName), workflowId)
-    scheduleJson(res, 201, task)
-  } catch (err) {
-    scheduleJson(res, err instanceof ScheduleError ? 400 : 500, { error: err instanceof Error ? err.message : String(err) })
-  }
-}
-
-// PUT /schedules/:id { task_name?, message?, params?, schedule? }: changes
-// a schedule in place, keeping its history. A workflow's params are
-// checked against the workflow, as when it was made.
-async function handleSchedulePut(req: IncomingMessage, res: ServerResponse, taskId: string): Promise<void> {
-  const task = await getScheduledTask(taskId)
-  if (!task) return scheduleJson(res, 404, { error: `no scheduled task "${taskId}"` })
-  const body = await readJsonBody(req)
-  let params: Record<string, string> | undefined
-  if (body.params !== undefined && task.workflow_id) {
-    const workflow = getEntry(task.agent) ? readWorkflow(agentDir(task.agent), task.workflow_id) : undefined
-    if (!workflow) return scheduleJson(res, 400, { error: `${task.agent} has no workflow "${task.workflow_id}"` })
-    try {
-      params = validateParams(workflow, body.params)
-    } catch (err) {
-      return scheduleJson(res, 400, { error: err instanceof Error ? err.message : String(err) })
-    }
-  }
-  try {
-    scheduleJson(res, 200, await updateScheduledTask(taskId, {
-      ...(typeof body.task_name === 'string' ? { task_name: body.task_name } : {}),
-      ...(typeof body.message === 'string' ? { message: body.message } : {}),
-      ...(params ? { params } : {}),
-      ...(body.schedule && typeof body.schedule === 'object' ? { schedule: body.schedule as CreateScheduledTaskInput['schedule'] } : {}),
-    }))
-  } catch (err) {
-    scheduleJson(res, err instanceof ScheduleError ? 400 : 500, { error: err instanceof Error ? err.message : String(err) })
-  }
-}
-
-async function handleScheduleAction(res: ServerResponse, taskId: string, action: string): Promise<void> {
-  try {
-    if (action === 'run') await runScheduledTaskNow(taskId)
-    else if (action === 'pause') await pauseScheduledTask(taskId)
-    else if (action === 'resume') await resumeScheduledTask(taskId)
-    else if (action === 'cancel') await cancelScheduledTask(taskId)
-    else return scheduleJson(res, 404, { error: `unknown action '${action}'` })
-    if (action === 'run') void scheduler.tick()
-    scheduleJson(res, 200, await getScheduledTask(taskId))
-  } catch (err) {
-    scheduleJson(res, err instanceof ScheduleError ? 404 : 500, { error: err instanceof Error ? err.message : String(err) })
-  }
-}
-
-// Backs the console's Permissions tab (where approval requests and questions are sent) — see
-// web/notifier-admin.ts. Reading is open like the rest of the admin
-// surface; saving or removing writes a secret and a file, so it gets the
-// same refuse-without-auth gate as the env routes below.
-function handleNotifierGet(res: ServerResponse, agentName: string): void {
-  const entry = getEntry(agentName)
-  if (!entry) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ...describeAgentNotifier(entry.config, defaultWebhook), canSave: secretsProtected }))
-}
-
-async function handleNotifierPut(req: IncomingMessage, res: ServerResponse, agentName: string): Promise<void> {
-  if (!secretsProtected) {
-    res.writeHead(403, { 'content-type': 'application/json' }).end(
-      JSON.stringify({ error: 'Refusing to save a notifier without LOOPENGINE_ADMIN_AUTH configured — set it first, since this stores a secret.' }),
-    )
-    return
-  }
-  const entry = getEntry(agentName)
-  if (!entry) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  try {
-    await saveAgentNotifier(entry.config, await readJsonBody(req))
-  } catch (err) {
-    const status = err instanceof NotifierFileError ? 400 : 500
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-    return
-  }
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ...describeAgentNotifier(entry.config, defaultWebhook), canSave: secretsProtected }))
-}
-
-// `channel` removes just that app's connection; without it, all of them.
-function handleNotifierDelete(res: ServerResponse, agentName: string, channel?: string): void {
-  if (!secretsProtected) {
-    res.writeHead(403, { 'content-type': 'application/json' }).end(
-      JSON.stringify({ error: 'Refusing to remove a notifier without LOOPENGINE_ADMIN_AUTH configured.' }),
-    )
-    return
-  }
-  const entry = getEntry(agentName)
-  if (!entry) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  removeAgentNotifier(entry.config, channel)
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ...describeAgentNotifier(entry.config, defaultWebhook), canSave: secretsProtected }))
-}
-
-// A body naming a `channel` tests that app's saved connection, primary
-// or not; without one, whichever notifier applies.
-async function handleNotifierTest(req: IncomingMessage, res: ServerResponse, agentName: string): Promise<void> {
-  const entry = getEntry(agentName)
-  if (!entry) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  const body = await readJsonBody(req).catch(() => ({}) as Record<string, unknown>)
-  const channel = typeof body.channel === 'string' ? body.channel : undefined
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(await testAgentNotifier(entry.config, defaultWebhook, channel)))
-}
-
-// The Messaging tab's "Make primary": which saved connection is used.
-async function handleNotifierPrimaryPut(req: IncomingMessage, res: ServerResponse, agentName: string): Promise<void> {
-  if (!secretsProtected) {
-    res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Refusing to change the notifier without LOOPENGINE_ADMIN_AUTH configured.' }))
-    return
-  }
-  const entry = getEntry(agentName)
-  if (!entry) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  try {
-    setAgentPrimaryNotifier(entry.config, (await readJsonBody(req)).channel)
-  } catch (err) {
-    const status = err instanceof NotifierFileError ? 400 : 500
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-    return
-  }
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ...describeAgentNotifier(entry.config, defaultWebhook), canSave: secretsProtected }))
-}
-
-// Backs the console's Slack channel picker. A bot token typed into the form
-// (not saved yet) can be sent in the body; otherwise the saved one is used.
-async function handleSlackChannels(req: IncomingMessage, res: ServerResponse, agentName: string): Promise<void> {
-  const entry = getEntry(agentName)
-  if (!entry) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  const body = await readJsonBody(req)
-  try {
-    const channels = await listAgentSlackChannels(entry.config, typeof body.botToken === 'string' ? body.botToken : undefined)
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ channels }))
-  } catch (err) {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-  }
-}
-
-// Messaging tab → Approvers: who can decide this agent's Slack requests
-// by replying (core/messaging/), and the people in its channel to pick
-// from. Changing the list needs the admin login, like saving a secret:
-// it decides who can approve what the agent does.
-async function handleApproversPut(req: IncomingMessage, res: ServerResponse, agentName: string): Promise<void> {
-  const entry = getEntry(agentName)
-  if (!entry) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  if (!secretsProtected) {
-    res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Changing approvers needs LOOPENGINE_ADMIN_AUTH set on the server.' }))
-    return
-  }
-  const body = await readJsonBody(req)
-  try {
-    const approvers = setAgentApprovers(entry.config, body.approvers, body.app === 'telegram' ? 'telegram' : 'slack')
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ approvers }))
-  } catch (err) {
-    const status = err instanceof NotifierFileError ? 400 : 500
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-  }
-}
-
-// Messaging tab → Telegram: where the bot's updates go (GET), and
-// pointing them at this server (POST), which turns on buttons and
-// replies. Setting it needs the admin login, like saving a secret.
-async function handleTelegramWebhookSetup(req: IncomingMessage, res: ServerResponse, agentName: string): Promise<void> {
-  const json = (status: number, body: unknown): void => {
-    res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
-  }
-  const entry = getEntry(agentName)
-  if (!entry) return json(404, { error: `unknown agent '${agentName}'` })
-  try {
-    if (req.method === 'GET') return json(200, await agentTelegramWebhookInfo(entry.config))
-    if (!secretsProtected) return json(403, { error: 'Setting up the Telegram webhook needs LOOPENGINE_ADMIN_AUTH set on the server.' })
-    const forwardedProto = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0]
-    const base = `${forwardedProto || ((req.socket as { encrypted?: boolean }).encrypted ? 'https' : 'http')}://${String(req.headers['x-forwarded-host'] ?? req.headers.host ?? 'localhost')}`
-    return json(200, await setupAgentTelegramWebhook(entry.config, base))
-  } catch (err) {
-    return json(400, { error: err instanceof Error ? err.message : String(err) })
-  }
-}
-
-async function handleSlackMembers(res: ServerResponse, agentName: string): Promise<void> {
-  const entry = getEntry(agentName)
-  if (!entry) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  try {
-    const members = await listAgentSlackMembers(entry.config)
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ members }))
-  } catch (err) {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-  }
-}
-
 // Every approval/question still waiting for this agent — for an app that
 // can't receive webhooks (it polls this instead) and for the console.
 async function handlePendingGet(res: ServerResponse, agentName: string): Promise<void> {
@@ -4094,504 +3080,6 @@ async function handlePendingGet(res: ServerResponse, agentName: string): Promise
     return
   }
   res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ pending: await listAgentPending(checkpoints, agentName) }))
-}
-
-// `?slot=agent` targets this agent's own agents/<name>/.env (a per-agent
-// value, read by its tools through ToolContext.env) instead of the
-// project-wide .env — see web/env-admin.ts's DeclaredEnvVar.slot.
-function envSlotOf(req: IncomingMessage): 'shared' | 'agent' | undefined {
-  const slot = new URL(req.url ?? '/', 'http://localhost').searchParams.get('slot') ?? 'shared'
-  return slot === 'shared' || slot === 'agent' ? slot : undefined
-}
-
-// Writes a raw secret value into .env — meaningfully more sensitive than
-// the rest of the admin surface (config/business data vs. an actual
-// credential), so unlike every other route here, this one refuses
-// outright when LOOPENGINE_ADMIN_AUTH isn't set at all, rather than just
-// warning at startup and proceeding open like the rest of this file does
-// (see ABILITIES.md's "Managing ability secrets in the Admin UI" for why:
-// LOOPENGINE_ADMIN_AUTH being optional today is an acceptable gap for
-// config, not for secrets).
-async function handleEnvPut(req: IncomingMessage, res: ServerResponse, agentName: string, varName: string): Promise<void> {
-  if (!secretsProtected) {
-    res.writeHead(403, { 'content-type': 'application/json' }).end(
-      JSON.stringify({ error: 'Refusing to set an env var without LOOPENGINE_ADMIN_AUTH configured — set it before managing secrets through this route.' }),
-    )
-    return
-  }
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  const slot = envSlotOf(req)
-  if (!slot) {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: "slot must be 'shared' or 'agent'" }))
-    return
-  }
-  const body = await readJsonBody(req)
-  if (typeof body.value !== 'string') {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'value is required' }))
-    return
-  }
-  const declaredRows = listDeclaredEnvVars(agentName).filter((v) => v.name === varName)
-  // A shared value for an agent-scoped var would never be read
-  // (core/agent-env.ts's createAgentEnv never falls back for one) —
-  // refuse it rather than accept a write that silently does nothing.
-  if (slot === 'shared' && declaredRows.some((v) => v.scope === 'agent')) {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(
-      JSON.stringify({ error: `${varName} is declared scope 'agent' — set it per agent (slot=agent), not project-wide.` }),
-    )
-    return
-  }
-  // A dropdown-backed var (AbilityEnvDecl.options) is still writable
-  // through this same raw route — worth rejecting an out-of-set value
-  // here too, not just skipping validation because the Admin UI's own
-  // <select> would never have produced one.
-  const declared = declaredRows.find((v) => v.slot === slot) ?? declaredRows[0]
-  if (declared?.options && !declared.options.includes(body.value)) {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(
-      JSON.stringify({ error: `"${body.value}" isn't one of this var's allowed values: ${declared.options.join(', ')}` }),
-    )
-    return
-  }
-  try {
-    if (slot === 'agent') await setAgentEnvVar(agentName, varName, body.value)
-    else await setEnvVar(varName, body.value)
-  } catch (err) {
-    const status = err instanceof EnvVarNameError ? 400 : 500
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-    return
-  }
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true }))
-}
-
-// Same auth requirement as handleEnvPut above and the same reasoning —
-// removing a secret from .env is still a secrets-management action,
-// not just config, so this refuses outright rather than proceeding
-// open when LOOPENGINE_ADMIN_AUTH isn't configured at all.
-async function handleEnvDelete(req: IncomingMessage, res: ServerResponse, agentName: string, varName: string): Promise<void> {
-  if (!secretsProtected) {
-    res.writeHead(403, { 'content-type': 'application/json' }).end(
-      JSON.stringify({ error: 'Refusing to unset an env var without LOOPENGINE_ADMIN_AUTH configured — set it before managing secrets through this route.' }),
-    )
-    return
-  }
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  const slot = envSlotOf(req)
-  if (!slot) {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: "slot must be 'shared' or 'agent'" }))
-    return
-  }
-  try {
-    if (slot === 'agent') await unsetAgentEnvVar(agentName, varName)
-    else await unsetEnvVar(varName)
-  } catch (err) {
-    const status = err instanceof EnvVarNameError ? 400 : 500
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-    return
-  }
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true }))
-}
-
-// A cheap, good-enough presence check — existsSync(node_modules/<dep>)
-// — rather than an actual module resolution (require.resolve/
-// import.meta.resolve): this only ever decides whether to show an
-// "Install deps" button, not whether the ability will actually work, so
-// a false negative in an unusual node_modules layout (a workspace
-// hoisting a dep up to a parent directory this project doesn't own,
-// say) just means the button stays visible a little too long — an
-// extra no-op npm install away from being right again — not a wrong
-// answer the operator has to debug.
-function hasNodeModule(name: string): boolean {
-  return existsSync(join(process.cwd(), 'node_modules', name))
-}
-
-// The packages an ability's tools import, installed with it (see
-// core/ability-dependencies.ts): one missing package breaks loading the
-// whole agent. The names come from installed abilities' records.
-function installMissingDependencies(deps: string[]): Promise<string[]> {
-  return installMissingPackages(process.cwd(), deps)
-}
-
-/** installAbility, then the packages its tools need. */
-async function installAbilityAndDependencies(agentName: string, spec: string, options: Parameters<typeof installAbility>[2] = {}): ReturnType<typeof installAbility> {
-  const result = await installAbility(agentName, spec, options)
-  await installMissingDependencies(result.dependencies)
-  return result
-}
-
-// Backs the Admin UI's Apps tab list — everything currently
-// installed for this agent, each annotated with the latest version
-// currently published on the public npm registry (fetchLatestAbilityVersion,
-// best-effort — null for a private/file:/git-installed ability, or on any
-// registry hiccup) so the tab can skip offering an "Upgrade" button for
-// something already at the newest version, and with `missingDependencies`
-// (see hasNodeModule) so it can likewise skip offering "Install deps"
-// once they're all already present. Read-only, so no extra auth gate
-// beyond the normal Basic Auth middleware every admin route already has.
-async function handleAbilitiesGet(res: ServerResponse, agentName: string): Promise<void> {
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  const installed = listInstalledAbilities(agentName)
-  let sources: AbilitySource[] = []
-  try {
-    sources = readAbilitySources()
-  } catch {}
-  const abilities = await Promise.all(
-    installed.map(async (a) => {
-      // a.dependencies is only ever undefined for a record from before
-      // that field existed — backfillDependencies re-derives and
-      // persists it once rather than this route silently treating
-      // "never recorded" the same as "confirmed zero", which would
-      // otherwise permanently hide "Install deps" for an ability that
-      // genuinely still needs something.
-      const dependencies = a.dependencies !== undefined ? a.dependencies : ((await backfillDependencies(agentName, a.name)) ?? [])
-      // Official, public, private or an app, for the console's badge.
-      // Only an npm one is checked against npm for a newer version: a
-      // private ability or an app could share its name with an unrelated
-      // public package.
-      const origin = abilityOrigin(a.spec, a.name, sources)
-      const latestVersion = origin.kind === 'official' || origin.kind === 'public' ? await fetchLatestAbilityVersion(a.name) : null
-      const missingDependencies = dependencies.filter((dep) => !hasNodeModule(dep))
-      return { ...a, origin, dependencies, latestVersion, upToDate: latestVersion !== null && latestVersion === a.version, missingDependencies }
-    }),
-  )
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ abilities }))
-}
-
-// Backs the Apps tab's search box — proxies to npm's own public
-// registry search (abilities-admin.ts's searchPublicAbilities) so the
-// browser never needs direct access to registry.npmjs.org, and the
-// actual query text (the loopengine-ability keyword filter) stays a
-// server-side detail rather than something the client has to know to
-// construct.
-async function handleAbilitiesSearchGet(res: ServerResponse, agentName: string, query: string | null): Promise<void> {
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  try {
-    const results = await searchPublicAbilities(query ?? undefined)
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ results }))
-  } catch (err) {
-    res.writeHead(502, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-  }
-}
-
-// Installs an ability — any spec `npm pack` accepts (a bare/scoped
-// registry name, a pinned version, a git URL, or a local `file:../path`
-// for a private ability) — into this agent's own tree. Meaningfully
-// more sensitive than the rest of this admin surface: this runs
-// arbitrary third-party code inside the agent's project the next time
-// it's loaded, not just a config value or a credential. Same posture as
-// handleEnvPut's own secret-writing gate above — refuses outright when
-// LOOPENGINE_ADMIN_AUTH isn't configured at all, rather than proceeding
-// open like most routes here do.
-async function handleAbilityInstallPost(req: IncomingMessage, res: ServerResponse, agentName: string): Promise<void> {
-  if (!secretsProtected) {
-    res.writeHead(403, { 'content-type': 'application/json' }).end(
-      JSON.stringify({ error: 'Refusing to install an ability without LOOPENGINE_ADMIN_AUTH configured — set it before installing abilities through this route.' }),
-    )
-    return
-  }
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  const body = await readJsonBody(req)
-  if (typeof body.spec !== 'string' || !body.spec) {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'spec is required' }))
-    return
-  }
-  try {
-    const result = await installAbilityAndDependencies(agentName, body.spec)
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(result))
-  } catch (err) {
-    const status =
-      err instanceof AbilityAlreadyInstalledError || err instanceof AbilityCollisionError
-        ? 409
-        : err instanceof AbilityManifestError || err instanceof AbilityVersionError
-          ? 422
-          : 500
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-  }
-}
-
-// Upgrades an already-installed ability to whatever it currently
-// resolves to (or, optionally, a specific spec) — same admin-auth
-// posture as handleAbilityInstallPost above, since this runs arbitrary
-// third-party code inside the agent's project the next time it's
-// loaded, same as install does.
-async function handleAbilityUpgradePost(req: IncomingMessage, res: ServerResponse, agentName: string, abilityName: string): Promise<void> {
-  if (!secretsProtected) {
-    res.writeHead(403, { 'content-type': 'application/json' }).end(
-      JSON.stringify({ error: 'Refusing to upgrade an ability without LOOPENGINE_ADMIN_AUTH configured — set it before upgrading abilities through this route.' }),
-    )
-    return
-  }
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  const body = await readJsonBody(req)
-  const spec = typeof body.spec === 'string' && body.spec ? body.spec : undefined
-  try {
-    const result = await upgradeAbility(agentName, abilityName, spec ? { spec } : {})
-    // A new version can need a package the old one didn't.
-    await installMissingDependencies(listInstalledAbilities(agentName).find((a) => a.name === abilityName)?.dependencies ?? [])
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(result))
-  } catch (err) {
-    const status =
-      err instanceof AbilityNotInstalledError
-        ? 404
-        : err instanceof AbilityManifestError || err instanceof AbilityVersionError
-          ? 422
-          : 500
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-  }
-}
-
-// Uninstalls an ability — deletes its tool/skill files and actauth
-// rules (bin/ability-manager.ts's own removeAbility). Same admin-auth
-// posture as install/upgrade above: this mutates the agent's own tree,
-// even though — unlike install/upgrade — it never runs new third-party
-// code. `removed`/`refused` pass straight through on success (not an
-// error: a dirty file left in place, same as remove-ability's own CLI
-// behavior, is a normal partial outcome the Admin UI shows and offers
-// to retry with force, not a failure).
-async function handleAbilityUninstallDelete(res: ServerResponse, agentName: string, abilityName: string, force: boolean): Promise<void> {
-  if (!secretsProtected) {
-    res.writeHead(403, { 'content-type': 'application/json' }).end(
-      JSON.stringify({ error: 'Refusing to uninstall an ability without LOOPENGINE_ADMIN_AUTH configured — set it before uninstalling abilities through this route.' }),
-    )
-    return
-  }
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  try {
-    const result = removeAbility(agentName, abilityName, force)
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(result))
-  } catch (err) {
-    const status = err instanceof AbilityNotInstalledError ? 404 : 500
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-  }
-}
-
-// Runs `npm install <deps>` (via core/ability-dependencies.ts) for whichever
-// npm packages an installed ability's provenance record declared are missing
-// from the project's node_modules. Mutates package.json/lockfile and runs
-// npm lifecycle scripts, so it requires LOOPENGINE_ADMIN_AUTH. `deps` is read
-// strictly from the persisted InstalledAbilityRecord, never from the request body.
-async function handleAbilityInstallDepsPost(req: IncomingMessage, res: ServerResponse, agentName: string, abilityName: string): Promise<void> {
-  if (!secretsProtected) {
-    res.writeHead(403, { 'content-type': 'application/json' }).end(
-      JSON.stringify({ error: 'Refusing to run npm install without LOOPENGINE_ADMIN_AUTH configured — set it before installing dependencies through this route.' }),
-    )
-    return
-  }
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  const record = listInstalledAbilities(agentName).find((a) => a.name === abilityName)
-  if (!record) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `Ability '${abilityName}' isn't installed for '${agentName}'.` }))
-    return
-  }
-  const deps = record.dependencies ?? []
-  if (!deps.length) {
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ installed: [] }))
-    return
-  }
-  try {
-    const installed = await installMissingDependencies(deps)
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ installed }))
-  } catch (err) {
-    const stderr = err && typeof err === 'object' && 'stderr' in err ? String((err as { stderr: unknown }).stderr) : undefined
-    res.writeHead(500, { 'content-type': 'application/json' }).end(
-      JSON.stringify({ error: stderr || (err instanceof Error ? err.message : String(err)) }),
-    )
-  }
-}
-
-// Backs the Actauth tab's rule editor — parses a rule body shared by both
-// the add (POST) and update (PUT, minus `name`) routes below.
-function parseActauthRuleBody(body: Record<string, unknown>, requireName: boolean): { ok: true; value: { name: string; scope: string; tool: string; decision: Decision } } | { ok: false; error: string } {
-  if (requireName && (typeof body.name !== 'string' || !body.name)) return { ok: false, error: 'name is required' }
-  if (typeof body.scope !== 'string' || !body.scope) return { ok: false, error: 'scope is required' }
-  if (typeof body.tool !== 'string' || !body.tool) return { ok: false, error: 'tool is required' }
-  if (!isDecision(body.decision)) return { ok: false, error: "decision must be 'allow', 'ask', or 'deny'" }
-  return { ok: true, value: { name: typeof body.name === 'string' ? body.name : '', scope: body.scope, tool: body.tool, decision: body.decision } }
-}
-
-// The Permissions data. `rules`: every rule, each with the ability it
-// belongs to (empty for none): the one that added it when installed, else
-// the one whose tool it's for. Edited in full from the Advanced tab.
-// `tools`: every tool the agent has (its own, subagents, Composio), each
-// with its ability and decision: its rule for everyone (*/*), else its
-// first rule, else the default; `scopeNote` says when that isn't the whole
-// story, so the Permissions tab doesn't look like it has duplicates.
-async function actauthConfigWithAbilities(agentName: string) {
-  const config = readActauthConfig(agentName)
-  let installed: Array<{ name: string; tools: string[]; actauthRules: string[]; mcp?: { tools: { name: string }[] } }> = []
-  try {
-    installed = listInstalledAbilities(agentName)
-  } catch {}
-  const abilityFor = (tool: string, ruleName?: string) =>
-    (installed.find((a) => ruleName && a.actauthRules.includes(ruleName)) ?? installed.find((a) => a.tools.includes(tool) || a.mcp?.tools.some((t) => t.name === tool)))?.name ?? null
-  // An app's ability is shown by the app's name ("Stripe", not mcp-stripe).
-  let appTitles = new Map<string, string>()
-  try {
-    appTitles = new Map(describeApps().connected.map((c) => [c.ability, c.title]))
-  } catch {}
-  const appFor = (ability: string | null) => (ability ? appTitles.get(ability) ?? null : null)
-  const rules = config.rules.map((rule) => {
-    const ability = abilityFor(rule.tool, rule.name)
-    return { ...rule, ability, app: appFor(ability) }
-  })
-
-  const entry = getEntry(agentName)
-  let toolNames: string[] = []
-  if (entry) {
-    try {
-      const own = entry.config.tools ?? (await loadDefaultTools(entry.config))
-      const all = [...own, ...(await loadSubagentAsTools(entry.config)), ...(await loadGatewayToolsFromDir(agentDir(agentName)))]
-      toolNames = [...new Set(all.map((t) => t.name))]
-    } catch {}
-  }
-  const tools = toolNames.map((tool) => {
-    const forTool = rules.filter((r) => r.tool === tool)
-    const rule = forTool.find((r) => r.scope === '*/*') ?? forTool[0]
-    const others = forTool.length - (rule ? 1 : 0)
-    const scopeNote = rule && rule.scope !== '*/*' ? `${rule.scope} only` : others ? `+${others} scoped ${others === 1 ? 'rule' : 'rules'} in Advanced` : null
-    return {
-      tool,
-      ability: rule?.ability ?? abilityFor(tool),
-      app: rule ? rule.app : appFor(abilityFor(tool)),
-      decision: rule?.decision ?? config.defaultDecision,
-      isDefault: !rule,
-      // A rule with no name can't be changed here (rules are changed by name).
-      editable: !rule || Boolean(rule.name),
-      scopeNote,
-    }
-  })
-  return { ...config, rules, tools }
-}
-
-// The Permissions tab's switch for one tool: updates its rule for everyone
-// (*/*), or adds one (tool-<name>) when it has none.
-async function handleActauthToolPut(req: IncomingMessage, res: ServerResponse, agentName: string, tool: string): Promise<void> {
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  const body = await readJsonBody(req)
-  if (!isDecision(body.decision)) {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: "decision must be 'allow', 'ask', or 'deny'" }))
-    return
-  }
-  const { rules } = readActauthConfig(agentName)
-  const existing = rules.find((r) => r.tool === tool && r.scope === '*/*' && r.name)
-  try {
-    if (existing) {
-      updateActauthRule(agentName, existing.name!, { scope: existing.scope, tool, decision: body.decision })
-    } else {
-      const base = `tool-${tool}`.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 80)
-      let name = base
-      for (let i = 2; rules.some((r) => r.name === name); i++) name = `${base}-${i}`
-      addActauthRule(agentName, { name, scope: '*/*', tool, decision: body.decision })
-    }
-  } catch (err) {
-    res.writeHead(500, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-    return
-  }
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(await actauthConfigWithAbilities(agentName)))
-}
-
-async function handleActauthGet(res: ServerResponse, agentName: string): Promise<void> {
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(await actauthConfigWithAbilities(agentName)))
-}
-
-async function handleActauthRulePost(req: IncomingMessage, res: ServerResponse, agentName: string): Promise<void> {
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  const body = await readJsonBody(req)
-  const parsed = parseActauthRuleBody(body, true)
-  if (!parsed.ok) {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: parsed.error }))
-    return
-  }
-  try {
-    addActauthRule(agentName, parsed.value)
-  } catch (err) {
-    const status = err instanceof ActauthRuleExistsError ? 409 : 500
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-    return
-  }
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(await actauthConfigWithAbilities(agentName)))
-}
-
-async function handleActauthRulePut(req: IncomingMessage, res: ServerResponse, agentName: string, ruleName: string): Promise<void> {
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  const body = await readJsonBody(req)
-  const parsed = parseActauthRuleBody(body, false)
-  if (!parsed.ok) {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: parsed.error }))
-    return
-  }
-  try {
-    updateActauthRule(agentName, ruleName, parsed.value)
-  } catch (err) {
-    const status = err instanceof ActauthRuleNotFoundError ? 404 : 500
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-    return
-  }
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(await actauthConfigWithAbilities(agentName)))
-}
-
-async function handleActauthRuleDelete(res: ServerResponse, agentName: string, ruleName: string): Promise<void> {
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  try {
-    removeActauthRule(agentName, ruleName)
-  } catch (err) {
-    const status = err instanceof ActauthRuleNotFoundError ? 404 : 500
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-    return
-  }
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(await actauthConfigWithAbilities(agentName)))
-}
-
-async function handleActauthDefaultDecisionPut(req: IncomingMessage, res: ServerResponse, agentName: string): Promise<void> {
-  if (!getEntry(agentName)) {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
-    return
-  }
-  const body = await readJsonBody(req)
-  if (!isDecision(body.decision)) {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: "decision must be 'allow', 'ask', or 'deny'" }))
-    return
-  }
-  setDefaultDecision(agentName, body.decision)
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(await actauthConfigWithAbilities(agentName)))
 }
 
 // GET /agents content-negotiates on this: a browser navigating there sends
@@ -5082,10 +3570,8 @@ function isAuthorized(req: IncomingMessage): boolean {
 // tool call (see run-agent.ts's own pendingCalls — system tools bypass
 // the gate entirely and can never end up 'pending').
 async function resolveAgentTool(config: AgentConfig, toolName: string): Promise<ToolDefinition | undefined> {
-  const localTools = config.tools ?? (await loadDefaultTools(config))
-  const agentAsTools = await loadSubagentAsTools(config)
-  const gatewayTools = await loadGatewayToolsFromDir(agentDir(config.name))
-  return [...localTools, ...agentAsTools, ...gatewayTools].find((t) => t.name === toolName)
+  const { all } = await loadAllAgentTools(config)
+  return all.find((t) => t.name === toolName)
 }
 
 /** Deliberately not full JSON Schema validation — this project has no
@@ -5527,139 +4013,6 @@ async function respondAfterResolutionNow(res: ServerResponse, finalCheckpoint: T
 // endpoint. A browser that already loaded /playground has that same
 // origin's Basic Auth credentials cached, so a plain
 // <img src="/storage-redirect?..."> or download link both just work
-// with no extra wiring; anything without those credentials gets the
-// same 401 every other route already gives it.
-async function handleStorageRedirect(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const url = new URL(req.url ?? '/', 'http://localhost')
-  const provider = url.searchParams.get('provider')
-  const bucket = url.searchParams.get('bucket')
-  const object = url.searchParams.get('object')
-  const disposition = url.searchParams.get('disposition')
-  const filename = url.searchParams.get('filename')
-
-  if (!provider || !bucket || !object) {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'storage-redirect requires provider, bucket, and object query params' }))
-    return
-  }
-  if (disposition && disposition !== 'inline' && disposition !== 'attachment') {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `disposition must be "inline" or "attachment" — got "${disposition}"` }))
-    return
-  }
-  const signer = storageSigners[provider]
-  if (!signer) {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(
-      JSON.stringify({ error: `storage-redirect: unknown provider "${provider}" — supported: ${Object.keys(storageSigners).join(', ')}` }),
-    )
-    return
-  }
-
-  try {
-    const signedUrl = await signer({ bucket, object, disposition: (disposition as 'inline' | 'attachment' | null) ?? undefined, filename: filename ?? undefined })
-    res.writeHead(302, { location: signedUrl }).end()
-  } catch (err) {
-    res
-      .writeHead(502, { 'content-type': 'application/json' })
-      .end(JSON.stringify({ error: `storage-redirect: could not sign a URL for ${provider}://${bucket}/${object}: ${err instanceof Error ? err.message : String(err)}` }))
-  }
-}
-
-const LOCAL_FILE_CONTENT_TYPES: Record<string, string> = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.gif': 'image/gif',
-  '.zip': 'application/zip',
-  '.pdf': 'application/pdf',
-}
-
-// storage-redirect above only ever has a URL to redirect to *because*
-// the cloud provider already serves the bytes itself — AD_IMAGE_STORAGE=
-// local/ARCHIVE_STORAGE=local has no such external server at all, so
-// this route serves the bytes directly instead of redirecting anywhere,
-// giving local storage the same preview/download-button treatment
-// storage-redirect already gives gcs, instead of the bare filesystem
-// path a local ability result used to be stuck with (unopenable by
-// anything except direct server access).
-//
-// `path` is resolved against process.cwd() (this process's own working
-// directory — not this file's location, and not any one ability's own
-// AD_IMAGE_OUTPUT_DIR/ARCHIVE_OUTPUT_DIR specifically, since this route
-// has no idea which ability or env var produced the value it's given)
-// and then checked against that same root before anything is read —
-// this route is otherwise a generic "serve a file from this
-// deployment's own project directory," and skipping that check would
-// turn it into an arbitrary-file-read over HTTP. AD_IMAGE_OUTPUT_DIR/
-// ARCHIVE_OUTPUT_DIR left at their own defaults (a relative path) are
-// already under cwd, so this covers the common case with zero
-// configuration; a deployment pointing either at an absolute path
-// outside the project directory gets no preview/download URL for that
-// file at all — see generate_google_ad_images.ts's/create_zip_archive.ts's
-// own saveImage/saveArchive doc comments for that fallback.
-//
-// Same Basic Auth gate as every other route on this server — see
-// handleStorageRedirect's own doc comment for why that's what makes a
-// plain <img src="/local-file?..."> just work with no extra wiring.
-async function handleLocalFile(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const url = new URL(req.url ?? '/', 'http://localhost')
-  const relativePath = url.searchParams.get('path')
-  const disposition = url.searchParams.get('disposition')
-  const filename = url.searchParams.get('filename')
-
-  if (!relativePath) {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'local-file requires a path query param' }))
-    return
-  }
-  if (disposition && disposition !== 'inline' && disposition !== 'attachment') {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `disposition must be "inline" or "attachment" — got "${disposition}"` }))
-    return
-  }
-
-  const root = realpathSync(process.cwd())
-  const resolved = resolvePath(root, relativePath)
-  if (resolved !== root && !resolved.startsWith(root + sep)) {
-    res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'local-file: path escapes this deployment\'s own project directory' }))
-    return
-  }
-
-  let realResolved: string
-  let stats: Awaited<ReturnType<typeof stat>>
-  try {
-    realResolved = realpathSync(resolved)
-    stats = await stat(realResolved)
-  } catch {
-    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `local-file: no such file "${relativePath}"` }))
-    return
-  }
-  if (realResolved !== root && !realResolved.startsWith(root + sep)) {
-    res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'local-file: path escapes this deployment\'s own project directory' }))
-    return
-  }
-  const relSegments = relative(root, realResolved).split(sep)
-  if (relSegments.some((seg) => seg.startsWith('.'))) {
-    res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'local-file: dotfiles and hidden directories cannot be served' }))
-    return
-  }
-  if (!stats.isFile()) {
-    res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `local-file: "${relativePath}" is not a regular file` }))
-    return
-  }
-
-  const contentType = LOCAL_FILE_CONTENT_TYPES[extname(realResolved).toLowerCase()]
-  if (!contentType) {
-    res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'local-file: only media and archive files (.png, .jpg, .webp, .gif, .zip, .pdf) may be served' }))
-    return
-  }
-  const headers: Record<string, string> = { 'content-type': contentType, 'content-length': String(stats.size), 'x-content-type-options': 'nosniff' }
-  if (disposition === 'attachment') {
-    headers['content-disposition'] = `attachment; filename="${sanitizeContentDispositionFilename(filename || realResolved)}"`
-  }
-  res.writeHead(200, headers)
-  const stream = createReadStream(realResolved)
-  stream.on('error', () => { if (!res.writableEnded) res.end() })
-  stream.pipe(res)
-}
-
 // Opt-in (LOOPENGINE_EXIT_ON_CODE_CHANGE=1): Node caches an imported
 // module, so a tool file an ability install/upgrade/uninstall just wrote
 // isn't picked up until the process restarts. Under a supervisor that
@@ -6301,6 +4654,42 @@ async function handleWorkflowTriggers(req: IncomingMessage, res: ServerResponse,
   }
 }
 
+const appsRoutes = createAppsRoutes({
+  listAgents,
+  getEntry,
+  interviewAgents,
+  agentAppTools,
+  agentToolNames,
+  keepWorkflowTools,
+  requestBaseUrl,
+  secretsProtected,
+  readJsonBody,
+})
+const configRoutes = createConfigRoutes({
+  listAgents,
+  getEntry,
+  adminAuth: Boolean(adminAuth),
+  trustedProxySecret,
+  secretsProtected,
+  exitOnCodeChange,
+  exitIfCodeChanged,
+  callerRole: (req) => callerOf(req).role,
+  changedBy,
+  isBusy: () => sessionTurns.size + scheduler.running + workflowRunner.running > 0,
+  notePolicies,
+  readJsonBody,
+})
+const toolsAdminRoutes = createToolsAdminRoutes({ getEntry, updateAgent, secretsProtected, readJsonBody })
+const skillsEnvRoutes = createSkillsEnvRoutes({ getEntry, secretsProtected, readJsonBody })
+const notifierRoutes = createNotifierRoutes({ getEntry, defaultWebhook, secretsProtected, readJsonBody })
+const schedulesRoutes = createSchedulesRoutes({ getEntry, tickScheduler: () => void scheduler.tick(), readJsonBody })
+const abilitiesRoutes = createAbilitiesRoutes({ getEntry, secretsProtected, exitIfCodeChanged, readJsonBody, readLimitedJsonBody })
+const actauthRoutes = createActauthRoutes({
+  getEntry,
+  connectedAppTitles: () => new Map(appsRoutes.describeApps().connected.map((c) => [c.ability, c.title])),
+  readJsonBody,
+})
+
 // Set once shutdown() starts, so /healthz turns 503 while the server
 // drains and a router or load balancer stops sending it new requests.
 let shuttingDown = false
@@ -6848,7 +5237,7 @@ const server = createServer(async (req, res) => {
     // one's permission for this agent (the Apps tab's app picker).
     const agentAppMatch = pathname.match(/^\/agents\/([^/]+)\/apps\/([^/]+)$/)
     if (agentAppMatch) {
-      await handleAgentApp(req, res, decodeURIComponent(agentAppMatch[1]), decodeURIComponent(agentAppMatch[2]))
+      await appsRoutes.handleAgentApp(req, res, decodeURIComponent(agentAppMatch[1]), decodeURIComponent(agentAppMatch[2]))
       return
     }
     // The secret run callbacks are signed with, for whoever checks them.
@@ -6968,113 +5357,9 @@ const server = createServer(async (req, res) => {
       return
     }
 
-    // Browser page: the account-wide counterpart to the per-agent
-    // Overview/Skills/Tools/ActAuth tabs below — a left sidebar of
-    // Models/Gateways (plus a plain link out to the per-agent Agents
-    // page), neither of which is a property of any one agent (see
-    // global-config.ts's own header comment for why those live in a
-    // separate module and page from web/agents-config-page.ts).
-    if (req.method === 'GET' && pathname === '/config') {
-      res.writeHead(200, { 'content-type': 'text/html' }).end(globalConfigPageHtml)
-      return
-    }
-    // What the sidebar's sign-in line and the Settings section show. In
-    // hosted mode the email and dashboard link come from the router's
-    // signed identity, so they can't be set by the caller.
-    if (req.method === 'GET' && pathname === '/config/settings') {
-      const identity = trustedProxySecret ? verifyProxyIdentity(req.headers[TRUSTED_PROXY_IDENTITY_HEADER], trustedProxySecret) : undefined
-      const signIn = identity
-        ? {
-            mode: 'hosted',
-            email: identity.email ?? null,
-            role: callerOf(req).role,
-            dashboardUrl: identity.dashboardUrl && /^https?:\/\//.test(identity.dashboardUrl) ? identity.dashboardUrl : null,
-          }
-        : { mode: adminAuth ? 'basic' : 'open', role: 'owner' }
-      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(
-        JSON.stringify({
-          signIn,
-          version: loopengineVersion(),
-          environment: process.env.LOOPENGINE_ENV ?? 'production',
-          publicUrl: process.env.LOOPENGINE_PUBLIC_URL ?? null,
-          scheduler: process.env.LOOPENGINE_SCHEDULER === 'off' ? 'off' : 'on',
-          timeZone: workspaceTimeZone(),
-          requireReview: requireReview(),
-          canChangeSettings: secretsProtected,
-        }),
-      )
-      return
-    }
-    // The Settings section's Upgrade button (web/upgrade-admin.ts).
-    if (req.method === 'GET' && pathname === '/config/upgrade') {
-      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(
-        JSON.stringify({
-          ...(await describeUpgrade(undefined, { refresh: new URL(req.url ?? '/', 'http://localhost').searchParams.get('refresh') === '1' })),
-          canUpgrade: secretsProtected,
-          restartsItself: exitOnCodeChange,
-        }),
-      )
-      return
-    }
-    if (req.method === 'POST' && pathname === '/config/upgrade') {
-      if (!secretsProtected) {
-        res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Refusing to upgrade without LOOPENGINE_ADMIN_AUTH configured.' }))
-        return
-      }
-      try {
-        const outcome = await runUpgrade({ busy: () => sessionTurns.size + scheduler.running + workflowRunner.running > 0 })
-        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, outcome, restarting: exitOnCodeChange }))
-      } catch (err) {
-        const status = err instanceof UpgradeError ? 409 : 500
-        res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-        return
-      }
-      exitIfCodeChanged(res)
-      return
-    }
-    if (req.method === 'GET' && pathname === '/config/models') {
-      res.writeHead(200, { 'content-type': 'application/json' }).end(
-        JSON.stringify({ ...describeModelProviders(listAgents(), (name) => getEntry(name)?.config), canSave: secretsProtected }),
-      )
-      return
-    }
-    // The model dropdown in the New agent and Model forms: what the
-    // provider lists for the saved key. Never includes the key itself.
-    const providerModelsMatch = req.method === 'GET' && pathname.match(/^\/config\/models\/([a-z]+)\/models$/)
-    if (providerModelsMatch) {
-      try {
-        const view = await listProviderModels(providerModelsMatch[1])
-        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(view))
-      } catch (err) {
-        const status = err instanceof ModelKeyError ? 400 : 500
-        res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-      }
-      return
-    }
-    // A provider's API key, from the Models page: write-only, never read
-    // back. Same rule as the Environment tab: refused on a server with no
-    // auth, since anyone who could reach it could replace the key.
-    const modelKeyMatch = (req.method === 'PUT' || req.method === 'DELETE') && pathname.match(/^\/config\/models\/([a-z]+)\/key$/)
-    if (modelKeyMatch) {
-      if (!secretsProtected) {
-        res.writeHead(403, { 'content-type': 'application/json' }).end(
-          JSON.stringify({ error: 'Refusing to store an API key without LOOPENGINE_ADMIN_AUTH configured: set it first, or put the key in .env.' }),
-        )
-        return
-      }
-      try {
-        if (req.method === 'PUT') await setModelProviderKey(modelKeyMatch[1], (await readJsonBody(req)).key)
-        else await clearModelProviderKey(modelKeyMatch[1])
-      } catch (err) {
-        const status = err instanceof ModelKeyError ? 400 : 500
-        res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-        return
-      }
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true }))
-      return
-    }
-    // Settings → Shared policies (web/global-config.ts): the business's
-    // rules every workflow run reads (policies.md in the project).
+    // Global config & settings routes (web/http/config-routes.ts).
+    if (await configRoutes.handleConfigRoute(req, res, pathname)) return
+
     // The Audit page (web/audit-page.ts) for a browser; for anything
     // else the log itself: changes, decisions, answers and feedback,
     // newest first, filtered (core/audit-store.ts's listEvents).
@@ -7146,85 +5431,6 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(auditFilters()))
       return
     }
-    // Shared policies' versions, newest first, and restoring one.
-    if (req.method === 'GET' && pathname === '/config/policies/versions') {
-      const current = notePolicies()
-      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ current: current ?? null, versions: listVersions({ agent: '', workflowId: '', kind: 'policies' }) }))
-      return
-    }
-    const policyRestore = req.method === 'POST' && pathname.match(/^\/config\/policies\/versions\/([1-9][0-9]*)\/restore$/)
-    if (policyRestore) {
-      if (!secretsProtected) {
-        res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Refusing to change settings without LOOPENGINE_ADMIN_AUTH configured: set it first, or edit policies.md in the project.' }))
-        return
-      }
-      const version = getVersion({ agent: '', workflowId: '', kind: 'policies' }, Number(policyRestore[1]))
-      const json = (status: number, body: unknown) => res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
-      if (!version) return void json(404, { error: `No version ${policyRestore[1]} of the shared policies.` })
-      notePolicies()
-      writeWorkspacePolicies(process.cwd(), version.content)
-      const current = notePolicies({ by: changedBy(req), reason: `Restored version ${version.number}` })
-      return void json(200, { current: current ?? null, versions: listVersions({ agent: '', workflowId: '', kind: 'policies' }) })
-    }
-    if (req.method === 'GET' && pathname === '/config/policies') {
-      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ policies: readWorkspacePolicies(process.cwd()), canSave: secretsProtected }))
-      return
-    }
-    if (req.method === 'PUT' && pathname === '/config/policies') {
-      if (!secretsProtected) {
-        res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Refusing to change settings without LOOPENGINE_ADMIN_AUTH configured: set it first, or edit policies.md in the project.' }))
-        return
-      }
-      const body = await readJsonBody(req)
-      if (typeof body.policies !== 'string') {
-        res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'policies must be text.' }))
-        return
-      }
-      notePolicies()
-      writeWorkspacePolicies(process.cwd(), body.policies)
-      notePolicies({ by: changedBy(req), reason: 'Edited in Settings' })
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ policies: readWorkspacePolicies(process.cwd()), canSave: secretsProtected }))
-      return
-    }
-    // Settings → Publishing (web/global-config.ts): whether a workflow's
-    // changes must go through Review and publish. Saved like the time zone.
-    if (req.method === 'PUT' && pathname === '/config/publishing') {
-      const reply = (status: number, body: unknown) => res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
-      if (!secretsProtected) return void reply(403, { error: 'Refusing to change settings without LOOPENGINE_ADMIN_AUTH configured: set it first, or put LOOPENGINE_REQUIRE_REVIEW=1 in .env.' })
-      const body = await readJsonBody(req)
-      return void reply(200, { requireReview: await setRequireReview(body.requireReview === true) })
-    }
-    // Settings → Time zone (web/global-config.ts): what "9:00" means in
-    // schedules. Saved like a model key, so refused without auth too.
-    if (req.method === 'GET' && pathname === '/config/time-zone') {
-      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ ...describeTimeZone(), canSave: secretsProtected }))
-      return
-    }
-    if (req.method === 'PUT' && pathname === '/config/time-zone') {
-      if (!secretsProtected) {
-        res.writeHead(403, { 'content-type': 'application/json' }).end(
-          JSON.stringify({ error: 'Refusing to change settings without LOOPENGINE_ADMIN_AUTH configured: set it first, or put LOOPENGINE_TIME_ZONE in .env.' }),
-        )
-        return
-      }
-      try {
-        const body = await readJsonBody(req)
-        const outcome = await setWorkspaceTimeZone(body.timeZone, { moveSchedules: body.moveSchedules === true })
-        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, ...outcome }))
-      } catch (err) {
-        const status = err instanceof TimeZoneError ? 400 : 500
-        res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-      }
-      return
-    }
-    if (req.method === 'GET' && pathname === '/config/gateways') {
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(await describeGateways()))
-      return
-    }
-    if (req.method === 'POST' && pathname === '/config/gateways/composio/disconnect') {
-      await handleComposioDisconnect(res)
-      return
-    }
 
     // Browser page: lists every registered agent and renders its full
     // config (tools, permissions, sessionIdFor, ...) via the JSON route
@@ -7264,432 +5470,25 @@ const server = createServer(async (req, res) => {
       return
     }
 
-    // Backs the add-a-source picker (see handleComposioConnections's own
-    // doc comment for why these aren't under /agents/:name/). Checked
-    // before the /agents/... routes below only because they're declared
-    // first here — there's no actual path overlap to worry about, these
-    // don't start with /agents at all.
-    if (req.method === 'GET' && pathname === '/composio/connections') {
-      await handleComposioConnections(res)
-      return
-    }
-    if (req.method === 'GET' && pathname === '/composio/tools') {
-      const toolkit = new URL(req.url ?? '/', 'http://localhost').searchParams.get('toolkit') ?? undefined
-      await handleComposioTools(res, toolkit)
-      return
-    }
+    // Modular admin & file route groups (web/http/*-routes.ts).
+    if (await toolsAdminRoutes.handleToolsAdminRoute(req, res, pathname)) return
+    if (await skillsEnvRoutes.handleSkillsEnvRoute(req, res, pathname)) return
+    if (await notifierRoutes.handleNotifierRoute(req, res, pathname)) return
+    if (await schedulesRoutes.handleSchedulesRoute(req, res, pathname)) return
 
-    // No standalone admin page for these — gateway-tools.ts's registry is
-    // managed from a "Gateway tools" tab inside /agents/config now (see
-    // web/agents-config-page.ts), not its own page. These JSON
-    // routes are what that tab's script calls.
-    // Three segments after gateway-tools/ (sourceName/slug) — checked
-    // before the two-segment (sourceName only) route right below; the
-    // trailing `$` anchor on each means they never actually overlap
-    // regardless of order, but the more specific one reads better first.
-    const gatewayToolSlugDeleteMatch = req.method === 'DELETE' && pathname.match(/^\/agents\/([^/]+)\/gateway-tools\/([^/]+)\/([^/]+)$/)
-    if (gatewayToolSlugDeleteMatch) {
-      await handleGatewayToolSlugDelete(
-        res,
-        decodeURIComponent(gatewayToolSlugDeleteMatch[1]),
-        decodeURIComponent(gatewayToolSlugDeleteMatch[2]),
-        decodeURIComponent(gatewayToolSlugDeleteMatch[3]),
-      )
-      return
-    }
-
-    const gatewayToolsDeleteMatch = req.method === 'DELETE' && pathname.match(/^\/agents\/([^/]+)\/gateway-tools\/([^/]+)$/)
-    if (gatewayToolsDeleteMatch) {
-      handleToolSourcesDelete(res, decodeURIComponent(gatewayToolsDeleteMatch[1]), decodeURIComponent(gatewayToolsDeleteMatch[2]))
-      return
-    }
-
-    const gatewayToolsMatch = pathname.match(/^\/agents\/([^/]+)\/gateway-tools$/)
-    if (gatewayToolsMatch && req.method === 'GET') {
-      // ?refresh=1 is the admin page's own "Refresh" button — bypasses
-      // describeGatewayTools' own cache to actually re-check Composio
-      // live (see its own doc comment for why a plain page load doesn't).
-      const force = new URLSearchParams((req.url ?? '').split('?')[1] ?? '').get('refresh') === '1'
-      await handleToolSourcesGet(res, decodeURIComponent(gatewayToolsMatch[1]), force)
-      return
-    }
-    if (gatewayToolsMatch && req.method === 'POST') {
-      await handleToolSourcesPost(req, res, decodeURIComponent(gatewayToolsMatch[1]))
-      return
-    }
-
-    const httpToolMatch = req.method === 'POST' && pathname.match(/^\/agents\/([^/]+)\/tools\/http$/)
-    if (httpToolMatch) {
-      await handleHttpToolPost(req, res, decodeURIComponent(httpToolMatch[1]))
-      return
-    }
-
-    // Backs the Tools tab's Edit button on a Local tool — GET to populate
-    // the form, PUT to save (see handleHttpToolGet/Put above).
-    const httpToolItemMatch = pathname.match(/^\/agents\/([^/]+)\/tools\/http\/([^/]+)$/)
-    if (httpToolItemMatch && req.method === 'GET') {
-      handleHttpToolGet(res, decodeURIComponent(httpToolItemMatch[1]), decodeURIComponent(httpToolItemMatch[2]))
-      return
-    }
-    if (httpToolItemMatch && req.method === 'PUT') {
-      await handleHttpToolPut(req, res, decodeURIComponent(httpToolItemMatch[1]), decodeURIComponent(httpToolItemMatch[2]))
-      return
-    }
-
-    // Backs the Skills tab's edit form — see skills-admin.ts for why
-    // :skillId is restricted to a flat (non-nested) id.
-    const skillMatch = pathname.match(/^\/agents\/([^/]+)\/skills\/([^/]+)$/)
-    if (skillMatch && req.method === 'GET') {
-      handleSkillGet(res, decodeURIComponent(skillMatch[1]), decodeURIComponent(skillMatch[2]))
-      return
-    }
-    if (skillMatch && req.method === 'PUT') {
-      await handleSkillPut(req, res, decodeURIComponent(skillMatch[1]), decodeURIComponent(skillMatch[2]))
-      return
-    }
-    if (skillMatch && req.method === 'DELETE') {
-      handleSkillDelete(res, decodeURIComponent(skillMatch[1]), decodeURIComponent(skillMatch[2]))
-      return
-    }
-
-    // Backs the console's Approvals section and polling clients — see
-    // handleNotifierGet/handlePendingGet above.
-    // Messaging tab: which bot each saved app connects as.
-    const identitiesMatch = req.method === 'GET' && pathname.match(/^\/agents\/([^/]+)\/notifier\/identities$/)
-    if (identitiesMatch) {
-      const entry = getEntry(decodeURIComponent(identitiesMatch[1]))
-      if (!entry) { res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'unknown agent' })); return }
-      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(await agentMessagingIdentities(entry.config)))
-      return
-    }
-    const notifierMatch = pathname.match(/^\/agents\/([^/]+)\/notifier$/)
-    if (notifierMatch && req.method === 'GET') {
-      handleNotifierGet(res, decodeURIComponent(notifierMatch[1]))
-      return
-    }
-    if (notifierMatch && req.method === 'PUT') {
-      await handleNotifierPut(req, res, decodeURIComponent(notifierMatch[1]))
-      return
-    }
-    if (notifierMatch && req.method === 'DELETE') {
-      handleNotifierDelete(res, decodeURIComponent(notifierMatch[1]), new URL(req.url ?? '/', 'http://localhost').searchParams.get('channel') ?? undefined)
-      return
-    }
-    const notifierTestMatch = req.method === 'POST' && pathname.match(/^\/agents\/([^/]+)\/notifier\/test$/)
-    if (notifierTestMatch) {
-      await handleNotifierTest(req, res, decodeURIComponent(notifierTestMatch[1]))
-      return
-    }
-    const notifierPrimaryMatch = req.method === 'PUT' && pathname.match(/^\/agents\/([^/]+)\/notifier\/primary$/)
-    if (notifierPrimaryMatch) {
-      await handleNotifierPrimaryPut(req, res, decodeURIComponent(notifierPrimaryMatch[1]))
-      return
-    }
-    // Backs the console's Schedules tab — see handleSchedulesGet above.
-    const schedulesMatch = pathname.match(/^\/agents\/([^/]+)\/schedules$/)
-    if (schedulesMatch && req.method === 'GET') {
-      await handleSchedulesGet(res, decodeURIComponent(schedulesMatch[1]))
-      return
-    }
-    if (schedulesMatch && req.method === 'POST') {
-      await handleSchedulesPost(req, res, decodeURIComponent(schedulesMatch[1]))
-      return
-    }
-    // POST /schedules/:id/result-to-chat { "result_to_chat": true|false }:
-    // whether each run's result goes to the agent's messaging app (for a
-    // workflow's schedule, true turns on the workflow's own setting). The old
-    // POST /schedules/:id/notify { "notify": … } still works.
-    const scheduleNotifyMatch = req.method === 'POST' && pathname.match(/^\/schedules\/([A-Za-z0-9_-]+)\/(?:result-to-chat|notify)$/)
-    if (scheduleNotifyMatch) {
-      const body = await readJsonBody(req)
-      const on = body.result_to_chat ?? body.notify
-      if (typeof on !== 'boolean') return scheduleJson(res, 400, { error: 'result_to_chat must be true or false' })
-      try {
-        // A workflow's schedule follows the workflow's own setting (its
-        // Messages tab): turning it on here turns that on.
-        const task = (await listScheduledTasks()).find((t) => t.task_id === scheduleNotifyMatch[1])
-        if (task?.workflow_id && getEntry(task.agent)) {
-          if (on) postWorkflowResults(agentDir(task.agent), task.workflow_id)
-          scheduleJson(res, 200, await setScheduledTaskNotify(task.task_id, false))
-          return
-        }
-        scheduleJson(res, 200, await setScheduledTaskNotify(scheduleNotifyMatch[1], on))
-      } catch (err) {
-        scheduleJson(res, err instanceof ScheduleError ? 404 : 500, { error: err instanceof Error ? err.message : String(err) })
-      }
-      return
-    }
-    const scheduleActionMatch = req.method === 'POST' && pathname.match(/^\/schedules\/([A-Za-z0-9_-]+)\/(run|pause|resume|cancel)$/)
-    if (scheduleActionMatch) {
-      await handleScheduleAction(res, scheduleActionMatch[1], scheduleActionMatch[2])
-      return
-    }
-    const schedulePutMatch = req.method === 'PUT' && pathname.match(/^\/schedules\/([A-Za-z0-9_-]+)$/)
-    if (schedulePutMatch) {
-      await handleSchedulePut(req, res, schedulePutMatch[1])
-      return
-    }
-    const scheduleDeleteMatch = req.method === 'DELETE' && pathname.match(/^\/schedules\/([A-Za-z0-9_-]+)$/)
-    if (scheduleDeleteMatch) {
-      await deleteScheduledTask(scheduleDeleteMatch[1])
-      scheduleJson(res, 200, { ok: true })
-      return
-    }
-
-    const approversMatch = req.method === 'PUT' && pathname.match(/^\/agents\/([^/]+)\/notifier\/approvers$/)
-    if (approversMatch) {
-      await handleApproversPut(req, res, decodeURIComponent(approversMatch[1]))
-      return
-    }
-    const telegramPeopleMatch = req.method === 'GET' && pathname.match(/^\/agents\/([^/]+)\/notifier\/telegram-people$/)
-    if (telegramPeopleMatch) {
-      const entry = getEntry(decodeURIComponent(telegramPeopleMatch[1]))
-      if (!entry) res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'unknown agent' }))
-      else res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ people: listAgentTelegramPeople(entry.config) }))
-      return
-    }
-    const telegramWebhookMatch = (req.method === 'GET' || req.method === 'POST') && pathname.match(/^\/agents\/([^/]+)\/notifier\/telegram-webhook$/)
-    if (telegramWebhookMatch) {
-      await handleTelegramWebhookSetup(req, res, decodeURIComponent(telegramWebhookMatch[1]))
-      return
-    }
-    const slackMembersMatch = req.method === 'GET' && pathname.match(/^\/agents\/([^/]+)\/notifier\/slack-members$/)
-    if (slackMembersMatch) {
-      await handleSlackMembers(res, decodeURIComponent(slackMembersMatch[1]))
-      return
-    }
-    const slackChannelsMatch = req.method === 'POST' && pathname.match(/^\/agents\/([^/]+)\/notifier\/slack-channels$/)
-    if (slackChannelsMatch) {
-      await handleSlackChannels(req, res, decodeURIComponent(slackChannelsMatch[1]))
-      return
-    }
     const pendingListMatch = req.method === 'GET' && pathname.match(/^\/agents\/([^/]+)\/pending$/)
     if (pendingListMatch) {
       await handlePendingGet(res, decodeURIComponent(pendingListMatch[1]))
       return
     }
 
-    // Backs the Admin UI's "Environment" section — see
-    // handleEnvGet/handleEnvPut's own doc comments above.
-    const envListMatch = pathname.match(/^\/agents\/([^/]+)\/env$/)
-    if (envListMatch && req.method === 'GET') {
-      handleEnvGet(res, decodeURIComponent(envListMatch[1]))
-      return
-    }
-    const envVarMatch = pathname.match(/^\/agents\/([^/]+)\/env\/([^/]+)$/)
-    if (envVarMatch && req.method === 'PUT') {
-      await handleEnvPut(req, res, decodeURIComponent(envVarMatch[1]), decodeURIComponent(envVarMatch[2]))
-      return
-    }
-    if (envVarMatch && req.method === 'DELETE') {
-      await handleEnvDelete(req, res, decodeURIComponent(envVarMatch[1]), decodeURIComponent(envVarMatch[2]))
-      return
-    }
-
-    // Backs the Admin UI's Apps tab — see handleAbilitiesGet/
-    // handleAbilitiesSearchGet/handleAbilityInstallPost's own doc
-    // comments above. The /search route is checked before the plain
-    // :agentName routes right below since 'search' would otherwise
-    // itself need to be excluded from matching as an agent name (it
-    // never would be one in practice, but this ordering means never
-    // having to think about it).
-    // Private ability sources (Settings) and what they offer (the
-    // Abilities page's Private section): web/ability-sources-admin.ts.
-    // Saving or removing one stores a token, so it's refused without auth,
-    // like a model key.
-    if (pathname === '/config/ability-sources' && req.method === 'GET') {
-      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ ...describeAbilitySources(), canSave: secretsProtected }))
-      return
-    }
-    const abilitySourceMatch = pathname.match(/^\/config\/ability-sources(?:\/([a-z0-9-]+))?$/)
-    if (abilitySourceMatch && (req.method === 'PUT' || req.method === 'DELETE')) {
-      if (!secretsProtected) {
-        res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Refusing to change ability sources without LOOPENGINE_ADMIN_AUTH configured: set it first, or edit ability-sources.yml and .env.' }))
-        return
-      }
-      try {
-        if (req.method === 'PUT') await saveAbilitySourceFromConsole(await readJsonBody(req))
-        else if (abilitySourceMatch[1]) await removeAbilitySourceFromConsole(abilitySourceMatch[1])
-        else throw new AbilitySourceError('Name the source to remove')
-      } catch (err) {
-        const status = err instanceof AbilitySourceError ? 400 : 500
-        res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-        return
-      }
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ...describeAbilitySources(), canSave: secretsProtected }))
-      return
-    }
-    // What an ability can do: its tools (what each does, its permission)
-    // and skills. `agent` adds that agent's current decisions.
-    if (pathname === '/abilities/details' && req.method === 'GET') {
-      const params = new URL(req.url ?? '/', 'http://localhost').searchParams
-      const spec = params.get('spec')?.trim()
-      const agent = params.get('agent') ?? undefined
-      if (!spec || (agent && !getEntry(agent))) {
-        res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: spec ? `unknown agent '${agent}'` : 'spec is required' }))
-        return
-      }
-      try {
-        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(await abilityDetails(spec, { agent })))
-      } catch (err) {
-        res.writeHead(502, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-      }
-      return
-    }
-    // The workspace's Apps (core/mcp-apps.ts): popular apps' MCP servers,
-    // and the ones connected. Connecting stores a key and makes a
-    // workspace ability, so like installing one it needs the admin login.
     if (pathname.startsWith('/config/apps')) {
-      await handleApps(req, res, pathname)
+      await appsRoutes.handleApps(req, res, pathname)
       return
     }
-    // The workspace's private abilities (core/workspace-abilities.ts):
-    // installed from the Abilities page, added to agents from their tab.
-    if (pathname === '/abilities/workspace' && req.method === 'GET') {
-      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ abilities: listWorkspaceAbilities().map((a) => ({ ...a, app: isAppAbility(a) })) }))
-      return
-    }
-    if (pathname === '/abilities/workspace' && (req.method === 'POST' || req.method === 'DELETE')) {
-      if (!secretsProtected) {
-        res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Managing workspace abilities installs code on this server, so it needs LOOPENGINE_ADMIN_AUTH set first.' }))
-        return
-      }
-      try {
-        if (req.method === 'POST') {
-          const spec = (await readJsonBody(req)).spec
-          if (typeof spec !== 'string' || !spec.trim()) throw new WorkspaceAbilityError('spec is required')
-          await installWorkspaceAbility(spec.trim())
-        } else {
-          removeWorkspaceAbility(new URL(req.url ?? '/', 'http://localhost').searchParams.get('name') ?? '')
-        }
-      } catch (err) {
-        const status = err instanceof WorkspaceAbilityError ? 400 : 502
-        res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-        return
-      }
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ abilities: listWorkspaceAbilities() }))
-      return
-    }
-    // An ability uploaded from the browser (a .zip/.tgz, or a folder's
-    // files, base64), stored in the workspace like one from a source.
-    if (pathname === '/abilities/workspace/upload' && req.method === 'POST') {
-      if (!secretsProtected) {
-        res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Uploading a workspace ability installs code on this server, so it needs LOOPENGINE_ADMIN_AUTH set first.' }))
-        return
-      }
-      try {
-        // Base64 adds a third, plus the JSON around it.
-        const body = await readLimitedJsonBody(req, Math.ceil(MAX_UPLOAD_BYTES * 1.4) + 64 * 1024)
-        const upload: AbilityUpload =
-          body.kind === 'files' && Array.isArray(body.files)
-            ? { kind: 'files', folderName: typeof body.folderName === 'string' ? body.folderName : undefined, files: (body.files as Array<{ path?: unknown; data?: unknown }>).map((f) => ({ path: String(f?.path ?? ''), data: String(f?.data ?? '') })) }
-            : { kind: 'archive', fileName: String(body.fileName ?? ''), data: String(body.data ?? '') }
-        await installUploadedAbility(upload)
-      } catch (err) {
-        const status = err instanceof WorkspaceAbilityError ? 400 : 500
-        res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-        return
-      }
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ abilities: listWorkspaceAbilities() }))
-      return
-    }
-    // Public abilities on npm, for the Abilities page (no agent involved).
-    if (pathname === '/abilities/search' && req.method === 'GET') {
-      try {
-        const results = await searchPublicAbilities(new URL(req.url ?? '/', 'http://localhost').searchParams.get('q') ?? undefined)
-        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ results }))
-      } catch (err) {
-        res.writeHead(502, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
-      }
-      return
-    }
-    if (pathname === '/abilities/private' && req.method === 'GET') {
-      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(await listPrivateAbilities()))
-      return
-    }
-    const abilitiesSearchMatch = pathname.match(/^\/agents\/([^/]+)\/abilities\/search$/)
-    if (abilitiesSearchMatch && req.method === 'GET') {
-      const query = new URL(req.url ?? '/', 'http://localhost').searchParams.get('q')
-      await handleAbilitiesSearchGet(res, decodeURIComponent(abilitiesSearchMatch[1]), query)
-      return
-    }
-    const abilityUpgradeMatch = pathname.match(/^\/agents\/([^/]+)\/abilities\/([^/]+)\/upgrade$/)
-    if (abilityUpgradeMatch && req.method === 'POST') {
-      await handleAbilityUpgradePost(req, res, decodeURIComponent(abilityUpgradeMatch[1]), decodeURIComponent(abilityUpgradeMatch[2]))
-      exitIfCodeChanged(res)
-      return
-    }
-    const abilityInstallDepsMatch = pathname.match(/^\/agents\/([^/]+)\/abilities\/([^/]+)\/install-deps$/)
-    if (abilityInstallDepsMatch && req.method === 'POST') {
-      await handleAbilityInstallDepsPost(req, res, decodeURIComponent(abilityInstallDepsMatch[1]), decodeURIComponent(abilityInstallDepsMatch[2]))
-      exitIfCodeChanged(res)
-      return
-    }
-    const abilityMatch = pathname.match(/^\/agents\/([^/]+)\/abilities\/([^/]+)$/)
-    if (abilityMatch && req.method === 'DELETE') {
-      const force = new URL(req.url ?? '/', 'http://localhost').searchParams.get('force') === 'true'
-      await handleAbilityUninstallDelete(res, decodeURIComponent(abilityMatch[1]), decodeURIComponent(abilityMatch[2]), force)
-      exitIfCodeChanged(res)
-      return
-    }
-    const abilitiesMatch = pathname.match(/^\/agents\/([^/]+)\/abilities$/)
-    if (abilitiesMatch && req.method === 'GET') {
-      await handleAbilitiesGet(res, decodeURIComponent(abilitiesMatch[1]))
-      return
-    }
-    if (abilitiesMatch && req.method === 'POST') {
-      await handleAbilityInstallPost(req, res, decodeURIComponent(abilitiesMatch[1]))
-      exitIfCodeChanged(res)
-      return
-    }
-
-    // Backs the Actauth tab's rule editor and default_decision control.
-    // The default-decision route is checked before the :ruleName routes
-    // right below since 'default-decision' would otherwise itself match
-    // as a rule name.
-    const actauthDefaultDecisionMatch = req.method === 'PUT' && pathname.match(/^\/agents\/([^/]+)\/actauth\/default-decision$/)
-    if (actauthDefaultDecisionMatch) {
-      await handleActauthDefaultDecisionPut(req, res, decodeURIComponent(actauthDefaultDecisionMatch[1]))
-      return
-    }
-
-    const actauthToolMatch = req.method === 'PUT' && pathname.match(/^\/agents\/([^/]+)\/actauth\/tools\/([^/]+)$/)
-    if (actauthToolMatch) {
-      await handleActauthToolPut(req, res, decodeURIComponent(actauthToolMatch[1]), decodeURIComponent(actauthToolMatch[2]))
-      return
-    }
-
-    const actauthRuleMatch = pathname.match(/^\/agents\/([^/]+)\/actauth\/rules\/([^/]+)$/)
-    if (actauthRuleMatch && req.method === 'PUT') {
-      await handleActauthRulePut(req, res, decodeURIComponent(actauthRuleMatch[1]), decodeURIComponent(actauthRuleMatch[2]))
-      return
-    }
-    if (actauthRuleMatch && req.method === 'DELETE') {
-      await handleActauthRuleDelete(res, decodeURIComponent(actauthRuleMatch[1]), decodeURIComponent(actauthRuleMatch[2]))
-      return
-    }
-
-    const actauthRulesMatch = pathname.match(/^\/agents\/([^/]+)\/actauth\/rules$/)
-    if (actauthRulesMatch && req.method === 'POST') {
-      await handleActauthRulePost(req, res, decodeURIComponent(actauthRulesMatch[1]))
-      return
-    }
-
-    const actauthMatch = req.method === 'GET' && pathname.match(/^\/agents\/([^/]+)\/actauth$/)
-    if (actauthMatch) {
-      await handleActauthGet(res, decodeURIComponent(actauthMatch[1]))
-      return
-    }
-
-    if (req.method === 'GET' && pathname === '/storage-redirect') {
-      await handleStorageRedirect(req, res)
-      return
-    }
-
-    if (req.method === 'GET' && pathname === '/local-file') {
-      await handleLocalFile(req, res)
-      return
-    }
+    if (await abilitiesRoutes.handleAbilitiesRoute(req, res, pathname)) return
+    if (await actauthRoutes.handleActauthRoute(req, res, pathname)) return
+    if (await handleFilesRoute(req, res, pathname)) return
 
     const match = req.method === 'POST' && pathname.match(/^\/agents\/([^/]+)\/messages$/)
     if (!match) {

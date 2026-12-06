@@ -420,3 +420,42 @@ export { applyTriggerSettings } from './core/workflow-triggers.js'
 export { parseScheduleInput } from './core/scheduler.js'
 export { workflowEdit, checkWorkflowMessages } from './web/workflow-admin.js'
 export { MAX_TOOL_RESULT_CHARS, capToolResult, shrinkToolResults, shrinkRunToolResults } from './core/tool-result-limits.js'
+
+// Modular HTTP route handlers & response helpers backing adapters/http.ts.
+export {
+  describeTool,
+  errorMessage,
+  isDecision,
+  loadAllAgentTools,
+  queryParams,
+  requireAgent,
+  requireSecretsProtected,
+  sanitizeAttachmentFilename,
+  sendError,
+  sendHtml,
+  sendJson,
+  storageSessionKey,
+  type ReadJsonBodyFn,
+  type ReadLimitedJsonBodyFn,
+} from './web/http/respond.js'
+export { LOCAL_FILE_CONTENT_TYPES, handleFilesRoute, handleLocalFile, handleStorageRedirect } from './web/http/files-routes.js'
+export { createActauthRoutes, parseActauthRuleBody, type ActauthRoutesDeps } from './web/http/actauth-routes.js'
+export {
+  createToolsAdminRoutes,
+  isGatewayToolDecision,
+  parseGatewayToolEntry,
+  parseHttpToolBody,
+  type ToolsAdminRoutesDeps,
+} from './web/http/tools-admin-routes.js'
+export { agentSettingsToSet, createSkillsEnvRoutes, type SkillsEnvRoutesDeps } from './web/http/skills-env-routes.js'
+export { createNotifierRoutes, type NotifierRoutesDeps } from './web/http/notifier-routes.js'
+export {
+  createAbilitiesRoutes,
+  hasNodeModule,
+  installAbilityAndDependencies,
+  installMissingDependencies,
+  type AbilitiesRoutesDeps,
+} from './web/http/abilities-routes.js'
+export { createSchedulesRoutes, type SchedulesRoutesDeps } from './web/http/schedules-routes.js'
+export { createAppsRoutes, type AppsRoutesDeps, type SavedServerView } from './web/http/apps-routes.js'
+export { createConfigRoutes, type ConfigRoutesDeps } from './web/http/config-routes.js'
