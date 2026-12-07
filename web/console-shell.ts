@@ -46,6 +46,12 @@ export const MESSAGE_GLYPH = '<svg class="le-glyph" viewBox="0 0 24 24" fill="no
 // An inbox tray, for the Inbox.
 const INBOX_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>'
 
+// A house, for Home.
+const HOME_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>'
+
+// A shield with a tick, for Policies & Guards.
+const POLICIES_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/></svg>'
+
 // A target, for Goals.
 const GOALS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>'
 
@@ -77,24 +83,27 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
       <a class="le-brand" href="/" title="Home"><span class="le-brand-mark">${BRAND_MARK}</span><span class="le-brand-name">LoopEngine</span></a>
       <button type="button" class="le-collapse-btn" id="leCollapseBtn" aria-label="Collapse the menu" title="Collapse the menu">${COLLAPSE_ICON}</button>
     </div>
-    <span class="le-rail-group">Work</span>
+    <span class="le-rail-group">Operate</span>
+    <a class="le-rail-item" href="/" data-le-nav-head="home" data-le-section="home">${HOME_ICON}<span class="le-label">Home</span></a>
     <a class="le-rail-item" href="/inbox" data-le-nav-head="inbox" data-le-section="inbox">${INBOX_ICON}<span class="le-label">Inbox</span><span class="le-pill warn le-inbox-count" id="leInboxCount" hidden></span></a>
-    <div class="le-rail-row" data-le-row="goals"><a class="le-rail-item" href="/goals" data-le-nav-head="goals" data-le-section="goals">${GOALS_ICON}<span class="le-label">Goals</span></a><a class="le-rail-new" href="/goals?new=1" data-le-goal-new title="New goal" aria-label="New goal">+</a></div>
-    <div class="le-sub" data-le-pane="goals"><ul class="le-agent-list le-goal-list" id="leGoalList"></ul></div>
     <div class="le-rail-row" data-le-row="workflows"><a class="le-rail-item" href="/workflows" data-le-nav-head="workflows" data-le-section="workflows">${WORKFLOWS_ICON}<span class="le-label">Workflows</span></a><a class="le-rail-new" href="/workflows?new=1" title="New workflow" aria-label="New workflow">+</a></div>
     <div class="le-sub" data-le-pane="workflows">
       <ul class="le-agent-list le-goal-list le-wf-list" id="leWorkflowList"></ul>
     </div>
-    <a class="le-rail-item" href="/schedules" data-le-nav-head="schedules" data-le-section="schedules">${SCHEDULES_ICON}<span class="le-label">Schedules</span></a>
-    <span class="le-rail-group">Setup</span>
-    <a class="le-rail-item" href="/config?section=models" data-le-nav-head="models" data-le-section="models">${MODELS_ICON}<span class="le-label">Models</span></a>
-    <a class="le-rail-item" href="/config?section=apps" data-le-nav-head="apps" data-le-section="apps">${APPS_ICON}<span class="le-label">Apps</span></a>
+    <div class="le-rail-row le-rail-child" data-le-row="goals"><a class="le-rail-item" href="/goals" data-le-nav-head="goals" data-le-section="goals">${GOALS_ICON}<span class="le-label">Goals</span></a><a class="le-rail-new" href="/goals?new=1" data-le-goal-new title="New goal" aria-label="New goal">+</a></div>
+    <div class="le-sub" data-le-pane="goals"><ul class="le-agent-list le-goal-list" id="leGoalList"></ul></div>
+    <a class="le-rail-item le-rail-child" href="/schedules" data-le-nav-head="schedules" data-le-section="schedules">${SCHEDULES_ICON}<span class="le-label">Schedules</span></a>
+    <span class="le-rail-group">Govern</span>
+    <a class="le-rail-item" href="/policies" data-le-nav-head="policies" data-le-section="policies">${POLICIES_ICON}<span class="le-label">Policies &amp; Guards</span></a>
+    <a class="le-rail-item" href="/audit" data-le-nav-head="audit" data-le-section="audit">${AUDIT_ICON}<span class="le-label">Audit</span></a>
+    <span class="le-rail-group">Configure</span>
+    <a class="le-rail-item" href="/config?section=apps" data-le-nav-head="apps" data-le-section="apps">${APPS_ICON}<span class="le-label">Apps &amp; Packs</span></a>
     <div class="le-rail-row" data-le-row="agents"><a class="le-rail-item" href="/agents" data-le-nav-head="agents" data-le-section="agents">${AGENTS_ICON}<span class="le-label">Agents</span></a><a class="le-rail-new" href="/agents?new=1" title="New agent" aria-label="New agent">+</a></div>
     <div class="le-sub" data-le-pane="agents">
       <ul class="le-agent-list" id="leAgentList"></ul>
       <a class="le-sub-link" href="/interview" data-le-nav="interview" id="leFirstAgent" hidden>Find your first agent</a>
     </div>
-    <a class="le-rail-item" href="/audit" data-le-nav-head="audit" data-le-section="audit">${AUDIT_ICON}<span class="le-label">Audit</span></a>
+    <a class="le-rail-item" href="/config?section=models" data-le-nav-head="models" data-le-section="models">${MODELS_ICON}<span class="le-label">Models</span></a>
     <a class="le-rail-item" href="/config?section=settings" data-le-nav-head="settings" data-le-section="settings">${SETTINGS_ICON}<span class="le-label">Settings</span></a>
     <span class="le-rail-gap"></span>
     <button type="button" class="le-rail-item le-theme-btn" id="leThemeBtn" aria-label="Theme"></button>
@@ -405,7 +414,7 @@ export const consoleShellScript: string = `<script>
   var section = params.get('section');
   var foot = page === 'config'
     ? (section === 'abilities' || section === 'gateways' || section === 'apps' ? 'apps' : section === 'settings' ? 'settings' : 'models')
-    : page === 'interview' || page === 'workflows' || page === 'schedules' || page === 'audit' ? page : '';
+    : page === 'interview' || page === 'workflows' || page === 'schedules' || page === 'audit' || page === 'policies' ? page : '';
   // The section this page is in, whose column shows beside the sections.
   var sidebar = document.querySelector('.le-sidebar');
   var section0 = page === 'goals' ? 'goals'
@@ -415,7 +424,9 @@ export const consoleShellScript: string = `<script>
     : page === 'schedules' ? 'schedules'
     : page === 'config' ? (section === 'settings' ? 'settings' : section === 'abilities' || section === 'gateways' || section === 'apps' ? 'apps' : 'models')
     : page === 'audit' ? 'audit'
+    : page === 'policies' ? 'policies'
     : page === 'inbox' ? 'inbox'
+    : page === 'home' ? 'home'
     : '';
   var railItems = document.querySelectorAll('[data-le-section]');
   for (var ri = 0; ri < railItems.length; ri++) {

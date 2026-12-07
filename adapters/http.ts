@@ -78,6 +78,8 @@ import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies
 import { auditDb, listTraceSpans, workflowContent, workflowFromContent, withoutRetired, type Version, type WorkflowSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
 import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-admin.js'
 import { auditPageFor } from '#web/audit-page.js'
+import { policiesPageHtml } from '#web/policies-page.js'
+import { policiesOverview } from '#web/policies-overview.js'
 import { changeOf, describeChanges, keptBody, type FieldChange } from '#web/change-log.js'
 import { sessionUsage, usageBySession, type UsageRow } from '#core/usage.js'
 import { improvementFocus, improvementOutcome, workflowHealth, type ImprovementOutcome, type ImprovementWatch, type WorkflowHealth } from '#web/workflow-health.js'
@@ -5432,6 +5434,20 @@ const server = createServer(async (req, res) => {
     // newest first, filtered (core/audit-store.ts's listEvents).
     if (req.method === 'GET' && pathname === '/audit' && String(req.headers.accept ?? '').includes('text/html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(auditPageFor(auditFilters()))
+      return
+    }
+    // Policies & Guards (/policies): every agent's permission rules and
+    // the guards that check its tools (web/policies-page.ts).
+    if (req.method === 'GET' && pathname === '/policies') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(policiesPageHtml)
+      return
+    }
+    if (req.method === 'GET' && pathname === '/policies/overview') {
+      const agents = listAgents().flatMap((name) => {
+        const entry = getEntry(name)
+        return entry ? [{ name, label: entry.config.displayName ?? name, ...(entry.config.hooks ? { hooks: entry.config.hooks } : {}) }] : []
+      })
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(policiesOverview(agents)))
       return
     }
     if (req.method === 'GET' && (pathname === '/audit' || pathname === '/audit/events')) {

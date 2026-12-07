@@ -38,17 +38,23 @@ describe('Batch 3 workspace UI polish', () => {
     expect(playgroundHtml).toContain('function safeUrl(')
   })
 
-  it('groups the console rail into Work (Inbox, Goals, Workflows, Schedules) and Setup (Models, Apps, Agents, Audit, Settings)', () => {
-    expect(consoleSidebarHtml).toContain('<span class="le-rail-group">Work</span>')
-    expect(consoleSidebarHtml).toContain('<span class="le-rail-group">Setup</span>')
-    const setup = consoleSidebarHtml.slice(consoleSidebarHtml.indexOf('<span class="le-rail-group">Setup</span>'))
-    const order = ['models', 'apps', 'agents', 'audit', 'settings'].map((s) => setup.indexOf(`data-le-section="${s}"`))
-    expect(order.every((at) => at > 0)).toBe(true)
-    expect(order).toEqual([...order].sort((a, b) => a - b))
-    const work = consoleSidebarHtml.slice(0, consoleSidebarHtml.indexOf('<span class="le-rail-group">Setup</span>'))
-    const workOrder = ['inbox', 'goals', 'workflows', 'schedules'].map((s) => work.indexOf(`data-le-section="${s}"`))
-    expect(workOrder.every((at) => at > 0)).toBe(true)
-    expect(workOrder).toEqual([...workOrder].sort((a, b) => a - b))
+  it('groups the console rail into Operate, Govern and Configure', () => {
+    const at = (g: string) => consoleSidebarHtml.indexOf(`<span class="le-rail-group">${g}</span>`)
+    expect(at('Operate')).toBeGreaterThan(0)
+    expect(at('Govern')).toBeGreaterThan(at('Operate'))
+    expect(at('Configure')).toBeGreaterThan(at('Govern'))
+    const inGroup = (from: number, to: number, sections: string[]) => {
+      const part = consoleSidebarHtml.slice(from, to)
+      const order = sections.map((s) => part.indexOf(`data-le-section="${s}"`))
+      expect(order.every((x) => x > 0)).toBe(true)
+      expect(order).toEqual([...order].sort((a, b) => a - b))
+    }
+    inGroup(at('Operate'), at('Govern'), ['home', 'inbox', 'workflows', 'goals', 'schedules'])
+    inGroup(at('Govern'), at('Configure'), ['policies', 'audit'])
+    inGroup(at('Configure'), consoleSidebarHtml.length, ['apps', 'agents', 'models', 'settings'])
+    // Goals and Schedules sit a step in, under Workflows.
+    expect(consoleSidebarHtml).toMatch(/le-rail-row le-rail-child" data-le-row="goals"/)
+    expect(consoleSidebarHtml).toMatch(/le-rail-item le-rail-child" href="[/]schedules"/)
     const scripts = [...consoleShellScript.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])
     expect(scripts.length).toBe(1)
     expect(() => new Function(scripts[0])).not.toThrow()

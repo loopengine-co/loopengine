@@ -197,6 +197,9 @@ export const devUiCss: string = `
   .le-rail-row:hover { background: var(--surface-2); }
   .le-rail-row.is-current { background: var(--bg); box-shadow: 0 1px 2px rgba(0, 0, 0, .06); }
   .le-rail-row .le-rail-item { flex: 1; background: none; box-shadow: none; }
+  /* Goals and Schedules sit under Workflows, a step in. */
+  .le-sidebar:not(.is-collapsed) .le-rail-child.le-rail-item, .le-sidebar:not(.is-collapsed) .le-rail-child .le-rail-item { padding-left: 22px; font-size: 13px; }
+  .le-sidebar:not(.is-collapsed) .le-rail-child .le-nav-icon { width: 15px; height: 15px; }
   .le-rail-row .le-rail-item:hover { background: none; }
   .le-rail-new { display: grid; place-items: center; width: 26px; height: 26px; flex: none; margin-right: 5px; border-radius: 7px; color: var(--ink-faint); text-decoration: none; font-size: 17px; line-height: 1; opacity: 0; transition: opacity .1s; }
   .le-rail-row:hover .le-rail-new, .le-rail-row.is-current .le-rail-new, .le-rail-new:focus-visible { opacity: 1; }
@@ -221,7 +224,8 @@ export const devUiCss: string = `
   .le-sidebar.is-collapsed .le-brand { padding: 0; }
   .le-sidebar.is-collapsed .le-brand-name, .le-sidebar.is-collapsed .le-sub, .le-sidebar.is-collapsed .le-rail-new { display: none; }
   .le-sidebar.is-collapsed .le-collapse-btn .le-nav-icon { transform: scaleX(-1); }
-  .le-sidebar.is-collapsed .le-rail-group { padding: 0; text-align: center; font-size: 9.5px; margin: 8px 0 2px; }
+  /* Collapsed: a group's name doesn't fit, so a short rule stands for it. */
+  .le-sidebar.is-collapsed .le-rail-group { padding: 0; margin: 10px auto 6px; width: 18px; height: 0; border-top: 1px solid var(--line); font-size: 0; overflow: hidden; }
   .le-sidebar.is-collapsed .le-rail-item { justify-content: center; padding: 0; height: 40px; flex: none; }
   .le-sidebar.is-collapsed .le-rail-item .le-label { position: absolute; left: calc(100% + 8px); top: 50%; flex: none; overflow: visible; transform: translate(-4px, -50%); padding: 4px 9px; border-radius: 7px; background: var(--primary); color: var(--on-primary); font-size: 12px; font-weight: 500; opacity: 0; pointer-events: none; transition: opacity .12s, transform .12s; z-index: 60; }
   .le-sidebar.is-collapsed .le-rail-item:hover .le-label, .le-sidebar.is-collapsed .le-rail-item:focus-visible .le-label { opacity: 1; transform: translate(0, -50%); }
