@@ -39,7 +39,7 @@
 // That's what an email channel set from the console's Messaging tab uses.
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { DurableApprover, Scope } from 'actauth'
-import type { DurableQuestionHandler, SendEmail } from '../agent-config.js'
+import { sanitizeToolPreview, type DurableQuestionHandler, type SendEmail, type ToolPreview } from '../agent-config.js'
 import { decidePath, decisionLinkTtlMs } from '../approval-links.js'
 import { publicBaseUrl } from './webhook.js'
 
@@ -84,6 +84,44 @@ export function verifyMagicLink(token: string, signingSecret: string): EmailLink
  * other untrusted-input-into-HTML boundary. */
 function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+}
+
+function emailPreviewHtml(preview: ToolPreview): string {
+  const impactColors: Record<NonNullable<ToolPreview['impact']>, { bg: string; fg: string; label: string }> = {
+    high: { bg: '#fef2f2', fg: '#b91c1c', label: 'High impact' },
+    medium: { bg: '#fffbeb', fg: '#b45309', label: 'Medium impact' },
+    low: { bg: '#f0fdf4', fg: '#166534', label: 'Low impact' },
+  }
+  const badge = preview.impact
+    ? `<span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;background:${impactColors[preview.impact].bg};color:${impactColors[preview.impact].fg};margin-right:8px">${impactColors[preview.impact].label}</span>`
+    : ''
+  const fieldsHtml = preview.fields?.length
+    ? `<table style="border-collapse:collapse;margin:10px 0;font-size:13px">${preview.fields
+        .map(
+          (f) =>
+            `<tr><td style="padding:3px 12px 3px 0;color:#555;font-weight:600;vertical-align:top">${escapeHtml(f.label)}</td><td style="padding:3px 0;color:#111">${escapeHtml(f.value)}</td></tr>`,
+        )
+        .join('')}</table>`
+    : ''
+  const diffHtml = preview.diff
+    ? `<div style="margin:10px 0">` +
+      `<div style="font-size:12px;font-weight:600;color:#555;margin-bottom:4px">Before</div>` +
+      `<pre style="background:#f8fafc;border:1px solid #e2e8f0;padding:8px;border-radius:6px;white-space:pre-wrap;font-size:12px;margin:0 0 8px">${escapeHtml(preview.diff.before.slice(0, 2000))}</pre>` +
+      `<div style="font-size:12px;font-weight:600;color:#555;margin-bottom:4px">After</div>` +
+      `<pre style="background:#f0fdf4;border:1px solid #bbf7d0;padding:8px;border-radius:6px;white-space:pre-wrap;font-size:12px;margin:0">${escapeHtml(preview.diff.after.slice(0, 2000))}</pre>` +
+      `</div>`
+    : ''
+  const linksHtml = preview.links?.length
+    ? `<p style="margin:8px 0 0;font-size:13px">${preview.links.map((l) => `<a href="${escapeHtml(l.url)}">${escapeHtml(l.label)}</a>`).join(' &nbsp;·&nbsp; ')}</p>`
+    : ''
+  return (
+    `<div style="border:1px solid #e5e7eb;border-radius:8px;padding:12px 14px;margin:0 0 14px;background:#fafafa">` +
+    `<p style="margin:0 0 6px;font-size:15px">${badge}<b>${escapeHtml(preview.summary)}</b></p>` +
+    fieldsHtml +
+    diffHtml +
+    linksHtml +
+    `</div>`
+  )
 }
 
 export class EmailNotifier implements DurableApprover, DurableQuestionHandler {
@@ -132,7 +170,7 @@ export class EmailNotifier implements DurableApprover, DurableQuestionHandler {
     return `<p><a href="${base}${decidePath(pendingId, kind)}">${kind === 'approval' ? 'Review and approve or deny' : 'Answer'}</a></p>` + this.expiryNote()
   }
 
-  requestDurableApproval(tool: string, args: Record<string, unknown>, scope: Scope, reason: string, pendingId: string = randomUUID()): { pendingId: string } {
+  requestDurableApproval(tool: string, args: Record<string, unknown>, scope: Scope, reason: string, pendingId: string = randomUUID(), preview?: ToolPreview): { pendingId: string } {
     let links: string
     if (this.magic) {
       const { resolveBaseUrl, signingSecret } = this.magic
@@ -142,13 +180,16 @@ export class EmailNotifier implements DurableApprover, DurableQuestionHandler {
     } else {
       links = this.decideHtml(pendingId, 'approval')
     }
+    const safePreview = preview ? sanitizeToolPreview(preview) : undefined
+    const subject = safePreview ? `Approval requested: ${safePreview.summary.slice(0, 100)}` : `Approval requested: ${tool}`
     // Not awaited — requestDurableApproval returns immediately, by
     // contract (see DurableApprover's own doc comment). Logged instead of
     // thrown on failure.
     this.sendEmail(
       this.to,
-      `Approval requested: ${tool}`,
-      `<p><b>Tool:</b> ${escapeHtml(tool)}</p>` +
+      subject,
+      (safePreview ? emailPreviewHtml(safePreview) : '') +
+        `<p><b>Tool:</b> ${escapeHtml(tool)}</p>` +
         `<p><b>Args:</b> ${escapeHtml(JSON.stringify(args))}</p>` +
         `<p><b>Scope:</b> ${escapeHtml(`${scope.tenant}/${scope.environment}/${scope.agent}`)}</p>` +
         `<p><b>Reason:</b> ${escapeHtml(reason)}</p>` +

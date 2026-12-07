@@ -15,6 +15,7 @@
 // way that inline script and adapters/http.ts already are — there's no
 // build step connecting the two, so a wire-format change to either still
 // needs updating both.
+import type { ToolPreview } from './agent-config.js'
 import type { LoopEvent } from './loop-events.js'
 import type { Message } from './run-agent.js'
 
@@ -65,6 +66,7 @@ export interface PendingApprovalResult extends PendingResultBase {
   args: Record<string, unknown>
   scope: { tenant: string; environment: string; agent: string }
   reason: string
+  preview?: ToolPreview
   approveUrl: string
   denyUrl: string
 }

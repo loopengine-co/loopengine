@@ -9,6 +9,7 @@
 // listAgentPending lists them) and each run's session history. A decision
 // waiting outside a workflow run (in a chat, a plain scheduled message) is
 // listed too, as a case of its own without a run.
+import type { ToolPreview } from '../core/agent-config.js'
 import type { Message } from '../core/run-agent.js'
 import type { UsageRow } from '../core/usage.js'
 import type { WorkflowRun } from '../core/workflow-runs.js'
@@ -20,6 +21,7 @@ export interface InboxPending {
   tool: string
   args: Record<string, unknown>
   reason: string
+  preview?: ToolPreview
   sessionId: string
   createdAt: string | null
   agent: string
@@ -105,7 +107,7 @@ export interface InboxItem {
    * its arguments in a line ("to: bob@…, amount: 42"), only when they all
    * fit (a few plain values), so a page knows what it's approving; none
    * when they don't, and it should open the case instead. */
-  pending?: { pendingId: string; kind: 'approval' | 'question'; tool: string; reason?: string; details?: string }[]
+  pending?: { pendingId: string; kind: 'approval' | 'question'; tool: string; reason?: string; details?: string; preview?: ToolPreview }[]
 }
 
 /** The Inbox's views: everything not archived; what waits on a person
@@ -172,7 +174,14 @@ function pendingView(p: InboxPending): NonNullable<InboxItem['pending']>[number]
   const plainValues = args.length <= 4 && args.every(([, v]) => v === null || ['string', 'number', 'boolean'].includes(typeof v))
   const clip = (v: unknown) => { const t = String(v).replace(/\s+/g, ' ').trim(); return t.length > 60 ? `${t.slice(0, 60)}…` : t }
   const details = plainValues ? (args.length ? args.map(([k, v]) => `${k}: ${clip(v)}`).join(', ') : 'no arguments') : undefined
-  return { pendingId: p.pendingId, kind: p.kind, tool: p.tool, ...(p.reason ? { reason: short(plain(p.reason), 160) } : {}), ...(details ? { details } : {}) }
+  return {
+    pendingId: p.pendingId,
+    kind: p.kind,
+    tool: p.tool,
+    ...(p.reason ? { reason: short(plain(p.reason), 160) } : {}),
+    ...(details ? { details } : {}),
+    ...(p.preview ? { preview: p.preview } : {}),
+  }
 }
 
 /** `view`: "needs" (waiting on a person, oldest first, however long),
@@ -198,7 +207,7 @@ export async function listInbox(deps: InboxDeps, filter: { view?: InboxView | 'a
       : state === 'failed' ? run.error ?? 'It failed.'
       : state === 'completed' ? run.result ?? outcomeOf(run, false)
       : state === 'running' ? 'Working on it…'
-      : `Wants to run ${waits[0]!.tool}.`
+      : waits[0]!.preview?.summary ?? `Wants to run ${waits[0]!.tool}.`
     return {
       id: run.run_id, title: titleOf(run, wfTitle), agent: run.agent, agentLabel: label(run.agent), workflowId: run.workflow_id, workflowTitle: wfTitle, status: run.status, state,
       waiting: [...new Set(waits.map((p) => p.kind))], startedAt: run.started_at, ...(run.finished_at ? { finishedAt: run.finished_at } : {}), ...(lastBy ? { lastBy } : {}),
@@ -222,7 +231,7 @@ export async function listInbox(deps: InboxDeps, filter: { view?: InboxView | 'a
     items.push({
       id: OUTSIDE + p.pendingId, title: short(p.kind === 'question' ? questionOf(p) : `Approve ${p.tool}`, 120), agent: p.agent, agentLabel: label(p.agent), workflowId: '', workflowTitle: 'Chat',
       status: 'awaiting_approval', state: 'needs', waiting: [p.kind], startedAt: at, waitingSince: at, lastActivity: at, outcome: 'Waiting',
-      summary: short(plain(p.kind === 'question' ? questionOf(p) : `Wants to run ${p.tool}.`), SUMMARY_MAX),
+      summary: short(plain(p.kind === 'question' ? questionOf(p) : p.preview?.summary ?? `Wants to run ${p.tool}.`), SUMMARY_MAX),
       pending: [pendingView(p)],
     })
   }

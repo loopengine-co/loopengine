@@ -15,7 +15,7 @@ import { Compactor } from './compaction.js'
 import { ToolLane, type ToolCall as LaneCall, type SafetyClassifier } from './toollane.js'
 import { Recovery } from './recovery.js'
 import { collectKnownUrls, correctToolUseInput, recordKnownUrlsFromResult } from './known-urls.js'
-import type { AgentConfig, ApproverChannel, QuestionHandler, ToolContext, ToolDefinition, ToolSchema } from '#core/agent-config.js'
+import { sanitizeToolPreview, type AgentConfig, type ApproverChannel, type QuestionHandler, type ToolContext, type ToolDefinition, type ToolPreview, type ToolSchema } from '#core/agent-config.js'
 import { agentDirFor, createAgentEnv, setAgentDir } from './agent-env.js'
 import { recordUsage } from './usage.js'
 import { loadAgentModule } from './discover-agents.js'
@@ -372,6 +372,91 @@ export interface PendingItem {
   args: Record<string, unknown>
   pendingId: string
   reason: string
+  /** Optional rich approval preview from ToolDefinition.preview(). */
+  preview?: ToolPreview
+}
+
+const TOOL_PREVIEW_TIMEOUT_MS = 3_000
+
+type PreviewAwareDurableApprover = {
+  requestDurableApproval(
+    tool: string,
+    args: Record<string, unknown>,
+    scope: Scope,
+    reason: string,
+    pendingId?: string,
+    preview?: ToolPreview,
+  ): { pendingId: string }
+}
+
+type PreviewAwareLiveApprover = {
+  requestApproval(
+    tool: string,
+    args: Record<string, unknown>,
+    scope: Scope,
+    reason: string,
+    preview?: ToolPreview,
+  ): Promise<boolean>
+}
+
+/** Wraps an Approver for Gate while preserving actauth's `isDurableApprover`
+ * duck-typing. When a ToolPreview was computed for the current `'ask'` call,
+ * forwards it as an optional extra parameter; when omitted, calls the inner
+ * approver with its exact original 4 arguments. */
+function wrapApproverWithPreview(approver: Approver, getPreview: () => ToolPreview | undefined): Approver {
+  if ('requestDurableApproval' in approver && typeof approver.requestDurableApproval === 'function') {
+    const inner = approver as unknown as PreviewAwareDurableApprover
+    return {
+      requestDurableApproval(tool: string, args: Record<string, unknown>, scope: Scope, reason: string) {
+        const preview = getPreview()
+        return preview
+          ? inner.requestDurableApproval(tool, args, scope, reason, undefined, preview)
+          : inner.requestDurableApproval(tool, args, scope, reason)
+      },
+    } as unknown as Approver
+  }
+  const inner = approver as unknown as PreviewAwareLiveApprover
+  return {
+    requestApproval(tool: string, args: Record<string, unknown>, scope: Scope, reason: string) {
+      const preview = getPreview()
+      return preview
+        ? inner.requestApproval(tool, args, scope, reason, preview)
+        : inner.requestApproval(tool, args, scope, reason)
+    },
+  } as unknown as Approver
+}
+
+/** Runs `tool.preview()` with a tight timeout and error isolation so a slow
+ * or failing preview never blocks or crashes an approval flow. */
+async function computeToolPreview(
+  tool: ToolDefinition,
+  input: Record<string, unknown>,
+  ctx: ToolContext,
+): Promise<ToolPreview | undefined> {
+  if (!tool.preview) return undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const ac = new AbortController()
+  const onOuterAbort = () => ac.abort()
+  ctx.signal?.addEventListener('abort', onOuterAbort, { once: true })
+  try {
+    const raw = await Promise.race([
+      Promise.resolve().then(() => tool.preview!(input, { ...ctx, signal: ac.signal })),
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => {
+          ac.abort()
+          resolve(undefined)
+        }, TOOL_PREVIEW_TIMEOUT_MS)
+        timer.unref?.()
+      }),
+    ])
+    return sanitizeToolPreview(raw)
+  } catch (err) {
+    console.error(`[loopengine] tool.preview failed for '${tool.name}':`, err instanceof Error ? err.message : String(err))
+    return undefined
+  } finally {
+    if (timer) clearTimeout(timer)
+    ctx.signal?.removeEventListener('abort', onOuterAbort)
+  }
 }
 
 /** budget.ts/compaction.ts only ever need a flat string per message to
@@ -655,7 +740,9 @@ interface TurnContext {
   systemPrompt: string
   budgetTracker: BudgetTracker
   compactor: Compactor
+  rules: RuleSet
   gate: Gate
+  setPendingPreview: (preview: ToolPreview | undefined) => void
   toolLane: ToolLane
   /** RunAgentOptions.signal, and how long a tool call may run. */
   signal: AbortSignal | undefined
@@ -844,7 +931,11 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   // A run whose caller handles its decisions never uses the agent's own.
   const notifierApplies = options.channel === 'http' && !options.callerDecides
   const approver = (notifierApplies ? httpNotifier.approver : undefined) ?? options.approver ?? new ConsoleApprover()
-  const gate = new Gate(rules, approver)
+  let pendingPreview: ToolPreview | undefined
+  const setPendingPreview = (next: ToolPreview | undefined): void => {
+    pendingPreview = next
+  }
+  const gate = new Gate(rules, wrapApproverWithPreview(approver, () => pendingPreview))
   // Exact mirror of approver's own resolution above, same reasoning and
   // same ordering (httpNotifier checked before options.questionHandler,
   // not after — see approver's own comment for why that order matters in
@@ -949,7 +1040,9 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
     ...(onDemand ? { onDemand } : {}),
     budgetTracker,
     compactor,
+    rules,
     gate,
+    setPendingPreview,
     toolLane,
     maxToolResult,
     signal: options.signal,
@@ -999,7 +1092,7 @@ async function runLoop(ctx: TurnContext, messages: Message[], newMessages: Messa
 }
 
 async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Message[], newMessages: Message[], starterMessage: Message): Promise<RunAgentResult> {
-  const { modelCall, maxToolResult, signal, toolTimeoutMs, log: logEvent, scope, sessionId, skillGarden, runningSkill, toolSkills, skillText, toolsByName, systemToolInstances, toolSchemas, systemPrompt, budgetTracker, compactor, gate, toolLane, maxTurns, tailMessages, askUserTool, questionHandler, toolContext, modelLabel, evalMode, unattended, onDemand } = ctx
+  const { modelCall, maxToolResult, signal, toolTimeoutMs, log: logEvent, scope, sessionId, skillGarden, runningSkill, toolSkills, skillText, toolsByName, systemToolInstances, toolSchemas, systemPrompt, budgetTracker, compactor, rules, gate, setPendingPreview, toolLane, maxTurns, tailMessages, askUserTool, questionHandler, toolContext, modelLabel, evalMode, unattended, onDemand } = ctx
 
   const log = (event: LoopEvent): void => {
     trace.event(event)
@@ -1422,10 +1515,22 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         continue
       }
 
-      const decision = await gate.evaluate(block.name!, block.input ?? {}, scope)
+      const calledTool = toolsByName.get(block.name!)!
+      const callInput = block.input ?? {}
+      const callPreview =
+        calledTool.preview && rules.resolve(block.name!, callInput, scope)[0] === 'ask'
+          ? await computeToolPreview(calledTool, callInput, toolContext)
+          : undefined
+      setPendingPreview(callPreview)
+      let decision: Awaited<ReturnType<typeof gate.evaluate>>
+      try {
+        decision = await gate.evaluate(block.name!, callInput, scope)
+      } finally {
+        setPendingPreview(undefined)
+      }
       log({ type: 'actauth:decision', tool: block.name!, decision: decision.decision, reason: decision.reason })
       if (decision.decision === 'allow') {
-        approvedMetaById.set(block.id!, { reason: decision.reason, args: block.input ?? {} })
+        approvedMetaById.set(block.id!, { reason: decision.reason, args: callInput })
         // Fired the instant the decision is in, not once execution
         // finishes below — closes what would otherwise be a multi-second
         // silent gap while a slow call runs. Always emitted, whether or
@@ -1435,12 +1540,12 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         // presenting this turn (see web/playground.ts's own
         // wasAskedInteractively, which decides whether this duplicates an
         // approval card already on screen), not to the engine loop.
-        log({ type: 'tool:started', id: block.id!, tool: block.name!, args: block.input ?? {}, detailText: decision.reason })
+        log({ type: 'tool:started', id: block.id!, tool: block.name!, args: callInput, detailText: decision.reason })
         approvedCalls.push({
           id: block.id!,
           name: block.name!,
-          execute: (callSignal) => toolsByName.get(block.name!)!.execute(block.input ?? {}, { ...toolContext, signal: callSignal }),
-          timeoutMs: toolsByName.get(block.name!)!.timeoutMs ?? toolTimeoutMs,
+          execute: (callSignal) => calledTool.execute(callInput, { ...toolContext, signal: callSignal }),
+          timeoutMs: calledTool.timeoutMs ?? toolTimeoutMs,
         })
       } else if (decision.decision === 'pending') {
         // No 'tool:started'/'tool:result' here — unlike a live 'ask',
@@ -1449,7 +1554,15 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         // possibly in a different process. See 'loop:pending_approval'
         // below (once every block in the batch is known) for the live
         // signal this batch needed a durable decision.
-        pending.push({ kind: 'approval', toolUseId: block.id!, tool: block.name!, args: block.input ?? {}, pendingId: decision.pendingId!, reason: decision.reason })
+        pending.push({
+          kind: 'approval',
+          toolUseId: block.id!,
+          tool: block.name!,
+          args: callInput,
+          pendingId: decision.pendingId!,
+          reason: decision.reason,
+          ...(callPreview ? { preview: callPreview } : {}),
+        })
       } else {
         // Every requested tool gets exactly one tool_result back — a
         // denied call is not simply dropped, or the model has no way to

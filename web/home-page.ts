@@ -121,6 +121,11 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .hm-acts .go { background: var(--primary); color: var(--on-primary); border-color: transparent; }
   .hm-row-args { font-size: 12.5px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hm-row-args code { font-size: 12px; }
+  .hm-impact { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; }
+  .hm-impact.low { background: var(--good-soft); color: var(--good); }
+  .hm-impact.medium { background: var(--warn-soft); color: var(--warn); }
+  .hm-impact.high { background: var(--bad-soft); color: var(--bad); }
+  .hm-pv-fields { font-size: 12px; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hm-acts button:disabled { opacity: .5; }
   .hm-callout { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 18px; background: var(--warn-soft); font-size: 13.5px; }
   .hm-callout + .hm-callout { border-top: 1px solid var(--bg); }
@@ -348,20 +353,37 @@ ${newWorkflowDialogScript}
   // Approve / Deny right here.
   function waitRowHtml(i) {
     var base = rowHtml(i);
-    // Approved here only when what it approves can be shown in a line;
-    // anything more opens the case.
-    var one = i.pending && i.pending.length === 1 && i.pending[0].kind === 'approval' && i.pending[0].details ? i.pending[0] : null;
-    var tool = i.pending && i.pending.filter(function (p) { return p.kind === 'approval'; })[0];
-    if (!one && !tool) return base;
+    // Approved here only when what it approves can be shown in a line
+    // (and not a high-impact or diff-bearing preview that deserves full review).
+    var single = i.pending && i.pending.length === 1 && i.pending[0].kind === 'approval' ? i.pending[0] : null;
+    var tool = single || (i.pending && i.pending.filter(function (p) { return p.kind === 'approval'; })[0]);
+    if (!tool) return base;
+    var pv = tool.preview && typeof tool.preview.summary === 'string' && tool.preview.summary ? tool.preview : null;
+    var canInline = !!(single && ((pv && pv.impact !== 'high' && !pv.diff) || (!pv && single.details)));
     var href = '/inbox?item=' + encodeURIComponent(i.id);
     var st = i.waiting.indexOf('question') !== -1 ? ['warn', 'Question for you'] : ['warn', 'Approval needed'];
+    var subSummary = i.summary && (!pv || i.summary !== pv.summary) ? DOT + esc(i.summary) : '';
+    var detailLine = '';
+    if (pv) {
+      var imp = pv.impact === 'high' || pv.impact === 'medium' || pv.impact === 'low'
+        ? '<span class="hm-impact ' + pv.impact + '">' + esc(pv.impact) + '</span>'
+        : '';
+      var pvFields = Array.isArray(pv.fields) && pv.fields.length
+        ? '<span class="hm-pv-fields">' + pv.fields.slice(0, 3).map(function (f) { return esc(f.label) + ': ' + esc(f.value); }).join(DOT) + '</span>'
+        : '';
+      detailLine = '<span class="hm-row-args">' + imp + esc(pv.summary) + '</span>' + pvFields;
+    } else if (single && single.details) {
+      detailLine = '<span class="hm-row-args"><code>' + esc(single.tool) + '</code> ' + esc(single.details) + (single.reason ? '<span class="hint"> ' + String.fromCharCode(8212) + ' ' + esc(single.reason) + '</span>' : '') + '</span>';
+    }
+    var actionBtn = canInline
+      ? '<span class="hm-acts"><button type="button" class="go" data-decide="approve" data-pending="' + esc(single.pendingId) + '">Approve</button><button type="button" data-decide="deny" data-pending="' + esc(single.pendingId) + '">Deny</button><a href="' + esc(href) + '">Open</a></span>'
+      : '<span class="hm-acts"><a class="go" href="' + esc(href) + '">' + (pv && (pv.impact === 'high' || pv.diff) ? 'Open to review' : 'Open to decide') + '</a></span>';
     return '<div class="hm-row">' +
       '<span class="hm-row-main"><span class="hm-row-title"><a href="' + esc(href) + '">' + esc(i.title) + '</a></span>' +
-        '<span class="hm-row-sub">' + esc(i.agentLabel || i.agent) + DOT + 'wants to run ' + esc(tool.tool) + (i.summary ? DOT + esc(i.summary) : '') + '</span>' +
-        (one ? '<span class="hm-row-args"><code>' + esc(one.tool) + '</code> ' + esc(one.details) + (one.reason ? '<span class="hint"> ' + String.fromCharCode(8212) + ' ' + esc(one.reason) + '</span>' : '') + '</span>' : '') + '</span>' +
+        '<span class="hm-row-sub">' + esc(i.agentLabel || i.agent) + DOT + 'wants to run ' + esc(tool.tool) + subSummary + '</span>' +
+        detailLine + '</span>' +
       '<span class="hm-row-side"><span class="hm-state ' + st[0] + '">' + esc(st[1]) + '</span>' +
-        (one ? '<span class="hm-acts"><button type="button" class="go" data-decide="approve" data-pending="' + esc(one.pendingId) + '">Approve</button><button type="button" data-decide="deny" data-pending="' + esc(one.pendingId) + '">Deny</button><a href="' + esc(href) + '">Open</a></span>'
-          : '<span class="hm-acts"><a class="go" href="' + esc(href) + '">Open to decide</a></span>') +
+        actionBtn +
       '</span></div>';
   }
   function statHtml(n, label, href, tone) {

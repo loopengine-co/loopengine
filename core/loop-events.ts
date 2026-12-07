@@ -25,6 +25,7 @@
 //    type living only in http.ts.
 import type { CheckResult } from './budget.js'
 import type { Decision, PendingApproval } from 'actauth'
+import type { ToolPreview } from './agent-config.js'
 import type { PendingQuestion } from './system-tools/index.js'
 
 /** BudgetTracker's own read-only budget check, run once per loop turn
@@ -245,7 +246,7 @@ export interface SessionEvent {
  * PendingApproval verbatim (id/tool/args/scope/reason/requestedAt)
  * alongside `type`, so this never drifts from whatever that package
  * actually returns. */
-export type ApprovalPendingEvent = { type: 'approval:pending' } & PendingApproval
+export type ApprovalPendingEvent = { type: 'approval:pending'; preview?: ToolPreview } & PendingApproval
 
 /** The system ask_user tool raised a genuinely ambiguous question — same
  * spread-verbatim reasoning as ApprovalPendingEvent above, against

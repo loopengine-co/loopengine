@@ -48,7 +48,7 @@
 // working unchanged.
 import { createHmac, randomUUID } from 'node:crypto'
 import type { DurableApprover, Scope } from 'actauth'
-import type { DurableQuestionHandler } from '../agent-config.js'
+import { sanitizeToolPreview, type DurableQuestionHandler, type ToolPreview } from '../agent-config.js'
 import { recordDelivery, type NotifierDeliveryKind } from '../notifier-deliveries.js'
 import { decidePath } from '../approval-links.js'
 
@@ -124,13 +124,15 @@ export class WebhookNotifier implements DurableApprover, DurableQuestionHandler 
     this.publicUrl = options.publicUrl
   }
 
-  requestDurableApproval(tool: string, args: Record<string, unknown>, scope: Scope, reason: string, pendingId: string = randomUUID()): { pendingId: string } {
+  requestDurableApproval(tool: string, args: Record<string, unknown>, scope: Scope, reason: string, pendingId: string = randomUUID(), preview?: ToolPreview): { pendingId: string } {
     const requestedAt = new Date().toISOString()
     const resolvePath = `/pending-approvals/${pendingId}/resolve`
     const decide = decidePath(pendingId, 'approval')
     const base = publicBaseUrl(this.publicUrl)
+    const safePreview = preview ? sanitizeToolPreview(preview) : undefined
     const body = JSON.stringify({
       pendingId, tool, args, scope, reason, requestedAt,
+      ...(safePreview ? { preview: safePreview } : {}),
       kind: 'approval', agent: scope.agent, resolvePath, resolveUrl: absolute(base, resolvePath),
       // A signed link a person can open to decide, no login needed.
       decidePath: decide, decideUrl: absolute(base, decide),

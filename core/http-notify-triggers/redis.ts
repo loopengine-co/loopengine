@@ -16,6 +16,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Redis } from 'ioredis'
 import type { DurableApprover, Scope } from 'actauth'
+import { sanitizeToolPreview, type ToolPreview } from '../agent-config.js'
 
 export interface QueuedApproval {
   pendingId: string
@@ -24,6 +25,7 @@ export interface QueuedApproval {
   scope: Scope
   reason: string
   requestedAt: string
+  preview?: ToolPreview
 }
 
 export interface RedisQueueApproverOptions {
@@ -48,9 +50,19 @@ export class RedisQueueApprover implements DurableApprover {
     args: Record<string, unknown>,
     scope: Scope,
     reason: string,
+    pendingId: string = randomUUID(),
+    preview?: ToolPreview,
   ): { pendingId: string } {
-    const pendingId = randomUUID()
-    const entry: QueuedApproval = { pendingId, tool, args, scope, reason, requestedAt: new Date().toISOString() }
+    const safePreview = preview ? sanitizeToolPreview(preview) : undefined
+    const entry: QueuedApproval = {
+      pendingId,
+      tool,
+      args,
+      scope,
+      reason,
+      requestedAt: new Date().toISOString(),
+      ...(safePreview ? { preview: safePreview } : {}),
+    }
 
     // Not awaited — same contract WebhookApprover follows (see its own
     // doc comment): requestDurableApproval returns immediately, by

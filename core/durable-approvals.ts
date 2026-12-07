@@ -14,6 +14,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import path from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { Redis } from 'ioredis'
+import type { ToolPreview } from './agent-config.js'
 import { auditDb } from './audit-store.js'
 import type { ModelContentBlock } from './run-agent.js'
 import { KeyedMutex, withRedisLock } from './session-store.js'
@@ -32,6 +33,8 @@ export interface OutstandingItem {
   tool: string
   args: Record<string, unknown>
   reason: string
+  /** Optional rich approval preview produced by ToolDefinition.preview(). */
+  preview?: ToolPreview
 }
 
 export interface TurnCheckpoint {

@@ -5,9 +5,13 @@
 // actually owns a given pending id before it can call decide() on it.
 // That routing table is what this file owns; the approver class itself
 // stays in actauth, generic and framework-agnostic.
-import { WebchatApprover, type PendingApproval } from 'actauth'
+import { WebchatApprover, type PendingApproval, type Scope } from 'actauth'
+import type { ToolPreview } from '#core/agent-config.js'
+
+export type TrackedPendingApproval = PendingApproval & { preview?: ToolPreview }
 
 const approversById = new Map<string, WebchatApprover>()
+const previewsById = new Map<string, ToolPreview>()
 
 // Which session each *instance* is serving — not each pending approval,
 // because a single WebchatApprover instance only ever needs to serve one
@@ -30,17 +34,31 @@ const sessionByApprover = new WeakMap<WebchatApprover, string>()
  * race handleMessages uses instead of blocking indefinitely (see its own
  * doc comment) — same reason, no HTTP request should hang on a human
  * with nothing telling the caller that's what's happening. */
-export function createTrackedApprover(sessionId: string, onPending?: (approval: PendingApproval) => void): WebchatApprover {
+export function createTrackedApprover(sessionId: string, onPending?: (approval: TrackedPendingApproval) => void): WebchatApprover {
   let approver: WebchatApprover
+  let activePreview: ToolPreview | undefined
   approver = new WebchatApprover({
     onPending: (approval) => {
       approversById.set(approval.id, approver)
-      onPending?.(approval)
+      if (activePreview) previewsById.set(approval.id, activePreview)
+      onPending?.(activePreview ? { ...approval, preview: activePreview } : approval)
     },
     onSettled: (id) => {
       approversById.delete(id)
+      previewsById.delete(id)
     },
   })
+  const origRequestApproval = approver.requestApproval.bind(approver)
+  ;(approver as unknown as {
+    requestApproval: (tool: string, args: Record<string, unknown>, scope: Scope, reason: string, preview?: ToolPreview) => Promise<boolean>
+  }).requestApproval = (tool, args, scope, reason, preview) => {
+    activePreview = preview
+    try {
+      return origRequestApproval(tool, args, scope, reason)
+    } finally {
+      activePreview = undefined
+    }
+  }
   sessionByApprover.set(approver, sessionId)
   return approver
 }
@@ -52,14 +70,15 @@ export function createTrackedApprover(sessionId: string, onPending?: (approval: 
  * exact (agent from actauth's own Scope, already on every PendingApproval;
  * session from sessionByApprover, always known — see its own doc
  * comment). */
-export function listApprovals(filter?: { agent?: string; sessionId?: string }): PendingApproval[] {
-  const results: PendingApproval[] = []
+export function listApprovals(filter?: { agent?: string; sessionId?: string }): TrackedPendingApproval[] {
+  const results: TrackedPendingApproval[] = []
   for (const approver of new Set(approversById.values())) {
     const sessionId = sessionByApprover.get(approver)
     for (const approval of approver.list()) {
       if (filter?.agent && approval.scope.agent !== filter.agent) continue
       if (filter?.sessionId && sessionId !== filter.sessionId) continue
-      results.push(approval)
+      const preview = previewsById.get(approval.id)
+      results.push(preview ? { ...approval, preview } : approval)
     }
   }
   return results
@@ -77,12 +96,13 @@ export function decideApproval(id: string, approved: boolean): boolean {
  * deciding it — adapters/http.ts needs this *before* calling
  * decideApproval() above, to know which turn's early-return race (see its
  * own sessionTurns) to resume once this one's decided. */
-export function findApproval(id: string): { approval: PendingApproval; sessionId: string } | undefined {
+export function findApproval(id: string): { approval: TrackedPendingApproval; sessionId: string } | undefined {
   const approver = approversById.get(id)
   if (!approver) return undefined
   const approval = approver.list().find((a) => a.id === id)
   if (!approval) return undefined
   const sessionId = sessionByApprover.get(approver)
   if (sessionId === undefined) return undefined
-  return { approval, sessionId }
+  const preview = previewsById.get(approval.id)
+  return { approval: preview ? { ...approval, preview } : approval, sessionId }
 }

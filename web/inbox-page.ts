@@ -178,7 +178,20 @@ ${themeHeadHtml}<style>${devUiCss}
   .ib-md table { border-collapse: collapse; font-size: 13px; }
   .ib-md th, .ib-md td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; }
   .error { font-size: 13px; color: var(--bad); margin: 0; }
-  @media (max-width: 640px) { .ib-kv { grid-template-columns: 1fr; } }
+  .ib-pv { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 12px 14px; display: grid; gap: 10px; }
+  .ib-pv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .ib-pv-summary { margin: 0; font-size: 14.5px; font-weight: 600; }
+  .ib-impact { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; text-transform: uppercase; letter-spacing: .04em; }
+  .ib-impact.low { background: var(--good-soft); color: var(--good); }
+  .ib-impact.medium { background: var(--warn-soft); color: var(--warn); }
+  .ib-impact.high { background: var(--bad-soft); color: var(--bad); }
+  .ib-diff { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .ib-diff-col { display: grid; gap: 4px; min-width: 0; }
+  .ib-diff-col span { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-muted); }
+  .ib-pv-links { display: flex; flex-wrap: wrap; gap: 10px; font-size: 13px; }
+  .ib-raw-args summary { cursor: pointer; font-size: 12.5px; color: var(--ink-muted); }
+  .ib-raw-args[open] > dl, .ib-raw-args[open] > p { margin-top: 8px; }
+  @media (max-width: 640px) { .ib-kv { grid-template-columns: 1fr; } .ib-diff { grid-template-columns: minmax(0, 1fr); } }
 </style>
 </head>
 <body data-le-page="inbox">
@@ -625,6 +638,35 @@ ${renderMarkdownScript}
     return '<dl class="ib-kv">' + keys.map(function (k) { return '<dt>' + esc(k) + '</dt><dd>' + valueHtml(obj[k]) + '</dd>'; }).join('') + '</dl>';
   }
 
+  function safePreviewUrl(u) {
+    if (typeof u !== 'string') return '';
+    var t = u.trim();
+    if (t.indexOf('https://') === 0 || t.indexOf('http://') === 0) return t;
+    return '';
+  }
+  function previewHtml(pv) {
+    if (!pv || typeof pv.summary !== 'string' || !pv.summary) return '';
+    var imp = pv.impact === 'high' || pv.impact === 'medium' || pv.impact === 'low'
+      ? '<span class="ib-impact ' + pv.impact + '">' + esc(pv.impact) + ' impact</span>'
+      : '';
+    var fields = Array.isArray(pv.fields) && pv.fields.length
+      ? '<dl class="ib-kv">' + pv.fields.map(function (f) { return '<dt>' + esc(f.label) + '</dt><dd>' + esc(f.value) + '</dd>'; }).join('') + '</dl>'
+      : '';
+    var diff = pv.diff && typeof pv.diff.before === 'string' && typeof pv.diff.after === 'string'
+      ? '<div class="ib-diff">' +
+          '<div class="ib-diff-col"><span>Before</span><pre class="ib-pre">' + esc(pv.diff.before) + '</pre></div>' +
+          '<div class="ib-diff-col"><span>After</span><pre class="ib-pre">' + esc(pv.diff.after) + '</pre></div>' +
+        '</div>'
+      : '';
+    var links = Array.isArray(pv.links) && pv.links.length
+      ? '<div class="ib-pv-links">' + pv.links.map(function (l) {
+          var href = safePreviewUrl(l && l.url);
+          return href ? '<a class="ib-link" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + esc(l.label || href) + '</a>' : '';
+        }).filter(Boolean).join('') + '</div>'
+      : '';
+    return '<div class="ib-pv"><div class="ib-pv-head">' + imp + '<p class="ib-pv-summary">' + esc(pv.summary) + '</p></div>' + fields + diff + links + '</div>';
+  }
+
   function pendingHtml(p) {
     var locked = canDecide() ? '' : '<p class="hint" style="margin:0">Your role can see this but not decide.</p>';
     if (p.kind === 'question') {
@@ -637,8 +679,12 @@ ${renderMarkdownScript}
           : locked) +
         '</div>';
     }
+    var pvCard = p.preview ? previewHtml(p.preview) : '';
+    var body = pvCard
+      ? pvCard + '<details class="ib-raw-args"><summary>Raw arguments (<code>' + esc(p.tool) + '</code>)</summary>' + kvHtml(p.args) + '</details>'
+      : '<p class="ib-question">The agent wants to run <code>' + esc(p.tool) + '</code> with:</p>' + kvHtml(p.args);
     return '<div class="ib-card needs" data-pending="' + esc(p.pendingId) + '" data-kind="approval"><h3>Approve this?</h3>' +
-      '<p class="ib-question">The agent wants to run <code>' + esc(p.tool) + '</code> with:</p>' + kvHtml(p.args) +
+      body +
       (canDecide()
         ? '<textarea class="ib-args mono" hidden>' + esc(JSON.stringify(p.args, null, 2)) + '</textarea>' +
           '<textarea class="ib-deny-reason" hidden placeholder="Why not? (optional) The agent reads this, and it' + String.fromCharCode(8217) + 's kept with the run."></textarea>' +

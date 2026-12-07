@@ -28,6 +28,7 @@ import { lookup } from 'node:dns/promises'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { isIP } from 'node:net'
 import path from 'node:path'
+import type { ToolPreview } from './agent-config.js'
 
 export class CallbackUrlError extends Error {}
 
@@ -181,6 +182,8 @@ export interface CallbackPending {
   tool: string
   args: Record<string, unknown>
   reason: string
+  /** Optional rich approval preview from ToolDefinition.preview(). */
+  preview?: ToolPreview
   /** For a question: what it asks, and the choices it offers, if any. */
   question?: string
   options?: string[]

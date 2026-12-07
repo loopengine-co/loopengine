@@ -473,6 +473,7 @@ export async function listAgentPending(store: CheckpointStore, agentName: string
         tool: item.tool,
         args: item.args,
         reason: item.reason,
+        ...(item.preview ? { preview: item.preview } : {}),
         sessionId: checkpoint.sessionId,
         tenant: checkpoint.tenant,
         createdAt: checkpoint.createdAt ?? null,

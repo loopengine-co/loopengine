@@ -143,10 +143,9 @@ import { listEditableHttpToolNames } from '#web/http-tool-admin.js'
 import { readActauthConfig } from '#web/actauth-admin.js'
 import { callCost, describeModelProviders, readModelsFile, listProviderModels } from '#web/global-config.js'
 import { scaffoldAgent, AgentNameError, AgentExistsError, AgentModelError, type AgentTemplateOptions } from '#bin/cli.js'
-import { createTrackedApprover, listApprovals, decideApproval, findApproval } from '#web/web-approver.js'
+import { createTrackedApprover, listApprovals, decideApproval, findApproval, type TrackedPendingApproval } from '#web/web-approver.js'
 import { listQuestions, answerQuestion, findQuestion, createAskUserTool, createScheduleTools, type PendingQuestion } from '#core/system-tools/index.js'
 import { WebhookNotifier, publicBaseUrl } from '#core/http-notify-triggers/webhook.js'
-import type { PendingApproval } from 'actauth'
 import type { LoopEvent } from '#core/loop-events.js'
 import { describeTool, loadAllAgentTools, storageSessionKey } from '#web/http/respond.js'
 import { handleFilesRoute } from '#web/http/files-routes.js'
@@ -2512,6 +2511,7 @@ async function runPending(run: WorkflowRun): Promise<CallbackPending[]> {
     const options = p.kind === 'question' && Array.isArray(p.args.options) ? p.args.options.map(String) : undefined
     return {
       pendingId: p.pendingId, kind: p.kind, tool: p.tool, args: p.args, reason: p.reason,
+      ...(p.preview ? { preview: p.preview } : {}),
       ...(question ? { question } : {}), ...(options ? { options } : {}),
       ...(p.kind === 'question' ? { answerPath: `/pending-questions/${p.pendingId}/answer` } : { resolvePath: `/pending-approvals/${p.pendingId}/resolve` }),
     }
@@ -3126,7 +3126,7 @@ async function handleSessionGet(req: IncomingMessage, res: ServerResponse, agent
   res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ sessionId: rawSessionId, history }))
 }
 
-type PendingSignal = { type: 'question'; entry: PendingQuestion } | { type: 'approval'; entry: PendingApproval }
+type PendingSignal = { type: 'question'; entry: PendingQuestion } | { type: 'approval'; entry: TrackedPendingApproval }
 type FinishedTurn = { text: string; stopReason?: 'max_turns' | 'denied' | 'pending_approval' | 'pending_question' | 'aborted' | 'repeated_error'; pending?: PendingSummary[] }
 
 // What a caller needs to act on a turn that paused for a durable
@@ -3244,6 +3244,7 @@ function pendingResponseBody(rawSessionId: string, signal: PendingSignal, events
         // include it).
         scope: entry.scope,
         reason: entry.reason,
+        ...(entry.preview ? { preview: entry.preview } : {}),
         approveUrl: `/approvals/${entry.id}/approve`,
         denyUrl: `/approvals/${entry.id}/deny`,
         events,
@@ -3609,7 +3610,14 @@ async function createCheckpointFromPending(
 ): Promise<void> {
   const outstanding: TurnCheckpoint['outstanding'] = {}
   for (const item of pending.outstanding) {
-    outstanding[item.pendingId] = { kind: item.kind, toolUseId: item.toolUseId, tool: item.tool, args: item.args, reason: item.reason }
+    outstanding[item.pendingId] = {
+      kind: item.kind,
+      toolUseId: item.toolUseId,
+      tool: item.tool,
+      args: item.args,
+      reason: item.reason,
+      ...(item.preview ? { preview: item.preview } : {}),
+    }
   }
   await checkpoints.create({ sessionId, agent, tenant, resultsSoFar: pending.resultsSoFar, outstanding })
 }
@@ -4090,6 +4098,7 @@ async function handleDecide(req: IncomingMessage, res: ServerResponse, rawToken:
         tool: item.tool,
         args: item.args,
         reason: item.reason,
+        ...(item.preview ? { preview: item.preview } : {}),
         sessionId: checkpoint.sessionId,
         tenant: checkpoint.tenant,
         createdAt: checkpoint.createdAt,

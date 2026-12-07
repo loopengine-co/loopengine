@@ -8,6 +8,7 @@
 // the same URL (POST /decide/<token>) and shows the outcome. Written
 // without backticks or backslashes inside the script, same convention as
 // the other embedded pages.
+import { sanitizeToolPreview, type ToolPreview } from '../core/agent-config.js'
 import { devUiCss, themeHeadHtml } from './dev-ui-styles.js'
 
 export interface DecidePageItem {
@@ -20,6 +21,7 @@ export interface DecidePageItem {
   tenant: string
   createdAt?: string
   expiresAt: number
+  preview?: ToolPreview
 }
 
 function esc(s: unknown): string {
@@ -45,6 +47,21 @@ const PAGE_CSS = `
   .result.bad { background: var(--bad-soft); color: var(--bad); }
   .reply { white-space: pre-wrap; background: var(--surface); border-radius: 8px; padding: 12px 14px; }
   details summary { cursor: pointer; font-size: 13px; color: var(--ink-muted); }
+  .pv-card { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; background: var(--surface); display: grid; gap: 10px; }
+  .pv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .pv-summary { font-weight: 600; font-size: 15px; margin: 0; }
+  .pv-impact { font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; text-transform: uppercase; letter-spacing: .04em; }
+  .pv-impact.low { background: var(--good-soft); color: var(--good); }
+  .pv-impact.medium { background: var(--warn-soft); color: var(--warn); }
+  .pv-impact.high { background: var(--bad-soft); color: var(--bad); }
+  .pv-diff { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .pv-diff-col { display: grid; gap: 4px; min-width: 0; }
+  .pv-diff-col span { font-size: 11.5px; font-weight: 700; color: var(--ink-faint); text-transform: uppercase; letter-spacing: .04em; }
+  .pv-diff-col pre { max-height: 240px; overflow: auto; }
+  .pv-links { display: flex; flex-wrap: wrap; gap: 10px; font-size: 13px; }
+  .pv-links a { color: var(--accent-ink); font-weight: 600; text-decoration: none; }
+  .pv-links a:hover { text-decoration: underline; }
+  @media (max-width: 560px) { .pv-diff { grid-template-columns: minmax(0, 1fr); } }
 `
 
 function shell(title: string, body: string, script = ''): string {
@@ -125,6 +142,23 @@ const SCRIPT = `<script>
 })();
 </script>`
 
+function renderPreviewCard(preview: ToolPreview): string {
+  const impact = preview.impact ? `<span class="pv-impact ${esc(preview.impact)}">${esc(preview.impact)} impact</span>` : ''
+  const fields = preview.fields?.length
+    ? `<dl>${preview.fields.map((f) => `<dt>${esc(f.label)}</dt><dd>${esc(f.value)}</dd>`).join('')}</dl>`
+    : ''
+  const diff = preview.diff
+    ? `<div class="pv-diff">` +
+      `<div class="pv-diff-col"><span>Before</span><pre>${esc(preview.diff.before)}</pre></div>` +
+      `<div class="pv-diff-col"><span>After</span><pre>${esc(preview.diff.after)}</pre></div>` +
+      `</div>`
+    : ''
+  const links = preview.links?.length
+    ? `<div class="pv-links">${preview.links.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)}</a>`).join('')}</div>`
+    : ''
+  return `<section class="pv-card"><div class="pv-head">${impact}<p class="pv-summary">${esc(preview.summary)}</p></div>${fields}${diff}${links}</section>`
+}
+
 export function renderDecidePage(item: DecidePageItem): string {
   const expires = new Date(item.expiresAt).toUTCString()
   const facts =
@@ -151,10 +185,16 @@ export function renderDecidePage(item: DecidePageItem): string {
     )
   }
 
+  const safePreview = item.preview ? sanitizeToolPreview(item.preview) : undefined
+  const detailBlock = safePreview
+    ? renderPreviewCard(safePreview) +
+      `<details><summary>Raw tool arguments (<code>${esc(item.tool)}</code>)</summary><pre style="margin-top:8px">${esc(JSON.stringify(item.args, null, 2))}</pre></details>`
+    : `<pre>${esc(JSON.stringify(item.args, null, 2))}</pre>`
+
   return shell(
     `Approve ${item.tool}?`,
     `<h1>Approve <code>${esc(item.tool)}</code>?</h1>${facts}` +
-      `<pre>${esc(JSON.stringify(item.args, null, 2))}</pre>` +
+      detailBlock +
       `<p class="muted" style="margin:0">${esc(item.reason)}</p>` +
       `<div id="decision" style="display:grid;gap:12px">` +
       `<div class="actions"><button type="button" class="primary" data-send="${esc(JSON.stringify({ decision: 'approve' }))}">Approve</button>` +

@@ -25,9 +25,9 @@
 // call shape).
 import { randomUUID } from 'node:crypto'
 import type { DurableApprover, Scope } from 'actauth'
-import type { DurableQuestionHandler } from '../agent-config.js'
+import { sanitizeToolPreview, type DurableQuestionHandler, type ToolPreview } from '../agent-config.js'
 import { decidePath } from '../approval-links.js'
-import { slackAgentText, slackArgs, toSlackMrkdwn } from '../messaging/connectors/slack/format.js'
+import { slackAgentText, slackArgs, slackEscape, toSlackMrkdwn } from '../messaging/connectors/slack/format.js'
 import { publicBaseUrl } from './webhook.js'
 
 /** Where a request landed: its channel and its message ts (the id of
@@ -82,33 +82,38 @@ export class SlackNotifier implements DurableApprover, DurableQuestionHandler {
     return base ? `\n<${base}${decidePath(pendingId, kind)}|${kind === 'approval' ? 'Open to approve or deny' : 'Open to answer'}>` : ''
   }
 
-  requestDurableApproval(tool: string, args: Record<string, unknown>, scope: Scope, reason: string, pendingId: string = randomUUID()): { pendingId: string } {
-    this.postMessage(`Approval requested: ${tool} on ${scope.tenant}/${scope.environment}/${scope.agent}`, [
-      {
-        type: 'section',
-        text: {
-          type: 'mrkdwn',
-          // Arguments as labelled lines, long text quoted (not JSON);
-          // a Slack section holds 3,000 characters, so they're kept under.
-          text: fitSection(
-            `*Approval requested:* \`${tool}\``,
-            slackArgs(args),
-            `*Why:* ${toSlackMrkdwn(slackAgentText(reason))}${this.decideLine(pendingId, 'approval')}`,
-          ),
+  requestDurableApproval(tool: string, args: Record<string, unknown>, scope: Scope, reason: string, pendingId: string = randomUUID(), preview?: ToolPreview): { pendingId: string } {
+    const safePreview = preview ? sanitizeToolPreview(preview) : undefined
+    this.postMessage(
+      safePreview ? `Approval requested: ${safePreview.summary}` : `Approval requested: ${tool} on ${scope.tenant}/${scope.environment}/${scope.agent}`,
+      [
+        {
+          type: 'section',
+          text: {
+            type: 'mrkdwn',
+            // Arguments as labelled lines, long text quoted (not JSON);
+            // a Slack section holds 3,000 characters, so they're kept under.
+            text: fitSection(
+              `*Approval requested:* \`${tool}\``,
+              safePreview ? slackPreview(safePreview) : slackArgs(args),
+              `*Why:* ${toSlackMrkdwn(slackAgentText(reason))}${this.decideLine(pendingId, 'approval')}`,
+            ),
+          },
         },
-      },
-      { type: 'context', elements: [{ type: 'mrkdwn', text: `${scope.agent} · ${scope.tenant}/${scope.environment}` }] },
-      ...(this.buttons
-        ? [{
-            type: 'actions',
-            elements: [
-              { type: 'button', text: { type: 'plain_text', text: 'Approve' }, style: 'primary', action_id: 'approve', value: pendingId },
-              { type: 'button', text: { type: 'plain_text', text: 'Deny' }, style: 'danger', action_id: 'deny', value: pendingId },
-            ],
-          }]
-        : []),
-      ...this.replyHintBlocks('approval'),
-    ], this.threadRecorder(pendingId, 'approval'))
+        { type: 'context', elements: [{ type: 'mrkdwn', text: `${scope.agent} · ${scope.tenant}/${scope.environment}` }] },
+        ...(this.buttons
+          ? [{
+              type: 'actions',
+              elements: [
+                { type: 'button', text: { type: 'plain_text', text: 'Approve' }, style: 'primary', action_id: 'approve', value: pendingId },
+                { type: 'button', text: { type: 'plain_text', text: 'Deny' }, style: 'danger', action_id: 'deny', value: pendingId },
+              ],
+            }]
+          : []),
+        ...this.replyHintBlocks('approval'),
+      ],
+      this.threadRecorder(pendingId, 'approval'),
+    )
     return { pendingId }
   }
 
@@ -161,6 +166,29 @@ export class SlackNotifier implements DurableApprover, DurableQuestionHandler {
 }
 
 const SECTION_MAX = 3000
+
+function clipPreviewSnippet(text: string, max = 300): string {
+  return text.length > max ? text.slice(0, max - 1) + '…' : text
+}
+
+function slackPreview(preview: ToolPreview): string {
+  const impact = preview.impact ? `[${preview.impact[0].toUpperCase() + preview.impact.slice(1)} impact] ` : ''
+  const lines: string[] = [toSlackMrkdwn(`${impact}**${slackEscape(preview.summary)}**`)]
+  if (preview.fields?.length) {
+    for (const f of preview.fields) {
+      lines.push(toSlackMrkdwn(`- **${slackEscape(f.label)}:** ${slackEscape(f.value)}`))
+    }
+  }
+  if (preview.diff) {
+    lines.push(toSlackMrkdwn(`**Before:** ${slackEscape(clipPreviewSnippet(preview.diff.before))}`))
+    lines.push(toSlackMrkdwn(`**After:** ${slackEscape(clipPreviewSnippet(preview.diff.after))}`))
+  }
+  if (preview.links?.length) {
+    const renderedLinks = preview.links.map((l) => `<${l.url}|${l.label.replace(/[&<>|]/g, '').trim() || l.url}>`)
+    lines.push(renderedLinks.join(' · '))
+  }
+  return lines.join('\n')
+}
 
 /** A head line, a body cut to fit, and a tail line, in one Slack section. */
 function fitSection(head: string, body: string, tail: string): string {

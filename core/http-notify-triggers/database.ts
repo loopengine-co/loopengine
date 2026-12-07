@@ -21,7 +21,7 @@
 // regardless of which DurableApprover produced the pendingId.
 import { randomUUID } from 'node:crypto'
 import type { DurableApprover, Scope } from 'actauth'
-import type { PendingApprovalRow, PendingApprovalsRepository } from '../agent-config.js'
+import { sanitizeToolPreview, type PendingApprovalRow, type PendingApprovalsRepository, type ToolPreview } from '../agent-config.js'
 
 export class DatabaseApprover implements DurableApprover {
   constructor(private readonly repository: PendingApprovalsRepository) {}
@@ -31,9 +31,19 @@ export class DatabaseApprover implements DurableApprover {
     args: Record<string, unknown>,
     scope: Scope,
     reason: string,
+    pendingId: string = randomUUID(),
+    preview?: ToolPreview,
   ): { pendingId: string } {
-    const pendingId = randomUUID()
-    const row: PendingApprovalRow = { pendingId, tool, args, scope, reason, requestedAt: new Date().toISOString() }
+    const safePreview = preview ? sanitizeToolPreview(preview) : undefined
+    const row: PendingApprovalRow = {
+      pendingId,
+      tool,
+      args,
+      scope,
+      reason,
+      requestedAt: new Date().toISOString(),
+      ...(safePreview ? { preview: safePreview } : {}),
+    }
 
     // Not awaited — same contract WebhookApprover follows (see its own
     // doc comment): requestDurableApproval returns immediately, by

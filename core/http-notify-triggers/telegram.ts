@@ -13,7 +13,7 @@
 // from Markdown with everything the agent wrote escaped.
 import { randomUUID } from 'node:crypto'
 import type { DurableApprover, Scope } from 'actauth'
-import type { DurableQuestionHandler } from '../agent-config.js'
+import { sanitizeToolPreview, type DurableQuestionHandler, type ToolPreview } from '../agent-config.js'
 import { decidePath } from '../approval-links.js'
 import { formatArgs } from '../messaging/format-args.js'
 import { callTelegram, type InlineButton } from '../messaging/connectors/telegram/index.js'
@@ -112,10 +112,11 @@ export class TelegramNotifier implements DurableApprover, DurableQuestionHandler
     })()
   }
 
-  requestDurableApproval(tool: string, args: Record<string, unknown>, scope: Scope, reason: string, pendingId: string = randomUUID()): { pendingId: string } {
+  requestDurableApproval(tool: string, args: Record<string, unknown>, scope: Scope, reason: string, pendingId: string = randomUUID(), preview?: ToolPreview): { pendingId: string } {
+    const safePreview = preview ? sanitizeToolPreview(preview) : undefined
     const lines = [
       `**Approval requested:** \`${tool}\``,
-      formatArgs(args, telegramEscape),
+      safePreview ? telegramPreview(safePreview) : formatArgs(args, telegramEscape),
       `**Why:** ${telegramAgentText(reason)}`,
       this.decideLine(pendingId, 'approval'),
       telegramEscape(`${scope.agent} · ${scope.tenant}/${scope.environment}`),
@@ -150,4 +151,26 @@ export class TelegramNotifier implements DurableApprover, DurableQuestionHandler
   postMessage(text: string, footer?: string): void {
     this.send(telegramAgentText(text) + (footer ? `\n\n${footer}` : ''), 'an announcement')
   }
+}
+
+function clipPreviewSnippet(text: string, max = 300): string {
+  return text.length > max ? text.slice(0, max - 1) + '…' : text
+}
+
+function telegramPreview(preview: ToolPreview): string {
+  const impact = preview.impact ? `[${preview.impact[0].toUpperCase() + preview.impact.slice(1)} impact] ` : ''
+  const lines: string[] = [`${impact}**${telegramEscape(preview.summary)}**`]
+  if (preview.fields?.length) {
+    for (const f of preview.fields) {
+      lines.push(`- **${telegramEscape(f.label)}:** ${telegramEscape(f.value)}`)
+    }
+  }
+  if (preview.diff) {
+    lines.push(`**Before:** ${telegramEscape(clipPreviewSnippet(preview.diff.before))}`)
+    lines.push(`**After:** ${telegramEscape(clipPreviewSnippet(preview.diff.after))}`)
+  }
+  if (preview.links?.length) {
+    lines.push(preview.links.map((l) => `[${l.label.replace(/[\[\]()]/g, '').trim() || l.url}](${l.url})`).join(' · '))
+  }
+  return lines.join('\n')
 }

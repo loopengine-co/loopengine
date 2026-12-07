@@ -13,7 +13,7 @@ import { TelegramNotifier } from './http-notify-triggers/telegram.js'
 import { EmailNotifier } from './http-notify-triggers/email.js'
 import { DatabaseApprover } from './http-notify-triggers/database.js'
 import { RedisQueueApprover } from './http-notify-triggers/redis.js'
-import type { AgentConfig, HttpNotifierConfig, QuestionHandler } from './agent-config.js'
+import type { AgentConfig, HttpNotifierConfig, QuestionHandler, ToolPreview } from './agent-config.js'
 import { agentDirFor, createAgentEnv } from './agent-env.js'
 import { notifierConfigFromFile, readActiveConnections, readNotifierFile, type NotifierFile, type NotifierFileChannel } from './notifier-file.js'
 import { findThreadByPending, recordThread } from './messaging/threads.js'
@@ -124,7 +124,7 @@ function resolveFromFile(config: AgentConfig): ResolvedHttpNotifier {
   return combineResolved(resolved)
 }
 
-type DurableTarget = { requestDurableApproval(tool: string, args: Record<string, unknown>, scope: Scope, reason: string, pendingId?: string): { pendingId: string } }
+type DurableTarget = { requestDurableApproval(tool: string, args: Record<string, unknown>, scope: Scope, reason: string, pendingId?: string, preview?: ToolPreview): { pendingId: string } }
 type DurableQuestionTarget = { notifyPendingQuestion(question: string, options: string[] | undefined, agent: string, sessionId: string | undefined, pendingId?: string): { pendingId: string } }
 
 /** Several notifiers as one: each request goes to every one of them under
@@ -138,9 +138,9 @@ function combineResolved(list: ResolvedHttpNotifier[]): ResolvedHttpNotifier {
   const starts = list.map((r) => r.onRunStart).filter((f): f is NonNullable<typeof f> => Boolean(f))
   const finishes = list.map((r) => r.onRunFinish).filter((f): f is NonNullable<typeof f> => Boolean(f))
   const fanOutApprover: DurableTarget = {
-    requestDurableApproval(tool, args, scope, reason) {
-      const { pendingId } = approvers[0].requestDurableApproval(tool, args, scope, reason)
-      for (const other of approvers.slice(1)) other.requestDurableApproval(tool, args, scope, reason, pendingId)
+    requestDurableApproval(tool, args, scope, reason, _pendingId, preview) {
+      const { pendingId } = approvers[0].requestDurableApproval(tool, args, scope, reason, undefined, preview)
+      for (const other of approvers.slice(1)) other.requestDurableApproval(tool, args, scope, reason, pendingId, preview)
       return { pendingId }
     },
   }

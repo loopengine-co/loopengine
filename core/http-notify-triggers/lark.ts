@@ -39,7 +39,7 @@
 // not the approach used here.
 import { randomUUID } from 'node:crypto'
 import type { DurableApprover, Scope } from 'actauth'
-import type { DurableQuestionHandler } from '../agent-config.js'
+import { sanitizeToolPreview, type DurableQuestionHandler, type ToolPreview } from '../agent-config.js'
 import { decidePath } from '../approval-links.js'
 import { publicBaseUrl } from './webhook.js'
 
@@ -73,6 +73,28 @@ function larkAgentText(text: string): string {
   return text.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1 ($2)').replace(/<at\b/gi, '‹at')
 }
 
+function clipPreviewSnippet(text: string, max = 300): string {
+  return text.length > max ? text.slice(0, max - 1) + '…' : text
+}
+
+function larkPreview(preview: ToolPreview): string {
+  const impact = preview.impact ? `[${preview.impact[0].toUpperCase() + preview.impact.slice(1)} impact] ` : ''
+  const lines: string[] = [`${impact}**${larkAgentText(preview.summary)}**`]
+  if (preview.fields?.length) {
+    for (const f of preview.fields) {
+      lines.push(`- **${larkAgentText(f.label)}:** ${larkAgentText(f.value)}`)
+    }
+  }
+  if (preview.diff) {
+    lines.push(`**Before:** ${larkAgentText(clipPreviewSnippet(preview.diff.before))}`)
+    lines.push(`**After:** ${larkAgentText(clipPreviewSnippet(preview.diff.after))}`)
+  }
+  if (preview.links?.length) {
+    lines.push(preview.links.map((l) => `[${l.label.replace(/[\[\]()]/g, '').trim() || l.url}](${l.url})`).join(' · '))
+  }
+  return lines.join('\n')
+}
+
 export class LarkNotifier implements DurableApprover, DurableQuestionHandler {
   private readonly appId: string
   private readonly appSecret: string
@@ -97,19 +119,24 @@ export class LarkNotifier implements DurableApprover, DurableQuestionHandler {
     return base ? `\n[${kind === 'approval' ? 'Open to approve or deny' : 'Open to answer'}](${base}${decidePath(pendingId, kind)})` : ''
   }
 
-  requestDurableApproval(tool: string, args: Record<string, unknown>, scope: Scope, reason: string, pendingId: string = randomUUID()): { pendingId: string } {
+  requestDurableApproval(tool: string, args: Record<string, unknown>, scope: Scope, reason: string, pendingId: string = randomUUID(), preview?: ToolPreview): { pendingId: string } {
+    const safePreview = preview ? sanitizeToolPreview(preview) : undefined
+    const headerTemplate = safePreview?.impact === 'high' ? 'red' : safePreview?.impact === 'medium' ? 'orange' : safePreview?.impact === 'low' ? 'blue' : undefined
+    const bodyContent = safePreview
+      ? `${larkPreview(safePreview)}\n**tool:** ${tool}\n**scope:** ${scope.tenant}/${scope.environment}/${scope.agent}\n**reason:** ${larkAgentText(reason)}${this.decideLine(pendingId, 'approval')}`
+      : `**tool:** ${tool}\n**args:** \`${JSON.stringify(args)}\`\n**scope:** ${scope.tenant}/${scope.environment}/${scope.agent}\n**reason:** ${larkAgentText(reason)}${this.decideLine(pendingId, 'approval')}`
     void (async () => {
       try {
         const token = await getTenantAccessToken(this.appId, this.appSecret)
         const card = {
           config: { wide_screen_mode: true },
-          header: { title: { tag: 'plain_text', content: 'Approval requested' } },
+          header: { title: { tag: 'plain_text', content: 'Approval requested' }, ...(headerTemplate ? { template: headerTemplate } : {}) },
           elements: [
             {
               tag: 'div',
               text: {
                 tag: 'lark_md',
-                content: `**tool:** ${tool}\n**args:** \`${JSON.stringify(args)}\`\n**scope:** ${scope.tenant}/${scope.environment}/${scope.agent}\n**reason:** ${larkAgentText(reason)}${this.decideLine(pendingId, 'approval')}`,
+                content: bodyContent,
               },
             },
             ...(this.buttons

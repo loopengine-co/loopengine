@@ -121,6 +121,7 @@ export interface PendingApprovalRow {
   scope: Scope
   reason: string
   requestedAt: string
+  preview?: ToolPreview
 }
 
 export interface PendingApprovalsRepository {
@@ -293,8 +294,121 @@ export interface ToolContext {
   signal?: AbortSignal
 }
 
+export type ToolPreviewImpact = 'low' | 'medium' | 'high'
+
+export interface ToolPreviewField {
+  label: string
+  value: string
+}
+
+export interface ToolPreviewDiff {
+  before: string
+  after: string
+  format?: 'text' | 'json' | 'code'
+}
+
+export interface ToolPreviewLink {
+  label: string
+  url: string
+}
+
+/** Structured, human-readable preview returned by `ToolDefinition.preview()`
+ * right before an `ask` approval pause — rendered as a rich decision card in
+ * Home, Inbox, Decide page, Slack, Telegram, Lark, Email, and webhooks. */
+export interface ToolPreview {
+  /** One-line summary of what approving this tool call will do. */
+  summary: string
+  /** Optional risk/impact indicator shown as a badge. */
+  impact?: ToolPreviewImpact
+  /** Key facts to help an approver decide (e.g. order total, prior refunds). */
+  fields?: ToolPreviewField[]
+  /** Optional before/after comparison for edits, emails, or config changes. */
+  diff?: ToolPreviewDiff
+  /** Safe http(s) links to inspect the underlying record (e.g. Shopify / Stripe). */
+  links?: ToolPreviewLink[]
+}
+
+const PREVIEW_MAX_SUMMARY = 500
+const PREVIEW_MAX_FIELD_LABEL = 120
+const PREVIEW_MAX_FIELD_VALUE = 500
+const PREVIEW_MAX_FIELDS = 16
+const PREVIEW_MAX_DIFF = 8_000
+const PREVIEW_MAX_LINKS = 6
+
+function safeHttpUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  try {
+    const parsed = new URL(trimmed)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.toString() : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function clipText(raw: string, max: number): string {
+  return raw.length > max ? raw.slice(0, max - 1) + '\u2026' : raw
+}
+
+/** Validates and normalizes an untrusted/tool-returned ToolPreview (clips
+ * oversized strings and strips non-http(s) link schemes). Returns undefined
+ * if the value has no non-empty `summary`. */
+export function sanitizeToolPreview(raw: unknown): ToolPreview | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const obj = raw as Record<string, unknown>
+  if (typeof obj.summary !== 'string' || !obj.summary.trim()) return undefined
+  const out: ToolPreview = { summary: clipText(obj.summary.trim(), PREVIEW_MAX_SUMMARY) }
+  if (obj.impact === 'low' || obj.impact === 'medium' || obj.impact === 'high') {
+    out.impact = obj.impact
+  }
+  if (Array.isArray(obj.fields)) {
+    const fields: ToolPreviewField[] = []
+    for (const f of obj.fields) {
+      if (fields.length >= PREVIEW_MAX_FIELDS) break
+      if (!f || typeof f !== 'object') continue
+      const label = typeof (f as Record<string, unknown>).label === 'string' ? (f as Record<string, unknown>).label as string : ''
+      const value = (f as Record<string, unknown>).value
+      if (!label.trim() || value === undefined || value === null) continue
+      fields.push({
+        label: clipText(label.trim(), PREVIEW_MAX_FIELD_LABEL),
+        value: clipText(String(value).trim(), PREVIEW_MAX_FIELD_VALUE),
+      })
+    }
+    if (fields.length) out.fields = fields
+  }
+  if (obj.diff && typeof obj.diff === 'object') {
+    const d = obj.diff as Record<string, unknown>
+    if (typeof d.before === 'string' && typeof d.after === 'string') {
+      const format = d.format === 'text' || d.format === 'json' || d.format === 'code' ? d.format : undefined
+      out.diff = {
+        before: clipText(d.before, PREVIEW_MAX_DIFF),
+        after: clipText(d.after, PREVIEW_MAX_DIFF),
+        ...(format ? { format } : {}),
+      }
+    }
+  }
+  if (Array.isArray(obj.links)) {
+    const links: ToolPreviewLink[] = []
+    for (const l of obj.links) {
+      if (links.length >= PREVIEW_MAX_LINKS) break
+      if (!l || typeof l !== 'object') continue
+      const label = typeof (l as Record<string, unknown>).label === 'string' ? ((l as Record<string, unknown>).label as string).trim() : ''
+      const url = safeHttpUrl((l as Record<string, unknown>).url)
+      if (!label || !url) continue
+      links.push({ label: clipText(label, PREVIEW_MAX_FIELD_LABEL), url })
+    }
+    if (links.length) out.links = links
+  }
+  return out
+}
+
 export interface ToolDefinition extends ToolSchema {
   execute: (input: Record<string, unknown>, ctx: ToolContext) => Promise<unknown>
+  /** Optional dry-run preview builder invoked ONLY when ActAuth resolves to
+   * `'ask'` (never for `'allow'` or `'deny'`). Must be read-only and fast
+   * (bounded to 3s; errors or timeouts fall back gracefully to raw args). */
+  preview?: (input: Record<string, unknown>, ctx: ToolContext) => Promise<ToolPreview | undefined> | ToolPreview | undefined
   /** Safe to run in ToolLane's parallel lane alongside other safe calls —
    * true for a read-only tool with no side effects and no shared mutable
    * state (a lookup, a search), false/omitted for anything that mutates

@@ -854,6 +854,71 @@ ${consoleShellScript}
     pre.className = 'approval-args';
     pre.textContent = JSON.stringify(data.args, null, 2);
 
+    var pvBox = null;
+    if (data.preview && typeof data.preview.summary === 'string' && data.preview.summary) {
+      var pv = data.preview;
+      pvBox = document.createElement('div');
+      pvBox.className = 'approval-preview';
+      pvBox.style.cssText = 'border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0;background:var(--surface);display:grid;gap:6px;font-size:13px;';
+      var pvHead = document.createElement('div');
+      pvHead.style.cssText = 'font-weight:600;display:flex;flex-wrap:wrap;gap:6px;align-items:center;';
+      if (pv.impact === 'high' || pv.impact === 'medium' || pv.impact === 'low') {
+        var imp = document.createElement('span');
+        imp.textContent = pv.impact.toUpperCase() + ' IMPACT';
+        imp.style.cssText = 'font-size:10.5px;padding:1px 7px;border-radius:999px;font-weight:700;' +
+          (pv.impact === 'high' ? 'background:var(--bad-soft);color:var(--bad);'
+            : pv.impact === 'medium' ? 'background:var(--warn-soft);color:var(--warn);'
+            : 'background:var(--good-soft);color:var(--good);');
+        pvHead.appendChild(imp);
+      }
+      var sumSpan = document.createElement('span');
+      sumSpan.textContent = pv.summary;
+      pvHead.appendChild(sumSpan);
+      pvBox.appendChild(pvHead);
+      if (Array.isArray(pv.fields) && pv.fields.length) {
+        var list = document.createElement('div');
+        list.style.cssText = 'display:grid;gap:3px;font-size:12.5px;';
+        for (var fi = 0; fi < pv.fields.length; fi++) {
+          var row = document.createElement('div');
+          var lbl = document.createElement('strong');
+          lbl.textContent = String(pv.fields[fi].label) + ': ';
+          row.appendChild(lbl);
+          row.appendChild(document.createTextNode(String(pv.fields[fi].value)));
+          list.appendChild(row);
+        }
+        pvBox.appendChild(list);
+      }
+      if (pv.diff && typeof pv.diff.before === 'string' && typeof pv.diff.after === 'string') {
+        var diffWrap = document.createElement('div');
+        diffWrap.style.cssText = 'display:grid;gap:4px;font-size:12px;';
+        var bPre = document.createElement('pre');
+        bPre.className = 'approval-args';
+        bPre.textContent = 'Before:' + String.fromCharCode(10) + pv.diff.before;
+        var aPre = document.createElement('pre');
+        aPre.className = 'approval-args';
+        aPre.textContent = 'After:' + String.fromCharCode(10) + pv.diff.after;
+        diffWrap.appendChild(bPre);
+        diffWrap.appendChild(aPre);
+        pvBox.appendChild(diffWrap);
+      }
+      if (Array.isArray(pv.links) && pv.links.length) {
+        var linkBar = document.createElement('div');
+        linkBar.style.cssText = 'display:flex;flex-wrap:wrap;gap:10px;font-size:12.5px;';
+        for (var li = 0; li < pv.links.length; li++) {
+          var lu = typeof pv.links[li].url === 'string' ? pv.links[li].url.trim() : '';
+          if (lu.indexOf('https://') === 0 || lu.indexOf('http://') === 0) {
+            var a = document.createElement('a');
+            a.href = lu;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.textContent = pv.links[li].label || lu;
+            linkBar.appendChild(a);
+          }
+        }
+        if (linkBar.childNodes.length) pvBox.appendChild(linkBar);
+      }
+    }
+
     var actions = document.createElement('div');
     actions.className = 'approval-actions';
     var approveBtn = document.createElement('button');
@@ -869,6 +934,7 @@ ${consoleShellScript}
 
     body.appendChild(tool);
     body.appendChild(scope);
+    if (pvBox) body.appendChild(pvBox);
     body.appendChild(reason);
     body.appendChild(pre);
     body.appendChild(actions);

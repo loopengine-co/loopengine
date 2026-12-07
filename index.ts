@@ -15,7 +15,20 @@ export type {
   RunAgentResult,
 } from '#core/run-agent.js'
 
-export type { AgentConfig, AgentModelConfig, ToolSchema, ToolDefinition, ToolContext, AgentEnv } from '#core/agent-config.js'
+export { sanitizeToolPreview } from '#core/agent-config.js'
+export type {
+  AgentConfig,
+  AgentModelConfig,
+  ToolSchema,
+  ToolDefinition,
+  ToolContext,
+  AgentEnv,
+  ToolPreview,
+  ToolPreviewImpact,
+  ToolPreviewField,
+  ToolPreviewDiff,
+  ToolPreviewLink,
+} from '#core/agent-config.js'
 export { createAgentEnv, agentDirFor, envScopeOf, type EnvScope } from '#core/agent-env.js'
 export { FileSecretStore, setSecretStore, getSecretStore, type SecretStore } from '#core/secret-store.js'
 export { signProxyIdentity, verifyProxyIdentity, TRUSTED_PROXY_IDENTITY_HEADER, type ProxyIdentity } from '#core/trusted-proxy.js'
@@ -378,7 +391,7 @@ export { describeUpgrade, runUpgrade, UpgradeError } from './web/upgrade-admin.j
 export type { ModelPrice, ModelPrices, ModelProviderInfo, AgentModelUsage, ModelsView, ProviderModelsView, GatewayProviderInfo, GatewaysView, TimeZoneView } from './web/global-config.js'
 export { workspaceTimeZone, serverTimeZone, isValidTimeZone, TIME_ZONE_ENV } from '#core/time-zone.js'
 
-export { createTrackedApprover, listApprovals, decideApproval, findApproval } from './web/web-approver.js'
+export { createTrackedApprover, listApprovals, decideApproval, findApproval, type TrackedPendingApproval } from './web/web-approver.js'
 
 export { scaffoldAgent, scaffoldSubagent, AgentNameError, AgentExistsError, AgentNotFoundError, AgentModelError } from './bin/cli.js'
 export type { AgentTemplateOptions } from './bin/cli.js'
