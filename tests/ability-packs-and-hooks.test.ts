@@ -596,3 +596,56 @@ describe('HTTP Abilities API: kind + Pack install & PATCH /pack reconfiguration'
     }
   })
 })
+
+describe('Example e-commerce pack: money safety', () => {
+  async function shop(packConfig: Record<string, unknown> = {}) {
+    const agent = uniqueAgent('ecom-money')
+    await installAbility(agent, `file:${ECOM_PACK_DIR}`, {
+      fetchAbilityDir: () => ECOM_PACK_DIR,
+      features: ['order-support', 'refunds', 'returns-exchanges'],
+      packConfig: { storeName: 'Northwind', currency: 'USD', refundAutoLimit: 50, refundHardCap: 500, ...packConfig },
+    })
+    const cfg: AgentConfig = { name: agent, systemPrompt: 'Northwind Ops.' }
+    const asked: string[] = []
+    const approver = { requestApproval: vi.fn(async (tool: string) => (asked.push(tool), true)) }
+    const call = (tool: string, input: Record<string, unknown>) => {
+      let turn = 0
+      return runAgent(cfg, vi.fn(async () => (++turn === 1 ? toolUseResponse(`tu-${Math.random()}`, tool, input) : textResponse('ok'))), 'go', [], { approver })
+    }
+    return { agent, cfg, asked, call }
+  }
+
+  it('refuses a refund past what is left to refund on the order', async () => {
+    const { asked, call } = await shop()
+    await call('issue_refund', { orderId: '4821', amount: 100, reason: 'most of it' })
+    expect(asked).toEqual(['issue_refund'])
+    const over = await call('issue_refund', { orderId: '4821', amount: 30, reason: 'the rest and more' })
+    expect(over.stopReason).toBe('denied')
+  })
+
+  it('makes a refund once per idempotency key', async () => {
+    const { agent, cfg } = await shop()
+    const refund = (await loadDefaultTools(cfg)).find((t) => t.name === 'issue_refund')!
+    const ctx = { agentName: agent, tenant: 'default', idempotencyKey: 'le_same' } as Parameters<typeof refund.execute>[1]
+    const first = (await refund.execute({ orderId: '4821', amount: 10, reason: 'x' }, ctx)) as Record<string, unknown>
+    const again = (await refund.execute({ orderId: '4821', amount: 10, reason: 'x' }, ctx)) as Record<string, unknown>
+    expect(again.refundId).toBe(first.refundId)
+    expect(again.deduplicated).toBe(true)
+    const sandbox = JSON.parse(readFileSync(join(process.cwd(), 'agents', agent, '.ecommerce-sandbox.json'), 'utf8'))
+    expect(sandbox.orders['4821'].refundedMinor).toBe(1000)
+  })
+
+  it('denies every refund when the hard cap is 0', async () => {
+    const { call } = await shop({ refundHardCap: 0 })
+    expect((await call('issue_refund', { orderId: '4821', amount: 5, reason: 'small' })).stopReason).toBe('denied')
+  })
+
+  it('asks before creating a return label unless the store opts in', async () => {
+    const off = await shop()
+    await off.call('create_return_label', { orderId: '4821', sku: 'SKU-MUG-01', reason: 'broken' })
+    expect(off.asked).toEqual(['create_return_label'])
+    const on = await shop({ autoIssueReturnLabels: true })
+    await on.call('create_return_label', { orderId: '4821', sku: 'SKU-MUG-01', reason: 'broken' })
+    expect(on.asked).toEqual([])
+  })
+})
