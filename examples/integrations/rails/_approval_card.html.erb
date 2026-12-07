@@ -1,0 +1,32 @@
+<%# app/views/approvals/_approval_card.html.erb %>
+<%# Renders a LoopEngine ToolPreview approval card inside Rails Admin / Hotwire %>
+<% preview = item["preview"] %>
+<div class="approval-card" data-pending-id="<%= item["pendingId"] %>">
+  <div class="approval-head">
+    <% if preview && preview["impact"].present? %>
+      <span class="impact impact-<%= preview["impact"] %>"><%= preview["impact"].upcase %> IMPACT</span>
+    <% end %>
+    <strong><%= preview ? preview["summary"] : "Approve #{item["tool"]}" %></strong>
+  </div>
+
+  <% if preview && preview["fields"].present? %>
+    <dl class="approval-fields">
+      <% preview["fields"].each do |field| %>
+        <dt><%= field["label"] %></dt>
+        <dd><%= field["value"] %></dd>
+      <% end %>
+    </dl>
+  <% end %>
+
+  <% if preview && preview["diff"].present? %>
+    <div class="approval-diff">
+      <div><strong>Before</strong><pre><%= preview["diff"]["before"] %></pre></div>
+      <div><strong>After</strong><pre><%= preview["diff"]["after"] %></pre></div>
+    </div>
+  <% end %>
+
+  <div class="approval-actions">
+    <%= button_to "Approve", resolve_approval_path(item["pendingId"], decision: "approve"), method: :post %>
+    <%= button_to "Deny", resolve_approval_path(item["pendingId"], decision: "deny"), method: :post %>
+  </div>
+</div>

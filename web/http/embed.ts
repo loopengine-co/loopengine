@@ -16,9 +16,10 @@ import type { LoopEvent } from '#core/loop-events.js'
 import { loadRules, resumeAgent, runAgent, type Message, type ModelCall, type ModelContentBlock, type RunAgentResult } from '#core/run-agent.js'
 import { KeyedMutex, type SessionResult, type SessionStore } from '#core/session-store.js'
 import { listAgentPending } from '../notifier-admin.js'
-import type { PackDefinition } from '../packs.js'
+import type { PackDefinition } from '#packs/index.js'
 import { createTrackedApprover, decideApproval, findApproval, listApprovals, type TrackedPendingApproval } from '../web-approver.js'
 import { createActauthRoutes } from './actauth-routes.js'
+import { loopengineOpenApiSpec } from './openapi.js'
 import { createPacksRoutes } from './packs-routes.js'
 import { errorMessage, sendError, sendJson } from './respond.js'
 
@@ -378,6 +379,12 @@ export function createLoopEngineHandler(options: LoopEngineEmbedOptions) {
     }
 
     try {
+      // GET /openapi.json
+      if (req.method === 'GET' && pathname === '/openapi.json') {
+        sendJson(res, 200, loopengineOpenApiSpec(basePath ? { serverUrl: basePath } : {}))
+        return true
+      }
+
       // GET /agents
       if (req.method === 'GET' && pathname === '/agents') {
         const agents = [...agentMap.entries()].map(([name, entry]) => ({

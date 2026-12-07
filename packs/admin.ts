@@ -10,11 +10,11 @@ import { agentDir } from '#core/agent-env.js'
 import { createScheduledTask, deleteScheduledTask, pauseScheduledTask } from '#core/scheduler.js'
 import { createTrigger, getTriggerStore } from '#core/workflow-triggers.js'
 import { readWorkflow, setWorkflowFields, setWorkflowTools, type WorkflowParameter } from '#core/workflows.js'
-import { addActauthRule, readActauthConfig, removeActauthRule, updateActauthRule } from './actauth-admin.js'
-import { writeJsonAtomic } from './atomic-json.js'
-import { setAgentEnvVar } from './env-admin.js'
-import { deleteSkill, readSkill, writeSkill } from './skills-admin.js'
-import { addEvalCase, readEvals } from './workflow-evidence.js'
+import { addActauthRule, readActauthConfig, removeActauthRule, updateActauthRule } from '#web/actauth-admin.js'
+import { writeJsonAtomic } from '#web/atomic-json.js'
+import { setAgentEnvVar } from '#web/env-admin.js'
+import { deleteSkill, readSkill, writeSkill } from '#web/skills-admin.js'
+import { addEvalCase, readEvals } from '#web/workflow-evidence.js'
 import {
   PackValidationError,
   resolvePackSelection,
@@ -22,7 +22,7 @@ import {
   type PackDefinition,
   type PackIntegration,
   type PackSelectionOptions,
-} from './packs.js'
+} from './index.js'
 
 export class PackAlreadyInstalledError extends Error {}
 export class PackNotInstalledError extends Error {}

@@ -155,6 +155,7 @@ import { agentSettingsToSet, createSkillsEnvRoutes } from '#web/http/skills-env-
 import { createNotifierRoutes } from '#web/http/notifier-routes.js'
 import { createAbilitiesRoutes, installAbilityAndDependencies } from '#web/http/abilities-routes.js'
 import { createPacksRoutes } from '#web/http/packs-routes.js'
+import { loopengineOpenApiSpec } from '#web/http/openapi.js'
 import { createSchedulesRoutes } from '#web/http/schedules-routes.js'
 import { createAppsRoutes } from '#web/http/apps-routes.js'
 import { createConfigRoutes } from '#web/http/config-routes.js'
@@ -5152,6 +5153,10 @@ const server = createServer(async (req, res) => {
       return
     }
 
+    if (req.method === 'GET' && pathname === '/openapi.json') {
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(loopengineOpenApiSpec()))
+      return
+    }
     if (req.method === 'GET' && pathname === '/agents') {
       if (prefersHtml(req)) {
         res.writeHead(200, { 'content-type': 'text/html' }).end(agentsListPageHtml)

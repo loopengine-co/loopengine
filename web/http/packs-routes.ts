@@ -15,7 +15,7 @@ import {
   resolvePackSelection,
   summarizePack,
   type PackDefinition,
-} from '../packs.js'
+} from '#packs/index.js'
 import {
   PackAlreadyInstalledError,
   PackNotInstalledError,
@@ -26,7 +26,7 @@ import {
   uninstallPack,
   type PackInstallOptions,
   type PackUninstallOptions,
-} from '../packs-admin.js'
+} from '#packs/admin.js'
 import {
   errorMessage,
   queryParams,

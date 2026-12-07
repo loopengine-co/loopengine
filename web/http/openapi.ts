@@ -1,0 +1,270 @@
+// OpenAPI 3.1 specification for LoopEngine's Operations & Trust HTTP API
+// (served at GET /openapi.json on both adapters/http.ts and embedded handlers).
+// Enables any language (Rails, Python, Go, PHP, Java, C#, TypeScript) to
+// inspect endpoints or generate typed clients against one canonical schema.
+import { loopengineVersion } from '#core/version.js'
+
+export interface OpenApiOptions {
+  serverUrl?: string
+  title?: string
+}
+
+export function loopengineOpenApiSpec(options: OpenApiOptions = {}): Record<string, unknown> {
+  return {
+    openapi: '3.1.0',
+    info: {
+      title: options.title ?? 'LoopEngine Operations & Trust API',
+      version: loopengineVersion(),
+      description:
+        'HTTP API for running AI agents and workflows with ActAuth policies, rich ToolPreview human-in-the-loop approvals, Inbox triage, composable Packs, feedback, and tamper-evident audit logs.',
+    },
+    ...(options.serverUrl ? { servers: [{ url: options.serverUrl }] } : {}),
+    components: {
+      securitySchemes: {
+        bearerAuth: { type: 'http', scheme: 'bearer' },
+        basicAuth: { type: 'http', scheme: 'basic' },
+      },
+      schemas: {
+        ToolPreview: {
+          type: 'object',
+          required: ['summary'],
+          properties: {
+            summary: { type: 'string', description: 'One-line human-readable summary of what approving the tool call will do.' },
+            impact: { type: 'string', enum: ['low', 'medium', 'high'] },
+            fields: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['label', 'value'],
+                properties: { label: { type: 'string' }, value: { type: 'string' } },
+              },
+            },
+            diff: {
+              type: 'object',
+              required: ['before', 'after'],
+              properties: {
+                before: { type: 'string' },
+                after: { type: 'string' },
+                format: { type: 'string', enum: ['text', 'json', 'code'] },
+              },
+            },
+            links: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['label', 'url'],
+                properties: { label: { type: 'string' }, url: { type: 'string', format: 'uri' } },
+              },
+            },
+          },
+        },
+        ActauthCondition: {
+          type: 'object',
+          description: 'ActAuth conditional predicate: { field, op, value }, { all: [...] }, or { any: [...] }.',
+        },
+        ActauthRule: {
+          type: 'object',
+          required: ['name', 'scope', 'tool', 'decision'],
+          properties: {
+            name: { type: 'string' },
+            scope: { type: 'string', example: '*/*' },
+            tool: { type: 'string' },
+            decision: { type: 'string', enum: ['allow', 'ask', 'deny'] },
+            when: { $ref: '#/components/schemas/ActauthCondition' },
+          },
+        },
+        ResolveApprovalRequest: {
+          type: 'object',
+          required: ['decision'],
+          properties: {
+            decision: { type: 'string', enum: ['approve', 'deny'] },
+            editedArgs: { type: 'object', additionalProperties: true },
+            reason: { type: 'string' },
+            by: { type: 'string' },
+          },
+        },
+        WorkflowRunRequest: {
+          type: 'object',
+          properties: {
+            params: { type: 'object', additionalProperties: true },
+            wait: { type: 'boolean' },
+            test: { type: 'boolean' },
+            callback_url: { type: 'string', format: 'uri' },
+            decisions: { type: 'string', enum: ['inbox', 'callback'] },
+            chat_notice: { type: 'string' },
+            result_to_chat: { type: 'boolean' },
+          },
+        },
+        RunFeedbackRequest: {
+          type: 'object',
+          properties: {
+            verdict: { type: 'string', enum: ['good', 'bad'] },
+            final: { type: 'string' },
+            note: { type: 'string' },
+            remember: { type: 'boolean' },
+            source: { type: 'string', enum: ['api', 'console', 'email', 'slack', 'telegram', 'lark'] },
+            by: { type: 'string' },
+          },
+        },
+        PackInstallRequest: {
+          type: 'object',
+          required: ['packId'],
+          properties: {
+            packId: { type: 'string' },
+            features: { type: 'array', items: { type: 'string' } },
+            config: { type: 'object', additionalProperties: true },
+            overwrite: { type: 'boolean' },
+            createSchedules: { type: 'boolean' },
+            createTriggers: { type: 'boolean' },
+            seedEvals: { type: 'boolean' },
+          },
+        },
+      },
+    },
+    paths: {
+      '/openapi.json': {
+        get: { summary: 'OpenAPI 3.1 schema for this LoopEngine instance', responses: { '200': { description: 'OpenAPI JSON document' } } },
+      },
+      '/agents': {
+        get: { summary: 'List registered agents', responses: { '200': { description: 'Registered agents' } } },
+      },
+      '/agents/{agent}/config': {
+        get: { summary: 'Get agent configuration, tools, and rules', parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Agent config' } } },
+      },
+      '/agents/{agent}/messages': {
+        post: {
+          summary: 'Send a message to an agent (returns 200 done or 202 pending approval/question with ToolPreview)',
+          parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['message'], properties: { message: { type: 'string' }, sessionId: { type: 'string' } } } } } },
+          responses: { '200': { description: 'Turn finished' }, '202': { description: 'Awaiting human approval or question' } },
+        },
+      },
+      '/agents/{agent}/messages/stream': {
+        post: {
+          summary: 'Stream a turn as Server-Sent Events (LoopEvent frames including approval:pending with ToolPreview)',
+          parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { '200': { description: 'text/event-stream of LoopEvent frames' } },
+        },
+      },
+      '/agents/{agent}/sessions/{sessionId}': {
+        get: {
+          summary: 'Fetch stored session conversation history',
+          parameters: [
+            { name: 'agent', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'sessionId', in: 'path', required: true, schema: { type: 'string' } },
+          ],
+          responses: { '200': { description: 'Session history' } },
+        },
+      },
+      '/agents/{agent}/pending': {
+        get: {
+          summary: 'List open durable pending approvals and questions for an agent (includes ToolPreview)',
+          parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { '200': { description: 'Pending durable items' } },
+        },
+      },
+      '/pending-approvals/{pendingId}/resolve': {
+        post: {
+          summary: 'Approve, edit-and-approve, or deny a durable pending approval and resume the run',
+          parameters: [{ name: 'pendingId', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/ResolveApprovalRequest' } } } },
+          responses: { '200': { description: 'Approval resolved and run resumed' } },
+        },
+      },
+      '/pending-questions/{pendingId}/answer': {
+        post: {
+          summary: 'Answer a durable pending question and resume the run',
+          parameters: [{ name: 'pendingId', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['answer'], properties: { answer: { type: 'string' }, by: { type: 'string' } } } } } },
+          responses: { '200': { description: 'Question answered' } },
+        },
+      },
+      '/approvals/{id}/approve': {
+        post: { summary: 'Approve a live pending approval', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Turn resumed and finished' }, '202': { description: 'Another approval requested' } } },
+      },
+      '/approvals/{id}/deny': {
+        post: { summary: 'Deny a live pending approval', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Turn finished after denial' } } },
+      },
+      '/agents/{agent}/workflows': {
+        get: { summary: 'List workflows configured on an agent', parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Workflows' } } },
+      },
+      '/agents/{agent}/workflows/{workflowId}/run': {
+        post: {
+          summary: 'Trigger a workflow run (supports signed callback_url notifications and decisions routing)',
+          parameters: [
+            { name: 'agent', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'workflowId', in: 'path', required: true, schema: { type: 'string' } },
+          ],
+          requestBody: { content: { 'application/json': { schema: { $ref: '#/components/schemas/WorkflowRunRequest' } } } },
+          responses: { '202': { description: 'Run started asynchronously' }, '200': { description: 'Run finished synchronously (wait: true)' } },
+        },
+      },
+      '/agents/{agent}/runs/{runId}': {
+        get: {
+          summary: 'Get workflow run status and result',
+          parameters: [
+            { name: 'agent', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'runId', in: 'path', required: true, schema: { type: 'string' } },
+          ],
+          responses: { '200': { description: 'Workflow run' } },
+        },
+      },
+      '/agents/{agent}/runs/{runId}/feedback': {
+        post: {
+          summary: 'Submit human verdict or final edited text on a finished run (feeds Evals & Self-Improve)',
+          parameters: [
+            { name: 'agent', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'runId', in: 'path', required: true, schema: { type: 'string' } },
+          ],
+          requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/RunFeedbackRequest' } } } },
+          responses: { '200': { description: 'Updated run with feedback' } },
+        },
+      },
+      '/inbox/items': {
+        get: {
+          summary: 'List Inbox items (waiting approvals, questions, completed/failed runs)',
+          parameters: [
+            { name: 'view', in: 'query', schema: { type: 'string', enum: ['all', 'needs', 'completed', 'failed', 'archived'] } },
+            { name: 'agent', in: 'query', schema: { type: 'string' } },
+          ],
+          responses: { '200': { description: 'Inbox items' } },
+        },
+      },
+      '/agents/{agent}/actauth': {
+        get: { summary: 'Read live ActAuth policy rules for an agent', parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'ActAuth config' } } },
+      },
+      '/agents/{agent}/actauth/rules': {
+        post: {
+          summary: 'Add an ActAuth policy rule (supports conditional when predicates)',
+          parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/ActauthRule' } } } },
+          responses: { '200': { description: 'Updated ActAuth config' } },
+        },
+      },
+      '/packs': {
+        get: { summary: 'List available composable Packs in the catalog', responses: { '200': { description: 'Pack catalog' } } },
+      },
+      '/packs/{packId}': {
+        get: { summary: 'Inspect a Pack definition, selectable features, and config schema', parameters: [{ name: 'packId', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Pack summary' } } },
+      },
+      '/agents/{agent}/packs/install': {
+        post: {
+          summary: 'Install a Pack with selected features and threshold configuration onto an agent',
+          parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/PackInstallRequest' } } } },
+          responses: { '201': { description: 'Pack installed' } },
+        },
+      },
+      '/agents/{agent}/packs/{packId}': {
+        patch: { summary: 'Reconfigure Pack features or policy thresholds non-destructively', parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }, { name: 'packId', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Pack reconfigured' } } },
+        delete: { summary: 'Uninstall a Pack from an agent', parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }, { name: 'packId', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Pack uninstalled' } } },
+      },
+      '/audit/events': {
+        get: { summary: 'Query hash-chained tamper-evident audit events', responses: { '200': { description: 'Audit events page' } } },
+      },
+      '/audit/verify': {
+        get: { summary: 'Verify cryptographic integrity of the audit hash chain', responses: { '200': { description: 'Verification result' } } },
+      },
+    },
+  }
+}

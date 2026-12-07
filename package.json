@@ -161,6 +161,7 @@
     "dist/core/run-callbacks.d.ts",
     "dist/core/workflow-triggers.js",
     "dist/core/workflow-triggers.d.ts",
+    "dist/packs",
     "dist/web",
     "protocol/loop-event.schema.json",
     "PROTOCOL.md",

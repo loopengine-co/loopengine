@@ -12,7 +12,7 @@ import type { MessageResult, RequestOptions } from '#core/client.js'
 import type { WorkflowRun } from '#core/workflow-runs.js'
 import type { InboxCase, InboxItem } from './inbox-admin.js'
 import type { ActauthConfigView } from './actauth-admin.js'
-import type { PackSummary } from './packs.js'
+import type { PackSummary } from '#packs/index.js'
 import type {
   InstalledPackRecord,
   PackInstallOptions,
@@ -20,7 +20,7 @@ import type {
   PackInstallResult,
   PackUninstallOptions,
   PackUninstallResult,
-} from './packs-admin.js'
+} from '#packs/admin.js'
 
 export class LoopEngineApiError extends Error {
   readonly status: number
@@ -123,14 +123,53 @@ export interface PackInstallRequest extends PackInstallOptions {
   packId: string
 }
 
-/** Verifies an HMAC-SHA256 webhook/callback signature from LoopEngine
- * (`X-LoopEngine-Signature`, `X-Actauth-Signature`, `X-Askuser-Signature`, or
- * `X-Lifecycle-Signature`) using constant-time comparison. Accepts both
- * `"sha256=<hex>"` and bare `"<hex>"`. */
-export function verifyLoopEngineWebhook(rawBody: string | Buffer, signatureHeader: string | undefined, secret: string): boolean {
+export interface VerifyWebhookOptions {
+  /** Maximum age in seconds for timestamped `t=<unix>,v1=<hex>` run callback
+   * signatures (default 300s). Set to `0` to disable timestamp age checking. */
+  toleranceSeconds?: number
+  /** Override current epoch seconds (useful for deterministic unit tests). */
+  nowSeconds?: number
+}
+
+/** Verifies an HMAC-SHA256 webhook/callback signature from LoopEngine using
+ * constant-time comparison. Supports both wire formats automatically:
+ * - Run callbacks (`X-LoopEngine-Signature`): `t=<unix>,v1=<hex>` over `"<t>.<rawBody>"`
+ * - Notifier webhooks (`X-Actauth-Signature`, `X-Askuser-Signature`,
+ *   `X-Lifecycle-Signature`): `sha256=<hex>` (or bare `<hex>`) over `<rawBody>` */
+export function verifyLoopEngineWebhook(
+  rawBody: string | Buffer,
+  signatureHeader: string | undefined,
+  secret: string,
+  options: VerifyWebhookOptions = {},
+): boolean {
   if (!signatureHeader || !secret) return false
+  const header = signatureHeader.trim()
+  const bodyStr = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : rawBody
+
+  // Format 1: timestamped Stripe-style `t=<unix>,v1=<hex>` (core/run-callbacks.ts)
+  if (header.includes('v1=')) {
+    const parts: Record<string, string> = {}
+    for (const piece of header.split(',')) {
+      const idx = piece.indexOf('=')
+      if (idx > 0) parts[piece.slice(0, idx).trim()] = piece.slice(idx + 1).trim()
+    }
+    const tsStr = parts.t
+    const sig = parts.v1
+    if (!tsStr || !sig || !/^\d+$/.test(tsStr)) return false
+    const tolerance = options.toleranceSeconds ?? 300
+    if (tolerance > 0) {
+      const now = options.nowSeconds ?? Math.floor(Date.now() / 1000)
+      if (Math.abs(now - Number(tsStr)) > tolerance) return false
+    }
+    const expected = createHmac('sha256', secret).update(`${tsStr}.${bodyStr}`).digest('hex')
+    const a = Buffer.from(expected, 'utf8')
+    const b = Buffer.from(sig, 'utf8')
+    return a.length === b.length && timingSafeEqual(a, b)
+  }
+
+  // Format 2: `sha256=<hex>` or bare `<hex>` (core/http-notify-triggers/webhook.ts)
   const expected = createHmac('sha256', secret).update(rawBody).digest('hex')
-  const provided = signatureHeader.startsWith('sha256=') ? signatureHeader.slice('sha256='.length) : signatureHeader
+  const provided = header.startsWith('sha256=') ? header.slice('sha256='.length) : header
   const a = Buffer.from(expected, 'utf8')
   const b = Buffer.from(provided.trim(), 'utf8')
   return a.length === b.length && timingSafeEqual(a, b)

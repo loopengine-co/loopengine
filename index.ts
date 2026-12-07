@@ -503,7 +503,25 @@ export {
   type ResolvePendingApprovalInput,
   type RunWorkflowInput,
   type SubmitFeedbackInput,
+  type VerifyWebhookOptions,
 } from './web/sdk-client.js'
+export { loopengineOpenApiSpec, type OpenApiOptions } from './web/http/openapi.js'
+export {
+  createEcommercePack,
+  createMockEcommerceBackend,
+  ecommercePack,
+  type EcommerceBackend,
+  type EcommerceDispute,
+  type EcommerceOrder,
+  type EcommerceSku,
+  type MockEcommerceSeed,
+} from './packs/ecommerce/index.js'
+export {
+  createItHelpdeskPack,
+  createMockItHelpdeskBackend,
+  itHelpdeskPack,
+  type ItHelpdeskBackend,
+} from './packs/it-helpdesk/index.js'
 export {
   PackValidationError,
   buildPackRuntime,
@@ -537,7 +555,7 @@ export {
   type ResolvedPackSelection,
   type ResolvedPackSkill,
   type ResolvedPackWorkflow,
-} from './web/packs.js'
+} from './packs/index.js'
 export {
   PACKS_MANIFEST_FILE,
   PackAlreadyInstalledError,
@@ -555,4 +573,4 @@ export {
   type PackInstallResult,
   type PackUninstallOptions,
   type PackUninstallResult,
-} from './web/packs-admin.js'
+} from './packs/admin.js'
