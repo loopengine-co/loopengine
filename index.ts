@@ -37,7 +37,7 @@ export type {
   ToolPreviewDiff,
   ToolPreviewLink,
 } from '#core/agent-config.js'
-export { createAgentEnv, agentDirFor, envScopeOf, type EnvScope } from '#core/agent-env.js'
+export { createAgentEnv, agentDir, agentDirFor, envScopeOf, type EnvScope } from '#core/agent-env.js'
 export { FileSecretStore, setSecretStore, getSecretStore, type SecretStore } from '#core/secret-store.js'
 export { signProxyIdentity, verifyProxyIdentity, TRUSTED_PROXY_IDENTITY_HEADER, type ProxyIdentity } from '#core/trusted-proxy.js'
 export { setUsageSink, recordUsage, sessionUsage, usageBySession, usageSince, type UsageEvent, type UsageSink, type UsageRow } from '#core/usage.js'
@@ -182,7 +182,6 @@ export type { TurnCheckpoint, CheckpointStore, OutstandingItem } from './core/du
 
 export {
   addGatewayTool,
-  agentDir,
   inferAgentNameFromToolUrl,
   disconnectComposioAccount,
   describeGatewayTools,
