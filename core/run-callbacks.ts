@@ -130,6 +130,8 @@ export interface CallbackDelivery {
   status_code?: number
   error?: string
   at: string
+  /** How long its last attempt took, in ms. */
+  duration_ms?: number
 }
 
 export interface DeliverOptions {
@@ -151,6 +153,7 @@ export async function deliverCallback(url: string, event: RunCallbackEvent, payl
   for (let attempt = 0; attempt <= backoff.length; attempt++) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, backoff[attempt - 1]))
     const at = new Date().toISOString()
+    const started = Date.now()
     try {
       if (!allowLocal()) {
         const addresses = await lookup(new URL(url).hostname, { all: true })
@@ -166,10 +169,10 @@ export async function deliverCallback(url: string, event: RunCallbackEvent, payl
         signal: AbortSignal.timeout(options.timeoutMs ?? 10_000),
         redirect: 'manual',
       })
-      last = { event, delivered: response.ok, attempts: attempt + 1, status_code: response.status, at, ...(response.ok ? {} : { error: `It answered ${response.status}.` }) }
+      last = { event, delivered: response.ok, attempts: attempt + 1, status_code: response.status, at, duration_ms: Date.now() - started, ...(response.ok ? {} : { error: `It answered ${response.status}.` }) }
       if (response.ok) return last
     } catch (err) {
-      last = { event, delivered: false, attempts: attempt + 1, error: err instanceof Error ? err.message : String(err), at }
+      last = { event, delivered: false, attempts: attempt + 1, error: err instanceof Error ? err.message : String(err), at, duration_ms: Date.now() - started }
     }
   }
   return last

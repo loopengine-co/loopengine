@@ -94,7 +94,7 @@ export function eventAction(e: AuditEvent, names: EventNames = PLAIN_NAMES): Eve
     return names.workflowTitle(agent, id) || str(d.title) || (was && was !== '(none)' ? was : '') || id
   }
   const run = { type: 'Run', name: e.workflow_id ? workflowName(e.agent, e.workflow_id) : 'One-off run', agent: e.agent, ...(e.workflow_id ? { workflowId: e.workflow_id } : {}), ...(e.run_id ? { runId: e.run_id } : {}) }
-  if (e.kind === 'decision') return { action: d.approved ? (d.edited ? 'Tool call approved with changes' : 'Tool call approved') : 'Tool call denied', resource: run }
+  if (e.kind === 'decision') return { action: d.guard ? 'Tool call blocked by a guard' : d.approved ? (d.edited ? 'Tool call approved with changes' : 'Tool call approved') : 'Tool call denied', resource: run }
   if (e.kind === 'answer') return { action: 'Question answered', resource: run }
   if (e.kind === 'feedback') return { action: 'Feedback given', resource: run }
   const method = str(d.method).toUpperCase()

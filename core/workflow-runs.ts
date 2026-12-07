@@ -132,6 +132,9 @@ export interface RunDecision {
   after?: unknown
   /** Why it was denied, when the person said. */
   reason?: string
+  /** For one approved or denied as asked: its arguments (long values cut),
+   * so a run of approvals can suggest a higher auto-approve limit. */
+  args?: unknown
 }
 
 /** Where feedback came from: the console's Inbox or a run's page, a
@@ -671,7 +674,7 @@ export class WorkflowRunner {
 
   /** Records an approval decided in a run's session: on the run, and in
    * the workspace's audit events. */
-  async recordDecision(sessionId: string, decision: { tool: string; approved: boolean; by?: string; edited?: boolean; before?: unknown; after?: unknown; reason?: string }): Promise<void> {
+  async recordDecision(sessionId: string, decision: { tool: string; approved: boolean; by?: string; edited?: boolean; before?: unknown; after?: unknown; reason?: string; args?: unknown }): Promise<void> {
     const run = await this.forSession(sessionId)
     if (!run) return
     const reason = decision.reason?.trim().slice(0, 2000)
@@ -681,6 +684,7 @@ export class WorkflowRunner {
       at: new Date().toISOString(),
       ...(decision.by ? { by: decision.by } : {}),
       ...(decision.edited ? { edited: true, before: clip(decision.before), after: clip(decision.after) } : {}),
+      ...(!decision.edited && decision.args !== undefined ? { args: clip(decision.args) } : {}),
       ...(reason ? { reason } : {}),
     }
     await getRunStore().update(run.run_id, (r) => r && { ...r, decisions: [...(r.decisions ?? []), entry].slice(-50) })

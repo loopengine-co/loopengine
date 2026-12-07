@@ -187,7 +187,7 @@ function pendingView(p: InboxPending): NonNullable<InboxItem['pending']>[number]
 /** `view`: "needs" (waiting on a person, oldest first, however long),
  * "recent" (the last RECENT_DAYS days, latest first), or "auto" (needs
  * when anything waits, else recent). `open` is the older name for needs. */
-export async function listInbox(deps: InboxDeps, filter: { view?: InboxView | 'auto'; open?: boolean; q?: string; workflow?: string; limit?: number; now?: number } = {}): Promise<{ items: InboxItem[]; open: number; view: InboxView; counts: Record<Exclude<InboxView, 'recent'>, number>; workflows: { id: string; title: string }[] }> {
+export async function listInbox(deps: InboxDeps, filter: { view?: InboxView | 'auto'; open?: boolean; q?: string; workflow?: string; agent?: string; impact?: 'high' | 'medium' | 'low'; limit?: number; now?: number } = {}): Promise<{ items: InboxItem[]; open: number; view: InboxView; counts: Record<Exclude<InboxView, 'recent'>, number>; workflows: { id: string; title: string }[]; agents: { name: string; label: string }[] }> {
   const [runs, pending] = await Promise.all([deps.runs(), deps.pending()])
   const archived = deps.archived?.() ?? {}
   const label = (agent: string) => deps.agentLabel?.(agent) ?? agent
@@ -254,7 +254,10 @@ export async function listInbox(deps: InboxDeps, filter: { view?: InboxView | 'a
   const recentSince = new Date((filter.now ?? Date.now()) - RECENT_DAYS * 24 * 60 * 60 * 1000).toISOString()
   const q = filter.q?.trim().toLowerCase()
   const runParams = new Map(runs.map((r) => [r.run_id, Object.values(r.params ?? {}).join(' ')]))
+  // Impact: what a waiting approval's preview says it is (high, medium, low).
   const matches = (i: InboxItem) => (!filter.workflow || i.workflowId === filter.workflow) &&
+    (!filter.agent || i.agent === filter.agent) &&
+    (!filter.impact || (i.pending ?? []).some((p) => p.preview?.impact === filter.impact)) &&
     (!q || `${i.title} ${i.agent} ${i.agentLabel} ${i.workflowTitle} ${runParams.get(i.id) ?? ''} ${i.lastBy ?? ''} ${i.outcome} ${i.summary}`.toLowerCase().includes(q))
   const counts = { all: 0, needs: 0, completed: 0, failed: 0, archived: 0 }
   for (const i of items.filter(matches)) for (const v of Object.keys(counts) as (keyof typeof counts)[]) if (inView(i, v)) counts[v]++
@@ -269,7 +272,9 @@ export async function listInbox(deps: InboxDeps, filter: { view?: InboxView | 'a
   const workflows = [...new Map(items.filter((i) => i.workflowId).map((i) => [i.workflowId, i.workflowTitle])).entries()]
     .map(([id, title]) => ({ id, title }))
     .sort((a, b) => a.title.localeCompare(b.title))
-  return { items: shown.slice(0, filter.limit ?? 200), open, view, counts, workflows }
+  // And every agent with one, for the agent picker.
+  const agents = [...new Map(items.map((i) => [i.agent, i.agentLabel])).entries()].map(([name, label]) => ({ name, label })).sort((a, b) => a.label.localeCompare(b.label))
+  return { items: shown.slice(0, filter.limit ?? 200), open, view, counts, workflows, agents }
 }
 
 /** A step in a case's timeline. */

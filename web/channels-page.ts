@@ -47,6 +47,15 @@ ${themeHeadHtml}<style>${devUiCss}
   .ch-api .k { color: var(--ink-muted); }
   .ch-api code { font-size: 12.5px; overflow-wrap: anywhere; }
   .ch-api ul { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
+  .ch-snip { display: grid; gap: 10px; padding: 14px 18px; }
+  .ch-snip-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .ch-snip-bar select { height: 32px; padding: 0 10px; border-radius: 8px; font-size: 13px; max-width: 320px; }
+  .ch-snip pre { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--surface); font-size: 12px; line-height: 1.55; overflow-x: auto; white-space: pre; }
+  .ch-snip .le-seg button { font-size: 12.5px; }
+  .ch-copy { height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; margin-left: auto; }
+  .ch-del { grid-template-columns: 130px minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 1.2fr); }
+  .ch-del .ok { color: var(--good); font-weight: 600; }
+  .ch-del .bad { color: var(--bad); font-weight: 600; }
   .ch-empty { padding: 16px 18px; font-size: 13px; color: var(--ink-muted); }
   .error { font-size: 13px; color: var(--bad); margin: 0; }
   @media (max-width: 760px) {
@@ -72,6 +81,102 @@ ${consoleSidebarHtml}
 ${consoleShellScript}
 <script>
 (function () {
+  var NL = String.fromCharCode(10);
+  var Q = String.fromCharCode(39);
+  var BSL = String.fromCharCode(92);
+  var CALLBACK = 'https://your-app.example.com/loopengine/callback';
+  var snip = { lang: 'curl', verify: 'js', workflow: '' };
+  var overview = null;
+
+  // How to start a workflow from your own app, in three languages. Signs
+  // in with the server's admin credentials (LOOPENGINE_ADMIN_AUTH, kept in
+  // your app's environment, never in its code).
+  function startSnippet(url, lang) {
+    var body = '{"params": {}, "callback_url": "' + CALLBACK + '"}';
+    if (lang === 'ruby') return [
+      'require "net/http"', 'require "json"', '',
+      'uri = URI("' + url + '")',
+      'req = Net::HTTP::Post.new(uri, "content-type" => "application/json")',
+      'req.basic_auth(*ENV.fetch("LOOPENGINE_ADMIN_AUTH").split(":", 2))',
+      'req.body = { params: {}, callback_url: "' + CALLBACK + '" }.to_json',
+      'res = Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https") { |http| http.request(req) }',
+      'puts res.body',
+    ].join(NL);
+    if (lang === 'js') return [
+      'const res = await fetch("' + url + '", {',
+      '  method: "POST",',
+      '  headers: {',
+      '    "content-type": "application/json",',
+      '    authorization: "Basic " + Buffer.from(process.env.LOOPENGINE_ADMIN_AUTH).toString("base64"),',
+      '  },',
+      '  body: JSON.stringify({ params: {}, callback_url: "' + CALLBACK + '" }),',
+      '})',
+      'console.log(await res.json())',
+    ].join(NL);
+    return [
+      'curl -X POST "' + url + '" ' + BSL,
+      '  -u "$LOOPENGINE_ADMIN_AUTH" ' + BSL,
+      '  -H ' + Q + 'content-type: application/json' + Q + ' ' + BSL,
+      '  -d ' + Q + body + Q,
+    ].join(NL);
+  }
+  // Checking that a callback is LoopEngine's: the X-LoopEngine-Signature
+  // header is t=<seconds>,v1=<HMAC-SHA256 of "t.body">.
+  function verifySnippet(lang) {
+    if (lang === 'ruby') return [
+      'require "openssl"', '',
+      'header = request.headers["X-LoopEngine-Signature"] # "t=1733580000,v1=ab12..."',
+      'parts = header.to_s.split(",").map { |p| p.split("=", 2) }.to_h',
+      'signed = "#{parts["t"]}.#{request.raw_post}"',
+      'expected = OpenSSL::HMAC.hexdigest("SHA256", ENV.fetch("LOOPENGINE_CALLBACK_SECRET"), signed)',
+      'fresh = (Time.now.to_i - parts["t"].to_i).abs < 300',
+      'head :unauthorized unless fresh && ActiveSupport::SecurityUtils.secure_compare(expected, parts["v1"].to_s)',
+    ].join(NL);
+    return [
+      'import { verifyLoopEngineWebhook } from "loopengine"', '',
+      '// In your callback route, with the request body exactly as it arrived:',
+      'const ok = verifyLoopEngineWebhook(rawBody, req.headers["x-loopengine-signature"], process.env.LOOPENGINE_CALLBACK_SECRET)',
+      'if (!ok) return res.status(401).end()',
+    ].join(NL);
+  }
+  function snippetsHtml(d) {
+    var base = d.api.publicUrl || location.origin;
+    var wf = d.workflows.filter(function (w) { return w.agent + '/' + w.id === snip.workflow; })[0] || d.workflows[0];
+    var url = base + '/agents/' + (wf ? encodeURIComponent(wf.agent) : '{agent}') + '/workflows/' + (wf ? encodeURIComponent(wf.id) : '{workflow}') + '/run';
+    var tabs = function (name, current, list) {
+      return '<span class="le-seg" role="tablist">' + list.map(function (l) { return '<button type="button" data-snip="' + name + '" data-lang="' + l[0] + '" aria-selected="' + (l[0] === current) + '">' + l[1] + '</button>'; }).join('') + '</span>';
+    };
+    return '<div class="ch-box"><div class="ch-snip">' +
+      '<div class="ch-snip-bar"><b style="font-size:13px">Start a workflow</b>' +
+        (d.workflows.length ? '<select data-snip-workflow aria-label="Workflow">' + d.workflows.map(function (w) { var k = w.agent + '/' + w.id; return '<option value="' + esc(k) + '"' + (wf && k === wf.agent + '/' + wf.id ? ' selected' : '') + '>' + esc(w.title) + '</option>'; }).join('') + '</select>' : '') +
+        tabs('start', snip.lang, [['curl', 'curl'], ['ruby', 'Ruby'], ['js', 'JavaScript']]) +
+        '<button type="button" class="ch-copy" data-copy="start">Copy</button></div>' +
+      '<pre data-code="start">' + esc(startSnippet(url, snip.lang)) + '</pre>' +
+      '<span class="hint">Its updates (started, waiting for approval, finished) are posted to <code>callback_url</code>, signed. Put the workflow' + String.fromCharCode(8217) + 's inputs in <code>params</code>.</span>' +
+      '</div><div class="ch-snip" style="border-top:1px solid var(--line)">' +
+      '<div class="ch-snip-bar"><b style="font-size:13px">Check a callback is from LoopEngine</b>' + tabs('verify', snip.verify, [['js', 'JavaScript'], ['ruby', 'Ruby']]) +
+        '<button type="button" class="ch-copy" data-copy="verify">Copy</button></div>' +
+      '<pre data-code="verify">' + esc(verifySnippet(snip.verify)) + '</pre>' +
+      '<span class="hint"><code>LOOPENGINE_CALLBACK_SECRET</code> is the secret at <code>GET /runs/callback-secret</code> (admins); keep it in your app' + String.fromCharCode(8217) + 's environment.</span>' +
+      '</div></div>';
+  }
+
+  function deliveriesHtml(list) {
+    if (!list.length) return '<div class="ch-box"><div class="ch-empty">No deliveries in the last 7 days. Run callbacks show here once a run has a <code>callback_url</code>; messaging webhook deliveries, since the server started.</div></div>';
+    return '<div class="ch-box"><div class="ch-th ch-del"><span>When</span><span>From</span><span>What</span><span>To</span><span>Result</span></div>' +
+      list.map(function (x) {
+        var result = x.ok
+          ? '<span class="ok">Delivered</span>' + (x.status ? ' ' + x.status : '')
+          : '<span class="bad">Failed</span>' + (x.status ? ' ' + x.status : '') + (x.error ? ' <span class="hint">' + esc(x.error) + '</span>' : '');
+        var extra = [x.attempts > 1 ? x.attempts + ' attempts' : '', typeof x.durationMs === 'number' ? x.durationMs + ' ms' : ''].filter(Boolean).join(', ');
+        return '<div class="ch-row ch-del"><span class="hint">' + esc(new Date(x.at).toLocaleString()) + '</span>' +
+          '<span>' + esc(x.agentLabel) + (x.workflowTitle ? '<br><span class="hint">' + esc(x.workflowTitle) + '</span>' : '') + '</span>' +
+          '<span>' + (x.kind === 'callback' ? 'Run callback' : 'Messaging webhook') + '<br><span class="hint">' + esc(x.event) + '</span></span>' +
+          '<span class="ch-mono">' + esc(x.host || '') + '</span>' +
+          '<span>' + result + (extra ? '<br><span class="hint">' + esc(extra) + '</span>' : '') + '</span></div>';
+      }).join('') + '</div>';
+  }
+
   var SENDERS = { stripe: 'Stripe', shopify: 'Shopify', github: 'GitHub', standard: 'Standard Webhooks', custom: 'Custom signature' };
   function esc(v) {
     return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -123,13 +228,38 @@ ${consoleShellScript}
     .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
     .then(function (r) {
       if (!r.ok) throw new Error(r.body.error || 'request failed');
-      var d = r.body;
+      overview = r.body;
+      draw();
+    })
+    .catch(function (err) { document.getElementById('chBody').innerHTML = '<p class="error">Could not load channels: ' + esc(err.message) + '</p>'; });
+
+  function draw() {
+      var d = overview;
       document.getElementById('chBody').innerHTML =
         '<section class="ch-sec"><h2>Messaging apps</h2><p class="hint">Where each agent' + String.fromCharCode(8217) + 's approvals and questions go, besides the Inbox. The highlighted one is in use.</p>' + messagingHtml(d.agents) + '</section>' +
         '<section class="ch-sec" style="margin-top:22px"><h2>Incoming webhooks</h2><p class="hint">Calls that start a workflow. Their full addresses hold a key, so only its start shows here.</p>' + webhooksHtml(d.webhooks) + '</section>' +
-        '<section class="ch-sec" style="margin-top:22px"><h2>API</h2>' + apiHtml(d.api) + '</section>';
-    })
-    .catch(function (err) { document.getElementById('chBody').innerHTML = '<p class="error">Could not load channels: ' + esc(err.message) + '</p>'; });
+        '<section class="ch-sec" style="margin-top:22px"><h2>API</h2>' + apiHtml(d.api) + '</section>' +
+        '<section class="ch-sec" style="margin-top:22px"><h2>Connect your app</h2><p class="hint">Copy, paste, and fill in your own address.</p>' + snippetsHtml(d) + '</section>' +
+        '<section class="ch-sec" style="margin-top:22px"><h2>Deliveries</h2><p class="hint">What LoopEngine sent out lately, newest first: each run' + String.fromCharCode(8217) + 's callbacks to your app, and messages to webhooks. Addresses by host only.</p>' + deliveriesHtml(d.deliveries) + '</section>';
+  }
+  var body = document.getElementById('chBody');
+  body.addEventListener('click', function (ev) {
+    var tab = ev.target.closest('[data-snip]');
+    if (tab) {
+      if (tab.getAttribute('data-snip') === 'start') snip.lang = tab.getAttribute('data-lang'); else snip.verify = tab.getAttribute('data-lang');
+      draw();
+      return;
+    }
+    var copy = ev.target.closest('[data-copy]');
+    if (copy) {
+      var code = body.querySelector('[data-code="' + copy.getAttribute('data-copy') + '"]');
+      if (code && navigator.clipboard) navigator.clipboard.writeText(code.textContent).then(function () { copy.textContent = 'Copied'; setTimeout(function () { copy.textContent = 'Copy'; }, 1500); });
+    }
+  });
+  body.addEventListener('change', function (ev) {
+    var sel = ev.target.closest('[data-snip-workflow]');
+    if (sel) { snip.workflow = sel.value; draw(); }
+  });
 })();
 </script>
 </body>

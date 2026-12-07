@@ -8,6 +8,8 @@
 // carry a token, so only its host is shown.
 import { readMessagingConnections, type NotifierFile } from '#core/notifier-file.js'
 import type { WorkflowTrigger } from '#core/workflow-triggers.js'
+import type { WorkflowRun } from '#core/workflow-runs.js'
+import type { NotifierDelivery } from '#core/notifier-deliveries.js'
 
 export interface ChannelConnectionView {
   channel: string
@@ -35,9 +37,32 @@ export interface WebhookView {
   tokenHint: string
 }
 
+/** One delivery LoopEngine made to the outside: a run's callback to your
+ * app, or a message to an agent's messaging webhook. Its address by host
+ * only. */
+export interface DeliveryView {
+  at: string
+  kind: 'callback' | 'messaging'
+  agent: string
+  agentLabel: string
+  /** What was sent: run.finished, approval… */
+  event: string
+  host?: string
+  ok: boolean
+  status?: number
+  attempts?: number
+  durationMs?: number
+  error?: string
+  workflowTitle?: string
+}
+
 export interface ChannelsOverview {
   agents: AgentChannelsView[]
   webhooks: WebhookView[]
+  /** Workflows to start from the API, for the snippets. */
+  workflows: Array<{ agent: string; id: string; title: string }>
+  /** The latest deliveries, newest first. */
+  deliveries: DeliveryView[]
   api: {
     publicUrl: string | null
     openApiPath: string
@@ -66,6 +91,13 @@ export function channelsOverview(input: {
   agents: Array<{ name: string; label: string; dir: string }>
   triggers: WorkflowTrigger[]
   workflowTitle: (agent: string, workflowId: string) => string | undefined
+  workflows?: Array<{ agent: string; id: string; title: string }>
+  /** Runs with their callback deliveries (core/run-callbacks.ts). */
+  runs?: WorkflowRun[]
+  /** Messaging webhook deliveries since the server started. */
+  notifierDeliveries?: NotifierDelivery[]
+  /** Run callbacks' address hosts, by run, where known. */
+  callbackHost?: (run: WorkflowRun) => string | undefined
 }): ChannelsOverview {
   const labelOf = new Map(input.agents.map((a) => [a.name, a.label]))
   const agents = input.agents.map(({ name, label, dir }): AgentChannelsView => {
@@ -93,9 +125,31 @@ export function channelsOverview(input: {
       tokenHint: t.token_hint,
     }))
     .sort((a, b) => a.agentLabel.localeCompare(b.agentLabel) || a.workflowTitle.localeCompare(b.workflowTitle))
+  const deliveries: DeliveryView[] = [
+    ...(input.runs ?? []).flatMap((run) =>
+      (run.callbacks ?? []).map((c): DeliveryView => {
+        const h = input.callbackHost?.(run)
+        return {
+          at: c.at, kind: 'callback', agent: run.agent, agentLabel: labelOf.get(run.agent) ?? run.agent, event: c.event, ok: c.delivered,
+          ...(h ? { host: h } : {}), ...(c.status_code ? { status: c.status_code } : {}), attempts: c.attempts,
+          ...(c.duration_ms !== undefined ? { durationMs: c.duration_ms } : {}), ...(c.error ? { error: c.error } : {}),
+          workflowTitle: input.workflowTitle(run.agent, run.workflow_id) ?? run.workflow_id,
+        }
+      }),
+    ),
+    ...(input.notifierDeliveries ?? []).map((d): DeliveryView => {
+      const h = host(d.url)
+      return {
+        at: d.at, kind: 'messaging', agent: d.agent, agentLabel: labelOf.get(d.agent) ?? d.agent, event: d.kind, ok: d.ok,
+        ...(h ? { host: h } : {}), ...(d.status ? { status: d.status } : {}), attempts: d.attempt, ...(d.error ? { error: d.error } : {}),
+      }
+    }),
+  ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 50)
   return {
     agents,
     webhooks,
+    workflows: input.workflows ?? [],
+    deliveries,
     api: {
       publicUrl: process.env.LOOPENGINE_PUBLIC_URL ?? null,
       openApiPath: '/openapi.json',

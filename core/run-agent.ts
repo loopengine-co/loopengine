@@ -20,6 +20,7 @@ import { sanitizeToolPreview, type AgentConfig, type AgentHooks, type ApproverCh
 import { agentDir, agentDirFor, createAgentEnv, setAgentDir } from './agent-env.js'
 import { recordUsage } from './usage.js'
 import { safeMode } from './safe-mode.js'
+import { recordEvent } from './audit-store.js'
 import { SafeRuleSet, composeHooks, idempotencyKeyFor, inputError, runAfterToolCall, runBeforeToolCall, safeJson } from './tool-guards.js'
 import { loadAgentModule } from './discover-agents.js'
 import { agentAsTool } from './agent-as-tool.js'
@@ -1676,6 +1677,10 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
       const systemTool = systemToolInstances.has(calledTool)
       if (before.action === 'deny' || (before.action === 'ask' && systemTool)) {
         const reason = before.action === 'deny' ? before.reason : `${before.reason} (a system tool can't wait for approval, so it's denied)`
+        // A guard's block is a decision like a person's: in the audit log,
+        // so it can be found and shown (Audit's Blocked by a guard). Not
+        // for a test run, which never reaches the outside world anyway.
+        if (!evalMode) recordEvent({ agent: scope.agent, kind: 'decision', by: 'guard', data: { tool: block.name!, approved: false, guard: true, reason, ...(sessionId ? { session_id: sessionId } : {}) } })
         log({ type: 'actauth:decision', tool: block.name!, decision: 'deny', reason })
         deniedTools.push(block.name!)
         resultBlocks.push({ type: 'tool_result', tool_use_id: block.id!, content: `denied: ${reason}`, is_error: true })

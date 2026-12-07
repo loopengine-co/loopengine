@@ -28,6 +28,7 @@ ${themeHeadHtml}<style>${devUiCss}
   .au { max-width: 1180px; display: grid; gap: 14px; }
   .au-topbar { flex-wrap: wrap; row-gap: 8px; }
   .au-tool { display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); font-size: 13.5px; font-weight: 500; color: var(--ink); }
+  a.au-tool { text-decoration: none; }
   .au-tool:hover:not(:disabled) { background: var(--surface); }
   .au-grid { grid-template-columns: minmax(0, 1fr); }
   .au-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 14px 20px; background: var(--bg); }
@@ -96,6 +97,7 @@ ${consoleSidebarHtml}
     <span class="le-topbar-gap"></span>
     <label class="le-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="auQ" placeholder="Search the log" aria-label="Search"></label>
     <button type="button" class="au-tool" id="auVerify">Verify log</button>
+    <a class="au-tool" id="auExportJson" href="/audit/events.json" download>Export JSON</a>
     <a class="le-btn-dark" id="auExport" href="/audit/events.csv" download>Export CSV</a>
   </header>
   <div class="le-scroll"><div class="le-page"><div class="au">
@@ -109,6 +111,7 @@ ${consoleSidebarHtml}
         <select id="auAgent" aria-label="Agent"><option value="">All agents</option></select>
         <select id="auWorkflow" aria-label="Workflow"><option value="">All workflows</option></select>
         <select id="auBy" aria-label="Person"><option value="">Anyone</option></select>
+        <select id="auOutcome" aria-label="Outcome" hidden><option value="">Every decision</option><option value="approved">Approved</option><option value="edited">Approved with changes</option><option value="denied">Denied by a person</option><option value="guard">Blocked by a guard</option></select>
         <select id="auPeriod" aria-label="Period">
           <option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last year</option><option value="">All time</option>
         </select>
@@ -131,6 +134,7 @@ ${consoleShellScript}
     agent: params.get('agent') || '', workflow: params.get('workflow') || '', by: params.get('by') || '',
     kind: KINDS.indexOf(params.get('kind')) >= 0 ? params.get('kind') : 'change',
     period: params.has('period') ? params.get('period') : '30', q: params.get('q') || '',
+    outcome: ['approved', 'edited', 'denied', 'guard'].indexOf(params.get('outcome')) >= 0 ? params.get('outcome') : '',
   };
   // The filters' choices come with the page (auditPageFor), so they show
   // at once; a page served without them fetches them.
@@ -143,6 +147,7 @@ ${consoleShellScript}
     agent: document.getElementById('auAgent'), workflow: document.getElementById('auWorkflow'), by: document.getElementById('auBy'),
     kind: document.getElementById('auKind'), period: document.getElementById('auPeriod'),
     q: document.getElementById('auQ'), exportLink: document.getElementById('auExport'),
+    exportJson: document.getElementById('auExportJson'), outcome: document.getElementById('auOutcome'),
   };
 
   function esc(s) {
@@ -175,6 +180,7 @@ ${consoleShellScript}
     if (state.kind !== 'all') q.set('kind', state.kind);
     if (state.period) q.set('since', new Date(Date.now() - Number(state.period) * 86400000).toISOString());
     if (state.q) q.set('q', state.q);
+    if (state.kind === 'decision' && state.outcome) q.set('outcome', state.outcome);
     Object.keys(extra || {}).forEach(function (k) { q.set(k, extra[k]); });
     return q.toString();
   }
@@ -182,6 +188,7 @@ ${consoleShellScript}
   function remember() {
     var q = new URLSearchParams();
     ['agent', 'workflow', 'by', 'q'].forEach(function (k) { if (state[k]) q.set(k, state[k]); });
+    if (state.kind === 'decision' && state.outcome) q.set('outcome', state.outcome);
     if (state.kind !== 'change') q.set('kind', state.kind);
     if (state.period !== '30') q.set('period', state.period);
     history.replaceState(null, '', '/audit' + (q.toString() ? '?' + q.toString() : ''));
@@ -211,7 +218,7 @@ ${consoleShellScript}
   function eventWords(e) {
     var d = e.data || {};
     if (e.kind === 'change') return { what: d.label || 'Changed a setting', detail: '' };
-    if (e.kind === 'decision') return { what: (d.approved ? (d.edited ? 'Approved as changed ' : 'Approved ') : 'Denied ') + (d.tool || ''), detail: d.reason ? String.fromCharCode(8220) + d.reason + String.fromCharCode(8221) : '' };
+    if (e.kind === 'decision') return { what: (d.guard ? 'Blocked by a guard: ' : d.approved ? (d.edited ? 'Approved as changed ' : 'Approved ') : 'Denied ') + (d.tool || ''), detail: d.reason ? String.fromCharCode(8220) + d.reason + String.fromCharCode(8221) : '' };
     if (e.kind === 'answer') return { what: 'Answered ' + String.fromCharCode(8220) + String(d.answer || '').slice(0, 300) + String.fromCharCode(8221), detail: d.question ? 'to: ' + String(d.question).slice(0, 200) : '' };
     var v = [d.verdict === 'good' ? 'good' : d.verdict === 'bad' ? 'bad' : '', d.edit === 'none' ? 'used unedited' : d.edit ? d.edit + ' edits' : ''].filter(Boolean).join(', ');
     return { what: 'Feedback' + (v ? ': ' + v : ''), detail: d.note || '' };
@@ -288,6 +295,10 @@ ${consoleShellScript}
 
   function sync() {
     el.exportLink.href = '/audit/events.csv?' + query();
+    el.exportJson.href = '/audit/events.json?' + query();
+    // Approvals only: what the decision was.
+    el.outcome.hidden = state.kind !== 'decision';
+    el.outcome.value = state.outcome;
     remember();
   }
 
@@ -319,7 +330,7 @@ ${consoleShellScript}
   function changed() { sync(); load(false); loadSummary(); }
 
   el.agent.addEventListener('change', function () { state.agent = el.agent.value; fillWorkflows(); changed(); });
-  ['workflow', 'by', 'kind', 'period'].forEach(function (k) {
+  ['workflow', 'by', 'kind', 'period', 'outcome'].forEach(function (k) {
     el[k].addEventListener('change', function () { state[k] = el[k].value; changed(); });
   });
   var typing;
@@ -336,7 +347,12 @@ ${consoleShellScript}
     'changed': 'it was changed after it was recorded',
     'missing-before': 'an event before it was removed, or the order changed',
   };
-  verifyBtn.addEventListener('click', function () {
+  verifyBtn.addEventListener('click', verifyLog);
+  // Checked as the page opens, in the background, so its state is always
+  // in view: green when every event's hash checks out, red with the event
+  // where the chain breaks.
+  setTimeout(verifyLog, 0);
+  function verifyLog() {
     verifyBtn.disabled = true;
     check.hidden = false;
     check.className = 'au-check';
@@ -345,17 +361,17 @@ ${consoleShellScript}
       .then(function (r) { return r.ok ? r.json() : r.json().then(function (b) { throw new Error(b.error || 'HTTP ' + r.status); }); })
       .then(function (v) {
         if (v.ok) {
-          check.innerHTML = 'Intact: all ' + v.events.toLocaleString() + ' events check out.' +
+          check.innerHTML = 'Hash chain verified' + DOT + v.events.toLocaleString() + (v.events === 1 ? ' event' : ' events') + ', none changed or removed.' +
             (v.last ? '<span class="hint">Latest event #' + v.last.id + ', ' + esc(when(v.last.at)) + DOT + 'hash ' + esc(v.last.hash) + '</span>' : '');
         } else {
           check.className = 'au-check bad';
-          check.innerHTML = 'Broken at event #' + v.broken.id + (v.broken.at ? ' (' + esc(when(v.broken.at)) + ')' : '') + ': ' + esc(PROBLEMS[v.broken.problem] || v.broken.problem) + '.' +
+          check.innerHTML = 'Tamper alert: the log breaks at event #' + v.broken.id + (v.broken.at ? ' (' + esc(when(v.broken.at)) + ')' : '') + ': ' + esc(PROBLEMS[v.broken.problem] || v.broken.problem) + '.' +
             '<span class="hint">' + v.events.toLocaleString() + ' events before it check out.</span>';
         }
       })
       .catch(function (err) { check.className = 'au-check bad'; check.textContent = 'Could not check: ' + err.message; })
       .then(function () { verifyBtn.disabled = false; });
-  });
+  }
 
   el.q.value = state.q;
   el.kind.value = state.kind;

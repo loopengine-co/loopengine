@@ -382,6 +382,9 @@ export interface EventFilter {
   until?: string
   /** Text anywhere in the event. */
   q?: string
+  /** A decision's outcome: approved as asked, approved with changes,
+   * denied by a person, or blocked by a guard. */
+  outcome?: 'approved' | 'edited' | 'denied' | 'guard'
   /** Events older than this id (the next page). */
   before?: number
   limit?: number
@@ -404,6 +407,12 @@ export function listEvents(filter: EventFilter = {}, database = auditDb()): Audi
   if (filter.since) add('at >= ?', filter.since)
   if (filter.until) add('at <= ?', filter.until)
   if (filter.before) add('id < ?', filter.before)
+  // The decision's own top-level fields, never a tool argument that
+  // happens to share a name.
+  if (filter.outcome === 'approved') add("json_extract(data, '$.approved') = 1 AND COALESCE(json_extract(data, '$.edited'), 0) = 0")
+  if (filter.outcome === 'edited') add("json_extract(data, '$.edited') = 1")
+  if (filter.outcome === 'denied') add("json_extract(data, '$.approved') = 0 AND COALESCE(json_extract(data, '$.guard'), 0) = 0")
+  if (filter.outcome === 'guard') add("json_extract(data, '$.guard') = 1")
   if (filter.q) add("(data LIKE ? ESCAPE '\\' OR by LIKE ? ESCAPE '\\')", ...Array(2).fill(`%${filter.q.replace(/[\\%_]/g, (c) => '\\' + c)}%`))
   const limit = Math.min(Math.max(filter.limit ?? 100, 1), 500)
   const sql = `SELECT * FROM events${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ${limit}`

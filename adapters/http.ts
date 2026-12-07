@@ -85,6 +85,8 @@ import { channelsOverview } from '#web/channels-overview.js'
 import { changeOf, describeChanges, keptBody, type FieldChange } from '#web/change-log.js'
 import { sessionUsage, usageBySession, usageSince, type UsageRow } from '#core/usage.js'
 import { homeControl, CONTROL_DAYS } from '#web/home-control.js'
+import { listDeliveries } from '#core/notifier-deliveries.js'
+import { limitHints } from '#web/limit-hints.js'
 import { safeMode } from '#core/safe-mode.js'
 import { improvementFocus, improvementOutcome, workflowHealth, type ImprovementOutcome, type ImprovementWatch, type WorkflowHealth } from '#web/workflow-health.js'
 import { buildWorkflowAudit, type WorkflowAudit } from '#web/workflow-audit.js'
@@ -3023,6 +3025,7 @@ function eventFilterOf(req: IncomingMessage): EventFilter {
     ...(q.get('since') ? { since: q.get('since')! } : {}),
     ...(q.get('until') ? { until: q.get('until')! } : {}),
     ...(q.get('q') ? { q: q.get('q')! } : {}),
+    ...(['approved', 'edited', 'denied', 'guard'].includes(q.get('outcome') ?? '') ? { outcome: q.get('outcome') as EventFilter['outcome'] } : {}),
     ...(Number(q.get('before')) > 0 ? { before: Number(q.get('before')) } : {}),
     ...(Number(q.get('limit')) > 0 ? { limit: Number(q.get('limit')) } : {}),
   }
@@ -3585,6 +3588,11 @@ async function resolveAgentTool(config: AgentConfig, toolName: string): Promise<
 
 /** An approver's edited arguments, checked against the tool's input schema
  * (core/tool-guards.ts's inputError), the same check the model's own get. */
+/** A call's arguments as kept in the audit log: long values cut. */
+function effectiveArgsForLog(args: unknown): unknown {
+  return JSON.parse(JSON.stringify(args ?? {}, (_k, v: unknown) => (typeof v === 'string' && v.length > 500 ? v.slice(0, 500) + '…' : v)))
+}
+
 function validateEditedArgs(args: unknown, schema: Record<string, unknown>): string | undefined {
   return inputError(args, schema)
 }
@@ -3737,6 +3745,7 @@ async function resolvePendingApproval(res: ServerResponse, pendingId: string, bo
         const agentHooks = await resolveAgentHooks(entry.config)
         const before = await runBeforeToolCall(agentHooks, { agent: entry.config.name, agentDir: agentDirFor(entry.config), tenant: checkpoint.tenant, sessionId: checkpoint.sessionId, tool: item.tool, args: (editedArgs ?? item.args) as Record<string, unknown>, toolUseId: item.toolUseId })
         if (before.action === 'deny') {
+          recordEvent({ agent: checkpoint.agent, kind: 'decision', by: 'guard', data: { tool: item.tool, approved: false, guard: true, reason: before.reason, args: effectiveArgsForLog(editedArgs ?? item.args) } })
           return { checkpoint, result: { kind: 'validation-error', error: editedArgs ? `the edited arguments aren't allowed: ${before.reason}` : `this can't run now: ${before.reason}. Deny it, or change its arguments.` } }
         }
         const effectiveArgs = before.args
@@ -3844,7 +3853,7 @@ async function resolvePendingApproval(res: ServerResponse, pendingId: string, bo
       tool: decided.tool,
       approved: decision === 'approve',
       ...(by ? { by } : {}),
-      ...(editedArgs ? { edited: true, before: decided.args, after: editedArgs } : {}),
+      ...(editedArgs ? { edited: true, before: decided.args, after: editedArgs } : { args: decided.args }),
       ...(denyReason ? { reason: denyReason } : {}),
     })
   }
@@ -5300,8 +5309,18 @@ const server = createServer(async (req, res) => {
       }
       const q = new URL(req.url ?? '/', 'http://localhost').searchParams
       const view = q.get('view') as InboxView | null
-      const listed = await listInbox(inboxDepsFor(req), { open: q.get('open') === '1', view: view && INBOX_VIEWS.includes(view) ? view : 'auto', q: q.get('q') ?? undefined, workflow: q.get('workflow') ?? undefined })
-      return pathname === '/inbox/count' ? json(200, { open: listed.open }) : json(200, listed)
+      const listed = await listInbox(inboxDepsFor(req), { open: q.get('open') === '1', view: view && INBOX_VIEWS.includes(view) ? view : 'auto', q: q.get('q') ?? undefined, workflow: q.get('workflow') ?? undefined, agent: q.get('agent') ?? undefined, ...(['high', 'medium', 'low'].includes(q.get('impact') ?? '') ? { impact: q.get('impact') as 'high' | 'medium' | 'low' } : {}) })
+      if (pathname === '/inbox/count') return json(200, { open: listed.open })
+      // "Raise the auto-approve limit?" for those who can change it.
+      const hints = inboxOnly(callerOf(req).role)
+        ? []
+        : limitHints({
+            runs: await getRunStore().list(),
+            rulesFor: (agent) => (getEntry(agent) ? loadRules(getEntry(agent)!.config).rules : []),
+            packOf: (agent, rule) => listInstalledAbilities(agent).find((a) => a.pack && a.actauthRules.includes(rule))?.name,
+            labelOf: (agent) => getEntry(agent)?.config.displayName ?? agent,
+          })
+      return json(200, { ...listed, hints })
     }
     // Jobs are gone: a goal holds workflows and groups. Old links go to Goals.
     if (req.method === 'GET' && pathname === '/jobs') {
@@ -5488,7 +5507,15 @@ const server = createServer(async (req, res) => {
         return entry ? [{ name, label: entry.config.displayName ?? name, dir: agentDirFor(entry.config) }] : []
       })
       const triggers = (await Promise.all(agents.map((a) => listTriggers(a.name).catch(() => [])))).flat()
-      const body = channelsOverview({ agents, triggers, workflowTitle: (agent, id) => readWorkflow(agentDir(agent), id)?.title })
+      const workflows = agents.flatMap((a) => readWorkflows(a.dir).map((w) => ({ agent: a.name, id: w.id, title: w.title })))
+      const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()
+      const runs = (await getRunStore().list()).filter((r) => r.started_at >= since && r.callbacks?.length)
+      const body = channelsOverview({
+        agents, triggers, workflows, runs,
+        workflowTitle: (agent, id) => readWorkflow(agentDir(agent), id)?.title,
+        notifierDeliveries: agents.flatMap((a) => listDeliveries(a.name)),
+        callbackHost: (run) => { try { return run.callback_url ? new URL(run.callback_url).host : undefined } catch { return undefined } },
+      })
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
       return
     }
@@ -5504,7 +5531,7 @@ const server = createServer(async (req, res) => {
       return
     }
     // The same log as a CSV file, up to 10,000 rows.
-    if (req.method === 'GET' && pathname === '/audit/events.csv') {
+    if (req.method === 'GET' && (pathname === '/audit/events.csv' || pathname === '/audit/events.json')) {
       const filter = eventFilterOf(req)
       const events: ReturnType<typeof listEvents> = []
       let before = filter.before
@@ -5514,8 +5541,15 @@ const server = createServer(async (req, res) => {
         if (page.length < 500) break
         before = page.at(-1)!.id
       }
-      const name = `audit-${new Date().toISOString().slice(0, 10)}.csv`
-      res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="${name}"` }).end('\ufeff' + eventsCsv(events, auditNames()))
+      const day = new Date().toISOString().slice(0, 10)
+      if (pathname.endsWith('.json')) {
+        // Every field as stored, with its hash and the one before it, so a
+        // copy can be checked on its own.
+        const names = auditNames()
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="audit-${day}.json"` }).end(JSON.stringify({ exported_at: new Date().toISOString(), events: events.map((e) => ({ ...e, ...eventAction(e, names) })) }, null, 2))
+        return
+      }
+      res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="audit-${day}.csv"` }).end('\ufeff' + eventsCsv(events, auditNames()))
       return
     }
     // Every case kept, searched (the Audit page's Cases).

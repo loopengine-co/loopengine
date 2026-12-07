@@ -33,6 +33,11 @@ ${themeHeadHtml}<style>${devUiCss}
   .ib-topbar { flex-wrap: wrap; row-gap: 8px; }
   .ib-tabs { flex-wrap: wrap; }
   .ib-tabs .ib-count { margin-left: 6px; font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 6px; background: var(--surface-2); color: var(--ink-muted); }
+  .ib-hint { display: grid; gap: 4px; margin: 8px; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); font-size: 12.5px; line-height: 1.45; }
+  .ib-hint b { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--accent-ink); }
+  .ib-hint a { color: var(--accent-ink); font-weight: 600; text-decoration: none; }
+  .ib-keys { margin: 6px 0 0; font-size: 11.5px; }
+  .ib-keys kbd { font-family: var(--font-mono); font-size: 11px; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }
   .ib-select { height: 36px; padding: 0 10px; border-radius: 10px; border: 0; background: var(--surface); font-size: 13px; color: var(--ink); max-width: 220px; }
   .ib-tabs button[data-view="needs"] .ib-count.on { background: var(--warn-soft); color: var(--warn); }
   /* The list and the open conversation side by side, in one hairline grid. */
@@ -203,6 +208,8 @@ ${consoleSidebarHtml}
     <h1 class="le-topbar-title">Inbox</h1>
     <span class="le-seg ib-tabs" role="tablist" aria-label="Show"></span>
     <span class="le-topbar-gap"></span>
+    <select id="ibAgent" class="ib-select" aria-label="Agent"><option value="">All agents</option></select>
+    <select id="ibImpact" class="ib-select" aria-label="Impact"><option value="">Any impact</option><option value="high">High impact</option><option value="medium">Medium impact</option><option value="low">Low impact</option></select>
     <select id="ibWorkflow" class="ib-select" aria-label="Workflow"><option value="">All workflows</option></select>
     <label class="le-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="ibSearch" type="search" placeholder="Search conversations" aria-label="Search conversations, inputs or people"></label>
   </header>
@@ -222,7 +229,7 @@ ${renderMarkdownScript}
   // is All now. ?item= is the conversation open beside the list.
   var VIEWS = [['all', 'All'], ['needs', 'Needs attention'], ['completed', 'Completed'], ['failed', 'Failed'], ['archived', 'Archived']];
   var asked = params.get('open') === '1' ? 'needs' : params.get('view') === 'recent' ? 'all' : params.get('view') || '';
-  var state = { view: VIEWS.some(function (v) { return v[0] === asked; }) ? asked : '', q: params.get('q') || '', workflow: params.get('workflow') || '', item: params.get('item') || '' };
+  var state = { view: VIEWS.some(function (v) { return v[0] === asked; }) ? asked : '', q: params.get('q') || '', workflow: params.get('workflow') || '', item: params.get('item') || '', agent: params.get('agent') || '', impact: ['high', 'medium', 'low'].indexOf(params.get('impact')) >= 0 ? params.get('impact') : '' };
   var listed = null;
   var openThread = null;
   // The conversation the address opens on (?item=) is asked for now,
@@ -282,6 +289,8 @@ ${renderMarkdownScript}
     q.set('view', state.view || 'auto');
     if (state.q) q.set('q', state.q);
     if (state.workflow) q.set('workflow', state.workflow);
+    if (state.agent) q.set('agent', state.agent);
+    if (state.impact) q.set('impact', state.impact);
     return '/inbox/items?' + q.toString();
   }
   function pageUrl() {
@@ -289,6 +298,8 @@ ${renderMarkdownScript}
     if (state.view) q.set('view', state.view);
     if (state.q) q.set('q', state.q);
     if (state.workflow) q.set('workflow', state.workflow);
+    if (state.agent) q.set('agent', state.agent);
+    if (state.impact) q.set('impact', state.impact);
     if (state.item) q.set('item', state.item);
     var s = q.toString();
     return '/inbox' + (s ? '?' + s : '');
@@ -340,6 +351,10 @@ ${renderMarkdownScript}
       refreshList();
     });
     document.getElementById('ibWorkflow').addEventListener('change', function (ev) { state.workflow = ev.currentTarget.value; refreshList(); });
+    document.getElementById('ibAgent').addEventListener('change', function (ev) { state.agent = ev.currentTarget.value; refreshList(); });
+    var impactSelect = document.getElementById('ibImpact');
+    impactSelect.value = state.impact;
+    impactSelect.addEventListener('change', function (ev) { state.impact = ev.currentTarget.value; refreshList(); });
     var search = document.getElementById('ibSearch');
     var timer = null;
     search.addEventListener('input', function () {
@@ -368,9 +383,15 @@ ${renderMarkdownScript}
     var select = document.getElementById('ibWorkflow');
     select.innerHTML = '<option value="">All workflows</option>' + Object.keys(workflows).sort(function (a, b) { return workflows[a].localeCompare(workflows[b]); })
       .map(function (id) { return '<option value="' + esc(id) + '"' + (id === state.workflow ? ' selected' : '') + '>' + esc(workflows[id]) + '</option>'; }).join('');
+    var agentSelect = document.getElementById('ibAgent');
+    agentSelect.innerHTML = '<option value="">All agents</option>' + (data.agents || []).map(function (a) { return '<option value="' + esc(a.name) + '"' + (a.name === state.agent ? ' selected' : '') + '>' + esc(a.label) + '</option>'; }).join('');
     var box = page.querySelector('.ib-items');
     var top = box.scrollTop;
-    box.innerHTML = items.length ? items.map(itemHtml).join('') : '<p class="ib-empty">' + esc(EMPTY[state.view] || EMPTY.all) + '</p>';
+    // Suggestions first: a limit people keep approving past.
+    var hints = (data.hints || []).map(function (h) {
+      return '<div class="ib-hint"><b>Suggestion</b><span>' + esc(h.text) + '</span><a href="' + esc(h.href) + '">' + (h.pack ? 'Open ' + esc(String(h.pack).replace(/^@loopengine-co[/]/, '')) + String.fromCharCode(8217) + 's settings' : 'Open its permission rules') + '</a></div>';
+    }).join('');
+    box.innerHTML = hints + (items.length ? items.map(itemHtml).join('') : '<p class="ib-empty">' + esc(EMPTY[state.view] || EMPTY.all) + '</p>');
     box.scrollTop = top;
     // Wide enough for both: the first conversation opens beside the list.
     // The first conversation opens beside the list; a workflow ready to
@@ -681,9 +702,10 @@ ${renderMarkdownScript}
     }
     var pvCard = p.preview ? previewHtml(p.preview) : '';
     var body = pvCard
-      ? pvCard + '<details class="ib-raw-args"><summary>Raw arguments (<code>' + esc(p.tool) + '</code>)</summary>' + kvHtml(p.args) + '</details>'
+      ? pvCard + '<details class="ib-raw-args" open><summary>What will run (<code>' + esc(p.tool) + '</code>)</summary>' + kvHtml(p.args) + '</details>'
       : '<p class="ib-question">The agent wants to run <code>' + esc(p.tool) + '</code> with:</p>' + kvHtml(p.args);
-    return '<div class="ib-card needs" data-pending="' + esc(p.pendingId) + '" data-kind="approval"><h3>Approve this?</h3>' +
+    var impact = p.preview && (p.preview.impact === 'high' || p.preview.impact === 'medium' || p.preview.impact === 'low') ? p.preview.impact : '';
+    return '<div class="ib-card needs" data-pending="' + esc(p.pendingId) + '" data-kind="approval"' + (impact ? ' data-impact="' + impact + '"' : '') + '><h3>Approve this?</h3>' +
       body +
       (canDecide()
         ? (pvCard ? '<p class="hint ib-pv-stale" hidden>The preview above describes the original request. What runs is what you enter here.</p>' : '') +
@@ -691,7 +713,8 @@ ${renderMarkdownScript}
           '<textarea class="ib-deny-reason" hidden placeholder="Why not? (optional) The agent reads this, and it' + String.fromCharCode(8217) + 's kept with the run."></textarea>' +
           '<div class="ib-actions"><button type="button" class="ib-btn" data-act="approve">Approve</button>' +
             '<button type="button" class="ib-btn plain" data-act="change">Change</button>' +
-            '<button type="button" class="ib-btn bad" data-act="deny">Deny</button><span class="hint ib-result" role="status"></span></div>'
+            '<button type="button" class="ib-btn bad" data-act="deny">Deny</button><span class="hint ib-result" role="status"></span></div>' +
+          '<p class="hint ib-keys">Keys: <kbd>A</kbd> approve' + (impact === 'high' ? ' (high impact: <kbd>Shift</kbd>+<kbd>A</kbd>)' : '') + DOT + '<kbd>D</kbd> deny' + DOT + '<kbd>E</kbd> change the arguments</p>'
         : locked) +
       '</div>';
   }
@@ -782,6 +805,30 @@ ${renderMarkdownScript}
       })(cards[i]);
     }
   }
+
+  // Keyboard triage on the open conversation's approval: A approves (a
+  // high-impact one only with Shift, so a stray key can't approve it), D
+  // denies (asking for a reason first, like the button), E opens its
+  // arguments to change. Never while typing.
+  document.addEventListener('keydown', function (ev) {
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var t = ev.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    var key = String(ev.key || '').toLowerCase();
+    if (key !== 'a' && key !== 'd' && key !== 'e') return;
+    var card = page.querySelector('.ib-thread .ib-card.needs[data-kind="approval"]');
+    if (!card) return;
+    var act = key === 'a' ? 'approve' : key === 'd' ? 'deny' : 'change';
+    var btn = card.querySelector('[data-act="' + act + '"]');
+    if (!btn || btn.disabled) return;
+    ev.preventDefault();
+    if (act === 'approve' && card.getAttribute('data-impact') === 'high' && !ev.shiftKey) {
+      var note = card.querySelector('.ib-result');
+      if (note) note.textContent = 'High impact: press Shift+A, or click Approve.';
+      return;
+    }
+    btn.click();
+  });
 
   function start() {
     renderInbox();
