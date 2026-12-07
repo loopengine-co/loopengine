@@ -105,7 +105,7 @@ export const newWorkflowDialogCss: string = `
 
 export const newWorkflowDialogHtml: string = `<dialog class="wo-dialog" id="woDialog" aria-labelledby="woDlgTitle">
   <form id="woForm">
-    <div class="wo-dlg-head"><h2 id="woDlgTitle">New workflow</h2><button type="button" id="woCancel">Cancel</button><button type="submit" class="primary" id="woBuild">Build</button></div>
+    <div class="wo-dlg-head"><h2 id="woDlgTitle">New task</h2><button type="button" id="woCancel">Cancel</button><button type="submit" class="primary" id="woBuild">Build</button></div>
     <ol class="wo-steps" id="woSteps" aria-label="Setup steps">
       <li class="wo-step is-active" data-step="1"><span class="wo-step-n">1</span><span>Describe</span></li>
       <li class="wo-step" data-step="2"><span class="wo-step-n">2</span><span>Connect</span></li>
@@ -115,16 +115,16 @@ export const newWorkflowDialogHtml: string = `<dialog class="wo-dialog" id="woDi
     <div class="wo-dlg-status" id="woStatus" hidden></div>
     <div class="wo-dlg-body" id="woFormBody">
       <div class="wo-dlg-col">
-        <div class="wo-field wo-keycard" id="woKey" hidden><span class="wo-field-k">First, a model</span><p class="hint" id="woKeyWhy">LoopEngine needs an AI model to plan and run your workflows. Paste a key from one of these; it's kept in your workspace's settings.</p>
+        <div class="wo-field wo-keycard" id="woKey" hidden><span class="wo-field-k">First, a model</span><p class="hint" id="woKeyWhy">LoopEngine needs an AI model to plan and run your tasks. Paste a key from one of these; it's kept in your workspace's settings.</p>
           <div class="wo-cc-row"><select id="woKeyProvider"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="gemini">Google Gemini</option><option value="deepseek">DeepSeek</option><option value="xai">xAI</option><option value="kimi">Kimi</option><option value="glm">GLM</option><option value="meta">Meta</option></select><input type="password" id="woKeyValue" autocomplete="off" placeholder="API key" aria-label="API key"><button type="button" class="le-btn-dark" id="woKeySave">Save</button></div>
           <p class="hint" id="woKeyMsg"></p></div>
         <div class="wo-field"><label for="woAgent">Agent</label><select id="woAgent"><option value="">Loading&hellip;</option></select><p class="hint">The agent that runs it, with its tools and permissions.</p></div>
-        <div class="wo-field"><label for="woText">Your workflow</label><textarea id="woText" placeholder="Every Monday, find blog ideas on the web, ask me on Slack to pick one, draft it, and let me review it before it goes up."></textarea><p class="hint">What starts it, the steps in order, and where you want to choose or approve.</p></div>
+        <div class="wo-field"><label for="woText">Your task</label><textarea id="woText" placeholder="Every Monday, find blog ideas on the web, ask me on Slack to pick one, draft it, and let me review it before it goes up."></textarea><p class="hint">What starts it, the steps in order, and where you want to choose or approve.</p></div>
       </div>
       <div class="wo-dlg-col">
         <div class="wo-field"><span class="wo-field-k">What happens next</span><p class="hint">LoopEngine builds it on the agent: each step matched to a tool, where it asks you, and its permissions. You'll connect any missing apps, review permissions, and run one safe test right here.</p></div>
-        <div class="wo-field"><span class="wo-field-k">Only know the outcome, not the steps?</span><p class="hint"><button type="button" class="wo-link" id="woToGoals">Let LoopEngine suggest workflows from your goal &rarr;</button></p></div>
-        <div class="wo-field"><span class="wo-field-k">Rather start from something ready-made?</span><p class="hint"><a href="/workflows?view=examples">Choose a workflow example</a>, or <a href="/interview">find your first agent</a>.</p></div>
+        <div class="wo-field"><span class="wo-field-k">Only know the outcome, not the steps?</span><p class="hint"><button type="button" class="wo-link" id="woToGoals">Let LoopEngine suggest tasks from your goal &rarr;</button></p></div>
+        <div class="wo-field"><span class="wo-field-k">Rather start from something ready-made?</span><p class="hint"><a href="/workflows?view=examples">Choose a task example</a>, or <a href="/interview">find your first agent</a>.</p></div>
       </div>
     </div>
     <div class="wo-dlg-foot"><span id="woFoot"></span></div>
@@ -180,8 +180,8 @@ export const newWorkflowDialogScript: string = `<script>
         var p = hasAgents ? providerOf(chosen) : '';
         if (p && !keyTouched) document.getElementById('woKeyProvider').value = p;
         document.getElementById('woKeyWhy').textContent = hasAgents && p
-          ? 'Your agents use ' + p + ', which has no key yet. Paste one to plan and run workflows; it' + String.fromCharCode(8217) + 's kept in your workspace' + String.fromCharCode(8217) + 's settings.'
-          : 'LoopEngine needs an AI model to plan and run your workflows. Paste a key from one of these; it' + String.fromCharCode(8217) + 's kept in your workspace' + String.fromCharCode(8217) + 's settings.';
+          ? 'Your agents use ' + p + ', which has no key yet. Paste one to plan and run tasks; it' + String.fromCharCode(8217) + 's kept in your workspace' + String.fromCharCode(8217) + 's settings.'
+          : 'LoopEngine needs an AI model to plan and run your tasks. Paste a key from one of these; it' + String.fromCharCode(8217) + 's kept in your workspace' + String.fromCharCode(8217) + 's settings.';
         if (m && m.canSave === false) document.getElementById('woKeyMsg').innerHTML = '<span class="error">Only your workspace admin can add a model key. Ask them to add one under Models.</span>';
       }
       foot.textContent = '';
@@ -800,7 +800,7 @@ export const newWorkflowDialogScript: string = `<script>
       var sched = c.schedule && c.schedule.taskId ? c.schedule : null;
       out.innerHTML = '<p style="margin:0"><span class="wo-tag good">Worked</span> Its result:</p><pre class="wo-try-res">' + esc(run.result || '(no reply)') + '</pre>' +
         // Open the workflow is below, with Try it in Chat.
-        (sched ? '<div class="wo-cc-row"><button type="button" class="le-btn-dark" data-turn-on' + (schedOn ? ' disabled' : '') + '>' + (schedOn ? 'Schedule on' : 'Turn the schedule on (' + esc(sched.description) + ')') + '</button></div><p class="wo-k" style="margin:0" data-turn-msg>' + (schedOn ? 'It runs ' + esc(sched.description) + ' from now on. Pause it any time on the workflow' + String.fromCharCode(8217) + 's Overview.' : '') + '</p>' : '');
+        (sched ? '<div class="wo-cc-row"><button type="button" class="le-btn-dark" data-turn-on' + (schedOn ? ' disabled' : '') + '>' + (schedOn ? 'Schedule on' : 'Turn the schedule on (' + esc(sched.description) + ')') + '</button></div><p class="wo-k" style="margin:0" data-turn-msg>' + (schedOn ? 'It runs ' + esc(sched.description) + ' from now on. Pause it any time on the task' + String.fromCharCode(8217) + 's Overview.' : '') + '</p>' : '');
       go.disabled = false;
       go.textContent = 'Run again';
       if (!card.querySelector('[data-tested]')) card.querySelector('.wo-cc-head').insertAdjacentHTML('beforeend', '<span class="wo-tag good" data-tested>Tested</span>');
@@ -811,7 +811,7 @@ export const newWorkflowDialogScript: string = `<script>
           if (!r.ok) throw new Error((r.body && r.body.error) || 'Could not turn it on.');
           schedOn = true;
           on.textContent = 'Schedule on';
-          out.querySelector('[data-turn-msg]').textContent = 'It runs ' + sched.description + ' from now on. Pause it any time on the workflow' + String.fromCharCode(8217) + 's Overview.';
+          out.querySelector('[data-turn-msg]').textContent = 'It runs ' + sched.description + ' from now on. Pause it any time on the task' + String.fromCharCode(8217) + 's Overview.';
           var li = statusBox.querySelector('[data-wo="sched-left"]');
           if (li) li.innerHTML = '<span class="wo-tag good">On</span>Its schedule, ' + esc(sched.description) + ', is on.';
           if (window.leShell && window.leShell.reloadWorkflows) window.leShell.reloadWorkflows();
@@ -851,7 +851,7 @@ export const newWorkflowDialogScript: string = `<script>
     if (c.webhookError) left.push('<li><span class="wo-tag bad">Not made</span>The webhook: ' + esc(c.webhookError) + '</li>');
     if (c.loadError) left.push('<li><span class="wo-tag bad">Error</span>The agent didn' + String.fromCharCode(8217) + 't load: ' + esc(c.loadError) + '</li>');
     ((c.abilities && c.abilities.failed) || []).forEach(function (f) { left.push('<li><span class="wo-tag bad">Not installed</span><strong>' + esc(f.name) + '</strong><span class="wo-k">' + esc(f.error) + '</span></li>'); });
-    (c.keptDecisions || []).forEach(function (k) { left.push('<li><span class="wo-tag warn">Kept</span><code>' + esc(k.tool) + '</code> still ' + esc(KEPT[k.has] || k.has) + '; the workflow wanted it to ' + esc(WANTED[k.wants] || k.wants) + '. Change it on the agent' + String.fromCharCode(8217) + 's Permissions tab.</li>'); });
+    (c.keptDecisions || []).forEach(function (k) { left.push('<li><span class="wo-tag warn">Kept</span><code>' + esc(k.tool) + '</code> still ' + esc(KEPT[k.has] || k.has) + '; the task wanted it to ' + esc(WANTED[k.wants] || k.wants) + '. Change it on the agent' + String.fromCharCode(8217) + 's Permissions tab.</li>'); });
     (c.checklist || []).forEach(function (it) {
       if ((it.keys && it.keys.length) || it.skill) return;
       var h = safeHref(it.href);
@@ -871,7 +871,7 @@ export const newWorkflowDialogScript: string = `<script>
       '<div class="wo-nudge" data-test-nudge hidden></div>' +
       tryCard(c) +
       (left.length ? '<div class="wo-k">Left to set up</div><ul class="wo-list">' + left.join('') + '</ul>' : '<p class="wo-k"><span class="wo-tag good">Ready</span> Nothing left to set up.</p>') +
-      '<div class="wo-row-actions"><a class="le-btn-dark" href="' + href + '">Open the workflow</a>' +
+      '<div class="wo-row-actions"><a class="le-btn-dark" href="' + href + '">Open the task</a>' +
         (hasConfig ? '<button type="button" class="wo-plain" data-go-config>Back to configure</button>' : '') +
         (goal ? '<a class="wo-plain" href="/goals?goal=' + encodeURIComponent(goal.goal) + '">Back to your goal</a>' : '<a class="wo-plain" href="/playground?agent=' + encodeURIComponent(c.agent) + '">Try it in Chat</a>') + '</div></div>';
     show(configPane + testPane);
@@ -941,7 +941,7 @@ export const newWorkflowDialogScript: string = `<script>
     var text = document.getElementById('woText').value.trim();
     if (!agent) { foot.innerHTML = '<span class="error">Choose the agent it goes into.</span>'; return; }
     if (text.length < 15) {
-      foot.innerHTML = '<span class="error">Describe the workflow in a sentence or two (what starts it and its steps)</span> ' + String.fromCharCode(8212) + ' <button type="button" class="wo-link" data-to-goals>or let Goals suggest workflows</button>';
+      foot.innerHTML = '<span class="error">Describe the task in a sentence or two (what starts it and its steps)</span> ' + String.fromCharCode(8212) + ' <button type="button" class="wo-link" data-to-goals>or let Goals suggest tasks</button>';
       var toG = foot.querySelector('[data-to-goals]');
       if (toG) toG.addEventListener('click', goToGoals);
       return;

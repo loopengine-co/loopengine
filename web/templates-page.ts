@@ -8,9 +8,9 @@ export const templatesPageHtml: string = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta http-equiv="refresh" content="0; url=/workflows?view=examples">
-<title>Workflow examples</title>
+<title>Task examples</title>
 </head>
 <body>
-<p>Templates are now workflow examples: <a href="/workflows?view=examples">open them</a>.</p>
+<p>Templates are now task examples: <a href="/workflows?view=examples">open them</a>.</p>
 </body>
 </html>`

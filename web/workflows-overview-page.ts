@@ -13,7 +13,7 @@ export const workflowsOverviewPageHtml: string = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Workflows</title>
+<title>Tasks</title>
 ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PAGE_ART_CSS}${newWorkflowDialogCss}
   .wo { max-width: 1120px; display: grid; gap: 0; }
   .wo-hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding: 36px 22px 28px; border: 1px solid var(--line); border-bottom: 0; }
@@ -83,11 +83,11 @@ ${consoleSidebarHtml}
 <main class="le-main">
   <header class="le-topbar">
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
-    <h1 class="le-topbar-title">Workflows</h1>
-    <span class="le-seg" role="tablist" aria-label="View" id="woViews"><button type="button" role="tab" data-view="list" aria-selected="true">Your workflows</button><button type="button" role="tab" data-view="examples" aria-selected="false">Examples</button><a href="/schedules">Schedules</a></span>
+    <h1 class="le-topbar-title">Tasks</h1>
+    <span class="le-seg" role="tablist" aria-label="View" id="woViews"><button type="button" role="tab" data-view="list" aria-selected="true">Your tasks</button><button type="button" role="tab" data-view="examples" aria-selected="false">Examples</button><a href="/schedules">Schedules</a></span>
     <span class="le-topbar-gap"></span>
-    <label class="le-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="woSearch" placeholder="Search workflows" aria-label="Search workflows"></label>
-    <a class="le-btn-dark" href="/workflows?new=1" id="woNewBtn">+ New workflow</a>
+    <label class="le-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="woSearch" placeholder="Search tasks" aria-label="Search tasks"></label>
+    <a class="le-btn-dark" href="/workflows?new=1" id="woNewBtn">+ New task</a>
   </header>
   <div class="le-scroll"><div class="le-page"><div class="wo" id="woPage"><p class="hint">Loading&hellip;</p></div></div></div>
 </main>
@@ -129,10 +129,10 @@ ${newWorkflowDialogScript}
   }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
   function hero(sub, title) {
-    return '<div class="wo-hero"><div><h2 class="le-display">' + (title || 'Your workflows') + '</h2><p class="le-display-sub">' + sub + '</p></div>' + mascot + '</div>';
+    return '<div class="wo-hero"><div><h2 class="le-display">' + (title || 'Your tasks') + '</h2><p class="le-display-sub">' + sub + '</p></div>' + mascot + '</div>';
   }
-  var TILES = '<a class="wo-tile" href="/workflows?new=1" data-new-workflow><b>+ New workflow</b><span>Say what the agent should do in a sentence or two, and it' + String.fromCharCode(8217) + 's built for you.</span></a>' +
-    '<a class="wo-tile" href="/workflows?view=examples" data-to-view="examples"><b>Start from an example</b><span>A workflow for a common task, to change to fit and build.</span></a>';
+  var TILES = '<a class="wo-tile" href="/workflows?new=1" data-new-workflow><b>+ New task</b><span>Say what the agent should do in a sentence or two, and it' + String.fromCharCode(8217) + 's built for you.</span></a>' +
+    '<a class="wo-tile" href="/workflows?view=examples" data-to-view="examples"><b>Start from an example</b><span>A task for a common task, to change to fit and build.</span></a>';
 
   // ---- Examples: ready-to-adapt workflows (GET /workflows); opening one
   // fills in the New workflow dialog, to change to fit and build. ----
@@ -168,7 +168,7 @@ ${newWorkflowDialogScript}
     });
     var more = shown.length > exShown ? '<button type="button" class="wo-tile wo-more" data-ex-more><b>Show more</b><span>' + (shown.length - exShown) + ' more examples</span></button>' : '';
     if (more) cells.push(more);
-    page.innerHTML = hero(examples.length + ' examples to start from. Pick one, change it to fit, and it' + String.fromCharCode(8217) + 's built for you.', 'Workflow examples') +
+    page.innerHTML = hero(examples.length + ' examples to start from. Pick one, change it to fit, and it' + String.fromCharCode(8217) + 's built for you.', 'Task examples') +
       '<div class="wo-cats"><button type="button" data-cat=""' + (exCategory ? '' : ' aria-pressed="true"') + '>All</button>' + cats.map(function (c) { return '<button type="button" data-cat="' + esc(c) + '"' + (c === exCategory ? ' aria-pressed="true"' : '') + '>' + esc(c) + '</button>'; }).join('') + '</div>' +
       '<div class="le-grid wo-cols3">' + (cells.length ? cells.join('') + (cells.length % 3 ? new Array(3 - (cells.length % 3) + 1).join('<div class="wo-filler" aria-hidden="true"></div>') : '') : '<p class="wo-empty">No example matches.</p>') + '</div>';
   }
@@ -190,7 +190,7 @@ ${newWorkflowDialogScript}
     view = v;
     var bs = views.querySelectorAll('[data-view]');
     for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-selected', String(bs[i].getAttribute('data-view') === v));
-    search.placeholder = v === 'examples' ? 'Search examples, e.g. invoices, Shopify' : 'Search workflows';
+    search.placeholder = v === 'examples' ? 'Search examples, e.g. invoices, Shopify' : 'Search tasks';
     search.value = '';
     history.replaceState(null, '', v === 'examples' ? '/workflows?view=examples' : '/workflows');
     if (v === 'examples' || data) render();
@@ -215,7 +215,7 @@ ${newWorkflowDialogScript}
     if (view === 'examples') return renderExamples();
     var d = data;
     if (!d.workflows.length) {
-      page.innerHTML = hero('A workflow is how an agent does something again and again: on a schedule, from a webhook or your app. It asks you when it needs to, and every run is kept to check and improve.') +
+      page.innerHTML = hero('A task is how an agent does something again and again: on a schedule, from a webhook or your app. It asks you when it needs to, and every run is kept to check and improve.') +
         '<div class="le-grid wo-cols2">' + TILES + '</div>';
       return;
     }
@@ -225,8 +225,8 @@ ${newWorkflowDialogScript}
     // As the Agents page: the cards, then New workflow and the examples
     // as two more in the same grid.
     var cells = shown.map(cardHtml).concat(q ? [] : [TILES]);
-    page.innerHTML = hero(plural(s.workflows, 'workflow', 'workflows') + (s.runsThisWeek ? ', ' + plural(s.runsThisWeek, 'run', 'runs') + ' in the last 7 days' : '') + '. Open one to run it, see how it' + String.fromCharCode(8217) + 's going, or improve it.') +
-      '<div class="le-grid wo-cols2">' + (shown.length || !q ? cells.join('') + ((shown.length + (q ? 0 : 2)) % 2 ? '<div class="wo-filler" aria-hidden="true"></div>' : '') : '<p class="wo-empty">No workflow matches.</p>') + '</div>';
+    page.innerHTML = hero(plural(s.workflows, 'task', 'tasks') + (s.runsThisWeek ? ', ' + plural(s.runsThisWeek, 'run', 'runs') + ' in the last 7 days' : '') + '. Open one to run it, see how it' + String.fromCharCode(8217) + 's going, or improve it.') +
+      '<div class="le-grid wo-cols2">' + (shown.length || !q ? cells.join('') + ((shown.length + (q ? 0 : 2)) % 2 ? '<div class="wo-filler" aria-hidden="true"></div>' : '') : '<p class="wo-empty">No task matches.</p>') + '</div>';
   }
   search.addEventListener('input', function () { if (data || view === 'examples') render(); });
 
@@ -259,7 +259,7 @@ ${newWorkflowDialogScript}
     ? window.leShell.getJson('/workflows/overview').then(function (d) { if (!d) throw new Error('could not reach the server'); return d; })
     : fetch('/workflows/overview', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }))
     .then(function (d) { data = d; if (view === 'list') render(); })
-    .catch(function (err) { page.innerHTML = '<p class="error">Couldn' + String.fromCharCode(8217) + 't load your workflows: ' + esc(err.message) + '</p>'; });
+    .catch(function (err) { page.innerHTML = '<p class="error">Couldn' + String.fromCharCode(8217) + 't load your tasks: ' + esc(err.message) + '</p>'; });
 })();
 </script>
 </body>

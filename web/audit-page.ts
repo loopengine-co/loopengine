@@ -102,14 +102,14 @@ ${consoleSidebarHtml}
   </header>
   <div class="le-scroll"><div class="le-page"><div class="au">
     <select id="auKind" aria-label="Kind" hidden>
-      <option value="change">Changes to workflows and settings</option><option value="decision">Approvals in runs</option><option value="answer">Answers in runs</option><option value="feedback">Feedback on runs</option><option value="all">Everything</option>
+      <option value="change">Changes to tasks and settings</option><option value="decision">Approvals in runs</option><option value="answer">Answers in runs</option><option value="feedback">Feedback on runs</option><option value="all">Everything</option>
     </select>
     <div class="au-check" id="auCheck" role="status" hidden></div>
     <section class="au-summary" id="auSummary" hidden></section>
     <div class="le-grid au-grid">
       <div class="au-bar">
         <select id="auAgent" aria-label="Agent"><option value="">All agents</option></select>
-        <select id="auWorkflow" aria-label="Workflow"><option value="">All workflows</option></select>
+        <select id="auWorkflow" aria-label="Task"><option value="">All tasks</option></select>
         <select id="auBy" aria-label="Person"><option value="">Anyone</option></select>
         <select id="auOutcome" aria-label="Outcome" hidden><option value="">Every decision</option><option value="approved">Approved</option><option value="edited">Approved with changes</option><option value="denied">Denied by a person</option><option value="guard">Blocked by a guard</option></select>
         <select id="auPeriod" aria-label="Period">
@@ -243,7 +243,7 @@ ${consoleShellScript}
       return '<div class="chg-field"><strong>' + esc(c.field) + '</strong>: <del>' + esc(c.from) + '</del> ' + String.fromCharCode(8594) + ' <ins>' + esc(c.to) + '</ins></div>';
     }).join('');
     // The workflow's version before and after ("brief" on older changes).
-    if (version) rows = '<div class="chg-note">Workflow v' + version.from + ' ' + String.fromCharCode(8594) + ' v' + version.to + '</div>' + rows;
+    if (version) rows = '<div class="chg-note">Task v' + version.from + ' ' + String.fromCharCode(8594) + ' v' + version.to + '</div>' + rows;
     return '<div class="chg">' + rows + '</div>';
   }
 
@@ -279,7 +279,7 @@ ${consoleShellScript}
         var box = list.querySelector('.au-list');
         if (append && box) box.insertAdjacentHTML('beforeend', rows.join(''));
         else list.innerHTML = rows.length ? '<div class="au-list">' + HEAD + rows.join('') + '</div>'
-          : '<div class="au-list"><p class="au-empty">Nothing matches. Workflows created, edited, published and deleted, and every other change to settings, are recorded here with who made them.</p></div>';
+          : '<div class="au-list"><p class="au-empty">Nothing matches. Tasks created, edited, published and deleted, and every other change to settings, are recorded here with who made them.</p></div>';
         more.hidden = next == null;
       })
       .catch(function (err) { list.innerHTML = '<p class="error">Could not load it: ' + esc(err.message) + '</p>'; });
@@ -287,7 +287,7 @@ ${consoleShellScript}
 
   function fillWorkflows() {
     var shown = filters.workflows.filter(function (w) { return !state.agent || w.agent === state.agent; });
-    el.workflow.innerHTML = '<option value="">All workflows</option>' + shown.map(function (w) {
+    el.workflow.innerHTML = '<option value="">All tasks</option>' + shown.map(function (w) {
       return '<option value="' + esc(w.id) + '"' + (w.id === state.workflow ? ' selected' : '') + '>' + esc(w.title) + (state.agent ? '' : ' (' + esc(agentLabel(w.agent)) + ')') + '</option>';
     }).join('');
     if (state.workflow && !shown.some(function (w) { return w.id === state.workflow; })) state.workflow = '';
@@ -322,7 +322,7 @@ ${consoleShellScript}
           '<ul>' + a.summary.map(function (line) { return '<li>' + esc(line) + '</li>'; }).join('') + '</ul>' +
           '<div class="au-summary-tools"><a class="primary" href="' + base + '/report?' + q.toString() + '">Open the report</a>' +
           '<a href="' + base + '/report?' + q.toString() + '&format=json" download>Download JSON</a>' +
-          '<a href="' + workflowHref(wf.agent, wf.id, '') + '">Open the workflow</a></div>';
+          '<a href="' + workflowHref(wf.agent, wf.id, '') + '">Open the task</a></div>';
       })
       .catch(function (err) { summaryBox.innerHTML = '<p class="error">Could not load its audit: ' + esc(err.message) + '</p>'; });
   }

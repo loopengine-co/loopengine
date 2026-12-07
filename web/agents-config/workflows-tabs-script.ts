@@ -110,7 +110,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     var at = d ? new Date(d.savedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
     var edit = (d
         ? '<div class="wf-step-bar"><span><span class="le-pill warn">Draft</span> Saved' + (d.savedBy ? ' by ' + escapeHtml(d.savedBy) : '') + ', ' + escapeHtml(at) + '. Live runs keep using the published version until you publish.</span><span class="wf-draft-actions"><button type="button" class="wf-step-edit">Edit draft</button><button type="button" class="delete-btn wf-step-discard">Discard</button></span></div>'
-        : '<div class="wf-step-bar"><span>No draft yet. Editing creates a draft ' + String.fromCharCode(8212) + ' live runs stay unchanged until you publish.</span><button type="button" class="le-btn-dark wf-step-edit">Edit workflow</button></div>') +
+        : '<div class="wf-step-bar"><span>No draft yet. Editing creates a draft ' + String.fromCharCode(8212) + ' live runs stay unchanged until you publish.</span><button type="button" class="le-btn-dark wf-step-edit">Edit task</button></div>') +
       '<div class="wf-fb-improve-host"><p class="hint" style="margin:0">Loading' + String.fromCharCode(8230) + '</p></div>';
     var publish = !d
       ? '<p class="hint" style="margin:0">Nothing to publish yet ' + String.fromCharCode(8212) + ' draft your changes in step 1 first.</p>'
@@ -407,7 +407,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
             if (evPanel) { evPanel.innerHTML = workflowEvaluationHtml(workflowsById[id]); loadCandidates(name, card, base); loadCaseDetails(card, base); loadJudge(card, base); loadModelTry(card, base); }
           }
           var cases = casesAdded + ' run' + (casesAdded === 1 ? '' : 's') + ' as test cases';
-          if (!takePrompt && !takeTools) { btn.textContent = casesAdded ? 'Added ' + cases : 'No runs added'; status.textContent = casesAdded ? 'See them in step 2, Test your draft.' : 'They' + RSQ + 're already test cases, or the workflow has its 30.'; return; }
+          if (!takePrompt && !takeTools) { btn.textContent = casesAdded ? 'Added ' + cases : 'No runs added'; status.textContent = casesAdded ? 'See them in step 2, Test your draft.' : 'They' + RSQ + 're already test cases, or the task has its 30.'; return; }
           var withCases = casesAdded ? ', and ' + cases : '';
           if (takePrompt && !takeTools && namedNew.length) withCases += ' (' + namedNew.join(', ') + ' offered too: the prompt names ' + (namedNew.length === 1 ? 'it' : 'them') + ')';
           if (andPublish) {
@@ -666,7 +666,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
 
   function renderWorkflowVersions(name, card, box, base, data) {
     var versions = data.versions || [];
-    if (!versions.length) { box.innerHTML = '<p class="hint" style="margin:0">No saved versions yet ' + String.fromCharCode(8212) + ' your first snapshot is saved automatically when this workflow runs or when you publish an edit.</p>'; return; }
+    if (!versions.length) { box.innerHTML = '<p class="hint" style="margin:0">No saved versions yet ' + String.fromCharCode(8212) + ' your first snapshot is saved automatically when this task runs or when you publish an edit.</p>'; return; }
     var current = versions.filter(function (v) { return v.number === data.current; })[0] || versions[0];
     var byNumber = {};
     versions.forEach(function (v) { byNumber[v.number] = v; });
@@ -750,7 +750,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
         fetchJsonRetryOnce(base + '/versions/' + v.number + '/restore', { method: 'POST' }).then(function (r) {
           if (!r.ok) { status.textContent = r.body.error || 'That did not work'; btn.disabled = false; return; }
           if (!r.body.draft || !r.body.changes.length) {
-            status.textContent = 'Version ' + v.number + ' is the same as the published workflow: there' + RSQ + 's nothing to restore.';
+            status.textContent = 'Version ' + v.number + ' is the same as the published task: there' + RSQ + 's nothing to restore.';
             btn.disabled = false;
             btn.removeAttribute('data-confirming');
             btn.textContent = 'Restore';

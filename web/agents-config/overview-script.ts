@@ -15,7 +15,7 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
     holder.innerHTML = editDialogHtml('<h3>Model</h3>', '<p>What each run of ' + escapeHtml(w.title) + ' thinks with. Saved into the draft, and live once you publish it.</p>',
       '<form class="wf-model-form">' +
         '<label class="wf-model-opt"><input type="radio" name="which" value="agent"' + (own ? '' : ' checked') + '><span><b>The agent' + RSQ + 's model</b>' + (agentModel ? '<span class="hint">' + escapeHtml(agentModel) + '</span>' : '') + '</span></label>' +
-        '<label class="wf-model-opt"><input type="radio" name="which" value="own"' + (own ? ' checked' : '') + '><span><b>One for this workflow only</b><span class="hint">e.g. a cheaper model for a simple job</span></span></label>' +
+        '<label class="wf-model-opt"><input type="radio" name="which" value="own"' + (own ? ' checked' : '') + '><span><b>One for this task only</b><span class="hint">e.g. a cheaper model for a simple job</span></span></label>' +
         '<div class="wf-model-pick"' + (own ? '' : ' hidden') + '>' +
           '<label>Provider<select name="provider">' + ['openai', 'anthropic', 'gemini', 'deepseek', 'kimi', 'glm', 'xai', 'meta'].map(function (p) {
             return '<option value="' + p + '"' + ((cur && cur.provider ? cur.provider : (agentModel.split(' ')[0] || 'openai')) === p ? ' selected' : '') + '>' + escapeHtml(providerName(p)) + '</option>';
@@ -187,7 +187,7 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
         '</dl>' +
         editDialogHtml('<h3>Edit limits</h3>', '<p>How long a run may go on, and how much of its conversation it keeps.</p>',
         '<form class="add-source" id="limitsForm" style="display:none">' +
-          '<label>Model turns per run <span class="hint">(the most model calls in one chat turn or workflow run; then it stops)</span>' +
+          '<label>Model turns per run <span class="hint">(the most model calls in one chat turn or task run; then it stops)</span>' +
             '<input type="number" name="maxTurns" min="1" step="1" value="' + escapeHtml(cfg.maxTurns) + '">' +
           '</label>' +
           '<label>Conversation size <span class="hint">(tokens; beyond this, older steps are summarised)</span>' +
@@ -215,7 +215,7 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
   // Advanced > Delete this agent: typing its name enables the button.
   function renderDeleteAgentHtml(cfg) {
     return '<div class="agent-delete">' +
-      '<p class="muted" style="margin:0">Deletes <strong>' + escapeHtml(cfg.displayName || cfg.name) + '</strong> and everything in its folder: its instructions, workflows, skills, tools, apps, permission rules, messaging and keys. Its schedules and webhooks stop. Past runs and chats are kept. This can&#39;t be undone.</p>' +
+      '<p class="muted" style="margin:0">Deletes <strong>' + escapeHtml(cfg.displayName || cfg.name) + '</strong> and everything in its folder: its instructions, tasks, skills, tools, apps, permission rules, messaging and keys. Its schedules and webhooks stop. Past runs and chats are kept. This can&#39;t be undone.</p>' +
       '<div class="agent-delete-row"><label for="deleteAgentName">Type <code>' + escapeHtml(cfg.name) + '</code> to confirm</label>' +
         '<input id="deleteAgentName" type="text" autocomplete="off" spellcheck="false">' +
         '<button type="button" class="delete-btn" id="deleteAgentBtn" disabled>Delete agent</button></div>' +

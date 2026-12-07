@@ -149,7 +149,7 @@ ${consoleSidebarHtml}
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Schedules</h1>
     <span class="le-seg" role="tablist" aria-label="View">
-      <a href="/workflows">Workflows</a>
+      <a href="/workflows">Tasks</a>
       <button type="button" role="tab" data-view="list" aria-selected="true">Schedules</button>
       <button type="button" role="tab" data-view="calendar" aria-selected="false">Calendar</button>
     </span>
@@ -168,8 +168,8 @@ ${consoleSidebarHtml}
     <div class="sc-dlg-head"><h2 id="scDlgTitle">Create schedule</h2><button type="button" id="scCancel">Cancel</button><button type="submit" class="primary" id="scSave">Save</button></div>
     <div class="sc-dlg-body">
       <div class="sc-dlg-col">
-        <div class="sc-field" id="scRunsField"><span class="sc-field-k">Runs</span><span class="le-seg" id="scRuns"><button type="button" data-runs="workflow" aria-pressed="true">A workflow</button><button type="button" data-runs="message" aria-pressed="false">A message</button></span></div>
-        <div class="sc-field" id="scWorkflowField"><label for="scWorkflow">Workflow</label><select id="scWorkflow"></select></div>
+        <div class="sc-field" id="scRunsField"><span class="sc-field-k">Runs</span><span class="le-seg" id="scRuns"><button type="button" data-runs="workflow" aria-pressed="true">A task</button><button type="button" data-runs="message" aria-pressed="false">A message</button></span></div>
+        <div class="sc-field" id="scWorkflowField"><label for="scWorkflow">Task</label><select id="scWorkflow"></select></div>
         <div class="sc-field" id="scAgentField" hidden><label for="scAgent">Agent</label><select id="scAgent"></select><p class="hint">The agent that receives the message and does the work.</p></div>
         <div class="sc-field" id="scMessageField" hidden><label for="scMessage">Message</label><textarea id="scMessage" rows="4"></textarea><p class="hint">What the agent receives each time, as if someone typed it.</p></div>
         <div class="sc-field"><label for="scName">Name <span class="hint">(optional)</span></label><input id="scName" maxlength="80" placeholder="e.g. Monday sales summary"></div>
@@ -297,15 +297,15 @@ ${consoleShellScript}
     var desc = wf ? (wf.description && wf.description !== wf.title ? wf.description : wf.start_message) || '' : t.workflow_id ? '' : t.task_name ? t.message : lines.slice(1).join(' ').trim();
     // What it runs shows as the card's icon: a workflow or a message.
     // A workflow's chip only when the title isn't already its name.
-    var what = wf ? (title === wf.title ? '' : '<a class="sc-chip" href="' + wfHref(t.agent, t.workflow_id, 'overview') + '" title="Workflow">' + GLYPH_FLOW + esc(wf.title) + '</a>')
-      : t.workflow_id ? '<span class="sc-chip bad">Its workflow was removed</span>'
+    var what = wf ? (title === wf.title ? '' : '<a class="sc-chip" href="' + wfHref(t.agent, t.workflow_id, 'overview') + '" title="Task">' + GLYPH_FLOW + esc(wf.title) + '</a>')
+      : t.workflow_id ? '<span class="sc-chip bad">Its task was removed</span>'
       : '';
     var state = t.status === 'awaiting_approval' || t.pending ? '<a class="sc-chip warn" href="/inbox?view=needs">Waiting for you</a>'
       : t.status === 'running' ? '<span class="sc-chip strong">Running now</span>'
       : t.last_status === 'error' ? '<span class="sc-chip bad" title="' + esc(t.last_error || '') + '">Last run failed</span>' : '';
     var next = !on ? 'Paused' : t.next_run_at ? 'Next run ' + untilText(t.next_run_at) : '';
     return '<div class="sc-card' + (on ? '' : ' is-off') + '" data-task="' + esc(t.task_id) + '">' +
-      '<div class="sc-card-head"><span class="sc-icon" title="' + (t.workflow_id ? 'Runs a workflow' : 'Sends the agent a message') + '">' + (t.workflow_id ? GLYPH_FLOW : GLYPH_MESSAGE) + '</span>' +
+      '<div class="sc-card-head"><span class="sc-icon" title="' + (t.workflow_id ? 'Runs a task' : 'Sends the agent a message') + '">' + (t.workflow_id ? GLYPH_FLOW : GLYPH_MESSAGE) + '</span>' +
         '<span class="sc-card-text">' + (wf
           // A workflow's title opens its runs; Edit is in the menu.
           ? '<a class="sc-card-title" href="' + wfHref(t.agent, t.workflow_id, 'activity') + '" title="See its runs">' + esc(title) + '</a>'
@@ -314,7 +314,7 @@ ${consoleShellScript}
         '<details class="sc-menu"><summary aria-label="More">' + ICON_DOTS + '</summary><div class="sc-menu-list">' +
           '<button type="button" data-edit="' + esc(t.task_id) + '">Edit</button>' +
           '<button type="button" data-run="' + esc(t.task_id) + '">Run now</button>' +
-          (wf ? '<a href="' + wfHref(t.agent, t.workflow_id, 'activity') + '">Open its workflow</a>' : '') +
+          (wf ? '<a href="' + wfHref(t.agent, t.workflow_id, 'activity') + '">Open its task</a>' : '') +
           '<button type="button" class="sc-danger" data-remove="' + esc(t.task_id) + '">Remove</button>' +
         '</div></details></div>' +
       '<div class="sc-chips"><span class="sc-chip strong">' + esc(describe(t)) + '</span>' + what +
@@ -341,13 +341,13 @@ ${consoleShellScript}
     var count = data.tasks.filter(isLive).length;
     var paused = data.tasks.filter(function (t) { return t.status === 'paused'; }).length;
     return '<div class="sc-hero"><div><h2 class="le-display">Scheduled runs</h2><p class="le-display-sub">' +
-        (count ? count + (count === 1 ? ' schedule' : ' schedules') + (paused ? ', ' + paused + ' paused' : '') + '. Switch one off to pause it.' : 'Put a workflow on a timer, and your agents run it for you.') + '</p></div>' +
+        (count ? count + (count === 1 ? ' schedule' : ' schedules') + (paused ? ', ' + paused + ' paused' : '') + '. Switch one off to pause it.' : 'Put a task on a timer, and your agents run it for you.') + '</p></div>' +
         mascot + '</div>' +
       '<div class="le-grid sc-cards">' + (live.length ? live.map(cardHtml).join('') + (live.length % 2 ? '<div class="sc-card" aria-hidden="true"></div>' : '')
-        : '<p class="sc-empty">' + (q ? 'No schedule matches.' : 'No schedules yet. Add one to run a workflow every day, every week, or once.') + '</p>') + '</div>' +
-      (free.length ? '<h3 class="sc-section-title">Put a workflow on a timer</h3><div class="le-grid sc-adds">' +
+        : '<p class="sc-empty">' + (q ? 'No schedule matches.' : 'No schedules yet. Add one to run a task every day, every week, or once.') + '</p>') + '</div>' +
+      (free.length ? '<h3 class="sc-section-title">Put a task on a timer</h3><div class="le-grid sc-adds">' +
         free.slice(0, 9).map(function (w) {
-          return '<button type="button" class="sc-add" data-add="' + esc(w.agent + '/' + w.id) + '"><span class="sc-add-head"><span class="sc-icon" title="Workflow">' + GLYPH_FLOW + '</span><b>' + esc(w.title) + '</b></span>' + (w.description && w.description !== w.title ? '<span>' + esc(w.description) + '</span>' : '') + '<small>' + esc(w.agentLabel) + '</small></button>';
+          return '<button type="button" class="sc-add" data-add="' + esc(w.agent + '/' + w.id) + '"><span class="sc-add-head"><span class="sc-icon" title="Task">' + GLYPH_FLOW + '</span><b>' + esc(w.title) + '</b></span>' + (w.description && w.description !== w.title ? '<span>' + esc(w.description) + '</span>' : '') + '<small>' + esc(w.agentLabel) + '</small></button>';
         }).join('') + (Math.min(free.length, 9) % 3 ? new Array(3 - (Math.min(free.length, 9) % 3) + 1).join('<div class="sc-add" aria-hidden="true" style="cursor:default"></div>') : '') + '</div>' : '');
   }
 
@@ -519,8 +519,8 @@ ${consoleShellScript}
     var w = chosen();
     var box = document.getElementById('scInputs');
     var names = w ? Object.keys(w.parameters || {}) : [];
-    box.innerHTML = !w ? '<p class="hint">Choose a workflow.</p>'
-      : !names.length ? '<p class="hint">This workflow takes no inputs: every run is the same.</p>'
+    box.innerHTML = !w ? '<p class="hint">Choose a task.</p>'
+      : !names.length ? '<p class="hint">This task takes no inputs: every run is the same.</p>'
       : names.map(function (n) {
           var spec = w.parameters[n] || {};
           return '<label><span>' + esc(n) + (spec.required ? '' : ' <span class="hint" style="font-weight:400">optional</span>') + '</span>' + (spec.description ? '<span class="hint" style="font-weight:400">' + esc(spec.description) + '</span>' : '') +
@@ -658,7 +658,7 @@ ${consoleShellScript}
     var schedule = scheduleBody();
     if (editing) { saveEdit(editing, schedule); return; }
     if (runs === 'message') { addMessage(schedule); return; }
-    if (!w) { foot.innerHTML = '<span class="error">Choose a workflow.</span>'; return; }
+    if (!w) { foot.innerHTML = '<span class="error">Choose a task.</span>'; return; }
     if (!schedule) { foot.innerHTML = '<span class="error">Choose a date and time.</span>'; return; }
     var values = {};
     var fields = document.querySelectorAll('#scInputs [data-param]');

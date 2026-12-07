@@ -108,7 +108,7 @@ ${consoleSidebarHtml}
     <button type="button" id="newAgentBtn" class="le-btn-dark">+ New agent</button>
   </header>
   <div class="le-scroll"><div class="le-page"><div class="ag">
-    <div class="ag-hero"><div><h2 class="le-display">Your agents</h2><p class="le-display-sub" id="agSub">Each has its own instructions, tools and permissions. Open one to chat with it, give it workflows, or change how it works.</p></div>${mascotSvg(92)}</div>
+    <div class="ag-hero"><div><h2 class="le-display">Your agents</h2><p class="le-display-sub" id="agSub">Each has its own instructions, tools and permissions. Open one to chat with it, give it tasks, or change how it works.</p></div>${mascotSvg(92)}</div>
     <div class="le-grid ag-cols2" id="agentUl"><p class="ag-empty">Loading&hellip;</p></div>
     <p class="hint" id="newAgentResult" style="display:none"></p>
   </div></div></div>
@@ -120,7 +120,7 @@ ${consoleSidebarHtml}
     <div class="ag-dlg-body">
       <div class="ag-dlg-col">
         <div class="ag-field"><label for="agId">ID</label><input type="text" id="agId" name="name" placeholder="support-agent" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="40" required autocapitalize="off" spellcheck="false"><p class="hint">Lowercase letters, numbers and hyphens. Its folder agents/&lt;id&gt;/ and API address use it, so it can't be changed later; give it a display name any time on its Overview.</p></div>
-        <div class="ag-field"><label for="agPrompt">Instructions</label><textarea id="agPrompt" name="systemPrompt" placeholder="You are ..."></textarea><p class="hint">Who it is and the rules it always follows. Its workflows say what to do.</p></div>
+        <div class="ag-field"><label for="agPrompt">Instructions</label><textarea id="agPrompt" name="systemPrompt" placeholder="You are ..."></textarea><p class="hint">Who it is and the rules it always follows. Its tasks say what to do.</p></div>
       </div>
       <div class="ag-dlg-col">
         <div class="ag-field"><label for="agProvider">Model provider</label>
@@ -136,7 +136,7 @@ ${consoleSidebarHtml}
           </select></div>
         <div class="ag-field" id="modelNameLabel"><label>Model name
           <input type="text" name="modelName" value="gpt-6-luna" placeholder="model name"></label><p class="hint">Choose Other&hellip; to type a model that isn't listed.</p></div>
-        <div class="ag-field"><span class="ag-field-k">Not sure what to build?</span><p class="hint"><a href="/interview">Find your first agent</a>: a short interview suggests one that fits your work and creates it. Then give it workflows, in your own words or from an example.</p></div>
+        <div class="ag-field"><span class="ag-field-k">Not sure what to build?</span><p class="hint"><a href="/interview">Find your first agent</a>: a short interview suggests one that fits your work and creates it. Then give it tasks, in your own words or from an example.</p></div>
       </div>
     </div>
     <div class="ag-dlg-foot"><p class="error" id="newAgentError" style="display:none;margin:0"></p></div>
@@ -184,7 +184,7 @@ ${consoleShellScript}
         (k.icon ? '<img src="' + escapeHtml(k.icon) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : '') + '</span>' + escapeHtml(k.title) + '</span>';
     }).join('');
     // Adding one: an action, grey and dashed, unlike a workflow's own chip.
-    var addWorkflow = '<a class="ag-add-wf" href="/workflows?new=1&' + qs.slice(1) + '">+ Add a workflow</a>';
+    var addWorkflow = '<a class="ag-add-wf" href="/workflows?new=1&' + qs.slice(1) + '">+ Add a task</a>';
     var chips = list === null ? '<span class="ag-chip">' + String.fromCharCode(8230) + '</span>'
       : list.length
         // Its workflows themselves (their chips are the count), and how many are live.
@@ -207,7 +207,7 @@ ${consoleShellScript}
     var q = (search.value || '').trim().toLowerCase();
     var shown = agents.filter(function (a) { return !q || [a.name, a.displayName || '', a.systemPrompt || ''].join(' ').toLowerCase().indexOf(q) !== -1; });
     var total = workflowsBy ? Object.keys(workflowsBy).reduce(function (n, k) { return n + workflowsBy[k].length; }, 0) : 0;
-    if (agents.length) document.getElementById('agSub').textContent = agents.length + (agents.length === 1 ? ' agent' : ' agents') + (total ? ', ' + total + (total === 1 ? ' workflow' : ' workflows') : '') + '. Open one to chat with it, give it workflows, or change how it works.';
+    if (agents.length) document.getElementById('agSub').textContent = agents.length + (agents.length === 1 ? ' agent' : ' agents') + (total ? ', ' + total + (total === 1 ? ' task' : ' tasks') : '') + '. Open one to chat with it, give it tasks, or change how it works.';
     var tiles = q ? [] : ['<a class="ag-tile" href="/agents?new=1" data-new-tile><b>+ New agent</b><span>Its own instructions, tools and permissions, for one area of your work.</span></a>',
       '<a class="ag-tile" href="/interview"><b>Find an agent to build</b><span>A short interview suggests one that fits your work, and creates it.</span></a>'];
     var cells = shown.map(cardHtml).concat(tiles);

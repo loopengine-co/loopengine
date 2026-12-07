@@ -87,7 +87,7 @@ ${themeHeadHtml}<style>${devUiCss}
   <header>
     <div class="ar-tools"><a href="${esc(options.pageHref)}">← Audit</a><button type="button" onclick="window.print()">Print or save as PDF</button><a href="${esc(options.jsonHref)}" download>Download JSON</a></div>
     <h1>Audit report: ${esc(w.title)}</h1>
-    <div class="ar-meta"><span>Workflow <code>${esc(w.id)}</code></span><span>Agent ${esc(w.agentLabel)}</span><span>${esc(day(audit.period.since))} to ${esc(day(audit.period.until))}</span></div>
+    <div class="ar-meta"><span>Task <code>${esc(w.id)}</code></span><span>Agent ${esc(w.agentLabel)}</span><span>${esc(day(audit.period.since))} to ${esc(day(audit.period.until))}</span></div>
     <div class="ar-meta"><span>Made ${esc(when(options.generatedAt))} by ${esc(options.by)}</span></div>
   </header>
 
@@ -117,7 +117,7 @@ ${themeHeadHtml}<style>${devUiCss}
   </section>
 
   <section>
-    <h2>Workflow versions</h2>
+    <h2>Task versions</h2>
     ${versions || '<p class="hint">No versions recorded.</p>'}
   </section>
 

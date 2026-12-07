@@ -475,7 +475,7 @@ export function generateMore(deps: GoalsDeps, id: string, input: { goal?: unknow
 
 function findWorkflow(goal: Goal, jobId: string): GoalJob {
   const w = goal.jobs.find((x) => x.id === jobId)
-  if (!w) throw new GoalError('No such workflow under this goal')
+  if (!w) throw new GoalError('No such task under this goal')
   return w
 }
 
@@ -489,7 +489,7 @@ export function setWorkflowState(deps: GoalsDeps, id: string, workflowId: string
   const w = findWorkflow(goal, workflowId)
   if (action === 'discard') {
     if (w.state === 'discarded') return goal
-    if (w.state === 'active') throw new GoalError('A workflow does this: remove it from its agent instead.')
+    if (w.state === 'active') throw new GoalError('A task does this: remove it from its agent instead.')
     recordLeverEvent(deps, goal, w, 'discarded')
     return updateWorkflow(deps, goal, workflowId, (x) => ({ ...x, state: 'discarded', restoreTo: 'suggested' }))
   }
@@ -499,7 +499,7 @@ export function setWorkflowState(deps: GoalsDeps, id: string, workflowId: string
     return updateWorkflow(deps, goal, workflowId, ({ restoreTo, discardReason: _r, ...x }) => ({ ...x, state: restoreTo ?? 'suggested' }))
   }
   if (action === 'reason') {
-    if (w.state !== 'discarded') throw new GoalError('Only a discarded workflow has a reason.')
+    if (w.state !== 'discarded') throw new GoalError('Only a discarded task has a reason.')
     if (!DISCARD_REASONS.includes(reason as DiscardReason)) throw new GoalError(`reason must be one of ${DISCARD_REASONS.join(', ')}`)
     if (w.discardReason === reason) return goal
     recordLeverEvent(deps, goal, w, 'discard_reason', { reason: reason as string })
@@ -530,7 +530,7 @@ export async function prepareBuild(deps: GoalsDeps, id: string, workflowId: stri
     const params = new URLSearchParams({ agent: step.agent.name, description: step.request, goal: id, goalJob: workflowId, goalStep: step.id })
     return { goal, agent: step.agent.name, createdAgent, url: `/workflows?new=1&${params}` }
   }
-  if (w.state === 'active' && !opts.another) throw new GoalError('A workflow already does this: add another workflow to it instead.')
+  if (w.state === 'active' && !opts.another) throw new GoalError('A task already does this: add another task to it instead.')
   if (w.state !== 'suggested' && w.state !== 'active') throw new GoalError('Restore it first.')
   let createdAgent = false
   if (!deps.agentExists(w.agent.name)) {
@@ -608,7 +608,7 @@ function groupChain(deps: GoalsDeps, job: GoalJob, steps: GroupStep[]): ChainSte
 
 export async function addJob(deps: GoalsDeps, id: string, input: { idea?: unknown; share?: unknown }): Promise<{ goal: Goal; verdict: 'added' | 'changed' | 'warned' | 'refused'; note: string; alternative: string; jobId?: string }> {
   const idea = typeof input.idea === 'string' ? input.idea.trim() : ''
-  if (idea.length < 5) throw new GoalError('Say what the workflow should do, e.g. "Thank every new customer by email within a day".')
+  if (idea.length < 5) throw new GoalError('Say what the task should do, e.g. "Thank every new customer by email within a day".')
   if (idea.length > 1000) throw new GoalError('Keep it under 1000 characters.')
   const goal = getGoal(deps, id)
   if (goal.status === 'planning') throw new GoalError('Wait for the suggestions first.')
@@ -622,7 +622,7 @@ export async function addJob(deps: GoalsDeps, id: string, input: { idea?: unknow
     idea,
   })
   if (shaped.verdict === 'refused' || !shaped.job) {
-    return { goal, verdict: 'refused', note: shaped.note || 'This couldn\'t be shaped into a workflow: say a little more about what it should do.', alternative: shaped.alternative }
+    return { goal, verdict: 'refused', note: shaped.note || 'This couldn\'t be shaped into a task: say a little more about what it should do.', alternative: shaped.alternative }
   }
   // The person's own idea stays theirs unless they agreed to share its
   // approach: then the lever written from it can become a candidate.
@@ -690,16 +690,16 @@ export function checkChain(deps: GoalsDeps, job: GoalJob, raw: unknown): ChainSt
     const n = `Step ${i + 1}`
     const after = refFrom(x.after, `${n}: "after"`)
     const run = refFrom(x.run, `${n}: "run"`)
-    if (!doing(after) || !doing(run)) throw new GoalError(`${n}: both workflows must be on it (add them first).`)
-    if (sameRef(after, run)) throw new GoalError(`${n}: a workflow can't follow itself.`)
+    if (!doing(after) || !doing(run)) throw new GoalError(`${n}: both tasks must be on it (add them first).`)
+    if (sameRef(after, run)) throw new GoalError(`${n}: a task can't follow itself.`)
     const w = (x.when ?? { kind: 'always' }) as Record<string, unknown>
     const when: ChainStep['when'] = w.kind === 'always' ? { kind: 'always' }
       : (w.kind === 'contains' || w.kind === 'line_starts') && typeof w.text === 'string' && w.text.trim() ? { kind: w.kind, text: w.text.trim().slice(0, 200) }
       : (() => { throw new GoalError(`${n}: "when" is always, contains or line_starts with a text.`) })()
     const target = deps.workflowInfo?.(run.agent, run.workflowId)
-    if (!target) throw new GoalError(`${n}: ${refText(run)} isn't a workflow (any more).`)
+    if (!target) throw new GoalError(`${n}: ${refText(run)} isn't a task (any more).`)
     const source = deps.workflowInfo?.(after.agent, after.workflowId)
-    if (!source) throw new GoalError(`${n}: ${refText(after)} isn't a workflow (any more).`)
+    if (!source) throw new GoalError(`${n}: ${refText(after)} isn't a task (any more).`)
     const withRaw = x.with && typeof x.with === 'object' && !Array.isArray(x.with) ? (x.with as Record<string, unknown>) : {}
     const mapping: Record<string, string> = {}
     for (const [param, from] of Object.entries(withRaw)) {
@@ -727,18 +727,18 @@ export function checkChain(deps: GoalsDeps, job: GoalJob, raw: unknown): ChainSt
 export function editJob(deps: GoalsDeps, id: string, jobId: string, body: { action?: unknown; agent?: unknown; workflowId?: unknown; chain?: unknown }): Goal {
   const goal = getGoal(deps, id)
   const job = findWorkflow(goal, jobId)
-  if (job.kind === 'once') throw new GoalError('This one-off run is from before goals suggested workflows; it can’t take workflows.')
+  if (job.kind === 'once') throw new GoalError('This one-off run is from before goals suggested tasks; it can’t take tasks.')
   if (body.action === 'link') {
-    const ref = refFrom(body, 'Adding a workflow')
+    const ref = refFrom(body, 'Adding a task')
     const info = deps.workflowInfo?.(ref.agent, ref.workflowId)
-    if (!info) throw new GoalError(`${ref.agent} has no workflow ${ref.workflowId}.`)
+    if (!info) throw new GoalError(`${ref.agent} has no task ${ref.workflowId}.`)
     if (job.state !== 'suggested' && job.state !== 'active') throw new GoalError('Restore it first.')
     if (job.doers.some((d) => d.type === 'workflow' && sameRef(d, ref))) return goal
     if (job.state === 'suggested') recordLeverEvent(deps, goal, job, 'built', { newAgent: false })
     return updateWorkflow(deps, goal, jobId, (x) => ({ ...x, state: 'active', doers: [...x.doers, { type: 'workflow', ...ref, title: info.title, at: now() }] }))
   }
   if (body.action === 'unlink') {
-    const ref = refFrom(body, 'Removing a workflow')
+    const ref = refFrom(body, 'Removing a task')
     return updateWorkflow(deps, goal, jobId, (x) => {
       const doers = x.doers.filter((d) => !(d.type === 'workflow' && sameRef(d, ref)))
       const chain = (x.chain ?? []).filter((st) => !sameRef(st.after, ref) && !sameRef(st.run, ref))

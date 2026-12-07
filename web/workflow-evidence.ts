@@ -231,7 +231,7 @@ export function readEvals(agentDir: string, workflowId: string): WorkflowEvals {
 
 function writeEvals(agentDir: string, workflowId: string, evals: WorkflowEvals): void {
   const file = evalsFile(agentDir, workflowId)
-  if (!existsSync(dirname(file))) throw new EvidenceError(`No workflow ${workflowId}.`)
+  if (!existsSync(dirname(file))) throw new EvidenceError(`No task ${workflowId}.`)
   // Requiring a pass is the default: only off is kept.
   const { requirePass, ...rest } = evals
   writeJsonAtomic(file, requirePass === false ? { ...rest, requirePass: false } : rest)
@@ -263,7 +263,7 @@ export function addEvalCase(agentDir: string, workflowId: string, input: { run?:
   let evals = readEvals(agentDir, workflowId)
   if (evals.cases.length >= MAX_CASES) {
     const out = input.auto ? rotatableCases(evals)[0] : undefined
-    if (!out) throw new EvidenceError(`A workflow keeps up to ${MAX_CASES} eval cases; remove one first.`)
+    if (!out) throw new EvidenceError(`A task keeps up to ${MAX_CASES} eval cases; remove one first.`)
     evals = { ...evals, cases: evals.cases.filter((c) => c.id !== out) }
   }
   const params = input.run?.params ?? input.params ?? {}

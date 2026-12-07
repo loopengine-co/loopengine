@@ -5026,6 +5026,12 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'text/html' }).end(schedulesPageHtml)
       return
     }
+    // Tasks are what the console calls workflows: /tasks opens the same
+    // page, keeping its query (?new=1&agent=…).
+    if (req.method === 'GET' && pathname === '/tasks') {
+      res.writeHead(302, { location: '/workflows' + (req.url?.includes('?') ? req.url.slice(req.url.indexOf('?')) : '') }).end()
+      return
+    }
     if (req.method === 'GET' && pathname === '/workflows' && String(req.headers.accept ?? '').includes('text/html')) {
       res.writeHead(200, { 'content-type': 'text/html' }).end(workflowsOverviewPageHtml)
       return

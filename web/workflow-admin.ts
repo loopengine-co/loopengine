@@ -172,7 +172,7 @@ export function appToolsOffText(agent: WorkflowAgentInfo): string {
 
 /** What the planner reads about the agent first. */
 function agentBrief(agent: WorkflowAgentInfo): string {
-  const lines = [`The workflow is added to the agent "${agent.name}"${agent.displayName && agent.displayName !== agent.name ? ` (shown as "${agent.displayName}")` : ''}.`]
+  const lines = [`The task is added to the agent "${agent.name}"${agent.displayName && agent.displayName !== agent.name ? ` (shown as "${agent.displayName}")` : ''}.`]
   if (agent.description?.trim()) lines.push(`Its description: ${agent.description.trim().slice(0, 600)}`)
   if (agent.instructions?.trim()) lines.push(`Its instructions:\n${agent.instructions.trim().slice(0, 3000)}`)
   lines.push(`Its tools: ${agent.tools.slice(0, 60).join(', ') || 'none yet'}.`)
@@ -479,13 +479,13 @@ export interface WorkflowPlanDeps extends WorkflowPlannerTools {
  * are listed, for the person to add before Create. */
 export async function planWorkflow(description: unknown, agentName: unknown, modelCall: ModelCall, tools: WorkflowPlanDeps): Promise<PlannedWorkflow> {
   const text = typeof description === 'string' ? description.trim() : ''
-  if (text.length < 15) throw new WorkflowError('Describe the workflow in a sentence or two: what starts it, the steps, and where you want to decide.')
+  if (text.length < 15) throw new WorkflowError('Describe the task in a sentence or two: what starts it, the steps, and where you want to decide.')
   if (text.length > 4000) throw new WorkflowError('That description is too long: keep it under 4000 characters.')
   const agents = await tools.agentInfo()
   const agent = agents.find((a) => a.name === agentName)
-  if (!agent) throw new WorkflowError(typeof agentName === 'string' && agentName ? `There's no agent named ${agentName}.` : 'Choose the agent the workflow goes into.')
+  if (!agent) throw new WorkflowError(typeof agentName === 'string' && agentName ? `There's no agent named ${agentName}.` : 'Choose the agent the task goes into.')
   const result = await planWorkflowWithModel(modelCall, text, tools, agentBrief(agent), { appToolsOff: appToolsOffText(agent) })
-  if (!result.plan) throw new WorkflowError(result.reply || 'Could not draft this workflow; try describing the steps more plainly.')
+  if (!result.plan) throw new WorkflowError(result.reply || 'Could not draft this task; try describing the steps more plainly.')
   const plan = result.plan
   resolveConnections(plan, agents)
   resolveAppAbilities(plan, tools.appForSpec)
@@ -499,10 +499,10 @@ export async function planWorkflow(description: unknown, agentName: unknown, mod
  * agent: what the review screen lists, and checks again. */
 export async function checkWorkflowRequirements(input: { plan?: unknown; agent?: unknown }, deps: { agentInfo(): Promise<WorkflowAgentInfo[]>; appStatus(agent: string, id: string): Promise<WorkflowAppStatus>; appForSpec?: AppForSpec }): Promise<{ agent: string; check: WorkflowCheck; requirements: WorkflowRequirement[] }> {
   const plan = input.plan as WorkflowPlan | undefined
-  if (!plan || typeof plan !== 'object' || !Array.isArray(plan.steps) || !Array.isArray(plan.rules)) throw new WorkflowError('Plan the workflow first.')
+  if (!plan || typeof plan !== 'object' || !Array.isArray(plan.steps) || !Array.isArray(plan.rules)) throw new WorkflowError('Plan the task first.')
   const agents = await deps.agentInfo()
   const agent = agents.find((a) => a.name === input.agent)
-  if (!agent) throw new WorkflowError(typeof input.agent === 'string' && input.agent ? `There's no agent named ${input.agent}.` : 'Choose the agent the workflow goes into.')
+  if (!agent) throw new WorkflowError(typeof input.agent === 'string' && input.agent ? `There's no agent named ${input.agent}.` : 'Choose the agent the task goes into.')
   resolveAppAbilities(plan, deps.appForSpec)
   return { agent: agent.name, check: checkWorkflowForAgent(plan, agent), requirements: await workflowRequirements(plan, agent, deps.appStatus) }
 }
@@ -569,7 +569,7 @@ async function makePlannedWebhook(plan: WorkflowPlan, agent: string, agentDir: s
   const workflow = readWorkflow(agentDir, plan.id)
   const webhook = workflow && planWebhook(plan.webhook, workflow.parameters)
   if (!plan.webhook) return { checklist: [] }
-  if (!workflow || !webhook) return { webhookError: 'The webhook could not be set up from the plan; add it on the workflow’s Webhooks.', checklist: [] }
+  if (!workflow || !webhook) return { webhookError: 'The webhook could not be set up from the plan; add it on the task’s Webhooks.', checklist: [] }
   try {
     const { trigger, token } = await createTrigger(agent, workflow, {
       name: webhook.name,
@@ -630,7 +630,7 @@ export function withWorkflowContext(instructions: string, startMessage: string, 
 /** A checklist note pointing at a new agent's instructions, pointed at the
  * workflow's own instead, for a workflow added to an existing agent. */
 export function noteForExistingAgent(note: string): string {
-  return note.replace(/(at the top of )?its instructions \(Overview tab\)/, "in the workflow's instructions (its Edit, on the Workflows tab)")
+  return note.replace(/(at the top of )?its instructions \(Overview tab\)/, "in the task's instructions (its Edit, on the Tasks tab)")
 }
 
 /** Creates the workflow in the agent the person picked, once it has the
@@ -639,7 +639,7 @@ export function noteForExistingAgent(note: string): string {
  * changed. `target` ({ agent }) is still taken for `agent`. */
 export async function createWorkflow(input: { plan?: unknown; agent?: unknown; target?: unknown; description?: unknown; workflowContext?: unknown }, deps: WorkflowCreateDeps): Promise<CreatedWorkflow> {
   const plan = input.plan as WorkflowPlan | undefined
-  if (!plan || typeof plan !== 'object' || !Array.isArray(plan.steps) || !plan.skill) throw new WorkflowError('Plan the workflow first.')
+  if (!plan || typeof plan !== 'object' || !Array.isArray(plan.steps) || !plan.skill) throw new WorkflowError('Plan the task first.')
   const agentName = input.agent ?? (input.target as { agent?: unknown } | undefined)?.agent
   // The plan's skill becomes a workflow: how a run starts, in its front
   // matter. Its parameters are tidied again, as the plan may have been
@@ -662,7 +662,7 @@ export async function createWorkflow(input: { plan?: unknown; agent?: unknown; t
   })
   const agents = await deps.agentInfo()
   const agent = agents.find((a) => a.name === agentName)
-  if (!agent) throw new WorkflowError(typeof agentName === 'string' && agentName ? `There's no agent named ${agentName}.` : 'Choose the agent the workflow goes into.')
+  if (!agent) throw new WorkflowError(typeof agentName === 'string' && agentName ? `There's no agent named ${agentName}.` : 'Choose the agent the task goes into.')
   // What it needs from the agent, checked again: it may have changed
   // since the plan was shown. An app planned as an ability is an app.
   resolveAppAbilities(plan, deps.appForSpec)
@@ -936,7 +936,7 @@ function sameParams(a: Record<string, string> | undefined, b: Record<string, str
  * The server starts it (core/workflow-runs.ts). */
 export async function prepareWorkflowRun(agentName: string, agentDir: string, id: string, rawParams?: unknown, compose?: (workflow: Workflow, params: Record<string, string>) => Promise<string>): Promise<{ workflow: Workflow; params: Record<string, string>; message: string }> {
   const workflow = readWorkflow(agentDir, id)
-  if (!workflow) throw new WorkflowError(`No workflow ${id} in ${agentName}.`)
+  if (!workflow) throw new WorkflowError(`No task ${id} in ${agentName}.`)
   let params: Record<string, string>
   try {
     params = validateParams(workflow, rawParams)
@@ -1018,7 +1018,7 @@ function deliveryOf(input: Record<string, unknown>): WorkflowDelivery | null {
  * questions, start notice and result go. { callback_url, decisions,
  * chat_notice, result_to_chat }; empty for the messaging app's defaults. */
 export function updateWorkflowMessages(agentDir: string, id: string, input: Record<string, unknown>): Workflow {
-  if (!readWorkflow(agentDir, id)) throw new WorkflowError(`No workflow ${id}.`)
+  if (!readWorkflow(agentDir, id)) throw new WorkflowError(`No task ${id}.`)
   setWorkflowDelivery(agentDir, id, deliveryOf(input))
   return readWorkflow(agentDir, id)!
 }
@@ -1032,7 +1032,7 @@ export function updateWorkflow(agentDir: string, id: string, input: Record<strin
  * publishing it, as a draft) writes. Throws WorkflowError saying what's
  * wrong. */
 export function workflowEdit(agentDir: string, id: string, input: Record<string, unknown>): WorkflowFields {
-  if (!readWorkflow(agentDir, id)) throw new WorkflowError(`No workflow ${id}.`)
+  if (!readWorkflow(agentDir, id)) throw new WorkflowError(`No task ${id}.`)
   const text = (value: unknown, field: string, max: number): string => {
     if (value !== undefined && value !== null && typeof value !== 'string') throw new WorkflowError(`${field} must be text.`)
     const trimmed = (value ?? '').toString().trim()

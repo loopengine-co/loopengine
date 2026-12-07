@@ -202,7 +202,7 @@ export function templateChecklist(template: StarterTemplate, name: string, deps:
     })
   }
   for (const skill of webhookWorkflows) {
-    items.push({ label: `Add a webhook to the "${skill.workflow!.title}" workflow with "Message me the result when it finishes" on, then paste its URL into the app that sends the alerts`, href: tab('workflows') })
+    items.push({ label: `Add a webhook to the "${skill.workflow!.title}" task with "Message me the result when it finishes" on, then paste its URL into the app that sends the alerts`, href: tab('workflows') })
   }
   for (const note of template.setup.notes ?? []) {
     const skill = /into its ([a-z0-9-]+) skill/.exec(note)?.[1]

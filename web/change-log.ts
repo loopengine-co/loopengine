@@ -29,9 +29,9 @@ const NOT_CHANGES = [
 const LABELS: [RegExp, string | ((method: string, m: RegExpMatchArray) => string)][] = [
   [/^\/agents$/, 'Added an agent'],
   [/^\/agents\/[^/]+$/, (method) => (method === 'DELETE' ? 'Removed the agent' : 'Changed the agent')],
-  [/^\/agents\/[^/]+\/workflows$/, 'Created a workflow'],
-  [/^\/agents\/[^/]+\/workflows\/[^/]+$/, (method) => (method === 'DELETE' ? 'Removed the workflow' : 'Edited the workflow')],
-  [/^\/agents\/[^/]+\/workflows\/[^/]+\/publish$/, 'Published the workflow'],
+  [/^\/agents\/[^/]+\/workflows$/, 'Created a task'],
+  [/^\/agents\/[^/]+\/workflows\/[^/]+$/, (method) => (method === 'DELETE' ? 'Removed the task' : 'Edited the task')],
+  [/^\/agents\/[^/]+\/workflows\/[^/]+\/publish$/, 'Published the task'],
   [/^\/agents\/[^/]+\/workflows\/[^/]+\/messages$/, 'Changed where messages go'],
   [/^\/agents\/[^/]+\/workflows\/[^/]+\/triggers/, 'Changed webhook triggers'],
   // Older log entries: success criteria are gone.

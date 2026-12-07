@@ -94,7 +94,7 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
         '<div class="wfe-main">' +
           '<label class="wfe-field"><span class="wfe-k">Title</span><input name="title" maxlength="120" value="' + escapeHtml(w.title) + '"></label>' +
           '<label class="wfe-field"><span class="wfe-k">Description</span><input name="description" maxlength="500" required value="' + escapeHtml(w.description) + '">' +
-            '<span class="wfe-hint">One line on what it does. In Chat, the agent uses it to recognise the workflow.</span></label>' +
+            '<span class="wfe-hint">One line on what it does. In Chat, the agent uses it to recognise the task.</span></label>' +
           '<div class="wfe-field wfe-instr"><div class="wfe-row"><label class="wfe-k" for="wpInstructions">Instructions</label><span class="wfe-hint">What the agent is told on every run. Write <code>$name</code> for an input' + RSQ2 + 's value.</span><button type="button" class="wp-preview">Preview</button></div>' +
             '<div class="wp-preview-box" hidden><div class="wfe-hint">What a run starts with, with sample values (not saved):</div><pre class="wp-preview-text"></pre></div>' +
             '<textarea id="wpInstructions" name="instructions" maxlength="30000" rows="16" required>' + escapeHtml(w.instructions) + '</textarea>' +
@@ -108,13 +108,13 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
             '<p class="wfe-hint wp-long-note">A long input, like an email or a thread, is listed above the instructions: refer to it by name (the customer' + RSQ2 + 's email, above) rather than writing $name.</p></div>' +
           '<details class="wfe-more"' + (moreOpen ? ' open' : '') + '><summary>More options <span class="wfe-hint">result format, output schema, model</span></summary>' +
             '<label class="wfe-field"><span class="wfe-k">Result format <span class="wfe-opt">optional</span></span>' +
-              '<span class="wfe-hint">Most workflows leave this empty, and the agent replies in its own words. Fill it in only when the reply must follow a set shape, e.g. ' + String.fromCharCode(8220) + 'The draft only, then a line Flag: reason if a person must act.' + String.fromCharCode(8221) + '</span>' +
+              '<span class="wfe-hint">Most tasks leave this empty, and the agent replies in its own words. Fill it in only when the reply must follow a set shape, e.g. ' + String.fromCharCode(8220) + 'The draft only, then a line Flag: reason if a person must act.' + String.fromCharCode(8221) + '</span>' +
               '<textarea name="output" rows="2" maxlength="2000">' + escapeHtml(w.output || '') + '</textarea></label>' +
             '<label class="wfe-field"><span class="wfe-k">Output schema <span class="wfe-opt">optional</span></span>' +
-              '<span class="wfe-hint">A JSON Schema the result must match, for apps and the next workflow in a chain. A result that doesn' + RSQ2 + 't match goes back to the agent to fix, twice at most.</span>' +
+              '<span class="wfe-hint">A JSON Schema the result must match, for apps and the next task in a chain. A result that doesn' + RSQ2 + 't match goes back to the agent to fix, twice at most.</span>' +
               '<textarea name="outputSchema" class="wp-schema" rows="5" spellcheck="false" placeholder="' + escapeHtml('{ "type": "object", "properties": { "summary": { "type": "string" } }, "required": ["summary"] }') + '">' + escapeHtml(w.outputSchema ? JSON.stringify(w.outputSchema, null, 2) : '') + '</textarea></label>' +
             '<div class="wfe-field"><span class="wfe-k">Model <span class="wfe-opt">optional</span></span>' +
-              '<span class="wfe-hint">For this workflow only. Empty uses the agent' + RSQ2 + 's' + (workflowsMeta.agentModel ? ', ' + escapeHtml(workflowsMeta.agentModel) : '') + '.</span>' +
+              '<span class="wfe-hint">For this task only. Empty uses the agent' + RSQ2 + 's' + (workflowsMeta.agentModel ? ', ' + escapeHtml(workflowsMeta.agentModel) : '') + '.</span>' +
               '<div class="wp-model-row"><select name="modelProvider" aria-label="Provider"><option value="">The agent' + RSQ2 + 's model</option>' +
                 ['openai', 'anthropic', 'gemini', 'deepseek', 'kimi', 'glm', 'xai', 'meta'].map(function (p) { return '<option value="' + p + '"' + (w.model && w.model.provider === p ? ' selected' : '') + '>' + p + '</option>'; }).join('') +
               '</select><input name="modelName" aria-label="Model name" placeholder="e.g. gpt-6.1-sol" value="' + escapeHtml((w.model && w.model.model) || '') + '"></div></div>' +
@@ -125,7 +125,7 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
         // Save and review shows once the workspace's Publishing setting is
         // known not to require review (openWorkflowEditor).
         '<label class="wp-note-field" hidden><span class="wfe-k">What changed <span class="wfe-opt">optional</span></span><input name="publishNote" maxlength="500" placeholder="e.g. Ask for the order number before looking it up"></label>' +
-        '<span class="wfe-hint wp-save-hint">Runs keep using the published workflow until you publish.</span>' +
+        '<span class="wfe-hint wp-save-hint">Runs keep using the published task until you publish.</span>' +
         '<div class="wfe-hint workflow-editor-result" role="status"></div>' +
       '</div></form>';
   }
@@ -167,7 +167,7 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
     var d = w.draft;
     var at = new Date(d.savedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     return '<div class="wf-draft" role="status"><span class="le-pill warn">Draft</span>' +
-      '<span>Not published' + (d.savedBy ? ': saved by ' + escapeHtml(d.savedBy) : ': saved') + ', ' + escapeHtml(at) + '. Runs use the published workflow until you publish it.</span>' +
+      '<span>Not published' + (d.savedBy ? ': saved by ' + escapeHtml(d.savedBy) : ': saved') + ', ' + escapeHtml(at) + '. Runs use the published task until you publish it.</span>' +
       '<span class="wf-draft-actions"><button type="button" class="primary wf-draft-publish">Review and publish</button><button type="button" class="wf-draft-edit">Edit draft</button><button type="button" class="delete-btn wf-draft-discard">Discard</button></span></div>';
   }
 
@@ -179,7 +179,7 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
     return '<div class="wf-todos" role="status"><strong>To do</strong><ul>' + w.todos.map(function (t) {
       return '<li><span>Find or add a tool for <b>' + escapeHtml(t.step) + '</b>' + (t.missing ? ': ' + escapeHtml(t.missing) : '') + '</span>' +
         '<span class="wf-todo-actions"><a href="' + apps + '">Abilities and apps</a><button type="button" class="plain wf-todo-done" data-step="' + escapeHtml(t.step) + '">Done</button></span></li>';
-    }).join('') + '</ul><span class="hint">Then edit the workflow so that step uses the tool.</span></div>';
+    }).join('') + '</ul><span class="hint">Then edit the task so that step uses the tool.</span></div>';
   }
   function wireTodos(name, card) {
     var id = card.dataset.workflow;
@@ -359,7 +359,7 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
   function openPublishDialog(name, w, note) {
     var base = '/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(w.id);
     var holder = document.createElement('div');
-    holder.innerHTML = editDialogHtml('<h3>Publish changes</h3>', '<p>' + escapeHtml(w.title) + String.fromCharCode(8217) + 's draft, against the published workflow.</p>', '<div class="wf-publish"><p class="hint">Loading' + String.fromCharCode(8230) + '</p></div>');
+    holder.innerHTML = editDialogHtml('<h3>Publish changes</h3>', '<p>' + escapeHtml(w.title) + String.fromCharCode(8217) + 's draft, against the published task.</p>', '<div class="wf-publish"><p class="hint">Loading' + String.fromCharCode(8230) + '</p></div>');
     var dialog = holder.firstChild;
     dialog.classList.add('workflow-publish-dialog');
     document.body.appendChild(dialog);
@@ -374,7 +374,7 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
       var v = r.body;
       if (!v.draft) { body.innerHTML = '<p class="hint">There' + String.fromCharCode(8217) + 's no draft: it was published or discarded.</p>'; return; }
       if (!v.changes.length) {
-        body.innerHTML = '<p>The draft is the same as the published workflow: there' + String.fromCharCode(8217) + 's nothing to publish.</p><div class="ed-actions"><button type="button" class="delete-btn wf-pub-discard">Discard the draft</button></div>';
+        body.innerHTML = '<p>The draft is the same as the published task: there' + String.fromCharCode(8217) + 's nothing to publish.</p><div class="ed-actions"><button type="button" class="delete-btn wf-pub-discard">Discard the draft</button></div>';
         body.querySelector('.wf-pub-discard').addEventListener('click', function () {
           fetchJsonRetryOnce(base + '/draft', { method: 'DELETE' }).then(function () { close(); loadWorkflowsSection(name); });
         });
@@ -382,7 +382,7 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
       }
       body.innerHTML =
         '<p class="wf-pub-version">' + (v.current ? 'Publishing makes this <strong>v' + v.next + '</strong> live ' + String.fromCharCode(8212) + ' <strong>v' + v.current + '</strong> is kept in Versions so you can go back anytime.' : 'Publishing makes this live ' + String.fromCharCode(8212) + ' every published change is saved in Versions so you can go back anytime.') + '</p>' +
-        (v.stale ? '<p class="wf-pub-stale">The published workflow changed since this draft began (it was version ' + v.draft.basedOn + '). Publishing replaces those changes with the draft' + String.fromCharCode(8217) + 's: check below.</p>' : '') +
+        (v.stale ? '<p class="wf-pub-stale">The published task changed since this draft began (it was version ' + v.draft.basedOn + '). Publishing replaces those changes with the draft' + String.fromCharCode(8217) + 's: check below.</p>' : '') +
         '<h4>What' + String.fromCharCode(8217) + 's changed</h4>' + changeDetailsHtml({ changes: v.changes }) +
         publishEvalHtml(v.evaluation) +
         '<label>Note <span class="hint">(optional: what changed and why, kept with the version)</span><textarea class="wf-pub-note" rows="2" maxlength="500" placeholder="e.g. Ask for the order number before looking it up">' + escapeHtml(note || (v.draft.restoredFrom ? 'Restored version ' + v.draft.restoredFrom : '')) + '</textarea></label>' +
@@ -458,8 +458,8 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
     // discards the edits.
     var dialog = document.createElement('dialog');
     dialog.className = 'workflow-editor-dialog wfe-dialog';
-    dialog.setAttribute('aria-label', published.draft ? 'Edit draft' : 'Edit workflow');
-    dialog.innerHTML = workflowEditorHtml(w, published.draft ? 'Edit draft' : 'Edit workflow');
+    dialog.setAttribute('aria-label', published.draft ? 'Edit draft' : 'Edit task');
+    dialog.innerHTML = workflowEditorHtml(w, published.draft ? 'Edit draft' : 'Edit task');
     document.body.appendChild(dialog);
     var form = dialog.querySelector('form');
     var rows = form.querySelector('.workflow-param-rows');
@@ -513,7 +513,7 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
     publishBtn.addEventListener('click', function () { publishing = true; });
     reviewRequired().then(function (required) {
       if (required) {
-        form.querySelector('.wp-save-hint').textContent = 'This workspace requires review: runs keep using the published workflow until the draft is reviewed and published.';
+        form.querySelector('.wp-save-hint').textContent = 'This workspace requires review: runs keep using the published task until the draft is reviewed and published.';
         return;
       }
       publishBtn.hidden = false;
@@ -671,12 +671,12 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
             '<div class="hk-row hk-filter"><label class="hk-field"><span class="hk-k">Field</span><input name="filter_path" placeholder="type"></label>' +
               '<label class="hk-field"><span class="hk-k">Values</span><input name="filter_values" placeholder="charge.dispute.created, charge.dispute.updated"></label></div>' +
           '</section>' +
-          '<section class="hk-step"><h3><span class="hk-n">3</span>What the workflow gets</h3>' +
+          '<section class="hk-step"><h3><span class="hk-n">3</span>What the task gets</h3>' +
             (params.length
               ? '<p class="hk-hint">For each input, where to find it in the app' + RSQ + 's message, as a dot path like <code>data.object.id</code>. Leave one empty to skip it.</p>' +
                 '<div class="hk-map">' + params.map(function (p) { return '<code>' + escapeHtml(p) + '</code><span class="hk-arrow" aria-hidden="true">' + String.fromCharCode(8592) + '</span><input name="map:' + escapeHtml(p) + '" placeholder="data.object.id" aria-label="Where ' + escapeHtml(p) + ' comes from">'; }).join('') + '</div>' +
                 '<label class="hk-field hk-whole"><span class="hk-k">Or pass the whole message to</span><select name="payload_param"><option value="">(none)</option>' + params.map(function (p) { return '<option>' + escapeHtml(p) + '</option>'; }).join('') + '</select></label>'
-              : '<p class="hk-hint">This workflow takes no inputs, so what the app sends isn' + RSQ + 't passed on. Add one with Edit workflow to use it.</p>') +
+              : '<p class="hk-hint">This task takes no inputs, so what the app sends isn' + RSQ + 't passed on. Add one with Edit task to use it.</p>') +
           '</section>' +
         '</div>' +
         '<aside class="hk-side">' +
@@ -685,7 +685,7 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
           '<div class="hk-field hook-secret" hidden><label class="hk-field"><span class="hk-k">Signing secret <span class="hk-opt">optional now</span></span><input name="secret" autocomplete="off" placeholder="whsec_' + String.fromCharCode(8230) + '"></label>' +
             '<p class="hk-hint">Most apps show it only after you give them the address: leave it empty and add it on the webhook once you have it.</p></div>' +
           '<label class="hk-field"><span class="hk-k">Name <span class="hk-opt">optional</span></span><input name="name" maxlength="80" placeholder="Stripe events"></label>' +
-          '<p class="hk-hint hk-note">Where its runs' + RSQ + ' updates, approvals and questions go is set once for the workflow, under Where its messages go on its Overview.</p>' +
+          '<p class="hk-hint hk-note">Where its runs' + RSQ + ' updates, approvals and questions go is set once for the task, under Where its messages go on its Overview.</p>' +
         '</aside>' +
       '</div>' +
       '<div class="hk-foot"><span class="hook-form-result" role="status"></span></div>' +

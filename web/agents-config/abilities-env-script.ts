@@ -1134,13 +1134,13 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     var shown = p.tools.filter(function (t) { return !f || (t.remote + ' ' + t.description).toLowerCase().indexOf(f) !== -1; });
     var disabled = agentApps.canChange && !p.busy ? '' : ' disabled';
     return '<div class="app-pick">' +
-      '<p class="hint" style="margin:0">' + (p.installed ? 'The tools this agent can use' : 'All its tools are selected') + ', and what each may do on its own: Allow runs it, Ask me waits for your OK, Never blocks it. Each starts at the app' + String.fromCharCode(8217) + 's default: read-only tools run on their own, the rest ask you first. A workflow' + String.fromCharCode(8217) + 's runs are offered only the tools it uses.</p>' +
+      '<p class="hint" style="margin:0">' + (p.installed ? 'The tools this agent can use' : 'All its tools are selected') + ', and what each may do on its own: Allow runs it, Ask me waits for your OK, Never blocks it. Each starts at the app' + String.fromCharCode(8217) + 's default: read-only tools run on their own, the rest ask you first. A task' + String.fromCharCode(8217) + 's runs are offered only the tools it uses.</p>' +
       '<div class="app-pick-bar">' +
         (p.tools.length > 12 ? '<input type="search" class="app-pick-filter" data-ability="' + escapeHtml(ability) + '" placeholder="Filter tools" value="' + escapeHtml(p.filter || '') + '" aria-label="Filter tools">' : '') +
         '<button type="button" class="app-pick-all" data-ability="' + escapeHtml(ability) + '"' + disabled + '>Select all</button>' +
         '<button type="button" class="app-pick-readonly" data-ability="' + escapeHtml(ability) + '"' + disabled + '>Select read-only tools</button>' +
         '<button type="button" class="app-pick-none" data-ability="' + escapeHtml(ability) + '"' + disabled + '>Clear</button>' +
-        '<span class="hint">' + chosen + ' of ' + p.tools.length + ' selected' + (chosen > 20 ? '. Chat with the agent sees every one of them; its workflows, only those they use.' : '') + '</span>' +
+        '<span class="hint">' + chosen + ' of ' + p.tools.length + ' selected' + (chosen > 20 ? '. Chat with the agent sees every one of them; its tasks, only those they use.' : '') + '</span>' +
       '</div>' +
       '<div class="app-pick-list">' + shown.map(function (t) {
         return '<label class="app-pick-tool"><input type="checkbox" class="app-pick-check" data-ability="' + escapeHtml(ability) + '" data-tool="' + escapeHtml(t.remote) + '"' + (t.selected ? ' checked' : '') + disabled + '>' +
@@ -1195,7 +1195,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
         delete agentApps.pickers[ability];
         // Its workflows that were offered every tool now keep to theirs.
         var kept = r.body.workflowsKept || [];
-        agentApps.notice = kept.length ? (kept.length === 1 ? 'Its workflow ' + kept[0] + ' keeps' : kept.length + ' of its workflows keep') + ' the tools ' + (kept.length === 1 ? 'it' : 'they') + ' had, so the new ones aren' + String.fromCharCode(8217) + 't sent with their runs. Offer them, or narrow a workflow to what it needs, on its Workflow tab.' : '';
+        agentApps.notice = kept.length ? (kept.length === 1 ? 'Its task ' + kept[0] + ' keeps' : kept.length + ' of its tasks keep') + ' the tools ' + (kept.length === 1 ? 'it' : 'they') + ' had, so the new ones aren' + String.fromCharCode(8217) + 't sent with their runs. Offer them, or narrow a task to what it needs, on its Task tab.' : '';
         // The Installed table and the counts change too.
         loadAbilitiesTab(name);
       })
@@ -1218,7 +1218,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
         var kept = r.body.workflowsKept || [];
         agentApps.noticeBad = false;
         agentApps.notice = 'Added ' + (title || ability) + ' with ' + n + ' tool' + (n === 1 ? '' : 's') + ' (read-only ones run on their own, the rest ask you first). Choose tools to change them.' +
-          (kept.length ? ' ' + (kept.length === 1 ? 'Its workflow ' + kept[0] + ' keeps' : kept.length + ' of its workflows keep') + ' the tools ' + (kept.length === 1 ? 'it' : 'they') + ' had, so the new ones aren' + String.fromCharCode(8217) + 't sent with their runs.' : '');
+          (kept.length ? ' ' + (kept.length === 1 ? 'Its task ' + kept[0] + ' keeps' : kept.length + ' of its tasks keep') + ' the tools ' + (kept.length === 1 ? 'it' : 'they') + ' had, so the new ones aren' + String.fromCharCode(8217) + 't sent with their runs.' : '');
         loadAbilitiesTab(name);
       })
       .catch(function (err) { agentApps.adding = null; agentApps.notice = err.message; agentApps.noticeBad = true; renderAgentApps(); });

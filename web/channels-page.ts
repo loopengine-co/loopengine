@@ -73,7 +73,7 @@ ${consoleSidebarHtml}
     <h1 class="le-topbar-title">Channels &amp; API</h1>
   </header>
   <div class="le-scroll"><div class="le-page"><div class="ch">
-    <p class="ch-intro">How your agents talk to the outside: the messaging apps their approvals and questions go to, the webhooks that start their workflows, and the API your own apps call. Each is set up where it lives: an agent's Messaging tab, a workflow's triggers.</p>
+    <p class="ch-intro">How your agents talk to the outside: the messaging apps their approvals and questions go to, the webhooks that start their tasks, and the API your own apps call. Each is set up where it lives: an agent's Messaging tab, a task's triggers.</p>
     <div id="chBody"><p class="hint">Loading&hellip;</p></div>
   </div></div></div>
 </main>
@@ -147,12 +147,12 @@ ${consoleShellScript}
       return '<span class="le-seg" role="tablist">' + list.map(function (l) { return '<button type="button" data-snip="' + name + '" data-lang="' + l[0] + '" aria-selected="' + (l[0] === current) + '">' + l[1] + '</button>'; }).join('') + '</span>';
     };
     return '<div class="ch-box"><div class="ch-snip">' +
-      '<div class="ch-snip-bar"><b style="font-size:13px">Start a workflow</b>' +
-        (d.workflows.length ? '<select data-snip-workflow aria-label="Workflow">' + d.workflows.map(function (w) { var k = w.agent + '/' + w.id; return '<option value="' + esc(k) + '"' + (wf && k === wf.agent + '/' + wf.id ? ' selected' : '') + '>' + esc(w.title) + '</option>'; }).join('') + '</select>' : '') +
+      '<div class="ch-snip-bar"><b style="font-size:13px">Start a task</b>' +
+        (d.workflows.length ? '<select data-snip-workflow aria-label="Task">' + d.workflows.map(function (w) { var k = w.agent + '/' + w.id; return '<option value="' + esc(k) + '"' + (wf && k === wf.agent + '/' + wf.id ? ' selected' : '') + '>' + esc(w.title) + '</option>'; }).join('') + '</select>' : '') +
         tabs('start', snip.lang, [['curl', 'curl'], ['ruby', 'Ruby'], ['js', 'JavaScript']]) +
         '<button type="button" class="ch-copy" data-copy="start">Copy</button></div>' +
       '<pre data-code="start">' + esc(startSnippet(url, snip.lang)) + '</pre>' +
-      '<span class="hint">Its updates (started, waiting for approval, finished) are posted to <code>callback_url</code>, signed. Put the workflow' + String.fromCharCode(8217) + 's inputs in <code>params</code>.</span>' +
+      '<span class="hint">Its updates (started, waiting for approval, finished) are posted to <code>callback_url</code>, signed. Put the task' + String.fromCharCode(8217) + 's inputs in <code>params</code>.</span>' +
       '</div><div class="ch-snip" style="border-top:1px solid var(--line)">' +
       '<div class="ch-snip-bar"><b style="font-size:13px">Check a callback is from LoopEngine</b>' + tabs('verify', snip.verify, [['js', 'JavaScript'], ['ruby', 'Ruby']]) +
         '<button type="button" class="ch-copy" data-copy="verify">Copy</button></div>' +
@@ -197,8 +197,8 @@ ${consoleShellScript}
   }
 
   function webhooksHtml(hooks) {
-    if (!hooks.length) return '<div class="ch-box"><div class="ch-empty">No webhooks yet. Add one to a workflow to start it from Shopify, Stripe, GitHub or your own app.</div></div>';
-    return '<div class="ch-box"><div class="ch-th ch-hook"><span>Workflow</span><span>Webhook</span><span>Signed by</span><span>Status</span><span>Key starts</span></div>' +
+    if (!hooks.length) return '<div class="ch-box"><div class="ch-empty">No webhooks yet. Add one to a task to start it from Shopify, Stripe, GitHub or your own app.</div></div>';
+    return '<div class="ch-box"><div class="ch-th ch-hook"><span>Task</span><span>Webhook</span><span>Signed by</span><span>Status</span><span>Key starts</span></div>' +
       hooks.map(function (h) {
         var url = agentUrl(h.agent, 'workflows') + '&workflow=' + encodeURIComponent(h.workflowId);
         return '<div class="ch-row ch-hook"><span><a href="' + url + '">' + esc(h.workflowTitle) + '</a><br><span class="hint">' + esc(h.agentLabel) + '</span></span>' +
@@ -237,7 +237,7 @@ ${consoleShellScript}
       var d = overview;
       document.getElementById('chBody').innerHTML =
         '<section class="ch-sec"><h2>Messaging apps</h2><p class="hint">Where each agent' + String.fromCharCode(8217) + 's approvals and questions go, besides the Inbox. The highlighted one is in use.</p>' + messagingHtml(d.agents) + '</section>' +
-        '<section class="ch-sec" style="margin-top:22px"><h2>Incoming webhooks</h2><p class="hint">Calls that start a workflow. Their full addresses hold a key, so only its start shows here.</p>' + webhooksHtml(d.webhooks) + '</section>' +
+        '<section class="ch-sec" style="margin-top:22px"><h2>Incoming webhooks</h2><p class="hint">Calls that start a task. Their full addresses hold a key, so only its start shows here.</p>' + webhooksHtml(d.webhooks) + '</section>' +
         '<section class="ch-sec" style="margin-top:22px"><h2>API</h2>' + apiHtml(d.api) + '</section>' +
         '<section class="ch-sec" style="margin-top:22px"><h2>Connect your app</h2><p class="hint">Copy, paste, and fill in your own address.</p>' + snippetsHtml(d) + '</section>' +
         '<section class="ch-sec" style="margin-top:22px"><h2>Deliveries</h2><p class="hint">What LoopEngine sent out lately, newest first: each run' + String.fromCharCode(8217) + 's callbacks to your app, and messages to webhooks. Addresses by host only.</p>' + deliveriesHtml(d.deliveries) + '</section>';

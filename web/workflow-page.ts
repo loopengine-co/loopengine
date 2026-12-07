@@ -11,7 +11,7 @@ export const workflowPageHtml: string = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>New workflow</title>
+<title>New task</title>
 <script>
 (function () {
   var q = location.search ? '&' + location.search.slice(1) : '';
@@ -20,6 +20,6 @@ export const workflowPageHtml: string = `<!doctype html>
 </script>
 </head>
 <body>
-<p>Opening <a href="/workflows?new=1">New workflow</a>.</p>
+<p>Opening <a href="/workflows?new=1">New task</a>.</p>
 </body>
 </html>`

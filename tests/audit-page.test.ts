@@ -50,7 +50,7 @@ describe('the Audit page', () => {
     const [decision] = listEvents({ by: 'ana@shop.com' })
     expect(eventText(decision)).toEqual({ what: 'Denied refund', detail: '=Already, "refunded"' })
     const csv = eventsCsv(listEvents({}))
-    expect(csv.split('\r\n')[0]).toBe('When (UTC),Person,Action,Resource type,Resource,Kind,Agent,Workflow,What,Detail,Run,Event,Hash')
+    expect(csv.split('\r\n')[0]).toBe('When (UTC),Person,Action,Resource type,Resource,Kind,Agent,Task,What,Detail,Run,Event,Hash')
     expect(csv).toContain(`,ana@shop.com,Tool call denied,Run,refunds,decision,cs,refunds,Denied refund,"'=Already, ""refunded""",r1,2,`)
   })
 
@@ -59,11 +59,11 @@ describe('the Audit page', () => {
     const change = (data: Record<string, unknown>, over: Record<string, unknown> = {}) => ({ id: 1, at, agent: 'cs', kind: 'change' as const, by: 'ana@shop.com', data, ...over })
     const names = { agentLabel: (a: string) => (a === 'cs' ? 'Customer service' : a), workflowTitle: (_a: string, id: string) => (id === 'refunds' ? 'Refund check' : undefined) }
     expect(eventAction(change({ label: 'Published the workflow', method: 'POST', path: '/agents/cs/workflows/refunds/publish' }, { workflow_id: 'refunds' }), names))
-      .toEqual({ action: 'Workflow published', resource: { type: 'Workflow', name: 'Refund check', agent: 'cs', workflowId: 'refunds' } })
-    expect(eventAction(change({ method: 'POST', path: '/workflows/create', title: 'Order lookup' }, { workflow_id: 'order-lookup' }), names).action).toBe('Workflow created')
+      .toEqual({ action: 'Task published', resource: { type: 'Task', name: 'Refund check', agent: 'cs', workflowId: 'refunds' } })
+    expect(eventAction(change({ method: 'POST', path: '/workflows/create', title: 'Order lookup' }, { workflow_id: 'order-lookup' }), names).action).toBe('Task created')
     // A deleted workflow goes by the name it had.
     expect(eventAction(change({ method: 'DELETE', path: '/agents/cs/workflows/old', changes: [{ field: 'title', from: 'Old flow', to: '(none)' }] }, { workflow_id: 'old' }), names))
-      .toMatchObject({ action: 'Workflow deleted', resource: { type: 'Workflow', name: 'Old flow' } })
+      .toMatchObject({ action: 'Task deleted', resource: { type: 'Task', name: 'Old flow' } })
     expect(eventAction(change({ method: 'DELETE', path: '/agents/cs/schedules/t1' }), names)).toMatchObject({ action: 'Schedule deleted', resource: { type: 'Schedule', name: 'Customer service' } })
     expect(eventAction(change({ method: 'PUT', path: '/config/policies' }, { agent: '' }), names)).toEqual({ action: 'Shared policies changed', resource: { type: 'Workspace', name: 'Shared policies' } })
     expect(eventAction(change({ label: 'Changed something' }, { agent: '' }), names)).toEqual({ action: 'Changed something', resource: { type: 'Workspace', name: 'Settings' } })

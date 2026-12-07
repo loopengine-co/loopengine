@@ -188,7 +188,7 @@ ${consoleSidebarHtml}
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Home</h1>
     <span class="le-topbar-gap"></span>
-    <a class="hm-topbar-ghost" href="/workflows?new=1" id="hmNew">+ New workflow</a>
+    <a class="hm-topbar-ghost" href="/workflows?new=1" id="hmNew">+ New task</a>
     <a class="le-btn-dark" href="/agents?new=1" id="hmNewAgent">+ New agent</a>
   </header>
   <div class="le-scroll"><div class="le-page hm-page">
@@ -207,15 +207,15 @@ ${consoleSidebarHtml}
           <a class="hm-btn-ghost" href="/agents?new=1">+ Create custom agent</a>
           <a class="hm-btn-ghost" href="/policies">Policies &amp; Guards</a>
         </div>
-        <p class="hm-or-flow">Have a specific task or workflow in mind? Describe it below:</p>
+        <p class="hm-or-flow">Have a specific task in mind? Describe it below:</p>
         <span class="hm-mascot">${mascotSvg(76)}</span>
         <div class="hm-composer">
           <form class="hm-box" id="hmForm">
-            <textarea id="hmText" rows="2" maxlength="500" aria-label="Describe a task or workflow" placeholder="Describe what you want your agents to handle, in your own words"></textarea>
+            <textarea id="hmText" rows="2" maxlength="500" aria-label="Describe a task" placeholder="Describe what you want your agents to handle, in your own words"></textarea>
             <div class="hm-box-foot">
               <span class="le-seg" role="group" aria-label="What to make">
-                <button type="button" data-mode="goal" aria-pressed="true" title="Your agents suggest the workflows it takes">Suggest workflows</button>
-                <button type="button" data-mode="one" aria-pressed="false" title="Plan a single workflow for one agent">One workflow</button>
+                <button type="button" data-mode="goal" aria-pressed="true" title="Your agents suggest the tasks it takes">Suggest tasks</button>
+                <button type="button" data-mode="one" aria-pressed="false" title="Plan a single task for one agent">One task</button>
               </span>
               <select class="hm-agent" id="hmAgent" aria-label="Agent" hidden><option value="">Any agent</option></select>
               <button type="submit" class="hm-send" id="hmSend" aria-label="Send" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg></button>
@@ -225,7 +225,7 @@ ${consoleSidebarHtml}
         </div>
         <div class="hm-keycard" id="hmKeyCard" hidden>
           <span class="hm-keycard-title">First, add an AI model key</span>
-          <p class="hint" style="margin:0">Paste an API key from your preferred provider to run agents and workflows. Kept in your workspace settings.</p>
+          <p class="hint" style="margin:0">Paste an API key from your preferred provider to run agents and tasks. Kept in your workspace settings.</p>
           <div class="hm-keycard-row">
             <select id="hmKeyProvider" aria-label="Model provider"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="gemini">Google Gemini</option><option value="deepseek">DeepSeek</option><option value="xai">xAI</option><option value="kimi">Kimi</option><option value="glm">GLM</option><option value="meta">Meta</option></select>
             <input type="password" id="hmKeyValue" autocomplete="off" placeholder="API key" aria-label="API key">
@@ -235,9 +235,9 @@ ${consoleSidebarHtml}
         </div>
       </section>
       <div class="le-grid hm-ideas" id="hmIdeas">
-        <button type="button" class="hm-idea" data-mode="goal" title="An outcome: your agents suggest the workflows it takes"><span class="hm-idea-icon">${IDEA_ICONS.mail}</span><span>Handle customer refunds under $50 automatically and ask me before approving anything higher</span></button>
-        <button type="button" class="hm-idea" data-mode="one" title="One workflow: a trigger and its steps"><span class="hm-idea-icon">${IDEA_ICONS.chart}</span><span>Every Monday at 9:00, summarise last week's Stripe sales and send it to me</span></button>
-        <button type="button" class="hm-idea" data-mode="one" title="One workflow: a trigger and its steps"><span class="hm-idea-icon">${IDEA_ICONS.invoice}</span><span>Every week, find unpaid invoices and draft a reminder for each, asking me before sending</span></button>
+        <button type="button" class="hm-idea" data-mode="goal" title="An outcome: your agents suggest the tasks it takes"><span class="hm-idea-icon">${IDEA_ICONS.mail}</span><span>Handle customer refunds under $50 automatically and ask me before approving anything higher</span></button>
+        <button type="button" class="hm-idea" data-mode="one" title="One task: a trigger and its steps"><span class="hm-idea-icon">${IDEA_ICONS.chart}</span><span>Every Monday at 9:00, summarise last week's Stripe sales and send it to me</span></button>
+        <button type="button" class="hm-idea" data-mode="one" title="One task: a trigger and its steps"><span class="hm-idea-icon">${IDEA_ICONS.invoice}</span><span>Every week, find unpaid invoices and draft a reminder for each, asking me before sending</span></button>
       </div>
       </div>
       <section class="hm-section" id="hmPacks" hidden></section>
@@ -549,7 +549,7 @@ ${newWorkflowDialogScript}
         flows.forEach(function (w) { (w.paused || []).forEach(function (p) { paused.push({ w: w, p: p }); }); });
         var shown = flows.slice().sort(function (a, b) { return (b.live - a.live) || String((b.lastRun && b.lastRun.at) || '').localeCompare(String((a.lastRun && a.lastRun.at) || '')); }).slice(0, 6);
         var live = flows.filter(function (w) { return w.live; }).length;
-        box.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Your workflows ' + String.fromCharCode(183) + ' ' + live + ' of ' + flows.length + ' live</p><a href="/workflows">All workflows' + ARROW + '</a></div>' +
+        box.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Your tasks ' + String.fromCharCode(183) + ' ' + live + ' of ' + flows.length + ' live</p><a href="/workflows">All tasks' + ARROW + '</a></div>' +
           (paused.length ? '<div class="le-grid hm-list">' + paused.slice(0, 3).map(function (x) {
             return '<div class="hm-callout"><span><b>' + esc(x.w.title) + '</b>: its schedule, ' + esc(x.p.describe) + ', is paused. Turn it on once it works.</span><span class="hm-acts"><button type="button" class="go" data-resume="' + esc(x.p.taskId) + '">Turn on</button></span></div>';
           }).join('') + '</div>' : '') +
@@ -566,8 +566,8 @@ ${newWorkflowDialogScript}
           '<div class="le-grid hm-guide">' +
             '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Launch an agent from a Pack</b><span>Start with a turnkey bundle of tools, deterministic code guards, approval rules, and skills — or create a custom agent from scratch.</span><a class="go" href="/config?section=packs">Browse Packs' + ARROW + '</a></div>' +
             '<div class="hm-guide-step"><span class="hm-guide-n">2</span><b>Connect apps or your own API</b><span>Connect Slack, Gmail, Stripe, or call agents from Rails, Next.js, or Python over HTTP with signed callbacks and multi-channel approvals.</span><a class="go" href="/channels">See Channels &amp; API' + ARROW + '</a></div>' +
-            '<div class="hm-guide-step"><span class="hm-guide-n">3</span><b>Add a workflow or policy rule</b><span>Have a repeatable process in mind? Describe a workflow, set auto-approve limits, or dry-run rules in the Policy Simulator first.</span><button type="button" class="go" data-hm-focus>Describe a workflow' + ARROW + '</button></div>' +
-            '<div class="hm-guide-foot"><span>Quick links:</span><a href="/agents?new=1">+ New agent</a><a href="/config?section=apps">Connect an app</a><a href="/policies">Policies &amp; Simulator</a><a href="/workflows?view=examples">Workflow examples</a></div>' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">3</span><b>Add a task or policy rule</b><span>Have a repeatable process in mind? Describe a task, set auto-approve limits, or dry-run rules in the Policy Simulator first.</span><button type="button" class="go" data-hm-focus>Describe a task' + ARROW + '</button></div>' +
+            '<div class="hm-guide-foot"><span>Quick links:</span><a href="/agents?new=1">+ New agent</a><a href="/config?section=apps">Connect an app</a><a href="/policies">Policies &amp; Simulator</a><a href="/workflows?view=examples">Task examples</a></div>' +
           '</div>';
         var focusBtn = recent.querySelector('[data-hm-focus]');
         if (focusBtn) focusBtn.addEventListener('click', function () { text.focus(); text.scrollIntoView({ block: 'center' }); });

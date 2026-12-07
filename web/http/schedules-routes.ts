@@ -68,7 +68,7 @@ export function createSchedulesRoutes(deps: SchedulesRoutesDeps) {
     if (workflowId) {
       const workflow = readWorkflow(agentDir(agentName), workflowId)
       if (!workflow) {
-        sendJson(res, 400, { error: `${agentName} has no workflow "${workflowId}"` })
+        sendJson(res, 400, { error: `${agentName} has no task "${workflowId}"` })
         return
       }
       try {
@@ -106,7 +106,7 @@ export function createSchedulesRoutes(deps: SchedulesRoutesDeps) {
     if (body.params !== undefined && task.workflow_id) {
       const workflow = deps.getEntry(task.agent) ? readWorkflow(agentDir(task.agent), task.workflow_id) : undefined
       if (!workflow) {
-        sendJson(res, 400, { error: `${task.agent} has no workflow "${task.workflow_id}"` })
+        sendJson(res, 400, { error: `${task.agent} has no task "${task.workflow_id}"` })
         return
       }
       try {

@@ -349,9 +349,9 @@ ${consoleShellScript}
           '<span class="gl-card-text"><span class="gl-card-title">' + esc(g.goal) + '</span>' + (g.message ? '<span class="gl-card-desc">' + esc(g.message) + '</span>' : '') + '</span><span></span></div>' +
         '<div class="gl-chips">' + chips.join('') + (date ? '<span class="gl-next">Set ' + esc(date) + '</span>' : '') + '</div></a>';
     });
-    var newTile = '<a class="gl-tile" href="/goals?new=1" data-new-goal><b>+ New goal</b><span>Say what your agents should take care of, and get workflows suggested for it.</span></a>';
+    var newTile = '<a class="gl-tile" href="/goals?new=1" data-new-goal><b>+ New goal</b><span>Say what your agents should take care of, and get tasks suggested for it.</span></a>';
     return '<div class="gl-hero"><div class="gl-hero-text"><h2 class="le-display">Your goals</h2><p class="le-display-sub">' +
-        (state.goals.length ? state.goals.length + (state.goals.length === 1 ? ' goal' : ' goals') : 'No goals yet') + (running ? ', ' + running + (running === 1 ? ' workflow' : ' workflows') + ' built for them' : '') + (state.goals.length ? '. Open one to see its workflows and suggestions.' : '. Set one and LoopEngine suggests the workflows it needs.') + '</p></div>' + mascot + '</div>' +
+        (state.goals.length ? state.goals.length + (state.goals.length === 1 ? ' goal' : ' goals') : 'No goals yet') + (running ? ', ' + running + (running === 1 ? ' task' : ' tasks') + ' built for them' : '') + (state.goals.length ? '. Open one to see its tasks and suggestions.' : '. Set one and LoopEngine suggests the tasks it needs.') + '</p></div>' + mascot + '</div>' +
       '<div class="le-grid gl-cols2">' + (!state.goals.length ? newTile + fillers(1, 2) : cards.length ? cards.join('') + (q ? fillers(cards.length, 2) : newTile + fillers(cards.length + 1, 2)) : '<p class="gl-empty gl-wide">No goal matches.</p>') + '</div>';
   }
 
@@ -373,7 +373,7 @@ ${consoleShellScript}
   function keyCardHtml(note) {
     if (!state.models || !state.models.loaded || state.models.ready) return '';
     return '<div class="gl-keycard" data-keycard><span class="gl-field-k">First, a model</span>' +
-      '<p class="hint" style="margin:0">' + esc(note || 'LoopEngine needs an AI model to suggest workflows for your goal. Paste a key from one of these; it' + String.fromCharCode(8217) + 's kept in your workspace' + String.fromCharCode(8217) + 's settings.') + '</p>' +
+      '<p class="hint" style="margin:0">' + esc(note || 'LoopEngine needs an AI model to suggest tasks for your goal. Paste a key from one of these; it' + String.fromCharCode(8217) + 's kept in your workspace' + String.fromCharCode(8217) + 's settings.') + '</p>' +
       '<div class="gl-keycard-row"><select data-key-provider><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="gemini">Google Gemini</option><option value="deepseek">DeepSeek</option><option value="xai">xAI</option><option value="kimi">Kimi</option><option value="glm">GLM</option><option value="meta">Meta</option></select>' +
       '<input type="password" data-key-value autocomplete="off" placeholder="API key" aria-label="API key"><button type="button" class="le-btn-dark" data-key-save>Save</button></div>' +
       '<p class="hint" style="margin:0" data-key-msg>' + (state.models.canSave === false ? '<span class="error">Only your workspace admin can add a model key. Ask them to add one under Models.</span>' : '') + '</p></div>';
@@ -403,10 +403,10 @@ ${consoleShellScript}
 
   // The first goal, or one handed over from Home: the whole page.
   function newGoalHtml() {
-    return '<div class="gl-hero"><div class="gl-hero-text"><h2 class="le-display">What should your agents <span class="soft">take care of?</span></h2><p class="le-display-sub">Big or small: work to hand off, or a result to reach. LoopEngine suggests the workflows it needs.</p></div>' + mascot + '</div>' +
+    return '<div class="gl-hero"><div class="gl-hero-text"><h2 class="le-display">What should your agents <span class="soft">take care of?</span></h2><p class="le-display-sub">Big or small: work to hand off, or a result to reach. LoopEngine suggests the tasks it needs.</p></div>' + mascot + '</div>' +
       '<div class="le-grid gl-cols1"><div class="gl-form">' + keyCardHtml() + goalFieldHtml() +
       '<details' + (state.about ? '' : ' open') + '><summary class="hint">' + aboutLabel() + '</summary><div class="gl-about">' + aboutFieldsHtml() + '</div></details>' +
-      '<div class="gl-row"><button type="button" class="le-btn-dark" id="glSubmit">Suggest workflows</button><span class="hint" id="glSubmitStatus"></span></div>' +
+      '<div class="gl-row"><button type="button" class="le-btn-dark" id="glSubmit">Suggest tasks</button><span class="hint" id="glSubmitStatus"></span></div>' +
     '</div></div>';
   }
 
@@ -419,9 +419,9 @@ ${consoleShellScript}
     dlg.id = 'glDialog';
     dlg.setAttribute('aria-labelledby', 'glDlgTitle');
     dlg.innerHTML = '<form method="dialog">' +
-      '<div class="gl-dlg-head"><h2 id="glDlgTitle">New goal</h2><button type="button" data-dlg-cancel>Cancel</button><button type="submit" class="primary" id="glSubmit">Suggest workflows</button></div>' +
+      '<div class="gl-dlg-head"><h2 id="glDlgTitle">New goal</h2><button type="button" data-dlg-cancel>Cancel</button><button type="submit" class="primary" id="glSubmit">Suggest tasks</button></div>' +
       '<div class="gl-dlg-body">' +
-        '<div class="gl-dlg-col"><div class="gl-field">' + keyCardHtml() + goalFieldHtml() + '<p class="hint" style="margin:0">Big or small: work to hand off, or a result to reach. LoopEngine reads your workspace and suggests the workflows it needs, in about a minute.</p></div></div>' +
+        '<div class="gl-dlg-col"><div class="gl-field">' + keyCardHtml() + goalFieldHtml() + '<p class="hint" style="margin:0">Big or small: work to hand off, or a result to reach. LoopEngine reads your workspace and suggests the tasks it needs, in about a minute.</p></div></div>' +
         '<div class="gl-dlg-col"><div class="gl-field"><span class="gl-field-k">' + aboutLabel() + '</span>' + aboutFieldsHtml() + '</div></div>' +
       '</div>' +
       '<div class="gl-dlg-foot"><span id="glSubmitStatus"></span></div>' +
@@ -488,7 +488,7 @@ ${consoleShellScript}
       autoStart = false;
       if (needsKey()) {
         pendingAuto = true;
-        if (status) status.textContent = 'Save a model key above and your workflows will be suggested automatically.';
+        if (status) status.textContent = 'Save a model key above and your tasks will be suggested automatically.';
         var keyInp = root.querySelector('[data-key-value]');
         if (keyInp) keyInp.focus();
       } else {
@@ -521,7 +521,7 @@ ${consoleShellScript}
   // kind: what the card is, above its title; empty for none.
   function cardHead(w, icon, iconCls, side, kindText) {
     var group = w.group && w.group.steps && w.group.steps.length ? w.group : null;
-    var kind = kindText != null ? kindText : group ? 'Group of ' + group.steps.length + ' workflows that run in order' : 'Workflow';
+    var kind = kindText != null ? kindText : group ? 'Group of ' + group.steps.length + ' tasks that run in order' : 'Task';
     return '<div class="gl-card-head"><span class="gl-icon' + (iconCls ? ' ' + iconCls : '') + '">' + icon + '</span>' +
       '<span class="gl-card-text">' + (kind ? '<span class="gl-card-kind">' + kind + '</span>' : '') + '<span class="gl-card-title gl-wf-title">' + esc(w.title) + '</span>' +
         (w.why ? '<span class="gl-card-desc">' + esc(w.why) + '</span>' : '') + '</span>' +
@@ -585,8 +585,8 @@ ${consoleShellScript}
   function manageHtml(w) {
     var flows = (w.doers || []).filter(function (d) { return d.type === 'workflow'; });
     var opt = function (d, sel) { return '<option value="' + esc(d.agent) + '|' + esc(d.workflowId) + '"' + (sel ? ' selected' : '') + '>' + esc(d.title || d.workflowId) + '</option>'; };
-    return '<div class="gl-card-foot"><button type="button" class="gl-link" data-act="addwf">+ Add another workflow</button>' + (flows.length > 1 ? '<button type="button" class="gl-link" data-act="addstep">+ Run one after another</button>' : '') + '</div>' +
-    '<div class="gl-panel" data-panel="addwf" hidden><label class="hint" for="addwf-' + esc(w.id) + '">A workflow already on one of your agents</label>' +
+    return '<div class="gl-card-foot"><button type="button" class="gl-link" data-act="addwf">+ Add another task</button>' + (flows.length > 1 ? '<button type="button" class="gl-link" data-act="addstep">+ Run one after another</button>' : '') + '</div>' +
+    '<div class="gl-panel" data-panel="addwf" hidden><label class="hint" for="addwf-' + esc(w.id) + '">A task already on one of your agents</label>' +
       '<div class="gl-row"><select class="gl-select" id="addwf-' + esc(w.id) + '" data-pick-workflow><option value="">Loading' + ELLIPSIS + '</option></select><button type="button" class="gl-btn soft small" data-act="link">Add it</button></div>' +
       '<div class="gl-row"><span class="hint">or</span><button type="button" class="gl-link" data-act="another">build a new one for it</button></div></div>' +
     '<div class="gl-panel" data-panel="addstep" hidden>' +
@@ -624,7 +624,7 @@ ${consoleShellScript}
       '</div>';
     }
     return '<div class="gl-cell" data-wf="' + esc(w.id) + '">' +
-      cardHead(w, group ? ICON_GROUP : ICON_FLOW, 'good', attn + pill, group ? null : 'Workflows that run together') +
+      cardHead(w, group ? ICON_GROUP : ICON_FLOW, 'good', attn + pill, group ? null : 'Tasks that run together') +
       '<div class="gl-chips">' + factChips(w, false) + '</div>' +
       (group ? stepsHtml(w, steps) : flowsHtml(w) + manageHtml(w)) +
       '<span class="hint gl-job-status-line" data-wf-status></span>' +
@@ -659,7 +659,7 @@ ${consoleShellScript}
       (n.note ? '<span>' + esc(n.note) + '</span>' : '') +
       (n.alternative ? '<span class="hint">Instead, you could: ' + esc(n.alternative) + '</span>' : '') + '</div>';
     return '<div class="gl-add-form gl-wide"' + (state.addOpen ? '' : ' hidden') + '>' +
-        '<label for="glAddIdea"><strong>A workflow you have in mind</strong> <span class="hint">in your own words; LoopEngine shapes it into a workflow (or a group, when it has stages) and says if anything looks off</span></label>' +
+        '<label for="glAddIdea"><strong>A task you have in mind</strong> <span class="hint">in your own words; LoopEngine shapes it into a task (or a group, when it has stages) and says if anything looks off</span></label>' +
         '<textarea id="glAddIdea" rows="2" placeholder="e.g. Thank every new customer by email within a day">' + esc(state.addDraft || '') + '</textarea>' +
         '<label class="hint gl-share"><input type="checkbox" id="glAddShare"' + (state.addShare ? ' checked' : '') + '> Share the approach behind it to improve suggestions for everyone</label>' +
         '<p class="hint" style="margin:0">Your idea stays in your workspace unless you tick that. If you do, only a generic description of the approach is shared, never your words, and only once many workspaces use something similar.</p>' +
@@ -713,7 +713,7 @@ ${consoleShellScript}
           var meta = mine[j].querySelector('[data-how-meta]');
           var w = byId[parts[1]];
           var card = mine[j].closest('[data-wf]');
-          if (!w) { meta.textContent = 'This workflow is gone from its agent'; continue; }
+          if (!w) { meta.textContent = 'This task is gone from its agent'; continue; }
           var title = mine[j].querySelector('[data-how-title]');
           if (title && w.title) title.textContent = w.title;
           var sc = w.scores || { runs: 0, failed: 0 };
@@ -759,14 +759,14 @@ ${consoleShellScript}
         (g.message ? '<p class="gl-hero-sub">' + esc(g.message) + '</p>' : '') +
         '<div class="gl-chips">' + focusChip + (g.brief && g.brief.measure ? '<span class="gl-chip"><span class="gl-chip-k">Measured by</span> ' + esc(g.brief.measure) + '</span>' : '') +
           (focus.indexOf('x-') === 0 ? '<span class="gl-chip" title="No focus in the playbook fit this goal, so its planner named one and wrote the approaches it needed. They stay in this workspace for next time.">Written for your goals</span>' : '') + '</div>' +
-        (planning ? '<p class="gl-status"><span class="gl-spinner" aria-hidden="true"></span>Suggesting workflows' + ELLIPSIS + (secs ? ' ' + secs + 's.' : '') + ' It reads your workspace first; this takes about a minute.</p>' : '') +
-        (g.status === 'failed' ? '<p class="error">' + esc(g.error || 'Planning failed.') + '</p>' + keyCardHtml('Add a model key to retry suggesting workflows for this goal.') : '') +
+        (planning ? '<p class="gl-status"><span class="gl-spinner" aria-hidden="true"></span>Suggesting tasks' + ELLIPSIS + (secs ? ' ' + secs + 's.' : '') + ' It reads your workspace first; this takes about a minute.</p>' : '') +
+        (g.status === 'failed' ? '<p class="error">' + esc(g.error || 'Planning failed.') + '</p>' + keyCardHtml('Add a model key to retry suggesting tasks for this goal.') : '') +
       '</div>' + mascot + '</div>' +
-    '<div class="le-grid gl-cols3">' + stat(kept.length, kept.length === 1 ? 'workflow built' : 'workflows built') + stat(suggested.length, suggested.length === 1 ? 'suggestion to review' : 'suggestions to review') + stat(0, 'runs waiting for you', 'glWaiting') + '</div>' +
-    (setup.length ? section('Before you start', 'Do these first, so its workflows can run') +
+    '<div class="le-grid gl-cols3">' + stat(kept.length, kept.length === 1 ? 'task built' : 'tasks built') + stat(suggested.length, suggested.length === 1 ? 'suggestion to review' : 'suggestions to review') + stat(0, 'runs waiting for you', 'glWaiting') + '</div>' +
+    (setup.length ? section('Before you start', 'Do these first, so its tasks can run') +
       '<div class="le-grid gl-cols2">' + setup.map(function (s, i) { return '<div class="gl-setup-step"><span class="gl-setup-n">' + (i + 1) + '</span><span>' + esc(s) + '</span></div>'; }).join('') + fillers(setup.length, 2) + '</div>' : '') +
-    (kept.length ? section('Your workflows', 'Built for this goal') + '<div class="le-grid gl-cols1">' + kept.map(builtHtml).join('') + '</div>' : '') +
-    section('Suggested', 'Workflows that would move this goal: build the ones you want') +
+    (kept.length ? section('Your tasks', 'Built for this goal') + '<div class="le-grid gl-cols1">' + kept.map(builtHtml).join('') + '</div>' : '') +
+    section('Suggested', 'Tasks that would move this goal: build the ones you want') +
     (state.justDiscarded ? '<div class="gl-discarded-note" data-discarded="' + esc(state.justDiscarded.id) + '"><span>Discarded <strong>' + esc(state.justDiscarded.title) + '</strong>. Why?</span>' +
       REASONS.map(function (r) { return '<button type="button" class="gl-btn plain small" data-reason="' + r[0] + '">' + r[1] + '</button>'; }).join('') +
       '<button type="button" class="gl-link" data-undo="1">Undo</button></div>' : '') +
@@ -776,12 +776,12 @@ ${consoleShellScript}
     '</div>' +
     '<div class="le-grid gl-cols3" style="border-top:0">' +
       '<button type="button" class="gl-tile" id="glMore"' + (planning ? ' disabled' : '') + '><b>Suggest more</b><span>New ideas only: nothing already here, built or discarded comes back.</span></button>' +
-      '<button type="button" class="gl-tile" id="glAddToggle"><b>Add your own</b><span>Describe a workflow in your words, and LoopEngine shapes it for this goal.</span></button>' +
+      '<button type="button" class="gl-tile" id="glAddToggle"><b>Add your own</b><span>Describe a task in your words, and LoopEngine shapes it for this goal.</span></button>' +
       (discarded.length ? '<button type="button" class="gl-tile" id="glShowDiscarded"><b>' + (state.showDiscarded ? 'Hide' : 'Show') + ' discarded</b><span>' + discarded.length + (discarded.length === 1 ? ' suggestion' : ' suggestions') + ' you set aside. Restore any of them.</span></button>' : '<div class="gl-filler" aria-hidden="true"></div>') +
       addJobHtml(planning) +
     '</div>' +
     (discarded.length && state.showDiscarded ? section('Discarded') + '<div class="le-grid gl-cols2">' + discarded.map(suggestionHtml).join('') + fillers(discarded.filter(function (w) { return !(w.group && w.group.steps && w.group.steps.length); }).length, 2) + '</div>' : '') +
-    '<div class="gl-foot"><button type="button" class="gl-link gl-danger" id="glDelete">Delete this goal</button><span class="hint">The workflows built for it stay on their agents.</span></div>';
+    '<div class="gl-foot"><button type="button" class="gl-link gl-danger" id="glDelete">Delete this goal</button><span class="hint">The tasks built for it stay on their agents.</span></div>';
   }
 
   function render() {
@@ -848,9 +848,9 @@ ${consoleShellScript}
     if (addJob) addJob.addEventListener('click', function () {
       var idea = document.getElementById('glAddIdea').value.trim();
       var status = document.getElementById('glAddStatus');
-      if (idea.length < 5) { status.textContent = 'Say what the workflow should do first.'; return; }
+      if (idea.length < 5) { status.textContent = 'Say what the task should do first.'; return; }
       addJob.disabled = true;
-      status.textContent = 'Shaping it into a workflow' + ELLIPSIS;
+      status.textContent = 'Shaping it into a task' + ELLIPSIS;
       var shareBox = document.getElementById('glAddShare');
       api('POST', base + '/jobs', { idea: idea, share: !!(shareBox && shareBox.checked) }).then(function (r) {
         if (!r.ok) { addJob.disabled = false; status.textContent = r.body.error || 'Could not add it.'; return; }
@@ -864,7 +864,7 @@ ${consoleShellScript}
     if (shown) shown.addEventListener('click', function () { state.showDiscarded = !state.showDiscarded; render(); });
     var del = document.getElementById('glDelete');
     if (del) del.addEventListener('click', function () {
-      if (del.dataset.confirming !== '1') { del.dataset.confirming = '1'; del.textContent = 'Click again to delete this goal (the workflows built for it stay in their agents)'; return; }
+      if (del.dataset.confirming !== '1') { del.dataset.confirming = '1'; del.textContent = 'Click again to delete this goal (the tasks built for it stay in their agents)'; return; }
       api('DELETE', base).then(function () { state.current = null; setUrl(''); reloadSidebar(); load(); });
     });
     var cards = page.querySelectorAll('[data-wf]');
@@ -903,7 +903,7 @@ ${consoleShellScript}
       for (var i = 0; i < rows.length; i++) have[rows[i].getAttribute('data-how')] = true;
       var options = [];
       all.forEach(function (a) { a.flows.forEach(function (w) { if (!have[a.agent + '|' + w.id]) options.push('<option value="' + esc(a.agent) + '|' + esc(w.id) + '">' + esc(w.title) + ' (' + esc(a.agent) + ')</option>'); }); });
-      select.innerHTML = options.length ? '<option value="">Choose a workflow</option>' + options.join('') : '<option value="">No other workflows yet: build a new one</option>';
+      select.innerHTML = options.length ? '<option value="">Choose a task</option>' + options.join('') : '<option value="">No other tasks yet: build a new one</option>';
     });
   }
 
@@ -978,7 +978,7 @@ ${consoleShellScript}
         var body;
         if (act === 'link') {
           var pick = card.querySelector('[data-pick-workflow]').value;
-          if (!pick) { status.textContent = 'Choose a workflow first.'; return; }
+          if (!pick) { status.textContent = 'Choose a task first.'; return; }
           body = { action: 'link', agent: pick.split('|')[0], workflowId: pick.split('|')[1] };
         } else {
           var ref = function (v) { return { agent: v.split('|')[0], workflowId: v.split('|')[1] }; };

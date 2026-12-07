@@ -218,7 +218,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     if (!box.querySelector('.wf-range')) {
       box.innerHTML = '<div class="wf-runs-head"><h4 class="wf-sub">Summary</h4><div class="le-seg wf-range" role="group" aria-label="Time range">' +
           HEALTH_RANGES.map(function (r) { return '<button type="button" data-health-days="' + r[0] + '">' + r[1] + '</button>'; }).join('') + '</div>' +
-          '<label class="wf-version-pick" hidden><span>Version</span><select aria-label="Workflow version"></select></label></div>' +
+          '<label class="wf-version-pick" hidden><span>Version</span><select aria-label="Task version"></select></label></div>' +
         '<div class="wf-health-body"><p class="hint" style="margin:0">Loading' + String.fromCharCode(8230) + '</p></div>';
       box.addEventListener('click', function (ev) {
         var b = ev.target.closest && ev.target.closest('[data-health-days]');
@@ -322,7 +322,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     var name = function (v) { return v.version == null ? 'Before versions' : 'Version ' + v.version; };
     // A version picked above already says which one.
     if (vs.length < 2 && healthVersion) return '';
-    if (vs.length < 2) return vs.length ? '<p class="wf-health-one">All runs in this range used ' + (vs[0].version == null ? 'the workflow from before versions' : '<strong>version ' + vs[0].version + '</strong>') + '.</p>' : '';
+    if (vs.length < 2) return vs.length ? '<p class="wf-health-one">All runs in this range used ' + (vs[0].version == null ? 'the task from before versions' : '<strong>version ' + vs[0].version + '</strong>') + '.</p>' : '';
     var day = function (iso) { return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
     var decided = function (v) { return v.approved + v.denied; };
     var cols = [
@@ -378,7 +378,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
       return '<div class="chg-field"><strong>' + escapeHtml(c.field) + '</strong>: <del>' + escapeHtml(c.from) + '</del> ' + String.fromCharCode(8594) + ' <ins>' + escapeHtml(c.to) + '</ins></div>';
     }).join('');
     // The workflow's version before and after ("brief" on older changes).
-    if (version) rows = '<div class="chg-note">Workflow v' + version.from + ' ' + String.fromCharCode(8594) + ' v' + version.to + '</div>' + rows;
+    if (version) rows = '<div class="chg-note">Task v' + version.from + ' ' + String.fromCharCode(8594) + ' v' + version.to + '</div>' + rows;
     return '<div class="chg">' + rows + '</div>';
   }
 
@@ -517,12 +517,12 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
       '<div class="wf-dev-body">' +
         '<div class="wf-dev-part"><span class="wfm-k">Start a run from your app (API)</span><span class="hint">Call this address with an API key.</span>' + workflowApiHtml(w, name) + '</div>' +
         '<label class="wf-dev-part wfm-app"><span class="wfm-k">Send updates to your own app</span>' +
-          '<span class="hint wfm-app-what">If your team has its own app or backend, LoopEngine can send it this workflow' + RSQ + 's updates: the ones switched on in the <b>Your app</b> column above. Give the web address (webhook URL) it should receive them at. No app of your own? Leave it empty.</span>' +
+          '<span class="hint wfm-app-what">If your team has its own app or backend, LoopEngine can send it this task' + RSQ + 's updates: the ones switched on in the <b>Your app</b> column above. Give the web address (webhook URL) it should receive them at. No app of your own? Leave it empty.</span>' +
           '<input class="wf-dev-url" name="msgUrl" inputmode="url" placeholder="https://your-app.com/hooks/loopengine" value="' + escapeHtml(d.callback_url || '') + '">' +
           '<span class="hint wf-dev-url-status" role="status"></span></label>' +
         '<details class="wfm-app-how"><summary>How your app receives them</summary><p class="hint">Each update is a <code>POST</code> with a JSON body: the event (<code>run.started</code>, <code>run.awaiting_approval</code>, <code>run.done</code>, <code>run.failed</code> or <code>workflow.ready_to_improve</code>) and the run. ' +
           'It' + RSQ + 's signed: the <code>X-LoopEngine-Signature</code> header is <code>t=&lt;time&gt;,v1=&lt;HMAC-SHA256 of "&lt;time&gt;.&lt;body&gt;"&gt;</code> with your workspace' + RSQ + 's callback secret (<a href="/runs/callback-secret" target="_blank" rel="noopener">see it</a>), so your app can check it came from here. Only https addresses on the public internet are accepted.</p></details>' +
-        '<div class="wf-dev-part"><span class="wfm-k">Workflow ID</span><span><code>' + escapeHtml(w.id) + '</code> <span class="hint">used by the API, schedules and webhooks</span></span></div>' +
+        '<div class="wf-dev-part"><span class="wfm-k">Task ID</span><span><code>' + escapeHtml(w.id) + '</code> <span class="hint">used by the API, schedules and webhooks</span></span></div>' +
       '</div></details>';
   }
 
@@ -608,7 +608,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     var model = parts.slice(1).join(' ') || agentModel || 'Not set';
     return '<section class="wf-section wf-model"><div class="wf-ov-head"><h4 class="wf-sub">Model</h4><span class="hint">What each run thinks with</span><button type="button" class="wf-model-change">Change</button></div>' +
       '<div class="wf-model-row">' + (drafted ? '<span class="le-pill warn" title="Changed in the draft: runs use the published model until it' + String.fromCharCode(8217) + 's published">Draft</span>' : '') + '<span class="wf-model-name">' + escapeHtml(model) + '</span>' + (provider ? '<span class="le-pill neutral">' + escapeHtml(provider) + '</span>' : '') +
-        '<span class="hint">' + (own ? 'This workflow' + String.fromCharCode(8217) + 's own, instead of the agent' + String.fromCharCode(8217) + 's (' + escapeHtml(agentModel) + ').' : 'The agent' + String.fromCharCode(8217) + 's model. Set one for this workflow alone with Change.') + '</span></div>' +
+        '<span class="hint">' + (own ? 'This task' + String.fromCharCode(8217) + 's own, instead of the agent' + String.fromCharCode(8217) + 's (' + escapeHtml(agentModel) + ').' : 'The agent' + String.fromCharCode(8217) + 's model. Set one for this task alone with Change.') + '</span></div>' +
       '</section>';
   }
 
@@ -764,8 +764,8 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
   function workflowBriefHtml(w) {
     var policies = workflowsMeta.policies;
     return (policies
-        ? '<details class="wf-original"><summary>Shared policies, read by every workflow</summary><div class="workflow-steps-text">' + escapeHtml(policies) + '</div><p class="hint" style="margin:6px 0 0">Change them in <a href="/config?section=settings">Settings</a>.</p></details>'
-        : '<p class="hint" style="margin:0">No shared policies yet. Rules every workflow should follow, like your refund window or who signs messages, go in <a href="/config?section=settings">Settings</a>, so you write them once.</p>') +
+        ? '<details class="wf-original"><summary>Shared policies, read by every task</summary><div class="workflow-steps-text">' + escapeHtml(policies) + '</div><p class="hint" style="margin:6px 0 0">Change them in <a href="/config?section=settings">Settings</a>.</p></details>'
+        : '<p class="hint" style="margin:0">No shared policies yet. Rules every task should follow, like your refund window or who signs messages, go in <a href="/config?section=settings">Settings</a>, so you write them once.</p>') +
       (w.originalRequest ? '<details class="wf-original"><summary>Original message</summary><div class="workflow-steps-text">' + escapeHtml(w.originalRequest) + '</div></details>' : '');
   }
 
@@ -787,7 +787,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
         '<section class="wf-section"><div class="wf-runs-head"><h4 class="wf-sub">Runs <span class="hint wf-runs-count"></span></h4>' +
           '<div class="le-seg wf-run-filter" role="group" aria-label="Show runs" hidden></div>' +
           '<span class="wf-runs-links"><a href="/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(w.id) + '/audit/report" title="A report of its runs, versions and changes, to share or print">Report</a>' +
-          '<a href="' + auditHref + '" title="Who changed this workflow, and when, in Audit">Change history</a></span></div>' +
+          '<a href="' + auditHref + '" title="Who changed this task, and when, in Audit">Change history</a></span></div>' +
           '<div class="wf-runs">' + loading + '</div></section>' +
       '</div>' +
       // A run opens over the list, which stays as it was underneath.
@@ -795,7 +795,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
   }
 
   var RUN_PILLS = { done: ['good', 'Done'], error: ['bad', 'Failed'], awaiting_approval: ['ask', 'Waiting'], running: ['accent', 'Running'] };
-  var RUN_SOURCES = { console: 'Run now', api: 'API', schedule: 'Schedule', webhook: 'Webhook', assignment: 'Assigned', chain: 'Another workflow' };
+  var RUN_SOURCES = { console: 'Run now', api: 'API', schedule: 'Schedule', webhook: 'Webhook', assignment: 'Assigned', chain: 'Another task' };
   function runPillHtml(status) {
     var p = RUN_PILLS[status] || ['', status];
     return '<span class="le-pill ' + p[0] + '">' + p[1] + '</span>';
@@ -1204,7 +1204,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
           var evPanel = card.querySelector('.wf-eval-host');
           if (evPanel) { evPanel.innerHTML = workflowEvaluationHtml(now); loadCandidates(name, card, base); loadCaseDetails(card, base); loadJudge(card, base); loadModelTry(card, base); }
         }
-        panel.innerHTML = '<p style="margin:0"><span class="le-pill good">Saved</span> It' + RSQ + 's one of this workflow' + RSQ + 's test cases now. <a href="#" class="wf-link wf-trace-evals">See them in Draft &amp; Test</a></p>';
+        panel.innerHTML = '<p style="margin:0"><span class="le-pill good">Saved</span> It' + RSQ + 's one of this task' + RSQ + 's test cases now. <a href="#" class="wf-link wf-trace-evals">See them in Draft &amp; Test</a></p>';
         panel.querySelector('.wf-trace-evals').addEventListener('click', function (ev) { ev.preventDefault(); closeRunTrace(card); showWorkflowTab(card, 'evaluation'); });
       });
     });
@@ -1326,11 +1326,11 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     var own = info.workflowModel ? escapeHtml(info.workflowModel) : 'the agent' + RSQ + 's model';
     var j = info.judge;
     var why = !j ? 'No model can judge it yet: add a key for a provider under <a href="/config?section=models">Models</a>.'
-      : j.why === 'other_provider' ? 'A model from another provider than the one the workflow runs on (' + own + '), as models favour their own writing.'
-      : j.why === 'same_provider' ? 'Another model from the workflow' + RSQ + 's own provider (' + own + '), as no other provider has a key. A model from another provider judges more fairly: add a key under <a href="/config?section=models">Models</a>.'
-      : (info.workflowModel && label(j) === info.workflowModel ? 'Set for this workflow. It' + RSQ + 's the model the workflow runs on, which may favour its own writing.'
-        : info.workflowModel && info.workflowModel.indexOf(j.provider + ' ') === 0 ? 'Set for this workflow. It' + RSQ + 's from the workflow' + RSQ + 's own provider: one from another provider judges more fairly.'
-        : 'Set for this workflow.');
+      : j.why === 'other_provider' ? 'A model from another provider than the one the task runs on (' + own + '), as models favour their own writing.'
+      : j.why === 'same_provider' ? 'Another model from the task' + RSQ + 's own provider (' + own + '), as no other provider has a key. A model from another provider judges more fairly: add a key under <a href="/config?section=models">Models</a>.'
+      : (info.workflowModel && label(j) === info.workflowModel ? 'Set for this task. It' + RSQ + 's the model the task runs on, which may favour its own writing.'
+        : info.workflowModel && info.workflowModel.indexOf(j.provider + ' ') === 0 ? 'Set for this task. It' + RSQ + 's from the task' + RSQ + 's own provider: one from another provider judges more fairly.'
+        : 'Set for this task.');
     return '<label class="ev-judge-row"><span class="ev-judge-k">Judge</span><select class="ev-judge-select">' + opts + '</select></label><p class="hint ev-judge-why">' + why + '</p>';
   }
   function loadJudge(card, base) {
@@ -1543,7 +1543,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     var known = caseDetails[w.id] || {};
     var picked = evals.cases.map(function (c, i) {
       var values = Object.keys(c.params || {}).map(function (k) { var v = String(c.params[k]); return escapeHtml(k) + ': ' + escapeHtml(v.length > 60 ? v.slice(0, 60) + ELL : v); }).join(DOT);
-      return '<li class="ev-pick" data-case="' + escapeHtml(c.id) + '"><details class="ev-pick-d" data-keep="pick-' + escapeHtml(c.id) + '"><summary><span class="ev-pick-head"><strong>Case ' + (i + 1) + '</strong>' + (c.auto ? '<span class="ev-chip" title="Self-Improve added it from the runs behind a suggestion. Once it keeps passing, it can make room for newer ones when the workflow has 30 cases; cases you save never do.">Added by Self-Improve</span>' : '') + '<span class="hint">' + (values || 'no inputs') + '</span></span>' +
+      return '<li class="ev-pick" data-case="' + escapeHtml(c.id) + '"><details class="ev-pick-d" data-keep="pick-' + escapeHtml(c.id) + '"><summary><span class="ev-pick-head"><strong>Case ' + (i + 1) + '</strong>' + (c.auto ? '<span class="ev-chip" title="Self-Improve added it from the runs behind a suggestion. Once it keeps passing, it can make room for newer ones when the task has 30 cases; cases you save never do.">Added by Self-Improve</span>' : '') + '<span class="hint">' + (values || 'no inputs') + '</span></span>' +
         '<span class="ev-pick-from">' + casePickFrom(c, known[c.id], known.loaded) + '</span></summary>' +
         '<div class="ev-pick-body">' + casePickBody(w, c, known[c.id], known.loaded) + '</div></details>' +
         '<button type="button" class="wf-link wf-case-remove">Remove</button></li>';
@@ -1580,7 +1580,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     var why = !info.cases ? 'Add a test case first: the models are compared on your test cases.'
       : info.otherChanges.length ? 'The draft also changes its ' + escapeHtml(info.otherChanges.join(', ')) + ': publish or discard that first, so the test shows what the model alone does.'
       : '';
-    return (fresh.length ? '<p class="ev-try-new"><span class="le-pill good">New</span> ' + fresh.map(function (o) { return '<b>' + escapeHtml(o.provider + ' ' + o.model) + '</b>'; }).join(', ') + (fresh.length === 1 ? ' was' : ' were') + ' added: see how this workflow does on ' + (fresh.length === 1 ? 'it' : 'them') + '.</p>' : '') +
+    return (fresh.length ? '<p class="ev-try-new"><span class="le-pill good">New</span> ' + fresh.map(function (o) { return '<b>' + escapeHtml(o.provider + ' ' + o.model) + '</b>'; }).join(', ') + (fresh.length === 1 ? ' was' : ' were') + ' added: see how this task does on ' + (fresh.length === 1 ? 'it' : 'them') + '.</p>' : '') +
       '<div class="ev-try-row"><select class="ev-try-select" aria-label="Model to try">' + opts + '</select><button type="button" class="plain ev-try-go"' + (why ? ' disabled' : '') + '>Compare</button></div>' +
       '<p class="hint ev-try-why">' + (why || 'Runs your test cases with the model you pick and with today' + RSQ + 's (' + escapeHtml(info.current || 'the agent' + RSQ + 's model') + '), and shows which did better, case by case. The model you pick goes into the draft; runs keep using today' + RSQ + 's until you publish it.') + '</p>';
   }
@@ -1648,11 +1648,11 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
   function renderWorkflowsHtml(name, workflows) {
     if (workflowPageId) {
       var page = workflows.filter(function (x) { return x.id === workflowPageId; });
-      if (!page.length) return '<div class="wf-empty-state"><strong>No workflow ' + escapeHtml(workflowPageId) + ' on this agent</strong><p>It may have been removed.</p><a class="wf-new-btn" href="/agents/config?agent=' + encodeURIComponent(name) + '&tab=workflows">See its workflows</a></div>';
+      if (!page.length) return '<div class="wf-empty-state"><strong>No task ' + escapeHtml(workflowPageId) + ' on this agent</strong><p>It may have been removed.</p><a class="wf-new-btn" href="/agents/config?agent=' + encodeURIComponent(name) + '&tab=workflows">See its tasks</a></div>';
       workflows = page;
     }
     if (!workflows.length) {
-      return '<div class="wf-empty-state"><strong>No workflows yet</strong><p>Say what this agent should do in a sentence or two, or start from an example, and it' + String.fromCharCode(8217) + 's planned and set up for you.</p><a class="wf-new-btn" data-new-workflow="' + escapeHtml(name) + '" href="/workflows?new=1&agent=' + encodeURIComponent(name) + '">Build a workflow</a></div>';
+      return '<div class="wf-empty-state"><strong>No tasks yet</strong><p>Say what this agent should do in a sentence or two, or start from an example, and it' + String.fromCharCode(8217) + 's planned and set up for you.</p><a class="wf-new-btn" data-new-workflow="' + escapeHtml(name) + '" href="/workflows?new=1&agent=' + encodeURIComponent(name) + '">Build a task</a></div>';
     }
     // Those that need someone first: waiting for a decision, then failed.
     var rank = function (w) { return workflowNeedsDecision(w) ? 0 : (workflowLastRun(w) || {}).status === 'error' ? 1 : 2; };
@@ -1695,8 +1695,8 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
           '<header class="wf-page-head">' +
             // A top bar like the other pages': where you are, and Edit.
             '<div class="wf-page-crumb-row"><button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>' +
-              '<div class="le-crumb"><a href="/workflows">Workflows</a><span class="le-crumb-sep" aria-hidden="true">/</span><a href="/agents/config?agent=' + encodeURIComponent(name) + '&tab=workflows">' + escapeHtml(agentLabel) + '</a><span class="le-crumb-sep" aria-hidden="true">/</span><span class="le-crumb-here">' + escapeHtml(w.title) + '</span></div>' +
-              '<span class="wf-row-actions"><button type="button" class="workflow-edit le-btn-dark">Edit workflow</button></span></div>' +
+              '<div class="le-crumb"><a href="/workflows">Tasks</a><span class="le-crumb-sep" aria-hidden="true">/</span><a href="/agents/config?agent=' + encodeURIComponent(name) + '&tab=workflows">' + escapeHtml(agentLabel) + '</a><span class="le-crumb-sep" aria-hidden="true">/</span><span class="le-crumb-here">' + escapeHtml(w.title) + '</span></div>' +
+              '<span class="wf-row-actions"><button type="button" class="workflow-edit le-btn-dark">Edit task</button></span></div>' +
             '<div class="wf-page-hero"><h1>' + escapeHtml(w.title) + '</h1>' +
             (w.description && w.description !== w.title ? '<p class="wf-page-desc">' + escapeHtml(w.description) + '</p>' : '') +
             // What it does, in its own words: the start of its instructions.
@@ -1831,7 +1831,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     if (workflowsRefreshTimer) { clearTimeout(workflowsRefreshTimer); workflowsRefreshTimer = null; }
     fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/workflows').then(function (r) {
       if (currentName !== name) return;
-      if (!r.ok) { el.innerHTML = '<p class="error">Could not load workflows: ' + escapeHtml(r.body.error || 'unknown error') + '</p>'; return; }
+      if (!r.ok) { el.innerHTML = '<p class="error">Could not load tasks: ' + escapeHtml(r.body.error || 'unknown error') + '</p>'; return; }
       var workflows = r.body.workflows || [];
       workflowsMeta = { policies: r.body.policies || '', agentModel: r.body.agentModel || '', messaging: r.body.messaging || null, agentTools: r.body.agentTools || null, limits: r.body.limits || null };
       leShell.setCount('workflows', workflows.length);

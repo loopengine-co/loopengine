@@ -494,7 +494,7 @@ ${consoleShellScript}
     chatPane.innerHTML = '<div class="empty-hint chat-welcome">' + MASCOT +
       '<h3>Chat with ' + escapeHtml(agent.displayName || name) + '</h3>' +
       (agent.systemPrompt ? '<p class="chat-welcome-about">' + escapeHtml(agent.systemPrompt) + '</p>' : '') +
-      '<p class="chat-welcome-hint">Ask it anything it can do, or to run one of its workflows. A tool call that needs your OK shows up here to approve.</p></div>';
+      '<p class="chat-welcome-hint">Ask it anything it can do, or to run one of its tasks. A tool call that needs your OK shows up here to approve.</p></div>';
   }
 
   function clearEmptyHint(pane) {

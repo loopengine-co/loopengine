@@ -23,7 +23,7 @@ ${themeHeadHtml}<style>${devUiCss}
   .rb button { height: 44px; border-radius: 11px; border: 0; background: var(--primary); color: var(--on-primary); font-size: 15px; font-weight: 600; }
   .rb .big { font-size: 38px; }
 </style></head><body><main class="rb">${body}</main></body></html>`
-  if (view.state === 'invalid') return page('Rollback link', '<div class="rb-card"><div class="big">⌛</div><h1>This link has expired</h1><p>Rollback links last 7 days. Restore the version from the workflow\'s Activity tab instead.</p></div>')
+  if (view.state === 'invalid') return page('Rollback link', '<div class="rb-card"><div class="big">⌛</div><h1>This link has expired</h1><p>Rollback links last 7 days. Restore the version from the task\'s Activity tab instead.</p></div>')
   if (view.state === 'gone') return page(view.title, `<div class="rb-card"><h1>${esc(view.title)}</h1><p>${esc(view.message)}</p></div>`)
   if (view.state === 'done') return page(view.title, `<div class="rb-card"><div class="big">↩︎</div><h1>v${view.to} is live again</h1><p>${esc(view.title)} runs as v${view.to} did${view.version ? ` (saved as v${view.version})` : ''} from now on. You can close this page.</p></div>`)
   return page(`Restore v${view.to}`, `<form class="rb-card" method="post"><h1>Restore v${view.to} of ${esc(view.title)}?</h1>

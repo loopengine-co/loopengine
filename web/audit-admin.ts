@@ -19,7 +19,7 @@ export function eventText(e: AuditEvent): { what: string; detail: string } {
     // The workflow's version before and after ("brief" on older events).
     const version = (d.version ?? d.brief) as { from?: number; to?: number } | undefined
     const summary = Array.isArray(d.changes) ? changesSummary(d.changes as FieldChange[]) : ''
-    return { what: str(d.label) || 'Changed a setting', detail: [version?.from && version.to ? `workflow v${version.from} → v${version.to}` : '', summary].filter(Boolean).join('; ') }
+    return { what: str(d.label) || 'Changed a setting', detail: [version?.from && version.to ? `task v${version.from} → v${version.to}` : '', summary].filter(Boolean).join('; ') }
   }
   if (e.kind === 'decision') {
     const what = `${d.approved ? (d.edited ? 'Approved as changed' : 'Approved') : 'Denied'} ${str(d.tool)}`
@@ -49,14 +49,14 @@ const PLAIN_NAMES: EventNames = { agentLabel: (a) => a, workflowTitle: () => und
 
 // Each kind of change: its path, and what it did by method.
 const ACTIONS: [RegExp, string, (method: string, m: RegExpMatchArray) => string][] = [
-  [/^\/workflows\/create$/, 'Workflow', () => 'created'],
+  [/^\/workflows\/create$/, 'Task', () => 'created'],
   [/^\/agents$/, 'Agent', () => 'created'],
   [/^\/agents\/[^/]+$/, 'Agent', (method) => (method === 'DELETE' ? 'deleted' : 'updated')],
-  [/^\/agents\/[^/]+\/workflows$/, 'Workflow', () => 'created'],
-  [/^\/agents\/[^/]+\/workflows\/[^/]+$/, 'Workflow', (method) => (method === 'DELETE' ? 'deleted' : 'edited')],
-  [/^\/agents\/[^/]+\/workflows\/[^/]+\/publish$/, 'Workflow', () => 'published'],
-  [/^\/agents\/[^/]+\/workflows\/[^/]+\/versions\/(\d+)\/restore$/, 'Workflow', (_method, m) => `version ${m[1]} restored`],
-  [/^\/agents\/[^/]+\/workflows\/[^/]+\/messages$/, 'Workflow messaging', () => 'changed'],
+  [/^\/agents\/[^/]+\/workflows$/, 'Task', () => 'created'],
+  [/^\/agents\/[^/]+\/workflows\/[^/]+$/, 'Task', (method) => (method === 'DELETE' ? 'deleted' : 'edited')],
+  [/^\/agents\/[^/]+\/workflows\/[^/]+\/publish$/, 'Task', () => 'published'],
+  [/^\/agents\/[^/]+\/workflows\/[^/]+\/versions\/(\d+)\/restore$/, 'Task', (_method, m) => `version ${m[1]} restored`],
+  [/^\/agents\/[^/]+\/workflows\/[^/]+\/messages$/, 'Task messaging', () => 'changed'],
   [/^\/agents\/[^/]+\/workflows\/[^/]+\/triggers/, 'Webhook', (method) => (method === 'POST' ? 'created' : method === 'DELETE' ? 'deleted' : 'updated')],
   // Older log entries: success criteria are gone.
   [/^\/agents\/[^/]+\/workflows\/[^/]+\/evals\/criteria/, 'Success criteria', () => 'changed'],
@@ -83,7 +83,7 @@ const ACTIONS: [RegExp, string, (method: string, m: RegExpMatchArray) => string]
 
 // Of an agent or a workflow, where the resource is a part of one.
 const AGENT_PARTS = new Set(['Permissions', 'HTTP tool', 'App tools', 'App', 'Skill', 'Abilities', 'Messaging app', 'Agent secrets', 'Schedule'])
-const WORKFLOW_PARTS = new Set(['Workflow messaging', 'Webhook', 'Success criteria', 'Eval case'])
+const WORKFLOW_PARTS = new Set(['Task messaging', 'Webhook', 'Success criteria', 'Eval case'])
 
 export function eventAction(e: AuditEvent, names: EventNames = PLAIN_NAMES): EventAction {
   const d = e.data
@@ -104,8 +104,8 @@ export function eventAction(e: AuditEvent, names: EventNames = PLAIN_NAMES): Eve
     const m = path.match(pattern)
     if (!m) continue
     const action = `${type} ${done(method, m)}`
-    if (type === 'Workflow' && e.workflow_id) return { action, resource: { type: 'Workflow', name: workflowName(e.agent, e.workflow_id), agent: e.agent, ...workflow } }
-    if (type === 'Workflow') return { action, resource: { type: 'Workflow', name: str(d.title) || 'New workflow', ...(e.agent ? { agent: e.agent } : {}) } }
+    if (type === 'Task' && e.workflow_id) return { action, resource: { type: 'Task', name: workflowName(e.agent, e.workflow_id), agent: e.agent, ...workflow } }
+    if (type === 'Task') return { action, resource: { type: 'Task', name: str(d.title) || 'New task', ...(e.agent ? { agent: e.agent } : {}) } }
     if (WORKFLOW_PARTS.has(type) && e.workflow_id) return { action, resource: { type, name: workflowName(e.agent, e.workflow_id), agent: e.agent, ...workflow } }
     if (type === 'Agent' || AGENT_PARTS.has(type)) {
       const agent = e.agent || (type === 'Agent' && d.body && typeof d.body === 'object' ? str((d.body as Record<string, unknown>).name) : '')
@@ -115,12 +115,12 @@ export function eventAction(e: AuditEvent, names: EventNames = PLAIN_NAMES): Eve
   }
   // A change with no request kept: its label, and where it was.
   const label = str(d.label) || 'Setting changed'
-  if (e.workflow_id) return { action: label, resource: { type: 'Workflow', name: workflowName(e.agent, e.workflow_id), agent: e.agent, ...workflow } }
+  if (e.workflow_id) return { action: label, resource: { type: 'Task', name: workflowName(e.agent, e.workflow_id), agent: e.agent, ...workflow } }
   if (e.agent) return { action: label, resource: { type: 'Agent', name: names.agentLabel(e.agent), agent: e.agent } }
   return { action: label, resource: { type: 'Workspace', name: 'Settings' } }
 }
 
-const CSV_COLUMNS = ['When (UTC)', 'Person', 'Action', 'Resource type', 'Resource', 'Kind', 'Agent', 'Workflow', 'What', 'Detail', 'Run', 'Event', 'Hash']
+const CSV_COLUMNS = ['When (UTC)', 'Person', 'Action', 'Resource type', 'Resource', 'Kind', 'Agent', 'Task', 'What', 'Detail', 'Run', 'Event', 'Hash']
 
 function csvCell(value: string): string {
   // A leading = + - @ would run as a formula in a spreadsheet.

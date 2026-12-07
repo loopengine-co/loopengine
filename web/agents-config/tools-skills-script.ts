@@ -14,10 +14,10 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
   function renderSkillCard(s) {
     return '<div class="source">' +
       '<div class="source-head">' +
-        '<h4>' + escapeHtml(s.name) + (s.workflow ? ' <span class="le-pill accent">Workflow</span>' : '') + '</h4>' +
+        '<h4>' + escapeHtml(s.name) + (s.workflow ? ' <span class="le-pill accent">Task</span>' : '') + '</h4>' +
         '<span>' +
           (s.workflow
-            ? '<button type="button" class="edit-workflow-skill-btn" data-id="' + escapeHtml(s.name) + '" title="Edit it as a workflow, on the Workflows tab">Edit</button> '
+            ? '<button type="button" class="edit-workflow-skill-btn" data-id="' + escapeHtml(s.name) + '" title="Edit it as a task, on the Tasks tab">Edit</button> '
             : '<button type="button" class="edit-skill-btn" data-id="' + escapeHtml(s.name) + '">Edit</button> ') +
           '<button type="button" class="delete-btn delete-skill-btn" data-id="' + escapeHtml(s.name) + '" title="Delete this skill" aria-label="Delete this skill">Delete</button>' +
         '</span>' +

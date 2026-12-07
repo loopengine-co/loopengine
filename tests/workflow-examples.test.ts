@@ -216,7 +216,7 @@ describe('workflow examples', () => {
     const instructions = readWorkflow(join(scratch.root, 'ops'), 'inbox-to-tasks')!.instructions
     // The start line, then the rules and facts, then the steps.
     expect(instructions.startsWith(`${plan.startMessage}\n\nRules and facts for this workflow:\n${context}\n\n1. `)).toBe(true)
-    expect(created.checklist.map((c) => c.label)).toContain(`Edit "Who handles what" and the repository in the workflow's instructions (its Edit, on the Workflows tab)`)
+    expect(created.checklist.map((c) => c.label)).toContain(`Edit "Who handles what" and the repository in the task's instructions (its Edit, on the Tasks tab)`)
   })
 })
 

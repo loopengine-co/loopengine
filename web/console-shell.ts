@@ -86,30 +86,28 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
       <a class="le-brand" href="/" title="Home"><span class="le-brand-mark">${BRAND_MARK}</span><span class="le-brand-name">LoopEngine</span></a>
       <button type="button" class="le-collapse-btn" id="leCollapseBtn" aria-label="Collapse the menu" title="Collapse the menu">${COLLAPSE_ICON}</button>
     </div>
-    <span class="le-rail-group">Operate</span>
     <a class="le-rail-item" href="/" data-le-nav-head="home" data-le-section="home">${HOME_ICON}<span class="le-label">Home</span></a>
     <a class="le-rail-item" href="/inbox" data-le-nav-head="inbox" data-le-section="inbox">${INBOX_ICON}<span class="le-label">Inbox</span><span class="le-pill warn le-inbox-count" id="leInboxCount" hidden></span></a>
-    <div class="le-rail-row" data-le-row="workflows"><a class="le-rail-item" href="/workflows" data-le-nav-head="workflows" data-le-section="workflows">${WORKFLOWS_ICON}<span class="le-label">Workflows</span></a><a class="le-rail-new" href="/workflows?new=1" title="New workflow" aria-label="New workflow">+</a></div>
-    <div class="le-sub" data-le-pane="workflows">
-      <ul class="le-agent-list le-goal-list le-wf-list" id="leWorkflowList"></ul>
+    <div class="le-rail-scroll">
+    <div class="le-rail-row le-rail-agents" data-le-row="agents"><a class="le-rail-item" href="/agents" data-le-nav-head="agents" data-le-section="agents">${AGENTS_ICON}<span class="le-label">Agents</span></a><a class="le-rail-new" href="/agents?new=1" title="New agent" aria-label="New agent">+</a></div>
+    <div class="le-sub le-agents-tree">
+      <ul class="le-agent-list" id="leAgentList"></ul>
+      <a class="le-sub-link" href="/interview" data-le-nav="interview" id="leFirstAgent" hidden>Find your first agent</a>
     </div>
-    <div class="le-rail-row le-rail-child" data-le-row="goals"><a class="le-rail-item" href="/goals" data-le-nav-head="goals" data-le-section="goals">${GOALS_ICON}<span class="le-label">Goals</span></a><a class="le-rail-new" href="/goals?new=1" data-le-goal-new title="New goal" aria-label="New goal">+</a></div>
-    <div class="le-sub" data-le-pane="goals"><ul class="le-agent-list le-goal-list" id="leGoalList"></ul></div>
+    <div class="le-rail-row le-rail-child" data-le-row="workflows"><a class="le-rail-item" href="/workflows" data-le-nav-head="workflows" data-le-section="workflows">${WORKFLOWS_ICON}<span class="le-label">All tasks</span></a><a class="le-rail-new" href="/workflows?new=1" title="New task" aria-label="New task">+</a></div>
     <a class="le-rail-item le-rail-child" href="/schedules" data-le-nav-head="schedules" data-le-section="schedules">${SCHEDULES_ICON}<span class="le-label">Schedules</span></a>
+    <div class="le-rail-row le-rail-child" data-le-row="goals"><a class="le-rail-item" href="/goals" data-le-nav-head="goals" data-le-section="goals">${GOALS_ICON}<span class="le-label">Goals</span></a><a class="le-rail-new" href="/goals?new=1" data-le-goal-new title="New goal" aria-label="New goal">+</a></div>
+    </div>
+    <div class="le-rail-bottom">
     <span class="le-rail-group">Govern</span>
     <a class="le-rail-item" href="/policies" data-le-nav-head="policies" data-le-section="policies">${POLICIES_ICON}<span class="le-label">Policies &amp; Guards</span><span class="le-pill warn le-safe-pill" id="leSafeMode" title="Safe Mode is on: every agent asks before anything that changes something" aria-label="Safe Mode is on" hidden>On</span></a>
     <a class="le-rail-item" href="/audit" data-le-nav-head="audit" data-le-section="audit">${AUDIT_ICON}<span class="le-label">Audit</span></a>
     <span class="le-rail-group">Configure</span>
     <a class="le-rail-item" href="/config?section=apps" data-le-nav-head="apps" data-le-section="apps">${APPS_ICON}<span class="le-label">Apps &amp; Packs</span></a>
-    <div class="le-rail-row" data-le-row="agents"><a class="le-rail-item" href="/agents" data-le-nav-head="agents" data-le-section="agents">${AGENTS_ICON}<span class="le-label">Agents</span></a><a class="le-rail-new" href="/agents?new=1" title="New agent" aria-label="New agent">+</a></div>
-    <div class="le-sub" data-le-pane="agents">
-      <ul class="le-agent-list" id="leAgentList"></ul>
-      <a class="le-sub-link" href="/interview" data-le-nav="interview" id="leFirstAgent" hidden>Find your first agent</a>
-    </div>
     <a class="le-rail-item" href="/channels" data-le-nav-head="channels" data-le-section="channels">${CHANNELS_ICON}<span class="le-label">Channels &amp; API</span></a>
     <a class="le-rail-item" href="/config?section=models" data-le-nav-head="models" data-le-section="models">${MODELS_ICON}<span class="le-label">Models</span></a>
     <a class="le-rail-item" href="/config?section=settings" data-le-nav-head="settings" data-le-section="settings">${SETTINGS_ICON}<span class="le-label">Settings</span></a>
-    <span class="le-rail-gap"></span>
+    </div>
     <button type="button" class="le-rail-item le-theme-btn" id="leThemeBtn" aria-label="Theme"></button>
     <div class="le-who" id="leWho" hidden></div>
   </nav>
@@ -227,6 +225,20 @@ export const consoleShellScript: string = `<script>
     return tabHref(name, 'overview');
   }
 
+  // Agents first: each with its tasks under it (GET /workflows/overview),
+  // open for the agent you're on and any you opened (remembered in this
+  // browser), with + New task for it.
+  var tasksByAgent = null;
+  var currentTask = null;
+  var OPEN_KEY = 'loopengine.agents-open';
+  var openAgents = {};
+  try { openAgents = JSON.parse(localStorage.getItem(OPEN_KEY) || '{}') || {}; } catch (e) {}
+  var CHEVRON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+  function taskHtml(w) {
+    var on = currentTask && w.agent === currentTask.agent && w.id === currentTask.id;
+    return '<li><a class="le-agent-item le-task-item" href="/agents/config?agent=' + enc(w.agent) + '&tab=workflows&workflow=' + enc(w.id) + '" title="' + esc(w.title) + (w.live ? ' (on)' : ' (runs when started)') + '"' + (on ? ' aria-current="page"' : '') + '>' +
+      '<span class="le-dot ' + (w.live ? 'tint' : 'pending') + '" aria-hidden="true"></span><span class="le-name">' + esc(w.title) + '</span></a></li>';
+  }
   function renderList() {
     if (!list) return;
     // Find your first agent: for a workspace with none yet.
@@ -239,11 +251,37 @@ export const consoleShellScript: string = `<script>
     list.innerHTML = agents.map(function (a) {
       var n = toSet[a.name] || 0;
       var meta = n ? '<span class="le-pill warn" title="Settings this agent must set before its tools work">' + n + ' to set</span>' : '';
-      return '<li><a class="le-agent-item" href="' + agentHref(a.name) + '" data-le-agent="' + esc(a.name) + '"' + (a.displayName ? ' title="' + esc(a.name) + '"' : '') + (a.name === activeAgent ? ' aria-current="page"' : '') + '>' +
+      var tasks = tasksByAgent ? (tasksByAgent[a.name] || []) : null;
+      var open = a.name === activeAgent || Boolean(currentTask && currentTask.agent === a.name) || openAgents[a.name] === true;
+      var count = tasks && tasks.length ? '<span class="le-meta" title="Its tasks">' + tasks.length + '</span>' : '';
+      return '<li class="le-agent-node' + (open ? ' is-open' : '') + '">' +
+        '<div class="le-agent-row"><button type="button" class="le-agent-toggle" data-le-toggle="' + esc(a.name) + '" aria-expanded="' + open + '" aria-label="' + esc(a.displayName || a.name) + String.fromCharCode(8217) + 's tasks">' + CHEVRON + '</button>' +
+        '<a class="le-agent-item" href="' + agentHref(a.name) + '" data-le-agent="' + esc(a.name) + '"' + (a.displayName ? ' title="' + esc(a.name) + '"' : '') + (a.name === activeAgent && !currentTask ? ' aria-current="page"' : '') + '>' +
         '<span class="le-dot' + (n ? ' warn' : '') + '" aria-hidden="true"></span>' +
-        '<span class="le-name">' + esc(a.displayName || a.name) + '</span>' + meta + '</a></li>';
+        '<span class="le-name">' + esc(a.displayName || a.name) + '</span>' + (meta || count) + '</a></div>' +
+        '<ul class="le-task-list">' + (tasks ? tasks.map(taskHtml).join('') : '') +
+          '<li><a class="le-task-new" href="/workflows?new=1&agent=' + enc(a.name) + '">+ New task</a></li></ul>' +
+        '</li>';
     }).join('');
+    // The agent or task you're on, in view in the scrolling part.
+    var here = list.querySelector('[aria-current="page"]');
+    var box = list.closest('.le-rail-scroll');
+    if (here && box) {
+      var top = here.getBoundingClientRect().top - box.getBoundingClientRect().top;
+      if (top < 0 || top > box.clientHeight - 40) box.scrollTop += top - box.clientHeight / 3;
+    }
   }
+  if (list) list.addEventListener('click', function (ev) {
+    var t = ev.target.closest && ev.target.closest('[data-le-toggle]');
+    if (!t) return;
+    var name = t.getAttribute('data-le-toggle');
+    var node = t.closest('.le-agent-node');
+    var open = !node.classList.contains('is-open');
+    node.classList.toggle('is-open', open);
+    t.setAttribute('aria-expanded', String(open));
+    openAgents[name] = open;
+    try { localStorage.setItem(OPEN_KEY, JSON.stringify(openAgents)); } catch (e) {}
+  });
 
   function envCountHtml(name) {
     var n = toSet[name] || 0;
@@ -264,11 +302,13 @@ export const consoleShellScript: string = `<script>
     });
   }
 
-  // ---- Goals, listed above the agents: each opens its goal on the Goals
-  // page; + New opens a new one. The Goals page reloads the list when it
-  // adds or removes one (leShell.reloadGoals).
+  // ---- Goals: + New opens a new one. The Goals page reloads its list
+  // when it adds or removes one (leShell.reloadGoals); the menu has none.
   var agentsHead = document.querySelector('[data-le-nav-head="agents"]');
   if (agentsHead && page === 'agents') agentsHead.setAttribute('aria-current', 'page');
+  // The agents and their tasks show on every page: they're the main thing.
+  var agentsTree = document.querySelector('.le-agents-tree');
+  if (agentsTree) agentsTree.classList.add('is-shown');
   var goalList = document.getElementById('leGoalList');
   function reloadGoals() {
     if (!goalList) return Promise.resolve();
@@ -296,19 +336,20 @@ export const consoleShellScript: string = `<script>
   // each opening on its agent's Workflows tab. A tinted dot is running (a
   // run under way, or a schedule or webhook on); yellow is pending (it
   // only runs when someone starts it).
-  var workflowList = document.getElementById('leWorkflowList');
+  // ---- Tasks, under their agents above: each opens on its agent's
+  // Tasks tab. A tinted dot is on (a schedule or webhook starts it, or it's
+  // running); yellow runs only when someone starts it.
   function reloadWorkflows() {
-    if (!workflowList) return Promise.resolve();
     var q = new URLSearchParams(location.search);
     var currentAgent = page === 'agent-config' && q.get('tab') === 'workflows' ? q.get('agent') : null;
-    var currentId = currentAgent ? q.get('workflow') : null;
+    currentTask = currentAgent && q.get('workflow') ? { agent: currentAgent, id: q.get('workflow') } : null;
     return cachedFetch('workflows', '/workflows/overview', function (data) {
-        var list = (data.workflows || []).slice().sort(function (a, b) { return a.title.localeCompare(b.title); });
-        workflowList.innerHTML = list.length ? list.map(function (w) {
-          var on = w.agent === currentAgent && w.id === currentId;
-          return '<li><a class="le-agent-item le-goal-item" href="/agents/config?agent=' + enc(w.agent) + '&tab=workflows&workflow=' + enc(w.id) + '" title="' + esc(w.title) + ' (' + esc(w.agentLabel) + DOT_SEP + (w.live ? 'Running' : 'Pending') + ')"' + (on ? ' aria-current="page"' : '') + '>' +
-            '<span class="le-dot ' + (w.live ? 'tint' : 'pending') + '" aria-hidden="true"></span><span class="le-wf-text"><span class="le-name">' + esc(w.title) + '</span><span class="le-meta">' + esc(w.agentLabel) + '</span></span></a></li>';
-        }).join('') : '<li class="le-agent-item"><span></span><span class="le-meta">No workflows yet</span><span></span></li>';
+        var next = {};
+        (data.workflows || []).slice().sort(function (a, b) { return a.title.localeCompare(b.title); }).forEach(function (w) {
+          (next[w.agent] = next[w.agent] || []).push(w);
+        });
+        tasksByAgent = next;
+        renderList();
       });
   }
   var DOT_SEP = ', ';
@@ -428,9 +469,11 @@ export const consoleShellScript: string = `<script>
     : page === 'interview' || page === 'workflows' || page === 'schedules' || page === 'audit' || page === 'policies' || page === 'channels' ? page : '';
   // The section this page is in, whose column shows beside the sections.
   var sidebar = document.querySelector('.le-sidebar');
+  // An agent's own pages (and its tasks) are marked in the agent tree
+  // itself, so the rows above it are lit only for their own pages.
   var section0 = page === 'goals' ? 'goals'
-    : page === 'agent-config' && params.get('tab') === 'workflows' && params.get('workflow') ? 'workflows'
-    : page === 'agents' || page === 'agent-config' || page === 'chat' || page === 'interview' ? 'agents'
+    : page === 'agents' || page === 'interview' ? 'agents'
+    : page === 'agent-config' || page === 'chat' ? ''
     : page === 'workflows' || page === 'workflows-overview' ? 'workflows'
     : page === 'schedules' ? 'schedules'
     : page === 'config' ? (section === 'settings' ? 'settings' : section === 'abilities' || section === 'packs' || section === 'gateways' || section === 'apps' ? 'apps' : 'models')

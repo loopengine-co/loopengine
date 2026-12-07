@@ -1004,7 +1004,7 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
     var menu = [];
     if (!ended) menu.push('<button type="button" class="schedule-edit" data-id="' + escapeHtml(t.task_id) + '">Edit</button>');
     if (t.status !== 'running' && t.status !== 'awaiting_approval' && !ended) menu.push('<button type="button" class="schedule-action" data-id="' + escapeHtml(t.task_id) + '" data-action="run">Run now</button>');
-    if (t.workflow) menu.push('<a href="' + escapeHtml(workflowPageHref(currentName, t.workflow.id)) + '">Open its workflow</a>');
+    if (t.workflow) menu.push('<a href="' + escapeHtml(workflowPageHref(currentName, t.workflow.id)) + '">Open its task</a>');
     menu.push(ended
       ? '<button type="button" class="schedule-action delete-btn" data-id="' + escapeHtml(t.task_id) + '" data-action="delete">Delete</button>'
       : '<button type="button" class="schedule-action delete-btn" data-id="' + escapeHtml(t.task_id) + '" data-action="cancel">Remove</button>');
@@ -1015,14 +1015,14 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
       : t.last_status === 'error' ? '<span class="sched-chip bad">Last run failed</span>' : '';
     var next = ended ? '' : !on ? 'Paused' : t.next_run_at ? 'Next run ' + scheduleUntil(t.next_run_at) : '';
     return '<div class="sched-card' + (on && !ended ? '' : ' is-off') + '" id="schedule-' + escapeHtml(t.task_id) + '">' +
-      '<div class="sched-card-head"><span class="sched-icon" title="' + (t.workflow_id ? 'Runs a workflow' : 'Sends the agent a message') + '">' + (t.workflow_id ? SCHED_ICON_WORKFLOW : SCHED_ICON_MESSAGE) + '</span>' +
+      '<div class="sched-card-head"><span class="sched-icon" title="' + (t.workflow_id ? 'Runs a task' : 'Sends the agent a message') + '">' + (t.workflow_id ? SCHED_ICON_WORKFLOW : SCHED_ICON_MESSAGE) + '</span>' +
         '<span class="sched-card-text">' + (ended ? '<span class="sched-card-title">' + escapeHtml(title) + '</span>' : '<button type="button" class="sched-card-title schedule-edit" data-id="' + escapeHtml(t.task_id) + '" title="Edit">' + escapeHtml(title) + '</button>') +
-          (t.workflow_missing ? '<span class="le-pill bad" style="justify-self:start">Its workflow was removed</span>' : desc ? '<span class="sched-card-desc">' + escapeHtml(desc) + '</span>' : '') +
+          (t.workflow_missing ? '<span class="le-pill bad" style="justify-self:start">Its task was removed</span>' : desc ? '<span class="sched-card-desc">' + escapeHtml(desc) + '</span>' : '') +
           (params ? '<span class="hint">' + params + '</span>' : '') + '</span>' +
         (ended ? '<span></span>' : '<button type="button" class="le-switch schedule-action" role="switch" aria-checked="' + on + '" aria-label="' + (on ? 'Pause ' : 'Resume ') + escapeHtml(title) + '" data-id="' + escapeHtml(t.task_id) + '" data-action="' + (on ? 'pause' : 'resume') + '"' + (t.status === 'running' || t.status === 'awaiting_approval' ? ' disabled' : '') + '></button>') +
         '<details class="sched-menu"><summary aria-label="More">' + SCHED_ICON_DOTS + '</summary><div class="sched-menu-list">' + menu.join('') + '</div></details></div>' +
       '<div class="sched-chips"><span class="sched-chip strong">' + escapeHtml(describeSchedule(t)) + '</span>' +
-        (t.workflow ? '<a class="sched-chip" href="' + escapeHtml(workflowPageHref(currentName, t.workflow.id)) + '">Workflow: ' + escapeHtml(t.workflow.title) + '</a>' : '') +
+        (t.workflow ? '<a class="sched-chip" href="' + escapeHtml(workflowPageHref(currentName, t.workflow.id)) + '">Task: ' + escapeHtml(t.workflow.title) + '</a>' : '') +
         // A message's result to chat, switched here; a workflow's follows its Messaging tab.
         (!ended && !t.workflow_id ? '<label class="sched-chip"><input type="checkbox" class="schedule-notify-toggle" data-id="' + escapeHtml(t.task_id) + '"' + (t.notify ? ' checked' : '') + '> Result to chat</label>' : '') +
         state + (next ? '<span class="sched-next">' + escapeHtml(next) + '</span>' : '') + '</div>' +
@@ -1035,7 +1035,7 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
     var grid = function (list) { return '<div class="le-grid sched-cards">' + list.map(renderScheduleRow).join('') + (list.length % 2 ? '<div class="sched-card" aria-hidden="true"></div>' : '') + '</div>'; };
     var list = (active.length ? grid(active) : '<p class="hint">Nothing scheduled yet. Add one with + Add schedule.</p>') +
       (ended.length ? '<details class="sched-ended"><summary class="hint">Ended (' + ended.length + ')</summary>' + grid(ended) + '</details>' : '');
-    return '<div class="sched-top"><p class="muted" style="margin:0">Workflows and messages this agent runs on a timer, like a cron job. A workflow schedule runs the workflow&#39;s instructions as they are at each run. Each run works like an app calling it over HTTP: an approval goes wherever the Messaging Apps tab sends it, and with nowhere set, a call that needs approval is denied. The agent can also schedule its own tasks when asked in Chat (&ldquo;remind me tomorrow at 9&rdquo;); they appear here too.</p><button type="button" class="le-btn-dark" id="scheduleAddBtn">+ Add schedule</button></div>' +
+    return '<div class="sched-top"><p class="muted" style="margin:0">Tasks and messages this agent runs on a timer, like a cron job. A task schedule runs the task&#39;s instructions as they are at each run. Each run works like an app calling it over HTTP: an approval goes wherever the Messaging Apps tab sends it, and with nowhere set, a call that needs approval is denied. The agent can also schedule its own tasks when asked in Chat (&ldquo;remind me tomorrow at 9&rdquo;); they appear here too.</p><button type="button" class="le-btn-dark" id="scheduleAddBtn">+ Add schedule</button></div>' +
       '<section><h3>Scheduled (' + active.length + ' active)</h3>' + list + '</section>' +
       // + Add schedule opens this, like Create schedule on the Schedules page.
       '<dialog class="sched-dialog" id="scheduleDialog" aria-labelledby="scheduleDlgTitle">' +
@@ -1046,8 +1046,8 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
           '<div class="sched-dlg-body"><div class="sched-dlg-col">' +
           '<div class="sched-field"><span class="sched-field-k">Runs</span>' +
             '<input type="hidden" name="runs" value="' + (schedulesWorkflows.length ? 'workflow' : 'message') + '">' +
-            (schedulesWorkflows.length ? '<span class="le-seg" id="scheduleRuns"><button type="button" data-runs="workflow" aria-pressed="true">A workflow</button><button type="button" data-runs="message" aria-pressed="false">A message</button></span>' : '') +
-            (schedulesWorkflows.length ? '<select name="workflow_id" aria-label="Workflow" id="scheduleWorkflowField">' + schedulesWorkflows.map(function (w) {
+            (schedulesWorkflows.length ? '<span class="le-seg" id="scheduleRuns"><button type="button" data-runs="workflow" aria-pressed="true">A task</button><button type="button" data-runs="message" aria-pressed="false">A message</button></span>' : '') +
+            (schedulesWorkflows.length ? '<select name="workflow_id" aria-label="Task" id="scheduleWorkflowField">' + schedulesWorkflows.map(function (w) {
               return '<option value="' + escapeHtml(w.id) + '">' + escapeHtml(w.title) + '</option>';
             }).join('') + '</select>' : '') +
             '<div id="scheduleMessageField" class="sched-message"' + (schedulesWorkflows.length ? ' hidden' : '') + '><textarea name="message" placeholder="Summarize yesterday&#39;s support tickets and post the summary."></textarea><span class="hint">What the agent receives each time, as if someone typed it.</span></div>' +
@@ -1063,8 +1063,8 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
             (schedulesTimeZone ? '<p class="hint" style="margin:0">Times are in ' + escapeHtml(schedulesTimeZone.replace(/_/g, ' ')) + ', the workspace' + String.fromCharCode(8217) + 's time zone (<a href="/config?section=settings">change</a>).</p>' : '') +
           '</div>' +
           '</div><div class="sched-dlg-col">' +
-          (schedulesWorkflows.length ? '<div class="sched-field" id="scheduleInputsField"><span class="sched-field-k">Inputs for every run</span><div class="workflow-params" id="scheduleParams"></div><p class="hint" style="margin:0">Each run follows the workflow&#39;s instructions as they are then, so changing the workflow changes what runs.</p></div>' : '') +
-          '<div class="sched-field" id="scheduleNotifyField"' + (schedulesWorkflows.length ? ' hidden' : '') + '><div class="sched-switch-row"><span class="sched-field-k">Send each result to chat</span><input type="checkbox" name="notify" aria-label="Send each result to chat"></div><p class="hint" style="margin:0">After every run, its result goes to the agent&#39;s messaging app (Slack, Telegram, Lark or email), if it has one. A workflow&#39;s results go where its Messaging tab says.</p></div>' +
+          (schedulesWorkflows.length ? '<div class="sched-field" id="scheduleInputsField"><span class="sched-field-k">Inputs for every run</span><div class="workflow-params" id="scheduleParams"></div><p class="hint" style="margin:0">Each run follows the task&#39;s instructions as they are then, so changing the task changes what runs.</p></div>' : '') +
+          '<div class="sched-field" id="scheduleNotifyField"' + (schedulesWorkflows.length ? ' hidden' : '') + '><div class="sched-switch-row"><span class="sched-field-k">Send each result to chat</span><input type="checkbox" name="notify" aria-label="Send each result to chat"></div><p class="hint" style="margin:0">After every run, its result goes to the agent&#39;s messaging app (Slack, Telegram, Lark or email), if it has one. A task&#39;s results go where its Messaging tab says.</p></div>' +
           '<div class="sched-field" id="scheduleStartsField"><span class="sched-field-k">When it starts</span><p class="hint" style="margin:0">Right away: the first run is at the next time you chose. Pause or remove it from the list.</p></div>' +
           '</div></div>' +
           '<div class="sched-dlg-foot"><span id="scheduleResult"></span></div>' +

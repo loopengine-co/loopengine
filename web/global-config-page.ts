@@ -1587,9 +1587,9 @@ ${consoleShellScript}
           '<div class="le-seg" role="radiogroup" aria-label="Theme" id="themeSeg">' +
             ['system', 'light', 'dark'].map(function (t) { return '<button type="button" role="radio" data-theme-pick="' + t + '" aria-checked="' + (leShell.getTheme() === t) + '">' + { system: 'System', light: 'Light', dark: 'Dark' }[t] + '</button>'; }).join('') + '</div>') +
         (d.timeZone ? row('Time zone', 'For times of day in schedules and templates: &ldquo;daily at 09:00&rdquo; runs at 9:00 here, through clock changes.', '<div id="timeZoneBox">' + loading + '</div>') : '') +
-        row('Publishing', 'A change to what a workflow does (its prompt, inputs, model or result) becomes a new version when published. Schedules, webhooks and messaging change at once, and show in Audit.', '<div id="publishingBox"></div>')) +
-      group('Every workflow',
-        row('Shared policies', 'Rules every workflow follows, written once: your refund window, delivery promises, tone, who signs messages. A workflow' + String.fromCharCode(8217) + 's own instructions win where they say more.', '<div id="policiesBox">' + loading + '</div>')) +
+        row('Publishing', 'A change to what a task does (its prompt, inputs, model or result) becomes a new version when published. Schedules, webhooks and messaging change at once, and show in Audit.', '<div id="publishingBox"></div>')) +
+      group('Every task',
+        row('Shared policies', 'Rules every task follows, written once: your refund window, delivery promises, tone, who signs messages. A task' + String.fromCharCode(8217) + 's own instructions win where they say more.', '<div id="policiesBox">' + loading + '</div>')) +
       group('Your own abilities',
         row('Private ability sources', 'Where your own abilities come from: a GitHub org or user, or a private npm registry. They' + String.fromCharCode(8217) + 're listed under <a href="/config?section=abilities#private-abilities">Apps &rarr; Private abilities</a>.', '<div id="abilitySourcesBox">' + loading + '</div>')) +
       group('This server',
@@ -1814,7 +1814,7 @@ ${consoleShellScript}
         .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, body: b }; }); })
         .then(function (r) {
           btn.disabled = false;
-          msg.innerHTML = r.ok ? 'Saved. Every workflow' + String.fromCharCode(8217) + 's next run reads them.' : '<span class="error">' + escapeHtml(r.body.error || 'Could not save') + '</span>';
+          msg.innerHTML = r.ok ? 'Saved. Every task' + String.fromCharCode(8217) + 's next run reads them.' : '<span class="error">' + escapeHtml(r.body.error || 'Could not save') + '</span>';
           if (r.ok) loadPolicyVersions();
         })
         .catch(function (err) { btn.disabled = false; msg.innerHTML = '<span class="error">' + escapeHtml(err.message) + '</span>'; });

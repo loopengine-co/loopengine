@@ -1365,7 +1365,7 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .tab-panel.tab-part::before { display: block; margin: 0 0 12px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
   /* Overview's workflows: part of one column with its intro. */
   .tab-panel.tab-part[data-tab-panel="workflows"] { margin-top: 0; padding: 20px 22px 22px; border: 1px solid var(--line); border-top: 0; }
-  .tab-panel.tab-part[data-tab-panel="workflows"]::before { content: "Workflows"; font-size: 15px; margin-bottom: 8px; }
+  .tab-panel.tab-part[data-tab-panel="workflows"]::before { content: "Tasks"; font-size: 15px; margin-bottom: 8px; }
   .tab-panel.tab-part[data-tab-panel="workflows"] #workflowsSection { margin-bottom: 0; }
   .tab-panel.tab-part[data-tab-panel="env"]::before { content: "Keys"; }
   .tab-panel.tab-part[data-tab-panel="advanced"]::before { content: "Advanced"; }

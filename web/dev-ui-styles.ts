@@ -212,6 +212,13 @@ export const devUiCss: string = `
   .le-rail-top + .le-rail-group { margin-top: 6px; }
   .le-rail-sep { display: none; }
   .le-rail-gap { flex: 1; min-height: 12px; }
+  /* Home and Inbox on top; the agents (and their tasks) take the room
+     between and scroll on their own; Govern and Configure stay at the
+     bottom, always in view. */
+  .le-rail-scroll { flex: 1 1 auto; min-height: 120px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 1px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .le-rail-bottom { flex: none; display: flex; flex-direction: column; gap: 1px; padding-top: 6px; border-top: 1px solid var(--line); margin-top: 6px; }
+  .le-rail-agents .le-rail-item .le-label { font-weight: 650; color: var(--ink); }
+  .le-sidebar.is-collapsed .le-rail-scroll, .le-sidebar.is-collapsed .le-rail-bottom { border-top: 0; padding-top: 0; }
   button.le-rail-item { width: 100%; flex: none; border: 0; background: none; cursor: pointer; font: inherit; font-size: 13.5px; }
   button.le-rail-item:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); }
   /* The current section's list, under it. */
@@ -250,6 +257,19 @@ export const devUiCss: string = `
   .le-sub-link:hover { background: var(--surface-2); }
   .le-sub-link[aria-current="page"] { background: var(--accent-soft); font-weight: 600; }
   /* List items read smaller than their section's head. */
+  /* The agent tree: each agent, a chevron to open it, its tasks under it. */
+  .le-agents-tree { margin-left: 8px; padding-left: 0; border-left: 0; }
+  .le-agents-tree .le-agent-list { max-height: none; overflow: visible; }
+  .le-agent-row { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: center; }
+  .le-agent-toggle { display: grid; place-items: center; width: 18px; height: 26px; padding: 0; border: 0; background: none; color: var(--ink-faint); cursor: pointer; border-radius: 6px; }
+  .le-agent-toggle:hover { color: var(--ink); background: var(--surface-2); }
+  .le-agent-toggle svg { transition: transform .12s; }
+  .le-agent-node.is-open > .le-agent-row .le-agent-toggle svg { transform: rotate(90deg); }
+  .le-task-list { display: none; list-style: none; margin: 1px 0 4px 26px; padding: 0 0 0 6px; border-left: 1px solid var(--line); gap: 1px; }
+  .le-agent-node.is-open > .le-task-list { display: grid; }
+  .le-task-item { padding: 6px 8px; font-size: 12.5px; }
+  .le-task-new { display: block; padding: 5px 8px; font-size: 12px; font-weight: 500; color: var(--ink-faint); text-decoration: none; border-radius: 8px; }
+  .le-task-new:hover { color: var(--accent-ink); background: var(--surface-2); }
   .le-agent-item { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; color: var(--ink); text-decoration: none; font-size: 13px; }
   .le-agent-item:hover { background: var(--surface-2); }
   .le-agent-item[aria-current="page"] { background: var(--bg); box-shadow: 0 1px 2px rgba(0, 0, 0, .06); }
@@ -260,7 +280,7 @@ export const devUiCss: string = `
   .le-dot.tint { background: var(--accent); }
   .le-dot.pending { background: #E8B06A; }
   .le-inbox-count { margin-left: auto; font-size: 11px; padding: 0 7px; }
-  .le-inbox-only .le-rail-item:not([data-le-section="inbox"]):not(.le-theme-btn), .le-inbox-only .le-rail-row, .le-inbox-only .le-rail-group, .le-inbox-only .le-sub { display: none; }
+  .le-inbox-only .le-rail-item:not([data-le-section="inbox"]):not(.le-theme-btn), .le-inbox-only .le-rail-row, .le-inbox-only .le-rail-group, .le-inbox-only .le-sub, .le-inbox-only .le-rail-scroll, .le-inbox-only .le-rail-bottom { display: none; }
   .le-dot.idle { background: var(--ink-faint); }
   .le-settings-menu { display: grid; gap: 2px; padding: 0 8px; }
   .le-settings-menu a { padding: 8px 10px; border-radius: 8px; color: var(--ink-muted); text-decoration: none; font-size: 13px; }
