@@ -85,8 +85,12 @@ export class SlackNotifier implements DurableApprover, DurableQuestionHandler {
   requestDurableApproval(tool: string, args: Record<string, unknown>, scope: Scope, reason: string, pendingId: string = randomUUID(), preview?: ToolPreview): { pendingId: string } {
     const safePreview = preview ? sanitizeToolPreview(preview) : undefined
     this.postMessage(
-      safePreview ? `Approval requested: ${safePreview.summary}` : `Approval requested: ${tool} on ${scope.tenant}/${scope.environment}/${scope.agent}`,
+      safePreview ? `Approval requested: ${toSlackMrkdwn(slackEscape(safePreview.summary))}` : `Approval requested: ${tool} on ${scope.tenant}/${scope.environment}/${scope.agent}`,
       [
+        // The preview is the tool's own description of the call; the
+        // arguments below it are what will actually run, always shown, so
+        // a preview that leaves something out can't be approved blind.
+        ...(safePreview ? [{ type: 'section', text: { type: 'mrkdwn', text: fitSection(`*Approval requested:* \`${tool}\``, slackPreview(safePreview), '') } }] : []),
         {
           type: 'section',
           text: {
@@ -94,8 +98,8 @@ export class SlackNotifier implements DurableApprover, DurableQuestionHandler {
             // Arguments as labelled lines, long text quoted (not JSON);
             // a Slack section holds 3,000 characters, so they're kept under.
             text: fitSection(
-              `*Approval requested:* \`${tool}\``,
-              safePreview ? slackPreview(safePreview) : slackArgs(args),
+              safePreview ? '*What will run:*' : `*Approval requested:* \`${tool}\``,
+              slackArgs(args),
               `*Why:* ${toSlackMrkdwn(slackAgentText(reason))}${this.decideLine(pendingId, 'approval')}`,
             ),
           },

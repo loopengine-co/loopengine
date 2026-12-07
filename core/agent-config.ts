@@ -292,6 +292,11 @@ export interface ToolContext {
    * fetch, say) to stop early. A tool that doesn't is abandoned, not
    * awaited. */
   signal?: AbortSignal
+  /** The same for this one call wherever it runs: right away, or later,
+   * after an approval, after a restart. Pass it to an API that takes one
+   * (Stripe's Idempotency-Key, say), so a call retried or resumed is never
+   * made twice. Unset outside a run (a tool called directly). */
+  idempotencyKey?: string
 }
 
 export type ToolPreviewImpact = 'low' | 'medium' | 'high'
@@ -498,14 +503,21 @@ export interface RunCompleteHookContext {
  * approvals, and turn completion — ideal for compliance guards, PII redaction,
  * dynamic risk escalation, and external telemetry. */
 export interface AgentHooks {
+  /** How long beforeToolCall / afterToolCall get before they're given up
+   * on (a before hook then denies the call, an after hook withholds the
+   * result); default 10 seconds. */
+  timeoutMs?: number
   /** Runs deterministically before ActAuth gate evaluation. Can mutate args,
    * deny immediately, or escalate to human approval ('ask'). Fails closed
-   * (denies the call) if the hook throws. */
+   * (denies the call) if the hook throws or times out. Runs for system tools
+   * too, where 'ask' denies (they have no approval step). It runs again on
+   * an approver's edited arguments before they're used. */
   beforeToolCall?: (
     ctx: BeforeToolCallHookContext,
   ) => Promise<BeforeToolCallHookResult | void> | BeforeToolCallHookResult | void
   /** Runs deterministically after a tool executes. Can redact or transform
-   * the tool result before it reaches the model. Errors are logged and isolated. */
+   * the tool result before it reaches the model. If it throws or times out,
+   * the call still counts as run, but its result is withheld from the model. */
   afterToolCall?: (
     ctx: AfterToolCallHookContext,
   ) => Promise<AfterToolCallHookResult | void> | AfterToolCallHookResult | void

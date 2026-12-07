@@ -18,6 +18,7 @@ import { collectKnownUrls, correctToolUseInput, recordKnownUrlsFromResult } from
 import { sanitizeToolPreview, type AgentConfig, type AgentHooks, type ApproverChannel, type QuestionHandler, type ToolContext, type ToolDefinition, type ToolPreview, type ToolSchema } from '#core/agent-config.js'
 import { agentDirFor, createAgentEnv, setAgentDir } from './agent-env.js'
 import { recordUsage } from './usage.js'
+import { SafeRuleSet, idempotencyKeyFor, inputError, runAfterToolCall, runBeforeToolCall, safeJson } from './tool-guards.js'
 import { loadAgentModule } from './discover-agents.js'
 import { agentAsTool } from './agent-as-tool.js'
 import { loadGatewayToolsFromDir } from './gateway-tools.js'
@@ -568,7 +569,7 @@ function loadYamlRules(path: string, agentName: string): RuleSet {
     ...r,
     scope: r.scope.endsWith(`/${agentName}`) ? r.scope : `${r.scope}/${agentName}`,
   }))
-  return RuleSet.fromRaw({ default_decision: raw.default_decision, rules })
+  return SafeRuleSet.from(RuleSet.fromRaw({ default_decision: raw.default_decision, rules }))
 }
 
 /** Resolves AgentConfig.rules the same way skillsDirs resolves its own
@@ -592,7 +593,7 @@ function loadYamlRules(path: string, agentName: string): RuleSet {
  * GET /agents/:name/config route can show the same rules runAgent() would
  * actually enforce, not a re-derived guess at them. */
 export function loadRules(config: AgentConfig): RuleSet {
-  if (Array.isArray(config.rules)) return new RuleSet(config.rules, config.defaultDecision ?? 'ask')
+  if (Array.isArray(config.rules)) return new SafeRuleSet(config.rules, config.defaultDecision ?? 'ask')
 
   const usingDefaultPath = config.rules === undefined
   const path = config.rules ?? `agents/${config.name}/actauth.yml`
@@ -600,7 +601,7 @@ export function loadRules(config: AgentConfig): RuleSet {
     return loadYamlRules(path, config.name)
   } catch (err) {
     if (usingDefaultPath && (err as NodeJS.ErrnoException).code === 'ENOENT') {
-      return new RuleSet([], config.defaultDecision ?? 'deny')
+      return new SafeRuleSet([], config.defaultDecision ?? 'deny')
     }
     throw err
   }
@@ -811,7 +812,7 @@ function withAskBeforeChanges(own: RuleSet, tools: ToolDefinition[], system: Set
   const asks = tools
     .filter((t) => !system.has(t) && !reads(t) && own.resolve(t.name, {}, scope)[0] !== 'deny')
     .map((t) => ({ name: `test-run-asks-${t.name}`, scopePattern: `${scope.tenant}/${scope.environment}/${scope.agent}`, tool: t.name, decision: 'ask' as Decision }))
-  return new RuleSet([...asks, ...own.rules], own.defaultDecision)
+  return new SafeRuleSet([...asks, ...own.rules], own.defaultDecision)
 }
 
 async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, options: RunAgentOptions): Promise<TurnContext> {
@@ -1514,6 +1515,30 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         }
       }
 
+      // Every call, system tools included, is checked against its tool's
+      // input schema and then the agent's beforeToolCall hook, before any
+      // rule sees it: a rule comparing amount > 500 can't judge "$1,000",
+      // and a compliance hook has to see schedule_* and ask_user too.
+      const calledTool = toolsByName.get(block.name!)!
+      const badInput = inputError(block.input ?? {}, calledTool.input_schema as Record<string, unknown> | undefined)
+      if (badInput) {
+        resultBlocks.push({ type: 'tool_result', tool_use_id: block.id!, content: `Not run: invalid arguments: ${badInput}. Fix them and call it again.`, is_error: true })
+        log({ type: 'tool:result', id: block.id!, tool: block.name!, args: block.input ?? {}, detailText: badInput, statusText: 'Not run: invalid arguments.' })
+        continue
+      }
+      const before = await runBeforeToolCall(hooks, { agent: scope.agent, tenant: scope.tenant, sessionId, tool: block.name!, args: block.input ?? {}, toolUseId: block.id! })
+      const systemTool = systemToolInstances.has(calledTool)
+      if (before.action === 'deny' || (before.action === 'ask' && systemTool)) {
+        const reason = before.action === 'deny' ? before.reason : `${before.reason} (a system tool can't wait for approval, so it's denied)`
+        log({ type: 'actauth:decision', tool: block.name!, decision: 'deny', reason })
+        deniedTools.push(block.name!)
+        resultBlocks.push({ type: 'tool_result', tool_use_id: block.id!, content: `denied: ${reason}`, is_error: true })
+        log({ type: 'tool:result', id: block.id!, tool: block.name!, args: block.input ?? {}, detailText: reason, statusText: 'Denied.' })
+        continue
+      }
+      const callInput = before.args
+      const hookForcedAsk = before.action === 'ask' ? before.reason : undefined
+
       // Checked before the systemToolInstances bypass just below (which
       // would otherwise auto-run ask_user's own execute() straight away,
       // in-process) — when the resolved QuestionHandler for this channel
@@ -1536,8 +1561,8 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
       // unchanged — see RunAgentOptions.questionHandler's own doc comment
       // for why that half isn't wired to this resolved value yet.
       if (toolsByName.get(block.name!) === askUserTool && isDurableQuestionHandler(questionHandler)) {
-        const question = String(block.input?.question ?? '')
-        const questionOptions = Array.isArray(block.input?.options) ? block.input.options.map(String) : undefined
+        const question = String(callInput.question ?? '')
+        const questionOptions = Array.isArray(callInput.options) ? callInput.options.map(String) : undefined
         const { pendingId } = questionHandler.notifyPendingQuestion(question, questionOptions, scope.agent, sessionId)
         // No 'tool:started'/'tool:result' here — same reasoning the
         // durably-gated 'pending' branch below has: nothing to report
@@ -1551,62 +1576,21 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
       // gate.evaluate entirely, not just auto-approves through it, since
       // ask_user itself can be the approver's own only way to ask a human
       // anything in the first place.
-      if (systemToolInstances.has(toolsByName.get(block.name!)!)) {
+      if (systemTool) {
         log({ type: 'actauth:decision', tool: block.name!, decision: 'allow', reason: 'system tool — always allowed' })
-        approvedMetaById.set(block.id!, { reason: 'system tool — always allowed', args: block.input ?? {} })
+        approvedMetaById.set(block.id!, { reason: 'system tool — always allowed', args: callInput })
         // Fired the moment the decision is in, not once execution finishes
         // (see the 'tool:started' vs 'tool:result' split below) — a system
         // tool can still be slow, and this is the one path that had no
         // interactive card of its own to show something sooner.
-        log({ type: 'tool:started', id: block.id!, tool: block.name!, args: block.input ?? {}, detailText: 'system tool — always allowed' })
+        log({ type: 'tool:started', id: block.id!, tool: block.name!, args: callInput, detailText: 'system tool — always allowed' })
         approvedCalls.push({
           id: block.id!,
           name: block.name!,
-          execute: (callSignal) => toolsByName.get(block.name!)!.execute(block.input ?? {}, { ...toolContext, signal: callSignal }),
-          timeoutMs: toolsByName.get(block.name!)!.timeoutMs ?? toolTimeoutMs,
+          execute: (callSignal) => calledTool.execute(callInput, { ...toolContext, signal: callSignal, idempotencyKey: idempotencyKeyFor(scope.agent, sessionId, block.id!) }),
+          timeoutMs: calledTool.timeoutMs ?? toolTimeoutMs,
         })
         continue
-      }
-
-      const calledTool = toolsByName.get(block.name!)!
-      let callInput = block.input ?? {}
-      let hookForcedAsk: string | undefined
-      if (hooks?.beforeToolCall) {
-        let hookResult: Awaited<ReturnType<NonNullable<AgentHooks['beforeToolCall']>>>
-        try {
-          hookResult = await hooks.beforeToolCall({
-            agent: scope.agent,
-            tenant: scope.tenant,
-            sessionId,
-            tool: block.name!,
-            args: callInput,
-            toolUseId: block.id!,
-          })
-        } catch (err) {
-          // Fail closed so a broken compliance/safety hook can never bypass a guard.
-          const msg = err instanceof Error ? err.message : String(err)
-          console.error(`[loopengine] hooks.beforeToolCall failed for '${block.name}':`, err)
-          const reason = `beforeToolCall hook error: ${msg}`
-          log({ type: 'actauth:decision', tool: block.name!, decision: 'deny', reason })
-          deniedTools.push(block.name!)
-          resultBlocks.push({ type: 'tool_result', tool_use_id: block.id!, content: `denied: ${reason}`, is_error: true })
-          log({ type: 'tool:result', id: block.id!, tool: block.name!, args: callInput, detailText: reason, statusText: 'Denied.' })
-          continue
-        }
-        if (hookResult?.args && typeof hookResult.args === 'object') {
-          callInput = hookResult.args
-        }
-        if (hookResult?.action === 'deny') {
-          const reason = hookResult.reason || 'denied by beforeToolCall hook'
-          log({ type: 'actauth:decision', tool: block.name!, decision: 'deny', reason })
-          deniedTools.push(block.name!)
-          resultBlocks.push({ type: 'tool_result', tool_use_id: block.id!, content: `denied: ${reason}`, is_error: true })
-          log({ type: 'tool:result', id: block.id!, tool: block.name!, args: callInput, detailText: reason, statusText: 'Denied.' })
-          continue
-        }
-        if (hookResult?.action === 'ask') {
-          hookForcedAsk = hookResult.reason || 'escalated to approval by beforeToolCall hook'
-        }
       }
 
       const staticDecision = rules.resolve(block.name!, callInput, scope)[0]
@@ -1651,7 +1635,7 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         approvedCalls.push({
           id: block.id!,
           name: block.name!,
-          execute: (callSignal) => calledTool.execute(callInput, { ...toolContext, signal: callSignal }),
+          execute: (callSignal) => calledTool.execute(callInput, { ...toolContext, signal: callSignal, idempotencyKey: idempotencyKeyFor(scope.agent, sessionId, block.id!) }),
           timeoutMs: calledTool.timeoutMs ?? toolTimeoutMs,
         })
       } else if (decision.decision === 'pending') {
@@ -1753,28 +1737,19 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
       const laneStartedAt = Date.now()
       for await (const result of toolLane.run(approvedCalls, signal)) {
         const meta = approvedMetaById.get(result.id)
-        let effectiveValue = result.status === 'fulfilled' ? result.value : result.error
-        if (hooks?.afterToolCall) {
-          try {
-            const after = await hooks.afterToolCall({
-              agent: scope.agent,
-              tenant: scope.tenant,
-              sessionId,
-              tool: result.name,
-              args: meta?.args ?? {},
-              toolUseId: result.id,
-              result: effectiveValue,
-              isError: result.status === 'rejected',
-              durationMs: Date.now() - laneStartedAt,
-            })
-            if (after && 'result' in after && after.result !== undefined) {
-              effectiveValue = after.result
-            }
-          } catch (err) {
-            console.error(`[loopengine] hooks.afterToolCall failed for '${result.name}':`, err)
-          }
-        }
-        const asJson = result.status === 'fulfilled' ? JSON.stringify(effectiveValue) : `ERROR: ${effectiveValue}`
+        const after = await runAfterToolCall(hooks, {
+          agent: scope.agent,
+          tenant: scope.tenant,
+          sessionId,
+          tool: result.name,
+          args: meta?.args ?? {},
+          toolUseId: result.id,
+          result: result.status === 'fulfilled' ? result.value : result.error,
+          isError: result.status === 'rejected',
+          durationMs: Date.now() - laneStartedAt,
+        })
+        const effectiveValue = after.value
+        const asJson = result.status === 'fulfilled' ? safeJson(effectiveValue) : `ERROR: ${effectiveValue}`
         // Text goes to the model as it is: quoting it again would escape
         // every quote and newline, more tokens for the same words.
         const summary = result.status === 'fulfilled' && typeof effectiveValue === 'string' ? effectiveValue : asJson

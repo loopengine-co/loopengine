@@ -12,6 +12,7 @@
 // UI's identifier for a rule (the :ruleName URL segment), so an "update"
 // only ever touches scope/tool/decision/when; renaming is a delete +
 // re-add, same as any other keyed-by-name resource here.
+import { conditionError } from '#core/tool-guards.js'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseDocument } from 'yaml'
@@ -96,6 +97,8 @@ function findRuleIndex(rules: RulesSeq, ruleName: string): number {
  * (the first rule that matches a call decides it, so above is what makes
  * it count). */
 export function addActauthRule(agentName: string, rule: ActauthRuleInput, options: { before?: string } = {}): void {
+  const badWhen = rule.when ? conditionError(rule.when) : undefined
+  if (badWhen) throw new Error(`Rule '${rule.name}': ${badWhen}`)
   const dir = agentDir(agentName)
   const { path, doc } = loadDoc(dir)
   const rules = doc.get('rules') as unknown as RulesSeq
@@ -174,6 +177,8 @@ export function applyPlannedRules(agentName: string, planned: PlannedRule[]): Pl
  * node's own `.set()`, not remove-then-re-add), so any comment attached
  * to that specific rule in the source YAML survives the edit. */
 export function updateActauthRule(agentName: string, ruleName: string, updates: { scope: string; tool: string; decision: Decision; when?: Condition | null }): void {
+  const badWhen = updates.when ? conditionError(updates.when) : undefined
+  if (badWhen) throw new Error(`Rule '${ruleName}': ${badWhen}`)
   const dir = agentDir(agentName)
   const { path, doc } = loadDoc(dir)
   const rules = doc.get('rules') as unknown as RulesSeq

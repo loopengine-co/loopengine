@@ -116,7 +116,9 @@ export class TelegramNotifier implements DurableApprover, DurableQuestionHandler
     const safePreview = preview ? sanitizeToolPreview(preview) : undefined
     const lines = [
       `**Approval requested:** \`${tool}\``,
-      safePreview ? telegramPreview(safePreview) : formatArgs(args, telegramEscape),
+      // The arguments are what will actually run: always shown, under the
+      // tool's own preview of the call.
+      safePreview ? `${telegramPreview(safePreview)}\n\n**What will run:**\n${formatArgs(args, telegramEscape)}` : formatArgs(args, telegramEscape),
       `**Why:** ${telegramAgentText(reason)}`,
       this.decideLine(pendingId, 'approval'),
       telegramEscape(`${scope.agent} · ${scope.tenant}/${scope.environment}`),

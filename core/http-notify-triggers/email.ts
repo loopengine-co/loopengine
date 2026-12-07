@@ -181,7 +181,8 @@ export class EmailNotifier implements DurableApprover, DurableQuestionHandler {
       links = this.decideHtml(pendingId, 'approval')
     }
     const safePreview = preview ? sanitizeToolPreview(preview) : undefined
-    const subject = safePreview ? `Approval requested: ${safePreview.summary.slice(0, 100)}` : `Approval requested: ${tool}`
+    // One line: a summary carrying a line break must not reach a mail header.
+    const subject = safePreview ? `Approval requested: ${safePreview.summary.replace(/[\r\n]+/g, ' ').slice(0, 100)}` : `Approval requested: ${tool}`
     // Not awaited — requestDurableApproval returns immediately, by
     // contract (see DurableApprover's own doc comment). Logged instead of
     // thrown on failure.

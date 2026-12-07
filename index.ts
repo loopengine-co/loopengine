@@ -57,6 +57,7 @@ export { firstSighting, handleInboundMessage, handleMessagingAction, settleReque
 export { handleJobMessage, isJobMessage, settleJobThread, jobSessionId, findJobFor, type JobDeps, type JobTurn } from '#core/messaging/jobs.js'
 export { formatArgs, formatChange, labelFor } from '#core/messaging/format-args.js'
 export { decideReply, proposeEdit, describeChange, type ReplyDecision, type DecisionRequest } from '#core/messaging/decide.js'
+export { SafeRuleSet, conditionError, idempotencyKeyFor, inputError, runBeforeToolCall, runAfterToolCall, safeJson, RESULT_WITHHELD, DEFAULT_HOOK_TIMEOUT_MS, type BeforeHookOutcome } from '#core/tool-guards.js'
 export { recordThread, findThread, findThreadByPending, recordJobThread, findJobThread, findJobThreadBySession, type ThreadLink, type JobThread } from '#core/messaging/threads.js'
 export type { InboundMessage, MessagingConnector, ThreadMessage, MessagingChoice, MessagingAction } from '#core/messaging/connector.js'
 export { parseSlackEvent, createSlackConnector, verifySlackRequest, parseSlackInteraction, openSlackAnswerModal, replyInSlack, replyPrivatelyInSlack, slackOutcomeText, listSlackChannels, listSlackChannelMembers, slackAppManifest, slackBotIdentity, toSlackMrkdwn, slackArgs, slackEscape, type SlackEvent, type SlackInteraction, type SlackChannel } from '#core/messaging/connectors/slack/index.js'
@@ -318,7 +319,7 @@ export { WORKFLOW_PLANNER_PROMPT, planParameters, planWorkflowWithModel, validat
 export { WORKFLOW_EXAMPLES, workflowExample, type WorkflowExample } from './core/system-agents/workflow-examples.js'
 export { WORKFLOW_EXAMPLE_MESSAGES, type WorkflowExampleMessage } from './core/system-agents/workflow-example-messages.js'
 export { createTrigger, updateTrigger, rotateTrigger, listTriggers, findTriggerByToken, publicTrigger, checkTriggerSettings, verifySenderSignature, parsePayload, valueAt, deliveryId, passesFilter, paramsFromPayload, checkRunDelivery, fillChatNotice, resultToChat, recordDelivery as recordTriggerDelivery, FileTriggerStore, getTriggerStore, setTriggerStore, TriggerError, type WorkflowTrigger, type PublicTrigger, type TriggerSettings, type TriggerVerify, type TriggerFilter, type TriggerSender, type SignatureAlgorithm, type TriggerDelivery, type TriggerOutcome, type TriggerStore } from './core/workflow-triggers.js'
-export { checkCallbackUrl, callbackSecret, signCallback, deliverCallback, runCallbackPayload, isPrivateAddress, CallbackUrlError, appGets, RUN_APP_EVENTS, type RunAppEvent, type RunDecisionsTo, type CallbackDelivery, type CallbackPending, type RunCallbackEvent } from './core/run-callbacks.js'
+export { checkCallbackUrl, callbackSecret, signCallback, deliverCallback, runCallbackPayload, isPrivateAddress, CallbackUrlError, verifyLoopEngineWebhook, type VerifyWebhookOptions, appGets, RUN_APP_EVENTS, type RunAppEvent, type RunDecisionsTo, type CallbackDelivery, type CallbackPending, type RunCallbackEvent } from './core/run-callbacks.js'
 export { auditDb, openAuditDb, setAuditDb, recordEvent, runEvents, listEvents, eventPeople, eventHash, verifyEventChain, latestEventHash, type ChainCheck, readMeta, writeMeta, type EventFilter, noteVersion, listVersions, getVersion, workflowContent, workflowFromContent, withoutRetired, withoutTriggers, type WorkflowSnapshot, recordTraceSpan, recordTracePrompt, listTraceSpans, pruneTraces, type TraceSpan, retentionDays, type Version, type VersionKind, type AuditEvent, type AuditEventKind } from './core/audit-store.js'
 export { WorkflowRunner, FileRunStore, SqliteRunStore, getRunStore, setRunStore, listRuns, runsSince, searchRuns, type RunSearch, getRun, isUnderWay, RunError, type WorkflowRun, type WorkflowRunStatus, type RunVersions, workflowVersionOf, FEEDBACK_SOURCES, type FeedbackSource, type RunFeedback, type RunDecision, type RunStore, type ExecuteRun, type RunOutcome, type StartRunInput } from './core/workflow-runs.js'
 export { readWorkflows, readWorkflow, setWorkflowFields, setWorkflowDelivery, setImproveNudges, improveNudgeChannels, setWorkflowTodos, setWorkflowTools, workflowToolNames, namesTool, clearWorkflowFields, validateParams, workflowRunMessage, workflowPreviewMessage, migrateWorkflowsFile, WorkflowParamsError, readWorkspacePolicies, writeWorkspacePolicies, type Workflow, type WorkflowFields, type WorkflowParameter, type WorkflowTodo, type WorkflowModel, type WorkflowDelivery, type RunMessageExtras } from './core/workflows.js'
@@ -480,97 +481,4 @@ export {
 export { createSchedulesRoutes, type SchedulesRoutesDeps } from './web/http/schedules-routes.js'
 export { createAppsRoutes, type AppsRoutesDeps, type SavedServerView } from './web/http/apps-routes.js'
 export { createConfigRoutes, type ConfigRoutesDeps } from './web/http/config-routes.js'
-export { createPacksRoutes, type PacksRoutesDeps } from './web/http/packs-routes.js'
-export {
-  MemoryCheckpointStore,
-  MemorySessionStore,
-  createLoopEngineHandler,
-  type EmbeddedAgentEntry,
-  type LoopEngineEmbedOptions,
-  type LoopEngineHandler,
-} from './web/http/embed.js'
-export {
-  LoopEngineApiError,
-  createLoopEngineClient,
-  verifyLoopEngineWebhook,
-  type AuditCasesQuery,
-  type AuditEventsQuery,
-  type InboxListQuery,
-  type LoopEngineClient,
-  type LoopEngineClientOptions,
-  type PackInstallRequest,
-  type PendingDurableItemView,
-  type ResolvePendingApprovalInput,
-  type RunWorkflowInput,
-  type SubmitFeedbackInput,
-  type VerifyWebhookOptions,
-} from './web/sdk-client.js'
 export { loopengineOpenApiSpec, type OpenApiOptions } from './web/http/openapi.js'
-export {
-  createEcommercePack,
-  createMockEcommerceBackend,
-  ecommercePack,
-  type EcommerceBackend,
-  type EcommerceDispute,
-  type EcommerceOrder,
-  type EcommerceSku,
-  type MockEcommerceSeed,
-} from './packs/ecommerce/index.js'
-export {
-  createItHelpdeskPack,
-  createMockItHelpdeskBackend,
-  itHelpdeskPack,
-  type ItHelpdeskBackend,
-} from './packs/it-helpdesk/index.js'
-export {
-  PackValidationError,
-  buildPackRuntime,
-  clearCatalogPacks,
-  composeHooks,
-  definePack,
-  getCatalogPack,
-  listCatalogPacks,
-  packRuleName,
-  registerPack,
-  resolvePackSelection,
-  summarizePack,
-  unregisterPack,
-  type PackConfigField,
-  type PackConfigFieldType,
-  type PackDefinition,
-  type PackFeature,
-  type PackFeatureSummary,
-  type PackIntegration,
-  type PackPolicyRule,
-  type PackRuntimeBundle,
-  type PackSelectionOptions,
-  type PackSkillTemplate,
-  type PackSummary,
-  type PackWorkflowEvalSpec,
-  type PackWorkflowParam,
-  type PackWorkflowScheduleSpec,
-  type PackWorkflowTemplate,
-  type PackWorkflowTriggerSpec,
-  type ResolvedPackRule,
-  type ResolvedPackSelection,
-  type ResolvedPackSkill,
-  type ResolvedPackWorkflow,
-} from './packs/index.js'
-export {
-  PACKS_MANIFEST_FILE,
-  PackAlreadyInstalledError,
-  PackNotInstalledError,
-  configurePack,
-  getInstalledPack,
-  installPack,
-  listInstalledPacks,
-  planPackInstall,
-  uninstallPack,
-  type InstalledPackOwned,
-  type InstalledPackRecord,
-  type PackInstallOptions,
-  type PackInstallPlan,
-  type PackInstallResult,
-  type PackUninstallOptions,
-  type PackUninstallResult,
-} from './packs/admin.js'

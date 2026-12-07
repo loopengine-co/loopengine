@@ -4,13 +4,10 @@
 // tools with ToolPreviews, starter evals, triggers, schedules, and deterministic
 // lifecycle hooks.
 //
-// Works in two modes from the exact same PackDefinition:
-//   1. Code-first / third-party apps: `buildPackRuntime(pack, opts)` compiles
-//      a Pack directly into runnable `{ tools, rules, hooks, systemPrompt }`
-//      for `runAgent()` — no workspace files required.
-//   2. Managed workspace / Cloud Console: `web/packs-admin.ts` (`installPack`,
-//      `configurePack`, `uninstallPack`) installs a Pack non-destructively onto
-//      an agent on disk, tracking Pack-owned resources in `.loopengine-packs.json`.
+// Internal for now, and code-first only: `buildPackRuntime(pack, opts)`
+// compiles a Pack into runnable `{ tools, rules, hooks, systemPrompt }` for
+// `runAgent()`. Installing a Pack onto an agent on disk will come by
+// extending abilities (one install path), not by a second installer.
 import type { Condition, Rule } from 'actauth'
 import type { AgentHooks, ToolDefinition } from '#core/agent-config.js'
 import type { JsonSchema } from '#core/output-schema.js'
@@ -425,12 +422,15 @@ export function resolvePackSelection(pack: PackDefinition, options: PackSelectio
   const secretKeys: string[] = []
   const missingRequiredConfig: PackConfigField[] = []
 
-  // Carry through unknown keys if caller passed extra config, then resolve declared fields.
+  // A key declared secret anywhere in the pack, selected feature or not,
+  // is never carried through as extra config.
+  const secretAnywhere = new Set(
+    [...(pack.configFields ?? []), ...pack.features.flatMap((f) => f.configFields ?? [])].filter((f) => f.type === 'secret').map((f) => f.key),
+  )
+  // Unknown keys reach the runtime config, but never safeConfig (what's
+  // saved and shown back): an undeclared key can't be known not to be a secret.
   for (const [k, v] of Object.entries(inputConfig)) {
-    if (!fieldMap.has(k) && v !== undefined) {
-      config[k] = v
-      safeConfig[k] = v
-    }
+    if (!fieldMap.has(k) && !secretAnywhere.has(k) && v !== undefined) config[k] = v
   }
 
   for (const field of fieldMap.values()) {

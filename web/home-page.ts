@@ -353,13 +353,14 @@ ${newWorkflowDialogScript}
   // Approve / Deny right here.
   function waitRowHtml(i) {
     var base = rowHtml(i);
-    // Approved here only when what it approves can be shown in a line
-    // (and not a high-impact or diff-bearing preview that deserves full review).
+    // Approved here only when what will actually run (its arguments, not
+    // just the tool's preview of them) can be shown in a line, and not
+    // for a high-impact or diff-bearing preview that deserves full review.
     var single = i.pending && i.pending.length === 1 && i.pending[0].kind === 'approval' ? i.pending[0] : null;
     var tool = single || (i.pending && i.pending.filter(function (p) { return p.kind === 'approval'; })[0]);
     if (!tool) return base;
     var pv = tool.preview && typeof tool.preview.summary === 'string' && tool.preview.summary ? tool.preview : null;
-    var canInline = !!(single && ((pv && pv.impact !== 'high' && !pv.diff) || (!pv && single.details)));
+    var canInline = !!(single && single.details && !(pv && (pv.impact === 'high' || pv.diff)));
     var href = '/inbox?item=' + encodeURIComponent(i.id);
     var st = i.waiting.indexOf('question') !== -1 ? ['warn', 'Question for you'] : ['warn', 'Approval needed'];
     var subSummary = i.summary && (!pv || i.summary !== pv.summary) ? DOT + esc(i.summary) : '';
@@ -371,7 +372,8 @@ ${newWorkflowDialogScript}
       var pvFields = Array.isArray(pv.fields) && pv.fields.length
         ? '<span class="hm-pv-fields">' + pv.fields.slice(0, 3).map(function (f) { return esc(f.label) + ': ' + esc(f.value); }).join(DOT) + '</span>'
         : '';
-      detailLine = '<span class="hm-row-args">' + imp + esc(pv.summary) + '</span>' + pvFields;
+      detailLine = '<span class="hm-row-args">' + imp + esc(pv.summary) + '</span>' + pvFields +
+        (canInline ? '<span class="hm-row-args"><code>' + esc(single.tool) + '</code> ' + esc(single.details) + '</span>' : '');
     } else if (single && single.details) {
       detailLine = '<span class="hm-row-args"><code>' + esc(single.tool) + '</code> ' + esc(single.details) + (single.reason ? '<span class="hint"> ' + String.fromCharCode(8212) + ' ' + esc(single.reason) + '</span>' : '') + '</span>';
     }

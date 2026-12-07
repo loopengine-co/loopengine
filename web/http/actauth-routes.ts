@@ -9,6 +9,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Condition, Decision } from 'actauth'
 import { listInstalledAbilities } from '#bin/ability-manager.js'
 import type { AgentModule } from '#core/discover-agents.js'
+import { conditionError } from '#core/tool-guards.js'
 import {
   ActauthRuleExistsError,
   ActauthRuleNotFoundError,
@@ -36,6 +37,10 @@ export function parseActauthRuleBody(
   if (!isDecision(body.decision)) return { ok: false, error: "decision must be 'allow', 'ask', or 'deny'" }
   if (body.when !== undefined && body.when !== null && (typeof body.when !== 'object' || Array.isArray(body.when))) {
     return { ok: false, error: 'when must be a condition object' }
+  }
+  if (body.when !== undefined && body.when !== null) {
+    const err = conditionError(body.when)
+    if (err) return { ok: false, error: err }
   }
   return {
     ok: true,

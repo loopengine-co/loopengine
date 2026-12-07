@@ -110,6 +110,7 @@ import type { InboundMessage, MessagingConnector } from '#core/messaging/connect
 import { formatArgs } from '#core/messaging/format-args.js'
 import { answerTelegramClick, createTelegramConnector, editTelegramMessage, parseTelegramUpdate, readTelegramThread, recordTelegramMessage, telegramBotUsername, telegramEscape, telegramRootOf, verifyTelegramRequest, type TelegramUpdate } from '#core/messaging/connectors/telegram/index.js'
 import { describeChange } from '#core/messaging/decide.js'
+import { idempotencyKeyFor, inputError, runAfterToolCall, runBeforeToolCall, safeJson } from '#core/tool-guards.js'
 import { createSlackConnector, openSlackAnswerModal, parseSlackEvent, parseSlackInteraction, replyInSlack, replyPrivatelyInSlack, slackArgs, slackEscape, slackOutcomeText, toSlackMrkdwn, verifySlackRequest } from '#core/messaging/connectors/slack/index.js'
 import { searchPublicAbilities } from '#web/abilities-admin.js'
 import { abilityDetails } from '#web/ability-details-admin.js'
@@ -154,7 +155,6 @@ import { createToolsAdminRoutes } from '#web/http/tools-admin-routes.js'
 import { agentSettingsToSet, createSkillsEnvRoutes } from '#web/http/skills-env-routes.js'
 import { createNotifierRoutes } from '#web/http/notifier-routes.js'
 import { createAbilitiesRoutes, installAbilityAndDependencies } from '#web/http/abilities-routes.js'
-import { createPacksRoutes } from '#web/http/packs-routes.js'
 import { loopengineOpenApiSpec } from '#web/http/openapi.js'
 import { createSchedulesRoutes } from '#web/http/schedules-routes.js'
 import { createAppsRoutes } from '#web/http/apps-routes.js'
@@ -3583,12 +3583,7 @@ async function resolveAgentTool(config: AgentConfig, toolName: string): Promise<
  * tool genuinely needs) without adding one just for this. See
  * HUMAN_IN_THE_LOOP.md's own "Approve-with-edit" section. */
 function validateEditedArgs(args: unknown, schema: Record<string, unknown>): string | undefined {
-  if (typeof args !== 'object' || args === null || Array.isArray(args)) return 'must be an object'
-  const required = Array.isArray(schema.required) ? schema.required : []
-  for (const field of required) {
-    if (typeof field === 'string' && !(field in args)) return `missing required field '${field}'`
-  }
-  return undefined
+  return inputError(args, schema)
 }
 
 // Called from both handleMessages and handleMessagesStream right after a
@@ -3731,52 +3726,67 @@ async function resolvePendingApproval(res: ServerResponse, pendingId: string, bo
           // chance to resolve this call.
           return { checkpoint, result: { kind: 'validation-error', error: validationError } }
         }
+        // The agent's beforeToolCall hook runs again on every approve,
+        // edited or not: an approval can wait in the Inbox for days while
+        // the world changes (another refund ran, the account was closed).
+        // Only its deny stops it (a person just answered its ask); the
+        // item stays open so they can see why, and deny or change it.
+        const before = await runBeforeToolCall(entry.config.hooks, { agent: entry.config.name, tenant: checkpoint.tenant, sessionId: checkpoint.sessionId, tool: item.tool, args: (editedArgs ?? item.args) as Record<string, unknown>, toolUseId: item.toolUseId })
+        if (before.action === 'deny') {
+          return { checkpoint, result: { kind: 'validation-error', error: editedArgs ? `the edited arguments aren't allowed: ${before.reason}` : `this can't run now: ${before.reason}. Deny it, or change its arguments.` } }
+        }
+        const effectiveArgs = before.args
         if (editedArgs) {
+          // Edited arguments also get the permission rules the model's own
+          // did (a cap an edit could otherwise get around).
           const environment = process.env.LOOPENGINE_ENV ?? 'production'
-          const [ruleDecision, rule] = loadRules(entry.config).resolve(item.tool, editedArgs, { tenant: checkpoint.tenant, environment, agent: checkpoint.agent })
+          const [ruleDecision, rule] = loadRules(entry.config).resolve(item.tool, effectiveArgs, { tenant: checkpoint.tenant, environment, agent: checkpoint.agent })
           if (ruleDecision === 'deny') {
             return { checkpoint, result: { kind: 'validation-error', error: `a permission rule${rule?.name ? ` (${rule.name})` : ''} doesn't allow those edited arguments` } }
           }
         }
+        const startedAt = Date.now()
+        let output: unknown
+        let failed = false
         try {
-          const startedAt = Date.now()
           const timeoutMs = entry.config.toolTimeoutMs ?? 30_000
-          const effectiveArgs = editedArgs ?? item.args
-          let output = await tool.execute(effectiveArgs, {
+          output = await tool.execute(effectiveArgs, {
             agentName: entry.config.name,
             tenant: checkpoint.tenant,
             sessionId: checkpoint.sessionId,
             env: createAgentEnv(entry.config.name, agentDirFor(entry.config)),
             signal: timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined,
+            idempotencyKey: idempotencyKeyFor(checkpoint.agent, checkpoint.sessionId, item.toolUseId),
           })
-          if (entry.config.hooks?.afterToolCall) {
-            try {
-              const after = await entry.config.hooks.afterToolCall({
-                agent: entry.config.name,
-                tenant: checkpoint.tenant,
-                sessionId: checkpoint.sessionId,
-                tool: item.tool,
-                args: effectiveArgs,
-                toolUseId: item.toolUseId,
-                result: output,
-                isError: false,
-                durationMs: Date.now() - startedAt,
-              })
-              if (after && 'result' in after && after.result !== undefined) output = after.result
-            } catch (hookErr) {
-              console.error(`[loopengine] hooks.afterToolCall failed for '${item.tool}':`, hookErr)
-            }
-          }
+        } catch (err) {
+          output = String(err)
+          failed = true
+        }
+        // Outside the call's own try: a hook or a result that won't
+        // serialize must never turn a call that ran (a refund made) into
+        // an error the model would retry.
+        const after = await runAfterToolCall(entry.config.hooks, {
+          agent: entry.config.name,
+          tenant: checkpoint.tenant,
+          sessionId: checkpoint.sessionId,
+          tool: item.tool,
+          args: effectiveArgs,
+          toolUseId: item.toolUseId,
+          result: output,
+          isError: failed,
+          durationMs: Date.now() - startedAt,
+        })
+        if (failed) {
+          resultBlock = { type: 'tool_result', tool_use_id: item.toolUseId, content: after.withheld ? String(after.value) : `ERROR: ${after.value}`, is_error: true }
+        } else {
           // The agent's own history still shows the arguments it asked
           // for, so say when the approver changed them; otherwise its
           // reply describes what it asked for, not what ran.
-          const changes = editedArgs ? describeChange(item.args, editedArgs) : []
+          const changes = editedArgs ? describeChange(item.args, effectiveArgs) : []
           const content = changes.length
-            ? `A person approved this call after changing its arguments (${changes.join('; ')}). It ran with ${JSON.stringify(editedArgs)}. Result: ${JSON.stringify(output)}`
-            : JSON.stringify(output)
+            ? `A person approved this call after changing its arguments (${changes.join('; ')}). It ran with ${safeJson(effectiveArgs)}. Result: ${safeJson(after.value)}`
+            : safeJson(after.value)
           resultBlock = { type: 'tool_result', tool_use_id: item.toolUseId, content, is_error: false }
-        } catch (err) {
-          resultBlock = { type: 'tool_result', tool_use_id: item.toolUseId, content: `ERROR: ${err}`, is_error: true }
         }
       }
     }
@@ -4734,7 +4744,6 @@ const skillsEnvRoutes = createSkillsEnvRoutes({ getEntry, secretsProtected, read
 const notifierRoutes = createNotifierRoutes({ getEntry, defaultWebhook, secretsProtected, readJsonBody })
 const schedulesRoutes = createSchedulesRoutes({ getEntry, tickScheduler: () => void scheduler.tick(), readJsonBody })
 const abilitiesRoutes = createAbilitiesRoutes({ getEntry, secretsProtected, exitIfCodeChanged, readJsonBody, readLimitedJsonBody })
-const packsRoutes = createPacksRoutes({ getEntry, secretsProtected, readJsonBody })
 const actauthRoutes = createActauthRoutes({
   getEntry,
   connectedAppTitles: () => new Map(appsRoutes.describeApps().connected.map((c) => [c.ability, c.title])),
@@ -5542,7 +5551,6 @@ const server = createServer(async (req, res) => {
       return
     }
     if (await abilitiesRoutes.handleAbilitiesRoute(req, res, pathname)) return
-    if (await packsRoutes.handlePacksRoute(req, res, pathname)) return
     if (await actauthRoutes.handleActauthRoute(req, res, pathname)) return
     if (await handleFilesRoute(req, res, pathname)) return
 

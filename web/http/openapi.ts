@@ -16,7 +16,7 @@ export function loopengineOpenApiSpec(options: OpenApiOptions = {}): Record<stri
       title: options.title ?? 'LoopEngine Operations & Trust API',
       version: loopengineVersion(),
       description:
-        'HTTP API for running AI agents and workflows with ActAuth policies, rich ToolPreview human-in-the-loop approvals, Inbox triage, composable Packs, feedback, and tamper-evident audit logs.',
+        'HTTP API for running AI agents and workflows with ActAuth policies, rich ToolPreview human-in-the-loop approvals, Inbox triage, feedback, and tamper-evident audit logs.',
     },
     ...(options.serverUrl ? { servers: [{ url: options.serverUrl }] } : {}),
     components: {
@@ -104,19 +104,6 @@ export function loopengineOpenApiSpec(options: OpenApiOptions = {}): Record<stri
             remember: { type: 'boolean' },
             source: { type: 'string', enum: ['api', 'console', 'email', 'slack', 'telegram', 'lark'] },
             by: { type: 'string' },
-          },
-        },
-        PackInstallRequest: {
-          type: 'object',
-          required: ['packId'],
-          properties: {
-            packId: { type: 'string' },
-            features: { type: 'array', items: { type: 'string' } },
-            config: { type: 'object', additionalProperties: true },
-            overwrite: { type: 'boolean' },
-            createSchedules: { type: 'boolean' },
-            createTriggers: { type: 'boolean' },
-            seedEvals: { type: 'boolean' },
           },
         },
       },
@@ -240,24 +227,6 @@ export function loopengineOpenApiSpec(options: OpenApiOptions = {}): Record<stri
           requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/ActauthRule' } } } },
           responses: { '200': { description: 'Updated ActAuth config' } },
         },
-      },
-      '/packs': {
-        get: { summary: 'List available composable Packs in the catalog', responses: { '200': { description: 'Pack catalog' } } },
-      },
-      '/packs/{packId}': {
-        get: { summary: 'Inspect a Pack definition, selectable features, and config schema', parameters: [{ name: 'packId', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Pack summary' } } },
-      },
-      '/agents/{agent}/packs/install': {
-        post: {
-          summary: 'Install a Pack with selected features and threshold configuration onto an agent',
-          parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }],
-          requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/PackInstallRequest' } } } },
-          responses: { '201': { description: 'Pack installed' } },
-        },
-      },
-      '/agents/{agent}/packs/{packId}': {
-        patch: { summary: 'Reconfigure Pack features or policy thresholds non-destructively', parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }, { name: 'packId', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Pack reconfigured' } } },
-        delete: { summary: 'Uninstall a Pack from an agent', parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }, { name: 'packId', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Pack uninstalled' } } },
       },
       '/audit/events': {
         get: { summary: 'Query hash-chained tamper-evident audit events', responses: { '200': { description: 'Audit events page' } } },

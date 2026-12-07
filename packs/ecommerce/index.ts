@@ -52,7 +52,11 @@ export interface EcommerceBackend {
   getOrder(orderId: string): Promise<EcommerceOrder | undefined>
   trackShipment(orderId: string): Promise<{ orderId: string; status: string; carrier?: string; trackingNumber?: string; eta?: string }>
   sendCustomerReply(input: { orderId: string; to: string; subject: string; body: string }): Promise<{ messageId: string; sent: boolean }>
-  issueRefund(input: { orderId: string; amount: number; reason: string }): Promise<{ refundId: string; orderId: string; amount: number; newStatus: string }>
+  /** Money moves in the order's own currency and its minor units (cents
+   * for USD, yen for JPY), never a float. `idempotencyKey` is the same
+   * when a call is retried or resumed after an approval: pass it to the
+   * payment API (Stripe's Idempotency-Key), so a refund is never made twice. */
+  issueRefund(input: { orderId: string; amountMinor: number; currency: string; reason: string; idempotencyKey?: string }): Promise<{ refundId: string; orderId: string; amountMinor: number; currency: string; newStatus: string }>
   createReturnLabel(input: { orderId: string; sku: string; reason: string }): Promise<{ labelId: string; trackingUrl: string }>
   createExchangeOrder(input: { orderId: string; returnSku: string; replacementSku: string }): Promise<{ exchangeOrderId: string; status: string }>
   getDispute(disputeId: string): Promise<EcommerceDispute | undefined>
@@ -158,6 +162,7 @@ export function createMockEcommerceBackend(seed: MockEcommerceSeed = {}): Ecomme
   }
 
   let seq = 1
+  const refundsByKey = new Map<string, { refundId: string; orderId: string; amountMinor: number; currency: string; newStatus: string }>()
   const cleanOrderId = (raw: string) => raw.replace(/^#/, '').trim()
 
   return {
@@ -183,12 +188,22 @@ export function createMockEcommerceBackend(seed: MockEcommerceSeed = {}): Ecomme
       return { messageId, sent: true }
     },
     async issueRefund(input) {
+      // The same key gets the same refund back, as Stripe does.
+      const earlier = input.idempotencyKey ? refundsByKey.get(input.idempotencyKey) : undefined
+      if (earlier) return earlier
       const id = cleanOrderId(input.orderId)
       const o = state.orders.get(id)
       if (!o) throw new Error(`Order #${id} not found`)
-      o.refundedAmount = Number((o.refundedAmount + input.amount).toFixed(2))
-      o.status = o.refundedAmount >= o.total ? 'refunded' : 'partially_refunded'
-      return { refundId: `re_${seq++}`, orderId: o.orderId, amount: input.amount, newStatus: o.status }
+      if (input.currency !== o.currency) throw new Error(`Order #${id} is in ${o.currency}, not ${input.currency}`)
+      const totalMinor = toMinor(o.total, o.currency) ?? 0
+      const refundedMinor = toMinor(o.refundedAmount, o.currency) ?? 0
+      if (!Number.isInteger(input.amountMinor) || input.amountMinor <= 0) throw new Error('Refund amount must be a positive whole number of minor units')
+      if (refundedMinor + input.amountMinor > totalMinor) throw new Error(`Refund exceeds what's left to refund on order #${id}`)
+      o.refundedAmount = fromMinor(refundedMinor + input.amountMinor, o.currency)
+      o.status = refundedMinor + input.amountMinor >= totalMinor ? 'refunded' : 'partially_refunded'
+      const refund = { refundId: `re_${seq++}`, orderId: o.orderId, amountMinor: input.amountMinor, currency: o.currency, newStatus: o.status }
+      if (input.idempotencyKey) refundsByKey.set(input.idempotencyKey, refund)
+      return refund
     },
     async createReturnLabel(input) {
       const labelId = `rma_${seq++}`
@@ -228,9 +243,35 @@ export function createMockEcommerceBackend(seed: MockEcommerceSeed = {}): Ecomme
   }
 }
 
+/** How many minor units a currency has after the point: 2 for USD,
+ * 0 for JPY. */
+export function minorDigits(currency: string): number {
+  try {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2
+  } catch {
+    return 2
+  }
+}
+
+/** An amount in major units (as people and the model write it, 12.5) to
+ * the currency's minor units (1250), or undefined when it has more
+ * decimals than the currency allows. */
+export function toMinor(amount: number, currency: string): number | undefined {
+  const scaled = amount * 10 ** minorDigits(currency)
+  const rounded = Math.round(scaled)
+  return Math.abs(scaled - rounded) < 1e-6 ? rounded : undefined
+}
+
+function fromMinor(minor: number, currency: string): number {
+  return minor / 10 ** minorDigits(currency)
+}
+
 function formatMoney(amount: number, currency = 'USD'): string {
-  const sym = currency === 'EUR' ? '€' : currency === 'GBP' ? '£' : '$'
-  return `${sym}${Number(amount).toFixed(2)}`
+  try {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount)
+  } catch {
+    return `${amount.toFixed(2)} ${currency}`
+  }
 }
 
 /** Creates the E-Commerce Operations Pack backed by either a custom live
@@ -307,7 +348,7 @@ export function createEcommercePack(backend: EcommerceBackend = createMockEcomme
       required: ['orderId', 'amount', 'reason'],
       properties: {
         orderId: { type: 'string' },
-        amount: { type: 'number', description: 'Refund amount in store currency' },
+        amount: { type: 'number', exclusiveMinimum: 0, description: "Refund amount in the order's currency, e.g. 12.50" },
         reason: { type: 'string' },
       },
     },
@@ -316,7 +357,7 @@ export function createEcommercePack(backend: EcommerceBackend = createMockEcomme
       const amount = Number(input.amount ?? 0)
       const order = await backend.getOrder(orderId)
       const currency = order?.currency ?? 'USD'
-      const nextRefunded = Number(((order?.refundedAmount ?? 0) + amount).toFixed(2))
+      const nextRefunded = fromMinor((toMinor(order?.refundedAmount ?? 0, currency) ?? 0) + (toMinor(amount, currency) ?? 0), currency)
       const nextStatus = order && nextRefunded >= order.total ? 'refunded' : 'partially_refunded'
       return {
         summary: `Refund ${formatMoney(amount, currency)} on order #${orderId}${order ? ` to ${order.customerName}` : ''}`,
@@ -344,12 +385,15 @@ export function createEcommercePack(backend: EcommerceBackend = createMockEcomme
         links: [{ label: 'Open order in Shopify', url: `https://admin.shopify.com/orders/${encodeURIComponent(orderId)}` }],
       }
     },
-    execute: async (input) =>
-      backend.issueRefund({
-        orderId: String(input.orderId ?? ''),
-        amount: Number(input.amount ?? 0),
-        reason: String(input.reason ?? ''),
-      }),
+    execute: async (input, ctx) => {
+      const orderId = String(input.orderId ?? '')
+      const order = await backend.getOrder(orderId)
+      if (!order) throw new Error(`Order #${orderId.replace(/^#/, '')} not found`)
+      const amountMinor = toMinor(Number(input.amount), order.currency)
+      if (amountMinor === undefined) throw new Error(`${input.amount} isn't a valid amount in ${order.currency}`)
+      const refund = await backend.issueRefund({ orderId, amountMinor, currency: order.currency, reason: String(input.reason ?? ''), idempotencyKey: ctx.idempotencyKey })
+      return { ...refund, amount: formatMoney(fromMinor(refund.amountMinor, refund.currency), refund.currency) }
+    },
   }
 
   const createReturnLabelTool: ToolDefinition = {
@@ -647,9 +691,14 @@ export function createEcommercePack(backend: EcommerceBackend = createMockEcomme
         title: 'Returns & Exchanges',
         description: 'Generate prepaid return labels and create replacement exchange orders with item-diff approval previews.',
         defaultEnabled: true,
+        configFields: [
+          { key: 'autoIssueReturnLabels', label: 'Issue return labels without asking', type: 'boolean', default: false, description: 'Labels cost money, so each one is asked about first unless this is on.' },
+        ],
         tools: [createReturnLabelTool, createExchangeOrderTool],
         policies: [
-          { name: 'allow-create-return-label', tool: 'create_return_label', decision: 'allow' },
+          // Labels cost money: asked first, unless the store turns that off.
+          { name: 'allow-create-return-label', tool: 'create_return_label', decision: 'allow', enabled: (cfg) => cfg.autoIssueReturnLabels === true },
+          { name: 'ask-create-return-label', tool: 'create_return_label', decision: 'ask' },
           { name: 'ask-create-exchange-order', tool: 'create_exchange_order', decision: 'ask' },
         ],
         workflows: [
@@ -730,7 +779,7 @@ export function createEcommercePack(backend: EcommerceBackend = createMockEcomme
         ],
       },
     ],
-    hooks: {
+    hooks: (cfg) => ({
       beforeToolCall: async ({ tool, args }) => {
         if (tool === 'issue_refund') {
           const amount = Number(args.amount)
@@ -738,8 +787,32 @@ export function createEcommercePack(backend: EcommerceBackend = createMockEcomme
             return { action: 'deny', reason: 'refund amount must be a positive number' }
           }
           const order = await backend.getOrder(String(args.orderId ?? ''))
-          if (order && order.status === 'refunded') {
+          if (!order) return { action: 'deny', reason: `order #${String(args.orderId ?? '').replace(/^#/, '')} wasn't found` }
+          if (order.status === 'refunded') {
             return { action: 'deny', reason: `order #${order.orderId} is already fully refunded` }
+          }
+          // All in the order's own currency and minor units, so 0.1 + 0.2
+          // never decides anything.
+          const amountMinor = toMinor(amount, order.currency)
+          if (amountMinor === undefined) return { action: 'deny', reason: `${amount} has more decimals than ${order.currency} allows` }
+          const totalMinor = toMinor(order.total, order.currency) ?? 0
+          const refundedMinor = toMinor(order.refundedAmount, order.currency) ?? 0
+          if (refundedMinor + amountMinor > totalMinor) {
+            return { action: 'deny', reason: `only ${formatMoney(fromMinor(totalMinor - refundedMinor, order.currency), order.currency)} is left to refund on order #${order.orderId}` }
+          }
+          // The auto-approve limit is for all refunds on an order together,
+          // so splitting one into several small ones still asks.
+          const storeCurrency = String(cfg.currency ?? 'USD')
+          const limit = Number(cfg.refundAutoLimit ?? 50)
+          if (order.currency !== storeCurrency) {
+            return { action: 'ask', reason: `order #${order.orderId} is in ${order.currency}, not the store's ${storeCurrency}, so the auto-approve limit can't apply` }
+          }
+          const limitMinor = toMinor(limit, storeCurrency) ?? 0
+          if (limit > 0 && refundedMinor + amountMinor > limitMinor) {
+            return {
+              action: 'ask',
+              reason: `refunds on order #${order.orderId} would total ${formatMoney(fromMinor(refundedMinor + amountMinor, order.currency), order.currency)}, over the ${formatMoney(limit, storeCurrency)} auto-approve limit`,
+            }
           }
         }
         if (tool === 'submit_dispute_evidence' && (!args.summary || !String(args.summary).trim())) {
@@ -755,7 +828,7 @@ export function createEcommercePack(backend: EcommerceBackend = createMockEcomme
         }
         return undefined
       },
-    },
+    }),
   })
 }
 

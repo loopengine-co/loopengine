@@ -200,6 +200,7 @@ export function renderDecidePage(item: DecidePageItem): string {
       `<div class="actions"><button type="button" class="primary" data-send="${esc(JSON.stringify({ decision: 'approve' }))}">Approve</button>` +
       `<button type="button" class="deny" data-send="${esc(JSON.stringify({ decision: 'deny' }))}">Deny</button></div>` +
       `<details><summary>Change the arguments first</summary><div style="display:grid;gap:8px;margin-top:8px">` +
+      (safePreview ? `<p class="muted" style="margin:0">The preview above describes the original request. What runs is what you enter here.</p>` : '') +
       `<textarea id="editedArgs">${esc(JSON.stringify(item.args, null, 2))}</textarea>` +
       `<div class="actions"><button type="button" data-send="${esc(JSON.stringify({ editedFrom: 'editedArgs' }))}">Approve with these arguments</button></div></div></details>` +
       `</div>` + result + note,

@@ -123,7 +123,7 @@ export class LarkNotifier implements DurableApprover, DurableQuestionHandler {
     const safePreview = preview ? sanitizeToolPreview(preview) : undefined
     const headerTemplate = safePreview?.impact === 'high' ? 'red' : safePreview?.impact === 'medium' ? 'orange' : safePreview?.impact === 'low' ? 'blue' : undefined
     const bodyContent = safePreview
-      ? `${larkPreview(safePreview)}\n**tool:** ${tool}\n**scope:** ${scope.tenant}/${scope.environment}/${scope.agent}\n**reason:** ${larkAgentText(reason)}${this.decideLine(pendingId, 'approval')}`
+      ? `${larkPreview(safePreview)}\n**tool:** ${tool}\n**args:** \`${JSON.stringify(args)}\`\n**scope:** ${scope.tenant}/${scope.environment}/${scope.agent}\n**reason:** ${larkAgentText(reason)}${this.decideLine(pendingId, 'approval')}`
       : `**tool:** ${tool}\n**args:** \`${JSON.stringify(args)}\`\n**scope:** ${scope.tenant}/${scope.environment}/${scope.agent}\n**reason:** ${larkAgentText(reason)}${this.decideLine(pendingId, 'approval')}`
     void (async () => {
       try {

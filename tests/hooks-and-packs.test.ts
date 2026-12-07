@@ -13,27 +13,18 @@ import { addActauthRule, readActauthConfig, updateActauthRule } from '#web/actau
 import { readEvals } from '#web/workflow-evidence.js'
 import { readSkill, writeSkill } from '#web/skills-admin.js'
 import {
-  PACKS_MANIFEST_FILE,
-  PackAlreadyInstalledError,
   PackValidationError,
   buildPackRuntime,
   clearCatalogPacks,
   composeHooks,
-  configurePack,
-  createPacksRoutes,
   definePack,
   getCatalogPack,
-  getInstalledPack,
-  installPack,
   listCatalogPacks,
-  listInstalledPacks,
-  planPackInstall,
   registerPack,
   resolvePackSelection,
   summarizePack,
-  uninstallPack,
   type PackDefinition,
-} from '../index.js'
+} from '#packs/index.js'
 
 function toolUseResponse(id: string, name: string, input: Record<string, unknown>): ModelResponse {
   return { stop_reason: 'tool_use', content: [{ type: 'tool_use', id, name, input }] }
@@ -451,146 +442,5 @@ describe('Pack standard, runtime builder, and catalog', () => {
     const sel = resolvePackSelection(pack, { config: { storeName: 'Northwind', shopifyToken: 'shpat_secret' } })
     expect(sel.safeConfig).not.toHaveProperty('shopifyToken')
     expect(sel.envVars).toEqual({ SHOPIFY_API_TOKEN: 'shpat_secret' })
-  })
-})
-
-describe('Pack disk installer, non-destructive configurePack, uninstall, and HTTP routes', () => {
-  it('plans, installs, preserves user edits on reconfigure, updates policy thresholds, and uninstalls cleanly', async () => {
-    const agentName = 'pack-disk-agent'
-    const { agentDir: agentTmpDir } = makeTempAgentWorkspace(agentName)
-
-    // Pre-existing user rule and skill that MUST survive pack install & uninstall.
-    addActauthRule(agentName, { name: 'user-custom-rule', scope: '*/*', tool: 'custom_tool', decision: 'allow' })
-    writeSkill(agentName, 'user-custom-skill', { description: 'User skill', body: 'Do not delete me.' })
-
-    const pack = makeSamplePack()
-
-    // 1. Dry-run plan mutates nothing.
-    const plan = planPackInstall(agentName, pack, { features: ['refunds', 'low-stock'], config: { storeName: 'Acme' } })
-    expect(plan.alreadyInstalled).toBe(false)
-    expect(plan.workflows.map((w) => w.id)).toEqual(['handle-refund', 'daily-stock-check'])
-    expect(listInstalledPacks(agentName)).toHaveLength(0)
-
-    // 2. Install pack with both features + secret env var.
-    const res = await installPack(agentName, pack, {
-      features: ['refunds', 'low-stock'],
-      config: { storeName: 'Acme', currency: 'EUR', refundAutoLimit: 50, shopifyToken: 'shpat_123' },
-    })
-    expect(res.applied.workflowsAdded).toEqual(['handle-refund', 'daily-stock-check'])
-    expect(res.applied.skillsAdded).toEqual(['brand-voice'])
-    expect(res.applied.envVarsSet).toEqual(['SHOPIFY_API_TOKEN'])
-    expect(res.applied.evalsSeeded).toBe(1)
-    expect(res.applied.schedulesCreated).toHaveLength(1)
-    expect(res.applied.triggersCreated).toHaveLength(1)
-
-    // Secret MUST be in agent .env and NEVER in .loopengine-packs.json!
-    expect(readFileSync(join(agentTmpDir, '.env'), 'utf8')).toContain('SHOPIFY_API_TOKEN=shpat_123')
-    expect(readFileSync(join(agentTmpDir, PACKS_MANIFEST_FILE), 'utf8')).not.toContain('shpat_123')
-
-    // Workflow, eval case, paused schedule, disabled trigger, and conditional ActAuth rule all exist.
-    expect(readWorkflow(agentTmpDir, 'handle-refund')?.instructions).toContain('$50 EUR')
-    expect(readEvals(agentTmpDir, 'handle-refund').cases).toHaveLength(1)
-    expect((await listScheduledTasks(agentName))[0]?.status).toBe('paused')
-    expect((await listTriggers(agentName, 'handle-refund'))[0]?.enabled).toBe(false)
-    const refundRule = readActauthConfig(agentName).rules.find((r) => r.name === 'pack:shop-ops:refund-auto-under-limit')
-    expect(refundRule?.when).toEqual({ field: 'amount', op: 'lte', value: 50 })
-
-    // Duplicate install throws PackAlreadyInstalledError.
-    await expect(installPack(agentName, pack)).rejects.toThrow(PackAlreadyInstalledError)
-
-    // 3. Operator customizes `brand-voice` skill, then reconfigures Pack:
-    //    raise refundAutoLimit to 120 and disable `low-stock`!
-    writeSkill(agentName, 'brand-voice', { description: 'Custom brand voice', body: 'My custom edited voice.' })
-    const reconf = await configurePack(agentName, pack, {
-      features: ['refunds'],
-      config: { refundAutoLimit: 120 },
-    })
-    // Operator's edited skill MUST be skipped (preserved), while unmodified `handle-refund` updates to $120!
-    expect(reconf.applied.skillsSkipped).toEqual(['brand-voice'])
-    expect(readSkill(agentName, 'brand-voice').body).toBe('My custom edited voice.')
-    expect(reconf.applied.workflowsUpdated).toEqual(['handle-refund'])
-    expect(readWorkflow(agentTmpDir, 'handle-refund')?.instructions).toContain('$120 EUR')
-    // Conditional rule updated in place to 120, disabled feature rule removed!
-    expect(readActauthConfig(agentName).rules.find((r) => r.name === 'pack:shop-ops:refund-auto-under-limit')?.when).toEqual({
-      field: 'amount',
-      op: 'lte',
-      value: 120,
-    })
-    expect(reconf.applied.rulesRemoved).toContain('pack:shop-ops:allow-inventory-read')
-
-    // 4. Uninstall pack cleanly removes pack-owned assets while keeping user-authored ones.
-    const uninst = await uninstallPack(agentName, 'shop-ops')
-    expect(uninst.removed.rules).toContain('pack:shop-ops:refund-auto-under-limit')
-    expect(uninst.removed.schedules).toHaveLength(1)
-    expect(uninst.removed.triggers).toHaveLength(1)
-    expect(getInstalledPack(agentName, 'shop-ops')).toBeUndefined()
-    expect(readActauthConfig(agentName).rules.map((r) => r.name)).toEqual(['user-custom-rule'])
-    expect(readSkill(agentName, 'user-custom-skill').body).toBe('Do not delete me.')
-  })
-
-  it('exposes catalog, plan, install, configure, and uninstall over HTTP via createPacksRoutes', async () => {
-    const agentName = 'pack-http-agent'
-    makeTempAgentWorkspace(agentName)
-
-    const pack = makeSamplePack()
-    registerPack(pack)
-
-    let nextBody: Record<string, unknown> = {}
-    const routes = createPacksRoutes({
-      getEntry: (name) => (name === agentName ? ({ config: { name, systemPrompt: 'x' } } as never) : undefined),
-      secretsProtected: false,
-      readJsonBody: async () => nextBody,
-    })
-
-    // GET /packs
-    const listRes = mockRes()
-    expect(await routes.handlePacksRoute(mockReq('GET', '/packs'), listRes.res, '/packs')).toBe(true)
-    expect(listRes.status()).toBe(200)
-    expect(listRes.json().packs).toHaveLength(1)
-
-    // GET /packs/:id
-    const detailRes = mockRes()
-    await routes.handlePacksRoute(mockReq('GET', '/packs/shop-ops'), detailRes.res, '/packs/shop-ops')
-    expect(detailRes.status()).toBe(200)
-    expect(detailRes.json().pack.id).toBe('shop-ops')
-
-    // POST /agents/:name/packs/plan
-    nextBody = { packId: 'shop-ops', features: ['refunds'], config: { storeName: 'WebShop' } }
-    const planRes = mockRes()
-    await routes.handlePacksRoute(mockReq('POST', `/agents/${agentName}/packs/plan`), planRes.res, `/agents/${agentName}/packs/plan`)
-    expect(planRes.status()).toBe(200)
-    expect(planRes.json().plan.workflows[0].id).toBe('handle-refund')
-
-    // POST /agents/:name/packs/install with secret when secretsProtected=false -> 403!
-    nextBody = { packId: 'shop-ops', features: ['refunds'], config: { storeName: 'WebShop', shopifyToken: 'secret' } }
-    const forbiddenRes = mockRes()
-    await routes.handlePacksRoute(mockReq('POST', `/agents/${agentName}/packs/install`), forbiddenRes.res, `/agents/${agentName}/packs/install`)
-    expect(forbiddenRes.status()).toBe(403)
-
-    // POST /agents/:name/packs/install without secrets -> 201!
-    nextBody = { packId: 'shop-ops', features: ['refunds'], config: { storeName: 'WebShop', refundAutoLimit: 40 } }
-    const installRes = mockRes()
-    await routes.handlePacksRoute(mockReq('POST', `/agents/${agentName}/packs/install`), installRes.res, `/agents/${agentName}/packs/install`)
-    expect(installRes.status()).toBe(201)
-    expect(installRes.json().record.packId).toBe('shop-ops')
-
-    // PATCH /agents/:name/packs/shop-ops -> 200!
-    nextBody = { config: { refundAutoLimit: 75 } }
-    const patchRes = mockRes()
-    await routes.handlePacksRoute(mockReq('PATCH', `/agents/${agentName}/packs/shop-ops`), patchRes.res, `/agents/${agentName}/packs/shop-ops`)
-    expect(patchRes.status()).toBe(200)
-    expect(patchRes.json().record.config.refundAutoLimit).toBe(75)
-
-    // GET /agents/:name/packs -> lists installed pack
-    const installedRes = mockRes()
-    await routes.handlePacksRoute(mockReq('GET', `/agents/${agentName}/packs`), installedRes.res, `/agents/${agentName}/packs`)
-    expect(installedRes.status()).toBe(200)
-    expect(installedRes.json().packs).toHaveLength(1)
-
-    // DELETE /agents/:name/packs/shop-ops -> 200!
-    const delRes = mockRes()
-    await routes.handlePacksRoute(mockReq('DELETE', `/agents/${agentName}/packs/shop-ops`), delRes.res, `/agents/${agentName}/packs/shop-ops`)
-    expect(delRes.status()).toBe(200)
-    expect(delRes.json().packId).toBe('shop-ops')
   })
 })

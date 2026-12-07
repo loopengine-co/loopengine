@@ -686,7 +686,8 @@ ${renderMarkdownScript}
     return '<div class="ib-card needs" data-pending="' + esc(p.pendingId) + '" data-kind="approval"><h3>Approve this?</h3>' +
       body +
       (canDecide()
-        ? '<textarea class="ib-args mono" hidden>' + esc(JSON.stringify(p.args, null, 2)) + '</textarea>' +
+        ? (pvCard ? '<p class="hint ib-pv-stale" hidden>The preview above describes the original request. What runs is what you enter here.</p>' : '') +
+          '<textarea class="ib-args mono" hidden>' + esc(JSON.stringify(p.args, null, 2)) + '</textarea>' +
           '<textarea class="ib-deny-reason" hidden placeholder="Why not? (optional) The agent reads this, and it' + String.fromCharCode(8217) + 's kept with the run."></textarea>' +
           '<div class="ib-actions"><button type="button" class="ib-btn" data-act="approve">Approve</button>' +
             '<button type="button" class="ib-btn plain" data-act="change">Change</button>' +
@@ -756,6 +757,8 @@ ${renderMarkdownScript}
         var deny = card.querySelector('[data-act="deny"]');
         if (change) change.addEventListener('click', function () {
           args.hidden = !args.hidden;
+          var stale = card.querySelector('.ib-pv-stale');
+          if (stale) stale.hidden = args.hidden;
           approve.textContent = args.hidden ? 'Approve' : 'Approve as changed';
           change.textContent = args.hidden ? 'Change' : 'Cancel change';
           if (!args.hidden) args.focus();
