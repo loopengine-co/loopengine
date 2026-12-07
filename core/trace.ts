@@ -30,6 +30,14 @@ interface ToolCall {
   output?: unknown
   isError?: boolean
   written?: boolean
+  /** Why it ran or didn't: the permission decision's reason. */
+  reason?: string
+}
+
+/** Who decided a call: a person (asked and answered), or its rules on
+ * their own (Allow, Never, a guard), from the decision's reason. */
+export function decidedBy(reason: string): 'person' | 'rules' {
+  return /human (approved|denied)/.test(reason) ? 'person' : 'rules'
 }
 
 export interface TurnTrace {
@@ -95,7 +103,8 @@ export function startTurnTrace(sessionId: string | undefined): TurnTrace {
         ...(call.output !== undefined ? { output: call.output } : {}),
         ...(call.isError ? { error: typeof call.output === 'string' ? call.output.slice(0, 500) : 'The tool returned an error.' } : {}),
         // A built-in that reports no status (Skill): done, or failed.
-        meta: { toolUseId: id, status: call.status ?? (call.isError ? 'Failed.' : 'Done.') },
+        // decided: who let it run or stopped it, for Home's autonomy count.
+        meta: { toolUseId: id, status: call.status ?? (call.isError ? 'Failed.' : 'Done.'), ...(call.reason ? { decided: decidedBy(call.reason) } : {}) },
       })
     }
   }
@@ -155,10 +164,12 @@ export function startTurnTrace(sessionId: string | undefined): TurnTrace {
         call.startedAt = Date.now()
         call.at = new Date().toISOString()
         call.args = e.args
+        if (e.detailText) call.reason = e.detailText
       } else if (e.type === 'tool:result') {
         const call = callFor(e.id, e.tool)
         call.status = e.statusText
         call.endedAt ??= Date.now()
+        if (e.detailText && !call.reason) call.reason = e.detailText
         if (e.args && !call.args) call.args = e.args
       }
     },

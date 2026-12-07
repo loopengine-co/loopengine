@@ -89,6 +89,13 @@ export function usageBySession(agent: string, sessionIds: string[]): Map<string,
   return out
 }
 
+/** Every model call since `since` (an ISO time), every agent. */
+export function usageSince(since: string): UsageRow[] {
+  const db = auditDb()
+  if (!db) return []
+  return (db.prepare('SELECT * FROM usage WHERE at >= ? ORDER BY id').all(since) as Record<string, unknown>[]).map(rowOf)
+}
+
 function rowOf(r: Record<string, unknown>): UsageRow {
   return {
     id: Number(r.id),

@@ -103,11 +103,34 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .hm.hm-active .hm-q { font-size: 24px; margin-bottom: 16px; }
   .hm.hm-active .hm-q .soft { display: inline; margin-right: .3em; }
   .hm.hm-active .hm-mascot, .hm.hm-active #hmIdeas { display: none; }
+  .hm.hm-active #hmControl { order: -4; }
   .hm.hm-active #hmWaiting { order: -3; }
   .hm.hm-active #hmPulse { order: -2; }
   .hm.hm-active .hm-top { order: -1; }
   .hm.hm-active #hmRecent { order: 3; }
   .hm-pulse { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  /* Control plane: the safety switch, then four numbers for the week. */
+  .hm-control { display: grid; gap: 12px; }
+  .hm-safety { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); font-size: 13.5px; }
+  .hm-safety.on { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn-soft) 55%, var(--bg)); }
+  .hm-safety svg { width: 18px; height: 18px; flex: none; color: var(--ink-muted); }
+  .hm-safety.on svg { color: var(--warn); }
+  .hm-safety-text { flex: 1; min-width: 240px; }
+  .hm-safety-text b { font-weight: 600; }
+  .hm-safety-text .hint { margin-left: 6px; }
+  .hm-safety a { color: var(--accent-ink); font-size: 12.5px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+  .hm-safety a:hover { text-decoration: underline; }
+  .hm-safety button { height: 32px; padding: 0 12px; border-radius: 9px; font-size: 12.5px; font-weight: 600; }
+  .hm-kpi { display: grid; gap: 3px; padding: 14px 18px; background: var(--bg); color: var(--ink); text-decoration: none; align-content: start; }
+  .hm-kpi:hover { background: var(--surface); }
+  .hm-kpi-k { font-size: 12px; font-weight: 500; color: var(--ink-muted); }
+  .hm-kpi b { font-size: 24px; font-weight: 500; letter-spacing: -0.02em; }
+  .hm-kpi b small { font-size: 13px; font-weight: 400; color: var(--ink-faint); margin-left: 4px; letter-spacing: 0; }
+  .hm-kpi-sub { font-size: 12px; color: var(--ink-muted); line-height: 1.45; }
+  .hm-kpi.is-warn b { color: var(--warn); }
+  .hm-kpi.is-bad b { color: var(--bad); }
+  .hm-guide-step a.go, .hm-guide-step button.go { justify-self: start; margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--accent-ink); text-decoration: none; background: none; border: 0; padding: 0; cursor: pointer; }
+  .hm-guide-step a.go:hover, .hm-guide-step button.go:hover { text-decoration: underline; }
   .hm-stat { display: grid; gap: 2px; padding: 14px 18px; background: var(--bg); color: var(--ink); text-decoration: none; }
   .hm-stat:hover { background: var(--surface); }
   .hm-stat b { font-size: 24px; font-weight: 500; letter-spacing: -0.02em; }
@@ -133,6 +156,8 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .hm-chips { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .hm-chip { padding: 2px 9px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); font-size: 12px; color: var(--ink); }
   @media (max-width: 720px) { .hm-pulse { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .hm:not(.hm-active) #hmControl { display: none; }
+  .hm.hm-active #hmControl { display: grid; }
   .hint { font-size: 12.5px; color: var(--ink-muted); }
   .error { font-size: 13px; color: var(--bad); margin: 0; }
   @media (max-width: 720px) {
@@ -196,6 +221,7 @@ ${consoleSidebarHtml}
         <button type="button" class="hm-idea" data-mode="one" title="One workflow: a trigger and its steps"><span class="hm-idea-icon">${IDEA_ICONS.invoice}</span><span>Every week, find unpaid invoices and draft a reminder for each, asking me before sending</span></button>
       </div>
       </div>
+      <section class="hm-section hm-control" id="hmControl"></section>
       <section class="hm-section" id="hmWaiting" hidden></section>
       <section class="hm-section" id="hmPulse" hidden></section>
       <section class="hm-section" id="hmFlows" hidden></section>
@@ -401,13 +427,60 @@ ${newWorkflowDialogScript}
       '<span class="hm-acts"><button type="button" data-run-agent="' + esc(w.agent) + '" data-run-id="' + esc(w.id) + '">Run now</button><a href="' + esc(href) + '">Open</a></span></span></div>';
   }
   var pollTimer = null;
+  // ---- The control strip: Safe Mode, then the week in four numbers,
+  // each opening where you'd act on it. ----
+  var SHIELD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/></svg>';
+  function pct(part, whole) { return whole ? Math.round(100 * part / whole) + '%' : String.fromCharCode(8212); }
+  function money(usd) { return '$' + (usd >= 100 ? Math.round(usd) : usd.toFixed(2)); }
+  function kpiHtml(key, big, sub, href, tone) {
+    return '<a class="hm-kpi' + (tone ? ' is-' + tone : '') + '" href="' + href + '"><span class="hm-kpi-k">' + key + '</span><b>' + big + '</b><span class="hm-kpi-sub">' + sub + '</span></a>';
+  }
+  function renderControl(c) {
+    var box = document.getElementById('hmControl');
+    var s = c.safety;
+    var safety = '<div class="hm-safety' + (s.safeMode ? ' on' : '') + '">' + SHIELD +
+      '<span class="hm-safety-text"><b>Safe Mode is ' + (s.safeMode ? 'on' : 'off') + '.</b> ' +
+        (s.safeMode ? 'Every agent asks before anything that changes something.' : 'Agents act on their own where their rules allow.') +
+        '<span class="hint">Review before publishing: ' + (s.requireReview ? 'on' : 'off') + '</span></span>' +
+      '<a href="/policies">Policies &amp; Guards' + ARROW + '</a>' +
+      (s.canChange ? '<button type="button" id="hmSafeBtn"' + (s.safeMode ? '' : ' class="le-btn-dark"') + '>' + (s.safeMode ? 'Turn off Safe Mode' : 'Turn on Safe Mode') + '</button>' : '') +
+      '</div>';
+    var w = c.waiting, a = c.autonomy, q = c.quality, sp = c.spend;
+    var waitSub = w.count ? [w.oldestSince ? 'oldest ' + esc(ago(w.oldestSince)).toLowerCase() : '', w.highImpact ? w.highImpact + ' high impact' : ''].filter(Boolean).join(DOT) || 'waiting for a person' : 'Nothing waiting';
+    var ownSub = a.total ? a.own + ' ran on their own' + DOT + a.asked + ' asked' + DOT + a.blocked + ' blocked' : 'No tool calls yet';
+    var qSub = q.runs ? q.runs + (q.runs === 1 ? ' run' : ' runs') + DOT + (q.attention ? q.attention + ' need attention' : 'none need attention') : 'No runs yet';
+    var top = sp.byAgent[0];
+    var spSub = (top ? 'most: ' + esc(top.label) + ' ' + money(top.usd) : 'No model calls yet') + (sp.unpriced ? DOT + sp.unpriced + ' calls without a price' : '');
+    box.innerHTML = safety + '<div class="le-grid hm-pulse">' +
+      kpiHtml('Waiting for approval', String(w.count), waitSub, '/inbox?view=needs', w.highImpact ? 'bad' : w.count ? 'warn' : '') +
+      kpiHtml('Ran on their own, ' + c.days + ' days', pct(a.own, a.total), ownSub, '/policies', '') +
+      kpiHtml('Runs that went fine', pct(q.succeeded, q.finished), qSub, q.attention ? '/inbox?view=failed' : '/workflows', q.attention ? 'warn' : '') +
+      kpiHtml('Model spend, ' + c.days + ' days', (sp.usd || !sp.unpriced ? '' : '~') + money(sp.usd), spSub, '/config?section=models', '') +
+      '</div>';
+    var btn = document.getElementById('hmSafeBtn');
+    if (btn) btn.addEventListener('click', function () {
+      btn.disabled = true;
+      fetch('/config/safe-mode', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: !s.safeMode }) })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+        .then(function (r) {
+          if (!r.ok) { btn.disabled = false; btn.textContent = r.body.error || 'Couldn' + String.fromCharCode(8217) + 't change it'; return; }
+          s.safeMode = r.body.safeMode === true;
+          if (window.leShell.showSafeMode) window.leShell.showSafeMode(s.safeMode);
+          renderControl(c);
+        })
+        .catch(function () { btn.disabled = false; });
+    });
+  }
+
   function load() {
     return Promise.all([
       fetch('/inbox/items?view=all', { headers: { accept: 'application/json' }, cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }),
       fetch('/workflows/overview', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
+      fetch('/home/control', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
     ]).then(function (got) {
       var items = got[0].items || [];
       var ov = got[1];
+      if (got[2]) renderControl(got[2]);
       var flows = (ov && ov.workflows) || [];
       var active = flows.length > 0;
       hm.classList.toggle('hm-active', active);
@@ -420,18 +493,8 @@ ${newWorkflowDialogScript}
         waiting.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Waiting for you ' + String.fromCharCode(183) + ' ' + needs.length + '</p><a href="/inbox?view=needs">Open the Inbox' + ARROW + '</a></div>' +
           '<div class="le-grid hm-list">' + needs.slice(0, 5).map(waitRowHtml).join('') + '</div>';
       }
-      // The week, once there are workflows.
-      var pulse = document.getElementById('hmPulse');
-      pulse.hidden = !active;
-      if (active) {
-        var sum = ov.summary || {};
-        var live = flows.filter(function (w) { return w.live; }).length;
-        pulse.innerHTML = '<div class="le-grid hm-pulse">' +
-          statHtml(live + '<span style="font-size:14px;color:var(--ink-faint)"> of ' + flows.length + '</span>', 'Live workflows', '/workflows', '') +
-          statHtml(sum.runsThisWeek || 0, 'Runs this week', '/inbox?view=all', '') +
-          statHtml(sum.waiting || needs.length || 0, 'Waiting for you', '/inbox?view=needs', 'warn') +
-          statHtml(sum.failedThisWeek || 0, 'Failed this week', '/inbox?view=failed', 'bad') + '</div>';
-      }
+      // The week's numbers are in the control strip above (renderControl).
+      document.getElementById('hmPulse').hidden = true;
       // Its workflows: schedules still paused (to turn on), then each with
       // its next run, Run now and Open.
       var box = document.getElementById('hmFlows');
@@ -440,7 +503,8 @@ ${newWorkflowDialogScript}
         var paused = [];
         flows.forEach(function (w) { (w.paused || []).forEach(function (p) { paused.push({ w: w, p: p }); }); });
         var shown = flows.slice().sort(function (a, b) { return (b.live - a.live) || String((b.lastRun && b.lastRun.at) || '').localeCompare(String((a.lastRun && a.lastRun.at) || '')); }).slice(0, 6);
-        box.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Your workflows</p><a href="/workflows">All workflows' + ARROW + '</a></div>' +
+        var live = flows.filter(function (w) { return w.live; }).length;
+        box.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Your workflows ' + String.fromCharCode(183) + ' ' + live + ' of ' + flows.length + ' live</p><a href="/workflows">All workflows' + ARROW + '</a></div>' +
           (paused.length ? '<div class="le-grid hm-list">' + paused.slice(0, 3).map(function (x) {
             return '<div class="hm-callout"><span><b>' + esc(x.w.title) + '</b>: its schedule, ' + esc(x.p.describe) + ', is paused. Turn it on once it works.</span><span class="hm-acts"><button type="button" class="go" data-resume="' + esc(x.p.taskId) + '">Turn on</button></span></div>';
           }).join('') + '</div>' : '') +
@@ -453,13 +517,15 @@ ${newWorkflowDialogScript}
       } else if (active) {
         recent.innerHTML = '';
       } else {
-        recent.innerHTML = '<div class="hm-section-head"><p class="hm-label">// How getting started works</p><a href="/workflows?view=examples">Browse examples' + ARROW + '</a></div>' +
+        recent.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Get started</p><a href="/workflows?view=examples">Browse examples' + ARROW + '</a></div>' +
           '<div class="le-grid hm-guide">' +
-            '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Describe a goal or workflow</b><span>Pick Suggest workflows for an outcome, or One workflow if you already know the steps.</span></div>' +
-            '<div class="hm-guide-step"><span class="hm-guide-n">2</span><b>Connect &amp; configure in place</b><span>Sign in to needed apps, choose Allow / Ask me / Never per tool, and fill in your specifics.</span></div>' +
-            '<div class="hm-guide-step"><span class="hm-guide-n">3</span><b>Test safely, then turn on</b><span>Run once with every change asking you first, then turn on the schedule when it looks right.</span></div>' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Describe a workflow</b><span>Say what you want done in your own words. Your agents plan it, you test it with every change asking you first, then turn it on.</span><button type="button" class="go" data-hm-focus>Describe one' + ARROW + '</button></div>' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">2</span><b>Connect an app</b><span>Gmail, Slack, Shopify, Stripe and more: connect once for the workspace, then choose which tools each agent gets and what each may do on its own.</span><a class="go" href="/config?section=apps">Connect an app' + ARROW + '</a></div>' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">3</span><b>Connect your own app</b><span>Start runs from your product through webhooks or the API, and get each run' + String.fromCharCode(8217) + 's updates back, signed.</span><a class="go" href="/channels">See Channels &amp; API' + ARROW + '</a></div>' +
             '<div class="hm-guide-foot"><span>Rather start from a template?</span><a href="/workflows?view=examples">Browse workflow examples</a><a href="/workflows?new=1" data-new-workflow>+ New workflow</a></div>' +
           '</div>';
+        var focusBtn = recent.querySelector('[data-hm-focus]');
+        if (focusBtn) focusBtn.addEventListener('click', function () { text.focus(); text.scrollIntoView({ block: 'center' }); });
       }
       // Kept fresh while something runs or waits.
       if (pollTimer) clearTimeout(pollTimer);

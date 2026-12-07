@@ -75,7 +75,7 @@ import {
 import { loadGatewayToolsFromDir, readGatewayToolsFromDir } from '#core/gateway-tools.js'
 import { agentDir, agentDirFor, createAgentEnv } from '#core/agent-env.js'
 import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, improveNudgeChannels, setImproveNudges, setWorkflowDelivery, setWorkflowTodos, namesTool, setWorkflowTools, workflowToolNames, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, type Workflow, type WorkflowFields } from '#core/workflows.js'
-import { auditDb, listTraceSpans, workflowContent, workflowFromContent, withoutRetired, type Version, type WorkflowSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
+import { auditDb, countEventsSince, toolSpansSince, listTraceSpans, workflowContent, workflowFromContent, withoutRetired, type Version, type WorkflowSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
 import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-admin.js'
 import { auditPageFor } from '#web/audit-page.js'
 import { policiesPageHtml } from '#web/policies-page.js'
@@ -83,7 +83,9 @@ import { policiesOverview } from '#web/policies-overview.js'
 import { channelsPageHtml } from '#web/channels-page.js'
 import { channelsOverview } from '#web/channels-overview.js'
 import { changeOf, describeChanges, keptBody, type FieldChange } from '#web/change-log.js'
-import { sessionUsage, usageBySession, type UsageRow } from '#core/usage.js'
+import { sessionUsage, usageBySession, usageSince, type UsageRow } from '#core/usage.js'
+import { homeControl, CONTROL_DAYS } from '#web/home-control.js'
+import { safeMode } from '#core/safe-mode.js'
 import { improvementFocus, improvementOutcome, workflowHealth, type ImprovementOutcome, type ImprovementWatch, type WorkflowHealth } from '#web/workflow-health.js'
 import { buildWorkflowAudit, type WorkflowAudit } from '#web/workflow-audit.js'
 import { workflowAuditReportHtml } from '#web/workflow-audit-report.js'
@@ -146,7 +148,7 @@ import { appServer, appToolInputs, type AgentAppTools } from '#core/mcp-apps.js'
 import { listInstalledAbilities, configureAgentMcpTools } from '#bin/ability-manager.js'
 import { listEditableHttpToolNames } from '#web/http-tool-admin.js'
 import { readActauthConfig } from '#web/actauth-admin.js'
-import { callCost, describeModelProviders, readModelsFile, listProviderModels } from '#web/global-config.js'
+import { callCost, describeModelProviders, readModelsFile, listProviderModels, requireReview } from '#web/global-config.js'
 import { scaffoldAgent, AgentNameError, AgentExistsError, AgentModelError, type AgentTemplateOptions } from '#bin/cli.js'
 import { createTrackedApprover, listApprovals, decideApproval, findApproval, type TrackedPendingApproval } from '#web/web-approver.js'
 import { listQuestions, answerQuestion, findQuestion, createAskUserTool, createScheduleTools, type PendingQuestion } from '#core/system-tools/index.js'
@@ -4998,6 +5000,23 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === 'GET' && pathname === '/workflows' && String(req.headers.accept ?? '').includes('text/html')) {
       res.writeHead(200, { 'content-type': 'text/html' }).end(workflowsOverviewPageHtml)
+      return
+    }
+    // Home's control-plane strip (web/home-control.ts): Safe Mode, and the
+    // last 7 days' waiting decisions, autonomy, quality and spend.
+    if (req.method === 'GET' && pathname === '/home/control') {
+      const since = new Date(Date.now() - CONTROL_DAYS * 24 * 60 * 60 * 1000).toISOString()
+      const { items } = await listInbox(inboxDepsFor(req), { open: true, limit: 1000 })
+      const body = homeControl({
+        safety: { safeMode: safeMode(), requireReview: requireReview(), canChange: secretsProtected },
+        items,
+        runs: (await getRunStore().list()).filter((r) => r.started_at >= since),
+        toolCalls: toolSpansSince(since),
+        decisions: countEventsSince('decision', since),
+        usage: pricedUsage(usageSince(since)),
+        labelOf: (agent) => getEntry(agent)?.config.displayName ?? agent,
+      })
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
       return
     }
     if (req.method === 'GET' && (pathname === '/workflows/overview' || pathname === '/home/overview')) {

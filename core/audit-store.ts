@@ -410,6 +410,13 @@ export function listEvents(filter: EventFilter = {}, database = auditDb()): Audi
   return (database.prepare(sql).all(...args) as Record<string, unknown>[]).map(eventOf)
 }
 
+/** How many events of a kind happened since `since` (an ISO time), with
+ * no page limit, for a count. */
+export function countEventsSince(kind: AuditEventKind, since: string, database = auditDb()): number {
+  if (!database) return 0
+  return Number((database.prepare('SELECT COUNT(*) AS n FROM events WHERE kind = ? AND at >= ?').get(kind, since) as { n?: number } | undefined)?.n ?? 0)
+}
+
 /** Everyone named on an event, most recent first (for a filter). */
 export function eventPeople(limit = 200, database = auditDb()): string[] {
   if (!database) return []
@@ -490,6 +497,24 @@ export function recordTraceSpan(span: Omit<TraceSpan, 'id'>, database = auditDb(
 
 /** A session's trace, oldest first; each prompt step carries its system
  * prompt's text (as input.system). */
+/** Every tool call traced since `since` (an ISO time): its status and,
+ * for calls traced since that was recorded, who decided it. */
+export function toolSpansSince(since: string, database = auditDb()): Array<{ name: string; status?: string; decided?: 'person' | 'rules' }> {
+  if (!database) return []
+  const rows = database.prepare("SELECT name, meta FROM trace_spans WHERE kind = 'tool' AND at >= ?").all(since) as Array<{ name: string | null; meta: string | null }>
+  return rows.map((r) => {
+    let meta: { status?: unknown; decided?: unknown } = {}
+    try {
+      meta = r.meta ? JSON.parse(r.meta) : {}
+    } catch {}
+    return {
+      name: String(r.name ?? ''),
+      ...(typeof meta.status === 'string' ? { status: meta.status } : {}),
+      ...(meta.decided === 'person' || meta.decided === 'rules' ? { decided: meta.decided } : {}),
+    }
+  })
+}
+
 export function listTraceSpans(sessionId: string, database = auditDb()): TraceSpan[] {
   if (!database) return []
   const rows = database.prepare('SELECT * FROM trace_spans WHERE session_id = ? ORDER BY id').all(sessionId) as Record<string, unknown>[]
