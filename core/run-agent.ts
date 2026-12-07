@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parse as parseYaml } from 'yaml'
-import { Gate, RuleSet, ConsoleApprover, type Approver, type Scope, type Decision, type Condition } from 'actauth'
+import { Gate, RuleSet, ConsoleApprover, type Approver, type Scope, type Decision, type Condition, type Rule } from 'actauth'
 import { SkillGarden } from './skillgarden/index.js'
 import { BudgetTracker, type Message as BudgetMessage } from './budget.js'
 import { Compactor } from './compaction.js'
@@ -19,6 +19,7 @@ import { collectKnownUrls, correctToolUseInput, recordKnownUrlsFromResult } from
 import { sanitizeToolPreview, type AgentConfig, type AgentHooks, type ApproverChannel, type QuestionHandler, type ToolContext, type ToolDefinition, type ToolPreview, type ToolSchema } from '#core/agent-config.js'
 import { agentDir, agentDirFor, createAgentEnv, setAgentDir } from './agent-env.js'
 import { recordUsage } from './usage.js'
+import { safeMode } from './safe-mode.js'
 import { SafeRuleSet, composeHooks, idempotencyKeyFor, inputError, runAfterToolCall, runBeforeToolCall, safeJson } from './tool-guards.js'
 import { loadAgentModule } from './discover-agents.js'
 import { agentAsTool } from './agent-as-tool.js'
@@ -926,15 +927,31 @@ interface TurnContext {
   unattended?: boolean
 }
 
-/** RunAgentOptions.askBeforeChanges: the agent's rules, with an ask-first
- * rule ahead of them for each of its tools that changes something (isn't
- * safe, isn't a system tool) and isn't set to Never. */
-function withAskBeforeChanges(own: RuleSet, tools: ToolDefinition[], system: Set<ToolDefinition>, config: AgentConfig, scope: Scope): RuleSet {
+/** The agent's own rules, where an Allow for a tool that changes something
+ * becomes Ask me. Resolved after the agent's rules, not ahead of them, so
+ * a Never (a conditional one too: "deny a refund over 500") stays Never. */
+class AskBeforeChangesRuleSet extends SafeRuleSet {
+  constructor(
+    own: RuleSet,
+    private readonly changes: Set<string>,
+    private readonly label: string,
+  ) {
+    super(own.rules, own.defaultDecision)
+  }
+
+  override resolve(tool: string, args: Record<string, unknown>, scope: Scope): [Decision, Rule | null] {
+    const [decision, rule] = super.resolve(tool, args, scope)
+    if (decision !== 'allow' || !this.changes.has(tool)) return [decision, rule]
+    return ['ask', { name: `${this.label}-${tool}`, scopePattern: `${scope.tenant}/${scope.environment}/${scope.agent}`, tool, decision: 'ask' }]
+  }
+}
+
+/** RunAgentOptions.askBeforeChanges, and Safe Mode: each tool that changes
+ * something (isn't safe, isn't a system tool) asks first where its rules
+ * would let it run on its own. `label` names the rule an approver sees. */
+function withAskBeforeChanges(own: RuleSet, tools: ToolDefinition[], system: Set<ToolDefinition>, config: AgentConfig, label: string): RuleSet {
   const reads = (t: ToolDefinition) => (config.isSafeTool ? config.isSafeTool({ id: '', name: t.name, execute: async () => undefined }) : t.safe === true)
-  const asks = tools
-    .filter((t) => !system.has(t) && !reads(t) && own.resolve(t.name, {}, scope)[0] !== 'deny')
-    .map((t) => ({ name: `test-run-asks-${t.name}`, scopePattern: `${scope.tenant}/${scope.environment}/${scope.agent}`, tool: t.name, decision: 'ask' as Decision }))
-  return new SafeRuleSet([...asks, ...own.rules], own.defaultDecision)
+  return new AskBeforeChangesRuleSet(own, new Set(tools.filter((t) => !system.has(t) && !reads(t)).map((t) => t.name)), label)
 }
 
 async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, options: RunAgentOptions): Promise<TurnContext> {
@@ -1050,7 +1067,12 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   // A test run: an ask-first rule for each tool that changes something,
   // scoped to this exact tenant, environment and agent so it's matched
   // before the agent's own rules (the most specific scope sorts first).
-  const rules = options.askBeforeChanges ? withAskBeforeChanges(ownRules, tools, builtIn, config, scope) : ownRules
+  // Safe Mode (core/safe-mode.ts) does the same for every run, workspace-wide.
+  const rules = options.askBeforeChanges
+    ? withAskBeforeChanges(ownRules, tools, builtIn, config, 'test-run-asks')
+    : safeMode()
+      ? withAskBeforeChanges(ownRules, tools, builtIn, config, 'safe-mode-asks')
+      : ownRules
   // AgentConfig.httpNotifier only ever stands in for the http channel —
   // see its own doc comment for why cli/http_stream never consult it at
   // all, not even as a fallback.

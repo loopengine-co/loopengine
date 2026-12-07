@@ -500,4 +500,7 @@ export { createAppsRoutes, type AppsRoutesDeps, type SavedServerView } from './w
 export { createConfigRoutes, type ConfigRoutesDeps } from './web/http/config-routes.js'
 export { loopengineOpenApiSpec, type OpenApiOptions } from './web/http/openapi.js'
 export { policiesPageHtml } from './web/policies-page.js'
+export { channelsPageHtml } from './web/channels-page.js'
+export { channelsOverview, type ChannelsOverview, type AgentChannelsView, type ChannelConnectionView, type WebhookView } from './web/channels-overview.js'
+export { safeMode, SAFE_MODE_ENV } from './core/safe-mode.js'
 export { policiesOverview, describeCondition, type PoliciesOverview, type AgentPoliciesView, type PolicyRuleView, type PolicyGuardView } from './web/policies-overview.js'

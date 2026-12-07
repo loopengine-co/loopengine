@@ -51,6 +51,7 @@ const LABELS: [RegExp, string | ((method: string, m: RegExpMatchArray) => string
   [/^\/config\/policies$/, 'Changed shared policies'],
   [/^\/config\/models/, 'Changed models'],
   [/^\/config\/time-zone$/, 'Changed the time zone'],
+  [/^\/config\/safe-mode$/, 'Changed Safe Mode'],
   [/^\/config\/apps/, 'Changed apps'],
   [/^\/config\/gateways/, 'Changed the app gateway'],
   [/^\/config\/upgrade$/, 'Upgraded LoopEngine'],

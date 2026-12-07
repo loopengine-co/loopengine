@@ -80,6 +80,8 @@ import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-adm
 import { auditPageFor } from '#web/audit-page.js'
 import { policiesPageHtml } from '#web/policies-page.js'
 import { policiesOverview } from '#web/policies-overview.js'
+import { channelsPageHtml } from '#web/channels-page.js'
+import { channelsOverview } from '#web/channels-overview.js'
 import { changeOf, describeChanges, keptBody, type FieldChange } from '#web/change-log.js'
 import { sessionUsage, usageBySession, type UsageRow } from '#core/usage.js'
 import { improvementFocus, improvementOutcome, workflowHealth, type ImprovementOutcome, type ImprovementWatch, type WorkflowHealth } from '#web/workflow-health.js'
@@ -5448,6 +5450,22 @@ const server = createServer(async (req, res) => {
         return entry ? [{ name, label: entry.config.displayName ?? name, ...(entry.config.hooks ? { hooks: entry.config.hooks } : {}) }] : []
       })
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(policiesOverview(agents)))
+      return
+    }
+    // Channels & API (/channels): each agent's messaging apps, every
+    // workflow's incoming webhooks, and the API (web/channels-page.ts).
+    if (req.method === 'GET' && pathname === '/channels') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(channelsPageHtml)
+      return
+    }
+    if (req.method === 'GET' && pathname === '/channels/overview') {
+      const agents = listAgents().flatMap((name) => {
+        const entry = getEntry(name)
+        return entry ? [{ name, label: entry.config.displayName ?? name, dir: agentDirFor(entry.config) }] : []
+      })
+      const triggers = (await Promise.all(agents.map((a) => listTriggers(a.name).catch(() => [])))).flat()
+      const body = channelsOverview({ agents, triggers, workflowTitle: (agent, id) => readWorkflow(agentDir(agent), id)?.title })
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
       return
     }
     if (req.method === 'GET' && (pathname === '/audit' || pathname === '/audit/events')) {

@@ -191,6 +191,9 @@ export const devUiCss: string = `
   .le-rail-item.is-current .le-nav-icon { color: var(--accent-ink); }
   .le-rail-item .le-inbox-count { margin: 0 0 0 auto; padding: 0 6px; font-size: 10.5px; }
   .le-inbox-count[hidden] { display: none; }
+  .le-rail-item .le-safe-pill { margin: 0 0 0 auto; padding: 0 6px; font-size: 10.5px; }
+  .le-safe-pill[hidden] { display: none; }
+  .le-sidebar.is-collapsed .le-rail-item .le-safe-pill { position: absolute; top: 4px; right: 6px; width: 8px; height: 8px; padding: 0; font-size: 0; }
   /* A section with things to make: + beside it, shown on pointing (always on the current one). */
   /* The row is the pill (its hover and current look), with + inside it at the right. */
   .le-rail-row { display: flex; align-items: center; border-radius: 9px; }

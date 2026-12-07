@@ -52,6 +52,9 @@ const HOME_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stro
 // A shield with a tick, for Policies & Guards.
 const POLICIES_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/></svg>'
 
+// Two arrows, in and out, for Channels & API.
+const CHANNELS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h11l-3-3"/><path d="M17 17H6l3 3"/></svg>'
+
 // A target, for Goals.
 const GOALS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>'
 
@@ -94,7 +97,7 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
     <div class="le-sub" data-le-pane="goals"><ul class="le-agent-list le-goal-list" id="leGoalList"></ul></div>
     <a class="le-rail-item le-rail-child" href="/schedules" data-le-nav-head="schedules" data-le-section="schedules">${SCHEDULES_ICON}<span class="le-label">Schedules</span></a>
     <span class="le-rail-group">Govern</span>
-    <a class="le-rail-item" href="/policies" data-le-nav-head="policies" data-le-section="policies">${POLICIES_ICON}<span class="le-label">Policies &amp; Guards</span></a>
+    <a class="le-rail-item" href="/policies" data-le-nav-head="policies" data-le-section="policies">${POLICIES_ICON}<span class="le-label">Policies &amp; Guards</span><span class="le-pill warn le-safe-pill" id="leSafeMode" title="Safe Mode is on: every agent asks before anything that changes something" aria-label="Safe Mode is on" hidden>On</span></a>
     <a class="le-rail-item" href="/audit" data-le-nav-head="audit" data-le-section="audit">${AUDIT_ICON}<span class="le-label">Audit</span></a>
     <span class="le-rail-group">Configure</span>
     <a class="le-rail-item" href="/config?section=apps" data-le-nav-head="apps" data-le-section="apps">${APPS_ICON}<span class="le-label">Apps &amp; Packs</span></a>
@@ -103,6 +106,7 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
       <ul class="le-agent-list" id="leAgentList"></ul>
       <a class="le-sub-link" href="/interview" data-le-nav="interview" id="leFirstAgent" hidden>Find your first agent</a>
     </div>
+    <a class="le-rail-item" href="/channels" data-le-nav-head="channels" data-le-section="channels">${CHANNELS_ICON}<span class="le-label">Channels &amp; API</span></a>
     <a class="le-rail-item" href="/config?section=models" data-le-nav-head="models" data-le-section="models">${MODELS_ICON}<span class="le-label">Models</span></a>
     <a class="le-rail-item" href="/config?section=settings" data-le-nav-head="settings" data-le-section="settings">${SETTINGS_ICON}<span class="le-label">Settings</span></a>
     <span class="le-rail-gap"></span>
@@ -200,6 +204,13 @@ export const consoleShellScript: string = `<script>
     if (inboxBrand) inboxBrand.setAttribute('href', '/inbox');
   }
   var fullAccess = Promise.resolve(!markedInboxOnly);
+  // Safe Mode on: said beside Policies & Guards on every page, so nobody
+  // wonders why everything is waiting in the Inbox.
+  function showSafeMode(on) {
+    var pill = document.getElementById('leSafeMode');
+    if (pill) pill.hidden = !on;
+  }
+  settings.then(function (s) { if (s) showSafeMode(s.safeMode === true); });
 
   function tabHref(name, tab) {
     if (tab === 'chat') return '/playground?agent=' + enc(name);
@@ -414,7 +425,7 @@ export const consoleShellScript: string = `<script>
   var section = params.get('section');
   var foot = page === 'config'
     ? (section === 'abilities' || section === 'gateways' || section === 'apps' ? 'apps' : section === 'settings' ? 'settings' : 'models')
-    : page === 'interview' || page === 'workflows' || page === 'schedules' || page === 'audit' || page === 'policies' ? page : '';
+    : page === 'interview' || page === 'workflows' || page === 'schedules' || page === 'audit' || page === 'policies' || page === 'channels' ? page : '';
   // The section this page is in, whose column shows beside the sections.
   var sidebar = document.querySelector('.le-sidebar');
   var section0 = page === 'goals' ? 'goals'
@@ -425,6 +436,7 @@ export const consoleShellScript: string = `<script>
     : page === 'config' ? (section === 'settings' ? 'settings' : section === 'abilities' || section === 'gateways' || section === 'apps' ? 'apps' : 'models')
     : page === 'audit' ? 'audit'
     : page === 'policies' ? 'policies'
+    : page === 'channels' ? 'channels'
     : page === 'inbox' ? 'inbox'
     : page === 'home' ? 'home'
     : '';
@@ -820,6 +832,6 @@ export const consoleShellScript: string = `<script>
     return d + 'd ago';
   }
 
-  window.leShell = { getTheme: getTheme, setTheme: setTheme, adminNote: adminNote, loadError: function () { return loadError; }, ready: ready, settings: function () { return settings; }, getJson: getJson, reloadAgents: loadAgents, reloadGoals: reloadGoals, reloadJobs: reloadJobs, reloadWorkflows: reloadWorkflows, reloadInboxCount: reloadInboxCount, renderHead: renderHead, setTab: setTab, setActive: setActive, setDisplayName: setDisplayName, displayNameOf: displayNameOf, esc: esc, safeWebUrl: safeWebUrl, ago: ago, tabHref: tabHref, envCountHtml: envCountHtml, setCount: setCount, wireModelPicker: wireModelPicker, loadProviderKeys: loadProviderKeys, applyProviderKeys: applyProviderKeys, abilityOriginBadge: abilityOriginBadge, toggleAbilityDetails: toggleAbilityDetails };
+  window.leShell = { getTheme: getTheme, setTheme: setTheme, adminNote: adminNote, loadError: function () { return loadError; }, ready: ready, settings: function () { return settings; }, getJson: getJson, reloadAgents: loadAgents, reloadGoals: reloadGoals, showSafeMode: showSafeMode, reloadJobs: reloadJobs, reloadWorkflows: reloadWorkflows, reloadInboxCount: reloadInboxCount, renderHead: renderHead, setTab: setTab, setActive: setActive, setDisplayName: setDisplayName, displayNameOf: displayNameOf, esc: esc, safeWebUrl: safeWebUrl, ago: ago, tabHref: tabHref, envCountHtml: envCountHtml, setCount: setCount, wireModelPicker: wireModelPicker, loadProviderKeys: loadProviderKeys, applyProviderKeys: applyProviderKeys, abilityOriginBadge: abilityOriginBadge, toggleAbilityDetails: toggleAbilityDetails };
 })();
 </script>`

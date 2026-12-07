@@ -161,6 +161,8 @@
     "dist/core/run-callbacks.d.ts",
     "dist/core/tool-guards.js",
     "dist/core/tool-guards.d.ts",
+    "dist/core/safe-mode.js",
+    "dist/core/safe-mode.d.ts",
     "dist/core/workflow-triggers.js",
     "dist/core/workflow-triggers.d.ts",
     "dist/web",

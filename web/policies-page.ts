@@ -48,6 +48,13 @@ ${themeHeadHtml}<style>${devUiCss}
   .pg-guard { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px; background: var(--surface); font-size: 12.5px; }
   .pg-guard .hint { font-size: 11.5px; }
   .pg-empty { padding: 14px 18px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-muted); }
+  .pg-safe { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
+  .pg-safe.on { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn-soft) 55%, var(--bg)); }
+  .pg-safe-text { flex: 1; min-width: 260px; display: grid; gap: 3px; }
+  .pg-safe-text b { font-size: 14px; }
+  .pg-safe-text span { font-size: 13px; color: var(--ink-muted); line-height: 1.5; }
+  .pg-safe button { height: 34px; padding: 0 14px; border-radius: 9px; font-size: 13px; font-weight: 600; }
+  .pg-safe .le-admin-note { flex-basis: 100%; margin: 0; }
   .pg-none { padding: 28px; text-align: center; border: 1px dashed var(--line); border-radius: 14px; color: var(--ink-muted); font-size: 13.5px; }
   .error { font-size: 13px; color: var(--bad); margin: 0; }
   @media (max-width: 720px) {
@@ -70,6 +77,7 @@ ${consoleSidebarHtml}
   </header>
   <div class="le-scroll"><div class="le-page"><div class="pg">
     <p class="pg-intro">What each agent may do on its own. <b>Allow</b> runs a tool, <b>Ask me</b> waits for a person, <b>Never</b> blocks it; a condition narrows a rule (a refund over 500 asks, say). <b>Guards</b> check tools in code, before or after they run. Change an agent's rules on its Settings tab.</p>
+    <div class="pg-safe" id="pgSafe" hidden></div>
     <div class="pg-totals" id="pgTotals"></div>
     <div id="pgList"><p class="hint">Loading&hellip;</p></div>
   </div></div></div>
@@ -131,6 +139,38 @@ ${consoleShellScript}
       ? '<div style="display:grid;gap:14px">' + agents.map(function (a) { return agentHtml(a, (a.label + ' ' + a.agent).toLowerCase().indexOf(q) !== -1 ? '' : q); }).join('') + '</div>'
       : '<div class="pg-none">' + (data.agents.length ? 'Nothing matches.' : 'No agents yet.') + '</div>';
   }
+
+  // Safe Mode: every agent asks before anything that changes something.
+  function renderSafe(s, msg, bad) {
+    var box = document.getElementById('pgSafe');
+    var on = s.safeMode === true;
+    box.hidden = false;
+    box.className = 'pg-safe' + (on ? ' on' : '');
+    box.innerHTML = '<div class="pg-safe-text"><b>Safe Mode is ' + (on ? 'on' : 'off') + '</b>' +
+      '<span>' + (on
+        ? 'Every agent asks before anything that changes something (sending, paying, posting, editing), whatever its rules allow. Reading still runs on its own, and Never stays Never.'
+        : 'Turn it on to have every agent ask before anything that changes something, whatever its rules allow: for a new workspace, an incident, or handing over to a client.') + '</span>' +
+      (msg ? '<span class="' + (bad ? 'error' : '') + '">' + esc(msg) + '</span>' : '') + '</div>' +
+      (s.canChangeSettings
+        ? '<button type="button" id="pgSafeBtn" class="' + (on ? '' : 'primary') + '">' + (on ? 'Turn off Safe Mode' : 'Turn on Safe Mode') + '</button>'
+        : window.leShell.adminNote('Set <code>LOOPENGINE_ADMIN_AUTH</code> to change it here, or put <code>LOOPENGINE_SAFE_MODE=1</code> in .env.'));
+    var btn = document.getElementById('pgSafeBtn');
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      btn.disabled = true;
+      btn.textContent = (on ? 'Turning off' : 'Turning on') + String.fromCharCode(8230);
+      fetch('/config/safe-mode', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: !on }) })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+        .then(function (r) {
+          if (!r.ok) { renderSafe(s, r.body.error || 'That didn' + String.fromCharCode(8217) + 't go through.', true); return; }
+          s.safeMode = r.body.safeMode === true;
+          window.leShell.showSafeMode(s.safeMode);
+          renderSafe(s, s.safeMode ? 'On: from the next tool call, everything that changes something waits for a person in the Inbox.' : 'Off: each agent' + String.fromCharCode(8217) + 's own rules apply again.', false);
+        })
+        .catch(function (err) { renderSafe(s, err.message, true); });
+    });
+  }
+  window.leShell.settings().then(function (s) { if (s) renderSafe(s); });
 
   document.getElementById('pgQ').addEventListener('input', render);
   fetch('/policies/overview', { cache: 'no-store' })

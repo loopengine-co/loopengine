@@ -11,6 +11,7 @@
 //   PUT            /config/publishing
 //   GET/PUT        /config/time-zone
 //   GET            /config/gateways
+import { safeMode } from '#core/safe-mode.js'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { getVersion, listVersions } from '#core/audit-store.js'
 import type { AgentModule } from '#core/discover-agents.js'
@@ -29,6 +30,7 @@ import {
   requireReview,
   setModelProviderKey,
   setRequireReview,
+  setSafeMode,
   setWorkspaceTimeZone,
 } from '../global-config.js'
 import { globalConfigPageHtml } from '../global-config-page.js'
@@ -80,6 +82,7 @@ export function createConfigRoutes(deps: ConfigRoutesDeps) {
           scheduler: process.env.LOOPENGINE_SCHEDULER === 'off' ? 'off' : 'on',
           timeZone: workspaceTimeZone(),
           requireReview: requireReview(),
+          safeMode: safeMode(),
           canChangeSettings: deps.secretsProtected,
         },
         { noStore: true },
@@ -191,6 +194,14 @@ export function createConfigRoutes(deps: ConfigRoutesDeps) {
       if (!requireSecretsProtected(res, deps.secretsProtected, 'Refusing to change settings without LOOPENGINE_ADMIN_AUTH configured: set it first, or put LOOPENGINE_REQUIRE_REVIEW=1 in .env.', { noStore: true })) return true
       const body = await deps.readJsonBody(req)
       sendJson(res, 200, { requireReview: await setRequireReview(body.requireReview === true) }, { noStore: true })
+      return true
+    }
+
+    // Safe Mode: every agent asks before anything that changes something.
+    if (req.method === 'PUT' && pathname === '/config/safe-mode') {
+      if (!requireSecretsProtected(res, deps.secretsProtected, 'Refusing to change settings without LOOPENGINE_ADMIN_AUTH configured: set it first, or put LOOPENGINE_SAFE_MODE=1 in .env.', { noStore: true })) return true
+      const body = await deps.readJsonBody(req)
+      sendJson(res, 200, { safeMode: await setSafeMode(body.on === true) }, { noStore: true })
       return true
     }
 

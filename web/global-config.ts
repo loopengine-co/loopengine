@@ -7,6 +7,7 @@
 // which gateway providers (Composio today) this machine's CLI session
 // is authenticated against — neither is a property of any one
 // AgentConfig.
+import { SAFE_MODE_ENV, safeMode } from '#core/safe-mode.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -416,4 +417,13 @@ export async function setRequireReview(on: boolean): Promise<boolean> {
   if (on) await setEnvVar(REQUIRE_REVIEW_ENV, '1')
   else await unsetEnvVar(REQUIRE_REVIEW_ENV)
   return requireReview()
+}
+
+/** Turns Safe Mode (core/safe-mode.ts) on or off for the workspace, in the
+ * project's .env like the other settings here. It applies from the next
+ * tool call on: a run already going picks it up on its next turn. */
+export async function setSafeMode(on: boolean): Promise<boolean> {
+  if (on) await setEnvVar(SAFE_MODE_ENV, '1')
+  else await unsetEnvVar(SAFE_MODE_ENV)
+  return safeMode()
 }

@@ -51,7 +51,7 @@ describe('Batch 3 workspace UI polish', () => {
     }
     inGroup(at('Operate'), at('Govern'), ['home', 'inbox', 'workflows', 'goals', 'schedules'])
     inGroup(at('Govern'), at('Configure'), ['policies', 'audit'])
-    inGroup(at('Configure'), consoleSidebarHtml.length, ['apps', 'agents', 'models', 'settings'])
+    inGroup(at('Configure'), consoleSidebarHtml.length, ['apps', 'agents', 'channels', 'models', 'settings'])
     // Goals and Schedules sit a step in, under Workflows.
     expect(consoleSidebarHtml).toMatch(/le-rail-row le-rail-child" data-le-row="goals"/)
     expect(consoleSidebarHtml).toMatch(/le-rail-item le-rail-child" href="[/]schedules"/)
