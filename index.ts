@@ -57,7 +57,7 @@ export { firstSighting, handleInboundMessage, handleMessagingAction, settleReque
 export { handleJobMessage, isJobMessage, settleJobThread, jobSessionId, findJobFor, type JobDeps, type JobTurn } from '#core/messaging/jobs.js'
 export { formatArgs, formatChange, labelFor } from '#core/messaging/format-args.js'
 export { decideReply, proposeEdit, describeChange, type ReplyDecision, type DecisionRequest } from '#core/messaging/decide.js'
-export { SafeRuleSet, conditionError, idempotencyKeyFor, inputError, runBeforeToolCall, runAfterToolCall, safeJson, RESULT_WITHHELD, DEFAULT_HOOK_TIMEOUT_MS, type BeforeHookOutcome } from '#core/tool-guards.js'
+export { SafeRuleSet, composeHooks, conditionError, idempotencyKeyFor, inputError, runBeforeToolCall, runAfterToolCall, safeJson, RESULT_WITHHELD, DEFAULT_HOOK_TIMEOUT_MS, type BeforeHookOutcome } from '#core/tool-guards.js'
 export { recordThread, findThread, findThreadByPending, recordJobThread, findJobThread, findJobThreadBySession, type ThreadLink, type JobThread } from '#core/messaging/threads.js'
 export type { InboundMessage, MessagingConnector, ThreadMessage, MessagingChoice, MessagingAction } from '#core/messaging/connector.js'
 export { parseSlackEvent, createSlackConnector, verifySlackRequest, parseSlackInteraction, openSlackAnswerModal, replyInSlack, replyPrivatelyInSlack, slackOutcomeText, listSlackChannels, listSlackChannelMembers, slackAppManifest, slackBotIdentity, toSlackMrkdwn, slackArgs, slackEscape, type SlackEvent, type SlackInteraction, type SlackChannel } from '#core/messaging/connectors/slack/index.js'
@@ -170,7 +170,7 @@ export { agentAsTool } from './core/agent-as-tool.js'
 // copy of adapters/http.ts (which, like agent-registry.ts, is meant to be
 // owned/edited, not imported — see this file's own header comment).
 
-export { resumeAgent, recordedCalls, type RecordedCall, type EvalModeOptions, loadRules, loadDefaultTools, loadSubagentAsTools, systemTools, systemSkillsDir } from './core/run-agent.js'
+export { resumeAgent, recordedCalls, type RecordedCall, type EvalModeOptions, loadRules, loadDefaultTools, loadDefaultHooks, resolveAgentHooks, loadSubagentAsTools, systemTools, systemSkillsDir } from './core/run-agent.js'
 
 export { Compactor, TruncatingSummarizer } from './core/compaction.js'
 export type { Summarizer, RecoverResult, RecoverAction } from './core/compaction.js'
@@ -351,13 +351,30 @@ export {
   listInstalledAbilities,
   backfillDependencies,
   configureAgentMcpTools,
+  configureAbilityPack,
+  isPackAbility,
+  abilityKindOfManifest,
+  readInstalledPackConfig,
   AbilityManifestError,
   AbilityVersionError,
   AbilityCollisionError,
   AbilityAlreadyInstalledError,
   AbilityNotInstalledError,
 } from './bin/ability-manager.js'
-export type { InstalledAbilityRecord, AbilityEnvDecl, UpgradeFileResult, McpToolChoice } from './bin/ability-manager.js'
+export type {
+  AbilityKind,
+  AbilityPackConfigFieldType,
+  AbilityPackConfigField,
+  AbilityPackFeature,
+  AbilityPackManifest,
+  InstalledPackRecord,
+  PackInstallChoice,
+  ConfigurePackResult,
+  InstalledAbilityRecord,
+  AbilityEnvDecl,
+  UpgradeFileResult,
+  McpToolChoice,
+} from './bin/ability-manager.js'
 export {
   APP_CATALOG,
   AppToolsError,
@@ -386,7 +403,7 @@ export type { PublicAbilitySearchResult } from './web/abilities-admin.js'
 // ability's details: the console's Abilities page and agent Abilities tab.
 export { AbilitySourceError, abilityOrigin, readAbilitySources, saveAbilitySource, removeAbilitySource, listSourceAbilities, sourceTokenVar, type AbilitySource, type SourceAbility, type AbilityOrigin } from './core/ability-sources.js'
 export { describeAbilitySources, listPrivateAbilities, saveAbilitySourceFromConsole, removeAbilitySourceFromConsole } from './web/ability-sources-admin.js'
-export { readAbilityDetails, readToolDefinitions, type AbilityDetails } from './core/ability-details.js'
+export { readAbilityDetails, readToolDefinitions, type AbilityDetails, type AbilityPackDetails, type AbilityPackFeatureDetails } from './core/ability-details.js'
 export { loadMcpAbilityTools, mcpAbilityLoadError, closeMcpConnections, resolveMcpManifest, listMcpServerTools, isMcpAuthError, type McpServerManifest, type McpAuth, type InstalledMcpRecord, type McpToolInfo } from './core/mcp-abilities.js'
 export { searchMcpServers, getMcpServer, savedMcpServers, ownMcpServer, saveMcpServer, removeSavedMcpServer, McpServerInputError, type McpDirectoryServer } from './core/mcp-directory.js'
 export { generateMcpAbility, mcpAbilityNames, McpAbilityGenerationError, type GeneratedMcpAbility, type McpAbilityRequest } from './core/mcp-ability-generator.js'

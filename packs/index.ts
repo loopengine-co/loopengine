@@ -10,9 +10,12 @@
 // extending abilities (one install path), not by a second installer.
 import type { Condition, Rule } from 'actauth'
 import type { AgentHooks, ToolDefinition } from '#core/agent-config.js'
+import { composeHooks } from '#core/tool-guards.js'
 import type { JsonSchema } from '#core/output-schema.js'
 import type { TriggerFilter, TriggerSender } from '#core/workflow-triggers.js'
 import type { InputSpec } from '#core/input-schema.js'
+
+export { composeHooks }
 
 export class PackValidationError extends Error {
   constructor(message: string) {
@@ -549,86 +552,6 @@ export function resolvePackSelection(pack: PackDefinition, options: PackSelectio
     skills: [...skillsById.values()],
     integrations: [...integrationsById.values()],
     ...(hooks ? { hooks } : {}),
-  }
-}
-
-/** Composes multiple `AgentHooks` objects cleanly:
- * - `beforeToolCall` chains sequentially, forwarding mutated `args`; any `deny`
- *   short-circuits immediately and any `ask` escalates.
- * - `afterToolCall` chains sequentially, forwarding mutated `result`.
- * - Notification hooks (`onApprovalRequested`, `onApprovalResolved`,
- *   `onRunComplete`) run every registered handler in order. */
-export function composeHooks(...list: Array<AgentHooks | undefined>): AgentHooks | undefined {
-  const active = list.filter((h): h is AgentHooks => Boolean(h))
-  if (active.length === 0) return undefined
-  if (active.length === 1) return active[0]
-
-  const beforeFns = active.map((h) => h.beforeToolCall).filter((f): f is NonNullable<AgentHooks['beforeToolCall']> => Boolean(f))
-  const afterFns = active.map((h) => h.afterToolCall).filter((f): f is NonNullable<AgentHooks['afterToolCall']> => Boolean(f))
-  const reqFns = active.map((h) => h.onApprovalRequested).filter((f): f is NonNullable<AgentHooks['onApprovalRequested']> => Boolean(f))
-  const resFns = active.map((h) => h.onApprovalResolved).filter((f): f is NonNullable<AgentHooks['onApprovalResolved']> => Boolean(f))
-  const doneFns = active.map((h) => h.onRunComplete).filter((f): f is NonNullable<AgentHooks['onRunComplete']> => Boolean(f))
-
-  return {
-    ...(beforeFns.length
-      ? {
-          async beforeToolCall(ctx) {
-            let currentArgs = ctx.args
-            let askReason: string | undefined
-            for (const fn of beforeFns) {
-              const out = await fn({ ...ctx, args: currentArgs })
-              if (out?.args && typeof out.args === 'object') currentArgs = out.args
-              if (out?.action === 'deny') {
-                return { action: 'deny', args: currentArgs, ...(out.reason ? { reason: out.reason } : {}) }
-              }
-              if (out?.action === 'ask') {
-                askReason = out.reason ?? askReason
-              }
-            }
-            if (askReason !== undefined) {
-              return { action: 'ask', args: currentArgs, reason: askReason }
-            }
-            return currentArgs !== ctx.args ? { action: 'continue', args: currentArgs } : undefined
-          },
-        }
-      : {}),
-    ...(afterFns.length
-      ? {
-          async afterToolCall(ctx) {
-            let currentResult = ctx.result
-            let changed = false
-            for (const fn of afterFns) {
-              const out = await fn({ ...ctx, result: currentResult })
-              if (out && 'result' in out && out.result !== undefined) {
-                currentResult = out.result
-                changed = true
-              }
-            }
-            return changed ? { result: currentResult } : undefined
-          },
-        }
-      : {}),
-    ...(reqFns.length
-      ? {
-          async onApprovalRequested(ctx) {
-            for (const fn of reqFns) await fn(ctx)
-          },
-        }
-      : {}),
-    ...(resFns.length
-      ? {
-          async onApprovalResolved(ctx) {
-            for (const fn of resFns) await fn(ctx)
-          },
-        }
-      : {}),
-    ...(doneFns.length
-      ? {
-          async onRunComplete(ctx) {
-            for (const fn of doneFns) await fn(ctx)
-          },
-        }
-      : {}),
   }
 }
 

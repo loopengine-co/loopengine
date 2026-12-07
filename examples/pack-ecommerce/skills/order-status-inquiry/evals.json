@@ -1,0 +1,14 @@
+{
+  "cases": [
+    {
+      "id": "starter-order-4821",
+      "params": {
+        "order_id": "4821",
+        "customer_email": "ada@example.com",
+        "customer_message": "Where is my hoodie?"
+      },
+      "createdAt": "2026-01-01T00:00:00.000Z"
+    }
+  ],
+  "rounds": []
+}

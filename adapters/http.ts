@@ -49,7 +49,7 @@ import {
 } from '#web/agent-file-admin.js'
 import { createSessionStore } from '../core/session-store.js'
 import { createCheckpointStore, type TurnCheckpoint } from '#core/durable-approvals.js'
-import { runAgent, resumeAgent, recordedCalls, loadRules, loadDefaultTools, loadSubagentAsTools, systemTools, systemSkillsDir } from '#core/run-agent.js'
+import { runAgent, resumeAgent, recordedCalls, loadRules, loadDefaultTools, resolveAgentHooks, loadSubagentAsTools, systemTools, systemSkillsDir } from '#core/run-agent.js'
 import type { AgentConfig, AgentModelConfig, ToolDefinition } from '#core/agent-config.js'
 import type { Message, ModelCall, ModelContentBlock, RunAgentResult } from '#core/run-agent.js'
 import { SkillGarden } from '../core/skillgarden/index.js'
@@ -3731,7 +3731,8 @@ async function resolvePendingApproval(res: ServerResponse, pendingId: string, bo
         // the world changes (another refund ran, the account was closed).
         // Only its deny stops it (a person just answered its ask); the
         // item stays open so they can see why, and deny or change it.
-        const before = await runBeforeToolCall(entry.config.hooks, { agent: entry.config.name, tenant: checkpoint.tenant, sessionId: checkpoint.sessionId, tool: item.tool, args: (editedArgs ?? item.args) as Record<string, unknown>, toolUseId: item.toolUseId })
+        const agentHooks = await resolveAgentHooks(entry.config)
+        const before = await runBeforeToolCall(agentHooks, { agent: entry.config.name, agentDir: agentDirFor(entry.config), tenant: checkpoint.tenant, sessionId: checkpoint.sessionId, tool: item.tool, args: (editedArgs ?? item.args) as Record<string, unknown>, toolUseId: item.toolUseId })
         if (before.action === 'deny') {
           return { checkpoint, result: { kind: 'validation-error', error: editedArgs ? `the edited arguments aren't allowed: ${before.reason}` : `this can't run now: ${before.reason}. Deny it, or change its arguments.` } }
         }
@@ -3765,8 +3766,9 @@ async function resolvePendingApproval(res: ServerResponse, pendingId: string, bo
         // Outside the call's own try: a hook or a result that won't
         // serialize must never turn a call that ran (a refund made) into
         // an error the model would retry.
-        const after = await runAfterToolCall(entry.config.hooks, {
+        const after = await runAfterToolCall(agentHooks, {
           agent: entry.config.name,
+          agentDir: agentDirFor(entry.config),
           tenant: checkpoint.tenant,
           sessionId: checkpoint.sessionId,
           tool: item.tool,
@@ -3816,10 +3818,11 @@ async function resolvePendingApproval(res: ServerResponse, pendingId: string, bo
   const by = typeof body.by === 'string' && body.by.trim() ? body.by.trim().slice(0, 120) : undefined
   if (outcome.kind === 'resolved' && decided) {
     const hookEntry = getEntry(outcome.checkpoint.agent)
-    if (hookEntry?.config.hooks?.onApprovalResolved) {
+    const resolvedHooks = hookEntry ? await resolveAgentHooks(hookEntry.config).catch(() => hookEntry.config.hooks) : undefined
+    if (resolvedHooks?.onApprovalResolved) {
       Promise.resolve()
         .then(() =>
-          hookEntry.config.hooks!.onApprovalResolved!({
+          resolvedHooks.onApprovalResolved!({
             agent: outcome.checkpoint.agent,
             tenant: outcome.checkpoint.tenant,
             sessionId: outcome.checkpoint.sessionId,

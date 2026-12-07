@@ -1,0 +1,14 @@
+{
+  "cases": [
+    {
+      "id": "starter-return-hoodie",
+      "params": {
+        "order_id": "4821",
+        "sku": "SKU-HOODIE-M",
+        "reason": "too small"
+      },
+      "createdAt": "2026-01-01T00:00:00.000Z"
+    }
+  ],
+  "rounds": []
+}

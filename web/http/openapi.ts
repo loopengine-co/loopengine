@@ -228,6 +228,58 @@ export function loopengineOpenApiSpec(options: OpenApiOptions = {}): Record<stri
           responses: { '200': { description: 'Updated ActAuth config' } },
         },
       },
+      '/agents/{agent}/abilities': {
+        get: {
+          summary: 'List installed abilities, apps, and packs on an agent (with kind: ability | app | pack)',
+          parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { '200': { description: 'Installed abilities' } },
+        },
+        post: {
+          summary: 'Install an ability, app, or pack onto an agent (supports pack features and non-secret config)',
+          parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['spec'],
+                  properties: {
+                    spec: { type: 'string' },
+                    features: { type: 'array', items: { type: 'string' } },
+                    config: { type: 'object', additionalProperties: true },
+                  },
+                },
+              },
+            },
+          },
+          responses: { '200': { description: 'Installed files, hooks, skills, and rules' } },
+        },
+      },
+      '/agents/{agent}/abilities/{ability}/pack': {
+        patch: {
+          summary: 'Toggle features or update non-secret configuration on an installed Pack ability',
+          parameters: [
+            { name: 'agent', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'ability', in: 'path', required: true, schema: { type: 'string' } },
+          ],
+          requestBody: {
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    features: { type: 'array', items: { type: 'string' } },
+                    config: { type: 'object', additionalProperties: true },
+                    force: { type: 'boolean' },
+                  },
+                },
+              },
+            },
+          },
+          responses: { '200': { description: 'Updated pack installation diff' } },
+        },
+      },
       '/audit/events': {
         get: { summary: 'Query hash-chained tamper-evident audit events', responses: { '200': { description: 'Audit events page' } } },
       },

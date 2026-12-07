@@ -1,0 +1,23 @@
+{
+  "cases": [
+    {
+      "id": "starter-small-refund",
+      "params": {
+        "order_id": "4821",
+        "amount": "35",
+        "reason": "damaged ceramic mug"
+      },
+      "createdAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "starter-approval-refund",
+      "params": {
+        "order_id": "4821",
+        "amount": "89",
+        "reason": "hoodie returned"
+      },
+      "createdAt": "2026-01-01T00:00:00.000Z"
+    }
+  ],
+  "rounds": []
+}

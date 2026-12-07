@@ -30,8 +30,10 @@ import { assertOfficialAbility } from '../core/official-abilities.js'
 import type { EnvScope } from '../core/agent-env.js'
 import { clearMcpSchemaCache, resolveMcpManifest, McpManifestError, type InstalledMcpRecord } from '../core/mcp-abilities.js'
 import { appRuleName } from '../core/mcp-ability-generator.js'
+import { conditionError } from '../core/tool-guards.js'
 import { addToolToIndex, removeToolFromIndex, toCamelCase } from '../web/http-tool-admin.js'
 import { addActauthRule, updateActauthRule, removeActauthRule, readActauthConfig, type ActauthRuleInput } from '../web/actauth-admin.js'
+import type { Condition } from 'actauth'
 
 export class AbilityManifestError extends Error {}
 export class AbilityVersionError extends Error {}
@@ -191,6 +193,64 @@ export interface AbilityEnvDecl {
   perAgent?: boolean
 }
 
+/** Distinguishes the three shapes a `loopengine.ability.json` package can take:
+ * - `pack`: declares `pack` (turnkey vertical solution with selectable features & config)
+ * - `app`: declares `mcp.url` (connected MCP server)
+ * - `ability`: building-block tools, skills, hooks, and rules */
+export type AbilityKind = 'app' | 'pack' | 'ability'
+
+export type AbilityPackConfigFieldType = 'string' | 'number' | 'boolean' | 'select'
+
+export interface AbilityPackConfigField {
+  key: string
+  label: string
+  type: AbilityPackConfigFieldType
+  description?: string
+  required?: boolean
+  default?: string | number | boolean
+  /** Allowed values when `type === 'select'`. */
+  options?: string[]
+  /** Optional bounds when `type === 'number'`. */
+  min?: number
+  max?: number
+}
+
+export interface AbilityPackFeature {
+  id: string
+  title: string
+  description?: string
+  /** Defaults to true when installing without an explicit `features` list. */
+  defaultEnabled?: boolean
+  /** Manifest tool paths (e.g. `"tools/issue_refund.ts"`) owned by this feature. */
+  tools?: string[]
+  /** Manifest skill/workflow dirs (e.g. `"skills/process-refund"`) owned by this feature. */
+  skills?: string[]
+  /** Manifest hook paths (e.g. `"hooks/refund_guard.ts"`) owned by this feature. */
+  hooks?: string[]
+  /** Rule names in `manifest.actauth` owned by this feature. */
+  actauthRules?: string[]
+  /** Env var names in `manifest.env` owned by this feature. */
+  env?: string[]
+  /** Non-secret configuration fields specific to this feature. */
+  configFields?: AbilityPackConfigField[]
+}
+
+export interface AbilityPackManifest {
+  category?: string
+  tags?: string[]
+  /** Non-secret configuration fields shared across features (e.g. storeName,
+   * currency). Secrets MUST be declared in top-level `manifest.env` with
+   * `{ secret: true }` so they live exclusively in `.env` / SecretStore. */
+  configFields?: AbilityPackConfigField[]
+  features: AbilityPackFeature[]
+}
+
+export interface InstalledPackRecord {
+  enabledFeatures: string[]
+  /** Validated non-secret config values persisted for hooks & reconfiguration. */
+  config: Record<string, string | number | boolean>
+}
+
 /** `name`/`version` deliberately aren't declared here — they're read off
  * the ability's own sibling `package.json` instead (see readManifest),
  * which already has to exist and already has to carry real, valid values
@@ -202,12 +262,18 @@ export interface AbilityManifest {
   version: string
   loopengineVersion: string
   tools?: string[]
+  /** Deterministic lifecycle hook files (e.g. `"hooks/refund_guard.ts"`),
+   * installed into `agents/<agent>/hooks/` and wired into `hooks/index.ts`. */
+  hooks?: string[]
   /** Tools served by an MCP server instead of tool files — see
    * core/mcp-abilities.ts's McpServerManifest. */
   mcp?: unknown
   skills?: string[]
   actauth?: string
   env?: AbilityEnvDecl[]
+  /** When present, marks this ability as a Pack: a turnkey vertical bundle
+   * with selectable features and non-secret configuration. */
+  pack?: AbilityPackManifest
   /** Real npm package names (dependencies + optionalDependencies) the
    * ability's own tool files import — read off package.json, not
    * declared in loopengine.ability.json itself. installAbility only
@@ -237,6 +303,8 @@ export interface InstalledAbilityRecord {
    * has no recorded value — see oldContentSpec's own fallback. */
   spec?: string
   tools: string[]
+  /** Installed hook file basenames under `agents/<agent>/hooks/` (without `.ts`). */
+  hooks?: string[]
   /** An MCP ability's server and tools (core/mcp-abilities.ts loads
    * them at run time). Its tools have no files, so they aren't in
    * `tools`. */
@@ -244,6 +312,9 @@ export interface InstalledAbilityRecord {
   skills: string[]
   actauthRules: string[]
   env: AbilityEnvDecl[]
+  /** Present when this installed ability is a Pack: records selected features
+   * and validated non-secret configuration values. */
+  pack?: InstalledPackRecord
   /** Real npm package names (dependencies + optionalDependencies) the
    * ability's own tool files import, as of the last install/upgrade —
    * same values AbilityManifest.dependencies carries, persisted here so
@@ -256,6 +327,43 @@ export interface InstalledAbilityRecord {
    * install/upgrade — remove-ability's dirty-check compares against
    * this rather than storing/refetching full content to diff. */
   contentHashes: Record<string, string>
+}
+
+export function abilityKindOfManifest(manifest: { mcp?: unknown; pack?: unknown }): AbilityKind {
+  if (manifest.pack && typeof manifest.pack === 'object') return 'pack'
+  if (manifest.mcp && typeof manifest.mcp === 'object' && typeof (manifest.mcp as { url?: unknown }).url === 'string' && (manifest.mcp as { url: string }).url) return 'app'
+  return 'ability'
+}
+
+/** Whether a workspace ability (or local ability folder / `file:` spec) is a
+ * Pack — mirrors `isAppAbility` in `core/mcp-apps.ts`. */
+export function isPackAbility(a: { spec: string } | string): boolean {
+  const raw = typeof a === 'string' ? a : a.spec
+  const dir = raw.startsWith('file:') ? raw.slice('file:'.length) : raw
+  try {
+    const manifestPath = join(dir, 'loopengine.ability.json')
+    if (!existsSync(manifestPath)) return false
+    const parsed = JSON.parse(readFileSync(manifestPath, 'utf8')) as { pack?: unknown }
+    return Boolean(parsed?.pack && typeof parsed.pack === 'object')
+  } catch {
+    return false
+  }
+}
+
+/** Reads an installed Pack ability's persisted non-secret config from
+ * `agents/<agent>/.loopengine-abilities.json`. Intended for installed Pack
+ * hooks and tools so threshold/setting updates take effect immediately without
+ * rewriting `.ts` code files. */
+export function readInstalledPackConfig(agentName: string, abilityName: string, dir?: string): Record<string, string | number | boolean> {
+  const path = join(dir ?? agentDir(agentName), '.loopengine-abilities.json')
+  if (!existsSync(path)) return {}
+  try {
+    const parsed = JSON.parse(readFileSync(path, 'utf8')) as ProvenanceFile
+    const cfg = parsed[abilityName]?.pack?.config
+    return cfg && typeof cfg === 'object' ? { ...cfg } : {}
+  } catch {
+    return {}
+  }
 }
 
 type ProvenanceFile = Record<string, InstalledAbilityRecord>
@@ -281,6 +389,8 @@ export function listInstalledAbilities(agentName: string): Array<{ name: string 
 }
 
 function writeProvenance(agentName: string, data: ProvenanceFile): void {
+  // A Pack with only settings and rules writes no other file first.
+  mkdirSync(agentDir(agentName), { recursive: true })
   writeFileSync(provenancePath(agentName), JSON.stringify(data, null, 2) + '\n')
 }
 
@@ -488,7 +598,124 @@ function checkLoopengineVersion(manifest: AbilityManifest, installedRangeOverrid
   }
 }
 
-function parseActauthRules(abilityDir: string, manifest: AbilityManifest): ActauthRuleInput[] {
+const PACK_CONFIG_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]*$/
+const SECRET_LIKE_KEY = /(secret|token|password|passwd|api_?key|private_?key|credential)/i
+const VALID_PACK_FIELD_TYPES = new Set<AbilityPackConfigFieldType>(['string', 'number', 'boolean', 'select'])
+
+interface ManifestActauthRule extends ActauthRuleInput {
+  /** Optional pack-manifest condition key (e.g. `"refundAutoLimit"` or `"!autoIssueReturnLabels"`).
+   * Evaluated against resolved pack config and stripped before writing to `actauth.yml`. */
+  enabledIf?: string
+}
+
+function dedupeStrings(items: string[]): string[] {
+  return [...new Set(items)]
+}
+
+function validatePackConfigFields(abilityName: string, fields: AbilityPackConfigField[], seenKeys: Set<string>): void {
+  for (const field of fields) {
+    if (!field || typeof field !== 'object') {
+      throw new AbilityManifestError(`Pack '${abilityName}' has an invalid configField entry.`)
+    }
+    if (typeof field.key !== 'string' || !PACK_CONFIG_KEY_PATTERN.test(field.key)) {
+      throw new AbilityManifestError(`Pack '${abilityName}' configField key '${String(field.key)}' must be a valid identifier.`)
+    }
+    if (seenKeys.has(field.key)) {
+      throw new AbilityManifestError(`Pack '${abilityName}' declares duplicate configField '${field.key}'.`)
+    }
+    seenKeys.add(field.key)
+    if (typeof field.label !== 'string' || !field.label.trim()) {
+      throw new AbilityManifestError(`Pack '${abilityName}' configField '${field.key}' must have a non-empty label.`)
+    }
+    if ((field.type as string) === 'secret') {
+      throw new AbilityManifestError(
+        `Pack '${abilityName}' configField '${field.key}' cannot have type 'secret' — declare secrets in top-level 'env' with { secret: true } so they stay in .env instead of provenance JSON.`,
+      )
+    }
+    // A setting is saved in provenance JSON and returned by the console's
+    // API, so one whose name says it's a credential is refused too.
+    if (field.type !== 'number' && field.type !== 'boolean' && SECRET_LIKE_KEY.test(field.key)) {
+      throw new AbilityManifestError(
+        `Pack '${abilityName}' configField '${field.key}' looks like a secret — declare it in top-level 'env' with { secret: true } so it stays in .env instead of provenance JSON.`,
+      )
+    }
+    if (!VALID_PACK_FIELD_TYPES.has(field.type)) {
+      throw new AbilityManifestError(`Pack '${abilityName}' configField '${field.key}' has unsupported type '${String(field.type)}'.`)
+    }
+    if (field.type === 'select' && (!Array.isArray(field.options) || field.options.length === 0 || field.options.some((o) => typeof o !== 'string'))) {
+      throw new AbilityManifestError(`Pack '${abilityName}' select configField '${field.key}' must declare a non-empty list of string options.`)
+    }
+  }
+}
+
+function validatePackManifest(manifest: AbilityManifest): void {
+  if (manifest.pack === undefined) return
+  const pack = manifest.pack
+  if (!pack || typeof pack !== 'object' || !Array.isArray(pack.features) || pack.features.length === 0) {
+    throw new AbilityManifestError(`Pack '${manifest.name}' must define a non-empty "pack.features" array.`)
+  }
+  const seenKeys = new Set<string>()
+  if (pack.configFields) validatePackConfigFields(manifest.name, pack.configFields, seenKeys)
+  const seenFeatures = new Set<string>()
+  for (const feature of pack.features) {
+    if (!feature || typeof feature !== 'object' || typeof feature.id !== 'string' || !SKILL_ID_PATTERN.test(feature.id)) {
+      throw new AbilityManifestError(`Pack '${manifest.name}' has an invalid feature id '${String(feature?.id)}' (must be lowercase, hyphen-separated).`)
+    }
+    if (seenFeatures.has(feature.id)) {
+      throw new AbilityManifestError(`Pack '${manifest.name}' defines duplicate feature '${feature.id}'.`)
+    }
+    seenFeatures.add(feature.id)
+    if (typeof feature.title !== 'string' || !feature.title.trim()) {
+      throw new AbilityManifestError(`Pack '${manifest.name}' feature '${feature.id}' must have a non-empty title.`)
+    }
+    if (feature.configFields) validatePackConfigFields(manifest.name, feature.configFields, seenKeys)
+  }
+}
+
+function renderTemplateText(text: string, config: Record<string, string | number | boolean>): string {
+  return text.replace(/\{\{([a-zA-Z][a-zA-Z0-9_]*)\}\}/g, (match, key: string) =>
+    Object.prototype.hasOwnProperty.call(config, key) ? String(config[key]) : match,
+  )
+}
+
+function renderConditionValue(value: unknown, config: Record<string, string | number | boolean>, ruleName: string): unknown {
+  if (typeof value === 'string') {
+    const exact = value.match(/^\{\{([a-zA-Z][a-zA-Z0-9_]*)\}\}$/)
+    if (exact) {
+      const key = exact[1]!
+      if (!Object.prototype.hasOwnProperty.call(config, key)) {
+        throw new AbilityManifestError(`Rule '${ruleName}' references pack config key '${key}', which is not set.`)
+      }
+      return config[key]
+    }
+    return value.replace(/\{\{([a-zA-Z][a-zA-Z0-9_]*)\}\}/g, (_match, key: string) => {
+      if (!Object.prototype.hasOwnProperty.call(config, key)) {
+        throw new AbilityManifestError(`Rule '${ruleName}' references pack config key '${key}', which is not set.`)
+      }
+      return String(config[key])
+    })
+  }
+  if (Array.isArray(value)) return value.map((item) => renderConditionValue(item, config, ruleName))
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = renderConditionValue(v, config, ruleName)
+    }
+    return out
+  }
+  return value
+}
+
+function evaluateEnabledIf(enabledIf: string | undefined, config: Record<string, string | number | boolean>): boolean {
+  if (!enabledIf) return true
+  const negated = enabledIf.startsWith('!')
+  const key = negated ? enabledIf.slice(1) : enabledIf
+  const val = config[key]
+  const truthy = typeof val === 'number' ? val > 0 : Boolean(val)
+  return negated ? !truthy : truthy
+}
+
+function parseRawActauthRules(abilityDir: string, manifest: AbilityManifest): ManifestActauthRule[] {
   if (!manifest.actauth) return []
   const rulesPath = resolveInsideAbility(abilityDir, manifest.actauth, 'actauth')
   if (!existsSync(rulesPath)) {
@@ -498,7 +725,342 @@ function parseActauthRules(abilityDir: string, manifest: AbilityManifest): Actau
   if (!Array.isArray(parsed)) {
     throw new AbilityManifestError(`'${manifest.actauth}' must be a YAML array of {name, scope, tool, decision} rules.`)
   }
-  return parsed as ActauthRuleInput[]
+  for (const raw of parsed) {
+    if (!raw || typeof raw !== 'object') {
+      throw new AbilityManifestError(`'${manifest.actauth}' contains a non-object rule entry.`)
+    }
+    const r = raw as Record<string, unknown>
+    if (typeof r.name !== 'string' || !r.name.trim() || typeof r.scope !== 'string' || typeof r.tool !== 'string' || !['allow', 'ask', 'deny'].includes(String(r.decision))) {
+      throw new AbilityManifestError(`'${manifest.actauth}' has an invalid rule entry (requires name, scope, tool, decision).`)
+    }
+  }
+  return parsed as ManifestActauthRule[]
+}
+
+function finalizeActauthRules(rawRules: ManifestActauthRule[], config: Record<string, string | number | boolean>, isPack: boolean): ActauthRuleInput[] {
+  const out: ActauthRuleInput[] = []
+  for (const raw of rawRules) {
+    if (isPack && !evaluateEnabledIf(raw.enabledIf, config)) continue
+    const renderedWhen = raw.when !== undefined ? (isPack ? (renderConditionValue(raw.when, config, raw.name) as Condition) : raw.when) : undefined
+    if (renderedWhen !== undefined) {
+      const err = conditionError(renderedWhen)
+      if (err) throw new AbilityManifestError(`Actauth rule '${raw.name}' has invalid condition: ${err}`)
+    }
+    out.push({
+      name: raw.name,
+      scope: raw.scope,
+      tool: raw.tool,
+      decision: raw.decision,
+      ...(renderedWhen !== undefined ? { when: renderedWhen } : {}),
+    })
+  }
+  return out
+}
+
+function rulesEqual(a: Pick<ActauthRuleInput, 'scope' | 'tool' | 'decision' | 'when'>, b: Pick<ActauthRuleInput, 'scope' | 'tool' | 'decision' | 'when'>): boolean {
+  return a.scope === b.scope && a.tool === b.tool && a.decision === b.decision && JSON.stringify(a.when ?? null) === JSON.stringify(b.when ?? null)
+}
+
+interface ResolvedAbilityPlan {
+  toolFiles: string[]
+  hookFiles: string[]
+  skillDirs: string[]
+  rules: ActauthRuleInput[]
+  env: AbilityEnvDecl[]
+  packRecord?: InstalledPackRecord
+  config: Record<string, string | number | boolean>
+}
+
+function resolveAbilityPlan(
+  abilityDir: string,
+  manifest: AbilityManifest,
+  options: { features?: string[]; packConfig?: Record<string, unknown>; lenientFeatures?: boolean } = {},
+): ResolvedAbilityPlan {
+  validatePackManifest(manifest)
+  const rawRules = parseRawActauthRules(abilityDir, manifest)
+  if (!manifest.pack) {
+    return {
+      toolFiles: manifest.tools ?? [],
+      hookFiles: manifest.hooks ?? [],
+      skillDirs: manifest.skills ?? [],
+      rules: finalizeActauthRules(rawRules, {}, false),
+      env: manifest.env ?? [],
+      config: {},
+    }
+  }
+
+  const pack = manifest.pack
+  const featureById = new Map(pack.features.map((f) => [f.id, f]))
+  let enabledFeatures: string[]
+  if (options.features !== undefined) {
+    const unknown = options.features.filter((id) => !featureById.has(id))
+    if (unknown.length && !options.lenientFeatures) {
+      throw new AbilityManifestError(`Pack '${manifest.name}' has no feature named ${unknown.join(', ')}.`)
+    }
+    const chosenSet = new Set(options.features.filter((id) => featureById.has(id)))
+    enabledFeatures = pack.features.map((f) => f.id).filter((id) => chosenSet.has(id))
+  } else {
+    enabledFeatures = pack.features.filter((f) => f.defaultEnabled !== false).map((f) => f.id)
+  }
+  if (enabledFeatures.length === 0) {
+    throw new AbilityManifestError(`Choose at least one feature of '${manifest.name}', or remove it instead.`)
+  }
+  const enabledObjs = enabledFeatures.map((id) => featureById.get(id)!)
+
+  // Validate packConfig strictly against declared non-secret configFields so
+  // secrets or typos can never silently enter .loopengine-abilities.json.
+  const allDeclaredKeys = new Set<string>([
+    ...(pack.configFields ?? []).map((f) => f.key),
+    ...pack.features.flatMap((f) => (f.configFields ?? []).map((cf) => cf.key)),
+  ])
+  const provided = options.packConfig ?? {}
+  if (!options.lenientFeatures) {
+    for (const [key, value] of Object.entries(provided)) {
+      if (value !== undefined && !allDeclaredKeys.has(key)) {
+        throw new AbilityManifestError(`Unknown pack config key '${key}' for '${manifest.name}' — secrets belong in agent .env, not pack config.`)
+      }
+    }
+  }
+
+  const activeFields: AbilityPackConfigField[] = [
+    ...(pack.configFields ?? []),
+    ...enabledObjs.flatMap((f) => f.configFields ?? []),
+  ]
+  const resolvedConfig: Record<string, string | number | boolean> = {}
+  for (const field of activeFields) {
+    const raw = provided[field.key] !== undefined ? provided[field.key] : field.default
+    if (raw === undefined) {
+      if (field.required) {
+        throw new AbilityManifestError(`Pack '${manifest.name}' requires config field '${field.key}' (${field.label}).`)
+      }
+      continue
+    }
+    if (field.type === 'number') {
+      if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+        throw new AbilityManifestError(`Pack '${manifest.name}' config field '${field.key}' must be a finite number.`)
+      }
+      if (field.min !== undefined && raw < field.min) {
+        throw new AbilityManifestError(`Pack '${manifest.name}' config field '${field.key}' must be at least ${field.min}.`)
+      }
+      if (field.max !== undefined && raw > field.max) {
+        throw new AbilityManifestError(`Pack '${manifest.name}' config field '${field.key}' must be at most ${field.max}.`)
+      }
+      resolvedConfig[field.key] = raw
+    } else if (field.type === 'boolean') {
+      if (typeof raw !== 'boolean') {
+        throw new AbilityManifestError(`Pack '${manifest.name}' config field '${field.key}' must be a boolean.`)
+      }
+      resolvedConfig[field.key] = raw
+    } else if (field.type === 'select') {
+      if (typeof raw !== 'string' || !field.options?.includes(raw)) {
+        throw new AbilityManifestError(`Pack '${manifest.name}' config field '${field.key}' must be one of: ${(field.options ?? []).join(', ')}.`)
+      }
+      resolvedConfig[field.key] = raw
+    } else {
+      if (typeof raw !== 'string') {
+        throw new AbilityManifestError(`Pack '${manifest.name}' config field '${field.key}' must be a string.`)
+      }
+      resolvedConfig[field.key] = raw
+    }
+  }
+
+  const claimedTools = new Set(pack.features.flatMap((f) => f.tools ?? []))
+  const enabledTools = new Set(enabledObjs.flatMap((f) => f.tools ?? []))
+  const allTools = dedupeStrings([...(manifest.tools ?? []), ...claimedTools])
+  const toolFiles = allTools.filter((t) => !claimedTools.has(t) || enabledTools.has(t))
+
+  const claimedHooks = new Set(pack.features.flatMap((f) => f.hooks ?? []))
+  const enabledHooks = new Set(enabledObjs.flatMap((f) => f.hooks ?? []))
+  const allHooks = dedupeStrings([...(manifest.hooks ?? []), ...claimedHooks])
+  const hookFiles = allHooks.filter((h) => !claimedHooks.has(h) || enabledHooks.has(h))
+
+  const claimedSkills = new Set(pack.features.flatMap((f) => f.skills ?? []))
+  const enabledSkills = new Set(enabledObjs.flatMap((f) => f.skills ?? []))
+  const allSkills = dedupeStrings([...(manifest.skills ?? []), ...claimedSkills])
+  const skillDirs = allSkills.filter((s) => !claimedSkills.has(s) || enabledSkills.has(s))
+
+  const claimedRuleNames = new Set(pack.features.flatMap((f) => f.actauthRules ?? []))
+  const enabledRuleNames = new Set(enabledObjs.flatMap((f) => f.actauthRules ?? []))
+  const selectedRawRules = rawRules.filter((r) => !claimedRuleNames.has(r.name) || enabledRuleNames.has(r.name))
+  const rules = finalizeActauthRules(selectedRawRules, resolvedConfig, true)
+
+  const claimedEnv = new Set(pack.features.flatMap((f) => f.env ?? []))
+  const enabledEnv = new Set(enabledObjs.flatMap((f) => f.env ?? []))
+  const env = (manifest.env ?? []).filter((e) => !claimedEnv.has(e.name) || enabledEnv.has(e.name))
+
+  return {
+    toolFiles,
+    hookFiles,
+    skillDirs,
+    rules,
+    env,
+    packRecord: { enabledFeatures, config: resolvedConfig },
+    config: resolvedConfig,
+  }
+}
+
+// ---- hooks/index.ts patching (mirrors web/http-tool-admin.ts's addToolToIndex) ----
+
+const HOOKS_INDEX_SHAPE = /export const hooks: AgentHooks\[\] = \[([^\]]*)\]/
+
+/** Refuses before anything is written when hooks/index.ts exists but isn't
+ * the generated "export const hooks: AgentHooks[] = [...]" list (a hand-
+ * written object export, say): finding out halfway through would leave
+ * tool files written and nothing recorded. */
+function assertHooksIndexWritable(hooksDir: string, adding: number): void {
+  if (adding === 0) return
+  const indexPath = join(hooksDir, 'index.ts')
+  if (existsSync(indexPath) && !HOOKS_INDEX_SHAPE.test(readFileSync(indexPath, 'utf8'))) {
+    throw new AbilityManifestError(`${indexPath} doesn't match the expected "export const hooks: AgentHooks[] = [...]" shape, so this ability's hooks can't be added to it. Change it to that shape (or wire the hooks by hand), then try again.`)
+  }
+}
+
+/** The same pre-check for tools/index.ts: a hand-shaped one is refused
+ * before any tool file is written. */
+function assertToolsIndexWritable(toolsDir: string, adding: number): void {
+  if (adding === 0) return
+  const indexPath = join(toolsDir, 'index.ts')
+  if (existsSync(indexPath) && !/export const tools: ToolDefinition\[\] = \[([^\]]*)\]/.test(readFileSync(indexPath, 'utf8'))) {
+    throw new AbilityManifestError(`${indexPath} doesn't match the expected "export const tools: ToolDefinition[] = [...]" shape, so this ability's tools can't be added to it. Change it to that shape (or wire the tools by hand), then try again.`)
+  }
+}
+
+function addHookToIndex(hooksIndexPath: string, hookFileName: string, importSpecifier: string, arrayExpression: string = importSpecifier): void {
+  const source = readFileSync(hooksIndexPath, 'utf8')
+  const arrayMatch = source.match(/export const hooks: AgentHooks\[\] = \[([^\]]*)\]/)
+  if (!arrayMatch) {
+    throw new AbilityManifestError(`${hooksIndexPath} doesn't match the expected "export const hooks: AgentHooks[] = [...]" shape — wire this hook by hand instead.`)
+  }
+  const arrayEntries = arrayMatch[1]
+    .split(',')
+    .map((e) => e.trim())
+    .filter(Boolean)
+  if (arrayEntries.includes(arrayExpression)) return
+
+  const importLine = `import { ${importSpecifier} } from './${hookFileName}.js'\n`
+  const lastImportMatch = [...source.matchAll(/^import .+\n/gm)].pop()
+  const insertAt = lastImportMatch ? lastImportMatch.index! + lastImportMatch[0].length : 0
+  const withImport = source.slice(0, insertAt) + importLine + source.slice(insertAt)
+
+  const newEntries = [...arrayEntries, arrayExpression].join(', ')
+  const withEntry = withImport.replace(/export const hooks: AgentHooks\[\] = \[([^\]]*)\]/, `export const hooks: AgentHooks[] = [${newEntries}]`)
+  writeFileSync(hooksIndexPath, withEntry)
+}
+
+function removeHookFromIndex(hooksIndexPath: string, hookFileName: string, arrayExpression: string): void {
+  if (!existsSync(hooksIndexPath)) return
+  let source = readFileSync(hooksIndexPath, 'utf8')
+  const importLineRe = new RegExp(`^import \\{ [^}]+ \\} from '\\./${hookFileName}\\.js'\\n`, 'm')
+  source = source.replace(importLineRe, '')
+
+  const arrayMatch = source.match(/export const hooks: AgentHooks\[\] = \[([^\]]*)\]/)
+  if (!arrayMatch) return
+
+  const remainingEntries = arrayMatch[1]
+    .split(',')
+    .map((e) => e.trim())
+    .filter((e) => e && e !== arrayExpression)
+  const withEntry = source.replace(/export const hooks: AgentHooks\[\] = \[([^\]]*)\]/, `export const hooks: AgentHooks[] = [${remainingEntries.join(', ')}]`)
+  writeFileSync(hooksIndexPath, withEntry)
+}
+
+function writeHookFileAndIndex(
+  abilityDir: string,
+  hooksDir: string,
+  hookFile: string,
+  installedHookName: string,
+  contentHashes: Record<string, string>,
+): void {
+  mkdirSync(hooksDir, { recursive: true })
+  const indexPath = join(hooksDir, 'index.ts')
+  const bareHookName = basename(hookFile, '.ts')
+  const code = readFileSync(resolveInsideAbility(abilityDir, hookFile, 'hook'), 'utf8')
+  const destPath = join(hooksDir, `${installedHookName}.ts`)
+  writeFileSync(destPath, code)
+  contentHashes[`hooks/${installedHookName}.ts`] = sha256(code)
+
+  const sourceExportName = toCamelCase(bareHookName)
+  const namespaced = installedHookName !== bareHookName
+  const arrayExpression = namespaced ? toCamelCase(installedHookName) : sourceExportName
+  const importSpecifier = namespaced ? `${sourceExportName} as ${arrayExpression}` : sourceExportName
+
+  if (existsSync(indexPath)) {
+    addHookToIndex(indexPath, installedHookName, importSpecifier, arrayExpression)
+  } else {
+    writeFileSync(
+      indexPath,
+      `import type { AgentHooks } from 'loopengine'\nimport { ${importSpecifier} } from './${installedHookName}.js'\n\nexport const hooks: AgentHooks[] = [${arrayExpression}]\n`,
+    )
+  }
+}
+
+function writeToolFileAndIndex(
+  abilityDir: string,
+  toolsDir: string,
+  toolFile: string,
+  installedToolName: string,
+  contentHashes: Record<string, string>,
+): void {
+  mkdirSync(toolsDir, { recursive: true })
+  const indexPath = join(toolsDir, 'index.ts')
+  const bareToolName = basename(toolFile, '.ts')
+  const code = readFileSync(resolveInsideAbility(abilityDir, toolFile, 'tool'), 'utf8')
+  const destPath = join(toolsDir, `${installedToolName}.ts`)
+  writeFileSync(destPath, code)
+  contentHashes[`tools/${installedToolName}.ts`] = sha256(code)
+
+  const sourceExportName = toCamelCase(bareToolName)
+  const namespaced = installedToolName !== bareToolName
+  const arrayExpression = namespaced ? toCamelCase(installedToolName) : sourceExportName
+  const importSpecifier = namespaced ? `${sourceExportName} as ${arrayExpression}Source` : sourceExportName
+  const preamble = namespaced ? `const ${arrayExpression}: ToolDefinition = { ...${arrayExpression}Source, name: '${installedToolName}' }` : undefined
+
+  if (existsSync(indexPath)) {
+    addToolToIndex(indexPath, installedToolName, importSpecifier, arrayExpression, preamble)
+  } else {
+    const preambleBlock = preamble ? `${preamble}\n\n` : ''
+    writeFileSync(
+      indexPath,
+      `import type { ToolDefinition } from 'loopengine'\nimport { ${importSpecifier} } from './${installedToolName}.js'\n\n${preambleBlock}export const tools: ToolDefinition[] = [${arrayExpression}]\n`,
+    )
+  }
+}
+
+function copySkillDirWithPackRender(
+  abilityDir: string,
+  skillsDirPath: string,
+  skillDir: string,
+  skillId: string,
+  isPack: boolean,
+  config: Record<string, string | number | boolean>,
+  contentHashes: Record<string, string>,
+): void {
+  const srcPath = resolveInsideAbility(abilityDir, skillDir, 'skill')
+  const destPath = join(skillsDirPath, skillId)
+  mkdirSync(dirname(destPath), { recursive: true })
+  cpSync(srcPath, destPath, { recursive: true })
+  const skillMdPath = join(destPath, 'SKILL.md')
+  if (existsSync(skillMdPath)) {
+    let md = readFileSync(skillMdPath, 'utf8')
+    if (isPack) {
+      md = renderTemplateText(md, config)
+      writeFileSync(skillMdPath, md)
+    }
+    contentHashes[`skills/${skillId}/SKILL.md`] = sha256(md)
+  }
+  const evalsPath = join(destPath, 'evals.json')
+  if (existsSync(evalsPath)) {
+    contentHashes[`skills/${skillId}/evals.json`] = sha256(readFileSync(evalsPath, 'utf8'))
+  }
+}
+
+function isSkillDirDirty(agentRoot: string, skillId: string, contentHashes: Record<string, string>): string | undefined {
+  const skillMdRel = `skills/${skillId}/SKILL.md`
+  if (isDirty(join(agentRoot, skillMdRel), contentHashes[skillMdRel])) return skillMdRel
+  const evalsRel = `skills/${skillId}/evals.json`
+  const evalsPath = join(agentRoot, evalsRel)
+  if (existsSync(evalsPath) && isDirty(evalsPath, contentHashes[evalsRel])) return evalsRel
+  return undefined
 }
 
 // ---- Install ----
@@ -552,7 +1114,19 @@ export interface McpToolChoice {
   mcpDecisions?: Record<string, 'allow' | 'ask' | 'deny'>
 }
 
-export async function installAbility(agentName: string, spec: string, options: FetchOptions & McpToolChoice = {}): Promise<{ installed: string[]; dependencies: string[] }> {
+export interface PackInstallChoice {
+  /** Feature ids to enable when installing a Pack ability; omitted uses
+   * every feature with `defaultEnabled !== false`. */
+  features?: string[]
+  /** Non-secret configuration values matching the Pack's `configFields`. */
+  packConfig?: Record<string, unknown>
+}
+
+export async function installAbility(
+  agentName: string,
+  spec: string,
+  options: FetchOptions & McpToolChoice & PackInstallChoice = {},
+): Promise<{ installed: string[]; dependencies: string[] }> {
   // A public ability only if LoopEngine publishes it (core/official-abilities.ts).
   assertOfficialAbility(spec)
   const fetch = options.fetchAbilityDir ?? fetchAbilityDir
@@ -565,11 +1139,17 @@ export async function installAbility(agentName: string, spec: string, options: F
     throw new AbilityAlreadyInstalledError(`Ability '${manifest.name}' is already installed for '${agentName}' — use upgrade-ability instead.`)
   }
 
-  const toolFiles = manifest.tools ?? []
-  const skillDirs = manifest.skills ?? []
-  let rules = parseActauthRules(abilityDir, manifest)
+  const plan = resolveAbilityPlan(abilityDir, manifest, {
+    features: options.features,
+    packConfig: options.packConfig,
+  })
+  const toolFiles = plan.toolFiles
+  const hookFiles = plan.hookFiles
+  const skillDirs = plan.skillDirs
+  let rules = plan.rules
 
   const toolsDir = join(agentDir(agentName), 'tools')
+  const hooksDir = join(agentDir(agentName), 'hooks')
   const skillsDirPath = join(agentDir(agentName), 'skills')
 
   // Collision checks — refuse the whole install before writing anything,
@@ -577,7 +1157,12 @@ export async function installAbility(agentName: string, spec: string, options: F
   // HttpToolIndexShapeError already enforce for a single admin-created
   // tool, just applied ability-wide.
   const toolNames: string[] = []
+  const plannedTools = new Set<string>()
   for (const toolFile of toolFiles) {
+    const srcToolPath = resolveInsideAbility(abilityDir, toolFile, 'tool')
+    if (!existsSync(srcToolPath)) {
+      throw new AbilityManifestError(`Manifest references tool file '${toolFile}', which doesn't exist in the ability.`)
+    }
     const bareToolName = basename(toolFile, '.ts')
     if (!TOOL_NAME_PATTERN.test(bareToolName)) {
       throw new AbilityManifestError(`Tool file '${toolFile}' doesn't name a valid tool (must be lowercase snake_case).`)
@@ -587,12 +1172,39 @@ export async function installAbility(agentName: string, spec: string, options: F
     // see namespacedToolName's own doc comment for why this still
     // leaves both tools genuinely callable, unlike a same-named actauth
     // rule (below), which has no such option.
-    const installedToolName = existsSync(join(toolsDir, `${bareToolName}.ts`)) ? namespacedToolName(manifest.name, bareToolName) : bareToolName
-    if (existsSync(join(toolsDir, `${installedToolName}.ts`))) {
+    const installedToolName =
+      existsSync(join(toolsDir, `${bareToolName}.ts`)) || plannedTools.has(bareToolName)
+        ? namespacedToolName(manifest.name, bareToolName)
+        : bareToolName
+    if (existsSync(join(toolsDir, `${installedToolName}.ts`)) || plannedTools.has(installedToolName)) {
       throw new AbilityCollisionError(`agents/${agentName}/tools/${installedToolName}.ts already exists.`)
     }
+    plannedTools.add(installedToolName)
     toolNames.push(installedToolName)
   }
+
+  const hookNames: string[] = []
+  const plannedHooks = new Set<string>()
+  for (const hookFile of hookFiles) {
+    const srcHookPath = resolveInsideAbility(abilityDir, hookFile, 'hook')
+    if (!existsSync(srcHookPath)) {
+      throw new AbilityManifestError(`Manifest references hook file '${hookFile}', which doesn't exist in the ability.`)
+    }
+    const bareHookName = basename(hookFile, '.ts')
+    if (!TOOL_NAME_PATTERN.test(bareHookName)) {
+      throw new AbilityManifestError(`Hook file '${hookFile}' doesn't name a valid hook (must be lowercase snake_case).`)
+    }
+    const installedHookName =
+      existsSync(join(hooksDir, `${bareHookName}.ts`)) || plannedHooks.has(bareHookName)
+        ? namespacedToolName(manifest.name, bareHookName)
+        : bareHookName
+    if (existsSync(join(hooksDir, `${installedHookName}.ts`)) || plannedHooks.has(installedHookName)) {
+      throw new AbilityCollisionError(`agents/${agentName}/hooks/${installedHookName}.ts already exists.`)
+    }
+    plannedHooks.add(installedHookName)
+    hookNames.push(installedHookName)
+  }
+
   const mcp = manifest.mcp === undefined ? undefined : resolveMcp(manifest)
   if (mcp) {
     const chosen = options.mcpTools ?? ((manifest as { generatedFrom?: unknown }).generatedFrom ? mcp.tools.filter((t) => rules.some((r) => r.tool === t.name && r.decision === 'allow')).map((t) => t.remote) : undefined)
@@ -622,7 +1234,12 @@ export async function installAbility(agentName: string, spec: string, options: F
     }
   }
   const skillIds: string[] = []
+  const plannedSkills = new Set<string>()
   for (const skillDir of skillDirs) {
+    const srcSkillPath = resolveInsideAbility(abilityDir, skillDir, 'skill')
+    if (!existsSync(srcSkillPath)) {
+      throw new AbilityManifestError(`Manifest references skill directory '${skillDir}', which doesn't exist in the ability.`)
+    }
     const bareSkillId = basename(skillDir)
     if (!SKILL_ID_PATTERN.test(bareSkillId)) {
       throw new AbilityManifestError(`Skill directory '${skillDir}' doesn't name a valid skill id (must be lowercase, hyphen-separated).`)
@@ -631,10 +1248,14 @@ export async function installAbility(agentName: string, spec: string, options: F
     // own name rather than refusing the install outright — see
     // namespacedSkillId's own doc comment for why this is safe to do
     // (skills, unlike tools, don't need a single global namespace).
-    const installedSkillId = existsSync(join(skillsDirPath, bareSkillId)) ? namespacedSkillId(manifest.name, bareSkillId) : bareSkillId
-    if (existsSync(join(skillsDirPath, installedSkillId))) {
+    const installedSkillId =
+      existsSync(join(skillsDirPath, bareSkillId)) || plannedSkills.has(bareSkillId)
+        ? namespacedSkillId(manifest.name, bareSkillId)
+        : bareSkillId
+    if (existsSync(join(skillsDirPath, installedSkillId)) || plannedSkills.has(installedSkillId)) {
       throw new AbilityCollisionError(`agents/${agentName}/skills/${installedSkillId}/ already exists.`)
     }
+    plannedSkills.add(installedSkillId)
     skillIds.push(installedSkillId)
   }
   const existingRuleNames = new Set(readActauthConfig(agentName).rules.map((r) => r.name))
@@ -649,73 +1270,31 @@ export async function installAbility(agentName: string, spec: string, options: F
     if (existingRuleNames.has(installedRuleName)) {
       throw new AbilityCollisionError(`An actauth rule named '${installedRuleName}' already exists for '${agentName}'.`)
     }
+    existingRuleNames.add(installedRuleName)
     ruleNames.push(installedRuleName)
   }
 
+  assertToolsIndexWritable(toolsDir, toolFiles.length)
+  assertHooksIndexWritable(hooksDir, hookFiles.length)
   const contentHashes: Record<string, string> = {}
 
   // Write tool files and patch tools/index.ts — pure filesystem
   // operations, no dynamic import and no registry interaction (see this
   // function's own doc comment for why: a CLI process can't live-splice
   // into a separate, already-running server).
-  if (toolNames.length > 0) {
-    mkdirSync(toolsDir, { recursive: true })
-    const indexPath = join(toolsDir, 'index.ts')
-    for (const [i, toolFile] of toolFiles.entries()) {
-      const bareToolName = basename(toolFile, '.ts')
-      const installedToolName = toolNames[i]
-      const code = readFileSync(resolveInsideAbility(abilityDir, toolFile, 'tool'), 'utf8')
-      const destPath = join(toolsDir, `${installedToolName}.ts`)
-      writeFileSync(destPath, code)
-      contentHashes[`tools/${installedToolName}.ts`] = sha256(code)
-
-      // Plain case: the file's own export is imported and used as-is,
-      // exactly as before. Namespaced case: the file's own internal
-      // export name is untouched (still whatever the ability itself
-      // authored — importing it under that same bare name from two
-      // different abilities' files would be a duplicate top-level
-      // identifier), so the import gets aliased, and a small wrapper
-      // `const` overrides the actual model-facing `name` field, which
-      // the JS identifier alone has no effect on. See addToolToIndex's
-      // own doc comment for why `importSpecifier`/`arrayExpression` are
-      // separate parameters.
-      const sourceExportName = toCamelCase(bareToolName)
-      const namespaced = installedToolName !== bareToolName
-      const arrayExpression = namespaced ? toCamelCase(installedToolName) : sourceExportName
-      const importSpecifier = namespaced ? `${sourceExportName} as ${arrayExpression}Source` : sourceExportName
-      const preamble = namespaced ? `const ${arrayExpression}: ToolDefinition = { ...${arrayExpression}Source, name: '${installedToolName}' }` : undefined
-
-      if (existsSync(indexPath)) {
-        addToolToIndex(indexPath, installedToolName, importSpecifier, arrayExpression, preamble)
-      } else {
-        const preambleBlock = preamble ? `${preamble}\n\n` : ''
-        writeFileSync(
-          indexPath,
-          `import type { ToolDefinition } from 'loopengine'\nimport { ${importSpecifier} } from './${installedToolName}.js'\n\n${preambleBlock}export const tools: ToolDefinition[] = [${arrayExpression}]\n`,
-        )
-      }
-    }
+  for (const [i, toolFile] of toolFiles.entries()) {
+    writeToolFileAndIndex(abilityDir, toolsDir, toolFile, toolNames[i], contentHashes)
   }
 
-  // Copy skill directories verbatim — skillIds[i] is skillDirs[i]'s
-  // already-resolved installed id (bare, or namespaced under this
-  // ability's own name if the bare id collided — computed once, above,
-  // not recomputed here, so this loop can't disagree with the collision
-  // check that already ran against it).
+  // Write hook files and patch hooks/index.ts (same pattern as tools/).
+  for (const [i, hookFile] of hookFiles.entries()) {
+    writeHookFileAndIndex(abilityDir, hooksDir, hookFile, hookNames[i], contentHashes)
+  }
+
+  // Copy skill directories verbatim (rendering non-secret Pack config
+  // placeholders inside SKILL.md when installing a Pack).
   for (const [i, skillDir] of skillDirs.entries()) {
-    const skillId = skillIds[i]
-    const srcPath = resolveInsideAbility(abilityDir, skillDir, 'skill')
-    const destPath = join(skillsDirPath, skillId)
-    // dirname(destPath), not skillsDirPath — a namespaced skillId
-    // ("<abilityName>/<skillId>") needs its own intermediate directory
-    // created first; cpSync creates destPath itself but not necessarily
-    // parents beyond that.
-    mkdirSync(dirname(destPath), { recursive: true })
-    cpSync(srcPath, destPath, { recursive: true })
-    const skillMdPath = join(destPath, 'SKILL.md')
-    if (existsSync(skillMdPath)) {
-      contentHashes[`skills/${skillId}/SKILL.md`] = sha256(readFileSync(skillMdPath, 'utf8'))
-    }
+    copySkillDirWithPackRender(abilityDir, skillsDirPath, skillDir, skillIds[i], Boolean(plan.packRecord), plan.config, contentHashes)
   }
 
   // Append actauth rules — ruleNames[i] is rules[i]'s already-resolved
@@ -731,10 +1310,12 @@ export async function installAbility(agentName: string, spec: string, options: F
     version: manifest.version,
     spec,
     tools: toolNames,
+    ...(hookNames.length > 0 ? { hooks: hookNames } : {}),
     ...(mcp ? { mcp } : {}),
     skills: skillIds,
     actauthRules: ruleNames,
-    env: manifest.env ?? [],
+    env: plan.env,
+    ...(plan.packRecord ? { pack: plan.packRecord } : {}),
     dependencies: manifest.dependencies ?? [],
     contentHashes,
   }
@@ -744,6 +1325,7 @@ export async function installAbility(agentName: string, spec: string, options: F
   return {
     installed: [
       ...toolNames.map((n) => `tools/${n}.ts`),
+      ...hookNames.map((n) => `hooks/${n}.ts`),
       ...(mcp?.tools.map((t) => `mcp:${t.name}`) ?? []),
       ...skillIds.map((id) => `skills/${id}/`),
       ...ruleNames.map((n) => `actauth:${n}`),
@@ -848,7 +1430,11 @@ function upgradeSpec(recordedSpec: string | undefined, abilityName: string): str
  * "whole file" base/theirs to merge — a rule unchanged since install
  * updates cleanly; a hand-edited one is left alone and reported as a
  * conflict rather than overwritten. */
-export async function upgradeAbility(agentName: string, abilityName: string, options: FetchOptions & { spec?: string } = {}): Promise<{ files: UpgradeFileResult[] }> {
+export async function upgradeAbility(
+  agentName: string,
+  abilityName: string,
+  options: FetchOptions & { spec?: string; /** A Pack's settings to change or add (one the new version requires, say), over those already set. */ packConfig?: Record<string, unknown> } = {},
+): Promise<{ files: UpgradeFileResult[] }> {
   const fetch = options.fetchAbilityDir ?? fetchAbilityDir
   const provenance = readProvenance(agentName)
   const record = provenance[abilityName]
@@ -875,6 +1461,21 @@ export async function upgradeAbility(agentName: string, abilityName: string, opt
     return isDirty(minePath, recorded) ? null : readFileSync(minePath, 'utf8')
   }
 
+  const oldPlan = resolveAbilityPlan(
+    oldDir,
+    oldManifest,
+    record.pack ? { features: record.pack.enabledFeatures, packConfig: record.pack.config, lenientFeatures: true } : {},
+  )
+  const newPlan = resolveAbilityPlan(
+    newDir,
+    newManifest,
+    record.pack ? { features: record.pack.enabledFeatures, packConfig: { ...record.pack.config, ...(options.packConfig ?? {}) }, lenientFeatures: true } : {},
+  )
+
+  assertHooksIndexWritable(
+    join(agentDir(agentName), 'hooks'),
+    newPlan.hookFiles.filter((f) => !(record.hooks ?? []).some((n) => matchesInstalledToolName(abilityName, f, n))).length,
+  )
   const results: UpgradeFileResult[] = []
   const newContentHashes: Record<string, string> = { ...record.contentHashes }
   const remainingTools: string[] = []
@@ -885,8 +1486,8 @@ export async function upgradeAbility(agentName: string, abilityName: string, opt
     // comparison — toolName may be namespaced (see namespacedToolName),
     // and "<ability>__" isn't a structural separator safe to strip back
     // off textually the way a skill id's "/" is.
-    const oldFile = (oldManifest.tools ?? []).find((f) => matchesInstalledToolName(abilityName, f, toolName))
-    const newFile = (newManifest.tools ?? []).find((f) => matchesInstalledToolName(abilityName, f, toolName))
+    const oldFile = oldPlan.toolFiles.find((f) => matchesInstalledToolName(abilityName, f, toolName))
+    const newFile = newPlan.toolFiles.find((f) => matchesInstalledToolName(abilityName, f, toolName))
     // The new version no longer has this tool file (its tools may now come
     // from an MCP server): an unedited copy goes, an edited one stays.
     if (!newFile) {
@@ -912,8 +1513,8 @@ export async function upgradeAbility(agentName: string, abilityName: string, opt
       results.push({ path: relPath, status: 'unchanged' })
       continue
     }
-    const theirs = readFileSync(join(newDir, newFile), 'utf8')
-    const base = baseFor(minePath, record.contentHashes[relPath], oldFile ? readFileSync(join(oldDir, oldFile), 'utf8') : theirs)
+    const theirs = readFileSync(resolveInsideAbility(newDir, newFile, 'tool'), 'utf8')
+    const base = baseFor(minePath, record.contentHashes[relPath], oldFile ? readFileSync(resolveInsideAbility(oldDir, oldFile, 'tool'), 'utf8') : theirs)
     if (base === null) {
       results.push({ path: relPath, status: readFileSync(minePath, 'utf8') === theirs ? 'unchanged' : 'conflict' })
       continue
@@ -926,6 +1527,70 @@ export async function upgradeAbility(agentName: string, abilityName: string, opt
     writeFileSync(minePath, merged)
     if (!conflicted) newContentHashes[relPath] = sha256(merged)
     results.push({ path: relPath, status: conflicted ? 'conflict' : 'updated' })
+  }
+
+  // Upgrade hooks (exact mirror of tools: 3-way merge, dirty-safe drop, and new hook additions).
+  const remainingHooks: string[] = []
+  const hooksDir = join(agentDir(agentName), 'hooks')
+  for (const hookName of record.hooks ?? []) {
+    const relPath = `hooks/${hookName}.ts`
+    const oldFile = oldPlan.hookFiles.find((f) => matchesInstalledToolName(abilityName, f, hookName))
+    const newFile = newPlan.hookFiles.find((f) => matchesInstalledToolName(abilityName, f, hookName))
+    if (!newFile) {
+      const minePath = join(agentDir(agentName), relPath)
+      if (isDirty(minePath, record.contentHashes[relPath])) {
+        remainingHooks.push(hookName)
+        results.push({ path: relPath, status: 'conflict' })
+        continue
+      }
+      rmSync(minePath, { force: true })
+      removeHookFromIndex(join(hooksDir, 'index.ts'), hookName, toCamelCase(hookName))
+      delete newContentHashes[relPath]
+      results.push({ path: relPath, status: 'removed' })
+      continue
+    }
+    remainingHooks.push(hookName)
+    if (!oldFile && oldIsInstalled) {
+      results.push({ path: relPath, status: 'unchanged' })
+      continue
+    }
+    const minePath = join(agentDir(agentName), relPath)
+    if (!existsSync(minePath)) {
+      results.push({ path: relPath, status: 'unchanged' })
+      continue
+    }
+    const theirs = readFileSync(resolveInsideAbility(newDir, newFile, 'hook'), 'utf8')
+    const base = baseFor(minePath, record.contentHashes[relPath], oldFile ? readFileSync(resolveInsideAbility(oldDir, oldFile, 'hook'), 'utf8') : theirs)
+    if (base === null) {
+      results.push({ path: relPath, status: readFileSync(minePath, 'utf8') === theirs ? 'unchanged' : 'conflict' })
+      continue
+    }
+    if (base === theirs) {
+      results.push({ path: relPath, status: 'unchanged' })
+      continue
+    }
+    const { merged, conflicted } = mergeFile(readFileSync(minePath, 'utf8'), base, theirs)
+    writeFileSync(minePath, merged)
+    if (!conflicted) newContentHashes[relPath] = sha256(merged)
+    results.push({ path: relPath, status: conflicted ? 'conflict' : 'updated' })
+  }
+  for (const newHookFile of newPlan.hookFiles) {
+    if ((record.hooks ?? []).some((name) => matchesInstalledToolName(abilityName, newHookFile, name))) continue
+    const bareHookName = basename(newHookFile, '.ts')
+    // A new hook that can't be added is reported, never skipped quietly:
+    // it may be the guard the new version relies on.
+    if (!TOOL_NAME_PATTERN.test(bareHookName)) {
+      results.push({ path: `hooks/${bareHookName}.ts`, status: 'conflict' })
+      continue
+    }
+    const installedHookName = existsSync(join(hooksDir, `${bareHookName}.ts`)) ? namespacedToolName(abilityName, bareHookName) : bareHookName
+    if (existsSync(join(hooksDir, `${installedHookName}.ts`))) {
+      results.push({ path: `hooks/${installedHookName}.ts`, status: 'conflict' })
+      continue
+    }
+    writeHookFileAndIndex(newDir, hooksDir, newHookFile, installedHookName, newContentHashes)
+    remainingHooks.push(installedHookName)
+    results.push({ path: `hooks/${installedHookName}.ts`, status: 'added' })
   }
 
   for (const skillId of record.skills) {
@@ -935,17 +1600,20 @@ export async function upgradeAbility(agentName: string, abilityName: string, opt
     // manifest's own bare skill dir names, which never carry the
     // namespace (that's only ever added at install time, on collision).
     const bareSkillId = basename(skillId)
-    const oldSkillDir = (oldManifest.skills ?? []).find((s) => basename(s) === bareSkillId)
-    const newSkillDir = (newManifest.skills ?? []).find((s) => basename(s) === bareSkillId)
-    const oldFile = oldSkillDir ? join(oldDir, oldSkillDir, 'SKILL.md') : null
-    const newFile = newSkillDir ? join(newDir, newSkillDir, 'SKILL.md') : null
+    const oldSkillDir = oldPlan.skillDirs.find((s) => basename(s) === bareSkillId)
+    const newSkillDir = newPlan.skillDirs.find((s) => basename(s) === bareSkillId)
+    const oldFile = oldSkillDir ? join(resolveInsideAbility(oldDir, oldSkillDir, 'skill'), 'SKILL.md') : null
+    const newFile = newSkillDir ? join(resolveInsideAbility(newDir, newSkillDir, 'skill'), 'SKILL.md') : null
     const minePath = join(agentDir(agentName), relPath)
     if (!newFile || !existsSync(newFile) || !existsSync(minePath) || (oldIsInstalled && (!oldFile || !existsSync(oldFile)))) {
       results.push({ path: relPath, status: 'unchanged' })
       continue
     }
-    const theirs = readFileSync(newFile, 'utf8')
-    const base = baseFor(minePath, record.contentHashes[relPath], oldFile && existsSync(oldFile) ? readFileSync(oldFile, 'utf8') : theirs)
+    const rawTheirs = readFileSync(newFile, 'utf8')
+    const theirs = newPlan.packRecord ? renderTemplateText(rawTheirs, newPlan.config) : rawTheirs
+    const rawBase = oldFile && existsSync(oldFile) ? readFileSync(oldFile, 'utf8') : rawTheirs
+    const renderedOld = oldPlan.packRecord ? renderTemplateText(rawBase, oldPlan.config) : rawBase
+    const base = baseFor(minePath, record.contentHashes[relPath], oldFile && existsSync(oldFile) ? renderedOld : theirs)
     if (base === null) {
       results.push({ path: relPath, status: readFileSync(minePath, 'utf8') === theirs ? 'unchanged' : 'conflict' })
       continue
@@ -960,9 +1628,10 @@ export async function upgradeAbility(agentName: string, abilityName: string, opt
     results.push({ path: relPath, status: conflicted ? 'conflict' : 'updated' })
   }
 
-  const oldRules = parseActauthRules(oldDir, oldManifest)
-  const newRules = parseActauthRules(newDir, newManifest)
+  const oldRules = oldPlan.rules
+  const newRules = newPlan.rules
   const currentRules = new Map(readActauthConfig(agentName).rules.map((r) => [r.name, r]))
+  const droppedRules = new Set<string>()
   for (const ruleName of record.actauthRules) {
     // matchesInstalledRuleName, not a bare r.name === ruleName comparison
     // — ruleName may be namespaced (see namespacedRuleName), and the
@@ -974,33 +1643,51 @@ export async function upgradeAbility(agentName: string, abilityName: string, opt
     // Without the installed version's rules, a hand-edited permission
     // can't be told from one the new version changed: it's left alone.
     if (!oldIsInstalled) {
-      const differs = !!newRule && !!current && (current.scope !== newRule.scope || current.tool !== newRule.tool || current.decision !== newRule.decision)
+      const differs = !!newRule && !!current && !rulesEqual(current, newRule)
       results.push({ path, status: differs ? 'conflict' : 'unchanged' })
+      continue
+    }
+    if (oldRule && !newRule && current && rulesEqual(current, oldRule)) {
+      // The new version (or its enabled features) no longer has this rule:
+      // it goes, so a permission doesn't outlive what it was for. A
+      // hand-edited one stays, reported as a conflict.
+      removeActauthRule(agentName, ruleName)
+      droppedRules.add(ruleName)
+      results.push({ path, status: 'removed' })
+      continue
+    }
+    if (oldRule && !newRule && current) {
+      results.push({ path, status: 'conflict' })
       continue
     }
     if (!oldRule || !newRule || !current) {
       results.push({ path, status: 'unchanged' })
       continue
     }
-    const unchangedSinceInstall = current.scope === oldRule.scope && current.tool === oldRule.tool && current.decision === oldRule.decision
+    const unchangedSinceInstall = rulesEqual(current, oldRule)
     if (!unchangedSinceInstall) {
       results.push({ path, status: 'conflict' })
       continue
     }
-    if (oldRule.scope === newRule.scope && oldRule.tool === newRule.tool && oldRule.decision === newRule.decision) {
+    if (rulesEqual(oldRule, newRule)) {
       results.push({ path, status: 'unchanged' })
       continue
     }
-    updateActauthRule(agentName, ruleName, { scope: newRule.scope, tool: newRule.tool, decision: newRule.decision })
+    updateActauthRule(agentName, ruleName, {
+      scope: newRule.scope,
+      tool: newRule.tool,
+      decision: newRule.decision,
+      when: newRule.when ?? null,
+    })
     results.push({ path, status: 'updated' })
   }
   // Rules the new version adds (for tools it adds) are installed, unless
-  // the agent already has a rule for that tool.
-  const actauthRules = [...record.actauthRules]
+  // the agent already has a rule for that tool (for unconditional rules).
+  const actauthRules = record.actauthRules.filter((name) => !droppedRules.has(name))
   for (const rule of newRules) {
     if (record.actauthRules.some((name) => matchesInstalledRuleName(abilityName, rule.name, name))) continue
     const rules = readActauthConfig(agentName).rules
-    if (rules.some((r) => r.tool === rule.tool)) continue
+    if (!rule.when && rules.some((r) => r.tool === rule.tool && !r.when)) continue
     const taken = new Set(rules.map((r) => r.name))
     const name = taken.has(rule.name) ? namespacedRuleName(abilityName, rule.name) : rule.name
     if (taken.has(name)) continue
@@ -1011,24 +1698,360 @@ export async function upgradeAbility(agentName: string, abilityName: string, opt
 
   // An MCP ability's tools are data, not files, so there's nothing to
   // merge: they take the new version's server and tool list as-is.
-  const { mcp: _oldMcp, ...rest } = record
+  const { mcp: _oldMcp, hooks: _oldHooks, pack: _oldPack, ...rest } = record
   const newMcp = newManifest.mcp === undefined ? undefined : resolveMcp(newManifest)
   for (const tool of newMcp?.tools ?? []) results.push({ path: `mcp:${tool.name}`, status: record.mcp?.tools.some((t) => t.name === tool.name && t.remote === tool.remote) ? 'unchanged' : 'updated' })
   provenance[abilityName] = {
     ...rest,
     ...(newMcp ? { mcp: newMcp } : {}),
+    ...(remainingHooks.length > 0 ? { hooks: remainingHooks } : {}),
+    ...(newPlan.packRecord ? { pack: newPlan.packRecord } : {}),
     tools: remainingTools,
     actauthRules,
     version: newManifest.version,
     spec,
     contentHashes: newContentHashes,
-    env: newManifest.env ?? record.env,
+    env: newPlan.env,
     dependencies: newManifest.dependencies ?? record.dependencies,
   }
   writeProvenance(agentName, provenance)
   if (record.mcp || newMcp) clearMcpSchemaCache(agentDir(agentName), abilityName)
 
   return { files: results }
+}
+
+// ---- An agent's Pack configuration ----
+
+export interface ConfigurePackResult {
+  added: string[]
+  removed: string[]
+  updated: string[]
+  refused: string[]
+  /** True when `.ts` tool or hook files were added/removed on disk (server
+   * should reload code); false when only config/actauth/SKILL.md changed. */
+  codeChanged: boolean
+}
+
+/** The installed version's own files, to change a Pack's features or
+ * settings from: the version recorded at install (oldContentSpec), never
+ * whatever the spec resolves to today, so toggling a feature can't pull
+ * in a newer release's tools, hooks or rules. `cleanup` removes a fetched
+ * copy. */
+function resolvePackSourceDir(record: InstalledAbilityRecord, abilityName: string, options: FetchOptions): { dir: string; cleanup: () => void } {
+  const spec = oldContentSpec(record.spec, abilityName, record.version)
+  if (options.fetchAbilityDir) return { dir: options.fetchAbilityDir(spec), cleanup: () => {} }
+  if (record.spec?.startsWith('file:')) {
+    const localDir = resolve(process.cwd(), record.spec.slice('file:'.length))
+    if (existsSync(join(localDir, 'loopengine.ability.json'))) return { dir: localDir, cleanup: () => {} }
+  }
+  assertOfficialAbility(spec)
+  const dir = fetchAbilityDir(spec)
+  return { dir, cleanup: () => rmSync(dirname(dir), { recursive: true, force: true }) }
+}
+
+/** Updates an installed Pack ability's enabled features and/or non-secret
+ * config values (e.g. toggling `refunds` or raising `refundAutoLimit`).
+ * Reuses the exact same collision checks, dirty-file protection, and
+ * provenance tracking as install/upgrade/remove. */
+export async function configureAbilityPack(
+  agentName: string,
+  abilityName: string,
+  options: FetchOptions & { features?: string[]; config?: Record<string, unknown>; force?: boolean } = {},
+): Promise<ConfigurePackResult> {
+  const record = readProvenance(agentName)[abilityName]
+  if (!record?.pack) {
+    throw new AbilityNotInstalledError(`Ability '${abilityName}' isn't installed as a Pack for '${agentName}'.`)
+  }
+  const source = resolvePackSourceDir(record, abilityName, options)
+  try {
+    return await configurePackFrom(source.dir, agentName, abilityName, options)
+  } finally {
+    source.cleanup()
+  }
+}
+
+async function configurePackFrom(
+  abilityDir: string,
+  agentName: string,
+  abilityName: string,
+  options: FetchOptions & { features?: string[]; config?: Record<string, unknown>; force?: boolean },
+): Promise<ConfigurePackResult> {
+  const provenance = readProvenance(agentName)
+  const record = provenance[abilityName] as InstalledAbilityRecord & { pack: NonNullable<InstalledAbilityRecord['pack']> }
+  const manifest = readManifest(abilityDir)
+  if (!manifest.pack) {
+    throw new AbilityManifestError(`Ability '${abilityName}' is no longer a Pack in its manifest.`)
+  }
+  if (manifest.version !== record.version) {
+    throw new AbilityManifestError(`'${abilityName}' ${record.version} is installed, but its source now has ${manifest.version}: upgrade it first, then change its features or settings.`)
+  }
+
+  const oldPlan = resolveAbilityPlan(abilityDir, manifest, {
+    features: record.pack.enabledFeatures,
+    packConfig: record.pack.config,
+    lenientFeatures: true,
+  })
+  const mergedConfigInput = { ...record.pack.config, ...(options.config ?? {}) }
+  const newPlan = resolveAbilityPlan(abilityDir, manifest, {
+    features: options.features ?? record.pack.enabledFeatures,
+    packConfig: mergedConfigInput,
+  })
+
+  const agentRoot = agentDir(agentName)
+  const toolsDir = join(agentRoot, 'tools')
+  const hooksDir = join(agentRoot, 'hooks')
+  const skillsDirPath = join(agentRoot, 'skills')
+  const force = options.force === true
+
+  // Pre-flight collision checks for newly added tools/hooks/skills/rules.
+  const toolsToAdd: Array<{ file: string; installedName: string }> = []
+  const plannedTools = new Set<string>()
+  for (const toolFile of newPlan.toolFiles) {
+    if (record.tools.some((n) => matchesInstalledToolName(abilityName, toolFile, n))) continue
+    const srcPath = resolveInsideAbility(abilityDir, toolFile, 'tool')
+    if (!existsSync(srcPath)) throw new AbilityManifestError(`Manifest references tool file '${toolFile}', which doesn't exist in the ability.`)
+    const bare = basename(toolFile, '.ts')
+    if (!TOOL_NAME_PATTERN.test(bare)) throw new AbilityManifestError(`Tool file '${toolFile}' doesn't name a valid tool.`)
+    const installedName = existsSync(join(toolsDir, `${bare}.ts`)) || plannedTools.has(bare) ? namespacedToolName(abilityName, bare) : bare
+    if (existsSync(join(toolsDir, `${installedName}.ts`)) || plannedTools.has(installedName)) {
+      throw new AbilityCollisionError(`agents/${agentName}/tools/${installedName}.ts already exists.`)
+    }
+    plannedTools.add(installedName)
+    toolsToAdd.push({ file: toolFile, installedName })
+  }
+
+  const hooksToAdd: Array<{ file: string; installedName: string }> = []
+  const plannedHooks = new Set<string>()
+  for (const hookFile of newPlan.hookFiles) {
+    if ((record.hooks ?? []).some((n) => matchesInstalledToolName(abilityName, hookFile, n))) continue
+    const srcPath = resolveInsideAbility(abilityDir, hookFile, 'hook')
+    if (!existsSync(srcPath)) throw new AbilityManifestError(`Manifest references hook file '${hookFile}', which doesn't exist in the ability.`)
+    const bare = basename(hookFile, '.ts')
+    if (!TOOL_NAME_PATTERN.test(bare)) throw new AbilityManifestError(`Hook file '${hookFile}' doesn't name a valid hook.`)
+    const installedName = existsSync(join(hooksDir, `${bare}.ts`)) || plannedHooks.has(bare) ? namespacedToolName(abilityName, bare) : bare
+    if (existsSync(join(hooksDir, `${installedName}.ts`)) || plannedHooks.has(installedName)) {
+      throw new AbilityCollisionError(`agents/${agentName}/hooks/${installedName}.ts already exists.`)
+    }
+    plannedHooks.add(installedName)
+    hooksToAdd.push({ file: hookFile, installedName })
+  }
+
+  const skillsToAdd: Array<{ dir: string; installedId: string }> = []
+  const plannedSkills = new Set<string>()
+  for (const skillDir of newPlan.skillDirs) {
+    const bare = basename(skillDir)
+    if (record.skills.some((id) => basename(id) === bare)) continue
+    const srcPath = resolveInsideAbility(abilityDir, skillDir, 'skill')
+    if (!existsSync(srcPath)) throw new AbilityManifestError(`Manifest references skill directory '${skillDir}', which doesn't exist in the ability.`)
+    if (!SKILL_ID_PATTERN.test(bare)) throw new AbilityManifestError(`Skill directory '${skillDir}' doesn't name a valid skill id.`)
+    const installedId = existsSync(join(skillsDirPath, bare)) || plannedSkills.has(bare) ? namespacedSkillId(abilityName, bare) : bare
+    if (existsSync(join(skillsDirPath, installedId)) || plannedSkills.has(installedId)) {
+      throw new AbilityCollisionError(`agents/${agentName}/skills/${installedId}/ already exists.`)
+    }
+    plannedSkills.add(installedId)
+    skillsToAdd.push({ dir: skillDir, installedId })
+  }
+
+  const existingActauthNames = new Set(readActauthConfig(agentName).rules.map((r) => r.name))
+  const plannedRuleNames = new Set<string>()
+  const rulesToAdd: Array<{ rule: ActauthRuleInput; index: number; installedName: string }> = []
+  for (const [idx, rule] of newPlan.rules.entries()) {
+    if (record.actauthRules.some((n) => matchesInstalledRuleName(abilityName, rule.name, n))) continue
+    const installedName = existingActauthNames.has(rule.name) || plannedRuleNames.has(rule.name) ? namespacedRuleName(abilityName, rule.name) : rule.name
+    if (existingActauthNames.has(installedName) || plannedRuleNames.has(installedName)) {
+      throw new AbilityCollisionError(`An actauth rule named '${installedName}' already exists for '${agentName}'.`)
+    }
+    plannedRuleNames.add(installedName)
+    rulesToAdd.push({ rule, index: idx, installedName })
+  }
+
+  assertToolsIndexWritable(toolsDir, toolsToAdd.length)
+  assertHooksIndexWritable(hooksDir, hooksToAdd.length)
+  const added: string[] = []
+  const removed: string[] = []
+  const updated: string[] = []
+  const refused: string[] = []
+  let codeChanged = false
+  const contentHashes: Record<string, string> = { ...record.contentHashes }
+
+  // 1. Tools: drop disabled features' tools, install newly enabled tools.
+  const remainingTools: string[] = []
+  for (const toolName of record.tools) {
+    const stillWanted = newPlan.toolFiles.some((f) => matchesInstalledToolName(abilityName, f, toolName))
+    if (stillWanted) {
+      remainingTools.push(toolName)
+      continue
+    }
+    const relPath = `tools/${toolName}.ts`
+    const fullPath = join(agentRoot, relPath)
+    if (!force && isDirty(fullPath, contentHashes[relPath])) {
+      refused.push(relPath)
+      remainingTools.push(toolName)
+      continue
+    }
+    rmSync(fullPath, { force: true })
+    removeToolFromIndex(join(toolsDir, 'index.ts'), toolName, toCamelCase(toolName))
+    delete contentHashes[relPath]
+    removed.push(relPath)
+    codeChanged = true
+  }
+  for (const item of toolsToAdd) {
+    writeToolFileAndIndex(abilityDir, toolsDir, item.file, item.installedName, contentHashes)
+    remainingTools.push(item.installedName)
+    added.push(`tools/${item.installedName}.ts`)
+    codeChanged = true
+  }
+
+  // 2. Hooks: drop disabled features' hooks, install newly enabled hooks.
+  const remainingHooks: string[] = []
+  for (const hookName of record.hooks ?? []) {
+    const stillWanted = newPlan.hookFiles.some((f) => matchesInstalledToolName(abilityName, f, hookName))
+    if (stillWanted) {
+      remainingHooks.push(hookName)
+      continue
+    }
+    const relPath = `hooks/${hookName}.ts`
+    const fullPath = join(agentRoot, relPath)
+    if (!force && isDirty(fullPath, contentHashes[relPath])) {
+      refused.push(relPath)
+      remainingHooks.push(hookName)
+      continue
+    }
+    rmSync(fullPath, { force: true })
+    removeHookFromIndex(join(hooksDir, 'index.ts'), hookName, toCamelCase(hookName))
+    delete contentHashes[relPath]
+    removed.push(relPath)
+    codeChanged = true
+  }
+  for (const item of hooksToAdd) {
+    writeHookFileAndIndex(abilityDir, hooksDir, item.file, item.installedName, contentHashes)
+    remainingHooks.push(item.installedName)
+    added.push(`hooks/${item.installedName}.ts`)
+    codeChanged = true
+  }
+
+  // 3. Skills: drop disabled features' skills, re-render clean retained SKILL.md on config changes, add new skills.
+  const remainingSkills: string[] = []
+  for (const skillId of record.skills) {
+    const bare = basename(skillId)
+    const matchedDir = newPlan.skillDirs.find((s) => basename(s) === bare)
+    if (!matchedDir) {
+      const dirtyRel = !force ? isSkillDirDirty(agentRoot, skillId, contentHashes) : undefined
+      if (dirtyRel) {
+        refused.push(dirtyRel)
+        remainingSkills.push(skillId)
+        continue
+      }
+      rmSync(join(skillsDirPath, skillId), { recursive: true, force: true })
+      delete contentHashes[`skills/${skillId}/SKILL.md`]
+      delete contentHashes[`skills/${skillId}/evals.json`]
+      removed.push(`skills/${skillId}/`)
+      if (skillId.includes('/')) {
+        try {
+          rmdirSync(join(skillsDirPath, dirname(skillId)))
+        } catch {}
+      }
+      continue
+    }
+    remainingSkills.push(skillId)
+    const srcMdPath = join(resolveInsideAbility(abilityDir, matchedDir, 'skill'), 'SKILL.md')
+    const relPath = `skills/${skillId}/SKILL.md`
+    const destMdPath = join(agentRoot, relPath)
+    if (existsSync(srcMdPath) && existsSync(destMdPath)) {
+      const nextMd = renderTemplateText(readFileSync(srcMdPath, 'utf8'), newPlan.config)
+      const currentMd = readFileSync(destMdPath, 'utf8')
+      if (nextMd !== currentMd) {
+        if (!force && isDirty(destMdPath, contentHashes[relPath])) {
+          refused.push(relPath)
+        } else {
+          writeFileSync(destMdPath, nextMd)
+          contentHashes[relPath] = sha256(nextMd)
+          updated.push(relPath)
+        }
+      }
+    }
+  }
+  for (const item of skillsToAdd) {
+    copySkillDirWithPackRender(abilityDir, skillsDirPath, item.dir, item.installedId, true, newPlan.config, contentHashes)
+    remainingSkills.push(item.installedId)
+    added.push(`skills/${item.installedId}/`)
+  }
+
+  // 4. Actauth rules: remove disabled/dropped rules, update changed rules, insert newly enabled rules preserving priority order.
+  const currentRulesMap = new Map(readActauthConfig(agentName).rules.map((r) => [r.name, r]))
+  const remainingRules: string[] = []
+  const installedNameByBare = new Map<string, string>()
+
+  for (const ruleName of record.actauthRules) {
+    const oldRule = oldPlan.rules.find((r) => matchesInstalledRuleName(abilityName, r.name, ruleName))
+    const newRule = newPlan.rules.find((r) => matchesInstalledRuleName(abilityName, r.name, ruleName))
+    const current = currentRulesMap.get(ruleName)
+
+    if (!newRule) {
+      if (current && !force && oldRule && !rulesEqual(current, oldRule)) {
+        refused.push(`actauth:${ruleName}`)
+        remainingRules.push(ruleName)
+        continue
+      }
+      try {
+        removeActauthRule(agentName, ruleName)
+        removed.push(`actauth:${ruleName}`)
+      } catch {
+        // Already hand-removed.
+      }
+      continue
+    }
+
+    remainingRules.push(ruleName)
+    installedNameByBare.set(newRule.name, ruleName)
+    if (current && !rulesEqual(current, newRule)) {
+      if (!force && oldRule && !rulesEqual(current, oldRule)) {
+        refused.push(`actauth:${ruleName}`)
+      } else {
+        updateActauthRule(agentName, ruleName, {
+          scope: newRule.scope,
+          tool: newRule.tool,
+          decision: newRule.decision,
+          when: newRule.when ?? null,
+        })
+        updated.push(`actauth:${ruleName}`)
+      }
+    }
+  }
+
+  // Insert newly enabled rules in reverse-aware order (or scanning forward for
+  // the next already-present rule in `newPlan.rules`) so priority order from
+  // actauth/rules.yml (e.g. deny cap -> allow auto-limit -> ask fallback) holds.
+  for (const item of [...rulesToAdd].reverse()) {
+    const activeNames = new Set(readActauthConfig(agentName).rules.map((r) => r.name))
+    let before: string | undefined
+    for (let j = item.index + 1; j < newPlan.rules.length; j++) {
+      const candidate = installedNameByBare.get(newPlan.rules[j]!.name)
+      if (candidate && activeNames.has(candidate)) {
+        before = candidate
+        break
+      }
+    }
+    addActauthRule(agentName, { ...item.rule, name: item.installedName }, before ? { before } : {})
+    installedNameByBare.set(item.rule.name, item.installedName)
+    remainingRules.push(item.installedName)
+    added.push(`actauth:${item.installedName}`)
+  }
+
+  const { hooks: _oldHooks, ...rest } = record
+  provenance[abilityName] = {
+    ...rest,
+    tools: remainingTools,
+    ...(remainingHooks.length > 0 ? { hooks: remainingHooks } : {}),
+    skills: remainingSkills,
+    actauthRules: remainingRules,
+    env: newPlan.env,
+    pack: newPlan.packRecord,
+    contentHashes,
+  }
+  writeProvenance(agentName, provenance)
+
+  return { added, removed, updated, refused, codeChanged }
 }
 
 // ---- An agent's MCP tools ----
@@ -1118,12 +2141,14 @@ export function removeAbility(agentName: string, abilityName: string, force = fa
   const removed: string[] = []
   const refused: string[] = []
   const remainingTools: string[] = []
+  const remainingHooks: string[] = []
   const remainingSkills: string[] = []
 
-  const toolsIndexPath = join(agentDir(agentName), 'tools', 'index.ts')
+  const agentRoot = agentDir(agentName)
+  const toolsIndexPath = join(agentRoot, 'tools', 'index.ts')
   for (const toolName of record.tools) {
     const relPath = `tools/${toolName}.ts`
-    const fullPath = join(agentDir(agentName), relPath)
+    const fullPath = join(agentRoot, relPath)
     if (!force && isDirty(fullPath, record.contentHashes[relPath])) {
       refused.push(relPath)
       remainingTools.push(toolName)
@@ -1141,15 +2166,28 @@ export function removeAbility(agentName: string, abilityName: string, force = fa
     removed.push(relPath)
   }
 
-  for (const skillId of record.skills) {
-    const relPath = `skills/${skillId}/SKILL.md`
-    const fullPath = join(agentDir(agentName), relPath)
+  const hooksIndexPath = join(agentRoot, 'hooks', 'index.ts')
+  for (const hookName of record.hooks ?? []) {
+    const relPath = `hooks/${hookName}.ts`
+    const fullPath = join(agentRoot, relPath)
     if (!force && isDirty(fullPath, record.contentHashes[relPath])) {
       refused.push(relPath)
+      remainingHooks.push(hookName)
+      continue
+    }
+    rmSync(fullPath, { force: true })
+    removeHookFromIndex(hooksIndexPath, hookName, toCamelCase(hookName))
+    removed.push(relPath)
+  }
+
+  for (const skillId of record.skills) {
+    const dirtyRel = !force ? isSkillDirDirty(agentRoot, skillId, record.contentHashes) : undefined
+    if (dirtyRel) {
+      refused.push(dirtyRel)
       remainingSkills.push(skillId)
       continue
     }
-    rmSync(join(agentDir(agentName), 'skills', skillId), { recursive: true, force: true })
+    rmSync(join(agentRoot, 'skills', skillId), { recursive: true, force: true })
     removed.push(`skills/${skillId}/`)
     // A namespaced skillId ("<ability-name>/<id>", see namespacedSkillId)
     // leaves its own now-empty "<ability-name>/" namespace directory
@@ -1159,7 +2197,7 @@ export function removeAbility(agentName: string, abilityName: string, force = fa
     // this should leave alone.
     if (skillId.includes('/')) {
       try {
-        rmdirSync(join(agentDir(agentName), 'skills', dirname(skillId)))
+        rmdirSync(join(agentRoot, 'skills', dirname(skillId)))
       } catch {
         // Not empty, or already gone — either way, nothing to do.
       }
@@ -1181,8 +2219,14 @@ export function removeAbility(agentName: string, abilityName: string, force = fa
   if (refused.length === 0) {
     delete provenance[abilityName]
   } else {
-    const { mcp: _mcp, ...rest } = record
-    provenance[abilityName] = { ...rest, tools: remainingTools, skills: remainingSkills, actauthRules: [] }
+    const { mcp: _mcp, hooks: _hooks, ...rest } = record
+    provenance[abilityName] = {
+      ...rest,
+      tools: remainingTools,
+      ...(remainingHooks.length > 0 ? { hooks: remainingHooks } : {}),
+      skills: remainingSkills,
+      actauthRules: [],
+    }
   }
   writeProvenance(agentName, provenance)
   if (record.mcp) clearMcpSchemaCache(agentDir(agentName), abilityName)

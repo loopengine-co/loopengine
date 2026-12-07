@@ -1,0 +1,45 @@
+- name: allow-lookup-order
+  scope: "*/*"
+  tool: lookup_order
+  decision: allow
+
+- name: ask-send-customer-reply
+  scope: "*/*"
+  tool: send_customer_reply
+  decision: ask
+
+- name: refund-hard-cap-deny
+  scope: "*/*"
+  tool: issue_refund
+  decision: deny
+  when:
+    field: amount
+    op: gt
+    value: "{{refundHardCap}}"
+
+- name: refund-auto-under-limit
+  scope: "*/*"
+  tool: issue_refund
+  decision: allow
+  enabledIf: refundAutoLimit
+  when:
+    field: amount
+    op: lte
+    value: "{{refundAutoLimit}}"
+
+- name: refund-ask-over-limit
+  scope: "*/*"
+  tool: issue_refund
+  decision: ask
+
+- name: return-label-auto
+  scope: "*/*"
+  tool: create_return_label
+  decision: allow
+  enabledIf: autoIssueReturnLabels
+
+- name: return-label-ask
+  scope: "*/*"
+  tool: create_return_label
+  decision: ask
+  enabledIf: "!autoIssueReturnLabels"

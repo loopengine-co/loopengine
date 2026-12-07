@@ -1,0 +1,132 @@
+{
+  "loopengineVersion": ">=0.5.0",
+  "tools": [
+    "tools/lookup_order.ts"
+  ],
+  "hooks": [
+    "hooks/pii_redactor.ts"
+  ],
+  "skills": [
+    "skills/store-policy"
+  ],
+  "actauth": "actauth/rules.yml",
+  "pack": {
+    "category": "ecommerce",
+    "tags": [
+      "ecommerce",
+      "shopify",
+      "refunds",
+      "orders",
+      "returns"
+    ],
+    "configFields": [
+      {
+        "key": "storeName",
+        "label": "Store name",
+        "type": "string",
+        "required": true,
+        "default": "Acme Store"
+      },
+      {
+        "key": "currency",
+        "label": "Store currency",
+        "type": "select",
+        "options": [
+          "USD",
+          "EUR",
+          "GBP",
+          "CAD",
+          "AUD"
+        ],
+        "default": "USD"
+      },
+      {
+        "key": "returnWindowDays",
+        "label": "Return window (days)",
+        "type": "number",
+        "default": 30,
+        "min": 0,
+        "max": 365
+      }
+    ],
+    "features": [
+      {
+        "id": "order-support",
+        "title": "Order Status & Customer Replies",
+        "description": "Look up orders and send approval-gated customer replies with ToolPreview summaries.",
+        "defaultEnabled": true,
+        "tools": [
+          "tools/send_customer_reply.ts"
+        ],
+        "skills": [
+          "skills/order-status-inquiry"
+        ],
+        "actauthRules": [
+          "ask-send-customer-reply"
+        ]
+      },
+      {
+        "id": "refunds",
+        "title": "Policy-Gated Refunds",
+        "description": "Auto-approve small refunds under your threshold, pause larger refunds with rich ToolPreviews, block amounts above a hard cap, and escalate split refunds.",
+        "defaultEnabled": true,
+        "tools": [
+          "tools/issue_refund.ts"
+        ],
+        "skills": [
+          "skills/process-refund"
+        ],
+        "hooks": [
+          "hooks/refund_guard.ts"
+        ],
+        "actauthRules": [
+          "refund-hard-cap-deny",
+          "refund-auto-under-limit",
+          "refund-ask-over-limit"
+        ],
+        "configFields": [
+          {
+            "key": "refundAutoLimit",
+            "label": "Auto-approve refund limit",
+            "type": "number",
+            "default": 50,
+            "min": 0,
+            "description": "Refunds up to this amount run automatically; set to 0 to ask on every refund."
+          },
+          {
+            "key": "refundHardCap",
+            "label": "Hard refund deny cap",
+            "type": "number",
+            "default": 500,
+            "min": 0,
+            "description": "Refunds above this amount are denied (0 denies every refund)."
+          }
+        ]
+      },
+      {
+        "id": "returns-exchanges",
+        "title": "Returns & Prepaid Labels",
+        "description": "Generate prepaid return labels within the configured return window (asks by default unless opted into auto-issue).",
+        "defaultEnabled": false,
+        "tools": [
+          "tools/create_return_label.ts"
+        ],
+        "skills": [
+          "skills/handle-return"
+        ],
+        "actauthRules": [
+          "return-label-auto",
+          "return-label-ask"
+        ],
+        "configFields": [
+          {
+            "key": "autoIssueReturnLabels",
+            "label": "Auto-issue return labels without approval",
+            "type": "boolean",
+            "default": false
+          }
+        ]
+      }
+    ]
+  }
+}

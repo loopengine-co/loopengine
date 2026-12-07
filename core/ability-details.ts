@@ -10,6 +10,7 @@ import { parse as parseYaml } from 'yaml'
 import { resolveMcpManifest } from './mcp-abilities.js'
 
 export type Decision = 'allow' | 'ask' | 'deny'
+export type AbilityKind = 'app' | 'pack' | 'ability'
 
 export interface AbilityToolDetails {
   name: string
@@ -23,23 +24,80 @@ export interface AbilitySkillDetails {
   description: string
 }
 
+export interface AbilityPackFeatureDetails {
+  id: string
+  title: string
+  description?: string
+  defaultEnabled: boolean
+  tools: string[]
+  skills: string[]
+  hooks: string[]
+  actauthRules: string[]
+  env: string[]
+  configFields: Array<{
+    key: string
+    label: string
+    type: string
+    description?: string
+    required?: boolean
+    default?: string | number | boolean
+    options?: string[]
+    min?: number
+    max?: number
+  }>
+}
+
+export interface AbilityPackDetails {
+  category?: string
+  tags: string[]
+  configFields: AbilityPackFeatureDetails['configFields']
+  features: AbilityPackFeatureDetails[]
+}
+
 export interface AbilityDetails {
   name: string
   version: string
   description: string
+  kind: AbilityKind
   tools: AbilityToolDetails[]
   skills: AbilitySkillDetails[]
+  /** Installed hook file names declared by the ability, when any. */
+  hooks?: string[]
+  /** Present when the ability is a Pack (`manifest.pack` declared). */
+  pack?: AbilityPackDetails
   /** Settings it reads (env var names), with a description when given. */
   settings: Array<{ name: string; description?: string }>
 }
 
+interface RawPackFeature {
+  id?: unknown
+  title?: unknown
+  description?: unknown
+  defaultEnabled?: unknown
+  tools?: unknown
+  skills?: unknown
+  hooks?: unknown
+  actauthRules?: unknown
+  env?: unknown
+  configFields?: unknown
+}
+
+interface RawPackManifest {
+  category?: unknown
+  tags?: unknown
+  configFields?: unknown
+  features?: unknown
+}
+
 interface AbilityManifest {
   tools?: unknown
+  hooks?: unknown
   mcp?: unknown
   skills?: unknown
   actauth?: unknown
   env?: unknown
   settings?: unknown
+  pack?: RawPackManifest
 }
 
 /** Throws when `dir` holds no loopengine.ability.json. */
@@ -52,8 +110,19 @@ export function readAbilityDetails(dir: string): AbilityDetails {
     pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
   } catch {}
 
+  const pack = readPackDetails(manifest.pack)
+  const kind: AbilityKind = pack
+    ? 'pack'
+    : manifest.mcp && typeof manifest.mcp === 'object' && typeof (manifest.mcp as { url?: unknown }).url === 'string' && (manifest.mcp as { url: string }).url
+      ? 'app'
+      : 'ability'
+
+  const toolFiles = [...new Set([...strings(manifest.tools), ...(pack?.features.flatMap((f) => f.tools) ?? [])])]
+  const hookFiles = [...new Set([...strings(manifest.hooks), ...(pack?.features.flatMap((f) => f.hooks) ?? [])])]
+  const skillDirs = [...new Set([...strings(manifest.skills), ...(pack?.features.flatMap((f) => f.skills) ?? [])])]
+
   const decisions = readShippedDecisions(dir, manifest.actauth)
-  const tools = strings(manifest.tools).flatMap((file) => {
+  const tools = toolFiles.flatMap((file) => {
     const path = join(dir, file)
     const found = existsSync(path) ? readToolDefinitions(readFileSync(path, 'utf8'), file) : []
     // A file whose definition can't be read statically still shows, by its file name.
@@ -71,8 +140,69 @@ export function readAbilityDetails(dir: string): AbilityDetails {
     } catch {}
   }
 
-  const skills = strings(manifest.skills).map((skillDir) => readSkill(join(dir, skillDir), skillDir))
-  return { name: pkg.name || basename(dir), version: pkg.version || '', description: pkg.description || '', tools, skills, settings: readSettings(manifest) }
+  const skills = skillDirs.map((skillDir) => readSkill(join(dir, skillDir), skillDir))
+  const hooks = hookFiles.map((file) => basename(file).replace(/\.[cm]?[jt]s$/, ''))
+  return {
+    name: pkg.name || basename(dir),
+    version: pkg.version || '',
+    description: pkg.description || '',
+    kind,
+    tools,
+    skills,
+    ...(hooks.length ? { hooks } : {}),
+    ...(pack ? { pack } : {}),
+    settings: readSettings(manifest),
+  }
+}
+
+function readPackConfigFields(raw: unknown): AbilityPackFeatureDetails['configFields'] {
+  if (!Array.isArray(raw)) return []
+  const out: AbilityPackFeatureDetails['configFields'] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const f = item as Record<string, unknown>
+    if (typeof f.key !== 'string' || !f.key || typeof f.label !== 'string' || typeof f.type !== 'string') continue
+    if (f.type === 'secret') continue
+    out.push({
+      key: f.key,
+      label: f.label,
+      type: f.type,
+      ...(typeof f.description === 'string' ? { description: f.description } : {}),
+      ...(typeof f.required === 'boolean' ? { required: f.required } : {}),
+      ...(typeof f.default === 'string' || typeof f.default === 'number' || typeof f.default === 'boolean' ? { default: f.default } : {}),
+      ...(Array.isArray(f.options) ? { options: f.options.filter((o): o is string => typeof o === 'string') } : {}),
+      ...(typeof f.min === 'number' ? { min: f.min } : {}),
+      ...(typeof f.max === 'number' ? { max: f.max } : {}),
+    })
+  }
+  return out
+}
+
+function readPackDetails(raw: RawPackManifest | undefined): AbilityPackDetails | undefined {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.features)) return undefined
+  const features: AbilityPackFeatureDetails[] = []
+  for (const item of raw.features as RawPackFeature[]) {
+    if (!item || typeof item !== 'object' || typeof item.id !== 'string' || !item.id) continue
+    features.push({
+      id: item.id,
+      title: typeof item.title === 'string' ? item.title : item.id,
+      ...(typeof item.description === 'string' ? { description: item.description } : {}),
+      defaultEnabled: item.defaultEnabled !== false,
+      tools: strings(item.tools),
+      skills: strings(item.skills),
+      hooks: strings(item.hooks),
+      actauthRules: strings(item.actauthRules),
+      env: strings(item.env),
+      configFields: readPackConfigFields(item.configFields),
+    })
+  }
+  if (!features.length) return undefined
+  return {
+    ...(typeof raw.category === 'string' && raw.category ? { category: raw.category } : {}),
+    tags: strings(raw.tags),
+    configFields: readPackConfigFields(raw.configFields),
+    features,
+  }
 }
 
 function strings(value: unknown): string[] {

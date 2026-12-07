@@ -1,0 +1,6 @@
+{
+  "name": "@loopengine-co/pack-ecommerce",
+  "version": "1.0.0",
+  "private": true,
+  "description": "E-Commerce Operations Pack, as a sandbox: order lookup, policy-gated refunds with previews, split-refund protection, payment-token redaction, and returns, against a local practice store. It never moves real money or sends real messages."
+}

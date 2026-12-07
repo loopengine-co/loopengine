@@ -431,6 +431,10 @@ export interface ToolDefinition extends ToolSchema {
 
 export interface BeforeToolCallHookContext {
   agent: string
+  /** The agent's own folder (a subagent's too): where its settings and
+   * its installed abilities' records (readInstalledPackConfig) are. Unset
+   * only when a hook is called outside a run. */
+  agentDir?: string
   tenant: string
   sessionId?: string
   tool: string
@@ -450,6 +454,10 @@ export interface BeforeToolCallHookResult {
 
 export interface AfterToolCallHookContext {
   agent: string
+  /** The agent's own folder (a subagent's too): where its settings and
+   * its installed abilities' records (readInstalledPackConfig) are. Unset
+   * only when a hook is called outside a run. */
+  agentDir?: string
   tenant: string
   sessionId?: string
   tool: string

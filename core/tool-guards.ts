@@ -192,6 +192,116 @@ export type BeforeHookOutcome =
   | { action: 'deny'; reason: string }
   | { action: 'continue' | 'ask'; args: Record<string, unknown>; reason?: string }
 
+/** Composes multiple `AgentHooks` objects cleanly:
+ * - `beforeToolCall` chains sequentially, forwarding mutated `args`; any `deny`
+ *   short-circuits immediately, invalid non-object `args` fail closed (`deny`),
+ *   and any `ask` escalates even when a later hook returns `continue`.
+ * - `afterToolCall` chains sequentially, forwarding mutated `result`.
+ * - Notification hooks (`onApprovalRequested`, `onApprovalResolved`,
+ *   `onRunComplete`) run every registered handler in order, each on its
+ *   own: one that throws or hangs never keeps the others from running.
+ * - Each hook keeps its own `timeoutMs` (default DEFAULT_HOOK_TIMEOUT_MS):
+ *   a short limit on one never cuts another's time. The composed
+ *   `timeoutMs` is the chain's total, so only a hook's own limit fires. */
+export function composeHooks(...list: Array<AgentHooks | undefined>): AgentHooks | undefined {
+  const active = list.filter((h): h is AgentHooks => Boolean(h))
+  if (active.length === 0) return undefined
+  if (active.length === 1) return active[0]
+
+  const limitOf = (h: AgentHooks) => (typeof h.timeoutMs === 'number' && Number.isFinite(h.timeoutMs) && h.timeoutMs > 0 ? h.timeoutMs : DEFAULT_HOOK_TIMEOUT_MS)
+  // Each hook bounded by its own limit.
+  const bounded = <C, R>(h: AgentHooks, fn: ((ctx: C) => R) | undefined, what: string) =>
+    fn ? { ms: limitOf(h), fn: (ctx: C) => withTimeout(() => fn(ctx), limitOf(h), what) } : undefined
+  const beforeFns = active.map((h) => bounded(h, h.beforeToolCall, 'beforeToolCall')).filter((f) => f !== undefined)
+  const afterFns = active.map((h) => bounded(h, h.afterToolCall, 'afterToolCall')).filter((f) => f !== undefined)
+  const reqFns = active.map((h) => h.onApprovalRequested).filter((f): f is NonNullable<AgentHooks['onApprovalRequested']> => Boolean(f))
+  const resFns = active.map((h) => h.onApprovalResolved).filter((f): f is NonNullable<AgentHooks['onApprovalResolved']> => Boolean(f))
+  const doneFns = active.map((h) => h.onRunComplete).filter((f): f is NonNullable<AgentHooks['onRunComplete']> => Boolean(f))
+  const total = (fns: Array<{ ms: number }>) => fns.reduce((sum, f) => sum + f.ms, 0)
+  // Notification handlers: each on its own, its failure logged, not passed on.
+  const each = async <C>(fns: Array<(ctx: C) => unknown>, ctx: C, what: string) => {
+    await Promise.all(
+      fns.map(async (fn) => {
+        try {
+          await withTimeout(() => fn(ctx), DEFAULT_HOOK_TIMEOUT_MS, what)
+        } catch (err) {
+          console.error(`[loopengine] hooks.${what} failed:`, err)
+        }
+      }),
+    )
+  }
+
+  return {
+    timeoutMs: Math.max(total(beforeFns), total(afterFns)) + 1_000,
+    ...(beforeFns.length
+      ? {
+          async beforeToolCall(ctx) {
+            let currentArgs = ctx.args
+            let asked = false
+            let askReason: string | undefined
+            for (const { fn } of beforeFns) {
+              const out = await fn({ ...ctx, args: currentArgs })
+              if (out?.args !== undefined) {
+                if (typeof out.args !== 'object' || out.args === null || Array.isArray(out.args)) {
+                  return { action: 'deny', reason: "beforeToolCall hook returned arguments that aren't an object" }
+                }
+                currentArgs = out.args
+              }
+              if (out?.action === 'deny') {
+                return { action: 'deny', args: currentArgs, ...(out.reason ? { reason: out.reason } : {}) }
+              }
+              if (out?.action === 'ask') {
+                asked = true
+                if (out.reason) askReason = out.reason
+              }
+            }
+            if (asked) {
+              return { action: 'ask', args: currentArgs, ...(askReason ? { reason: askReason } : {}) }
+            }
+            return currentArgs !== ctx.args ? { action: 'continue', args: currentArgs } : undefined
+          },
+        }
+      : {}),
+    ...(afterFns.length
+      ? {
+          async afterToolCall(ctx) {
+            let currentResult = ctx.result
+            let changed = false
+            for (const { fn } of afterFns) {
+              const out = await fn({ ...ctx, result: currentResult })
+              if (out && 'result' in out && out.result !== undefined) {
+                currentResult = out.result
+                changed = true
+              }
+            }
+            return changed ? { result: currentResult } : undefined
+          },
+        }
+      : {}),
+    ...(reqFns.length
+      ? {
+          async onApprovalRequested(ctx) {
+            await each(reqFns, ctx, 'onApprovalRequested')
+          },
+        }
+      : {}),
+    ...(resFns.length
+      ? {
+          async onApprovalResolved(ctx) {
+            await each(resFns, ctx, 'onApprovalResolved')
+          },
+        }
+      : {}),
+    ...(doneFns.length
+      ? {
+          async onRunComplete(ctx) {
+            await each(doneFns, ctx, 'onRunComplete')
+          },
+        }
+      : {}),
+  }
+}
+
 /** Runs hooks.beforeToolCall, if there is one. Fails closed: a hook that
  * throws, times out or answers with something that isn't arguments
  * denies the call. */

@@ -62,6 +62,7 @@ describe("what an ability can do", () => {
       name: 'lp-demo',
       version: '1.4.0',
       description: 'A demo ability',
+      kind: 'ability',
       tools: [
         { name: 'github_create_issue', description: 'Open a new issue. By default a person approves this first.', decision: 'ask' },
         { name: 'computed', description: '' },
@@ -72,6 +73,42 @@ describe("what an ability can do", () => {
       ],
       settings: [{ name: 'DEMO_TOKEN', description: 'The API token.' }, { name: 'DEMO_REGION' }],
     })
+  })
+
+  it('detects pack abilities with features, hooks, and non-secret configFields', () => {
+    write('package.json', JSON.stringify({ name: '@loopengine-co/pack-demo', version: '1.0.0', description: 'Demo pack' }))
+    write(
+      'loopengine.ability.json',
+      JSON.stringify({
+        loopengineVersion: '*',
+        hooks: ['hooks/pii_redactor.ts'],
+        actauth: 'actauth/rules.yml',
+        pack: {
+          category: 'ecommerce',
+          tags: ['refunds'],
+          configFields: [{ key: 'storeName', label: 'Store name', type: 'string', default: 'Acme' }],
+          features: [
+            {
+              id: 'refunds',
+              title: 'Refunds',
+              defaultEnabled: true,
+              tools: ['tools/github_create_issue.ts'],
+              skills: ['skills/demo-skill'],
+              hooks: ['hooks/refund_guard.ts'],
+              actauthRules: ['ask-first'],
+              configFields: [{ key: 'refundAutoLimit', label: 'Auto limit', type: 'number', default: 50, min: 0 }],
+            },
+          ],
+        },
+      }),
+    )
+    const details = readAbilityDetails(dir)
+    expect(details.kind).toBe('pack')
+    expect(details.hooks).toEqual(['pii_redactor', 'refund_guard'])
+    expect(details.tools.map((t) => t.name)).toEqual(['github_create_issue'])
+    expect(details.pack?.category).toBe('ecommerce')
+    expect(details.pack?.features[0]?.id).toBe('refunds')
+    expect(details.pack?.features[0]?.configFields[0]?.key).toBe('refundAutoLimit')
   })
 
   it('reads a local folder in place, and fetches anything else once, cleaning up after itself', async () => {

@@ -8,6 +8,7 @@
 //   GET            /agents/:name/abilities/search
 //   POST           /agents/:name/abilities/:ability/upgrade
 //   POST           /agents/:name/abilities/:ability/install-deps
+//   PATCH          /agents/:name/abilities/:ability/pack
 //   DELETE         /agents/:name/abilities/:ability
 //   GET/POST       /agents/:name/abilities
 import { existsSync } from 'node:fs'
@@ -20,7 +21,9 @@ import {
   AbilityNotInstalledError,
   AbilityVersionError,
   backfillDependencies,
+  configureAbilityPack,
   installAbility,
+  isPackAbility,
   listInstalledAbilities,
   removeAbility,
   upgradeAbility,
@@ -97,6 +100,9 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
         const missingDependencies = dependencies.filter((dep) => !hasNodeModule(dep))
         return {
           ...a,
+          // The same rule as abilityKindOfManifest: an App is a remote
+          // MCP server (a url), not a local command one.
+          kind: a.pack ? 'pack' : (a.mcp as { url?: string } | undefined)?.url ? 'app' : 'ability',
           origin,
           dependencies,
           latestVersion,
@@ -126,8 +132,27 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
       sendJson(res, 400, { error: 'spec is required' })
       return
     }
+    let features: string[] | undefined
+    if (body.features !== undefined) {
+      if (!Array.isArray(body.features) || body.features.some((f) => typeof f !== 'string')) {
+        sendJson(res, 400, { error: 'features must be an array of strings' })
+        return
+      }
+      features = body.features as string[]
+    }
+    let packConfig: Record<string, unknown> | undefined
+    if (body.config !== undefined) {
+      if (typeof body.config !== 'object' || body.config === null || Array.isArray(body.config)) {
+        sendJson(res, 400, { error: 'config must be a JSON object' })
+        return
+      }
+      packConfig = body.config as Record<string, unknown>
+    }
     try {
-      const result = await installAbilityAndDependencies(agentName, body.spec)
+      const result = await installAbilityAndDependencies(agentName, body.spec, {
+        ...(features !== undefined ? { features } : {}),
+        ...(packConfig !== undefined ? { packConfig } : {}),
+      })
       sendJson(res, 200, result)
     } catch (err) {
       const status =
@@ -140,13 +165,59 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
     }
   }
 
+  async function handleAbilityPackPatch(req: IncomingMessage, res: ServerResponse, agentName: string, abilityName: string): Promise<boolean> {
+    if (!requireSecretsProtected(res, deps.secretsProtected, 'Refusing to configure a pack without LOOPENGINE_ADMIN_AUTH configured — set it before configuring packs through this route.')) return false
+    if (!requireAgent(res, deps.getEntry, agentName)) return false
+    const body = await deps.readJsonBody(req)
+    let features: string[] | undefined
+    if (body.features !== undefined) {
+      if (!Array.isArray(body.features) || body.features.some((f) => typeof f !== 'string')) {
+        sendJson(res, 400, { error: 'features must be an array of strings' })
+        return false
+      }
+      features = body.features as string[]
+    }
+    let config: Record<string, unknown> | undefined
+    if (body.config !== undefined) {
+      if (typeof body.config !== 'object' || body.config === null || Array.isArray(body.config)) {
+        sendJson(res, 400, { error: 'config must be a JSON object' })
+        return false
+      }
+      config = body.config as Record<string, unknown>
+    }
+    const force = body.force === true
+    try {
+      const result = await configureAbilityPack(agentName, abilityName, {
+        ...(features !== undefined ? { features } : {}),
+        ...(config !== undefined ? { config } : {}),
+        force,
+      })
+      sendJson(res, 200, result)
+      return result.codeChanged
+    } catch (err) {
+      const status =
+        err instanceof AbilityNotInstalledError
+          ? 404
+          : err instanceof AbilityCollisionError
+            ? 409
+            : err instanceof AbilityManifestError
+              ? 422
+              : 500
+      sendError(res, status, err)
+      return false
+    }
+  }
+
   async function handleAbilityUpgradePost(req: IncomingMessage, res: ServerResponse, agentName: string, abilityName: string): Promise<void> {
     if (!requireSecretsProtected(res, deps.secretsProtected, 'Refusing to upgrade an ability without LOOPENGINE_ADMIN_AUTH configured — set it before upgrading abilities through this route.')) return
     if (!requireAgent(res, deps.getEntry, agentName)) return
     const body = await deps.readJsonBody(req)
     const spec = typeof body.spec === 'string' && body.spec ? body.spec : undefined
+    // A Pack's settings to add or change with the upgrade (one the new
+    // version requires, say).
+    const packConfig = body.config && typeof body.config === 'object' && !Array.isArray(body.config) ? (body.config as Record<string, unknown>) : undefined
     try {
-      const result = await upgradeAbility(agentName, abilityName, spec ? { spec } : {})
+      const result = await upgradeAbility(agentName, abilityName, { ...(spec ? { spec } : {}), ...(packConfig ? { packConfig } : {}) })
       await installMissingDependencies(listInstalledAbilities(agentName).find((a) => a.name === abilityName)?.dependencies ?? [])
       sendJson(res, 200, result)
     } catch (err) {
@@ -230,7 +301,18 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
     }
 
     if (pathname === '/abilities/workspace' && req.method === 'GET') {
-      sendJson(res, 200, { abilities: listWorkspaceAbilities().map((a) => ({ ...a, app: isAppAbility(a) })) }, { noStore: true })
+      sendJson(
+        res,
+        200,
+        {
+          abilities: listWorkspaceAbilities().map((a) => {
+            const app = isAppAbility(a)
+            const pack = isPackAbility(a)
+            return { ...a, app, pack, kind: pack ? 'pack' : app ? 'app' : 'ability' }
+          }),
+        },
+        { noStore: true },
+      )
       return true
     }
     if (pathname === '/abilities/workspace' && (req.method === 'POST' || req.method === 'DELETE')) {
@@ -304,6 +386,13 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
     if (abilityInstallDepsMatch && req.method === 'POST') {
       await handleAbilityInstallDepsPost(res, decodeURIComponent(abilityInstallDepsMatch[1]), decodeURIComponent(abilityInstallDepsMatch[2]))
       deps.exitIfCodeChanged(res)
+      return true
+    }
+
+    const abilityPackMatch = pathname.match(/^\/agents\/([^/]+)\/abilities\/([^/]+)\/pack$/)
+    if (abilityPackMatch && req.method === 'PATCH') {
+      const codeChanged = await handleAbilityPackPatch(req, res, decodeURIComponent(abilityPackMatch[1]), decodeURIComponent(abilityPackMatch[2]))
+      if (codeChanged) deps.exitIfCodeChanged(res)
       return true
     }
 

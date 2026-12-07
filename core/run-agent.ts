@@ -4,7 +4,8 @@
 // callers own conversation history, which is what lets the same function
 // serve a one-shot CLI invocation and a long-lived chat session.
 import { MAX_UNATTENDED_NUDGES, UNATTENDED_NUDGE, asksThePerson } from './unattended.js'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parse as parseYaml } from 'yaml'
@@ -16,9 +17,9 @@ import { ToolLane, type ToolCall as LaneCall, type SafetyClassifier } from './to
 import { Recovery } from './recovery.js'
 import { collectKnownUrls, correctToolUseInput, recordKnownUrlsFromResult } from './known-urls.js'
 import { sanitizeToolPreview, type AgentConfig, type AgentHooks, type ApproverChannel, type QuestionHandler, type ToolContext, type ToolDefinition, type ToolPreview, type ToolSchema } from '#core/agent-config.js'
-import { agentDirFor, createAgentEnv, setAgentDir } from './agent-env.js'
+import { agentDir, agentDirFor, createAgentEnv, setAgentDir } from './agent-env.js'
 import { recordUsage } from './usage.js'
-import { SafeRuleSet, idempotencyKeyFor, inputError, runAfterToolCall, runBeforeToolCall, safeJson } from './tool-guards.js'
+import { SafeRuleSet, composeHooks, idempotencyKeyFor, inputError, runAfterToolCall, runBeforeToolCall, safeJson } from './tool-guards.js'
 import { loadAgentModule } from './discover-agents.js'
 import { agentAsTool } from './agent-as-tool.js'
 import { loadGatewayToolsFromDir } from './gateway-tools.js'
@@ -637,6 +638,125 @@ export async function loadDefaultTools(config: AgentConfig): Promise<ToolDefinit
   return [...(await loadToolsFromDir(resolveAgentCodeDir(config.name, 'tools', true))), ...(await loadMcpAbilityTools(agentDirFor(config), config.name))]
 }
 
+/** Every file under a hooks folder, with its size and change time: what
+ * a loaded hooks module was built from. */
+function hooksFingerprint(hooksDir: string): Map<string, string> {
+  const files = new Map<string, string>()
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name)
+      if (entry.isDirectory()) walk(path)
+      else if (entry.isFile()) {
+        const st = statSync(path)
+        files.set(path, `${st.size}:${st.mtimeMs}`)
+      }
+    }
+  }
+  walk(hooksDir)
+  return files
+}
+
+/** Hooks are guards (a refund cap, a redaction), so a change on disk must
+ * never be silently missed or silently kept running. Node caches a module
+ * for the life of the process, so each hooks folder is loaded once per
+ * version of its files, through a fresh URL for its index. That picks up
+ * a hook added or removed (an ability installed or uninstalled: the index
+ * changes, the hook files are new paths or no longer imported). A hook file
+ * changed in place can't be reloaded that way (its own URL is cached), so
+ * then every run fails, saying to restart the server, until it is. */
+const loadedHooks = new Map<string, { files: Map<string, string>; hooks: Promise<AgentHooks | undefined> }>()
+/** Every hook file each folder has ever loaded in this process, with the
+ * version it had: one removed and later put back changed is still the old
+ * module to Node, so it counts as changed in place too. */
+const everLoadedHooks = new Map<string, Map<string, string>>()
+
+/** Loads deterministic lifecycle hooks from `agents/<name>/hooks/index.{ts,js}`
+ * (mirroring `loadToolsFromDir` for ability-installed hooks). A missing
+ * hooks folder is fine (returns undefined); a module that exists but
+ * exports neither an `AgentHooks` object nor an array of them, or an array
+ * with anything but hook objects in it, throws, so a guard is never
+ * dropped silently. */
+async function loadHooksFromDir(hooksDir: string): Promise<AgentHooks | undefined> {
+  const indexPath = ['index.ts', 'index.js'].map((n) => join(hooksDir, n)).find((p) => existsSync(p))
+  if (!indexPath) {
+    loadedHooks.delete(hooksDir)
+    return undefined
+  }
+  const files = hooksFingerprint(hooksDir)
+  const before = loadedHooks.get(hooksDir)
+  if (before && before.files.size === files.size && [...files].every(([path, stamp]) => before.files.get(path) === stamp)) return before.hooks
+  const seen = everLoadedHooks.get(hooksDir) ?? new Map<string, string>()
+  {
+    const changedInPlace = [...files].filter(([path, stamp]) => path !== indexPath && seen.has(path) && seen.get(path) !== stamp)
+    if (changedInPlace.length) {
+      throw new Error(`hook file${changedInPlace.length > 1 ? 's' : ''} ${changedInPlace.map(([p]) => p).join(', ')} changed since this server loaded ${changedInPlace.length > 1 ? 'them' : 'it'}: restart the server to load the new version (runs for this agent are refused until then, so an old guard never keeps running).`)
+    }
+  }
+  const version = createHash('sha256').update(JSON.stringify([...files].sort())).digest('hex').slice(0, 16)
+  const hooks = (async () => {
+    const mod = (await import(`${pathToFileURL(indexPath).href}?hooks-version=${version}`)) as { hooks?: unknown }
+    if (Array.isArray(mod.hooks)) {
+      const bad = mod.hooks.findIndex((h) => typeof h !== 'object' || h === null || Array.isArray(h))
+      if (bad >= 0) throw new Error(`${indexPath}: hooks[${bad}] isn't a hooks object (an export name that doesn't match?) — refusing to run without it.`)
+      return composeHooks(...(mod.hooks as AgentHooks[]))
+    }
+    if (mod.hooks && typeof mod.hooks === 'object') return mod.hooks as AgentHooks
+    throw new Error(`${indexPath} does not export a 'hooks' object or array — every agents/<name>/hooks/index file must.`)
+  })()
+  loadedHooks.set(hooksDir, { files, hooks })
+  for (const [path, stamp] of files) seen.set(path, stamp)
+  everLoadedHooks.set(hooksDir, seen)
+  return hooks
+}
+
+/** The newest change time of any file under `dir`. */
+function newestChange(dir: string): number {
+  let newest = 0
+  for (const stamp of hooksFingerprint(dir).values()) newest = Math.max(newest, Number(stamp.split(':')[1]))
+  return newest
+}
+
+/** Loads the agent's on-disk hooks (`agents/<name>/hooks/index.{ts,js}` for
+ * top-level agents, or `<subagentDir>/hooks/index.{ts,js}` for subagents).
+ * Installs and uninstalls write the project's own folder. When this runs
+ * compiled (a dist/ copy of the agents next to core/, as under `npm
+ * start`), that copy is what plain Node can load, so it's used; but if the
+ * project's folder changed after it was built, a guard there would be
+ * missed (or a removed one kept), so runs fail, saying to rebuild. */
+export async function loadDefaultHooks(config: AgentConfig): Promise<AgentHooks | undefined> {
+  const dir = agentDirFor(config)
+  if (dir !== agentDir(config.name)) return loadHooksFromDir(join(dir, 'hooks'))
+  const own = join(process.cwd(), 'agents', config.name, 'hooks')
+  const built = join(agentsRootDir, config.name, 'hooks')
+  const hasIndex = (d: string) => existsSync(join(d, 'index.ts')) || existsSync(join(d, 'index.js'))
+  if (built === own) return loadHooksFromDir(own)
+  if (!hasIndex(built)) {
+    // No built copy: the project's own folder. That's the normal case for
+    // a project using loopengine from npm (no dist/agents there), run with
+    // tsx. Only plain Node, which can't load .ts hooks, fails, and then it
+    // says what to do.
+    try {
+      return await loadHooksFromDir(own)
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code
+      if (code === 'ERR_MODULE_NOT_FOUND' || code === 'ERR_UNKNOWN_FILE_EXTENSION') {
+        throw new Error(`agents/${config.name}/hooks can't be loaded by this server (${code}): rebuild (npm run build) and restart, or run it with tsx (runs for this agent are refused until then).`)
+      }
+      throw err
+    }
+  }
+  if (existsSync(own) && newestChange(own) > newestChange(built)) {
+    throw new Error(`agents/${config.name}/hooks changed after the build this server runs from: rebuild (npm run build) and restart, so its hooks are the ones on disk (runs for this agent are refused until then).`)
+  }
+  return loadHooksFromDir(built)
+}
+
+/** Composes an agent's on-disk hooks (installed by Abilities/Packs) with any
+ * inline `config.hooks` so both run together on turns and durable approvals. */
+export async function resolveAgentHooks(config: AgentConfig): Promise<AgentHooks | undefined> {
+  return composeHooks(await loadDefaultHooks(config), config.hooks)
+}
+
 /** Every other folder-form default in this file (loadDefaultTools,
  * loadRules, the skillsDirs default below) resolves against
  * `agents/<name>/` — correct for a top-level agent, where that's exactly
@@ -795,6 +915,8 @@ interface TurnContext {
   httpNotifier: ReturnType<typeof resolveHttpNotifier>
   /** Passed to every tool's execute — see ToolContext's own doc comment. */
   toolContext: ToolContext
+  /** agentDirFor(config): handed to hooks (BeforeToolCallHookContext.agentDir). */
+  agentDir: string
   /** AgentConfig.model's provider/model, for usage events (core/usage.ts). */
   modelLabel: { provider?: string; model?: string }
   /** RunAgentOptions.evalMode: what's checked, the tools never run,
@@ -950,15 +1072,16 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   const setPendingPreview = (next: ToolPreview | undefined): void => {
     pendingPreview = next
   }
+  const hooks = await resolveAgentHooks(config)
   const wrappedApprover = wrapApproverWithPreview(
     approver,
     () => pendingPreview,
-    config.hooks
+    hooks
       ? {
-          onRequested: config.hooks.onApprovalRequested
+          onRequested: hooks.onApprovalRequested
             ? (info) =>
                 fireLifecycleHook('hooks.onApprovalRequested', config.name, () =>
-                  config.hooks!.onApprovalRequested!({
+                  hooks.onApprovalRequested!({
                     agent: info.scope.agent,
                     tenant: info.scope.tenant,
                     sessionId: options.sessionId,
@@ -970,10 +1093,10 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
                   }),
                 )
             : undefined,
-          onResolved: config.hooks.onApprovalResolved
+          onResolved: hooks.onApprovalResolved
             ? (info) =>
                 fireLifecycleHook('hooks.onApprovalResolved', config.name, () =>
-                  config.hooks!.onApprovalResolved!({
+                  hooks.onApprovalResolved!({
                     agent: info.scope.agent,
                     tenant: info.scope.tenant,
                     sessionId: options.sessionId,
@@ -1096,7 +1219,7 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
     gate,
     wrappedApprover,
     setPendingPreview,
-    ...(config.hooks ? { hooks: config.hooks } : {}),
+    ...(hooks ? { hooks } : {}),
     toolLane,
     maxToolResult,
     signal: options.signal,
@@ -1117,6 +1240,7 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
       },
     } : {}),
     ...(options.unattended ? { unattended: true } : {}),
+    agentDir: agentDirFor(config),
     toolContext: {
       agentName: config.name,
       tenant: scope.tenant,
@@ -1146,7 +1270,7 @@ async function runLoop(ctx: TurnContext, messages: Message[], newMessages: Messa
 }
 
 async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Message[], newMessages: Message[], starterMessage: Message): Promise<RunAgentResult> {
-  const { modelCall, maxToolResult, signal, toolTimeoutMs, log: logEvent, scope, sessionId, skillGarden, runningSkill, toolSkills, skillText, toolsByName, systemToolInstances, toolSchemas, systemPrompt, budgetTracker, compactor, rules, gate, wrappedApprover, setPendingPreview, hooks, toolLane, maxTurns, tailMessages, askUserTool, questionHandler, toolContext, modelLabel, evalMode, unattended, onDemand } = ctx
+  const { modelCall, maxToolResult, signal, toolTimeoutMs, log: logEvent, scope, sessionId, skillGarden, runningSkill, toolSkills, skillText, toolsByName, systemToolInstances, toolSchemas, systemPrompt, budgetTracker, compactor, rules, gate, wrappedApprover, setPendingPreview, hooks, toolLane, maxTurns, tailMessages, askUserTool, questionHandler, toolContext, agentDir: hookAgentDir, modelLabel, evalMode, unattended, onDemand } = ctx
 
   const log = (event: LoopEvent): void => {
     trace.event(event)
@@ -1526,7 +1650,7 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         log({ type: 'tool:result', id: block.id!, tool: block.name!, args: block.input ?? {}, detailText: badInput, statusText: 'Not run: invalid arguments.' })
         continue
       }
-      const before = await runBeforeToolCall(hooks, { agent: scope.agent, tenant: scope.tenant, sessionId, tool: block.name!, args: block.input ?? {}, toolUseId: block.id! })
+      const before = await runBeforeToolCall(hooks, { agent: scope.agent, agentDir: hookAgentDir, tenant: scope.tenant, sessionId, tool: block.name!, args: block.input ?? {}, toolUseId: block.id! })
       const systemTool = systemToolInstances.has(calledTool)
       if (before.action === 'deny' || (before.action === 'ask' && systemTool)) {
         const reason = before.action === 'deny' ? before.reason : `${before.reason} (a system tool can't wait for approval, so it's denied)`
@@ -1537,6 +1661,16 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         continue
       }
       const callInput = before.args
+      // Arguments a hook rewrote must still fit the tool's schema.
+      const badRewrite = callInput !== (block.input ?? {}) ? inputError(callInput, calledTool.input_schema as Record<string, unknown> | undefined) : undefined
+      if (badRewrite) {
+        const reason = `beforeToolCall hook produced invalid arguments: ${badRewrite}`
+        log({ type: 'actauth:decision', tool: block.name!, decision: 'deny', reason })
+        deniedTools.push(block.name!)
+        resultBlocks.push({ type: 'tool_result', tool_use_id: block.id!, content: `denied: ${reason}`, is_error: true })
+        log({ type: 'tool:result', id: block.id!, tool: block.name!, args: block.input ?? {}, detailText: reason, statusText: 'Denied.' })
+        continue
+      }
       const hookForcedAsk = before.action === 'ask' ? before.reason : undefined
 
       // Checked before the systemToolInstances bypass just below (which
@@ -1739,6 +1873,7 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         const meta = approvedMetaById.get(result.id)
         const after = await runAfterToolCall(hooks, {
           agent: scope.agent,
+          agentDir: hookAgentDir,
           tenant: scope.tenant,
           sessionId,
           tool: result.name,
@@ -1911,9 +2046,9 @@ export async function runAgent(
       onRunFinish({ agent: config.name, tenant: ctx.scope.tenant, sessionId: options.sessionId, channel: options.channel, text: result.text, stopReason: result.stopReason as 'max_turns' | 'denied' | undefined }),
     )
   }
-  if (config.hooks?.onRunComplete) {
+  if (ctx.hooks?.onRunComplete) {
     fireLifecycleHook('hooks.onRunComplete', config.name, () =>
-      config.hooks!.onRunComplete!({
+      ctx.hooks!.onRunComplete!({
         agent: config.name,
         tenant: ctx.scope.tenant,
         sessionId: options.sessionId,
@@ -1985,9 +2120,9 @@ export async function resumeAgent(
       onRunFinish({ agent: config.name, tenant: ctx.scope.tenant, sessionId: options.sessionId, channel: options.channel, text: result.text, stopReason: result.stopReason as 'max_turns' | 'denied' | undefined }),
     )
   }
-  if (config.hooks?.onRunComplete) {
+  if (ctx.hooks?.onRunComplete) {
     fireLifecycleHook('hooks.onRunComplete', config.name, () =>
-      config.hooks!.onRunComplete!({
+      ctx.hooks!.onRunComplete!({
         agent: config.name,
         tenant: ctx.scope.tenant,
         sessionId: options.sessionId,
