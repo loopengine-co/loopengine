@@ -188,7 +188,7 @@ ${consoleSidebarHtml}
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Home</h1>
     <span class="le-topbar-gap"></span>
-    <a class="hm-topbar-ghost" href="/workflows?new=1" id="hmNew">+ New task</a>
+    <a class="hm-topbar-ghost" href="/tasks?new=1" id="hmNew">+ New task</a>
     <a class="le-btn-dark" href="/agents?new=1" id="hmNewAgent">+ New agent</a>
   </header>
   <div class="le-scroll"><div class="le-page hm-page">
@@ -281,7 +281,7 @@ ${newWorkflowDialogScript}
   function go() {
     var said = text.value.trim();
     if (mode === 'one' && window.leNewWorkflow) return window.leNewWorkflow.open({ description: said, agent: agentPick.value || undefined, go: Boolean(agentPick.value) });
-    if (mode === 'one') location.href = '/workflows?new=1&description=' + encodeURIComponent(said) + (agentPick.value ? '&agent=' + encodeURIComponent(agentPick.value) : '');
+    if (mode === 'one') location.href = '/tasks?new=1&description=' + encodeURIComponent(said) + (agentPick.value ? '&agent=' + encodeURIComponent(agentPick.value) : '');
     else location.href = '/goals?new=1&go=1&text=' + encodeURIComponent(said);
   }
   // What to type, said for each mode.
@@ -339,7 +339,7 @@ ${newWorkflowDialogScript}
     var improve = i.waiting && i.waiting.indexOf('improve') !== -1;
     var st = improve ? (i.nudgeKind === 'regressed' ? ['bad', 'Got worse'] : ['good', 'Ready to improve']) : i.waiting && i.waiting.length ? ['warn', i.waiting.indexOf('approval') !== -1 ? 'Approval needed' : 'Question for you'] : (STATES[i.state] || ['', i.state]);
     // A workflow ready to improve opens its Feedback tab.
-    var href = improve ? '/agents/config?agent=' + encodeURIComponent(i.agent) + '&tab=workflows&workflow=' + encodeURIComponent(i.workflowId) + '&wtab=' + encodeURIComponent(i.openTab || 'feedback') : '/inbox?item=' + encodeURIComponent(i.id);
+    var href = improve ? '/agents/config?agent=' + encodeURIComponent(i.agent) + '&tab=tasks&task=' + encodeURIComponent(i.workflowId) + '&wtab=' + encodeURIComponent(i.openTab || 'feedback') : '/inbox?item=' + encodeURIComponent(i.id);
     return '<a class="hm-row" href="' + esc(href) + '">' +
       '<span class="hm-row-main"><span class="hm-row-title">' + esc(i.title) + '</span>' +
         '<span class="hm-row-sub">' + esc(i.agentLabel || i.agent) + DOT + esc(i.workflowTitle) + (i.summary ? DOT + esc(i.summary) : '') + '</span></span>' +
@@ -438,7 +438,7 @@ ${newWorkflowDialogScript}
     return '<a class="hm-stat' + (tone && n ? ' is-' + tone : '') + '" href="' + href + '"><b>' + n + '</b><span>' + label + '</span></a>';
   }
   function flowRowHtml(w) {
-    var href = '/agents/config?agent=' + encodeURIComponent(w.agent) + '&tab=workflows&workflow=' + encodeURIComponent(w.id);
+    var href = '/agents/config?agent=' + encodeURIComponent(w.agent) + '&tab=tasks&task=' + encodeURIComponent(w.id);
     var last = w.lastRun ? (w.lastRun.status === 'error' ? ['bad', 'Last run failed'] : w.lastRun.status === 'running' ? ['run', 'Running'] : w.lastRun.status === 'awaiting_approval' ? ['warn', 'Waiting'] : ['good', 'Last run ' + ago(w.lastRun.at).toLowerCase()]) : ['', 'No runs yet'];
     var next = w.nextRunAt ? 'Next ' + when(w.nextRunAt) : (w.starts || []).join(', ');
     return '<div class="hm-row"><span class="hm-row-main"><span class="hm-row-title"><a href="' + esc(href) + '">' + esc(w.title) + '</a></span>' +
@@ -474,7 +474,7 @@ ${newWorkflowDialogScript}
     box.innerHTML = safety + '<div class="le-grid hm-pulse">' +
       kpiHtml('Waiting for approval', String(w.count), waitSub, '/inbox?view=needs', w.highImpact ? 'bad' : w.count ? 'warn' : '') +
       kpiHtml('Ran on their own, ' + c.days + ' days', pct(a.own, a.total), ownSub, '/policies', '') +
-      kpiHtml('Runs that went fine', pct(q.succeeded, q.finished), qSub, q.attention ? '/inbox?view=failed' : '/workflows', q.attention ? 'warn' : '') +
+      kpiHtml('Runs that went fine', pct(q.succeeded, q.finished), qSub, q.attention ? '/inbox?view=failed' : '/tasks', q.attention ? 'warn' : '') +
       kpiHtml('Model spend, ' + c.days + ' days', (sp.usd || !sp.unpriced ? '' : '~') + money(sp.usd), spSub, '/config?section=models', '') +
       '</div>';
     var btn = document.getElementById('hmSafeBtn');
@@ -500,7 +500,7 @@ ${newWorkflowDialogScript}
   function load() {
     return Promise.all([
       fetch('/inbox/items?view=all', { headers: { accept: 'application/json' }, cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }),
-      fetch('/workflows/overview', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
+      fetch('/tasks/overview', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
       fetch('/home/control', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
       fetch('/abilities/workspace', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
     ]).then(function (got) {
@@ -520,7 +520,7 @@ ${newWorkflowDialogScript}
             workspacePacks.slice(0, 3).map(function (p) {
               var da = p.defaultAgent;
               var title = (da && da.displayName) || packCardTitle(p.name);
-              var sub = p.description || (da && da.name ? 'Launches agent ' + da.name + ' with bundled tools, guards, and rules.' : 'Bundled tools, deterministic guards, permission rules, and skills.');
+              var sub = p.description || (da && da.name ? 'Launches agent ' + da.name + ' with bundled tools, guards, and rules.' : 'Bundled tools, deterministic guards, permission rules, tasks, and skills.');
               return '<div class="hm-guide-step">' +
                 '<span class="hm-pack-badges"><span class="hm-pack-badge strong">Pack</span><span class="hm-pack-badge">' + (p.sandbox ? 'Sandbox' : 'Live') + '</span></span>' +
                 '<b>' + esc(title) + '</b>' +
@@ -549,7 +549,7 @@ ${newWorkflowDialogScript}
         flows.forEach(function (w) { (w.paused || []).forEach(function (p) { paused.push({ w: w, p: p }); }); });
         var shown = flows.slice().sort(function (a, b) { return (b.live - a.live) || String((b.lastRun && b.lastRun.at) || '').localeCompare(String((a.lastRun && a.lastRun.at) || '')); }).slice(0, 6);
         var live = flows.filter(function (w) { return w.live; }).length;
-        box.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Your tasks ' + String.fromCharCode(183) + ' ' + live + ' of ' + flows.length + ' live</p><a href="/workflows">All tasks' + ARROW + '</a></div>' +
+        box.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Your tasks ' + String.fromCharCode(183) + ' ' + live + ' of ' + flows.length + ' live</p><a href="/tasks">All tasks' + ARROW + '</a></div>' +
           (paused.length ? '<div class="le-grid hm-list">' + paused.slice(0, 3).map(function (x) {
             return '<div class="hm-callout"><span><b>' + esc(x.w.title) + '</b>: its schedule, ' + esc(x.p.describe) + ', is paused. Turn it on once it works.</span><span class="hm-acts"><button type="button" class="go" data-resume="' + esc(x.p.taskId) + '">Turn on</button></span></div>';
           }).join('') + '</div>' : '') +
@@ -567,7 +567,7 @@ ${newWorkflowDialogScript}
             '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Launch an agent from a Pack</b><span>Start with a turnkey bundle of tools, deterministic code guards, approval rules, and skills — or create a custom agent from scratch.</span><a class="go" href="/config?section=packs">Browse Packs' + ARROW + '</a></div>' +
             '<div class="hm-guide-step"><span class="hm-guide-n">2</span><b>Connect apps or your own API</b><span>Connect Slack, Gmail, Stripe, or call agents from Rails, Next.js, or Python over HTTP with signed callbacks and multi-channel approvals.</span><a class="go" href="/channels">See Channels &amp; API' + ARROW + '</a></div>' +
             '<div class="hm-guide-step"><span class="hm-guide-n">3</span><b>Add a task or policy rule</b><span>Have a repeatable process in mind? Describe a task, set auto-approve limits, or dry-run rules in the Policy Simulator first.</span><button type="button" class="go" data-hm-focus>Describe a task' + ARROW + '</button></div>' +
-            '<div class="hm-guide-foot"><span>Quick links:</span><a href="/agents?new=1">+ New agent</a><a href="/config?section=apps">Connect an app</a><a href="/policies">Policies &amp; Simulator</a><a href="/workflows?view=examples">Task examples</a></div>' +
+            '<div class="hm-guide-foot"><span>Quick links:</span><a href="/agents?new=1">+ New agent</a><a href="/config?section=apps">Connect an app</a><a href="/policies">Policies &amp; Simulator</a><a href="/tasks?view=examples">Task examples</a></div>' +
           '</div>';
         var focusBtn = recent.querySelector('[data-hm-focus]');
         if (focusBtn) focusBtn.addEventListener('click', function () { text.focus(); text.scrollIntoView({ block: 'center' }); });
@@ -611,7 +611,7 @@ ${newWorkflowDialogScript}
     } else if (t.hasAttribute('data-resume')) {
       post('/schedules/' + encodeURIComponent(t.getAttribute('data-resume')) + '/resume').then(load).catch(fail);
     } else {
-      post('/agents/' + encodeURIComponent(t.getAttribute('data-run-agent')) + '/workflows/' + encodeURIComponent(t.getAttribute('data-run-id')) + '/run', { source: 'console' })
+      post('/agents/' + encodeURIComponent(t.getAttribute('data-run-agent')) + '/tasks/' + encodeURIComponent(t.getAttribute('data-run-id')) + '/run', { source: 'console' })
         .then(function () { t.textContent = 'Started'; if (msg) msg.textContent = ''; setTimeout(load, 1500); }).catch(fail);
     }
   });

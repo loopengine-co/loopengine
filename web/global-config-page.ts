@@ -463,7 +463,7 @@ ${consoleShellScript}
       // skills, and optional defaultAgent) — launch a new agent in one click or
       // attach to an existing agent.
       '<div class="cf-view" data-view="packs"' + (cfView === 'packs' ? '' : ' hidden') + '>' +
-        '<section class="cf-sec">' + cfHead('Packs in this workspace', 'Launch a ready-made agent in one click — or attach a pack to an existing agent. Each pack bundles tools, deterministic guards, permission rules, and skills.') +
+        '<section class="cf-sec">' + cfHead('Packs in this workspace', 'Launch a ready-made agent in one click — or attach a pack to an existing agent. Each pack bundles tools, deterministic guards, permission rules, tasks, and skills.') +
           '<div id="workspacePacks"><p class="hint">Loading&hellip;</p></div></section></div>' +
       '<div class="cf-view" data-view="official"' + (cfView === 'official' ? '' : ' hidden') + '>' +
         '<section class="cf-sec">' + cfHead('Official abilities', 'Published by LoopEngine. Add one to an agent from its Apps tab.') +
@@ -712,6 +712,7 @@ ${consoleShellScript}
         var parts = [];
         if (f.tools && f.tools.length) parts.push(f.tools.length + (f.tools.length === 1 ? ' tool' : ' tools'));
         if (f.hooks && f.hooks.length) parts.push(f.hooks.length + (f.hooks.length === 1 ? ' guard' : ' guards'));
+        if (f.tasks && f.tasks.length) parts.push(f.tasks.length + (f.tasks.length === 1 ? ' task' : ' tasks'));
         if (f.skills && f.skills.length) parts.push(f.skills.length + (f.skills.length === 1 ? ' skill' : ' skills'));
         return '<label class="pl-feat">' +
           '<input type="checkbox" data-pl-feature="' + escapeHtml(f.id) + '"' + (f.defaultEnabled !== false ? ' checked' : '') + '>' +

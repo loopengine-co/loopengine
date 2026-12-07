@@ -163,6 +163,8 @@
     "dist/core/tool-guards.d.ts",
     "dist/core/safe-mode.js",
     "dist/core/safe-mode.d.ts",
+    "dist/core/task-paths.js",
+    "dist/core/task-paths.d.ts",
     "dist/core/workflow-triggers.js",
     "dist/core/workflow-triggers.d.ts",
     "dist/web",

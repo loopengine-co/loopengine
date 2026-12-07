@@ -63,7 +63,7 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
       var btn = form.querySelector('button[type="submit"]');
       btn.disabled = true;
       btn.textContent = 'Saving' + String.fromCharCode(8230);
-      var base = '/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(w.id);
+      var base = '/agents/' + encodeURIComponent(name) + '/tasks/' + encodeURIComponent(w.id);
       fetchJsonRetryOnce(base + '/draft', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: mine ? { provider: form.provider.value, model: model } : null }) }).then(function (r) {
         if (!r.ok) { btn.disabled = false; btn.textContent = 'Save to draft'; err.textContent = r.body.error || 'Could not save'; return; }
         dialog.close();

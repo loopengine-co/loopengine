@@ -87,7 +87,7 @@ ${consoleSidebarHtml}
     <span class="le-seg" role="tablist" aria-label="View" id="woViews"><button type="button" role="tab" data-view="list" aria-selected="true">Your tasks</button><button type="button" role="tab" data-view="examples" aria-selected="false">Examples</button><a href="/schedules">Schedules</a></span>
     <span class="le-topbar-gap"></span>
     <label class="le-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="woSearch" placeholder="Search tasks" aria-label="Search tasks"></label>
-    <a class="le-btn-dark" href="/workflows?new=1" id="woNewBtn">+ New task</a>
+    <a class="le-btn-dark" href="/tasks?new=1" id="woNewBtn">+ New task</a>
   </header>
   <div class="le-scroll"><div class="le-page"><div class="wo" id="woPage"><p class="hint">Loading&hellip;</p></div></div></div>
 </main>
@@ -125,14 +125,14 @@ ${newWorkflowDialogScript}
     return '<span class="wo-chip good">Last run done</span>';
   }
   function href(w) {
-    return '/agents/config?agent=' + encodeURIComponent(w.agent) + '&tab=workflows&workflow=' + encodeURIComponent(w.id);
+    return '/agents/config?agent=' + encodeURIComponent(w.agent) + '&tab=tasks&task=' + encodeURIComponent(w.id);
   }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
   function hero(sub, title) {
     return '<div class="wo-hero"><div><h2 class="le-display">' + (title || 'Your tasks') + '</h2><p class="le-display-sub">' + sub + '</p></div>' + mascot + '</div>';
   }
-  var TILES = '<a class="wo-tile" href="/workflows?new=1" data-new-workflow><b>+ New task</b><span>Say what the agent should do in a sentence or two, and it' + String.fromCharCode(8217) + 's built for you.</span></a>' +
-    '<a class="wo-tile" href="/workflows?view=examples" data-to-view="examples"><b>Start from an example</b><span>A task for a common task, to change to fit and build.</span></a>';
+  var TILES = '<a class="wo-tile" href="/tasks?new=1" data-new-workflow><b>+ New task</b><span>Say what the agent should do in a sentence or two, and it' + String.fromCharCode(8217) + 's built for you.</span></a>' +
+    '<a class="wo-tile" href="/tasks?view=examples" data-to-view="examples"><b>Start from an example</b><span>A task for a common task, to change to fit and build.</span></a>';
 
   // ---- Examples: ready-to-adapt workflows (GET /workflows); opening one
   // fills in the New workflow dialog, to change to fit and build. ----
@@ -142,7 +142,7 @@ ${newWorkflowDialogScript}
   var exCategory = '';
   var exShown = 30;
   function loadExamples() {
-    fetch('/workflows', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+    fetch('/tasks', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
       examples = (d.examples || []).map(function (e) { return { id: e.id, category: e.category, title: (e.plan && e.plan.name) || e.id, message: e.message, apps: e.apps || [], asksFirst: e.asksFirst || [] }; })
         .concat((d.messages || []).map(function (m) { return { id: m.id, category: m.category, title: m.title, message: m.message, apps: m.apps || [], asksFirst: m.asksFirst || [] }; }));
       if (view === 'examples') render();
@@ -192,7 +192,7 @@ ${newWorkflowDialogScript}
     for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-selected', String(bs[i].getAttribute('data-view') === v));
     search.placeholder = v === 'examples' ? 'Search examples, e.g. invoices, Shopify' : 'Search tasks';
     search.value = '';
-    history.replaceState(null, '', v === 'examples' ? '/workflows?view=examples' : '/workflows');
+    history.replaceState(null, '', v === 'examples' ? '/tasks?view=examples' : '/tasks');
     if (v === 'examples' || data) render();
     document.querySelector('.le-scroll').scrollTop = 0;
   }
@@ -248,16 +248,16 @@ ${newWorkflowDialogScript}
       goal: params.get('goal') || '', goalJob: params.get('goalJob') || params.get('goalWorkflow') || '', goalStep: params.get('goalStep') || '',
       go: params.get('go') === '1' || Boolean(params.get('goal') && params.get('description')),
     });
-    history.replaceState(null, '', view === 'examples' ? '/workflows?view=examples' : '/workflows');
+    history.replaceState(null, '', view === 'examples' ? '/tasks?view=examples' : '/tasks');
   }
   document.addEventListener('le-workflow-built', function () {
-    fetch('/workflows/overview', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) { data = d; render(); }).catch(function () {});
+    fetch('/tasks/overview', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) { data = d; render(); }).catch(function () {});
   });
 
   // The sidebar asks for the same list as the page opens: one request.
   (window.leShell && window.leShell.getJson
-    ? window.leShell.getJson('/workflows/overview').then(function (d) { if (!d) throw new Error('could not reach the server'); return d; })
-    : fetch('/workflows/overview', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }))
+    ? window.leShell.getJson('/tasks/overview').then(function (d) { if (!d) throw new Error('could not reach the server'); return d; })
+    : fetch('/tasks/overview', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }))
     .then(function (d) { data = d; if (view === 'list') render(); })
     .catch(function (err) { page.innerHTML = '<p class="error">Couldn' + String.fromCharCode(8217) + 't load your tasks: ' + esc(err.message) + '</p>'; });
 })();

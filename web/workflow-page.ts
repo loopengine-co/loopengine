@@ -15,11 +15,11 @@ export const workflowPageHtml: string = `<!doctype html>
 <script>
 (function () {
   var q = location.search ? '&' + location.search.slice(1) : '';
-  location.replace(location.hash === '#examples' ? '/workflows?view=examples' : '/workflows?new=1' + q);
+  location.replace(location.hash === '#examples' ? '/tasks?view=examples' : '/tasks?new=1' + q);
 })();
 </script>
 </head>
 <body>
-<p>Opening <a href="/workflows?new=1">New task</a>.</p>
+<p>Opening <a href="/tasks?new=1">New task</a>.</p>
 </body>
 </html>`

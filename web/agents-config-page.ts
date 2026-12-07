@@ -79,10 +79,11 @@ ${newWorkflowDialogScript}
     var agent = q.get('agent');
     if (location.pathname !== '/agents/config' || !agent) return;
     var base = '/agents/' + encodeURIComponent(agent);
-    var urls = [base + '/config', base + '/notifier', base + '/pending', base + '/workflows'];
-    var wf = q.get('tab') === 'workflows' && q.get('workflow');
+    var urls = [base + '/config', base + '/notifier', base + '/pending', base + '/tasks'];
+    // ?tab=tasks&task=… (and the older ?tab=workflows&workflow=…).
+    var wf = (q.get('tab') === 'tasks' || q.get('tab') === 'workflows') && (q.get('task') || q.get('workflow'));
     if (wf) {
-      var b = base + '/workflows/' + encodeURIComponent(wf);
+      var b = base + '/tasks/' + encodeURIComponent(wf);
       urls.push(b + '/versions', b + '/health?days=30', b + '/evals/candidates', b + '/runs?days=30&offset=0');
     }
     urls.forEach(function (u) { early[u] = plainFetch(u, { headers: { accept: 'application/json' } }); });
@@ -233,7 +234,7 @@ ${toolsSkillsScript}
   // A tab can show more than one panel, in this order: Apps, its apps and
   // abilities then the keys they need; Settings: tools, skills, then permission rules.
   // Overview: its intro, its workflows, then its details. A workflow's own page
-  // (?tab=workflows&workflow=<id>) is still the workflows panel alone.
+  // (?tab=tasks&workflow=<id>) is still the workflows panel alone.
   var TAB_PANELS = { overview: ['overview', 'workflows'], abilities: ['abilities', 'env'], settings: ['advanced'] };
   // Older tabs, and parts of one: opened in the tab that has them now, at
   // that part (the old Tools and Skills tabs are parts of Advanced; the
@@ -242,6 +243,8 @@ ${toolsSkillsScript}
   var TAB_PARTS = { workflows: '[data-tab-panel="workflows"]', tools: '#advanced-tools', skills: '#advanced-skills', env: '[data-tab-panel="env"]', keys: '[data-tab-panel="env"]', actauth: '#advanced-rules', permissions: '#advanced-rules' };
 
   function resolveTab(tab) {
+    // A task's page is ?tab=tasks; the older ?tab=workflows opens it too.
+    if (tab === 'tasks') tab = 'workflows';
     if (tab === 'workflows' && !workflowPageId) return 'overview';
     tab = TAB_ALIASES[tab] || tab;
     return CONFIG_TABS.indexOf(tab) === -1 ? 'overview' : tab;
@@ -254,7 +257,7 @@ ${toolsSkillsScript}
     // Same URL a fresh load of this tab would have, so reload, back/forward
     // and a copied link all land here — without a navigation per click.
     var url = new URL(location.href);
-    if (tab === 'overview') url.searchParams.delete('tab'); else url.searchParams.set('tab', tab);
+    if (tab === 'overview') url.searchParams.delete('tab'); else url.searchParams.set('tab', tab === 'workflows' ? 'tasks' : tab);
     history.replaceState(null, '', url.pathname + url.search);
     var shown = TAB_PANELS[tab] || [tab];
     var panels = detail.querySelectorAll('.tab-panel');
@@ -395,7 +398,7 @@ ${toolsSkillsScript}
       // Workflows: the jobs this agent does, each with what starts it.
       '<div class="tab-panel" data-tab-panel="workflows">' +
         '<div class="wf-tab-head"><p class="muted">What this agent does on its own, as tasks: what each does, the ways to run it (a schedule, a webhook, Run now or an app&#39;s API call) and how its runs went. In Chat it can do them too, when you ask.</p>' +
-          '<a class="wf-new-btn" data-new-workflow="' + escapeHtml(cfg.name) + '" href="/workflows?new=1&agent=' + encodeURIComponent(cfg.name) + '">Build a task</a></div>' +
+          '<a class="wf-new-btn" data-new-workflow="' + escapeHtml(cfg.name) + '" href="/tasks?new=1&agent=' + encodeURIComponent(cfg.name) + '">Build a task</a></div>' +
         '<section id="workflowsSection"><div id="workflowsContent"><p class="hint">Loading&hellip;</p></div></section>' +
       '</div>' +
       // Advanced: the agent's own tools (and Composio, subagents), then its

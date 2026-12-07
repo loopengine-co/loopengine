@@ -770,7 +770,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
   function wireWorkflowCard(name, card) {
     var id = card.dataset.workflow;
     var result = card.querySelector('.workflow-result');
-    var base = '/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(id);
+    var base = '/agents/' + encodeURIComponent(name) + '/tasks/' + encodeURIComponent(id);
     // A row in the list opens the workflow's own page.
     var head = card.querySelector('.wf-row-head');
     if (head) {

@@ -172,15 +172,17 @@ export function loopengineOpenApiSpec(options: OpenApiOptions = {}): Record<stri
       '/approvals/{id}/deny': {
         post: { summary: 'Deny a live pending approval', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Turn finished after denial' } } },
       },
-      '/agents/{agent}/workflows': {
-        get: { summary: 'List workflows configured on an agent', parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Workflows' } } },
+      // Tasks (called workflows before): the older /agents/{agent}/workflows…
+      // addresses still work the same.
+      '/agents/{agent}/tasks': {
+        get: { summary: 'List the tasks configured on an agent', parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Tasks' } } },
       },
-      '/agents/{agent}/workflows/{workflowId}/run': {
+      '/agents/{agent}/tasks/{taskId}/run': {
         post: {
-          summary: 'Trigger a workflow run (supports signed callback_url notifications and decisions routing)',
+          summary: 'Start a task run (supports signed callback_url notifications and decisions routing)',
           parameters: [
             { name: 'agent', in: 'path', required: true, schema: { type: 'string' } },
-            { name: 'workflowId', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'taskId', in: 'path', required: true, schema: { type: 'string' } },
           ],
           requestBody: { content: { 'application/json': { schema: { $ref: '#/components/schemas/WorkflowRunRequest' } } } },
           responses: { '202': { description: 'Run started asynchronously' }, '200': { description: 'Run finished synchronously (wait: true)' } },

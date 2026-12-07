@@ -271,7 +271,7 @@ ${renderMarkdownScript}
   }
   // The run on its workflow's Activity tab, with its trace open.
   function traceHref(c) {
-    return '/agents/config?agent=' + encodeURIComponent(c.agent) + '&tab=workflows&workflow=' + encodeURIComponent(c.workflowId) + '&wtab=activity&run=' + encodeURIComponent(c.id);
+    return '/agents/config?agent=' + encodeURIComponent(c.agent) + '&tab=tasks&task=' + encodeURIComponent(c.workflowId) + '&wtab=activity&run=' + encodeURIComponent(c.id);
   }
 
   function stateHtml(item) {
@@ -310,7 +310,7 @@ ${renderMarkdownScript}
   // A workflow ready to improve opens its Feedback tab, where the
   // suggestions are made.
   function feedbackHref(i) {
-    return '/agents/config?agent=' + encodeURIComponent(i.agent) + '&tab=workflows&workflow=' + encodeURIComponent(i.workflowId) + '&wtab=' + encodeURIComponent(i.openTab || 'feedback');
+    return '/agents/config?agent=' + encodeURIComponent(i.agent) + '&tab=tasks&task=' + encodeURIComponent(i.workflowId) + '&wtab=' + encodeURIComponent(i.openTab || 'feedback');
   }
 
   function itemHtml(i) {
@@ -735,7 +735,7 @@ ${renderMarkdownScript}
   function caseLinks(c) {
     if (document.querySelector('.le-app.le-inbox-only')) return esc(c.agentLabel || c.agent) + DOT + esc(c.workflowTitle);
     var agentUrl = '/agents/config?agent=' + encodeURIComponent(c.agent);
-    var wf = c.workflowId ? '<a class="ib-link" href="' + agentUrl + '&tab=workflows&workflow=' + encodeURIComponent(c.workflowId) + '">' + esc(c.workflowTitle) + '</a>' : esc(c.workflowTitle);
+    var wf = c.workflowId ? '<a class="ib-link" href="' + agentUrl + '&tab=tasks&task=' + encodeURIComponent(c.workflowId) + '">' + esc(c.workflowTitle) + '</a>' : esc(c.workflowTitle);
     return '<a class="ib-link" href="' + agentUrl + '">' + esc(c.agentLabel || c.agent) + '</a>' + DOT + wf;
   }
 

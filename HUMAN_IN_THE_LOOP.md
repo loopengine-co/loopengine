@@ -268,7 +268,7 @@ The notifier above is set per agent, so every run of that agent sends
 its decisions there. A workflow run can instead send its own approvals
 and questions to the app that cares about them, and nowhere else. Pass
 `"decisions": "callback"` with a `callback_url` when starting it
-(`POST /agents/<name>/workflows/<id>/run`), or set both on a webhook
+(`POST /agents/<name>/tasks/<id>/run`), or set both on a webhook
 trigger:
 
 ```json
@@ -321,9 +321,9 @@ trigger:
   version, and one a day; when the feedback calls for no change, nobody
   is told. The agent's webhook gets it too, as `workflow_ready_to_improve`,
   and the Inbox and messaging app get a nudge; the workflow's Messaging
-  tab turns each off (`PUT /agents/<name>/workflows/<id>/nudges` with
+  tab turns each off (`PUT /agents/<name>/tasks/<id>/nudges` with
   `{ inbox, chat, app }`). Polling works too:
-  `GET /agents/<name>/workflows/<id>/feedback` has `readiness` and
+  `GET /agents/<name>/tasks/<id>/feedback` has `readiness` and
   `version`.
 - `GET /agents/:agent/runs/:runId/trace` gives the run's whole trace: its
   workflow version, input, final output (and its JSON), model, tool calls,
@@ -331,7 +331,7 @@ trigger:
 
 To set it for every run of a workflow, however it starts (Run now, a
 schedule, a webhook, the API), use the workflow's **Messages** tab in the
-console, or `PUT /agents/<name>/workflows/<id>/messages`:
+console, or `PUT /agents/<name>/tasks/<id>/messages`:
 
 ```json
 { "callback_url": "https://ops.example.com/loopengine", "decisions": "callback", "chat_notice": "New dispute {{dispute_id}}", "result_to_chat": true }

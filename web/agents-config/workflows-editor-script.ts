@@ -187,7 +187,7 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
     for (var i = 0; i < buttons.length; i++) buttons[i].addEventListener('click', function (ev) {
       var btn = ev.currentTarget;
       btn.disabled = true;
-      fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(id) + '/todos', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ step: btn.dataset.step }) }).then(function (r) {
+      fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/tasks/' + encodeURIComponent(id) + '/todos', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ step: btn.dataset.step }) }).then(function (r) {
         if (!r.ok) { btn.disabled = false; return; }
         if (workflowsById[id]) workflowsById[id].todos = r.body.todos;
         var li = btn.closest('li');
@@ -212,7 +212,7 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
     var expanded = {};
     var save = function (list, btn) {
       if (btn) { btn.disabled = true; btn.textContent = 'Saving' + String.fromCharCode(8230); }
-      fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(id) + '/draft', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ allowedTools: list }) }).then(function (r) {
+      fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/tasks/' + encodeURIComponent(id) + '/draft', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ allowedTools: list }) }).then(function (r) {
         if (!r.ok) { if (btn) { btn.disabled = false; btn.textContent = 'Save to draft'; } return; }
         workflowTabs[id] = 'overview';
         loadWorkflowsSection(name);
@@ -301,7 +301,7 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
   // Its draft's banner: review and publish, edit it, or discard it.
   function wireDraftBanner(name, card) {
     var id = card.dataset.workflow;
-    var base = '/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(id);
+    var base = '/agents/' + encodeURIComponent(name) + '/tasks/' + encodeURIComponent(id);
     var pub = card.querySelector('.wf-draft-publish');
     if (pub) pub.addEventListener('click', function () { openPublishDialog(name, workflowsById[id]); });
     var editDraft = card.querySelector('.wf-draft-edit');
@@ -317,7 +317,7 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
   // card isn't redrawn): the draft as it is now, and its banner.
   function refreshDraft(name, card) {
     var id = card.dataset.workflow;
-    fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(id) + '/draft').then(function (r) {
+    fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/tasks/' + encodeURIComponent(id) + '/draft').then(function (r) {
       if (!r.ok || !workflowsById[id]) return;
       if (r.body.draft) workflowsById[id].draft = r.body.draft;
       else delete workflowsById[id].draft;
@@ -357,7 +357,7 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
   // Review and publish: what the draft changes in the published workflow,
   // the version it will be, a note kept with it, then Publish.
   function openPublishDialog(name, w, note) {
-    var base = '/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(w.id);
+    var base = '/agents/' + encodeURIComponent(name) + '/tasks/' + encodeURIComponent(w.id);
     var holder = document.createElement('div');
     holder.innerHTML = editDialogHtml('<h3>Publish changes</h3>', '<p>' + escapeHtml(w.title) + String.fromCharCode(8217) + 's draft, against the published task.</p>', '<div class="wf-publish"><p class="hint">Loading' + String.fromCharCode(8230) + '</p></div>');
     var dialog = holder.firstChild;
@@ -492,7 +492,7 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
       var out = form.querySelector('.wp-preview-text');
       previewBox.hidden = false;
       out.textContent = 'Loading' + String.fromCharCode(8230);
-      fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(w.id) + '/preview', {
+      fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/tasks/' + encodeURIComponent(w.id) + '/preview', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ title: form.title.value, instructions: form.instructions.value, parameters: parameters, output: form.output.value, outputSchema: form.outputSchema.value }),
       }).then(function (r) {
@@ -540,7 +540,7 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
         try { JSON.parse(form.outputSchema.value); } catch (e) { problem = 'The output schema isn' + String.fromCharCode(8217) + 't valid JSON: ' + e.message; }
       }
       if (problem) { result.textContent = problem; return; }
-      var wfBase = '/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(w.id);
+      var wfBase = '/agents/' + encodeURIComponent(name) + '/tasks/' + encodeURIComponent(w.id);
       draftBtn.disabled = publishBtn.disabled = true;
       var done = function (message) {
         draftBtn.disabled = publishBtn.disabled = false;
@@ -616,7 +616,7 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
     var status = needsSecret ? '<span class="le-pill warn">Waiting for its secret</span>' : t.enabled ? '<span class="le-pill good">On</span>' : '<span class="le-pill">Off</span>';
     return '<div class="workflow-hook hkc" data-trigger="' + escapeHtml(t.trigger_id) + '">' +
       '<div class="hkc-head"><div class="hkc-title"><strong>' + escapeHtml(t.name) + '</strong>' +
-          '<span class="hkc-sub">' + (sender ? 'From ' + escapeHtml(sender) + ' ' + String.fromCharCode(183) + ' ' : '') + '<code>/hooks/workflows/' + escapeHtml(t.token_hint) + '</code></span></div>' +
+          '<span class="hkc-sub">' + (sender ? 'From ' + escapeHtml(sender) + ' ' + String.fromCharCode(183) + ' ' : '') + '<code>/hooks/tasks/' + escapeHtml(t.token_hint) + '</code></span></div>' +
         '<div class="hkc-pills">' + status + draftPill + '</div></div>' +
       (rules.length ? '<div class="hkc-rules">' + rules.map(function (r) { return '<span class="hkc-rule">' + r + '</span>'; }).join('') + '</div>' : '') +
       (needsSecret
@@ -838,9 +838,9 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
     var box = card.querySelector('.workflow-hooks');
     var addBox = card.querySelector('.workflow-hooks-add');
     if (!w || !box) return;
-    var base = '/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(w.id) + '/triggers';
+    var base = '/agents/' + encodeURIComponent(name) + '/tasks/' + encodeURIComponent(w.id) + '/triggers';
     // A webhook made or changed in a draft before webhooks went live at once.
-    var draftBase = '/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(w.id) + '/draft/webhooks';
+    var draftBase = '/agents/' + encodeURIComponent(name) + '/tasks/' + encodeURIComponent(w.id) + '/draft/webhooks';
     var hooksById = {};
     function render(shownUrl, shownId) {
       if (!box.innerHTML) box.innerHTML = '<p class="hint" style="margin:0">Loading' + String.fromCharCode(8230) + '</p>';

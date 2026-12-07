@@ -2,7 +2,7 @@
 name: order-status-inquiry
 title: Order Status Inquiry
 description: Look up an order for {{storeName}} and prepare a helpful customer update
-workflow: true
+task: true
 tools:
   - lookup_order
   - send_customer_reply

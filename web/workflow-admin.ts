@@ -583,7 +583,7 @@ async function makePlannedWebhook(plan: WorkflowPlan, agent: string, agentDir: s
       webhook: { trigger: publicTrigger(trigger), token, ...(webhook.setup ? { setup: webhook.setup } : {}) },
       checklist: [{
         label: `Turn on the ${webhook.name} webhook: paste its URL into ${SENDER_NAMES[webhook.sender]}'s webhook settings, then add the signing secret ${webhook.sender === 'custom' ? 'your app signs with' : 'it shows'}`,
-        href: `/agents/config?agent=${encodeURIComponent(agent)}&tab=workflows`,
+        href: `/agents/config?agent=${encodeURIComponent(agent)}&tab=tasks`,
       }],
     }
   } catch (err) {

@@ -6,7 +6,7 @@
 //   ---
 //   name: refund-check
 //   description: Check a refund request against the order and our policy
-//   workflow: true
+//   task: true          (written as `workflow: true` before the rename; still read)
 //   title: Refund check
 //   parameters:
 //     order_number: { description: The order to check, required: true }
@@ -162,7 +162,7 @@ export interface WorkflowFields {
 export class WorkflowParamsError extends Error {}
 
 const PARAMETER_NAME = /^[a-z_][a-z0-9_]*$/
-const WORKFLOW_KEYS = ['workflow', 'title', 'start_message', 'trigger', 'parameters', 'original_request'] as const
+const WORKFLOW_KEYS = ['task', 'workflow', 'title', 'start_message', 'trigger', 'parameters', 'original_request'] as const
 /** The contract's keys: kept when a save doesn't give them. `gather`
  * (lookups done before the agent, since removed) is dropped. */
 const CONTRACT_KEYS = ['model', 'output', 'output_schema', 'delivery', 'gather'] as const
@@ -283,7 +283,8 @@ function combineInstructions(startMessage: string, body: string): string {
 
 function workflowFrom(id: string, frontmatter: Record<string, unknown>, body: string): Workflow | undefined {
   const startMessage = typeof frontmatter.start_message === 'string' ? frontmatter.start_message.trim() : ''
-  if (frontmatter.workflow !== true && !startMessage) return undefined
+  // A task says `task: true`; one written before the rename, `workflow: true`.
+  if (frontmatter.task !== true && frontmatter.workflow !== true && !startMessage) return undefined
   return {
     id,
     // A title that's just the id (a plan once saved it that way) reads as words.
@@ -463,7 +464,7 @@ export function setWorkflowFields(agentDir: string, id: string, fields: Workflow
   if (originalRequest) frontmatter.original_request = originalRequest
   const parameters = fields.parameters && Object.keys(fields.parameters).length ? { parameters: fields.parameters } : {}
   if (fields.instructions !== undefined) {
-    writeSkillFile(path, { ...frontmatter, workflow: true, ...(fields.title ? { title: fields.title } : {}), ...parameters }, fields.instructions)
+    writeSkillFile(path, { ...frontmatter, task: true, ...(fields.title ? { title: fields.title } : {}), ...parameters }, fields.instructions)
     return
   }
   if (!fields.startMessage) throw new Error('A workflow needs its instructions.')

@@ -64,7 +64,7 @@
         "tools": [
           "tools/send_customer_reply.ts"
         ],
-        "skills": [
+        "tasks": [
           "skills/order-status-inquiry"
         ],
         "actauthRules": [
@@ -79,7 +79,7 @@
         "tools": [
           "tools/issue_refund.ts"
         ],
-        "skills": [
+        "tasks": [
           "skills/process-refund"
         ],
         "hooks": [
@@ -117,7 +117,7 @@
         "tools": [
           "tools/create_return_label.ts"
         ],
-        "skills": [
+        "tasks": [
           "skills/handle-return"
         ],
         "actauthRules": [

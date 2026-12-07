@@ -184,12 +184,12 @@ ${consoleShellScript}
         (k.icon ? '<img src="' + escapeHtml(k.icon) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : '') + '</span>' + escapeHtml(k.title) + '</span>';
     }).join('');
     // Adding one: an action, grey and dashed, unlike a workflow's own chip.
-    var addWorkflow = '<a class="ag-add-wf" href="/workflows?new=1&' + qs.slice(1) + '">+ Add a task</a>';
+    var addWorkflow = '<a class="ag-add-wf" href="/tasks?new=1&' + qs.slice(1) + '">+ Add a task</a>';
     var chips = list === null ? '<span class="ag-chip">' + String.fromCharCode(8230) + '</span>'
       : list.length
         // Its workflows themselves (their chips are the count), and how many are live.
         ? (live ? '<span class="ag-chip good">' + live + ' running</span>' : '') +
-          list.slice(0, 3).map(function (w) { return '<a class="ag-chip ag-wf" href="/agents/config' + qs + '&tab=workflows&workflow=' + encodeURIComponent(w.id) + '" title="' + escapeHtml(w.title) + '">' + GLYPH_FLOW + escapeHtml(w.title) + '</a>'; }).join('') +
+          list.slice(0, 3).map(function (w) { return '<a class="ag-chip ag-wf" href="/agents/config' + qs + '&tab=tasks&task=' + encodeURIComponent(w.id) + '" title="' + escapeHtml(w.title) + '">' + GLYPH_FLOW + escapeHtml(w.title) + '</a>'; }).join('') +
           (list.length > 3 ? '<span class="hint">+' + (list.length - 3) + ' more</span>' : '') + addWorkflow
         // None yet: an action, not something that looks like a workflow.
         : addWorkflow;
@@ -221,7 +221,7 @@ ${consoleShellScript}
 
   // What each agent does, from its workflows.
   function fillWorkflows() {
-    return fetch('/workflows/overview', { headers: { accept: 'application/json' } })
+    return fetch('/tasks/overview', { headers: { accept: 'application/json' } })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
         workflowsBy = {};
@@ -337,7 +337,7 @@ ${consoleShellScript}
           // agent it was first planned for, now in this one.
           var workflow = new URLSearchParams(location.search).get('workflow');
           location.href = workflow !== null
-            ? '/workflows?new=1&agent=' + encodeURIComponent(body.name) + '&description=' + encodeURIComponent(workflow)
+            ? '/tasks?new=1&agent=' + encodeURIComponent(body.name) + '&description=' + encodeURIComponent(workflow)
             : '/agents/config?agent=' + encodeURIComponent(body.name);
         } else {
           newAgentResult.textContent =

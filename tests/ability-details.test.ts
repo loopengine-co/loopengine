@@ -111,6 +111,31 @@ describe("what an ability can do", () => {
     expect(details.pack?.features[0]?.configFields[0]?.key).toBe('refundAutoLimit')
   })
 
+  it("lists a pack feature's tasks apart from its skills: from `tasks`, or a skill marked `task: true` or `workflow: true`", () => {
+    write('skills/refund-check/SKILL.md', '---\nname: refund-check\ndescription: Check a refund\ntask: true\ntitle: Refund check\n---\nBody\n')
+    write('skills/old-check/SKILL.md', '---\nname: old-check\ndescription: An older one\nworkflow: true\n---\nBody\n')
+    write(
+      'loopengine.ability.json',
+      JSON.stringify({
+        pack: {
+          features: [
+            { id: 'refunds', title: 'Refunds', tasks: ['skills/refund-check'], skills: ['skills/demo-skill', 'skills/old-check'] },
+          ],
+        },
+      }),
+    )
+    const details = readAbilityDetails(dir)
+    const feature = details.pack!.features[0]!
+    expect(feature.skills).toEqual(['skills/demo-skill'])
+    expect(feature.tasks).toEqual([
+      { dir: 'skills/old-check', title: 'old-check' },
+      { dir: 'skills/refund-check', title: 'Refund check' },
+    ])
+    const refund = details.skills.find((s) => s.name === 'refund-check')
+    expect(refund).toMatchObject({ task: true, title: 'Refund check' })
+    expect(details.skills.find((s) => s.name === 'demo-skill')?.task).toBeUndefined()
+  })
+
   it('reads a local folder in place, and fetches anything else once, cleaning up after itself', async () => {
     expect((await abilityDetails(`file:${dir}`)).name).toBe('lp-demo')
 

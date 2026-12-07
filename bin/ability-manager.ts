@@ -559,6 +559,31 @@ export interface FetchOptions {
   installedLoopengineRange?: string
 }
 
+/** A manifest's task folders (`tasks`, beside `skills`, at the top and
+ * in each Pack feature) are skills marked `task: true`: read as skills
+ * from here on, so installing, upgrading and removing them is the same. */
+function withTasksAsSkills<T extends { skills?: string[]; pack?: unknown }>(declared: T): T {
+  const merge = (o: { skills?: unknown; tasks?: unknown }, where: string): void => {
+    if (o.tasks === undefined) return
+    if (!Array.isArray(o.tasks) || o.tasks.some((t) => typeof t !== 'string')) throw new AbilityManifestError(`${where}'s tasks must be a list of folders.`)
+    const skills = Array.isArray(o.skills) ? (o.skills as string[]) : []
+    o.skills = [...skills, ...(o.tasks as string[]).filter((t) => !skills.includes(t))]
+    delete o.tasks
+  }
+  const out = { ...declared } as T & { tasks?: unknown }
+  merge(out, 'The manifest')
+  const pack = (out as { pack?: { features?: unknown } }).pack
+  if (pack && Array.isArray(pack.features)) {
+    ;(out as { pack: { features: unknown[] } }).pack = { ...pack, features: pack.features.map((f) => {
+      if (!f || typeof f !== 'object') return f
+      const copy = { ...(f as Record<string, unknown>) }
+      merge(copy, `Feature ${String(copy.id ?? '')}`)
+      return copy
+    }) }
+  }
+  return out
+}
+
 function readManifest(abilityDir: string): AbilityManifest {
   const manifestPath = join(abilityDir, 'loopengine.ability.json')
   if (!existsSync(manifestPath)) {
@@ -587,7 +612,7 @@ function readManifest(abilityDir: string): AbilityManifest {
   }
   const dependencies = [...Object.keys(pkgJson.dependencies ?? {}), ...Object.keys(pkgJson.optionalDependencies ?? {})]
 
-  return { ...declared, name: pkgJson.name, version: pkgJson.version, dependencies }
+  return { ...withTasksAsSkills(declared), name: pkgJson.name, version: pkgJson.version, dependencies }
 }
 
 // The installing project's own dependencies.loopengine is itself a

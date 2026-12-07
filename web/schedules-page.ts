@@ -149,7 +149,7 @@ ${consoleSidebarHtml}
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Schedules</h1>
     <span class="le-seg" role="tablist" aria-label="View">
-      <a href="/workflows">Tasks</a>
+      <a href="/tasks">Tasks</a>
       <button type="button" role="tab" data-view="list" aria-selected="true">Schedules</button>
       <button type="button" role="tab" data-view="calendar" aria-selected="false">Calendar</button>
     </span>
@@ -222,7 +222,7 @@ ${consoleShellScript}
       .catch(function (err) { return { ok: false, body: { error: (err && err.message) || 'Network error' } }; });
   }
   function wfHref(agent, id, tab) {
-    return '/agents/config?agent=' + encodeURIComponent(agent) + '&tab=workflows&workflow=' + encodeURIComponent(id) + (tab ? '&wtab=' + tab : '');
+    return '/agents/config?agent=' + encodeURIComponent(agent) + '&tab=tasks&task=' + encodeURIComponent(id) + (tab ? '&wtab=' + tab : '');
   }
   // A time of day in the workspace's time zone: 09:00.
   function clock(ms) {

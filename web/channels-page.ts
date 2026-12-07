@@ -142,7 +142,7 @@ ${consoleShellScript}
   function snippetsHtml(d) {
     var base = d.api.publicUrl || location.origin;
     var wf = d.workflows.filter(function (w) { return w.agent + '/' + w.id === snip.workflow; })[0] || d.workflows[0];
-    var url = base + '/agents/' + (wf ? encodeURIComponent(wf.agent) : '{agent}') + '/workflows/' + (wf ? encodeURIComponent(wf.id) : '{workflow}') + '/run';
+    var url = base + '/agents/' + (wf ? encodeURIComponent(wf.agent) : '{agent}') + '/tasks/' + (wf ? encodeURIComponent(wf.id) : '{workflow}') + '/run';
     var tabs = function (name, current, list) {
       return '<span class="le-seg" role="tablist">' + list.map(function (l) { return '<button type="button" data-snip="' + name + '" data-lang="' + l[0] + '" aria-selected="' + (l[0] === current) + '">' + l[1] + '</button>'; }).join('') + '</span>';
     };
@@ -215,7 +215,7 @@ ${consoleShellScript}
       '<div class="k">Address</div><div><code>' + esc(base) + '</code>' + (api.publicUrl ? '' : ' <span class="hint">(this browser' + String.fromCharCode(8217) + 's; set <code>LOOPENGINE_PUBLIC_URL</code> for links in messages)</span>') + '</div>' +
       '<div class="k">OpenAPI spec</div><div><a href="' + esc(api.openApiPath) + '" target="_blank" rel="noopener">' + esc(base + api.openApiPath) + '</a></div>' +
       '<div class="k">Common calls</div><div><ul>' +
-        '<li><code>POST /agents/{agent}/workflows/{id}/run</code> starts a run</li>' +
+        '<li><code>POST /agents/{agent}/tasks/{id}/run</code> starts a run</li>' +
         '<li><code>GET /agents/{agent}/runs/{run}</code> reads it</li>' +
         '<li><code>POST /pending-approvals/{id}/resolve</code> approves or denies</li>' +
       '</ul></div>' +

@@ -2,7 +2,7 @@
 name: handle-return
 title: Handle Return Label Request
 description: Verify return window ({{returnWindowDays}} days) and generate a prepaid return label
-workflow: true
+task: true
 tools:
   - lookup_order
   - create_return_label

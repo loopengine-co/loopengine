@@ -369,12 +369,20 @@ describe('workflows are skills with a start message', () => {
     expect(readWorkflow(dir, '../escape')).toBeUndefined()
   })
 
-  it('saves instructions as one text: the body, marked a workflow, with the old start message and label gone', () => {
+  it('reads a task marked task: true, and one marked workflow: true from before', () => {
+    writeSkill(dir, 'new-kind', 'task: true\ntitle: New kind\n', 'Do the new thing.')
+    writeSkill(dir, 'old-kind', 'workflow: true\ntitle: Old kind\n', 'Do the old thing.')
+    expect(readWorkflow(dir, 'new-kind')?.title).toBe('New kind')
+    expect(readWorkflow(dir, 'old-kind')?.title).toBe('Old kind')
+  })
+
+  it('saves instructions as one text: the body, marked a task, with the old start message and label gone', () => {
     writeSkill(dir, 'refund-check', REFUND, '1. Look up order $order_number.')
     const instructions = 'Check the refund request for order $order_number.\n\n1. Look up order $order_number.\n2. Reply to the customer.'
     updateWorkflow(dir, 'refund-check', { title: 'Refund check', instructions, parameters: { order_number: { description: 'The order', required: true } } })
     const file = readFileSync(join(dir, 'skills', 'refund-check', 'SKILL.md'), 'utf8')
-    expect(file).toContain('workflow: true')
+    expect(file).toContain('task: true')
+    expect(file).not.toContain('workflow: true')
     expect(file).not.toContain('start_message')
     expect(file).not.toContain('trigger:')
     const w = readWorkflow(dir, 'refund-check')!

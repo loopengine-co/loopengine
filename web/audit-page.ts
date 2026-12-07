@@ -168,7 +168,7 @@ ${consoleShellScript}
     return a ? a.label : name;
   }
   function workflowHref(agent, id, tab) {
-    return '/agents/config?agent=' + encodeURIComponent(agent) + '&tab=workflows&workflow=' + encodeURIComponent(id) + (tab ? '&wtab=' + tab : '');
+    return '/agents/config?agent=' + encodeURIComponent(agent) + '&tab=tasks&task=' + encodeURIComponent(id) + (tab ? '&wtab=' + tab : '');
   }
 
   // The query both lists and the CSV file share.
@@ -310,7 +310,7 @@ ${consoleShellScript}
     if (!wf) { summaryBox.hidden = true; return; }
     var q = new URLSearchParams();
     q.set('since', state.period ? new Date(Date.now() - Number(state.period) * 86400000).toISOString() : '2000-01-01T00:00:00.000Z');
-    var base = '/agents/' + encodeURIComponent(wf.agent) + '/workflows/' + encodeURIComponent(wf.id) + '/audit';
+    var base = '/agents/' + encodeURIComponent(wf.agent) + '/tasks/' + encodeURIComponent(wf.id) + '/audit';
     summaryBox.hidden = false;
     summaryBox.innerHTML = '<h2>' + esc(wf.title) + '</h2><p class="hint">Loading its audit' + String.fromCharCode(8230) + '</p>';
     fetch(base + '?' + q.toString(), { headers: { accept: 'application/json' } })

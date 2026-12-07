@@ -87,6 +87,7 @@ import { changeOf, describeChanges, keptBody, type FieldChange } from '#web/chan
 import { sessionUsage, usageBySession, usageSince, type UsageRow } from '#core/usage.js'
 import { homeControl, CONTROL_DAYS } from '#web/home-control.js'
 import { listDeliveries } from '#core/notifier-deliveries.js'
+import { taskPathToWorkflowPath } from '#core/task-paths.js'
 import { limitHints } from '#web/limit-hints.js'
 import { safeMode } from '#core/safe-mode.js'
 import { improvementFocus, improvementOutcome, workflowHealth, type ImprovementOutcome, type ImprovementWatch, type WorkflowHealth } from '#web/workflow-health.js'
@@ -1041,7 +1042,7 @@ async function handleWorkflows(req: IncomingMessage, res: ServerResponse, pathna
       // The planned webhook's URL, shown once on the done screen.
       if (created.webhook) {
         const { token, ...webhook } = created.webhook
-        return json(200, { ...created, webhook: { ...webhook, url: `${requestBaseUrl(req)}/hooks/workflows/${token}` } })
+        return json(200, { ...created, webhook: { ...webhook, url: `${requestBaseUrl(req)}/hooks/tasks/${token}` } })
       }
       json(200, created)
       // New tools in an agent that was already running load with a restart,
@@ -2170,7 +2171,7 @@ async function workflowFeedback(agent: string, workflowId: string, days = 30) {
 /** The Feedback tab of a workflow, as a link people can open. */
 function feedbackTabUrl(agent: string, workflowId: string, config?: AgentConfig, tab = 'feedback'): string | undefined {
   const base = publicBaseUrl(config ? (connectionPublicUrl(config, 'slack') || connectionPublicUrl(config, 'telegram')) : undefined)
-  return base ? `${base}/agents/config?agent=${encodeURIComponent(agent)}&tab=workflows&workflow=${encodeURIComponent(workflowId)}&wtab=${tab}` : undefined
+  return base ? `${base}/agents/config?agent=${encodeURIComponent(agent)}&tab=tasks&task=${encodeURIComponent(workflowId)}&wtab=${tab}` : undefined
 }
 
 async function checkImproveNudge(agent: string, workflowId: string): Promise<void> {
@@ -2633,7 +2634,7 @@ async function sendHealthAlerts(): Promise<void> {
         const last = readMeta(key)
         if (last && Date.now() - Date.parse(last) < 7 * 24 * 60 * 60 * 1000) continue
         const base = process.env.LOOPENGINE_PUBLIC_URL?.trim().replace(/\/+$/, '')
-        const page = base ? ` ${base}/agents/config?agent=${encodeURIComponent(agent)}&tab=workflows&workflow=${encodeURIComponent(workflow.id)}&wtab=activity` : ''
+        const page = base ? ` ${base}/agents/config?agent=${encodeURIComponent(agent)}&tab=tasks&task=${encodeURIComponent(workflow.id)}&wtab=activity` : ''
         if (announceToChat(entry.config, `Health alert for ${workflow.title}: ${alert.text}${page}`)) writeMeta(key, new Date().toISOString())
       }
     }
@@ -2858,7 +2859,7 @@ async function handleWorkflowDraft(req: IncomingMessage, res: ServerResponse, ag
         const { trigger, token } = await createTrigger(agentName, workflow, await readJsonBody(req))
         const marked = (await getTriggerStore().update(trigger.trigger_id, (t) => t && { ...t, draft: true }))!
         change((d) => ({ ...d, webhooks: { ...hooks(d), added: [...hooks(d).added, trigger.trigger_id] } }))
-        return json(201, { trigger: publicTrigger(marked), url: `${requestBaseUrl(req)}/hooks/workflows/${token}`, ...(await draftView(agentName, workflow)) })
+        return json(201, { trigger: publicTrigger(marked), url: `${requestBaseUrl(req)}/hooks/tasks/${token}`, ...(await draftView(agentName, workflow)) })
       }
       const existing = itemId ? await getTriggerStore().get(itemId) : undefined
       if (!existing || existing.agent !== agentName || existing.workflow_id !== workflowId) return json(404, { error: 'no such webhook' })
@@ -4705,7 +4706,7 @@ async function handleWorkflowTriggers(req: IncomingMessage, res: ServerResponse,
   if (!getEntry(agentName)) return json(404, { error: `unknown agent '${agentName}'` })
   const workflow = readWorkflow(agentDir(agentName), workflowId)
   if (!workflow) return json(404, { error: `no workflow ${workflowId} in ${agentName}` })
-  const urlFor = (token: string) => `${requestBaseUrl(req)}/hooks/workflows/${token}`
+  const urlFor = (token: string) => `${requestBaseUrl(req)}/hooks/tasks/${token}`
   try {
     if (!triggerId && req.method === 'GET') return json(200, { triggers: (await listTriggers(agentName, workflowId)).map(publicTrigger) })
     if (!triggerId && req.method === 'POST') {
@@ -4792,6 +4793,14 @@ const actauthRoutes = createActauthRoutes({
 let shuttingDown = false
 
 const server = createServer(async (req, res) => {
+  // The Tasks page's older address goes to its new one (the API keeps
+  // answering at both, for scripts and webhooks).
+  if (req.method === 'GET' && (req.url ?? '/').split('?')[0] === '/workflows' && String(req.headers.accept ?? '').includes('text/html')) {
+    const q = (req.url ?? '').indexOf('?')
+    res.writeHead(302, { location: '/tasks' + (q === -1 ? '' : (req.url ?? '').slice(q)) }).end()
+    return
+  }
+  if (req.url) req.url = taskPathToWorkflowPath(req.url)
   // Pages and JSON answers gzipped, pages kept by the browser until they
   // change, and their code served as files it keeps for good
   // (web/response-compression.ts). That code is the console's own, the
@@ -5024,12 +5033,6 @@ const server = createServer(async (req, res) => {
     // week (web/schedules-page.ts).
     if (req.method === 'GET' && pathname === '/schedules') {
       res.writeHead(200, { 'content-type': 'text/html' }).end(schedulesPageHtml)
-      return
-    }
-    // Tasks are what the console calls workflows: /tasks opens the same
-    // page, keeping its query (?new=1&agent=…).
-    if (req.method === 'GET' && pathname === '/tasks') {
-      res.writeHead(302, { location: '/workflows' + (req.url?.includes('?') ? req.url.slice(req.url.indexOf('?')) : '') }).end()
       return
     }
     if (req.method === 'GET' && pathname === '/workflows' && String(req.headers.accept ?? '').includes('text/html')) {
@@ -5458,7 +5461,7 @@ const server = createServer(async (req, res) => {
         generatedAt: new Date().toISOString(),
         by: changedBy(req),
         jsonHref: `${pathname}?${period}&format=json`,
-        traceHref: (runId) => `/agents/config?agent=${encodeURIComponent(agentName)}&tab=workflows&workflow=${encodeURIComponent(audit.workflow.id)}&wtab=activity&run=${encodeURIComponent(runId)}`,
+        traceHref: (runId) => `/agents/config?agent=${encodeURIComponent(agentName)}&tab=tasks&task=${encodeURIComponent(audit.workflow.id)}&wtab=activity&run=${encodeURIComponent(runId)}`,
         pageHref: `/audit?agent=${encodeURIComponent(agentName)}&workflow=${encodeURIComponent(audit.workflow.id)}`,
       })
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(html)
@@ -5477,7 +5480,7 @@ const server = createServer(async (req, res) => {
     }
     // Templates are now workflow examples, on the Workflows page.
     if (req.method === 'GET' && pathname === '/templates') {
-      res.writeHead(302, { location: '/workflows?view=examples' }).end()
+      res.writeHead(302, { location: '/tasks?view=examples' }).end()
       return
     }
     const editAgentMatch = req.method === 'PUT' && pathname.match(/^\/agents\/([^/]+)$/)

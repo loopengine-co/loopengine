@@ -320,7 +320,7 @@ ${consoleShellScript}
     return window.leShell && window.leShell.displayNameOf ? window.leShell.displayNameOf(name) : name;
   }
   function wfHref(agent, id) {
-    return '/agents/config?agent=' + encodeURIComponent(agent) + '&tab=workflows&workflow=' + encodeURIComponent(id);
+    return '/agents/config?agent=' + encodeURIComponent(agent) + '&tab=tasks&task=' + encodeURIComponent(id);
   }
   // Empty cells to fill a grid's last row.
   function fillers(count, cols) {
@@ -701,7 +701,7 @@ ${consoleShellScript}
     for (var i = 0; i < rows.length; i++) agents[rows[i].getAttribute('data-how').split('|')[0]] = true;
     var waitingTotal = 0;
     Object.keys(agents).forEach(function (agent) {
-      api('GET', '/agents/' + encodeURIComponent(agent) + '/workflows').then(function (r) {
+      api('GET', '/agents/' + encodeURIComponent(agent) + '/tasks').then(function (r) {
         if (!r.ok) return;
         var byId = {};
         (r.body.workflows || []).forEach(function (w) { byId[w.id] = w; });
@@ -896,7 +896,7 @@ ${consoleShellScript}
     var select = card.querySelector('[data-pick-workflow]');
     api('GET', '/agents').then(function (r) {
       var names = r.ok ? (r.body.agents || []).map(function (a) { return a.name; }) : [];
-      return Promise.all(names.map(function (n) { return api('GET', '/agents/' + encodeURIComponent(n) + '/workflows').then(function (x) { if (x.ok) state.flows[n] = x.body.workflows || []; return { agent: n, flows: x.ok ? x.body.workflows || [] : [] }; }); }));
+      return Promise.all(names.map(function (n) { return api('GET', '/agents/' + encodeURIComponent(n) + '/tasks').then(function (x) { if (x.ok) state.flows[n] = x.body.workflows || []; return { agent: n, flows: x.ok ? x.body.workflows || [] : [] }; }); }));
     }).then(function (all) {
       var have = {};
       var rows = card.querySelectorAll('[data-how]');

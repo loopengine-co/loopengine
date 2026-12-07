@@ -2,7 +2,7 @@
 // (Stripe, GitHub, Shopify, a form or monitoring tool) can post its own
 // events to, to start a run, with no API key and no body format of ours:
 //
-//   POST /hooks/workflows/<token>
+//   POST /hooks/tasks/<token> (or the older /hooks/workflows/<token>)
 //
 // The token in the URL is the credential (it's kept here only as a
 // SHA-256 hash, so the full URL is shown once, when it's made or

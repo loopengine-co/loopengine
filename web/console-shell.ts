@@ -94,7 +94,7 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
       <ul class="le-agent-list" id="leAgentList"></ul>
       <a class="le-sub-link" href="/interview" data-le-nav="interview" id="leFirstAgent" hidden>Find your first agent</a>
     </div>
-    <div class="le-rail-row le-rail-child" data-le-row="workflows"><a class="le-rail-item" href="/workflows" data-le-nav-head="workflows" data-le-section="workflows">${WORKFLOWS_ICON}<span class="le-label">All tasks</span></a><a class="le-rail-new" href="/workflows?new=1" title="New task" aria-label="New task">+</a></div>
+    <div class="le-rail-row le-rail-child" data-le-row="workflows"><a class="le-rail-item" href="/tasks" data-le-nav-head="workflows" data-le-section="workflows">${WORKFLOWS_ICON}<span class="le-label">All tasks</span></a><a class="le-rail-new" href="/tasks?new=1" title="New task" aria-label="New task">+</a></div>
     <a class="le-rail-item le-rail-child" href="/schedules" data-le-nav-head="schedules" data-le-section="schedules">${SCHEDULES_ICON}<span class="le-label">Schedules</span></a>
     <div class="le-rail-row le-rail-child" data-le-row="goals"><a class="le-rail-item" href="/goals" data-le-nav-head="goals" data-le-section="goals">${GOALS_ICON}<span class="le-label">Goals</span></a><a class="le-rail-new" href="/goals?new=1" data-le-goal-new title="New goal" aria-label="New goal">+</a></div>
     </div>
@@ -136,7 +136,7 @@ export const consoleShellScript: string = `<script>
   // ability on the Apps tab (id 'abilities', so older links still work).
   // ?tab=tools and ?tab=skills still open Advanced.
   // Five, each a question: what it is and does (its workflows, on
-  // Overview; ?tab=workflows opens there), talking to it, what it can use
+  // Overview; ?tab=tasks opens there), talking to it, what it can use
   // (its apps and abilities, with the keys they need), how it reaches you,
   // and what it may do and everything else (Settings: its tools, skills,
   // then permission rules). ?tab=env, actauth and advanced still open their part.
@@ -236,7 +236,7 @@ export const consoleShellScript: string = `<script>
   var CHEVRON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
   function taskHtml(w) {
     var on = currentTask && w.agent === currentTask.agent && w.id === currentTask.id;
-    return '<li><a class="le-agent-item le-task-item" href="/agents/config?agent=' + enc(w.agent) + '&tab=workflows&workflow=' + enc(w.id) + '" title="' + esc(w.title) + (w.live ? ' (on)' : ' (runs when started)') + '"' + (on ? ' aria-current="page"' : '') + '>' +
+    return '<li><a class="le-agent-item le-task-item" href="/agents/config?agent=' + enc(w.agent) + '&tab=tasks&task=' + enc(w.id) + '" title="' + esc(w.title) + (w.live ? ' (on)' : ' (runs when started)') + '"' + (on ? ' aria-current="page"' : '') + '>' +
       '<span class="le-dot ' + (w.live ? 'tint' : 'pending') + '" aria-hidden="true"></span><span class="le-name">' + esc(w.title) + '</span></a></li>';
   }
   function renderList() {
@@ -260,7 +260,7 @@ export const consoleShellScript: string = `<script>
         '<span class="le-dot' + (n ? ' warn' : '') + '" aria-hidden="true"></span>' +
         '<span class="le-name">' + esc(a.displayName || a.name) + '</span>' + (meta || count) + '</a></div>' +
         '<ul class="le-task-list">' + (tasks ? tasks.map(taskHtml).join('') : '') +
-          '<li><a class="le-task-new" href="/workflows?new=1&agent=' + enc(a.name) + '">+ New task</a></li></ul>' +
+          '<li><a class="le-task-new" href="/tasks?new=1&agent=' + enc(a.name) + '">+ New task</a></li></ul>' +
         '</li>';
     }).join('');
     // The agent or task you're on, in view in the scrolling part.
@@ -341,9 +341,11 @@ export const consoleShellScript: string = `<script>
   // running); yellow runs only when someone starts it.
   function reloadWorkflows() {
     var q = new URLSearchParams(location.search);
-    var currentAgent = page === 'agent-config' && q.get('tab') === 'workflows' ? q.get('agent') : null;
-    currentTask = currentAgent && q.get('workflow') ? { agent: currentAgent, id: q.get('workflow') } : null;
-    return cachedFetch('workflows', '/workflows/overview', function (data) {
+    var onTask = q.get('tab') === 'tasks' || q.get('tab') === 'workflows';
+    var currentAgent = page === 'agent-config' && onTask ? q.get('agent') : null;
+    var taskId = q.get('task') || q.get('workflow');
+    currentTask = currentAgent && taskId ? { agent: currentAgent, id: taskId } : null;
+    return cachedFetch('workflows', '/tasks/overview', function (data) {
         var next = {};
         (data.workflows || []).slice().sort(function (a, b) { return a.title.localeCompare(b.title); }).forEach(function (w) {
           (next[w.agent] = next[w.agent] || []).push(w);
@@ -428,7 +430,7 @@ export const consoleShellScript: string = `<script>
     // A workflow's own page is under Overview, where its workflows are.
     var on = tab === 'workflows' ? 'overview' : tab;
     for (var i = 0; i < links.length; i++) links[i].setAttribute('aria-selected', String(links[i].getAttribute('data-tab') === on));
-    if (tab === 'overview') params.delete('tab'); else params.set('tab', tab);
+    if (tab === 'overview') params.delete('tab'); else params.set('tab', tab === 'workflows' ? 'tasks' : tab);
     renderList();
   }
 
@@ -721,7 +723,8 @@ export const consoleShellScript: string = `<script>
   // ships with), skills and settings.
   function renderAbilityDetails(d) {
     var tools = d.tools || [];
-    var skills = d.skills || [];
+    var tasks = (d.skills || []).filter(function (s) { return s.task; });
+    var skills = (d.skills || []).filter(function (s) { return !s.task; });
     var settings = d.settings || [];
     var pack = d.pack || null;
     var packFeatures = pack ? pack.features || [] : [];
@@ -735,6 +738,7 @@ export const consoleShellScript: string = `<script>
     });
     var chips = '<span class="ad-chip strong">' + tools.length + (tools.length === 1 ? ' tool' : ' tools') + '</span>' +
       ['allow', 'ask', 'deny'].filter(function (k) { return counts[k]; }).map(function (k) { return '<span class="ad-chip ' + k + '">' + counts[k] + ' ' + DECISION_LABELS[k] + '</span>'; }).join('') +
+      (tasks.length ? '<span class="ad-chip">' + tasks.length + (tasks.length === 1 ? ' task' : ' tasks') + '</span>' : '') +
       '<span class="ad-chip">' + skills.length + (skills.length === 1 ? ' skill' : ' skills') + '</span>' +
       (settings.length ? '<span class="ad-chip">' + settings.length + (settings.length === 1 ? ' setting' : ' settings') + '</span>' : '') +
       (pack ? '<span class="ad-chip strong">Pack</span>' + (pack.sandbox ? '<span class="ad-chip ask" title="A practice version: it never moves real money or sends real messages">Sandbox</span>' : '') + '<span class="ad-chip">' + packFeatures.length + (packFeatures.length === 1 ? ' feature' : ' features') + '</span>' : '') +
@@ -756,6 +760,7 @@ export const consoleShellScript: string = `<script>
         (description ? '<p class="ad-about">' + esc(description.charAt(0).toUpperCase() + description.slice(1)) + '</p>' : '') + '</div>' +
       '<div class="ad-sec"><div class="ad-k"><span>Tools</span><span>' + (d.agent ? 'Permission in ' + esc(d.agent) : 'Permission it ships with') + '</span></div>' +
         (tools.length ? '<div class="ad-list">' + toolRows + '</div>' : '<p class="ad-none">No tools.</p>') + '</div>' +
+      (tasks.length ? '<div class="ad-sec"><div class="ad-k"><span>Tasks</span></div><div class="ad-list">' + tasks.map(function (s) { return row(s.title || s.name, s.description || ''); }).join('') + '</div></div>' : '') +
       (skills.length ? '<div class="ad-sec"><div class="ad-k"><span>Skills</span></div><div class="ad-list">' + skills.map(function (s) { return row(s.name, s.description || ''); }).join('') + '</div></div>' : '') +
       (settings.length ? '<div class="ad-sec"><div class="ad-k"><span>Settings it needs</span></div><div class="ad-list">' + settings.map(function (s) { return row(s.name, s.description || ''); }).join('') + '</div></div>' : '') +
       (pack ? packDetailsHtml(pack, packFeatures, base) : '') +
@@ -774,6 +779,7 @@ export const consoleShellScript: string = `<script>
       var brings = [];
       if (f.tools && f.tools.length) brings.push(f.tools.length + (f.tools.length === 1 ? ' tool: ' : ' tools: ') + f.tools.map(base).join(', '));
       if (f.hooks && f.hooks.length) brings.push(f.hooks.length + (f.hooks.length === 1 ? ' guard: ' : ' guards: ') + f.hooks.map(base).join(', '));
+      if (f.tasks && f.tasks.length) brings.push(f.tasks.length + (f.tasks.length === 1 ? ' task: ' : ' tasks: ') + f.tasks.map(function (t) { return t.title; }).join(', '));
       if (f.skills && f.skills.length) brings.push(f.skills.length + (f.skills.length === 1 ? ' skill: ' : ' skills: ') + f.skills.map(base).join(', '));
       return '<div class="ad-row"><div class="ad-row-head"><span class="ad-name">' + esc(f.title) + '</span><span class="ad-perm"><span class="ad-chip">' + (f.defaultEnabled ? 'On by default' : 'Off by default') + '</span></span></div>' +
         (f.description ? '<p class="ad-desc">' + esc(f.description) + '</p>' : '') +

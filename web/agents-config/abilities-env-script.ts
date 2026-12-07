@@ -498,7 +498,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     };
     // What this agent has first; then what it could add: the workspace's
     // connected apps, official abilities and private ones, one at a time.
-    return '<p class="muted ab-intro">Apps, packs, and abilities give this agent its capabilities. An <b>app</b> connects a workspace service (Gmail, Slack' + String.fromCharCode(8230) + '); a <b>pack</b> bundles a full job (tools, deterministic guards, rules, and skills); an <b>ability</b> installs a focused set of tools or skills.</p>' +
+    return '<p class="muted ab-intro">Apps, packs, and abilities give this agent its capabilities. An <b>app</b> connects a workspace service (Gmail, Slack' + String.fromCharCode(8230) + '); a <b>pack</b> bundles a full job (tools, deterministic guards, rules, tasks, and skills); an <b>ability</b> installs a focused set of tools or skills.</p>' +
       '<h3>On this agent' + (installed.length ? ' (' + installed.length + ')' : '') + '</h3>' +
       installedHtml +
       '<p id="abilityUpgradeStatus" class="' + (abilityNotice && abilityNotice.bad ? 'error' : 'hint') + '">' + (abilityNotice ? escapeHtml(abilityNotice.text) : '') + '</p>' +
@@ -870,6 +870,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
       var brings = [];
       if (f.tools.length) brings.push(plural(f.tools.length, 'tool') + ': ' + f.tools.map(packBase).join(', '));
       if (f.hooks.length) brings.push(plural(f.hooks.length, 'guard') + ': ' + f.hooks.map(packBase).join(', '));
+      if (f.tasks && f.tasks.length) brings.push(plural(f.tasks.length, 'task') + ': ' + f.tasks.map(function (t) { return t.title; }).join(', '));
       if (f.skills.length) brings.push(plural(f.skills.length, 'skill') + ': ' + f.skills.map(packBase).join(', '));
       return '<label class="pack-feature"><input type="checkbox" class="pack-feature-check" value="' + escapeHtml(f.id) + '"' + (on ? ' checked' : '') + disabled + '>' +
         '<span><b>' + escapeHtml(f.title) + '</b>' +
@@ -882,7 +883,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
       return packFieldHtml(c, s.config[c.key] !== undefined ? s.config[c.key] : c.default, disabled);
     }).join('');
     var label = s.mode === 'add' ? 'Add with ' + plural(s.features.length, 'feature') : 'Save';
-    return '<p class="hint" style="margin:0">' + (s.mode === 'add' ? 'Choose what this agent gets from ' : 'What this agent has from ') + '<b>' + escapeHtml(abName(s.ability)) + '</b>. Turning a feature on adds its tools, guards and skills; turning one off removes them.</p>' +
+    return '<p class="hint" style="margin:0">' + (s.mode === 'add' ? 'Choose what this agent gets from ' : 'What this agent has from ') + '<b>' + escapeHtml(abName(s.ability)) + '</b>. Turning a feature on adds its tools, guards, tasks and skills; turning one off removes them.</p>' +
       '<div class="pack-features">' + features + '</div>' +
       (settings ? '<div class="pack-k">Settings</div><div class="pack-fields">' + settings + '</div>' : '') +
       '<div class="app-pick-bar"><button type="button" class="primary pack-save"' + (s.features.length && !s.busy ? '' : ' disabled') + '>' + (s.busy ? (s.mode === 'add' ? 'Adding' : 'Saving') + String.fromCharCode(8230) : label) + '</button>' +

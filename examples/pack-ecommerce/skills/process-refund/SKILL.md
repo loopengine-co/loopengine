@@ -2,7 +2,7 @@
 name: process-refund
 title: Process Customer Refund
 description: Verify order eligibility and issue a policy-gated refund for {{storeName}}
-workflow: true
+task: true
 tools:
   - lookup_order
   - issue_refund

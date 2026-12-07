@@ -7,10 +7,10 @@ export const templatesPageHtml: string = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="refresh" content="0; url=/workflows?view=examples">
+<meta http-equiv="refresh" content="0; url=/tasks?view=examples">
 <title>Task examples</title>
 </head>
 <body>
-<p>Templates are now task examples: <a href="/workflows?view=examples">open them</a>.</p>
+<p>Templates are now task examples: <a href="/tasks?view=examples">open them</a>.</p>
 </body>
 </html>`

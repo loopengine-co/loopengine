@@ -63,7 +63,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     // A body that shows what a call can carry: its values, and waiting
     // for the result.
     var example = '{ ' + (paramNames.length ? '"params": { ' + paramNames.map(function (p) { return '"' + p + '": "' + String.fromCharCode(8230) + '"'; }).join(', ') + ' }, ' : '') + '"wait": true }';
-    var apiUrl = location.origin + '/agents/' + encodeURIComponent(agentName) + '/workflows/' + encodeURIComponent(w.id) + '/run';
+    var apiUrl = location.origin + '/agents/' + encodeURIComponent(agentName) + '/tasks/' + encodeURIComponent(w.id) + '/run';
     return '<div class="wf-api">' +
       '<pre>POST ' + escapeHtml(apiUrl) + String.fromCharCode(10) + escapeHtml(example) + '</pre>' +
       '<p class="hint" style="margin:0">' + (paramNames.length ? '<code>params</code>: ' + paramNames.map(function (p) { return '<code>' + escapeHtml(p) + '</code>' + (w.parameters[p].required ? ' (required)' : '') + (w.parameters[p].description ? ', ' + escapeHtml(w.parameters[p].description) : ''); }).join('; ') + '. ' : 'It takes no params. ') +
@@ -77,11 +77,22 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
   // across redraws (a running run's refresh, a save), and in the URL.
   var openWorkflowId = null;
   var workflowTabs = {};
-  // A workflow's own page: ?tab=workflows&workflow=<id> shows that one
+  // A workflow's own page: ?tab=tasks&workflow=<id> shows that one
   // workflow (its brief on top, its tabs below) in place of the agent's
   // header and list. Every link to a workflow lands here.
   var pageParams = new URLSearchParams(location.search);
-  var workflowPageId = pageParams.get('tab') === 'workflows' && pageParams.get('workflow') || null;
+  // ?tab=tasks&task=… (and the older ?tab=workflows&workflow=…).
+  var workflowPageId = (pageParams.get('tab') === 'tasks' || pageParams.get('tab') === 'workflows') && (pageParams.get('task') || pageParams.get('workflow')) || null;
+  // An older link opens with the new address in the bar: ?tab=tasks&task=…
+  if (workflowPageId && (pageParams.get('tab') !== 'tasks' || pageParams.has('workflow'))) {
+    try {
+      var taskUrl = new URL(location.href);
+      taskUrl.searchParams.set('tab', 'tasks');
+      taskUrl.searchParams.delete('workflow');
+      taskUrl.searchParams.set('task', workflowPageId);
+      history.replaceState(history.state, '', taskUrl);
+    } catch (e) { /* the page works the same either way */ }
+  }
   // Its four tabs: Overview (what it does, how it starts, where its messages
   // go), Runs (its activity and what people said), Draft & Test (edit,
   // check, publish) and History (its versions). Older tab names, in links
@@ -104,7 +115,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
   }
 
   function workflowPageHref(agent, id, tab) {
-    return '/agents/config?agent=' + encodeURIComponent(agent) + '&tab=workflows&workflow=' + encodeURIComponent(id) + (tab ? '&wtab=' + encodeURIComponent(tab) : '');
+    return '/agents/config?agent=' + encodeURIComponent(agent) + '&tab=tasks&task=' + encodeURIComponent(id) + (tab ? '&wtab=' + encodeURIComponent(tab) : '');
   }
 
   function workflowLastRun(w) {
@@ -169,7 +180,8 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     else if (openWorkflowId === card.dataset.workflow) openWorkflowId = null;
     try {
       var url = new URL(location.href);
-      if (openWorkflowId) url.searchParams.set('workflow', openWorkflowId); else url.searchParams.delete('workflow');
+      url.searchParams.delete('workflow');
+      if (openWorkflowId) url.searchParams.set('task', openWorkflowId); else url.searchParams.delete('task');
       history.replaceState(history.state, '', url);
     } catch (e) { /* the list still works without it */ }
   }
@@ -257,7 +269,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
   // The range or version changed: the Summary and the Runs follow.
   function reloadActivity(card) {
     var name = currentName;
-    var base = '/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(card.dataset.workflow);
+    var base = '/agents/' + encodeURIComponent(name) + '/tasks/' + encodeURIComponent(card.dataset.workflow);
     loadWorkflowHealth(card, base);
     loadWorkflowRuns(name, card, base);
   }
@@ -786,7 +798,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
         '<section class="wf-section wf-health">' + loading + '</section>' +
         '<section class="wf-section"><div class="wf-runs-head"><h4 class="wf-sub">Runs <span class="hint wf-runs-count"></span></h4>' +
           '<div class="le-seg wf-run-filter" role="group" aria-label="Show runs" hidden></div>' +
-          '<span class="wf-runs-links"><a href="/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(w.id) + '/audit/report" title="A report of its runs, versions and changes, to share or print">Report</a>' +
+          '<span class="wf-runs-links"><a href="/agents/' + encodeURIComponent(name) + '/tasks/' + encodeURIComponent(w.id) + '/audit/report" title="A report of its runs, versions and changes, to share or print">Report</a>' +
           '<a href="' + auditHref + '" title="Who changed this task, and when, in Audit">Change history</a></span></div>' +
           '<div class="wf-runs">' + loading + '</div></section>' +
       '</div>' +
@@ -1182,7 +1194,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     var btn = box.querySelector('.wf-trace-save-case');
     if (!btn) return;
     var id = card.dataset.workflow;
-    var base = '/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(id);
+    var base = '/agents/' + encodeURIComponent(name) + '/tasks/' + encodeURIComponent(id);
     var panel = box.querySelector('.wf-trace-case');
     var w = workflowsById[id];
     var saved = function () { btn.disabled = true; btn.textContent = 'Saved as a test case'; };
@@ -1648,11 +1660,11 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
   function renderWorkflowsHtml(name, workflows) {
     if (workflowPageId) {
       var page = workflows.filter(function (x) { return x.id === workflowPageId; });
-      if (!page.length) return '<div class="wf-empty-state"><strong>No task ' + escapeHtml(workflowPageId) + ' on this agent</strong><p>It may have been removed.</p><a class="wf-new-btn" href="/agents/config?agent=' + encodeURIComponent(name) + '&tab=workflows">See its tasks</a></div>';
+      if (!page.length) return '<div class="wf-empty-state"><strong>No task ' + escapeHtml(workflowPageId) + ' on this agent</strong><p>It may have been removed.</p><a class="wf-new-btn" href="/agents/config?agent=' + encodeURIComponent(name) + '&tab=tasks">See its tasks</a></div>';
       workflows = page;
     }
     if (!workflows.length) {
-      return '<div class="wf-empty-state"><strong>No tasks yet</strong><p>Say what this agent should do in a sentence or two, or start from an example, and it' + String.fromCharCode(8217) + 's planned and set up for you.</p><a class="wf-new-btn" data-new-workflow="' + escapeHtml(name) + '" href="/workflows?new=1&agent=' + encodeURIComponent(name) + '">Build a task</a></div>';
+      return '<div class="wf-empty-state"><strong>No tasks yet</strong><p>Say what this agent should do in a sentence or two, or start from an example, and it' + String.fromCharCode(8217) + 's planned and set up for you.</p><a class="wf-new-btn" data-new-workflow="' + escapeHtml(name) + '" href="/tasks?new=1&agent=' + encodeURIComponent(name) + '">Build a task</a></div>';
     }
     // Those that need someone first: waiting for a decision, then failed.
     var rank = function (w) { return workflowNeedsDecision(w) ? 0 : (workflowLastRun(w) || {}).status === 'error' ? 1 : 2; };
@@ -1695,7 +1707,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
           '<header class="wf-page-head">' +
             // A top bar like the other pages': where you are, and Edit.
             '<div class="wf-page-crumb-row"><button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>' +
-              '<div class="le-crumb"><a href="/workflows">Tasks</a><span class="le-crumb-sep" aria-hidden="true">/</span><a href="/agents/config?agent=' + encodeURIComponent(name) + '&tab=workflows">' + escapeHtml(agentLabel) + '</a><span class="le-crumb-sep" aria-hidden="true">/</span><span class="le-crumb-here">' + escapeHtml(w.title) + '</span></div>' +
+              '<div class="le-crumb"><a href="/tasks">Tasks</a><span class="le-crumb-sep" aria-hidden="true">/</span><a href="/agents/config?agent=' + encodeURIComponent(name) + '&tab=tasks">' + escapeHtml(agentLabel) + '</a><span class="le-crumb-sep" aria-hidden="true">/</span><span class="le-crumb-here">' + escapeHtml(w.title) + '</span></div>' +
               '<span class="wf-row-actions"><button type="button" class="workflow-edit le-btn-dark">Edit task</button></span></div>' +
             '<div class="wf-page-hero"><h1>' + escapeHtml(w.title) + '</h1>' +
             (w.description && w.description !== w.title ? '<p class="wf-page-desc">' + escapeHtml(w.description) + '</p>' : '') +
@@ -1829,7 +1841,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     // Keep the sidebar's workflow list in step (running or pending).
     if (window.leShell && window.leShell.reloadWorkflows) window.leShell.reloadWorkflows();
     if (workflowsRefreshTimer) { clearTimeout(workflowsRefreshTimer); workflowsRefreshTimer = null; }
-    fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/workflows').then(function (r) {
+    fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/tasks').then(function (r) {
       if (currentName !== name) return;
       if (!r.ok) { el.innerHTML = '<p class="error">Could not load tasks: ' + escapeHtml(r.body.error || 'unknown error') + '</p>'; return; }
       var workflows = r.body.workflows || [];

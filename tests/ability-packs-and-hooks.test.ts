@@ -89,6 +89,10 @@ describe('Pack detection, details & manifest validation', () => {
       'handle-return',
     ])
     expect(details.pack?.features.map((f) => f.id)).toEqual(['order-support', 'refunds', 'returns-exchanges'])
+    // Its jobs are tasks; the store policy stays a skill.
+    expect(details.pack?.features.map((f) => f.tasks.map((t) => t.dir))).toEqual([['skills/order-status-inquiry'], ['skills/process-refund'], ['skills/handle-return']])
+    expect(details.pack?.features.every((f) => f.skills.length === 0)).toBe(true)
+    expect(details.skills.filter((s) => s.task).length).toBe(3)
   })
 
   it('rejects secret configFields, unknown packConfig keys, invalid config types, and invalid when conditions', async () => {

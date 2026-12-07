@@ -124,7 +124,7 @@ export const newWorkflowDialogHtml: string = `<dialog class="wo-dialog" id="woDi
       <div class="wo-dlg-col">
         <div class="wo-field"><span class="wo-field-k">What happens next</span><p class="hint">LoopEngine builds it on the agent: each step matched to a tool, where it asks you, and its permissions. You'll connect any missing apps, review permissions, and run one safe test right here.</p></div>
         <div class="wo-field"><span class="wo-field-k">Only know the outcome, not the steps?</span><p class="hint"><button type="button" class="wo-link" id="woToGoals">Let LoopEngine suggest tasks from your goal &rarr;</button></p></div>
-        <div class="wo-field"><span class="wo-field-k">Rather start from something ready-made?</span><p class="hint"><a href="/workflows?view=examples">Choose a task example</a>, or <a href="/interview">find your first agent</a>.</p></div>
+        <div class="wo-field"><span class="wo-field-k">Rather start from something ready-made?</span><p class="hint"><a href="/tasks?view=examples">Choose a task example</a>, or <a href="/interview">find your first agent</a>.</p></div>
       </div>
     </div>
     <div class="wo-dlg-foot"><span id="woFoot"></span></div>
@@ -207,7 +207,7 @@ export const newWorkflowDialogScript: string = `<script>
         // Ready now? Look again. A key for a provider none of the agents
         // uses doesn't let them plan: a new agent on it does, so that's
         // offered (and picked) instead of leaving the card stuck.
-        return fetch('/workflows', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+        return fetch('/tasks', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
           built.ready = d.ready;
           var used = (models.agents || []).map(function (a) { return a.provider; });
           var note = '';
@@ -285,7 +285,7 @@ export const newWorkflowDialogScript: string = `<script>
     // this dialog too) changes whether it can plan, and with what.
     keyTouched = false;
     savedProvider = '';
-    fetch('/workflows', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+    fetch('/tasks', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
       built = d;
       var agents = (d.agents || []).map(function (a) { return typeof a === 'string' ? { name: a } : a; });
       agentSelect.innerHTML = (agents.length === 1 ? '' : '<option value="">Choose an agent</option>') + agents.map(function (a) {
@@ -333,7 +333,7 @@ export const newWorkflowDialogScript: string = `<script>
   }
   function plan(job) {
     progress('Planning' + ELLIPSIS);
-    api('/workflows/plan', { description: job.description, agent: job.agent }).then(function (r) {
+    api('/tasks/plan', { description: job.description, agent: job.agent }).then(function (r) {
       if (!r.ok) return backToForm(r.body.error || 'Could not build it.');
       wait(job, r.body.id);
     }).catch(function (err) { backToForm(err.message); });
@@ -341,7 +341,7 @@ export const newWorkflowDialogScript: string = `<script>
   function wait(job, id) {
     setTimeout(function () {
       if (building !== job) return;
-      fetch('/workflows/plan/' + encodeURIComponent(id), { cache: 'no-store' }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); }).then(function (r) {
+      fetch('/tasks/plan/' + encodeURIComponent(id), { cache: 'no-store' }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); }).then(function (r) {
         if (building !== job) return;
         if (!r.ok || r.body.status === 'failed') return backToForm((r.body && r.body.error) || 'Could not build it.');
         if (r.body.status === 'planning') { progress('Planning' + ELLIPSIS + ' ' + Math.round((Date.now() - job.started) / 1000) + 's so far'); return wait(job, id); }
@@ -411,7 +411,7 @@ export const newWorkflowDialogScript: string = `<script>
   function recheck(job) {
     var st = statusBox.querySelector('[data-wo="recheck-status"]');
     if (st) st.textContent = 'Checking' + ELLIPSIS;
-    api('/workflows/check', { plan: job.planned.plan, agent: job.planned.agent || job.agent }).then(function (r) {
+    api('/tasks/check', { plan: job.planned.plan, agent: job.planned.agent || job.agent }).then(function (r) {
       if (building !== job) return;
       if (!r.ok) { if (st) st.textContent = r.body.error || 'Could not check.'; return; }
       job.planned.requirements = r.body.requirements;
@@ -725,7 +725,7 @@ export const newWorkflowDialogScript: string = `<script>
       go.disabled = true;
       go.textContent = 'Running' + ELLIPSIS;
       out.innerHTML = '<p class="wo-progress"><span class="wo-spinner" aria-hidden="true"></span><span>Starting' + ELLIPSIS + '</span></p>';
-      api(base + '/workflows/' + encodeURIComponent(c.workflowId) + '/run', { test: true, source: 'console', params: values }).then(function (r) {
+      api(base + '/tasks/' + encodeURIComponent(c.workflowId) + '/run', { test: true, source: 'console', params: values }).then(function (r) {
         if (!r.ok) throw new Error(r.body.error || 'Could not start it.');
         activeRun = r.body.runId;
         watch(r.body.runId);
@@ -825,7 +825,7 @@ export const newWorkflowDialogScript: string = `<script>
     var agent = job.planned.agent || job.agent;
     var go = function () {
       progress('Creating ' + p.name + ELLIPSIS + ' installing apps and abilities can take a minute');
-      api('/workflows/create', { plan: p, agent: agent, description: job.description, workflowContext: typeof p.context === 'string' ? p.context : undefined }).then(function (r) {
+      api('/tasks/create', { plan: p, agent: agent, description: job.description, workflowContext: typeof p.context === 'string' ? p.context : undefined }).then(function (r) {
         if (building !== job) return;
         if (!r.ok) return backToForm(r.body.error || 'Could not create it.');
         if (!job.goal) return done(r.body);
@@ -842,7 +842,7 @@ export const newWorkflowDialogScript: string = `<script>
     building = null;
     forGoal = null;
     document.getElementById('woText').value = '';
-    var href = '/agents/config?agent=' + encodeURIComponent(c.agent) + '&tab=workflows&workflow=' + encodeURIComponent(c.workflowId || '');
+    var href = '/agents/config?agent=' + encodeURIComponent(c.agent) + '&tab=tasks&task=' + encodeURIComponent(c.workflowId || '');
     var left = [];
     if (c.schedule) left.push('<li data-wo="sched-left"><span class="wo-tag warn">Paused</span>Its schedule, ' + esc(c.schedule.description) + ', is off until you turn it on above or in its Triggers tab.</li>');
     if (c.scheduleError) left.push('<li><span class="wo-tag bad">Not made</span>The schedule: ' + esc(c.scheduleError) + '</li>');
@@ -911,7 +911,7 @@ export const newWorkflowDialogScript: string = `<script>
     setBeat(hasConfig ? 'config' : 'test');
     syncReadiness();
     var wfPromise = c.workflowId && !c.loadError
-      ? fetch('/agents/' + encodeURIComponent(c.agent) + '/workflows', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+      ? fetch('/agents/' + encodeURIComponent(c.agent) + '/tasks', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
           return (d.workflows || []).filter(function (x) { return x.id === c.workflowId; })[0] || null;
         })
       : Promise.resolve(null);
