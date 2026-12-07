@@ -47,11 +47,18 @@ export interface AbilityPackFeatureDetails {
   }>
 }
 
+export interface AbilityPackDefaultAgentDetails {
+  name?: string
+  displayName?: string
+  systemPrompt?: string
+}
+
 export interface AbilityPackDetails {
   /** A practice version: never real money or real messages. */
   sandbox?: boolean
   category?: string
   tags: string[]
+  defaultAgent?: AbilityPackDefaultAgentDetails
   configFields: AbilityPackFeatureDetails['configFields']
   features: AbilityPackFeatureDetails[]
 }
@@ -87,6 +94,7 @@ interface RawPackFeature {
 interface RawPackManifest {
   category?: unknown
   tags?: unknown
+  defaultAgent?: unknown
   configFields?: unknown
   features?: unknown
 }
@@ -180,6 +188,16 @@ function readPackConfigFields(raw: unknown): AbilityPackFeatureDetails['configFi
   return out
 }
 
+function readPackDefaultAgent(raw: unknown): AbilityPackDefaultAgentDetails | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const r = raw as Record<string, unknown>
+  const out: AbilityPackDefaultAgentDetails = {}
+  if (typeof r.name === 'string' && r.name.trim()) out.name = r.name.trim()
+  if (typeof r.displayName === 'string' && r.displayName.trim()) out.displayName = r.displayName.trim()
+  if (typeof r.systemPrompt === 'string' && r.systemPrompt.trim()) out.systemPrompt = r.systemPrompt.trim()
+  return Object.keys(out).length ? out : undefined
+}
+
 function readPackDetails(raw: RawPackManifest | undefined): AbilityPackDetails | undefined {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.features)) return undefined
   const features: AbilityPackFeatureDetails[] = []
@@ -199,10 +217,12 @@ function readPackDetails(raw: RawPackManifest | undefined): AbilityPackDetails |
     })
   }
   if (!features.length) return undefined
+  const defaultAgent = readPackDefaultAgent(raw.defaultAgent)
   return {
     ...((raw as { sandbox?: unknown }).sandbox === true ? { sandbox: true } : {}),
     ...(typeof raw.category === 'string' && raw.category ? { category: raw.category } : {}),
     tags: strings(raw.tags),
+    ...(defaultAgent ? { defaultAgent } : {}),
     configFields: readPackConfigFields(raw.configFields),
     features,
   }

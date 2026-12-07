@@ -235,9 +235,20 @@ export interface AbilityPackFeature {
   configFields?: AbilityPackConfigField[]
 }
 
+export interface AbilityPackDefaultAgent {
+  /** Suggested agent folder ID (lowercase, hyphen-separated, e.g. `"ecommerce-ops"`). */
+  name?: string
+  /** Human-readable display name shown in the console (supports `{{configKey}}` placeholders). */
+  displayName?: string
+  /** Starter system prompt for an agent launched from this Pack (supports `{{configKey}}` placeholders). */
+  systemPrompt?: string
+}
+
 export interface AbilityPackManifest {
   category?: string
   tags?: string[]
+  /** Suggested agent identity when launching a new agent directly from this Pack. */
+  defaultAgent?: AbilityPackDefaultAgent
   /** Non-secret configuration fields shared across features (e.g. storeName,
    * currency). Secrets MUST be declared in top-level `manifest.env` with
    * `{ secret: true }` so they live exclusively in `.env` / SecretStore. */
@@ -365,6 +376,26 @@ export function isPackAbility(a: { spec: string } | string): boolean {
     return Boolean(parsed?.pack && typeof parsed.pack === 'object')
   } catch {
     return false
+  }
+}
+
+/** Reads a workspace Pack's optional `pack.defaultAgent` metadata without
+ * re-fetching or failing on non-Pack abilities. */
+export function packDefaultAgent(a: { spec: string } | string): AbilityPackDefaultAgent | undefined {
+  const raw = typeof a === 'string' ? a : a.spec
+  const dir = raw.startsWith('file:') ? raw.slice('file:'.length) : raw
+  try {
+    const parsed = JSON.parse(readFileSync(join(dir, 'loopengine.ability.json'), 'utf8')) as { pack?: { defaultAgent?: unknown } }
+    const da = parsed?.pack?.defaultAgent
+    if (!da || typeof da !== 'object' || Array.isArray(da)) return undefined
+    const rec = da as Record<string, unknown>
+    const out: AbilityPackDefaultAgent = {}
+    if (typeof rec.name === 'string' && SKILL_ID_PATTERN.test(rec.name)) out.name = rec.name
+    if (typeof rec.displayName === 'string' && rec.displayName.trim()) out.displayName = rec.displayName.trim()
+    if (typeof rec.systemPrompt === 'string' && rec.systemPrompt.trim()) out.systemPrompt = rec.systemPrompt.trim()
+    return Object.keys(out).length ? out : undefined
+  } catch {
+    return undefined
   }
 }
 
@@ -671,6 +702,23 @@ function validatePackManifest(manifest: AbilityManifest): void {
   const pack = manifest.pack
   if (!pack || typeof pack !== 'object' || !Array.isArray(pack.features) || pack.features.length === 0) {
     throw new AbilityManifestError(`Pack '${manifest.name}' must define a non-empty "pack.features" array.`)
+  }
+  if (pack.defaultAgent !== undefined) {
+    const da = pack.defaultAgent
+    if (!da || typeof da !== 'object' || Array.isArray(da)) {
+      throw new AbilityManifestError(`Pack '${manifest.name}' field "pack.defaultAgent" must be an object.`)
+    }
+    if (da.name !== undefined && (typeof da.name !== 'string' || !SKILL_ID_PATTERN.test(da.name))) {
+      throw new AbilityManifestError(
+        `Pack '${manifest.name}' defaultAgent.name '${String(da.name)}' must be lowercase alphanumeric and hyphen-separated.`,
+      )
+    }
+    if (da.displayName !== undefined && (typeof da.displayName !== 'string' || !da.displayName.trim())) {
+      throw new AbilityManifestError(`Pack '${manifest.name}' defaultAgent.displayName must be a non-empty string.`)
+    }
+    if (da.systemPrompt !== undefined && (typeof da.systemPrompt !== 'string' || !da.systemPrompt.trim())) {
+      throw new AbilityManifestError(`Pack '${manifest.name}' defaultAgent.systemPrompt must be a non-empty string.`)
+    }
   }
   const seenKeys = new Set<string>()
   if (pack.configFields) validatePackConfigFields(manifest.name, pack.configFields, seenKeys)
@@ -2250,4 +2298,87 @@ export function removeAbility(agentName: string, abilityName: string, force = fa
   if (record.mcp) clearMcpSchemaCache(agentDir(agentName), abilityName)
 
   return { removed, refused }
+}
+
+// ---- Pack launch planning ----
+
+export interface PreparePackLaunchOptions extends FetchOptions, PackInstallChoice {
+  /** Optional explicit agent folder ID; overrides `pack.defaultAgent.name`. */
+  agentName?: string
+  /** Optional display name; overrides `pack.defaultAgent.displayName`. */
+  displayName?: string
+  /** Optional system prompt; overrides `pack.defaultAgent.systemPrompt`. */
+  systemPrompt?: string
+}
+
+export interface PreparedPackLaunch {
+  abilityDir: string
+  manifest: AbilityManifest
+  agentName: string
+  displayName?: string
+  systemPrompt?: string
+  enabledFeatures: string[]
+  config: Record<string, string | number | boolean>
+  /** Removes any temporary directory created while fetching `spec`. Safe to call multiple times. */
+  cleanup: () => void
+}
+
+function defaultAgentSlugFromPackage(pkgName: string): string {
+  const base = pkgName.includes('/') ? pkgName.slice(pkgName.indexOf('/') + 1) : pkgName
+  const stripped = base.replace(/^(lp|pack)-/, '') || base
+  const slug = stripped
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return slug && SKILL_ID_PATTERN.test(slug) ? slug : 'pack-agent'
+}
+
+/** Fetches and validates a Pack ability *before* scaffolding a new agent so
+ * invalid manifests, non-Pack specs, unknown features, bad config values, or
+ * invalid agent IDs fail closed without touching `agents/`. Callers MUST
+ * invoke `prepared.cleanup()` in a `finally` block. */
+export async function preparePackLaunch(spec: string, options: PreparePackLaunchOptions = {}): Promise<PreparedPackLaunch> {
+  assertOfficialAbility(spec)
+  const ownedTemp = !options.fetchAbilityDir
+  const abilityDir = options.fetchAbilityDir ? options.fetchAbilityDir(spec) : await fetchAbilityDirAsync(spec)
+  let cleaned = false
+  const cleanup = () => {
+    if (!ownedTemp || cleaned) return
+    cleaned = true
+    rmSync(dirname(abilityDir), { recursive: true, force: true })
+  }
+  try {
+    const manifest = readManifest(abilityDir)
+    checkLoopengineVersion(manifest, options.installedLoopengineRange)
+    if (!manifest.pack) {
+      throw new AbilityManifestError(`'${manifest.name}' is not a Pack ability — only Packs can launch a new agent.`)
+    }
+    const plan = resolveAbilityPlan(abilityDir, manifest, {
+      features: options.features,
+      packConfig: options.packConfig,
+    })
+    const rawName = options.agentName?.trim() || manifest.pack.defaultAgent?.name || defaultAgentSlugFromPackage(manifest.name)
+    if (!SKILL_ID_PATTERN.test(rawName)) {
+      throw new AbilityManifestError(`Agent name '${rawName}' must be lowercase letters, digits, and hyphens (e.g. "ecommerce-ops").`)
+    }
+    const displayName =
+      options.displayName?.trim() ||
+      (manifest.pack.defaultAgent?.displayName ? renderTemplateText(manifest.pack.defaultAgent.displayName, plan.config) : undefined)
+    const systemPrompt =
+      options.systemPrompt?.trim() ||
+      (manifest.pack.defaultAgent?.systemPrompt ? renderTemplateText(manifest.pack.defaultAgent.systemPrompt, plan.config) : undefined)
+    return {
+      abilityDir,
+      manifest,
+      agentName: rawName,
+      ...(displayName ? { displayName } : {}),
+      ...(systemPrompt ? { systemPrompt } : {}),
+      enabledFeatures: plan.packRecord!.enabledFeatures,
+      config: plan.config,
+      cleanup,
+    }
+  } catch (err) {
+    cleanup()
+    throw err
+  }
 }

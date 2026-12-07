@@ -228,6 +228,35 @@ export function loopengineOpenApiSpec(options: OpenApiOptions = {}): Record<stri
           responses: { '200': { description: 'Updated ActAuth config' } },
         },
       },
+      '/packs/launch': {
+        post: {
+          summary: 'Launch a new agent pre-configured from a Pack ability (scaffolds agent, installs Pack tools/hooks/skills/policies, and registers live)',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['spec'],
+                  properties: {
+                    spec: { type: 'string', description: 'Pack spec (e.g. file:/path/to/pack or @scope/pack-name)' },
+                    agentName: { type: 'string', description: 'Optional lowercase hyphen-separated agent ID; defaults to pack.defaultAgent.name' },
+                    displayName: { type: 'string', description: 'Optional human-readable display name; defaults to pack.defaultAgent.displayName' },
+                    systemPrompt: { type: 'string', description: 'Optional system prompt override' },
+                    features: { type: 'array', items: { type: 'string' }, description: 'Pack feature IDs to enable' },
+                    config: { type: 'object', additionalProperties: true, description: 'Non-secret Pack configuration values' },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': { description: 'New agent scaffolded, Pack installed, and registered' },
+            '409': { description: 'An agent with this name already exists' },
+            '422': { description: 'Spec is not a valid Pack or config/features failed validation' },
+          },
+        },
+      },
       '/agents/{agent}/abilities': {
         get: {
           summary: 'List installed abilities, apps, and packs on an agent (with kind: ability | app | pack)',

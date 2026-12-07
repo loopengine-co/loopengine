@@ -34,8 +34,19 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .hm { width: 100%; max-width: 860px; margin: 0 auto; display: grid; gap: 44px; padding: 0 0 56px; }
   /* The hero, between two guide lines. */
   .hm-hero { position: relative; display: grid; justify-items: center; gap: 0; padding: 7vh 56px 44px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-  .hm-q { margin: 0 0 30px; text-align: center; font-size: 40px; line-height: 1.15; font-weight: 400; letter-spacing: -0.03em; }
+  .hm-q { margin: 0 0 18px; text-align: center; font-size: 40px; line-height: 1.15; font-weight: 400; letter-spacing: -0.03em; }
   .hm-q .soft { display: block; color: var(--ink-faint); }
+  .hm-sub { margin: 0 0 22px; max-width: 560px; text-align: center; font-size: 14.5px; line-height: 1.5; color: var(--ink-muted); }
+  .hm-start-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 0 0 26px; }
+  .hm-start-actions a { height: 38px; padding: 0 16px; border-radius: 10px; font-size: 13.5px; font-weight: 600; display: inline-flex; align-items: center; text-decoration: none; }
+  .hm-btn-ghost { border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  .hm-btn-ghost:hover { background: var(--surface); }
+  .hm-or-flow { margin: 0 0 10px; font-size: 12.5px; color: var(--ink-faint); text-align: center; }
+  .hm-topbar-ghost { height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 12.5px; font-weight: 500; display: inline-flex; align-items: center; text-decoration: none; }
+  .hm-topbar-ghost:hover { background: var(--surface); }
+  .hm-pack-badges { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .hm-pack-badge { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--surface); color: var(--ink-muted); border: 1px solid var(--line); }
+  .hm-pack-badge.strong { background: var(--accent-soft); color: var(--accent-ink); border-color: transparent; }
   .hm-mascot { margin: 0 0 -16px; position: relative; z-index: 1; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, .12)); }
   .hm-composer { width: 100%; max-width: 620px; border-radius: 18px; background: var(--surface); padding: 0 0 2px; }
   .hm-box { display: grid; gap: 12px; padding: 16px 16px 14px; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); box-shadow: 0 3px 14px rgba(0, 0, 0, .06); transition: border-color .15s, box-shadow .15s; }
@@ -102,7 +113,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .hm.hm-active .hm-hero { padding: 26px 40px 24px; border-top: 1px solid var(--line); }
   .hm.hm-active .hm-q { font-size: 24px; margin-bottom: 16px; }
   .hm.hm-active .hm-q .soft { display: inline; margin-right: .3em; }
-  .hm.hm-active .hm-mascot, .hm.hm-active #hmIdeas { display: none; }
+  .hm.hm-active .hm-mascot, .hm.hm-active #hmIdeas, .hm.hm-active .hm-sub, .hm.hm-active .hm-start-actions, .hm.hm-active .hm-or-flow { display: none; }
   .hm.hm-active #hmControl { order: -4; }
   .hm.hm-active #hmWaiting { order: -3; }
   .hm.hm-active #hmPulse { order: -2; }
@@ -177,7 +188,8 @@ ${consoleSidebarHtml}
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Home</h1>
     <span class="le-topbar-gap"></span>
-    <a class="le-btn-dark" href="/workflows?new=1" id="hmNew">+ New workflow</a>
+    <a class="hm-topbar-ghost" href="/workflows?new=1" id="hmNew">+ New workflow</a>
+    <a class="le-btn-dark" href="/agents?new=1" id="hmNewAgent">+ New agent</a>
   </header>
   <div class="le-scroll"><div class="le-page hm-page">
     <div class="hm">
@@ -188,11 +200,18 @@ ${consoleSidebarHtml}
       </script>
       <div class="hm-top">
       <section class="hm-hero">
-        <h2 class="hm-q"><span class="soft" id="hmGreet">Hello,</span>what should your agents take care of?</h2>
+        <h2 class="hm-q"><span class="soft" id="hmGreet">Hello,</span>launch an agent with hard guardrails.</h2>
+        <p class="hm-sub">Start with a turnkey Pack or build your own agent. LoopEngine enforces code guards, conditional approval rules, human-in-the-loop previews, and a hash-chained audit trail.</p>
+        <div class="hm-start-actions">
+          <a class="le-btn-dark" href="/config?section=packs">Launch from a Pack</a>
+          <a class="hm-btn-ghost" href="/agents?new=1">+ Create custom agent</a>
+          <a class="hm-btn-ghost" href="/policies">Policies &amp; Guards</a>
+        </div>
+        <p class="hm-or-flow">Have a specific task or workflow in mind? Describe it below:</p>
         <span class="hm-mascot">${mascotSvg(76)}</span>
         <div class="hm-composer">
           <form class="hm-box" id="hmForm">
-            <textarea id="hmText" rows="2" maxlength="500" aria-label="What should your agents take care of?" placeholder="Describe what you want done, in your own words"></textarea>
+            <textarea id="hmText" rows="2" maxlength="500" aria-label="Describe a task or workflow" placeholder="Describe what you want your agents to handle, in your own words"></textarea>
             <div class="hm-box-foot">
               <span class="le-seg" role="group" aria-label="What to make">
                 <button type="button" data-mode="goal" aria-pressed="true" title="Your agents suggest the workflows it takes">Suggest workflows</button>
@@ -202,11 +221,11 @@ ${consoleSidebarHtml}
               <button type="submit" class="hm-send" id="hmSend" aria-label="Send" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg></button>
             </div>
           </form>
-          <a class="hm-connect" id="hmConnect" href="/config?section=apps"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v6"/><path d="M15 2v6"/><path d="M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/></svg>Connect your apps to give your agents more to work with</a>
+          <a class="hm-connect" id="hmConnect" href="/config?section=apps"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v6"/><path d="M15 2v6"/><path d="M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/></svg>Connect apps &amp; packs to give your agents tools and guardrails</a>
         </div>
         <div class="hm-keycard" id="hmKeyCard" hidden>
           <span class="hm-keycard-title">First, add an AI model key</span>
-          <p class="hint" style="margin:0">Paste an API key from your preferred provider to plan and run workflows. Kept in your workspace settings.</p>
+          <p class="hint" style="margin:0">Paste an API key from your preferred provider to run agents and workflows. Kept in your workspace settings.</p>
           <div class="hm-keycard-row">
             <select id="hmKeyProvider" aria-label="Model provider"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="gemini">Google Gemini</option><option value="deepseek">DeepSeek</option><option value="xai">xAI</option><option value="kimi">Kimi</option><option value="glm">GLM</option><option value="meta">Meta</option></select>
             <input type="password" id="hmKeyValue" autocomplete="off" placeholder="API key" aria-label="API key">
@@ -216,11 +235,12 @@ ${consoleSidebarHtml}
         </div>
       </section>
       <div class="le-grid hm-ideas" id="hmIdeas">
-        <button type="button" class="hm-idea" data-mode="goal" title="An outcome: your agents suggest the workflows it takes"><span class="hm-idea-icon">${IDEA_ICONS.mail}</span><span>Answer every customer email within a day</span></button>
+        <button type="button" class="hm-idea" data-mode="goal" title="An outcome: your agents suggest the workflows it takes"><span class="hm-idea-icon">${IDEA_ICONS.mail}</span><span>Handle customer refunds under $50 automatically and ask me before approving anything higher</span></button>
         <button type="button" class="hm-idea" data-mode="one" title="One workflow: a trigger and its steps"><span class="hm-idea-icon">${IDEA_ICONS.chart}</span><span>Every Monday at 9:00, summarise last week's Stripe sales and send it to me</span></button>
         <button type="button" class="hm-idea" data-mode="one" title="One workflow: a trigger and its steps"><span class="hm-idea-icon">${IDEA_ICONS.invoice}</span><span>Every week, find unpaid invoices and draft a reminder for each, asking me before sending</span></button>
       </div>
       </div>
+      <section class="hm-section" id="hmPacks" hidden></section>
       <section class="hm-section hm-control" id="hmControl"></section>
       <section class="hm-section" id="hmWaiting" hidden></section>
       <section class="hm-section" id="hmPulse" hidden></section>
@@ -472,19 +492,44 @@ ${newWorkflowDialogScript}
     });
   }
 
+  function packCardTitle(name) {
+    var base = String(name || '').replace(/^@[^/]+[/]/, '').replace(/^loopengine-ability-/, '');
+    return base.split('-').map(function (w) { return w ? w.charAt(0).toUpperCase() + w.slice(1) : w; }).join(' ');
+  }
+
   function load() {
     return Promise.all([
       fetch('/inbox/items?view=all', { headers: { accept: 'application/json' }, cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }),
       fetch('/workflows/overview', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
       fetch('/home/control', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
+      fetch('/abilities/workspace', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
     ]).then(function (got) {
       var items = got[0].items || [];
       var ov = got[1];
       if (got[2]) renderControl(got[2]);
+      var workspacePacks = ((got[3] && got[3].abilities) || []).filter(function (a) { return a.kind === 'pack'; });
       var flows = (ov && ov.workflows) || [];
-      var active = flows.length > 0;
+      var active = flows.length > 0 || items.length > 0;
       hm.classList.toggle('hm-active', active);
       try { if (active) localStorage.setItem('loopengine.home-active', '1'); else localStorage.removeItem('loopengine.home-active'); } catch (e) {}
+      var packsEl = document.getElementById('hmPacks');
+      packsEl.hidden = active || !workspacePacks.length;
+      if (!active && workspacePacks.length) {
+        packsEl.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Ready-made agents from workspace Packs</p><a href="/config?section=packs">All Packs' + ARROW + '</a></div>' +
+          '<div class="le-grid hm-guide">' +
+            workspacePacks.slice(0, 3).map(function (p) {
+              var da = p.defaultAgent;
+              var title = (da && da.displayName) || packCardTitle(p.name);
+              var sub = p.description || (da && da.name ? 'Launches agent ' + da.name + ' with bundled tools, guards, and rules.' : 'Bundled tools, deterministic guards, permission rules, and skills.');
+              return '<div class="hm-guide-step">' +
+                '<span class="hm-pack-badges"><span class="hm-pack-badge strong">Pack</span><span class="hm-pack-badge">' + (p.sandbox ? 'Sandbox' : 'Live') + '</span></span>' +
+                '<b>' + esc(title) + '</b>' +
+                '<span>' + esc(sub) + '</span>' +
+                '<a class="go" href="/config?section=packs&launch=' + encodeURIComponent(p.name) + '">Launch agent' + ARROW + '</a>' +
+              '</div>';
+            }).join('') +
+          '</div>';
+      }
       var needs = items.filter(function (i) { return i.state === 'needs'; });
       var rest = items.filter(function (i) { return i.state !== 'needs'; }).slice(0, 6);
       var waiting = document.getElementById('hmWaiting');
@@ -517,12 +562,12 @@ ${newWorkflowDialogScript}
       } else if (active) {
         recent.innerHTML = '';
       } else {
-        recent.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Get started</p><a href="/workflows?view=examples">Browse examples' + ARROW + '</a></div>' +
+        recent.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Get started</p><a href="/config?section=packs">Browse Packs' + ARROW + '</a></div>' +
           '<div class="le-grid hm-guide">' +
-            '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Describe a workflow</b><span>Say what you want done in your own words. Your agents plan it, you test it with every change asking you first, then turn it on.</span><button type="button" class="go" data-hm-focus>Describe one' + ARROW + '</button></div>' +
-            '<div class="hm-guide-step"><span class="hm-guide-n">2</span><b>Connect an app</b><span>Gmail, Slack, Shopify, Stripe and more: connect once for the workspace, then choose which tools each agent gets and what each may do on its own.</span><a class="go" href="/config?section=apps">Connect an app' + ARROW + '</a></div>' +
-            '<div class="hm-guide-step"><span class="hm-guide-n">3</span><b>Connect your own app</b><span>Start runs from your product through webhooks or the API, and get each run' + String.fromCharCode(8217) + 's updates back, signed.</span><a class="go" href="/channels">See Channels &amp; API' + ARROW + '</a></div>' +
-            '<div class="hm-guide-foot"><span>Rather start from a template?</span><a href="/workflows?view=examples">Browse workflow examples</a><a href="/workflows?new=1" data-new-workflow>+ New workflow</a></div>' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Launch an agent from a Pack</b><span>Start with a turnkey bundle of tools, deterministic code guards, approval rules, and skills — or create a custom agent from scratch.</span><a class="go" href="/config?section=packs">Browse Packs' + ARROW + '</a></div>' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">2</span><b>Connect apps or your own API</b><span>Connect Slack, Gmail, Stripe, or call agents from Rails, Next.js, or Python over HTTP with signed callbacks and multi-channel approvals.</span><a class="go" href="/channels">See Channels &amp; API' + ARROW + '</a></div>' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">3</span><b>Add a workflow or policy rule</b><span>Have a repeatable process in mind? Describe a workflow, set auto-approve limits, or dry-run rules in the Policy Simulator first.</span><button type="button" class="go" data-hm-focus>Describe a workflow' + ARROW + '</button></div>' +
+            '<div class="hm-guide-foot"><span>Quick links:</span><a href="/agents?new=1">+ New agent</a><a href="/config?section=apps">Connect an app</a><a href="/policies">Policies &amp; Simulator</a><a href="/workflows?view=examples">Workflow examples</a></div>' +
           '</div>';
         var focusBtn = recent.querySelector('[data-hm-focus]');
         if (focusBtn) focusBtn.addEventListener('click', function () { text.focus(); text.scrollIntoView({ block: 'center' }); });

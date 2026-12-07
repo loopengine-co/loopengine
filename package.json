@@ -2,7 +2,7 @@
   "name": "loopengine",
   "version": "0.5.56",
   "type": "module",
-  "description": "Runtime for tool-using AI agents with a transparent ReAct loop.",
+  "description": "Open-source AI Operations & Approval Control Plane for production agents — deterministic guards, conditional policies, multi-channel approvals, Packs, and hash-chained audit.",
   "license": "MIT",
   "homepage": "https://loopengine.co",
   "repository": {

@@ -498,7 +498,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     };
     // What this agent has first; then what it could add: the workspace's
     // connected apps, official abilities and private ones, one at a time.
-    return '<p class="muted ab-intro">Apps and abilities give this agent its tools. An <b>app</b> is a service connected once for the workspace (Gmail, Slack' + String.fromCharCode(8230) + '); an <b>ability</b> is a pack of tools and skills installed into this agent.</p>' +
+    return '<p class="muted ab-intro">Apps, packs, and abilities give this agent its capabilities. An <b>app</b> connects a workspace service (Gmail, Slack' + String.fromCharCode(8230) + '); a <b>pack</b> bundles a full job (tools, deterministic guards, rules, and skills); an <b>ability</b> installs a focused set of tools or skills.</p>' +
       '<h3>On this agent' + (installed.length ? ' (' + installed.length + ')' : '') + '</h3>' +
       installedHtml +
       '<p id="abilityUpgradeStatus" class="' + (abilityNotice && abilityNotice.bad ? 'error' : 'hint') + '">' + (abilityNotice ? escapeHtml(abilityNotice.text) : '') + '</p>' +

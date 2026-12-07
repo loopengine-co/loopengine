@@ -3,6 +3,7 @@
 //   GET            /abilities/details
 //   GET/POST/DEL   /abilities/workspace
 //   POST           /abilities/workspace/upload
+//   POST           /packs/launch
 //   GET            /abilities/search
 //   GET            /abilities/private
 //   GET            /agents/:name/abilities/search
@@ -11,7 +12,7 @@
 //   PATCH          /agents/:name/abilities/:ability/pack
 //   DELETE         /agents/:name/abilities/:ability
 //   GET/POST       /agents/:name/abilities
-import { existsSync } from 'node:fs'
+import { existsSync, rmSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import {
@@ -26,10 +27,21 @@ import {
   isPackAbility,
   isSandboxPack,
   listInstalledAbilities,
+  packDefaultAgent,
+  preparePackLaunch,
   removeAbility,
   upgradeAbility,
+  type PreparedPackLaunch,
 } from '#bin/ability-manager.js'
+import {
+  AgentExistsError,
+  AgentModelError,
+  AgentNameError,
+  scaffoldAgent,
+  type AgentTemplateOptions,
+} from '#bin/cli.js'
 import { installMissingPackages } from '#core/ability-dependencies.js'
+import { agentDir } from '#core/agent-env.js'
 import { AbilitySourceError, abilityOrigin, readAbilitySources, type AbilitySource } from '#core/ability-sources.js'
 import type { AgentModule } from '#core/discover-agents.js'
 import { isAppAbility } from '#core/mcp-apps.js'
@@ -65,7 +77,17 @@ export interface AbilitiesRoutesDeps {
   exitIfCodeChanged: (res: ServerResponse) => void
   readJsonBody: ReadJsonBodyFn
   readLimitedJsonBody: ReadLimitedJsonBodyFn
+  /** Optional hooks for `POST /packs/launch` (scaffolding + live registration + audit). */
+  projectDir?: () => string
+  pickModel?: () => AgentTemplateOptions['model'] | undefined
+  registerNewAgent?: (indexPath: string) => Promise<{ registered: boolean; error?: string }>
+  recordAudit?: (req: IncomingMessage, event: { agent: string; label: string; path: string; data?: Record<string, unknown> }) => void
+  /** Test-only overrides for `POST /packs/launch`. */
+  fetchAbilityDir?: (spec: string) => string
+  installPack?: typeof installAbilityAndDependencies
 }
+
+const LAUNCH_PROVIDERS = new Set(['anthropic', 'openai', 'deepseek', 'kimi', 'glm', 'gemini', 'xai', 'meta'])
 
 export function hasNodeModule(name: string): boolean {
   return existsSync(join(process.cwd(), 'node_modules', name))
@@ -92,7 +114,15 @@ function workspaceAbilitiesView() {
   return listWorkspaceAbilities().map((a) => {
     const app = isAppAbility(a)
     const pack = isPackAbility(a)
-    return { ...a, app, pack, kind: pack ? 'pack' : app ? 'app' : 'ability', ...(pack && isSandboxPack(a) ? { sandbox: true } : {}) }
+    const defaultAgent = pack ? packDefaultAgent(a) : undefined
+    return {
+      ...a,
+      app,
+      pack,
+      kind: pack ? 'pack' : app ? 'app' : 'ability',
+      ...(pack && isSandboxPack(a) ? { sandbox: true } : {}),
+      ...(defaultAgent ? { defaultAgent } : {}),
+    }
   })
 }
 
@@ -275,6 +305,172 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
     }
   }
 
+  async function handlePackLaunchPost(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+    if (
+      !requireSecretsProtected(
+        res,
+        deps.secretsProtected,
+        'Refusing to launch an agent from a pack without LOOPENGINE_ADMIN_AUTH configured — set it before launching packs through this route.',
+      )
+    ) {
+      return false
+    }
+    const body = await deps.readJsonBody(req)
+    const spec = typeof body.spec === 'string' ? body.spec.trim() : ''
+    if (!spec) {
+      sendJson(res, 400, { error: 'spec is required' })
+      return false
+    }
+    if (body.agentName !== undefined && typeof body.agentName !== 'string') {
+      sendJson(res, 400, { error: 'agentName must be a string' })
+      return false
+    }
+    if (body.displayName !== undefined && typeof body.displayName !== 'string') {
+      sendJson(res, 400, { error: 'displayName must be a string' })
+      return false
+    }
+    if (body.systemPrompt !== undefined && typeof body.systemPrompt !== 'string') {
+      sendJson(res, 400, { error: 'systemPrompt must be a string' })
+      return false
+    }
+    let features: string[] | undefined
+    if (body.features !== undefined) {
+      if (!Array.isArray(body.features) || body.features.some((f) => typeof f !== 'string')) {
+        sendJson(res, 400, { error: 'features must be an array of strings' })
+        return false
+      }
+      features = body.features as string[]
+    }
+    let packConfig: Record<string, unknown> | undefined
+    if (body.config !== undefined) {
+      if (typeof body.config !== 'object' || body.config === null || Array.isArray(body.config)) {
+        sendJson(res, 400, { error: 'config must be a JSON object' })
+        return false
+      }
+      packConfig = body.config as Record<string, unknown>
+    }
+    let model: AgentTemplateOptions['model'] | undefined
+    if (body.model !== undefined) {
+      if (typeof body.model !== 'object' || body.model === null || Array.isArray(body.model)) {
+        sendJson(res, 400, { error: 'model must be an object with provider (and model)' })
+        return false
+      }
+      const m = body.model as { provider?: unknown; model?: unknown }
+      if (typeof m.provider !== 'string' || !LAUNCH_PROVIDERS.has(m.provider)) {
+        sendJson(res, 400, { error: `Unknown model provider '${String(m.provider)}'` })
+        return false
+      }
+      if (m.model !== undefined && typeof m.model !== 'string') {
+        sendJson(res, 400, { error: 'model.model must be a string' })
+        return false
+      }
+      model = {
+        provider: m.provider as NonNullable<AgentTemplateOptions['model']>['provider'],
+        ...(typeof m.model === 'string' && m.model.trim() ? { model: m.model.trim() } : {}),
+      }
+    } else {
+      model = deps.pickModel?.()
+    }
+
+    let prepared: PreparedPackLaunch
+    try {
+      prepared = await preparePackLaunch(spec, {
+        ...(typeof body.agentName === 'string' && body.agentName.trim() ? { agentName: body.agentName.trim() } : {}),
+        ...(typeof body.displayName === 'string' && body.displayName.trim() ? { displayName: body.displayName.trim() } : {}),
+        ...(typeof body.systemPrompt === 'string' && body.systemPrompt.trim() ? { systemPrompt: body.systemPrompt.trim() } : {}),
+        ...(features !== undefined ? { features } : {}),
+        ...(packConfig !== undefined ? { packConfig } : {}),
+        ...(deps.fetchAbilityDir ? { fetchAbilityDir: deps.fetchAbilityDir } : {}),
+      })
+    } catch (err) {
+      const status = err instanceof AbilityManifestError || err instanceof AbilityVersionError ? 422 : 500
+      sendError(res, status, err)
+      return false
+    }
+
+    const baseDir = deps.projectDir?.() ?? process.cwd()
+    const agentRoot = join(baseDir, 'agents', prepared.agentName)
+    let scaffolded = false
+
+    try {
+      if (deps.getEntry(prepared.agentName) || existsSync(agentRoot) || existsSync(agentDir(prepared.agentName))) {
+        sendJson(res, 409, {
+          error: `Agent '${prepared.agentName}' already exists — choose another name or add this pack to the existing agent.`,
+        })
+        return false
+      }
+
+      const indexPath = await scaffoldAgent(baseDir, prepared.agentName, {
+        ...(prepared.displayName ? { displayName: prepared.displayName } : {}),
+        ...(prepared.systemPrompt ? { systemPrompt: prepared.systemPrompt } : {}),
+        ...(model ? { model } : {}),
+      })
+      scaffolded = true
+
+      const installFn = deps.installPack ?? installAbilityAndDependencies
+      const installed = await installFn(prepared.agentName, spec, {
+        fetchAbilityDir: () => prepared.abilityDir,
+        features: prepared.enabledFeatures,
+        packConfig: prepared.config,
+      })
+
+      let registered = false
+      let registrationError: string | undefined
+      if (deps.registerNewAgent) {
+        try {
+          const reg = await deps.registerNewAgent(indexPath)
+          registered = reg.registered
+          registrationError = reg.error
+        } catch (err) {
+          registrationError = errorMessage(err)
+        }
+      }
+
+      deps.recordAudit?.(req, {
+        agent: prepared.agentName,
+        label: 'Launched an agent from a pack',
+        path: '/packs/launch',
+        data: {
+          pack: prepared.manifest.name,
+          version: prepared.manifest.version,
+          features: prepared.enabledFeatures,
+          ...(prepared.displayName ? { displayName: prepared.displayName } : {}),
+        },
+      })
+
+      sendJson(res, 200, {
+        agent: prepared.agentName,
+        ...(prepared.displayName ? { displayName: prepared.displayName } : {}),
+        pack: prepared.manifest.name,
+        path: indexPath,
+        registered,
+        ...(registrationError ? { error: registrationError } : {}),
+        enabledFeatures: prepared.enabledFeatures,
+        installed: installed.installed,
+        dependencies: installed.dependencies,
+      })
+      return true
+    } catch (err) {
+      if (scaffolded) {
+        try {
+          rmSync(agentRoot, { recursive: true, force: true })
+        } catch {}
+      }
+      const status =
+        err instanceof AgentNameError || err instanceof AgentModelError
+          ? 400
+          : err instanceof AgentExistsError || err instanceof AbilityAlreadyInstalledError || err instanceof AbilityCollisionError
+            ? 409
+            : err instanceof AbilityManifestError || err instanceof AbilityVersionError
+              ? 422
+              : 500
+      sendError(res, status, err)
+      return false
+    } finally {
+      prepared.cleanup()
+    }
+  }
+
   async function handleAbilitiesRoute(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
     if (pathname === '/config/ability-sources' && req.method === 'GET') {
       sendJson(res, 200, { ...describeAbilitySources(), canSave: deps.secretsProtected }, { noStore: true })
@@ -359,6 +555,12 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
         return true
       }
       sendJson(res, 200, { abilities: workspaceAbilitiesView() })
+      return true
+    }
+
+    if (pathname === '/packs/launch' && req.method === 'POST') {
+      const launched = await handlePackLaunchPost(req, res)
+      if (launched) deps.exitIfCodeChanged(res)
       return true
     }
 

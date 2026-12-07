@@ -66,6 +66,7 @@ import {
   getInterview,
   interviewTools,
   listInterviews,
+  pickAgentModel,
   pickInterviewModel,
   previewCandidate,
   startInterview,
@@ -4758,7 +4759,28 @@ const toolsAdminRoutes = createToolsAdminRoutes({ getEntry, updateAgent, secrets
 const skillsEnvRoutes = createSkillsEnvRoutes({ getEntry, secretsProtected, readJsonBody })
 const notifierRoutes = createNotifierRoutes({ getEntry, defaultWebhook, secretsProtected, readJsonBody })
 const schedulesRoutes = createSchedulesRoutes({ getEntry, tickScheduler: () => void scheduler.tick(), readJsonBody })
-const abilitiesRoutes = createAbilitiesRoutes({ getEntry, secretsProtected, exitIfCodeChanged, readJsonBody, readLimitedJsonBody })
+const abilitiesRoutes = createAbilitiesRoutes({
+  getEntry,
+  secretsProtected,
+  exitIfCodeChanged,
+  readJsonBody,
+  readLimitedJsonBody,
+  projectDir,
+  pickModel: () => pickAgentModel(interviewAgents()) as AgentTemplateOptions['model'] | undefined,
+  registerNewAgent: async (indexPath) => {
+    registerAgent(await loadAgentModule(indexPath, indexPath))
+    reportAgentNames()
+    return { registered: true }
+  },
+  recordAudit: (req, event) => {
+    recordEvent({
+      agent: event.agent,
+      kind: 'change',
+      by: changedBy(req),
+      data: { label: event.label, method: 'POST', path: event.path, ...(event.data ?? {}) },
+    })
+  },
+})
 const actauthRoutes = createActauthRoutes({
   getEntry,
   connectedAppTitles: () => new Map(appsRoutes.describeApps().connected.map((c) => [c.ability, c.title])),

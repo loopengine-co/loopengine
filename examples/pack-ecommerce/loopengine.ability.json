@@ -13,6 +13,11 @@
   "pack": {
     "sandbox": true,
     "category": "ecommerce",
+    "defaultAgent": {
+      "name": "ecommerce-ops",
+      "displayName": "E-Commerce Ops",
+      "systemPrompt": "You are the AI Operations Specialist for {{storeName}} ({{currency}}). Always look up order details before taking action, follow the store refund and return policies strictly (return window: {{returnWindowDays}} days), and explain every proposed action clearly."
+    },
     "tags": [
       "ecommerce",
       "shopify",

@@ -723,6 +723,10 @@ export const consoleShellScript: string = `<script>
   // A Pack's features (each with what it brings, and whether it starts
   // on) and its settings (never secrets: those are env settings, above).
   function packDetailsHtml(pack, features, base) {
+    var da = pack.defaultAgent;
+    var defaultAgentHtml = da && (da.displayName || da.name)
+      ? '<div class="ad-sec"><div class="ad-k"><span>Default agent</span><span>Used when launching a new agent from this pack</span></div><div class="ad-list"><div class="ad-row"><div class="ad-row-head"><span class="ad-name">' + esc(da.displayName || da.name) + '</span>' + (da.name ? '<span class="ad-ships"><code>' + esc(da.name) + '</code></span>' : '') + '</div>' + (da.systemPrompt ? '<p class="ad-desc">' + esc(da.systemPrompt.length > 180 ? da.systemPrompt.slice(0, 179) + String.fromCharCode(8230) : da.systemPrompt) + '</p>' : '') + '</div></div></div>'
+      : '';
     var featureRows = features.map(function (f) {
       var brings = [];
       if (f.tools && f.tools.length) brings.push(f.tools.length + (f.tools.length === 1 ? ' tool: ' : ' tools: ') + f.tools.map(base).join(', '));
@@ -741,7 +745,8 @@ export const consoleShellScript: string = `<script>
       return '<div class="ad-row"><div class="ad-row-head"><span class="ad-name">' + esc(c.label) + '</span><span class="ad-ships">' + esc(about.join(', ')) + '</span></div>' +
         (c.description ? '<p class="ad-desc">' + esc(c.description) + '</p>' : '') + '</div>';
     }).join('');
-    return '<div class="ad-sec"><div class="ad-k"><span>Features</span><span>Chosen when it' + String.fromCharCode(8217) + 's added; Configure changes them</span></div><div class="ad-list">' + featureRows + '</div></div>' +
+    return defaultAgentHtml +
+      '<div class="ad-sec"><div class="ad-k"><span>Features</span><span>Chosen when it' + String.fromCharCode(8217) + 's added; Configure changes them</span></div><div class="ad-list">' + featureRows + '</div></div>' +
       (fields.length ? '<div class="ad-sec"><div class="ad-k"><span>Pack settings</span></div><div class="ad-list">' + fieldRows + '</div></div>' : '');
   }
 

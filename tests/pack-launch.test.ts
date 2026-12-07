@@ -1,0 +1,310 @@
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  AbilityManifestError,
+  listInstalledAbilities,
+  packDefaultAgent,
+  preparePackLaunch,
+} from '#bin/ability-manager.js'
+import { readAbilityDetails } from '#core/ability-details.js'
+import { addWorkspaceAbility, WORKSPACE_ABILITIES_DIR_ENV } from '#core/workspace-abilities.js'
+import { abilitiesEnvScript } from '#web/agents-config/abilities-env-script.js'
+import { globalConfigPageHtml } from '#web/global-config-page.js'
+import { homePageHtml } from '#web/home-page.js'
+import { createAbilitiesRoutes } from '#web/http/abilities-routes.js'
+import { loopengineOpenApiSpec } from '#web/http/openapi.js'
+
+const ECOM_PACK_DIR = resolve(process.cwd(), 'examples/pack-ecommerce')
+
+function fakeReq(method: string, url: string): IncomingMessage {
+  return { method, url, headers: {} } as unknown as IncomingMessage
+}
+
+function fakeRes() {
+  let status = 200
+  let body = ''
+  const headers: Record<string, string | number | string[]> = {}
+  const res = {
+    get statusCode() {
+      return status
+    },
+    set statusCode(s: number) {
+      status = s
+    },
+    writeHead(s: number, h?: Record<string, string | number | string[]>) {
+      status = s
+      if (h) Object.assign(headers, h)
+      return res
+    },
+    end(chunk?: string | Buffer) {
+      if (chunk !== undefined) body += String(chunk)
+      return res
+    },
+    getHeader(k: string) {
+      return headers[k.toLowerCase()]
+    },
+  } as unknown as ServerResponse
+  return {
+    res,
+    status: () => status,
+    json: () => JSON.parse(body || '{}') as Record<string, unknown>,
+  }
+}
+
+describe('pack.defaultAgent & preparePackLaunch', () => {
+  it('reads pack.defaultAgent from examples/pack-ecommerce via readAbilityDetails and packDefaultAgent', () => {
+    const details = readAbilityDetails(ECOM_PACK_DIR)
+    expect(details.kind).toBe('pack')
+    expect(details.pack?.defaultAgent).toEqual({
+      name: 'ecommerce-ops',
+      displayName: 'E-Commerce Ops',
+      systemPrompt: expect.stringContaining('{{storeName}}'),
+    })
+    expect(packDefaultAgent(`file:${ECOM_PACK_DIR}`)).toEqual(details.pack?.defaultAgent)
+    expect(packDefaultAgent('/nonexistent/pack')).toBeUndefined()
+  })
+
+  it('renders {{configKey}} placeholders in systemPrompt and honors explicit overrides', async () => {
+    const prepared = await preparePackLaunch(`file:${ECOM_PACK_DIR}`, {
+      fetchAbilityDir: () => ECOM_PACK_DIR,
+      packConfig: { storeName: 'Nova Shop', currency: 'EUR', returnWindowDays: 45 },
+    })
+    try {
+      expect(prepared.agentName).toBe('ecommerce-ops')
+      expect(prepared.displayName).toBe('E-Commerce Ops')
+      expect(prepared.systemPrompt).toContain('Nova Shop (EUR)')
+      expect(prepared.systemPrompt).toContain('45 days')
+      expect(prepared.enabledFeatures).toEqual(['order-support', 'refunds'])
+    } finally {
+      prepared.cleanup()
+    }
+
+    const custom = await preparePackLaunch(`file:${ECOM_PACK_DIR}`, {
+      fetchAbilityDir: () => ECOM_PACK_DIR,
+      agentName: 'eu-support',
+      displayName: 'EU Support Desk',
+      features: ['order-support'],
+      packConfig: { storeName: 'Nova EU', currency: 'EUR' },
+    })
+    try {
+      expect(custom.agentName).toBe('eu-support')
+      expect(custom.displayName).toBe('EU Support Desk')
+      expect(custom.enabledFeatures).toEqual(['order-support'])
+    } finally {
+      custom.cleanup()
+    }
+  })
+
+  it('rejects non-Pack abilities and invalid pack.defaultAgent.name fail-closed', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'le-pack-validate-'))
+    try {
+      const plainDir = join(tmp, 'plain')
+      mkdirSync(plainDir, { recursive: true })
+      writeFileSync(join(plainDir, 'package.json'), JSON.stringify({ name: 'plain-ability', version: '1.0.0' }))
+      writeFileSync(join(plainDir, 'loopengine.ability.json'), JSON.stringify({ loopengineVersion: '>=0.1.0' }))
+      await expect(preparePackLaunch('file:' + plainDir, { fetchAbilityDir: () => plainDir })).rejects.toThrow(AbilityManifestError)
+
+      const badPackDir = join(tmp, 'bad-pack')
+      mkdirSync(badPackDir, { recursive: true })
+      writeFileSync(join(badPackDir, 'package.json'), JSON.stringify({ name: 'bad-pack', version: '1.0.0' }))
+      writeFileSync(
+        join(badPackDir, 'loopengine.ability.json'),
+        JSON.stringify({
+          loopengineVersion: '>=0.1.0',
+          pack: {
+            defaultAgent: { name: 'Bad Name!' },
+            features: [{ id: 'core', title: 'Core' }],
+          },
+        }),
+      )
+      await expect(preparePackLaunch('file:' + badPackDir, { fetchAbilityDir: () => badPackDir })).rejects.toThrow(AbilityManifestError)
+    } finally {
+      rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('POST /packs/launch atomic route', () => {
+  const origCwd = process.cwd()
+  const origAbilitiesDir = process.env[WORKSPACE_ABILITIES_DIR_ENV]
+  let workDir: string
+
+  beforeEach(() => {
+    workDir = mkdtempSync(join(tmpdir(), 'le-pack-launch-'))
+    writeFileSync(join(workDir, 'package.json'), JSON.stringify({ name: 'test-workspace', dependencies: { loopengine: '^0.5.56' } }))
+    process.chdir(workDir)
+    process.env[WORKSPACE_ABILITIES_DIR_ENV] = join(workDir, 'abilities')
+  })
+
+  afterEach(() => {
+    process.chdir(origCwd)
+    if (origAbilitiesDir === undefined) delete process.env[WORKSPACE_ABILITIES_DIR_ENV]
+    else process.env[WORKSPACE_ABILITIES_DIR_ENV] = origAbilitiesDir
+    rmSync(workDir, { recursive: true, force: true })
+  })
+
+  it('refuses 403 when LOOPENGINE_ADMIN_AUTH is not configured', async () => {
+    const routes = createAbilitiesRoutes({
+      getEntry: () => undefined,
+      secretsProtected: false,
+      exitIfCodeChanged: () => {},
+      readJsonBody: async () => ({ spec: `file:${ECOM_PACK_DIR}` }),
+      readLimitedJsonBody: async () => ({}),
+      projectDir: () => workDir,
+      fetchAbilityDir: () => ECOM_PACK_DIR,
+    })
+    const out = fakeRes()
+    const handled = await routes.handleAbilitiesRoute(fakeReq('POST', '/packs/launch'), out.res, '/packs/launch')
+    expect(handled).toBe(true)
+    expect(out.status()).toBe(403)
+    expect(existsSync(join(workDir, 'agents', 'ecommerce-ops'))).toBe(false)
+  })
+
+  it('scaffolds agent, installs Pack, registers live, records audit, and prevents duplicate 409', async () => {
+    const registeredPaths: string[] = []
+    const auditEvents: Array<{ agent: string; label: string; path: string }> = []
+    const exitSpy = vi.fn()
+    const bodyQueue: Array<Record<string, unknown>> = [
+      {
+        spec: `file:${ECOM_PACK_DIR}`,
+        config: { storeName: 'Nova Shop', currency: 'EUR', returnWindowDays: 45, refundAutoLimit: 75, refundHardCap: 600 },
+      },
+      { spec: `file:${ECOM_PACK_DIR}` },
+    ]
+    const routes = createAbilitiesRoutes({
+      getEntry: () => undefined,
+      secretsProtected: true,
+      exitIfCodeChanged: exitSpy,
+      readJsonBody: async () => bodyQueue.shift() ?? {},
+      readLimitedJsonBody: async () => ({}),
+      projectDir: () => workDir,
+      fetchAbilityDir: () => ECOM_PACK_DIR,
+      registerNewAgent: async (indexPath) => {
+        registeredPaths.push(indexPath)
+        return { registered: true }
+      },
+      recordAudit: (_req, ev) => auditEvents.push({ agent: ev.agent, label: ev.label, path: ev.path }),
+    })
+
+    const out1 = fakeRes()
+    await routes.handleAbilitiesRoute(fakeReq('POST', '/packs/launch'), out1.res, '/packs/launch')
+    expect(out1.status()).toBe(200)
+    const json1 = out1.json()
+    expect(json1.agent).toBe('ecommerce-ops')
+    expect(json1.displayName).toBe('E-Commerce Ops')
+    expect(json1.registered).toBe(true)
+    expect(exitSpy).toHaveBeenCalledTimes(1)
+    expect(registeredPaths).toEqual([join(workDir, 'agents', 'ecommerce-ops', 'index.ts')])
+    expect(auditEvents).toEqual([{ agent: 'ecommerce-ops', label: 'Launched an agent from a pack', path: '/packs/launch' }])
+
+    const indexSrc = readFileSync(join(workDir, 'agents', 'ecommerce-ops', 'index.ts'), 'utf8')
+    expect(indexSrc).toContain("name: 'ecommerce-ops'")
+    expect(indexSrc).toContain("displayName: 'E-Commerce Ops'")
+    expect(indexSrc).toContain('Nova Shop (EUR)')
+
+    const installed = listInstalledAbilities('ecommerce-ops')
+    expect(installed).toHaveLength(1)
+    expect(installed[0]!.name).toBe('@loopengine-co/pack-ecommerce')
+    expect(installed[0]!.hooks).toContain('refund_guard')
+    expect(installed[0]!.hooks).toContain('pii_redactor')
+
+    // Second launch with same default name must return 409 without overwriting.
+    const out2 = fakeRes()
+    await routes.handleAbilitiesRoute(fakeReq('POST', '/packs/launch'), out2.res, '/packs/launch')
+    expect(out2.status()).toBe(409)
+  })
+
+  it('returns 422 and leaves zero orphan folder on invalid config, and rolls back on install failure', async () => {
+    const badConfigRoutes = createAbilitiesRoutes({
+      getEntry: () => undefined,
+      secretsProtected: true,
+      exitIfCodeChanged: () => {},
+      readJsonBody: async () => ({
+        spec: `file:${ECOM_PACK_DIR}`,
+        agentName: 'never-created',
+        config: { apiKey: 'sk-should-fail' },
+      }),
+      readLimitedJsonBody: async () => ({}),
+      projectDir: () => workDir,
+      fetchAbilityDir: () => ECOM_PACK_DIR,
+    })
+    const badOut = fakeRes()
+    await badConfigRoutes.handleAbilitiesRoute(fakeReq('POST', '/packs/launch'), badOut.res, '/packs/launch')
+    expect(badOut.status()).toBe(422)
+    expect(existsSync(join(workDir, 'agents', 'never-created'))).toBe(false)
+
+    // Rollback when install throws after scaffoldAgent succeeded:
+    const failInstallRoutes = createAbilitiesRoutes({
+      getEntry: () => undefined,
+      secretsProtected: true,
+      exitIfCodeChanged: () => {},
+      readJsonBody: async () => ({ spec: `file:${ECOM_PACK_DIR}`, agentName: 'rollback-me' }),
+      readLimitedJsonBody: async () => ({}),
+      projectDir: () => workDir,
+      fetchAbilityDir: () => ECOM_PACK_DIR,
+      installPack: async () => {
+        throw new Error('simulated disk error during pack install')
+      },
+    })
+    const failOut = fakeRes()
+    await failInstallRoutes.handleAbilitiesRoute(fakeReq('POST', '/packs/launch'), failOut.res, '/packs/launch')
+    expect(failOut.status()).toBe(500)
+    expect(existsSync(join(workDir, 'agents', 'rollback-me'))).toBe(false)
+  })
+
+  it('exposes defaultAgent on GET /abilities/workspace for workspace Packs and documents /packs/launch in OpenAPI', async () => {
+    addWorkspaceAbility(ECOM_PACK_DIR, `file:${ECOM_PACK_DIR}`)
+    const routes = createAbilitiesRoutes({
+      getEntry: () => undefined,
+      secretsProtected: true,
+      exitIfCodeChanged: () => {},
+      readJsonBody: async () => ({}),
+      readLimitedJsonBody: async () => ({}),
+    })
+    const out = fakeRes()
+    await routes.handleAbilitiesRoute(fakeReq('GET', '/abilities/workspace'), out.res, '/abilities/workspace')
+    expect(out.status()).toBe(200)
+    const abilities = out.json().abilities as Array<{ name: string; kind: string; defaultAgent?: { name?: string; displayName?: string } }>
+    expect(abilities[0]?.kind).toBe('pack')
+    expect(abilities[0]?.defaultAgent?.name).toBe('ecommerce-ops')
+    expect(abilities[0]?.defaultAgent?.displayName).toBe('E-Commerce Ops')
+
+    const spec = loopengineOpenApiSpec() as { paths: Record<string, unknown> }
+    expect(spec.paths['/packs/launch']).toBeDefined()
+  })
+})
+
+describe('Agent-first UI pages & scripts', () => {
+  it('Apps & Packs page has 1-click Launch agent panel and all scripts parse cleanly', () => {
+    expect(globalConfigPageHtml).toContain('pack-launch-btn')
+    expect(globalConfigPageHtml).toContain("'/packs/launch'")
+    expect(globalConfigPageHtml).toContain('Create new agent')
+    expect(globalConfigPageHtml).toContain('Add to existing agent')
+    for (const s of [...globalConfigPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])) {
+      expect(() => new Function(s)).not.toThrow()
+    }
+  })
+
+  it('Day-1 Home leads with Agents and Packs while keeping workflows and control strip intact', () => {
+    expect(homePageHtml).toContain('id="hmNewAgent"')
+    expect(homePageHtml).toContain('id="hmPacks"')
+    expect(homePageHtml).toContain('/config?section=packs')
+    expect(homePageHtml).toContain('Launch from a Pack')
+    expect(homePageHtml).toContain('id="hmKeyCard"')
+    expect(homePageHtml).toContain('hm-guide-step')
+    expect(homePageHtml).toContain('id="hmControl"')
+    expect(homePageHtml).toContain("fetch('/home/control'")
+    expect(homePageHtml).toContain('href="/channels"')
+    for (const s of [...homePageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])) {
+      expect(() => new Function(s)).not.toThrow()
+    }
+  })
+
+  it('agent Apps tab cleanly distinguishes App, Pack, and Ability without contradictory copy', () => {
+    expect(abilitiesEnvScript).not.toContain('an <b>ability</b> is a pack of tools')
+    expect(abilitiesEnvScript).toContain('a <b>pack</b> bundles a full job')
+  })
+})
