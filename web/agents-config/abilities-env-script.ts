@@ -402,12 +402,18 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     var detailsHtml = '<button type="button" class="ability-details-btn" data-spec="' + escapeHtml(spec) + '" data-agent="' + escapeHtml(currentName) + '">Details</button>';
     var tools = (a.tools || []).concat(a.mcp ? a.mcp.tools.map(function (t) { return t.name; }) : []);
     var isApp = a.origin && a.origin.kind === 'app';
+    var isPack = a.kind === 'pack';
+    var guards = (a.hooks || []).length;
+    var on = isPack && a.pack ? (a.pack.enabledFeatures || []).length : 0;
     var chips = '<span class="sched-chip strong">' + tools.length + (tools.length === 1 ? ' tool' : ' tools') + '</span>' +
+      (isPack ? '<span class="sched-chip pack-chip">Pack</span><span class="sched-chip">' + on + (on === 1 ? ' feature on' : ' features on') + '</span>' : '') +
+      (guards ? '<span class="sched-chip" title="Checks that run before or after its tools">' + guards + (guards === 1 ? ' guard' : ' guards') + '</span>' : '') +
       (a.origin ? '<span class="sched-chip" title="' + escapeHtml(a.origin.label || '') + '">' + (isApp ? 'App' : a.origin.kind === 'private' ? 'Private' : a.origin.kind === 'official' ? 'Official' : 'Public') + '</span>' : '') +
       (a.upToDate ? '' : '<span class="sched-chip warn">Update available</span>');
+    var configureHtml = isPack ? '<button type="button" class="ability-pack-configure-btn" data-name="' + escapeHtml(a.name) + '" data-spec="' + escapeHtml(spec) + '">Configure</button>' : '';
     return abCard(isApp ? AB_ICON_APP : AB_ICON_ABILITY, abName(a.name), a.version ? 'v' + escapeHtml(a.version) : '',
       tools.length ? escapeHtml(tools.join(', ')) : '', chips,
-      detailsHtml + actionHtml + '<button type="button" class="delete-btn ability-uninstall-btn" data-name="' + escapeHtml(a.name) + '">Remove</button>');
+      detailsHtml + configureHtml + actionHtml + '<button type="button" class="delete-btn ability-uninstall-btn" data-name="' + escapeHtml(a.name) + '">Remove</button>');
   }
 
   var ADDED_CHIP = '<span class="sched-chip ab-added-chip"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Added to this agent</span>';
@@ -422,7 +428,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     var desc = String(pkg.description || '').replace(/^A loopengine ability: */i, '');
     var card = abCard(AB_ICON_ABILITY, abName(pkg.name), pkg.version ? 'v' + escapeHtml(pkg.version) : '',
       escapeHtml(desc.charAt(0).toUpperCase() + desc.slice(1)),
-      installed ? ADDED_CHIP : '',
+      (pkg.kind === 'pack' || pkg.pack === true ? '<span class="sched-chip pack-chip">Pack</span>' : '') + (installed ? ADDED_CHIP : ''),
       '<button type="button" class="ability-details-btn" data-spec="' + escapeHtml(detailsSpec) + '">Details</button>' + actionHtml);
     return installed ? card.replace('<div class="ab-card"', '<div class="ab-card is-added"') : card;
   }
@@ -440,7 +446,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     return '<p class="muted ab-intro">Apps and abilities give this agent its tools. An <b>app</b> is a service connected once for the workspace (Gmail, Slack' + String.fromCharCode(8230) + '); an <b>ability</b> is a pack of tools and skills installed into this agent.</p>' +
       '<h3>On this agent' + (installed.length ? ' (' + installed.length + ')' : '') + '</h3>' +
       installedHtml +
-      '<p id="abilityUpgradeStatus" class="hint"></p>' +
+      '<p id="abilityUpgradeStatus" class="' + (abilityNotice && abilityNotice.bad ? 'error' : 'hint') + '">' + (abilityNotice ? escapeHtml(abilityNotice.text) : '') + '</p>' +
       // Installing by name or spec is on the console's Abilities page.
       '<p id="abilityInstallStatus" class="hint"></p>' +
       '<div class="ab-add-head"><h3>Add more</h3><div class="le-seg" role="tablist" aria-label="Add more">' +
@@ -643,7 +649,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
         var installBtns = el.querySelectorAll('.ability-install-btn');
         for (var i = 0; i < installBtns.length; i++) {
           installBtns[i].addEventListener('click', function (ev) {
-            installAbilitySpec(name, ev.currentTarget.dataset.spec, content.querySelector('#abilityInstallStatus'), ev.currentTarget);
+            addAbility(name, ev.currentTarget.dataset.spec, content.querySelector('#abilityInstallStatus'), ev.currentTarget);
           });
         }
       })
@@ -669,7 +675,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
         for (var i = 0; i < installBtns.length; i++) {
           installBtns[i].addEventListener('click', function (ev2) {
             var btn = ev2.currentTarget;
-            installAbilitySpec(name, btn.dataset.spec, content.querySelector('#abilityInstallStatus'), btn);
+            addAbility(name, btn.dataset.spec, content.querySelector('#abilityInstallStatus'), btn);
           });
         }
       })
@@ -709,6 +715,14 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
       });
     }
 
+    var configureBtns = content.querySelectorAll('.ability-pack-configure-btn');
+    for (var cf = 0; cf < configureBtns.length; cf++) {
+      configureBtns[cf].addEventListener('click', function (ev) {
+        var btn = ev.currentTarget;
+        configurePack(name, btn.dataset.name, btn.dataset.spec, btn);
+      });
+    }
+
     var uninstallBtns = content.querySelectorAll('.ability-uninstall-btn');
     for (var r = 0; r < uninstallBtns.length; r++) {
       uninstallBtns[r].addEventListener('click', function (ev) {
@@ -742,6 +756,250 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
         content.querySelectorAll('.ab-pane').forEach(function (p) { p.hidden = p.dataset.pane !== abilitiesPane; });
       });
     });
+  }
+
+  // ---- Packs: its features and settings, before adding or after ----
+  // A Pack is an ability with features to switch on or off and settings
+  // (a refund limit, a store name). Add on one, or Configure on one already
+  // on this agent, opens this panel in its card: each feature with what it
+  // brings, and the settings of the features that are on.
+
+  var installedAbilities = {};
+  // A message for the status line, kept across the redraw that follows a
+  // change (the tab is drawn again from scratch).
+  var abilityNotice = null;
+
+  function packBase(path) {
+    var parts = String(path).split('/');
+    return parts[parts.length - 1].replace(/[.]ts$/, '');
+  }
+  function plural(n, one) { return n + ' ' + one + (n === 1 ? '' : 's'); }
+
+  // The settings shown: the Pack's own, then each feature's that is on.
+  function packFieldsFor(pack, features) {
+    var fields = (pack.configFields || []).slice();
+    (pack.features || []).forEach(function (f) {
+      if (features.indexOf(f.id) === -1) return;
+      (f.configFields || []).forEach(function (c) {
+        if (!fields.some(function (x) { return x.key === c.key; })) fields.push(c);
+      });
+    });
+    return fields;
+  }
+
+  function packFieldHtml(c, value, disabled) {
+    var key = escapeHtml(c.key);
+    var hint = c.description ? '<span class="hint pack-desc">' + escapeHtml(c.description) + '</span>' : '';
+    if (c.type === 'boolean') {
+      return '<label class="pack-field pack-field-bool"><input type="checkbox" class="pack-config" data-key="' + key + '" data-type="boolean"' + (value === true || value === 'true' ? ' checked' : '') + disabled + '><span>' + escapeHtml(c.label) + hint + '</span></label>';
+    }
+    var control;
+    if (c.type === 'select') {
+      control = '<select class="pack-config" data-key="' + key + '" data-type="select"' + disabled + '>' + (c.options || []).map(function (o) {
+        return '<option value="' + escapeHtml(o) + '"' + (String(value) === o ? ' selected' : '') + '>' + escapeHtml(o) + '</option>';
+      }).join('') + '</select>';
+    } else {
+      var number = c.type === 'number';
+      control = '<input type="' + (number ? 'number' : 'text') + '" class="pack-config" data-key="' + key + '" data-type="' + (number ? 'number' : 'string') + '"' +
+        (number ? ' step="any"' + (typeof c.min === 'number' ? ' min="' + c.min + '"' : '') + (typeof c.max === 'number' ? ' max="' + c.max + '"' : '') : '') +
+        ' value="' + escapeHtml(value === undefined || value === null ? '' : String(value)) + '"' + (c.required ? ' required' : '') + disabled + '>';
+    }
+    return '<label class="pack-field"><span class="pack-field-label">' + escapeHtml(c.label) + (c.required ? ' <span class="hint">(required)</span>' : '') + '</span>' + control + hint + '</label>';
+  }
+
+  function packPanelHtml(s) {
+    var p = s.pack;
+    var disabled = s.busy ? ' disabled' : '';
+    var features = (p.features || []).map(function (f) {
+      var on = s.features.indexOf(f.id) !== -1;
+      var brings = [];
+      if (f.tools.length) brings.push(plural(f.tools.length, 'tool') + ': ' + f.tools.map(packBase).join(', '));
+      if (f.hooks.length) brings.push(plural(f.hooks.length, 'guard') + ': ' + f.hooks.map(packBase).join(', '));
+      if (f.skills.length) brings.push(plural(f.skills.length, 'skill') + ': ' + f.skills.map(packBase).join(', '));
+      return '<label class="pack-feature"><input type="checkbox" class="pack-feature-check" value="' + escapeHtml(f.id) + '"' + (on ? ' checked' : '') + disabled + '>' +
+        '<span><b>' + escapeHtml(f.title) + '</b>' +
+          (f.description ? '<span class="hint pack-desc">' + escapeHtml(f.description) + '</span>' : '') +
+          (brings.length ? '<span class="hint pack-includes">' + escapeHtml(brings.join(DOT)) + '</span>' : '') +
+        '</span></label>';
+    }).join('');
+    var fields = packFieldsFor(p, s.features);
+    var settings = fields.map(function (c) {
+      return packFieldHtml(c, s.config[c.key] !== undefined ? s.config[c.key] : c.default, disabled);
+    }).join('');
+    var label = s.mode === 'add' ? 'Add with ' + plural(s.features.length, 'feature') : 'Save';
+    return '<p class="hint" style="margin:0">' + (s.mode === 'add' ? 'Choose what this agent gets from ' : 'What this agent has from ') + '<b>' + escapeHtml(abName(s.ability)) + '</b>. Turning a feature on adds its tools, guards and skills; turning one off removes them.</p>' +
+      '<div class="pack-features">' + features + '</div>' +
+      (settings ? '<div class="pack-k">Settings</div><div class="pack-fields">' + settings + '</div>' : '') +
+      '<div class="app-pick-bar"><button type="button" class="primary pack-save"' + (s.features.length && !s.busy ? '' : ' disabled') + '>' + (s.busy ? (s.mode === 'add' ? 'Adding' : 'Saving') + String.fromCharCode(8230) : label) + '</button>' +
+        '<button type="button" class="pack-cancel"' + disabled + '>Cancel</button>' +
+        (s.message ? '<span class="' + (s.messageBad ? 'error' : 'hint') + ' pack-message">' + escapeHtml(s.message) + '</span>' : '') + '</div>';
+  }
+
+  // The settings as typed: numbers as numbers, yes/no as true/false, an
+  // empty box left out (its default applies). Only the settings shown.
+  function packConfigToSend(s) {
+    var out = {};
+    var bad = '';
+    packFieldsFor(s.pack, s.features).forEach(function (c) {
+      var raw = s.config[c.key] !== undefined ? s.config[c.key] : c.default;
+      if (c.type === 'boolean') { out[c.key] = raw === true || raw === 'true'; return; }
+      if (raw === undefined || raw === null || String(raw).trim() === '') {
+        if (c.required && !bad) bad = c.label + ' is required.';
+        return;
+      }
+      if (c.type === 'number') {
+        var n = Number(raw);
+        if (!isFinite(n)) { if (!bad) bad = c.label + ' must be a number.'; return; }
+        out[c.key] = n;
+        return;
+      }
+      out[c.key] = String(raw);
+    });
+    return { config: out, error: bad };
+  }
+
+  // Opens (or closes) the panel in the card holding btn.
+  function openPackPanel(btn, s) {
+    var host = btn.closest('[data-details-host]');
+    if (!host) return;
+    var panel = document.createElement('div');
+    panel.className = 'app-pick pack-cfg';
+    host.appendChild(panel);
+    s.panel = panel;
+    var draw = function () { panel.innerHTML = packPanelHtml(s); };
+    s.draw = draw;
+    draw();
+    panel.addEventListener('change', function (ev) {
+      var t = ev.target;
+      if (t.classList.contains('pack-feature-check')) {
+        var checked = Array.prototype.map.call(panel.querySelectorAll('.pack-feature-check:checked'), function (c) { return c.value; });
+        s.features = (s.pack.features || []).map(function (f) { return f.id; }).filter(function (id) { return checked.indexOf(id) !== -1; });
+        s.message = '';
+        draw();
+      } else if (t.classList.contains('pack-config')) {
+        s.config[t.dataset.key] = t.dataset.type === 'boolean' ? t.checked : t.value;
+      }
+    });
+    panel.addEventListener('input', function (ev) {
+      var t = ev.target;
+      if (t.classList.contains('pack-config') && t.dataset.type !== 'boolean') s.config[t.dataset.key] = t.value;
+    });
+    panel.addEventListener('click', function (ev) {
+      var t = ev.target;
+      if (t.classList.contains('pack-cancel')) closePackPanel(s);
+      else if (t.classList.contains('pack-save')) s.submit();
+    });
+  }
+  function closePackPanel(s) {
+    if (s.panel) s.panel.remove();
+    if (s.btn) { s.btn.disabled = false; s.btn.textContent = s.btnLabel; }
+  }
+
+  // Add: a Pack opens its panel; anything else is added in one click, as
+  // before. Its details say which.
+  function addAbility(name, spec, statusEl, btn) {
+    var host = btn.closest('[data-details-host]');
+    var open = host && host.querySelector('.pack-cfg');
+    if (open) { open.remove(); btn.textContent = 'Add'; return; }
+    btn.disabled = true;
+    btn.textContent = 'Checking' + String.fromCharCode(8230);
+    fetch('/abilities/details?spec=' + encodeURIComponent(spec))
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (r) {
+        if (!r.ok || !r.body.pack) { btn.textContent = 'Add'; installAbilitySpec(name, spec, statusEl, btn); return; }
+        var pack = r.body.pack;
+        var s = {
+          mode: 'add', ability: r.body.name, pack: pack, btn: btn, btnLabel: 'Add',
+          features: pack.features.filter(function (f) { return f.defaultEnabled; }).map(function (f) { return f.id; }),
+          config: {},
+        };
+        btn.disabled = false;
+        btn.textContent = 'Close';
+        s.submit = function () { submitPack(name, spec, s, false); };
+        openPackPanel(btn, s);
+      })
+      .catch(function () { btn.textContent = 'Add'; installAbilitySpec(name, spec, statusEl, btn); });
+  }
+
+  // Configure, on one already here: its panel, as it is now.
+  function configurePack(name, abilityName, spec, btn) {
+    var host = btn.closest('[data-details-host]');
+    var open = host && host.querySelector('.pack-cfg');
+    if (open) { open.remove(); btn.textContent = 'Configure'; return; }
+    var record = installedAbilities[abilityName] || {};
+    btn.disabled = true;
+    btn.textContent = 'Opening' + String.fromCharCode(8230);
+    fetch('/abilities/details?spec=' + encodeURIComponent(spec) + '&agent=' + encodeURIComponent(name))
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (r) {
+        btn.disabled = false;
+        if (!r.ok || !r.body.pack) {
+          btn.textContent = 'Configure';
+          alertInline('Could not read ' + abilityName + String.fromCharCode(8217) + 's features: ' + ((r.body && r.body.error) || 'it isn' + String.fromCharCode(8217) + 't a Pack'));
+          return;
+        }
+        var current = record.pack || {};
+        var config = {};
+        Object.keys(current.config || {}).forEach(function (k) { config[k] = current.config[k]; });
+        var s = { mode: 'configure', ability: abilityName, pack: r.body.pack, btn: btn, btnLabel: 'Configure', features: (current.enabledFeatures || []).slice(), config: config };
+        btn.textContent = 'Close';
+        s.submit = function () { submitPack(name, abilityName, s, false); };
+        openPackPanel(btn, s);
+      })
+      .catch(function (err) { btn.disabled = false; btn.textContent = 'Configure'; alertInline(err.message); });
+  }
+  function alertInline(text) {
+    var st = abilitiesContentEl().querySelector('#abilityUpgradeStatus');
+    if (st) { st.className = 'error'; st.textContent = text; }
+  }
+
+  // Adds the Pack (POST .../abilities) or saves its new features and
+  // settings (PATCH .../pack). A file edited by hand since it was added is
+  // left in place when its feature goes off; the person is asked first
+  // whether to remove it anyway, as Remove does.
+  function submitPack(name, target, s, force) {
+    var sent = packConfigToSend(s);
+    if (!s.features.length) { s.message = 'Turn on at least one feature.'; s.messageBad = true; s.draw(); return; }
+    if (sent.error) { s.message = sent.error; s.messageBad = true; s.draw(); return; }
+    s.busy = true;
+    s.message = '';
+    s.draw();
+    var add = s.mode === 'add';
+    var url = '/agents/' + encodeURIComponent(name) + '/abilities' + (add ? '' : '/' + encodeURIComponent(target) + '/pack');
+    var body = add ? { spec: target, features: s.features, config: sent.config } : { features: s.features, config: sent.config, force: Boolean(force) };
+    fetch(url, { method: add ? 'POST' : 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (r) {
+        s.busy = false;
+        if (!r.ok) { s.message = r.body.error || 'That didn' + String.fromCharCode(8217) + 't go through.'; s.messageBad = true; s.draw(); return; }
+        if (add) {
+          var deps = r.body.dependencies || [];
+          abilityNotice = { text: 'Added ' + abName(s.ability) + ' with ' + plural(s.features.length, 'feature') + '. Running under npx loopengine dev? It becomes active automatically. Under serve, restart the server to pick it up.' + (deps.length ? ' It also needs ' + deps.join(', ') + ': use Install deps.' : ''), bad: false };
+        } else {
+          var refused = r.body.refused || [];
+          if (refused.length && !force) {
+            if (confirm(abName(s.ability) + ': ' + refused.length + ' file(s) were edited by hand since they were added and were left in place (' + refused.join(', ') + '). Remove them anyway?')) {
+              submitPack(name, target, s, true);
+              return;
+            }
+          }
+          var changed = (r.body.added || []).length + (r.body.removed || []).length + (r.body.updated || []).length;
+          abilityNotice = {
+            text: (changed ? 'Saved ' + abName(s.ability) + '. ' : abName(s.ability) + ' was already set that way. ') +
+              (r.body.codeChanged
+                ? 'Its tools or guards changed: under npx loopengine dev that takes effect automatically; under serve, restart the server.'
+                : changed ? 'Its settings and rules took effect right away.' : '') +
+              (refused.length && !force ? ' Left in place (edited by hand): ' + refused.join(', ') + '.' : ''),
+            bad: Boolean(refused.length && !force),
+          };
+        }
+        closePackPanel(s);
+        loadAbilitiesTab(name);
+        // Its rules and workflows changed too.
+        refreshActauthDependentPanels(name);
+        if (window.leShell && window.leShell.reloadWorkflows) window.leShell.reloadWorkflows();
+      })
+      .catch(function (err) { s.busy = false; s.message = err.message; s.messageBad = true; s.draw(); });
   }
 
   // ---- Apps: a connected app's tools for this agent ----
@@ -953,6 +1211,9 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     var content = abilitiesContentEl();
     if (!content) return;
     content.innerHTML = renderAbilitiesConfigHtml(data);
+    abilityNotice = null;
+    installedAbilities = {};
+    (data.abilities || []).forEach(function (a) { installedAbilities[a.name] = a; });
     var installedNames = (data.abilities || []).map(function (a) { return a.name; });
     // Keeps the tab badge right after an install or uninstall here.
     leShell.setCount('abilities', installedNames.length);

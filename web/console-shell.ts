@@ -657,6 +657,10 @@ export const consoleShellScript: string = `<script>
     var tools = d.tools || [];
     var skills = d.skills || [];
     var settings = d.settings || [];
+    var pack = d.pack || null;
+    var packFeatures = pack ? pack.features || [] : [];
+    var hooks = d.hooks || [];
+    var base = function (path) { var parts = String(path).split('/'); return parts[parts.length - 1].replace(/[.]ts$/, ''); };
     // At the top: how many tools, by permission, skills and settings.
     var counts = {};
     tools.forEach(function (t) {
@@ -666,7 +670,9 @@ export const consoleShellScript: string = `<script>
     var chips = '<span class="ad-chip strong">' + tools.length + (tools.length === 1 ? ' tool' : ' tools') + '</span>' +
       ['allow', 'ask', 'deny'].filter(function (k) { return counts[k]; }).map(function (k) { return '<span class="ad-chip ' + k + '">' + counts[k] + ' ' + DECISION_LABELS[k] + '</span>'; }).join('') +
       '<span class="ad-chip">' + skills.length + (skills.length === 1 ? ' skill' : ' skills') + '</span>' +
-      (settings.length ? '<span class="ad-chip">' + settings.length + (settings.length === 1 ? ' setting' : ' settings') + '</span>' : '');
+      (settings.length ? '<span class="ad-chip">' + settings.length + (settings.length === 1 ? ' setting' : ' settings') + '</span>' : '') +
+      (pack ? '<span class="ad-chip strong">Pack</span><span class="ad-chip">' + packFeatures.length + (packFeatures.length === 1 ? ' feature' : ' features') + '</span>' : '') +
+      (hooks.length ? '<span class="ad-chip">' + hooks.length + (hooks.length === 1 ? ' guard' : ' guards') + '</span>' : '');
     var row = function (name, desc, right) {
       return '<div class="ad-row"><div class="ad-row-head"><code class="ad-name">' + esc(name) + '</code>' + (right || '') + '</div>' +
         (desc ? '<p class="ad-desc">' + esc(desc) + '</p>' : '') + '</div>';
@@ -686,7 +692,34 @@ export const consoleShellScript: string = `<script>
         (tools.length ? '<div class="ad-list">' + toolRows + '</div>' : '<p class="ad-none">No tools.</p>') + '</div>' +
       (skills.length ? '<div class="ad-sec"><div class="ad-k"><span>Skills</span></div><div class="ad-list">' + skills.map(function (s) { return row(s.name, s.description || ''); }).join('') + '</div></div>' : '') +
       (settings.length ? '<div class="ad-sec"><div class="ad-k"><span>Settings it needs</span></div><div class="ad-list">' + settings.map(function (s) { return row(s.name, s.description || ''); }).join('') + '</div></div>' : '') +
+      (pack ? packDetailsHtml(pack, packFeatures, base) : '') +
+      (hooks.length ? '<div class="ad-sec"><div class="ad-k"><span>Guards</span><span>Checks run before or after its tools</span></div><div class="ad-list">' + hooks.map(function (h) { return row(base(h), ''); }).join('') + '</div></div>' : '') +
       '</div>';
+  }
+
+  // A Pack's features (each with what it brings, and whether it starts
+  // on) and its settings (never secrets: those are env settings, above).
+  function packDetailsHtml(pack, features, base) {
+    var featureRows = features.map(function (f) {
+      var brings = [];
+      if (f.tools && f.tools.length) brings.push(f.tools.length + (f.tools.length === 1 ? ' tool: ' : ' tools: ') + f.tools.map(base).join(', '));
+      if (f.hooks && f.hooks.length) brings.push(f.hooks.length + (f.hooks.length === 1 ? ' guard: ' : ' guards: ') + f.hooks.map(base).join(', '));
+      if (f.skills && f.skills.length) brings.push(f.skills.length + (f.skills.length === 1 ? ' skill: ' : ' skills: ') + f.skills.map(base).join(', '));
+      return '<div class="ad-row"><div class="ad-row-head"><span class="ad-name">' + esc(f.title) + '</span><span class="ad-perm"><span class="ad-chip">' + (f.defaultEnabled ? 'On by default' : 'Off by default') + '</span></span></div>' +
+        (f.description ? '<p class="ad-desc">' + esc(f.description) + '</p>' : '') +
+        (brings.length ? '<p class="ad-desc">' + esc(brings.join(' ' + String.fromCharCode(183) + ' ')) + '</p>' : '') + '</div>';
+    }).join('');
+    var fields = (pack.configFields || []).slice();
+    features.forEach(function (f) { (f.configFields || []).forEach(function (c) { if (!fields.some(function (x) { return x.key === c.key; })) fields.push(c); }); });
+    var fieldRows = fields.map(function (c) {
+      var about = [c.type === 'select' ? 'one of ' + (c.options || []).join(', ') : c.type];
+      if (c.default !== undefined) about.push('default ' + String(c.default));
+      if (c.required) about.push('required');
+      return '<div class="ad-row"><div class="ad-row-head"><span class="ad-name">' + esc(c.label) + '</span><span class="ad-ships">' + esc(about.join(', ')) + '</span></div>' +
+        (c.description ? '<p class="ad-desc">' + esc(c.description) + '</p>' : '') + '</div>';
+    }).join('');
+    return '<div class="ad-sec"><div class="ad-k"><span>Features</span><span>Chosen when it' + String.fromCharCode(8217) + 's added; Configure changes them</span></div><div class="ad-list">' + featureRows + '</div></div>' +
+      (fields.length ? '<div class="ad-sec"><div class="ad-k"><span>Pack settings</span></div><div class="ad-list">' + fieldRows + '</div></div>' : '');
   }
 
   // Opens (or closes) an ability's details in a row right under its own.

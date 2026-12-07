@@ -577,6 +577,7 @@ ${consoleShellScript}
       ? cfGrid(own.map(function (a) {
           return cfCard(AB_ICON, abilityTitle(a.name), escapeHtml(a.name) + (a.version ? ' ' + escapeHtml(a.version) : ''),
             escapeHtml(a.source.indexOf('upload:') === 0 ? 'Uploaded ' + a.source.slice(7) : 'From ' + a.source),
+            (a.kind === 'pack' ? '<span class="cf-chip strong" title="Features and settings are chosen when it' + String.fromCharCode(8217) + 's added to an agent">Pack</span>' : '') +
             detailsButton(a.spec) + '<button type="button" class="delete-btn workspace-remove-btn" data-name="' + escapeHtml(a.name) + '">Remove</button>');
         }))
       : '<div class="cf-empty">None yet. Install one from your sources below, by name, or by uploading it.' + (fromApps ? ' (Connected apps are under Apps.)' : '') + '</div>';

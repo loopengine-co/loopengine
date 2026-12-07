@@ -1682,6 +1682,21 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ab-actions .delete-btn { background: var(--bg); border-color: var(--line); color: var(--bad); }
   .ab-actions .delete-btn:hover:not(:disabled) { background: var(--bad-soft); border-color: var(--bad-soft); }
   .ab-card .app-pick { margin-top: 4px; }
+  .sched-chip.pack-chip { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+  .pack-features { display: grid; gap: 2px; }
+  .pack-feature { display: flex; gap: 8px; align-items: flex-start; padding: 6px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+  .pack-feature:hover { background: var(--bg); }
+  .pack-feature input { margin-top: 3px; }
+  .pack-feature b { font-weight: 600; }
+  .pack-desc, .pack-includes { display: block; }
+  .pack-includes { font-size: 11.5px; overflow-wrap: anywhere; }
+  .pack-k { font-size: 11.5px; font-weight: 600; color: var(--ink-muted); text-transform: uppercase; letter-spacing: .04em; }
+  .pack-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 14px; }
+  .pack-field { display: grid; gap: 4px; font-size: 12.5px; align-content: start; }
+  .pack-field input[type=text], .pack-field input[type=number], .pack-field select { font: inherit; font-size: 13px; padding: 5px 7px; }
+  .pack-field-label { font-weight: 500; }
+  .pack-field-bool { display: flex; gap: 8px; align-items: flex-start; }
+  .pack-field-bool input { margin-top: 2px; }
   .ab-empty { padding: 22px; border: 1px dashed var(--line); font-size: 13px; color: var(--ink-muted); }
   .ab-add-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 36px 0 14px; }
   .tab-panel .ab-add-head h3 { margin: 0; }
