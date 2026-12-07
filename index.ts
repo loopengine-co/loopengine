@@ -353,6 +353,7 @@ export {
   configureAgentMcpTools,
   configureAbilityPack,
   isPackAbility,
+  isSandboxPack,
   abilityKindOfManifest,
   readInstalledPackConfig,
   AbilityManifestError,
@@ -504,4 +505,4 @@ export { channelsPageHtml } from './web/channels-page.js'
 export { channelsOverview, type ChannelsOverview, type AgentChannelsView, type ChannelConnectionView, type WebhookView } from './web/channels-overview.js'
 export { safeMode, SAFE_MODE_ENV } from './core/safe-mode.js'
 export { homeControl, CONTROL_DAYS, type HomeControl, type HomeControlInput } from './web/home-control.js'
-export { policiesOverview, describeCondition, type PoliciesOverview, type AgentPoliciesView, type PolicyRuleView, type PolicyGuardView } from './web/policies-overview.js'
+export { policiesOverview, describeCondition, exampleArgs, guardsStateOf, type GuardsState, type PolicyToolView, type PoliciesOverview, type AgentPoliciesView, type PolicyRuleView, type PolicyGuardView } from './web/policies-overview.js'

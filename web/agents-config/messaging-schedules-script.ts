@@ -187,6 +187,12 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
               '<option value="deny">Never</option>' +
             '</select>' +
           '</label>' +
+          // Only when: conditions on the call's arguments (amount > 500),
+          // all of them or any of them. None: the rule applies to every call.
+          '<div class="rule-when"><div class="rule-when-head"><span>Only when <span class="hint">(optional: a condition on the call' + String.fromCharCode(8217) + 's arguments)</span></span>' +
+            '<select id="ruleWhenJoin" aria-label="How conditions combine" hidden><option value="all">all of these hold</option><option value="any">any of these holds</option></select></div>' +
+            '<div id="ruleWhenRows"></div>' +
+            '<button type="button" class="rule-when-add" id="ruleWhenAdd">+ Add a condition</button></div>' +
           '<div id="ruleFormError" class="error"></div>' +
           '<div class="ed-actions"><button type="button" id="ruleCancelBtn" data-dialog-cancel style="display:none">Cancel</button><button type="submit" id="ruleSubmitBtn" class="primary">Add</button></div>' +
         '</form>') + '</section>';

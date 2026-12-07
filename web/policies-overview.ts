@@ -17,6 +17,8 @@ export interface PolicyRuleView {
   decision: Decision
   /** The condition in words ("amount > 500"), when the rule has one. */
   when?: string
+  /** The condition itself, to draw a tool's thresholds as bands. */
+  condition?: Condition
   /** Its scope, when it's narrower than every tenant and environment. */
   scope?: string
   /** The ability that installed it; none when it was written by hand. */
@@ -29,9 +31,26 @@ export interface PolicyGuardView {
   ability?: string
 }
 
+/** Whether the agent's guards are the ones running: 'active', or why runs
+ * are refused until something is done ('restart', 'rebuild', 'error'). */
+export interface GuardsState {
+  state: 'none' | 'active' | 'restart' | 'rebuild' | 'error'
+  message?: string
+}
+
+/** A tool, for "Test a tool call": its name, whether it only reads, and
+ * arguments to start from (each input at an empty value of its type). */
+export interface PolicyToolView {
+  name: string
+  reads: boolean
+  example: Record<string, unknown>
+}
+
 export interface AgentPoliciesView {
   agent: string
   label: string
+  guardsState: GuardsState
+  tools: PolicyToolView[]
   /** What a tool with no rule gets. */
   defaultDecision: Decision
   rules: PolicyRuleView[]
@@ -71,9 +90,26 @@ function hookFiles(agent: string): string[] {
 }
 
 /** Every agent's rules and guards, for the Policies & Guards page. */
-export function policiesOverview(agents: Array<{ name: string; label: string; hooks?: AgentHooks }>): PoliciesOverview {
+/** An empty value of each input's type, to start a test call from. */
+export function exampleArgs(schema: unknown): Record<string, unknown> {
+  const props = (schema as { properties?: Record<string, { type?: unknown; enum?: unknown[] }> } | undefined)?.properties ?? {}
+  const out: Record<string, unknown> = {}
+  for (const [key, spec] of Object.entries(props)) {
+    const type = Array.isArray(spec?.type) ? spec.type[0] : spec?.type
+    out[key] = Array.isArray(spec?.enum) && spec.enum.length ? spec.enum[0] : type === 'number' || type === 'integer' ? 0 : type === 'boolean' ? false : type === 'array' ? [] : type === 'object' ? {} : ''
+  }
+  return out
+}
+
+/** A guards-loading error, as the state it leaves the agent in. */
+export function guardsStateOf(err: unknown): GuardsState {
+  const message = err instanceof Error ? err.message : String(err)
+  return { state: /restart the server/.test(message) ? 'restart' : /rebuild/.test(message) ? 'rebuild' : 'error', message }
+}
+
+export function policiesOverview(agents: Array<{ name: string; label: string; hooks?: AgentHooks; guardsState?: GuardsState; tools?: PolicyToolView[] }>): PoliciesOverview {
   const totals = { rules: 0, allow: 0, ask: 0, deny: 0, conditional: 0, guards: 0 }
-  const views = agents.map(({ name, label, hooks }): AgentPoliciesView => {
+  const views = agents.map(({ name, label, hooks, guardsState = { state: 'none' }, tools = [] }): AgentPoliciesView => {
     const codeHooks = hooks ? (['beforeToolCall', 'afterToolCall'] as const).filter((k) => typeof hooks[k] === 'function') : []
     let installed: ReturnType<typeof listInstalledAbilities> = []
     try {
@@ -87,7 +123,7 @@ export function policiesOverview(agents: Array<{ name: string; label: string; ho
       const rules = config.rules.map((r): PolicyRuleView => {
         const scope = r.scope && r.scope !== '*/*' && r.scope !== `*/*/${name}` ? r.scope : undefined
         const ability = ruleOwner(r.name)
-        return { name: r.name, tool: r.tool, decision: r.decision, ...(r.when ? { when: describeCondition(r.when) } : {}), ...(scope ? { scope } : {}), ...(ability ? { ability } : {}) }
+        return { name: r.name, tool: r.tool, decision: r.decision, ...(r.when ? { when: describeCondition(r.when), condition: r.when } : {}), ...(scope ? { scope } : {}), ...(ability ? { ability } : {}) }
       })
       for (const r of rules) {
         totals.rules++
@@ -95,10 +131,10 @@ export function policiesOverview(agents: Array<{ name: string; label: string; ho
         if (r.when) totals.conditional++
       }
       totals.guards += guards.length
-      return { agent: name, label, defaultDecision: config.defaultDecision, rules, guards, codeHooks }
+      return { agent: name, label, guardsState, tools, defaultDecision: config.defaultDecision, rules, guards, codeHooks }
     } catch (err) {
       totals.guards += guards.length
-      return { agent: name, label, defaultDecision: 'deny', rules: [], guards, codeHooks, error: err instanceof Error ? err.message : String(err) }
+      return { agent: name, label, guardsState, tools, defaultDecision: 'deny', rules: [], guards, codeHooks, error: err instanceof Error ? err.message : String(err) }
     }
   })
   return { agents: views, totals }

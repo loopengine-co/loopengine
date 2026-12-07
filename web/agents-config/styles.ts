@@ -1682,6 +1682,15 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ab-actions .delete-btn { background: var(--bg); border-color: var(--line); color: var(--bad); }
   .ab-actions .delete-btn:hover:not(:disabled) { background: var(--bad-soft); border-color: var(--bad-soft); }
   .ab-card .app-pick { margin-top: 4px; }
+  .rule-when { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); }
+  .rule-when-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 500; }
+  .rule-when-head select { font: inherit; font-size: 12.5px; padding: 3px 6px; }
+  #ruleWhenRows { display: grid; gap: 6px; }
+  #ruleWhenRows:empty { display: none; }
+  .rule-when-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+  .rule-when-row input, .rule-when-row select { font: inherit; font-size: 13px; padding: 5px 7px; min-width: 0; }
+  .rule-when-remove { padding: 2px 8px; font-size: 15px; line-height: 1; }
+  .rule-when-add { justify-self: start; font-size: 12.5px; }
   .sched-chip.pack-chip { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
   .pack-features { display: grid; gap: 2px; }
   .pack-feature { display: flex; gap: 8px; align-items: flex-start; padding: 6px; border-radius: 6px; font-size: 13px; cursor: pointer; }

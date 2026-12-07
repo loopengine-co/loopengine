@@ -48,6 +48,8 @@ export interface AbilityPackFeatureDetails {
 }
 
 export interface AbilityPackDetails {
+  /** A practice version: never real money or real messages. */
+  sandbox?: boolean
   category?: string
   tags: string[]
   configFields: AbilityPackFeatureDetails['configFields']
@@ -198,6 +200,7 @@ function readPackDetails(raw: RawPackManifest | undefined): AbilityPackDetails |
   }
   if (!features.length) return undefined
   return {
+    ...((raw as { sandbox?: unknown }).sandbox === true ? { sandbox: true } : {}),
     ...(typeof raw.category === 'string' && raw.category ? { category: raw.category } : {}),
     tags: strings(raw.tags),
     configFields: readPackConfigFields(raw.configFields),
@@ -221,9 +224,13 @@ function readShippedDecisions(dir: string, actauth: unknown): Record<string, Dec
   }
   const rules = Array.isArray(parsed) ? parsed : Array.isArray((parsed as { rules?: unknown } | null)?.rules) ? (parsed as { rules: unknown[] }).rules : []
   const out: Record<string, Decision> = {}
-  for (const rule of rules as Array<{ tool?: unknown; decision?: unknown }>) {
-    if (typeof rule?.tool === 'string' && (rule.decision === 'allow' || rule.decision === 'ask' || rule.decision === 'deny') && !out[rule.tool]) out[rule.tool] = rule.decision
-  }
+  // A tool's decision is its rule without a condition; one that only
+  // applies when (a refund over 500 is refused) says what happens then,
+  // not to every call, so it counts only when there's no other.
+  const usable = (rule: { tool?: unknown; decision?: unknown }) => typeof rule?.tool === 'string' && (rule.decision === 'allow' || rule.decision === 'ask' || rule.decision === 'deny')
+  const list = rules as Array<{ tool?: unknown; decision?: unknown; when?: unknown }>
+  for (const rule of list) if (usable(rule) && !rule.when && !out[rule.tool as string]) out[rule.tool as string] = rule.decision as Decision
+  for (const rule of list) if (usable(rule) && !out[rule.tool as string]) out[rule.tool as string] = rule.decision as Decision
   return out
 }
 

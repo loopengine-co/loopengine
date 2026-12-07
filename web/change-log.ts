@@ -23,7 +23,7 @@ const NOT_CHANGES = [
   /^\/agents\/[^/]+\/messages(\/stream)?$/,
   /^\/agents\/[^/]+\/workflows\/[^/]+\/draft(\/.*)?$/,
   /^\/agents\/[^/]+\/workflows\/[^/]+\/versions\/\d+\/restore$/,
-  /\/(feedback|run|preview|test|evals\/run|telegram-webhook|slack-channels|search|install-deps|refresh)$/,
+  /\/(feedback|run|preview|test|evals\/run|telegram-webhook|slack-channels|search|install-deps|refresh|simulate)$/,
 ]
 
 const LABELS: [RegExp, string | ((method: string, m: RegExpMatchArray) => string)][] = [

@@ -49,7 +49,7 @@ import {
 } from '#web/agent-file-admin.js'
 import { createSessionStore } from '../core/session-store.js'
 import { createCheckpointStore, type TurnCheckpoint } from '#core/durable-approvals.js'
-import { runAgent, resumeAgent, recordedCalls, loadRules, loadDefaultTools, resolveAgentHooks, loadSubagentAsTools, systemTools, systemSkillsDir } from '#core/run-agent.js'
+import { runAgent, resumeAgent, recordedCalls, loadRules, loadDefaultHooks, loadDefaultTools, resolveAgentHooks, loadSubagentAsTools, systemTools, systemSkillsDir } from '#core/run-agent.js'
 import type { AgentConfig, AgentModelConfig, ToolDefinition } from '#core/agent-config.js'
 import type { Message, ModelCall, ModelContentBlock, RunAgentResult } from '#core/run-agent.js'
 import { SkillGarden } from '../core/skillgarden/index.js'
@@ -79,7 +79,7 @@ import { auditDb, countEventsSince, toolSpansSince, listTraceSpans, workflowCont
 import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-admin.js'
 import { auditPageFor } from '#web/audit-page.js'
 import { policiesPageHtml } from '#web/policies-page.js'
-import { policiesOverview } from '#web/policies-overview.js'
+import { exampleArgs, guardsStateOf, policiesOverview, type GuardsState } from '#web/policies-overview.js'
 import { channelsPageHtml } from '#web/channels-page.js'
 import { channelsOverview } from '#web/channels-overview.js'
 import { changeOf, describeChanges, keptBody, type FieldChange } from '#web/change-log.js'
@@ -3583,11 +3583,8 @@ async function resolveAgentTool(config: AgentConfig, toolName: string): Promise<
   return all.find((t) => t.name === toolName)
 }
 
-/** Deliberately not full JSON Schema validation — this project has no
- * ajv dependency, and one field-presence check is enough to stop an
- * approver's edited args from being obviously wrong (missing a field the
- * tool genuinely needs) without adding one just for this. See
- * HUMAN_IN_THE_LOOP.md's own "Approve-with-edit" section. */
+/** An approver's edited arguments, checked against the tool's input schema
+ * (core/tool-guards.ts's inputError), the same check the model's own get. */
 function validateEditedArgs(args: unknown, schema: Record<string, unknown>): string | undefined {
   return inputError(args, schema)
 }
@@ -5464,10 +5461,18 @@ const server = createServer(async (req, res) => {
       return
     }
     if (req.method === 'GET' && pathname === '/policies/overview') {
-      const agents = listAgents().flatMap((name) => {
-        const entry = getEntry(name)
-        return entry ? [{ name, label: entry.config.displayName ?? name, ...(entry.config.hooks ? { hooks: entry.config.hooks } : {}) }] : []
-      })
+      const agents = await Promise.all(listAgents().filter((name) => getEntry(name)).map(async (name) => {
+        const config = getEntry(name)!.config
+        // Loading its guards says whether they're the ones running.
+        let guardsState: GuardsState
+        try {
+          guardsState = (await loadDefaultHooks(config)) ? { state: 'active' } : { state: 'none' }
+        } catch (err) {
+          guardsState = guardsStateOf(err)
+        }
+        const tools = (await loadAllAgentTools(config).catch(() => ({ all: [] as ToolDefinition[] }))).all.map((t) => ({ name: t.name, reads: config.isSafeTool ? config.isSafeTool({ id: '', name: t.name, execute: async () => undefined }) : t.safe === true, example: exampleArgs(t.input_schema) }))
+        return { name, label: config.displayName ?? name, guardsState, tools, ...(config.hooks ? { hooks: config.hooks } : {}) }
+      }))
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(policiesOverview(agents)))
       return
     }

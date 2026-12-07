@@ -11,6 +11,7 @@
   ],
   "actauth": "actauth/rules.yml",
   "pack": {
+    "sandbox": true,
     "category": "ecommerce",
     "tags": [
       "ecommerce",

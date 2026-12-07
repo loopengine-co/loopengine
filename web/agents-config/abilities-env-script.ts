@@ -13,9 +13,58 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     var content = advancedRulesEl();
     if (!content || !perm) return;
 
+    // The Only when builder: a row per condition (argument, comparison,
+    // value). Values are typed as written: 500 is a number, true a yes/no,
+    // and for "is one of", a comma-separated list.
+    var WHEN_OPS = [['eq', 'is'], ['ne', 'is not'], ['gt', '>'], ['gte', String.fromCharCode(8805)], ['lt', '<'], ['lte', String.fromCharCode(8804)], ['in', 'is one of'], ['contains', 'contains']];
+    function addWhenRow() {
+      var rows = content.querySelector('#ruleWhenRows');
+      var row = document.createElement('div');
+      row.className = 'rule-when-row';
+      row.innerHTML = '<input class="rule-when-field" placeholder="amount" aria-label="Argument">' +
+        '<select class="rule-when-op" aria-label="Comparison">' + WHEN_OPS.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === 'gt' ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+        '<input class="rule-when-value" placeholder="500" aria-label="Value">' +
+        '<button type="button" class="rule-when-remove" aria-label="Remove this condition">' + String.fromCharCode(215) + '</button>';
+      rows.appendChild(row);
+      row.querySelector('.rule-when-remove').addEventListener('click', function () { row.remove(); syncWhenJoin(); });
+      syncWhenJoin();
+      row.querySelector('.rule-when-field').focus();
+    }
+    function syncWhenJoin() {
+      content.querySelector('#ruleWhenJoin').hidden = content.querySelectorAll('.rule-when-row').length < 2;
+    }
+    function typedValue(raw) {
+      var t = String(raw).trim();
+      if (t === 'true' || t === 'false') return t === 'true';
+      if (t !== '' && !isNaN(Number(t))) return Number(t);
+      return t;
+    }
+    // The rule's when, or undefined; throws with what's missing.
+    function whenFromForm() {
+      var rows = Array.prototype.slice.call(content.querySelectorAll('.rule-when-row'));
+      var conditions = rows.map(function (row) {
+        var field = row.querySelector('.rule-when-field').value.trim();
+        var op = row.querySelector('.rule-when-op').value;
+        var raw = row.querySelector('.rule-when-value').value;
+        if (!field) throw new Error('Each condition needs the argument it checks (e.g. amount).');
+        if (!String(raw).trim()) throw new Error('Each condition needs a value to compare with.');
+        var value = op === 'in' ? String(raw).split(',').map(typedValue) : typedValue(raw);
+        return { field: field, op: op, value: value };
+      });
+      if (!conditions.length) return undefined;
+      if (conditions.length === 1) return conditions[0];
+      var join = content.querySelector('#ruleWhenJoin').value;
+      var out = {};
+      out[join] = conditions;
+      return out;
+    }
+    content.querySelector('#ruleWhenAdd').addEventListener('click', addWhenRow);
+
     function resetRuleForm() {
       var form = content.querySelector('#ruleForm');
       form.reset();
+      content.querySelector('#ruleWhenRows').innerHTML = '';
+      syncWhenJoin();
       content.querySelector('#ruleNameInput').disabled = false;
       content.querySelector('#ruleFormHeading').textContent = 'Add a rule';
       content.querySelector('#ruleSubmitBtn').textContent = 'Add';
@@ -39,13 +88,17 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
       var scope = data.get('scope');
       var tool = data.get('tool');
       var decision = data.get('decision');
+      var when;
+      try { when = whenFromForm(); } catch (e) { errorEl.textContent = e.message; return; }
       var submitBtn = content.querySelector('#ruleSubmitBtn');
       submitBtn.disabled = true;
+      var rule = { name: data.get('name'), scope: scope, tool: tool, decision: decision };
+      if (when) rule.when = when;
 
       var request = fetch('/agents/' + encodeURIComponent(name) + '/actauth/rules', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ name: data.get('name'), scope: scope, tool: tool, decision: decision }),
+            body: JSON.stringify(rule),
           });
 
       request
@@ -406,7 +459,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     var guards = (a.hooks || []).length;
     var on = isPack && a.pack ? (a.pack.enabledFeatures || []).length : 0;
     var chips = '<span class="sched-chip strong">' + tools.length + (tools.length === 1 ? ' tool' : ' tools') + '</span>' +
-      (isPack ? '<span class="sched-chip pack-chip">Pack</span><span class="sched-chip">' + on + (on === 1 ? ' feature on' : ' features on') + '</span>' : '') +
+      (isPack ? '<span class="sched-chip pack-chip">Pack</span>' + (a.pack && a.pack.sandbox ? SANDBOX_CHIP : '') + '<span class="sched-chip">' + on + (on === 1 ? ' feature on' : ' features on') + '</span>' : '') +
       (guards ? '<span class="sched-chip" title="Checks that run before or after its tools">' + guards + (guards === 1 ? ' guard' : ' guards') + '</span>' : '') +
       (a.origin ? '<span class="sched-chip" title="' + escapeHtml(a.origin.label || '') + '">' + (isApp ? 'App' : a.origin.kind === 'private' ? 'Private' : a.origin.kind === 'official' ? 'Official' : 'Public') + '</span>' : '') +
       (a.upToDate ? '' : '<span class="sched-chip warn">Update available</span>');
@@ -416,6 +469,8 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
       detailsHtml + configureHtml + actionHtml + '<button type="button" class="delete-btn ability-uninstall-btn" data-name="' + escapeHtml(a.name) + '">Remove</button>');
   }
 
+  // A practice Pack: a local store or test mode, never real money or messages.
+  var SANDBOX_CHIP = '<span class="sched-chip warn" title="A practice version: it never moves real money or sends real messages">Sandbox</span>';
   var ADDED_CHIP = '<span class="sched-chip ab-added-chip"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Added to this agent</span>';
 
   // An official or private ability not installed here yet: its
@@ -428,7 +483,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     var desc = String(pkg.description || '').replace(/^A loopengine ability: */i, '');
     var card = abCard(AB_ICON_ABILITY, abName(pkg.name), pkg.version ? 'v' + escapeHtml(pkg.version) : '',
       escapeHtml(desc.charAt(0).toUpperCase() + desc.slice(1)),
-      (pkg.kind === 'pack' || pkg.pack === true ? '<span class="sched-chip pack-chip">Pack</span>' : '') + (installed ? ADDED_CHIP : ''),
+      (pkg.kind === 'pack' || pkg.pack === true ? '<span class="sched-chip pack-chip">Pack</span>' : '') + (pkg.sandbox ? SANDBOX_CHIP : '') + (installed ? ADDED_CHIP : ''),
       '<button type="button" class="ability-details-btn" data-spec="' + escapeHtml(detailsSpec) + '">Details</button>' + actionHtml);
     return installed ? card.replace('<div class="ab-card"', '<div class="ab-card is-added"') : card;
   }

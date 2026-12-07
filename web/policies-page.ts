@@ -55,6 +55,27 @@ ${themeHeadHtml}<style>${devUiCss}
   .pg-safe-text span { font-size: 13px; color: var(--ink-muted); line-height: 1.5; }
   .pg-safe button { height: 34px; padding: 0 14px; border-radius: 9px; font-size: 13px; font-weight: 600; }
   .pg-safe .le-admin-note { flex-basis: 100%; margin: 0; }
+  .pg-bands { padding: 10px 18px 12px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+  .pg-band-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; }
+  .pg-band-row code { font-size: 12.5px; margin-right: 4px; }
+  .pg-band-row .hint { margin-right: 4px; }
+  .pg-band { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 9px; background: var(--surface); }
+  .pg-band .pg-pill { height: 20px; }
+  .pg-arrow { color: var(--ink-faint); }
+  .pg-gstate { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; margin-left: 6px; }
+  .pg-gstate.active { background: var(--good-soft); color: var(--good); }
+  .pg-gstate.restart, .pg-gstate.rebuild, .pg-gstate.error { background: var(--bad-soft); color: var(--bad); }
+  .pg-gmsg { font-size: 12.5px; color: var(--bad); margin: 0; }
+  .pg-test { padding: 12px 18px 16px; border-top: 1px solid var(--line); display: grid; gap: 10px; background: var(--surface); }
+  .pg-test-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .pg-test select { height: 34px; padding: 0 10px; border-radius: 9px; font-size: 13px; }
+  .pg-test textarea { width: 100%; box-sizing: border-box; min-height: 84px; font-family: var(--font-mono); font-size: 12.5px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--ink); resize: vertical; }
+  .pg-test button { height: 34px; padding: 0 14px; border-radius: 9px; font-size: 13px; font-weight: 600; }
+  .pg-result { display: grid; gap: 6px; padding: 12px 14px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); font-size: 13px; }
+  .pg-result-head { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .pg-result ol { margin: 0; padding-left: 20px; display: grid; gap: 3px; color: var(--ink-muted); }
+  .pg-result li.decided { color: var(--ink); font-weight: 600; }
+  .pg-test-btn { height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; }
   .pg-none { padding: 28px; text-align: center; border: 1px dashed var(--line); border-radius: 14px; color: var(--ink-muted); font-size: 13.5px; }
   .error { font-size: 13px; color: var(--bad); margin: 0; }
   @media (max-width: 720px) {
@@ -87,6 +108,85 @@ ${consoleShellScript}
 <script>
 (function () {
   var DECISIONS = { allow: 'Allow', ask: 'Ask me', deny: 'Never' };
+  var OUTCOMES = { allow: ['allow', 'Runs on its own'], ask: ['ask', 'Asks a person first'], deny: ['deny', 'Blocked'], invalid: ['deny', 'Sent back: invalid arguments'], unknown: ['deny', 'No such tool'] };
+  var GUARD_STATES = { active: 'Active', restart: 'Restart needed', rebuild: 'Rebuild needed', error: 'Not loading' };
+  var NUM_OPS = { gt: 1, gte: 1, lt: 1, lte: 1 };
+  var testing = {};
+
+  // A tool whose rules all compare one number (amount <= 50 Allow, <= 500
+  // Ask me, > 500 Never), with at most a rule without a condition after
+  // them, drawn as bands: what each range of the number gets. Null when
+  // its rules don't fit that (then they're listed as they are).
+  function bandsFor(rules, def) {
+    var field = null;
+    for (var i = 0; i < rules.length; i++) {
+      var r = rules[i];
+      if (r.scope) return null;
+      if (!r.condition) continue;
+      var c = r.condition;
+      if (!c.field || !NUM_OPS[c.op] || typeof c.value !== 'number') return null;
+      if (field && field !== c.field) return null;
+      field = c.field;
+    }
+    if (!field) return null;
+    var cuts = rules.filter(function (r) { return r.condition; }).map(function (r) { return r.condition.value; });
+    cuts = cuts.filter(function (v, i) { return cuts.indexOf(v) === i; }).sort(function (a, b) { return a - b; });
+    function holds(c, x) { return c.op === 'gt' ? x > c.value : c.op === 'gte' ? x >= c.value : c.op === 'lt' ? x < c.value : x <= c.value; }
+    function decisionAt(x) {
+      for (var i = 0; i < rules.length; i++) if (!rules[i].condition || holds(rules[i].condition, x)) return rules[i].decision;
+      return def;
+    }
+    var segs = [{ kind: 'below', v: cuts[0], x: cuts[0] - 1 }];
+    cuts.forEach(function (v, i) {
+      segs.push({ kind: 'at', v: v, x: v });
+      if (i < cuts.length - 1) segs.push({ kind: 'between', a: v, b: cuts[i + 1], x: (v + cuts[i + 1]) / 2 });
+    });
+    segs.push({ kind: 'above', v: cuts[cuts.length - 1], x: cuts[cuts.length - 1] + 1 });
+    var bands = [];
+    segs.forEach(function (sg) {
+      var d = decisionAt(sg.x);
+      var last = bands[bands.length - 1];
+      if (last && last.decision === d) last.to = sg; else bands.push({ decision: d, from: sg, to: sg });
+    });
+    function lower(sg) { return sg.kind === 'below' ? '' : sg.kind === 'at' ? String.fromCharCode(8805) + ' ' + sg.v : '> ' + (sg.kind === 'between' ? sg.a : sg.v); }
+    function upper(sg) { return sg.kind === 'above' ? '' : sg.kind === 'at' ? String.fromCharCode(8804) + ' ' + sg.v : '< ' + (sg.kind === 'between' ? sg.b : sg.v); }
+    return { field: field, bands: bands.map(function (b) {
+      var lo = lower(b.from), hi = upper(b.to);
+      return { decision: b.decision, label: lo && hi ? lo + ' and ' + hi : lo || hi || 'any' };
+    }) };
+  }
+
+  function bandsHtml(a) {
+    var tools = [];
+    a.rules.forEach(function (r) { if (tools.indexOf(r.tool) === -1) tools.push(r.tool); });
+    var rows = tools.map(function (t) {
+      var b = bandsFor(a.rules.filter(function (r) { return r.tool === t; }), a.defaultDecision);
+      if (!b) return '';
+      return '<div class="pg-band-row"><code>' + esc(t) + '</code><span class="hint">by ' + esc(b.field) + '</span>' +
+        b.bands.map(function (x) { return '<span class="pg-band">' + esc(x.label) + pill(x.decision) + '</span>'; }).join('<span class="pg-arrow">' + String.fromCharCode(8594) + '</span>') + '</div>';
+    }).join('');
+    return rows ? '<div class="pg-bands"><span class="pg-k">Thresholds</span>' + rows + '</div>' : '';
+  }
+
+  function testHtml(a) {
+    var t = testing[a.agent];
+    if (!t) return '';
+    var tool = a.tools.filter(function (x) { return x.name === t.tool; })[0];
+    var result = '';
+    if (t.result) {
+      var o = OUTCOMES[t.result.outcome] || ['ask', t.result.outcome];
+      result = '<div class="pg-result"><div class="pg-result-head"><span class="pg-pill ' + o[0] + '">' + esc(o[1]) + '</span></div><ol>' +
+        t.result.steps.map(function (st) { return '<li' + (st.decided ? ' class="decided"' : '') + '>' + esc(st.text) + '</li>'; }).join('') + '</ol>' +
+        (t.result.args ? '<span class="hint">Arguments after its guards: <code>' + esc(JSON.stringify(t.result.args)) + '</code></span>' : '') + '</div>';
+    } else if (t.error) {
+      result = '<p class="error">' + esc(t.error) + '</p>';
+    }
+    return '<div class="pg-test" data-test-agent="' + esc(a.agent) + '">' +
+      '<span class="hint">What would happen if ' + esc(a.label) + ' called a tool with these arguments. The tool doesn' + String.fromCharCode(8217) + 't run; its guards do, since they' + String.fromCharCode(8217) + 're what' + String.fromCharCode(8217) + 's being tested.</span>' +
+      '<div class="pg-test-bar"><select data-test-tool aria-label="Tool">' + a.tools.map(function (x) { return '<option value="' + esc(x.name) + '"' + (x.name === t.tool ? ' selected' : '') + '>' + esc(x.name) + (x.reads ? ' (reads)' : '') + '</option>'; }).join('') + '</select>' +
+        '<button type="button" class="primary" data-test-run' + (t.busy ? ' disabled' : '') + '>' + (t.busy ? 'Testing' + String.fromCharCode(8230) : 'Test') + '</button></div>' +
+      '<textarea data-test-args aria-label="Arguments (JSON)" spellcheck="false">' + esc(t.args) + '</textarea>' + result + '</div>';
+  }
   var data = null;
   function esc(v) {
     return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -113,15 +213,21 @@ ${consoleShellScript}
     var guards = a.guards.map(function (g) {
       return '<span class="pg-guard"><code>' + esc(g.name) + '</code>' + (g.ability ? '<span class="hint">' + esc(abilityName(g.ability)) + '</span>' : '<span class="hint">its own</span>') + '</span>';
     }).concat(a.codeHooks.map(function (h) { return '<span class="pg-guard"><code>' + esc(h) + '</code><span class="hint">in its code</span></span>'; })).join('');
+    var gs = a.guardsState || { state: 'none' };
     return '<section class="pg-agent">' +
       '<div class="pg-head"><h2><a href="' + editUrl + '">' + esc(a.label) + '</a></h2>' +
         '<span class="hint">Tools without a rule: ' + pill(a.defaultDecision) + '</span><span class="pg-gap"></span>' +
+        (a.tools.length ? '<button type="button" class="pg-test-btn" data-test-open="' + esc(a.agent) + '">' + (testing[a.agent] ? 'Close test' : 'Test a tool call') + '</button>' : '') +
         '<a class="pg-edit" href="' + editUrl + '">Edit rules</a></div>' +
+      testHtml(a) +
+      bandsHtml(a) +
       (a.error ? '<div class="pg-empty"><p class="error">Its rules couldn' + String.fromCharCode(8217) + 't be read: ' + esc(a.error) + '</p></div>' : '') +
       (rules.length
         ? '<div class="pg-th"><span>Tool</span><span>Permission</span><span>Condition</span><span>From</span></div>' + rows
         : a.error ? '' : '<div class="pg-empty">' + (q ? 'No rules match.' : 'No rules: every tool gets ' + esc(DECISIONS[a.defaultDecision] || a.defaultDecision) + '.') + '</div>') +
-      (guards ? '<div class="pg-sub"><span class="pg-k">Guards</span><div class="pg-guards">' + guards + '</div></div>' : '') +
+      (guards || gs.state !== 'none' ? '<div class="pg-sub"><span class="pg-k">Guards' + (GUARD_STATES[gs.state] ? '<span class="pg-gstate ' + esc(gs.state) + '">' + GUARD_STATES[gs.state] + '</span>' : '') + '</span>' +
+        (gs.message ? '<p class="pg-gmsg">' + esc(gs.message) + '</p>' : '') +
+        (guards ? '<div class="pg-guards">' + guards + '</div>' : '') + '</div>' : '') +
       '</section>';
   }
 
@@ -173,6 +279,47 @@ ${consoleShellScript}
   window.leShell.settings().then(function (s) { if (s) renderSafe(s); });
 
   document.getElementById('pgQ').addEventListener('input', render);
+  var listEl = document.getElementById('pgList');
+  function agentOf(name) { return data.agents.filter(function (a) { return a.agent === name; })[0]; }
+  listEl.addEventListener('click', function (ev) {
+    var open = ev.target.closest('[data-test-open]');
+    if (open) {
+      var name = open.getAttribute('data-test-open');
+      if (testing[name]) delete testing[name];
+      else {
+        var a = agentOf(name);
+        var first = a.tools.filter(function (t) { return !t.reads; })[0] || a.tools[0];
+        testing[name] = { tool: first.name, args: JSON.stringify(first.example, null, 2) };
+      }
+      render();
+      return;
+    }
+    var run = ev.target.closest('[data-test-run]');
+    if (!run) return;
+    var box = run.closest('[data-test-agent]');
+    var agent = box.getAttribute('data-test-agent');
+    var t = testing[agent];
+    t.args = box.querySelector('[data-test-args]').value;
+    var args;
+    try { args = t.args.trim() ? JSON.parse(t.args) : {}; } catch (e) { t.error = 'The arguments aren' + String.fromCharCode(8217) + 't valid JSON: ' + e.message; t.result = null; render(); return; }
+    t.busy = true; t.error = ''; render();
+    fetch('/agents/' + encodeURIComponent(agent) + '/actauth/simulate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tool: t.tool, args: args }) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (r) { t.busy = false; if (!r.ok) { t.error = r.body.error || 'The test didn' + String.fromCharCode(8217) + 't run.'; t.result = null; } else t.result = r.body; render(); })
+      .catch(function (err) { t.busy = false; t.error = err.message; render(); });
+  });
+  listEl.addEventListener('change', function (ev) {
+    var sel = ev.target.closest('[data-test-tool]');
+    if (!sel) return;
+    var agent = sel.closest('[data-test-agent]').getAttribute('data-test-agent');
+    var tool = agentOf(agent).tools.filter(function (x) { return x.name === sel.value; })[0];
+    testing[agent] = { tool: tool.name, args: JSON.stringify(tool.example, null, 2) };
+    render();
+  });
+  listEl.addEventListener('input', function (ev) {
+    var ta = ev.target.closest('[data-test-args]');
+    if (ta) testing[ta.closest('[data-test-agent]').getAttribute('data-test-agent')].args = ta.value;
+  });
   fetch('/policies/overview', { cache: 'no-store' })
     .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
     .then(function (r) {

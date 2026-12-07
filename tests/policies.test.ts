@@ -35,7 +35,7 @@ describe('policiesOverview', () => {
     const a = view.agents[0]
     expect(a.defaultDecision).toBe('ask')
     expect(a.rules).toEqual([
-      { name: 'refund-cap', tool: 'issue_refund', decision: 'deny', when: 'amount > 500', ability: '@loopengine-co/pack-ecommerce' },
+      { name: 'refund-cap', tool: 'issue_refund', decision: 'deny', when: 'amount > 500', condition: { field: 'amount', op: 'gt', value: 500 }, ability: '@loopengine-co/pack-ecommerce' },
       { name: 'my-rule', tool: 'lookup_order', decision: 'allow', scope: 'acme/production' },
     ])
     expect(a.guards).toEqual([{ name: 'my_check' }, { name: 'refund_guard', ability: '@loopengine-co/pack-ecommerce' }])

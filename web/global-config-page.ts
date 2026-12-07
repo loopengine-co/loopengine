@@ -227,10 +227,11 @@ ${consoleSidebarHtml}
   </div>
   <div class="section-panel" data-section-panel="apps" style="display:none">
     <div class="le-head plain"><div class="le-title"><button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
-      <div><h1>Apps</h1><p>Connect the apps your agents work in, and install abilities for the workspace. Each agent then picks what it gets, from its Apps tab.</p></div></div></div>
+      <div><h1>Apps &amp; Packs</h1><p>Connect the apps your agents work in, and install packs and abilities for the workspace. Each agent then picks what it gets, from its Apps tab.</p></div></div></div>
     <div class="le-scroll"><div class="le-page" style="display:block">
       <div class="le-seg cf-views" role="tablist" aria-label="Apps and abilities">
         <button type="button" role="tab" data-cf-view="apps" aria-selected="true">Apps</button>
+        <button type="button" role="tab" data-cf-view="packs" aria-selected="false">Packs</button>
         <button type="button" role="tab" data-cf-view="official" aria-selected="false">Official abilities</button>
         <button type="button" role="tab" data-cf-view="private" aria-selected="false">Private abilities</button>
       </div>
@@ -435,6 +436,11 @@ ${consoleShellScript}
   function renderAbilities() {
     var content = document.getElementById('abilitiesContent');
     content.innerHTML =
+      // Packs: abilities for a whole job (e-commerce operations, say), with
+      // features to switch on and settings to fill in when added to an agent.
+      '<div class="cf-view" data-view="packs"' + (cfView === 'packs' ? '' : ' hidden') + '>' +
+        '<section class="cf-sec">' + cfHead('Packs in this workspace', 'A pack bundles what an agent needs for a whole job: tools, guards, permission rules and skills. You choose its features and settings (a refund limit, say) when you add it to an agent, from its Apps tab, and can change them there later.') +
+          '<div id="workspacePacks"><p class="hint">Loading&hellip;</p></div></section></div>' +
       '<div class="cf-view" data-view="official"' + (cfView === 'official' ? '' : ' hidden') + '>' +
         '<section class="cf-sec">' + cfHead('Official abilities', 'Published by LoopEngine. Add one to an agent from its Apps tab.') +
         '<form id="abilitySearchForm" class="cf-search"><label class="le-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>' +
@@ -578,9 +584,27 @@ ${consoleShellScript}
           return cfCard(AB_ICON, abilityTitle(a.name), escapeHtml(a.name) + (a.version ? ' ' + escapeHtml(a.version) : ''),
             escapeHtml(a.source.indexOf('upload:') === 0 ? 'Uploaded ' + a.source.slice(7) : 'From ' + a.source),
             (a.kind === 'pack' ? '<span class="cf-chip strong" title="Features and settings are chosen when it' + String.fromCharCode(8217) + 's added to an agent">Pack</span>' : '') +
+            (a.sandbox ? '<span class="cf-chip" title="A practice version: it never moves real money or sends real messages">Sandbox</span>' : '') +
             detailsButton(a.spec) + '<button type="button" class="delete-btn workspace-remove-btn" data-name="' + escapeHtml(a.name) + '">Remove</button>');
         }))
       : '<div class="cf-empty">None yet. Install one from your sources below, by name, or by uploading it.' + (fromApps ? ' (Connected apps are under Apps.)' : '') + '</div>';
+    renderWorkspacePacks(own.filter(function (a) { return a.kind === 'pack'; }));
+  }
+
+  // The Packs view: the workspace's packs, each with Details (its features,
+  // guards and settings) and Remove.
+  function renderWorkspacePacks(packs) {
+    var el = document.getElementById('workspacePacks');
+    if (!el) return;
+    el.innerHTML = packs.length
+      ? cfGrid(packs.map(function (a) {
+          return cfCard(AB_ICON, abilityTitle(a.name), escapeHtml(a.name) + (a.version ? ' ' + escapeHtml(a.version) : ''),
+            escapeHtml(a.description || ''),
+            '<span class="cf-chip strong">Pack</span>' +
+            (a.sandbox ? '<span class="cf-chip" title="A practice version: it never moves real money or sends real messages">Sandbox</span>' : '<span class="cf-chip">Live</span>') +
+            detailsButton(a.spec) + '<button type="button" class="delete-btn workspace-remove-btn" data-name="' + escapeHtml(a.name) + '">Remove</button>');
+        }))
+      : '<div class="cf-empty">No packs yet. Install one under <a href="/config?section=abilities#private-abilities">Private abilities</a>: from your sources, by name or path, or by uploading it. It then shows here, and on every agent' + String.fromCharCode(8217) + 's Apps tab.</div>';
   }
 
   // Each source's abilities: Install puts one into the workspace; one
@@ -719,7 +743,7 @@ ${consoleShellScript}
     b.addEventListener('click', function () {
       showCfView(b.dataset.cfView);
       var url = new URL(location.href);
-      url.searchParams.set('section', b.dataset.cfView === 'apps' ? 'apps' : 'abilities');
+      url.searchParams.set('section', b.dataset.cfView === 'apps' ? 'apps' : b.dataset.cfView === 'packs' ? 'packs' : 'abilities');
       if (b.dataset.cfView === 'private') url.hash = 'private-abilities'; else url.hash = '';
       history.replaceState(null, '', url);
     });
@@ -1681,10 +1705,13 @@ ${consoleShellScript}
   // ?section=gateways is the old Integrations page's link.
   if (requestedSection === 'gateways') requestedSection = 'abilities';
   // Abilities are part of the Apps page now: its official or private view.
-  var initialSection = requestedSection === 'abilities' || requestedSection === 'apps' || requestedSection === 'models' || requestedSection === 'settings' ? requestedSection : currentSection;
+  var initialSection = requestedSection === 'abilities' || requestedSection === 'packs' || requestedSection === 'apps' || requestedSection === 'models' || requestedSection === 'settings' ? requestedSection : currentSection;
   if (initialSection === 'abilities') {
     initialSection = 'apps';
     showCfView(location.hash === '#private-abilities' ? 'private' : 'official');
+  } else if (initialSection === 'packs') {
+    initialSection = 'apps';
+    showCfView('packs');
   }
   switchSection(initialSection);
 })();

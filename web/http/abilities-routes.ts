@@ -24,6 +24,7 @@ import {
   configureAbilityPack,
   installAbility,
   isPackAbility,
+  isSandboxPack,
   listInstalledAbilities,
   removeAbility,
   upgradeAbility,
@@ -82,6 +83,17 @@ export async function installAbilityAndDependencies(
   const result = await installAbility(agentName, spec, options)
   await installMissingDependencies(result.dependencies)
   return result
+}
+
+/** The workspace's abilities as the console lists them: each marked an
+ * app, a pack (a sandbox one too) or a plain ability. The same after an
+ * install or a removal as on a fresh load. */
+function workspaceAbilitiesView() {
+  return listWorkspaceAbilities().map((a) => {
+    const app = isAppAbility(a)
+    const pack = isPackAbility(a)
+    return { ...a, app, pack, kind: pack ? 'pack' : app ? 'app' : 'ability', ...(pack && isSandboxPack(a) ? { sandbox: true } : {}) }
+  })
 }
 
 export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
@@ -305,11 +317,7 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
         res,
         200,
         {
-          abilities: listWorkspaceAbilities().map((a) => {
-            const app = isAppAbility(a)
-            const pack = isPackAbility(a)
-            return { ...a, app, pack, kind: pack ? 'pack' : app ? 'app' : 'ability' }
-          }),
+          abilities: workspaceAbilitiesView(),
         },
         { noStore: true },
       )
@@ -329,7 +337,7 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
         sendError(res, err instanceof WorkspaceAbilityError ? 400 : 502, err)
         return true
       }
-      sendJson(res, 200, { abilities: listWorkspaceAbilities() })
+      sendJson(res, 200, { abilities: workspaceAbilitiesView() })
       return true
     }
 
@@ -350,7 +358,7 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
         sendError(res, err instanceof WorkspaceAbilityError ? 400 : 500, err)
         return true
       }
-      sendJson(res, 200, { abilities: listWorkspaceAbilities() })
+      sendJson(res, 200, { abilities: workspaceAbilitiesView() })
       return true
     }
 

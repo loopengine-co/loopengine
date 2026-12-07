@@ -424,7 +424,7 @@ export const consoleShellScript: string = `<script>
 
   var section = params.get('section');
   var foot = page === 'config'
-    ? (section === 'abilities' || section === 'gateways' || section === 'apps' ? 'apps' : section === 'settings' ? 'settings' : 'models')
+    ? (section === 'abilities' || section === 'packs' || section === 'gateways' || section === 'apps' ? 'apps' : section === 'settings' ? 'settings' : 'models')
     : page === 'interview' || page === 'workflows' || page === 'schedules' || page === 'audit' || page === 'policies' || page === 'channels' ? page : '';
   // The section this page is in, whose column shows beside the sections.
   var sidebar = document.querySelector('.le-sidebar');
@@ -433,7 +433,7 @@ export const consoleShellScript: string = `<script>
     : page === 'agents' || page === 'agent-config' || page === 'chat' || page === 'interview' ? 'agents'
     : page === 'workflows' || page === 'workflows-overview' ? 'workflows'
     : page === 'schedules' ? 'schedules'
-    : page === 'config' ? (section === 'settings' ? 'settings' : section === 'abilities' || section === 'gateways' || section === 'apps' ? 'apps' : 'models')
+    : page === 'config' ? (section === 'settings' ? 'settings' : section === 'abilities' || section === 'packs' || section === 'gateways' || section === 'apps' ? 'apps' : 'models')
     : page === 'audit' ? 'audit'
     : page === 'policies' ? 'policies'
     : page === 'channels' ? 'channels'
@@ -694,7 +694,7 @@ export const consoleShellScript: string = `<script>
       ['allow', 'ask', 'deny'].filter(function (k) { return counts[k]; }).map(function (k) { return '<span class="ad-chip ' + k + '">' + counts[k] + ' ' + DECISION_LABELS[k] + '</span>'; }).join('') +
       '<span class="ad-chip">' + skills.length + (skills.length === 1 ? ' skill' : ' skills') + '</span>' +
       (settings.length ? '<span class="ad-chip">' + settings.length + (settings.length === 1 ? ' setting' : ' settings') + '</span>' : '') +
-      (pack ? '<span class="ad-chip strong">Pack</span><span class="ad-chip">' + packFeatures.length + (packFeatures.length === 1 ? ' feature' : ' features') + '</span>' : '') +
+      (pack ? '<span class="ad-chip strong">Pack</span>' + (pack.sandbox ? '<span class="ad-chip ask" title="A practice version: it never moves real money or sends real messages">Sandbox</span>' : '') + '<span class="ad-chip">' + packFeatures.length + (packFeatures.length === 1 ? ' feature' : ' features') + '</span>' : '') +
       (hooks.length ? '<span class="ad-chip">' + hooks.length + (hooks.length === 1 ? ' guard' : ' guards') + '</span>' : '');
     var row = function (name, desc, right) {
       return '<div class="ad-row"><div class="ad-row-head"><code class="ad-name">' + esc(name) + '</code>' + (right || '') + '</div>' +

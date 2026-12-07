@@ -10,6 +10,9 @@ import type { Condition, Decision } from 'actauth'
 import { listInstalledAbilities } from '#bin/ability-manager.js'
 import type { AgentModule } from '#core/discover-agents.js'
 import { conditionError } from '#core/tool-guards.js'
+import { loadRules, resolveAgentHooks } from '#core/run-agent.js'
+import { safeMode } from '#core/safe-mode.js'
+import { simulateToolCall } from '../policy-simulator.js'
 import {
   ActauthRuleExistsError,
   ActauthRuleNotFoundError,
@@ -191,7 +194,38 @@ export function createActauthRoutes(deps: ActauthRoutesDeps) {
     sendJson(res, 200, await actauthConfigWithAbilities(agentName))
   }
 
+  // Test a tool call: what would happen, without running the tool
+  // (web/policy-simulator.ts). Its guards run: they're what's tested.
+  async function handleActauthSimulatePost(req: IncomingMessage, res: ServerResponse, agentName: string): Promise<void> {
+    if (!requireAgent(res, deps.getEntry, agentName)) return
+    const config = deps.getEntry(agentName)!.config
+    const body = await deps.readJsonBody(req)
+    if (typeof body.tool !== 'string' || !body.tool) return void sendJson(res, 400, { error: 'tool is required' })
+    if (body.args !== undefined && (typeof body.args !== 'object' || body.args === null || Array.isArray(body.args))) return void sendJson(res, 400, { error: 'args must be an object' })
+    try {
+      const { all } = await loadAllAgentTools(config)
+      const tenant = typeof body.tenant === 'string' && body.tenant ? body.tenant : 'default'
+      sendJson(res, 200, await simulateToolCall({
+        config,
+        tool: all.find((t) => t.name === body.tool),
+        toolName: body.tool,
+        args: (body.args as Record<string, unknown> | undefined) ?? {},
+        rules: loadRules(config),
+        hooks: await resolveAgentHooks(config),
+        safeMode: safeMode(),
+        scope: { tenant, environment: process.env.LOOPENGINE_ENV ?? 'production', agent: config.name },
+      }), { noStore: true })
+    } catch (err) {
+      sendError(res, 500, err)
+    }
+  }
+
   async function handleActauthRoute(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
+    const simulateMatch = req.method === 'POST' && pathname.match(/^\/agents\/([^/]+)\/actauth\/simulate$/)
+    if (simulateMatch) {
+      await handleActauthSimulatePost(req, res, decodeURIComponent(simulateMatch[1]))
+      return true
+    }
     const defaultMatch = req.method === 'PUT' && pathname.match(/^\/agents\/([^/]+)\/actauth\/default-decision$/)
     if (defaultMatch) {
       await handleActauthDefaultDecisionPut(req, res, decodeURIComponent(defaultMatch[1]))

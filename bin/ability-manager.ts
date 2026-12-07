@@ -243,10 +243,15 @@ export interface AbilityPackManifest {
    * `{ secret: true }` so they live exclusively in `.env` / SecretStore. */
   configFields?: AbilityPackConfigField[]
   features: AbilityPackFeature[]
+  /** A practice version: it works against a sandbox (a local store, test
+   * mode), never real money or real messages. The console marks it. */
+  sandbox?: boolean
 }
 
 export interface InstalledPackRecord {
   enabledFeatures: string[]
+  /** The Pack is a sandbox (AbilityPackManifest.sandbox). */
+  sandbox?: true
   /** Validated non-secret config values persisted for hooks & reconfiguration. */
   config: Record<string, string | number | boolean>
 }
@@ -337,6 +342,19 @@ export function abilityKindOfManifest(manifest: { mcp?: unknown; pack?: unknown 
 
 /** Whether a workspace ability (or local ability folder / `file:` spec) is a
  * Pack — mirrors `isAppAbility` in `core/mcp-apps.ts`. */
+/** Whether a workspace ability is a sandbox Pack (its manifest's
+ * pack.sandbox), for the console's Sandbox badge. */
+export function isSandboxPack(a: { spec: string } | string): boolean {
+  const raw = typeof a === 'string' ? a : a.spec
+  const dir = raw.startsWith('file:') ? raw.slice('file:'.length) : raw
+  try {
+    const parsed = JSON.parse(readFileSync(join(dir, 'loopengine.ability.json'), 'utf8')) as { pack?: { sandbox?: unknown } }
+    return parsed?.pack?.sandbox === true
+  } catch {
+    return false
+  }
+}
+
 export function isPackAbility(a: { spec: string } | string): boolean {
   const raw = typeof a === 'string' ? a : a.spec
   const dir = raw.startsWith('file:') ? raw.slice('file:'.length) : raw
@@ -894,7 +912,7 @@ function resolveAbilityPlan(
     skillDirs,
     rules,
     env,
-    packRecord: { enabledFeatures, config: resolvedConfig },
+    packRecord: { enabledFeatures, config: resolvedConfig, ...(manifest.pack?.sandbox === true ? { sandbox: true as const } : {}) },
     config: resolvedConfig,
   }
 }
