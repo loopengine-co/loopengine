@@ -482,6 +482,29 @@ export { createAppsRoutes, type AppsRoutesDeps, type SavedServerView } from './w
 export { createConfigRoutes, type ConfigRoutesDeps } from './web/http/config-routes.js'
 export { createPacksRoutes, type PacksRoutesDeps } from './web/http/packs-routes.js'
 export {
+  MemoryCheckpointStore,
+  MemorySessionStore,
+  createLoopEngineHandler,
+  type EmbeddedAgentEntry,
+  type LoopEngineEmbedOptions,
+  type LoopEngineHandler,
+} from './web/http/embed.js'
+export {
+  LoopEngineApiError,
+  createLoopEngineClient,
+  verifyLoopEngineWebhook,
+  type AuditCasesQuery,
+  type AuditEventsQuery,
+  type InboxListQuery,
+  type LoopEngineClient,
+  type LoopEngineClientOptions,
+  type PackInstallRequest,
+  type PendingDurableItemView,
+  type ResolvePendingApprovalInput,
+  type RunWorkflowInput,
+  type SubmitFeedbackInput,
+} from './web/sdk-client.js'
+export {
   PackValidationError,
   buildPackRuntime,
   clearCatalogPacks,
