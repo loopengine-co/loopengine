@@ -6,7 +6,7 @@
 //   PUT    /agents/:name/actauth/rules/:ruleName
 //   DELETE /agents/:name/actauth/rules/:ruleName
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { Decision } from 'actauth'
+import type { Condition, Decision } from 'actauth'
 import { listInstalledAbilities } from '#bin/ability-manager.js'
 import type { AgentModule } from '#core/discover-agents.js'
 import {
@@ -29,14 +29,23 @@ export interface ActauthRoutesDeps {
 export function parseActauthRuleBody(
   body: Record<string, unknown>,
   requireName: boolean,
-): { ok: true; value: { name: string; scope: string; tool: string; decision: Decision } } | { ok: false; error: string } {
+): { ok: true; value: { name: string; scope: string; tool: string; decision: Decision; when?: Condition } } | { ok: false; error: string } {
   if (requireName && (typeof body.name !== 'string' || !body.name)) return { ok: false, error: 'name is required' }
   if (typeof body.scope !== 'string' || !body.scope) return { ok: false, error: 'scope is required' }
   if (typeof body.tool !== 'string' || !body.tool) return { ok: false, error: 'tool is required' }
   if (!isDecision(body.decision)) return { ok: false, error: "decision must be 'allow', 'ask', or 'deny'" }
+  if (body.when !== undefined && body.when !== null && (typeof body.when !== 'object' || Array.isArray(body.when))) {
+    return { ok: false, error: 'when must be a condition object' }
+  }
   return {
     ok: true,
-    value: { name: typeof body.name === 'string' ? body.name : '', scope: body.scope, tool: body.tool, decision: body.decision },
+    value: {
+      name: typeof body.name === 'string' ? body.name : '',
+      scope: body.scope,
+      tool: body.tool,
+      decision: body.decision,
+      ...(body.when && typeof body.when === 'object' ? { when: body.when as Condition } : {}),
+    },
   }
 }
 

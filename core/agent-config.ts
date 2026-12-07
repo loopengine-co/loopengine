@@ -422,6 +422,101 @@ export interface ToolDefinition extends ToolSchema {
   timeoutMs?: number
 }
 
+// ---------- Deterministic Lifecycle Hooks ----------
+
+export interface BeforeToolCallHookContext {
+  agent: string
+  tenant: string
+  sessionId?: string
+  tool: string
+  args: Record<string, unknown>
+  toolUseId: string
+}
+
+export interface BeforeToolCallHookResult {
+  /** 'continue' (default): proceed to ActAuth rules; 'deny': refuse immediately;
+   * 'ask': force human approval even if static rules would allow. */
+  action?: 'continue' | 'deny' | 'ask'
+  /** Optionally replace/sanitize the tool arguments before ActAuth and execution. */
+  args?: Record<string, unknown>
+  /** Human-readable reason used when denying or escalating to ask. */
+  reason?: string
+}
+
+export interface AfterToolCallHookContext {
+  agent: string
+  tenant: string
+  sessionId?: string
+  tool: string
+  args: Record<string, unknown>
+  toolUseId: string
+  result: unknown
+  isError: boolean
+  durationMs: number
+}
+
+export interface AfterToolCallHookResult {
+  /** Optionally replace/redact the tool result returned to the model. */
+  result?: unknown
+}
+
+export interface ApprovalRequestedHookContext {
+  agent: string
+  tenant: string
+  sessionId?: string
+  tool: string
+  args: Record<string, unknown>
+  reason: string
+  pendingId?: string
+  preview?: ToolPreview
+}
+
+export interface ApprovalResolvedHookContext {
+  agent: string
+  tenant: string
+  sessionId?: string
+  tool: string
+  args: Record<string, unknown>
+  editedArgs?: Record<string, unknown>
+  decision: 'approve' | 'deny'
+  reason?: string
+  pendingId?: string
+  by?: string
+}
+
+export interface RunCompleteHookContext {
+  agent: string
+  tenant: string
+  sessionId?: string
+  text: string
+  stopReason?: string
+  pendingCount: number
+  resumed: boolean
+}
+
+/** Deterministic lifecycle hooks run by LoopEngine around tool execution,
+ * approvals, and turn completion — ideal for compliance guards, PII redaction,
+ * dynamic risk escalation, and external telemetry. */
+export interface AgentHooks {
+  /** Runs deterministically before ActAuth gate evaluation. Can mutate args,
+   * deny immediately, or escalate to human approval ('ask'). Fails closed
+   * (denies the call) if the hook throws. */
+  beforeToolCall?: (
+    ctx: BeforeToolCallHookContext,
+  ) => Promise<BeforeToolCallHookResult | void> | BeforeToolCallHookResult | void
+  /** Runs deterministically after a tool executes. Can redact or transform
+   * the tool result before it reaches the model. Errors are logged and isolated. */
+  afterToolCall?: (
+    ctx: AfterToolCallHookContext,
+  ) => Promise<AfterToolCallHookResult | void> | AfterToolCallHookResult | void
+  /** Fires whenever a tool call triggers an approval request (live or durable). */
+  onApprovalRequested?: (ctx: ApprovalRequestedHookContext) => Promise<void> | void
+  /** Fires when an approval is approved or denied (live or durable). */
+  onApprovalResolved?: (ctx: ApprovalResolvedHookContext) => Promise<void> | void
+  /** Fires right before runAgent() or resumeAgent() returns. */
+  onRunComplete?: (ctx: RunCompleteHookContext) => Promise<void> | void
+}
+
 export interface AgentConfig {
   /** Also doubles as the ActAuth scope.agent segment. */
   name: string
@@ -646,4 +741,6 @@ export interface AgentConfig {
    * for it yet — no sense widening this signature speculatively before
    * there's a real consumer to shape it around. */
   sessionIdFor?: (body: Record<string, unknown>) => string | undefined
+  /** Deterministic lifecycle hooks around tool calls, approvals, and run completion. */
+  hooks?: AgentHooks
 }

@@ -15,7 +15,7 @@ import { Compactor } from './compaction.js'
 import { ToolLane, type ToolCall as LaneCall, type SafetyClassifier } from './toollane.js'
 import { Recovery } from './recovery.js'
 import { collectKnownUrls, correctToolUseInput, recordKnownUrlsFromResult } from './known-urls.js'
-import { sanitizeToolPreview, type AgentConfig, type ApproverChannel, type QuestionHandler, type ToolContext, type ToolDefinition, type ToolPreview, type ToolSchema } from '#core/agent-config.js'
+import { sanitizeToolPreview, type AgentConfig, type AgentHooks, type ApproverChannel, type QuestionHandler, type ToolContext, type ToolDefinition, type ToolPreview, type ToolSchema } from '#core/agent-config.js'
 import { agentDirFor, createAgentEnv, setAgentDir } from './agent-env.js'
 import { recordUsage } from './usage.js'
 import { loadAgentModule } from './discover-agents.js'
@@ -403,25 +403,37 @@ type PreviewAwareLiveApprover = {
  * duck-typing. When a ToolPreview was computed for the current `'ask'` call,
  * forwards it as an optional extra parameter; when omitted, calls the inner
  * approver with its exact original 4 arguments. */
-function wrapApproverWithPreview(approver: Approver, getPreview: () => ToolPreview | undefined): Approver {
+function wrapApproverWithPreview(
+  approver: Approver,
+  getPreview: () => ToolPreview | undefined,
+  hooks?: {
+    onRequested?: (info: { tool: string; args: Record<string, unknown>; scope: Scope; reason: string; pendingId?: string; preview?: ToolPreview }) => void
+    onResolved?: (info: { tool: string; args: Record<string, unknown>; scope: Scope; reason: string; decision: 'approve' | 'deny' }) => void
+  },
+): Approver {
   if ('requestDurableApproval' in approver && typeof approver.requestDurableApproval === 'function') {
     const inner = approver as unknown as PreviewAwareDurableApprover
     return {
       requestDurableApproval(tool: string, args: Record<string, unknown>, scope: Scope, reason: string) {
         const preview = getPreview()
-        return preview
+        const res = preview
           ? inner.requestDurableApproval(tool, args, scope, reason, undefined, preview)
           : inner.requestDurableApproval(tool, args, scope, reason)
+        hooks?.onRequested?.({ tool, args, scope, reason, pendingId: res.pendingId, preview })
+        return res
       },
     } as unknown as Approver
   }
   const inner = approver as unknown as PreviewAwareLiveApprover
   return {
-    requestApproval(tool: string, args: Record<string, unknown>, scope: Scope, reason: string) {
+    async requestApproval(tool: string, args: Record<string, unknown>, scope: Scope, reason: string) {
       const preview = getPreview()
-      return preview
+      hooks?.onRequested?.({ tool, args, scope, reason, preview })
+      const approved = await (preview
         ? inner.requestApproval(tool, args, scope, reason, preview)
-        : inner.requestApproval(tool, args, scope, reason)
+        : inner.requestApproval(tool, args, scope, reason))
+      hooks?.onResolved?.({ tool, args, scope, reason, decision: approved ? 'approve' : 'deny' })
+      return approved
     },
   } as unknown as Approver
 }
@@ -742,7 +754,9 @@ interface TurnContext {
   compactor: Compactor
   rules: RuleSet
   gate: Gate
+  wrappedApprover: Approver
   setPendingPreview: (preview: ToolPreview | undefined) => void
+  hooks?: AgentHooks
   toolLane: ToolLane
   /** RunAgentOptions.signal, and how long a tool call may run. */
   signal: AbortSignal | undefined
@@ -935,7 +949,44 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   const setPendingPreview = (next: ToolPreview | undefined): void => {
     pendingPreview = next
   }
-  const gate = new Gate(rules, wrapApproverWithPreview(approver, () => pendingPreview))
+  const wrappedApprover = wrapApproverWithPreview(
+    approver,
+    () => pendingPreview,
+    config.hooks
+      ? {
+          onRequested: config.hooks.onApprovalRequested
+            ? (info) =>
+                fireLifecycleHook('hooks.onApprovalRequested', config.name, () =>
+                  config.hooks!.onApprovalRequested!({
+                    agent: info.scope.agent,
+                    tenant: info.scope.tenant,
+                    sessionId: options.sessionId,
+                    tool: info.tool,
+                    args: info.args,
+                    reason: info.reason,
+                    ...(info.pendingId ? { pendingId: info.pendingId } : {}),
+                    ...(info.preview ? { preview: info.preview } : {}),
+                  }),
+                )
+            : undefined,
+          onResolved: config.hooks.onApprovalResolved
+            ? (info) =>
+                fireLifecycleHook('hooks.onApprovalResolved', config.name, () =>
+                  config.hooks!.onApprovalResolved!({
+                    agent: info.scope.agent,
+                    tenant: info.scope.tenant,
+                    sessionId: options.sessionId,
+                    tool: info.tool,
+                    args: info.args,
+                    decision: info.decision,
+                    reason: info.reason,
+                  }),
+                )
+            : undefined,
+        }
+      : undefined,
+  )
+  const gate = new Gate(rules, wrappedApprover)
   // Exact mirror of approver's own resolution above, same reasoning and
   // same ordering (httpNotifier checked before options.questionHandler,
   // not after — see approver's own comment for why that order matters in
@@ -1042,7 +1093,9 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
     compactor,
     rules,
     gate,
+    wrappedApprover,
     setPendingPreview,
+    ...(config.hooks ? { hooks: config.hooks } : {}),
     toolLane,
     maxToolResult,
     signal: options.signal,
@@ -1092,7 +1145,7 @@ async function runLoop(ctx: TurnContext, messages: Message[], newMessages: Messa
 }
 
 async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Message[], newMessages: Message[], starterMessage: Message): Promise<RunAgentResult> {
-  const { modelCall, maxToolResult, signal, toolTimeoutMs, log: logEvent, scope, sessionId, skillGarden, runningSkill, toolSkills, skillText, toolsByName, systemToolInstances, toolSchemas, systemPrompt, budgetTracker, compactor, rules, gate, setPendingPreview, toolLane, maxTurns, tailMessages, askUserTool, questionHandler, toolContext, modelLabel, evalMode, unattended, onDemand } = ctx
+  const { modelCall, maxToolResult, signal, toolTimeoutMs, log: logEvent, scope, sessionId, skillGarden, runningSkill, toolSkills, skillText, toolsByName, systemToolInstances, toolSchemas, systemPrompt, budgetTracker, compactor, rules, gate, wrappedApprover, setPendingPreview, hooks, toolLane, maxTurns, tailMessages, askUserTool, questionHandler, toolContext, modelLabel, evalMode, unattended, onDemand } = ctx
 
   const log = (event: LoopEvent): void => {
     trace.event(event)
@@ -1516,15 +1569,69 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
       }
 
       const calledTool = toolsByName.get(block.name!)!
-      const callInput = block.input ?? {}
+      let callInput = block.input ?? {}
+      let hookForcedAsk: string | undefined
+      if (hooks?.beforeToolCall) {
+        let hookResult: Awaited<ReturnType<NonNullable<AgentHooks['beforeToolCall']>>>
+        try {
+          hookResult = await hooks.beforeToolCall({
+            agent: scope.agent,
+            tenant: scope.tenant,
+            sessionId,
+            tool: block.name!,
+            args: callInput,
+            toolUseId: block.id!,
+          })
+        } catch (err) {
+          // Fail closed so a broken compliance/safety hook can never bypass a guard.
+          const msg = err instanceof Error ? err.message : String(err)
+          console.error(`[loopengine] hooks.beforeToolCall failed for '${block.name}':`, err)
+          const reason = `beforeToolCall hook error: ${msg}`
+          log({ type: 'actauth:decision', tool: block.name!, decision: 'deny', reason })
+          deniedTools.push(block.name!)
+          resultBlocks.push({ type: 'tool_result', tool_use_id: block.id!, content: `denied: ${reason}`, is_error: true })
+          log({ type: 'tool:result', id: block.id!, tool: block.name!, args: callInput, detailText: reason, statusText: 'Denied.' })
+          continue
+        }
+        if (hookResult?.args && typeof hookResult.args === 'object') {
+          callInput = hookResult.args
+        }
+        if (hookResult?.action === 'deny') {
+          const reason = hookResult.reason || 'denied by beforeToolCall hook'
+          log({ type: 'actauth:decision', tool: block.name!, decision: 'deny', reason })
+          deniedTools.push(block.name!)
+          resultBlocks.push({ type: 'tool_result', tool_use_id: block.id!, content: `denied: ${reason}`, is_error: true })
+          log({ type: 'tool:result', id: block.id!, tool: block.name!, args: callInput, detailText: reason, statusText: 'Denied.' })
+          continue
+        }
+        if (hookResult?.action === 'ask') {
+          hookForcedAsk = hookResult.reason || 'escalated to approval by beforeToolCall hook'
+        }
+      }
+
+      const staticDecision = rules.resolve(block.name!, callInput, scope)[0]
+      const willAsk = hookForcedAsk ? staticDecision !== 'deny' : staticDecision === 'ask'
       const callPreview =
-        calledTool.preview && rules.resolve(block.name!, callInput, scope)[0] === 'ask'
+        calledTool.preview && willAsk
           ? await computeToolPreview(calledTool, callInput, toolContext)
           : undefined
       setPendingPreview(callPreview)
       let decision: Awaited<ReturnType<typeof gate.evaluate>>
       try {
-        decision = await gate.evaluate(block.name!, callInput, scope)
+        const effectiveGate =
+          hookForcedAsk && staticDecision === 'allow'
+            ? new Gate(
+                new RuleSet(
+                  [{ name: `hook:beforeToolCall:${block.name!}`, scopePattern: '*/*/*', tool: block.name!, decision: 'ask' }],
+                  'ask',
+                ),
+                wrappedApprover,
+              )
+            : gate
+        decision = await effectiveGate.evaluate(block.name!, callInput, scope)
+        if (hookForcedAsk && staticDecision === 'allow' && !decision.reason.includes(hookForcedAsk)) {
+          decision = { ...decision, reason: hookForcedAsk }
+        }
       } finally {
         setPendingPreview(undefined)
       }
@@ -1643,12 +1750,34 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
       // Each result is reported as its call finishes; they go into the
       // history in the order the calls were made.
       const laneBlocks: ModelContentBlock[] = []
+      const laneStartedAt = Date.now()
       for await (const result of toolLane.run(approvedCalls, signal)) {
-        const asJson = result.status === 'fulfilled' ? JSON.stringify(result.value) : `ERROR: ${result.error}`
+        const meta = approvedMetaById.get(result.id)
+        let effectiveValue = result.status === 'fulfilled' ? result.value : result.error
+        if (hooks?.afterToolCall) {
+          try {
+            const after = await hooks.afterToolCall({
+              agent: scope.agent,
+              tenant: scope.tenant,
+              sessionId,
+              tool: result.name,
+              args: meta?.args ?? {},
+              toolUseId: result.id,
+              result: effectiveValue,
+              isError: result.status === 'rejected',
+              durationMs: Date.now() - laneStartedAt,
+            })
+            if (after && 'result' in after && after.result !== undefined) {
+              effectiveValue = after.result
+            }
+          } catch (err) {
+            console.error(`[loopengine] hooks.afterToolCall failed for '${result.name}':`, err)
+          }
+        }
+        const asJson = result.status === 'fulfilled' ? JSON.stringify(effectiveValue) : `ERROR: ${effectiveValue}`
         // Text goes to the model as it is: quoting it again would escape
         // every quote and newline, more tokens for the same words.
-        const summary = result.status === 'fulfilled' && typeof result.value === 'string' ? result.value : asJson
-        const meta = approvedMetaById.get(result.id)
+        const summary = result.status === 'fulfilled' && typeof effectiveValue === 'string' ? effectiveValue : asJson
         log({ type: 'toollane:result', name: result.name, summary })
         // A later tool call this same run (or a follow-up message in
         // this same session) can reference a URL from this result —
@@ -1757,7 +1886,7 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
  * triggered it. One shared implementation for both hooks and both of
  * runAgent/resumeAgent's own call sites, rather than four copies of the
  * same try/catch-and-maybe-.catch dance. */
-function fireLifecycleHook(label: 'onRunStart' | 'onRunFinish', agentName: string, call: () => void | Promise<void>): void {
+function fireLifecycleHook(label: string, agentName: string, call: () => void | Promise<void>): void {
   try {
     const result = call()
     if (result && typeof result.catch === 'function') {
@@ -1805,6 +1934,19 @@ export async function runAgent(
   if (onRunFinish && !result.pending && shouldFireLifecycleHooks(options.channel)) {
     fireLifecycleHook('onRunFinish', config.name, () =>
       onRunFinish({ agent: config.name, tenant: ctx.scope.tenant, sessionId: options.sessionId, channel: options.channel, text: result.text, stopReason: result.stopReason as 'max_turns' | 'denied' | undefined }),
+    )
+  }
+  if (config.hooks?.onRunComplete) {
+    fireLifecycleHook('hooks.onRunComplete', config.name, () =>
+      config.hooks!.onRunComplete!({
+        agent: config.name,
+        tenant: ctx.scope.tenant,
+        sessionId: options.sessionId,
+        text: result.text,
+        stopReason: result.stopReason,
+        pendingCount: result.pending?.outstanding.length ?? 0,
+        resumed: false,
+      }),
     )
   }
   return result
@@ -1866,6 +2008,19 @@ export async function resumeAgent(
   if (onRunFinish && !result.pending && shouldFireLifecycleHooks(options.channel)) {
     fireLifecycleHook('onRunFinish', config.name, () =>
       onRunFinish({ agent: config.name, tenant: ctx.scope.tenant, sessionId: options.sessionId, channel: options.channel, text: result.text, stopReason: result.stopReason as 'max_turns' | 'denied' | undefined }),
+    )
+  }
+  if (config.hooks?.onRunComplete) {
+    fireLifecycleHook('hooks.onRunComplete', config.name, () =>
+      config.hooks!.onRunComplete!({
+        agent: config.name,
+        tenant: ctx.scope.tenant,
+        sessionId: options.sessionId,
+        text: result.text,
+        stopReason: result.stopReason,
+        pendingCount: result.pending?.outstanding.length ?? 0,
+        resumed: true,
+      }),
     )
   }
   return result

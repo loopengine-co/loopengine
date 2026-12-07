@@ -154,6 +154,7 @@ import { createToolsAdminRoutes } from '#web/http/tools-admin-routes.js'
 import { agentSettingsToSet, createSkillsEnvRoutes } from '#web/http/skills-env-routes.js'
 import { createNotifierRoutes } from '#web/http/notifier-routes.js'
 import { createAbilitiesRoutes, installAbilityAndDependencies } from '#web/http/abilities-routes.js'
+import { createPacksRoutes } from '#web/http/packs-routes.js'
 import { createSchedulesRoutes } from '#web/http/schedules-routes.js'
 import { createAppsRoutes } from '#web/http/apps-routes.js'
 import { createConfigRoutes } from '#web/http/config-routes.js'
@@ -3737,14 +3738,34 @@ async function resolvePendingApproval(res: ServerResponse, pendingId: string, bo
           }
         }
         try {
+          const startedAt = Date.now()
           const timeoutMs = entry.config.toolTimeoutMs ?? 30_000
-          const output = await tool.execute(editedArgs ?? item.args, {
+          const effectiveArgs = editedArgs ?? item.args
+          let output = await tool.execute(effectiveArgs, {
             agentName: entry.config.name,
             tenant: checkpoint.tenant,
             sessionId: checkpoint.sessionId,
             env: createAgentEnv(entry.config.name, agentDirFor(entry.config)),
             signal: timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined,
           })
+          if (entry.config.hooks?.afterToolCall) {
+            try {
+              const after = await entry.config.hooks.afterToolCall({
+                agent: entry.config.name,
+                tenant: checkpoint.tenant,
+                sessionId: checkpoint.sessionId,
+                tool: item.tool,
+                args: effectiveArgs,
+                toolUseId: item.toolUseId,
+                result: output,
+                isError: false,
+                durationMs: Date.now() - startedAt,
+              })
+              if (after && 'result' in after && after.result !== undefined) output = after.result
+            } catch (hookErr) {
+              console.error(`[loopengine] hooks.afterToolCall failed for '${item.tool}':`, hookErr)
+            }
+          }
           // The agent's own history still shows the arguments it asked
           // for, so say when the approver changed them; otherwise its
           // reply describes what it asked for, not what ran.
@@ -3783,6 +3804,25 @@ async function resolvePendingApproval(res: ServerResponse, pendingId: string, bo
   })
   const by = typeof body.by === 'string' && body.by.trim() ? body.by.trim().slice(0, 120) : undefined
   if (outcome.kind === 'resolved' && decided) {
+    const hookEntry = getEntry(outcome.checkpoint.agent)
+    if (hookEntry?.config.hooks?.onApprovalResolved) {
+      Promise.resolve()
+        .then(() =>
+          hookEntry.config.hooks!.onApprovalResolved!({
+            agent: outcome.checkpoint.agent,
+            tenant: outcome.checkpoint.tenant,
+            sessionId: outcome.checkpoint.sessionId,
+            tool: decided!.tool,
+            args: (decided!.args ?? {}) as Record<string, unknown>,
+            ...(editedArgs ? { editedArgs } : {}),
+            decision,
+            ...(denyReason ? { reason: denyReason } : {}),
+            pendingId,
+            ...(by ? { by } : {}),
+          }),
+        )
+        .catch((err) => console.error(`[loopengine] hooks.onApprovalResolved failed for '${outcome.checkpoint.agent}':`, err))
+    }
     void workflowRunner.recordDecision(decided.sessionId, {
       tool: decided.tool,
       approved: decision === 'approve',
@@ -4693,6 +4733,7 @@ const skillsEnvRoutes = createSkillsEnvRoutes({ getEntry, secretsProtected, read
 const notifierRoutes = createNotifierRoutes({ getEntry, defaultWebhook, secretsProtected, readJsonBody })
 const schedulesRoutes = createSchedulesRoutes({ getEntry, tickScheduler: () => void scheduler.tick(), readJsonBody })
 const abilitiesRoutes = createAbilitiesRoutes({ getEntry, secretsProtected, exitIfCodeChanged, readJsonBody, readLimitedJsonBody })
+const packsRoutes = createPacksRoutes({ getEntry, secretsProtected, readJsonBody })
 const actauthRoutes = createActauthRoutes({
   getEntry,
   connectedAppTitles: () => new Map(appsRoutes.describeApps().connected.map((c) => [c.ability, c.title])),
@@ -5496,6 +5537,7 @@ const server = createServer(async (req, res) => {
       return
     }
     if (await abilitiesRoutes.handleAbilitiesRoute(req, res, pathname)) return
+    if (await packsRoutes.handlePacksRoute(req, res, pathname)) return
     if (await actauthRoutes.handleActauthRoute(req, res, pathname)) return
     if (await handleFilesRoute(req, res, pathname)) return
 

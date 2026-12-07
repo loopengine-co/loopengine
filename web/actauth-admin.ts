@@ -15,7 +15,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseDocument } from 'yaml'
-import type { Decision } from 'actauth'
+import type { Condition, Decision } from 'actauth'
 import { agentDir } from '../core/agent-env.js'
 
 export class ActauthRuleExistsError extends Error {}
@@ -26,6 +26,7 @@ export interface ActauthRuleInput {
   scope: string
   tool: string
   decision: Decision
+  when?: Condition
 }
 
 export interface ActauthConfigView {
@@ -41,7 +42,7 @@ function actauthPath(dir: string): string {
 // gateway-tools.ts's removeAutoAddedActauthRules, which already needed
 // this exact cast for the same reason (the `yaml` package's own types
 // are the CST's, not a plain-data shape TypeScript can narrow well).
-type RuleNode = { get: (key: string) => unknown; set: (key: string, value: unknown) => void }
+type RuleNode = { get: (key: string, keepScalar?: boolean) => unknown; set: (key: string, value: unknown) => void; delete?: (key: string) => boolean }
 type RulesSeq = { items: RuleNode[]; add: (item: unknown) => void }
 
 function loadDoc(dir: string) {
@@ -70,12 +71,17 @@ export function readActauthConfig(agentName: string): ActauthConfigView {
   const doc = parseDocument(readFileSync(path, 'utf8'))
   const defaultDecision = (doc.get('default_decision') as Decision | undefined) ?? 'ask'
   const rules = doc.get('rules') as unknown as RulesSeq | undefined
-  const rulesList: ActauthRuleInput[] = (rules?.items ?? []).map((rule) => ({
-    name: String(rule.get('name') ?? ''),
-    scope: String(rule.get('scope') ?? ''),
-    tool: String(rule.get('tool') ?? ''),
-    decision: rule.get('decision') as Decision,
-  }))
+  const rulesList: ActauthRuleInput[] = (rules?.items ?? []).map((rule) => {
+    const rawWhen = rule.get('when', true) as { toJSON?: () => unknown } | undefined
+    const when = rawWhen && typeof rawWhen === 'object' && typeof rawWhen.toJSON === 'function' ? (rawWhen.toJSON() as Condition) : (rule.get('when') as Condition | undefined)
+    return {
+      name: String(rule.get('name') ?? ''),
+      scope: String(rule.get('scope') ?? ''),
+      tool: String(rule.get('tool') ?? ''),
+      decision: rule.get('decision') as Decision,
+      ...(when ? { when } : {}),
+    }
+  })
   return { defaultDecision, rules: rulesList }
 }
 
@@ -98,7 +104,13 @@ export function addActauthRule(agentName: string, rule: ActauthRuleInput, option
     throw new ActauthRuleExistsError(`A rule named '${rule.name}' already exists for '${agentName}' — pick a different name or remove it first.`)
   }
 
-  const node = doc.createNode({ name: rule.name, scope: rule.scope, tool: rule.tool, decision: rule.decision })
+  const node = doc.createNode({
+    name: rule.name,
+    scope: rule.scope,
+    tool: rule.tool,
+    decision: rule.decision,
+    ...(rule.when ? { when: rule.when } : {}),
+  })
   const at = options.before ? findRuleIndex(rules, options.before) : -1
   if (at === -1) rules.add(node)
   else rules.items.splice(at, 0, node as unknown as RuleNode)
@@ -113,6 +125,8 @@ export interface PlannedRule {
   decision: RuleDecision
   /** Its name in actauth.yml; the tool's name (made unique) by default. */
   name?: string
+  scope?: string
+  when?: Condition
 }
 
 export interface PlannedRulesResult {
@@ -146,16 +160,20 @@ export function applyPlannedRules(agentName: string, planned: PlannedRule[]): Pl
     const base = rule.name ?? rule.tool
     let name = base
     for (let i = 2; current.some((r) => r.name === name); i++) name = `${base}-${i}`
-    addActauthRule(agentName, { name, scope: '*/*', tool: rule.tool, decision: rule.decision }, first ? { before: first.name } : {})
+    addActauthRule(
+      agentName,
+      { name, scope: rule.scope ?? '*/*', tool: rule.tool, decision: rule.decision, ...(rule.when ? { when: rule.when } : {}) },
+      first ? { before: first.name } : {},
+    )
     result.added.push(name)
   }
   return result
 }
 
-/** Mutates an existing rule's scope/tool/decision in place (via the
+/** Mutates an existing rule's scope/tool/decision/when in place (via the
  * node's own `.set()`, not remove-then-re-add), so any comment attached
  * to that specific rule in the source YAML survives the edit. */
-export function updateActauthRule(agentName: string, ruleName: string, updates: { scope: string; tool: string; decision: Decision }): void {
+export function updateActauthRule(agentName: string, ruleName: string, updates: { scope: string; tool: string; decision: Decision; when?: Condition | null }): void {
   const dir = agentDir(agentName)
   const { path, doc } = loadDoc(dir)
   const rules = doc.get('rules') as unknown as RulesSeq
@@ -168,6 +186,8 @@ export function updateActauthRule(agentName: string, ruleName: string, updates: 
   rule.set('scope', updates.scope)
   rule.set('tool', updates.tool)
   rule.set('decision', updates.decision)
+  if (updates.when === null) rule.delete?.('when')
+  else if (updates.when !== undefined) rule.set('when', doc.createNode(updates.when))
   saveDoc(dir, path, doc)
 }
 
