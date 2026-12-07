@@ -4800,6 +4800,15 @@ const server = createServer(async (req, res) => {
     res.writeHead(302, { location: '/tasks' + (q === -1 ? '' : (req.url ?? '').slice(q)) }).end()
     return
   }
+  // Packs moved from Apps & Abilities to Hire an agent (a ?launch= kept).
+  if (req.method === 'GET' && (req.url ?? '/').split('?')[0] === '/config' && String(req.headers.accept ?? '').includes('text/html')) {
+    const q = new URLSearchParams((req.url ?? '').split('?')[1] ?? '')
+    if (q.get('section') === 'packs' || (q.get('section') === 'apps' && q.get('view') === 'packs')) {
+      const launch = q.get('launch')
+      res.writeHead(302, { location: '/agents?view=hire' + (launch ? '&launch=' + encodeURIComponent(launch) : '') }).end()
+      return
+    }
+  }
   if (req.url) req.url = taskPathToWorkflowPath(req.url)
   // Pages and JSON answers gzipped, pages kept by the browser until they
   // change, and their code served as files it keeps for good

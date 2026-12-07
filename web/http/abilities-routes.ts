@@ -3,6 +3,7 @@
 //   GET            /abilities/details
 //   GET/POST/DEL   /abilities/workspace
 //   POST           /abilities/workspace/upload
+//   GET            /packs
 //   POST           /packs/launch
 //   GET            /abilities/search
 //   GET            /abilities/private
@@ -48,6 +49,7 @@ import { isAppAbility } from '#core/mcp-apps.js'
 import { WorkspaceAbilityError, listWorkspaceAbilities, removeWorkspaceAbility } from '#core/workspace-abilities.js'
 import { fetchLatestAbilityVersion, searchPublicAbilities } from '../abilities-admin.js'
 import { abilityDetails } from '../ability-details-admin.js'
+import { listStarterPacks } from '#core/starter-packs.js'
 import {
   describeAbilitySources,
   listPrivateAbilities,
@@ -555,6 +557,15 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
         return true
       }
       sendJson(res, 200, { abilities: workspaceAbilitiesView() })
+      return true
+    }
+
+    // Hire an agent's packs: the workspace's, then the Starter Packs
+    // loopengine ships that the workspace doesn't have yet.
+    if (pathname === '/packs' && req.method === 'GET') {
+      const packs = workspaceAbilitiesView().filter((a) => a.pack)
+      const have = new Set(packs.map((p) => p.name))
+      sendJson(res, 200, { packs, starters: listStarterPacks().filter((s) => !have.has(s.name)) }, { noStore: true })
       return true
     }
 

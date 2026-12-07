@@ -230,6 +230,12 @@ export function loopengineOpenApiSpec(options: OpenApiOptions = {}): Record<stri
           responses: { '200': { description: 'Updated ActAuth config' } },
         },
       },
+      '/packs': {
+        get: {
+          summary: "The packs an agent can be hired from: the workspace's (packs), then the Starter Packs LoopEngine ships that the workspace doesn't have yet (starters, each installable by its spec)",
+          responses: { '200': { description: '{ packs, starters }' } },
+        },
+      },
       '/packs/launch': {
         post: {
           summary: 'Launch a new agent pre-configured from a Pack ability (scaffolds agent, installs Pack tools/hooks/skills/policies, and registers live)',

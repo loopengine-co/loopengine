@@ -527,7 +527,7 @@ ${toolsSkillsScript}
     if (!agents.length) {
       empty.innerHTML = leShell.loadError()
         ? 'Could not load agents: ' + escapeHtml(leShell.loadError()) + '. Reload the page to try again.'
-        : 'No agents yet. <a href="/agents?new=1">Create one</a> or add a folder under agents/.';
+        : 'No agents yet. <a href="/agents?view=hire">Hire one</a> or add a folder under agents/.';
       return;
     }
     var found = agents.some(function (a) { return a.name === requestedAgent; });

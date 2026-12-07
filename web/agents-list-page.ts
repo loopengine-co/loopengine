@@ -8,6 +8,7 @@
 import { devUiCss, themeHeadHtml } from './dev-ui-styles.js'
 import { WORKFLOW_GLYPH, consoleShellScript, consoleSidebarHtml } from './console-shell.js'
 import { MASCOT_CSS, mascotSvg } from './mascot.js'
+import { PACK_HIRE_CSS, PACK_HIRE_SCRIPT } from './pack-hire.js'
 
 export const agentsListPageHtml: string = `<!doctype html>
 <html lang="en">
@@ -15,7 +16,7 @@ export const agentsListPageHtml: string = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LoopEngine Agents</title>
-${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}
+${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PACK_HIRE_CSS}
   .ag { max-width: 1120px; display: grid; gap: 0; }
   .ag-hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding: 36px 22px 28px; border: 1px solid var(--line); border-bottom: 0; }
   .ag-hero .le-mascot { flex: none; margin-bottom: -6px; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, .12)); }
@@ -60,6 +61,14 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}
   .ag-tile:hover { background: var(--surface); }
   .ag-tile b { font-size: 15px; font-weight: 600; color: var(--ink); }
   .ag-tile span { font-size: 13px; color: var(--ink-muted); line-height: 1.45; }
+  /* Hire an agent: its sections, each a heading over a grid. */
+  .ag-view[hidden] { display: none; }
+  .ag-sec { display: grid; gap: 0; }
+  .ag-sec-head { display: grid; gap: 4px; padding: 22px 22px 14px; border: 1px solid var(--line); border-bottom: 0; }
+  .ag-sec-head h3 { margin: 0; font-size: 16px; font-weight: 600; }
+  .ag-sec-head .hint { margin: 0; }
+  .ag-sec + .ag-sec .ag-sec-head { border-top: 0; }
+  .ag-tile button.ag-tile-btn { justify-self: start; height: 32px; padding: 0 14px; border-radius: 9px; font-size: 13px; margin-top: 6px; }
   .ag-empty { padding: 40px 32px; text-align: center; color: var(--ink-muted); font-size: 14px; background: var(--bg); grid-column: 1 / -1; margin: 0; }
   .ag-topbar-link { display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); font-size: 13.5px; font-weight: 500; color: var(--ink); text-decoration: none; }
   .ag-topbar-link:hover { background: var(--surface); }
@@ -102,16 +111,28 @@ ${consoleSidebarHtml}
   <header class="le-topbar">
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Agents</h1>
+    <span class="le-seg" role="tablist" aria-label="View" id="agViews"><button type="button" role="tab" data-view="yours" aria-selected="true">Your agents</button><button type="button" role="tab" data-view="hire" aria-selected="false">Hire an agent</button></span>
     <span class="le-topbar-gap"></span>
     <label class="le-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="agSearch" placeholder="Search agents" aria-label="Search agents"></label>
-    <a class="ag-topbar-link" href="/interview">Find your first agent</a>
-    <button type="button" id="newAgentBtn" class="le-btn-dark">+ New agent</button>
+    <a class="le-btn-dark" href="/agents?view=hire" data-to-view="hire" id="hireBtn">Hire an agent</a>
   </header>
-  <div class="le-scroll"><div class="le-page"><div class="ag">
+  <div class="le-scroll"><div class="le-page">
+  <div class="ag ag-view" id="agYours">
     <div class="ag-hero"><div><h2 class="le-display">Your agents</h2><p class="le-display-sub" id="agSub">Each has its own instructions, tools and permissions. Open one to chat with it, give it tasks, or change how it works.</p></div>${mascotSvg(92)}</div>
     <div class="le-grid ag-cols2" id="agentUl"><p class="ag-empty">Loading&hellip;</p></div>
     <p class="hint" id="newAgentResult" style="display:none"></p>
-  </div></div></div>
+  </div>
+  <div class="ag ag-view" id="agHire" hidden>
+    <div class="ag-hero"><div><h2 class="le-display">Hire an agent</h2><p class="le-display-sub">Start from a pack that already knows the job, with its tasks, tools, guards and permissions, or from scratch.</p></div>${mascotSvg(92)}</div>
+    <section class="ag-sec"><div class="ag-sec-head"><h3>Agent Packs</h3><p class="hint">One click hires an agent with everything the job needs. Choose its features and settings first; nothing runs until you give it work.</p></div>
+      <div class="le-grid ph-grid" id="hirePacks"></div></section>
+    <section class="ag-sec"><div class="ag-sec-head"><h3>Or build your own</h3></div>
+      <div class="le-grid ag-cols2">
+        <div class="ag-tile"><b>Start from scratch</b><span>A blank agent: you write its instructions and give it tools and tasks.</span><button type="button" id="newAgentBtn" class="ag-tile-btn">+ Custom agent</button></div>
+        <a class="ag-tile" href="/interview"><b>Not sure what to hire?</b><span>Find an agent for your work: a short interview suggests one that fits, and creates it.</span></a>
+      </div></section>
+  </div>
+  </div></div>
 </main>
 </div>
 <dialog class="ag-dialog" id="newAgentDialog" aria-labelledby="agDlgTitle">
@@ -143,6 +164,7 @@ ${consoleSidebarHtml}
   </form>
 </dialog>
 ${consoleShellScript}
+<script>${PACK_HIRE_SCRIPT}</script>
 <script>
 (function () {
   var agentUl = document.getElementById('agentUl');
@@ -208,14 +230,12 @@ ${consoleShellScript}
     var shown = agents.filter(function (a) { return !q || [a.name, a.displayName || '', a.systemPrompt || ''].join(' ').toLowerCase().indexOf(q) !== -1; });
     var total = workflowsBy ? Object.keys(workflowsBy).reduce(function (n, k) { return n + workflowsBy[k].length; }, 0) : 0;
     if (agents.length) document.getElementById('agSub').textContent = agents.length + (agents.length === 1 ? ' agent' : ' agents') + (total ? ', ' + total + (total === 1 ? ' task' : ' tasks') : '') + '. Open one to chat with it, give it tasks, or change how it works.';
-    var tiles = q ? [] : ['<a class="ag-tile" href="/agents?new=1" data-new-tile><b>+ New agent</b><span>Its own instructions, tools and permissions, for one area of your work.</span></a>',
-      '<a class="ag-tile" href="/interview"><b>Find an agent to build</b><span>A short interview suggests one that fits your work, and creates it.</span></a>'];
+    var tiles = q ? [] : ['<a class="ag-tile" href="/agents?view=hire" data-to-view="hire"><b>+ Hire an agent</b><span>From a pack that already knows the job, or from scratch.</span></a>',
+      '<a class="ag-tile" href="/interview"><b>Not sure what to hire?</b><span>A short interview suggests an agent that fits your work, and creates it.</span></a>'];
     var cells = shown.map(cardHtml).concat(tiles);
     agentUl.innerHTML = !agents.length && !q ? tiles.join('')
       : shown.length || tiles.length ? cells.join('') + (cells.length % 2 ? '<div class="ag-filler" aria-hidden="true"></div>' : '')
       : '<p class="ag-empty">No agent matches.</p>';
-    var tile = agentUl.querySelector('[data-new-tile]');
-    if (tile) tile.addEventListener('click', function (ev) { ev.preventDefault(); newAgentBtn.click(); });
   }
   search.addEventListener('input', render);
 
@@ -237,6 +257,8 @@ ${consoleShellScript}
       .then(function (r) { return r.json(); })
       .then(function (data) {
         agents = data.agents || [];
+        // With no agents yet (and no view asked for), start on Hire an agent.
+        if (!agents.length && !params.get('view') && view !== 'hire') setView('hire');
         render();
       })
       .then(fillWorkflows)
@@ -355,9 +377,41 @@ ${consoleShellScript}
       });
   });
 
+  // ---- Your agents | Hire an agent, like Tasks | Examples. ----
+  var params = new URLSearchParams(location.search);
+  var views = document.getElementById('agViews');
+  var view = 'yours';
+  var packsLoaded = false;
+  function setView(v) {
+    view = v === 'hire' ? 'hire' : 'yours';
+    var bs = views.querySelectorAll('[data-view]');
+    for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-selected', String(bs[i].getAttribute('data-view') === view));
+    document.getElementById('agYours').hidden = view !== 'yours';
+    document.getElementById('agHire').hidden = view !== 'hire';
+    search.parentNode.style.visibility = view === 'yours' ? '' : 'hidden';
+    document.getElementById('hireBtn').style.display = view === 'hire' ? 'none' : '';
+    var q = new URLSearchParams(location.search);
+    if (view === 'hire') q.set('view', 'hire'); else q.delete('view');
+    q.delete('new');
+    history.replaceState(null, '', '/agents' + (q.toString() ? '?' + q.toString() : ''));
+    if (view === 'hire' && !packsLoaded) {
+      packsLoaded = true;
+      window.lePackHire.load(document.getElementById('hirePacks'), { launch: params.get('launch') || '' });
+    }
+    document.querySelector('.le-scroll').scrollTop = 0;
+  }
+  views.addEventListener('click', function (ev) { var b = ev.target.closest('[data-view]'); if (b) setView(b.getAttribute('data-view')); });
+  document.addEventListener('click', function (ev) {
+    var to = ev.target.closest && ev.target.closest('[data-to-view]');
+    if (to && !ev.metaKey && !ev.ctrlKey) { ev.preventDefault(); setView(to.getAttribute('data-to-view')); }
+  });
+  // A hired agent joins Your agents.
+  document.addEventListener('le-agent-hired', function () { loadAgents(); });
+
+  if (params.get('view') === 'hire' || params.get('launch')) setView('hire');
   loadAgents();
-  // The sidebar's "+ New" links here with ?new=1.
-  if (new URLSearchParams(location.search).get('new')) newAgentBtn.click();
+  // ?new=1 (older links): the blank agent form, on Hire an agent.
+  if (params.get('new')) { setView('hire'); newAgentBtn.click(); }
 })();
 </script>
 </body>

@@ -60,7 +60,7 @@ describe('Batch 3 workspace UI polish', () => {
     // Govern then Configure, always in view at the bottom.
     expect(at('<span class="le-rail-group">Govern</span>')).toBeGreaterThan(bottom)
     expect(at('<span class="le-rail-group">Configure</span>')).toBeGreaterThan(at('<span class="le-rail-group">Govern</span>'))
-    inPart(bottom, consoleSidebarHtml.length, ['policies', 'audit', 'apps', 'channels', 'models', 'settings'])
+    inPart(bottom, consoleSidebarHtml.length, ['policies', 'audit', 'models', 'apps', 'channels', 'settings'])
     expect(consoleSidebarHtml).toContain('<span class="le-label">Agents</span>')
     expect(consoleSidebarHtml).toContain('<span class="le-label">All tasks</span>')
     expect(consoleShellScript).toContain('+ New task')

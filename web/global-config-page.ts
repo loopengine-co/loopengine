@@ -129,30 +129,7 @@ ${themeHeadHtml}<style>${devUiCss}
   .cf-sec-head .hint { margin: 0; font-size: 12.5px; }
   .cf-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: dense; max-width: 1100px; }
   .cf-card { display: grid; gap: 10px; align-content: start; padding: 18px 20px; background: var(--bg); min-width: 0; }
-  .cf-card:has(.ability-details-row), .cf-card:has(.app-tools), .cf-card:has(.app-form), .cf-card:has(.pack-launch) { grid-column: 1 / -1; }
-  .pack-launch { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 4px; display: grid; gap: 12px; font-size: 13px; }
-  .pl-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-  .pl-head strong { font-size: 14px; }
-  .pl-mode { display: inline-flex; gap: 14px; flex-wrap: wrap; border: 0; margin: 0; padding: 0; }
-  .pl-mode label { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; cursor: pointer; }
-  .pl-mode input { width: auto; margin: 0; }
-  .pl-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; max-width: 720px; }
-  .pl-field { display: grid; gap: 4px; font-size: 12.5px; }
-  .pl-field > span { font-weight: 500; }
-  .pl-field input[type=text], .pl-field input[type=number], .pl-field select { width: 100%; box-sizing: border-box; height: 34px; border-radius: 8px; }
-  .pl-sec-title { margin: 0 0 6px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-muted); }
-  .pl-features { display: grid; gap: 6px; max-width: 760px; }
-  .pl-feat { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); cursor: pointer; }
-  .pl-feat input { width: auto; margin: 3px 0 0; flex: none; }
-  .pl-feat-body { display: grid; gap: 2px; min-width: 0; }
-  .pl-feat-title { font-weight: 600; font-size: 13px; }
-  .pl-config { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; max-width: 760px; }
-  .pl-check { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 500; padding-top: 6px; cursor: pointer; }
-  .pl-check input { width: auto; margin: 0; }
-  .pl-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .pl-actions button { height: 34px; padding: 0 14px; border-radius: 8px; font-size: 13px; }
-  .pl-result { padding: 10px 12px; border: 1px solid var(--good); border-radius: 8px; background: var(--good-soft); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; }
-  .pl-result-links { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .cf-card:has(.ability-details-row), .cf-card:has(.app-tools), .cf-card:has(.app-form) { grid-column: 1 / -1; }
   .cf-card-head { display: flex; gap: 12px; align-items: center; min-width: 0; }
   .cf-ico { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); color: var(--ink-muted); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
   .cf-ico svg { width: 16px; height: 16px; }
@@ -250,11 +227,10 @@ ${consoleSidebarHtml}
   </div>
   <div class="section-panel" data-section-panel="apps" style="display:none">
     <div class="le-head plain"><div class="le-title"><button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
-      <div><h1>Apps &amp; Packs</h1><p>Launch ready-made agents from Packs, connect workspace apps, and manage abilities.</p></div></div></div>
+      <div><h1>Apps &amp; Abilities</h1><p>Connect workspace apps and manage the abilities your agents can use. Packs are on <a href="/agents?view=hire">Hire an agent</a>.</p></div></div></div>
     <div class="le-scroll"><div class="le-page" style="display:block">
       <div class="le-seg cf-views" role="tablist" aria-label="Apps and abilities">
         <button type="button" role="tab" data-cf-view="apps" aria-selected="true">Apps</button>
-        <button type="button" role="tab" data-cf-view="packs" aria-selected="false">Packs</button>
         <button type="button" role="tab" data-cf-view="official" aria-selected="false">Official abilities</button>
         <button type="button" role="tab" data-cf-view="private" aria-selected="false">Private abilities</button>
       </div>
@@ -459,12 +435,6 @@ ${consoleShellScript}
   function renderAbilities() {
     var content = document.getElementById('abilitiesContent');
     content.innerHTML =
-      // Packs: turnkey vertical bundles (tools, deterministic guards, policies,
-      // skills, and optional defaultAgent) — launch a new agent in one click or
-      // attach to an existing agent.
-      '<div class="cf-view" data-view="packs"' + (cfView === 'packs' ? '' : ' hidden') + '>' +
-        '<section class="cf-sec">' + cfHead('Packs in this workspace', 'Launch a ready-made agent in one click — or attach a pack to an existing agent. Each pack bundles tools, deterministic guards, permission rules, tasks, and skills.') +
-          '<div id="workspacePacks"><p class="hint">Loading&hellip;</p></div></section></div>' +
       '<div class="cf-view" data-view="official"' + (cfView === 'official' ? '' : ' hidden') + '>' +
         '<section class="cf-sec">' + cfHead('Official abilities', 'Published by LoopEngine. Add one to an agent from its Apps tab.') +
         '<form id="abilitySearchForm" class="cf-search"><label class="le-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>' +
@@ -562,12 +532,11 @@ ${consoleShellScript}
     });
   }
 
-  // Details, Launch, Install and Remove buttons anywhere in the section.
+  // Details, Install and Remove buttons anywhere in the section.
   document.getElementById('abilitiesContent').addEventListener('click', function (ev) {
     var btn = ev.target.closest && ev.target.closest('button');
     if (!btn) return;
     if (btn.classList.contains('ability-details-btn')) toggleAbilityDetails(btn);
-    else if (btn.classList.contains('pack-launch-btn')) togglePackLaunch(btn);
     else if (btn.classList.contains('workspace-install-btn')) installIntoWorkspace(btn.dataset.spec, btn);
     else if (btn.classList.contains('workspace-remove-btn')) removeFromWorkspace(btn);
   });
@@ -603,346 +572,19 @@ ${consoleShellScript}
     if (!el || !workspaceAbilities) return;
     // Abilities made from a connected app are listed under Apps.
     var fromApps = workspaceAbilities.filter(function (a) { return a.app || a.source.indexOf('mcp:') === 0; }).length;
-    var own = workspaceAbilities.filter(function (a) { return !a.app && a.source.indexOf('mcp:') !== 0; });
+    // Packs are on Hire an agent.
+    var packs = workspaceAbilities.filter(function (a) { return a.kind === 'pack'; }).length;
+    var own = workspaceAbilities.filter(function (a) { return !a.app && a.source.indexOf('mcp:') !== 0 && a.kind !== 'pack'; });
     el.innerHTML = own.length
       ? cfGrid(own.map(function (a) {
           return cfCard(AB_ICON, abilityTitle(a.name), escapeHtml(a.name) + (a.version ? ' ' + escapeHtml(a.version) : ''),
             escapeHtml(a.source.indexOf('upload:') === 0 ? 'Uploaded ' + a.source.slice(7) : 'From ' + a.source),
-            (a.kind === 'pack' ? '<span class="cf-chip strong" title="Features and settings are chosen when it' + String.fromCharCode(8217) + 's added to an agent">Pack</span>' : '') +
-            (a.sandbox ? '<span class="cf-chip" title="A practice version: it never moves real money or sends real messages">Sandbox</span>' : '') +
             detailsButton(a.spec) + '<button type="button" class="delete-btn workspace-remove-btn" data-name="' + escapeHtml(a.name) + '">Remove</button>');
         }))
       : '<div class="cf-empty">None yet. Install one from your sources below, by name, or by uploading it.' + (fromApps ? ' (Connected apps are under Apps.)' : '') + '</div>';
-    renderWorkspacePacks(own.filter(function (a) { return a.kind === 'pack'; }));
+    if (packs) el.insertAdjacentHTML('beforeend', '<p class="hint" style="margin:10px 0 0">' + packs + (packs === 1 ? ' pack is' : ' packs are') + ' in this workspace too: hire an agent from ' + (packs === 1 ? 'it' : 'them') + ' on <a href="/agents?view=hire">Hire an agent</a>.</p>');
   }
 
-  function slugifyAgentId(raw) {
-    var base = String(raw || '').replace(/^@[^/]+[/]/, '').replace(/^(lp|pack)-/, '');
-    var slug = base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-    return slug || 'pack-agent';
-  }
-
-  function uniqueAgentId(base, existingNames) {
-    if (existingNames.indexOf(base) === -1) return base;
-    for (var n = 2; n < 100; n++) {
-      var candidate = base + '-' + n;
-      if (existingNames.indexOf(candidate) === -1) return candidate;
-    }
-    return base + '-' + Date.now();
-  }
-
-  function renderPackLaunchField(f) {
-    var req = f.required ? ' *' : '';
-    var help = f.description ? '<span class="hint">' + escapeHtml(f.description) + '</span>' : '';
-    if (f.type === 'boolean') {
-      return '<div class="pl-field" data-pl-field="' + escapeHtml(f.key) + '">' +
-        '<label class="pl-check"><input type="checkbox" data-cfg-key="' + escapeHtml(f.key) + '" data-cfg-type="boolean"' + (f.default ? ' checked' : '') + '><span>' + escapeHtml(f.label) + '</span></label>' +
-        help + '</div>';
-    }
-    if (f.type === 'select') {
-      var opts = (f.options || []).map(function (o) {
-        return '<option value="' + escapeHtml(o) + '"' + (String(f.default || '') === o ? ' selected' : '') + '>' + escapeHtml(o) + '</option>';
-      }).join('');
-      return '<label class="pl-field" data-pl-field="' + escapeHtml(f.key) + '"><span>' + escapeHtml(f.label) + req + '</span>' +
-        '<select data-cfg-key="' + escapeHtml(f.key) + '" data-cfg-type="select">' + opts + '</select>' + help + '</label>';
-    }
-    if (f.type === 'number') {
-      var attrs = '';
-      if (typeof f.min === 'number') attrs += ' min="' + f.min + '"';
-      if (typeof f.max === 'number') attrs += ' max="' + f.max + '"';
-      return '<label class="pl-field" data-pl-field="' + escapeHtml(f.key) + '"><span>' + escapeHtml(f.label) + req + '</span>' +
-        '<input type="number" step="any"' + attrs + ' data-cfg-key="' + escapeHtml(f.key) + '" data-cfg-type="number" value="' + escapeHtml(f.default !== undefined ? String(f.default) : '') + '"' + (f.required ? ' required' : '') + '>' +
-        help + '</label>';
-    }
-    return '<label class="pl-field" data-pl-field="' + escapeHtml(f.key) + '"><span>' + escapeHtml(f.label) + req + '</span>' +
-      '<input type="text" data-cfg-key="' + escapeHtml(f.key) + '" data-cfg-type="string" value="' + escapeHtml(f.default !== undefined ? String(f.default) : '') + '"' + (f.required ? ' required' : '') + '>' +
-      help + '</label>';
-  }
-
-  function togglePackLaunch(btn) {
-    var host = btn.closest('[data-details-host]');
-    if (!host) return;
-    var existing = host.querySelector('.pack-launch');
-    if (existing) {
-      existing.remove();
-      btn.textContent = 'Launch agent';
-      return;
-    }
-    // Close any other open launch panels so the grid stays clean.
-    var others = document.querySelectorAll('#workspacePacks .pack-launch');
-    for (var i = 0; i < others.length; i++) {
-      var otherCard = others[i].closest('[data-details-host]');
-      others[i].remove();
-      var otherBtn = otherCard && otherCard.querySelector('.pack-launch-btn');
-      if (otherBtn) otherBtn.textContent = 'Launch agent';
-    }
-    var spec = btn.dataset.spec;
-    var packName = btn.dataset.name || '';
-    var panel = document.createElement('div');
-    panel.className = 'pack-launch';
-    panel.innerHTML = '<p class="hint" style="margin:0">Loading pack configuration' + String.fromCharCode(8230) + '</p>';
-    host.appendChild(panel);
-    btn.textContent = 'Close';
-
-    Promise.all([
-      fetch('/abilities/details?spec=' + encodeURIComponent(spec)).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); }),
-      fetch('/agents').then(function (r) { return r.ok ? r.json() : { agents: [] }; }).catch(function () { return { agents: [] }; })
-    ]).then(function (pair) {
-      var detailRes = pair[0];
-      var agentsData = pair[1];
-      if (!detailRes.ok || !detailRes.body.pack) {
-        panel.innerHTML = '<p class="error" style="margin:0">' + escapeHtml((detailRes.body && detailRes.body.error) || 'Could not load pack details.') + '</p>';
-        return;
-      }
-      var d = detailRes.body;
-      var pack = d.pack;
-      var da = pack.defaultAgent || {};
-      var agents = (agentsData && agentsData.agents) || [];
-      var existingNames = agents.map(function (ag) { return ag.name; });
-      var suggestedId = uniqueAgentId(da.name || slugifyAgentId(d.name || packName), existingNames);
-      var suggestedTitle = da.displayName || abilityTitle(d.name || packName).replace(/&amp;/g, '&').replace(/&#39;/g, "'");
-      var modeName = 'plMode_' + Math.random().toString(36).slice(2, 8);
-
-      var agentOptions = agents.map(function (ag) {
-        var label = ag.displayName ? ag.displayName + ' (' + ag.name + ')' : ag.name;
-        return '<option value="' + escapeHtml(ag.name) + '">' + escapeHtml(label) + '</option>';
-      }).join('');
-
-      var featuresHtml = (pack.features || []).map(function (f) {
-        var parts = [];
-        if (f.tools && f.tools.length) parts.push(f.tools.length + (f.tools.length === 1 ? ' tool' : ' tools'));
-        if (f.hooks && f.hooks.length) parts.push(f.hooks.length + (f.hooks.length === 1 ? ' guard' : ' guards'));
-        if (f.tasks && f.tasks.length) parts.push(f.tasks.length + (f.tasks.length === 1 ? ' task' : ' tasks'));
-        if (f.skills && f.skills.length) parts.push(f.skills.length + (f.skills.length === 1 ? ' skill' : ' skills'));
-        return '<label class="pl-feat">' +
-          '<input type="checkbox" data-pl-feature="' + escapeHtml(f.id) + '"' + (f.defaultEnabled !== false ? ' checked' : '') + '>' +
-          '<span class="pl-feat-body"><span class="pl-feat-title">' + escapeHtml(f.title) + '</span>' +
-          (f.description ? '<span class="hint">' + escapeHtml(f.description) + '</span>' : '') +
-          (parts.length ? '<span class="hint">' + escapeHtml(parts.join(' ' + String.fromCharCode(183) + ' ')) + '</span>' : '') +
-          '</span></label>';
-      }).join('');
-
-      // Collect shared + feature-scoped config fields, tagging each with its owning feature (if any).
-      var allFields = [];
-      (pack.configFields || []).forEach(function (f) { allFields.push({ field: f, featureId: '' }); });
-      (pack.features || []).forEach(function (feat) {
-        (feat.configFields || []).forEach(function (f) { allFields.push({ field: f, featureId: feat.id }); });
-      });
-
-      var configHtml = allFields.map(function (item) {
-        return '<div class="pl-cfg-slot" data-pl-owner="' + escapeHtml(item.featureId) + '">' + renderPackLaunchField(item.field) + '</div>';
-      }).join('');
-
-      var envHint = (d.settings && d.settings.length)
-        ? '<p class="hint" style="margin:0">Secrets needed after launch (' + escapeHtml(d.settings.map(function (s) { return s.name; }).join(', ')) + ') stay in the agent' + String.fromCharCode(8217) + 's Secrets tab, never in pack config.</p>'
-        : '';
-
-      panel.innerHTML =
-        '<div class="pl-head"><strong>Launch ' + abilityTitle(d.name || packName) + '</strong>' +
-          '<fieldset class="pl-mode">' +
-            '<label><input type="radio" name="' + modeName + '" value="new" checked> Create new agent</label>' +
-            '<label><input type="radio" name="' + modeName + '" value="existing"' + (agents.length ? '' : ' disabled') + '> Add to existing agent' + (agents.length ? '' : ' (none yet)') + '</label>' +
-          '</fieldset></div>' +
-        '<form class="pl-form">' +
-          '<div class="pl-row" data-pl-new>' +
-            '<label class="pl-field"><span>Display name</span><input type="text" name="displayName" value="' + escapeHtml(suggestedTitle) + '" placeholder="e.g. E-Commerce Ops"></label>' +
-            '<label class="pl-field"><span>Agent ID</span><input type="text" name="agentName" value="' + escapeHtml(suggestedId) + '" pattern="[a-z0-9]+(-[a-z0-9]+)*" required placeholder="e.g. ecommerce-ops"><span class="hint">Lowercase letters, numbers, and hyphens.</span></label>' +
-          '</div>' +
-          '<div class="pl-row" data-pl-existing hidden>' +
-            '<label class="pl-field"><span>Target agent</span><select name="existingAgent">' + agentOptions + '</select></label>' +
-          '</div>' +
-          '<div><p class="pl-sec-title">Features</p><div class="pl-features">' + featuresHtml + '</div></div>' +
-          (allFields.length ? '<div><p class="pl-sec-title">Pack settings</p><div class="pl-config">' + configHtml + '</div></div>' : '') +
-          envHint +
-          '<div class="pl-actions">' +
-            '<button type="submit" class="primary" data-pl-submit>Launch agent</button>' +
-            '<button type="button" data-pl-cancel>Cancel</button>' +
-            '<span class="hint" data-pl-status></span>' +
-          '</div>' +
-          '<div data-pl-result></div>' +
-        '</form>';
-
-      var form = panel.querySelector('.pl-form');
-      var newBox = panel.querySelector('[data-pl-new]');
-      var existingBox = panel.querySelector('[data-pl-existing]');
-      var submitBtn = panel.querySelector('[data-pl-submit]');
-      var statusEl = panel.querySelector('[data-pl-status]');
-      var resultEl = panel.querySelector('[data-pl-result]');
-      var modeRadios = panel.querySelectorAll('input[name="' + modeName + '"]');
-
-      function currentMode() {
-        for (var r = 0; r < modeRadios.length; r++) {
-          if (modeRadios[r].checked) return modeRadios[r].value;
-        }
-        return 'new';
-      }
-
-      function syncMode() {
-        var isNew = currentMode() === 'new';
-        newBox.hidden = !isNew;
-        existingBox.hidden = isNew;
-        form.agentName.required = isNew;
-        submitBtn.textContent = isNew ? 'Launch agent' : 'Add pack to agent';
-      }
-
-      function syncFeatureConfig() {
-        var enabled = {};
-        var boxes = form.querySelectorAll('[data-pl-feature]');
-        for (var b = 0; b < boxes.length; b++) {
-          if (boxes[b].checked) enabled[boxes[b].getAttribute('data-pl-feature')] = true;
-        }
-        var slots = form.querySelectorAll('.pl-cfg-slot');
-        for (var s = 0; s < slots.length; s++) {
-          var owner = slots[s].getAttribute('data-pl-owner');
-          var visible = !owner || Boolean(enabled[owner]);
-          slots[s].hidden = !visible;
-          var inputs = slots[s].querySelectorAll('input, select');
-          for (var k = 0; k < inputs.length; k++) inputs[k].disabled = !visible;
-        }
-      }
-
-      for (var r = 0; r < modeRadios.length; r++) modeRadios[r].addEventListener('change', syncMode);
-      form.addEventListener('change', function (ev) {
-        if (ev.target && ev.target.hasAttribute('data-pl-feature')) syncFeatureConfig();
-      });
-      panel.querySelector('[data-pl-cancel]').addEventListener('click', function () {
-        panel.remove();
-        btn.textContent = 'Launch agent';
-      });
-      syncMode();
-      syncFeatureConfig();
-
-      form.addEventListener('submit', function (ev) {
-        ev.preventDefault();
-        var features = [];
-        var boxes = form.querySelectorAll('[data-pl-feature]');
-        for (var b = 0; b < boxes.length; b++) {
-          if (boxes[b].checked) features.push(boxes[b].getAttribute('data-pl-feature'));
-        }
-        if (!features.length) {
-          statusEl.className = 'error';
-          statusEl.textContent = 'Select at least one feature.';
-          return;
-        }
-        var config = {};
-        var cfgInputs = form.querySelectorAll('[data-cfg-key]');
-        for (var c = 0; c < cfgInputs.length; c++) {
-          var inp = cfgInputs[c];
-          if (inp.disabled) continue;
-          var key = inp.getAttribute('data-cfg-key');
-          var type = inp.getAttribute('data-cfg-type');
-          if (type === 'boolean') {
-            config[key] = inp.checked;
-          } else if (type === 'number') {
-            if (inp.value !== '') config[key] = Number(inp.value);
-          } else {
-            if (inp.value !== '' || inp.required) config[key] = inp.value;
-          }
-        }
-        submitBtn.disabled = true;
-        statusEl.className = 'hint';
-        resultEl.innerHTML = '';
-
-        var mode = currentMode();
-        if (mode === 'new') {
-          var agentName = form.agentName.value.trim();
-          var displayName = form.displayName.value.trim();
-          statusEl.textContent = 'Launching ' + agentName + String.fromCharCode(8230);
-          fetch('/packs/launch', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ spec: spec, agentName: agentName, displayName: displayName || undefined, features: features, config: config })
-          })
-            .then(function (res) { return res.json().then(function (j) { return { ok: res.ok, body: j }; }); })
-            .then(function (res) {
-              if (!res.ok) throw new Error(res.body.error || 'Could not launch agent');
-              if (window.leShell && window.leShell.reloadAgents) window.leShell.reloadAgents();
-              statusEl.textContent = '';
-              var target = res.body.agent || agentName;
-              resultEl.innerHTML =
-                '<div class="pl-result">' +
-                  '<span><strong>' + escapeHtml(res.body.displayName || target) + '</strong> (<code>' + escapeHtml(target) + '</code>) is ready with ' + res.body.installed.length + ' installed items.</span>' +
-                  '<span class="pl-result-links">' +
-                    '<a class="cf-link" href="/agents/config?agent=' + encodeURIComponent(target) + '">Configure agent ' + String.fromCharCode(8594) + '</a>' +
-                    '<a class="cf-link" href="/playground?agent=' + encodeURIComponent(target) + '">Try in Playground ' + String.fromCharCode(8594) + '</a>' +
-                  '</span>' +
-                '</div>';
-              submitBtn.disabled = false;
-            })
-            .catch(function (err) {
-              statusEl.className = 'error';
-              statusEl.textContent = err.message;
-              submitBtn.disabled = false;
-            });
-        } else {
-          var targetAgent = form.existingAgent.value;
-          statusEl.textContent = 'Adding pack to ' + targetAgent + String.fromCharCode(8230);
-          fetch('/agents/' + encodeURIComponent(targetAgent) + '/abilities', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ spec: spec, features: features, config: config })
-          })
-            .then(function (res) { return res.json().then(function (j) { return { ok: res.ok, body: j }; }); })
-            .then(function (res) {
-              if (!res.ok) throw new Error(res.body.error || 'Could not install pack');
-              statusEl.textContent = '';
-              resultEl.innerHTML =
-                '<div class="pl-result">' +
-                  '<span>Added to <strong>' + escapeHtml(targetAgent) + '</strong>.</span>' +
-                  '<span class="pl-result-links">' +
-                    '<a class="cf-link" href="/agents/config?agent=' + encodeURIComponent(targetAgent) + '&tab=apps">Open agent Apps ' + String.fromCharCode(8594) + '</a>' +
-                  '</span>' +
-                '</div>';
-              submitBtn.disabled = false;
-            })
-            .catch(function (err) {
-              statusEl.className = 'error';
-              statusEl.textContent = err.message;
-              submitBtn.disabled = false;
-            });
-        }
-      });
-    }).catch(function (err) {
-      panel.innerHTML = '<p class="error" style="margin:0">Could not load pack: ' + escapeHtml(err.message) + '</p>';
-    });
-  }
-
-  var requestedLaunch = new URLSearchParams(location.search).get('launch') || '';
-
-  // The Packs view: the workspace's packs, each with Launch agent, Details
-  // (features, guards, settings), and Remove.
-  function renderWorkspacePacks(packs) {
-    var el = document.getElementById('workspacePacks');
-    if (!el) return;
-    el.innerHTML = packs.length
-      ? cfGrid(packs.map(function (a) {
-          var agentHint = a.defaultAgent && (a.defaultAgent.displayName || a.defaultAgent.name)
-            ? '<p class="hint" style="margin:0">Launches <b>' + escapeHtml(a.defaultAgent.displayName || a.defaultAgent.name) + '</b>' + (a.defaultAgent.name ? ' (<code>' + escapeHtml(a.defaultAgent.name) + '</code>)' : '') + '</p>'
-            : '';
-          return cfCard(AB_ICON, abilityTitle(a.name), escapeHtml(a.name) + (a.version ? ' ' + escapeHtml(a.version) : ''),
-            escapeHtml(a.description || ''),
-            '<button type="button" class="primary pack-launch-btn" data-spec="' + escapeHtml(a.spec) + '" data-name="' + escapeHtml(a.name) + '">Launch agent</button>' +
-            '<span class="cf-chip strong">Pack</span>' +
-            (a.sandbox ? '<span class="cf-chip" title="A practice version: it never moves real money or sends real messages">Sandbox</span>' : '<span class="cf-chip">Live</span>') +
-            detailsButton(a.spec) + '<button type="button" class="delete-btn workspace-remove-btn" data-name="' + escapeHtml(a.name) + '">Remove</button>',
-            agentHint);
-        }))
-      : '<div class="cf-empty">No packs yet. Install one under <a href="/config?section=abilities#private-abilities">Private abilities</a>: from your sources, by name or path, or by uploading it. Once installed, you can launch a new agent from it in one click.</div>';
-    if (requestedLaunch && packs.length) {
-      var launchBtns = el.querySelectorAll('.pack-launch-btn');
-      var targetBtn = null;
-      for (var i = 0; i < launchBtns.length; i++) {
-        if (launchBtns[i].dataset.name === requestedLaunch || launchBtns[i].dataset.spec === requestedLaunch) {
-          targetBtn = launchBtns[i];
-          break;
-        }
-      }
-      if (targetBtn) {
-        requestedLaunch = '';
-        togglePackLaunch(targetBtn);
-      }
-    }
-  }
 
   // Each source's abilities: Install puts one into the workspace; one
   // already there shows so, with Update when the source has another version.
@@ -1080,7 +722,7 @@ ${consoleShellScript}
     b.addEventListener('click', function () {
       showCfView(b.dataset.cfView);
       var url = new URL(location.href);
-      url.searchParams.set('section', b.dataset.cfView === 'apps' ? 'apps' : b.dataset.cfView === 'packs' ? 'packs' : 'abilities');
+      url.searchParams.set('section', b.dataset.cfView === 'apps' ? 'apps' : 'abilities');
       if (b.dataset.cfView === 'private') url.hash = 'private-abilities'; else url.hash = '';
       history.replaceState(null, '', url);
     });
@@ -2043,15 +1685,13 @@ ${consoleShellScript}
   var requestedView = searchParams.get('view');
   // ?section=gateways is the old Integrations page's link.
   if (requestedSection === 'gateways') requestedSection = 'abilities';
-  // Abilities and Packs live on the Apps & Packs page.
-  var initialSection = requestedSection === 'abilities' || requestedSection === 'packs' || requestedSection === 'apps' || requestedSection === 'models' || requestedSection === 'settings' ? requestedSection : currentSection;
+  // Abilities live on the Apps & Abilities page (packs, on Hire an agent:
+  // the server redirects ?section=packs there).
+  var initialSection = requestedSection === 'abilities' || requestedSection === 'apps' || requestedSection === 'models' || requestedSection === 'settings' ? requestedSection : currentSection;
   if (initialSection === 'abilities') {
     initialSection = 'apps';
     showCfView(location.hash === '#private-abilities' ? 'private' : 'official');
-  } else if (initialSection === 'packs') {
-    initialSection = 'apps';
-    showCfView('packs');
-  } else if (initialSection === 'apps' && (requestedView === 'packs' || requestedView === 'official' || requestedView === 'private' || requestedView === 'apps')) {
+  } else if (initialSection === 'apps' && (requestedView === 'official' || requestedView === 'private' || requestedView === 'apps')) {
     showCfView(requestedView);
   }
   switchSection(initialSection);

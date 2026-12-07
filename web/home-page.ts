@@ -142,6 +142,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .hm-kpi.is-bad b { color: var(--bad); }
   .hm-guide-step a.go, .hm-guide-step button.go { justify-self: start; margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--accent-ink); text-decoration: none; background: none; border: 0; padding: 0; cursor: pointer; }
   .hm-guide-step a.go:hover, .hm-guide-step button.go:hover { text-decoration: underline; }
+  .hm-guide-step .hm-guide-links { display: flex; flex-wrap: wrap; gap: 0 16px; }
   .hm-stat { display: grid; gap: 2px; padding: 14px 18px; background: var(--bg); color: var(--ink); text-decoration: none; }
   .hm-stat:hover { background: var(--surface); }
   .hm-stat b { font-size: 24px; font-weight: 500; letter-spacing: -0.02em; }
@@ -189,7 +190,7 @@ ${consoleSidebarHtml}
     <h1 class="le-topbar-title">Home</h1>
     <span class="le-topbar-gap"></span>
     <a class="hm-topbar-ghost" href="/tasks?new=1" id="hmNew">+ New task</a>
-    <a class="le-btn-dark" href="/agents?new=1" id="hmNewAgent">+ New agent</a>
+    <a class="le-btn-dark" href="/agents?view=hire" id="hmNewAgent">Hire an agent</a>
   </header>
   <div class="le-scroll"><div class="le-page hm-page">
     <div class="hm">
@@ -200,11 +201,11 @@ ${consoleSidebarHtml}
       </script>
       <div class="hm-top">
       <section class="hm-hero">
-        <h2 class="hm-q"><span class="soft" id="hmGreet">Hello,</span>launch an agent with hard guardrails.</h2>
+        <h2 class="hm-q"><span class="soft" id="hmGreet">Hello,</span>hire an agent with hard guardrails.</h2>
         <p class="hm-sub">Start with a turnkey Pack or build your own agent. LoopEngine enforces code guards, conditional approval rules, human-in-the-loop previews, and a hash-chained audit trail.</p>
         <div class="hm-start-actions">
-          <a class="le-btn-dark" href="/config?section=packs">Launch from a Pack</a>
-          <a class="hm-btn-ghost" href="/agents?new=1">+ Create custom agent</a>
+          <a class="le-btn-dark" href="/agents?view=hire">Hire from a Pack</a>
+          <a class="hm-btn-ghost" href="/agents?new=1">+ Custom agent</a>
           <a class="hm-btn-ghost" href="/policies">Policies &amp; Guards</a>
         </div>
         <p class="hm-or-flow">Have a specific task in mind? Describe it below:</p>
@@ -502,12 +503,13 @@ ${newWorkflowDialogScript}
       fetch('/inbox/items?view=all', { headers: { accept: 'application/json' }, cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }),
       fetch('/tasks/overview', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
       fetch('/home/control', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
-      fetch('/abilities/workspace', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
+      fetch('/packs', { cache: 'no-store', headers: { accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
     ]).then(function (got) {
       var items = got[0].items || [];
       var ov = got[1];
       if (got[2]) renderControl(got[2]);
-      var workspacePacks = ((got[3] && got[3].abilities) || []).filter(function (a) { return a.kind === 'pack'; });
+      // The workspace's packs, then the Starter Packs it doesn't have yet.
+      var workspacePacks = ((got[3] && got[3].packs) || []).concat((got[3] && got[3].starters) || []);
       var flows = (ov && ov.workflows) || [];
       var active = flows.length > 0 || items.length > 0;
       hm.classList.toggle('hm-active', active);
@@ -515,7 +517,7 @@ ${newWorkflowDialogScript}
       var packsEl = document.getElementById('hmPacks');
       packsEl.hidden = active || !workspacePacks.length;
       if (!active && workspacePacks.length) {
-        packsEl.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Ready-made agents from workspace Packs</p><a href="/config?section=packs">All Packs' + ARROW + '</a></div>' +
+        packsEl.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Hire a ready-made agent from a Pack</p><a href="/agents?view=hire">Hire an agent' + ARROW + '</a></div>' +
           '<div class="le-grid hm-guide">' +
             workspacePacks.slice(0, 3).map(function (p) {
               var da = p.defaultAgent;
@@ -525,7 +527,7 @@ ${newWorkflowDialogScript}
                 '<span class="hm-pack-badges"><span class="hm-pack-badge strong">Pack</span><span class="hm-pack-badge">' + (p.sandbox ? 'Sandbox' : 'Live') + '</span></span>' +
                 '<b>' + esc(title) + '</b>' +
                 '<span>' + esc(sub) + '</span>' +
-                '<a class="go" href="/config?section=packs&launch=' + encodeURIComponent(p.name) + '">Launch agent' + ARROW + '</a>' +
+                '<a class="go" href="/agents?view=hire&launch=' + encodeURIComponent(p.name) + '">Hire' + ARROW + '</a>' +
               '</div>';
             }).join('') +
           '</div>';
@@ -562,12 +564,12 @@ ${newWorkflowDialogScript}
       } else if (active) {
         recent.innerHTML = '';
       } else {
-        recent.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Get started</p><a href="/config?section=packs">Browse Packs' + ARROW + '</a></div>' +
+        recent.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Get started</p><a href="/agents?view=hire">Hire an agent' + ARROW + '</a></div>' +
           '<div class="le-grid hm-guide">' +
-            '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Launch an agent from a Pack</b><span>Start with a turnkey bundle of tools, deterministic code guards, approval rules, and skills — or create a custom agent from scratch.</span><a class="go" href="/config?section=packs">Browse Packs' + ARROW + '</a></div>' +
-            '<div class="hm-guide-step"><span class="hm-guide-n">2</span><b>Connect apps or your own API</b><span>Connect Slack, Gmail, Stripe, or call agents from Rails, Next.js, or Python over HTTP with signed callbacks and multi-channel approvals.</span><a class="go" href="/channels">See Channels &amp; API' + ARROW + '</a></div>' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Hire an agent from a Pack</b><span>Start with a turnkey bundle of tasks, tools, deterministic code guards and approval rules, or create a custom agent from scratch.</span><a class="go" href="/agents?view=hire">Hire an agent' + ARROW + '</a></div>' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">2</span><b>Connect apps or your own API</b><span>Connect Slack, Gmail, Stripe, or call agents from Rails, Next.js, or Python over HTTP with signed callbacks and multi-channel approvals.</span><span class="hm-guide-links"><a class="go" href="/config?section=apps">Connect an app' + ARROW + '</a><a class="go" href="/channels">Channels &amp; API' + ARROW + '</a></span></div>' +
             '<div class="hm-guide-step"><span class="hm-guide-n">3</span><b>Add a task or policy rule</b><span>Have a repeatable process in mind? Describe a task, set auto-approve limits, or dry-run rules in the Policy Simulator first.</span><button type="button" class="go" data-hm-focus>Describe a task' + ARROW + '</button></div>' +
-            '<div class="hm-guide-foot"><span>Quick links:</span><a href="/agents?new=1">+ New agent</a><a href="/config?section=apps">Connect an app</a><a href="/policies">Policies &amp; Simulator</a><a href="/tasks?view=examples">Task examples</a></div>' +
+            '<div class="hm-guide-foot"><span>Quick links:</span><a href="/agents?view=hire">Hire an agent</a><a href="/config?section=apps">Apps &amp; abilities</a><a href="/policies">Policies &amp; Simulator</a><a href="/tasks?view=examples">Task examples</a></div>' +
           '</div>';
         var focusBtn = recent.querySelector('[data-hm-focus]');
         if (focusBtn) focusBtn.addEventListener('click', function () { text.focus(); text.scrollIntoView({ block: 'center' }); });

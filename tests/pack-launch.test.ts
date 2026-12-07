@@ -10,8 +10,10 @@ import {
   preparePackLaunch,
 } from '#bin/ability-manager.js'
 import { readAbilityDetails } from '#core/ability-details.js'
+import { listStarterPacks } from '#core/starter-packs.js'
 import { addWorkspaceAbility, WORKSPACE_ABILITIES_DIR_ENV } from '#core/workspace-abilities.js'
 import { abilitiesEnvScript } from '#web/agents-config/abilities-env-script.js'
+import { agentsListPageHtml } from '#web/agents-list-page.js'
 import { globalConfigPageHtml } from '#web/global-config-page.js'
 import { homePageHtml } from '#web/home-page.js'
 import { createAbilitiesRoutes } from '#web/http/abilities-routes.js'
@@ -275,24 +277,64 @@ describe('POST /packs/launch atomic route', () => {
     const spec = loopengineOpenApiSpec() as { paths: Record<string, unknown> }
     expect(spec.paths['/packs/launch']).toBeDefined()
   })
+
+  it("GET /packs lists the workspace's packs, then Starter Packs it doesn't have yet", async () => {
+    const routes = createAbilitiesRoutes({
+      getEntry: () => undefined,
+      secretsProtected: true,
+      exitIfCodeChanged: () => {},
+      readJsonBody: async () => ({}),
+      readLimitedJsonBody: async () => ({}),
+    })
+    const before = fakeRes()
+    await routes.handleAbilitiesRoute(fakeReq('GET', '/packs'), before.res, '/packs')
+    expect(before.status()).toBe(200)
+    expect(before.json().packs).toEqual([])
+    expect((before.json().starters as Array<{ name: string }>).map((p) => p.name)).toContain('@loopengine-co/pack-ecommerce')
+
+    // Once it's in the workspace, it's listed there and no longer as a starter.
+    addWorkspaceAbility(ECOM_PACK_DIR, `file:${ECOM_PACK_DIR}`)
+    const after = fakeRes()
+    await routes.handleAbilitiesRoute(fakeReq('GET', '/packs'), after.res, '/packs')
+    expect((after.json().packs as Array<{ name: string }>).map((p) => p.name)).toEqual(['@loopengine-co/pack-ecommerce'])
+    expect((after.json().starters as Array<{ name: string }>).map((p) => p.name)).not.toContain('@loopengine-co/pack-ecommerce')
+  })
 })
 
 describe('Agent-first UI pages & scripts', () => {
-  it('Apps & Packs page has 1-click Launch agent panel and all scripts parse cleanly', () => {
-    expect(globalConfigPageHtml).toContain('pack-launch-btn')
-    expect(globalConfigPageHtml).toContain("'/packs/launch'")
-    expect(globalConfigPageHtml).toContain('Create new agent')
-    expect(globalConfigPageHtml).toContain('Add to existing agent')
-    for (const s of [...globalConfigPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])) {
-      expect(() => new Function(s)).not.toThrow()
+  it('Hire an agent (on the Agents page) has the 1-click pack configurator; Apps & Abilities no longer does', () => {
+    expect(agentsListPageHtml).toContain('data-view="hire"')
+    expect(agentsListPageHtml).toContain('id="hirePacks"')
+    expect(agentsListPageHtml).toContain("fetch('/packs'")
+    expect(agentsListPageHtml).toContain("'/packs/launch'")
+    expect(agentsListPageHtml).toContain('Hire as a new agent')
+    expect(agentsListPageHtml).toContain('Add pack to an existing agent')
+    expect(agentsListPageHtml).toContain('Install or upload a Pack')
+    expect(agentsListPageHtml).toContain('href="/interview"')
+    expect(globalConfigPageHtml).not.toContain('pack-launch-btn')
+    expect(globalConfigPageHtml).not.toContain('data-cf-view="packs"')
+    for (const page of [agentsListPageHtml, globalConfigPageHtml]) {
+      for (const s of [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])) {
+        expect(() => new Function(s)).not.toThrow()
+      }
     }
+  })
+
+  it('lists the Starter Packs loopengine ships, as installable file: specs', () => {
+    const starters = listStarterPacks()
+    expect(starters.map((p) => p.name)).toContain('@loopengine-co/pack-ecommerce')
+    const ecom = starters.find((p) => p.name === '@loopengine-co/pack-ecommerce')!
+    expect(ecom.spec.startsWith('file:')).toBe(true)
+    expect(ecom.sandbox).toBe(true)
+    expect(ecom.defaultAgent?.name).toBe('ecommerce-ops')
   })
 
   it('Day-1 Home leads with Agents and Packs while keeping workflows and control strip intact', () => {
     expect(homePageHtml).toContain('id="hmNewAgent"')
     expect(homePageHtml).toContain('id="hmPacks"')
-    expect(homePageHtml).toContain('/config?section=packs')
-    expect(homePageHtml).toContain('Launch from a Pack')
+    expect(homePageHtml).toContain('/agents?view=hire')
+    expect(homePageHtml).toContain('Hire from a Pack')
+    expect(homePageHtml).not.toContain('/config?section=packs')
     expect(homePageHtml).toContain('id="hmKeyCard"')
     expect(homePageHtml).toContain('hm-guide-step')
     expect(homePageHtml).toContain('id="hmControl"')

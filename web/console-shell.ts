@@ -89,7 +89,7 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
     <a class="le-rail-item" href="/" data-le-nav-head="home" data-le-section="home">${HOME_ICON}<span class="le-label">Home</span></a>
     <a class="le-rail-item" href="/inbox" data-le-nav-head="inbox" data-le-section="inbox">${INBOX_ICON}<span class="le-label">Inbox</span><span class="le-pill warn le-inbox-count" id="leInboxCount" hidden></span></a>
     <div class="le-rail-scroll">
-    <div class="le-rail-row le-rail-agents" data-le-row="agents"><a class="le-rail-item" href="/agents" data-le-nav-head="agents" data-le-section="agents">${AGENTS_ICON}<span class="le-label">Agents</span></a><a class="le-rail-new" href="/agents?new=1" title="New agent" aria-label="New agent">+</a></div>
+    <div class="le-rail-row le-rail-agents" data-le-row="agents"><a class="le-rail-item" href="/agents" data-le-nav-head="agents" data-le-section="agents">${AGENTS_ICON}<span class="le-label">Agents</span></a><a class="le-rail-new" href="/agents?view=hire" title="Hire an agent" aria-label="Hire an agent">+</a></div>
     <div class="le-sub le-agents-tree">
       <ul class="le-agent-list" id="leAgentList"></ul>
       <a class="le-sub-link" href="/interview" data-le-nav="interview" id="leFirstAgent" hidden>Find your first agent</a>
@@ -103,9 +103,9 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
     <a class="le-rail-item" href="/policies" data-le-nav-head="policies" data-le-section="policies">${POLICIES_ICON}<span class="le-label">Policies &amp; Guards</span><span class="le-pill warn le-safe-pill" id="leSafeMode" title="Safe Mode is on: every agent asks before anything that changes something" aria-label="Safe Mode is on" hidden>On</span></a>
     <a class="le-rail-item" href="/audit" data-le-nav-head="audit" data-le-section="audit">${AUDIT_ICON}<span class="le-label">Audit</span></a>
     <span class="le-rail-group">Configure</span>
-    <a class="le-rail-item" href="/config?section=apps" data-le-nav-head="apps" data-le-section="apps">${APPS_ICON}<span class="le-label">Apps &amp; Packs</span></a>
-    <a class="le-rail-item" href="/channels" data-le-nav-head="channels" data-le-section="channels">${CHANNELS_ICON}<span class="le-label">Channels &amp; API</span></a>
     <a class="le-rail-item" href="/config?section=models" data-le-nav-head="models" data-le-section="models">${MODELS_ICON}<span class="le-label">Models</span></a>
+    <a class="le-rail-item" href="/config?section=apps" data-le-nav-head="apps" data-le-section="apps">${APPS_ICON}<span class="le-label">Apps &amp; Abilities</span></a>
+    <a class="le-rail-item" href="/channels" data-le-nav-head="channels" data-le-section="channels">${CHANNELS_ICON}<span class="le-label">Channels &amp; API</span></a>
     <a class="le-rail-item" href="/config?section=settings" data-le-nav-head="settings" data-le-section="settings">${SETTINGS_ICON}<span class="le-label">Settings</span></a>
     </div>
     <button type="button" class="le-rail-item le-theme-btn" id="leThemeBtn" aria-label="Theme"></button>

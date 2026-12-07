@@ -1565,7 +1565,7 @@ ${consoleShellScript}
     var name = agentSelect.value;
     if (!name) {
       head.innerHTML = '<div class="le-head plain"><div class="le-title"><button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>' +
-        '<div><h1>Chat</h1><p>No agents yet. <a href="/agents?new=1">Create one</a> or add a folder under agents/.</p></div></div></div>';
+        '<div><h1>Chat</h1><p>No agents yet. <a href="/agents?view=hire">Hire one</a> or add a folder under agents/.</p></div></div></div>';
       return;
     }
     leShell.setActive(name);
