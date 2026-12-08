@@ -42,6 +42,8 @@ export interface TurnCheckpoint {
   sessionId: string
   agent: string
   tenant: string
+  /** The customer the turn is for, when the caller said; its resume runs for them too. */
+  customerId?: string
   /** tool_result blocks already computed — either safely auto-allowed
    * calls from the same batch that ran immediately (see run-agent.ts's
    * bucket-then-execute), or outstanding items resolved since this
@@ -62,6 +64,7 @@ export interface CreateCheckpointInput {
   sessionId: string
   agent: string
   tenant: string
+  customerId?: string
   resultsSoFar: ModelContentBlock[]
   outstanding: Record<string, OutstandingItem>
 }

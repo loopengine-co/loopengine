@@ -76,7 +76,7 @@ import {
 import { loadGatewayToolsFromDir, readGatewayToolsFromDir } from '#core/gateway-tools.js'
 import { agentDir, agentDirFor, createAgentEnv } from '#core/agent-env.js'
 import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, improveNudgeChannels, setImproveNudges, setWorkflowDelivery, setWorkflowTodos, namesTool, setWorkflowTools, workflowToolNames, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, type Workflow, type WorkflowFields } from '#core/workflows.js'
-import { auditDb, countEventsSince, toolSpansSince, listTraceSpans, workflowContent, workflowFromContent, withoutRetired, type Version, type WorkflowSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
+import { auditDb, countEventsSince, countDecisionsSince, countCustomerCalls, customerCalls, recordCustomerCall, toolSpansSince, listTraceSpans, workflowContent, workflowFromContent, withoutRetired, type Version, type WorkflowSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
 import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-admin.js'
 import { auditPageFor } from '#web/audit-page.js'
 import { policiesPageHtml } from '#web/policies-page.js'
@@ -88,6 +88,10 @@ import { sessionUsage, usageBySession, usageSince, type UsageRow } from '#core/u
 import { homeControl, CONTROL_DAYS } from '#web/home-control.js'
 import { listDeliveries } from '#core/notifier-deliveries.js'
 import { taskPathToWorkflowPath } from '#core/task-paths.js'
+import { normalizeCustomerId } from '#core/customer-id.js'
+import { setSpendCheck } from '#core/spend-check.js'
+import { clientKey, isLimitedRequest, rateLimiterFromEnv } from '#core/rate-limit.js'
+import { spendCapReason } from '#web/spend-caps.js'
 import { limitHints } from '#web/limit-hints.js'
 import { safeMode } from '#core/safe-mode.js'
 import { improvementFocus, improvementOutcome, workflowHealth, type ImprovementOutcome, type ImprovementWatch, type WorkflowHealth } from '#web/workflow-health.js'
@@ -264,6 +268,8 @@ interface ParsedRequest {
   /** This request's resolved tenant — pass straight through as
    * RunAgentOptions.tenant on every runAgent call in this file. */
   tenant: string
+  /** Who the turn is for, when the caller said (customer_id). */
+  customerId?: string
 }
 
 type ParseResult = { ok: true; value: ParsedRequest } | { ok: false; status: number; error: string }
@@ -278,6 +284,12 @@ async function parseRequest(req: IncomingMessage, agentName: string): Promise<Pa
 
   const body = await readJsonBody(req)
   const message = String(body.message ?? '')
+  let customerId: string | undefined
+  try {
+    customerId = normalizeCustomerId(body.customer_id)
+  } catch (err) {
+    return { ok: false, status: 400, error: err instanceof Error ? err.message : String(err) }
+  }
   const rawSessionId = sessionIdFor(entry.config, body)
   if (!message) return { ok: false, status: 400, error: 'message is required' }
   // Only reachable when the agent defines its own sessionIdFor and it
@@ -309,7 +321,7 @@ async function parseRequest(req: IncomingMessage, agentName: string): Promise<Pa
   const environment = process.env.LOOPENGINE_ENV ?? 'production'
   return {
     ok: true,
-    value: { entry, message, rawSessionId, tenant, storageSessionId: `${tenant}:${environment}:${agentName}:${rawSessionId}` },
+    value: { entry, message, rawSessionId, tenant, storageSessionId: `${tenant}:${environment}:${agentName}:${rawSessionId}`, ...(customerId ? { customerId } : {}) },
   }
 }
 
@@ -373,6 +385,7 @@ async function describeAgent(entry: RegistryEntry): Promise<Record<string, unkno
           // never have it just reports undefined instead of needing its
           // own narrowing branch here.
           reasoningEffort: 'reasoningEffort' in config.model ? config.model.reasoningEffort : undefined,
+          ...(config.model.fallbacks?.length ? { fallbacks: config.model.fallbacks.map((f) => ({ provider: f.provider, model: f.model })) } : {}),
         }
       : 'custom (module exports its own createModelCall)',
     maxTurns: config.maxTurns ?? 25,
@@ -1659,6 +1672,12 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       } catch (err) {
         return json(400, { error: err instanceof Error ? err.message : String(err) })
       }
+      let customerId: string | undefined
+      try {
+        customerId = normalizeCustomerId(body.customer_id)
+      } catch (err) {
+        return json(400, { error: err instanceof Error ? err.message : String(err) })
+      }
       const prepared = await prepareWorkflowRun(agentName, dir, id, body.params, (w, p) => composeWorkflowMessage(agentName, w, p))
       // { test: true }: New workflow's Run once to test. Every action that
       // changes something asks first, and its decisions wait in the Inbox
@@ -1666,7 +1685,7 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       const test = body.test === true
       const sends = test ? { decisions_to: 'inbox' as const } : runDelivery(agentName, id, prepared.params, { ...delivery, ...(delivery.chat_notice ? { chat_notice: fillChatNotice(delivery.chat_notice, prepared.params) } : {}) })
       const run = await workflowRunner.start({
-        agent: agentName, workflow_id: id, params: prepared.params, source: body.source === 'console' ? 'console' : 'api', message: prepared.message, ...sends, ...(test ? { test: true } : {}),
+        agent: agentName, workflow_id: id, params: prepared.params, source: body.source === 'console' ? 'console' : 'api', message: prepared.message, ...sends, ...(test ? { test: true } : {}), ...(customerId ? { customer_id: customerId } : {}),
       })
       const extra = sends.warnings ? { warnings: sends.warnings } : {}
       if (body.wait !== true) return json(202, { runId: run.run_id, ...extra })
@@ -1859,6 +1878,13 @@ function parseEditModelExtras(
     }
     model.reasoningEffort = rawModel.reasoningEffort
   }
+  // fallbacks: [{ provider, model }], or null / [] for none.
+  if (rawModel.fallbacks !== undefined) {
+    if (rawModel.fallbacks === null) model.fallbacks = null
+    else if (!Array.isArray(rawModel.fallbacks) || rawModel.fallbacks.some((f) => !f || typeof f !== 'object' || typeof (f as { provider?: unknown }).provider !== 'string' || ((f as { model?: unknown }).model !== undefined && typeof (f as { model?: unknown }).model !== 'string'))) {
+      return { ok: false, error: 'model.fallbacks must be a list of { provider, model }, or null' }
+    } else model.fallbacks = (rawModel.fallbacks as Array<{ provider: string; model?: string }>).map((f) => ({ provider: f.provider as NonNullable<AgentEditableFields['model']>['provider'], ...(f.model ? { model: f.model } : {}) }))
+  }
   return { ok: true, value: model }
 }
 
@@ -1942,10 +1968,18 @@ async function handleEditAgent(req: IncomingMessage, res: ServerResponse, agentN
     // already does.
     const m = result.model
     const reasoningEffort = m.reasoningEffort as Extract<AgentModelConfig, { provider: 'openai' }>['reasoningEffort']
+    // What the form doesn't edit (time limit, retries, fallbacks it left
+    // alone) carries over from the running config, as the file keeps it.
+    const prev = getEntry(agentName)?.config.model
+    const kept = {
+      ...(prev?.timeoutMs ? { timeoutMs: prev.timeoutMs } : {}),
+      ...(prev?.maxRetries !== undefined ? { maxRetries: prev.maxRetries } : {}),
+      ...((m.fallbacks ?? prev?.fallbacks)?.length ? { fallbacks: (m.fallbacks ?? prev!.fallbacks)! as AgentModelConfig['fallbacks'] } : {}),
+    }
     const modelConfig: AgentModelConfig =
       m.provider === 'openai' || m.provider === 'anthropic'
-        ? { provider: m.provider, model: m.model, maxTokens: m.maxTokens, reasoningEffort }
-        : { provider: m.provider, model: m.model, maxTokens: m.maxTokens }
+        ? { provider: m.provider, model: m.model, maxTokens: m.maxTokens, reasoningEffort, ...kept }
+        : { provider: m.provider, model: m.model, maxTokens: m.maxTokens, ...kept }
     configPatch.model = modelConfig
     createModelCall = await synthesizeCreateModelCall(modelConfig)
   }
@@ -2000,7 +2034,7 @@ async function composeWorkflowMessage(_agent: string, workflow: Workflow, params
 // One unattended agent turn: a scheduled task firing, or a workflow run
 // started by hand or by an app (core/workflow-runs.ts), on the workflow's
 // own model when it has one.
-async function executeUnattendedRun(agent: string, message: string, rawSessionId: string, options: { workflowId?: string; decisionsTo?: RunDecisionsTo; test?: boolean } = {}): Promise<{ kind: 'done'; text: string } | { kind: 'pending'; pendingIds: string[] }> {
+async function executeUnattendedRun(agent: string, message: string, rawSessionId: string, options: { workflowId?: string; decisionsTo?: RunDecisionsTo; test?: boolean; customerId?: string } = {}): Promise<{ kind: 'done'; text: string } | { kind: 'pending'; pendingIds: string[] }> {
   const entry = getEntry(agent)
   if (!entry) throw new Error(`no agent named "${agent}" in this project`)
   const { config, modelCall } = await runModel(agent, options.workflowId)
@@ -2014,6 +2048,7 @@ async function executeUnattendedRun(agent: string, message: string, rawSessionId
       sessionId: rawSessionId,
       channel: 'http',
       unattended: true,
+      ...(options.customerId ? { customerId: options.customerId } : {}),
       // Its instructions are in the message: not offered again as a skill.
       ...(options.workflowId ? { runningSkill: options.workflowId } : {}),
       ...(onlyTools ? { onlyTools } : {}),
@@ -2026,7 +2061,7 @@ async function executeUnattendedRun(agent: string, message: string, rawSessionId
         ? { approver: idOnlyApprover, questionHandler: idOnlyQuestions, callerDecides: true }
         : { approver: defaultHttpWebhookNotifier ?? idOnlyApprover, questionHandler: defaultHttpWebhookNotifier ?? idOnlyQuestions }),
     })
-    if (result.pending) await createCheckpointFromPending(agent, tenant, rawSessionId, result.pending)
+    if (result.pending) await createCheckpointFromPending(agent, tenant, rawSessionId, result.pending, options.customerId)
     return { newMessages: result.newMessages, result: { text: result.text, stopReason: result.stopReason, pendingIds: result.pending?.outstanding.map((o) => o.pendingId) } }
   })
   if (outcome.pendingIds?.length) return { kind: 'pending', pendingIds: outcome.pendingIds }
@@ -2039,6 +2074,8 @@ async function executeUnattendedRun(agent: string, message: string, rawSessionId
   // Stopped on a call that kept failing the same way: the run failed,
   // its "Stopped: …" isn't a result to post or chain on.
   if (outcome.stopReason === 'repeated_error') throw new Error(outcome.text.replace(/^Stopped: /, ''))
+  // Over a spend cap: the run failed, and says why.
+  if (outcome.stopReason === 'spend_cap') throw new Error(outcome.text.replace(/^Stopped: /, ''))
   return { kind: 'done', text: outcome.text }
 }
 
@@ -3028,6 +3065,7 @@ function eventFilterOf(req: IncomingMessage): EventFilter {
     ...(q.get('until') ? { until: q.get('until')! } : {}),
     ...(q.get('q') ? { q: q.get('q')! } : {}),
     ...(['approved', 'edited', 'denied', 'guard'].includes(q.get('outcome') ?? '') ? { outcome: q.get('outcome') as EventFilter['outcome'] } : {}),
+    ...(q.get('customer') ? { customer: q.get('customer')! } : {}),
     ...(Number(q.get('before')) > 0 ? { before: Number(q.get('before')) } : {}),
     ...(Number(q.get('limit')) > 0 ? { limit: Number(q.get('limit')) } : {}),
   }
@@ -3140,7 +3178,7 @@ async function handleSessionGet(req: IncomingMessage, res: ServerResponse, agent
 }
 
 type PendingSignal = { type: 'question'; entry: PendingQuestion } | { type: 'approval'; entry: TrackedPendingApproval }
-type FinishedTurn = { text: string; stopReason?: 'max_turns' | 'denied' | 'pending_approval' | 'pending_question' | 'aborted' | 'repeated_error'; pending?: PendingSummary[] }
+type FinishedTurn = { text: string; stopReason?: 'max_turns' | 'denied' | 'pending_approval' | 'pending_question' | 'aborted' | 'repeated_error' | 'spend_cap'; pending?: PendingSummary[] }
 
 // What a caller needs to act on a turn that paused for a durable
 // decision: which decision, and where to send it — the same pendingId and
@@ -3330,7 +3368,7 @@ async function handleMessages(req: IncomingMessage, res: ServerResponse, agentNa
     res.writeHead(parsed.status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: parsed.error }))
     return
   }
-  const { entry, message, rawSessionId, storageSessionId, tenant } = parsed.value
+  const { entry, message, rawSessionId, storageSessionId, tenant, customerId } = parsed.value
 
   // This route has no live channel of its own — no SSE connection to push
   // a pending question/approval onto the way the streaming route does.
@@ -3373,6 +3411,7 @@ async function handleMessages(req: IncomingMessage, res: ServerResponse, agentNa
     const result = await runAgent(entry.config, entry.createModelCall(), message, history, {
       tenant,
       sessionId: rawSessionId,
+      ...(customerId ? { customerId } : {}),
       channel: 'http',
       approver,
       // Durable when LOOPENGINE_DEFAULT_WEBHOOK_URL/_SECRET are
@@ -3391,7 +3430,7 @@ async function handleMessages(req: IncomingMessage, res: ServerResponse, agentNa
     })
     reportMessageRun(req, agentName, result.newMessages)
     if (result.pending) {
-      await createCheckpointFromPending(agentName, tenant, rawSessionId, result.pending)
+      await createCheckpointFromPending(agentName, tenant, rawSessionId, result.pending, customerId)
     }
     // No SSE connection to write this to (see this route's own header
     // comment) — pushed straight onto state.events instead, same event
@@ -3433,7 +3472,7 @@ async function handleMessagesStream(req: IncomingMessage, res: ServerResponse, a
     res.writeHead(parsed.status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: parsed.error }))
     return
   }
-  const { entry, message, rawSessionId, storageSessionId, tenant } = parsed.value
+  const { entry, message, rawSessionId, storageSessionId, tenant, customerId } = parsed.value
 
   openStreams++
   res.on('close', () => openStreams--)
@@ -3487,6 +3526,7 @@ async function handleMessagesStream(req: IncomingMessage, res: ServerResponse, a
     const result = await runAgent(entry.config, entry.createModelCall(), message, history, {
       tenant,
       sessionId: rawSessionId,
+      ...(customerId ? { customerId } : {}),
       channel: 'http_stream',
       approver: streamApprover,
       onEvent: (event) => {
@@ -3502,7 +3542,7 @@ async function handleMessagesStream(req: IncomingMessage, res: ServerResponse, a
     })
     reportMessageRun(req, agentName, result.newMessages)
     if (result.pending) {
-      await createCheckpointFromPending(agentName, tenant, rawSessionId, result.pending)
+      await createCheckpointFromPending(agentName, tenant, rawSessionId, result.pending, customerId)
     }
     const doneEvent: LoopEvent = { type: 'done', text: result.text, ...(result.stopReason ? { stopReason: result.stopReason } : {}) }
     writeSseEvent(res, doneEvent)
@@ -3617,6 +3657,7 @@ async function createCheckpointFromPending(
   tenant: string,
   sessionId: string,
   pending: NonNullable<RunAgentResult['pending']>,
+  customerId?: string,
 ): Promise<void> {
   const outstanding: TurnCheckpoint['outstanding'] = {}
   for (const item of pending.outstanding) {
@@ -3629,7 +3670,7 @@ async function createCheckpointFromPending(
       ...(item.preview ? { preview: item.preview } : {}),
     }
   }
-  await checkpoints.create({ sessionId, agent, tenant, resultsSoFar: pending.resultsSoFar, outstanding })
+  await checkpoints.create({ sessionId, agent, tenant, ...(customerId ? { customerId } : {}), resultsSoFar: pending.resultsSoFar, outstanding })
 }
 
 /** Resolves one outstanding item on a durable checkpoint (see
@@ -3745,9 +3786,13 @@ async function resolvePendingApproval(res: ServerResponse, pendingId: string, bo
         // Only its deny stops it (a person just answered its ask); the
         // item stays open so they can see why, and deny or change it.
         const agentHooks = await resolveAgentHooks(entry.config)
-        const before = await runBeforeToolCall(agentHooks, { agent: entry.config.name, agentDir: agentDirFor(entry.config), tenant: checkpoint.tenant, sessionId: checkpoint.sessionId, tool: item.tool, args: (editedArgs ?? item.args) as Record<string, unknown>, toolUseId: item.toolUseId })
+        const customerId = checkpoint.customerId
+        const customerFields = customerId
+          ? { customerId, pastCalls: (tool: string, days: number) => countCustomerCalls({ agent: checkpoint.agent, customerId, tool, since: new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString() }) }
+          : {}
+        const before = await runBeforeToolCall(agentHooks, { agent: entry.config.name, agentDir: agentDirFor(entry.config), tenant: checkpoint.tenant, sessionId: checkpoint.sessionId, ...customerFields, env: createAgentEnv(entry.config.name, agentDirFor(entry.config)), tool: item.tool, args: (editedArgs ?? item.args) as Record<string, unknown>, toolUseId: item.toolUseId })
         if (before.action === 'deny') {
-          recordEvent({ agent: checkpoint.agent, kind: 'decision', by: 'guard', data: { tool: item.tool, approved: false, guard: true, reason: before.reason, args: effectiveArgsForLog(editedArgs ?? item.args) } })
+          recordEvent({ agent: checkpoint.agent, kind: 'decision', by: 'guard', data: { tool: item.tool, approved: false, guard: true, reason: before.reason, args: effectiveArgsForLog(editedArgs ?? item.args), ...(customerId ? { customer_id: customerId } : {}) } })
           return { checkpoint, result: { kind: 'validation-error', error: editedArgs ? `the edited arguments aren't allowed: ${before.reason}` : `this can't run now: ${before.reason}. Deny it, or change its arguments.` } }
         }
         const effectiveArgs = before.args
@@ -3777,6 +3822,7 @@ async function resolvePendingApproval(res: ServerResponse, pendingId: string, bo
           output = String(err)
           failed = true
         }
+        if (!failed && customerId) recordCustomerCall({ agent: checkpoint.agent, customerId, tool: item.tool, sessionId: checkpoint.sessionId })
         // Outside the call's own try: a hook or a result that won't
         // serialize must never turn a call that ran (a refund made) into
         // an error the model would retry.
@@ -3785,6 +3831,7 @@ async function resolvePendingApproval(res: ServerResponse, pendingId: string, bo
           agentDir: agentDirFor(entry.config),
           tenant: checkpoint.tenant,
           sessionId: checkpoint.sessionId,
+          ...(customerId ? { customerId } : {}),
           tool: item.tool,
           args: effectiveArgs,
           toolUseId: item.toolUseId,
@@ -3995,6 +4042,7 @@ async function respondAfterResolutionNow(res: ServerResponse, finalCheckpoint: T
     const resumed = await runModel(finalCheckpoint.agent, resumedRun?.workflow_id)
     const resumedTools = resumedRun?.workflow_id ? await workflowRunTools(finalCheckpoint.agent, readWorkflow(agentDir(finalCheckpoint.agent), resumedRun.workflow_id)) : undefined
     const result = await resumeAgent(resumed.config, resumed.modelCall, history, finalCheckpoint.resultsSoFar, {
+      ...(finalCheckpoint.customerId ? { customerId: finalCheckpoint.customerId } : {}),
       tenant: finalCheckpoint.tenant,
       sessionId: finalCheckpoint.sessionId,
       channel: 'http',
@@ -4021,7 +4069,7 @@ async function respondAfterResolutionNow(res: ServerResponse, finalCheckpoint: T
     // own new pendingId(s) would have nowhere indexed to be resolved
     // against.
     if (result.pending) {
-      await createCheckpointFromPending(finalCheckpoint.agent, finalCheckpoint.tenant, finalCheckpoint.sessionId, result.pending)
+      await createCheckpointFromPending(finalCheckpoint.agent, finalCheckpoint.tenant, finalCheckpoint.sessionId, result.pending, finalCheckpoint.customerId)
     }
     return { newMessages: result.newMessages, result: { text: result.text, stopReason: result.stopReason, pending: pendingSummary(result.pending) } }
   })
@@ -4788,6 +4836,12 @@ const actauthRoutes = createActauthRoutes({
   readJsonBody,
 })
 
+// Incoming calls per client (core/rate-limit.ts); undefined when off.
+const rateLimiter = rateLimiterFromEnv()
+
+// Spend caps (web/spend-caps.ts): checked before each model call.
+setSpendCheck((agent, config) => spendCapReason(agent, config))
+
 // Set once shutdown() starts, so /healthz turns 503 while the server
 // drains and a router or load balancer stops sending it new requests.
 let shuttingDown = false
@@ -4799,6 +4853,14 @@ const server = createServer(async (req, res) => {
     const q = (req.url ?? '').indexOf('?')
     res.writeHead(302, { location: '/tasks' + (q === -1 ? '' : (req.url ?? '').slice(q)) }).end()
     return
+  }
+  // Too many calls from one client (core/rate-limit.ts): 429.
+  if (rateLimiter && isLimitedRequest(req.method, (req.url ?? '/').split('?')[0]!)) {
+    const taken = rateLimiter.take(clientKey(req))
+    if (!taken.ok) {
+      res.writeHead(429, { 'content-type': 'application/json', 'retry-after': String(taken.retryAfterS) }).end(JSON.stringify({ error: `Too many requests: try again in ${taken.retryAfterS}s.` }))
+      return
+    }
   }
   // Packs moved from Apps & Abilities to Hire an agent (a ?launch= kept).
   if (req.method === 'GET' && (req.url ?? '/').split('?')[0] === '/config' && String(req.headers.accept ?? '').includes('text/html')) {
@@ -5058,7 +5120,8 @@ const server = createServer(async (req, res) => {
         items,
         runs: (await getRunStore().list()).filter((r) => r.started_at >= since),
         toolCalls: toolSpansSince(since),
-        decisions: countEventsSince('decision', since),
+        // People's decisions only: a guard's block is already a stopped call.
+        decisions: countDecisionsSince(since).people,
         usage: pricedUsage(usageSince(since)),
         labelOf: (agent) => getEntry(agent)?.config.displayName ?? agent,
       })
@@ -5556,6 +5619,34 @@ const server = createServer(async (req, res) => {
         notifierDeliveries: agents.flatMap((a) => listDeliveries(a.name)),
         callbackHost: (run) => { try { return run.callback_url ? new URL(run.callback_url).host : undefined } catch { return undefined } },
       })
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
+      return
+    }
+    // One customer's history (customer_id on the API): the tool calls that
+    // ran for them, their runs, and the audit events about them.
+    const customerMatch = pathname.match(/^\/customers\/([^/]+)\/activity$/)
+    if (req.method === 'GET' && customerMatch) {
+      let customerId: string | undefined
+      try {
+        customerId = normalizeCustomerId(decodeURIComponent(customerMatch[1]!))
+      } catch (err) {
+        res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
+        return
+      }
+      if (!customerId) {
+        res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'a customer id is required' }))
+        return
+      }
+      const days = Math.min(Math.max(Number(new URL(req.url ?? '/', 'http://localhost').searchParams.get('days')) || 90, 1), 365)
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
+      const runs = (await getRunStore().list()).filter((r) => r.customer_id === customerId && r.started_at >= since)
+      const body = {
+        customer: customerId,
+        days,
+        calls: customerCalls(customerId, since),
+        runs: runs.map((r) => ({ runId: r.run_id, agent: r.agent, workflowId: r.workflow_id, status: r.status, startedAt: r.started_at, ...(r.decisions?.length ? { decisions: r.decisions } : {}) })),
+        events: listEvents({ customer: customerId, since, limit: 500 }),
+      }
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
       return
     }

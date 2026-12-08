@@ -740,7 +740,7 @@ export const consoleShellScript: string = `<script>
       (tasks.length ? '<span class="ad-chip">' + tasks.length + (tasks.length === 1 ? ' task' : ' tasks') + '</span>' : '') +
       '<span class="ad-chip">' + skills.length + (skills.length === 1 ? ' skill' : ' skills') + '</span>' +
       (settings.length ? '<span class="ad-chip">' + settings.length + (settings.length === 1 ? ' setting' : ' settings') + '</span>' : '') +
-      (pack ? '<span class="ad-chip strong">Pack</span>' + (pack.sandbox ? '<span class="ad-chip ask" title="A practice version: it never moves real money or sends real messages">Sandbox</span>' : '') + '<span class="ad-chip">' + packFeatures.length + (packFeatures.length === 1 ? ' feature' : ' features') + '</span>' : '') +
+      (pack ? '<span class="ad-chip strong">Pack</span>' + (pack.sandbox ? '<span class="ad-chip ask" title="Starts on a practice store: no real money moves until its settings connect a real store">Sandbox</span>' : '') + '<span class="ad-chip">' + packFeatures.length + (packFeatures.length === 1 ? ' feature' : ' features') + '</span>' : '') +
       (hooks.length ? '<span class="ad-chip">' + hooks.length + (hooks.length === 1 ? ' guard' : ' guards') + '</span>' : '');
     var row = function (name, desc, right) {
       return '<div class="ad-row"><div class="ad-row-head"><code class="ad-name">' + esc(name) + '</code>' + (right || '') + '</div>' +

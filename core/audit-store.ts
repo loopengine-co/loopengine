@@ -150,6 +150,16 @@ CREATE TABLE IF NOT EXISTS usage (
 );
 CREATE INDEX IF NOT EXISTS usage_session ON usage (session_id, id);
 CREATE INDEX IF NOT EXISTS usage_agent ON usage (agent, at);
+CREATE TABLE IF NOT EXISTS customer_calls (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  agent TEXT NOT NULL,
+  customer_id TEXT NOT NULL,
+  tool TEXT NOT NULL,
+  session_id TEXT
+);
+CREATE INDEX IF NOT EXISTS customer_calls_lookup ON customer_calls (agent, customer_id, tool, at);
+CREATE INDEX IF NOT EXISTS customer_calls_customer ON customer_calls (customer_id, at);
 CREATE TABLE IF NOT EXISTS trace_spans (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   session_id TEXT NOT NULL,
@@ -343,6 +353,32 @@ export function retentionDays(): number {
 
 /** Appends what someone did in or about a run. Never throws: the record
  * must not stop the work it records. */
+// ---- Per customer: each tool call that ran for a customer ----
+
+/** Notes that `tool` ran for a customer (RunAgentOptions.customerId). */
+export function recordCustomerCall(call: { agent: string; customerId: string; tool: string; sessionId?: string; at?: string }, database = auditDb()): void {
+  if (!database) return
+  try {
+    database.prepare('INSERT INTO customer_calls (at, agent, customer_id, tool, session_id) VALUES (?, ?, ?, ?, ?)').run(call.at ?? new Date().toISOString(), call.agent, call.customerId, call.tool, call.sessionId ?? null)
+  } catch (err) {
+    console.error('[loopengine] could not record a customer call:', err)
+  }
+}
+
+/** How many times `tool` ran for a customer on an agent since `since`. */
+export function countCustomerCalls(q: { agent: string; customerId: string; tool: string; since: string }, database = auditDb()): number {
+  if (!database) return 0
+  const row = database.prepare('SELECT COUNT(*) AS n FROM customer_calls WHERE agent = ? AND customer_id = ? AND tool = ? AND at >= ?').get(q.agent, q.customerId, q.tool, q.since) as { n?: number } | undefined
+  return Number(row?.n ?? 0)
+}
+
+/** Every tool call that ran for a customer since `since`, newest first. */
+export function customerCalls(customerId: string, since: string, database = auditDb()): Array<{ at: string; agent: string; tool: string; sessionId?: string }> {
+  if (!database) return []
+  const rows = database.prepare('SELECT at, agent, tool, session_id FROM customer_calls WHERE customer_id = ? AND at >= ? ORDER BY id DESC LIMIT 1000').all(customerId, since) as Array<{ at: string; agent: string; tool: string; session_id: string | null }>
+  return rows.map((r) => ({ at: r.at, agent: r.agent, tool: r.tool, ...(r.session_id ? { sessionId: r.session_id } : {}) }))
+}
+
 export function recordEvent(event: Omit<AuditEvent, 'id' | 'at' | 'prev' | 'hash'> & { at?: string }, database = auditDb()): void {
   if (!database) return
   try {
@@ -385,6 +421,8 @@ export interface EventFilter {
   /** A decision's outcome: approved as asked, approved with changes,
    * denied by a person, or blocked by a guard. */
   outcome?: 'approved' | 'edited' | 'denied' | 'guard'
+  /** Events about one customer (their customer_id). */
+  customer?: string
   /** Events older than this id (the next page). */
   before?: number
   limit?: number
@@ -413,6 +451,7 @@ export function listEvents(filter: EventFilter = {}, database = auditDb()): Audi
   if (filter.outcome === 'edited') add("json_extract(data, '$.edited') = 1")
   if (filter.outcome === 'denied') add("json_extract(data, '$.approved') = 0 AND COALESCE(json_extract(data, '$.guard'), 0) = 0")
   if (filter.outcome === 'guard') add("json_extract(data, '$.guard') = 1")
+  if (filter.customer) add("json_extract(data, '$.customer_id') = ?", filter.customer)
   if (filter.q) add("(data LIKE ? ESCAPE '\\' OR by LIKE ? ESCAPE '\\')", ...Array(2).fill(`%${filter.q.replace(/[\\%_]/g, (c) => '\\' + c)}%`))
   const limit = Math.min(Math.max(filter.limit ?? 100, 1), 500)
   const sql = `SELECT * FROM events${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ${limit}`
@@ -424,6 +463,17 @@ export function listEvents(filter: EventFilter = {}, database = auditDb()): Audi
 export function countEventsSince(kind: AuditEventKind, since: string, database = auditDb()): number {
   if (!database) return 0
   return Number((database.prepare('SELECT COUNT(*) AS n FROM events WHERE kind = ? AND at >= ?').get(kind, since) as { n?: number } | undefined)?.n ?? 0)
+}
+
+/** Decisions since `since`: people's (approve or deny) apart from guards'.
+ * A guard's block of a tool call is recorded as a decision too (by
+ * 'guard'), and so is a reply check (data.reply); neither is a person's. */
+export function countDecisionsSince(since: string, database = auditDb()): { people: number; guards: number } {
+  if (!database) return { people: 0, guards: 0 }
+  const row = database
+    .prepare(`SELECT SUM(CASE WHEN "by" = 'guard' AND json_extract(data, '$.reply') IS NULL THEN 1 ELSE 0 END) AS g, SUM(CASE WHEN "by" IS NULL OR "by" != 'guard' THEN 1 ELSE 0 END) AS p FROM events WHERE kind = 'decision' AND at >= ?`)
+    .get(since) as { g?: number | null; p?: number | null } | undefined
+  return { people: Number(row?.p ?? 0), guards: Number(row?.g ?? 0) }
 }
 
 /** Everyone named on an event, most recent first (for a filter). */

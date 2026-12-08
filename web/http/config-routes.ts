@@ -10,8 +10,11 @@
 //   GET/PUT        /config/policies
 //   PUT            /config/publishing
 //   GET/PUT        /config/time-zone
+//   GET/PUT        /config/spend-caps
 //   GET            /config/gateways
 import { safeMode } from '#core/safe-mode.js'
+import { SPEND_CAP_DAILY_ENV, SPEND_CAP_MONTHLY_ENV, agentSpendSince, effectiveSpendCaps, workspaceSpendCaps } from '../spend-caps.js'
+import { setEnvVar, unsetEnvVar } from '../env-admin.js'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { getVersion, listVersions } from '#core/audit-store.js'
 import type { AgentModule } from '#core/discover-agents.js'
@@ -202,6 +205,44 @@ export function createConfigRoutes(deps: ConfigRoutesDeps) {
       if (!requireSecretsProtected(res, deps.secretsProtected, 'Refusing to change settings without LOOPENGINE_ADMIN_AUTH configured: set it first, or put LOOPENGINE_SAFE_MODE=1 in .env.', { noStore: true })) return true
       const body = await deps.readJsonBody(req)
       sendJson(res, 200, { safeMode: await setSafeMode(body.on === true) }, { noStore: true })
+      return true
+    }
+
+    // Spend caps: the workspace's, and each agent's with what it spent.
+    if (req.method === 'GET' && pathname === '/config/spend-caps') {
+      const now = Date.now()
+      const day = new Date(now - 24 * 60 * 60 * 1000).toISOString()
+      const month = new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString()
+      const agents = deps.listAgents().flatMap((name) => {
+        const entry = deps.getEntry(name)
+        if (!entry) return []
+        const round = (n: number) => Math.round(n * 100) / 100
+        return [{ agent: name, label: entry.config.displayName ?? name, caps: effectiveSpendCaps(entry.config), own: entry.config.spendCap ?? null, spentDayUsd: round(agentSpendSince(name, day)), spentMonthUsd: round(agentSpendSince(name, month)) }]
+      })
+      sendJson(res, 200, { caps: workspaceSpendCaps(), agents, canSave: deps.secretsProtected }, { noStore: true })
+      return true
+    }
+
+    if (req.method === 'PUT' && pathname === '/config/spend-caps') {
+      if (!requireSecretsProtected(res, deps.secretsProtected, `Refusing to change settings without LOOPENGINE_ADMIN_AUTH configured: set it first, or put ${SPEND_CAP_DAILY_ENV} / ${SPEND_CAP_MONTHLY_ENV} in .env.`, { noStore: true })) return true
+      const body = await deps.readJsonBody(req)
+      const parse = (v: unknown, what: string): number | null | Error => {
+        if (v === null || v === undefined || v === '' || v === 0) return null
+        const n = Number(v)
+        return Number.isFinite(n) && n > 0 ? n : new Error(`${what} must be a positive number of US dollars, or empty for no cap`)
+      }
+      const daily = parse(body.dailyUsd, 'dailyUsd')
+      const monthly = parse(body.monthlyUsd, 'monthlyUsd')
+      const bad = [daily, monthly].find((v): v is Error => v instanceof Error)
+      if (bad) {
+        sendJson(res, 400, { error: bad.message }, { noStore: true })
+        return true
+      }
+      for (const [name, value] of [[SPEND_CAP_DAILY_ENV, daily], [SPEND_CAP_MONTHLY_ENV, monthly]] as const) {
+        if (value === null) await unsetEnvVar(name)
+        else await setEnvVar(name, String(value))
+      }
+      sendJson(res, 200, { caps: workspaceSpendCaps() }, { noStore: true })
       return true
     }
 

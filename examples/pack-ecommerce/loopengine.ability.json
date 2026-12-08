@@ -1,15 +1,21 @@
 {
-  "loopengineVersion": ">=0.5.0",
+  "loopengineVersion": ">=0.5.58",
   "tools": [
     "tools/lookup_order.ts"
   ],
   "hooks": [
-    "hooks/pii_redactor.ts"
+    "hooks/pii_redactor.ts",
+    "hooks/reply_guard.ts"
   ],
   "skills": [
     "skills/store-policy"
   ],
   "actauth": "actauth/rules.yml",
+  "env": [
+    { "name": "SHOPIFY_STORE_DOMAIN", "description": "Your shop's address, e.g. acme.myshopify.com (store connection: shopify).", "scope": "overridable" },
+    { "name": "SHOPIFY_ADMIN_TOKEN", "description": "A Shopify Admin API token (shpat_…) with read_orders and write_orders (store connection: shopify).", "secret": true, "scope": "overridable" },
+    { "name": "STRIPE_SECRET_KEY", "description": "A Stripe secret or restricted key that can read payments and create refunds (store connection: stripe).", "secret": true, "scope": "overridable" }
+  ],
   "pack": {
     "sandbox": true,
     "category": "ecommerce",
@@ -26,6 +32,18 @@
       "returns"
     ],
     "configFields": [
+      {
+        "key": "store",
+        "label": "Store connection",
+        "type": "select",
+        "options": [
+          "sandbox",
+          "shopify",
+          "stripe"
+        ],
+        "default": "sandbox",
+        "description": "sandbox: a local practice store, no real money moves. shopify or stripe: order lookups and refunds use your real store, with the keys set in this agent's settings."
+      },
       {
         "key": "storeName",
         "label": "Store name",
@@ -98,6 +116,14 @@
             "default": 50,
             "min": 0,
             "description": "Refunds up to this amount run automatically; set to 0 to ask on every refund."
+          },
+          {
+            "key": "refundsPerCustomer",
+            "label": "Refunds per customer, 30 days",
+            "type": "number",
+            "default": 2,
+            "min": 0,
+            "description": "Once a customer has had this many refunds in 30 days, the next one asks a person (when the run has a customer_id). 0 for no limit."
           },
           {
             "key": "refundHardCap",

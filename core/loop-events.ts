@@ -209,6 +209,41 @@ export interface LoopDoneEvent {
   text: string
 }
 
+/** hooks.beforeReply changed what a person reads: rewrote it, or blocked
+ * it (a hook that failed blocks too). Not sent when it let it through. */
+export interface ReplyCheckedEvent {
+  type: 'reply:checked'
+  action: 'rewrite' | 'block'
+  final: boolean
+  reason?: string
+}
+
+/** The agent's model failed for a reason that passes (rate-limited,
+ * overloaded, down) and a fallback answered (AgentModelConfig.fallbacks). */
+export interface ModelFallbackEvent {
+  type: 'model:fallback'
+  from: { provider?: string; model?: string }
+  to: { provider?: string; model?: string }
+  reason: string
+}
+
+/** Outside text looked like instructions aimed at the agent
+ * (core/input-screen.ts): the run's message, or an untrusted tool's
+ * result. `asking`: the rest of the turn asks before changing anything. */
+export interface InputFlaggedEvent {
+  type: 'input:flagged'
+  source: string
+  signs: string[]
+  asking: boolean
+}
+
+/** The agent reached a spend cap (AgentConfig.spendCap, or the
+ * workspace's): the run stops before its next model call. */
+export interface SpendCappedEvent {
+  type: 'spend:capped'
+  reason: string
+}
+
 /** Every event runAgent() itself can emit via RunAgentOptions.onEvent —
  * not the adapter-synthesized ones below, which no caller of runAgent()
  * itself ever produces. */
@@ -230,6 +265,10 @@ export type RunAgentLoopEvent =
   | LoopDeniedEvent
   | PendingApprovalEvent
   | PendingQuestionEvent
+  | ReplyCheckedEvent
+  | ModelFallbackEvent
+  | SpendCappedEvent
+  | InputFlaggedEvent
   | LoopDoneEvent
 
 /** adapters/http.ts echoing back which session id this turn used — first
@@ -264,7 +303,7 @@ export type QuestionPendingEvent = { type: 'question:pending' } & PendingQuestio
 export interface DoneEvent {
   type: 'done'
   text: string
-  stopReason?: 'max_turns' | 'denied' | 'pending_approval' | 'pending_question' | 'aborted' | 'repeated_error'
+  stopReason?: 'max_turns' | 'denied' | 'pending_approval' | 'pending_question' | 'aborted' | 'repeated_error' | 'spend_cap'
 }
 
 /** Something failed after the response was already committed (SSE

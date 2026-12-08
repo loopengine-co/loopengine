@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { AgentHooks } from 'loopengine'
+import { commerceStoreFromEnv, type AgentHooks } from 'loopengine'
 
 const PACK_NAME = '@loopengine-co/pack-ecommerce'
 
@@ -69,15 +69,32 @@ function money(minor: number, currency: string): string {
  * - denies a refund on an order already fully refunded, or past what's left;
  * - asks once all refunds on the order together pass the Pack's
  *   `refundAutoLimit` (so splitting one refund into small ones still asks);
- * - when it can't tell (the sandbox file or the settings can't be read),
- *   it denies or asks, never lets the refund through on its own. */
+ * - with a customer (customer_id on the run), asks once they've had
+ *   `refundsPerCustomer` refunds in 30 days, across all their orders;
+ * - when it can't tell (the store or the settings can't be read), it
+ *   denies or asks, never lets the refund through on its own.
+ * The order comes from the store the Pack is connected to (its `store`
+ * setting): Shopify, Stripe, or the local practice store. */
 export const refundGuard: AgentHooks = {
-  beforeToolCall: ({ agent, agentDir, tool, args }) => {
+  beforeToolCall: async ({ agent, agentDir, tool, args, customerId, pastCalls, env }) => {
     if (tool !== 'issue_refund') return undefined
     const dir = agentDir ?? join(process.cwd(), 'agents', agent)
     const orderId = String(args.orderId ?? '').replace(/^#/, '').trim()
-    const order = readSandboxOrder(dir, orderId)
-    if (order === 'unreadable') return { action: 'deny', reason: "The sandbox store's file can't be read, so this refund can't be checked." }
+    const store = readPackConfig(dir)?.store
+    let order: SandboxOrder | undefined | 'unreadable'
+    if (store === 'shopify' || store === 'stripe') {
+      const name = store === 'shopify' ? 'Shopify' : 'Stripe'
+      if (!env) return { action: 'deny', reason: `This agent's ${name} settings can't be read here, so this refund can't be checked.` }
+      try {
+        const live = await commerceStoreFromEnv(store, env).getOrder(orderId)
+        order = live && { id: live.id, status: live.status, currency: live.currency, totalMinor: live.totalMinor, refundedMinor: live.refundedMinor }
+      } catch (err) {
+        return { action: 'deny', reason: `Order #${orderId} couldn't be checked in ${name}: ${err instanceof Error ? err.message : String(err)}` }
+      }
+    } else {
+      order = readSandboxOrder(dir, orderId)
+      if (order === 'unreadable') return { action: 'deny', reason: "The sandbox store's file can't be read, so this refund can't be checked." }
+    }
     if (!order) return { action: 'deny', reason: `Order #${orderId} wasn't found.` }
     const amountMinor = toMinor(args.amount, order.currency)
     if (amountMinor === null) {
@@ -96,6 +113,13 @@ export const refundGuard: AgentHooks = {
     }
     if (typeof cfg.currency === 'string' && cfg.currency !== order.currency) {
       return { action: 'ask', reason: `Order #${orderId} is in ${order.currency}, not the store's ${cfg.currency}, so the auto-approve limit can't apply.` }
+    }
+    const perCustomer = typeof cfg.refundsPerCustomer === 'number' ? cfg.refundsPerCustomer : 0
+    if (customerId && pastCalls && perCustomer > 0) {
+      const had = pastCalls('issue_refund', 30)
+      if (had >= perCustomer) {
+        return { action: 'ask', reason: `This customer already got ${had} refund${had === 1 ? '' : 's'} in the last 30 days (the limit is ${perCustomer}).` }
+      }
     }
     const limitMinor = toMinor(cfg.refundAutoLimit, order.currency) ?? 0
     if (order.refundedMinor + amountMinor > limitMinor) {

@@ -71,7 +71,7 @@ export const PACK_HIRE_SCRIPT = `
   var ARROW = String.fromCharCode(8594);
   var ELLIPSIS = String.fromCharCode(8230);
   var DOT = ' ' + String.fromCharCode(183) + ' ';
-  var SANDBOX_TITLE = 'A practice version: it never moves real money or sends real messages';
+  var SANDBOX_TITLE = 'Starts on a practice store: no real money moves until its settings connect a real store';
   var PACK_ICON = '<span class="ph-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="m3 7 9 5 9-5"/><path d="M12 12v10"/></svg></span>';
 
   var host = null;

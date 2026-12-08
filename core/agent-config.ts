@@ -232,7 +232,7 @@ export type HttpNotifierConfig =
  * flagship model name changes too often to bake one in) but optional for
  * `anthropic` (defaults to `'claude-sonnet-5-5'`), mirroring each factory's
  * own options exactly. */
-export type AgentModelConfig =
+export type ModelProviderConfig =
   | {
       provider: 'anthropic'
       model?: string
@@ -259,6 +259,28 @@ export type AgentModelConfig =
   | { provider: 'gemini'; model: string; apiKey?: string; maxTokens?: number; baseURL?: string }
   | { provider: 'xai'; model: string; apiKey?: string; maxTokens?: number; baseURL?: string }
   | { provider: 'meta'; model: string; apiKey?: string; maxTokens?: number; baseURL?: string }
+
+/** A model, plus how its calls hold up: each request's time limit and
+ * retries (the SDK retries a rate limit, an overload or a dropped
+ * connection that many times, with backoff), and the models that answer
+ * in order when it still fails that way (core/model-fallback.ts). */
+export type AgentModelConfig = ModelProviderConfig & {
+  /** Tried in order when this model fails for a reason that passes
+   * (rate-limited, overloaded, down, timed out), each after its own retries. */
+  fallbacks?: ModelProviderConfig[]
+  /** Each request's time limit; default the SDK's own (10 minutes). */
+  timeoutMs?: number
+  /** Retries of a failed request before giving up (or falling back); default 3. */
+  maxRetries?: number
+}
+
+/** The most an agent may spend on models, in US dollars (priced from
+ * models.yaml), over a rolling day and a rolling 30 days. Hitting one
+ * stops the run before its next model call. 0 or unset: no limit. */
+export interface SpendCaps {
+  dailyUsd?: number
+  monthlyUsd?: number
+}
 
 export interface ToolSchema {
   name: string
@@ -422,6 +444,11 @@ export interface ToolDefinition extends ToolSchema {
    * comment for why a classifier function (call-level, agent-level) is
    * the more powerful of the two and takes full precedence when given. */
   safe?: boolean
+  /** Its results hold content from outside (an email, a web page,
+   * another app's data): they reach the model marked as data, never
+   * instructions, and are screened (core/input-screen.ts). MCP app tools
+   * always are. */
+  untrusted?: boolean
   /** Give up on a call after this long (its result is an error); default
    * AgentConfig.toolTimeoutMs, else 5 minutes. */
   timeoutMs?: number
@@ -437,6 +464,14 @@ export interface BeforeToolCallHookContext {
   agentDir?: string
   tenant: string
   sessionId?: string
+  /** The customer the run is for, when the caller said (customer_id). */
+  customerId?: string
+  /** The agent's settings, as its tools read them (ToolContext.env). */
+  env?: AgentEnv
+  /** With a customer: how many times `tool` ran for them on this agent in
+   * the last `days` days (calls that actually ran). For limits like "two
+   * refunds per customer a month". */
+  pastCalls?: (tool: string, days: number) => number
   tool: string
   args: Record<string, unknown>
   toolUseId: string
@@ -460,6 +495,7 @@ export interface AfterToolCallHookContext {
   agentDir?: string
   tenant: string
   sessionId?: string
+  customerId?: string
   tool: string
   args: Record<string, unknown>
   toolUseId: string
@@ -497,6 +533,33 @@ export interface ApprovalResolvedHookContext {
   by?: string
 }
 
+/** What a person is about to read: the agent's final reply, or the text
+ * it writes alongside a tool call ("I'll look that up"). */
+export interface BeforeReplyHookContext {
+  agent: string
+  agentDir?: string
+  tenant: string
+  sessionId?: string
+  /** The customer the run is for, when the caller said (RunAgentOptions.customerId). */
+  customerId?: string
+  text: string
+  /** True for the reply that ends the turn; false for text written
+   * alongside a tool call. */
+  final: boolean
+  /** The tool calls this turn so far, each with how it ended ("Done.",
+   * "Denied.", "Waiting for approval."…), so a check can tell a promise
+   * ("I've refunded you") from a fact. */
+  toolCalls: Array<{ tool: string; args?: Record<string, unknown>; status: string }>
+}
+
+export interface BeforeReplyHookResult {
+  /** allow (the default) sends it as written; rewrite sends `text`
+   * instead; block sends `text` if given, else a short holding message. */
+  action?: 'allow' | 'rewrite' | 'block'
+  text?: string
+  reason?: string
+}
+
 export interface RunCompleteHookContext {
   agent: string
   tenant: string
@@ -529,6 +592,11 @@ export interface AgentHooks {
   afterToolCall?: (
     ctx: AfterToolCallHookContext,
   ) => Promise<AfterToolCallHookResult | void> | AfterToolCallHookResult | void
+  /** Runs on every reply before anyone reads it (the final answer, and
+   * text written alongside a tool call). Can rewrite or block it, e.g. to
+   * redact a card number or hold back a promise no tool call backs up.
+   * Fails closed: a hook that throws or times out blocks the reply. */
+  beforeReply?: (ctx: BeforeReplyHookContext) => Promise<BeforeReplyHookResult | void> | BeforeReplyHookResult | void
   /** Fires whenever a tool call triggers an approval request (live or durable). */
   onApprovalRequested?: (ctx: ApprovalRequestedHookContext) => Promise<void> | void
   /** Fires when an approval is approved or denied (live or durable). */
@@ -558,6 +626,14 @@ export interface AgentConfig {
    * must export its own `createModelCall` instead — `discoverAgents`
    * throws at startup on a module with neither. */
   model?: AgentModelConfig
+  /** Checks outside text (the run's message, untrusted tools' results)
+   * for instructions aimed at the agent: 'flag' (default) logs an
+   * input:flagged event, 'ask' also makes the rest of that turn ask
+   * before any tool that changes something, 'off' skips it. */
+  inputScreen?: 'off' | 'flag' | 'ask'
+  /** This agent's own spend caps, over the workspace's
+   * (LOOPENGINE_SPEND_CAP_DAILY_USD / _MONTHLY_USD). */
+  spendCap?: SpendCaps
   /** Hand-written tools. An explicit array (including `[]`) is used as-is.
    * Omit entirely and it defaults to importing
    * `agents/<name>/tools/index.{ts,js}` and using its exported `tools` —
@@ -667,7 +743,7 @@ export interface AgentConfig {
     sessionId?: string
     channel?: ApproverChannel
     text: string
-    stopReason?: 'max_turns' | 'denied' | 'aborted' | 'repeated_error'
+    stopReason?: 'max_turns' | 'denied' | 'aborted' | 'repeated_error' | 'spend_cap'
   }) => void | Promise<void>
   /** Resolves the ActAuth tenant for a request, from headers (never the
    * body: tenant feeds permission decisions directly, so it has to come

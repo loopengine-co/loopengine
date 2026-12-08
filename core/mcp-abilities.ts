@@ -452,6 +452,8 @@ function toolDefinition(dir: string, abilityName: string, mcp: InstalledMcpRecor
     description: (schema.description || tool.remote) + (note ? `\n\n${note}` : ''),
     input_schema: env ? withDefaults(schema.input_schema, defaultValues(mcp.server.defaults, env)) : schema.input_schema,
     ...(schema.readOnly ? { safe: true } : {}),
+    // Another app's content (mail, pages, records): marked as data.
+    untrusted: true,
     async execute(input, ctx) {
       const server = resolveServer(mcp.server, ctx.env)
       const args = { ...input }

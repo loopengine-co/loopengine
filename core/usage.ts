@@ -89,6 +89,14 @@ export function usageBySession(agent: string, sessionIds: string[]): Map<string,
   return out
 }
 
+/** One agent's tokens since `since`, by model: what spend caps price. */
+export function agentTokensSince(agent: string, since: string): Array<{ provider?: string; model?: string; inputTokens: number; outputTokens: number }> {
+  const db = auditDb()
+  if (!db) return []
+  const rows = db.prepare('SELECT provider, model, SUM(input_tokens) AS i, SUM(output_tokens) AS o FROM usage WHERE agent = ? AND at >= ? GROUP BY provider, model').all(agent, since) as Array<{ provider: string | null; model: string | null; i: number | null; o: number | null }>
+  return rows.map((r) => ({ ...(r.provider ? { provider: r.provider } : {}), ...(r.model ? { model: r.model } : {}), inputTokens: Number(r.i ?? 0), outputTokens: Number(r.o ?? 0) }))
+}
+
 /** Every model call since `since` (an ISO time), every agent. */
 export function usageSince(since: string): UsageRow[] {
   const db = auditDb()

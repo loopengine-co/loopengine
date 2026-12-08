@@ -24,7 +24,14 @@ Model proposes tool call
   ├─► 5. Tool execution
   ├─► 6. hooks/ afterToolCall (deterministic PII redaction & output scrubbing)
   └─► 7. Hash-chained tamper-evident Audit Trail + Run Trace
+
+Model writes a reply to the customer
+  │
+  ├─► hooks/ beforeReply (rewrite or block: card numbers, secrets, a refund promised that no refund backs up)
+  └─► Audit Trail (each rewrite or block, as a guard's decision)
 ```
+
+Outside text (a customer's message, a webhook's payload, an email or page an app returned) is screened for instructions aimed at the agent (`AgentConfig.inputScreen`: `flag` by default logs `input:flagged`; `ask` makes the rest of that turn ask before changing anything). A tool marked `untrusted: true` (every MCP app tool is) has its results wrapped in `<untrusted>` tags that the model is told to treat as data. Pass `customer_id` on a message or task run to tie it to the customer it's for: guards get `customerId` and `pastCalls(tool, days)` for per-customer limits, and `GET /customers/:id/activity` shows what was done for them.
 
 | Capability | Prompt-only Agents / Bots | Raw Agent SDKs (Vercel AI, LangChain) | **LoopEngine** |
 | --- | --- | --- | --- |
@@ -54,7 +61,7 @@ Open `http://localhost:8787` to launch the **LoopEngine Control Plane Console**.
 
 A **Pack** bundles everything an operational agent needs for a job: tools, deterministic `hooks/` guards, conditional `actauth` rules, `SKILL.md` playbooks, non-secret settings, and a `pack.defaultAgent` starter identity.
 
-Try the bundled sandbox e-commerce Pack (`examples/pack-ecommerce`, zero real money moved):
+Try the bundled e-commerce Pack (`examples/pack-ecommerce`). It starts on a local practice store, so no real money moves; set its **Store connection** to `shopify` or `stripe` (with `SHOPIFY_STORE_DOMAIN` + `SHOPIFY_ADMIN_TOKEN`, or `STRIPE_SECRET_KEY`, in the agent's settings) for real order lookups and refunds. Its return labels and customer replies stay practice-only:
 
 1. Open **Agents → Hire an agent** (`/agents?view=hire`, the `+` beside Agents in the sidebar), or click **Hire from a Pack** on Day-1 Home. The e-commerce pack ships with LoopEngine as a Starter Pack.
 2. Click **Hire**, choose its features (each lists the tasks it brings) and store settings (auto-approve refund threshold, hard refund cap, return window), then **Hire agent**.
@@ -227,6 +234,20 @@ Declare `AgentConfig.model` (or configure API keys in **Models** in the console)
 
 You can override available model lists per provider with a `models.yaml` file (`LOOPENGINE_MODELS_FILE`), or export a custom `createModelCall(): ModelCall` from your agent for custom gateways or deterministic test mocks.
 
+**When a model fails or costs too much:**
+
+```ts
+model: {
+  provider: 'anthropic', model: 'claude-sonnet-5-5',
+  maxRetries: 3,          // retries of a rate-limited, overloaded or dropped request (default 3)
+  timeoutMs: 120_000,     // each request's time limit
+  fallbacks: [{ provider: 'openai', model: 'gpt-6-luna' }], // answers when it still fails that way
+},
+spendCap: { dailyUsd: 20, monthlyUsd: 300 }, // over the workspace's caps (Models page)
+```
+
+A fallback answers only for a failure that passes (HTTP 408/409/429/5xx, a dropped connection, a timeout), never for a bad request; the run logs `model:fallback` and prices the call as the model that answered. At a spend cap (a rolling 24 hours or 30 days, priced from `models.yaml`), the run stops before its next model call with `stopReason: 'spend_cap'`.
+
 ---
 
 ## Built on
@@ -234,7 +255,7 @@ You can override available model lists per provider with a `models.yaml` file (`
 | Module / Package | Responsibility |
 | --- | --- |
 | [`actauth`](https://www.npmjs.com/package/actauth) | Conditional permission gating (`allow` / `ask` / `deny`) with live and durable approval hooks |
-| `core/tool-guards.ts` | `SafeRuleSet`, Ajv schema validation, timed `beforeToolCall` / `afterToolCall` guard execution, idempotency keys |
+| `core/tool-guards.ts` | `SafeRuleSet`, Ajv schema validation, timed `beforeToolCall` / `afterToolCall` / `beforeReply` guard execution, idempotency keys |
 | `core/safe-mode.ts` | Global Safe Mode kill-switch (forces human approval on non-read-only actions workspace-wide) |
 | `core/durable-approvals.ts` | Resumable `TurnCheckpoint` / `CheckpointStore` (file or Redis) for async approvals |
 | `core/audit-store.ts` | SQLite-backed SHA-256 hash-chained audit trail with cryptographic verification |
@@ -253,6 +274,8 @@ docker compose up --build
 ```
 
 Runs the HTTP Control Plane alongside Redis. For production deployments, set `LOOPENGINE_ADMIN_AUTH`, `REDIS_URL`, `LOOPENGINE_PUBLIC_URL`, and your provider API keys.
+
+Incoming calls that change something, and webhook calls, are limited per client: `LOOPENGINE_RATE_LIMIT_PER_MINUTE` (default 300, `0` for off) answers 429 with `Retry-After` past it. Behind a proxy, set `LOOPENGINE_TRUST_FORWARDED_FOR=1` so each client counts by its own address (a hosted workspace with `LOOPENGINE_TRUSTED_PROXY_SECRET` does this already).
 
 ### Hosting behind a platform
 

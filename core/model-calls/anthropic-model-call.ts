@@ -37,6 +37,10 @@ export interface AnthropicModelCallOptions {
   reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
   /** Inject a pre-configured client instead of building one from apiKey — e.g. to pass a custom `fetch` in tests. */
   client?: Anthropic
+  /** Each request's time limit; default the SDK's own. */
+  timeoutMs?: number
+  /** Retries of a rate-limited, overloaded or dropped request, with backoff; default 3. */
+  maxRetries?: number
 }
 
 /** The thinking (or redacted thinking) block an 'anthropic_thinking'
@@ -84,7 +88,7 @@ function toMessageParam(message: Message): Anthropic.Messages.MessageParam {
 }
 
 export function createAnthropicModelCall(options: AnthropicModelCallOptions = {}): ModelCall {
-  const client = options.client ?? new Anthropic({ apiKey: options.apiKey })
+  const client = options.client ?? new Anthropic({ apiKey: options.apiKey, maxRetries: options.maxRetries ?? 3, ...(options.timeoutMs ? { timeout: options.timeoutMs } : {}) })
   const model = options.model ?? 'claude-sonnet-5-5'
   const maxTokens = options.maxTokens ?? (options.reasoningEffort ? 16000 : 4096)
   const effort = options.reasoningEffort === 'minimal' ? 'low' : options.reasoningEffort

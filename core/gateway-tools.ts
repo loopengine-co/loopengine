@@ -445,6 +445,8 @@ function toolFromResolved(slug: string, resolved: ResolvedGatewayTool, cliComman
     name: resolved.name,
     description: resolved.description,
     input_schema: resolved.input_schema,
+    // Another app's content: marked as data (core/input-screen.ts).
+    untrusted: true,
     execute: async (input) => {
       const result = (await runComposioCli(cliCommand ?? 'composio', ['execute', slug, '-d', JSON.stringify(input)])) as Record<string, unknown>
       if (result.successful === false || result.error) {

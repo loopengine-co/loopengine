@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { ToolDefinition } from 'loopengine'
+import { commerceStoreFromEnv, type CommerceOrder, type CommerceStoreKind, type ToolDefinition } from 'loopengine'
 
 interface SandboxOrder {
   id: string
@@ -93,6 +93,41 @@ function saveSandbox(agentName: string, state: SandboxState): void {
   writeFileSync(sandboxPath(agentName), JSON.stringify(state, null, 2) + '\n')
 }
 
+const PACK_NAME = '@loopengine-co/pack-ecommerce'
+
+/** The store this agent's copy of the Pack is connected to (its `store`
+ * setting): the local practice store unless it says shopify or stripe.
+ * Settings that can't be read mean the practice store, never a real one. */
+function connectedStore(agentName: string): CommerceStoreKind | 'sandbox' {
+  try {
+    const parsed = JSON.parse(readFileSync(join(process.cwd(), 'agents', agentName, '.loopengine-abilities.json'), 'utf8')) as Record<string, { pack?: { config?: { store?: unknown } } }>
+    const store = parsed[PACK_NAME]?.pack?.config?.store
+    return store === 'shopify' || store === 'stripe' ? store : 'sandbox'
+  } catch {
+    return 'sandbox'
+  }
+}
+
+const STORE_NAMES = { shopify: 'Shopify', stripe: 'Stripe' } as const
+
+/** Refunds made in a real store, by the call's idempotency key: a call
+ * resumed or retried returns the refund already made, never a second one
+ * (Shopify's API takes no idempotency key; Stripe's gets it too). */
+function ledgerPath(agentName: string): string {
+  return join(process.cwd(), 'agents', agentName, '.ecommerce-refunds.json')
+}
+function readLedger(agentName: string): Record<string, Record<string, unknown>> {
+  try {
+    return JSON.parse(readFileSync(ledgerPath(agentName), 'utf8')) as Record<string, Record<string, unknown>>
+  } catch {
+    return {}
+  }
+}
+function writeLedger(agentName: string, ledger: Record<string, Record<string, unknown>>): void {
+  mkdirSync(join(process.cwd(), 'agents', agentName), { recursive: true })
+  writeFileSync(ledgerPath(agentName), JSON.stringify(ledger, null, 2) + '\n')
+}
+
 /** Digits after the point in a currency: 2 for USD, 0 for JPY. */
 function minorDigits(currency: string): number {
   try {
@@ -116,7 +151,7 @@ function money(minor: number, currency: string): string {
 
 export const issueRefund: ToolDefinition = {
   name: 'issue_refund',
-  description: 'Issue a partial or full refund for an order. SANDBOX: refunds a local practice store, never a real payment.',
+  description: 'Issue a partial or full refund for an order, in the store this Pack is connected to: Shopify or Stripe (real money), or a local practice store until one is set.',
   safe: false,
   input_schema: {
     type: 'object',
@@ -127,9 +162,33 @@ export const issueRefund: ToolDefinition = {
       reason: { type: 'string', description: 'Short customer-facing reason for the refund' },
     },
   },
-  preview: (input, ctx) => {
+  preview: async (input, ctx) => {
     const orderId = String(input.orderId ?? '').replace(/^#/, '').trim()
     const amount = Number(input.amount ?? 0)
+    const store = connectedStore(ctx.agentName)
+    if (store !== 'sandbox') {
+      // The order as the store has it now; without it, what was asked.
+      let live: CommerceOrder | undefined
+      try {
+        live = await commerceStoreFromEnv(store, ctx.env).getOrder(orderId, { signal: ctx.signal })
+      } catch {}
+      const currency = live?.currency ?? 'USD'
+      const amountMinor = toMinor(amount, currency) ?? 0
+      return {
+        summary: `Refund ${money(amountMinor, currency)} on order #${orderId}${live?.customerName ? ` to ${live.customerName}` : ''} in ${STORE_NAMES[store]}`,
+        impact: amountMinor >= 200 * 10 ** minorDigits(currency) ? 'high' : 'medium',
+        fields: [
+          { label: 'Order', value: `#${orderId}` },
+          ...(live?.customerName || live?.customerEmail ? [{ label: 'Customer', value: [live.customerName, live.customerEmail && `(${live.customerEmail})`].filter(Boolean).join(' ') }] : []),
+          { label: 'Amount', value: money(amountMinor, currency) },
+          { label: 'Reason', value: String(input.reason ?? '') },
+          { label: 'Store', value: `${STORE_NAMES[store]}: real money moves` },
+        ],
+        ...(live
+          ? { diff: { before: `refunded: ${money(live.refundedMinor, currency)} / ${money(live.totalMinor, currency)}`, after: `refunded: ${money(live.refundedMinor + amountMinor, currency)} / ${money(live.totalMinor, currency)}`, format: 'text' as const } }
+          : {}),
+      }
+    }
     const state = loadSandbox(ctx.agentName)
     const order = state.orders[orderId]
     const currency = order?.currency ?? 'USD'
@@ -159,6 +218,23 @@ export const issueRefund: ToolDefinition = {
   },
   execute: async (input, ctx) => {
     const orderId = String(input.orderId ?? '').replace(/^#/, '').trim()
+    const store = connectedStore(ctx.agentName)
+    if (store !== 'sandbox') {
+      const key = ctx.idempotencyKey
+      const ledger = readLedger(ctx.agentName)
+      if (key && ledger[key]) return { ...ledger[key], deduplicated: true }
+      const shop = commerceStoreFromEnv(store, ctx.env)
+      const order = await shop.getOrder(orderId, { signal: ctx.signal })
+      if (!order) throw new Error(`Order #${orderId} wasn't found in ${STORE_NAMES[store]}.`)
+      const amountMinor = toMinor(input.amount, order.currency)
+      if (amountMinor === null) throw new Error(`Invalid refund amount: it must be positive, with at most ${minorDigits(order.currency)} decimal places in ${order.currency}.`)
+      const remaining = order.totalMinor - order.refundedMinor
+      if (amountMinor > remaining) throw new Error(`Refund exceeds what's left to refund (${money(remaining, order.currency)}).`)
+      const refund = await shop.refund(order, amountMinor, String(input.reason ?? ''), { ...(key ? { idempotencyKey: key } : {}), signal: ctx.signal })
+      const record = { refundId: refund.refundId, orderId, amount: refund.amountMinor / 10 ** minorDigits(refund.currency), currency: refund.currency, status: refund.status, store: STORE_NAMES[store] }
+      if (key) writeLedger(ctx.agentName, { ...readLedger(ctx.agentName), [key]: record })
+      return record
+    }
     const state = loadSandbox(ctx.agentName)
     const key = ctx.idempotencyKey
     if (key && state.refundsByKey[key]) {

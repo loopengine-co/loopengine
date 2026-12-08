@@ -470,7 +470,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
   }
 
   // A practice Pack: a local store or test mode, never real money or messages.
-  var SANDBOX_CHIP = '<span class="sched-chip warn" title="A practice version: it never moves real money or sends real messages">Sandbox</span>';
+  var SANDBOX_CHIP = '<span class="sched-chip warn" title="Starts on a practice store: no real money moves until its settings connect a real store">Sandbox</span>';
   var ADDED_CHIP = '<span class="sched-chip ab-added-chip"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Added to this agent</span>';
 
   // An official or private ability not installed here yet: its

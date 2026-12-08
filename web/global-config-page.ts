@@ -223,7 +223,7 @@ ${consoleSidebarHtml}
   <div class="section-panel" data-section-panel="models" style="display:contents">
     <div class="le-head plain"><div class="le-title"><button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
       <div><h1>Models</h1><p>API keys for each model provider, and which agents use each one. A saved key is stored on this server and never shown again.</p></div></div></div>
-    <div class="le-scroll"><div class="le-page" style="display:block"><div id="modelsContent"><p class="hint">Loading&hellip;</p></div></div></div>
+    <div class="le-scroll"><div class="le-page" style="display:block"><div id="modelsContent"><p class="hint">Loading&hellip;</p></div><div id="spendCaps"></div></div></div>
   </div>
   <div class="section-panel" data-section-panel="apps" style="display:none">
     <div class="le-head plain"><div class="le-title"><button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
@@ -390,11 +390,55 @@ ${consoleShellScript}
       .then(function (data) {
         content.innerHTML = renderModels(data);
         loadedSections.models = true;
+        loadSpendCaps();
       })
       .catch(function (err) {
         content.innerHTML = '<p class="error">Could not load models: ' + escapeHtml(err.message) + '</p>';
       });
   }
+
+  // ---- Spend caps (web/spend-caps.ts): the most each agent may spend on
+  // models over a rolling day and 30 days; at a cap its runs stop before
+  // their next model call. An agent's own caps (in its file) win. ----
+  function loadSpendCaps() {
+    var el = document.getElementById('spendCaps');
+    fetch('/config/spend-caps', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { if (d) el.innerHTML = renderSpendCaps(d); })
+      .catch(function () {});
+  }
+  function renderSpendCaps(d) {
+    var money = function (n) { return '$' + Number(n).toFixed(2); };
+    var of = function (spent, cap) { return money(spent) + (cap ? ' of ' + money(cap) : '') ; };
+    var over = function (spent, cap) { return cap && spent >= cap; };
+    var rows = d.agents.map(function (a) {
+      var hit = over(a.spentDayUsd, a.caps.dailyUsd) || over(a.spentMonthUsd, a.caps.monthlyUsd);
+      return '<tr><td>' + escapeHtml(a.label) + (a.own ? ' <span class="hint">(its own caps)</span>' : '') + '</td>' +
+        '<td' + (over(a.spentDayUsd, a.caps.dailyUsd) ? ' class="error"' : '') + '>' + of(a.spentDayUsd, a.caps.dailyUsd) + '</td>' +
+        '<td' + (over(a.spentMonthUsd, a.caps.monthlyUsd) ? ' class="error"' : '') + '>' + of(a.spentMonthUsd, a.caps.monthlyUsd) + '</td>' +
+        '<td>' + (hit ? '<b class="error">Stopped: at its cap</b>' : '') + '</td></tr>';
+    }).join('');
+    var dis = d.canSave ? '' : ' disabled';
+    return '<section class="cf-sec" style="margin-top:28px">' + cfHead('Spend caps', 'The most each agent may spend on models, priced from models.yaml (a model with no price there isn' + String.fromCharCode(8217) + 't counted). At a cap, its runs stop before their next model call until the window moves on or you raise it. Empty for no cap.') +
+      '<form id="spendCapsForm" class="key-form" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px">' +
+        '<label style="display:grid;gap:4px;font-size:12.5px">Per agent, any 24 hours ($)<input type="number" min="0" step="0.01" name="dailyUsd" value="' + (d.caps.dailyUsd || '') + '"' + dis + '></label>' +
+        '<label style="display:grid;gap:4px;font-size:12.5px">Per agent, any 30 days ($)<input type="number" min="0" step="0.01" name="monthlyUsd" value="' + (d.caps.monthlyUsd || '') + '"' + dis + '></label>' +
+        '<button type="submit" class="primary"' + dis + '>Save caps</button><span class="hint" id="spendCapsMsg">' + (d.canSave ? '' : 'Set LOOPENGINE_ADMIN_AUTH to change these here.') + '</span>' +
+      '</form>' +
+      (rows ? '<div class="le-table-wrap"><table style="width:100%"><thead><tr><th>Agent</th><th>Last 24 hours</th><th>Last 30 days</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '') +
+      '</section>';
+  }
+  document.getElementById('spendCaps').addEventListener('submit', function (ev) {
+    var form = ev.target.closest('#spendCapsForm');
+    if (!form) return;
+    ev.preventDefault();
+    var msg = document.getElementById('spendCapsMsg');
+    msg.textContent = 'Saving' + String.fromCharCode(8230);
+    fetch('/config/spend-caps', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dailyUsd: form.dailyUsd.value || null, monthlyUsd: form.monthlyUsd.value || null }) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (r) { if (!r.ok) throw new Error(r.body.error || 'request failed'); loadSpendCaps(); })
+      .catch(function (err) { msg.textContent = err.message; });
+  });
 
   // ---- Abilities section ----
   // How agents reach outside apps. Official abilities (npm) are browsed

@@ -136,7 +136,7 @@ describe('POST /packs/launch atomic route', () => {
 
   beforeEach(() => {
     workDir = mkdtempSync(join(tmpdir(), 'le-pack-launch-'))
-    writeFileSync(join(workDir, 'package.json'), JSON.stringify({ name: 'test-workspace', dependencies: { loopengine: '^0.5.56' } }))
+    writeFileSync(join(workDir, 'package.json'), JSON.stringify({ name: 'test-workspace', dependencies: { loopengine: '^0.5.58' } }))
     process.chdir(workDir)
     process.env[WORKSPACE_ABILITIES_DIR_ENV] = join(workDir, 'abilities')
   })

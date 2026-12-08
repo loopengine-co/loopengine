@@ -110,7 +110,7 @@ export function guardsStateOf(err: unknown): GuardsState {
 export function policiesOverview(agents: Array<{ name: string; label: string; hooks?: AgentHooks; guardsState?: GuardsState; tools?: PolicyToolView[] }>): PoliciesOverview {
   const totals = { rules: 0, allow: 0, ask: 0, deny: 0, conditional: 0, guards: 0 }
   const views = agents.map(({ name, label, hooks, guardsState = { state: 'none' }, tools = [] }): AgentPoliciesView => {
-    const codeHooks = hooks ? (['beforeToolCall', 'afterToolCall'] as const).filter((k) => typeof hooks[k] === 'function') : []
+    const codeHooks = hooks ? (['beforeToolCall', 'afterToolCall', 'beforeReply'] as const).filter((k) => typeof hooks[k] === 'function') : []
     let installed: ReturnType<typeof listInstalledAbilities> = []
     try {
       installed = listInstalledAbilities(name)

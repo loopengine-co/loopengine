@@ -93,6 +93,7 @@ export function loopengineOpenApiSpec(options: OpenApiOptions = {}): Record<stri
             decisions: { type: 'string', enum: ['inbox', 'callback'] },
             chat_notice: { type: 'string' },
             result_to_chat: { type: 'boolean' },
+            customer_id: { type: 'string', maxLength: 200, description: "Who the run is for, in your own system's terms: kept on the run, its approvals and audit events, and given to guards (per-customer limits)." },
           },
         },
         RunFeedbackRequest: {
@@ -122,7 +123,7 @@ export function loopengineOpenApiSpec(options: OpenApiOptions = {}): Record<stri
         post: {
           summary: 'Send a message to an agent (returns 200 done or 202 pending approval/question with ToolPreview)',
           parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }],
-          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['message'], properties: { message: { type: 'string' }, sessionId: { type: 'string' } } } } } },
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['message'], properties: { message: { type: 'string' }, sessionId: { type: 'string' }, customer_id: { type: 'string', maxLength: 200, description: 'Who the conversation is for; see WorkflowRunRequest.customer_id.' } } } } } },
           responses: { '200': { description: 'Turn finished' }, '202': { description: 'Awaiting human approval or question' } },
         },
       },
@@ -228,6 +229,16 @@ export function loopengineOpenApiSpec(options: OpenApiOptions = {}): Record<stri
           parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }],
           requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/ActauthRule' } } } },
           responses: { '200': { description: 'Updated ActAuth config' } },
+        },
+      },
+      '/customers/{customerId}/activity': {
+        get: {
+          summary: 'One customer\'s history: the tool calls that ran for them, their task runs, and the audit events about them',
+          parameters: [
+            { name: 'customerId', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'days', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 365, default: 90 } },
+          ],
+          responses: { '200': { description: '{ customer, days, calls, runs, events }' } },
         },
       },
       '/packs': {

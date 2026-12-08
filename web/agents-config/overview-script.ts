@@ -122,6 +122,7 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
     if (typeof cfg.model === 'string') {
       modelSection = '<h3>Model</h3><p class="muted">' + escapeHtml(cfg.model) + '</p>';
     } else {
+      var fallbacks = cfg.model.fallbacks || [];
       modelSection =
         '<h3>Model <button type="button" class="edit-btn" id="editModelBtn">Edit</button></h3>' +
         '<dl class="kv" id="modelDisplay">' +
@@ -132,6 +133,10 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
           '<dt>Reasoning effort</dt><dd>' + escapeHtml(cfg.model.reasoningEffort ||
             (cfg.model.provider === 'openai' && /^(gpt-[5-9]|o[0-9])/i.test(cfg.model.model || '') ? 'low (default)'
               : REASONING_PROVIDERS.indexOf(cfg.model.provider) !== -1 ? 'The model' + String.fromCharCode(8217) + 's default' : 'Not supported by this provider')) + '</dd>' +
+          // When the model is rate-limited, overloaded or down.
+          '<dt>If it' + String.fromCharCode(8217) + 's down</dt><dd>' + escapeHtml(fallbacks.length
+            ? fallbacks.map(function (f) { return providerName(f.provider) + ' ' + (f.model || ''); }).join(', then ')
+            : 'Nothing: the run fails') + '</dd>' +
         '</dl>' +
         editDialogHtml('<h3>Edit model</h3>', '<p>The model this agent uses, and how much it may write and think.</p>',
         '<form class="add-source" id="modelForm" style="display:none">' +
@@ -154,6 +159,13 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
                 return '<option value="' + v + '"' + (v === (cfg.model.reasoningEffort || '') ? ' selected' : '') + '>' + (v || '(unset)') + '</option>';
               }).join('') +
             '</select>' +
+          '</label>' +
+          '<label>Fallback model <span class="hint">(answers when this one is rate-limited, overloaded or down' + (fallbacks.length > 1 ? '; this agent has ' + fallbacks.length + ' in its file, the first shown here' : '') + ')</span>' +
+            '<span class="fb-row"><select name="fallbackProvider"><option value="">None</option>' +
+              ['openai', 'anthropic', 'gemini', 'meta', 'xai', 'deepseek', 'kimi', 'glm'].map(function (p) {
+                return '<option value="' + p + '"' + (fallbacks[0] && p === fallbacks[0].provider ? ' selected' : '') + '>' + p + '</option>';
+              }).join('') +
+            '</select><input type="text" name="fallbackModel" placeholder="Model name" value="' + escapeHtml(fallbacks[0] ? fallbacks[0].model || '' : '') + '"></span>' +
           '</label>' +
           '<div class="error" id="modelError"></div>' +
           '<div class="ed-actions"><button type="button" id="cancelModelBtn" data-dialog-cancel>Cancel</button><button type="submit" class="primary">Save</button></div>' +
@@ -352,6 +364,14 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
         if (maxTokens && String(maxTokens).trim()) body.model.maxTokens = parseInt(maxTokens, 10);
         var reasoningEffort = data.get('reasoningEffort');
         if (reasoningEffort) body.model.reasoningEffort = reasoningEffort;
+        // The fallback, only when it changed (so more than one, set in the
+        // agent's file, stays as it is).
+        var was = (currentCfg && currentCfg.model && currentCfg.model.fallbacks || [])[0] || { provider: '', model: '' };
+        var fbProvider = String(data.get('fallbackProvider') || '');
+        var fbModel = String(data.get('fallbackModel') || '').trim();
+        if (fbProvider !== (was.provider || '') || (fbProvider && fbModel !== (was.model || ''))) {
+          body.model.fallbacks = fbProvider ? [{ provider: fbProvider, model: fbModel || undefined }] : null;
+        }
         fetchJsonRetryOnce('/agents/' + encodeURIComponent(name), {
           method: 'PUT',
           headers: { 'content-type': 'application/json' },

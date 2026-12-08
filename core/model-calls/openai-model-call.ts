@@ -66,6 +66,10 @@ export interface OpenAIModelCallOptions {
   reasoningEffort?: OpenAI.ReasoningEffort
   /** Inject a pre-configured client instead of building one from apiKey — e.g. to pass a custom `fetch` in tests. */
   client?: OpenAI
+  /** Each request's time limit; default the SDK's own. */
+  timeoutMs?: number
+  /** Retries of a rate-limited, overloaded or dropped request, with backoff; default 3. */
+  maxRetries?: number
 }
 
 export interface OpenAICompatibleModelCallOptions {
@@ -78,6 +82,10 @@ export interface OpenAICompatibleModelCallOptions {
   baseURL?: string
   /** Inject a pre-configured client instead of building one from apiKey/baseURL — e.g. to pass a custom `fetch` in tests. */
   client?: OpenAI
+  /** Each request's time limit; default the SDK's own. */
+  timeoutMs?: number
+  /** Retries of a rate-limited, overloaded or dropped request, with backoff; default 3. */
+  maxRetries?: number
 }
 
 export interface OpenAICompatibleProviderPreset {
@@ -110,6 +118,8 @@ export function createOpenAICompatibleModelCall(
       // back to OPENAI_API_KEY against another provider's endpoint.
       apiKey: options.apiKey ?? process.env[preset.envVar] ?? null,
       baseURL: options.baseURL ?? preset.defaultBaseURL,
+      maxRetries: options.maxRetries ?? 3,
+      ...(options.timeoutMs ? { timeout: options.timeoutMs } : {}),
     })
   const maxTokens = options.maxTokens ?? 4096
 
@@ -340,7 +350,7 @@ export function isOpenAIReasoningModel(model: string): boolean {
 }
 
 export function createOpenAIModelCall(options: OpenAIModelCallOptions): ModelCall {
-  const client = options.client ?? new OpenAI({ apiKey: options.apiKey })
+  const client = options.client ?? new OpenAI({ apiKey: options.apiKey, maxRetries: options.maxRetries ?? 3, ...(options.timeoutMs ? { timeout: options.timeoutMs } : {}) })
   // A reasoning model with no effort set reasons at OpenAI's default
   // anyway (medium), which used to spend the 4096-token cap before it
   // got to a tool call. Unset is low for those: quick, and room to act.

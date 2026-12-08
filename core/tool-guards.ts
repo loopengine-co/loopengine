@@ -11,7 +11,7 @@
 import { createHash } from 'node:crypto'
 import { Ajv, type ValidateFunction } from 'ajv'
 import { RuleSet, scopeKey, type Condition, type Decision, type Rule, type Scope } from 'actauth'
-import type { AfterToolCallHookContext, AgentHooks, BeforeToolCallHookContext } from './agent-config.js'
+import type { AfterToolCallHookContext, AgentHooks, BeforeReplyHookContext, BeforeToolCallHookContext } from './agent-config.js'
 
 // ---------- Rules ----------
 
@@ -188,6 +188,37 @@ function withTimeout<T>(work: () => Promise<T> | T, ms: number, what: string): P
   })
 }
 
+/** What a person reads instead of a reply that was blocked without a
+ * replacement of its own, or whose check failed. */
+export const REPLY_HELD = 'Sorry, I can\'t send that reply. A person from our team will follow up with you.'
+
+export interface ReplyOutcome {
+  action: 'allow' | 'rewrite' | 'block'
+  text: string
+  reason?: string
+}
+
+/** Runs hooks.beforeReply, if there is one, and gives the text to send.
+ * Fails closed: a hook that throws, times out, or rewrites to something
+ * that isn't text blocks the reply. */
+export async function runBeforeReply(hooks: AgentHooks | undefined, ctx: BeforeReplyHookContext): Promise<ReplyOutcome> {
+  if (!hooks?.beforeReply) return { action: 'allow', text: ctx.text }
+  const check = hooks.beforeReply
+  try {
+    const out = await withTimeout(() => check(ctx), hooks.timeoutMs ?? DEFAULT_HOOK_TIMEOUT_MS, 'beforeReply')
+    if (!out || !out.action || out.action === 'allow') return { action: 'allow', text: ctx.text }
+    if (out.text !== undefined && typeof out.text !== 'string') return { action: 'block', text: REPLY_HELD, reason: 'beforeReply hook gave text that isn\'t a string' }
+    if (out.action === 'rewrite') {
+      if (out.text === undefined) return { action: 'block', text: REPLY_HELD, reason: 'beforeReply hook rewrote the reply without new text' }
+      return out.text === ctx.text ? { action: 'allow', text: ctx.text } : { action: 'rewrite', text: out.text, ...(out.reason ? { reason: out.reason } : {}) }
+    }
+    return { action: 'block', text: out.text || REPLY_HELD, reason: out.reason || 'blocked by beforeReply hook' }
+  } catch (err) {
+    console.error(`[loopengine] hooks.beforeReply failed for '${ctx.agent}':`, err)
+    return { action: 'block', text: REPLY_HELD, reason: `beforeReply hook error: ${err instanceof Error ? err.message : String(err)}` }
+  }
+}
+
 export type BeforeHookOutcome =
   | { action: 'deny'; reason: string }
   | { action: 'continue' | 'ask'; args: Record<string, unknown>; reason?: string }
@@ -214,6 +245,7 @@ export function composeHooks(...list: Array<AgentHooks | undefined>): AgentHooks
     fn ? { ms: limitOf(h), fn: (ctx: C) => withTimeout(() => fn(ctx), limitOf(h), what) } : undefined
   const beforeFns = active.map((h) => bounded(h, h.beforeToolCall, 'beforeToolCall')).filter((f) => f !== undefined)
   const afterFns = active.map((h) => bounded(h, h.afterToolCall, 'afterToolCall')).filter((f) => f !== undefined)
+  const replyFns = active.map((h) => bounded(h, h.beforeReply, 'beforeReply')).filter((f) => f !== undefined)
   const reqFns = active.map((h) => h.onApprovalRequested).filter((f): f is NonNullable<AgentHooks['onApprovalRequested']> => Boolean(f))
   const resFns = active.map((h) => h.onApprovalResolved).filter((f): f is NonNullable<AgentHooks['onApprovalResolved']> => Boolean(f))
   const doneFns = active.map((h) => h.onRunComplete).filter((f): f is NonNullable<AgentHooks['onRunComplete']> => Boolean(f))
@@ -232,7 +264,7 @@ export function composeHooks(...list: Array<AgentHooks | undefined>): AgentHooks
   }
 
   return {
-    timeoutMs: Math.max(total(beforeFns), total(afterFns)) + 1_000,
+    timeoutMs: Math.max(total(beforeFns), total(afterFns), total(replyFns)) + 1_000,
     ...(beforeFns.length
       ? {
           async beforeToolCall(ctx) {
@@ -275,6 +307,25 @@ export function composeHooks(...list: Array<AgentHooks | undefined>): AgentHooks
               }
             }
             return changed ? { result: currentResult } : undefined
+          },
+        }
+      : {}),
+    // beforeReply chains too, each check reading the text the one before
+    // it left; a block stops the chain.
+    ...(replyFns.length
+      ? {
+          async beforeReply(ctx) {
+            let text = ctx.text
+            const reasons: string[] = []
+            for (const { fn } of replyFns) {
+              const out = await fn({ ...ctx, text })
+              if (!out || !out.action || out.action === 'allow') continue
+              if (out.action === 'block') return { action: 'block' as const, ...(out.text !== undefined ? { text: out.text } : {}), ...(out.reason ? { reason: out.reason } : {}) }
+              if (typeof out.text !== 'string') return { action: 'block' as const, reason: 'beforeReply hook rewrote the reply without new text' }
+              text = out.text
+              if (out.reason) reasons.push(out.reason)
+            }
+            return text !== ctx.text ? { action: 'rewrite' as const, text, ...(reasons.length ? { reason: reasons.join('; ') } : {}) } : undefined
           },
         }
       : {}),

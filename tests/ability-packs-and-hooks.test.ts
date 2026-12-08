@@ -75,7 +75,7 @@ describe('Pack detection, details & manifest validation', () => {
     const details = readAbilityDetails(ECOM_PACK_DIR)
     expect(details.kind).toBe('pack')
     expect(details.name).toBe('@loopengine-co/pack-ecommerce')
-    expect(details.hooks).toEqual(['pii_redactor', 'refund_guard'])
+    expect(details.hooks).toEqual(['pii_redactor', 'reply_guard', 'refund_guard'])
     expect(details.tools.map((t) => t.name)).toEqual([
       'lookup_order',
       'send_customer_reply',
@@ -179,10 +179,12 @@ describe('End-to-end Pack ability install -> real disk-loaded runAgent()', () =>
 
     // Non-secret config persisted cleanly for hooks.
     expect(readInstalledPackConfig(agent, '@loopengine-co/pack-ecommerce')).toEqual({
+      store: 'sandbox',
       storeName: 'Northwind',
       currency: 'USD',
       returnWindowDays: 30,
       refundAutoLimit: 50,
+      refundsPerCustomer: 2,
       refundHardCap: 500,
     })
 

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { ToolDefinition } from 'loopengine'
+import { commerceStoreFromEnv, type CommerceStoreKind, type ToolDefinition } from 'loopengine'
 
 interface SandboxOrder {
   id: string
@@ -75,6 +75,23 @@ function loadSandbox(agentName: string): SandboxState {
   return seeded
 }
 
+const PACK_NAME = '@loopengine-co/pack-ecommerce'
+
+/** The store this agent's copy of the Pack is connected to (its `store`
+ * setting): the local practice store unless it says shopify or stripe.
+ * Settings that can't be read mean the practice store, never a real one. */
+function connectedStore(agentName: string): CommerceStoreKind | 'sandbox' {
+  try {
+    const parsed = JSON.parse(readFileSync(join(process.cwd(), 'agents', agentName, '.loopengine-abilities.json'), 'utf8')) as Record<string, { pack?: { config?: { store?: unknown } } }>
+    const store = parsed[PACK_NAME]?.pack?.config?.store
+    return store === 'shopify' || store === 'stripe' ? store : 'sandbox'
+  } catch {
+    return 'sandbox'
+  }
+}
+
+const STORE_NAMES = { shopify: 'Shopify', stripe: 'Stripe' } as const
+
 /** Digits after the point in a currency: 2 for USD, 0 for JPY. */
 function minorDigits(currency: string): number {
   try {
@@ -86,7 +103,7 @@ function minorDigits(currency: string): number {
 
 export const lookupOrder: ToolDefinition = {
   name: 'lookup_order',
-  description: 'Look up an order by order ID to inspect status, customer, line items, tracking, and refund balance. SANDBOX: reads a local practice store, not a real shop.',
+  description: "Look up an order by order ID to inspect status, customer, line items, tracking, and refund balance, in the store this Pack is connected to (Shopify or Stripe, or a local practice store until one is set). For Stripe, the order ID is the payment's id (pi_…) or your order number kept on it as metadata.order_id.",
   safe: true,
   input_schema: {
     type: 'object',
@@ -97,6 +114,17 @@ export const lookupOrder: ToolDefinition = {
   },
   execute: async (input, ctx) => {
     const orderId = String(input.orderId ?? '').replace(/^#/, '').trim()
+    const store = connectedStore(ctx.agentName)
+    if (store !== 'sandbox') {
+      const order = await commerceStoreFromEnv(store, ctx.env).getOrder(orderId, { signal: ctx.signal })
+      if (!order) return { found: false, orderId, store: STORE_NAMES[store] }
+      const unit = 10 ** minorDigits(order.currency)
+      return {
+        found: true,
+        store: STORE_NAMES[store],
+        order: { ...order, total: order.totalMinor / unit, refundedAmount: order.refundedMinor / unit, remainingRefundable: (order.totalMinor - order.refundedMinor) / unit },
+      }
+    }
     const state = loadSandbox(ctx.agentName)
     const order = state.orders[orderId]
     if (!order) return { found: false, orderId, sandbox: true }

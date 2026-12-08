@@ -47,6 +47,7 @@ export const agentsConfigPageHtml: string = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LoopEngine Console</title>
 ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
+  .fb-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; } .fb-row > * { width: 100%; min-width: 0; box-sizing: border-box; }
 ${agentsConfigCss}
 </style>
 </head>

@@ -80,7 +80,10 @@ export interface AgentEditableFields {
   /** Empty removes it, so the agent shows by its name again. */
   displayName?: string
   systemPrompt?: string
-  model?: { provider: Provider; model?: string; maxTokens?: number; reasoningEffort?: string }
+  /** fallbacks: the models that answer when this one fails for a reason
+   * that passes (AgentModelConfig.fallbacks); null or [] removes them,
+   * leaving it out keeps the file's own. */
+  model?: { provider: Provider; model?: string; maxTokens?: number; reasoningEffort?: string; fallbacks?: Array<{ provider: Provider; model?: string }> | null }
   maxTurns?: number
   contextBudgetTokens?: number
   skillIndexBudgetTokens?: number
@@ -89,7 +92,8 @@ export interface AgentEditableFields {
 export interface AgentEditResult {
   displayName?: string
   systemPrompt?: string
-  model?: { provider: Provider; model: string; maxTokens?: number; reasoningEffort?: string }
+  /** fallbacks: set only when the edit changed them. */
+  model?: { provider: Provider; model: string; maxTokens?: number; reasoningEffort?: string; fallbacks?: Array<{ provider: Provider; model: string }> }
   maxTurns?: number
   contextBudgetTokens?: number
   skillIndexBudgetTokens?: number
@@ -271,12 +275,32 @@ export function editAgentFile(agentName: string, fields: AgentEditableFields): A
     const objectFields = [`provider: '${provider}'`, `model: ${tsStringLiteral(modelName)}`]
     if (maxTokens !== undefined) objectFields.push(`maxTokens: ${maxTokens}`)
     if (reasoningEffort !== undefined) objectFields.push(`reasoningEffort: ${tsStringLiteral(reasoningEffort)}`)
+    // Fallback models, when the edit sets them; each needs a model name
+    // (anthropic's has a default).
+    let fallbacks: Array<{ provider: Provider; model: string }> | undefined
+    if (fields.model.fallbacks !== undefined) {
+      fallbacks = (fields.model.fallbacks ?? []).map((f) => {
+        if (!MODEL_ENV_VAR[f.provider]) throw new AgentModelError(`Unknown fallback provider '${String(f.provider)}'.`)
+        const name = f.model?.trim() || (f.provider === 'anthropic' ? 'claude-sonnet-5-5' : '')
+        if (!name) throw new AgentModelError(`A fallback model name is required for provider '${f.provider}'.`)
+        return { provider: f.provider, model: name }
+      })
+      if (fallbacks.length) objectFields.push(`fallbacks: [${fallbacks.map((f) => `{ provider: '${f.provider}', model: ${tsStringLiteral(f.model)} }`).join(', ')}]`)
+    }
+    // Anything else written in the file's model object (timeoutMs,
+    // maxRetries, fallbacks the edit didn't touch, baseURL…) stays as written.
+    const managed = new Set(['provider', 'model', 'maxTokens', 'reasoningEffort', ...(fields.model.fallbacks !== undefined ? ['fallbacks'] : [])])
+    for (const p of prop.initializer.properties) {
+      const key = p.name && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) ? p.name.text : undefined
+      if (key && managed.has(key)) continue
+      objectFields.push(p.getText(sourceFile))
+    }
     edits.push({
       start: prop.initializer.getStart(sourceFile),
       end: prop.initializer.getEnd(),
       text: `{ ${objectFields.join(', ')} }`,
     })
-    result.model = { provider, model: modelName, maxTokens, reasoningEffort }
+    result.model = { provider, model: modelName, maxTokens, reasoningEffort, ...(fallbacks ? { fallbacks } : {}) }
 
     // The property's own value is now correct, but a stale
     // "// reads ANTHROPIC_API_KEY" sitting right after it (from before a

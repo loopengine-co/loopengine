@@ -20,6 +20,10 @@ export type {
   AgentConfig,
   AgentHooks,
   AgentModelConfig,
+  ModelProviderConfig,
+  SpendCaps,
+  BeforeReplyHookContext,
+  BeforeReplyHookResult,
   BeforeToolCallHookContext,
   BeforeToolCallHookResult,
   AfterToolCallHookContext,
@@ -319,7 +323,7 @@ export { WORKFLOW_EXAMPLES, workflowExample, type WorkflowExample } from './core
 export { WORKFLOW_EXAMPLE_MESSAGES, type WorkflowExampleMessage } from './core/system-agents/workflow-example-messages.js'
 export { createTrigger, updateTrigger, rotateTrigger, listTriggers, findTriggerByToken, publicTrigger, checkTriggerSettings, verifySenderSignature, parsePayload, valueAt, deliveryId, passesFilter, paramsFromPayload, checkRunDelivery, fillChatNotice, resultToChat, recordDelivery as recordTriggerDelivery, FileTriggerStore, getTriggerStore, setTriggerStore, TriggerError, type WorkflowTrigger, type PublicTrigger, type TriggerSettings, type TriggerVerify, type TriggerFilter, type TriggerSender, type SignatureAlgorithm, type TriggerDelivery, type TriggerOutcome, type TriggerStore } from './core/workflow-triggers.js'
 export { checkCallbackUrl, callbackSecret, signCallback, deliverCallback, runCallbackPayload, isPrivateAddress, CallbackUrlError, verifyLoopEngineWebhook, type VerifyWebhookOptions, appGets, RUN_APP_EVENTS, type RunAppEvent, type RunDecisionsTo, type CallbackDelivery, type CallbackPending, type RunCallbackEvent } from './core/run-callbacks.js'
-export { auditDb, openAuditDb, setAuditDb, recordEvent, runEvents, listEvents, eventPeople, eventHash, verifyEventChain, latestEventHash, type ChainCheck, readMeta, writeMeta, type EventFilter, noteVersion, listVersions, getVersion, workflowContent, workflowFromContent, withoutRetired, withoutTriggers, type WorkflowSnapshot, recordTraceSpan, recordTracePrompt, listTraceSpans, toolSpansSince, countEventsSince, pruneTraces, type TraceSpan, retentionDays, type Version, type VersionKind, type AuditEvent, type AuditEventKind } from './core/audit-store.js'
+export { auditDb, openAuditDb, setAuditDb, recordEvent, runEvents, listEvents, eventPeople, eventHash, verifyEventChain, latestEventHash, type ChainCheck, readMeta, writeMeta, type EventFilter, noteVersion, listVersions, getVersion, workflowContent, workflowFromContent, withoutRetired, withoutTriggers, type WorkflowSnapshot, recordTraceSpan, recordTracePrompt, listTraceSpans, toolSpansSince, countEventsSince, countDecisionsSince, recordCustomerCall, countCustomerCalls, customerCalls, pruneTraces, type TraceSpan, retentionDays, type Version, type VersionKind, type AuditEvent, type AuditEventKind } from './core/audit-store.js'
 export { WorkflowRunner, FileRunStore, SqliteRunStore, getRunStore, setRunStore, listRuns, runsSince, searchRuns, type RunSearch, getRun, isUnderWay, RunError, type WorkflowRun, type WorkflowRunStatus, type RunVersions, workflowVersionOf, FEEDBACK_SOURCES, type FeedbackSource, type RunFeedback, type RunDecision, type RunStore, type ExecuteRun, type RunOutcome, type StartRunInput } from './core/workflow-runs.js'
 export { readWorkflows, readWorkflow, setWorkflowFields, setWorkflowDelivery, setImproveNudges, improveNudgeChannels, setWorkflowTodos, setWorkflowTools, workflowToolNames, namesTool, clearWorkflowFields, validateParams, workflowRunMessage, workflowPreviewMessage, migrateWorkflowsFile, WorkflowParamsError, readWorkspacePolicies, writeWorkspacePolicies, type Workflow, type WorkflowFields, type WorkflowParameter, type WorkflowTodo, type WorkflowModel, type WorkflowDelivery, type RunMessageExtras } from './core/workflows.js'
 export { EvidenceError, evalCandidates, type EvalCandidate, workflowScores, runFeedbackFrom, feedbackSourceOf, readEvals, addEvalCase, rotatableCases, ROTATE_AFTER_ROUNDS, MAX_CASES, removeEvalCase, startEvalRound, COMPARE_PROMPT, INSTRUCTIONS_PROMPT, type WorkflowScores, type EvalCase, type EvalCaseResult, type EvalRound, type WorkflowEvals, type EvalRunDeps, type StandIn } from './web/workflow-evidence.js'
@@ -509,6 +513,13 @@ export { channelsPageHtml } from './web/channels-page.js'
 export { channelsOverview, type ChannelsOverview, type AgentChannelsView, type ChannelConnectionView, type WebhookView } from './web/channels-overview.js'
 export { safeMode, SAFE_MODE_ENV } from './core/safe-mode.js'
 export { taskPathToWorkflowPath } from './core/task-paths.js'
+export { normalizeCustomerId, CustomerIdError, MAX_CUSTOMER_ID_LENGTH } from './core/customer-id.js'
+export { setSpendCheck, spendCapReached, type SpendCheck } from './core/spend-check.js'
+export { spendCapReason, effectiveSpendCaps, workspaceSpendCaps, agentSpendSince, SPEND_CAP_DAILY_ENV, SPEND_CAP_MONTHLY_ENV } from './web/spend-caps.js'
+export { withModelFallbacks, isTemporaryModelError, type ModelLabel } from './core/model-fallback.js'
+export { shopifyStore, stripeStore, commerceStoreFromEnv, currencyDigits, CommerceStoreError, type CommerceStore, type CommerceStoreKind, type CommerceOrder, type CommerceRefund } from './core/commerce.js'
+export { screenText, markUntrusted, UNTRUSTED_NOTE, type InputScreenMode } from './core/input-screen.js'
+export { RateLimiter, rateLimiterFromEnv, isLimitedRequest, clientKey, RATE_LIMIT_ENV, DEFAULT_RATE_LIMIT_PER_MINUTE } from './core/rate-limit.js'
 export { limitHints, HINT_MIN_STREAK, HINT_DAYS, type LimitHint } from './web/limit-hints.js'
 export { homeControl, CONTROL_DAYS, type HomeControl, type HomeControlInput } from './web/home-control.js'
 export { policiesOverview, describeCondition, exampleArgs, guardsStateOf, type GuardsState, type PolicyToolView, type PoliciesOverview, type AgentPoliciesView, type PolicyRuleView, type PolicyGuardView } from './web/policies-overview.js'

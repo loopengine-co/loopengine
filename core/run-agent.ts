@@ -20,8 +20,10 @@ import { sanitizeToolPreview, type AgentConfig, type AgentHooks, type ApproverCh
 import { agentDir, agentDirFor, createAgentEnv, setAgentDir } from './agent-env.js'
 import { recordUsage } from './usage.js'
 import { safeMode } from './safe-mode.js'
-import { recordEvent } from './audit-store.js'
-import { SafeRuleSet, composeHooks, idempotencyKeyFor, inputError, runAfterToolCall, runBeforeToolCall, safeJson } from './tool-guards.js'
+import { countCustomerCalls, recordCustomerCall, recordEvent } from './audit-store.js'
+import { spendCapReached } from './spend-check.js'
+import { UNTRUSTED_NOTE, markUntrusted, screenText, type InputScreenMode } from './input-screen.js'
+import { SafeRuleSet, composeHooks, idempotencyKeyFor, inputError, runAfterToolCall, runBeforeReply, runBeforeToolCall, safeJson } from './tool-guards.js'
 import { loadAgentModule } from './discover-agents.js'
 import { agentAsTool } from './agent-as-tool.js'
 import { loadGatewayToolsFromDir } from './gateway-tools.js'
@@ -135,6 +137,10 @@ export interface ModelResponse {
   /** Tokens this call used, when the provider reports them — recorded
    * per call by core/usage.ts if a usage sink is configured. */
   usage?: { input_tokens: number; output_tokens: number }
+  /** The model that answered, when it isn't the agent's own (a fallback,
+   * core/model-fallback.ts), and why that one was used. */
+  model?: { provider?: string; model?: string }
+  fallback?: { from: { provider?: string; model?: string }; reason: string }
 }
 
 /** loopengine's own conversation-message type — a superset of
@@ -175,6 +181,10 @@ export interface RunAgentOptions {
    * omitting it — every standalone/CLI caller (which never has a request
    * to resolve tenantFor from) gets that default automatically. */
   tenant?: string
+  /** Who the run is for, in the caller's own terms (see customer-id.ts):
+   * passed to guards and reply checks, kept on each tool call that runs
+   * (so guards can count what one customer got), and on audit events. */
+  customerId?: string
   /** This call's own session id (the *raw* one — see adapters/http.ts's
    * own rawSessionId/storageSessionId distinction, this is the former),
    * if the caller has one. runAgent() never sees a request or a
@@ -342,7 +352,7 @@ export interface RunAgentResult {
    * not by accident. runAgent() does no I/O (see this module's own
    * header comment): turning `pending` into a durable TurnCheckpoint
    * (core/durable-approvals.ts) is the caller's job. */
-  stopReason?: 'max_turns' | 'denied' | 'pending_approval' | 'pending_question' | 'aborted' | 'repeated_error'
+  stopReason?: 'max_turns' | 'denied' | 'pending_approval' | 'pending_question' | 'aborted' | 'repeated_error' | 'spend_cap'
   /** Set only when stopReason is 'pending_approval' or 'pending_question'. */
   pending?: {
     /** tool_result blocks already computed this batch — safely
@@ -859,6 +869,12 @@ export async function loadSubagentAsTools(config: AgentConfig): Promise<ToolDefi
  * split out: both build one of these once, then hand it to runLoop below
  * along with whatever messages/starter message is actually theirs. */
 interface TurnContext {
+  /** The input screen's mode, and whether this turn flagged anything. */
+  screen: { mode: InputScreenMode; flagged: boolean }
+  /** RunAgentOptions.customerId: who the run is for. */
+  customerId?: string
+  /** The agent's config, for the spend check before each model call. */
+  config: AgentConfig
   modelCall: ModelCall
   /** The most of one tool result the model is shown (tool-result-limits.ts). */
   maxToolResult: number
@@ -936,13 +952,15 @@ class AskBeforeChangesRuleSet extends SafeRuleSet {
     own: RuleSet,
     private readonly changes: Set<string>,
     private readonly label: string,
+    /** Only while this says so (the input screen's 'ask'); always, without. */
+    private readonly active?: () => boolean,
   ) {
     super(own.rules, own.defaultDecision)
   }
 
   override resolve(tool: string, args: Record<string, unknown>, scope: Scope): [Decision, Rule | null] {
     const [decision, rule] = super.resolve(tool, args, scope)
-    if (decision !== 'allow' || !this.changes.has(tool)) return [decision, rule]
+    if (decision !== 'allow' || !this.changes.has(tool) || (this.active && !this.active())) return [decision, rule]
     return ['ask', { name: `${this.label}-${tool}`, scopePattern: `${scope.tenant}/${scope.environment}/${scope.agent}`, tool, decision: 'ask' }]
   }
 }
@@ -950,9 +968,9 @@ class AskBeforeChangesRuleSet extends SafeRuleSet {
 /** RunAgentOptions.askBeforeChanges, and Safe Mode: each tool that changes
  * something (isn't safe, isn't a system tool) asks first where its rules
  * would let it run on its own. `label` names the rule an approver sees. */
-function withAskBeforeChanges(own: RuleSet, tools: ToolDefinition[], system: Set<ToolDefinition>, config: AgentConfig, label: string): RuleSet {
+function withAskBeforeChanges(own: RuleSet, tools: ToolDefinition[], system: Set<ToolDefinition>, config: AgentConfig, label: string, active?: () => boolean): RuleSet {
   const reads = (t: ToolDefinition) => (config.isSafeTool ? config.isSafeTool({ id: '', name: t.name, execute: async () => undefined }) : t.safe === true)
-  return new AskBeforeChangesRuleSet(own, new Set(tools.filter((t) => !system.has(t) && !reads(t)).map((t) => t.name)), label)
+  return new AskBeforeChangesRuleSet(own, new Set(tools.filter((t) => !system.has(t) && !reads(t)).map((t) => t.name)), label, active)
 }
 
 async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, options: RunAgentOptions): Promise<TurnContext> {
@@ -1069,11 +1087,16 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   // scoped to this exact tenant, environment and agent so it's matched
   // before the agent's own rules (the most specific scope sorts first).
   // Safe Mode (core/safe-mode.ts) does the same for every run, workspace-wide.
+  // The input screen (core/input-screen.ts): with 'ask', once outside
+  // text is flagged, the rest of the turn asks like Safe Mode does.
+  const screen = { mode: (config.inputScreen ?? 'flag') as InputScreenMode, flagged: false }
   const rules = options.askBeforeChanges
     ? withAskBeforeChanges(ownRules, tools, builtIn, config, 'test-run-asks')
     : safeMode()
       ? withAskBeforeChanges(ownRules, tools, builtIn, config, 'safe-mode-asks')
-      : ownRules
+      : screen.mode === 'ask'
+        ? withAskBeforeChanges(ownRules, tools, builtIn, config, 'flagged-input-asks', () => screen.flagged)
+        : ownRules
   // AgentConfig.httpNotifier only ever stands in for the http channel —
   // see its own doc comment for why cli/http_stream never consult it at
   // all, not even as a fallback.
@@ -1215,7 +1238,9 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   const withSkills = skillIndex.length
     ? `${config.systemPrompt}\n\nAvailable skills:\n${skillIndex.map((s) => `- ${s.name}: ${s.description}`).join('\n')}`
     : config.systemPrompt
-  const systemPrompt = onDemand ? `${withSkills}\n\n${onDemand.index()}` : withSkills
+  const withTools = onDemand ? `${withSkills}\n\n${onDemand.index()}` : withSkills
+  // Outside content comes marked: how to read it.
+  const systemPrompt = tools.some((t) => t.untrusted) ? `${withTools}\n\n${UNTRUSTED_NOTE}` : withTools
 
   // Nothing else in this loop bounds a model stuck re-requesting the same
   // (or ping-ponging) tool calls forever — checked before spending a model
@@ -1225,8 +1250,11 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   return {
     modelCall,
     log,
+    config,
+    screen,
     scope,
     sessionId: options.sessionId,
+    ...(options.customerId ? { customerId: options.customerId } : {}),
     skillGarden,
     runningSkill: options.runningSkill,
     toolSkills,
@@ -1295,9 +1323,56 @@ async function runLoop(ctx: TurnContext, messages: Message[], newMessages: Messa
 async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Message[], newMessages: Message[], starterMessage: Message): Promise<RunAgentResult> {
   const { modelCall, maxToolResult, signal, toolTimeoutMs, log: logEvent, scope, sessionId, skillGarden, runningSkill, toolSkills, skillText, toolsByName, systemToolInstances, toolSchemas, systemPrompt, budgetTracker, compactor, rules, gate, wrappedApprover, setPendingPreview, hooks, toolLane, maxTurns, tailMessages, askUserTool, questionHandler, toolContext, agentDir: hookAgentDir, modelLabel, evalMode, unattended, onDemand } = ctx
 
+  // This turn's tool calls and how each ended, for hooks.beforeReply.
+  const turnToolCalls: Array<{ tool: string; args?: Record<string, unknown>; status: string }> = []
+  // With a customer: what guards get to look them up, and each call that
+  // ran is noted against them (not in a test run).
+  const customerId = ctx.customerId
+  const customerFields = customerId
+    ? { customerId, pastCalls: (tool: string, days: number) => countCustomerCalls({ agent: scope.agent, customerId, tool, since: new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString() }) }
+    : {}
   const log = (event: LoopEvent): void => {
+    if (event.type === 'tool:result') turnToolCalls.push({ tool: event.tool, ...(event.args ? { args: event.args } : {}), status: event.statusText })
+    if (event.type === 'tool:result' && customerId && !evalMode && event.statusText === 'Approved.') recordCustomerCall({ agent: scope.agent, customerId, tool: event.tool, ...(sessionId ? { sessionId } : {}) })
     trace.event(event)
     logEvent(event)
+  }
+
+  // What a person reads, checked first (hooks.beforeReply): a rewrite or a
+  // block is logged, and kept in the audit log like a guard's decision.
+  // The trace keeps what the model wrote; the conversation, what was sent.
+  const checkReply = async (text: string, final: boolean): Promise<string> => {
+    if (!hooks?.beforeReply || !text.trim()) return text
+    const out = await runBeforeReply(hooks, {
+      agent: scope.agent, ...(hookAgentDir ? { agentDir: hookAgentDir } : {}), tenant: scope.tenant,
+      ...(sessionId ? { sessionId } : {}), ...(ctx.customerId ? { customerId: ctx.customerId } : {}),
+      text, final, toolCalls: turnToolCalls.slice(),
+    })
+    if (out.action === 'allow') return text
+    log({ type: 'reply:checked', action: out.action, final, ...(out.reason ? { reason: out.reason } : {}) })
+    if (!evalMode) recordEvent({ agent: scope.agent, kind: 'decision', by: 'guard', data: { reply: true, action: out.action, approved: out.action !== 'block', guard: true, ...(out.reason ? { reason: out.reason } : {}), ...(sessionId ? { session_id: sessionId } : {}), ...(ctx.customerId ? { customer_id: ctx.customerId } : {}) } })
+    return out.text
+  }
+  // Outside text that looks like instructions aimed at the agent
+  // (core/input-screen.ts): logged, and with 'ask' the rest of the turn
+  // asks before changing anything.
+  const screenInput = (text: string, source: string): void => {
+    if (ctx.screen.mode === 'off' || !text) return
+    const signs = screenText(text)
+    if (!signs.length) return
+    if (ctx.screen.mode === 'ask') ctx.screen.flagged = true
+    log({ type: 'input:flagged', source, signs, asking: ctx.screen.mode === 'ask' })
+  }
+  // The message the run starts with (a customer's, or a task's with its
+  // inputs): screened once.
+  if (typeof starterMessage.content === 'string') screenInput(starterMessage.content, 'message')
+
+  // The assistant message just pushed, its text made what was sent.
+  const replaceLastText = (text: string): void => {
+    const last = messages[messages.length - 1]
+    if (!last || last.role !== 'assistant' || typeof last.content === 'string') return
+    const rest = last.content.filter((b) => b.type !== 'text')
+    last.content = text ? [{ type: 'text', text }, ...rest] : rest.length ? rest : [{ type: 'text', text: '' }]
   }
 
   function pushMessage(message: Message): void {
@@ -1413,6 +1488,12 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
     turn++
     // Stopped: ends here, between steps, with every tool call answered.
     if (signal?.aborted) return stopped()
+    // Over a spend cap: stops before the next model call (not in a test run).
+    const capped = evalMode ? undefined : spendCapReached(scope.agent, ctx.config)
+    if (capped) {
+      log({ type: 'spend:capped', reason: capped })
+      return { text: `Stopped: ${capped}`, history: messages, newMessages, stopReason: 'spend_cap' }
+    }
     if (turn > maxTurns) {
       const text = `Stopped after ${maxTurns} turns without a final answer — the agent may be stuck in a loop.`
       pushMessage({ role: 'assistant', content: text })
@@ -1455,14 +1536,17 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         trace.llm({ sent: msgs, error: err, durationMs: Date.now() - started, model: modelLabel })
         throw err
       }
-      trace.llm({ sent: msgs, response: result, durationMs: Date.now() - started, model: modelLabel })
+      // A fallback model answered: priced and traced as itself.
+      const served = result.model ?? modelLabel
+      if (result.fallback) log({ type: 'model:fallback', from: result.fallback.from, to: served, reason: result.fallback.reason })
+      trace.llm({ sent: msgs, response: result, durationMs: Date.now() - started, model: served })
       if (result.usage) {
         recordUsage({
           at: new Date().toISOString(),
           agent: toolContext.agentName,
           tenant: toolContext.tenant,
           sessionId: toolContext.sessionId,
-          ...modelLabel,
+          ...served,
           inputTokens: result.usage.input_tokens,
           outputTokens: result.usage.output_tokens,
           durationMs: Date.now() - started,
@@ -1520,8 +1604,10 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         pushMessage({ role: 'user', content: UNATTENDED_NUDGE })
         continue
       }
-      log({ type: 'loop:done', text })
-      return { text, history: messages, newMessages }
+      const sent = await checkReply(text, true)
+      if (sent !== text) replaceLastText(sent)
+      log({ type: 'loop:done', text: sent })
+      return { text: sent, history: messages, newMessages }
     }
 
     // The model's own text alongside a tool_use request (its "I'll do X"
@@ -1533,7 +1619,9 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
     // an approval/question card with zero explanation, and only ever see
     // this sentence later, after a refresh replays stored history —
     // confirmed live.
-    const preambleText = textOf(response.content)
+    const preambleWritten = textOf(response.content)
+    const preambleText = preambleWritten ? await checkReply(preambleWritten, false) : ''
+    if (preambleText !== preambleWritten) replaceLastText(preambleText)
     if (preambleText) log({ type: 'assistant:text', text: preambleText })
 
     const resultBlocks: ModelContentBlock[] = []
@@ -1673,7 +1761,7 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         log({ type: 'tool:result', id: block.id!, tool: block.name!, args: block.input ?? {}, detailText: badInput, statusText: 'Not run: invalid arguments.' })
         continue
       }
-      const before = await runBeforeToolCall(hooks, { agent: scope.agent, agentDir: hookAgentDir, tenant: scope.tenant, sessionId, tool: block.name!, args: block.input ?? {}, toolUseId: block.id! })
+      const before = await runBeforeToolCall(hooks, { agent: scope.agent, agentDir: hookAgentDir, tenant: scope.tenant, sessionId, ...customerFields, env: toolContext.env, tool: block.name!, args: block.input ?? {}, toolUseId: block.id! })
       const systemTool = systemToolInstances.has(calledTool)
       if (before.action === 'deny' || (before.action === 'ask' && systemTool)) {
         const reason = before.action === 'deny' ? before.reason : `${before.reason} (a system tool can't wait for approval, so it's denied)`
@@ -1903,6 +1991,7 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
           agentDir: hookAgentDir,
           tenant: scope.tenant,
           sessionId,
+          ...(ctx.customerId ? { customerId: ctx.customerId } : {}),
           tool: result.name,
           args: meta?.args ?? {},
           toolUseId: result.id,
@@ -1914,7 +2003,12 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         const asJson = result.status === 'fulfilled' ? safeJson(effectiveValue) : `ERROR: ${effectiveValue}`
         // Text goes to the model as it is: quoting it again would escape
         // every quote and newline, more tokens for the same words.
-        const summary = result.status === 'fulfilled' && typeof effectiveValue === 'string' ? effectiveValue : asJson
+        const plain = result.status === 'fulfilled' && typeof effectiveValue === 'string' ? effectiveValue : asJson
+        // Outside content (an untrusted tool's result): screened, and
+        // marked as data for the model.
+        const untrusted = result.status === 'fulfilled' && toolsByName.get(result.name)?.untrusted === true
+        if (untrusted) screenInput(plain, `tool:${result.name}`)
+        const summary = untrusted ? markUntrusted(plain, `tool:${result.name}`) : plain
         log({ type: 'toollane:result', name: result.name, summary })
         // A later tool call this same run (or a follow-up message in
         // this same session) can reference a URL from this result —

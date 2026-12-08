@@ -15,7 +15,8 @@ import { installMissingAbilityDependencies } from './ability-dependencies.js'
 import { existsSync, readdirSync, type Dirent } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { AgentConfig, AgentModelConfig } from '#core/agent-config.js'
+import type { AgentConfig, AgentModelConfig, ModelProviderConfig } from '#core/agent-config.js'
+import { withModelFallbacks } from '#core/model-fallback.js'
 import type { ModelCall } from '#core/run-agent.js'
 
 export interface AgentModule {
@@ -66,36 +67,38 @@ const PROVIDER_KEY_ENV: Record<AgentModelConfig['provider'], string> = {
   meta: 'META_API_KEY',
 }
 
-export async function synthesizeCreateModelCall(model: AgentModelConfig): Promise<() => ModelCall> {
+/** One provider's ModelCall factory, rebuilt when the key it was built
+ * with changes, so a key saved or replaced on the console's Models page
+ * applies to the next call without a restart. An explicit `apiKey` in the
+ * config never changes. */
+async function providerModelCall(model: ModelProviderConfig, reliability: { timeoutMs?: number; maxRetries?: number }): Promise<() => ModelCall> {
+  const options = { ...model, ...reliability }
   let build: () => ModelCall
-  if (model.provider === 'anthropic') {
+  if (options.provider === 'anthropic') {
     const { createAnthropicModelCall } = await import('./model-calls/anthropic-model-call.js')
-    build = () => createAnthropicModelCall(model)
-  } else if (model.provider === 'openai') {
+    build = () => createAnthropicModelCall(options)
+  } else if (options.provider === 'openai') {
     const { createOpenAIModelCall } = await import('./model-calls/openai-model-call.js')
-    build = () => createOpenAIModelCall(model)
-  } else if (model.provider === 'deepseek') {
+    build = () => createOpenAIModelCall(options)
+  } else if (options.provider === 'deepseek') {
     const { createDeepSeekModelCall } = await import('./model-calls/deepseek-model-call.js')
-    build = () => createDeepSeekModelCall(model)
-  } else if (model.provider === 'kimi') {
+    build = () => createDeepSeekModelCall(options)
+  } else if (options.provider === 'kimi') {
     const { createKimiModelCall } = await import('./model-calls/kimi-model-call.js')
-    build = () => createKimiModelCall(model)
-  } else if (model.provider === 'glm') {
+    build = () => createKimiModelCall(options)
+  } else if (options.provider === 'glm') {
     const { createGlmModelCall } = await import('./model-calls/glm-model-call.js')
-    build = () => createGlmModelCall(model)
-  } else if (model.provider === 'gemini') {
+    build = () => createGlmModelCall(options)
+  } else if (options.provider === 'gemini') {
     const { createGeminiModelCall } = await import('./model-calls/gemini-model-call.js')
-    build = () => createGeminiModelCall(model)
-  } else if (model.provider === 'xai') {
+    build = () => createGeminiModelCall(options)
+  } else if (options.provider === 'xai') {
     const { createXaiModelCall } = await import('./model-calls/xai-model-call.js')
-    build = () => createXaiModelCall(model)
+    build = () => createXaiModelCall(options)
   } else {
     const { createMetaModelCall } = await import('./model-calls/meta-model-call.js')
-    build = () => createMetaModelCall(model)
+    build = () => createMetaModelCall(options)
   }
-  // Rebuilt when the key it was built with changes, so a key saved or
-  // replaced on the console's Models page applies to the next call
-  // without a restart. An explicit `apiKey` in the config never changes.
   let cached: ModelCall | undefined
   let cachedKey: string | undefined
   return () => {
@@ -106,6 +109,24 @@ export async function synthesizeCreateModelCall(model: AgentModelConfig): Promis
     }
     return cached
   }
+}
+
+/** The agent's ModelCall: its model, then each of its `fallbacks` in
+ * order when the one before fails for a reason that passes
+ * (core/model-fallback.ts). Every model gets the same time limit and
+ * retries. A fallback with no key set is left out, not tried. */
+export async function synthesizeCreateModelCall(model: AgentModelConfig): Promise<() => ModelCall> {
+  const { fallbacks, timeoutMs, maxRetries, ...primary } = model
+  const reliability = { ...(timeoutMs ? { timeoutMs } : {}), ...(maxRetries !== undefined ? { maxRetries } : {}) }
+  const first = await providerModelCall(primary as ModelProviderConfig, reliability)
+  if (!fallbacks?.length) return first
+  const rest = await Promise.all(fallbacks.map(async (f) => ({ config: f, call: await providerModelCall(f, reliability) })))
+  const label = (m: ModelProviderConfig) => ({ provider: m.provider, ...(m.model ? { model: m.model } : {}) })
+  return () =>
+    withModelFallbacks([
+      { label: label(primary as ModelProviderConfig), call: first },
+      ...rest.filter((f) => f.config.apiKey ?? process.env[PROVIDER_KEY_ENV[f.config.provider]]).map((f) => ({ label: label(f.config), call: f.call })),
+    ])
 }
 
 /** Resolves one directory entry to an agent module's path, or undefined if
