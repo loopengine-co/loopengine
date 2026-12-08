@@ -1,11 +1,14 @@
-// Hire an agent's Agent Packs (on /agents?view=hire): the workspace's
-// packs and the Starter Packs loopengine ships (GET /packs), each with
-// Hire, Details and Remove, and the configurator Hire opens inside its
-// card: hire it as a new agent (POST /packs/launch) or add it to one you
-// have (POST /agents/:name/abilities), with its features (and the tasks
-// each brings) and its settings. Hiring from a Starter Pack copies it
-// into the workspace first (POST /abilities/workspace). Below them, a
-// compact box installs a pack by name or path.
+// Hire an agent's ready-made agents (on /agents?view=hire), by preset
+// (GET /packs: each preset the workspace offers, core/presets.ts, then its
+// ready-made agents in no preset). Each card is titled by the agent's
+// role ("E-Commerce Support Agent"), with Hire, Details and, for one in
+// the workspace, Remove. Hire opens the configurator inside the card:
+// hire it as a new agent (POST /packs/launch) or add it to one you have
+// (POST /agents/:name/abilities), with its features (and the tasks each
+// brings) and its settings. One not in the workspace yet is copied in
+// first (POST /abilities/workspace). Below them, a box adds one by name.
+// (Inside, a ready-made agent is still a Pack: an ability with a "pack"
+// section.)
 //
 // The page includes PACK_HIRE_CSS in its <style> and PACK_HIRE_SCRIPT in
 // a <script>, then calls window.lePackHire.load(el, { launch }).
@@ -30,7 +33,8 @@ export const PACK_HIRE_CSS = `
   .ph-chip { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line); font-size: 12px; color: var(--ink-muted); white-space: nowrap; }
   .ph-chip.strong { background: var(--surface); border-color: transparent; color: var(--ink); font-weight: 500; }
   .ph-chip.ask { background: var(--warn-soft); border-color: transparent; color: var(--warn); font-weight: 500; }
-  .ph-install { display: grid; gap: 8px; padding: 16px 22px; background: var(--bg); grid-column: 1 / -1; }
+  .ph-install { display: grid; gap: 8px; padding: 16px 22px; background: var(--bg); border: 1px solid var(--line); border-top: 0; }
+  #hirePacks > .ag-sec + .ag-sec .ag-sec-head { border-top: 0; }
   .ph-install b { font-size: 14px; font-weight: 600; }
   .ph-install form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .ph-install input { flex: 1; min-width: 200px; max-width: 420px; height: 34px; border-radius: 8px; box-sizing: border-box; }
@@ -103,32 +107,56 @@ export const PACK_HIRE_SCRIPT = `
     return base + '-' + Date.now();
   }
 
-  function cardHtml(p, starter) {
-    var da = p.defaultAgent || {};
-    var who = da.displayName || da.name;
-    return '<div class="ph-card" data-details-host data-pack="' + esc(p.name) + '">' +
-      '<div class="ph-head">' + PACK_ICON + '<div class="ph-text"><span class="ph-title">' + esc(who || titleOf(p.name)) + '</span>' +
-        '<span class="ph-sub">' + esc(p.name) + (p.version ? ' ' + esc(p.version) : '') + '</span></div></div>' +
-      (p.description ? '<p class="ph-desc">' + esc(p.description) + '</p>' : '') +
+  // A ready-made agent's card: titled by its role ("E-Commerce Support
+  // Agent"), what it does, and Hire. One not in this workspace yet is
+  // copied in when hired (data-starter).
+  function cardHtml(a) {
+    var installed = a.installed !== false;
+    if (a.error) {
+      return '<div class="ph-card"><div class="ph-head">' + PACK_ICON + '<div class="ph-text"><span class="ph-title">' + esc(a.role || a.name) + '</span>' +
+        '<span class="ph-sub">' + esc(a.name) + '</span></div></div><p class="error" style="margin:0">' + esc(a.error) + '</p></div>';
+    }
+    return '<div class="ph-card" data-details-host data-pack="' + esc(a.name) + '">' +
+      '<div class="ph-head">' + PACK_ICON + '<div class="ph-text"><span class="ph-title">' + esc(a.role || titleOf(a.name)) + '</span>' +
+        '<span class="ph-sub">' + esc(a.name) + (a.version ? ' ' + esc(a.version) : '') + '</span></div></div>' +
+      ((a.summary || a.description) ? '<p class="ph-desc">' + esc(a.summary || a.description) + '</p>' : '') +
       '<div class="ph-foot">' +
-        '<button type="button" class="primary ph-hire-btn" data-spec="' + esc(p.spec) + '" data-name="' + esc(p.name) + '"' + (starter ? ' data-starter="1"' : '') + '>Hire</button>' +
-        (starter ? '<span class="ph-chip strong" title="Ships with LoopEngine; hiring copies it into this workspace">Starter Pack</span>' : '<span class="ph-chip strong">Pack</span>') +
-        (p.sandbox ? '<span class="ph-chip ask" title="' + SANDBOX_TITLE + '">Sandbox</span>' : '<span class="ph-chip">Live</span>') +
-        '<button type="button" class="ability-details-btn" data-spec="' + esc(p.spec) + '">Details</button>' +
-        (starter ? '' : '<button type="button" class="delete-btn ph-remove-btn" data-name="' + esc(p.name) + '">Remove</button>') +
+        '<button type="button" class="primary ph-hire-btn" data-spec="' + esc(a.spec) + '" data-name="' + esc(a.name) + '" data-role="' + esc(a.role || '') + '"' + (installed ? '' : ' data-starter="1"') + '>Hire</button>' +
+        (a.sandbox ? '<span class="ph-chip ask" title="' + SANDBOX_TITLE + '">Sandbox</span>' : '') +
+        '<button type="button" class="ability-details-btn" data-spec="' + esc(a.spec) + '">Details</button>' +
+        (installed && a.removable !== false ? '<button type="button" class="delete-btn ph-remove-btn" data-name="' + esc(a.name) + '">Remove</button>' : '') +
       '</div></div>';
+  }
+
+  function grid(cards) {
+    return '<div class="le-grid ph-grid">' + cards.join('') + (cards.length % 2 ? '<div class="ph-filler" aria-hidden="true"></div>' : '') + '</div>';
+  }
+
+  // "Support Agent, Ads Agent and Catalog Agent".
+  function listOf(names) {
+    return names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+  }
+
+  function presetHtml(p) {
+    var ok = p.agents.filter(function (a) { return !a.error; });
+    var lead = p.error
+      ? '<p class="error" style="margin:0">' + esc(p.error) + '</p>'
+      : '<p class="hint">' + esc(p.title) + ' comes with ' + ok.length + ' ready-made agent' + (ok.length === 1 ? '' : 's') + ': ' + esc(listOf(ok.map(function (a) { return a.role; }))) + '. Click Hire to configure and launch one.</p>';
+    return '<section class="ag-sec"><div class="ag-sec-head"><h3>' + esc(p.title) + '</h3>' + (p.tagline ? '<p class="hint">' + esc(p.tagline) + '</p>' : '') + lead + '</div>' +
+      (p.agents.length ? grid(p.agents.map(cardHtml)) : '') + '</section>';
   }
 
   function render() {
     if (!host) return;
-    if (!data) { host.innerHTML = '<div class="ph-install"><p class="hint">Loading packs' + ELLIPSIS + '</p></div>'; return; }
-    var cards = data.packs.map(function (p) { return cardHtml(p, false); }).concat(data.starters.map(function (p) { return cardHtml(p, true); }));
-    host.innerHTML = (cards.length ? cards.join('') + (cards.length % 2 ? '<div class="ph-filler" aria-hidden="true"></div>' : '')
-      : '<div class="ph-install"><p class="hint" style="margin:0">No packs yet. Install one below, and hire an agent from it in one click.</p></div>') +
-      '<div class="ph-install"><b>Install or upload a Pack</b>' +
-        '<form class="ph-install-form"><input type="text" name="spec" placeholder="@scope/pack-name, github:owner/repo, or file:/path" aria-label="Pack to install" autocapitalize="off" spellcheck="false" required>' +
-        '<button type="submit">Install</button><span class="hint" data-ph-status></span></form>' +
-        '<p class="hint">From npm, GitHub or a folder on this server, into this workspace. To upload a folder or .tgz from your computer, use <a href="/config?section=abilities#private-abilities">Private abilities</a>.</p></div>';
+    if (!data) { host.innerHTML = '<p class="hint">Loading ready-made agents' + ELLIPSIS + '</p>'; return; }
+    var others = data.others.map(function (o) { return { spec: o.spec, name: o.name, version: o.version, role: o.role || (o.defaultAgent && o.defaultAgent.displayName) || titleOf(o.name), summary: o.summary, description: o.description, sandbox: o.sandbox, installed: true }; });
+    host.innerHTML = data.presets.map(presetHtml).join('') +
+      (others.length ? '<section class="ag-sec"><div class="ag-sec-head"><h3>More ready-made agents</h3><p class="hint">In this workspace, from no preset.</p></div>' + grid(others.map(cardHtml)) + '</section>' : '') +
+      (!data.presets.length && !others.length ? '<section class="ag-sec"><div class="ag-sec-head"><h3>Ready-made agents</h3><p class="hint">None yet. Add one below.</p></div></section>' : '') +
+      '<div class="ph-install"><b>Add a ready-made agent</b>' +
+        '<form class="ph-install-form"><input type="text" name="spec" placeholder="@your-org/agent-name, github:owner/repo, or file:/path" aria-label="Ready-made agent to add" autocapitalize="off" spellcheck="false" required>' +
+        '<button type="submit">Add</button><span class="hint" data-ph-status></span></form>' +
+        '<p class="hint">From npm, your private registry or GitHub org, or a folder on this server. To upload a folder or .tgz from your computer, use <a href="/config?section=abilities#private-abilities">Private abilities</a>.</p></div>';
     openRequested();
   }
 
@@ -139,8 +167,8 @@ export const PACK_HIRE_SCRIPT = `
     return fetch('/packs', { cache: 'no-store', headers: { accept: 'application/json' } })
       .then(json)
       .then(function (res) {
-        if (!res.ok) throw new Error(res.body.error || 'Could not load packs');
-        data = { packs: res.body.packs || [], starters: res.body.starters || [] };
+        if (!res.ok) throw new Error(res.body.error || 'Could not load ready-made agents');
+        data = { presets: res.body.presets || [], others: res.body.others || [] };
         render();
       })
       .catch(function (err) { host.innerHTML = '<div class="ph-install"><p class="error" style="margin:0">' + esc(err.message) + '</p></div>'; });
@@ -180,7 +208,7 @@ export const PACK_HIRE_SCRIPT = `
     fetch('/abilities/workspace', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ spec: btn.dataset.spec }) })
       .then(json)
       .then(function (res) {
-        if (!res.ok) throw new Error(res.body.error || 'Could not add the pack to this workspace');
+        if (!res.ok) throw new Error(res.body.error || 'Could not add this agent to the workspace');
         requestedLaunch = btn.dataset.name;
         return load();
       })
@@ -217,7 +245,7 @@ export const PACK_HIRE_SCRIPT = `
     var btn = card.querySelector('.ph-hire-btn');
     var panel = document.createElement('div');
     panel.className = 'pack-launch';
-    panel.innerHTML = '<p class="hint" style="margin:0">Loading the pack' + ELLIPSIS + '</p>';
+    panel.innerHTML = '<p class="hint" style="margin:0">Loading the agent' + ELLIPSIS + '</p>';
     card.appendChild(panel);
     btn.textContent = 'Close';
 
@@ -227,7 +255,7 @@ export const PACK_HIRE_SCRIPT = `
     ]).then(function (pair) {
       var detailRes = pair[0];
       if (!detailRes.ok || !detailRes.body.pack) {
-        panel.innerHTML = '<p class="error" style="margin:0">' + esc((detailRes.body && detailRes.body.error) || 'Could not load the pack.') + '</p>';
+        panel.innerHTML = '<p class="error" style="margin:0">' + esc((detailRes.body && detailRes.body.error) || 'Could not load this agent.') + '</p>';
         return;
       }
       var d = detailRes.body;
@@ -235,8 +263,10 @@ export const PACK_HIRE_SCRIPT = `
       var da = pack.defaultAgent || {};
       var agents = (pair[1] && pair[1].agents) || [];
       var existingNames = agents.map(function (ag) { return ag.name; });
-      var suggestedId = uniqueAgentId(da.name || slugifyAgentId(d.name || packName), existingNames);
-      var suggestedTitle = da.displayName || titleOf(d.name || packName);
+      // Its own name for the agent it makes, else its role on the card.
+      var role = btn.dataset.role || (pack.role || '');
+      var suggestedId = uniqueAgentId(da.name || (role ? slugifyAgentId(role.replace(/ agent$/i, '')) : slugifyAgentId(d.name || packName)), existingNames);
+      var suggestedTitle = da.displayName || role || titleOf(d.name || packName);
       var modeName = 'plMode_' + Math.random().toString(36).slice(2, 8);
       var agentOptions = agents.map(function (ag) {
         return '<option value="' + esc(ag.name) + '">' + esc(ag.displayName ? ag.displayName + ' (' + ag.name + ')' : ag.name) + '</option>';
@@ -268,7 +298,7 @@ export const PACK_HIRE_SCRIPT = `
         '<div class="pl-head"><strong>Hire ' + esc(suggestedTitle) + '</strong>' +
           '<fieldset class="pl-mode">' +
             '<label><input type="radio" name="' + modeName + '" value="new" checked> Hire as a new agent</label>' +
-            '<label><input type="radio" name="' + modeName + '" value="existing"' + (agents.length ? '' : ' disabled') + '> Add pack to an existing agent' + (agents.length ? '' : ' (none yet)') + '</label>' +
+            '<label><input type="radio" name="' + modeName + '" value="existing"' + (agents.length ? '' : ' disabled') + '> Give its tasks and tools to an existing agent' + (agents.length ? '' : ' (none yet)') + '</label>' +
           '</fieldset></div>' +
         '<form class="pl-form">' +
           '<div class="pl-row" data-pl-new>' +
@@ -297,7 +327,7 @@ export const PACK_HIRE_SCRIPT = `
         panel.querySelector('[data-pl-new]').hidden = !isNew;
         panel.querySelector('[data-pl-existing]').hidden = isNew;
         form.agentName.required = isNew;
-        submitBtn.textContent = isNew ? 'Hire agent' : 'Add pack to agent';
+        submitBtn.textContent = isNew ? 'Hire agent' : 'Add to agent';
       }
       function syncFeatureConfig() {
         var enabled = {};
@@ -358,12 +388,12 @@ export const PACK_HIRE_SCRIPT = `
             .catch(fail);
         } else {
           var targetAgent = form.existingAgent.value;
-          statusEl.textContent = 'Adding the pack to ' + targetAgent + ELLIPSIS;
+          statusEl.textContent = 'Adding it to ' + targetAgent + ELLIPSIS;
           fetch('/agents/' + encodeURIComponent(targetAgent) + '/abilities', { method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ spec: spec, features: features, config: config }) })
             .then(json)
             .then(function (res) {
-              if (!res.ok) throw new Error(res.body.error || 'Could not add the pack');
+              if (!res.ok) throw new Error(res.body.error || 'Could not add it');
               statusEl.textContent = '';
               resultEl.innerHTML = '<div class="pl-result"><span>Added to <strong>' + esc(targetAgent) + '</strong>.</span>' +
                 '<span class="pl-result-links"><a href="/agents/config?agent=' + encodeURIComponent(targetAgent) + '&tab=tasks">See its tasks ' + ARROW + '</a></span></div>';
@@ -373,7 +403,7 @@ export const PACK_HIRE_SCRIPT = `
         }
       });
     }).catch(function (err) {
-      panel.innerHTML = '<p class="error" style="margin:0">Could not load the pack: ' + esc(err.message) + '</p>';
+      panel.innerHTML = '<p class="error" style="margin:0">Could not load this agent: ' + esc(err.message) + '</p>';
     });
   }
 

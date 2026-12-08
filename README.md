@@ -197,6 +197,20 @@ npx loopengine remove-ability <abilityName> --agent ecommerce-ops
 
 ---
 
+## Presets: ready-made agents for a business
+
+A **preset** is a named set of ready-made agents ("LoopEngine for Shopify", "LoopEngine for Everymarket"), published as a package with a `loopengine.preset.json`:
+
+```json
+{
+  "title": "LoopEngine for Everymarket",
+  "tagline": "Ready-made agents for Everymarket's stores.",
+  "agents": [{ "spec": "@everymarket/agent-cs" }, { "spec": "@everymarket/agent-ads" }]
+}
+```
+
+Each agent is a package with a `pack` section; its `pack.role` ("E-Commerce Support Agent") titles its card on **Hire an agent**, and `pack.summary` says what it does. Presets and agents can be public, or private in your npm registry or GitHub org (set up as a private ability source). A workspace offers the presets in `LOOPENGINE_PRESETS` (comma-separated specs); without it, the ones LoopEngine ships (LoopEngine for Shopify).
+
 ## Scheduled tasks
 
 One built-in scheduler (`core/scheduler.ts`) runs workflows or prompts on a timer — once (`run_at`) or recurring (`every: "1h"`, daily at `at: "09:00"`, weekly with `weekday: "monday"`) in the workspace's time zone (`LOOPENGINE_TIME_ZONE`), DST-safe and crash-resilient.

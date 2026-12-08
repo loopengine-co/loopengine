@@ -227,7 +227,7 @@ ${consoleSidebarHtml}
   </div>
   <div class="section-panel" data-section-panel="apps" style="display:none">
     <div class="le-head plain"><div class="le-title"><button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
-      <div><h1>Apps &amp; Abilities</h1><p>Connect workspace apps and manage the abilities your agents can use. Packs are on <a href="/agents?view=hire">Hire an agent</a>.</p></div></div></div>
+      <div><h1>Apps &amp; Abilities</h1><p>Connect workspace apps and manage the abilities your agents can use. Ready-made agents are on <a href="/agents?view=hire">Hire an agent</a>.</p></div></div></div>
     <div class="le-scroll"><div class="le-page" style="display:block">
       <div class="le-seg cf-views" role="tablist" aria-label="Apps and abilities">
         <button type="button" role="tab" data-cf-view="apps" aria-selected="true">Apps</button>
@@ -626,7 +626,7 @@ ${consoleShellScript}
             detailsButton(a.spec) + '<button type="button" class="delete-btn workspace-remove-btn" data-name="' + escapeHtml(a.name) + '">Remove</button>');
         }))
       : '<div class="cf-empty">None yet. Install one from your sources below, by name, or by uploading it.' + (fromApps ? ' (Connected apps are under Apps.)' : '') + '</div>';
-    if (packs) el.insertAdjacentHTML('beforeend', '<p class="hint" style="margin:10px 0 0">' + packs + (packs === 1 ? ' pack is' : ' packs are') + ' in this workspace too: hire an agent from ' + (packs === 1 ? 'it' : 'them') + ' on <a href="/agents?view=hire">Hire an agent</a>.</p>');
+    if (packs) el.insertAdjacentHTML('beforeend', '<p class="hint" style="margin:10px 0 0">' + packs + (packs === 1 ? ' ready-made agent is' : ' ready-made agents are') + ' in this workspace too: hire an agent from ' + (packs === 1 ? 'it' : 'them') + ' on <a href="/agents?view=hire">Hire an agent</a>.</p>');
   }
 
 

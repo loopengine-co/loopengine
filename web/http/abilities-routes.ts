@@ -50,6 +50,8 @@ import { WorkspaceAbilityError, listWorkspaceAbilities, removeWorkspaceAbility }
 import { fetchLatestAbilityVersion, searchPublicAbilities } from '../abilities-admin.js'
 import { abilityDetails } from '../ability-details-admin.js'
 import { listStarterPacks } from '#core/starter-packs.js'
+import { readAbilityDetails } from '#core/ability-details.js'
+import { loadPresets } from '../presets-admin.js'
 import {
   describeAbilitySources,
   listPrivateAbilities,
@@ -564,8 +566,29 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
     // loopengine ships that the workspace doesn't have yet.
     if (pathname === '/packs' && req.method === 'GET') {
       const packs = workspaceAbilitiesView().filter((a) => a.pack)
-      const have = new Set(packs.map((p) => p.name))
-      sendJson(res, 200, { packs, starters: listStarterPacks().filter((s) => !have.has(s.name)) }, { noStore: true })
+      const have = new Map(packs.map((p) => [p.name, p]))
+      // The workspace's presets (core/presets.ts), each agent marked with
+      // the workspace's own copy when it has one; then its ready-made
+      // agents that are in no preset.
+      const presets = (await loadPresets()).map((preset) => ({
+        ...preset,
+        agents: preset.agents.map((agent) => {
+          const own = have.get(agent.name)
+          return own ? { ...agent, installed: true, spec: own.spec, version: own.version } : { ...agent, installed: false }
+        }),
+      }))
+      const inPresets = new Set(presets.flatMap((p) => p.agents.map((a) => a.name)))
+      const others = packs.filter((p) => !inPresets.has(p.name)).map((p) => {
+        let role: string | undefined
+        let summary: string | undefined
+        try {
+          const d = readAbilityDetails(p.spec.slice('file:'.length))
+          role = d.pack?.role
+          summary = d.pack?.summary
+        } catch {}
+        return { ...p, ...(role ? { role } : {}), ...(summary ? { summary } : {}) }
+      })
+      sendJson(res, 200, { presets, others, packs, starters: listStarterPacks().filter((s) => !have.has(s.name)) }, { noStore: true })
       return true
     }
 

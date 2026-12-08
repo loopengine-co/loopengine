@@ -204,9 +204,9 @@ ${consoleSidebarHtml}
       <div class="hm-top">
       <section class="hm-hero">
         <h2 class="hm-q"><span class="soft" id="hmGreet">Hello,</span>hire an agent with hard guardrails.</h2>
-        <p class="hm-sub">Start with a turnkey Pack or build your own agent. LoopEngine enforces code guards, conditional approval rules, human-in-the-loop previews, and a hash-chained audit trail.</p>
+        <p class="hm-sub">Start with a ready-made agent or build your own. LoopEngine enforces code guards, conditional approval rules, human-in-the-loop previews, and a hash-chained audit trail.</p>
         <div class="hm-start-actions">
-          <a class="le-btn-dark" href="/agents?view=hire">Hire from a Pack</a>
+          <a class="le-btn-dark" href="/agents?view=hire">Hire a ready-made agent</a>
           <a class="hm-btn-ghost" href="/agents?new=1">+ Custom agent</a>
           <a class="hm-btn-ghost" href="/policies">Policies &amp; Guards</a>
         </div>
@@ -530,8 +530,8 @@ ${newWorkflowDialogScript}
       var items = got[0].items || [];
       var ov = got[1];
       if (got[2]) renderControl(got[2]);
-      // The workspace's packs, then the Starter Packs it doesn't have yet.
-      var workspacePacks = ((got[3] && got[3].packs) || []).concat((got[3] && got[3].starters) || []);
+      // Its ready-made agents: each preset's (core/presets.ts), then any in no preset.
+      var workspacePacks = ((got[3] && got[3].presets) || []).reduce(function (all, p) { return all.concat(p.agents.filter(function (a) { return !a.error; })); }, []).concat((got[3] && got[3].others) || []);
       var agentsList = (got[4] && got[4].agents) || [];
       var flows = (ov && ov.workflows) || [];
       var active = flows.length > 0 || items.length > 0;
@@ -540,14 +540,14 @@ ${newWorkflowDialogScript}
       var packsEl = document.getElementById('hmPacks');
       packsEl.hidden = active || !workspacePacks.length;
       if (!active && workspacePacks.length) {
-        packsEl.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Hire a ready-made agent from a Pack</p><a href="/agents?view=hire">Hire an agent' + ARROW + '</a></div>' +
+        packsEl.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Hire a ready-made agent</p><a href="/agents?view=hire">Hire an agent' + ARROW + '</a></div>' +
           '<div class="le-grid hm-guide">' +
             workspacePacks.slice(0, 3).map(function (p) {
               var da = p.defaultAgent;
-              var title = (da && da.displayName) || packCardTitle(p.name);
-              var sub = p.description || (da && da.name ? 'Launches agent ' + da.name + ' with bundled tools, guards, and rules.' : 'Bundled tools, deterministic guards, permission rules, tasks, and skills.');
+              var title = p.role || (da && da.displayName) || packCardTitle(p.name);
+              var sub = p.summary || p.description || 'Its tasks, tools, guards and rules, ready to configure.';
               return '<div class="hm-guide-step">' +
-                '<span class="hm-pack-badges"><span class="hm-pack-badge strong">Pack</span><span class="hm-pack-badge">' + (p.sandbox ? 'Sandbox' : 'Live') + '</span></span>' +
+                '<span class="hm-pack-badges"><span class="hm-pack-badge strong">Ready-made agent</span>' + (p.sandbox ? '<span class="hm-pack-badge">Sandbox</span>' : '') + '</span>' +
                 '<b>' + esc(title) + '</b>' +
                 '<span>' + esc(sub) + '</span>' +
                 '<a class="go" href="/agents?view=hire&launch=' + encodeURIComponent(p.name) + '">Hire' + ARROW + '</a>' +
@@ -600,7 +600,7 @@ ${newWorkflowDialogScript}
       } else {
         recent.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Get started</p><a href="/agents?view=hire">Hire an agent' + ARROW + '</a></div>' +
           '<div class="le-grid hm-guide">' +
-            '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Hire an agent from a Pack</b><span>Start with a turnkey bundle of tasks, tools, deterministic code guards and approval rules, or create a custom agent from scratch.</span><a class="go" href="/agents?view=hire">Hire an agent' + ARROW + '</a></div>' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Hire a ready-made agent</b><span>Start with one that comes with its tasks, tools, deterministic code guards and approval rules, or create a custom agent from scratch.</span><a class="go" href="/agents?view=hire">Hire an agent' + ARROW + '</a></div>' +
             '<div class="hm-guide-step"><span class="hm-guide-n">2</span><b>Connect apps or your own API</b><span>Connect Slack, Gmail, Stripe, or call agents from Rails, Next.js, or Python over HTTP with signed callbacks and multi-channel approvals.</span><span class="hm-guide-links"><a class="go" href="/config?section=apps">Connect an app' + ARROW + '</a><a class="go" href="/channels">Channels &amp; API' + ARROW + '</a></span></div>' +
             '<div class="hm-guide-step"><span class="hm-guide-n">3</span><b>Add a task or policy rule</b><span>Have a repeatable process in mind? Describe a task, set auto-approve limits, or dry-run rules in the Policy Simulator first.</span><button type="button" class="go" data-hm-focus>Describe a task' + ARROW + '</button></div>' +
             '<div class="hm-guide-foot"><span>Quick links:</span><a href="/agents?view=hire">Hire an agent</a><a href="/config?section=apps">Apps &amp; abilities</a><a href="/policies">Policies &amp; Simulator</a><a href="/tasks?view=examples">Task examples</a></div>' +

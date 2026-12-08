@@ -63,6 +63,11 @@ export interface AbilityPackDefaultAgentDetails {
 export interface AbilityPackDetails {
   /** A practice version: never real money or real messages. */
   sandbox?: boolean
+  /** The agent it makes, as people call it ("E-Commerce Support Agent"):
+   * a ready-made agent's card title on Hire an agent. */
+  role?: string
+  /** What the agent does, in a line, for its card. */
+  summary?: string
   category?: string
   tags: string[]
   defaultAgent?: AbilityPackDefaultAgentDetails
@@ -238,6 +243,8 @@ function readPackDetails(raw: RawPackManifest | undefined): AbilityPackDetails |
   const defaultAgent = readPackDefaultAgent(raw.defaultAgent)
   return {
     ...((raw as { sandbox?: unknown }).sandbox === true ? { sandbox: true } : {}),
+    ...(typeof (raw as { role?: unknown }).role === 'string' && (raw as { role: string }).role.trim() ? { role: (raw as { role: string }).role.trim() } : {}),
+    ...(typeof (raw as { summary?: unknown }).summary === 'string' && (raw as { summary: string }).summary.trim() ? { summary: (raw as { summary: string }).summary.trim() } : {}),
     ...(typeof raw.category === 'string' && raw.category ? { category: raw.category } : {}),
     tags: strings(raw.tags),
     ...(defaultAgent ? { defaultAgent } : {}),

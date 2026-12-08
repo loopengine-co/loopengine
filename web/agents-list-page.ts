@@ -123,9 +123,8 @@ ${consoleSidebarHtml}
     <p class="hint" id="newAgentResult" style="display:none"></p>
   </div>
   <div class="ag ag-view" id="agHire" hidden>
-    <div class="ag-hero"><div><h2 class="le-display">Hire an agent</h2><p class="le-display-sub">Start from a pack that already knows the job, with its tasks, tools, guards and permissions, or from scratch.</p></div>${mascotSvg(92)}</div>
-    <section class="ag-sec"><div class="ag-sec-head"><h3>Agent Packs</h3><p class="hint">One click hires an agent with everything the job needs. Choose its features and settings first; nothing runs until you give it work.</p></div>
-      <div class="le-grid ph-grid" id="hirePacks"></div></section>
+    <div class="ag-hero"><div><h2 class="le-display">Hire an agent</h2><p class="le-display-sub">Start from a ready-made agent that already knows the job, with its tasks, tools, guards and permissions, or from scratch.</p></div>${mascotSvg(92)}</div>
+    <div id="hirePacks"></div>
     <section class="ag-sec"><div class="ag-sec-head"><h3>Or build your own</h3></div>
       <div class="le-grid ag-cols2">
         <div class="ag-tile"><b>Start from scratch</b><span>A blank agent: you write its instructions and give it tools and tasks.</span><button type="button" id="newAgentBtn" class="ag-tile-btn">+ Custom agent</button></div>
@@ -230,7 +229,7 @@ ${consoleShellScript}
     var shown = agents.filter(function (a) { return !q || [a.name, a.displayName || '', a.systemPrompt || ''].join(' ').toLowerCase().indexOf(q) !== -1; });
     var total = workflowsBy ? Object.keys(workflowsBy).reduce(function (n, k) { return n + workflowsBy[k].length; }, 0) : 0;
     if (agents.length) document.getElementById('agSub').textContent = agents.length + (agents.length === 1 ? ' agent' : ' agents') + (total ? ', ' + total + (total === 1 ? ' task' : ' tasks') : '') + '. Open one to chat with it, give it tasks, or change how it works.';
-    var tiles = q ? [] : ['<a class="ag-tile" href="/agents?view=hire" data-to-view="hire"><b>+ Hire an agent</b><span>From a pack that already knows the job, or from scratch.</span></a>',
+    var tiles = q ? [] : ['<a class="ag-tile" href="/agents?view=hire" data-to-view="hire"><b>+ Hire an agent</b><span>A ready-made agent that already knows the job, or one from scratch.</span></a>',
       '<a class="ag-tile" href="/interview"><b>Not sure what to hire?</b><span>A short interview suggests an agent that fits your work, and creates it.</span></a>'];
     var cells = shown.map(cardHtml).concat(tiles);
     agentUl.innerHTML = !agents.length && !q ? tiles.join('')

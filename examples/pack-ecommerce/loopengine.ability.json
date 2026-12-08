@@ -18,6 +18,8 @@
   ],
   "pack": {
     "sandbox": true,
+    "role": "E-Commerce Support Agent",
+    "summary": "Answers order questions, issues refunds and return labels under your limits, and checks every reply before a customer sees it.",
     "category": "ecommerce",
     "defaultAgent": {
       "name": "ecommerce-ops",

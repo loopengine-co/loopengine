@@ -1,0 +1,6 @@
+{
+  "name": "@loopengine-co/preset-shopify",
+  "version": "1.0.0",
+  "private": true,
+  "description": "LoopEngine for Shopify: the ready-made agents for a Shopify store."
+}
