@@ -13,10 +13,11 @@ describe('Agent-first UI shell, tabs, and Task inheritance', () => {
     }
   })
 
-  it('keeps the Agent header visible around Task pages and uses an Agents-first breadcrumb', () => {
+  it('keeps the Agent header visible around Task pages, with its breadcrumb the only one', () => {
     expect(agentsConfigPageHtml).not.toContain('.wf-page-mode > .le-head')
     expect(agentsConfigPageHtml).toContain('wf-page-back')
-    expect(agentsConfigPageHtml).toContain('<div class="le-crumb"><a href="/agents">Agents</a>')
+    expect(agentsConfigPageHtml).toContain(' All tasks</a>')
+    expect(agentsConfigPageHtml).not.toContain('<div class="le-crumb"><a href="/agents">Agents</a>')
     expect(agentsConfigPageHtml).not.toContain('<div class="le-crumb"><a href="/tasks">Tasks</a>')
   })
 

@@ -39,7 +39,7 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
      Tasks / Task crumb, and Edit task; then the task hero card below. */
   .wf-page-head { display: grid; gap: 14px; }
   .wf-page-crumb-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 0 0 12px; border-bottom: 1px solid var(--line); }
-  .wf-page-crumb-row .le-crumb { flex: 1; font-size: 13px; }
+  .wf-page-crumb-row .wf-row-actions { margin-left: auto; }
   .wf-page-back { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--accent-ink); text-decoration: none; white-space: nowrap; }
   .wf-page-back:hover { text-decoration: underline; }
   .wf-page > :not(.wf-page-head), .wf-page-hero { max-width: 1076px; }

@@ -1704,20 +1704,18 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
         var agentLabel = currentCfg && currentCfg.displayName ? currentCfg.displayName : name;
         document.title = w.title + ' ' + String.fromCharCode(183) + ' ' + agentLabel;
         var tasksUrl = '/agents/config?agent=' + encodeURIComponent(name) + '&tab=tasks';
-        var agentUrl = '/agents/config?agent=' + encodeURIComponent(name);
         return '<article class="workflow-card wf-page is-open' + (tab === 'overview' ? ' on-overview' : '') + '" data-workflow="' + escapeHtml(w.id) + '">' +
           '<header class="wf-page-head">' +
-            // Sub-bar inside the Agent's Tasks tab: Agent-first breadcrumb + Edit task.
+            // Sub-bar inside the Agent's Tasks tab: the agent's own bar above
+            // already says where you are, so just a way back + Edit task.
             '<div class="wf-page-crumb-row">' +
-              '<a class="wf-page-back" href="' + tasksUrl + '">' + String.fromCharCode(8592) + ' ' + escapeHtml(agentLabel) + String.fromCharCode(8217) + 's tasks</a>' +
-              '<div class="le-crumb"><a href="/agents">Agents</a><span class="le-crumb-sep" aria-hidden="true">/</span><a href="' + agentUrl + '">' + escapeHtml(agentLabel) + '</a><span class="le-crumb-sep" aria-hidden="true">/</span><a href="' + tasksUrl + '">Tasks</a><span class="le-crumb-sep" aria-hidden="true">/</span><span class="le-crumb-here">' + escapeHtml(w.title) + '</span></div>' +
+              '<a class="wf-page-back" href="' + tasksUrl + '">' + String.fromCharCode(8592) + ' All tasks</a>' +
               '<span class="wf-row-actions"><button type="button" class="workflow-edit le-btn-dark">Edit task</button></span></div>' +
             '<div class="wf-page-hero"><h1>' + escapeHtml(w.title) + '</h1>' +
             (w.description && w.description !== w.title ? '<p class="wf-page-desc">' + escapeHtml(w.description) + '</p>' : '') +
             // What it does, in its own words: the start of its instructions.
             (w.instructions ? '<div class="wf-page-instr"><p>' + escapeHtml(w.instructions) + '</p><button type="button" class="wf-link" data-goto-tab="overview">Read its instructions</button></div>' : '') +
             '<div class="wf-page-meta">' +
-              '<span class="wf-page-meta-item"><span class="wf-page-meta-k">Agent</span><a href="/agents/config?agent=' + encodeURIComponent(name) + '">' + escapeHtml(agentLabel) + '</a></span>' +
               '<span class="wf-page-meta-item"><span class="wf-page-meta-k">Starts</span><span class="wf-page-starts">' + workflowStartsSummary(w) + '</span></span>' +
               '<span class="wf-page-meta-item"><span class="wf-page-last">' + workflowLastRunHtml(last) + '</span></span>' +
               // Filled by loadWorkflowVersions.
