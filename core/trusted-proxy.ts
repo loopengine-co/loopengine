@@ -26,6 +26,9 @@ export interface ProxyIdentity {
   /** For an approver or viewer limited to some agents (set in the host's
    * dashboard): the ones they see. Absent for every agent. */
   agents?: string[]
+  /** For an API key (role `api`): what it may do (core/api-key-scope.ts);
+   * absent for full access. Its `agents` then limits it to those agents. */
+  scopes?: string[]
   /** Expiry, Unix seconds. */
   exp: number
 }

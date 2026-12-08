@@ -90,6 +90,7 @@ import { homeControl, CONTROL_DAYS } from '#web/home-control.js'
 import { listDeliveries } from '#core/notifier-deliveries.js'
 import { taskPathToWorkflowPath } from '#core/task-paths.js'
 import { normalizeCustomerId } from '#core/customer-id.js'
+import { apiKeyScopes, describeScopes, scopedRoute, type ApiKeyScope, type DecisionRef } from '#core/api-key-scope.js'
 import { setSpendCheck } from '#core/spend-check.js'
 import { clientKey, isLimitedRequest, rateLimiterFromEnv } from '#core/rate-limit.js'
 import { spendCapReason } from '#web/spend-caps.js'
@@ -3369,13 +3370,35 @@ function messageCaller(req: IncomingMessage): 'api' | 'console' | 'unknown' {
 // Who is making a request, and their role in the workspace
 // (core/workspace-roles.ts): from the router's signed identity when hosted
 // (a "callback" route, a program like an API key); otherwise the one admin.
-function callerOf(req: IncomingMessage): { role: WorkspaceRole; email?: string; person: boolean; agents?: string[] } {
+function callerOf(req: IncomingMessage): { role: WorkspaceRole; email?: string; person: boolean; agents?: string[]; scopes?: ApiKeyScope[] } {
   const identity = trustedProxySecret ? verifyProxyIdentity(req.headers[TRUSTED_PROXY_IDENTITY_HEADER], trustedProxySecret) : undefined
   if (!identity) return { role: 'owner', person: false }
-  if (identity.role === 'callback' || identity.role === 'api' || identity.sub.startsWith('apikey:')) return { role: 'api', person: false }
+  if (identity.role === 'callback') return { role: 'api', person: false }
+  // An API key: full access (role "api"), or only what its scopes say, for
+  // its agents (role "api-scoped", which an older workspace doesn't know
+  // and so treats as a viewer: a scoped key fails closed there). A scoped
+  // key whose scopes are missing or unknown may do nothing.
+  if (identity.role === 'api-scoped') {
+    const scopes = apiKeyScopes(identity.scopes) ?? []
+    const agents = Array.isArray(identity.agents) ? identity.agents.filter((a): a is string => typeof a === 'string') : undefined
+    return { role: 'api', person: false, scopes, ...(agents?.length ? { agents } : {}) }
+  }
+  if (identity.role === 'api' || identity.sub.startsWith('apikey:')) {
+    const scopes = apiKeyScopes(identity.scopes)
+    const agents = scopes && Array.isArray(identity.agents) ? identity.agents.filter((a): a is string => typeof a === 'string') : undefined
+    return { role: 'api', person: false, ...(scopes ? { scopes } : {}), ...(agents?.length ? { agents } : {}) }
+  }
   const role = workspaceRole(identity.role)
   const agents = agentsFor(role, identity.agents)
   return { role, ...(identity.email ? { email: identity.email } : {}), person: true, ...(agents ? { agents } : {}) }
+}
+
+// The agent a decision belongs to (an approval or question waiting, live
+// or durable), for a scoped API key; undefined when it's unknown.
+async function decisionAgent(ref: DecisionRef): Promise<string | undefined> {
+  if (ref.kind === 'live-approval') return findApproval(ref.id)?.approval.scope.agent
+  if (ref.kind === 'live-question') return findQuestion(ref.id)?.agent
+  return (await checkpoints.get(ref.id).catch(() => undefined))?.agent
 }
 
 // For a host's run observer (core/run-events.ts).
@@ -5028,6 +5051,19 @@ const server = createServer(async (req, res) => {
       const message = `Your role in this workspace is ${roleLabel(caller.role)}, which uses the Inbox only.`
       if (String(req.headers.accept ?? '').includes('text/html')) res.writeHead(403, { 'content-type': 'text/html; charset=utf-8' }).end(renderInboxOnlyPage(message))
       else res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: message }))
+      return
+    }
+  }
+
+  // A scoped API key (core/api-key-scope.ts): only its routes, for its agents.
+  if (caller.role === 'api' && caller.scopes) {
+    const path = (req.url ?? '/').split('?')[0]!
+    const route = scopedRoute(req.method, path, caller.scopes)
+    let agent: string | undefined
+    if (route && route !== 'open') agent = 'agent' in route ? route.agent : await decisionAgent(route.decision)
+    const allowed = route === 'open' || (route !== undefined && (!caller.agents || (agent !== undefined && caller.agents.includes(agent))))
+    if (!allowed) {
+      res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: describeScopes(caller.scopes, caller.agents) }))
       return
     }
   }

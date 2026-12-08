@@ -10,7 +10,8 @@
 //                 deny
 //   viewer        the Inbox only, read-only
 //
-// An API key's role is "api": a program with full access. A role this
+// An API key's role is "api": a program with full access, or only what
+// its scopes allow for its agents (core/api-key-scope.ts). A role this
 // version doesn't know is treated as viewer, the least it can do.
 
 export type WorkspaceRole = 'owner' | 'admin' | 'editor' | 'approver' | 'viewer' | 'api'

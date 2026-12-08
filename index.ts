@@ -514,6 +514,7 @@ export { channelsOverview, type ChannelsOverview, type AgentChannelsView, type C
 export { safeMode, SAFE_MODE_ENV } from './core/safe-mode.js'
 export { taskPathToWorkflowPath } from './core/task-paths.js'
 export { normalizeCustomerId, CustomerIdError, MAX_CUSTOMER_ID_LENGTH } from './core/customer-id.js'
+export { apiKeyScopes, scopedRoute, describeScopes, API_KEY_SCOPES, type ApiKeyScope, type DecisionRef } from './core/api-key-scope.js'
 export { setSpendCheck, spendCapReached, type SpendCheck } from './core/spend-check.js'
 export { spendCapReason, effectiveSpendCaps, workspaceSpendCaps, agentSpendSince, SPEND_CAP_DAILY_ENV, SPEND_CAP_MONTHLY_ENV } from './web/spend-caps.js'
 export { withModelFallbacks, isTemporaryModelError, type ModelLabel } from './core/model-fallback.js'

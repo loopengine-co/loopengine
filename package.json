@@ -175,6 +175,8 @@
     "dist/core/spend-check.d.ts",
     "dist/core/model-fallback.js",
     "dist/core/model-fallback.d.ts",
+    "dist/core/api-key-scope.js",
+    "dist/core/api-key-scope.d.ts",
     "dist/core/customer-id.js",
     "dist/core/customer-id.d.ts",
     "dist/core/starter-packs.js",
