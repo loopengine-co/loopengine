@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readAbilityDetails } from './ability-details.js'
 
-export const STARTER_PACK_DIRS = ['pack-ecommerce']
+export const STARTER_PACK_DIRS = ['agent-shopify-support']
 
 export interface StarterPack {
   name: string

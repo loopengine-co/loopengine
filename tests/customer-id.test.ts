@@ -6,7 +6,7 @@ import { runAgent, type ModelCall, type ModelResponse } from '#core/run-agent.js
 import type { AgentConfig, BeforeToolCallHookContext, ToolDefinition } from '#core/agent-config.js'
 import { countCustomerCalls, customerCalls, listEvents, openAuditDb, recordCustomerCall, recordEvent, setAuditDb } from '#core/audit-store.js'
 import { CustomerIdError, normalizeCustomerId } from '#core/customer-id.js'
-import { refundGuard } from '../examples/pack-ecommerce/hooks/refund_guard.js'
+import { refundGuard } from '../examples/agent-shopify-support/hooks/refund_guard.js'
 
 let dir: string
 beforeEach(() => {
@@ -74,7 +74,7 @@ describe("the e-commerce pack's refund limit per customer", () => {
   it('asks once a customer has had their refunds for the month, whatever the amount', async () => {
     const agentDir = mkdtempSync(join(tmpdir(), 'le-pack-agent-'))
     try {
-      writeFileSync(join(agentDir, '.loopengine-abilities.json'), JSON.stringify({ '@loopengine-co/pack-ecommerce': { pack: { config: { refundAutoLimit: 50, refundsPerCustomer: 2, currency: 'USD' } } } }))
+      writeFileSync(join(agentDir, '.loopengine-abilities.json'), JSON.stringify({ '@loopengine-co/agent-shopify-support': { pack: { config: { refundAutoLimit: 50, refundsPerCustomer: 2, currency: 'USD' } } } }))
       const ctx = (customerId?: string): BeforeToolCallHookContext => ({
         agent: 'shop', agentDir, tenant: 't', tool: 'issue_refund', args: { orderId: '4821', amount: 5 }, toolUseId: 'x',
         ...(customerId ? { customerId, pastCalls: () => countCustomerCalls({ agent: 'shop', customerId, tool: 'issue_refund', since: '2000-01-01T00:00:00Z' }) } : {}),

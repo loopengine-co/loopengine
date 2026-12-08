@@ -63,7 +63,7 @@ export interface AbilityPackDefaultAgentDetails {
 export interface AbilityPackDetails {
   /** A practice version: never real money or real messages. */
   sandbox?: boolean
-  /** The agent it makes, as people call it ("E-Commerce Support Agent"):
+  /** The agent it makes, as people call it ("Shopify Support Agent"):
    * a ready-made agent's card title on Hire an agent. */
   role?: string
   /** What the agent does, in a line, for its card. */

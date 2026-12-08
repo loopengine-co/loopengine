@@ -75,7 +75,7 @@ function loadSandbox(agentName: string): SandboxState {
   return seeded
 }
 
-const PACK_NAME = '@loopengine-co/pack-ecommerce'
+const PACK_NAME = '@loopengine-co/agent-shopify-support'
 
 /** The store this agent's copy of the Pack is connected to (its `store`
  * setting): the local practice store unless it says shopify or stripe.

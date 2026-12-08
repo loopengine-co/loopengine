@@ -183,7 +183,7 @@
     "dist/core/starter-packs.d.ts",
     "dist/core/presets.js",
     "dist/core/presets.d.ts",
-    "examples/pack-ecommerce",
+    "examples/agent-shopify-support",
     "examples/preset-shopify",
     "dist/core/workflow-triggers.js",
     "dist/core/workflow-triggers.d.ts",

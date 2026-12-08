@@ -19,7 +19,7 @@ import { homePageHtml } from '#web/home-page.js'
 import { createAbilitiesRoutes } from '#web/http/abilities-routes.js'
 import { loopengineOpenApiSpec } from '#web/http/openapi.js'
 
-const ECOM_PACK_DIR = resolve(process.cwd(), 'examples/pack-ecommerce')
+const ECOM_PACK_DIR = resolve(process.cwd(), 'examples/agent-shopify-support')
 
 function fakeReq(method: string, url: string): IncomingMessage {
   return { method, url, headers: {} } as unknown as IncomingMessage
@@ -57,12 +57,12 @@ function fakeRes() {
 }
 
 describe('pack.defaultAgent & preparePackLaunch', () => {
-  it('reads pack.defaultAgent from examples/pack-ecommerce via readAbilityDetails and packDefaultAgent', () => {
+  it('reads pack.defaultAgent from examples/agent-shopify-support via readAbilityDetails and packDefaultAgent', () => {
     const details = readAbilityDetails(ECOM_PACK_DIR)
     expect(details.kind).toBe('pack')
     expect(details.pack?.defaultAgent).toEqual({
-      name: 'ecommerce-ops',
-      displayName: 'E-Commerce Ops',
+      name: 'shopify-support',
+      displayName: 'Shopify Support',
       systemPrompt: expect.stringContaining('{{storeName}}'),
     })
     expect(packDefaultAgent(`file:${ECOM_PACK_DIR}`)).toEqual(details.pack?.defaultAgent)
@@ -75,8 +75,8 @@ describe('pack.defaultAgent & preparePackLaunch', () => {
       packConfig: { storeName: 'Nova Shop', currency: 'EUR', returnWindowDays: 45 },
     })
     try {
-      expect(prepared.agentName).toBe('ecommerce-ops')
-      expect(prepared.displayName).toBe('E-Commerce Ops')
+      expect(prepared.agentName).toBe('shopify-support')
+      expect(prepared.displayName).toBe('Shopify Support')
       expect(prepared.systemPrompt).toContain('Nova Shop (EUR)')
       expect(prepared.systemPrompt).toContain('45 days')
       expect(prepared.enabledFeatures).toEqual(['order-support', 'refunds'])
@@ -162,7 +162,7 @@ describe('POST /packs/launch atomic route', () => {
     const handled = await routes.handleAbilitiesRoute(fakeReq('POST', '/packs/launch'), out.res, '/packs/launch')
     expect(handled).toBe(true)
     expect(out.status()).toBe(403)
-    expect(existsSync(join(workDir, 'agents', 'ecommerce-ops'))).toBe(false)
+    expect(existsSync(join(workDir, 'agents', 'shopify-support'))).toBe(false)
   })
 
   it('scaffolds agent, installs Pack, registers live, records audit, and prevents duplicate 409', async () => {
@@ -195,21 +195,21 @@ describe('POST /packs/launch atomic route', () => {
     await routes.handleAbilitiesRoute(fakeReq('POST', '/packs/launch'), out1.res, '/packs/launch')
     expect(out1.status()).toBe(200)
     const json1 = out1.json()
-    expect(json1.agent).toBe('ecommerce-ops')
-    expect(json1.displayName).toBe('E-Commerce Ops')
+    expect(json1.agent).toBe('shopify-support')
+    expect(json1.displayName).toBe('Shopify Support')
     expect(json1.registered).toBe(true)
     expect(exitSpy).toHaveBeenCalledTimes(1)
-    expect(registeredPaths).toEqual([join(workDir, 'agents', 'ecommerce-ops', 'index.ts')])
-    expect(auditEvents).toEqual([{ agent: 'ecommerce-ops', label: 'Launched an agent from a pack', path: '/packs/launch' }])
+    expect(registeredPaths).toEqual([join(workDir, 'agents', 'shopify-support', 'index.ts')])
+    expect(auditEvents).toEqual([{ agent: 'shopify-support', label: 'Launched an agent from a pack', path: '/packs/launch' }])
 
-    const indexSrc = readFileSync(join(workDir, 'agents', 'ecommerce-ops', 'index.ts'), 'utf8')
-    expect(indexSrc).toContain("name: 'ecommerce-ops'")
-    expect(indexSrc).toContain("displayName: 'E-Commerce Ops'")
+    const indexSrc = readFileSync(join(workDir, 'agents', 'shopify-support', 'index.ts'), 'utf8')
+    expect(indexSrc).toContain("name: 'shopify-support'")
+    expect(indexSrc).toContain("displayName: 'Shopify Support'")
     expect(indexSrc).toContain('Nova Shop (EUR)')
 
-    const installed = listInstalledAbilities('ecommerce-ops')
+    const installed = listInstalledAbilities('shopify-support')
     expect(installed).toHaveLength(1)
-    expect(installed[0]!.name).toBe('@loopengine-co/pack-ecommerce')
+    expect(installed[0]!.name).toBe('@loopengine-co/agent-shopify-support')
     expect(installed[0]!.hooks).toContain('refund_guard')
     expect(installed[0]!.hooks).toContain('pii_redactor')
 
@@ -271,8 +271,8 @@ describe('POST /packs/launch atomic route', () => {
     expect(out.status()).toBe(200)
     const abilities = out.json().abilities as Array<{ name: string; kind: string; defaultAgent?: { name?: string; displayName?: string } }>
     expect(abilities[0]?.kind).toBe('pack')
-    expect(abilities[0]?.defaultAgent?.name).toBe('ecommerce-ops')
-    expect(abilities[0]?.defaultAgent?.displayName).toBe('E-Commerce Ops')
+    expect(abilities[0]?.defaultAgent?.name).toBe('shopify-support')
+    expect(abilities[0]?.defaultAgent?.displayName).toBe('Shopify Support')
 
     const spec = loopengineOpenApiSpec() as { paths: Record<string, unknown> }
     expect(spec.paths['/packs/launch']).toBeDefined()
@@ -290,14 +290,14 @@ describe('POST /packs/launch atomic route', () => {
     await routes.handleAbilitiesRoute(fakeReq('GET', '/packs'), before.res, '/packs')
     expect(before.status()).toBe(200)
     expect(before.json().packs).toEqual([])
-    expect((before.json().starters as Array<{ name: string }>).map((p) => p.name)).toContain('@loopengine-co/pack-ecommerce')
+    expect((before.json().starters as Array<{ name: string }>).map((p) => p.name)).toContain('@loopengine-co/agent-shopify-support')
 
     // Once it's in the workspace, it's listed there and no longer as a starter.
     addWorkspaceAbility(ECOM_PACK_DIR, `file:${ECOM_PACK_DIR}`)
     const after = fakeRes()
     await routes.handleAbilitiesRoute(fakeReq('GET', '/packs'), after.res, '/packs')
-    expect((after.json().packs as Array<{ name: string }>).map((p) => p.name)).toEqual(['@loopengine-co/pack-ecommerce'])
-    expect((after.json().starters as Array<{ name: string }>).map((p) => p.name)).not.toContain('@loopengine-co/pack-ecommerce')
+    expect((after.json().packs as Array<{ name: string }>).map((p) => p.name)).toEqual(['@loopengine-co/agent-shopify-support'])
+    expect((after.json().starters as Array<{ name: string }>).map((p) => p.name)).not.toContain('@loopengine-co/agent-shopify-support')
   })
 })
 
@@ -322,11 +322,11 @@ describe('Agent-first UI pages & scripts', () => {
 
   it('lists the Starter Packs loopengine ships, as installable file: specs', () => {
     const starters = listStarterPacks()
-    expect(starters.map((p) => p.name)).toContain('@loopengine-co/pack-ecommerce')
-    const ecom = starters.find((p) => p.name === '@loopengine-co/pack-ecommerce')!
+    expect(starters.map((p) => p.name)).toContain('@loopengine-co/agent-shopify-support')
+    const ecom = starters.find((p) => p.name === '@loopengine-co/agent-shopify-support')!
     expect(ecom.spec.startsWith('file:')).toBe(true)
     expect(ecom.sandbox).toBe(true)
-    expect(ecom.defaultAgent?.name).toBe('ecommerce-ops')
+    expect(ecom.defaultAgent?.name).toBe('shopify-support')
   })
 
   it('Day-1 Home leads with Agents and Packs while keeping workflows and control strip intact', () => {

@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { commerceStoreFromEnv, type AgentHooks } from 'loopengine'
 
-const PACK_NAME = '@loopengine-co/pack-ecommerce'
+const PACK_NAME = '@loopengine-co/agent-shopify-support'
 
 interface SandboxOrder {
   id: string

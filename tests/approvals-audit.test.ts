@@ -79,7 +79,7 @@ describe('Raise the auto-approve limit?', () => {
   const hintsFor = (ds: object[], pack?: string) => limitHints({ runs: [run({ decisions: ds as never })], rulesFor: () => rules, packOf: () => pack, labelOf: (a) => a, now })
 
   it('suggests raising it after 10 approvals in a narrow range above it, linking to the Pack', () => {
-    const [h] = hintsFor(decisions([60, 75, 80, 90, 62, 70, 88, 95, 72, 81]), '@loopengine-co/pack-ecommerce')
+    const [h] = hintsFor(decisions([60, 75, 80, 90, 62, 70, 88, 95, 72, 81]), '@loopengine-co/agent-shopify-support')
     expect(h).toMatchObject({ tool: 'refund', field: 'amount', limit: 50, suggested: 95, approvals: 10, href: '/agents/config?agent=shop&tab=abilities' })
   })
 

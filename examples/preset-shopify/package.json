@@ -1,6 +1,19 @@
 {
   "name": "@loopengine-co/preset-shopify",
   "version": "1.0.0",
-  "private": true,
-  "description": "LoopEngine for Shopify: the ready-made agents for a Shopify store."
+  "description": "LoopEngine for Shopify: the ready-made agents for a Shopify store, each under your rules.",
+  "license": "MIT",
+  "keywords": [
+    "loopengine",
+    "loopengine-preset",
+    "shopify"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/loopengine-co/loopengine.git",
+    "directory": "examples/preset-shopify"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
 }

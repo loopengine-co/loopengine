@@ -29,16 +29,16 @@ describe('policiesOverview', () => {
         '  - name: refund-cap\n    scope: "*/*"\n    tool: issue_refund\n    decision: deny\n    when:\n      field: amount\n      op: gt\n      value: 500\n' +
         '  - name: my-rule\n    scope: "acme/production"\n    tool: lookup_order\n    decision: allow\n',
       ['refund_guard', 'my_check'],
-      { '@loopengine-co/pack-ecommerce': { version: '1.0.0', tools: [], skills: [], actauthRules: ['refund-cap'], hooks: ['refund_guard'], contentHashes: {} } },
+      { '@loopengine-co/agent-shopify-support': { version: '1.0.0', tools: [], skills: [], actauthRules: ['refund-cap'], hooks: ['refund_guard'], contentHashes: {} } },
     )
     const view = policiesOverview([{ name, label: 'Shop', hooks: { beforeToolCall: () => undefined } }])
     const a = view.agents[0]
     expect(a.defaultDecision).toBe('ask')
     expect(a.rules).toEqual([
-      { name: 'refund-cap', tool: 'issue_refund', decision: 'deny', when: 'amount > 500', condition: { field: 'amount', op: 'gt', value: 500 }, ability: '@loopengine-co/pack-ecommerce' },
+      { name: 'refund-cap', tool: 'issue_refund', decision: 'deny', when: 'amount > 500', condition: { field: 'amount', op: 'gt', value: 500 }, ability: '@loopengine-co/agent-shopify-support' },
       { name: 'my-rule', tool: 'lookup_order', decision: 'allow', scope: 'acme/production' },
     ])
-    expect(a.guards).toEqual([{ name: 'my_check' }, { name: 'refund_guard', ability: '@loopengine-co/pack-ecommerce' }])
+    expect(a.guards).toEqual([{ name: 'my_check' }, { name: 'refund_guard', ability: '@loopengine-co/agent-shopify-support' }])
     expect(a.codeHooks).toEqual(['beforeToolCall'])
     expect(view.totals).toEqual({ rules: 2, allow: 1, ask: 0, deny: 1, conditional: 1, guards: 2 })
   })

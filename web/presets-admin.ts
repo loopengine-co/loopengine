@@ -7,7 +7,7 @@
 import { dirname } from 'node:path'
 import { rmSync } from 'node:fs'
 import { fetchAbilityDirAsync } from '../bin/ability-manager.js'
-import { BUILT_IN_PRESETS, PRESETS_ENV, builtInPresetDirs, configuredPresetSpecs, presetSpecs, readPresetManifest, type PresetManifest } from '../core/presets.js'
+import { BUILT_IN_PRESETS, PRESETS_ENV, builtInPresetDirs, bundledPackageDir, configuredPresetSpecs, presetSpecs, readPresetManifest, type PresetManifest } from '../core/presets.js'
 import { abilityDetails } from './ability-details-admin.js'
 import { setEnvVar, unsetEnvVar } from './env-admin.js'
 
@@ -70,7 +70,10 @@ export async function loadPresets(options: { specs?: string[]; fetchDir?: (spec:
       const agents = await Promise.all(
         manifest.agents.map(async ({ spec: agentSpec }): Promise<PresetAgentView> => {
           try {
-            const d = await abilityDetails(agentSpec, { fetchDir })
+            // One LoopEngine also ships is described from its copy here, no
+            // fetch; hiring still installs it from npm (newest first).
+            const bundled = bundledPackageDir(agentSpec)
+            const d = await abilityDetails(bundled ? `file:${bundled}` : agentSpec, { fetchDir })
             return {
               spec: agentSpec,
               name: d.name,

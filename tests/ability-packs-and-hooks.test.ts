@@ -26,7 +26,7 @@ import { readEvals } from '#web/workflow-evidence.js'
 
 process.env.LOOPENGINE_ALLOW_UNOFFICIAL_ABILITIES = '1'
 
-const ECOM_PACK_DIR = resolve(process.cwd(), 'examples', 'pack-ecommerce')
+const ECOM_PACK_DIR = resolve(process.cwd(), 'examples', 'agent-shopify-support')
 
 const createdAgents: string[] = []
 const tempDirs: string[] = []
@@ -74,7 +74,7 @@ describe('Pack detection, details & manifest validation', () => {
 
     const details = readAbilityDetails(ECOM_PACK_DIR)
     expect(details.kind).toBe('pack')
-    expect(details.name).toBe('@loopengine-co/pack-ecommerce')
+    expect(details.name).toBe('@loopengine-co/agent-shopify-support')
     expect(details.hooks).toEqual(['pii_redactor', 'reply_guard', 'refund_guard'])
     expect(details.tools.map((t) => t.name)).toEqual([
       'lookup_order',
@@ -178,7 +178,7 @@ describe('End-to-end Pack ability install -> real disk-loaded runAgent()', () =>
     expect(autoRule?.when).toEqual({ field: 'amount', op: 'lte', value: 50 })
 
     // Non-secret config persisted cleanly for hooks.
-    expect(readInstalledPackConfig(agent, '@loopengine-co/pack-ecommerce')).toEqual({
+    expect(readInstalledPackConfig(agent, '@loopengine-co/agent-shopify-support')).toEqual({
       store: 'sandbox',
       storeName: 'Northwind',
       currency: 'USD',
@@ -309,7 +309,7 @@ describe('configureAbilityPack: live threshold updates, rule ordering, feature t
     })
 
     // 1. Set refundAutoLimit: 0 -> removes refund-auto-under-limit without changing .ts files!
-    const rZero = await configureAbilityPack(agent, '@loopengine-co/pack-ecommerce', {
+    const rZero = await configureAbilityPack(agent, '@loopengine-co/agent-shopify-support', {
       fetchAbilityDir: () => ECOM_PACK_DIR,
       config: { refundAutoLimit: 0 },
     })
@@ -318,7 +318,7 @@ describe('configureAbilityPack: live threshold updates, rule ordering, feature t
     expect(readActauthConfig(agent).rules.some((r) => r.name === 'refund-auto-under-limit')).toBe(false)
 
     // 2. Re-enable refundAutoLimit: 100 -> inserts refund-auto-under-limit BEFORE refund-ask-over-limit!
-    const rHundred = await configureAbilityPack(agent, '@loopengine-co/pack-ecommerce', {
+    const rHundred = await configureAbilityPack(agent, '@loopengine-co/agent-shopify-support', {
       fetchAbilityDir: () => ECOM_PACK_DIR,
       config: { refundAutoLimit: 100 },
     })
@@ -327,10 +327,10 @@ describe('configureAbilityPack: live threshold updates, rule ordering, feature t
     const refundRuleOrder = readActauthConfig(agent).rules.filter((r) => r.tool === 'issue_refund').map((r) => r.name)
     expect(refundRuleOrder).toEqual(['refund-hard-cap-deny', 'refund-auto-under-limit', 'refund-ask-over-limit'])
     expect(readFileSync(join(agentRoot, 'skills', 'process-refund', 'SKILL.md'), 'utf8')).toContain('`100` USD')
-    expect(readInstalledPackConfig(agent, '@loopengine-co/pack-ecommerce').refundAutoLimit).toBe(100)
+    expect(readInstalledPackConfig(agent, '@loopengine-co/agent-shopify-support').refundAutoLimit).toBe(100)
 
     // 3. Toggle ON returns-exchanges (default autoIssueReturnLabels: false -> ask rule)
-    const rReturnsOn = await configureAbilityPack(agent, '@loopengine-co/pack-ecommerce', {
+    const rReturnsOn = await configureAbilityPack(agent, '@loopengine-co/agent-shopify-support', {
       fetchAbilityDir: () => ECOM_PACK_DIR,
       features: ['order-support', 'refunds', 'returns-exchanges'],
     })
@@ -340,7 +340,7 @@ describe('configureAbilityPack: live threshold updates, rule ordering, feature t
     expect(rReturnsOn.added).toContain('actauth:return-label-ask')
 
     // Opt into autoIssueReturnLabels: true -> swaps ask -> allow cleanly!
-    const rAutoReturn = await configureAbilityPack(agent, '@loopengine-co/pack-ecommerce', {
+    const rAutoReturn = await configureAbilityPack(agent, '@loopengine-co/agent-shopify-support', {
       fetchAbilityDir: () => ECOM_PACK_DIR,
       config: { autoIssueReturnLabels: true },
     })
@@ -350,7 +350,7 @@ describe('configureAbilityPack: live threshold updates, rule ordering, feature t
     // 4. Hand-edit a hook and a SKILL.md -> configureAbilityPack refuses to delete/overwrite dirty files without force!
     const refundGuardPath = join(agentRoot, 'hooks', 'refund_guard.ts')
     writeFileSync(refundGuardPath, readFileSync(refundGuardPath, 'utf8') + '\n// custom operator note\n')
-    const rDisableRefunds = await configureAbilityPack(agent, '@loopengine-co/pack-ecommerce', {
+    const rDisableRefunds = await configureAbilityPack(agent, '@loopengine-co/agent-shopify-support', {
       fetchAbilityDir: () => ECOM_PACK_DIR,
       features: ['order-support'],
     })
@@ -358,7 +358,7 @@ describe('configureAbilityPack: live threshold updates, rule ordering, feature t
     expect(existsSync(refundGuardPath)).toBe(true)
 
     // With force: true, dirty file IS removed and hooks/index.ts stays valid!
-    const rForce = await configureAbilityPack(agent, '@loopengine-co/pack-ecommerce', {
+    const rForce = await configureAbilityPack(agent, '@loopengine-co/agent-shopify-support', {
       fetchAbilityDir: () => ECOM_PACK_DIR,
       features: ['order-support'],
       force: true,
@@ -551,7 +551,7 @@ describe('HTTP Abilities API: kind + Pack install & PATCH /pack reconfiguration'
       expect(wsRes.status).toBe(200)
       const wsBody = (await wsRes.json()) as { abilities: Array<{ name: string; app: boolean; pack: boolean; kind: string }> }
       expect(wsBody.abilities).toHaveLength(1)
-      expect(wsBody.abilities[0]).toMatchObject({ name: '@loopengine-co/pack-ecommerce', app: false, pack: true, kind: 'pack' })
+      expect(wsBody.abilities[0]).toMatchObject({ name: '@loopengine-co/agent-shopify-support', app: false, pack: true, kind: 'pack' })
 
       // 2. POST /agents/:name/abilities installs Pack with features + config
       const postRes = await fetch(`${srv.baseUrl}/agents/${agent}/abilities`, {
@@ -575,7 +575,7 @@ describe('HTTP Abilities API: kind + Pack install & PATCH /pack reconfiguration'
       expect(getBody.abilities[0]?.pack?.config.refundAutoLimit).toBe(75)
 
       // 4. PATCH /agents/:name/abilities/:ability/pack config-only -> codeChanged: false (no server reload!)
-      const patchCfgRes = await fetch(`${srv.baseUrl}/agents/${agent}/abilities/${encodeURIComponent('@loopengine-co/pack-ecommerce')}/pack`, {
+      const patchCfgRes = await fetch(`${srv.baseUrl}/agents/${agent}/abilities/${encodeURIComponent('@loopengine-co/agent-shopify-support')}/pack`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ config: { refundAutoLimit: 120 } }),
@@ -587,7 +587,7 @@ describe('HTTP Abilities API: kind + Pack install & PATCH /pack reconfiguration'
       expect(srv.getCodeReloads()).toBe(1)
 
       // 5. PATCH toggling ON returns-exchanges -> codeChanged: true (triggers server reload!)
-      const patchFeatRes = await fetch(`${srv.baseUrl}/agents/${agent}/abilities/${encodeURIComponent('@loopengine-co/pack-ecommerce')}/pack`, {
+      const patchFeatRes = await fetch(`${srv.baseUrl}/agents/${agent}/abilities/${encodeURIComponent('@loopengine-co/agent-shopify-support')}/pack`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ features: ['order-support', 'refunds', 'returns-exchanges'] }),

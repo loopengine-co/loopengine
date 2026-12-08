@@ -1,7 +1,7 @@
 // Hire an agent's ready-made agents (on /agents?view=hire), by preset
 // (GET /packs: each preset the workspace offers, core/presets.ts, then its
 // ready-made agents in no preset). Each card is titled by the agent's
-// role ("E-Commerce Support Agent"), with Hire, Details and, for one in
+// role ("Shopify Support Agent"), with Hire, Details and, for one in
 // the workspace, Remove. Hire opens the configurator inside the card:
 // hire it as a new agent (POST /packs/launch) or add it to one you have
 // (POST /agents/:name/abilities), with its features (and the tasks each
@@ -88,7 +88,7 @@ export const PACK_HIRE_SCRIPT = `
     });
   }
   function json(r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, body: j }; }); }
-  // A package name as people read it: "@loopengine-co/pack-ecommerce" is "Pack Ecommerce".
+  // A package name as people read it: "@loopengine-co/agent-shopify-support" is "Pack Ecommerce".
   function titleOf(name) {
     var base = String(name).replace(/^@[^/]+[/]/, '').replace(/^loopengine-ability-/, '');
     return base.split('-').map(function (w) { return w ? w.charAt(0).toUpperCase() + w.slice(1) : w; }).join(' ');
@@ -302,8 +302,8 @@ export const PACK_HIRE_SCRIPT = `
           '</fieldset></div>' +
         '<form class="pl-form">' +
           '<div class="pl-row" data-pl-new>' +
-            '<label class="pl-field"><span>Display name</span><input type="text" name="displayName" value="' + esc(suggestedTitle) + '" placeholder="e.g. E-Commerce Ops"></label>' +
-            '<label class="pl-field"><span>Agent ID</span><input type="text" name="agentName" value="' + esc(suggestedId) + '" pattern="[a-z0-9]+(-[a-z0-9]+)*" required placeholder="e.g. ecommerce-ops"><span class="hint">Lowercase letters, numbers and hyphens.</span></label>' +
+            '<label class="pl-field"><span>Display name</span><input type="text" name="displayName" value="' + esc(suggestedTitle) + '" placeholder="e.g. Shopify Support"></label>' +
+            '<label class="pl-field"><span>Agent ID</span><input type="text" name="agentName" value="' + esc(suggestedId) + '" pattern="[a-z0-9]+(-[a-z0-9]+)*" required placeholder="e.g. shopify-support"><span class="hint">Lowercase letters, numbers and hyphens.</span></label>' +
           '</div>' +
           '<div class="pl-row" data-pl-existing hidden><label class="pl-field"><span>Agent</span><select name="existingAgent">' + agentOptions + '</select></label></div>' +
           '<div><p class="pl-sec-title">Features and the tasks they bring</p><div class="pl-features">' + featuresHtml + '</div></div>' +

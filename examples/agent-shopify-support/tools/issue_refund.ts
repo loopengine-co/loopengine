@@ -93,7 +93,7 @@ function saveSandbox(agentName: string, state: SandboxState): void {
   writeFileSync(sandboxPath(agentName), JSON.stringify(state, null, 2) + '\n')
 }
 
-const PACK_NAME = '@loopengine-co/pack-ecommerce'
+const PACK_NAME = '@loopengine-co/agent-shopify-support'
 
 /** The store this agent's copy of the Pack is connected to (its `store`
  * setting): the local practice store unless it says shopify or stripe.

@@ -62,13 +62,13 @@ const PACK = {
 }
 
 function state(features: string[], config: Record<string, unknown> = {}, mode = 'add') {
-  return { mode, ability: '@loopengine-co/pack-ecommerce', pack: PACK, features, config, draw: vi.fn() }
+  return { mode, ability: '@loopengine-co/agent-shopify-support', pack: PACK, features, config, draw: vi.fn() }
 }
 
 describe('Pack cards', () => {
   it('marks an installed Pack with a chip, its features on and guards, and offers Configure', () => {
     const ui = load()
-    const html = ui.renderInstalledAbilityRow({ name: '@loopengine-co/pack-ecommerce', version: '1.0.0', kind: 'pack', tools: ['lookup_order', 'issue_refund'], hooks: ['refund_guard'], pack: { enabledFeatures: ['orders', 'refunds'], config: {} }, upToDate: true }) as string
+    const html = ui.renderInstalledAbilityRow({ name: '@loopengine-co/agent-shopify-support', version: '1.0.0', kind: 'pack', tools: ['lookup_order', 'issue_refund'], hooks: ['refund_guard'], pack: { enabledFeatures: ['orders', 'refunds'], config: {} }, upToDate: true }) as string
     expect(html).toContain('pack-chip">Pack<')
     expect(html).toContain('2 features on')
     expect(html).toContain('1 guard')
@@ -135,10 +135,10 @@ describe('Pack configurator', () => {
     const loadAbilitiesTab = vi.fn()
     const refreshActauthDependentPanels = vi.fn()
     const ui = load({ fetch, confirm, loadAbilitiesTab, refreshActauthDependentPanels })
-    ui.submitPack('shop', '@loopengine-co/pack-ecommerce', state(['orders'], { storeName: 'Northwind' }, 'configure'), false)
+    ui.submitPack('shop', '@loopengine-co/agent-shopify-support', state(['orders'], { storeName: 'Northwind' }, 'configure'), false)
     await vi.waitFor(() => expect(loadAbilitiesTab).toHaveBeenCalled())
     const calls = fetch.mock.calls as unknown as Array<[string, { method: string; body: string }]>
-    expect(calls[0][0]).toBe('/agents/shop/abilities/%40loopengine-co%2Fpack-ecommerce/pack')
+    expect(calls[0][0]).toBe('/agents/shop/abilities/%40loopengine-co%2Fagent-shopify-support/pack')
     expect(calls[0][1].method).toBe('PATCH')
     expect(JSON.parse(calls[0][1].body)).toEqual({ features: ['orders'], config: { storeName: 'Northwind', currency: 'USD' }, force: false })
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('hooks/refund_guard.ts'))

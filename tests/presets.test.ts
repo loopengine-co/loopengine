@@ -3,13 +3,15 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { PresetError, builtInPresetDirs, configuredPresetSpecs, presetSpecs, readPresetManifest } from '#core/presets.js'
+import { PresetError, builtInPresetDirs, bundledPackageDir, configuredPresetSpecs, presetSpecs, readPresetManifest } from '#core/presets.js'
+import { installWorkspaceAbility } from '#web/workspace-abilities-admin.js'
+import { existsSync } from 'node:fs'
 import { PresetSettingsError, describePresetSettings, loadPresets, savePresetSettings } from '#web/presets-admin.js'
 import { getSecretStore, setSecretStore, type SecretStore } from '#core/secret-store.js'
 import { addWorkspaceAbility, WORKSPACE_ABILITIES_DIR_ENV } from '#core/workspace-abilities.js'
 import { createAbilitiesRoutes } from '#web/http/abilities-routes.js'
 
-const ECOM = resolve(process.cwd(), 'examples/pack-ecommerce')
+const ECOM = resolve(process.cwd(), 'examples/agent-shopify-support')
 
 let dir: string
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'le-presets-')) })
@@ -45,7 +47,7 @@ describe('loadPresets', () => {
   it('describes each agent by its role and summary', async () => {
     const [shopify] = await loadPresets({ specs: [`file:${resolve(process.cwd(), 'examples/preset-shopify')}`] })
     expect(shopify!.title).toBe('LoopEngine for Shopify')
-    expect(shopify!.agents).toEqual([expect.objectContaining({ name: '@loopengine-co/pack-ecommerce', role: 'E-Commerce Support Agent', sandbox: true, summary: expect.stringContaining('refunds') })])
+    expect(shopify!.agents).toEqual([expect.objectContaining({ name: '@loopengine-co/agent-shopify-support', role: 'Shopify Support Agent', sandbox: true, summary: expect.stringContaining('refunds') })])
   })
 
   it('fetches a published preset like an install, and refuses one whose agents are folders in it', async () => {
@@ -61,7 +63,7 @@ describe('loadPresets', () => {
     }
     const [em, bad] = await loadPresets({ specs: ['@everymarket/preset', '@bad/preset'], fetchDir })
     expect(em!.title).toBe('LoopEngine for Everymarket')
-    expect(em!.agents[0]).toMatchObject({ spec: '@everymarket/agent-cs', role: 'E-Commerce Support Agent' })
+    expect(em!.agents[0]).toMatchObject({ spec: '@everymarket/agent-cs', role: 'Shopify Support Agent' })
     expect(bad!.error).toMatch(/must be packages, not folders/)
   })
 })
@@ -84,7 +86,7 @@ describe('GET /packs with presets', () => {
     }
     const before = await call()
     const shopify = before.presets.find((p) => p.title === 'LoopEngine for Shopify')!
-    expect(shopify.agents[0]).toMatchObject({ name: '@loopengine-co/pack-ecommerce', installed: false })
+    expect(shopify.agents[0]).toMatchObject({ name: '@loopengine-co/agent-shopify-support', installed: false })
 
     addWorkspaceAbility(ECOM, `file:${ECOM}`)
     const after = await call()
@@ -166,5 +168,37 @@ describe('Settings → Presets', () => {
     expect(store.shared.size).toBe(0)
     const bad = await call(make(true, { specs: ['file:/etc'] }), 'PUT')
     expect(bad.status).toBe(400)
+  })
+})
+
+describe("LoopEngine's own presets and agents, published and bundled", () => {
+  const origAbilities = process.env[WORKSPACE_ABILITIES_DIR_ENV]
+  afterEach(() => {
+    if (origAbilities === undefined) delete process.env[WORKSPACE_ABILITIES_DIR_ENV]
+    else process.env[WORKSPACE_ABILITIES_DIR_ENV] = origAbilities
+  })
+
+  it('finds the copy it ships of its own packages, by name, and nothing else', () => {
+    expect(bundledPackageDir('@loopengine-co/agent-shopify-support')).toBe(ECOM)
+    expect(bundledPackageDir('@loopengine-co/agent-shopify-support@^1.0.0')).toBe(ECOM)
+    expect(bundledPackageDir('@loopengine-co/preset-shopify')).toBe(resolve(process.cwd(), 'examples/preset-shopify'))
+    expect(bundledPackageDir('@everymarket/agent-cs')).toBeUndefined()
+    expect(bundledPackageDir('@loopengine-co/no-such-agent')).toBeUndefined()
+  })
+
+  it('lists LoopEngine for Shopify by its npm agent, described from the bundled copy without fetching', async () => {
+    const fetchDir = async () => { throw new Error('should not fetch') }
+    const [shopify] = await loadPresets({ specs: [`file:${resolve(process.cwd(), 'examples/preset-shopify')}`], fetchDir })
+    expect(shopify!.agents).toEqual([expect.objectContaining({ spec: '@loopengine-co/agent-shopify-support', role: 'Shopify Support Agent' })])
+    expect(shopify!.agents[0]!.error).toBeUndefined()
+  })
+
+  it("hires from npm, and from the bundled copy when npm can't give it, leaving that copy in place", async () => {
+    process.env[WORKSPACE_ABILITIES_DIR_ENV] = join(dir, 'abilities')
+    const offline = async () => { throw new Error('npm unreachable') }
+    const got = await installWorkspaceAbility('@loopengine-co/agent-shopify-support', { fetchDir: offline })
+    expect(got.name).toBe('@loopengine-co/agent-shopify-support')
+    expect(existsSync(join(ECOM, 'loopengine.ability.json'))).toBe(true)
+    await expect(installWorkspaceAbility('@everymarket/agent-cs', { fetchDir: offline })).rejects.toThrow('npm unreachable')
   })
 })

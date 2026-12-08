@@ -18,12 +18,12 @@
   ],
   "pack": {
     "sandbox": true,
-    "role": "E-Commerce Support Agent",
+    "role": "Shopify Support Agent",
     "summary": "Answers order questions, issues refunds and return labels under your limits, and checks every reply before a customer sees it.",
     "category": "ecommerce",
     "defaultAgent": {
-      "name": "ecommerce-ops",
-      "displayName": "E-Commerce Ops",
+      "name": "shopify-support",
+      "displayName": "Shopify Support",
       "systemPrompt": "You are the AI Operations Specialist for {{storeName}} ({{currency}}). Always look up order details before taking action, follow the store refund and return policies strictly (return window: {{returnWindowDays}} days), and explain every proposed action clearly."
     },
     "tags": [

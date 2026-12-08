@@ -61,7 +61,7 @@ Open `http://localhost:8787` to launch the **LoopEngine Control Plane Console**.
 
 A **Pack** bundles everything an operational agent needs for a job: tools, deterministic `hooks/` guards, conditional `actauth` rules, `SKILL.md` playbooks, non-secret settings, and a `pack.defaultAgent` starter identity.
 
-Try the bundled e-commerce Pack (`examples/pack-ecommerce`). It starts on a local practice store, so no real money moves; set its **Store connection** to `shopify` or `stripe` (with `SHOPIFY_STORE_DOMAIN` + `SHOPIFY_ADMIN_TOKEN`, or `STRIPE_SECRET_KEY`, in the agent's settings) for real order lookups and refunds. Its return labels and customer replies stay practice-only:
+Try the bundled e-commerce Pack (`examples/agent-shopify-support`). It starts on a local practice store, so no real money moves; set its **Store connection** to `shopify` or `stripe` (with `SHOPIFY_STORE_DOMAIN` + `SHOPIFY_ADMIN_TOKEN`, or `STRIPE_SECRET_KEY`, in the agent's settings) for real order lookups and refunds. Its return labels and customer replies stay practice-only:
 
 1. Open **Agents → Hire an agent** (`/agents?view=hire`, the `+` beside Agents in the sidebar), or click **Hire from a Pack** on Day-1 Home. The e-commerce pack ships with LoopEngine as a Starter Pack.
 2. Click **Hire**, choose its features (each lists the tasks it brings) and store settings (auto-approve refund threshold, hard refund cap, return window), then **Hire agent**.
@@ -72,7 +72,7 @@ curl -X POST http://localhost:8787/packs/launch \
   -H 'content-type: application/json' \
   -u admin:$LOOPENGINE_ADMIN_AUTH \
   -d '{
-    "spec": "file:./examples/pack-ecommerce",
+    "spec": "file:./examples/agent-shopify-support",
     "config": {
       "storeName": "Acme Store",
       "currency": "USD",
@@ -82,7 +82,7 @@ curl -X POST http://localhost:8787/packs/launch \
   }'
 ```
 
-This validates the Pack manifest and settings fail-closed, scaffolds `agents/ecommerce-ops/`, installs the Pack's tools, `refund_guard.ts` + `pii_redactor.ts` hooks, skills, and conditional rules, registers the agent live, and records an audit event.
+This validates the Pack manifest and settings fail-closed, scaffolds `agents/shopify-support/`, installs the Pack's tools, `refund_guard.ts` + `pii_redactor.ts` hooks, skills, and conditional rules, registers the agent live, and records an audit event.
 
 ### Option 2: Define your first agent
 
@@ -114,7 +114,7 @@ Every agent is callable over plain HTTP from Rails, Next.js, Python, Go, or Lara
 
 ```bash
 # 1. Send a message to an agent
-curl -X POST http://localhost:8787/agents/ecommerce-ops/messages \
+curl -X POST http://localhost:8787/agents/shopify-support/messages \
   -H 'content-type: application/json' \
   -d '{"sessionId": "ticket-42", "message": "Refund $120 for order ORD-1001 — damaged item"}'
 
@@ -184,13 +184,13 @@ LoopEngine has three clear building blocks for giving agents capabilities:
 
 ```bash
 # Install an ability or Pack onto an existing agent
-npx loopengine add-ability <spec> --agent ecommerce-ops
+npx loopengine add-ability <spec> --agent shopify-support
 
 # Three-way merge upgrade (preserves your local edits; marks conflicts cleanly)
-npx loopengine upgrade-ability <abilityName> --agent ecommerce-ops
+npx loopengine upgrade-ability <abilityName> --agent shopify-support
 
 # Safe uninstall (refuses to delete locally edited files unless --force)
-npx loopengine remove-ability <abilityName> --agent ecommerce-ops
+npx loopengine remove-ability <abilityName> --agent shopify-support
 ```
 
 `<spec>` can be an npm package, private scoped registry package, git URL, local `file:` path, or workspace upload. Files copy directly into `agents/<name>/` so every tool, guard hook, skill, and rule is reviewable in git. Secrets are never stored in Pack config — they are declared in `env` and stored exclusively in `.env` / `SecretStore`. See [`ABILITIES.md`](ABILITIES.md) for authoring and publishing Packs & abilities.
@@ -209,7 +209,7 @@ A **preset** is a named set of ready-made agents ("LoopEngine for Shopify", "Loo
 }
 ```
 
-Each agent is a package with a `pack` section; its `pack.role` ("E-Commerce Support Agent") titles its card on **Hire an agent**, and `pack.summary` says what it does. Presets and agents can be public, or private in your npm registry or GitHub org (set up as a private ability source). A workspace offers the presets in `LOOPENGINE_PRESETS` (comma-separated specs); without it, the ones LoopEngine ships (LoopEngine for Shopify).
+Each agent is a package with a `pack` section; its `pack.role` ("Shopify Support Agent") titles its card on **Hire an agent**, and `pack.summary` says what it does. Presets and agents can be public, or private in your npm registry or GitHub org (set up as a private ability source). A workspace offers the presets in `LOOPENGINE_PRESETS` (comma-separated specs); without it, the ones LoopEngine ships (LoopEngine for Shopify).
 
 ## Scheduled tasks
 
@@ -222,7 +222,7 @@ Agents can also self-schedule via built-in `system_schedule_task`, `system_list_
 ## Running an agent
 
 ```bash
-npx loopengine run ecommerce-ops --session s1 "Check order ORD-1001"
+npx loopengine run shopify-support --session s1 "Check order ORD-1001"
 npx loopengine serve   # HTTP Control Plane & API on :8787
 npx loopengine dev     # Same server with tsx watch auto-reload
 ```

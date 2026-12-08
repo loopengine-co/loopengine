@@ -1,6 +1,0 @@
-{
-  "name": "@loopengine-co/pack-ecommerce",
-  "version": "1.0.0",
-  "private": true,
-  "description": "E-Commerce Operations Pack: order lookup, policy-gated refunds with previews, split-refund and per-customer limits, payment-token redaction, reply checks, and returns. Starts on a local practice store (no real money moves); connect Shopify or Stripe in its settings for real orders and refunds. Return labels and customer replies stay practice-only."
-}

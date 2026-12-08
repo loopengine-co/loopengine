@@ -236,7 +236,7 @@ export interface AbilityPackFeature {
 }
 
 export interface AbilityPackDefaultAgent {
-  /** Suggested agent folder ID (lowercase, hyphen-separated, e.g. `"ecommerce-ops"`). */
+  /** Suggested agent folder ID (lowercase, hyphen-separated, e.g. `"shopify-support"`). */
   name?: string
   /** Human-readable display name shown in the console (supports `{{configKey}}` placeholders). */
   displayName?: string
@@ -2384,7 +2384,7 @@ export async function preparePackLaunch(spec: string, options: PreparePackLaunch
     })
     const rawName = options.agentName?.trim() || manifest.pack.defaultAgent?.name || defaultAgentSlugFromPackage(manifest.name)
     if (!SKILL_ID_PATTERN.test(rawName)) {
-      throw new AbilityManifestError(`Agent name '${rawName}' must be lowercase letters, digits, and hyphens (e.g. "ecommerce-ops").`)
+      throw new AbilityManifestError(`Agent name '${rawName}' must be lowercase letters, digits, and hyphens (e.g. "shopify-support").`)
     }
     const displayName =
       options.displayName?.trim() ||

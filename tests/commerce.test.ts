@@ -3,9 +3,9 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CommerceStoreError, commerceStoreFromEnv, shopifyStore, stripeStore } from '#core/commerce.js'
 import type { ToolContext } from '#core/agent-config.js'
-import { issueRefund } from '../examples/pack-ecommerce/tools/issue_refund.js'
-import { lookupOrder } from '../examples/pack-ecommerce/tools/lookup_order.js'
-import { refundGuard } from '../examples/pack-ecommerce/hooks/refund_guard.js'
+import { issueRefund } from '../examples/agent-shopify-support/tools/issue_refund.js'
+import { lookupOrder } from '../examples/agent-shopify-support/tools/lookup_order.js'
+import { refundGuard } from '../examples/agent-shopify-support/hooks/refund_guard.js'
 
 type Call = { url: string; init?: RequestInit }
 function fakeFetch(routes: Array<[RegExp, unknown, number?]>) {
@@ -99,7 +99,7 @@ describe('the e-commerce pack connected to a real store', () => {
 
   it('looks up and refunds in Stripe, and a call made again returns the refund already made', async () => {
     mkdirSync(agentDir, { recursive: true })
-    writeFileSync(join(agentDir, '.loopengine-abilities.json'), JSON.stringify({ '@loopengine-co/pack-ecommerce': { pack: { config: { store: 'stripe' } } } }))
+    writeFileSync(join(agentDir, '.loopengine-abilities.json'), JSON.stringify({ '@loopengine-co/agent-shopify-support': { pack: { config: { store: 'stripe' } } } }))
     const { fn, calls } = fakeFetch([
       [/payment_intents\/pi_9/, { id: 'pi_9', amount: 4000, amount_received: 4000, currency: 'usd', status: 'succeeded', latest_charge: { amount_refunded: 0 } }],
       [/v1\/refunds/, { id: 're_9', amount: 1500, currency: 'usd', status: 'succeeded' }],
@@ -119,7 +119,7 @@ describe('the e-commerce pack connected to a real store', () => {
 
   it('the refund guard checks the order in the store, and denies when it can\'t', async () => {
     mkdirSync(agentDir, { recursive: true })
-    writeFileSync(join(agentDir, '.loopengine-abilities.json'), JSON.stringify({ '@loopengine-co/pack-ecommerce': { pack: { config: { store: 'stripe', currency: 'USD', refundAutoLimit: 50 } } } }))
+    writeFileSync(join(agentDir, '.loopengine-abilities.json'), JSON.stringify({ '@loopengine-co/agent-shopify-support': { pack: { config: { store: 'stripe', currency: 'USD', refundAutoLimit: 50 } } } }))
     const guard = (amount: number) => refundGuard.beforeToolCall!({ agent, agentDir, tenant: 't', tool: 'issue_refund', args: { orderId: 'pi_9', amount }, toolUseId: 'x', env: ctx().env })
     vi.stubGlobal('fetch', fakeFetch([[/payment_intents\/pi_9/, { id: 'pi_9', amount: 4000, amount_received: 4000, currency: 'usd', status: 'succeeded', latest_charge: { amount_refunded: 3000 } }]]).fn)
     expect(await guard(5)).toBeUndefined()

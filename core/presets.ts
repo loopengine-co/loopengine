@@ -3,7 +3,7 @@
 //
 //   { "title": "LoopEngine for Shopify",
 //     "tagline": "Ready-made agents for a Shopify store…",
-//     "agents": [{ "spec": "@loopengine-co/agent-shopify-cs" }, { "spec": "file:../pack-ecommerce" }] }
+//     "agents": [{ "spec": "@loopengine-co/agent-shopify-support" }] }
 //
 // Each agent is an installable package (a Pack, with its pack.role for
 // its card). A preset is published like one, publicly or in a private
@@ -80,4 +80,24 @@ export function presetSpecs(env: NodeJS.ProcessEnv = process.env): string[] {
   const configured = configuredPresetSpecs(env)
   if (!configured) return builtIns()
   return [...new Set(configured.flatMap((s) => (s === BUILT_IN_PRESETS ? builtIns() : [s])))]
+}
+
+/** The folder of a package LoopEngine publishes on npm and also ships in
+ * examples/ (its presets and their agents), by the spec's package name:
+ * read to describe it without fetching, and installed from when npm can't
+ * be reached. Only LoopEngine's own scope; undefined for anything else. */
+export function bundledPackageDir(spec: string): string | undefined {
+  const name = spec.match(/^(@loopengine-co\/[a-z0-9][a-z0-9._~-]*)(?:@.*)?$/)?.[1]
+  if (!name) return undefined
+  const here = dirname(fileURLToPath(import.meta.url))
+  for (const root of [join(here, '..', 'examples'), join(here, '..', '..', 'examples')]) {
+    if (!existsSync(root)) continue
+    for (const d of readdirSync(root, { withFileTypes: true })) {
+      if (!d.isDirectory()) continue
+      try {
+        if ((JSON.parse(readFileSync(join(root, d.name, 'package.json'), 'utf8')) as { name?: string }).name === name) return join(root, d.name)
+      } catch {}
+    }
+  }
+  return undefined
 }
