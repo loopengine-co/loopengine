@@ -27,7 +27,7 @@ export const PACK_HIRE_CSS = `
   .ph-grid:has(.pack-launch) .ph-filler, .ph-grid:has(.ability-details-row) .ph-filler { display: none; }
   .ph-head { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; align-items: start; }
   .ph-ico { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); color: var(--ink-muted); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
-  .ph-ico svg { width: 16px; height: 16px; }
+  .ph-ico svg { width: 18px; height: 18px; }
   .ph-text { display: grid; gap: 3px; min-width: 0; }
   .ph-title { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
   .ph-sub { font-size: 12px; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -82,7 +82,8 @@ export const PACK_HIRE_SCRIPT = `
   var ELLIPSIS = String.fromCharCode(8230);
   var DOT = ' ' + String.fromCharCode(183) + ' ';
   var SANDBOX_TITLE = 'Starts on a practice store: no real money moves until its settings connect a real store';
-  var PACK_ICON = '<span class="ph-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="m3 7 9 5 9-5"/><path d="M12 12v10"/></svg></span>';
+  // The robot of the sidebar's Agents (web/console-shell.ts): a card here is an agent.
+  var PACK_ICON = '<span class="ph-ico" aria-hidden="true"><svg viewBox="3 3 18 18" fill="currentColor"><path d="M11 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm3.5 1.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z"/><path fill-rule="evenodd" clip-rule="evenodd" d="M12 5.5a1 1 0 0 1 1 1V7h4a3 3 0 0 1 3 3v3.5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V10a3 3 0 0 1 3-3h4v-.5a1 1 0 0 1 1-1ZM7 9h10a1 1 0 0 1 1 1v3.5a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3V10a1 1 0 0 1 1-1Z"/></svg></span>';
 
   var host = null;
   var data = null;
