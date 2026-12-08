@@ -7,9 +7,10 @@
 import { dirname, join } from 'node:path'
 import { existsSync, rmSync } from 'node:fs'
 import { fetchAbilityDirAsync } from '../bin/ability-manager.js'
-import { BUILT_IN_PRESETS, OFFICIAL_PRESETS, PRESETS_ENV, configuredPresetSpecs, presetSpecs, readPresetManifest, type PresetManifest } from '../core/presets.js'
+import { BUILT_IN_PRESETS, NO_PRESETS, OFFICIAL_PRESETS, PRESETS_ENV, configuredPresetSpecs, presetSpecs, readPresetManifest, type PresetManifest } from '../core/presets.js'
 import { abilityDetails } from './ability-details-admin.js'
 import { setEnvVar, unsetEnvVar } from './env-admin.js'
+import { describeSource, listSourceAbilities, listSourcePresets, readAbilitySources, type AbilitySource, type SourceAbility, type SourcePreset } from '../core/ability-sources.js'
 import { addWorkspaceAbility } from '../core/workspace-abilities.js'
 import { installWorkspaceAbility } from './workspace-abilities-admin.js'
 
@@ -104,6 +105,8 @@ export interface PresetSettingsView {
   includeBuiltIn: boolean
   /** LoopEngine's own presets, by title. */
   builtIn: string[]
+  /** Private sources' presets the workspace hid from Hire an agent. */
+  hidden: string[]
 }
 
 /** Where a preset can come from in Settings: npm (@scope/name or a name,
@@ -119,31 +122,69 @@ function builtInTitles(): string[] {
 export function describePresetSettings(): PresetSettingsView {
   const configured = configuredPresetSpecs()
   return {
-    specs: (configured ?? []).filter((s) => s !== BUILT_IN_PRESETS),
+    specs: (configured ?? []).filter((s) => s !== BUILT_IN_PRESETS && s !== NO_PRESETS && !s.startsWith('-')),
     includeBuiltIn: !configured || configured.includes(BUILT_IN_PRESETS),
     builtIn: builtInTitles(),
+    hidden: (configured ?? []).filter((s) => s.startsWith('-')).map((s) => s.slice(1)),
   }
 }
 
-/** Saves the workspace's presets from Settings (into LOOPENGINE_PRESETS,
- * applied at once). Throws PresetSettingsError for a spec it can't use. */
+/** A hidden source preset can also be a folder source's (file:/path). */
+const HIDDEN_SPEC = /^file:\/[^\s,]+$/
+
+/** Saves the workspace's presets (into LOOPENGINE_PRESETS, applied at
+ * once): the ones it added, whether LoopEngine's are offered, and the
+ * private sources' ones it hid. Throws PresetSettingsError for a spec it
+ * can't use. */
 export async function savePresetSettings(body: Record<string, unknown>): Promise<PresetSettingsView> {
-  const raw = Array.isArray(body.specs) ? body.specs : []
-  const specs = [...new Set(raw.map((s) => String(s).trim()).filter(Boolean))]
+  const list = (v: unknown) => [...new Set((Array.isArray(v) ? v : []).map((s) => String(s).trim()).filter(Boolean))]
+  const specs = list(body.specs).filter((s) => s !== BUILT_IN_PRESETS)
   for (const spec of specs) {
-    if (spec === BUILT_IN_PRESETS) continue
     if (spec.startsWith('file:')) throw new PresetSettingsError("A preset here comes from npm or GitHub, not a folder on the server.")
     if (!PRESET_SPEC.test(spec)) throw new PresetSettingsError(`"${spec}" isn't a preset's package or repo. Use github:owner/repo, or a package name like @your-company/preset.`)
   }
-  const added = specs.filter((s) => s !== BUILT_IN_PRESETS)
-  if (added.length > MAX_PRESETS) throw new PresetSettingsError(`Up to ${MAX_PRESETS} presets.`)
+  if (specs.length > MAX_PRESETS) throw new PresetSettingsError(`Up to ${MAX_PRESETS} presets.`)
+  const hidden = list(body.hidden ?? describePresetSettings().hidden)
+  for (const spec of hidden) {
+    if (!PRESET_SPEC.test(spec) && !HIDDEN_SPEC.test(spec)) throw new PresetSettingsError(`"${spec}" isn't a preset to hide.`)
+  }
   const includeBuiltIn = body.includeBuiltIn !== false
-  if (!added.length && !includeBuiltIn) throw new PresetSettingsError("Keep LoopEngine's presets or add one of your own: Hire an agent needs at least one.")
-  if (!added.length) await unsetEnvVar(PRESETS_ENV)
-  else await setEnvVar(PRESETS_ENV, [...(includeBuiltIn ? [BUILT_IN_PRESETS] : []), ...added].join(','))
+  const value = [...(includeBuiltIn ? [BUILT_IN_PRESETS] : []), ...specs, ...hidden.map((h) => `-${h}`)]
+  if (includeBuiltIn && value.length === 1) await unsetEnvVar(PRESETS_ENV)
+  else await setEnvVar(PRESETS_ENV, (value.length ? value : [NO_PRESETS]).join(','))
   // Read each preset afresh next time, so a change to one shows at once.
   fetched.clear()
   return describePresetSettings()
+}
+
+/** What the workspace's private sources offer Hire an agent without being
+ * asked: their presets and their ready-made agents, each with the source
+ * it came from; a source that can't be read is reported, not dropped. */
+export async function sourceOfferings(options: { fetch?: typeof fetch } = {}): Promise<{
+  presets: Array<SourcePreset & { source: string }>
+  agents: Array<SourceAbility & { source: string }>
+  errors: Array<{ source: string; error: string }>
+}> {
+  let sources: AbilitySource[]
+  try {
+    sources = readAbilitySources()
+  } catch (err) {
+    return { presets: [], agents: [], errors: [{ source: 'ability-sources.yml', error: err instanceof Error ? err.message : String(err) }] }
+  }
+  const out = { presets: [] as Array<SourcePreset & { source: string }>, agents: [] as Array<SourceAbility & { source: string }>, errors: [] as Array<{ source: string; error: string }> }
+  await Promise.all(
+    sources.map(async (source) => {
+      const label = describeSource(source)
+      try {
+        const [presets, abilities] = await Promise.all([listSourcePresets(source, options), listSourceAbilities(source, options)])
+        out.presets.push(...presets.map((p) => ({ ...p, source: label })))
+        out.agents.push(...abilities.filter((a) => a.agent).map((a) => ({ ...a, source: label })))
+      } catch (err) {
+        out.errors.push({ source: label, error: err instanceof Error ? err.message : String(err) })
+      }
+    }),
+  )
+  return out
 }
 
 /** Adds what a spec names from Hire an agent: a preset (it has

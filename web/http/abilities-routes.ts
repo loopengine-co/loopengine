@@ -51,7 +51,7 @@ import { WorkspaceAbilityError, listWorkspaceAbilities, removeWorkspaceAbility }
 import { fetchLatestAbilityVersion, searchPublicAbilities } from '../abilities-admin.js'
 import { abilityDetails } from '../ability-details-admin.js'
 import { readAbilityDetails } from '#core/ability-details.js'
-import { PresetSettingsError, addPresetOrAgent, describePresetSettings, loadPresets, savePresetSettings } from '../presets-admin.js'
+import { PresetSettingsError, addPresetOrAgent, describePresetSettings, loadPresets, savePresetSettings, sourceOfferings } from '../presets-admin.js'
 import {
   describeAbilitySources,
   listPrivateAbilities,
@@ -90,6 +90,8 @@ export interface AbilitiesRoutesDeps {
   fetchAbilityDir?: (spec: string) => string
   /** Test seam: fetches presets and what Hire an agent's add box names (GET /packs, POST /packs/add). */
   fetchAddDir?: (spec: string) => Promise<string>
+  /** Test seam: the HTTP fetch private sources are listed with (GET /packs). */
+  fetchSources?: typeof fetch
   installPack?: typeof installAbilityAndDependencies
 }
 
@@ -586,16 +588,32 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
     if (pathname === '/packs' && req.method === 'GET') {
       const packs = workspaceAbilitiesView().filter((a) => a.pack)
       const have = new Map(packs.map((p) => [p.name, p]))
-      // The workspace's presets (core/presets.ts), each agent marked with
-      // the workspace's own copy when it has one; then its ready-made
-      // agents that are in no preset.
-      const presets = (await loadPresets(deps.fetchAddDir ? { fetchDir: deps.fetchAddDir } : {})).map((preset) => ({
+      const fetchDir = deps.fetchAddDir ? { fetchDir: deps.fetchAddDir } : {}
+      const presetSettings = describePresetSettings()
+      // What the workspace's private sources offer: their presets (unless
+      // hidden, or already among the workspace's own) and their ready-made
+      // agents, shown without being asked.
+      const offered = await sourceOfferings(deps.fetchSources ? { fetch: deps.fetchSources } : {})
+      const configured = await loadPresets(fetchDir)
+      const configuredSpecs = new Set(configured.map((p) => p.spec))
+      const fromSources = offered.presets.filter((p) => !configuredSpecs.has(p.spec) && !presetSettings.hidden.includes(p.spec))
+      const sourcePresets = await loadPresets({ ...fetchDir, specs: fromSources.map((p) => p.spec) })
+      const sourceOf = new Map(fromSources.map((p) => [p.spec, p.source]))
+      // Each agent marked with the workspace's own copy when it has one.
+      const withInstalled = (preset: (typeof configured)[number]) => ({
         ...preset,
         agents: preset.agents.map((agent) => {
           const own = have.get(agent.name)
           return own ? { ...agent, installed: true, spec: own.spec, version: own.version } : { ...agent, installed: false }
         }),
-      }))
+      })
+      // Which presets the workspace added (removable), which came from a
+      // private source (hidden one by one) and which are LoopEngine's
+      // (hidden all together), for Hire an agent's buttons.
+      const presets = [
+        ...configured.map((p) => ({ ...withInstalled(p), own: presetSettings.specs.includes(p.spec) })),
+        ...sourcePresets.map((p) => ({ ...withInstalled(p), own: false, source: sourceOf.get(p.spec) })),
+      ]
       const inPresets = new Set(presets.flatMap((p) => p.agents.map((a) => a.name)))
       const others = packs.filter((p) => !inPresets.has(p.name)).map((p) => {
         let role: string | undefined
@@ -607,11 +625,26 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
         } catch {}
         return { ...p, ...(role ? { role } : {}), ...(summary ? { summary } : {}) }
       })
-      // Which presets the workspace added (removable) and which are
-      // LoopEngine's (hidden all together), for Hire an agent's buttons.
-      const presetSettings = describePresetSettings()
-      const marked = presets.map((p) => ({ ...p, own: presetSettings.specs.includes(p.spec) }))
-      sendJson(res, 200, { presets: marked, others, packs, presetSettings: { specs: presetSettings.specs, includeBuiltIn: presetSettings.includeBuiltIn, builtIn: presetSettings.builtIn }, canManage: deps.secretsProtected }, { noStore: true })
+      // A source's ready-made agents in no preset and not in the workspace yet.
+      const sourceAgents = offered.agents
+        .filter((a) => !inPresets.has(a.name) && !have.has(a.name))
+        .map((a) => ({ spec: a.spec, name: a.name, version: a.version, role: a.agent?.role, summary: a.agent?.summary, description: a.description, source: a.source }))
+      const hiddenPresets = offered.presets.filter((p) => presetSettings.hidden.includes(p.spec)).map((p) => ({ spec: p.spec, title: p.title, source: p.source }))
+      sendJson(
+        res,
+        200,
+        {
+          presets,
+          others,
+          sourceAgents,
+          hiddenPresets,
+          sourceErrors: offered.errors,
+          packs,
+          presetSettings: { specs: presetSettings.specs, includeBuiltIn: presetSettings.includeBuiltIn, builtIn: presetSettings.builtIn, hidden: presetSettings.hidden },
+          canManage: deps.secretsProtected,
+        },
+        { noStore: true },
+      )
       return true
     }
 

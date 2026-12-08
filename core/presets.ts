@@ -50,6 +50,9 @@ export function readPresetManifest(dir: string): PresetManifest {
 
 /** In LOOPENGINE_PRESETS, the presets LoopEngine ships. */
 export const BUILT_IN_PRESETS = 'builtin'
+/** In LOOPENGINE_PRESETS, nothing offered: not even LoopEngine's. A spec
+ * after "-" is a private source's preset the workspace hid. */
+export const NO_PRESETS = 'none'
 
 /** The presets LOOPENGINE_PRESETS names; undefined when it isn't set. */
 export function configuredPresetSpecs(env: NodeJS.ProcessEnv = process.env): string[] | undefined {
@@ -69,5 +72,5 @@ export function presetSpecs(env: NodeJS.ProcessEnv = process.env): string[] {
   const builtIns = () => OFFICIAL_PRESETS.map((p) => p.spec)
   const configured = configuredPresetSpecs(env)
   if (!configured) return builtIns()
-  return [...new Set(configured.flatMap((s) => (s === BUILT_IN_PRESETS ? builtIns() : [s])))]
+  return [...new Set(configured.filter((s) => s !== NO_PRESETS && !s.startsWith('-')).flatMap((s) => (s === BUILT_IN_PRESETS ? builtIns() : [s])))]
 }

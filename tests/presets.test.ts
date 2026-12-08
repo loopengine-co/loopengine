@@ -156,12 +156,26 @@ describe('Settings → Presets', () => {
     expect(process.env.LOOPENGINE_PRESETS).toBeUndefined()
   })
 
-  it('refuses a folder, something that isn\'t a package or repo, and no presets at all', async () => {
+  it('refuses a folder or something that isn\'t a package or repo', async () => {
     await expect(savePresetSettings({ specs: ['file:/etc'] })).rejects.toThrow(PresetSettingsError)
     await expect(savePresetSettings({ specs: ['--registry=https://evil.example'] })).rejects.toThrow(/isn't a preset's package or repo/)
     await expect(savePresetSettings({ specs: ['https://evil.example/x.tgz'] })).rejects.toThrow(PresetSettingsError)
-    await expect(savePresetSettings({ specs: [], includeBuiltIn: false })).rejects.toThrow(/at least one/)
+    await expect(savePresetSettings({ hidden: ['--x'] })).rejects.toThrow(/isn't a preset to hide/)
     expect(store.shared.size).toBe(0)
+  })
+
+  it('keeps the private sources\' presets a workspace hid, and can offer none of LoopEngine\'s', async () => {
+    await savePresetSettings({ specs: [], includeBuiltIn: true, hidden: ['github:VG-IT/loopengine-everymarket-preset'] })
+    expect(process.env.LOOPENGINE_PRESETS).toBe('builtin,-github:VG-IT/loopengine-everymarket-preset')
+    expect(describePresetSettings()).toMatchObject({ specs: [], includeBuiltIn: true, hidden: ['github:VG-IT/loopengine-everymarket-preset'] })
+    // A hidden one is never fetched as one of the workspace's presets.
+    expect(presetSpecs()).toEqual(OFFICIAL_PRESETS.map((p) => p.spec))
+    // A save that doesn't mention hidden ones keeps them.
+    await savePresetSettings({ specs: ['github:acme/preset'], includeBuiltIn: true })
+    expect(describePresetSettings().hidden).toEqual(['github:VG-IT/loopengine-everymarket-preset'])
+    await savePresetSettings({ specs: [], includeBuiltIn: false, hidden: [] })
+    expect(process.env.LOOPENGINE_PRESETS).toBe('none')
+    expect(presetSpecs()).toEqual([])
   })
 
   it('GET /config/presets says what each preset offers; PUT needs the admin sign-in', async () => {
@@ -235,5 +249,79 @@ describe('POST /packs/add: a preset or an agent, from Hire an agent', () => {
     expect((await post('github:acme/missing')).status).toBe(502)
     expect((await post('github:acme/preset', false)).status).toBe(403)
     expect(process.env.LOOPENGINE_PRESETS).toBeUndefined()
+  })
+})
+
+describe("a private source's presets and agents on Hire an agent", () => {
+  class MemoryStore implements SecretStore {
+    shared = new Map<string, string>()
+    readAgentValues() { return {} }
+    setShared(name: string, value: string) { this.shared.set(name, value) }
+    unsetShared(name: string) { this.shared.delete(name) }
+    setAgent() {}
+    unsetAgent() {}
+  }
+  const saved = { abilities: process.env[WORKSPACE_ABILITIES_DIR_ENV], sources: process.env.LOOPENGINE_ABILITY_SOURCES_FILE }
+  let original: SecretStore
+  let source: string
+  beforeEach(() => {
+    original = getSecretStore()
+    setSecretStore(new MemoryStore())
+    delete process.env.LOOPENGINE_PRESETS
+    process.env[WORKSPACE_ABILITIES_DIR_ENV] = join(dir, 'abilities')
+    // A folder source with a preset, its agent, a loose agent and a plain ability.
+    source = join(dir, 'acme')
+    preset(join(source, 'preset-acme'), { title: 'LoopEngine for Acme', agents: [{ spec: `file:${join(source, 'agent-acme-support')}` }] })
+    cpSync(ECOM, join(source, 'agent-acme-support'), { recursive: true })
+    writeFileSync(join(source, 'agent-acme-support', 'package.json'), JSON.stringify({ name: '@acme/agent-support', version: '1.0.0' }))
+    cpSync(ECOM, join(source, 'agent-acme-ads'), { recursive: true })
+    writeFileSync(join(source, 'agent-acme-ads', 'package.json'), JSON.stringify({ name: '@acme/agent-ads', version: '1.0.0' }))
+    mkdirSync(join(source, 'lp-tools'), { recursive: true })
+    writeFileSync(join(source, 'lp-tools', 'loopengine.ability.json'), JSON.stringify({ loopengineVersion: '>=0.1.0', tools: [] }))
+    writeFileSync(join(source, 'lp-tools', 'package.json'), JSON.stringify({ name: 'lp-tools', version: '1.0.0' }))
+    const yml = join(dir, 'ability-sources.yml')
+    writeFileSync(yml, `sources:\n  - id: folder-acme\n    type: folder\n    path: ${source}\n`)
+    process.env.LOOPENGINE_ABILITY_SOURCES_FILE = yml
+  })
+  afterEach(() => {
+    setSecretStore(original)
+    delete process.env.LOOPENGINE_PRESETS
+    for (const [k, v] of [[WORKSPACE_ABILITIES_DIR_ENV, saved.abilities], ['LOOPENGINE_ABILITY_SOURCES_FILE', saved.sources]] as const) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  })
+
+  const getPacks = async () => {
+    const routes = createAbilitiesRoutes({ getEntry: () => undefined, secretsProtected: true, exitIfCodeChanged: () => {}, readJsonBody: async () => ({}), readLimitedJsonBody: async () => ({}), fetchAddDir: officialFetch })
+    let body = ''
+    const res = { writeHead: () => res, setHeader: () => res, end: (c?: string) => { body = String(c ?? '') } } as unknown as ServerResponse
+    await routes.handleAbilitiesRoute({ method: 'GET', url: '/packs', headers: {} } as unknown as IncomingMessage, res, '/packs')
+    return JSON.parse(body) as {
+      presets: Array<{ title: string; source?: string; own: boolean; agents: Array<{ name: string }> }>
+      sourceAgents: Array<{ name: string; role?: string; source: string }>
+      hiddenPresets: Array<{ title: string }>
+      sourceErrors: unknown[]
+    }
+  }
+
+  it('shows the source\'s presets and its agents in no preset, without being asked; not its plain abilities', async () => {
+    const got = await getPacks()
+    expect(got.presets.map((p) => p.title)).toEqual(['LoopEngine for Shopify', 'LoopEngine for Acme'])
+    const acme = got.presets.find((p) => p.title === 'LoopEngine for Acme')!
+    expect(acme).toMatchObject({ own: false, source: expect.stringContaining('acme') })
+    expect(acme.agents.map((a) => a.name)).toEqual(['@acme/agent-support'])
+    expect(got.sourceAgents).toEqual([expect.objectContaining({ name: '@acme/agent-ads', role: 'Shopify Support Agent' })])
+    expect(got.sourceErrors).toEqual([])
+  })
+
+  it('hides a source preset until it is shown again', async () => {
+    const acmeSpec = `file:${join(source, 'preset-acme')}`
+    await savePresetSettings({ specs: [], includeBuiltIn: true, hidden: [acmeSpec] })
+    const hidden = await getPacks()
+    expect(hidden.presets.map((p) => p.title)).toEqual(['LoopEngine for Shopify'])
+    expect(hidden.hiddenPresets).toEqual([expect.objectContaining({ title: 'LoopEngine for Acme' })])
+    await savePresetSettings({ specs: [], includeBuiltIn: true, hidden: [] })
+    expect((await getPacks()).presets.map((p) => p.title)).toContain('LoopEngine for Acme')
   })
 })

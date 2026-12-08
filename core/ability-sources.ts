@@ -40,6 +40,19 @@ export interface SourceAbility {
   version: string
   /** What to install it with: github:owner/repo, @scope/name or file:/path. */
   spec: string
+  /** Set when it's a ready-made agent (a Pack): its role, for Hire an agent. */
+  agent?: { role?: string; summary?: string }
+}
+
+/** A preset a source offers (a repo or package with loopengine.preset.json). */
+export interface SourcePreset {
+  spec: string
+  title: string
+}
+
+interface SourceScan {
+  abilities: SourceAbility[]
+  presets: SourcePreset[]
 }
 
 export interface AbilityOrigin {
@@ -157,41 +170,75 @@ export function describeSource(source: AbilitySource): string {
 // ---- Listing what a source offers ----
 
 const LIST_TTL_MS = 5 * 60 * 1000
-const listCache = new Map<string, { at: number; key: string; abilities: SourceAbility[] }>()
+const listCache = new Map<string, { at: number; key: string; scan: SourceScan }>()
 
 /** The abilities a source offers. GitHub and npm listings are cached for
  * five minutes per token; a folder is read fresh. Throws with a message
  * fit for the console when the source can't be read. */
 export async function listSourceAbilities(source: AbilitySource, options: { fetch?: typeof fetch } = {}): Promise<SourceAbility[]> {
-  if (source.type === 'folder') return listFolder(source)
+  return (await scanSource(source, options)).abilities
+}
+
+/** The presets a source offers, from the same scan (and cache) as its
+ * abilities: for Hire an agent, which shows them without being asked. */
+export async function listSourcePresets(source: AbilitySource, options: { fetch?: typeof fetch } = {}): Promise<SourcePreset[]> {
+  return (await scanSource(source, options)).presets
+}
+
+async function scanSource(source: AbilitySource, options: { fetch?: typeof fetch }): Promise<SourceScan> {
+  if (source.type === 'folder') return scanFolder(source)
   const token = sourceToken(source)
   const key = JSON.stringify([source, token ?? ''])
   const cached = listCache.get(source.id)
-  if (cached && cached.key === key && Date.now() - cached.at < LIST_TTL_MS) return cached.abilities
+  if (cached && cached.key === key && Date.now() - cached.at < LIST_TTL_MS) return cached.scan
   const doFetch = options.fetch ?? fetch
-  const abilities = source.type === 'github' ? await listGitHub(source, token, doFetch) : await listNpm(source, token, doFetch)
-  listCache.set(source.id, { at: Date.now(), key, abilities })
-  return abilities
+  const scan = source.type === 'github' ? await scanGitHub(source, token, doFetch) : await scanNpm(source, token, doFetch)
+  listCache.set(source.id, { at: Date.now(), key, scan })
+  return scan
+}
+
+/** A manifest's pack role, if it's a ready-made agent. */
+function agentOf(manifest: unknown): SourceAbility['agent'] {
+  const pack = (manifest as { pack?: { role?: unknown; summary?: unknown; defaultAgent?: { displayName?: unknown } } } | null)?.pack
+  if (!pack || typeof pack !== 'object') return undefined
+  const role = typeof pack.role === 'string' ? pack.role : typeof pack.defaultAgent?.displayName === 'string' ? pack.defaultAgent.displayName : undefined
+  return { ...(role ? { role } : {}), ...(typeof pack.summary === 'string' ? { summary: pack.summary } : {}) }
+}
+
+function readJsonFile(path: string): unknown {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'))
+  } catch {
+    return undefined
+  }
 }
 
 function readAbilityDir(dir: string): SourceAbility | undefined {
   if (!existsSync(join(dir, 'loopengine.ability.json'))) return undefined
-  let pkg: { name?: string; version?: string; description?: string } = {}
-  try {
-    pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
-  } catch {}
-  return { name: pkg.name || basename(dir), description: pkg.description || '', version: pkg.version || '', spec: `file:${dir}` }
+  const pkg = (readJsonFile(join(dir, 'package.json')) ?? {}) as { name?: string; version?: string; description?: string }
+  const agent = agentOf(readJsonFile(join(dir, 'loopengine.ability.json')))
+  return { name: pkg.name || basename(dir), description: pkg.description || '', version: pkg.version || '', spec: `file:${dir}`, ...(agent ? { agent } : {}) }
 }
 
-function listFolder(source: Extract<AbilitySource, { type: 'folder' }>): SourceAbility[] {
+function readPresetDir(dir: string): SourcePreset | undefined {
+  const manifest = readJsonFile(join(dir, 'loopengine.preset.json')) as { title?: unknown } | undefined
+  if (!manifest) return undefined
+  return { spec: `file:${dir}`, title: typeof manifest.title === 'string' ? manifest.title : basename(dir) }
+}
+
+function scanFolder(source: Extract<AbilitySource, { type: 'folder' }>): SourceScan {
   const root = resolve(process.cwd(), source.path)
   if (!existsSync(root) || !statSync(root).isDirectory()) throw new Error(`${source.path} isn't a folder on this server`)
   const own = readAbilityDir(root)
-  if (own) return [own]
-  return readdirSync(root, { withFileTypes: true })
+  const ownPreset = readPresetDir(root)
+  if (own || ownPreset) return { abilities: own ? [own] : [], presets: ownPreset ? [ownPreset] : [] }
+  const dirs = readdirSync(root, { withFileTypes: true })
     .filter((d) => d.isDirectory() && !d.name.startsWith('.') && d.name !== 'node_modules')
-    .flatMap((d) => readAbilityDir(join(root, d.name)) ?? [])
-    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((d) => join(root, d.name))
+  return {
+    abilities: dirs.flatMap((d) => readAbilityDir(d) ?? []).sort((a, b) => a.name.localeCompare(b.name)),
+    presets: dirs.flatMap((d) => readPresetDir(d) ?? []).sort((a, b) => a.title.localeCompare(b.title)),
+  }
 }
 
 async function githubJson(url: string, token: string | undefined, doFetch: typeof fetch): Promise<{ status: number; body: unknown }> {
@@ -202,7 +249,20 @@ async function githubJson(url: string, token: string | undefined, doFetch: typeo
   return { status: res.status, body: await res.json().catch(() => null) }
 }
 
-async function listGitHub(source: Extract<AbilitySource, { type: 'github' }>, token: string | undefined, doFetch: typeof fetch): Promise<SourceAbility[]> {
+/** A file's JSON from the contents API, or undefined when it isn't there. */
+async function githubFile(owner: string, repo: string, path: string, token: string | undefined, doFetch: typeof fetch): Promise<{ found: boolean; json?: unknown }> {
+  const res = await githubJson(`https://api.github.com/repos/${owner}/${repo}/contents/${path}`, token, doFetch)
+  if (res.status !== 200) return { found: false }
+  const content = (res.body as { content?: string } | null)?.content
+  if (!content) return { found: true }
+  try {
+    return { found: true, json: JSON.parse(Buffer.from(content, 'base64').toString('utf8')) }
+  } catch {
+    return { found: true }
+  }
+}
+
+async function scanGitHub(source: Extract<AbilitySource, { type: 'github' }>, token: string | undefined, doFetch: typeof fetch): Promise<SourceScan> {
   const owner = source.owner
   // An org's repos; for a user, their own (private ones need a token for
   // that user, through /user/repos).
@@ -216,39 +276,66 @@ async function listGitHub(source: Extract<AbilitySource, { type: 'github' }>, to
   if (status === 403) throw new Error('GitHub refused the request (rate limit or token permissions); try again later or save a token')
   if (status === 404) throw new Error(`No GitHub org or user named ${owner}`)
   if (status !== 200 || !Array.isArray(body)) throw new Error(`GitHub answered HTTP ${status}`)
-  const repos = (body as Array<{ name: string; owner?: { login?: string }; archived?: boolean; description?: string | null }>)
-    .filter((r) => !r.archived && (r.owner?.login ?? owner).toLowerCase() === owner.toLowerCase())
+  type Repo = { name: string; owner?: { login?: string }; archived?: boolean; description?: string | null }
+  const all = [...(body as Repo[])]
+  // An org's list comes 100 repos a page: read the rest of an org's pages
+  // (up to 1,000 repos), so a big org's newer repos aren't missed.
+  for (let page = 2; all.length === (page - 1) * 100 && page <= 10; page++) {
+    const next = await githubJson(`https://api.github.com/orgs/${owner}/repos?per_page=100&type=all&page=${page}`, token, doFetch)
+    if (next.status !== 200 || !Array.isArray(next.body) || !next.body.length) break
+    all.push(...(next.body as Repo[]))
+  }
+  const repos = all.filter((r) => !r.archived && (r.owner?.login ?? owner).toLowerCase() === owner.toLowerCase())
 
+  // Each repo is an ability (loopengine.ability.json), a preset
+  // (loopengine.preset.json), or neither.
   const found = await Promise.all(
-    repos.map(async (repo): Promise<SourceAbility | undefined> => {
-      const manifest = await githubJson(`https://api.github.com/repos/${owner}/${repo.name}/contents/loopengine.ability.json`, token, doFetch)
-      if (manifest.status !== 200) return undefined
-      const pkgFile = await githubJson(`https://api.github.com/repos/${owner}/${repo.name}/contents/package.json`, token, doFetch)
-      let pkg: { name?: string; version?: string; description?: string } = {}
-      const content = (pkgFile.body as { content?: string } | null)?.content
-      if (pkgFile.status === 200 && content) {
-        try {
-          pkg = JSON.parse(Buffer.from(content, 'base64').toString('utf8'))
-        } catch {}
+    repos.map(async (repo): Promise<{ ability?: SourceAbility; preset?: SourcePreset }> => {
+      const spec = `github:${owner}/${repo.name}`
+      const manifest = await githubFile(owner, repo.name, 'loopengine.ability.json', token, doFetch)
+      if (manifest.found) {
+        const pkg = ((await githubFile(owner, repo.name, 'package.json', token, doFetch)).json ?? {}) as { name?: string; version?: string; description?: string }
+        const agent = agentOf(manifest.json)
+        return { ability: { name: pkg.name || repo.name, description: pkg.description || repo.description || '', version: pkg.version || '', spec, ...(agent ? { agent } : {}) } }
       }
-      return { name: pkg.name || repo.name, description: pkg.description || repo.description || '', version: pkg.version || '', spec: `github:${owner}/${repo.name}` }
+      const preset = await githubFile(owner, repo.name, 'loopengine.preset.json', token, doFetch)
+      if (!preset.found) return {}
+      const title = (preset.json as { title?: unknown } | undefined)?.title
+      return { preset: { spec, title: typeof title === 'string' ? title : repo.name } }
     }),
   )
-  return found.filter((a): a is SourceAbility => Boolean(a)).sort((a, b) => a.name.localeCompare(b.name))
+  return {
+    abilities: found.flatMap((f) => (f.ability ? [f.ability] : [])).sort((a, b) => a.name.localeCompare(b.name)),
+    presets: found.flatMap((f) => (f.preset ? [f.preset] : [])).sort((a, b) => a.title.localeCompare(b.title)),
+  }
 }
 
-async function listNpm(source: Extract<AbilitySource, { type: 'npm' }>, token: string | undefined, doFetch: typeof fetch): Promise<SourceAbility[]> {
-  const url = `${source.registry}/-/v1/search?text=${encodeURIComponent(`keywords:loopengine-ability ${source.scope}`)}&size=100`
+async function npmSearch(source: Extract<AbilitySource, { type: 'npm' }>, keyword: string, token: string | undefined, doFetch: typeof fetch): Promise<Array<{ name: string; version: string; description?: string; keywords?: string[] }>> {
+  const url = `${source.registry}/-/v1/search?text=${encodeURIComponent(`keywords:${keyword} ${source.scope}`)}&size=100`
   const res = await doFetch(url, { headers: token ? { authorization: `Bearer ${token}` } : {}, signal: AbortSignal.timeout(15_000) })
   if (res.status === 401 || res.status === 403) throw new Error('The registry refused the token')
   // GitHub Packages, for one, has no search; its abilities can still be
   // installed by name.
   if (!res.ok) throw new Error(`This registry can't be searched (HTTP ${res.status}); install its abilities by name instead`)
-  const data = (await res.json()) as { objects?: Array<{ package: { name: string; version: string; description?: string } }> }
-  return (data.objects ?? [])
-    .map((o) => o.package)
-    .filter((p) => p.name.startsWith(`${source.scope}/`))
-    .map((p) => ({ name: p.name, description: p.description ?? '', version: p.version, spec: p.name }))
+  const data = (await res.json()) as { objects?: Array<{ package: { name: string; version: string; description?: string; keywords?: string[] } }> }
+  return (data.objects ?? []).map((o) => o.package).filter((p) => p.name.startsWith(`${source.scope}/`))
+}
+
+async function scanNpm(source: Extract<AbilitySource, { type: 'npm' }>, token: string | undefined, doFetch: typeof fetch): Promise<SourceScan> {
+  const abilities = (await npmSearch(source, 'loopengine-ability', token, doFetch)).map((p) => ({
+    name: p.name,
+    description: p.description ?? '',
+    version: p.version,
+    spec: p.name,
+    // Tagged loopengine-agent: a ready-made agent (its role is read on hiring).
+    ...(p.keywords?.includes('loopengine-agent') ? { agent: {} } : {}),
+  }))
+  // Presets are tagged loopengine-preset; a registry that can't find any
+  // still lists its abilities.
+  const presets = await npmSearch(source, 'loopengine-preset', token, doFetch)
+    .then((found) => found.map((p) => ({ spec: p.name, title: p.description || p.name })))
+    .catch(() => [] as SourcePreset[])
+  return { abilities, presets }
 }
 
 // ---- Where an installed ability came from ----

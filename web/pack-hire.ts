@@ -20,6 +20,7 @@ export const PACK_HIRE_CSS = `
   .ph-preset-btn { height: 28px; padding: 0 10px; border-radius: 8px; font-size: 12px; white-space: nowrap; }
   .ph-link-btn { border: 0; background: none; padding: 0; color: var(--accent-ink, var(--ink)); text-decoration: underline; cursor: pointer; font: inherit; }
   .ph-hidden-note { margin: 4px 0 14px; }
+  .ph-from { margin-left: 10px; font-size: 12px; font-weight: 500; color: var(--ink-faint); }
   .ph-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ph-card { display: grid; gap: 12px; align-content: start; padding: 20px 22px; background: var(--bg); min-width: 0; }
   .ph-card:has(.pack-launch), .ph-card:has(.ability-details-row) { grid-column: 1 / -1; }
@@ -151,24 +152,29 @@ export const PACK_HIRE_SCRIPT = `
       : '<p class="hint">' + esc(p.title) + ' comes with ' + ok.length + ' ready-made agent' + (ok.length === 1 ? '' : 's') + ': ' + esc(listOf(ok.map(function (a) { return a.role; }))) + '. Click Hire to configure and launch one.</p>';
     // A preset the workspace added can be removed; LoopEngine's are hidden
     // (all together, as Settings did). Two clicks, like Remove on a card.
+    // One from a private source is hidden by itself.
     var manage = !data.canManage ? ''
       : p.own ? '<button type="button" class="ph-preset-btn" data-preset-remove="' + esc(p.spec) + '">Remove preset</button>'
+      : p.source ? '<button type="button" class="ph-preset-btn" data-preset-hide-spec="' + esc(p.spec) + '">Hide</button>'
       : '<button type="button" class="ph-preset-btn" data-preset-hide="1">Hide</button>';
+    var from = p.source ? '<span class="ph-from">From ' + esc(p.source) + '</span>' : '';
     var unreadable = p.error ? '<p class="hint" style="margin:0">If it' + String.fromCharCode(8217) + 's private, add where it comes from (its GitHub org or npm registry) under <a href="/config?section=settings#private-sources">Settings ' + String.fromCharCode(8594) + ' Private sources</a>.</p>' : '';
     return '<section class="ag-sec"><div class="ag-sec-head"><div class="ph-preset-top"><h3>' + esc(p.title) + '</h3>' + manage + '</div>' + (p.tagline ? '<p class="hint">' + esc(p.tagline) + '</p>' : '') + lead + unreadable + '</div>' +
       (p.agents.length ? grid(p.agents.map(cardHtml)) : '') + '</section>';
   }
 
   // Saves the workspace's presets (PUT /config/presets), then reloads.
-  function savePresets(specs, includeBuiltIn, btn) {
+  function savePresets(specs, includeBuiltIn, btn, hidden) {
     if (btn) { btn.disabled = true; btn.textContent = 'Saving' + ELLIPSIS; }
-    return fetch('/config/presets', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ specs: specs, includeBuiltIn: includeBuiltIn }) })
+    var body = { specs: specs, includeBuiltIn: includeBuiltIn };
+    if (hidden) body.hidden = hidden;
+    return fetch('/config/presets', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       .then(json)
       .then(function (res) { if (!res.ok) throw new Error(res.body.error || 'Could not save'); return load(); })
       .catch(function (err) {
         if (!btn) return;
         btn.disabled = false;
-        btn.textContent = btn.dataset.presetRemove ? 'Remove preset' : 'Hide';
+        btn.textContent = btn.dataset.presetRemove ? 'Remove preset' : btn.dataset.presetUnhide || btn.dataset.presetShow ? 'Show' : 'Hide';
         delete btn.dataset.confirm;
         var note = document.createElement('p');
         note.className = 'error';
@@ -178,6 +184,19 @@ export const PACK_HIRE_SCRIPT = `
       });
   }
 
+  // A private source's ready-made agents in no preset, a section per
+  // source; hiring one copies it into the workspace first.
+  function sourceAgentsHtml() {
+    var bySource = {};
+    (data.sourceAgents || []).forEach(function (a) { (bySource[a.source] = bySource[a.source] || []).push(a); });
+    return Object.keys(bySource).map(function (source) {
+      var cards = bySource[source].map(function (a) {
+        return cardHtml({ spec: a.spec, name: a.name, version: a.version, role: a.role || titleOf(a.name), summary: a.summary, description: a.description, sandbox: false, installed: false });
+      });
+      return '<section class="ag-sec"><div class="ag-sec-head"><h3>More ready-made agents<span class="ph-from">From ' + esc(source) + '</span></h3><p class="hint">In no preset. Hire one to add it to this workspace.</p></div>' + grid(cards) + '</section>';
+    }).join('');
+  }
+
   function render() {
     if (!host) return;
     if (!data) { host.innerHTML = '<p class="hint">Loading ready-made agents' + ELLIPSIS + '</p>'; return; }
@@ -185,9 +204,16 @@ export const PACK_HIRE_SCRIPT = `
     host.innerHTML = data.presets.map(presetHtml).join('') +
       (others.length ? '<section class="ag-sec"><div class="ag-sec-head"><h3>More ready-made agents</h3><p class="hint">In this workspace, from no preset.</p></div>' + grid(others.map(cardHtml)) + '</section>' : '') +
       (!data.presets.length && !others.length ? '<section class="ag-sec"><div class="ag-sec-head"><h3>Ready-made agents</h3><p class="hint">None yet. Add one below.</p></div></section>' : '') +
+      sourceAgentsHtml() +
+      (data.sourceErrors || []).map(function (e) {
+        return '<p class="hint ph-hidden-note"><span class="error">Can' + String.fromCharCode(8217) + 't read ' + esc(e.source) + ':</span> ' + esc(e.error) + ' <a href="/config?section=settings#private-sources">Private sources</a></p>';
+      }).join('') +
       (data.presetSettings && !data.presetSettings.includeBuiltIn && data.canManage
         ? '<p class="hint ph-hidden-note">LoopEngine' + String.fromCharCode(8217) + 's presets (' + esc((data.presetSettings.builtIn || []).join(', ')) + ') are hidden. <button type="button" class="ph-link-btn" data-preset-show="1">Show them</button></p>'
         : '') +
+      (data.canManage ? (data.hiddenPresets || []).map(function (h) {
+        return '<p class="hint ph-hidden-note">' + esc(h.title) + ' (from ' + esc(h.source) + ') is hidden. <button type="button" class="ph-link-btn" data-preset-unhide="' + esc(h.spec) + '">Show it</button></p>';
+      }).join('') : '') +
       '<div class="ph-install"><b>Add a preset or ready-made agent</b>' +
         '<form class="ph-install-form"><input type="text" name="spec" placeholder="github:your-org/your-preset, @your-org/agent-name, or file:/path" aria-label="Preset or ready-made agent to add" autocapitalize="off" spellcheck="false" required>' +
         '<button type="submit">Add</button><span class="hint" data-ph-status></span></form>' +
@@ -203,7 +229,7 @@ export const PACK_HIRE_SCRIPT = `
       .then(json)
       .then(function (res) {
         if (!res.ok) throw new Error(res.body.error || 'Could not load ready-made agents');
-        data = { presets: res.body.presets || [], others: res.body.others || [], presetSettings: res.body.presetSettings, canManage: res.body.canManage !== false };
+        data = { presets: res.body.presets || [], others: res.body.others || [], sourceAgents: res.body.sourceAgents || [], hiddenPresets: res.body.hiddenPresets || [], sourceErrors: res.body.sourceErrors || [], presetSettings: res.body.presetSettings, canManage: res.body.canManage !== false };
         render();
       })
       .catch(function (err) { host.innerHTML = '<div class="ph-install"><p class="error" style="margin:0">' + esc(err.message) + '</p></div>'; });
@@ -460,15 +486,20 @@ export const PACK_HIRE_SCRIPT = `
       if (btn.dataset.confirm) remove(btn);
       else { btn.dataset.confirm = '1'; btn.textContent = 'Remove from workspace?'; }
     }
-    else if (btn.dataset.presetRemove || btn.dataset.presetHide) {
-      if (!btn.dataset.confirm) { btn.dataset.confirm = '1'; btn.textContent = btn.dataset.presetRemove ? 'Remove this preset?' : 'Hide LoopEngine' + String.fromCharCode(8217) + 's presets?'; return; }
-      var set = data.presetSettings || { specs: [], includeBuiltIn: true };
+    else if (btn.dataset.presetRemove || btn.dataset.presetHide || btn.dataset.presetHideSpec) {
+      if (!btn.dataset.confirm) { btn.dataset.confirm = '1'; btn.textContent = btn.dataset.presetRemove ? 'Remove this preset?' : btn.dataset.presetHideSpec ? 'Hide this preset?' : 'Hide LoopEngine' + String.fromCharCode(8217) + 's presets?'; return; }
+      var set = data.presetSettings || { specs: [], includeBuiltIn: true, hidden: [] };
       if (btn.dataset.presetRemove) savePresets(set.specs.filter(function (s) { return s !== btn.dataset.presetRemove; }), set.includeBuiltIn, btn);
+      else if (btn.dataset.presetHideSpec) savePresets(set.specs, set.includeBuiltIn, btn, (set.hidden || []).concat([btn.dataset.presetHideSpec]));
       else savePresets(set.specs, false, btn);
     }
     else if (btn.dataset.presetShow) {
       var cur = data.presetSettings || { specs: [] };
       savePresets(cur.specs, true, btn);
+    }
+    else if (btn.dataset.presetUnhide) {
+      var now = data.presetSettings || { specs: [], includeBuiltIn: true, hidden: [] };
+      savePresets(now.specs, now.includeBuiltIn, btn, (now.hidden || []).filter(function (s) { return s !== btn.dataset.presetUnhide; }));
     }
   });
   document.addEventListener('submit', function (ev) {

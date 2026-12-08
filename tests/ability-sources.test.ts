@@ -8,6 +8,7 @@ import {
   abilityFetchAuth,
   abilityOrigin,
   listSourceAbilities,
+  listSourcePresets,
   readAbilitySources,
   removeAbilitySource,
   saveAbilitySource,
@@ -117,6 +118,31 @@ describe('listing what a source offers', () => {
     expect(listed).toEqual([{ name: 'lp-orders', version: '2.1.0', description: 'Order lookups', spec: 'github:acme/lp-orders' }])
     expect(seen.every((s) => s.auth === 'Bearer ghp_token_abcdef')).toBe(true)
     expect(seen.some((s) => s.url.includes('/old/'))).toBe(false)
+  })
+
+  it("finds a GitHub org's presets and marks its ready-made agents, in one scan", async () => {
+    const file = (o: object) => ({ content: Buffer.from(JSON.stringify(o)).toString('base64') })
+    const doFetch = fakeFetch({
+      'https://api.github.com/orgs/shop/repos?per_page=100&type=all': { body: [{ name: 'shop-preset', owner: { login: 'shop' } }, { name: 'agent-cs', owner: { login: 'shop' } }] },
+      'https://api.github.com/repos/shop/shop-preset/contents/loopengine.preset.json': { body: file({ title: 'LoopEngine for Shop', agents: [{ spec: 'github:shop/agent-cs' }] }) },
+      'https://api.github.com/repos/shop/agent-cs/contents/loopengine.ability.json': { body: file({ pack: { role: 'Shop Support Agent', summary: 'Answers buyers.' } }) },
+      'https://api.github.com/repos/shop/agent-cs/contents/package.json': { body: file({ name: '@shop/agent-cs', version: '1.0.0' }) },
+    })
+    const source: AbilitySource = { id: 'github-shop', type: 'github', owner: 'shop' }
+    expect(await listSourcePresets(source, { fetch: doFetch })).toEqual([{ spec: 'github:shop/shop-preset', title: 'LoopEngine for Shop' }])
+    expect(await listSourceAbilities(source, { fetch: doFetch })).toEqual([
+      { name: '@shop/agent-cs', version: '1.0.0', description: '', spec: 'github:shop/agent-cs', agent: { role: 'Shop Support Agent', summary: 'Answers buyers.' } },
+    ])
+  })
+
+  it("reads every page of a big org's repos", async () => {
+    const repo = (name: string) => ({ name, owner: { login: 'big' } })
+    const doFetch = fakeFetch({
+      'https://api.github.com/orgs/big/repos?per_page=100&type=all': { body: Array.from({ length: 100 }, (_, i) => repo(`r${i}`)) },
+      'https://api.github.com/orgs/big/repos?per_page=100&type=all&page=2': { body: [repo('newest-preset')] },
+      'https://api.github.com/repos/big/newest-preset/contents/loopengine.preset.json': { body: { content: Buffer.from(JSON.stringify({ title: 'LoopEngine for Big' })).toString('base64') } },
+    })
+    expect(await listSourcePresets({ id: 'github-big', type: 'github', owner: 'big' }, { fetch: doFetch })).toEqual([{ spec: 'github:big/newest-preset', title: 'LoopEngine for Big' }])
   })
 
   it('explains a GitHub token GitHub refuses', async () => {
