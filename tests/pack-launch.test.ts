@@ -10,7 +10,6 @@ import {
   preparePackLaunch,
 } from '#bin/ability-manager.js'
 import { readAbilityDetails } from '#core/ability-details.js'
-import { listStarterPacks } from '#core/starter-packs.js'
 import { addWorkspaceAbility, WORKSPACE_ABILITIES_DIR_ENV } from '#core/workspace-abilities.js'
 import { abilitiesEnvScript } from '#web/agents-config/abilities-env-script.js'
 import { agentsListPageHtml } from '#web/agents-list-page.js'
@@ -19,7 +18,7 @@ import { homePageHtml } from '#web/home-page.js'
 import { createAbilitiesRoutes } from '#web/http/abilities-routes.js'
 import { loopengineOpenApiSpec } from '#web/http/openapi.js'
 
-const ECOM_PACK_DIR = resolve(process.cwd(), 'examples/agent-shopify-support')
+const ECOM_PACK_DIR = resolve(process.cwd(), 'packages/agent-shopify-support')
 
 function fakeReq(method: string, url: string): IncomingMessage {
   return { method, url, headers: {} } as unknown as IncomingMessage
@@ -57,7 +56,7 @@ function fakeRes() {
 }
 
 describe('pack.defaultAgent & preparePackLaunch', () => {
-  it('reads pack.defaultAgent from examples/agent-shopify-support via readAbilityDetails and packDefaultAgent', () => {
+  it('reads pack.defaultAgent from packages/agent-shopify-support via readAbilityDetails and packDefaultAgent', () => {
     const details = readAbilityDetails(ECOM_PACK_DIR)
     expect(details.kind).toBe('pack')
     expect(details.pack?.defaultAgent).toEqual({
@@ -278,26 +277,25 @@ describe('POST /packs/launch atomic route', () => {
     expect(spec.paths['/packs/launch']).toBeDefined()
   })
 
-  it("GET /packs lists the workspace's packs, then Starter Packs it doesn't have yet", async () => {
+  it("GET /packs lists the workspace's ready-made agents", async () => {
     const routes = createAbilitiesRoutes({
       getEntry: () => undefined,
       secretsProtected: true,
       exitIfCodeChanged: () => {},
       readJsonBody: async () => ({}),
       readLimitedJsonBody: async () => ({}),
+      // No npm here: LoopEngine's presets are listed as unreadable.
+      fetchAddDir: async (spec) => { throw new Error(`Could not fetch '${spec}'`) },
     })
     const before = fakeRes()
     await routes.handleAbilitiesRoute(fakeReq('GET', '/packs'), before.res, '/packs')
     expect(before.status()).toBe(200)
     expect(before.json().packs).toEqual([])
-    expect((before.json().starters as Array<{ name: string }>).map((p) => p.name)).toContain('@loopengine-co/agent-shopify-support')
 
-    // Once it's in the workspace, it's listed there and no longer as a starter.
     addWorkspaceAbility(ECOM_PACK_DIR, `file:${ECOM_PACK_DIR}`)
     const after = fakeRes()
     await routes.handleAbilitiesRoute(fakeReq('GET', '/packs'), after.res, '/packs')
     expect((after.json().packs as Array<{ name: string }>).map((p) => p.name)).toEqual(['@loopengine-co/agent-shopify-support'])
-    expect((after.json().starters as Array<{ name: string }>).map((p) => p.name)).not.toContain('@loopengine-co/agent-shopify-support')
   })
 })
 
@@ -318,15 +316,6 @@ describe('Agent-first UI pages & scripts', () => {
         expect(() => new Function(s)).not.toThrow()
       }
     }
-  })
-
-  it('lists the Starter Packs loopengine ships, as installable file: specs', () => {
-    const starters = listStarterPacks()
-    expect(starters.map((p) => p.name)).toContain('@loopengine-co/agent-shopify-support')
-    const ecom = starters.find((p) => p.name === '@loopengine-co/agent-shopify-support')!
-    expect(ecom.spec.startsWith('file:')).toBe(true)
-    expect(ecom.sandbox).toBe(true)
-    expect(ecom.defaultAgent?.name).toBe('shopify-support')
   })
 
   it('Day-1 Home leads with Agents and Packs while keeping workflows and control strip intact', () => {

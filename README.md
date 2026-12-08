@@ -61,9 +61,9 @@ Open `http://localhost:8787` to launch the **LoopEngine Control Plane Console**.
 
 A **Pack** bundles everything an operational agent needs for a job: tools, deterministic `hooks/` guards, conditional `actauth` rules, `SKILL.md` playbooks, non-secret settings, and a `pack.defaultAgent` starter identity.
 
-Try the bundled e-commerce Pack (`examples/agent-shopify-support`). It starts on a local practice store, so no real money moves; set its **Store connection** to `shopify` or `stripe` (with `SHOPIFY_STORE_DOMAIN` + `SHOPIFY_ADMIN_TOKEN`, or `STRIPE_SECRET_KEY`, in the agent's settings) for real order lookups and refunds. Its return labels and customer replies stay practice-only:
+Try the Shopify Support Agent ([`@loopengine-co/agent-shopify-support`](https://www.npmjs.com/package/@loopengine-co/agent-shopify-support), from the preset `@loopengine-co/preset-shopify`; its source is in `packages/`). It starts on a local practice store, so no real money moves; set its **Store connection** to `shopify` or `stripe` (with `SHOPIFY_STORE_DOMAIN` + `SHOPIFY_ADMIN_TOKEN`, or `STRIPE_SECRET_KEY`, in the agent's settings) for real order lookups and refunds. Its return labels and customer replies stay practice-only:
 
-1. Open **Agents → Hire an agent** (`/agents?view=hire`, the `+` beside Agents in the sidebar), or click **Hire from a Pack** on Day-1 Home. The e-commerce pack ships with LoopEngine as a Starter Pack.
+1. Open **Agents → Hire an agent** (`/agents?view=hire`, the `+` beside Agents in the sidebar), or click **Hire from a Pack** on Day-1 Home. It's listed under **LoopEngine for Shopify**, which every workspace offers unless it's hidden there; add other presets or agents in the box at the bottom.
 2. Click **Hire**, choose its features (each lists the tasks it brings) and store settings (auto-approve refund threshold, hard refund cap, return window), then **Hire agent**.
 3. Or call the atomic HTTP launch endpoint directly:
 
@@ -72,7 +72,7 @@ curl -X POST http://localhost:8787/packs/launch \
   -H 'content-type: application/json' \
   -u admin:$LOOPENGINE_ADMIN_AUTH \
   -d '{
-    "spec": "file:./examples/agent-shopify-support",
+    "spec": "@loopengine-co/agent-shopify-support",
     "config": {
       "storeName": "Acme Store",
       "currency": "USD",
@@ -140,7 +140,7 @@ Run `npx loopengine dev` (or `npx loopengine serve`) and open `http://localhost:
 | **Agents** | **Tasks & Goals** (`/tasks`, `/goals`), under each agent | Have a repeatable process in mind? Plan, draft, test (with Safe Mode on), publish versioned tasks, attach schedules/webhooks, run evals, and self-improve from human feedback. Task addresses (`/tasks`, `/agents/:name/tasks/…`, `/hooks/tasks/<token>`) replace the older `workflows` ones, which keep working. |
 | **Govern** | **Policies & Guards** (`/policies`) | Workspace-wide Safe Mode, visual **Only when** conditional rule builder, live disk-loaded hook guard status, threshold bands, and the **Policy Simulator** to dry-run any tool call before going live. |
 | **Govern** | **Audit Trail** (`/audit`) | Cryptographically hash-chained log of every tool call, guard block, approval decision, and config change — with one-click chain verification, outcome filters, and JSON/CSV export. |
-| **Agents** | **Agents** (`/agents`, `/agents/config`) | **Your agents** and **Hire an agent** (`/agents?view=hire`): hire from a Pack in one click (workspace Packs and the Starter Packs LoopEngine ships), install a Pack, or start from scratch. Manage every agent's instructions, model, tools, skills, permissions, schedules, workflows, apps/packs, messaging, and per-agent secrets. Chat live in **Playground** (`/playground`). |
+| **Agents** | **Agents** (`/agents`, `/agents/config`) | **Your agents** and **Hire an agent** (`/agents?view=hire`): hire a ready-made agent in one click, from presets (LoopEngine for Shopify, or your own) and the workspace's own agents; add a preset or agent by name; or start from scratch. Manage every agent's instructions, model, tools, skills, permissions, schedules, workflows, apps/packs, messaging, and per-agent secrets. Chat live in **Playground** (`/playground`). |
 | **Configure** | **Apps & Abilities** (`/config?section=apps`) | Connect workspace MCP Apps (Slack, Gmail, Stripe, etc.), browse official abilities, or install and upload private abilities. (`/config?section=packs` now opens Hire an agent.) |
 | **Configure** | **Channels & API** (`/channels`) | Configure Slack, Telegram, Lark, Email, and signed Webhooks, inspect recent webhook deliveries, and copy ready-to-run `curl`, Ruby, and JS snippets. |
 

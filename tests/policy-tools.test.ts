@@ -108,7 +108,7 @@ describe('Sandbox Packs', () => {
   })
 
   it('marks the example Pack a sandbox in its details and on the agent', async () => {
-    const dir = resolve(process.cwd(), 'examples', 'agent-shopify-support')
+    const dir = resolve(process.cwd(), 'packages', 'agent-shopify-support')
     expect((await readAbilityDetails(dir)).pack?.sandbox).toBe(true)
     const agent = `sandbox-${Date.now()}`
     created.push(agent)

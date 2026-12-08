@@ -11,7 +11,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/loopengine-co/loopengine.git",
-    "directory": "examples/preset-shopify"
+    "directory": "packages/preset-shopify"
   },
   "publishConfig": {
     "access": "public"

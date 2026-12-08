@@ -3,9 +3,9 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CommerceStoreError, commerceStoreFromEnv, shopifyStore, stripeStore } from '#core/commerce.js'
 import type { ToolContext } from '#core/agent-config.js'
-import { issueRefund } from '../examples/agent-shopify-support/tools/issue_refund.js'
-import { lookupOrder } from '../examples/agent-shopify-support/tools/lookup_order.js'
-import { refundGuard } from '../examples/agent-shopify-support/hooks/refund_guard.js'
+import { issueRefund } from '../packages/agent-shopify-support/tools/issue_refund.js'
+import { lookupOrder } from '../packages/agent-shopify-support/tools/lookup_order.js'
+import { refundGuard } from '../packages/agent-shopify-support/hooks/refund_guard.js'
 
 type Call = { url: string; init?: RequestInit }
 function fakeFetch(routes: Array<[RegExp, unknown, number?]>) {

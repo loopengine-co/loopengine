@@ -26,7 +26,7 @@ import { readEvals } from '#web/workflow-evidence.js'
 
 process.env.LOOPENGINE_ALLOW_UNOFFICIAL_ABILITIES = '1'
 
-const ECOM_PACK_DIR = resolve(process.cwd(), 'examples', 'agent-shopify-support')
+const ECOM_PACK_DIR = resolve(process.cwd(), 'packages', 'agent-shopify-support')
 
 const createdAgents: string[] = []
 const tempDirs: string[] = []

@@ -6,7 +6,7 @@ import { runAgent, type ModelCall, type ModelResponse } from '#core/run-agent.js
 import type { AgentConfig, BeforeToolCallHookContext, ToolDefinition } from '#core/agent-config.js'
 import { countCustomerCalls, customerCalls, listEvents, openAuditDb, recordCustomerCall, recordEvent, setAuditDb } from '#core/audit-store.js'
 import { CustomerIdError, normalizeCustomerId } from '#core/customer-id.js'
-import { refundGuard } from '../examples/agent-shopify-support/hooks/refund_guard.js'
+import { refundGuard } from '../packages/agent-shopify-support/hooks/refund_guard.js'
 
 let dir: string
 beforeEach(() => {

@@ -7,23 +7,13 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { fetchAbilityDirAsync } from '../bin/ability-manager.js'
-import { bundledPackageDir } from '../core/presets.js'
 import { WorkspaceAbilityError, addWorkspaceAbility, type WorkspaceAbility } from '../core/workspace-abilities.js'
 
 /** Fetches `spec` like an agent install would (a private source's token
  * included) and stores it as the workspace's copy, replacing an earlier
  * one. */
 export async function installWorkspaceAbility(spec: string, options: { fetchDir?: (spec: string) => Promise<string> } = {}): Promise<WorkspaceAbility> {
-  let dir: string
-  try {
-    dir = await (options.fetchDir ?? fetchAbilityDirAsync)(spec)
-  } catch (err) {
-    // One of LoopEngine's own that npm can't give (offline, or not
-    // published yet): the copy it ships. Copied from, never removed.
-    const bundled = bundledPackageDir(spec)
-    if (!bundled) throw err
-    return addWorkspaceAbility(bundled, spec)
-  }
+  const dir = await (options.fetchDir ?? fetchAbilityDirAsync)(spec)
   try {
     return addWorkspaceAbility(dir, spec)
   } finally {

@@ -50,7 +50,6 @@ import { isAppAbility } from '#core/mcp-apps.js'
 import { WorkspaceAbilityError, listWorkspaceAbilities, removeWorkspaceAbility } from '#core/workspace-abilities.js'
 import { fetchLatestAbilityVersion, searchPublicAbilities } from '../abilities-admin.js'
 import { abilityDetails } from '../ability-details-admin.js'
-import { listStarterPacks } from '#core/starter-packs.js'
 import { readAbilityDetails } from '#core/ability-details.js'
 import { PresetSettingsError, addPresetOrAgent, describePresetSettings, loadPresets, savePresetSettings } from '../presets-admin.js'
 import {
@@ -89,7 +88,7 @@ export interface AbilitiesRoutesDeps {
   recordAudit?: (req: IncomingMessage, event: { agent: string; label: string; path: string; data?: Record<string, unknown> }) => void
   /** Test-only overrides for `POST /packs/launch`. */
   fetchAbilityDir?: (spec: string) => string
-  /** Test seam: fetches what Hire an agent's add box names (POST /packs/add). */
+  /** Test seam: fetches presets and what Hire an agent's add box names (GET /packs, POST /packs/add). */
   fetchAddDir?: (spec: string) => Promise<string>
   installPack?: typeof installAbilityAndDependencies
 }
@@ -511,7 +510,7 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
           return true
         }
       }
-      const presets = (await loadPresets()).map((p) => ({ spec: p.spec, title: p.title, agents: p.agents.length, ...(p.error ? { error: p.error } : {}), agentErrors: p.agents.filter((a) => a.error).map((a) => `${a.spec}: ${a.error}`) }))
+      const presets = (await loadPresets(deps.fetchAddDir ? { fetchDir: deps.fetchAddDir } : {})).map((p) => ({ spec: p.spec, title: p.title, agents: p.agents.length, ...(p.error ? { error: p.error } : {}), agentErrors: p.agents.filter((a) => a.error).map((a) => `${a.spec}: ${a.error}`) }))
       sendJson(res, 200, { ...describePresetSettings(), presets, canSave: deps.secretsProtected }, { noStore: true })
       return true
     }
@@ -582,15 +581,15 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
       return true
     }
 
-    // Hire an agent's packs: the workspace's, then the Starter Packs
-    // loopengine ships that the workspace doesn't have yet.
+    // Hire an agent's ready-made agents: the workspace's presets, then its
+    // agents that are in no preset.
     if (pathname === '/packs' && req.method === 'GET') {
       const packs = workspaceAbilitiesView().filter((a) => a.pack)
       const have = new Map(packs.map((p) => [p.name, p]))
       // The workspace's presets (core/presets.ts), each agent marked with
       // the workspace's own copy when it has one; then its ready-made
       // agents that are in no preset.
-      const presets = (await loadPresets()).map((preset) => ({
+      const presets = (await loadPresets(deps.fetchAddDir ? { fetchDir: deps.fetchAddDir } : {})).map((preset) => ({
         ...preset,
         agents: preset.agents.map((agent) => {
           const own = have.get(agent.name)
@@ -612,7 +611,7 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
       // LoopEngine's (hidden all together), for Hire an agent's buttons.
       const presetSettings = describePresetSettings()
       const marked = presets.map((p) => ({ ...p, own: presetSettings.specs.includes(p.spec) }))
-      sendJson(res, 200, { presets: marked, others, packs, starters: listStarterPacks().filter((s) => !have.has(s.name)), presetSettings: { specs: presetSettings.specs, includeBuiltIn: presetSettings.includeBuiltIn, builtIn: presetSettings.builtIn }, canManage: deps.secretsProtected }, { noStore: true })
+      sendJson(res, 200, { presets: marked, others, packs, presetSettings: { specs: presetSettings.specs, includeBuiltIn: presetSettings.includeBuiltIn, builtIn: presetSettings.builtIn }, canManage: deps.secretsProtected }, { noStore: true })
       return true
     }
 

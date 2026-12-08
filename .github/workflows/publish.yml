@@ -30,14 +30,14 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm publish
-      # LoopEngine's own presets and their agents (examples/), each its own
+      # LoopEngine's own presets and their agents (packages/), each its own
       # npm package: published when its version isn't on npm yet. Each needs
       # npm trusted publishing set up for this workflow once its first
       # version is on npm; until then this step reports it and moves on.
       - name: Publish presets and agents
         continue-on-error: true
         run: |
-          for dir in examples/agent-shopify-support examples/preset-shopify; do
+          for dir in packages/agent-shopify-support packages/preset-shopify; do
             name=$(node -p "require('./$dir/package.json').name")
             version=$(node -p "require('./$dir/package.json').version")
             if npm view "$name@$version" version >/dev/null 2>&1; then

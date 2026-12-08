@@ -10,12 +10,11 @@
 // registry or GitHub org, so a company keeps its own private. A workspace
 // offers the presets LOOPENGINE_PRESETS names (comma or space separated
 // specs, set from Agents → Hire an agent); "builtin" among them stands for
-// the ones LoopEngine ships (examples/preset-*), and with none set it
-// offers just those.
+// LoopEngine's own, published on npm (OFFICIAL_PRESETS; their source is in
+// this repo's packages/), and with none set it offers just those.
 // A relative file: agent is resolved against its preset's own folder.
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { existsSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 
 export const PRESETS_ENV = 'LOOPENGINE_PRESETS'
 
@@ -58,46 +57,17 @@ export function configuredPresetSpecs(env: NodeJS.ProcessEnv = process.env): str
   return raw ? raw.split(/[\s,]+/).filter(Boolean) : undefined
 }
 
-/** The presets LoopEngine ships (examples/preset-*): next to core/ in the
- * source, two up from dist/core/ in the package. */
-export function builtInPresetDirs(): string[] {
-  const here = dirname(fileURLToPath(import.meta.url))
-  for (const root of [join(here, '..', 'examples'), join(here, '..', '..', 'examples')]) {
-    if (!existsSync(root)) continue
-    const dirs = readdirSync(root, { withFileTypes: true })
-      .filter((d) => d.isDirectory() && d.name.startsWith('preset-') && existsSync(join(root, d.name, 'loopengine.preset.json')))
-      .map((d) => join(root, d.name))
-      .sort()
-    if (dirs.length) return dirs
-  }
-  return []
-}
+/** LoopEngine's own presets, on npm, with their titles for Hire an agent's
+ * "LoopEngine's presets" (shown without fetching them). */
+export const OFFICIAL_PRESETS: Array<{ spec: string; title: string }> = [
+  { spec: '@loopengine-co/preset-shopify', title: 'LoopEngine for Shopify' },
+]
 
 /** The presets a workspace offers, as specs: LOOPENGINE_PRESETS with
  * "builtin" expanded, or LoopEngine's own when it isn't set. */
 export function presetSpecs(env: NodeJS.ProcessEnv = process.env): string[] {
-  const builtIns = () => builtInPresetDirs().map((d) => `file:${d}`)
+  const builtIns = () => OFFICIAL_PRESETS.map((p) => p.spec)
   const configured = configuredPresetSpecs(env)
   if (!configured) return builtIns()
   return [...new Set(configured.flatMap((s) => (s === BUILT_IN_PRESETS ? builtIns() : [s])))]
-}
-
-/** The folder of a package LoopEngine publishes on npm and also ships in
- * examples/ (its presets and their agents), by the spec's package name:
- * read to describe it without fetching, and installed from when npm can't
- * be reached. Only LoopEngine's own scope; undefined for anything else. */
-export function bundledPackageDir(spec: string): string | undefined {
-  const name = spec.match(/^(@loopengine-co\/[a-z0-9][a-z0-9._~-]*)(?:@.*)?$/)?.[1]
-  if (!name) return undefined
-  const here = dirname(fileURLToPath(import.meta.url))
-  for (const root of [join(here, '..', 'examples'), join(here, '..', '..', 'examples')]) {
-    if (!existsSync(root)) continue
-    for (const d of readdirSync(root, { withFileTypes: true })) {
-      if (!d.isDirectory()) continue
-      try {
-        if ((JSON.parse(readFileSync(join(root, d.name, 'package.json'), 'utf8')) as { name?: string }).name === name) return join(root, d.name)
-      } catch {}
-    }
-  }
-  return undefined
 }

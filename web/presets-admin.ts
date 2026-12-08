@@ -7,7 +7,7 @@
 import { dirname, join } from 'node:path'
 import { existsSync, rmSync } from 'node:fs'
 import { fetchAbilityDirAsync } from '../bin/ability-manager.js'
-import { BUILT_IN_PRESETS, PRESETS_ENV, builtInPresetDirs, bundledPackageDir, configuredPresetSpecs, presetSpecs, readPresetManifest, type PresetManifest } from '../core/presets.js'
+import { BUILT_IN_PRESETS, OFFICIAL_PRESETS, PRESETS_ENV, configuredPresetSpecs, presetSpecs, readPresetManifest, type PresetManifest } from '../core/presets.js'
 import { abilityDetails } from './ability-details-admin.js'
 import { setEnvVar, unsetEnvVar } from './env-admin.js'
 import { addWorkspaceAbility } from '../core/workspace-abilities.js'
@@ -72,10 +72,7 @@ export async function loadPresets(options: { specs?: string[]; fetchDir?: (spec:
       const agents = await Promise.all(
         manifest.agents.map(async ({ spec: agentSpec }): Promise<PresetAgentView> => {
           try {
-            // One LoopEngine also ships is described from its copy here, no
-            // fetch; hiring still installs it from npm (newest first).
-            const bundled = bundledPackageDir(agentSpec)
-            const d = await abilityDetails(bundled ? `file:${bundled}` : agentSpec, { fetchDir })
+            const d = await abilityDetails(agentSpec, { fetchDir })
             return {
               spec: agentSpec,
               name: d.name,
@@ -116,13 +113,7 @@ const PRESET_SPEC = /^(?:github:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:#[A-Za-z0-9_.
 const MAX_PRESETS = 10
 
 function builtInTitles(): string[] {
-  return builtInPresetDirs().flatMap((d) => {
-    try {
-      return [readPresetManifest(d).title]
-    } catch {
-      return []
-    }
-  })
+  return OFFICIAL_PRESETS.map((p) => p.title)
 }
 
 export function describePresetSettings(): PresetSettingsView {
@@ -157,8 +148,7 @@ export async function savePresetSettings(body: Record<string, unknown>): Promise
 
 /** Adds what a spec names from Hire an agent: a preset (it has
  * loopengine.preset.json) to the workspace's presets, or a ready-made
- * agent to the workspace. Fetched once; one of LoopEngine's own that npm
- * can't give comes from the copy it ships. A folder on the server is only
+ * agent to the workspace. Fetched once. A folder on the server is only
  * ever an agent, as before. */
 export async function addPresetOrAgent(spec: string, options: { fetchDir?: (spec: string) => Promise<string> } = {}): Promise<{ kind: 'preset' | 'agent'; title: string }> {
   const fetchDir = options.fetchDir ?? fetchAbilityDirAsync
@@ -166,16 +156,7 @@ export async function addPresetOrAgent(spec: string, options: { fetchDir?: (spec
     const added = await installWorkspaceAbility(spec, { fetchDir })
     return { kind: 'agent', title: added.name }
   }
-  let dir: string
-  let fetched = true
-  try {
-    dir = await fetchDir(spec)
-  } catch (err) {
-    const bundled = bundledPackageDir(spec)
-    if (!bundled) throw err
-    dir = bundled
-    fetched = false
-  }
+  const dir = await fetchDir(spec)
   try {
     if (existsSync(join(dir, 'loopengine.preset.json'))) {
       const manifest = readPresetManifest(dir)
@@ -187,6 +168,6 @@ export async function addPresetOrAgent(spec: string, options: { fetchDir?: (spec
     const added = addWorkspaceAbility(dir, spec)
     return { kind: 'agent', title: added.name }
   } finally {
-    if (fetched) rmSync(dirname(dir), { recursive: true, force: true })
+    rmSync(dirname(dir), { recursive: true, force: true })
   }
 }
