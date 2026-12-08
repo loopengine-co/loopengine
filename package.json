@@ -1,6 +1,6 @@
 {
   "name": "loopengine",
-  "version": "0.5.60",
+  "version": "0.5.61",
   "type": "module",
   "description": "Open-source AI Operations & Approval Control Plane for production agents — deterministic guards, conditional policies, multi-channel approvals, Packs, and hash-chained audit.",
   "license": "MIT",
