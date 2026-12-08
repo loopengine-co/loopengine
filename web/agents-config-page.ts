@@ -233,9 +233,9 @@ ${toolsSkillsScript}
   var CONFIG_TABS = ['overview', 'workflows', 'abilities', 'messaging', 'schedules', 'settings'];
   // A tab can show more than one panel, in this order: Apps, its apps and
   // abilities then the keys they need; Settings: tools, skills, then permission rules.
-  // Overview: its intro, its workflows, then its details. A workflow's own page
-  // (?tab=tasks&workflow=<id>) is still the workflows panel alone.
-  var TAB_PANELS = { overview: ['overview', 'workflows'], abilities: ['abilities', 'env'], settings: ['advanced'] };
+  // Tasks (id 'workflows', at ?tab=tasks) is its task list, or one task's
+  // own page (?tab=tasks&task=<id>).
+  var TAB_PANELS = { abilities: ['abilities', 'env'], settings: ['advanced'] };
   // Older tabs, and parts of one: opened in the tab that has them now, at
   // that part (the old Tools and Skills tabs are parts of Advanced; the
   // Apps tab keeps the id 'abilities', and ?tab=apps opens it too).
@@ -245,7 +245,6 @@ ${toolsSkillsScript}
   function resolveTab(tab) {
     // A task's page is ?tab=tasks; the older ?tab=workflows opens it too.
     if (tab === 'tasks') tab = 'workflows';
-    if (tab === 'workflows' && !workflowPageId) return 'overview';
     tab = TAB_ALIASES[tab] || tab;
     return CONFIG_TABS.indexOf(tab) === -1 ? 'overview' : tab;
   }
@@ -511,6 +510,8 @@ ${toolsSkillsScript}
   detail.addEventListener('click', function (ev) {
     var link = ev.target.closest('a[data-tab]');
     if (!link || link.dataset.tab === 'chat' || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+    // From one task's page, Tasks loads the list.
+    if (link.dataset.tab === 'workflows' && workflowPageId) return;
     ev.preventDefault();
     switchTab(link.dataset.tab);
   });
