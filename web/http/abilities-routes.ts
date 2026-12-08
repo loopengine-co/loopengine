@@ -1,5 +1,6 @@
 // Abilities & private ability sources admin routes:
 //   GET/PUT/DELETE /config/ability-sources(/:name)
+//   GET/PUT /config/presets
 //   GET            /abilities/details
 //   GET/POST/DEL   /abilities/workspace
 //   POST           /abilities/workspace/upload
@@ -51,7 +52,7 @@ import { fetchLatestAbilityVersion, searchPublicAbilities } from '../abilities-a
 import { abilityDetails } from '../ability-details-admin.js'
 import { listStarterPacks } from '#core/starter-packs.js'
 import { readAbilityDetails } from '#core/ability-details.js'
-import { loadPresets } from '../presets-admin.js'
+import { PresetSettingsError, describePresetSettings, loadPresets, savePresetSettings } from '../presets-admin.js'
 import {
   describeAbilitySources,
   listPrivateAbilities,
@@ -493,6 +494,23 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
         return true
       }
       sendJson(res, 200, { ...describeAbilitySources(), canSave: deps.secretsProtected })
+      return true
+    }
+
+    // Settings → Presets: the presets Hire an agent offers, each with
+    // whether it could be read.
+    if (pathname === '/config/presets' && (req.method === 'GET' || req.method === 'PUT')) {
+      if (req.method === 'PUT') {
+        if (!requireSecretsProtected(res, deps.secretsProtected, 'Refusing to change presets without LOOPENGINE_ADMIN_AUTH configured: set it first, or set LOOPENGINE_PRESETS in .env.')) return true
+        try {
+          await savePresetSettings(await deps.readJsonBody(req))
+        } catch (err) {
+          sendError(res, err instanceof PresetSettingsError ? 400 : 500, err)
+          return true
+        }
+      }
+      const presets = (await loadPresets()).map((p) => ({ spec: p.spec, title: p.title, agents: p.agents.length, ...(p.error ? { error: p.error } : {}), agentErrors: p.agents.filter((a) => a.error).map((a) => `${a.spec}: ${a.error}`) }))
+      sendJson(res, 200, { ...describePresetSettings(), presets, canSave: deps.secretsProtected }, { noStore: true })
       return true
     }
 

@@ -9,7 +9,9 @@
 // its card). A preset is published like one, publicly or in a private
 // registry or GitHub org, so a company keeps its own private. A workspace
 // offers the presets LOOPENGINE_PRESETS names (comma or space separated
-// specs); with none set, the ones LoopEngine ships (examples/preset-*).
+// specs, set from Settings → Presets); "builtin" among them stands for
+// the ones LoopEngine ships (examples/preset-*), and with none set it
+// offers just those.
 // A relative file: agent is resolved against its preset's own folder.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -47,6 +49,9 @@ export function readPresetManifest(dir: string): PresetManifest {
   return { title: raw.title.trim(), ...(typeof raw.tagline === 'string' && raw.tagline.trim() ? { tagline: raw.tagline.trim() } : {}), agents }
 }
 
+/** In LOOPENGINE_PRESETS, the presets LoopEngine ships. */
+export const BUILT_IN_PRESETS = 'builtin'
+
 /** The presets LOOPENGINE_PRESETS names; undefined when it isn't set. */
 export function configuredPresetSpecs(env: NodeJS.ProcessEnv = process.env): string[] | undefined {
   const raw = env[PRESETS_ENV]?.trim()
@@ -66,4 +71,13 @@ export function builtInPresetDirs(): string[] {
     if (dirs.length) return dirs
   }
   return []
+}
+
+/** The presets a workspace offers, as specs: LOOPENGINE_PRESETS with
+ * "builtin" expanded, or LoopEngine's own when it isn't set. */
+export function presetSpecs(env: NodeJS.ProcessEnv = process.env): string[] {
+  const builtIns = () => builtInPresetDirs().map((d) => `file:${d}`)
+  const configured = configuredPresetSpecs(env)
+  if (!configured) return builtIns()
+  return [...new Set(configured.flatMap((s) => (s === BUILT_IN_PRESETS ? builtIns() : [s])))]
 }

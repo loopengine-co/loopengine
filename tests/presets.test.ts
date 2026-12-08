@@ -3,8 +3,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { PresetError, builtInPresetDirs, configuredPresetSpecs, readPresetManifest } from '#core/presets.js'
-import { loadPresets } from '#web/presets-admin.js'
+import { PresetError, builtInPresetDirs, configuredPresetSpecs, presetSpecs, readPresetManifest } from '#core/presets.js'
+import { PresetSettingsError, describePresetSettings, loadPresets, savePresetSettings } from '#web/presets-admin.js'
+import { getSecretStore, setSecretStore, type SecretStore } from '#core/secret-store.js'
 import { addWorkspaceAbility, WORKSPACE_ABILITIES_DIR_ENV } from '#core/workspace-abilities.js'
 import { createAbilitiesRoutes } from '#web/http/abilities-routes.js'
 
@@ -91,5 +92,79 @@ describe('GET /packs with presets', () => {
     expect(agent.installed).toBe(true)
     expect(agent.spec).toContain(join(dir, 'abilities'))
     expect(after.others).toEqual([])
+  })
+})
+
+describe('Settings → Presets', () => {
+  class MemoryStore implements SecretStore {
+    shared = new Map<string, string>()
+    readAgentValues() { return {} }
+    setShared(name: string, value: string) { this.shared.set(name, value) }
+    unsetShared(name: string) { this.shared.delete(name) }
+    setAgent() {}
+    unsetAgent() {}
+  }
+  let original: SecretStore
+  let store: MemoryStore
+  const before = process.env.LOOPENGINE_PRESETS
+  beforeEach(() => {
+    original = getSecretStore()
+    store = new MemoryStore()
+    setSecretStore(store)
+    delete process.env.LOOPENGINE_PRESETS
+  })
+  afterEach(() => {
+    setSecretStore(original)
+    if (before === undefined) delete process.env.LOOPENGINE_PRESETS
+    else process.env.LOOPENGINE_PRESETS = before
+  })
+
+  it('"builtin" stands for the presets LoopEngine ships, kept beside the workspace\'s own', () => {
+    const shipped = builtInPresetDirs().map((d) => `file:${d}`)
+    expect(presetSpecs({})).toEqual(shipped)
+    expect(presetSpecs({ LOOPENGINE_PRESETS: 'builtin,github:acme/preset,github:acme/preset' })).toEqual([...shipped, 'github:acme/preset'])
+    expect(presetSpecs({ LOOPENGINE_PRESETS: 'github:acme/preset' })).toEqual(['github:acme/preset'])
+  })
+
+  it('saves the workspace\'s presets into LOOPENGINE_PRESETS, with or without LoopEngine\'s', async () => {
+    expect(describePresetSettings()).toMatchObject({ specs: [], includeBuiltIn: true, builtIn: expect.arrayContaining(['LoopEngine for Shopify']) })
+    await savePresetSettings({ specs: ['github:VG-IT/loopengine-everymarket-preset'], includeBuiltIn: true })
+    expect(store.shared.get('LOOPENGINE_PRESETS')).toBe('builtin,github:VG-IT/loopengine-everymarket-preset')
+    expect(process.env.LOOPENGINE_PRESETS).toBe('builtin,github:VG-IT/loopengine-everymarket-preset')
+    expect(describePresetSettings()).toMatchObject({ specs: ['github:VG-IT/loopengine-everymarket-preset'], includeBuiltIn: true })
+
+    await savePresetSettings({ specs: ['@everymarket/preset@1.2.0', ' @everymarket/preset@1.2.0 '], includeBuiltIn: false })
+    expect(process.env.LOOPENGINE_PRESETS).toBe('@everymarket/preset@1.2.0')
+    expect(describePresetSettings().includeBuiltIn).toBe(false)
+
+    // Only LoopEngine's again: the setting goes, and the default is back.
+    await savePresetSettings({ specs: [], includeBuiltIn: true })
+    expect(store.shared.has('LOOPENGINE_PRESETS')).toBe(false)
+    expect(process.env.LOOPENGINE_PRESETS).toBeUndefined()
+  })
+
+  it('refuses a folder, something that isn\'t a package or repo, and no presets at all', async () => {
+    await expect(savePresetSettings({ specs: ['file:/etc'] })).rejects.toThrow(PresetSettingsError)
+    await expect(savePresetSettings({ specs: ['--registry=https://evil.example'] })).rejects.toThrow(/isn't a preset's package or repo/)
+    await expect(savePresetSettings({ specs: ['https://evil.example/x.tgz'] })).rejects.toThrow(PresetSettingsError)
+    await expect(savePresetSettings({ specs: [], includeBuiltIn: false })).rejects.toThrow(/at least one/)
+    expect(store.shared.size).toBe(0)
+  })
+
+  it('GET /config/presets says what each preset offers; PUT needs the admin sign-in', async () => {
+    const make = (secretsProtected: boolean, body: Record<string, unknown> = {}) => createAbilitiesRoutes({ getEntry: () => undefined, secretsProtected, exitIfCodeChanged: () => {}, readJsonBody: async () => body, readLimitedJsonBody: async () => body })
+    const call = async (routes: ReturnType<typeof make>, method: string) => {
+      let status = 0
+      let body = ''
+      const res = { writeHead: (s: number) => { status = s; return res }, setHeader: () => res, end: (c?: string) => { body = String(c ?? '') } } as unknown as ServerResponse
+      await routes.handleAbilitiesRoute({ method, url: '/config/presets', headers: {} } as unknown as IncomingMessage, res, '/config/presets')
+      return { status, json: JSON.parse(body) as Record<string, unknown> }
+    }
+    const got = await call(make(true), 'GET')
+    expect(got.json).toMatchObject({ includeBuiltIn: true, canSave: true, presets: [expect.objectContaining({ title: 'LoopEngine for Shopify', agents: 1 })] })
+    expect((await call(make(false, { specs: ['github:acme/preset'] }), 'PUT')).status).toBe(403)
+    expect(store.shared.size).toBe(0)
+    const bad = await call(make(true, { specs: ['file:/etc'] }), 'PUT')
+    expect(bad.status).toBe(400)
   })
 })

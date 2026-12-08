@@ -7,8 +7,9 @@
 import { dirname } from 'node:path'
 import { rmSync } from 'node:fs'
 import { fetchAbilityDirAsync } from '../bin/ability-manager.js'
-import { builtInPresetDirs, configuredPresetSpecs, readPresetManifest, type PresetManifest } from '../core/presets.js'
+import { BUILT_IN_PRESETS, PRESETS_ENV, builtInPresetDirs, configuredPresetSpecs, presetSpecs, readPresetManifest, type PresetManifest } from '../core/presets.js'
 import { abilityDetails } from './ability-details-admin.js'
+import { setEnvVar, unsetEnvVar } from './env-admin.js'
 
 export interface PresetAgentView {
   spec: string
@@ -57,7 +58,7 @@ function titleOf(name: string): string {
 /** The workspace's presets, each with its agents. */
 export async function loadPresets(options: { specs?: string[]; fetchDir?: (spec: string) => Promise<string> } = {}): Promise<PresetView[]> {
   const fetchDir = options.fetchDir ?? fetchAbilityDirAsync
-  const specs = options.specs ?? configuredPresetSpecs() ?? builtInPresetDirs().map((d) => `file:${d}`)
+  const specs = options.specs ?? presetSpecs()
   return Promise.all(
     specs.map(async (spec): Promise<PresetView> => {
       let manifest: PresetManifest
@@ -88,4 +89,63 @@ export async function loadPresets(options: { specs?: string[]; fetchDir?: (spec:
       return { spec, title: manifest.title, ...(manifest.tagline ? { tagline: manifest.tagline } : {}), agents }
     }),
   )
+}
+
+// ---- Settings → Presets ----
+
+export class PresetSettingsError extends Error {}
+
+export interface PresetSettingsView {
+  /** The presets the workspace adds, as specs, in order. */
+  specs: string[]
+  /** Whether LoopEngine's own presets are offered too. */
+  includeBuiltIn: boolean
+  /** LoopEngine's own presets, by title. */
+  builtIn: string[]
+}
+
+/** Where a preset can come from in Settings: npm (@scope/name or a name,
+ * with a version or tag) or GitHub (github:owner/repo, a ref after #). A
+ * folder can't: this server may run in the cloud. */
+const PRESET_SPEC = /^(?:github:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:#[A-Za-z0-9_./-]+)?|(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*(?:@[A-Za-z0-9._^~<>=-]+)?)$/
+const MAX_PRESETS = 10
+
+function builtInTitles(): string[] {
+  return builtInPresetDirs().flatMap((d) => {
+    try {
+      return [readPresetManifest(d).title]
+    } catch {
+      return []
+    }
+  })
+}
+
+export function describePresetSettings(): PresetSettingsView {
+  const configured = configuredPresetSpecs()
+  return {
+    specs: (configured ?? []).filter((s) => s !== BUILT_IN_PRESETS),
+    includeBuiltIn: !configured || configured.includes(BUILT_IN_PRESETS),
+    builtIn: builtInTitles(),
+  }
+}
+
+/** Saves the workspace's presets from Settings (into LOOPENGINE_PRESETS,
+ * applied at once). Throws PresetSettingsError for a spec it can't use. */
+export async function savePresetSettings(body: Record<string, unknown>): Promise<PresetSettingsView> {
+  const raw = Array.isArray(body.specs) ? body.specs : []
+  const specs = [...new Set(raw.map((s) => String(s).trim()).filter(Boolean))]
+  for (const spec of specs) {
+    if (spec === BUILT_IN_PRESETS) continue
+    if (spec.startsWith('file:')) throw new PresetSettingsError("A preset here comes from npm or GitHub, not a folder on the server.")
+    if (!PRESET_SPEC.test(spec)) throw new PresetSettingsError(`"${spec}" isn't a preset's package or repo. Use github:owner/repo, or a package name like @your-company/preset.`)
+  }
+  const added = specs.filter((s) => s !== BUILT_IN_PRESETS)
+  if (added.length > MAX_PRESETS) throw new PresetSettingsError(`Up to ${MAX_PRESETS} presets.`)
+  const includeBuiltIn = body.includeBuiltIn !== false
+  if (!added.length && !includeBuiltIn) throw new PresetSettingsError("Keep LoopEngine's presets or add one of your own: Hire an agent needs at least one.")
+  if (!added.length) await unsetEnvVar(PRESETS_ENV)
+  else await setEnvVar(PRESETS_ENV, [...(includeBuiltIn ? [BUILT_IN_PRESETS] : []), ...added].join(','))
+  // Read each preset afresh next time, so a change to one shows at once.
+  fetched.clear()
+  return describePresetSettings()
 }

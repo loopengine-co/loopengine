@@ -1278,7 +1278,8 @@ ${consoleShellScript}
       group('Every task',
         row('Shared policies', 'Rules every task follows, written once: your refund window, delivery promises, tone, who signs messages. A task' + String.fromCharCode(8217) + 's own instructions win where they say more.', '<div id="policiesBox">' + loading + '</div>')) +
       group('Your own abilities',
-        row('Private ability sources', 'Where your own abilities come from: a GitHub org or user, or a private npm registry. They' + String.fromCharCode(8217) + 're listed under <a href="/config?section=abilities#private-abilities">Apps &rarr; Private abilities</a>.', '<div id="abilitySourcesBox">' + loading + '</div>')) +
+        row('Private ability sources', 'Where your own abilities come from: a GitHub org or user, or a private npm registry. They' + String.fromCharCode(8217) + 're listed under <a href="/config?section=abilities#private-abilities">Apps &rarr; Private abilities</a>.', '<div id="abilitySourcesBox">' + loading + '</div>') +
+        row('Presets', 'Sets of ready-made agents for a kind of business, offered on <a href="/agents?view=hire">Agents &rarr; Hire an agent</a>. Add one by its GitHub repo or npm package; a private one is read with the token of the private ability source it belongs to.', '<div id="presetsBox">' + loading + '</div>')) +
       group('This server',
         '<dl class="gn-info">' + rows.filter(Boolean).map(function (r) { return '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>'; }).join('') + '</dl>' +
         row('Updates', 'Newer versions of LoopEngine and this project' + String.fromCharCode(8217) + 's template.', '<div id="upgradeBox"><p class="hint">Checking for a newer LoopEngine' + String.fromCharCode(8230) + '</p></div>'));
@@ -1379,6 +1380,101 @@ ${consoleShellScript}
     if (btn.dataset.confirming !== '1') { btn.dataset.confirming = '1'; btn.textContent = 'Click again to remove'; return; }
     btn.disabled = true;
     sendAbilitySources('DELETE', '/config/ability-sources/' + encodeURIComponent(btn.dataset.id), null, null);
+  });
+
+  // ---- Presets (Settings) ----
+  // The presets Hire an agent offers (web/presets-admin.ts): the
+  // workspace's own, by spec, and LoopEngine's, which can be turned off.
+  // Each is shown with what was read from it, or why it couldn't be.
+
+  var presetState = { specs: [], includeBuiltIn: true };
+
+  function renderPresets(d) {
+    var box = document.getElementById('presetsBox');
+    if (!box) return;
+    presetState = { specs: (d.specs || []).slice(), includeBuiltIn: d.includeBuiltIn !== false };
+    var bySpec = {};
+    (d.presets || []).forEach(function (p) { bySpec[p.spec] = p; });
+    var rows = presetState.specs.map(function (spec) {
+      var p = bySpec[spec];
+      var status = !p ? '<span class="hint">' + String.fromCharCode(8212) + '</span>'
+        : p.error ? '<span class="le-pill warn">Can' + String.fromCharCode(8217) + 't read it</span> <span class="hint">' + escapeHtml(p.error) + '</span>'
+        : escapeHtml(p.title) + ' <span class="hint">' + p.agents + (p.agents === 1 ? ' agent' : ' agents') + '</span>' +
+          (p.agentErrors && p.agentErrors.length ? ' <span class="le-pill warn" title="' + escapeHtml(p.agentErrors.join('; ')) + '">' + p.agentErrors.length + ' can' + String.fromCharCode(8217) + 't be read</span>' : '');
+      return '<tr><td><code>' + escapeHtml(spec) + '</code></td><td>' + status + '</td>' +
+        '<td><button type="button" class="delete-btn preset-remove" data-spec="' + escapeHtml(spec) + '"' + (d.canSave ? '' : ' disabled') + '>Remove</button></td></tr>';
+    }).join('');
+    var builtIn = (d.builtIn || []).join(', ') || 'LoopEngine' + String.fromCharCode(8217) + 's own';
+    box.innerHTML =
+      (rows
+        ? '<table><thead><tr><th>Preset</th><th>Offers</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>'
+        : '<p class="hint" style="margin-top:0">No presets of your own yet.</p>') +
+      '<label class="preset-builtin" style="display:flex;gap:8px;align-items:center;margin:10px 0">' +
+        '<input type="checkbox" id="presetBuiltIn"' + (presetState.includeBuiltIn ? ' checked' : '') + (d.canSave ? '' : ' disabled') + '> ' +
+        'Also offer LoopEngine' + String.fromCharCode(8217) + 's presets <span class="hint">(' + escapeHtml(builtIn) + ')</span></label>' +
+      (d.canSave
+        ? '<form id="presetForm" class="source-form">' +
+            '<label>Preset<input name="spec" placeholder="github:your-org/your-preset" autocomplete="off" spellcheck="false"></label>' +
+            '<button type="submit">Add preset</button>' +
+            '<div class="error" id="presetError"></div>' +
+          '</form>'
+        : leShell.adminNote('Changing presets needs <code>LOOPENGINE_ADMIN_AUTH</code> set. Or set <code>LOOPENGINE_PRESETS</code> in .env.'));
+    var form = document.getElementById('presetForm');
+    if (form) form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var spec = form.spec.value.trim();
+      if (!spec) return;
+      savePresets(presetState.specs.concat([spec]), presetState.includeBuiltIn, form.querySelector('button'));
+    });
+    var check = document.getElementById('presetBuiltIn');
+    if (check && d.canSave) check.addEventListener('change', function () {
+      savePresets(presetState.specs, check.checked, null);
+    });
+  }
+
+  function savePresets(specs, includeBuiltIn, button) {
+    var errorEl = document.getElementById('presetError');
+    if (errorEl) errorEl.textContent = '';
+    if (button) { button.disabled = true; button.textContent = 'Reading the preset' + String.fromCharCode(8230); }
+    return fetch('/config/presets', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ specs: specs, includeBuiltIn: includeBuiltIn }) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (r) {
+        if (!r.ok) throw new Error(r.body.error || 'request failed');
+        renderPresets(r.body);
+      })
+      .catch(function (err) {
+        var el = document.getElementById('presetError');
+        if (el) el.textContent = err.message;
+        else alertBox(err.message);
+        if (button) { button.disabled = false; button.textContent = 'Add preset'; }
+        var check = document.getElementById('presetBuiltIn');
+        if (check) check.checked = presetState.includeBuiltIn;
+      });
+  }
+
+  function alertBox(message) {
+    var box = document.getElementById('presetsBox');
+    if (box) box.insertAdjacentHTML('beforeend', '<p class="error">' + escapeHtml(message) + '</p>');
+  }
+
+  function loadPresetSettings() {
+    fetch('/config/presets')
+      .then(function (r) { return r.json(); })
+      .then(renderPresets)
+      .catch(function (err) {
+        var box = document.getElementById('presetsBox');
+        if (box) box.innerHTML = '<p class="error">Could not load the presets: ' + escapeHtml(err.message) + '</p>';
+      });
+  }
+
+  // Remove a preset: a second click confirms. Agents already hired stay.
+  document.getElementById('settingsContent').addEventListener('click', function (ev) {
+    var btn = ev.target.closest && ev.target.closest('.preset-remove');
+    if (!btn) return;
+    if (btn.dataset.confirming !== '1') { btn.dataset.confirming = '1'; btn.textContent = 'Click again to remove'; return; }
+    btn.disabled = true;
+    var spec = btn.dataset.spec;
+    savePresets(presetState.specs.filter(function (s) { return s !== spec; }), presetState.includeBuiltIn, null);
   });
 
   // ---- Time zone ----
@@ -1700,6 +1796,7 @@ ${consoleShellScript}
         loadTimeZone();
         loadPolicies();
         loadAbilitySources();
+        loadPresetSettings();
         loadUpgrade();
       })
       .catch(function (err) {
