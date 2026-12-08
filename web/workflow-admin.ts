@@ -107,7 +107,7 @@ export async function workflowRequirements(plan: WorkflowPlan, agent: WorkflowAg
     out.push(agent.messaging
       ? { kind: 'messaging', title: `Messaging (${agent.messaging})`, ready: true }
       // Not a blocker: without a messaging app, they wait in the Inbox.
-      : { kind: 'messaging', title: 'Inbox', ready: true, note: `${need.charAt(0).toUpperCase() + need.slice(1)} in your Inbox. To get them in Slack, Telegram or Lark too, connect one on ${agent.name}'s Messaging tab`, href: tab('messaging') })
+      : { kind: 'messaging', title: 'Inbox', ready: true, note: `${need.charAt(0).toUpperCase() + need.slice(1)} in your Inbox. To get them in Slack, Telegram or Lark too, connect one on ${agent.name}'s Channels tab`, href: tab('messaging') })
   }
   return out
 }

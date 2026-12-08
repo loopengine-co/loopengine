@@ -31,17 +31,17 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
      actions), then rows that open: its message, instructions, run options
      and recent runs. */
   .le-tab .le-pending { margin-left: 4px; font-size: 11px; padding: 0 6px; border-radius: 999px; background: var(--warn-soft); color: var(--warn); }
-  /* A workflow's own page: the agent's header and list intro give way to it. */
-  .wf-page-mode > .le-head, .wf-page-mode .wf-tab-head { display: none; }
+  /* A task's own page stays inside its agent's header and tab shell; only
+     the task-list intro gives way to the single-task view. */
+  .wf-page-mode .wf-tab-head { display: none; }
   .wf-page { display: grid; gap: 20px; }
-  /* Its header, in the other pages' style: a top bar (Workflows / its
-     agent / its name, and Edit workflow), then a big, light title, what
-     it does and its facts as chips. */
-  .wf-page-head { display: grid; gap: 0; }
-  .wf-page-crumb-row { display: flex; align-items: center; gap: 12px; margin: -28px -32px 28px; padding: 10px 20px; min-height: 58px; box-sizing: border-box; border-bottom: 1px solid var(--line); }
-  .wf-page-crumb-row .le-crumb { flex: 1; }
-  /* The top bar spans the page; the rest keeps the page's width. */
-  .wf-page-mode .le-page { max-width: none; }
+  /* Compact sub-bar inside the agent's Tasks tab: back link, Agents / Agent /
+     Tasks / Task crumb, and Edit task; then the task hero card below. */
+  .wf-page-head { display: grid; gap: 14px; }
+  .wf-page-crumb-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 0 0 12px; border-bottom: 1px solid var(--line); }
+  .wf-page-crumb-row .le-crumb { flex: 1; font-size: 13px; }
+  .wf-page-back { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--accent-ink); text-decoration: none; white-space: nowrap; }
+  .wf-page-back:hover { text-decoration: underline; }
   .wf-page > :not(.wf-page-head), .wf-page-hero { max-width: 1076px; }
   .wf-page-crumb-row .wf-row-actions .le-btn-dark:hover:not(:disabled) { background: var(--primary); color: var(--on-primary); }
   .wf-page-hero { display: grid; gap: 12px; padding: 32px 22px 26px; border: 1px solid var(--line); }
@@ -1869,4 +1869,54 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .lb-more:hover:not(:disabled) { background: var(--surface-2); }
 
   /* With no workflows yet, the empty state's Build a workflow is the one. */
-  .tab-panel[data-tab-panel="workflows"]:has(.wf-empty-state) .wf-tab-head .wf-new-btn { display: none; }`
+  .tab-panel[data-tab-panel="workflows"]:has(.wf-empty-state) .wf-tab-head .wf-new-btn { display: none; }
+  /* Agent Overview quick-action & guardrail bar */
+  /* Its week, joined under the bar: one block, then the gap. */
+  .ov-week { display: flex; align-items: center; gap: 8px 22px; flex-wrap: wrap; padding: 12px 16px; border: 1px solid var(--line); border-top: 0; background: var(--bg); font-size: 13px; margin-bottom: 18px; }
+  .ov-bar:has(+ .ov-week) { margin-bottom: 0; }
+  .ov-week-k { font-size: 11.5px; font-family: var(--font-mono); color: var(--ink-faint); }
+  .ov-week-cell { display: inline-flex; align-items: baseline; gap: 6px; color: var(--ink-muted); text-decoration: none; }
+  .ov-week-cell b { font-size: 18px; font-weight: 600; color: var(--ink); }
+  .ov-week-cell.warn b { color: var(--warn); }
+  .ov-week-cell.bad b { color: var(--bad); }
+  .ov-week-cell:hover span { text-decoration: underline; }
+  .ov-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 16px; border: 1px solid var(--line); border-top: 0; background: var(--surface); margin-bottom: 18px; }
+  .ov-bar-stats, .ov-bar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .ov-pill { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); font-size: 12px; font-weight: 500; color: var(--ink-muted); text-decoration: none; white-space: nowrap; }
+  .ov-pill:hover { color: var(--ink); border-color: var(--ink-faint); }
+  .ov-pill.strong { background: var(--accent-soft); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
+  .ov-pill.good { background: var(--good-soft); color: var(--good); border-color: transparent; }
+  .ov-bar-actions .le-btn-dark { height: 30px; padding: 0 13px; border-radius: 8px; font-size: 12.5px; display: inline-flex; align-items: center; text-decoration: none; }
+  .ov-action-ghost { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 12.5px; font-weight: 500; display: inline-flex; align-items: center; text-decoration: none; }
+  .ov-action-ghost:hover { background: var(--surface); }
+  /* Promoted Policies & Guards tab card */
+  .pol-guards-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 14px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); margin: 0 0 22px; }
+  .pol-guards-main { display: grid; gap: 4px; min-width: 0; flex: 1; }
+  .pol-guards-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+  .pol-sim-link { height: 32px; padding: 0 14px; border-radius: 8px; font-size: 12.5px; display: inline-flex; align-items: center; text-decoration: none; white-space: nowrap; }
+  /* Agent Runs tab */
+  .ov-recent { margin-top: 22px; display: grid; gap: 10px; }
+  .ov-recent-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .ov-recent-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+  .ov-recent-links { display: flex; gap: 14px; font-size: 12.5px; }
+  .ov-recent-links a { color: var(--accent-ink); font-weight: 600; text-decoration: none; }
+  .ov-recent-links a:hover { text-decoration: underline; }
+  .ag-runs-list { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--bg); }
+  .ag-run-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+  .ag-run-row:first-child { border-top: 0; }
+  a.ag-run-row:hover { background: var(--surface); }
+  .ag-run-main { display: grid; gap: 2px; min-width: 0; }
+  .ag-run-title { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ag-run-sub { font-size: 12.5px; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ag-run-side { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+  /* Task Overview: Inherited from Agent collapsible section */
+  details.wf-inherit { border: 1px solid var(--line); border-radius: 12px; background: var(--bg); overflow: hidden; }
+  details.wf-inherit > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 18px; background: var(--surface); }
+  details.wf-inherit > summary::-webkit-details-marker { display: none; }
+  .wf-inherit-title { display: grid; gap: 2px; min-width: 0; }
+  .wf-inherit-title strong { font-size: 14px; font-weight: 600; }
+  .wf-inherit-summary { font-size: 12.5px; color: var(--ink-muted); }
+  .wf-inherit-toggle { font-size: 12.5px; font-weight: 600; color: var(--accent-ink); white-space: nowrap; }
+  details.wf-inherit[open] > summary { border-bottom: 1px solid var(--line); }
+  .wf-inherit-body { padding: 18px; display: grid; gap: 24px; }
+  .wf-inherit-body > .wf-section { margin: 0; padding: 0; border: 0; }`

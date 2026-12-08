@@ -118,6 +118,8 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .hm.hm-active #hmWaiting { order: -3; }
   .hm.hm-active #hmPulse { order: -2; }
   .hm.hm-active .hm-top { order: -1; }
+  .hm.hm-active #hmAgents { order: 0; }
+  .hm.hm-active #hmFlows { order: 1; }
   .hm.hm-active #hmRecent { order: 3; }
   .hm-pulse { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   /* Control plane: the safety switch, then four numbers for the week. */
@@ -222,7 +224,7 @@ ${consoleSidebarHtml}
               <button type="submit" class="hm-send" id="hmSend" aria-label="Send" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg></button>
             </div>
           </form>
-          <a class="hm-connect" id="hmConnect" href="/config?section=apps"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v6"/><path d="M15 2v6"/><path d="M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/></svg>Connect apps &amp; packs to give your agents tools and guardrails</a>
+          <a class="hm-connect" id="hmConnect" href="/config?section=apps"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v6"/><path d="M15 2v6"/><path d="M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/></svg>Connect workspace apps to give your agents tools</a>
         </div>
         <div class="hm-keycard" id="hmKeyCard" hidden>
           <span class="hm-keycard-title">First, add an AI model key</span>
@@ -245,6 +247,7 @@ ${consoleSidebarHtml}
       <section class="hm-section hm-control" id="hmControl"></section>
       <section class="hm-section" id="hmWaiting" hidden></section>
       <section class="hm-section" id="hmPulse" hidden></section>
+      <section class="hm-section" id="hmAgents" hidden></section>
       <section class="hm-section" id="hmFlows" hidden></section>
       <section class="hm-section" id="hmRecent"><div class="hm-section-head"><p class="hm-label">// Latest runs</p></div><p class="hint">Loading&hellip;</p></section>
     </div>
@@ -498,18 +501,38 @@ ${newWorkflowDialogScript}
     return base.split('-').map(function (w) { return w ? w.charAt(0).toUpperCase() + w.slice(1) : w; }).join(' ');
   }
 
+  function agentRowHtml(a, flowsByAgent, needsByAgent) {
+    var qs = '?agent=' + encodeURIComponent(a.name);
+    var list = flowsByAgent[a.name] || [];
+    var live = list.filter(function (w) { return w.live; }).length;
+    var waiting = needsByAgent[a.name] || 0;
+    var kits = (a.kit || []).slice(0, 3).map(function (k) { return k.title; }).join(', ');
+    var subParts = [];
+    subParts.push(list.length ? list.length + (list.length === 1 ? ' task' : ' tasks') + (live ? ' (' + live + ' live)' : '') : 'No tasks yet');
+    subParts.push(a.guards ? a.guards + (a.guards === 1 ? ' guard active' : ' guards active') : 'No code guards');
+    if (kits) subParts.push(kits);
+    if (a.toSet) subParts.push(a.toSet + (a.toSet === 1 ? ' setting to set' : ' settings to set'));
+    return '<div class="hm-row"><span class="hm-row-main"><span class="hm-row-title"><a href="/agents/config' + qs + '">' + esc(a.displayName || a.name) + '</a></span>' +
+      '<span class="hm-row-sub">' + esc(subParts.join(DOT)) + '</span></span>' +
+      '<span class="hm-row-side">' +
+      (waiting ? '<span class="hm-state warn">' + waiting + ' waiting</span>' : (a.toSet ? '<span class="hm-state warn">' + a.toSet + ' to set</span>' : '<span class="hm-state good">Ready</span>')) +
+      '<span class="hm-acts"><a class="go" href="/playground' + qs + '">Chat</a><a href="/agents/config' + qs + '">Open</a><a href="/agents/config' + qs + '&tab=policies">Policies</a></span></span></div>';
+  }
+
   function load() {
     return Promise.all([
       fetch('/inbox/items?view=all', { headers: { accept: 'application/json' }, cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }),
       fetch('/tasks/overview', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
       fetch('/home/control', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
       fetch('/packs', { cache: 'no-store', headers: { accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
+      fetch('/agents', { cache: 'no-store', headers: { accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
     ]).then(function (got) {
       var items = got[0].items || [];
       var ov = got[1];
       if (got[2]) renderControl(got[2]);
       // The workspace's packs, then the Starter Packs it doesn't have yet.
       var workspacePacks = ((got[3] && got[3].packs) || []).concat((got[3] && got[3].starters) || []);
+      var agentsList = (got[4] && got[4].agents) || [];
       var flows = (ov && ov.workflows) || [];
       var active = flows.length > 0 || items.length > 0;
       hm.classList.toggle('hm-active', active);
@@ -542,11 +565,22 @@ ${newWorkflowDialogScript}
       }
       // The week's numbers are in the control strip above (renderControl).
       document.getElementById('hmPulse').hidden = true;
+      // Your agents: first-class operators ahead of their tasks on active Home.
+      var agentsBox = document.getElementById('hmAgents');
+      agentsBox.hidden = !active || !agentsList.length;
+      if (active && agentsList.length) {
+        var flowsByAgent = {};
+        flows.forEach(function (w) { (flowsByAgent[w.agent] = flowsByAgent[w.agent] || []).push(w); });
+        var needsByAgent = {};
+        needs.forEach(function (i) { needsByAgent[i.agent] = (needsByAgent[i.agent] || 0) + 1; });
+        agentsBox.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Your agents ' + String.fromCharCode(183) + ' ' + agentsList.length + '</p><a href="/agents">All agents' + ARROW + '</a></div>' +
+          '<div class="le-grid hm-list">' + agentsList.slice(0, 6).map(function (a) { return agentRowHtml(a, flowsByAgent, needsByAgent); }).join('') + '</div>';
+      }
       // Its workflows: schedules still paused (to turn on), then each with
       // its next run, Run now and Open.
       var box = document.getElementById('hmFlows');
-      box.hidden = !active;
-      if (active) {
+      box.hidden = !active || !flows.length;
+      if (active && flows.length) {
         var paused = [];
         flows.forEach(function (w) { (w.paused || []).forEach(function (p) { paused.push({ w: w, p: p }); }); });
         var shown = flows.slice().sort(function (a, b) { return (b.live - a.live) || String((b.lastRun && b.lastRun.at) || '').localeCompare(String((a.lastRun && a.lastRun.at) || '')); }).slice(0, 6);

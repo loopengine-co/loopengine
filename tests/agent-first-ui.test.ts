@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest'
+import { agentsConfigPageHtml } from '#web/agents-config-page.js'
+import { consoleShellScript } from '#web/console-shell.js'
+import { homePageHtml } from '#web/home-page.js'
+
+describe('Agent-first UI shell, tabs, and Task inheritance', () => {
+  it('promotes Tasks and Policies & Guards to first-class agent tabs, and folds Runs into Overview', () => {
+    expect(consoleShellScript).toContain("['workflows', 'Tasks']")
+    expect(consoleShellScript).not.toContain("['runs', 'Runs']")
+    expect(consoleShellScript).toContain("['policies', 'Policies & Guards']")
+    for (const s of [...consoleShellScript.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])) {
+      expect(() => new Function(s)).not.toThrow()
+    }
+  })
+
+  it('keeps the Agent header visible around Task pages and uses an Agents-first breadcrumb', () => {
+    expect(agentsConfigPageHtml).not.toContain('.wf-page-mode > .le-head')
+    expect(agentsConfigPageHtml).toContain('wf-page-back')
+    expect(agentsConfigPageHtml).toContain('<div class="le-crumb"><a href="/agents">Agents</a>')
+    expect(agentsConfigPageHtml).not.toContain('<div class="le-crumb"><a href="/tasks">Tasks</a>')
+  })
+
+  it('renders promoted Policies & Guards, and Overview with its summary bar and recent activity', () => {
+    expect(agentsConfigPageHtml).toContain('data-tab-panel="policies"')
+    expect(agentsConfigPageHtml).toContain('pol-guards-card')
+    expect(agentsConfigPageHtml).toContain('Test in Policy Simulator')
+    expect(agentsConfigPageHtml).toContain("actauth: 'policies'")
+    expect(agentsConfigPageHtml).toContain("permissions: 'policies'")
+    expect(agentsConfigPageHtml).not.toContain('data-tab-panel="runs"')
+    expect(agentsConfigPageHtml).toContain('id="ovRecent"')
+    expect(agentsConfigPageHtml).toContain('function loadRecentActivity(')
+    expect(agentsConfigPageHtml).toContain('/inbox/items?view=all&agent=')
+    expect(agentsConfigPageHtml).toContain("'/audit?agent='")
+    expect(agentsConfigPageHtml).toContain('class="ov-bar"')
+  })
+
+  it('renders Task Overview inheritance summary, Guardrails status item, and steps-first Draft & Test', () => {
+    expect(agentsConfigPageHtml).toContain("item('Guardrails', guardHtml)")
+    expect(agentsConfigPageHtml).toContain('<details class="wf-inherit">')
+    expect(agentsConfigPageHtml).toContain('Inherited from ')
+    expect(agentsConfigPageHtml).toContain('Delivery &amp; notifications')
+    // Draft & Test puts the 3-step Draft -> Test -> Publish flow ahead of the controls row.
+    expect(agentsConfigPageHtml).toContain("return '<div class=\"wf-steps\">'")
+    expect(agentsConfigPageHtml).toContain("'</div>' + controls;")
+    expect(agentsConfigPageHtml).not.toMatch(/var\(--le-[a-z-]+/)
+    for (const s of [...agentsConfigPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])) {
+      expect(() => new Function(s)).not.toThrow()
+    }
+  })
+
+  it('places Your agents ahead of Your tasks on active Home and parses cleanly', () => {
+    expect(homePageHtml).toContain('id="hmAgents"')
+    expect(homePageHtml).toContain("fetch('/agents'")
+    expect(homePageHtml).toContain('// Your agents ')
+    expect(homePageHtml.indexOf('.hm.hm-active #hmAgents')).toBeLessThan(homePageHtml.indexOf('.hm.hm-active #hmFlows'))
+    expect(homePageHtml).toContain('Connect workspace apps to give your agents tools')
+    for (const s of [...homePageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])) {
+      expect(() => new Function(s)).not.toThrow()
+    }
+  })
+})

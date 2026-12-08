@@ -97,6 +97,15 @@ export function agentTokensSince(agent: string, since: string): Array<{ provider
   return rows.map((r) => ({ ...(r.provider ? { provider: r.provider } : {}), ...(r.model ? { model: r.model } : {}), inputTokens: Number(r.i ?? 0), outputTokens: Number(r.o ?? 0) }))
 }
 
+/** One agent's conversations since `since`, newest first: each session
+ * with model calls, when it began and last moved, and how many calls. */
+export function agentSessionsSince(agent: string, since: string, limit = 50): Array<{ sessionId: string; firstAt: string; lastAt: string; calls: number }> {
+  const db = auditDb()
+  if (!db) return []
+  const rows = db.prepare('SELECT session_id, MIN(at) AS first, MAX(at) AS last, COUNT(*) AS n FROM usage WHERE agent = ? AND at >= ? AND session_id IS NOT NULL GROUP BY session_id ORDER BY last DESC LIMIT ?').all(agent, since, limit) as Array<{ session_id: string; first: string; last: string; n: number }>
+  return rows.map((r) => ({ sessionId: r.session_id, firstAt: r.first, lastAt: r.last, calls: Number(r.n) }))
+}
+
 /** Every model call since `since` (an ISO time), every agent. */
 export function usageSince(since: string): UsageRow[] {
   const db = auditDb()

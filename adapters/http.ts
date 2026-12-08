@@ -76,15 +76,16 @@ import {
 import { loadGatewayToolsFromDir, readGatewayToolsFromDir } from '#core/gateway-tools.js'
 import { agentDir, agentDirFor, createAgentEnv } from '#core/agent-env.js'
 import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, improveNudgeChannels, setImproveNudges, setWorkflowDelivery, setWorkflowTodos, namesTool, setWorkflowTools, workflowToolNames, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, type Workflow, type WorkflowFields } from '#core/workflows.js'
-import { auditDb, countEventsSince, countDecisionsSince, countCustomerCalls, customerCalls, recordCustomerCall, toolSpansSince, listTraceSpans, workflowContent, workflowFromContent, withoutRetired, type Version, type WorkflowSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
+import { auditDb, agentDecisionsSince, agentToolSpansSince, countEventsSince, countDecisionsSince, countCustomerCalls, customerCalls, recordCustomerCall, toolSpansSince, listTraceSpans, workflowContent, workflowFromContent, withoutRetired, type Version, type WorkflowSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
 import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-admin.js'
 import { auditPageFor } from '#web/audit-page.js'
 import { policiesPageHtml } from '#web/policies-page.js'
-import { exampleArgs, guardsStateOf, policiesOverview, type GuardsState } from '#web/policies-overview.js'
+import { exampleArgs, guardsStateOf, hookFiles, policiesOverview, type GuardsState } from '#web/policies-overview.js'
 import { channelsPageHtml } from '#web/channels-page.js'
 import { channelsOverview } from '#web/channels-overview.js'
 import { changeOf, describeChanges, keptBody, type FieldChange } from '#web/change-log.js'
-import { sessionUsage, usageBySession, usageSince, type UsageRow } from '#core/usage.js'
+import { agentSessionsSince, sessionUsage, usageBySession, usageSince, type UsageRow } from '#core/usage.js'
+import { agentActivity } from '#web/agent-activity.js'
 import { homeControl, CONTROL_DAYS } from '#web/home-control.js'
 import { listDeliveries } from '#core/notifier-deliveries.js'
 import { taskPathToWorkflowPath } from '#core/task-paths.js'
@@ -371,6 +372,19 @@ async function describeAgent(entry: RegistryEntry): Promise<Record<string, unkno
   const systemSkillGarden = new SkillGarden({ dirs: [systemSkillsDir], indexBudgetTokens: config.skillIndexBudgetTokens ?? 2000 })
   const systemSkillIndex = systemSkillGarden.buildIndex().included
 
+  const installedAbilities = listInstalledAbilities(config.name)
+  const installedHookNames = installedAbilities.flatMap((a) => a.hooks ?? [])
+  const installedPacks = installedAbilities
+    .filter((a) => Boolean(a.pack))
+    .map((a) => ({ name: a.name, sandbox: a.pack?.sandbox === true }))
+  let guardsState: GuardsState
+  try {
+    guardsState = (await loadDefaultHooks(config)) || config.hooks ? { state: 'active' } : { state: 'none' }
+  } catch (err) {
+    guardsState = guardsStateOf(err)
+  }
+  const guardNames = [...new Set([...installedHookNames, ...(config.hooks ? ['inline'] : [])])]
+
   return {
     name: config.name,
     ...(config.displayName ? { displayName: config.displayName } : {}),
@@ -395,7 +409,14 @@ async function describeAgent(entry: RegistryEntry): Promise<Record<string, unkno
     // How many abilities are installed — just the count, for the console's
     // tab badge; the Apps tab's own GET .../abilities has the detail
     // (and its slower npm version lookups).
-    abilityCount: listInstalledAbilities(config.name).length,
+    abilityCount: installedAbilities.length,
+    packs: installedPacks,
+    guards: {
+      state: guardsState.state,
+      ...(guardsState.message ? { message: guardsState.message } : {}),
+      count: guardsState.state === 'active' ? Math.max(guardNames.length, 1) : guardNames.length,
+      names: guardNames,
+    },
     // A skill that's a workflow is edited as one, on the Workflows tab.
     skills: (() => {
       const workflowIds = new Set(readWorkflows(agentDirFor(config)).map((w) => w.id))
@@ -5112,6 +5133,21 @@ const server = createServer(async (req, res) => {
     }
     // Home's control-plane strip (web/home-control.ts): Safe Mode, and the
     // last 7 days' waiting decisions, autonomy, quality and spend.
+    // An agent's week (web/agent-activity.ts): its Overview's numbers and
+    // its Runs tab's conversations.
+    const activityMatch = req.method === 'GET' && pathname.match(/^\/agents\/([^/]+)\/activity$/)
+    if (activityMatch) {
+      const agent = decodeURIComponent(activityMatch[1]!)
+      if (!getEntry(agent)) {
+        res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `unknown agent '${agent}'` }))
+        return
+      }
+      const days = Math.min(Math.max(Number(new URL(req.url ?? '/', 'http://localhost').searchParams.get('days')) || 7, 1), 90)
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
+      const body = agentActivity({ days, toolCalls: agentToolSpansSince(agent, since), decisions: agentDecisionsSince(agent, since), sessions: agentSessionsSince(agent, new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()) })
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
+      return
+    }
     if (req.method === 'GET' && pathname === '/home/control') {
       const since = new Date(Date.now() - CONTROL_DAYS * 24 * 60 * 60 * 1000).toISOString()
       const { items } = await listInbox(inboxDepsFor(req), { open: true, limit: 1000 })
@@ -5307,7 +5343,7 @@ const server = createServer(async (req, res) => {
         return
       }
       res.writeHead(200, { 'content-type': 'application/json' }).end(
-        JSON.stringify({ agents: ((described) => listAgents().map((name) => ({ name, ...(getEntry(name)!.config.displayName ? { displayName: getEntry(name)!.config.displayName } : {}), systemPrompt: getEntry(name)!.config.systemPrompt, toSet: agentSettingsToSet(name), kit: agentKit(name, described) })))(describeApps()) }),
+        JSON.stringify({ agents: ((described) => listAgents().map((name) => ({ name, ...(getEntry(name)!.config.displayName ? { displayName: getEntry(name)!.config.displayName } : {}), systemPrompt: getEntry(name)!.config.systemPrompt, toSet: agentSettingsToSet(name), kit: agentKit(name, described), guards: hookFiles(name).length + (getEntry(name)!.config.hooks ? 1 : 0) })))(describeApps()) }),
       )
       return
     }

@@ -181,7 +181,7 @@ export function jobAllowed(config: AgentConfig, app: TwoWayApp, message: { user:
   const file = savedConnection(config, app)
   const home = app === 'slack' ? file?.channelId : file?.chatId
   if (!message.direct && home && home === message.conversation) return { allowed: true }
-  return { allowed: false, message: `Runs started by direct message need approvers: in LoopEngine, open this agent's Messaging tab, then ${APP_NAMES[app]} → Approvers, and add yourself.` }
+  return { allowed: false, message: `Runs started by direct message need approvers: in LoopEngine, open this agent's Channels tab, then ${APP_NAMES[app]} → Approvers, and add yourself.` }
 }
 
 /** Replaces the approver list on the agent's saved connection for `app`,

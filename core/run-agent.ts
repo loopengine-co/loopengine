@@ -1312,7 +1312,7 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
 async function runLoop(ctx: TurnContext, messages: Message[], newMessages: Message[], starterMessage: Message): Promise<RunAgentResult> {
   // The turn's trace (core/trace.ts): its prompt, each model call and each
   // tool call, as they happen; what's left is written however it ends.
-  const trace = startTurnTrace(ctx.sessionId)
+  const trace = startTurnTrace(ctx.sessionId, ctx.scope.agent)
   try {
     return await runTracedLoop(ctx, trace, messages, newMessages, starterMessage)
   } finally {

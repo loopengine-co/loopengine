@@ -184,9 +184,33 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
         '<div class="ed-actions"><button type="button" data-dialog-cancel>Cancel</button><button type="submit" class="primary">Save</button></div>' +
       '</form>');
     var mascotTpl = document.getElementById('ovMascot');
+    var taskCount = (cfg.skills || []).filter(function (s) { return s.workflow; }).length;
+    var toolCount = (cfg.tools || []).length;
+    var ruleCount = (cfg.permissions && cfg.permissions.rules ? cfg.permissions.rules.length : 0);
+    var guardCount = cfg.guards && cfg.guards.state === 'active' ? cfg.guards.count : 0;
+    var packs = cfg.packs || [];
+    var packPills = packs.map(function (p) {
+      return '<a class="ov-pill strong" data-tab="abilities" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=abilities">' + escapeHtml(p.name) + (p.sandbox ? ' (Sandbox)' : '') + '</a>';
+    }).join('');
+    var summaryBar =
+      '<div class="ov-bar">' +
+        '<div class="ov-bar-stats">' +
+          packPills +
+          '<a class="ov-pill" data-tab="workflows" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=tasks">' + taskCount + (taskCount === 1 ? ' task' : ' tasks') + '</a>' +
+          '<a class="ov-pill" data-tab="abilities" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=abilities">' + toolCount + (toolCount === 1 ? ' tool' : ' tools') + '</a>' +
+          '<a class="ov-pill' + (guardCount ? ' good' : '') + '" data-tab="policies" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=policies">' + ruleCount + (ruleCount === 1 ? ' rule' : ' rules') + (guardCount ? ' ' + String.fromCharCode(183) + ' ' + guardCount + (guardCount === 1 ? ' guard' : ' guards') : '') + '</a>' +
+        '</div>' +
+        '<div class="ov-bar-actions">' +
+          // Chat is in the header, Runs is a tab: here, only what's new.
+          '<a class="le-btn-dark" data-new-workflow="' + escapeHtml(cfg.name) + '" href="/tasks?new=1&agent=' + encodeURIComponent(cfg.name) + '">+ New task</a>' +
+        '</div>' +
+      '</div>';
     return '<div class="ov-hero"><div class="ov-hero-text"><div class="ov-hero-title"><h2 class="le-display">' + escapeHtml(cfg.displayName || cfg.name) + '</h2>' +
         '<button type="button" class="edit-btn" id="editAgentBtn">Edit</button></div>' +
         (cfg.systemPrompt ? '<p class="ov-hero-sub">' + escapeHtml(cfg.systemPrompt) + '</p>' : '') + '</div>' + (mascotTpl ? mascotTpl.innerHTML : '') + agentDialog + '</div>' +
+      summaryBar +
+      // Its week: what its tool calls did (filled by fillAgentWeek).
+      '<div class="ov-week" id="ovWeek"><span class="hint">This week' + String.fromCharCode(8230) + '</span></div>' +
       // Its model and limits side by side under its intro; its workflows
       // under them, all one column.
       '<div class="le-grid ov-settings">' +
@@ -211,7 +235,9 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
           '<div class="error" id="limitsError"></div>' +
           '<div class="ed-actions"><button type="button" id="cancelLimitsBtn" data-dialog-cancel>Cancel</button><button type="submit" class="primary">Save</button></div>' +
         '</form>') +
-      '</section></div>';
+      '</section></div>' +
+      // What it did lately: runs and conversations (filled by loadRecentActivity).
+      '<section class="ov-recent" id="ovRecent"><div class="ov-recent-head"><h3>Recent activity</h3></div><p class="hint">Loading' + String.fromCharCode(8230) + '</p></section>';
   }
 
   // Wires the Instructions / Model / Limits Edit buttons rendered by

@@ -120,7 +120,7 @@ ${themeHeadHtml}<style>${devUiCss}
   .app-cats button { font-size: 12px; }
   .app-cats button.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
   /* Apps: apps, official and private abilities, as cards in hairline
-     grids (the agent Apps tab's look). */
+     grids (the agent Apps & Tools tab's look). */
   .cf-views { margin: 0 0 26px; }
   .cf-view[hidden] { display: none; }
   .cf-sec { margin: 0 0 40px; }
@@ -480,13 +480,13 @@ ${consoleShellScript}
     var content = document.getElementById('abilitiesContent');
     content.innerHTML =
       '<div class="cf-view" data-view="official"' + (cfView === 'official' ? '' : ' hidden') + '>' +
-        '<section class="cf-sec">' + cfHead('Official abilities', 'Published by LoopEngine. Add one to an agent from its Apps tab.') +
+        '<section class="cf-sec">' + cfHead('Official abilities', 'Published by LoopEngine. Add one to an agent from its Apps & Tools tab.') +
         '<form id="abilitySearchForm" class="cf-search"><label class="le-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>' +
           '<input type="search" name="q" placeholder="Search abilities, e.g. gmail" aria-label="Search official abilities"></label><button type="submit">Search</button></form>' +
         '<div id="abilitySearchResults"><p class="hint">Loading&hellip;</p></div></section></div>' +
       '<div class="cf-view" data-view="private"' + (cfView === 'private' ? '' : ' hidden') + '>' +
         '<p id="abilityInstallStatus" class="hint"></p>' +
-        '<section class="cf-sec" id="private-abilities">' + cfHead('In this workspace', 'Your own abilities, ready to add to agents from their Apps tab.') +
+        '<section class="cf-sec" id="private-abilities">' + cfHead('In this workspace', 'Your own abilities, ready to add to agents from their Apps & Tools tab.') +
           '<div id="workspaceAbilities"></div></section>' +
         '<section class="cf-sec">' + cfHead('From your sources', 'Private GitHub orgs or npm registries, set in <a href="/config?section=settings">Settings → General</a>.') +
           '<div id="privateAbilities"><p class="hint">Loading&hellip;</p></div></section>' +
@@ -534,7 +534,7 @@ ${consoleShellScript}
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (r) {
         if (!r.ok) throw new Error(r.body.error || 'upload failed');
-        status.textContent = 'Uploaded ' + label + ' into the workspace. Add it to an agent from the agent' + String.fromCharCode(8217) + 's Apps tab.';
+        status.textContent = 'Uploaded ' + label + ' into the workspace. Add it to an agent from the agent' + String.fromCharCode(8217) + 's Apps & Tools tab.';
         workspaceAbilities = r.body.abilities || [];
         renderWorkspaceAbilities();
         renderPrivateAbilities();
@@ -723,7 +723,7 @@ ${consoleShellScript}
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (r) {
         if (!r.ok) throw new Error(r.body.error || 'request failed');
-        status.textContent = 'Installed ' + spec + ' into the workspace. Add it to an agent from the agent' + String.fromCharCode(8217) + 's Apps tab.';
+        status.textContent = 'Installed ' + spec + ' into the workspace. Add it to an agent from the agent' + String.fromCharCode(8217) + 's Apps & Tools tab.';
         workspaceAbilities = r.body.abilities || [];
         renderWorkspaceAbilities();
         renderPrivateAbilities();
@@ -910,9 +910,9 @@ ${consoleShellScript}
     el.innerHTML =
       (apps.canConnect ? '' : leShell.adminNote('Connecting an app saves its key on this server, so it needs <code>LOOPENGINE_ADMIN_AUTH</code> set first.')) +
       (signInNote ? '<p class="' + (signInNote.bad ? 'error' : 'hint') + '">' + escapeHtml(signInNote.text) + '</p>' : '') +
-      '<section class="cf-sec">' + cfHead('Connected' + (apps.connected.length ? ' (' + apps.connected.length + ')' : ''), apps.connected.length ? 'Each agent picks which of their tools it gets, from its Apps tab.' : '') + (apps.connected.length
+      '<section class="cf-sec">' + cfHead('Connected' + (apps.connected.length ? ' (' + apps.connected.length + ')' : ''), apps.connected.length ? 'Each agent picks which of their tools it gets, from its Apps & Tools tab.' : '') + (apps.connected.length
         ? cfGrid(apps.connected.map(function (c) {
-            var used = c.agents.length ? 'Used by ' + c.agents.map(escapeHtml).join(', ') : 'Not on an agent yet: add it from an agent' + String.fromCharCode(8217) + 's Apps tab.';
+            var used = c.agents.length ? 'Used by ' + c.agents.map(escapeHtml).join(', ') : 'Not on an agent yet: add it from an agent' + String.fromCharCode(8217) + 's Apps & Tools tab.';
             var problem = (c.keyEnv && !c.keySet ? '<p class="error cf-problem">Its key, ' + escapeHtml(c.keyEnv) + ', isn' + String.fromCharCode(8217) + 't set.</p>' : '') +
               (c.oauthEnv && !c.keySet ? '<p class="error cf-problem">Its sign-in is gone. Disconnect it and connect it again to sign in.</p>' : '');
             return cfCard(appIcon(findApp(c) || c), escapeHtml(c.title), c.tools.length + ' tool' + (c.tools.length === 1 ? '' : 's') + (c.oauthEnv ? ' &middot; signed in' : ''), used,
@@ -944,7 +944,7 @@ ${consoleShellScript}
     var f = (panel.filter || '').toLowerCase();
     var shown = panel.tools.filter(function (t) { return !f || (t.remote + ' ' + t.description).toLowerCase().indexOf(f) !== -1; });
     return '<div class="app-tools">' +
-      '<p class="hint" style="margin:0">All ' + panel.tools.length + ' tools are available to this workspace; ' + used + ' are used by an agent. Agents choose their own tools and permissions when you add the app to them (their Apps tab). The permission here is the default an agent starts from: Allow runs it, Ask me waits for your OK, Never blocks it.</p>' +
+      '<p class="hint" style="margin:0">All ' + panel.tools.length + ' tools are available to this workspace; ' + used + ' are used by an agent. Agents choose their own tools and permissions when you add the app to them (their Apps & Tools tab). The permission here is the default an agent starts from: Allow runs it, Ask me waits for your OK, Never blocks it.</p>' +
       '<div class="app-foot">' + (panel.tools.length > 12 ? '<input type="search" class="app-tools-filter" data-ability="' + escapeHtml(ability) + '" placeholder="Filter tools" value="' + escapeHtml(panel.filter || '') + '" aria-label="Filter tools">' : '') +
         '<button type="button" class="app-refresh" data-ability="' + escapeHtml(ability) + '"' + (apps.canConnect && !panel.busy ? '' : ' disabled') + '>Check for new tools</button></div>' +
       (panel.message ? '<p class="' + (panel.messageBad ? 'error' : 'hint') + '" style="margin:0">' + escapeHtml(panel.message) + '</p>' : '') +
@@ -1059,7 +1059,7 @@ ${consoleShellScript}
           setTimeout(function () { window.close(); }, 800);
           return;
         }
-        signInNote = { text: 'Connected ' + title + '. Choose what agents may do with it below, then add it to an agent from its Apps tab.' };
+        signInNote = { text: 'Connected ' + title + '. Choose what agents may do with it below, then add it to an agent from its Apps & Tools tab.' };
         if (r.body.connectedAbility) loadTools(r.body.connectedAbility, false);
         else renderApps();
       })

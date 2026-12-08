@@ -1646,6 +1646,9 @@ ${consoleShellScript}
         updateCaption();
         renderAgentHead();
         resetConversation();
+        // A past conversation to open (?session=, from an agent's Runs tab).
+        var wantedSession = new URLSearchParams(location.search).get('session');
+        if (hasAgents && wantedSession && agentSelect.value) resumeSession({ agent: agentSelect.value, sessionId: wantedSession });
         // A one-off job from a goal (?message=...) arrives ready to send.
         var prefill = new URLSearchParams(location.search).get('message');
         if (hasAgents && prefill && !messageInput.value) messageInput.value = prefill;

@@ -80,7 +80,8 @@ function wrap(c: Condition, other: 'all' | 'any'): string {
   return other in c ? `(${describeCondition(c)})` : describeCondition(c)
 }
 
-function hookFiles(agent: string): string[] {
+/** An agent's guard files (agents/<name>/hooks/*, its index left out). */
+export function hookFiles(agent: string): string[] {
   const dir = join(agentDir(agent), 'hooks')
   if (!existsSync(dir)) return []
   return readdirSync(dir)

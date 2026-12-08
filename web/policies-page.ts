@@ -204,7 +204,7 @@ ${consoleShellScript}
 
   function agentHtml(a, q) {
     var rules = a.rules.filter(function (r) { return !q || (a.label + ' ' + a.agent + ' ' + r.tool + ' ' + (r.ability || '')).toLowerCase().indexOf(q) !== -1; });
-    var editUrl = '/agents/config?agent=' + encodeURIComponent(a.agent) + '&tab=settings';
+    var editUrl = '/agents/config?agent=' + encodeURIComponent(a.agent) + '&tab=policies';
     var rows = rules.map(function (r) {
       return '<div class="pg-row"><code title="' + esc(r.name) + '">' + esc(r.tool) + '</code>' + pill(r.decision) +
         '<span class="pg-cond' + (r.when ? '' : ' none') + '">' + (r.when ? 'when ' + esc(r.when) : 'always') + (r.scope ? ' <span class="hint">(' + esc(r.scope) + ')</span>' : '') + '</span>' +

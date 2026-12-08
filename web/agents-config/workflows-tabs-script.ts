@@ -10,28 +10,53 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
   // suggested from that feedback, to review and add to its draft. Filled by loadWorkflowFeedback.
   // Overview: what it does, then how it starts (its triggers, in full) and
   // where its messages go (folded: a long form, set once).
+  function workflowInheritedSummary(w, name) {
+    var agentLabel = (currentCfg && currentCfg.displayName) || name;
+    var draftFields = w.draft && w.draft.fields;
+    var effectiveModel = (draftFields && draftFields.model !== undefined) ? draftFields.model : w.model;
+    var ownModel = effectiveModel && effectiveModel.model;
+    var effectiveTools = (draftFields && draftFields.tools !== undefined) ? draftFields.tools : w.tools;
+    var ownTools = Array.isArray(effectiveTools) && effectiveTools.length > 0;
+    var d = draftedDelivery(w) || w.delivery || {};
+    var chatName = workflowChatName();
+    // One sentence: the agent owns the model, tools, guardrails and
+    // channels; the task says where it differs.
+    var its = agentLabel + String.fromCharCode(8217) + 's';
+    var where = [chatName && !d.decisions_to ? 'its ' + chatName + ' channel' : 'the Inbox'].concat(d.callback_url ? ['your app' + String.fromCharCode(8217) + 's callback'] : []).join(' and ');
+    var summary = 'Uses ' + (ownModel ? 'its own model (' + providerName(effectiveModel.provider) + ' ' + effectiveModel.model + ')' : its + ' model') +
+      ', ' + (ownTools ? effectiveTools.length + ' of its tools' : 'its tools') +
+      ', its guardrails, and ' + where + '.';
+    return {
+      agentLabel: agentLabel,
+      customized: Boolean(ownModel || ownTools || d.callback_url || draftedDelivery(w)),
+      summary: summary
+    };
+  }
+
   function workflowOverviewTabHtml(w, name, params) {
-    // One column of sections, each the same: its title, a short hint and
-    // its action, then what it holds.
     var head = function (title, hint) { return '<div class="wf-ov-head"><h4 class="wf-sub">' + title + '</h4><span class="hint">' + hint + '</span></div>'; };
-    // Two groups, each saying how its changes take effect: how it works
-    // (its instructions, model, tools, inputs, schedules and webhooks)
-    // goes into a draft, live once published; who hears about it is saved
-    // as it's switched.
-    var group = function (title, how) { return '<div class="wf-ov-group"><h3>' + title + '</h3><span class="wf-ov-group-how">' + how + '</span></div>'; };
-    return '<div class="wf-ov">' + workflowStatusHtml(w) +
-      group('How it works', '<span class="le-pill warn">Draft</span> Changes here go into a draft, and go live when you publish it. Run now, Pause and Resume act at once.') +
+    var inh = workflowInheritedSummary(w, name);
+    return '<div class="wf-ov">' + workflowStatusHtml(w, name) +
       workflowOverviewHtml(w, name, params) +
-      '<section class="wf-section wf-sec-triggers">' + head('How it starts', 'Now, on a schedule, or when another app says so') + workflowTriggersHtml(w, name, params) + '</section>' +
-      group('Who hears about it', '<span class="le-pill good">Live</span> Saved as you switch, for every run from now on.') +
-      // The group's heading says what the table is; it needs no title of its own.
-      '<section class="wf-section wf-sec-messages">' + workflowMessagesHtml(w, name) + '</section>' +
-      workflowDevHtml(w, name) + '</div>';
+      '<section class="wf-section wf-sec-triggers">' + head('How it starts', 'Run manually, on a schedule, or via webhook') + workflowTriggersHtml(w, name, params) + '</section>' +
+      '<details class="wf-inherit">' +
+        '<summary>' +
+          '<span class="wf-inherit-title"><strong>Inherited from ' + escapeHtml(inh.agentLabel) + (inh.customized ? ' <span class="le-pill accent">Customized</span>' : '') + '</strong>' +
+            '<span class="wf-inherit-summary">' + escapeHtml(inh.summary) + '</span></span>' +
+          '<span class="wf-inherit-toggle">Override / configure</span>' +
+        '</summary>' +
+        '<div class="wf-inherit-body">' +
+          workflowModelHtml(w) +
+          workflowToolsHtml(w) +
+          '<section class="wf-section wf-sec-messages">' + head('Delivery &amp; notifications', 'Where this task sends approvals, results, and updates (saved live)') + workflowMessagesHtml(w, name) + '</section>' +
+          workflowDevHtml(w, name) +
+        '</div>' +
+      '</details></div>';
   }
 
   // The top of Overview: is it OK? Its last run, its next, what waits for
-  // you; then Run now and Edit.
-  function workflowStatusHtml(w) {
+  // you, inherited guardrails; then Run now and Edit.
+  function workflowStatusHtml(w, name) {
     var last = workflowLastRun(w);
     var when = function (t) { return new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
     var lastHtml = !last ? '<span class="wf-st-v muted">No runs yet</span>'
@@ -48,11 +73,17 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     var waitHtml = waiting
       ? '<a class="wf-st-v wf-st-wait" href="/inbox">' + waiting + ' waiting for you</a>'
       : '<span class="wf-st-v muted">Nothing</span>';
+    var gCount = currentCfg && currentCfg.guards && currentCfg.guards.state === 'active' ? currentCfg.guards.count : 0;
+    var rCount = currentCfg && currentCfg.permissions && currentCfg.permissions.rules ? currentCfg.permissions.rules.length : 0;
+    var guardText = (gCount ? gCount + (gCount === 1 ? ' guard' : ' guards') + ' ' + String.fromCharCode(183) + ' ' : '') +
+      (rCount ? rCount + (rCount === 1 ? ' rule' : ' rules') : (currentCfg && currentCfg.permissions ? defaultDecisionText(currentCfg.permissions.defaultDecision) : 'Agent policies'));
+    var guardHtml = '<a class="wf-st-v" href="/agents/config?agent=' + encodeURIComponent(name || currentName || '') + '&tab=policies">' + escapeHtml(guardText) + '</a>';
     var item = function (k, v, cls) { return '<div class="wf-st-item' + (cls ? ' ' + cls : '') + '"><span class="wf-st-k">' + k + '</span>' + v + '</div>'; };
     return '<div class="wf-status">' +
       item('Last run', '<span class="wf-st-row">' + lastHtml + (last ? '<button type="button" class="wf-link wf-st-runs" data-goto-tab="runs">See runs</button>' : '') + '</span>') +
       item('Next run', nextHtml) +
       item('Needs you', waitHtml, waiting ? 'is-warn' : '') +
+      item('Guardrails', guardHtml) +
       '<div class="wf-st-actions"><button type="button" class="wf-ov-edit">Edit</button><button type="button" class="le-btn-dark wf-st-run">Run now</button></div>' +
     '</div>';
   }
@@ -117,11 +148,11 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
       : (testOn && needsTest)
         ? '<div class="wf-step-bar"><span>Run and pass step 2 (Test your draft) first before publishing.</span><button type="button" class="plain wf-step-publish">Review draft</button></div>'
         : '<div class="wf-step-bar"><span>' + (draftPassed ? 'All test cases passed ' + String.fromCharCode(8212) + ' ready to make this version live.' : 'Review what changed, then make this version live.') + '</span><button type="button" class="le-btn-dark wf-step-publish">Review and publish</button></div>';
-    return controls + '<div class="wf-steps">' +
+    return '<div class="wf-steps">' +
       step(1, 'Draft your changes', 'edit manually, or apply suggestions from feedback', edit, step1State) +
       step(2, 'Test your draft', 'replay real past runs against the published version', '<div class="wf-eval-host">' + workflowEvaluationHtml(w) + '</div>', step2State) +
       step(3, 'Publish', 'make the draft the live version', publish, step3State) +
-      '</div>';
+      '</div>' + controls;
   }
 
   function workflowFeedbackHtml() {
@@ -1176,7 +1207,30 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     });
   }
 
+  // Overview's week (GET /agents/:name/activity): its tool calls that ran
+  // on their own, waited for a person, or were stopped.
+  function fillAgentWeek(name) {
+    var el = detail.querySelector('#ovWeek');
+    if (!el) return;
+    fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/activity?days=7').then(function (r) {
+      if (currentName !== name || !r.ok) return;
+      var s = r.body.stats;
+      var total = s.auto + s.asked + s.blocked;
+      var cell = function (n, label, tone, href) {
+        return '<a class="ov-week-cell' + (tone ? ' ' + tone : '') + '" href="' + href + '"><b>' + n + '</b><span>' + label + '</span></a>';
+      };
+      var audit = '/audit?agent=' + encodeURIComponent(name) + '&kind=decision&period=7';
+      el.innerHTML = '<span class="ov-week-k">Last 7 days</span>' +
+        cell(s.auto, 'ran on their own', '', '/inbox?agent=' + encodeURIComponent(name)) +
+        cell(s.asked, 'asked a person', s.asked ? 'warn' : '', audit) +
+        cell(s.blocked, 'blocked' + (s.guards ? ' (' + s.guards + ' by guards)' : ''), s.blocked ? 'bad' : '', audit) +
+        (total ? '' : '<span class="hint">No actions yet this week.</span>');
+    });
+  }
+
   function fillOverviewCards(name) {
+    fillAgentWeek(name);
+    loadRecentActivity(name);
     Promise.all([
       fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/notifier'),
       fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/pending'),

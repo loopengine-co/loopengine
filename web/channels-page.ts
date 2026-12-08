@@ -280,7 +280,7 @@ ${consoleShellScript}
       ? sec('Other apps can start a task: Shopify when an order comes in, Stripe on a dispute, GitHub on a new issue, or your own app.', d.webhooks.length ? 'Their full addresses hold a key, so only its start shows here. Change one under its task' + String.fromCharCode(8217) + 's Triggers.' : '', webhooksHtml(d.webhooks))
       : view === 'api' ? '<section class="ch-sec">' + apiViewHtml(d) + '</section>'
       : view === 'activity' ? sec('What LoopEngine sent out lately, newest first.', 'Updates to your app and messages to webhooks, with addresses by host only. How many failed shows on the tab.', deliveriesHtml(d.deliveries))
-      : sec('Approvals and questions always land in the <a href="/inbox">Inbox</a>. An agent can also send them where your team already is: Slack, Telegram, Lark or email.', 'Set it up on the agent' + String.fromCharCode(8217) + 's Messaging tab.', messagingHtml(d.agents));
+      : sec('Approvals and questions always land in the <a href="/inbox">Inbox</a>. An agent can also send them where your team already is: Slack, Telegram, Lark or email.', 'Set it up on the agent' + String.fromCharCode(8217) + 's Channels tab.', messagingHtml(d.agents));
     document.getElementById('chBody').innerHTML = html;
   }
   document.getElementById('chViews').addEventListener('click', function (ev) {

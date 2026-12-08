@@ -106,7 +106,11 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
   function scrollToWfSection(card, sel) {
     var el = sel && card.querySelector(sel);
     if (!el) return;
-    if (el.tagName === 'DETAILS') el.open = true;
+    var p = el;
+    while (p && p !== card) {
+      if (p.tagName === 'DETAILS') p.open = true;
+      p = p.parentNode;
+    }
     setTimeout(function () { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 30);
   }
   // A run's conversation in the Inbox.
@@ -578,10 +582,8 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     return out;
   }
 
-  // The Workflow tab, first: what it is. Its instructions in full (what
-  // the agent is told on every run), its inputs, how it starts, its
-  // result and where that goes, what every run is held to, and the
-  // shared policies it reads.
+  // Task instructions & I/O: what is specific to this task (its agent's
+  // inherited model, tools, and delivery live in the Inherited section).
   function workflowOverviewHtml(w, name, params) {
     var inputs = Object.keys(w.parameters || {});
     // The draft's inputs, when it changes them (this tab shows what's published).
@@ -590,8 +592,6 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     var head = function (title, extra) { return '<div class="wf-ov-head"><h4 class="wf-sub">' + title + '</h4>' + (extra || '') + '</div>'; };
     return '<section class="wf-section wf-ov-instr">' + head('Instructions', '<span class="hint">What the agent is told on every run</span><button type="button" class="wf-ov-edit">Edit</button>') +
         '<div class="wf-ov-text">' + instructionsHtml(w.instructions) + '</div></section>' +
-      workflowModelHtml(w) +
-      workflowToolsHtml(w) +
       '<section class="wf-section wf-ov-io">' + head('Inputs and reply', '<span class="hint">What a run is given, and what it gives back</span>') +
       '<div class="le-grid wf-ov-facts">' +
         '<div class="wf-ov-fact"><span class="wf-ov-k">Inputs' + (draftInputs ? ' <span class="le-pill warn" title="The published inputs are shown; Edit draft shows the draft' + RSQ + 's">Changed in the draft</span>' : '') + '</span>' + (inputs.length
@@ -1703,11 +1703,14 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
       if (workflowPageId) {
         var agentLabel = currentCfg && currentCfg.displayName ? currentCfg.displayName : name;
         document.title = w.title + ' ' + String.fromCharCode(183) + ' ' + agentLabel;
+        var tasksUrl = '/agents/config?agent=' + encodeURIComponent(name) + '&tab=tasks';
+        var agentUrl = '/agents/config?agent=' + encodeURIComponent(name);
         return '<article class="workflow-card wf-page is-open' + (tab === 'overview' ? ' on-overview' : '') + '" data-workflow="' + escapeHtml(w.id) + '">' +
           '<header class="wf-page-head">' +
-            // A top bar like the other pages': where you are, and Edit.
-            '<div class="wf-page-crumb-row"><button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>' +
-              '<div class="le-crumb"><a href="/tasks">Tasks</a><span class="le-crumb-sep" aria-hidden="true">/</span><a href="/agents/config?agent=' + encodeURIComponent(name) + '&tab=tasks">' + escapeHtml(agentLabel) + '</a><span class="le-crumb-sep" aria-hidden="true">/</span><span class="le-crumb-here">' + escapeHtml(w.title) + '</span></div>' +
+            // Sub-bar inside the Agent's Tasks tab: Agent-first breadcrumb + Edit task.
+            '<div class="wf-page-crumb-row">' +
+              '<a class="wf-page-back" href="' + tasksUrl + '">' + String.fromCharCode(8592) + ' ' + escapeHtml(agentLabel) + String.fromCharCode(8217) + 's tasks</a>' +
+              '<div class="le-crumb"><a href="/agents">Agents</a><span class="le-crumb-sep" aria-hidden="true">/</span><a href="' + agentUrl + '">' + escapeHtml(agentLabel) + '</a><span class="le-crumb-sep" aria-hidden="true">/</span><a href="' + tasksUrl + '">Tasks</a><span class="le-crumb-sep" aria-hidden="true">/</span><span class="le-crumb-here">' + escapeHtml(w.title) + '</span></div>' +
               '<span class="wf-row-actions"><button type="button" class="workflow-edit le-btn-dark">Edit task</button></span></div>' +
             '<div class="wf-page-hero"><h1>' + escapeHtml(w.title) + '</h1>' +
             (w.description && w.description !== w.title ? '<p class="wf-page-desc">' + escapeHtml(w.description) + '</p>' : '') +

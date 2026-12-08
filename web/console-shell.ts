@@ -135,14 +135,12 @@ export const consoleShellScript: string = `<script>
   // Composio, subagents): what an agent can do is shown per app and
   // ability on the Apps tab (id 'abilities', so older links still work).
   // ?tab=tools and ?tab=skills still open Advanced.
-  // Six, each a question: what it is, talking to it, what it does (its
-  // tasks: id 'workflows', at ?tab=tasks), what it can use
-  // (its apps and abilities, with the keys they need), how it reaches you,
-  // and what it may do and everything else (Settings: its tools, skills,
-  // then permission rules). ?tab=env, actauth and advanced still open their part.
+  // Agent-first tabs: identity & overview, its tasks, its unified runs/activity,
+  // live chat, connected apps/packs, promoted Policies & Guards, approval messaging,
+  // and advanced settings (tools, skills, delete).
   var TABS = [
-    ['overview', 'Overview'], ['chat', 'Chat'], ['workflows', 'Tasks'],
-    ['abilities', 'Apps'], ['messaging', 'Messaging'], ['settings', 'Settings']
+    ['overview', 'Overview'], ['workflows', 'Tasks'],
+    ['abilities', 'Apps & Tools'], ['policies', 'Policies & Guards'], ['messaging', 'Channels'], ['settings', 'Settings']
   ];
 
   function esc(s) {
@@ -422,7 +420,9 @@ export const consoleShellScript: string = `<script>
       '<h1 class="le-crumb"><a href="/agents">Agents</a><span class="le-crumb-sep" aria-hidden="true">/</span>' +
         '<span class="le-crumb-here"><span data-le-head-name>' + esc(opts.displayName || opts.name) + '</span>' +
         '<span class="le-head-id" data-le-head-id' + (opts.displayName ? '' : ' hidden') + '>' + esc(opts.name) + '</span></span></h1>' +
-      '<span class="le-topbar-gap"></span><div class="le-chips">' + chips + '</div></div>' +
+      '<span class="le-topbar-gap"></span><div class="le-chips">' + chips + '</div>' +
+      // Talking to it is an action, not a tab.
+      '<a class="le-btn-dark le-head-chat" href="' + tabHref(opts.name, 'chat') + '"' + (opts.tab === 'chat' ? ' aria-current="page"' : '') + '>Chat</a></div>' +
       '<nav class="le-tabs" aria-label="Agent sections">' + tabs + '</nav></div>';
   }
 

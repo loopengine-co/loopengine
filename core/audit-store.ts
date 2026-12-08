@@ -574,6 +574,34 @@ export function toolSpansSince(since: string, database = auditDb()): Array<{ nam
   })
 }
 
+/** One agent's traced tool calls since `since` (those recorded with
+ * their agent), each with how it ended and who decided it. */
+export function agentToolSpansSince(agent: string, since: string, database = auditDb()): Array<{ name: string; status?: string; decided?: 'person' | 'rules' }> {
+  if (!database) return []
+  const rows = database.prepare("SELECT name, meta FROM trace_spans WHERE kind = 'tool' AND at >= ? AND json_extract(meta, '$.agent') = ?").all(since, agent) as Array<{ name: string | null; meta: string | null }>
+  return rows.map((r) => {
+    let meta: { status?: unknown; decided?: unknown } = {}
+    try {
+      meta = r.meta ? JSON.parse(r.meta) : {}
+    } catch {}
+    return {
+      name: String(r.name ?? ''),
+      ...(typeof meta.status === 'string' ? { status: meta.status } : {}),
+      ...(meta.decided === 'person' || meta.decided === 'rules' ? { decided: meta.decided } : {}),
+    }
+  })
+}
+
+/** One agent's decisions since `since`: people's apart from guards'
+ * blocks (reply checks are neither). */
+export function agentDecisionsSince(agent: string, since: string, database = auditDb()): { people: number; guards: number } {
+  if (!database) return { people: 0, guards: 0 }
+  const row = database
+    .prepare(`SELECT SUM(CASE WHEN "by" = 'guard' AND json_extract(data, '$.reply') IS NULL THEN 1 ELSE 0 END) AS g, SUM(CASE WHEN "by" IS NULL OR "by" != 'guard' THEN 1 ELSE 0 END) AS p FROM events WHERE kind = 'decision' AND agent = ? AND at >= ?`)
+    .get(agent, since) as { g?: number | null; p?: number | null } | undefined
+  return { people: Number(row?.p ?? 0), guards: Number(row?.g ?? 0) }
+}
+
 export function listTraceSpans(sessionId: string, database = auditDb()): TraceSpan[] {
   if (!database) return []
   const rows = database.prepare('SELECT * FROM trace_spans WHERE session_id = ? ORDER BY id').all(sessionId) as Record<string, unknown>[]

@@ -86,7 +86,7 @@ describe('templates', () => {
     expect(preview.apps).toEqual(['Firecrawl'])
     expect(preview.rules).toEqual([{ tool: 'firecrawl_search', decision: 'allow' }, { tool: 'firecrawl_scrape', decision: 'allow' }])
     expect(preview.keys).toEqual([])
-    expect(preview.schedule).toBe('Mondays at 09:00 (created paused); it messages you the result when it finishes, through its Messaging tab: Slack, email, Lark or a webhook')
+    expect(preview.schedule).toBe('Mondays at 09:00 (created paused); it messages you the result when it finishes, through its Channels tab: Slack, email, Lark or a webhook')
     expect(preview.needsApprovals).toBe(false)
 
     const lead = admin.previewTemplate('lead-follow-up', { agentExists: () => false, envValue: (_n, v) => (v === 'HUBSPOT_ACCESS_TOKEN' ? 'set' : undefined) })
@@ -131,7 +131,7 @@ describe('templates', () => {
   it('leaves out what is already done: keys set, approvals connected', async () => {
     const created = await admin.createFromTemplate('incident-triage', deps({ messagingConfigured: () => true }))
     expect(created.checklist.map((c) => c.label)).toEqual([
-      'Connect GitHub on the Apps page, then add it to incident-triage from its Apps tab',
+      'Connect GitHub on the Apps page, then add it to incident-triage from its Apps & Tools tab',
       expect.stringMatching(/^Send it alerts: add a webhook to this workflow/),
     ])
     expect(created.schedule).toBeUndefined()
@@ -162,7 +162,7 @@ describe('templates', () => {
       },
     }))
     expect(created.abilities).toEqual({ installed: ['@loopengine-co/gmail'], failed: [{ name: '@loopengine-co/hubspot', error: "it isn't published on npm yet" }] })
-    expect(created.checklist[0]).toEqual({ label: 'Connect Firecrawl on the Apps page, then add it to lead-follow-up from its Apps tab', href: '/config?section=apps' })
+    expect(created.checklist[0]).toEqual({ label: 'Connect Firecrawl on the Apps page, then add it to lead-follow-up from its Apps & Tools tab', href: '/config?section=apps' })
     expect(created.checklist[1]).toEqual({ label: "Install the @loopengine-co/hubspot ability (it couldn't be installed: it isn't published on npm yet)", href: '/agents/config?agent=lead-follow-up&tab=abilities' })
     expect(steps.at(-1)).toBe('register lead-follow-up')
   })
@@ -170,7 +170,7 @@ describe('templates', () => {
   it('turns npm\'s install output into one plain line', () => {
     const npm404 = new Error('Command failed: npm pack lp-gmail --pack-destination /tmp/x\nnpm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/lp-gmail - Not found')
     expect(admin.installFailureReason(npm404)).toBe("it isn't published on npm yet")
-    expect(admin.installFailureReason(new Error('Command failed: npm pack x\nnpm error code EAI_AGAIN'))).toBe('npm could not be reached; try again from the Apps tab')
+    expect(admin.installFailureReason(new Error('Command failed: npm pack x\nnpm error code EAI_AGAIN'))).toBe('npm could not be reached; try again from the Apps & Tools tab')
     expect(admin.installFailureReason(new Error('Command failed: npm pack x\nlp-x needs loopengine ^0.2.0'))).toBe('lp-x needs loopengine ^0.2.0')
   })
 
@@ -198,10 +198,10 @@ describe('templates', () => {
     expect(prepared).toEqual(['io.github.github/github-mcp-server'])
     expect(steps).toContain('install file:/ws/mcp-github [list_commits,list_pull_requests,actions_list,search_issues,issue_read,issue_write,add_issue_comment]')
     expect(connected.abilities.installed).toEqual(['GitHub'])
-    expect(connected.checklist.map((c) => c.label)).not.toContain('Connect GitHub on the Apps page, then add it to incident-triage from its Apps tab')
+    expect(connected.checklist.map((c) => c.label)).not.toContain('Connect GitHub on the Apps page, then add it to incident-triage from its Apps & Tools tab')
 
     const notConnected = await admin.createFromTemplate('incident-triage', deps({ agentExists: (n) => n === 'incident-triage', prepareApp: async () => undefined }))
-    expect(notConnected.checklist[0]).toEqual({ label: 'Connect GitHub on the Apps page, then add it to incident-triage-2 from its Apps tab', href: '/config?section=apps' })
+    expect(notConnected.checklist[0]).toEqual({ label: 'Connect GitHub on the Apps page, then add it to incident-triage-2 from its Apps & Tools tab', href: '/config?section=apps' })
   })
 
   it('still returns the agent, with the reason, when it can\'t be loaded', async () => {

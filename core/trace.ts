@@ -57,7 +57,9 @@ const NONE: TurnTrace = { start() {}, llm() {}, message() {}, event() {}, flush(
 
 const blocksOf = (m: Message): Block[] => (typeof m.content === 'string' ? [{ type: 'text', text: m.content } as Block] : (m.content as unknown as Block[]))
 
-export function startTurnTrace(sessionId: string | undefined): TurnTrace {
+/** `agent`: kept on each tool call's span, so an agent's calls can be
+ * counted (its Overview's week). */
+export function startTurnTrace(sessionId: string | undefined, agent?: string): TurnTrace {
   if (!sessionId || !auditDb()) return NONE
   pruneTraces()
   // Messages (and model replies, by their content) a step already shows.
@@ -104,7 +106,7 @@ export function startTurnTrace(sessionId: string | undefined): TurnTrace {
         ...(call.isError ? { error: typeof call.output === 'string' ? call.output.slice(0, 500) : 'The tool returned an error.' } : {}),
         // A built-in that reports no status (Skill): done, or failed.
         // decided: who let it run or stopped it, for Home's autonomy count.
-        meta: { toolUseId: id, status: call.status ?? (call.isError ? 'Failed.' : 'Done.'), ...(call.reason ? { decided: decidedBy(call.reason) } : {}) },
+        meta: { toolUseId: id, status: call.status ?? (call.isError ? 'Failed.' : 'Done.'), ...(call.reason ? { decided: decidedBy(call.reason) } : {}), ...(agent ? { agent } : {}) },
       })
     }
   }

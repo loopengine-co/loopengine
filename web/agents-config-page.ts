@@ -231,16 +231,17 @@ ${toolsSkillsScript}
 
   // ---- Tab switching + agent selection ----
 
-  var CONFIG_TABS = ['overview', 'workflows', 'abilities', 'messaging', 'schedules', 'settings'];
-  // A tab can show more than one panel, in this order: Apps, its apps and
-  // abilities then the keys they need; Settings: tools, skills, then permission rules.
-  // Tasks (id 'workflows', at ?tab=tasks) is its task list, or one task's
-  // own page (?tab=tasks&task=<id>).
+  var CONFIG_TABS = ['overview', 'workflows', 'abilities', 'policies', 'messaging', 'schedules', 'settings'];
+  // A tab can show more than one panel, in this order: Apps shows its apps,
+  // packs and abilities then the keys they need; Settings holds custom tools,
+  // skills and agent deletion; Policies & Guards is its own first-class tab.
+  // Apps & Tools (id 'abilities'): its apps, packs and abilities, the keys
+  // they need, then its own tools and skills and Delete agent.
+  // Settings: its own tools and skills (not from an app or pack), and Delete agent.
   var TAB_PANELS = { abilities: ['abilities', 'env'], settings: ['advanced'] };
   // Older tabs, and parts of one: opened in the tab that has them now, at
-  // that part (the old Tools and Skills tabs are parts of Advanced; the
-  // Apps tab keeps the id 'abilities', and ?tab=apps opens it too).
-  var TAB_ALIASES = { tools: 'settings', skills: 'settings', apps: 'abilities', env: 'abilities', keys: 'abilities', actauth: 'settings', permissions: 'settings', advanced: 'settings' };
+  // that part (actauth/permissions map to the promoted Policies & Guards tab).
+  var TAB_ALIASES = { channels: 'messaging', tools: 'settings', skills: 'settings', apps: 'abilities', env: 'abilities', keys: 'abilities', actauth: 'policies', permissions: 'policies', guards: 'policies', activity: 'overview', runs: 'overview', advanced: 'settings' };
   var TAB_PARTS = { workflows: '[data-tab-panel="workflows"]', tools: '#advanced-tools', skills: '#advanced-skills', env: '[data-tab-panel="env"]', keys: '[data-tab-panel="env"]', actauth: '#advanced-rules', permissions: '#advanced-rules' };
 
   function resolveTab(tab) {
@@ -281,11 +282,11 @@ ${toolsSkillsScript}
       // Again once what's above it has loaded and moved it down.
       if (part) [50, 700, 1600].forEach(function (ms) { setTimeout(function () { if (currentTab === tab) part.scrollIntoView({ block: 'start' }); }, ms); });
     }
-    if (has('advanced') && actauthLoadedFor !== currentName) {
+    if (has('policies') && actauthLoadedFor !== currentName) {
       loadActauthTab(currentName);
     }
     if (tab === 'messaging') loadApprovalsSection(currentName);
-    if (has('advanced')) refreshPendingCount(currentName);
+    if (has('policies')) refreshPendingCount(currentName);
     if (has('env') && envLoadedFor !== currentName) {
       loadEnvTab(currentName);
     }
@@ -381,17 +382,87 @@ ${toolsSkillsScript}
     return { text: providerName(cfg.model.provider) + ' \u00b7 ' + (cfg.model.model || 'default model') };
   }
 
+  function guardChip(cfg) {
+    var g = cfg.guards;
+    if (!g || g.state === 'none') return null;
+    if (g.state === 'active') return { text: g.count + (g.count === 1 ? ' code guard' : ' code guards') };
+    return { text: 'Guards: ' + g.state };
+  }
+
+  function renderAgentGuardsCard(cfg) {
+    var g = cfg.guards || { state: 'none', count: 0, names: [] };
+    var pill = g.state === 'active'
+      ? '<span class="le-pill good">Active</span>'
+      : g.state === 'none'
+        ? '<span class="le-pill neutral">None installed</span>'
+        : '<span class="le-pill warn">' + escapeHtml(g.state) + '</span>';
+    var body = g.state === 'active'
+      ? (g.names && g.names.length
+          ? 'Deterministic hooks run before and after tool calls: ' + g.names.map(function (n) { return '<code>' + escapeHtml(n) + '</code>'; }).join(', ') + '.'
+          : 'Deterministic code hooks are active on this agent.')
+      : g.state === 'none'
+        ? 'No code hooks yet. Install a Pack or add files under <code>agents/' + escapeHtml(cfg.name) + '/hooks/</code> for deterministic pre/post-tool checks.'
+        : escapeHtml(g.message || 'Guard hooks need attention before mutating calls can run.');
+    return '<div class="pol-guards-card">' +
+      '<div class="pol-guards-main"><div class="pol-guards-head"><strong>Code guards (hooks/)</strong>' + pill + '</div><p class="hint" style="margin:0">' + body + '</p></div>' +
+      '<a class="le-btn-dark pol-sim-link" href="/policies">Test in Policy Simulator ' + String.fromCharCode(8594) + '</a>' +
+    '</div>';
+  }
+
+  // Overview's Recent activity: its latest task runs and conversations
+  // (chat and API) together, newest first, with where to see them all.
+  function loadRecentActivity(name) {
+    var host = detail.querySelector('#ovRecent');
+    if (!host) return;
+    Promise.all([
+      fetch('/inbox/items?view=all&agent=' + encodeURIComponent(name), { headers: { accept: 'application/json' }, cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : { items: [] }; }).catch(function () { return { items: [] }; }),
+      fetch('/agents/' + encodeURIComponent(name) + '/activity', { headers: { accept: 'application/json' }, cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : { conversations: [] }; }).catch(function () { return { conversations: [] }; })
+    ]).then(function (pair) {
+      if (currentName !== name) return;
+      var STATES = { needs: ['warn', 'Needs you'], running: ['accent', 'Running'], completed: ['good', 'Completed'], failed: ['bad', 'Failed'] };
+      var DOT = ' ' + String.fromCharCode(183) + ' ';
+      var runs = ((pair[0] && pair[0].items) || []).map(function (it) {
+        var st = it.waiting && it.waiting.length
+          ? ['warn', it.waiting.indexOf('approval') !== -1 ? 'Approval needed' : 'Question for you']
+          : (STATES[it.state] || ['neutral', it.state || 'Run']);
+        return { at: it.waitingSince || it.lastActivity || '', href: '/inbox?item=' + encodeURIComponent(it.id), title: it.title || it.workflowTitle || 'Task run',
+          sub: [it.workflowTitle ? 'Task' : 'Chat / API', it.summary || ''].filter(Boolean).join(DOT), pill: st };
+      });
+      var chats = ((pair[1] && pair[1].conversations) || []).map(function (c) {
+        return { at: c.lastAt, href: '/playground?agent=' + encodeURIComponent(name) + '&session=' + encodeURIComponent(c.sessionId), title: 'Conversation',
+          sub: c.sessionId + DOT + c.calls + (c.calls === 1 ? ' model call' : ' model calls'), pill: ['neutral', 'Chat'] };
+      });
+      var all = runs.concat(chats).sort(function (x, y) { return String(y.at).localeCompare(String(x.at)); }).slice(0, 5);
+      var links = '<span class="ov-recent-links"><a href="/inbox?agent=' + encodeURIComponent(name) + '">All runs in the Inbox ' + String.fromCharCode(8594) + '</a>' +
+        '<a href="/audit?agent=' + encodeURIComponent(name) + '">Audit trail ' + String.fromCharCode(8594) + '</a></span>';
+      host.innerHTML = '<div class="ov-recent-head"><h3>Recent activity</h3>' + links + '</div>' +
+        (all.length
+          ? '<div class="ag-runs-list">' + all.map(function (r) {
+              return '<a class="ag-run-row" href="' + r.href + '"><span class="ag-run-main"><span class="ag-run-title">' + escapeHtml(r.title) + '</span>' +
+                (r.sub ? '<span class="ag-run-sub">' + escapeHtml(r.sub) + '</span>' : '') + '</span>' +
+                '<span class="ag-run-side"><span class="le-pill ' + r.pill[0] + '">' + escapeHtml(r.pill[1]) + '</span>' +
+                (r.at ? '<span class="hint">' + escapeHtml(leShell.ago(r.at)) + '</span>' : '') + '</span></a>';
+            }).join('') + '</div>'
+          : '<p class="hint" style="margin:0">Nothing yet. Chat with it, or give it a task.</p>');
+    });
+  }
+
   function renderDetail(cfg) {
     currentCfg = cfg;
     detail.classList.toggle('wf-page-mode', Boolean(workflowPageId) && cfg.name === pageParams.get('agent'));
+    var gChip = guardChip(cfg);
+    var headChips = [modelChip(cfg)].concat(gChip ? [gChip] : []).concat([{ text: defaultDecisionText(cfg.permissions.defaultDecision) }]);
+    var policyCount = (cfg.permissions && cfg.permissions.rules ? cfg.permissions.rules.length : 0) + (cfg.guards && cfg.guards.state === 'active' ? cfg.guards.count : 0);
     detail.innerHTML =
       leShell.renderHead({
         name: cfg.name,
         displayName: cfg.displayName,
         prompt: cfg.systemPrompt,
-        chips: [modelChip(cfg), { text: defaultDecisionText(cfg.permissions.defaultDecision) }],
+        chips: headChips,
         tab: currentTab,
-        counts: { tools: cfg.tools.length, skills: cfg.skills.length, abilities: cfg.abilityCount, workflows: cfg.skills.filter(function (s) { return s.workflow; }).length },
+        counts: { tools: cfg.tools.length, skills: cfg.skills.length, abilities: cfg.abilityCount, policies: policyCount, workflows: cfg.skills.filter(function (s) { return s.workflow; }).length },
       }) +
       '<div class="le-scroll"><div class="le-page" style="display:block">' +
       '<div class="tab-panel" data-tab-panel="overview">' + renderOverviewHtml(cfg) + '</div>' +
@@ -401,23 +472,24 @@ ${toolsSkillsScript}
           '<a class="wf-new-btn" data-new-workflow="' + escapeHtml(cfg.name) + '" href="/tasks?new=1&agent=' + encodeURIComponent(cfg.name) + '">Build a task</a></div>' +
         '<section id="workflowsSection"><div id="workflowsContent"><p class="hint">Loading&hellip;</p></div></section>' +
       '</div>' +
-      // Advanced: the agent's own tools (and Composio, subagents), then its
-      // own skills. Each part keeps its old data-tab-panel name, which the
-      // code that redraws it looks for; only .tab-panel is shown or hidden.
+      '<div class="tab-panel" data-tab-panel="policies">' +
+        '<p class="muted pm-intro">Deterministic guardrails for this agent: code hooks (<code>hooks/</code>) and conditional permission rules (<code>actauth.yml</code>) enforced on every tool call — whether from Chat, API, or Tasks.</p>' +
+        renderAgentGuardsCard(cfg) +
+        '<h2 class="advanced-part" id="advanced-rules">Permission rules</h2>' +
+        renderActauthTabPlaceholder() +
+        '<div id="advancedRulesContent"><p class="hint">Loading&hellip;</p></div>' +
+      '</div>' +
+      // Advanced / Settings: the agent's own custom tools, skills, and delete action.
       '<div class="tab-panel" data-tab-panel="advanced">' +
-        '<p class="muted pm-intro">Its own tools and skills (those that don&#39;t come from an app or ability, Composio tools and subagents), then what it may do on its own: its permission rules. What each ability adds is in its Details on the Apps tab.</p>' +
-        '<nav class="le-seg adv-nav" aria-label="Advanced">' +
-          [['advanced-tools', 'Tools'], ['advanced-skills', 'Skills'], ['advanced-rules', 'Permission rules'], ['advanced-delete', 'Delete agent']].map(function (x) {
+        '<p class="muted pm-intro">Custom tools and skills owned directly by this agent (not installed from an app or pack), Composio tools, subagents, and danger zone. Manage permissions under <a data-tab="policies" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=policies">Policies &amp; Guards</a>.</p>' +
+        '<nav class="le-seg adv-nav" aria-label="Settings">' +
+          [['advanced-tools', 'Tools'], ['advanced-skills', 'Skills'], ['advanced-delete', 'Delete agent']].map(function (x) {
             return '<button type="button" data-adv-jump="' + x[0] + '">' + x[1] + '</button>';
           }).join('') + '</nav>' +
         '<h2 class="advanced-part" id="advanced-tools">Tools</h2>' +
         '<div data-tab-panel="tools">' + renderToolsTabHtml(cfg) + '</div>' +
         '<h2 class="advanced-part" id="advanced-skills">Skills</h2>' +
         '<div data-tab-panel="skills">' + renderSkillsTabHtml(cfg) + '</div>' +
-        // Permission rules: a switch per tool and the default, and Add a rule.
-        '<h2 class="advanced-part" id="advanced-rules">Permission rules</h2>' +
-        renderActauthTabPlaceholder() +
-        '<div id="advancedRulesContent"><p class="hint">Loading&hellip;</p></div>' +
         '<h2 class="advanced-part" id="advanced-delete">Delete this agent</h2>' +
         renderDeleteAgentHtml(cfg) +
       '</div>' +
@@ -511,8 +583,8 @@ ${toolsSkillsScript}
   detail.addEventListener('click', function (ev) {
     var link = ev.target.closest('a[data-tab]');
     if (!link || link.dataset.tab === 'chat' || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
-    // From one task's page, Tasks loads the list.
-    if (link.dataset.tab === 'workflows' && workflowPageId) return;
+    // From one task's page, clicking any agent tab navigates cleanly out of wf-page-mode.
+    if (workflowPageId) return;
     ev.preventDefault();
     switchTab(link.dataset.tab);
   });

@@ -138,7 +138,7 @@ export const devUiCss: string = `
   .le-pill.ask, .le-pill.warn { background: var(--warn-soft); color: var(--warn); }
   .le-pill.deny, .le-pill.bad { background: var(--bad-soft); color: var(--bad); }
   /* An ability's details (leShell.toggleAbilityDetails), on Settings → Apps
-     and each agent's Apps tab. */
+     and each agent's Apps & Tools tab. */
   .ability-details-row > td { padding: 0 10px 14px; border-top: 0; background: transparent; }
   .ability-details { border: 1px solid var(--line); border-radius: 12px; background: var(--bg); overflow: hidden; }
   .ad-head { display: grid; gap: 10px; padding: 16px 18px; background: var(--surface); border-bottom: 1px solid var(--line); }
@@ -312,6 +312,7 @@ export const devUiCss: string = `
   .le-head-id { margin-left: 10px; font-family: var(--font-mono); font-size: 12.5px; font-weight: 400; color: var(--ink-faint); letter-spacing: 0; vertical-align: middle; }
   .le-title p { margin: 4px 0 0; color: var(--ink-muted); max-width: 72ch; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .le-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .le-head-chat { height: 30px; padding: 0 14px; border-radius: 8px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; text-decoration: none; margin-left: 10px; flex: none; }
   .le-chip { display: inline-flex; align-items: center; height: 26px; font-size: 12px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line); color: var(--ink-muted); white-space: nowrap; }
   .le-chip.mono { font-family: var(--font-mono); font-size: 11.5px; }
   /* An agent's header: a top bar (Agents / its name, its chips), then its
