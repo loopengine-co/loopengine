@@ -412,17 +412,17 @@ export const consoleShellScript: string = `<script>
         (t[0] === 'abilities' ? '<span data-le-env-count="' + esc(opts.name) + '">' + envCountHtml(opts.name) + '</span>' : '');
       return '<a class="le-tab" data-tab="' + t[0] + '" href="' + tabHref(opts.name, t[0]) + '" aria-selected="' + (t[0] === opts.tab) + '">' + t[1] + count + '</a>';
     }).join('');
-    // A top bar like the other pages': where you are (Agents / its name),
-    // its model and permissions as chips; then its tabs, as a segmented
+    // A top bar like the other pages': where you are (Agents / its name)
+    // with Chat beside it, its model and permissions as chips at the right; then its tabs, as a segmented
     // control. Its instructions are on Overview.
     return '<div class="le-head le-agent-head"><div class="le-agent-bar">' +
       '<button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>' +
       '<h1 class="le-crumb"><a href="/agents">Agents</a><span class="le-crumb-sep" aria-hidden="true">/</span>' +
         '<span class="le-crumb-here"><span data-le-head-name>' + esc(opts.displayName || opts.name) + '</span>' +
         '<span class="le-head-id" data-le-head-id' + (opts.displayName ? '' : ' hidden') + '>' + esc(opts.name) + '</span></span></h1>' +
-      '<span class="le-topbar-gap"></span><div class="le-chips">' + chips + '</div>' +
-      // Talking to it is an action, not a tab.
-      '<a class="le-btn-dark le-head-chat" href="' + tabHref(opts.name, 'chat') + '"' + (opts.tab === 'chat' ? ' aria-current="page"' : '') + '>Chat</a></div>' +
+      // Talking to it is an action, not a tab: right beside its name.
+      '<a class="le-btn-dark le-head-chat" href="' + tabHref(opts.name, 'chat') + '"' + (opts.tab === 'chat' ? ' aria-current="page"' : '') + '>Chat</a>' +
+      '<span class="le-topbar-gap"></span><div class="le-chips">' + chips + '</div></div>' +
       '<nav class="le-tabs" aria-label="Agent sections">' + tabs + '</nav></div>';
   }
 
