@@ -524,4 +524,4 @@ export { RateLimiter, rateLimiterFromEnv, isLimitedRequest, clientKey, RATE_LIMI
 export { limitHints, HINT_MIN_STREAK, HINT_DAYS, type LimitHint } from './web/limit-hints.js'
 export { homeControl, CONTROL_DAYS, type HomeControl, type HomeControlInput } from './web/home-control.js'
 export { agentActivity, type AgentActivity } from './web/agent-activity.js'
-export { policiesOverview, describeCondition, exampleArgs, guardsStateOf, type GuardsState, type PolicyToolView, type PoliciesOverview, type AgentPoliciesView, type PolicyRuleView, type PolicyGuardView } from './web/policies-overview.js'
+export { policiesOverview, describeCondition, exampleArgs, guardsStateOf, hookFiles, type GuardsState, type PolicyToolView, type PoliciesOverview, type AgentPoliciesView, type PolicyRuleView, type PolicyGuardView } from './web/policies-overview.js'
