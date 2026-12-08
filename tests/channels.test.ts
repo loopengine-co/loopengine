@@ -57,6 +57,10 @@ describe('the Channels & API page', () => {
   it('parses, and is not open to Inbox-only roles', () => {
     for (const s of [...channelsPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])) expect(() => new Function(s)).not.toThrow()
     expect(channelsPageHtml).toContain('data-le-page="channels"')
+    // Four views: Approvals, Webhooks, Your app (a numbered guide, then the reference) and Activity.
+    for (const v of ['approvals', 'webhooks', 'api', 'activity']) expect(channelsPageHtml).toContain(`data-view="${v}"`)
+    expect(channelsPageHtml).toContain('Approve from your app (optional)')
+    expect(channelsPageHtml).toContain('class="ch-ref"')
     expect(inboxOnlyAllows('GET', '/channels')).toBe(false)
     expect(inboxOnlyAllows('GET', '/channels/overview')).toBe(false)
   })

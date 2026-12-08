@@ -1,8 +1,9 @@
 // The console's Channels & API page (/channels): how the workspace talks to
-// the outside, in one place. Each agent's messaging apps (where its
-// approvals and questions go), every workflow's incoming webhooks, and the
-// API (its address, the OpenAPI spec, signed run callbacks). Read only:
-// each is set up where it lives. Its data is web/channels-overview.ts's,
+// the outside, in four views (?view=): Approvals (where each agent's
+// approvals and questions reach people, besides the Inbox), Webhooks (other
+// apps starting tasks), Your app (a step-by-step guide to calling agents
+// over the API, then its reference) and Activity (what LoopEngine sent out).
+// Read only: each is set up where it lives. Its data is web/channels-overview.ts's,
 // behind /channels/overview. Owners, admins and editors see it; approvers
 // and viewers use the Inbox only. Like the other console pages, its inline
 // script avoids backslashes and template placeholders, since it lives
@@ -58,6 +59,25 @@ ${themeHeadHtml}<style>${devUiCss}
   .ch-del .bad { color: var(--bad); font-weight: 600; }
   .ch-empty { padding: 16px 18px; font-size: 13px; color: var(--ink-muted); }
   .error { font-size: 13px; color: var(--bad); margin: 0; }
+  .ch-view[hidden], .ch-count[hidden], .ch-count:empty { display: none; }
+  .ch-lead { margin: 0; font-size: 14px; line-height: 1.55; color: var(--ink); max-width: 760px; }
+  .ch-lead + .hint { margin: -4px 0 0; }
+  .ch-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--surface-2); font-size: 11px; font-weight: 600; color: var(--ink-muted); }
+  .ch-inbox { display: grid; gap: 10px; padding: 14px 18px; }
+  .ch-inbox .ch-conns a { display: inline-flex; align-items: center; height: 28px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--line); font-size: 12.5px; font-weight: 500; color: var(--ink); text-decoration: none; }
+  .ch-inbox .ch-conns a:hover { background: var(--surface); }
+  .ch-steps { display: grid; gap: 0; }
+  .ch-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 14px; padding: 16px 18px; border-top: 1px solid var(--line); }
+  .ch-step:first-child { border-top: 0; }
+  .ch-step-n { width: 26px; height: 26px; border-radius: 999px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-ink); font-size: 12.5px; font-weight: 700; }
+  .ch-step-body { display: grid; gap: 8px; min-width: 0; }
+  .ch-step-body b { font-size: 14px; font-weight: 600; }
+  .ch-step-body > .hint { margin: 0; line-height: 1.5; }
+  .ch-step .ch-snip { padding: 0; }
+  .ch-cta { justify-self: start; display: inline-flex; align-items: center; height: 32px; padding: 0 14px; border-radius: 9px; background: var(--primary); color: var(--on-primary); font-size: 13px; font-weight: 600; text-decoration: none; }
+  .ch-cta:hover { opacity: .88; }
+  details.ch-ref > summary { cursor: pointer; font-size: 13px; font-weight: 600; padding: 4px 0; }
+  details.ch-ref[open] > summary { margin-bottom: 10px; }
   @media (max-width: 760px) {
     .ch-th { display: none; }
     .ch-msg, .ch-hook, .ch-api { grid-template-columns: minmax(0, 1fr); }
@@ -71,9 +91,9 @@ ${consoleSidebarHtml}
   <header class="le-topbar">
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Channels &amp; API</h1>
+    <span class="le-seg" role="tablist" aria-label="View" id="chViews"><button type="button" role="tab" data-view="approvals" aria-selected="true">Approvals</button><button type="button" role="tab" data-view="webhooks" aria-selected="false">Webhooks <span class="ch-count" data-count="webhooks"></span></button><button type="button" role="tab" data-view="api" aria-selected="false">Your app</button><button type="button" role="tab" data-view="activity" aria-selected="false">Activity <span class="ch-count" data-count="activity"></span></button></span>
   </header>
   <div class="le-scroll"><div class="le-page"><div class="ch">
-    <p class="ch-intro">How your agents talk to the outside: the messaging apps their approvals and questions go to, the webhooks that start their tasks, and the API your own apps call. Each is set up where it lives: an agent's Messaging tab, a task's triggers.</p>
     <div id="chBody"><p class="hint">Loading&hellip;</p></div>
   </div></div></div>
 </main>
@@ -139,30 +159,46 @@ ${consoleShellScript}
       'if (!ok) return res.status(401).end()',
     ].join(NL);
   }
-  function snippetsHtml(d) {
-    var base = d.api.publicUrl || location.origin;
+  // Your app: calling agents from your own code, as three steps, then the
+  // reference (address, OpenAPI spec, default webhook) folded underneath.
+  function apiViewHtml(d) {
+    var api = d.api;
+    var base = api.publicUrl || location.origin;
     var wf = d.workflows.filter(function (w) { return w.agent + '/' + w.id === snip.workflow; })[0] || d.workflows[0];
-    var url = base + '/agents/' + (wf ? encodeURIComponent(wf.agent) : '{agent}') + '/tasks/' + (wf ? encodeURIComponent(wf.id) : '{workflow}') + '/run';
+    var url = base + '/agents/' + (wf ? encodeURIComponent(wf.agent) : '{agent}') + '/tasks/' + (wf ? encodeURIComponent(wf.id) : '{task}') + '/run';
     var tabs = function (name, current, list) {
       return '<span class="le-seg" role="tablist">' + list.map(function (l) { return '<button type="button" data-snip="' + name + '" data-lang="' + l[0] + '" aria-selected="' + (l[0] === current) + '">' + l[1] + '</button>'; }).join('') + '</span>';
     };
-    return '<div class="ch-box"><div class="ch-snip">' +
-      '<div class="ch-snip-bar"><b style="font-size:13px">Start a task</b>' +
-        (d.workflows.length ? '<select data-snip-workflow aria-label="Task">' + d.workflows.map(function (w) { var k = w.agent + '/' + w.id; return '<option value="' + esc(k) + '"' + (wf && k === wf.agent + '/' + wf.id ? ' selected' : '') + '>' + esc(w.title) + '</option>'; }).join('') + '</select>' : '') +
-        tabs('start', snip.lang, [['curl', 'curl'], ['ruby', 'Ruby'], ['js', 'JavaScript']]) +
-        '<button type="button" class="ch-copy" data-copy="start">Copy</button></div>' +
-      '<pre data-code="start">' + esc(startSnippet(url, snip.lang)) + '</pre>' +
-      '<span class="hint">Its updates (started, waiting for approval, finished) are posted to <code>callback_url</code>, signed. Put the task' + String.fromCharCode(8217) + 's inputs in <code>params</code>.</span>' +
-      '</div><div class="ch-snip" style="border-top:1px solid var(--line)">' +
-      '<div class="ch-snip-bar"><b style="font-size:13px">Check a callback is from LoopEngine</b>' + tabs('verify', snip.verify, [['js', 'JavaScript'], ['ruby', 'Ruby']]) +
-        '<button type="button" class="ch-copy" data-copy="verify">Copy</button></div>' +
-      '<pre data-code="verify">' + esc(verifySnippet(snip.verify)) + '</pre>' +
-      '<span class="hint"><code>LOOPENGINE_CALLBACK_SECRET</code> is the secret at <code>GET /runs/callback-secret</code> (admins); keep it in your app' + String.fromCharCode(8217) + 's environment.</span>' +
-      '</div></div>';
+    var step = function (n, title, body) {
+      return '<div class="ch-step"><span class="ch-step-n">' + n + '</span><div class="ch-step-body"><b>' + title + '</b>' + body + '</div></div>';
+    };
+    return '<p class="ch-lead">Run your agents' + String.fromCharCode(8217) + ' tasks from your own app (Rails, Next.js, Python, anything that speaks HTTP), and hear back when they need a person or finish.</p>' +
+      '<div class="ch-box ch-steps">' +
+        step(1, 'Start a task',
+          '<p class="hint">Your app sends one request. It signs in with the server' + String.fromCharCode(8217) + 's admin login (<code>LOOPENGINE_ADMIN_AUTH</code>), kept in your app' + String.fromCharCode(8217) + 's environment. Put the task' + String.fromCharCode(8217) + 's inputs in <code>params</code>.</p>' +
+          '<div class="ch-snip"><div class="ch-snip-bar">' +
+            (d.workflows.length ? '<select data-snip-workflow aria-label="Task">' + d.workflows.map(function (w) { var k = w.agent + '/' + w.id; return '<option value="' + esc(k) + '"' + (wf && k === wf.agent + '/' + wf.id ? ' selected' : '') + '>' + esc(w.title) + '</option>'; }).join('') + '</select>' : '<span class="hint">No tasks yet: the address shows {agent} and {task}.</span>') +
+            tabs('start', snip.lang, [['curl', 'curl'], ['ruby', 'Ruby'], ['js', 'JavaScript']]) +
+            '<button type="button" class="ch-copy" data-copy="start">Copy</button></div>' +
+          '<pre data-code="start">' + esc(startSnippet(url, snip.lang)) + '</pre></div>') +
+        step(2, 'Get its updates, and check they' + String.fromCharCode(8217) + 're from LoopEngine',
+          '<p class="hint">With a <code>callback_url</code>, LoopEngine posts each update to your app: started, waiting for approval, finished. Each is signed in the <code>' + esc(api.callbackHeader) + '</code> header; check it before trusting the body. The secret is at <code>GET /runs/callback-secret</code> (admins); keep it in your app as <code>LOOPENGINE_CALLBACK_SECRET</code>.</p>' +
+          '<div class="ch-snip"><div class="ch-snip-bar">' + tabs('verify', snip.verify, [['js', 'JavaScript'], ['ruby', 'Ruby']]) +
+            '<button type="button" class="ch-copy" data-copy="verify">Copy</button></div>' +
+          '<pre data-code="verify">' + esc(verifySnippet(snip.verify)) + '</pre></div>') +
+        step(3, 'Approve from your app (optional)',
+          '<p class="hint">When an update says a run is waiting, your app can show it to the right person and send their answer with <code>POST /pending-approvals/{id}/resolve</code>. Or leave it to the Inbox and the agent' + String.fromCharCode(8217) + 's messaging app.</p>') +
+      '</div>' +
+      '<details class="ch-ref"><summary>Reference</summary><div class="ch-box ch-api">' +
+        '<div class="k">Address</div><div><code>' + esc(base) + '</code>' + (api.publicUrl ? '' : ' <span class="hint">(this browser' + String.fromCharCode(8217) + 's; set <code>LOOPENGINE_PUBLIC_URL</code> for links in messages)</span>') + '</div>' +
+        '<div class="k">OpenAPI spec</div><div><a href="' + esc(api.openApiPath) + '" target="_blank" rel="noopener">' + esc(base + api.openApiPath) + '</a> <span class="hint">every call, for your API client</span></div>' +
+        '<div class="k">Read a run</div><div><code>GET /agents/{agent}/runs/{run}</code></div>' +
+        '<div class="k">Default webhook</div><div>' + (api.defaultWebhookHost ? 'Events for agents without a messaging app go to <code>' + esc(api.defaultWebhookHost) + '</code>' : '<span class="ch-none">None</span>') + '</div>' +
+      '</div></details>';
   }
 
   function deliveriesHtml(list) {
-    if (!list.length) return '<div class="ch-box"><div class="ch-empty">No deliveries in the last 7 days. Run callbacks show here once a run has a <code>callback_url</code>; messaging webhook deliveries, since the server started.</div></div>';
+    if (!list.length) return '<div class="ch-box"><div class="ch-empty">Nothing sent out in the last 7 days. Updates to your app show here once a run has a <code>callback_url</code> (see Your app), and messages to webhooks once an agent has one.</div></div>';
     return '<div class="ch-box"><div class="ch-th ch-del"><span>When</span><span>From</span><span>What</span><span>To</span><span>Result</span></div>' +
       list.map(function (x) {
         var result = x.ok
@@ -171,7 +207,7 @@ ${consoleShellScript}
         var extra = [x.attempts > 1 ? x.attempts + ' attempts' : '', typeof x.durationMs === 'number' ? x.durationMs + ' ms' : ''].filter(Boolean).join(', ');
         return '<div class="ch-row ch-del"><span class="hint">' + esc(new Date(x.at).toLocaleString()) + '</span>' +
           '<span>' + esc(x.agentLabel) + (x.workflowTitle ? '<br><span class="hint">' + esc(x.workflowTitle) + '</span>' : '') + '</span>' +
-          '<span>' + (x.kind === 'callback' ? 'Run callback' : 'Messaging webhook') + '<br><span class="hint">' + esc(x.event) + '</span></span>' +
+          '<span>' + (x.kind === 'callback' ? 'Update to your app' : 'Message to a webhook') + '<br><span class="hint">' + esc(x.event) + '</span></span>' +
           '<span class="ch-mono">' + esc(x.host || '') + '</span>' +
           '<span>' + result + (extra ? '<br><span class="hint">' + esc(extra) + '</span>' : '') + '</span></div>';
       }).join('') + '</div>';
@@ -183,45 +219,40 @@ ${consoleShellScript}
   }
   function agentUrl(agent, tab) { return '/agents/config?agent=' + encodeURIComponent(agent) + (tab ? '&tab=' + tab : ''); }
 
+  // Approvals: agents that also use a messaging app, a row each; the rest,
+  // Inbox only, as one line of links to set one up.
   function messagingHtml(agents) {
-    if (!agents.length) return '<div class="ch-box"><div class="ch-empty">No agents yet.</div></div>';
-    return '<div class="ch-box"><div class="ch-th ch-msg"><span>Agent</span><span>Where its approvals and questions go</span><span></span></div>' +
-      agents.map(function (a) {
-        var conns = a.connections.map(function (c) {
-          return '<span class="ch-conn' + (c.primary ? ' primary' : '') + '" title="' + (c.primary ? 'In use for approvals and questions' : c.channel === 'webhook' ? 'Every event is sent here' : 'Saved, not in use') + '"><b>' + esc(c.channel) + '</b>' + (c.target ? '<span class="hint">' + esc(c.target) + '</span>' : '') + '</span>';
-        }).join('');
-        return '<div class="ch-row ch-msg"><a href="' + agentUrl(a.agent, 'messaging') + '">' + esc(a.label) + '</a>' +
-          (a.error ? '<span class="error">' + esc(a.error) + '</span>' : conns ? '<span class="ch-conns">' + conns + '</span>' : '<span class="ch-none">Only the Inbox</span>') +
-          '<a href="' + agentUrl(a.agent, 'messaging') + '">' + (conns ? 'Change' : 'Connect') + '</a></div>';
-      }).join('') + '</div>';
+    if (!agents.length) return '<div class="ch-box"><div class="ch-empty">No agents yet. <a href="/agents?view=hire">Hire one</a>.</div></div>';
+    var withApps = agents.filter(function (a) { return a.error || a.connections.length; });
+    var inboxOnly = agents.filter(function (a) { return !a.error && !a.connections.length; });
+    var rows = withApps.map(function (a) {
+      var conns = a.connections.map(function (c) {
+        return '<span class="ch-conn' + (c.primary ? ' primary' : '') + '" title="' + (c.primary ? 'Approvals and questions go here' : c.channel === 'webhook' ? 'Every event is sent here' : 'Saved, not in use') + '"><b>' + esc(c.channel) + '</b>' + (c.target ? '<span class="hint">' + esc(c.target) + '</span>' : '') + (c.primary ? '<span class="hint">in use</span>' : '') + '</span>';
+      }).join('');
+      return '<div class="ch-row ch-msg"><a href="' + agentUrl(a.agent, 'messaging') + '">' + esc(a.label) + '</a>' +
+        (a.error ? '<span class="error">' + esc(a.error) + '</span>' : '<span class="ch-conns">' + conns + '</span>') +
+        '<a href="' + agentUrl(a.agent, 'messaging') + '">Change</a></div>';
+    }).join('');
+    return (rows ? '<div class="ch-box"><div class="ch-th ch-msg"><span>Agent</span><span>Also sends approvals to</span><span></span></div>' + rows + '</div>' : '') +
+      (inboxOnly.length ? '<div class="ch-box"><div class="ch-inbox"><span class="hint">' + (withApps.length ? 'Only in the Inbox' : 'Every agent uses only the Inbox for now') + ' (' + inboxOnly.length + '). Choose one to add Slack, Telegram, Lark or email:</span>' +
+        '<span class="ch-conns">' + inboxOnly.map(function (a) { return '<a href="' + agentUrl(a.agent, 'messaging') + '">' + esc(a.label) + ' ' + String.fromCharCode(8594) + '</a>'; }).join('') + '</span></div></div>' : '');
   }
 
   function webhooksHtml(hooks) {
-    if (!hooks.length) return '<div class="ch-box"><div class="ch-empty">No webhooks yet. Add one to a task to start it from Shopify, Stripe, GitHub or your own app.</div></div>';
-    return '<div class="ch-box"><div class="ch-th ch-hook"><span>Task</span><span>Webhook</span><span>Signed by</span><span>Status</span><span>Key starts</span></div>' +
+    if (!hooks.length) return '<div class="ch-box ch-steps">' +
+      '<div class="ch-step"><span class="ch-step-n">1</span><div class="ch-step-body"><b>Open a task</b><p class="hint">The one another app should start, like a refund check when Stripe reports a dispute.</p></div></div>' +
+      '<div class="ch-step"><span class="ch-step-n">2</span><div class="ch-step-body"><b>Add a webhook under its Triggers</b><p class="hint">Say who sends it (Stripe, Shopify, GitHub, or your own app) so LoopEngine checks each call is really from them.</p></div></div>' +
+      '<div class="ch-step"><span class="ch-step-n">3</span><div class="ch-step-body"><b>Paste its address into that app</b><p class="hint">Each call then starts a run, with what it sent as the task' + String.fromCharCode(8217) + 's inputs.</p><a class="ch-cta" href="/tasks">Choose a task ' + String.fromCharCode(8594) + '</a></div></div>' +
+      '</div>';
+    return '<div class="ch-box"><div class="ch-th ch-hook"><span>Task it starts</span><span>Webhook</span><span>Sent by</span><span>Status</span><span>Key starts</span></div>' +
       hooks.map(function (h) {
-        var url = agentUrl(h.agent, 'workflows') + '&workflow=' + encodeURIComponent(h.workflowId);
+        var url = agentUrl(h.agent, 'tasks') + '&task=' + encodeURIComponent(h.workflowId);
         return '<div class="ch-row ch-hook"><span><a href="' + url + '">' + esc(h.workflowTitle) + '</a><br><span class="hint">' + esc(h.agentLabel) + '</span></span>' +
           '<span>' + esc(h.name) + '</span>' +
           '<span>' + (h.sender ? esc(SENDERS[h.sender] || h.sender) : '<span class="ch-none">Not signed</span>') + '</span>' +
           '<span class="ch-pill ' + esc(h.status) + '">' + (h.status === 'on' ? 'On' : h.status === 'draft' ? 'In draft' : 'Off') + '</span>' +
           '<span class="ch-mono">' + esc(h.tokenHint) + '</span></div>';
       }).join('') + '</div>';
-  }
-
-  function apiHtml(api) {
-    var base = api.publicUrl || location.origin;
-    return '<div class="ch-box ch-api">' +
-      '<div class="k">Address</div><div><code>' + esc(base) + '</code>' + (api.publicUrl ? '' : ' <span class="hint">(this browser' + String.fromCharCode(8217) + 's; set <code>LOOPENGINE_PUBLIC_URL</code> for links in messages)</span>') + '</div>' +
-      '<div class="k">OpenAPI spec</div><div><a href="' + esc(api.openApiPath) + '" target="_blank" rel="noopener">' + esc(base + api.openApiPath) + '</a></div>' +
-      '<div class="k">Common calls</div><div><ul>' +
-        '<li><code>POST /agents/{agent}/tasks/{id}/run</code> starts a run</li>' +
-        '<li><code>GET /agents/{agent}/runs/{run}</code> reads it</li>' +
-        '<li><code>POST /pending-approvals/{id}/resolve</code> approves or denies</li>' +
-      '</ul></div>' +
-      '<div class="k">Run callbacks</div><div>Each run can post its updates to your app, signed in the <code>' + esc(api.callbackHeader) + '</code> header. Check them with <code>verifyLoopEngineWebhook</code>; the secret is at <code>GET /runs/callback-secret</code> (admins).</div>' +
-      '<div class="k">Default webhook</div><div>' + (api.defaultWebhookHost ? 'Events for agents without a messaging app go to <code>' + esc(api.defaultWebhookHost) + '</code>' : '<span class="ch-none">None</span>') + '</div>' +
-      '</div>';
   }
 
   fetch('/channels/overview', { cache: 'no-store' })
@@ -233,15 +264,32 @@ ${consoleShellScript}
     })
     .catch(function (err) { document.getElementById('chBody').innerHTML = '<p class="error">Could not load channels: ' + esc(err.message) + '</p>'; });
 
-  function draw() {
-      var d = overview;
-      document.getElementById('chBody').innerHTML =
-        '<section class="ch-sec"><h2>Messaging apps</h2><p class="hint">Where each agent' + String.fromCharCode(8217) + 's approvals and questions go, besides the Inbox. The highlighted one is in use.</p>' + messagingHtml(d.agents) + '</section>' +
-        '<section class="ch-sec" style="margin-top:22px"><h2>Incoming webhooks</h2><p class="hint">Calls that start a task. Their full addresses hold a key, so only its start shows here.</p>' + webhooksHtml(d.webhooks) + '</section>' +
-        '<section class="ch-sec" style="margin-top:22px"><h2>API</h2>' + apiHtml(d.api) + '</section>' +
-        '<section class="ch-sec" style="margin-top:22px"><h2>Connect your app</h2><p class="hint">Copy, paste, and fill in your own address.</p>' + snippetsHtml(d) + '</section>' +
-        '<section class="ch-sec" style="margin-top:22px"><h2>Deliveries</h2><p class="hint">What LoopEngine sent out lately, newest first: each run' + String.fromCharCode(8217) + 's callbacks to your app, and messages to webhooks. Addresses by host only.</p>' + deliveriesHtml(d.deliveries) + '</section>';
+  var VIEWS = ['approvals', 'webhooks', 'api', 'activity'];
+  var view = VIEWS.indexOf(new URLSearchParams(location.search).get('view')) !== -1 ? new URLSearchParams(location.search).get('view') : 'approvals';
+  function sec(lead, hint, html) {
+    return '<section class="ch-sec">' + (lead ? '<p class="ch-lead">' + lead + '</p>' : '') + (hint ? '<p class="hint">' + hint + '</p>' : '') + html + '</section>';
   }
+  function draw() {
+    var d = overview;
+    var bs = document.querySelectorAll('#chViews [data-view]');
+    for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-selected', String(bs[i].getAttribute('data-view') === view));
+    var setCount = function (k, n) { var el = document.querySelector('[data-count="' + k + '"]'); if (el) { el.textContent = n ? String(n) : ''; el.hidden = !n; } };
+    setCount('webhooks', d.webhooks.length);
+    setCount('activity', d.deliveries.filter(function (x) { return !x.ok; }).length);
+    var html = view === 'webhooks'
+      ? sec('Other apps can start a task: Shopify when an order comes in, Stripe on a dispute, GitHub on a new issue, or your own app.', d.webhooks.length ? 'Their full addresses hold a key, so only its start shows here. Change one under its task' + String.fromCharCode(8217) + 's Triggers.' : '', webhooksHtml(d.webhooks))
+      : view === 'api' ? '<section class="ch-sec">' + apiViewHtml(d) + '</section>'
+      : view === 'activity' ? sec('What LoopEngine sent out lately, newest first.', 'Updates to your app and messages to webhooks, with addresses by host only. How many failed shows on the tab.', deliveriesHtml(d.deliveries))
+      : sec('Approvals and questions always land in the <a href="/inbox">Inbox</a>. An agent can also send them where your team already is: Slack, Telegram, Lark or email.', 'Set it up on the agent' + String.fromCharCode(8217) + 's Messaging tab.', messagingHtml(d.agents));
+    document.getElementById('chBody').innerHTML = html;
+  }
+  document.getElementById('chViews').addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-view]');
+    if (!b) return;
+    view = b.getAttribute('data-view');
+    history.replaceState(null, '', view === 'approvals' ? '/channels' : '/channels?view=' + view);
+    if (overview) draw();
+  });
   var body = document.getElementById('chBody');
   body.addEventListener('click', function (ev) {
     var tab = ev.target.closest('[data-snip]');
