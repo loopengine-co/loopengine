@@ -52,7 +52,7 @@ import { fetchLatestAbilityVersion, searchPublicAbilities } from '../abilities-a
 import { abilityDetails } from '../ability-details-admin.js'
 import { listStarterPacks } from '#core/starter-packs.js'
 import { readAbilityDetails } from '#core/ability-details.js'
-import { PresetSettingsError, describePresetSettings, loadPresets, savePresetSettings } from '../presets-admin.js'
+import { PresetSettingsError, addPresetOrAgent, describePresetSettings, loadPresets, savePresetSettings } from '../presets-admin.js'
 import {
   describeAbilitySources,
   listPrivateAbilities,
@@ -89,6 +89,8 @@ export interface AbilitiesRoutesDeps {
   recordAudit?: (req: IncomingMessage, event: { agent: string; label: string; path: string; data?: Record<string, unknown> }) => void
   /** Test-only overrides for `POST /packs/launch`. */
   fetchAbilityDir?: (spec: string) => string
+  /** Test seam: fetches what Hire an agent's add box names (POST /packs/add). */
+  fetchAddDir?: (spec: string) => Promise<string>
   installPack?: typeof installAbilityAndDependencies
 }
 
@@ -497,7 +499,7 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
       return true
     }
 
-    // Settings → Presets: the presets Hire an agent offers, each with
+    // The workspace's presets (Hire an agent's preset buttons), each with
     // whether it could be read.
     if (pathname === '/config/presets' && (req.method === 'GET' || req.method === 'PUT')) {
       if (req.method === 'PUT') {
@@ -606,7 +608,24 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
         } catch {}
         return { ...p, ...(role ? { role } : {}), ...(summary ? { summary } : {}) }
       })
-      sendJson(res, 200, { presets, others, packs, starters: listStarterPacks().filter((s) => !have.has(s.name)) }, { noStore: true })
+      // Which presets the workspace added (removable) and which are
+      // LoopEngine's (hidden all together), for Hire an agent's buttons.
+      const presetSettings = describePresetSettings()
+      const marked = presets.map((p) => ({ ...p, own: presetSettings.specs.includes(p.spec) }))
+      sendJson(res, 200, { presets: marked, others, packs, starters: listStarterPacks().filter((s) => !have.has(s.name)), presetSettings: { specs: presetSettings.specs, includeBuiltIn: presetSettings.includeBuiltIn, builtIn: presetSettings.builtIn }, canManage: deps.secretsProtected }, { noStore: true })
+      return true
+    }
+
+    // Hire an agent's add box: a preset or a ready-made agent, by spec.
+    if (pathname === '/packs/add' && req.method === 'POST') {
+      if (!requireSecretsProtected(res, deps.secretsProtected, 'Adding presets and agents installs code on this server, so it needs LOOPENGINE_ADMIN_AUTH set first.')) return true
+      try {
+        const spec = (await deps.readJsonBody(req)).spec
+        if (typeof spec !== 'string' || !spec.trim()) throw new PresetSettingsError('Name the preset or agent to add')
+        sendJson(res, 200, await addPresetOrAgent(spec.trim(), deps.fetchAddDir ? { fetchDir: deps.fetchAddDir } : {}))
+      } catch (err) {
+        sendError(res, err instanceof PresetSettingsError || err instanceof WorkspaceAbilityError ? 400 : 502, err)
+      }
       return true
     }
 

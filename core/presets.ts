@@ -9,7 +9,7 @@
 // its card). A preset is published like one, publicly or in a private
 // registry or GitHub org, so a company keeps its own private. A workspace
 // offers the presets LOOPENGINE_PRESETS names (comma or space separated
-// specs, set from Settings → Presets); "builtin" among them stands for
+// specs, set from Agents → Hire an agent); "builtin" among them stands for
 // the ones LoopEngine ships (examples/preset-*), and with none set it
 // offers just those.
 // A relative file: agent is resolved against its preset's own folder.

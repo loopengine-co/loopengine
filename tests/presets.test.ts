@@ -202,3 +202,59 @@ describe("LoopEngine's own presets and agents, published and bundled", () => {
     await expect(installWorkspaceAbility('@everymarket/agent-cs', { fetchDir: offline })).rejects.toThrow('npm unreachable')
   })
 })
+
+describe('POST /packs/add: a preset or an agent, from Hire an agent', () => {
+  class MemoryStore implements SecretStore {
+    shared = new Map<string, string>()
+    readAgentValues() { return {} }
+    setShared(name: string, value: string) { this.shared.set(name, value) }
+    unsetShared(name: string) { this.shared.delete(name) }
+    setAgent() {}
+    unsetAgent() {}
+  }
+  const origAbilities = process.env[WORKSPACE_ABILITIES_DIR_ENV]
+  let original: SecretStore
+  beforeEach(() => {
+    original = getSecretStore()
+    setSecretStore(new MemoryStore())
+    delete process.env.LOOPENGINE_PRESETS
+    process.env[WORKSPACE_ABILITIES_DIR_ENV] = join(dir, 'abilities')
+  })
+  afterEach(() => {
+    setSecretStore(original)
+    delete process.env.LOOPENGINE_PRESETS
+    if (origAbilities === undefined) delete process.env[WORKSPACE_ABILITIES_DIR_ENV]
+    else process.env[WORKSPACE_ABILITIES_DIR_ENV] = origAbilities
+  })
+
+  const post = async (spec: string, secretsProtected = true) => {
+    // Each fetch gives a fresh copy, as a real one does (its parent is removed after).
+    const fetchAddDir = async (s: string) => {
+      const pkg = join(mkdtempSync(join(tmpdir(), 'le-add-')), 'package')
+      if (s === 'github:acme/preset') preset(pkg, { title: 'LoopEngine for Acme', agents: [{ spec: '@acme/agent' }] })
+      else if (s === 'github:acme/agent') cpSync(ECOM, pkg, { recursive: true })
+      else throw new Error(`Could not fetch '${s}'`)
+      return pkg
+    }
+    const routes = createAbilitiesRoutes({ getEntry: () => undefined, secretsProtected, exitIfCodeChanged: () => {}, readJsonBody: async () => ({ spec }), readLimitedJsonBody: async () => ({}), fetchAddDir })
+    let status = 0
+    let body = ''
+    const res = { writeHead: (s: number) => { status = s; return res }, setHeader: () => res, end: (c?: string) => { body = String(c ?? '') } } as unknown as ServerResponse
+    await routes.handleAbilitiesRoute({ method: 'POST', url: '/packs/add', headers: {} } as unknown as IncomingMessage, res, '/packs/add')
+    return { status, json: JSON.parse(body) as Record<string, unknown> }
+  }
+
+  it('adds a preset to the workspace\'s presets, keeping LoopEngine\'s, and an agent to the workspace', async () => {
+    expect(await post('github:acme/preset')).toEqual({ status: 200, json: { kind: 'preset', title: 'LoopEngine for Acme' } })
+    expect(process.env.LOOPENGINE_PRESETS).toBe('builtin,github:acme/preset')
+    expect((await post('github:acme/preset')).json).toEqual({ kind: 'preset', title: 'LoopEngine for Acme' })
+    expect(process.env.LOOPENGINE_PRESETS).toBe('builtin,github:acme/preset')
+    expect(await post('github:acme/agent')).toEqual({ status: 200, json: { kind: 'agent', title: '@loopengine-co/agent-shopify-support' } })
+  })
+
+  it('says why it can\'t, and needs the admin sign-in', async () => {
+    expect((await post('github:acme/missing')).status).toBe(502)
+    expect((await post('github:acme/preset', false)).status).toBe(403)
+    expect(process.env.LOOPENGINE_PRESETS).toBeUndefined()
+  })
+})

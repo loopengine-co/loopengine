@@ -4,12 +4,14 @@
 // source is fetched like an install would be (a private source's token
 // included) and kept for ten minutes; a local folder is read each time.
 // One that can't be read is listed with its error, not left out.
-import { dirname } from 'node:path'
-import { rmSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { existsSync, rmSync } from 'node:fs'
 import { fetchAbilityDirAsync } from '../bin/ability-manager.js'
 import { BUILT_IN_PRESETS, PRESETS_ENV, builtInPresetDirs, bundledPackageDir, configuredPresetSpecs, presetSpecs, readPresetManifest, type PresetManifest } from '../core/presets.js'
 import { abilityDetails } from './ability-details-admin.js'
 import { setEnvVar, unsetEnvVar } from './env-admin.js'
+import { addWorkspaceAbility } from '../core/workspace-abilities.js'
+import { installWorkspaceAbility } from './workspace-abilities-admin.js'
 
 export interface PresetAgentView {
   spec: string
@@ -94,7 +96,7 @@ export async function loadPresets(options: { specs?: string[]; fetchDir?: (spec:
   )
 }
 
-// ---- Settings → Presets ----
+// ---- The workspace's presets (Hire an agent's preset buttons) ----
 
 export class PresetSettingsError extends Error {}
 
@@ -151,4 +153,40 @@ export async function savePresetSettings(body: Record<string, unknown>): Promise
   // Read each preset afresh next time, so a change to one shows at once.
   fetched.clear()
   return describePresetSettings()
+}
+
+/** Adds what a spec names from Hire an agent: a preset (it has
+ * loopengine.preset.json) to the workspace's presets, or a ready-made
+ * agent to the workspace. Fetched once; one of LoopEngine's own that npm
+ * can't give comes from the copy it ships. A folder on the server is only
+ * ever an agent, as before. */
+export async function addPresetOrAgent(spec: string, options: { fetchDir?: (spec: string) => Promise<string> } = {}): Promise<{ kind: 'preset' | 'agent'; title: string }> {
+  const fetchDir = options.fetchDir ?? fetchAbilityDirAsync
+  if (spec.startsWith('file:')) {
+    const added = await installWorkspaceAbility(spec, { fetchDir })
+    return { kind: 'agent', title: added.name }
+  }
+  let dir: string
+  let fetched = true
+  try {
+    dir = await fetchDir(spec)
+  } catch (err) {
+    const bundled = bundledPackageDir(spec)
+    if (!bundled) throw err
+    dir = bundled
+    fetched = false
+  }
+  try {
+    if (existsSync(join(dir, 'loopengine.preset.json'))) {
+      const manifest = readPresetManifest(dir)
+      const current = describePresetSettings()
+      if (current.specs.includes(spec)) return { kind: 'preset', title: manifest.title }
+      await savePresetSettings({ specs: [...current.specs, spec], includeBuiltIn: current.includeBuiltIn })
+      return { kind: 'preset', title: manifest.title }
+    }
+    const added = addWorkspaceAbility(dir, spec)
+    return { kind: 'agent', title: added.name }
+  } finally {
+    if (fetched) rmSync(dirname(dir), { recursive: true, force: true })
+  }
 }

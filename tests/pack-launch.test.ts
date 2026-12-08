@@ -309,7 +309,7 @@ describe('Agent-first UI pages & scripts', () => {
     expect(agentsListPageHtml).toContain("'/packs/launch'")
     expect(agentsListPageHtml).toContain('Hire as a new agent')
     expect(agentsListPageHtml).toContain('Give its tasks and tools to an existing agent')
-    expect(agentsListPageHtml).toContain('Add a ready-made agent')
+    expect(agentsListPageHtml).toContain('Add a preset or ready-made agent')
     expect(agentsListPageHtml).toContain('href="/interview"')
     expect(globalConfigPageHtml).not.toContain('pack-launch-btn')
     expect(globalConfigPageHtml).not.toContain('data-cf-view="packs"')

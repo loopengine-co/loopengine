@@ -6,7 +6,9 @@
 // hire it as a new agent (POST /packs/launch) or add it to one you have
 // (POST /agents/:name/abilities), with its features (and the tasks each
 // brings) and its settings. One not in the workspace yet is copied in
-// first (POST /abilities/workspace). Below them, a box adds one by name.
+// first (POST /abilities/workspace). Below them, a box adds a preset or
+// an agent by name (POST /packs/add); a preset the workspace added has
+// Remove, and LoopEngine's can be hidden (PUT /config/presets).
 // (Inside, a ready-made agent is still a Pack: an ability with a "pack"
 // section.)
 //
@@ -14,6 +16,10 @@
 // a <script>, then calls window.lePackHire.load(el, { launch }).
 
 export const PACK_HIRE_CSS = `
+  .ph-preset-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .ph-preset-btn { height: 28px; padding: 0 10px; border-radius: 8px; font-size: 12px; white-space: nowrap; }
+  .ph-link-btn { border: 0; background: none; padding: 0; color: var(--accent-ink, var(--ink)); text-decoration: underline; cursor: pointer; font: inherit; }
+  .ph-hidden-note { margin: 4px 0 14px; }
   .ph-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ph-card { display: grid; gap: 12px; align-content: start; padding: 20px 22px; background: var(--bg); min-width: 0; }
   .ph-card:has(.pack-launch), .ph-card:has(.ability-details-row) { grid-column: 1 / -1; }
@@ -142,8 +148,33 @@ export const PACK_HIRE_SCRIPT = `
     var lead = p.error
       ? '<p class="error" style="margin:0">' + esc(p.error) + '</p>'
       : '<p class="hint">' + esc(p.title) + ' comes with ' + ok.length + ' ready-made agent' + (ok.length === 1 ? '' : 's') + ': ' + esc(listOf(ok.map(function (a) { return a.role; }))) + '. Click Hire to configure and launch one.</p>';
-    return '<section class="ag-sec"><div class="ag-sec-head"><h3>' + esc(p.title) + '</h3>' + (p.tagline ? '<p class="hint">' + esc(p.tagline) + '</p>' : '') + lead + '</div>' +
+    // A preset the workspace added can be removed; LoopEngine's are hidden
+    // (all together, as Settings did). Two clicks, like Remove on a card.
+    var manage = !data.canManage ? ''
+      : p.own ? '<button type="button" class="ph-preset-btn" data-preset-remove="' + esc(p.spec) + '">Remove preset</button>'
+      : '<button type="button" class="ph-preset-btn" data-preset-hide="1">Hide</button>';
+    var unreadable = p.error ? '<p class="hint" style="margin:0">If it' + String.fromCharCode(8217) + 's private, add where it comes from (its GitHub org or npm registry) under <a href="/config?section=settings#private-sources">Settings ' + String.fromCharCode(8594) + ' Private sources</a>.</p>' : '';
+    return '<section class="ag-sec"><div class="ag-sec-head"><div class="ph-preset-top"><h3>' + esc(p.title) + '</h3>' + manage + '</div>' + (p.tagline ? '<p class="hint">' + esc(p.tagline) + '</p>' : '') + lead + unreadable + '</div>' +
       (p.agents.length ? grid(p.agents.map(cardHtml)) : '') + '</section>';
+  }
+
+  // Saves the workspace's presets (PUT /config/presets), then reloads.
+  function savePresets(specs, includeBuiltIn, btn) {
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving' + ELLIPSIS; }
+    return fetch('/config/presets', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ specs: specs, includeBuiltIn: includeBuiltIn }) })
+      .then(json)
+      .then(function (res) { if (!res.ok) throw new Error(res.body.error || 'Could not save'); return load(); })
+      .catch(function (err) {
+        if (!btn) return;
+        btn.disabled = false;
+        btn.textContent = btn.dataset.presetRemove ? 'Remove preset' : 'Hide';
+        delete btn.dataset.confirm;
+        var note = document.createElement('p');
+        note.className = 'error';
+        note.style.margin = '6px 0 0';
+        note.textContent = err.message;
+        btn.closest('.ag-sec-head').appendChild(note);
+      });
   }
 
   function render() {
@@ -153,10 +184,13 @@ export const PACK_HIRE_SCRIPT = `
     host.innerHTML = data.presets.map(presetHtml).join('') +
       (others.length ? '<section class="ag-sec"><div class="ag-sec-head"><h3>More ready-made agents</h3><p class="hint">In this workspace, from no preset.</p></div>' + grid(others.map(cardHtml)) + '</section>' : '') +
       (!data.presets.length && !others.length ? '<section class="ag-sec"><div class="ag-sec-head"><h3>Ready-made agents</h3><p class="hint">None yet. Add one below.</p></div></section>' : '') +
-      '<div class="ph-install"><b>Add a ready-made agent</b>' +
-        '<form class="ph-install-form"><input type="text" name="spec" placeholder="@your-org/agent-name, github:owner/repo, or file:/path" aria-label="Ready-made agent to add" autocapitalize="off" spellcheck="false" required>' +
+      (data.presetSettings && !data.presetSettings.includeBuiltIn && data.canManage
+        ? '<p class="hint ph-hidden-note">LoopEngine' + String.fromCharCode(8217) + 's presets (' + esc((data.presetSettings.builtIn || []).join(', ')) + ') are hidden. <button type="button" class="ph-link-btn" data-preset-show="1">Show them</button></p>'
+        : '') +
+      '<div class="ph-install"><b>Add a preset or ready-made agent</b>' +
+        '<form class="ph-install-form"><input type="text" name="spec" placeholder="github:your-org/your-preset, @your-org/agent-name, or file:/path" aria-label="Preset or ready-made agent to add" autocapitalize="off" spellcheck="false" required>' +
         '<button type="submit">Add</button><span class="hint" data-ph-status></span></form>' +
-        '<p class="hint">From npm, your private registry or GitHub org, or a folder on this server. To upload a folder or .tgz from your computer, use <a href="/config?section=abilities#private-abilities">Private abilities</a>.</p></div>';
+        '<p class="hint">A preset (a set of agents for a kind of business) or one agent, from npm, GitHub, or a folder on this server. Private ones are read through <a href="/config?section=settings#private-sources">Settings ' + String.fromCharCode(8594) + ' Private sources</a>. To upload a folder or .tgz from your computer, use <a href="/config?section=abilities#private-abilities">Private abilities</a>.</p></div>';
     openRequested();
   }
 
@@ -168,7 +202,7 @@ export const PACK_HIRE_SCRIPT = `
       .then(json)
       .then(function (res) {
         if (!res.ok) throw new Error(res.body.error || 'Could not load ready-made agents');
-        data = { presets: res.body.presets || [], others: res.body.others || [] };
+        data = { presets: res.body.presets || [], others: res.body.others || [], presetSettings: res.body.presetSettings, canManage: res.body.canManage !== false };
         render();
       })
       .catch(function (err) { host.innerHTML = '<div class="ph-install"><p class="error" style="margin:0">' + esc(err.message) + '</p></div>'; });
@@ -425,6 +459,16 @@ export const PACK_HIRE_SCRIPT = `
       if (btn.dataset.confirm) remove(btn);
       else { btn.dataset.confirm = '1'; btn.textContent = 'Remove from workspace?'; }
     }
+    else if (btn.dataset.presetRemove || btn.dataset.presetHide) {
+      if (!btn.dataset.confirm) { btn.dataset.confirm = '1'; btn.textContent = btn.dataset.presetRemove ? 'Remove this preset?' : 'Hide LoopEngine' + String.fromCharCode(8217) + 's presets?'; return; }
+      var set = data.presetSettings || { specs: [], includeBuiltIn: true };
+      if (btn.dataset.presetRemove) savePresets(set.specs.filter(function (s) { return s !== btn.dataset.presetRemove; }), set.includeBuiltIn, btn);
+      else savePresets(set.specs, false, btn);
+    }
+    else if (btn.dataset.presetShow) {
+      var cur = data.presetSettings || { specs: [] };
+      savePresets(cur.specs, true, btn);
+    }
   });
   document.addEventListener('submit', function (ev) {
     var form = ev.target;
@@ -434,10 +478,10 @@ export const PACK_HIRE_SCRIPT = `
     var button = form.querySelector('button');
     button.disabled = true;
     status.className = 'hint';
-    status.textContent = 'Installing' + ELLIPSIS;
-    fetch('/abilities/workspace', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ spec: form.spec.value.trim() }) })
+    status.textContent = 'Adding' + ELLIPSIS;
+    fetch('/packs/add', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ spec: form.spec.value.trim() }) })
       .then(json)
-      .then(function (res) { if (!res.ok) throw new Error(res.body.error || 'Could not install it'); return load(); })
+      .then(function (res) { if (!res.ok) throw new Error(res.body.error || 'Could not add it'); return load(); })
       .catch(function (err) { button.disabled = false; status.className = 'error'; status.textContent = err.message; });
   });
 
