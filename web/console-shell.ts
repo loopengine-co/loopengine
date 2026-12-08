@@ -421,7 +421,7 @@ export const consoleShellScript: string = `<script>
         '<span class="le-crumb-here"><span data-le-head-name>' + esc(opts.displayName || opts.name) + '</span>' +
         '<span class="le-head-id" data-le-head-id' + (opts.displayName ? '' : ' hidden') + '>' + esc(opts.name) + '</span></span></h1>' +
       // Talking to it is an action, not a tab: right beside its name.
-      '<a class="le-btn-dark le-head-chat" href="' + tabHref(opts.name, 'chat') + '"' + (opts.tab === 'chat' ? ' aria-current="page"' : '') + '>Chat</a>' +
+      '<a class="le-head-chat" href="' + tabHref(opts.name, 'chat') + '"' + (opts.tab === 'chat' ? ' aria-current="page"' : '') + '><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Chat</a>' +
       '<span class="le-topbar-gap"></span><div class="le-chips">' + chips + '</div></div>' +
       '<nav class="le-tabs" aria-label="Agent sections">' + tabs + '</nav></div>';
   }
