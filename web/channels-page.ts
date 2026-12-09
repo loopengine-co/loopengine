@@ -121,8 +121,8 @@ ${consoleShellScript}
   // login (LOOPENGINE_ADMIN_AUTH, kept in the app's environment, never in
   // its code), so it runs on a server: a Vue or React page calls its own
   // server route (Next.js, Nuxt), which makes the call.
-  var START_LANGS = [['curl', 'curl'], ['js', 'Node.js'], ['next', 'Next.js'], ['vue', 'Vue (Nuxt)'], ['python', 'Python'], ['laravel', 'Laravel'], ['ruby', 'Ruby'], ['go', 'Go']];
-  var VERIFY_LANGS = [['js', 'Node.js'], ['next', 'Next.js'], ['vue', 'Vue (Nuxt)'], ['python', 'Python'], ['laravel', 'Laravel'], ['ruby', 'Ruby'], ['go', 'Go']];
+  var START_LANGS = [['curl', 'curl'], ['js', 'Node.js'], ['next', 'Next.js'], ['vue', 'Vue (Nuxt)'], ['python', 'Python'], ['laravel', 'Laravel'], ['ruby', 'Ruby'], ['go', 'Go'], ['java', 'Java']];
+  var VERIFY_LANGS = [['js', 'Node.js'], ['next', 'Next.js'], ['vue', 'Vue (Nuxt)'], ['python', 'Python'], ['laravel', 'Laravel'], ['ruby', 'Ruby'], ['go', 'Go'], ['java', 'Java']];
   var BASIC_JS = 'authorization: "Basic " + Buffer.from(process.env.LOOPENGINE_ADMIN_AUTH!).toString("base64"),';
   function startSnippet(url, lang) {
     var body = '{"params": {}, "callback_url": "' + CALLBACK + '"}';
@@ -210,6 +210,25 @@ ${consoleShellScript}
       'var run map[string]any',
       'json.NewDecoder(res.Body).Decode(&run)',
       'fmt.Println(run)',
+    ].join(NL);
+    if (lang === 'java') return [
+      '// Java 15+, with its own HTTP client',
+      'import java.net.URI;',
+      'import java.net.http.HttpClient;',
+      'import java.net.http.HttpRequest;',
+      'import java.net.http.HttpResponse;',
+      'import java.util.Base64;', '',
+      'var auth = Base64.getEncoder().encodeToString(System.getenv("LOOPENGINE_ADMIN_AUTH").getBytes());',
+      'var body = """',
+      '    {"params": {}, "callback_url": "' + CALLBACK + '"}',
+      '    """;',
+      'var req = HttpRequest.newBuilder(URI.create("' + url + '"))',
+      '    .header("content-type", "application/json")',
+      '    .header("authorization", "Basic " + auth)',
+      '    .POST(HttpRequest.BodyPublishers.ofString(body))',
+      '    .build();',
+      'var res = HttpClient.newHttpClient().send(req, HttpResponse.BodyHandlers.ofString());',
+      'System.out.println(res.body());',
     ].join(NL);
     return [
       'curl -X POST "' + url + '" ' + BSL,
@@ -300,6 +319,31 @@ ${consoleShellScript}
       '    return hmac.Equal([]byte(hex.EncodeToString(mac.Sum(nil))), []byte(parts["v1"]))',
       '}',
     ].join(NL);
+    if (lang === 'java') return [
+      '// Java 17+; in your callback controller (Spring shown), with the body exactly as it arrived',
+      'import java.nio.charset.StandardCharsets;',
+      'import java.security.MessageDigest;',
+      'import java.util.HashMap;',
+      'import java.util.HexFormat;',
+      'import javax.crypto.Mac;',
+      'import javax.crypto.spec.SecretKeySpec;', '',
+      '@PostMapping("/loopengine/callback")',
+      'ResponseEntity<Void> callback(@RequestHeader("X-LoopEngine-Signature") String header, @RequestBody String raw) throws Exception {',
+      '    var parts = new HashMap<String, String>();',
+      '    for (var p : header.split(",")) {',
+      '        var kv = p.split("=", 2);',
+      '        if (kv.length == 2) parts.put(kv[0], kv[1]);',
+      '    }',
+      '    var mac = Mac.getInstance("HmacSHA256");',
+      '    mac.init(new SecretKeySpec(System.getenv("LOOPENGINE_CALLBACK_SECRET").getBytes(StandardCharsets.UTF_8), "HmacSHA256"));',
+      '    var expected = HexFormat.of().formatHex(mac.doFinal((parts.get("t") + "." + raw).getBytes(StandardCharsets.UTF_8)));',
+      '    var fresh = Math.abs(System.currentTimeMillis() / 1000 - Long.parseLong(parts.getOrDefault("t", "0"))) < 300;',
+      '    var same = MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), parts.getOrDefault("v1", "").getBytes(StandardCharsets.UTF_8));',
+      '    if (!fresh || !same) return ResponseEntity.status(401).build();',
+      '    // The update: run.started, run.awaiting_approval, run.done or run.failed',
+      '    return ResponseEntity.noContent().build();',
+      '}',
+    ].join(NL);
     return [
       'import { verifyLoopEngineWebhook } from "loopengine"', '',
       '// In your callback route, with the request body exactly as it arrived:',
@@ -320,7 +364,7 @@ ${consoleShellScript}
     var step = function (n, title, body) {
       return '<div class="ch-step"><span class="ch-step-n">' + n + '</span><div class="ch-step-body"><b>' + title + '</b>' + body + '</div></div>';
     };
-    return '<p class="ch-lead">Run your agents' + String.fromCharCode(8217) + ' tasks from your own app (Laravel, Next.js, Vue, Python, Rails, Go, anything that speaks HTTP), and hear back when they need a person or finish.</p>' +
+    return '<p class="ch-lead">Run your agents' + String.fromCharCode(8217) + ' tasks from your own app (Laravel, Next.js, Vue, Python, Rails, Go, Java, anything that speaks HTTP), and hear back when they need a person or finish.</p>' +
       '<div class="ch-box ch-steps">' +
         step(1, 'Start a task',
           '<p class="hint">Your app sends one request. It signs in with the server' + String.fromCharCode(8217) + 's admin login (<code>LOOPENGINE_ADMIN_AUTH</code>), kept in your app' + String.fromCharCode(8217) + 's environment. Put the task' + String.fromCharCode(8217) + 's inputs in <code>params</code>.</p>' +
