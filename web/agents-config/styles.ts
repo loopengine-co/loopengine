@@ -561,6 +561,21 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   /* Each: its icon, what it does, its switch; how it decides and what was saved under them. On, it takes the accent. */
   .wf-dt-card { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; column-gap: 14px; row-gap: 10px; align-items: start; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); transition: border-color .15s, box-shadow .15s; }
   .wf-dt-card.is-on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  /* Improve from feedback: Auto-improve, how often, and Auto-publish. */
+  .wf-ai { display: grid; gap: 10px; margin: 12px 0 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+  .wf-ai.is-on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .wf-ai-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+  .wf-ai-text { display: grid; gap: 2px; min-width: 0; }
+  .wf-ai-text b { font-size: 14px; font-weight: 600; color: var(--ink); }
+  .wf-ai-text .hint { font-size: 12.5px; line-height: 1.45; }
+  .wf-ai-sub { display: grid; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .wf-ai:not(.is-on) .wf-ai-sub { opacity: .55; }
+  .wf-ai-cadence { display: grid; gap: 6px; }
+  .wf-ai-opt { display: flex; align-items: baseline; gap: 8px; font-size: 13px; cursor: pointer; }
+  .wf-ai-opt input { width: auto; margin: 0; }
+  .wf-ai-opt .hint { font-size: 12.5px; }
+  .wf-ai .wf-fb-auto-more summary { font-size: 12.5px; cursor: pointer; color: var(--ink-muted); }
+  .wf-ai-status:empty { display: none; }
   .wf-dt-icon { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 11px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-muted); transition: background .15s, color .15s, border-color .15s; }
   .wf-dt-icon svg { width: 18px; height: 18px; }
   .wf-dt-card.is-on .wf-dt-icon { background: var(--accent-soft); border-color: transparent; color: var(--accent-ink, var(--accent)); }

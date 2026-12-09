@@ -99,9 +99,10 @@ export interface Workflow {
    * it starts. A webhook or API call with its own callback_url overrides
    * the address and decisions for its run. */
   delivery?: WorkflowDelivery
-  /** Where it says when there's enough feedback to improve it
-   * (web/workflow-nudge.ts): set only when one is turned off. */
-  improveNudges?: { inbox: boolean; chat: boolean; app?: boolean; autoPublish: boolean }
+  /** Auto-improve and where it says when there's enough feedback to
+   * improve it (web/workflow-nudge.ts): set only when one differs from its
+   * default (Auto-improve on, weekly; Auto-publish off). */
+  improveNudges?: { inbox: boolean; chat: boolean; app?: boolean; autoPublish: boolean; autoImprove?: false; cadence?: ImproveCadence }
   /** Steps it was created without a tool for, until someone marks each
    * done (front matter `todos`). */
   todos?: WorkflowTodo[]
@@ -365,6 +366,10 @@ export function setWorkflowTodos(agentDir: string, id: string, todos: WorkflowTo
   writeSkillFile(path, frontmatter, skill.body)
 }
 
+/** How often Auto-improve looks at feedback: at most once a week (the
+ * default), or as soon as there's enough (at most once a day). */
+export type ImproveCadence = 'weekly' | 'continuous'
+
 // `improve_nudges` in its front matter names the ones turned off, e.g.
 // { chat: false }; `app` is set either way, else it follows whether the
 // workflow has an address for its app (improveNudgeChannels). The Inbox
@@ -373,31 +378,38 @@ export function setWorkflowTodos(agentDir: string, id: string, todos: WorkflowTo
 function improveNudgesFrom(value: unknown): Workflow['improveNudges'] {
   if (!value || typeof value !== 'object') return undefined
   const v = value as Record<string, unknown>
-  // auto_publish: publish a tested draft without a person, when it passes
-  // (adapters/http.ts's autoPublishable); off unless set.
-  const out = { inbox: true, chat: v.chat !== false, ...(typeof v.app === 'boolean' ? { app: v.app } : {}), autoPublish: v.auto_publish === true }
-  return out.inbox && out.chat && out.app === undefined && !out.autoPublish ? undefined : out
+  // auto_improve: false, nothing is drafted on its own (on unless set);
+  // cadence: 'continuous' (weekly unless set); auto_publish: publish a
+  // tested draft without a person, when it passes (adapters/http.ts's
+  // autoPublishable), off unless set, and only with Auto-improve on.
+  const autoImprove = v.auto_improve !== false
+  const out = { inbox: true, chat: v.chat !== false, ...(typeof v.app === 'boolean' ? { app: v.app } : {}), autoPublish: autoImprove && v.auto_publish === true,
+    ...(autoImprove ? {} : { autoImprove: false as const }), ...(v.cadence === 'continuous' ? { cadence: 'continuous' as const } : {}) }
+  return out.inbox && out.chat && out.app === undefined && !out.autoPublish && autoImprove && !out.cadence ? undefined : out
 }
 
-/** Where a workflow says it's worth improving, and whether it publishes
- * on its own. Your app is told by default only when the workflow has an
- * address for it. */
-export function improveNudgeChannels(workflow: Pick<Workflow, 'improveNudges' | 'delivery'>): { inbox: boolean; chat: boolean; app: boolean; autoPublish: boolean } {
+/** Whether it improves on its own and how often, where it says it's worth
+ * improving, and whether it publishes on its own. Your app is told by
+ * default only when the workflow has an address for it. */
+export function improveNudgeChannels(workflow: Pick<Workflow, 'improveNudges' | 'delivery'>): { inbox: boolean; chat: boolean; app: boolean; autoPublish: boolean; autoImprove: boolean; cadence: ImproveCadence } {
   const n = workflow.improveNudges
-  return { inbox: true, chat: n?.chat ?? true, app: n?.app ?? Boolean(workflow.delivery?.callback_url), autoPublish: n?.autoPublish ?? false }
+  const autoImprove = n?.autoImprove !== false
+  return { inbox: true, chat: n?.chat ?? true, app: n?.app ?? Boolean(workflow.delivery?.callback_url), autoPublish: autoImprove && (n?.autoPublish ?? false), autoImprove, cadence: n?.cadence ?? 'weekly' }
 }
 
 /** Sets where a workflow says it has enough feedback to improve; nothing
  * else changes. `app` is kept only where it differs from its default. */
-export function setImproveNudges(agentDir: string, id: string, channels: { inbox?: boolean; chat?: boolean; app?: boolean; autoPublish?: boolean }): void {
+export function setImproveNudges(agentDir: string, id: string, channels: { inbox?: boolean; chat?: boolean; app?: boolean; autoPublish?: boolean; autoImprove?: boolean; cadence?: ImproveCadence }): void {
   const path = skillPath(agentDir, id)
   const skill = readSkillFile(path, id)
   const workflow = skill && workflowFrom(id, skill.frontmatter, skill.body)
   if (!skill || !workflow) throw new Error(`No workflow ${id}.`)
   const frontmatter = { ...skill.frontmatter }
-  const off: Record<string, boolean> = channels.chat === false ? { chat: false } : {}
+  const off: Record<string, boolean | string> = channels.chat === false ? { chat: false } : {}
   if (typeof channels.app === 'boolean' && channels.app !== Boolean(workflow.delivery?.callback_url)) off.app = channels.app
-  if (channels.autoPublish === true) off.auto_publish = true
+  if (channels.autoImprove === false) off.auto_improve = false
+  else if (channels.autoPublish === true) off.auto_publish = true
+  if (channels.cadence === 'continuous') off.cadence = 'continuous'
   if (Object.keys(off).length) frontmatter.improve_nudges = off
   else delete frontmatter.improve_nudges
   writeSkillFile(path, frontmatter, skill.body)

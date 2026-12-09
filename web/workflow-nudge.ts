@@ -76,11 +76,14 @@ const DAY = 24 * 60 * 60 * 1000
  * version. */
 export const MORE_AFTER_CLOSE = 3
 
-/** Whether to send a nudge now. */
-export function shouldNudge(readiness: FeedbackReadiness, last: NudgeRecord | undefined, version: number | undefined, now = Date.now()): boolean {
+export const WEEK = 7 * DAY
+
+/** Whether to send a nudge now: at most once a day (Auto-improve
+ * continuously), or `every` (a week, weekly). */
+export function shouldNudge(readiness: FeedbackReadiness, last: NudgeRecord | undefined, version: number | undefined, now = Date.now(), every = DAY): boolean {
   if (!readiness.ready) return false
   if (!last) return true
-  if (now - Date.parse(last.sentAt) < DAY) return false
+  if (now - Date.parse(last.sentAt) < every) return false
   if (last.version !== version) return true
   if (last.open) return false
   // Asked to remember something since: that alone is enough.

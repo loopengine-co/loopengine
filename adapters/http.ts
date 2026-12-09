@@ -75,7 +75,7 @@ import {
 } from '../web/interview-admin.js'
 import { loadGatewayToolsFromDir, readGatewayToolsFromDir } from '#core/gateway-tools.js'
 import { agentDir, agentDirFor, createAgentEnv } from '#core/agent-env.js'
-import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, improveNudgeChannels, setImproveNudges, setWorkflowDelivery, setWorkflowTodos, namesTool, setWorkflowTools, workflowToolNames, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, type Workflow, type WorkflowFields } from '#core/workflows.js'
+import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, improveNudgeChannels, setImproveNudges, type ImproveCadence, setWorkflowDelivery, setWorkflowTodos, namesTool, setWorkflowTools, workflowToolNames, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, type Workflow, type WorkflowFields } from '#core/workflows.js'
 import { auditDb, agentDecisionsSince, agentToolSpansSince, countEventsSince, countDecisionsSince, countCustomerCalls, customerCalls, recordCustomerCall, toolSpansSince, listTraceSpans, workflowContent, workflowFromContent, withoutRetired, type Version, type WorkflowSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
 import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-admin.js'
 import { auditPageFor } from '#web/audit-page.js'
@@ -114,7 +114,7 @@ import { createRollbackToken, decidePath, feedbackPath, verifyDecisionToken, ver
 import { SETTLE_DAYS, casesFromSuggestion, feedbackSummary, isActionable, ofVersion, suggestImprovements, suggestedToolList } from '#web/workflow-feedback.js'
 import { modelOptions, otherDraftChanges, withTriedModel, type SeenModels } from '#web/workflow-model-trial.js'
 import { rollbackPageHtml } from '#web/rollback-page.js'
-import { autoPublishable, closeNudge, isOpen, nudgeKey, nudgePayload, preparedText, shouldNudge, type NudgeBook, type NudgeRecord, type PreparedDraft } from '#web/workflow-nudge.js'
+import { autoPublishable, closeNudge, isOpen, nudgeKey, nudgePayload, preparedText, shouldNudge, WEEK, type NudgeBook, type NudgeRecord, type PreparedDraft } from '#web/workflow-nudge.js'
 import { feedbackPageHtml } from '#web/feedback-page.js'
 import { renderDecideGonePage, renderDecideInvalidPage, renderDecidePage } from '#web/decide-page.js'
 import { agentApprovers, announceToChat, announceToNotifier, announceToWebhooks, clickAllowed, connectionPublicUrl, conversationsOn, describeAgentNotifier, jobAllowed, jobsOn, listAgentPending, slackClickAllowed, slackCredentialsFor, telegramCredentialsFor, hasChatApp, hasNotifier, type TwoWayApp } from '#web/notifier-admin.js'
@@ -1617,12 +1617,18 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       if (watch) saveWatch(agentName, id, { ...watch, dismissed: true })
       return json(200, { dismissed: true })
     }
-    // Where it says it has enough feedback to improve: PUT { inbox, chat,
-    // app }, each true or false. DELETE /nudge: not now, for the one open.
+    // Auto-improve and where it says it has enough feedback to improve:
+    // PUT { autoImprove, cadence: "weekly" | "continuous", autoPublish,
+    // chat, app }; one left out stays as it is. DELETE /nudge: not now,
+    // for the one open.
     if (id && action === 'nudges' && req.method === 'PUT') {
-      if (!readWorkflow(dir, id)) return json(404, { error: `No workflow ${id}.` })
+      const workflow = readWorkflow(dir, id)
+      if (!workflow) return json(404, { error: `No workflow ${id}.` })
       const body = await readJsonBody(req)
-      setImproveNudges(dir, id, { inbox: body.inbox !== false, chat: body.chat !== false, app: body.app !== false, autoPublish: body.autoPublish === true })
+      const was = improveNudgeChannels(workflow)
+      const flag = (v: unknown, now: boolean) => (typeof v === 'boolean' ? v : now)
+      if (body.cadence !== undefined && body.cadence !== 'weekly' && body.cadence !== 'continuous') return json(400, { error: 'cadence must be "weekly" or "continuous".' })
+      setImproveNudges(dir, id, { inbox: true, chat: flag(body.chat, was.chat), app: flag(body.app, was.app), autoPublish: flag(body.autoPublish, was.autoPublish), autoImprove: flag(body.autoImprove, was.autoImprove), cadence: (body.cadence as ImproveCadence | undefined) ?? was.cadence })
       return json(200, readWorkflow(dir, id))
     }
     // The agent's tools its runs are offered: PUT { tools: [names] }, or
@@ -2240,13 +2246,15 @@ async function checkImproveNudge(agent: string, workflowId: string): Promise<voi
   // remember a nudge was sent.
   if (!entry || !workflow || !auditDb() || nudging.has(key)) return
   const channels = improveNudgeChannels(workflow)
-  // Nobody to tell and nothing to publish on its own: nothing to do.
+  // Auto-improve off: nothing is drafted on its own (Suggest improvements
+  // still works). Nobody to tell and nothing to publish: nothing to do.
+  if (!channels.autoImprove) return
   if (!channels.inbox && !channels.chat && !channels.app && !channels.autoPublish) return
   nudging.add(key)
   try {
     const { current, runs, summary } = await workflowFeedback(agent, workflowId)
     const readiness = summary.readiness
-    if (!shouldNudge(readiness, readNudges()[key], current?.number)) return
+    if (!shouldNudge(readiness, readNudges()[key], current?.number, Date.now(), channels.cadence === 'weekly' ? WEEK : undefined)) return
     // Worth improving: prepare a tested draft, and tell people how it did.
     // A person's draft open: try again on later feedback, once it's gone.
     const prepared = await prepareImproveDraft(agent, workflowId)
@@ -2517,7 +2525,7 @@ async function checkImprovementWatch(agent: string, workflowId: string): Promise
   if (outcome?.status !== 'regressed') return
   saveWatch(agent, workflowId, { ...watch, alerted: true })
   const workflow = readWorkflow(agentDir(agent), workflowId)
-  const channels = workflow ? improveNudgeChannels(workflow) : { inbox: true, chat: true, app: false, autoPublish: false }
+  const channels = workflow ? improveNudgeChannels(workflow) : { inbox: true, chat: true, app: false, autoPublish: false, autoImprove: true, cadence: 'weekly' as const }
   // Published without a person: rolled back without one, then said.
   if (watch.auto) {
     try {

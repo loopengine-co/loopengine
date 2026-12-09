@@ -40,9 +40,12 @@ describe('Agent-first UI shell, tabs, and Task inheritance', () => {
     expect(agentsConfigPageHtml).not.toContain('<details class="wf-inherit">')
     expect(agentsConfigPageHtml).not.toContain('Inherited from ')
     expect(agentsConfigPageHtml).toContain('Delivery &amp; notifications')
-    // Draft & Test puts the 3-step Draft -> Test -> Publish flow ahead of the controls row.
+    // Draft & Eval is the 3-step Draft -> Evaluate -> Publish flow.
     expect(agentsConfigPageHtml).toContain("return '<div class=\"wf-steps\">'")
-    expect(agentsConfigPageHtml).toContain("'</div>' + controls;")
+    expect(agentsConfigPageHtml).not.toContain("'</div>' + controls;")
+    // Auto-improve, how often and Auto-publish sit in Improve from feedback.
+    expect(agentsConfigPageHtml).toContain('function autoImproveHtml(n)')
+    expect(agentsConfigPageHtml).toContain('autoImproveHtml(nudges) +')
     expect(agentsConfigPageHtml).not.toMatch(/var\(--le-[a-z-]+/)
     for (const s of [...agentsConfigPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])) {
       expect(() => new Function(s)).not.toThrow()

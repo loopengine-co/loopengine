@@ -428,16 +428,25 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
   // improveNudgeChannels): your app only by default when it has an address.
   function nudgeChannels(w) {
     var n = w.improveNudges || {};
-    return { inbox: true, chat: n.chat !== false, app: typeof n.app === 'boolean' ? n.app : Boolean(w.delivery && w.delivery.callback_url), autoPublish: n.autoPublish === true };
+    var autoImprove = n.autoImprove !== false;
+    return { inbox: true, chat: n.chat !== false, app: typeof n.app === 'boolean' ? n.app : Boolean(w.delivery && w.delivery.callback_url), autoPublish: autoImprove && n.autoPublish === true, autoImprove: autoImprove, cadence: n.cadence || 'weekly' };
   }
 
   // The Messaging tab's improving section, in words for whether fixes are
   // auto-published (adapters/http.ts's checkImproveNudge: a fix that goes
   // live is told to chat and your app; one that needs a person, everywhere).
   var LOCK_ICON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
-  function nudgeText(auto) {
+  function nudgeText(auto, off) {
     var RSQ = String.fromCharCode(8217);
     var code = '<code>workflow.ready_to_improve</code>';
+    if (off) return {
+      title: 'When an improvement is ready',
+      short: 'Auto-improve is off: only fixes you ask for',
+      hint: 'Auto-improve is off in Draft &amp; Eval, so nothing is drafted on its own. Turn it on there, or press Suggest improvements yourself.',
+      inbox: 'Nothing, until Auto-improve is on.',
+      chat: 'Nothing, until Auto-improve is on.',
+      app: 'Nothing, until Auto-improve is on.',
+    };
     return auto ? {
       title: 'When an improvement goes live',
       short: 'A fix that went live by itself, or one that needs you',
@@ -507,7 +516,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
           sw('msgResult', Boolean(chatName && d.result_to_chat), 'Post each result', !chatName, chatName ? 'Its result, with Good and Needs work links' : ''),
           appSw('appFinished', 'finished', 'Tell your app when a run finishes or fails (run.done, run.failed)')) +
         // Worded for whether fixes are auto-published; saved as switched.
-        tr(nudgeText(nudges.autoPublish).title, '<span class="wf-msg-nudges-short">' + nudgeText(nudges.autoPublish).short + '</span>', locked('Inbox: always on, a row to review the fix'),
+        tr(nudgeText(nudges.autoPublish, !nudges.autoImprove).title, '<span class="wf-msg-nudges-short">' + nudgeText(nudges.autoPublish, !nudges.autoImprove).short + '</span>', locked('Inbox: always on, a row to review the fix'),
           sw('nudgeChat', Boolean(chatName) && nudges.chat, 'Tell the messaging app', !chatName, chatName ? tip('A message saying how the fix did') : ''),
           sw('nudgeApp', nudges.app, 'Tell your app', false, tip('A signed workflow.ready_to_improve event')), 'wf-msg-nudges', 'wf-msg-nudges-h') +
       '</tbody></table>' +

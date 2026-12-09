@@ -75,11 +75,12 @@ describe('Batch 3 workspace UI polish', () => {
     for (const s of scripts) {
       expect(() => new Function(s)).not.toThrow()
     }
-    expect(agentsConfigPageHtml).toContain('wf-dt-controls')
+    expect(agentsConfigPageHtml).toContain('wf-ai-on')
+    expect(agentsConfigPageHtml).toContain('wf-ap-on')
     expect(agentsConfigPageHtml).toContain('Auto-publish')
     expect(agentsConfigPageHtml).toContain('wf-pub-anyway-why')
     expect(agentsConfigPageHtml).not.toContain('ev-require')
-    expect(agentsConfigPageHtml).not.toContain('>Auto-improve')
+    expect(agentsConfigPageHtml).toContain('<b>Auto-improve</b>')
   })
 
   it('parses newWorkflowDialogScript cleanly and counts placeholder brackets without false positives on markdown links or checkboxes', () => {

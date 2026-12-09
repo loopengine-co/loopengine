@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { improveNudgeChannels, readWorkflow, setImproveNudges, setWorkflowDelivery } from '#core/workflows.js'
 import { listInbox } from '#web/inbox-admin.js'
 import { feedbackSummary, type FeedbackReadiness } from '#web/workflow-feedback.js'
-import { MORE_AFTER_CLOSE, autoPublishable, closeNudge, flaggedText, isOpen, nudgePayload, nudgeText, preparedText, shouldNudge, type NudgeRecord, type PreparedDraft } from '#web/workflow-nudge.js'
+import { MORE_AFTER_CLOSE, autoPublishable, closeNudge, flaggedText, isOpen, nudgePayload, nudgeText, preparedText, shouldNudge, WEEK, type NudgeRecord, type PreparedDraft } from '#web/workflow-nudge.js'
 import { WorkflowRunner, type WorkflowRun } from '#core/workflow-runs.js'
 
 const run = (id: string, over: Partial<WorkflowRun> = {}): WorkflowRun => ({
@@ -127,7 +127,7 @@ describe('where a workflow sends its nudges', () => {
     writeFileSync(file, '---\nname: refunds\ndescription: refunds\nworkflow: true\ntitle: Refunds\n---\n\nRefund the order.\n')
     expect(readWorkflow(dir, 'refunds')?.improveNudges).toBeUndefined()
     // Your app: off by default without an address for it.
-    expect(improveNudgeChannels(readWorkflow(dir, 'refunds')!)).toEqual({ inbox: true, chat: true, app: false, autoPublish: false })
+    expect(improveNudgeChannels(readWorkflow(dir, 'refunds')!)).toEqual({ inbox: true, chat: true, app: false, autoPublish: false, autoImprove: true, cadence: 'weekly' })
     setImproveNudges(dir, 'refunds', { inbox: true, chat: false, app: false })
     expect(readWorkflow(dir, 'refunds')?.improveNudges).toEqual({ inbox: true, chat: false, autoPublish: false })
     setImproveNudges(dir, 'refunds', { inbox: true, chat: false, app: true })
@@ -141,6 +141,34 @@ describe('where a workflow sends its nudges', () => {
     setImproveNudges(dir, 'refunds', {})
     expect(readWorkflow(dir, 'refunds')?.improveNudges).toBeUndefined()
     expect(readFileSync(file, 'utf8')).not.toContain('improve_nudges')
+  })
+
+  it('improves on its own weekly by default; continuously, or off, which turns Auto-publish off too', () => {
+    dir = mkdtempSync(join(tmpdir(), 'le-nudge-'))
+    mkdirSync(join(dir, 'skills', 'refunds'), { recursive: true })
+    const file = join(dir, 'skills', 'refunds', 'SKILL.md')
+    writeFileSync(file, '---\nname: refunds\ndescription: refunds\nworkflow: true\ntitle: Refunds\n---\n\nRefund the order.\n')
+    expect(improveNudgeChannels(readWorkflow(dir, 'refunds')!)).toMatchObject({ autoImprove: true, cadence: 'weekly', autoPublish: false })
+    setImproveNudges(dir, 'refunds', { cadence: 'continuous', autoPublish: true })
+    expect(readFileSync(file, 'utf8')).toContain('cadence: continuous')
+    expect(improveNudgeChannels(readWorkflow(dir, 'refunds')!)).toMatchObject({ autoImprove: true, cadence: 'continuous', autoPublish: true })
+    // Off: nothing drafted on its own, and nothing published on its own.
+    setImproveNudges(dir, 'refunds', { autoImprove: false, autoPublish: true })
+    expect(readFileSync(file, 'utf8')).toContain('auto_improve: false')
+    expect(readFileSync(file, 'utf8')).not.toContain('auto_publish')
+    expect(improveNudgeChannels(readWorkflow(dir, 'refunds')!)).toMatchObject({ autoImprove: false, autoPublish: false })
+    // A file written with both: Auto-publish still needs Auto-improve.
+    writeFileSync(file, '---\nname: refunds\ndescription: refunds\nworkflow: true\ntitle: Refunds\nimprove_nudges:\n  auto_improve: false\n  auto_publish: true\n---\n\nRefund the order.\n')
+    expect(improveNudgeChannels(readWorkflow(dir, 'refunds')!).autoPublish).toBe(false)
+  })
+
+  it('asks again at most once a week when weekly', () => {
+    const r = { ready: true, strong: 3, weak: 0, signals: [] } as unknown as Parameters<typeof shouldNudge>[0]
+    const last = { sentAt: '2026-12-01T12:00:00Z', version: 3, open: false, signals: 3 } as unknown as Parameters<typeof shouldNudge>[1]
+    const later = Date.parse('2026-12-04T12:00:00Z')
+    expect(shouldNudge(r, last, 4, later)).toBe(true)
+    expect(shouldNudge(r, last, 4, later, WEEK)).toBe(false)
+    expect(shouldNudge(r, last, 4, Date.parse('2026-12-08T13:00:00Z'), WEEK)).toBe(true)
   })
 
   it('tells your app by default once the workflow has an address for it', () => {

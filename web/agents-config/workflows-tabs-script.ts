@@ -65,8 +65,6 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     '</div>';
   }
 
-  // Draft & Eval's Auto-publish card: sparks.
-  var DT_ICON_AUTO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>';
 
   // Draft & Test: changing it, in order. 1. Edit (the draft, and what
   // Self-Improve suggests from feedback); 2. Check the change on its test
@@ -79,23 +77,6 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     var step = function (n, title, hint, body, state) {
       return '<section class="wf-step' + (state ? ' is-' + state : '') + '"><div class="wf-step-head"><span class="wf-step-n">' + n + '</span><h3>' + title + '</h3>' + (hint ? '<span class="hint">' + hint + '</span>' : '') + '</div><div class="wf-step-body">' + body + '</div></section>';
     };
-    // How a change goes live on its own: Auto-publish, a card with its
-    // icon, what it does and its switch. (Publishing always needs a passing
-    // evaluation; Review and publish has "Publish anyway", with a reason.)
-    var autoOn = nudges.autoPublish;
-    var pill = function (on, cls) { return '<span class="le-pill ' + (on ? 'accent' : 'neutral') + ' ' + cls + '">' + (on ? 'On' : 'Off') + '</span>'; };
-    var controls = '<div class="wf-dt-controls">' +
-      '<div class="wf-dt-card is-auto' + (autoOn ? ' is-on' : '') + '">' +
-        '<span class="wf-dt-icon">' + DT_ICON_AUTO + '</span>' +
-        '<div class="wf-dt-text"><span class="wf-dt-card-title">Auto-publish ' + pill(autoOn, 'wf-auto-pill') + '</span>' +
-          '<p class="hint">Fixes are always drafted from feedback and evaluated for you. With this on, one that passes goes live by itself; off, it waits for you to publish.</p></div>' +
-        '<label class="wf-dt-switch"><input type="checkbox" class="wfm-switch wf-fb-auto-on"' + (autoOn ? ' checked' : '') + ' aria-label="Auto-publish"></label>' +
-        '<div class="wf-dt-foot">' +
-          '<details class="wf-fb-auto-more"><summary>' + (autoOn ? 'How it decides' : 'What auto-publish does') + '</summary><p class="hint">A prepared draft goes live without anyone pressing Publish only when it' + RSQ + 's better on the flagged runs, worse on none of its eval cases, changes only the instructions and leaves no question for you. Where you' + RSQ + 're told: <a href="#" class="wf-link wf-fb-to-messages">Delivery</a>.</p></details>' +
-          '<span class="hint wf-fb-auto-status" role="status"></span>' +
-        '</div>' +
-      '</div>' +
-    '</div>';
     var nCases = (evals.cases || []).length;
     var draftRound = d ? (evals.rounds || []).filter(function (r) { return r.mode === 'compare' && r.draft && r.draft.savedAt === d.savedAt; })[0] : null;
     var draftPassed = Boolean(draftRound && nCases && (evals.cases || []).every(function (c) {
@@ -120,7 +101,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
       step(1, 'Draft your changes', 'edit manually, or apply suggestions from feedback', edit, step1State) +
       step(2, 'Evaluate your draft', 'replay real past runs against the published version', '<div class="wf-eval-host">' + workflowEvaluationHtml(w) + '</div>', step2State) +
       step(3, 'Publish', 'make the draft the live version', publish, step3State) +
-      '</div>' + controls;
+      '</div>';
   }
 
   function workflowFeedbackHtml() {
@@ -215,6 +196,75 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     });
   }
 
+  // Auto-improve: gathering feedback, drafting a fix and evaluating it on
+  // its own, weekly or continuously; and Auto-publish, which needs it on.
+  function autoImproveHtml(n) {
+    var RSQ = String.fromCharCode(8217);
+    var radio = function (value, label, hint) {
+      return '<label class="wf-ai-opt"><input type="radio" name="wfAiCadence" value="' + value + '"' + (n.cadence === value ? ' checked' : '') + (n.autoImprove ? '' : ' disabled') + '><span><b>' + label + '</b> <span class="hint">' + hint + '</span></span></label>';
+    };
+    return '<div class="wf-ai' + (n.autoImprove ? ' is-on' : '') + '">' +
+      '<div class="wf-ai-row"><span class="wf-ai-text"><b>Auto-improve</b><span class="hint">Gathers feedback, drafts a fix and evaluates it on its own, then tells you how it did. Off: only when you press Suggest improvements.</span></span>' +
+        '<input type="checkbox" class="wfm-switch wf-ai-on"' + (n.autoImprove ? ' checked' : '') + ' aria-label="Auto-improve"></div>' +
+      '<div class="wf-ai-sub">' +
+        '<div class="wf-ai-cadence">' + radio('weekly', 'Weekly', 'at most once a week, from the week' + RSQ + 's feedback') + radio('continuous', 'Continuously', 'as soon as there' + RSQ + 's enough feedback, at most once a day') + '</div>' +
+        '<div class="wf-ai-row"><span class="wf-ai-text"><b>Auto-publish</b><span class="hint">' + (n.autoImprove ? 'A fix that passes its evaluation goes live by itself; off, it waits for you to publish.' : 'Needs Auto-improve on.') + '</span></span>' +
+          '<input type="checkbox" class="wfm-switch wf-ap-on"' + (n.autoPublish ? ' checked' : '') + (n.autoImprove ? '' : ' disabled') + ' aria-label="Auto-publish"></div>' +
+        '<details class="wf-fb-auto-more"><summary>How it decides</summary><p class="hint">A prepared fix goes live without anyone pressing Publish only when it' + RSQ + 's better on the flagged runs, worse on none of its eval cases, changes only the instructions and leaves no question for you. A version that gets worse is put back by itself. Where you' + RSQ + 're told: <a href="#" class="wf-link wf-fb-to-messages">Delivery</a>.</p></details>' +
+      '</div>' +
+      '<span class="hint wf-ai-status" role="status"></span></div>';
+  }
+  function wireAutoImprove(name, card, base, root) {
+    var box = root.querySelector('.wf-ai');
+    if (!box) return;
+    var id = card.dataset.workflow;
+    var on = box.querySelector('.wf-ai-on');
+    var pub = box.querySelector('.wf-ap-on');
+    var st = box.querySelector('.wf-ai-status');
+    var to = box.querySelector('.wf-fb-to-messages');
+    if (to) to.addEventListener('click', function (ev) { ev.preventDefault(); showWorkflowTab(card, 'delivery'); });
+    var save = function (changed) {
+      var cad = box.querySelector('input[name="wfAiCadence"]:checked');
+      var reqBody = { autoImprove: on.checked, cadence: cad ? cad.value : 'weekly', autoPublish: on.checked && pub.checked };
+      st.textContent = 'Saving' + String.fromCharCode(8230);
+      fetchJsonRetryOnce(base + '/nudges', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(reqBody) }).then(function (r) {
+        if (!r.ok) { if (changed && changed.type === 'checkbox') changed.checked = !changed.checked; st.textContent = r.body.error || 'Could not save'; return; }
+        if (workflowsById[id]) workflowsById[id].improveNudges = r.body.improveNudges;
+        var n = nudgeChannels(workflowsById[id] || r.body);
+        // Redrawn as saved: Auto-publish and how often follow Auto-improve.
+        var fresh = document.createElement('div');
+        fresh.innerHTML = autoImproveHtml(n);
+        box.replaceWith(fresh.firstChild);
+        wireAutoImprove(name, card, base, root);
+        var s2 = root.querySelector('.wf-ai-status');
+        if (s2) s2.textContent = !n.autoImprove ? 'Off: nothing is drafted on its own.' : 'Saved: ' + (n.cadence === 'weekly' ? 'weekly' : 'continuously') + (n.autoPublish ? ', and a fix that passes goes live by itself.' : ', and each fix waits for you to publish.');
+        syncAutoImprove(card, n);
+      }).catch(function (err) {
+        if (changed && changed.type === 'checkbox') changed.checked = !changed.checked;
+        st.textContent = (err && err.message) || 'Could not save';
+      });
+    };
+    on.addEventListener('change', function () { save(on); });
+    pub.addEventListener('change', function () { save(pub); });
+    box.querySelectorAll('input[name="wfAiCadence"]').forEach(function (r) { r.addEventListener('change', function () { save(r); }); });
+  }
+  // What else on the page follows it: the tag under the title, Versions'
+  // note, and Delivery's row for improvements.
+  function syncAutoImprove(card, n) {
+    var tag = card.querySelector('.wf-page-auto');
+    if (tag) tag.hidden = !n.autoPublish;
+    var vnote = card.querySelector('.wf-versions-auto');
+    if (vnote) vnote.hidden = !n.autoPublish;
+    var t = nudgeText(n.autoPublish, !n.autoImprove);
+    var fill = function (sel, html) { var el = card.querySelector(sel); if (el) el.innerHTML = html; };
+    fill('.wf-msg-nudges-h', t.title);
+    fill('.wf-msg-nudges-short', t.short);
+    fill('.wf-msg-nudges-sub', t.hint);
+    fill('.wf-msg-nudge-inbox', t.inbox);
+    fill('.wf-msg-nudge-chat', t.chat);
+    fill('.wf-msg-nudge-app', t.app);
+  }
+
   function loadWorkflowFeedback(name, card, base) {
     // What people said, under Runs; improving it from that, Draft & Test's step 1.
     var box = card.querySelector('.wf-fb');
@@ -252,6 +302,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
           (prep && prep.open && prep.open.length ? openQuestionsHtml(prep.open) : '') + '</div>' : '') +
         '<section class="wf-fb-improve"><div class="wf-fb-improve-head"><h3>Improve from feedback</h3></div>' +
           '<p>Learns from your feedback on past runs and suggests improvements for your draft.</p>' +
+          autoImproveHtml(nudges) +
           '<div class="wf-fb-improve-bar">' +
             // A draft prepared and tested already: reviewing it comes first.
             (prepared ? '<button type="button" class="le-btn-dark wf-fb-review">Review prepared draft</button><button type="button" class="plain wf-fb-go"' + (f.actionable ? '' : ' disabled') + '>Suggest again</button>'
@@ -267,6 +318,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
       };
       box.addEventListener('click', trace);
       var ib = imp || box;
+      wireAutoImprove(name, card, base, ib);
       var go = ib.querySelector('.wf-fb-go');
       if (go) go.addEventListener('click', function () {
         var banner = ib.querySelector('.wf-fb-nudge-box');
@@ -987,43 +1039,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
         });
       }
     }
-    // Featured Draft & Test switches: Auto-improve and Require passing eval.
     var body = card.querySelector('.wf-row-body');
-    var toMessages = card.querySelector('.wf-dt-controls .wf-fb-to-messages');
-    if (toMessages) toMessages.addEventListener('click', function (ev) { ev.preventDefault(); showWorkflowTab(card, 'delivery'); });
-    var autoBox = card.querySelector('.wf-dt-controls .wf-fb-auto-on');
-    if (autoBox) autoBox.addEventListener('change', function () {
-      var autoCard = autoBox.closest('.wf-dt-card');
-      var st = autoCard && autoCard.querySelector('.wf-fb-auto-status');
-      if (st) st.textContent = 'Saving' + String.fromCharCode(8230);
-      var now = nudgeChannels(workflowsById[id] || w);
-      var reqBody = { inbox: now.inbox, chat: now.chat, app: now.app, autoPublish: autoBox.checked };
-      fetchJsonRetryOnce(base + '/nudges', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(reqBody) }).then(function (r) {
-        if (!r.ok) { autoBox.checked = !autoBox.checked; if (st) st.textContent = r.body.error || 'Could not save'; return; }
-        if (st) st.textContent = autoBox.checked ? 'On: a draft that passes goes live on its own.' : 'Off: you review and publish each draft.';
-        if (autoCard) autoCard.classList.toggle('is-on', autoBox.checked);
-        var pill = autoCard && autoCard.querySelector('.wf-auto-pill');
-        if (pill) { pill.textContent = autoBox.checked ? 'On' : 'Off'; pill.className = 'le-pill ' + (autoBox.checked ? 'accent' : 'neutral') + ' wf-auto-pill'; }
-        var sum = autoCard && autoCard.querySelector('.wf-fb-auto-more summary');
-        if (sum) sum.textContent = autoBox.checked ? 'How it decides' : 'What auto-publish does';
-        var tag = card.querySelector('.wf-page-auto');
-        if (tag) tag.hidden = !autoBox.checked;
-        var vnote = card.querySelector('.wf-versions-auto');
-        if (vnote) vnote.hidden = !autoBox.checked;
-        var t = nudgeText(autoBox.checked);
-        var fill = function (sel, html) { var el = card.querySelector(sel); if (el) el.innerHTML = html; };
-        fill('.wf-msg-nudges-h', t.title);
-        fill('.wf-msg-nudges-short', t.short);
-        fill('.wf-msg-nudges-sub', t.hint);
-        fill('.wf-msg-nudge-inbox', t.inbox);
-        fill('.wf-msg-nudge-chat', t.chat);
-        fill('.wf-msg-nudge-app', t.app);
-        if (workflowsById[id]) workflowsById[id].improveNudges = r.body.improveNudges;
-      }).catch(function (err) {
-        autoBox.checked = !autoBox.checked;
-        if (st) st.textContent = (err && err.message) || 'Could not save';
-      });
-    });
     // Improve the draft from its evaluation: the suggested changes to its
     // instructions, each with why, and the diff, to add to the draft or not.
     body.addEventListener('click', function (ev) {
