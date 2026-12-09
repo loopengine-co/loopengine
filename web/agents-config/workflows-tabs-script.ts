@@ -96,11 +96,11 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
       '</div>' +
       '<div class="wf-dt-card is-auto' + (autoOn ? ' is-on' : '') + '">' +
         '<span class="wf-dt-icon">' + DT_ICON_AUTO + '</span>' +
-        '<div class="wf-dt-text"><span class="wf-dt-card-title">Auto-improve ' + pill(autoOn, 'wf-auto-pill') + '</span>' +
-          '<p class="hint">Automatically drafts and evaluates fixes from feedback, publishes them when they pass, and rolls back if results drop.</p></div>' +
-        '<label class="wf-dt-switch"><input type="checkbox" class="wfm-switch wf-fb-auto-on"' + (autoOn ? ' checked' : '') + ' aria-label="Auto-improve"></label>' +
+        '<div class="wf-dt-text"><span class="wf-dt-card-title">Auto-publish ' + pill(autoOn, 'wf-auto-pill') + '</span>' +
+          '<p class="hint">Fixes are always drafted from feedback and evaluated for you. With this on, one that passes goes live by itself; off, it waits for you to publish.</p></div>' +
+        '<label class="wf-dt-switch"><input type="checkbox" class="wfm-switch wf-fb-auto-on"' + (autoOn ? ' checked' : '') + ' aria-label="Auto-publish"></label>' +
         '<div class="wf-dt-foot">' +
-          '<details class="wf-fb-auto-more"><summary>' + (autoOn ? 'How it decides' : 'What auto-improve does') + '</summary><p class="hint">A prepared draft goes live without anyone pressing Publish only when it' + RSQ + 's better on the flagged runs, worse on none of its eval cases, changes only the instructions and leaves no question for you. Where you' + RSQ + 're told: <a href="#" class="wf-link wf-fb-to-messages">Messaging</a>.</p></details>' +
+          '<details class="wf-fb-auto-more"><summary>' + (autoOn ? 'How it decides' : 'What auto-publish does') + '</summary><p class="hint">A prepared draft goes live without anyone pressing Publish only when it' + RSQ + 's better on the flagged runs, worse on none of its eval cases, changes only the instructions and leaves no question for you. Where you' + RSQ + 're told: <a href="#" class="wf-link wf-fb-to-messages">Delivery</a>.</p></details>' +
           '<span class="hint wf-fb-auto-status" role="status"></span>' +
         '</div>' +
       '</div>' +
@@ -685,7 +685,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     };
     var hasDraft = Boolean(workflowsById[card.dataset.workflow] && workflowsById[card.dataset.workflow].draft);
     var autoOn = nudgeChannels(workflowsById[card.dataset.workflow] || {}).autoPublish;
-    box.innerHTML = '<p class="wf-versions-auto hint"' + (autoOn ? '' : ' hidden') + '><span class="le-pill accent">Auto-improve is on</span> Improvements that pass their checks are published as new versions on their own. <a href="#" class="wf-link wf-versions-to-feedback">Change it in Draft &amp; Eval</a></p>' +
+    box.innerHTML = '<p class="wf-versions-auto hint"' + (autoOn ? '' : ' hidden') + '><span class="le-pill accent">Auto-publish is on</span> Improvements that pass their checks are published as new versions on their own. <a href="#" class="wf-link wf-versions-to-feedback">Change it in Draft &amp; Eval</a></p>' +
       '<p class="hint" style="margin:0">Every time you publish, LoopEngine saves a copy. Check what changed anytime, or restore an earlier version if results drop ' + (hasDraft ? '(restoring loads it into your current draft so you can review before publishing).' : '(restoring loads it as a draft so you can review before publishing).') + '</p>' +
       '<ol class="wf-version-cards">' + versions.map(function (v) {
         var isCurrent = v.number === current.number;
@@ -694,7 +694,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
         return '<li class="wf-version-card' + (isCurrent ? ' is-current' : '') + '" data-version="' + v.number + '">' +
           '<div class="wf-version-head"><strong>Version ' + v.number + '</strong>' +
             (isCurrent ? '<span class="le-pill good">Live now</span>' : '') +
-            (autoPublished(v) ? '<span class="le-pill accent wf-version-auto" title="Published by Auto-improve, without anyone pressing Publish">Auto-improved</span>' : '') +
+            (autoPublished(v) ? '<span class="le-pill accent wf-version-auto" title="Published by Auto-publish, without anyone pressing Publish">Auto-published</span>' : '') +
             '<span class="hint">' + about + '</span>' +
             '<span class="wf-version-actions">' +
               '<button type="button" class="wf-version-view" aria-pressed="false">View</button>' +
@@ -1001,7 +1001,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     // Featured Draft & Test switches: Auto-improve and Require passing eval.
     var body = card.querySelector('.wf-row-body');
     var toMessages = card.querySelector('.wf-dt-controls .wf-fb-to-messages');
-    if (toMessages) toMessages.addEventListener('click', function (ev) { ev.preventDefault(); showWorkflowTab(card, 'messages'); });
+    if (toMessages) toMessages.addEventListener('click', function (ev) { ev.preventDefault(); showWorkflowTab(card, 'delivery'); });
     var autoBox = card.querySelector('.wf-dt-controls .wf-fb-auto-on');
     if (autoBox) autoBox.addEventListener('change', function () {
       var autoCard = autoBox.closest('.wf-dt-card');
@@ -1016,7 +1016,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
         var pill = autoCard && autoCard.querySelector('.wf-auto-pill');
         if (pill) { pill.textContent = autoBox.checked ? 'On' : 'Off'; pill.className = 'le-pill ' + (autoBox.checked ? 'accent' : 'neutral') + ' wf-auto-pill'; }
         var sum = autoCard && autoCard.querySelector('.wf-fb-auto-more summary');
-        if (sum) sum.textContent = autoBox.checked ? 'How it decides' : 'What auto-improve does';
+        if (sum) sum.textContent = autoBox.checked ? 'How it decides' : 'What auto-publish does';
         var tag = card.querySelector('.wf-page-auto');
         if (tag) tag.hidden = !autoBox.checked;
         var vnote = card.querySelector('.wf-versions-auto');

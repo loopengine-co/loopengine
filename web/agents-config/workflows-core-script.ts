@@ -441,7 +441,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     return auto ? {
       title: 'When an improvement goes live',
       short: 'A fix that went live by itself, or one that needs you',
-      hint: 'Auto-improve is on: a fix that passes its checks goes live by itself. You' + RSQ + 're told when one does, and asked only when one needs you: it didn' + RSQ + 't pass its checks or has a question. A version that gets worse is put back by itself, and you' + RSQ + 're told.',
+      hint: 'Auto-publish is on: a fix that passes its checks goes live by itself. You' + RSQ + 're told when one does, and asked only when one needs you: it didn' + RSQ + 't pass its checks or has a question. A version that gets worse is put back by itself, and you' + RSQ + 're told.',
       inbox: 'A row when a fix needs you, until it' + RSQ + 's published or someone says not now. Fixes that went live are in Versions.',
       chat: 'A message when a fix goes live, saying what changed; and when one needs you, with a link to review it.',
       app: 'A signed ' + code + ' event when a fix goes live (with its version) or needs you, to its address and the agent' + RSQ + 's webhook. On by default once it has an address.',
@@ -1727,7 +1727,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
               '<span class="wf-page-meta-item"><span class="wf-page-last">' + workflowLastRunHtml(last) + '</span></span>' +
               // Filled by loadWorkflowVersions.
               '<span class="wf-page-meta-item wf-page-version-item" title="See past versions or go back to an earlier one" hidden><span class="wf-page-meta-k">Live</span><span class="wf-page-version"></span></span>' +
-              '<button type="button" class="wf-page-meta-item wf-page-auto" data-goto-tab="draft" title="Improvements that pass their checks are published on their own. Change it in Draft &amp; Eval."' + (nudgeChannels(w).autoPublish ? '' : ' hidden') + '>Auto-improve</button>' +
+              '<button type="button" class="wf-page-meta-item wf-page-auto" data-goto-tab="draft" title="Improvements that pass their checks are published on their own. Change it in Draft &amp; Eval."' + (nudgeChannels(w).autoPublish ? '' : ' hidden') + '>Auto-publish</button>' +
               (w.jobs && w.jobs.length ? '<span class="wf-page-meta-item"><span class="wf-page-meta-k">For goal</span><span>' + w.jobs.map(function (j) { return '<a href="/goals?goal=' + encodeURIComponent(j.id) + '">' + escapeHtml(j.title) + '</a>'; }).join(', ') + '</span></span>' : '') +
             '</div></div>' +
           '</header>' +
