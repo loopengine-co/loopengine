@@ -10,48 +10,18 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
   // suggested from that feedback, to review and add to its draft. Filled by loadWorkflowFeedback.
   // Overview: what it does, then how it starts (its triggers, in full) and
   // where its messages go (folded: a long form, set once).
-  function workflowInheritedSummary(w, name) {
-    var agentLabel = (currentCfg && currentCfg.displayName) || name;
-    var draftFields = w.draft && w.draft.fields;
-    var effectiveModel = (draftFields && draftFields.model !== undefined) ? draftFields.model : w.model;
-    var ownModel = effectiveModel && effectiveModel.model;
-    var effectiveTools = (draftFields && draftFields.tools !== undefined) ? draftFields.tools : w.tools;
-    var ownTools = Array.isArray(effectiveTools) && effectiveTools.length > 0;
-    var d = draftedDelivery(w) || w.delivery || {};
-    var chatName = workflowChatName();
-    // One sentence: the agent owns the model, tools, guardrails and
-    // channels; the task says where it differs.
-    var its = agentLabel + String.fromCharCode(8217) + 's';
-    var where = [chatName && !d.decisions_to ? 'its ' + chatName + ' channel' : 'the Inbox'].concat(d.callback_url ? ['your app' + String.fromCharCode(8217) + 's callback'] : []).join(' and ');
-    var summary = 'Uses ' + (ownModel ? 'its own model (' + providerName(effectiveModel.provider) + ' ' + effectiveModel.model + ')' : its + ' model') +
-      ', ' + (ownTools ? effectiveTools.length + ' of its tools' : 'its tools') +
-      ', its guardrails, and ' + where + '.';
-    return {
-      agentLabel: agentLabel,
-      customized: Boolean(ownModel || ownTools || d.callback_url || draftedDelivery(w)),
-      summary: summary
-    };
-  }
-
   function workflowOverviewTabHtml(w, name, params) {
     var head = function (title, hint) { return '<div class="wf-ov-head"><h4 class="wf-sub">' + title + '</h4><span class="hint">' + hint + '</span></div>'; };
-    var inh = workflowInheritedSummary(w, name);
     return '<div class="wf-ov">' + workflowStatusHtml(w, name) +
       workflowOverviewHtml(w, name, params) +
       '<section class="wf-section wf-sec-triggers">' + head('How it starts', 'Run manually, on a schedule, or via webhook') + workflowTriggersHtml(w, name, params) + '</section>' +
-      '<details class="wf-inherit">' +
-        '<summary>' +
-          '<span class="wf-inherit-title"><strong>Inherited from ' + escapeHtml(inh.agentLabel) + (inh.customized ? ' <span class="le-pill accent">Customized</span>' : '') + '</strong>' +
-            '<span class="wf-inherit-summary">' + escapeHtml(inh.summary) + '</span></span>' +
-          '<span class="wf-inherit-toggle">Override / configure</span>' +
-        '</summary>' +
-        '<div class="wf-inherit-body">' +
-          workflowModelHtml(w) +
-          workflowToolsHtml(w) +
-          '<section class="wf-section wf-sec-messages">' + head('Delivery &amp; notifications', 'Where this task sends approvals, results, and updates (saved live)') + workflowMessagesHtml(w, name) + '</section>' +
-          workflowDevHtml(w, name) +
-        '</div>' +
-      '</details></div>';
+      // Its own model and tools (the agent's unless it says otherwise),
+      // where its messages go, and starting it from code.
+      workflowModelHtml(w) +
+      workflowToolsHtml(w) +
+      '<section class="wf-section wf-sec-messages">' + head('Delivery &amp; notifications', 'Where this task sends approvals, results, and updates (saved live)') + workflowMessagesHtml(w, name) + '</section>' +
+      workflowDevHtml(w, name) +
+      '</div>';
   }
 
   // The top of Overview: is it OK? Its last run, its next, what waits for

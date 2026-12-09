@@ -1916,15 +1916,4 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ag-run-main { display: grid; gap: 2px; min-width: 0; }
   .ag-run-title { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ag-run-sub { font-size: 12.5px; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ag-run-side { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
-  /* Task Overview: Inherited from Agent collapsible section */
-  details.wf-inherit { border: 1px solid var(--line); border-radius: 12px; background: var(--bg); overflow: hidden; }
-  details.wf-inherit > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 18px; background: var(--surface); }
-  details.wf-inherit > summary::-webkit-details-marker { display: none; }
-  .wf-inherit-title { display: grid; gap: 2px; min-width: 0; }
-  .wf-inherit-title strong { font-size: 14px; font-weight: 600; }
-  .wf-inherit-summary { font-size: 12.5px; color: var(--ink-muted); }
-  .wf-inherit-toggle { font-size: 12.5px; font-weight: 600; color: var(--accent-ink); white-space: nowrap; }
-  details.wf-inherit[open] > summary { border-bottom: 1px solid var(--line); }
-  .wf-inherit-body { padding: 18px; display: grid; gap: 24px; }
-  .wf-inherit-body > .wf-section { margin: 0; padding: 0; border: 0; }`
+  .ag-run-side { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }`

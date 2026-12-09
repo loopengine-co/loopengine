@@ -35,10 +35,10 @@ describe('Agent-first UI shell, tabs, and Task inheritance', () => {
     expect(agentsConfigPageHtml).toContain('class="ov-bar"')
   })
 
-  it('renders Task Overview inheritance summary, Guardrails status item, and steps-first Draft & Test', () => {
+  it('renders Task Overview with its settings as plain sections (no "Inherited from" box), Guardrails status item, and steps-first Draft & Test', () => {
     expect(agentsConfigPageHtml).toContain("item('Guardrails', guardHtml)")
-    expect(agentsConfigPageHtml).toContain('<details class="wf-inherit">')
-    expect(agentsConfigPageHtml).toContain('Inherited from ')
+    expect(agentsConfigPageHtml).not.toContain('<details class="wf-inherit">')
+    expect(agentsConfigPageHtml).not.toContain('Inherited from ')
     expect(agentsConfigPageHtml).toContain('Delivery &amp; notifications')
     // Draft & Test puts the 3-step Draft -> Test -> Publish flow ahead of the controls row.
     expect(agentsConfigPageHtml).toContain("return '<div class=\"wf-steps\">'")
