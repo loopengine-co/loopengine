@@ -1172,8 +1172,12 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     });
     card.querySelector('.workflow-forget').addEventListener('click', function (ev) {
       var btn = ev.currentTarget;
-      if (btn.dataset.confirming !== '1') { btn.dataset.confirming = '1'; btn.textContent = 'Click again to remove'; return; }
-      fetchJsonRetryOnce(base, { method: 'DELETE' }).then(function () { loadWorkflowsSection(name); });
+      if (btn.dataset.confirming !== '1') { btn.dataset.confirming = '1'; btn.textContent = btn.textContent === 'Delete task' ? 'Click again to delete' : 'Click again to remove'; return; }
+      fetchJsonRetryOnce(base, { method: 'DELETE' }).then(function () {
+        // On its own page, back to the agent's tasks; in the list, the list again.
+        if (workflowPageId) { location.href = '/agents/config?agent=' + encodeURIComponent(name) + '&tab=tasks'; return; }
+        loadWorkflowsSection(name);
+      });
     });
   }
 

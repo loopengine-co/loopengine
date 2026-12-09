@@ -1728,12 +1728,13 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
           workflowTodosHtml(w, name) +
           '<div class="wf-row-body wf-page-body">' +
             '<div class="wf-tabs" role="tablist">' + tabBtn('overview', 'Overview') + tabBtn('runs', 'Runs') + tabBtn('draft', 'Draft &amp; Test' + (w.draft ? ' <span class="wf-tab-dot" title="A draft is open"></span>' : '')) + tabBtn('history', 'Versions') + '</div>' +
-            panel('overview', workflowOverviewTabHtml(w, name, params)) +
+            // Deleting it is on Overview only, at its end, not under every tab.
+            panel('overview', workflowOverviewTabHtml(w, name, params) +
+              '<div class="wf-row-foot wf-delete-foot"><span></span><button type="button" class="wf-remove workflow-forget" title="Its schedules and webhooks go; its instructions stay as a skill for Chat">Delete task</button></div>') +
             panel('runs', workflowActivityHtml(w, runs, name) + workflowFeedbackHtml()) +
             panel('draft', workflowDraftTestHtml(w)) +
             panel('history', workflowVersionsHtml()) +
             '<div class="hint workflow-result"></div>' +
-            '<div class="wf-row-foot"><span></span><button type="button" class="wf-remove workflow-forget" title="Its schedules and webhooks go; its instructions stay as a skill for Chat">Remove</button></div>' +
           '</div>' +
         '</article>';
       }
