@@ -1713,15 +1713,12 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
         document.title = w.title + ' ' + String.fromCharCode(183) + ' ' + agentLabel;
         var crumbTask = document.querySelector('[data-le-head-task]');
         if (crumbTask) crumbTask.textContent = w.title;
-        var tasksUrl = '/agents/config?agent=' + encodeURIComponent(name) + '&tab=tasks';
         return '<article class="workflow-card wf-page is-open' + (tab === 'overview' ? ' on-overview' : '') + '" data-workflow="' + escapeHtml(w.id) + '">' +
           '<header class="wf-page-head">' +
-            // Sub-bar inside the Agent's Tasks tab: the agent's own bar above
-            // already says where you are, so just a way back + Edit task.
-            '<div class="wf-page-crumb-row">' +
-              '<a class="wf-page-back" href="' + tasksUrl + '">' + String.fromCharCode(8592) + ' All tasks</a>' +
+            // The breadcrumb above (Agents / its agent / it) is the way back;
+            // Edit task sits on its title's line.
+            '<div class="wf-page-hero"><div class="wf-page-title-row"><h1>' + escapeHtml(w.title) + '</h1>' +
               '<span class="wf-row-actions"><button type="button" class="workflow-edit le-btn-dark">Edit task</button></span></div>' +
-            '<div class="wf-page-hero"><h1>' + escapeHtml(w.title) + '</h1>' +
             (w.description && w.description !== w.title ? '<p class="wf-page-desc">' + escapeHtml(w.description) + '</p>' : '') +
             // Its id, for the API, schedules and webhooks.
             '<p class="wf-page-id">Task ID <code>' + escapeHtml(w.id) + '</code></p>' +
