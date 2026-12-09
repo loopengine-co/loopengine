@@ -112,7 +112,6 @@ ${consoleShellScript}
   var NL = String.fromCharCode(10);
   var Q = String.fromCharCode(39);
   var BSL = String.fromCharCode(92);
-  var CALLBACK = 'https://your-app.example.com/loopengine/callback';
   var snip = { lang: 'curl', verify: 'js', workflow: '' };
   // How an app signs in: on LoopEngine Cloud (a hosting router signs the
   // console's requests) with an API key from the workspace dashboard, sent
@@ -133,13 +132,13 @@ ${consoleShellScript}
       : 'authorization: "Basic " + Buffer.from(process.env.LOOPENGINE_ADMIN_AUTH' + (bang ? '!' : '') + ').toString("base64"),';
   }
   function startSnippet(url, lang) {
-    var body = '{"params": {}, "callback_url": "' + CALLBACK + '"}';
+    var body = '{"params": {}}';
     if (lang === 'ruby') return [
       'require "net/http"', 'require "json"', '',
       'uri = URI("' + url + '")',
       'req = Net::HTTP::Post.new(uri, "content-type" => "application/json")',
       auth.hosted ? 'req["authorization"] = "Bearer " + ENV.fetch("LOOPENGINE_API_KEY")' : 'req.basic_auth(*ENV.fetch("LOOPENGINE_ADMIN_AUTH").split(":", 2))',
-      'req.body = { params: {}, callback_url: "' + CALLBACK + '" }.to_json',
+      'req.body = { params: {} }.to_json',
       'res = Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https") { |http| http.request(req) }',
       'puts res.body',
     ].join(NL);
@@ -150,7 +149,7 @@ ${consoleShellScript}
       '    "content-type": "application/json",',
       '    ' + authJs(false),
       '  },',
-      '  body: JSON.stringify({ params: {}, callback_url: "' + CALLBACK + '" }),',
+      '  body: JSON.stringify({ params: {} }),',
       '})',
       'console.log(await res.json())',
     ].join(NL);
@@ -165,7 +164,7 @@ ${consoleShellScript}
       '      "content-type": "application/json",',
       '      ' + authJs(true),
       '    },',
-      '    body: JSON.stringify({ params, callback_url: "' + CALLBACK + '" }),',
+      '    body: JSON.stringify({ params }),',
       '  })',
       '  return Response.json(await res.json(), { status: res.status })',
       '}',
@@ -177,7 +176,7 @@ ${consoleShellScript}
       '  return await $fetch("' + url + '", {',
       '    method: "POST",',
       '    headers: { ' + authJs(true).replace(/,$/, '') + ' },',
-      '    body: { params, callback_url: "' + CALLBACK + '" },',
+      '    body: { params },',
       '  })',
       '})', '',
       '// In a Vue component:',
@@ -195,7 +194,7 @@ ${consoleShellScript}
       '    "' + url + '",',
       '    auth=(user, password),',
     ]).concat([
-      '    json={"params": {}, "callback_url": "' + CALLBACK + '"},',
+      '    json={"params": {}},',
       ')',
       'print(res.json())',
     ]).join(NL);
@@ -210,14 +209,12 @@ ${consoleShellScript}
       '$res = Http::withBasicAuth($user, $password)->post("' + url + '", [',
     ]).concat([
       '    "params" => [],',
-      '    "callback_url" => "' + CALLBACK + '",',
       ']);', '',
       'return $res->json();',
     ]).join(NL);
     if (lang === 'go') return [
       'body, _ := json.Marshal(map[string]any{',
-      '    "params":       map[string]string{},',
-      '    "callback_url": "' + CALLBACK + '",',
+      '    "params": map[string]string{},',
       '})',
       'req, _ := http.NewRequest("POST", "' + url + '", bytes.NewReader(body))',
       'req.Header.Set("content-type", "application/json")',
@@ -243,7 +240,7 @@ ${consoleShellScript}
       'import java.util.Base64;', '',
       auth.hosted ? 'var auth = "Bearer " + System.getenv("LOOPENGINE_API_KEY");' : 'var auth = "Basic " + Base64.getEncoder().encodeToString(System.getenv("LOOPENGINE_ADMIN_AUTH").getBytes());',
       'var body = """',
-      '    {"params": {}, "callback_url": "' + CALLBACK + '"}',
+      '    {"params": {}}',
       '    """;',
       'var req = HttpRequest.newBuilder(URI.create("' + url + '"))',
       '    .header("content-type", "application/json")',
@@ -405,7 +402,7 @@ ${consoleShellScript}
             '<button type="button" class="ch-copy" data-copy="start">Copy</button></div>' +
           '<pre data-code="start">' + esc(startSnippet(url, snip.lang)) + '</pre></div>') +
         step(2, 'Get its updates, and check they' + String.fromCharCode(8217) + 're from LoopEngine',
-          '<p class="hint">With a <code>callback_url</code>, LoopEngine posts each update to your app: started, waiting for approval, finished. Each is signed in the <code>' + esc(api.callbackHeader) + '</code> header; check it before trusting the body. The secret is at <code>GET /runs/callback-secret</code> (admins); keep it in your app as <code>LOOPENGINE_CALLBACK_SECRET</code>.</p>' +
+          '<p class="hint">Give your app' + String.fromCharCode(8217) + 's address once, on the task' + String.fromCharCode(8217) + 's ' + (wf ? '<a href="/tasks/' + encodeURIComponent(wf.agent) + '/' + encodeURIComponent(wf.id) + '?wtab=delivery">Delivery tab</a>' : 'Delivery tab') + ' (For developers ' + String.fromCharCode(8594) + ' Send updates to your own app). Every run then posts its updates there, however it starts: started, waiting for approval, finished. Each is signed in the <code>' + esc(api.callbackHeader) + '</code> header; check it before trusting the body. The secret is at <code>GET /runs/callback-secret</code> (admins); keep it in your app as <code>LOOPENGINE_CALLBACK_SECRET</code>.</p>' +
           '<div class="ch-snip"><div class="ch-snip-bar">' + tabs('verify', snip.verify, VERIFY_LANGS) +
             '<button type="button" class="ch-copy" data-copy="verify">Copy</button></div>' +
           '<pre data-code="verify">' + esc(verifySnippet(snip.verify)) + '</pre></div>') +
@@ -416,12 +413,13 @@ ${consoleShellScript}
         '<div class="k">Address</div><div><code>' + esc(base) + '</code>' + (api.publicUrl ? '' : ' <span class="hint">(this browser' + String.fromCharCode(8217) + 's; set <code>LOOPENGINE_PUBLIC_URL</code> for links in messages)</span>') + '</div>' +
         '<div class="k">OpenAPI spec</div><div><a href="' + esc(api.openApiPath) + '" target="_blank" rel="noopener">' + esc(base + api.openApiPath) + '</a> <span class="hint">every call, for your API client</span></div>' +
         '<div class="k">Read a run</div><div><code>GET /agents/{agent}/runs/{run}</code></div>' +
+        '<div class="k">One run elsewhere</div><div>A call can add <code>"callback_url"</code> to send just that run' + String.fromCharCode(8217) + 's updates to another address, in place of the task' + String.fromCharCode(8217) + 's. <span class="hint">For an app that starts runs for many customers.</span></div>' +
         '<div class="k">Default webhook</div><div>' + (api.defaultWebhookHost ? 'Events for agents without a messaging app go to <code>' + esc(api.defaultWebhookHost) + '</code>' : '<span class="ch-none">None</span>') + '</div>' +
       '</div></details>';
   }
 
   function deliveriesHtml(list) {
-    if (!list.length) return '<div class="ch-box"><div class="ch-empty">Nothing sent out in the last 7 days. Updates to your app show here once a run has a <code>callback_url</code> (see Your app), and messages to webhooks once an agent has one.</div></div>';
+    if (!list.length) return '<div class="ch-box"><div class="ch-empty">Nothing sent out in the last 7 days. Updates to your app show here once a task has its address (its Delivery tab), and messages to webhooks once an agent has one.</div></div>';
     return '<div class="ch-box"><div class="ch-th ch-del"><span>When</span><span>From</span><span>What</span><span>To</span><span>Result</span></div>' +
       list.map(function (x) {
         var result = x.ok
