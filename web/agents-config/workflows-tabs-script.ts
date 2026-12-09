@@ -61,7 +61,6 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
       item('Next run', nextHtml) +
       item('Needs you', waitHtml, waiting ? 'is-warn' : '') +
       item('Guardrails', guardHtml) +
-      '<div class="wf-st-actions"><button type="button" class="wf-ov-edit">Edit</button><button type="button" class="le-btn-dark wf-st-run">Run now</button></div>' +
     '</div>';
   }
 
@@ -946,21 +945,19 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     });
     // The status strip's Run now: at once when it takes no inputs; else
     // to the Run now box, where its inputs are filled in.
-    // The header bar's Run now: the same as the status strip's.
+    // Run now, in the header's bar (the status strip below has none): at
+    // once when it takes no inputs; else to the Run now box on Triggers,
+    // where its inputs are filled in.
     var barRun = card.querySelector('.wf-bar-run');
     if (barRun) barRun.addEventListener('click', function () {
-      showWorkflowTab(card, 'overview');
-      var st = card.querySelector('.wf-st-run');
-      if (st) st.click();
-    });
-    var stRun = card.querySelector('.wf-st-run');
-    if (stRun) stRun.addEventListener('click', function () {
       var box = card.querySelector('.wf-way-run');
-      var input0 = box && box.querySelector('.workflow-params input, .workflow-params textarea, .workflow-params select');
-      // Its inputs are on the Triggers tab.
-      if (input0) showWorkflowTab(card, 'triggers');
       var input = box && box.querySelector('.workflow-params input, .workflow-params textarea, .workflow-params select');
-      if (input) { box.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(function () { input.focus(); }, 400); return; }
+      if (input) {
+        showWorkflowTab(card, 'triggers');
+        box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setTimeout(function () { input.focus(); }, 400);
+        return;
+      }
       var run = box && box.querySelector('.workflow-run');
       if (run) run.click();
     });

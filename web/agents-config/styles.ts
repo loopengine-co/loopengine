@@ -78,8 +78,6 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   a.wf-st-wait { text-decoration: none; padding: 1px 8px; border-radius: 6px; background: var(--warn-soft, #fff4d6); }
   .wf-st-row { display: inline-flex; align-items: center; gap: 10px; }
   .wf-st-runs { font-size: 12.5px; }
-  .wf-st-actions { margin-left: auto; display: flex; gap: 8px; }
-  .wf-st-actions button, .wf-st-actions .wf-ov-edit { margin-left: 0; height: 34px; padding: 0 16px; border-radius: 9px; font-size: 13px; font-weight: 600; }
   .wf-ov .wf-ov-head .wf-ov-edit { margin-left: auto; }
   /* The two groups: what it does (a draft), how it runs (at once). */
   .wf-ov-group { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding-bottom: 10px; border-bottom: 1px solid var(--line); margin-bottom: -14px; }
