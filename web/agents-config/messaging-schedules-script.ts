@@ -234,13 +234,14 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
   }
 
   // The Messaging tab lists one section per app; each is set up and
-  // saved on its own. A webhook always sends once set up; of the
-  // messaging apps, only the primary one does.
-  var CHANNEL_TITLES = { webhook: 'Webhook', telegram: 'Telegram', slack: 'Slack', lark: 'Lark / Feishu', email: 'Email' };
+  // saved on its own. Your app (the webhook channel: out, to your own
+  // app, not a task's Triggers webhook, in) always gets them once set up;
+  // of the messaging apps, only the primary one does.
+  var CHANNEL_TITLES = { webhook: 'Your app', telegram: 'Telegram', slack: 'Slack', lark: 'Lark / Feishu', email: 'Email' };
   // Each app's icon (web/messaging-icons.ts).
   var CHANNEL_ICONS = ${JSON.stringify(MESSAGING_ICONS)};
   var CHANNEL_BLURBS = {
-    webhook: 'Your own app receives each request as a signed POST.',
+    webhook: 'Sends this agent' + String.fromCharCode(8217) + 's approvals and questions, from chat and every task, to your own app.',
     telegram: 'A Telegram bot posts requests to a group, channel or person.',
     slack: 'A Slack app posts requests to a channel, with buttons and replies in threads.',
     lark: 'A Lark or Feishu app posts requests to a chat.',
@@ -255,10 +256,10 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
 
   function renderNotifierStatus(n) {
     if (n.source === 'code') return 'Set in this agent&#39;s <code>index.ts</code> (<code>httpNotifier</code>, ' + escapeHtml(n.channel) + '). Edit it there; code always wins over the connections below.';
-    var rule = ' A webhook always sends once set up; of Telegram, Slack, Lark and email, only the primary one does.';
+    var rule = ' Your app always gets them once set up; of Telegram, Slack, Lark and email, only the primary one does.';
     var active = n.active || [];
     var sending = active.filter(function (a) { return !a.missingSecret; }).map(function (a) {
-      return a.channel === 'webhook' ? 'your <strong>webhook</strong>' : '<strong>' + escapeHtml(CHANNEL_TITLES[a.channel] || a.channel) + '</strong> (primary)';
+      return a.channel === 'webhook' ? '<strong>your app</strong>' : '<strong>' + escapeHtml(CHANNEL_TITLES[a.channel] || a.channel) + '</strong> (primary)';
     });
     var waiting = active.filter(function (a) { return a.missingSecret; }).map(function (a) {
       return escapeHtml(CHANNEL_TITLES[a.channel] || a.channel) + ' is waiting for its secret (<code>' + escapeHtml(a.missingSecret) + '</code>)';
@@ -340,7 +341,7 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
     };
     if (channel === 'webhook') {
       return {
-        connect: msgField('Webhook URL', input('url', 'https://your-app.example.com/hooks/loopengine', f.url, 'url'), 'Each request is POSTed here.') +
+        connect: msgField('Your app' + String.fromCharCode(8217) + 's address', input('url', 'https://your-app.example.com/hooks/loopengine', f.url, 'url'), 'Each approval and question is POSTed here, signed. To start a task from another app instead, add a webhook under the task' + String.fromCharCode(8217) + 's Triggers.') +
           secretField(n, 'webhook', 'Signing secret', 'Your app checks it to know a request is real.'),
         options: '',
         advanced: '<p>Your app checks the <code>X-Actauth-Signature</code> header (HMAC-SHA256 of the body with the signing secret). Each payload carries a <code>decideUrl</code> it can forward to a person, or it can decide itself by sending <code>{"decision":"approve"}</code> or <code>{"decision":"deny"}</code> to <code>resolveUrl</code>.</p>'
@@ -413,7 +414,7 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
   // to make it primary on Save (ticked already when none is). The webhook
   // has neither: it always sends.
   function renderPrimaryField(n, channel, saved, isPrimary) {
-    if (channel === 'webhook') return '<p class="msg-field-hint" style="margin:0">A webhook always sends once saved, alongside the primary messaging app.</p>';
+    if (channel === 'webhook') return '<p class="msg-field-hint" style="margin:0">Your app always gets them once saved, alongside the primary messaging app.</p>';
     if (isPrimary) return '<p class="msg-field-hint" style="margin:0"><span class="le-pill accent">Primary</span> Requests are sent here. To switch, make another app primary.</p>';
     return msgCheck(' name="makePrimary"' + (n.primary ? '' : ' checked'), 'Make this the primary app',
       n.primary ? 'Only the primary app sends; now that&#39;s ' + escapeHtml(CHANNEL_TITLES[n.primary] || n.primary) + '.' : 'No app is primary yet, so this one will be.');

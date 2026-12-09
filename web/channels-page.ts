@@ -122,7 +122,7 @@ ${consoleShellScript}
   // its code), so it runs on a server: a Vue or React page calls its own
   // server route (Next.js, Nuxt), which makes the call.
   var START_LANGS = [['curl', 'curl'], ['js', 'Node.js'], ['next', 'Next.js'], ['vue', 'Vue (Nuxt)'], ['python', 'Python'], ['laravel', 'Laravel'], ['ruby', 'Ruby'], ['go', 'Go']];
-  var VERIFY_LANGS = [['js', 'Node.js'], ['next', 'Next.js'], ['python', 'Python'], ['laravel', 'Laravel'], ['ruby', 'Ruby'], ['go', 'Go']];
+  var VERIFY_LANGS = [['js', 'Node.js'], ['next', 'Next.js'], ['vue', 'Vue (Nuxt)'], ['python', 'Python'], ['laravel', 'Laravel'], ['ruby', 'Ruby'], ['go', 'Go']];
   var BASIC_JS = 'authorization: "Basic " + Buffer.from(process.env.LOOPENGINE_ADMIN_AUTH!).toString("base64"),';
   function startSnippet(url, lang) {
     var body = '{"params": {}, "callback_url": "' + CALLBACK + '"}';
@@ -244,6 +244,21 @@ ${consoleShellScript}
       '  return new Response(null, { status: 204 })',
       '}',
     ].join(NL);
+    if (lang === 'vue') return [
+      'import { verifyLoopEngineWebhook } from "loopengine"', '',
+      '// server/api/loopengine/callback.post.ts (Nuxt): checked on your server, never in the browser',
+      'export default defineEventHandler(async (event) => {',
+      '  const raw = (await readRawBody(event)) ?? "" // the body exactly as it arrived',
+      '  const signature = getHeader(event, "x-loopengine-signature")',
+      '  if (!verifyLoopEngineWebhook(raw, signature, process.env.LOOPENGINE_CALLBACK_SECRET!)) {',
+      '    throw createError({ statusCode: 401 })',
+      '  }',
+      '  const update = JSON.parse(raw) // update.event: run.started, run.awaiting_approval, run.done, run.failed',
+      '  setResponseStatus(event, 204)',
+      '  return null',
+      '})', '',
+      '// Your Vue pages then show what your server stored, e.g. a run waiting for approval.',
+    ].join(NL);
     if (lang === 'python') return [
       'import hashlib, hmac, os, time', '',
       '# In your callback view, with the body exactly as it arrived (Flask shown):',
@@ -360,7 +375,7 @@ ${consoleShellScript}
     var inboxOnly = agents.filter(function (a) { return !a.error && !a.connections.length; });
     var rows = withApps.map(function (a) {
       var conns = a.connections.map(function (c) {
-        return '<span class="ch-conn' + (c.primary ? ' primary' : '') + '" title="' + (c.primary ? 'Approvals and questions go here' : c.channel === 'webhook' ? 'Every event is sent here' : 'Saved, not in use') + '"><b>' + esc(c.channel) + '</b>' + (c.target ? '<span class="hint">' + esc(c.target) + '</span>' : '') + (c.primary ? '<span class="hint">in use</span>' : '') + '</span>';
+        return '<span class="ch-conn' + (c.primary ? ' primary' : '') + '" title="' + (c.primary ? 'Approvals and questions go here' : c.channel === 'webhook' ? 'Every approval and question is sent to your app' : 'Saved, not in use') + '"><b>' + esc(c.channel === 'webhook' ? 'your app' : c.channel) + '</b>' + (c.target ? '<span class="hint">' + esc(c.target) + '</span>' : '') + (c.primary ? '<span class="hint">in use</span>' : '') + '</span>';
       }).join('');
       return '<div class="ch-row ch-msg"><a href="' + agentUrl(a.agent, 'messaging') + '">' + esc(a.label) + '</a>' +
         (a.error ? '<span class="error">' + esc(a.error) + '</span>' : '<span class="ch-conns">' + conns + '</span>') +
