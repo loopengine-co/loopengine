@@ -448,7 +448,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     } : {
       title: 'When an improvement is ready',
       short: 'A fix drafted from feedback and tested, for you to review',
-      hint: 'LoopEngine suggests changes from the feedback, puts them in the draft, adds the runs behind them as test cases and tests the draft, then tells you how it did, so you only review and publish. A draft someone saved is never replaced.',
+      hint: 'LoopEngine suggests changes from the feedback, puts them in the draft, adds the runs behind them as eval cases and tests the draft, then tells you how it did, so you only review and publish. A draft someone saved is never replaced.',
       inbox: 'A row that opens the tested draft, until it' + RSQ + 's published or someone says not now.',
       chat: 'A message saying how the draft did, with a link to review and publish it.',
       app: 'A signed ' + code + ' event to its address, and to the agent' + RSQ + 's webhook. On by default once it has an address.',
@@ -984,7 +984,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
       '<span style="flex:1"></span><a class="wf-link" href="' + inboxHref(runId) + '">Open in Inbox</a>' +
       '<a class="wf-link" href="/inbox/cases/' + encodeURIComponent(runId) + '/export" download>Download record</a>' +
       '<a class="wf-link" href="/agents/' + encodeURIComponent(name) + '/runs/' + encodeURIComponent(runId) + '/trace" download="trace-' + escapeHtml(runId) + '.json">Download trace</a>' +
-      (t && t.status === 'done' ? '<button type="button" class="wf-trace-save-case">Save as test case</button>' : '') + '</div>' +
+      (t && t.status === 'done' ? '<button type="button" class="wf-trace-save-case">Save as eval case</button>' : '') + '</div>' +
       '<div class="wf-trace-case" hidden></div>';
   }
 
@@ -1202,7 +1202,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     var base = '/agents/' + encodeURIComponent(name) + '/tasks/' + encodeURIComponent(id);
     var panel = box.querySelector('.wf-trace-case');
     var w = workflowsById[id];
-    var saved = function () { btn.disabled = true; btn.textContent = 'Saved as a test case'; };
+    var saved = function () { btn.disabled = true; btn.textContent = 'Saved as a eval case'; };
     if (w && w.evals && (w.evals.cases || []).some(function (k) { return k.fromRun === t.execution_id; })) saved();
     btn.addEventListener('click', function () {
       btn.disabled = true;
@@ -1211,7 +1211,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
       fetchJsonRetryOnce(base + '/evals/cases', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ runId: t.execution_id }) }).then(function (r) {
         if (!r.ok) { btn.disabled = false; panel.innerHTML = '<p class="error">' + escapeHtml(r.body.error || 'Could not save it') + '</p>'; return; }
         saved();
-        // The workflow's test cases as the server now has them (the new
+        // The workflow's eval cases as the server now has them (the new
         // one with its id and inputs), and step 2 drawn from them.
         var now = workflowsById[id];
         if (now && r.body && r.body.cases) {
@@ -1221,7 +1221,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
           var evPanel = card.querySelector('.wf-eval-host');
           if (evPanel) { evPanel.innerHTML = workflowEvaluationHtml(now); loadCandidates(name, card, base); loadCaseDetails(card, base); loadJudge(card, base); loadModelTry(card, base); }
         }
-        panel.innerHTML = '<p style="margin:0"><span class="le-pill good">Saved</span> It' + RSQ + 's one of this task' + RSQ + 's test cases now. <a href="#" class="wf-link wf-trace-evals">See them in Draft &amp; Test</a></p>';
+        panel.innerHTML = '<p style="margin:0"><span class="le-pill good">Saved</span> It' + RSQ + 's one of this task' + RSQ + 's eval cases now. <a href="#" class="wf-link wf-trace-evals">See them in Draft &amp; Test</a></p>';
         panel.querySelector('.wf-trace-evals').addEventListener('click', function (ev) { ev.preventDefault(); closeRunTrace(card); showWorkflowTab(card, 'evaluation'); });
       });
     });
@@ -1419,20 +1419,20 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     };
     var runBtn = function (forDraft, label, primary) {
       var mine = running && Boolean(running.draft) === forDraft;
-      var why = !nCases ? 'Add a test case first' : '';
+      var why = !nCases ? 'Add a eval case first' : '';
       return '<button type="button" class="' + (primary ? 'primary ' : 'plain ') + 'wf-evals-run"' + (forDraft ? ' data-draft="1"' : '') + (why || running ? ' disabled' : '') + (why ? ' title="' + why + '"' : '') + '>' +
         (mine ? 'Testing' + ELL : label) + '</button>';
     };
     // The buttons: the published version alone, or, with a draft, the
     // draft against it.
     var evaluate = !w.draft
-      ? '<div class="ev-step ev-run"><div class="ev-run-row"><span class="ev-run-v">' + (pubRound ? resultOf(pubRound) : '<span class="ev-none">Not run yet</span>') + '</span>' + runBtn(false, 'Run tests', true) + '</div>' +
-          '<p class="hint">Runs every test case with the published version<span class="ev-pub-v"></span> and checks each result against its instructions. Nothing is sent, refunded or submitted.</p>' + details(pubRound) + '</div>'
+      ? '<div class="ev-step ev-run"><div class="ev-run-row"><span class="ev-run-v">' + (pubRound ? resultOf(pubRound) : '<span class="ev-none">Not run yet</span>') + '</span>' + runBtn(false, 'Run evals', true) + '</div>' +
+          '<p class="hint">Runs every eval case with the published version<span class="ev-pub-v"></span> and checks each result against its instructions. Nothing is sent, refunded or submitted.</p>' + details(pubRound) + '</div>'
       : '<div class="ev-step ev-run">' +
           '<div class="ev-vs">' +
             '<div class="ev-vs-row is-draft"><span class="ev-vs-k"><span class="le-pill warn">Draft</span></span><span class="ev-vs-v">' + (draftRound ? resultOf(draftRound) : '<span class="ev-none">' + (draftTests.length ? 'Changed since last test' : 'Not tested yet') + '</span>') + '</span>' + runBtn(true, 'Test draft', true) + '</div>' +
           '</div>' +
-          '<p class="hint">Runs every test case with the draft and compares each result with the published version' + RS + 's. Nothing is sent, refunded or submitted.</p>' + details(draftRound) + '</div>';
+          '<p class="hint">Runs every eval case with the draft and compares each result with the published version' + RS + 's. Nothing is sent, refunded or submitted.</p>' + details(draftRound) + '</div>';
     // While it runs: its steps, each case run (and the published version
     // too, when it has no result to reuse), then judged. A step shows once
     // it starts: a turning circle, then a check and how it came out.
@@ -1529,7 +1529,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
         else if (k.same) { tone = ''; head = 'No difference from ' + against; }
         else { tone = ''; head = 'The cases couldn' + RS + 't be judged'; }
         next = tone === 'worse' || tone === 'mixed' ? 'Open the cases marked Worse or Mixed below to see what got worse. Improve the draft from these results, or edit it yourself, then test it again.'
-          : tone === 'better' ? 'Ready to publish in step 3.' : tone === '' && k.same ? 'It makes no difference on these cases: add a test case the change is meant for to see it.' : 'Test the draft again.';
+          : tone === 'better' ? 'Ready to publish in step 3.' : tone === '' && k.same ? 'It makes no difference on these cases: add a eval case the change is meant for to see it.' : 'Test the draft again.';
         if (stillMiss) next += ' The draft still misses part of its instructions on ' + cs(stillMiss) + '.';
         // What got worse, is missed, broke by chance, or only partly worked can be fixed from these results.
         var stillOther = evals.cases.filter(function (c) { var y = latest[c.id]; var j = y && y.judgment; return j && ((j.chanceBreaks && j.chanceBreaks.length) || (j.change && (j.change.result === 'didnt' || j.change.result === 'partly'))); }).length;
@@ -1565,12 +1565,12 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
         '<div class="ev-pick-body">' + casePickBody(w, c, known[c.id], known.loaded) + '</div></details>' +
         '<button type="button" class="wf-link wf-case-remove">Remove</button></li>';
     }).join('');
-    // Test cases on top, then Run tests + results, with advanced options folded.
-    return '<div class="ev-layout"><div class="ev-col ev-col-cases">' + stepSection(1, 'Test cases', nCases ? plural(nCases, 'test case') : '<span class="ev-none">None yet</span>',
+    // Eval cases on top, then Run evals + results, with advanced options folded.
+    return '<div class="ev-layout"><div class="ev-col ev-col-cases">' + stepSection(1, 'Eval cases', nCases ? plural(nCases, 'eval case') : '<span class="ev-none">None yet</span>',
         'Real past runs every change is tested against, replaying the recorded tool replies safely.',
         (picked ? '<ul class="ev-picks">' + picked + '</ul>' : '<p class="hint" style="margin:0">None yet. Pick a past run below to start testing changes.</p>') +
-        (workflowPageId ? '<details class="ev-fold" data-keep="sug-runs"' + (nCases ? '' : ' open') + '><summary>' + (nCases ? 'Add more test cases from recent runs' : 'Suggested from recent runs') + '</summary><div class="wf-candidates" style="margin-top:8px"><p class="hint" style="margin:0">Looking through its runs' + ELL + '</p></div></details>' : '')) +
-      '</div><div class="ev-col ev-col-run">' + stepSection(2, w.draft ? 'Run draft tests' : 'Run tests', !w.draft ? (pubRound ? resultOf(pubRound) : '<span class="ev-none">Not run yet</span>') : draftRound ? resultOf(draftRound) : '<span class="ev-none">Draft not tested yet</span>', '',
+        (workflowPageId ? '<details class="ev-fold" data-keep="sug-runs"' + (nCases ? '' : ' open') + '><summary>' + (nCases ? 'Add more eval cases from recent runs' : 'Suggested from recent runs') + '</summary><div class="wf-candidates" style="margin-top:8px"><p class="hint" style="margin:0">Looking through its runs' + ELL + '</p></div></details>' : '')) +
+      '</div><div class="ev-col ev-col-run">' + stepSection(2, w.draft ? 'Run draft evals' : 'Run evals', !w.draft ? (pubRound ? resultOf(pubRound) : '<span class="ev-none">Not run yet</span>') : draftRound ? resultOf(draftRound) : '<span class="ev-none">Draft not tested yet</span>', '',
         evaluate + progress + (running ? '' : (verdict ? '<div class="ev-compare">' + verdict + (comparing ? '<div class="ev-improve-panel wf-fb-sugg" hidden></div>' : '') + '</div>' : '') +
         (round ? '<div class="wf-sub-row ev-results-head"><h5 class="ev-sub">Each case</h5>' + shown + '</div><ul class="wf-cases ev-cases">' + cases + '</ul>' : '') +
         '<details class="ev-fold" data-keep="ev-judge" style="margin-top:12px"><summary>Judge model</summary><div class="ev-judge" style="margin-top:8px">' + judgeHtml(judgeInfo[w.id]) + '</div></details>' +
@@ -1594,12 +1594,12 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
       var note = [o.new ? 'new' : '', o.tried ? tried(o.tried) : ''].filter(Boolean).join(DOT);
       return '<option value="' + i + '">' + escapeHtml(o.provider + ' ' + o.model) + (note ? escapeHtml(DOT + note) : '') + '</option>';
     }).join('');
-    var why = !info.cases ? 'Add a test case first: the models are compared on your test cases.'
+    var why = !info.cases ? 'Add a eval case first: the models are compared on your eval cases.'
       : info.otherChanges.length ? 'The draft also changes its ' + escapeHtml(info.otherChanges.join(', ')) + ': publish or discard that first, so the test shows what the model alone does.'
       : '';
     return (fresh.length ? '<p class="ev-try-new"><span class="le-pill good">New</span> ' + fresh.map(function (o) { return '<b>' + escapeHtml(o.provider + ' ' + o.model) + '</b>'; }).join(', ') + (fresh.length === 1 ? ' was' : ' were') + ' added: see how this task does on ' + (fresh.length === 1 ? 'it' : 'them') + '.</p>' : '') +
       '<div class="ev-try-row"><select class="ev-try-select" aria-label="Model to try">' + opts + '</select><button type="button" class="plain ev-try-go"' + (why ? ' disabled' : '') + '>Compare</button></div>' +
-      '<p class="hint ev-try-why">' + (why || 'Runs your test cases with the model you pick and with today' + RSQ + 's (' + escapeHtml(info.current || 'the agent' + RSQ + 's model') + '), and shows which did better, case by case. The model you pick goes into the draft; runs keep using today' + RSQ + 's until you publish it.') + '</p>';
+      '<p class="hint ev-try-why">' + (why || 'Runs your eval cases with the model you pick and with today' + RSQ + 's (' + escapeHtml(info.current || 'the agent' + RSQ + 's model') + '), and shows which did better, case by case. The model you pick goes into the draft; runs keep using today' + RSQ + 's until you publish it.') + '</p>';
   }
   function loadModelTry(card, base) {
     if (!card.querySelector('.ev-try')) return;
@@ -1636,7 +1636,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
               '<span class="wf-cand-detail">' + escapeHtml(c.detail) + '</span>' +
               (c.preview ? '<span class="wf-cand-preview">' + String.fromCharCode(8220) + escapeHtml(c.preview) + String.fromCharCode(8221) + '</span>' : '') + '</span>' +
             '<a class="wf-link wf-cand-trace" href="' + workflowPageHref(name, card.dataset.workflow, 'activity') + '&run=' + encodeURIComponent(c.runId) + '" data-run="' + escapeHtml(c.runId) + '">Open trace</a>' +
-            '<button type="button" class="wf-link wf-save-case" data-run="' + escapeHtml(c.runId) + '">Add as test case</button></li>';
+            '<button type="button" class="wf-link wf-save-case" data-run="' + escapeHtml(c.runId) + '">Add as eval case</button></li>';
         }).join('') + '</ul>';
       })
       .catch(function (err) { box.innerHTML = '<p class="error">Could not look through its runs: ' + escapeHtml(err.message) + '</p>'; });
@@ -1658,7 +1658,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     }
     if ((r.decisions || []).length) parts.push('<span class="hint">' + r.decisions.map(function (d) { return escapeHtml(d.tool) + (d.approved ? ' approved' : ' refused'); }).join(DOT) + '</span>');
     var saved = ((w.evals && w.evals.cases) || []).some(function (c) { return c.fromRun === r.run_id; });
-    if (saved) parts.push('<span class="hint">Saved as test case</span>');
+    if (saved) parts.push('<span class="hint">Saved as eval case</span>');
     return parts.length ? '<div class="wf-run-evidence">' + parts.join('') + '</div>' : '';
   }
 

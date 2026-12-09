@@ -90,7 +90,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
       '<div class="wf-dt-card is-test' + (testOn ? ' is-on' : '') + '">' +
         '<span class="wf-dt-icon">' + DT_ICON_TEST + '</span>' +
         '<div class="wf-dt-text"><span class="wf-dt-card-title">Test before publishing ' + pill(testOn, 'wf-test-pill') + '</span>' +
-          '<p class="hint">Drafts can only go live after passing every test case. If you haven' + RSQ + 't added any yet, you can still publish.</p></div>' +
+          '<p class="hint">Drafts can only go live after passing every eval case. If you haven' + RSQ + 't added any yet, you can still publish.</p></div>' +
         '<label class="wf-dt-switch"><input type="checkbox" class="wfm-switch ev-require"' + (testOn ? ' checked' : '') + ' aria-label="Test before publishing"></label>' +
         '<div class="wf-dt-foot"><span class="hint wf-req-status" role="status"></span></div>' +
       '</div>' +
@@ -100,7 +100,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
           '<p class="hint">Automatically drafts and tests fixes from feedback, publishes them when they pass, and rolls back if results drop.</p></div>' +
         '<label class="wf-dt-switch"><input type="checkbox" class="wfm-switch wf-fb-auto-on"' + (autoOn ? ' checked' : '') + ' aria-label="Auto-improve"></label>' +
         '<div class="wf-dt-foot">' +
-          '<details class="wf-fb-auto-more"><summary>' + (autoOn ? 'How it decides' : 'What auto-improve does') + '</summary><p class="hint">A prepared draft goes live without anyone pressing Publish only when it' + RSQ + 's better on the flagged runs, worse on none of its test cases, changes only the instructions and leaves no question for you. Where you' + RSQ + 're told: <a href="#" class="wf-link wf-fb-to-messages">Messaging</a>.</p></details>' +
+          '<details class="wf-fb-auto-more"><summary>' + (autoOn ? 'How it decides' : 'What auto-improve does') + '</summary><p class="hint">A prepared draft goes live without anyone pressing Publish only when it' + RSQ + 's better on the flagged runs, worse on none of its eval cases, changes only the instructions and leaves no question for you. Where you' + RSQ + 're told: <a href="#" class="wf-link wf-fb-to-messages">Messaging</a>.</p></details>' +
           '<span class="hint wf-fb-auto-status" role="status"></span>' +
         '</div>' +
       '</div>' +
@@ -123,11 +123,11 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     var publish = !d
       ? '<p class="hint" style="margin:0">Nothing to publish yet ' + String.fromCharCode(8212) + ' draft your changes in step 1 first.</p>'
       : (testOn && needsTest)
-        ? '<div class="wf-step-bar"><span>Run and pass step 2 (Test your draft) first before publishing.</span><button type="button" class="plain wf-step-publish">Review draft</button></div>'
-        : '<div class="wf-step-bar"><span>' + (draftPassed ? 'All test cases passed ' + String.fromCharCode(8212) + ' ready to make this version live.' : 'Review what changed, then make this version live.') + '</span><button type="button" class="le-btn-dark wf-step-publish">Review and publish</button></div>';
+        ? '<div class="wf-step-bar"><span>Run and pass step 2 (Evaluate your draft) first before publishing.</span><button type="button" class="plain wf-step-publish">Review draft</button></div>'
+        : '<div class="wf-step-bar"><span>' + (draftPassed ? 'All eval cases passed ' + String.fromCharCode(8212) + ' ready to make this version live.' : 'Review what changed, then make this version live.') + '</span><button type="button" class="le-btn-dark wf-step-publish">Review and publish</button></div>';
     return '<div class="wf-steps">' +
       step(1, 'Draft your changes', 'edit manually, or apply suggestions from feedback', edit, step1State) +
-      step(2, 'Test your draft', 'replay real past runs against the published version', '<div class="wf-eval-host">' + workflowEvaluationHtml(w) + '</div>', step2State) +
+      step(2, 'Evaluate your draft', 'replay real past runs against the published version', '<div class="wf-eval-host">' + workflowEvaluationHtml(w) + '</div>', step2State) +
       step(3, 'Publish', 'make the draft the live version', publish, step3State) +
       '</div>' + controls;
   }
@@ -414,8 +414,8 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
             var evPanel = card.querySelector('.wf-eval-host');
             if (evPanel) { evPanel.innerHTML = workflowEvaluationHtml(workflowsById[id]); loadCandidates(name, card, base); loadCaseDetails(card, base); loadJudge(card, base); loadModelTry(card, base); }
           }
-          var cases = casesAdded + ' run' + (casesAdded === 1 ? '' : 's') + ' as test cases';
-          if (!takePrompt && !takeTools) { btn.textContent = casesAdded ? 'Added ' + cases : 'No runs added'; status.textContent = casesAdded ? 'See them in step 2, Test your draft.' : 'They' + RSQ + 're already test cases, or the task has its 30.'; return; }
+          var cases = casesAdded + ' run' + (casesAdded === 1 ? '' : 's') + ' as eval cases';
+          if (!takePrompt && !takeTools) { btn.textContent = casesAdded ? 'Added ' + cases : 'No runs added'; status.textContent = casesAdded ? 'See them in step 2, Evaluate your draft.' : 'They' + RSQ + 're already eval cases, or the task has its 30.'; return; }
           var withCases = casesAdded ? ', and ' + cases : '';
           if (takePrompt && !takeTools && namedNew.length) withCases += ' (' + namedNew.join(', ') + ' offered too: the prompt names ' + (namedNew.length === 1 ? 'it' : 'them') + ')';
           if (andPublish) {
@@ -466,7 +466,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     var why = offer.good.length
       ? 'Evaluate then checks the fix on the flagged ones, and that what worked still works; every later version is tested on them too.'
       : 'Evaluate then checks the fix on them, and every later version is tested on them too.';
-    return '<label class="wf-fb-cases"><input type="checkbox" class="wf-fb-take-cases" checked><span>Add ' + what + ' as test cases<span class="hint">' + why + '</span></span></label>';
+    return '<label class="wf-fb-cases"><input type="checkbox" class="wf-fb-take-cases" checked><span>Add ' + what + ' as eval cases<span class="hint">' + why + '</span></span></label>';
   }
 
   // A version Self-Improve published without a person (adapters/http.ts's
