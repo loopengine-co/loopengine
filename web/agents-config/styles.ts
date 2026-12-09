@@ -310,14 +310,16 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .wf-way .workflow-hooks:empty { display: none; }
   .wf-way .workflow-hook { padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); overflow: hidden; }
   .hkc { display: grid; }
-  .hkc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 12px 14px 0; }
-  .hkc-title { display: grid; gap: 2px; min-width: 0; }
+  /* In a narrow box the pills drop under the name instead of squeezing it. */
+  .hkc-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 6px 10px; padding: 12px 14px 0; }
+  .hkc-title { display: grid; gap: 2px; min-width: 0; flex: 1 1 160px; }
   .hkc-title strong { font-size: 14px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
   .hkc-sub { font-size: 12px; color: var(--ink-muted); }
   .hkc-sub code { font-size: 11.5px; background: none; padding: 0; color: var(--ink-faint); }
   .hkc-pills { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; flex-shrink: 0; }
   .hkc-rules { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px 0; }
-  .hkc-rule { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; background: var(--surface-2); font-size: 12px; color: var(--ink-muted); max-width: 100%; overflow-wrap: anywhere; }
+  /* One line of text (wrapping as text does), not a row of separate pieces. */
+  .hkc-rule { display: inline-block; padding: 3px 9px; border-radius: 12px; background: var(--surface-2); font-size: 12px; line-height: 1.45; color: var(--ink-muted); max-width: 100%; overflow-wrap: anywhere; }
   .hkc-rule code { font-size: 11.5px; background: none; padding: 0; color: var(--ink); }
   .hkc-setup { margin: 12px 14px 0; padding: 12px 14px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); }
   .hkc-setup-title { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--ink); }
