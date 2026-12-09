@@ -1677,8 +1677,10 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ab-card .sched-icon svg { width: 16px; height: 16px; }
   .ab-card .sched-icon { position: relative; overflow: hidden; }
   .ab-card .sched-icon .ab-app-icon { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 3px; box-sizing: border-box; background: var(--bg); }
-  .ab-card.is-added { box-shadow: inset 0 0 0 2px var(--good, #2e7d32); background: color-mix(in srgb, var(--good, #2e7d32) 6%, var(--bg)); }
-  .ab-added-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--good, #2e7d32); border-color: transparent; color: #fff; font-weight: 600; }
+  /* An app or ability added to this agent: highlighted like a channel that's set up (.msg-card.is-set). */
+  .ab-card.is-added { background: color-mix(in srgb, var(--accent-soft) 55%, var(--bg)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent); }
+  .ab-card.is-added .sched-icon { color: var(--accent-ink, var(--accent)); }
+  .ab-added-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--good-soft); border-color: transparent; color: var(--good); font-weight: 600; }
   .ab-sub { font-size: 12px; color: var(--ink-faint); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ab-desc { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink-muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
   .ab-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: auto; }
