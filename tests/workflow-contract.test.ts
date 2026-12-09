@@ -187,6 +187,15 @@ describe('a workflow evidence', () => {
     expect(asked).toContain('Broke only because of what this run chose:\n- Invents a capability')
   })
 
+  it('still exports setRequirePass, which older project templates import, and it changes nothing', async () => {
+    const lib = await import('../index.js')
+    expect(typeof lib.setRequirePass).toBe('function')
+    const dir = mkdtempSync(join(tmpdir(), 'le-require-compat-'))
+    mkdirSync(join(dir, 'skills', 'reply'), { recursive: true })
+    expect(lib.setRequirePass(dir, 'reply', false)).toEqual(readEvals(dir, 'reply'))
+    expect(readEvals(dir, 'reply')).not.toHaveProperty('requirePass')
+  })
+
   it('always requires a passing evaluation to publish; worse or unjudged only "anyway", with a reason', () => {
     const dir = mkdtempSync(join(tmpdir(), 'le-require-'))
     mkdirSync(join(dir, 'skills', 'reply'), { recursive: true })
