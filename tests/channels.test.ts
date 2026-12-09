@@ -58,7 +58,9 @@ describe('the Channels & API page', () => {
     for (const s of [...channelsPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])) expect(() => new Function(s)).not.toThrow()
     expect(channelsPageHtml).toContain('data-le-page="channels"')
     // Four views: Approvals, Webhooks, Your app (a numbered guide, then the reference) and Activity.
-    for (const v of ['approvals', 'webhooks', 'api', 'activity']) expect(channelsPageHtml).toContain(`data-view="${v}"`)
+    // One page: each part a section, no view switcher.
+    for (const v of ['approvals', 'webhooks', 'api', 'activity']) expect(channelsPageHtml).toContain(`sec('${v}', `.replace("sec('api', ", 'id="ch-api"'))
+    expect(channelsPageHtml).not.toContain('id="chViews"')
     expect(channelsPageHtml).toContain('Approve from your app (optional)')
     expect(channelsPageHtml).toContain('class="ch-ref"')
     expect(inboxOnlyAllows('GET', '/channels')).toBe(false)

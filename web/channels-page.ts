@@ -21,7 +21,10 @@ ${themeHeadHtml}<style>${devUiCss}
   .ch { max-width: 1100px; display: grid; gap: 22px; }
   .ch-intro { margin: 0; color: var(--ink-muted); font-size: 13.5px; line-height: 1.55; max-width: 760px; }
   .ch-sec { display: grid; gap: 10px; }
-  .ch-sec h2 { margin: 0; font-size: 16px; font-weight: 600; }
+  .ch-sec h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 17px; font-weight: 650; }
+  .ch-sec + .ch-sec { padding-top: 26px; border-top: 1px solid var(--line); }
+  .ch-sec { scroll-margin-top: 16px; }
+  .ch-count.bad { background: var(--bad-soft, #fde8e8); color: var(--bad, #b42318); }
   .ch-sec > .hint { margin: 0; font-size: 13px; }
   .ch-box { border: 1px solid var(--line); border-radius: 14px; background: var(--bg); overflow: hidden; }
   .ch-row, .ch-th { display: grid; gap: 14px; align-items: center; padding: 11px 18px; border-top: 1px solid var(--line); font-size: 13px; }
@@ -91,7 +94,6 @@ ${consoleSidebarHtml}
   <header class="le-topbar">
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Channels &amp; API</h1>
-    <span class="le-seg" role="tablist" aria-label="View" id="chViews"><button type="button" role="tab" data-view="approvals" aria-selected="true">Approvals</button><button type="button" role="tab" data-view="webhooks" aria-selected="false">Webhooks <span class="ch-count" data-count="webhooks"></span></button><button type="button" role="tab" data-view="api" aria-selected="false">Your app</button><button type="button" role="tab" data-view="activity" aria-selected="false">Activity <span class="ch-count" data-count="activity"></span></button></span>
   </header>
   <div class="le-scroll"><div class="le-page"><div class="ch">
     <div id="chBody"><p class="hint">Loading&hellip;</p></div>
@@ -264,32 +266,30 @@ ${consoleShellScript}
     })
     .catch(function (err) { document.getElementById('chBody').innerHTML = '<p class="error">Could not load channels: ' + esc(err.message) + '</p>'; });
 
+  // One page, its four parts in turn: approvals, webhooks, your app and
+  // what was sent. An older ?view= link scrolls to its part.
   var VIEWS = ['approvals', 'webhooks', 'api', 'activity'];
-  var view = VIEWS.indexOf(new URLSearchParams(location.search).get('view')) !== -1 ? new URLSearchParams(location.search).get('view') : 'approvals';
-  function sec(lead, hint, html) {
-    return '<section class="ch-sec">' + (lead ? '<p class="ch-lead">' + lead + '</p>' : '') + (hint ? '<p class="hint">' + hint + '</p>' : '') + html + '</section>';
+  var asked = new URLSearchParams(location.search).get('view');
+  var scrollTo = VIEWS.indexOf(asked) > 0 ? asked : null;
+  function sec(id, title, lead, hint, html) {
+    return '<section class="ch-sec" id="ch-' + id + '"><h2>' + title + '</h2>' + (lead ? '<p class="ch-lead">' + lead + '</p>' : '') + (hint ? '<p class="hint">' + hint + '</p>' : '') + html + '</section>';
   }
   function draw() {
     var d = overview;
-    var bs = document.querySelectorAll('#chViews [data-view]');
-    for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-selected', String(bs[i].getAttribute('data-view') === view));
-    var setCount = function (k, n) { var el = document.querySelector('[data-count="' + k + '"]'); if (el) { el.textContent = n ? String(n) : ''; el.hidden = !n; } };
-    setCount('webhooks', d.webhooks.length);
-    setCount('activity', d.deliveries.filter(function (x) { return !x.ok; }).length);
-    var html = view === 'webhooks'
-      ? sec('Other apps can start a task: Shopify when an order comes in, Stripe on a dispute, GitHub on a new issue, or your own app.', d.webhooks.length ? 'Their full addresses hold a key, so only its start shows here. Change one under its task' + String.fromCharCode(8217) + 's Triggers.' : '', webhooksHtml(d.webhooks))
-      : view === 'api' ? '<section class="ch-sec">' + apiViewHtml(d) + '</section>'
-      : view === 'activity' ? sec('What LoopEngine sent out lately, newest first.', 'Updates to your app and messages to webhooks, with addresses by host only. How many failed shows on the tab.', deliveriesHtml(d.deliveries))
-      : sec('Approvals and questions always land in the <a href="/inbox">Inbox</a>. An agent can also send them where your team already is: Slack, Telegram, Lark or email.', 'Set it up on the agent' + String.fromCharCode(8217) + 's Channels tab.', messagingHtml(d.agents));
-    document.getElementById('chBody').innerHTML = html;
+    var RSQ = String.fromCharCode(8217);
+    var failed = d.deliveries.filter(function (x) { return !x.ok; }).length;
+    var count = function (n, cls) { return n ? ' <span class="ch-count' + (cls ? ' ' + cls : '') + '">' + n + '</span>' : ''; };
+    document.getElementById('chBody').innerHTML =
+      sec('approvals', 'Approvals and questions', 'Approvals and questions always land in the <a href="/inbox">Inbox</a>. An agent can also send them where your team already is: Slack, Telegram, Lark or email.', 'Set it up on the agent' + RSQ + 's Channels tab.', messagingHtml(d.agents)) +
+      sec('webhooks', 'Webhooks' + count(d.webhooks.length), 'Other apps can start a task: Shopify when an order comes in, Stripe on a dispute, GitHub on a new issue, or your own app.', d.webhooks.length ? 'Their full addresses hold a key, so only its start shows here. Change one under its task' + RSQ + 's Triggers.' : '', webhooksHtml(d.webhooks)) +
+      '<section class="ch-sec" id="ch-api"><h2>Your app (API)</h2>' + apiViewHtml(d) + '</section>' +
+      sec('activity', 'Activity' + (failed ? count(failed + ' failed', 'bad') : ''), 'What LoopEngine sent out lately, newest first.', 'Updates to your app and messages to webhooks, with addresses by host only.', deliveriesHtml(d.deliveries));
+    if (scrollTo) {
+      var el = document.getElementById('ch-' + scrollTo);
+      scrollTo = null;
+      if (el) setTimeout(function () { el.scrollIntoView({ block: 'start' }); }, 0);
+    }
   }
-  document.getElementById('chViews').addEventListener('click', function (ev) {
-    var b = ev.target.closest('[data-view]');
-    if (!b) return;
-    view = b.getAttribute('data-view');
-    history.replaceState(null, '', view === 'approvals' ? '/channels' : '/channels?view=' + view);
-    if (overview) draw();
-  });
   var body = document.getElementById('chBody');
   body.addEventListener('click', function (ev) {
     var tab = ev.target.closest('[data-snip]');
