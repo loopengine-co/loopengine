@@ -210,7 +210,7 @@ ${consoleShellScript}
       : list.length
         // Its workflows themselves (their chips are the count), and how many are live.
         ? (live ? '<span class="ag-chip good">' + live + ' running</span>' : '') +
-          list.slice(0, 3).map(function (w) { return '<a class="ag-chip ag-wf" href="/agents/config' + qs + '&tab=tasks&task=' + encodeURIComponent(w.id) + '" title="' + escapeHtml(w.title) + '">' + GLYPH_FLOW + escapeHtml(w.title) + '</a>'; }).join('') +
+          list.slice(0, 3).map(function (w) { return '<a class="ag-chip ag-wf" href="/tasks/' + encodeURIComponent(agent.name) + '/' + encodeURIComponent(w.id) + '" title="' + escapeHtml(w.title) + '">' + GLYPH_FLOW + escapeHtml(w.title) + '</a>'; }).join('') +
           (list.length > 3 ? '<span class="hint">+' + (list.length - 3) + ' more</span>' : '') + addWorkflow
         // None yet: an action, not something that looks like a workflow.
         : addWorkflow;

@@ -842,7 +842,7 @@ export const newWorkflowDialogScript: string = `<script>
     building = null;
     forGoal = null;
     document.getElementById('woText').value = '';
-    var href = '/agents/config?agent=' + encodeURIComponent(c.agent) + '&tab=tasks&task=' + encodeURIComponent(c.workflowId || '');
+    var href = '/tasks/' + encodeURIComponent(c.agent) + '/' + encodeURIComponent(c.workflowId || '');
     var left = [];
     if (c.schedule) left.push('<li data-wo="sched-left"><span class="wo-tag warn">Paused</span>Its schedule, ' + esc(c.schedule.description) + ', is off until you turn it on above or in its Triggers tab.</li>');
     if (c.scheduleError) left.push('<li><span class="wo-tag bad">Not made</span>The schedule: ' + esc(c.scheduleError) + '</li>');

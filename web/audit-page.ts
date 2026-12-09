@@ -168,7 +168,7 @@ ${consoleShellScript}
     return a ? a.label : name;
   }
   function workflowHref(agent, id, tab) {
-    return '/agents/config?agent=' + encodeURIComponent(agent) + '&tab=tasks&task=' + encodeURIComponent(id) + (tab ? '&wtab=' + tab : '');
+    return '/tasks/' + encodeURIComponent(agent) + '/' + encodeURIComponent(id) + (tab ? '?wtab=' + tab : '');
   }
 
   // The query both lists and the CSV file share.

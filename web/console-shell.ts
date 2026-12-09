@@ -121,7 +121,26 @@ export const consoleShellScript: string = `<script>
     return '<p class="hint le-admin-note">Only your workspace admin can change this. ' + tech + '</p>';
   }
   var page = document.body.getAttribute('data-le-page') || '';
-  var params = new URLSearchParams(location.search);
+  // A task's own page is /tasks/<agent>/<task>: read as the agent page's
+  // ?agent=…&tab=tasks&task=… it stands for (its ?wtab= and ?run= kept).
+  // A link from before (/agents/config?…&task=…) shows the new address.
+  function leQuery() {
+    var q = new URLSearchParams(location.search);
+    var m = location.pathname.match(/^[/]tasks[/]([^/]+)[/]([^/]+)[/]?$/);
+    if (m) { q.set('agent', decodeURIComponent(m[1])); q.set('tab', 'tasks'); q.set('task', decodeURIComponent(m[2])); }
+    return q;
+  }
+  window.leQuery = leQuery;
+  if (page === 'agent-config' && location.pathname === '/agents/config') {
+    var oldQ = new URLSearchParams(location.search);
+    var oldTask = (oldQ.get('tab') === 'tasks' || oldQ.get('tab') === 'workflows') && (oldQ.get('task') || oldQ.get('workflow'));
+    if (oldQ.get('agent') && oldTask) {
+      ['agent', 'tab', 'task', 'workflow'].forEach(function (k) { oldQ.delete(k); });
+      var rest = oldQ.toString();
+      try { history.replaceState(history.state, '', '/tasks/' + encodeURIComponent(new URLSearchParams(location.search).get('agent')) + '/' + encodeURIComponent(oldTask) + (rest ? '?' + rest : '') + location.hash); } catch (e) { /* works either way */ }
+    }
+  }
+  var params = leQuery();
   var app = document.querySelector('.le-app');
   var list = document.getElementById('leAgentList');
   var agents = [];
@@ -219,7 +238,7 @@ export const consoleShellScript: string = `<script>
   // agent, and in Chat on its Chat.
   function agentHref(name) {
     // Read live: the agent page changes tabs and agents without reloading.
-    if (page === 'agent-config') return tabHref(name, new URLSearchParams(location.search).get('tab') || 'overview');
+    if (page === 'agent-config') return tabHref(name, leQuery().get('tab') || 'overview');
     if (page === 'chat') return tabHref(name, 'chat');
     return tabHref(name, 'overview');
   }
@@ -235,7 +254,7 @@ export const consoleShellScript: string = `<script>
   var CHEVRON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
   function taskHtml(w) {
     var on = currentTask && w.agent === currentTask.agent && w.id === currentTask.id;
-    return '<li><a class="le-agent-item le-task-item" href="/agents/config?agent=' + enc(w.agent) + '&tab=tasks&task=' + enc(w.id) + '" title="' + esc(w.title) + (w.live ? ' (on)' : ' (runs when started)') + '"' + (on ? ' aria-current="page"' : '') + '>' +
+    return '<li><a class="le-agent-item le-task-item" href="/tasks/' + enc(w.agent) + '/' + enc(w.id) + '" title="' + esc(w.title) + (w.live ? ' (on)' : ' (runs when started)') + '"' + (on ? ' aria-current="page"' : '') + '>' +
       '<span class="le-dot ' + (w.live ? 'tint' : 'pending') + '" aria-hidden="true"></span><span class="le-name">' + esc(w.title) + '</span></a></li>';
   }
   function renderList() {
@@ -339,7 +358,7 @@ export const consoleShellScript: string = `<script>
   // Tasks tab. A tinted dot is on (a schedule or webhook starts it, or it's
   // running); yellow runs only when someone starts it.
   function reloadWorkflows() {
-    var q = new URLSearchParams(location.search);
+    var q = leQuery();
     var onTask = q.get('tab') === 'tasks' || q.get('tab') === 'workflows';
     var currentAgent = page === 'agent-config' && onTask ? q.get('agent') : null;
     var taskId = q.get('task') || q.get('workflow');
@@ -418,12 +437,17 @@ export const consoleShellScript: string = `<script>
     return '<div class="le-head le-agent-head"><div class="le-agent-bar">' +
       '<button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>' +
       '<h1 class="le-crumb"><a href="/agents">Agents</a><span class="le-crumb-sep" aria-hidden="true">/</span>' +
-        '<span class="le-crumb-here"><span data-le-head-name>' + esc(opts.displayName || opts.name) + '</span>' +
-        '<span class="le-head-id" data-le-head-id' + (opts.displayName ? '' : ' hidden') + '>' + esc(opts.name) + '</span></span></h1>' +
+        (opts.task
+          // A task's own page: Agents / its agent / the task.
+          ? '<a href="' + tabHref(opts.name, 'tasks') + '" data-le-head-name>' + esc(opts.displayName || opts.name) + '</a><span class="le-crumb-sep" aria-hidden="true">/</span>' +
+            '<span class="le-crumb-here" data-le-head-task>' + esc(opts.task) + '</span></h1>'
+          : '<span class="le-crumb-here"><span data-le-head-name>' + esc(opts.displayName || opts.name) + '</span>' +
+            '<span class="le-head-id" data-le-head-id' + (opts.displayName ? '' : ' hidden') + '>' + esc(opts.name) + '</span></span></h1>') +
       // Talking to it is an action, not a tab: right beside its name.
       '<a class="le-head-chat" href="' + tabHref(opts.name, 'chat') + '"' + (opts.tab === 'chat' ? ' aria-current="page"' : '') + '><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Chat</a>' +
-      '<span class="le-topbar-gap"></span><div class="le-chips">' + chips + '</div></div>' +
-      '<nav class="le-tabs" aria-label="Agent sections">' + tabs + '</nav></div>';
+      '<span class="le-topbar-gap"></span>' + (opts.task ? '' : '<div class="le-chips">' + chips + '</div>') + '</div>' +
+      // A task's page has its own tabs, not the agent's.
+      (opts.task ? '' : '<nav class="le-tabs" aria-label="Agent sections">' + tabs + '</nav>') + '</div>';
   }
 
   function setTab(tab) {

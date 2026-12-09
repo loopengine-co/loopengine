@@ -320,7 +320,7 @@ ${consoleShellScript}
     return window.leShell && window.leShell.displayNameOf ? window.leShell.displayNameOf(name) : name;
   }
   function wfHref(agent, id) {
-    return '/agents/config?agent=' + encodeURIComponent(agent) + '&tab=tasks&task=' + encodeURIComponent(id);
+    return '/tasks/' + encodeURIComponent(agent) + '/' + encodeURIComponent(id);
   }
   // Empty cells to fill a grid's last row.
   function fillers(count, cols) {

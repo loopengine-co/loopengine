@@ -246,7 +246,7 @@ ${consoleShellScript}
       '</div>';
     return '<div class="ch-box"><div class="ch-th ch-hook"><span>Task it starts</span><span>Webhook</span><span>Sent by</span><span>Status</span><span>Key starts</span></div>' +
       hooks.map(function (h) {
-        var url = agentUrl(h.agent, 'tasks') + '&task=' + encodeURIComponent(h.workflowId);
+        var url = '/tasks/' + encodeURIComponent(h.agent) + '/' + encodeURIComponent(h.workflowId);
         return '<div class="ch-row ch-hook"><span><a href="' + url + '">' + esc(h.workflowTitle) + '</a><br><span class="hint">' + esc(h.agentLabel) + '</span></span>' +
           '<span>' + esc(h.name) + '</span>' +
           '<span>' + (h.sender ? esc(SENDERS[h.sender] || h.sender) : '<span class="ch-none">Not signed</span>') + '</span>' +

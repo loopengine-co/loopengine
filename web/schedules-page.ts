@@ -222,7 +222,7 @@ ${consoleShellScript}
       .catch(function (err) { return { ok: false, body: { error: (err && err.message) || 'Network error' } }; });
   }
   function wfHref(agent, id, tab) {
-    return '/agents/config?agent=' + encodeURIComponent(agent) + '&tab=tasks&task=' + encodeURIComponent(id) + (tab ? '&wtab=' + tab : '');
+    return '/tasks/' + encodeURIComponent(agent) + '/' + encodeURIComponent(id) + (tab ? '?wtab=' + tab : '');
   }
   // A time of day in the workspace's time zone: 09:00.
   function clock(ms) {

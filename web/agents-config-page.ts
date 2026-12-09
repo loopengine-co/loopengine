@@ -76,9 +76,9 @@ ${newWorkflowDialogScript}
   var plainFetch = window.fetch.bind(window);
   var early = {};
   (function () {
-    var q = new URLSearchParams(location.search);
+    var q = window.leQuery();
     var agent = q.get('agent');
-    if (location.pathname !== '/agents/config' || !agent) return;
+    if (!agent) return;
     var base = '/agents/' + encodeURIComponent(agent);
     var urls = [base + '/config', base + '/notifier', base + '/pending', base + '/tasks'];
     // ?tab=tasks&task=… (and the older ?tab=workflows&workflow=…).
@@ -259,7 +259,8 @@ ${toolsSkillsScript}
     // and a copied link all land here — without a navigation per click.
     var url = new URL(location.href);
     if (tab === 'overview') url.searchParams.delete('tab'); else url.searchParams.set('tab', tab === 'workflows' ? 'tasks' : tab);
-    history.replaceState(null, '', url.pathname + url.search);
+    // A task's own page keeps its address.
+    if (!workflowPageId) history.replaceState(null, '', url.pathname + url.search);
     var shown = TAB_PANELS[tab] || [tab];
     var panels = detail.querySelectorAll('.tab-panel');
     for (var i = 0; i < panels.length; i++) {
@@ -462,6 +463,9 @@ ${toolsSkillsScript}
         prompt: cfg.systemPrompt,
         chips: headChips,
         tab: currentTab,
+        // On a task's own page: its name in the breadcrumb (its id until
+        // the task is loaded), and no agent tabs.
+        task: workflowPageId && cfg.name === pageParams.get('agent') ? workflowPageId : undefined,
         counts: { tools: cfg.tools.length, skills: cfg.skills.length, abilities: cfg.abilityCount, policies: policyCount, workflows: cfg.skills.filter(function (s) { return s.workflow; }).length },
       }) +
       '<div class="le-scroll"><div class="le-page" style="display:block">' +
@@ -570,7 +574,7 @@ ${toolsSkillsScript}
     selectAgent(name);
   });
   window.addEventListener('popstate', function () {
-    var params = new URLSearchParams(location.search);
+    var params = window.leQuery();
     var name = params.get('agent');
     if (!name) return;
     currentTab = resolveTab(params.get('tab'));
@@ -589,7 +593,7 @@ ${toolsSkillsScript}
     switchTab(link.dataset.tab);
   });
 
-  var initialParams = new URLSearchParams(location.search);
+  var initialParams = window.leQuery();
   currentTab = resolveTab(initialParams.get('tab'));
   // An old ?tab=tools or ?tab=skills link: scrolled to that part once loaded.
   var initialAdvancedPart = TAB_ALIASES[initialParams.get('tab')] ? initialParams.get('tab') : null;

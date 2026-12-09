@@ -343,7 +343,7 @@ ${newWorkflowDialogScript}
     var improve = i.waiting && i.waiting.indexOf('improve') !== -1;
     var st = improve ? (i.nudgeKind === 'regressed' ? ['bad', 'Got worse'] : ['good', 'Ready to improve']) : i.waiting && i.waiting.length ? ['warn', i.waiting.indexOf('approval') !== -1 ? 'Approval needed' : 'Question for you'] : (STATES[i.state] || ['', i.state]);
     // A workflow ready to improve opens its Feedback tab.
-    var href = improve ? '/agents/config?agent=' + encodeURIComponent(i.agent) + '&tab=tasks&task=' + encodeURIComponent(i.workflowId) + '&wtab=' + encodeURIComponent(i.openTab || 'feedback') : '/inbox?item=' + encodeURIComponent(i.id);
+    var href = improve ? '/tasks/' + encodeURIComponent(i.agent) + '/' + encodeURIComponent(i.workflowId) + '?wtab=' + encodeURIComponent(i.openTab || 'feedback') : '/inbox?item=' + encodeURIComponent(i.id);
     return '<a class="hm-row" href="' + esc(href) + '">' +
       '<span class="hm-row-main"><span class="hm-row-title">' + esc(i.title) + '</span>' +
         '<span class="hm-row-sub">' + esc(i.agentLabel || i.agent) + DOT + esc(i.workflowTitle) + (i.summary ? DOT + esc(i.summary) : '') + '</span></span>' +
@@ -442,7 +442,7 @@ ${newWorkflowDialogScript}
     return '<a class="hm-stat' + (tone && n ? ' is-' + tone : '') + '" href="' + href + '"><b>' + n + '</b><span>' + label + '</span></a>';
   }
   function flowRowHtml(w) {
-    var href = '/agents/config?agent=' + encodeURIComponent(w.agent) + '&tab=tasks&task=' + encodeURIComponent(w.id);
+    var href = '/tasks/' + encodeURIComponent(w.agent) + '/' + encodeURIComponent(w.id);
     var last = w.lastRun ? (w.lastRun.status === 'error' ? ['bad', 'Last run failed'] : w.lastRun.status === 'running' ? ['run', 'Running'] : w.lastRun.status === 'awaiting_approval' ? ['warn', 'Waiting'] : ['good', 'Last run ' + ago(w.lastRun.at).toLowerCase()]) : ['', 'No runs yet'];
     var next = w.nextRunAt ? 'Next ' + when(w.nextRunAt) : (w.starts || []).join(', ');
     return '<div class="hm-row"><span class="hm-row-main"><span class="hm-row-title"><a href="' + esc(href) + '">' + esc(w.title) + '</a></span>' +

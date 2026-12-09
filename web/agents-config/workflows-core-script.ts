@@ -80,19 +80,10 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
   // A workflow's own page: ?tab=tasks&workflow=<id> shows that one
   // workflow (its brief on top, its tabs below) in place of the agent's
   // header and list. Every link to a workflow lands here.
-  var pageParams = new URLSearchParams(location.search);
-  // ?tab=tasks&task=… (and the older ?tab=workflows&workflow=…).
+  // /tasks/<agent>/<task>, read as ?agent=…&tab=tasks&task=… (console-shell's
+  // leQuery; an older ?tab=workflows&workflow=… link is shown at the new address).
+  var pageParams = window.leQuery();
   var workflowPageId = (pageParams.get('tab') === 'tasks' || pageParams.get('tab') === 'workflows') && (pageParams.get('task') || pageParams.get('workflow')) || null;
-  // An older link opens with the new address in the bar: ?tab=tasks&task=…
-  if (workflowPageId && (pageParams.get('tab') !== 'tasks' || pageParams.has('workflow'))) {
-    try {
-      var taskUrl = new URL(location.href);
-      taskUrl.searchParams.set('tab', 'tasks');
-      taskUrl.searchParams.delete('workflow');
-      taskUrl.searchParams.set('task', workflowPageId);
-      history.replaceState(history.state, '', taskUrl);
-    } catch (e) { /* the page works the same either way */ }
-  }
   // Its tabs: Overview (is it OK, what it does), Tools (its model and
   // tools), Triggers (how it starts), Delivery (where its messages go),
   // Runs (its activity and what people said), Draft & Test (edit, check,
@@ -120,7 +111,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
   }
 
   function workflowPageHref(agent, id, tab) {
-    return '/agents/config?agent=' + encodeURIComponent(agent) + '&tab=tasks&task=' + encodeURIComponent(id) + (tab ? '&wtab=' + encodeURIComponent(tab) : '');
+    return '/tasks/' + encodeURIComponent(agent) + '/' + encodeURIComponent(id) + (tab ? '?wtab=' + encodeURIComponent(tab) : '');
   }
 
   function workflowLastRun(w) {
@@ -1720,6 +1711,8 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
       if (workflowPageId) {
         var agentLabel = currentCfg && currentCfg.displayName ? currentCfg.displayName : name;
         document.title = w.title + ' ' + String.fromCharCode(183) + ' ' + agentLabel;
+        var crumbTask = document.querySelector('[data-le-head-task]');
+        if (crumbTask) crumbTask.textContent = w.title;
         var tasksUrl = '/agents/config?agent=' + encodeURIComponent(name) + '&tab=tasks';
         return '<article class="workflow-card wf-page is-open' + (tab === 'overview' ? ' on-overview' : '') + '" data-workflow="' + escapeHtml(w.id) + '">' +
           '<header class="wf-page-head">' +

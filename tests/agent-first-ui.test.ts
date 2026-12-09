@@ -35,6 +35,15 @@ describe('Agent-first UI shell, tabs, and Task inheritance', () => {
     expect(agentsConfigPageHtml).toContain('class="ov-bar"')
   })
 
+  it("opens a task on its own page, /tasks/<agent>/<task>, with older links shown there", () => {
+    expect(agentsConfigPageHtml).toContain('window.leQuery = leQuery')
+    expect(agentsConfigPageHtml).toContain("return '/tasks/' + encodeURIComponent(agent) + '/' + encodeURIComponent(id) + (tab ? '?wtab=' + encodeURIComponent(tab) : '');")
+    // The breadcrumb names the task, and its page has no agent tabs.
+    expect(agentsConfigPageHtml).toContain('data-le-head-task')
+    expect(agentsConfigPageHtml).toContain("(opts.task ? '' : '<nav class=\"le-tabs\"")
+    expect(agentsConfigPageHtml).not.toContain("'&tab=tasks&task='")
+  })
+
   it('renders Task Overview with its settings as plain sections (no "Inherited from" box), Guardrails status item, and steps-first Draft & Test', () => {
     expect(agentsConfigPageHtml).toContain("item('Guardrails', guardHtml)")
     expect(agentsConfigPageHtml).not.toContain('<details class="wf-inherit">')

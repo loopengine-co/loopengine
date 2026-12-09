@@ -2235,7 +2235,7 @@ async function workflowFeedback(agent: string, workflowId: string, days = 30) {
 /** The Feedback tab of a workflow, as a link people can open. */
 function feedbackTabUrl(agent: string, workflowId: string, config?: AgentConfig, tab = 'feedback'): string | undefined {
   const base = publicBaseUrl(config ? (connectionPublicUrl(config, 'slack') || connectionPublicUrl(config, 'telegram')) : undefined)
-  return base ? `${base}/agents/config?agent=${encodeURIComponent(agent)}&tab=tasks&task=${encodeURIComponent(workflowId)}&wtab=${tab}` : undefined
+  return base ? `${base}/tasks/${encodeURIComponent(agent)}/${encodeURIComponent(workflowId)}?wtab=${tab}` : undefined
 }
 
 async function checkImproveNudge(agent: string, workflowId: string): Promise<void> {
@@ -2700,7 +2700,7 @@ async function sendHealthAlerts(): Promise<void> {
         const last = readMeta(key)
         if (last && Date.now() - Date.parse(last) < 7 * 24 * 60 * 60 * 1000) continue
         const base = process.env.LOOPENGINE_PUBLIC_URL?.trim().replace(/\/+$/, '')
-        const page = base ? ` ${base}/agents/config?agent=${encodeURIComponent(agent)}&tab=tasks&task=${encodeURIComponent(workflow.id)}&wtab=activity` : ''
+        const page = base ? ` ${base}/tasks/${encodeURIComponent(agent)}/${encodeURIComponent(workflow.id)}?wtab=activity` : ''
         if (announceToChat(entry.config, `Health alert for ${workflow.title}: ${alert.text}${page}`)) writeMeta(key, new Date().toISOString())
       }
     }
@@ -5174,6 +5174,12 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'text/html' }).end(workflowsOverviewPageHtml)
       return
     }
+    // A task's own page, /tasks/<agent>/<task> (read here as /workflows/…):
+    // the agent page, drawing just that task (web/agents-config-page.ts).
+    if (req.method === 'GET' && /^\/workflows\/[^/]+\/[^/]+\/?$/.test(pathname) && String(req.headers.accept ?? '').includes('text/html')) {
+      res.writeHead(200, { 'content-type': 'text/html' }).end(agentsConfigPageHtml)
+      return
+    }
     // Home's control-plane strip (web/home-control.ts): Safe Mode, and the
     // last 7 days' waiting decisions, autonomy, quality and spend.
     // An agent's week (web/agent-activity.ts): its Overview's numbers and
@@ -5612,7 +5618,7 @@ const server = createServer(async (req, res) => {
         generatedAt: new Date().toISOString(),
         by: changedBy(req),
         jsonHref: `${pathname}?${period}&format=json`,
-        traceHref: (runId) => `/agents/config?agent=${encodeURIComponent(agentName)}&tab=tasks&task=${encodeURIComponent(audit.workflow.id)}&wtab=activity&run=${encodeURIComponent(runId)}`,
+        traceHref: (runId) => `/tasks/${encodeURIComponent(agentName)}/${encodeURIComponent(audit.workflow.id)}?wtab=activity&run=${encodeURIComponent(runId)}`,
         pageHref: `/audit?agent=${encodeURIComponent(agentName)}&workflow=${encodeURIComponent(audit.workflow.id)}`,
       })
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(html)

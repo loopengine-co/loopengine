@@ -125,7 +125,7 @@ ${newWorkflowDialogScript}
     return '<span class="wo-chip good">Last run done</span>';
   }
   function href(w) {
-    return '/agents/config?agent=' + encodeURIComponent(w.agent) + '&tab=tasks&task=' + encodeURIComponent(w.id);
+    return '/tasks/' + encodeURIComponent(w.agent) + '/' + encodeURIComponent(w.id);
   }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
   function hero(sub, title) {
