@@ -61,6 +61,8 @@ describe('the Channels & API page', () => {
     // One page: each part a section, no view switcher.
     for (const v of ['approvals', 'webhooks', 'api', 'activity']) expect(channelsPageHtml).toContain(`sec('${v}', `.replace("sec('api', ", 'id="ch-api"'))
     expect(channelsPageHtml).not.toContain('id="chViews"')
+    // Tabs on top that go to each section.
+    for (const v of ['approvals', 'webhooks', 'api', 'activity']) expect(channelsPageHtml).toContain(`data-go="${v}"`)
     expect(channelsPageHtml).toContain('Approve from your app (optional)')
     expect(channelsPageHtml).toContain('class="ch-ref"')
     expect(inboxOnlyAllows('GET', '/channels')).toBe(false)

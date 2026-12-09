@@ -22,8 +22,13 @@ ${themeHeadHtml}<style>${devUiCss}
   .ch-intro { margin: 0; color: var(--ink-muted); font-size: 13.5px; line-height: 1.55; max-width: 760px; }
   .ch-sec { display: grid; gap: 10px; }
   .ch-sec h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 17px; font-weight: 650; }
-  .ch-sec + .ch-sec { padding-top: 26px; border-top: 1px solid var(--line); }
-  .ch-sec { scroll-margin-top: 16px; }
+  #chBody { display: grid; gap: 0; }
+  #chNav [aria-current="true"] { background: var(--bg); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
+  #chNav .ch-count:empty { display: none; }
+  .ch-sec { padding: 28px 0; scroll-margin-top: 0; }
+  .ch-sec:first-child { padding-top: 0; }
+  .ch-sec:last-child { padding-bottom: 0; }
+  .ch-sec + .ch-sec { border-top: 1px solid var(--line); }
   .ch-count.bad { background: var(--bad-soft, #fde8e8); color: var(--bad, #b42318); }
   .ch-sec > .hint { margin: 0; font-size: 13px; }
   .ch-box { border: 1px solid var(--line); border-radius: 14px; background: var(--bg); overflow: hidden; }
@@ -94,6 +99,7 @@ ${consoleSidebarHtml}
   <header class="le-topbar">
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Channels &amp; API</h1>
+    <nav class="le-seg" aria-label="Sections" id="chNav"><button type="button" data-go="approvals" aria-current="true">Approvals</button><button type="button" data-go="webhooks" aria-current="false">Webhooks <span class="ch-count" data-count="webhooks"></span></button><button type="button" data-go="api" aria-current="false">Your app</button><button type="button" data-go="activity" aria-current="false">Activity <span class="ch-count bad" data-count="activity"></span></button></nav>
   </header>
   <div class="le-scroll"><div class="le-page"><div class="ch">
     <div id="chBody"><p class="hint">Loading&hellip;</p></div>
@@ -278,6 +284,9 @@ ${consoleShellScript}
     var d = overview;
     var RSQ = String.fromCharCode(8217);
     var failed = d.deliveries.filter(function (x) { return !x.ok; }).length;
+    var navCount = function (k, n) { var el = document.querySelector('[data-count="' + k + '"]'); if (el) el.textContent = n ? String(n) : ''; };
+    navCount('webhooks', d.webhooks.length);
+    navCount('activity', failed);
     var count = function (n, cls) { return n ? ' <span class="ch-count' + (cls ? ' ' + cls : '') + '">' + n + '</span>' : ''; };
     document.getElementById('chBody').innerHTML =
       sec('approvals', 'Approvals and questions', 'Approvals and questions always land in the <a href="/inbox">Inbox</a>. An agent can also send them where your team already is: Slack, Telegram, Lark or email.', 'Set it up on the agent' + RSQ + 's Channels tab.', messagingHtml(d.agents)) +
@@ -287,9 +296,38 @@ ${consoleShellScript}
     if (scrollTo) {
       var el = document.getElementById('ch-' + scrollTo);
       scrollTo = null;
-      if (el) setTimeout(function () { el.scrollIntoView({ block: 'start' }); }, 0);
+      if (el) setTimeout(function () { el.scrollIntoView({ block: 'start' }); mark(el.id.slice(3)); }, 0);
     }
   }
+  // The tabs on top: each goes to its section, and the one in view is
+  // marked as you scroll.
+  var nav = document.getElementById('chNav');
+  var scroller = document.querySelector('.le-scroll');
+  function mark(key) {
+    var bs = nav.querySelectorAll('[data-go]');
+    for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-current', String(bs[i].getAttribute('data-go') === key));
+  }
+  var jumping = false;
+  nav.addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-go]');
+    if (!b) return;
+    var el = document.getElementById('ch-' + b.getAttribute('data-go'));
+    if (!el) return;
+    mark(b.getAttribute('data-go'));
+    jumping = true;
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(function () { jumping = false; }, 700);
+    history.replaceState(null, '', b.getAttribute('data-go') === 'approvals' ? '/channels' : '/channels?view=' + b.getAttribute('data-go'));
+  });
+  if (scroller) scroller.addEventListener('scroll', function () {
+    if (jumping) return;
+    var top = scroller.getBoundingClientRect().top + 40;
+    var current = VIEWS[0];
+    VIEWS.forEach(function (k) { var el = document.getElementById('ch-' + k); if (el && el.getBoundingClientRect().top <= top) current = k; });
+    // At the very bottom, the last one.
+    if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4) current = VIEWS[VIEWS.length - 1];
+    mark(current);
+  }, { passive: true });
   var body = document.getElementById('chBody');
   body.addEventListener('click', function (ev) {
     var tab = ev.target.closest('[data-snip]');
