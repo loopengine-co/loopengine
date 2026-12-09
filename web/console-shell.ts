@@ -438,8 +438,9 @@ export const consoleShellScript: string = `<script>
       '<button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>' +
       '<h1 class="le-crumb"><a href="/agents">Agents</a><span class="le-crumb-sep" aria-hidden="true">/</span>' +
         (opts.task
-          // A task's own page: Agents / its agent / the task.
-          ? '<a href="' + tabHref(opts.name, 'tasks') + '" data-le-head-name>' + esc(opts.displayName || opts.name) + '</a><span class="le-crumb-sep" aria-hidden="true">/</span>' +
+          // A task's own page: Agents / its agent / Tasks / the task.
+          ? '<a href="' + tabHref(opts.name, 'overview') + '" data-le-head-name>' + esc(opts.displayName || opts.name) + '</a><span class="le-crumb-sep" aria-hidden="true">/</span>' +
+            '<a href="' + tabHref(opts.name, 'tasks') + '">Tasks</a><span class="le-crumb-sep" aria-hidden="true">/</span>' +
             '<span class="le-crumb-here" data-le-head-task>' + esc(opts.task) + '</span></h1>'
           : '<span class="le-crumb-here"><span data-le-head-name>' + esc(opts.displayName || opts.name) + '</span>' +
             '<span class="le-head-id" data-le-head-id' + (opts.displayName ? '' : ' hidden') + '>' + esc(opts.name) + '</span></span></h1>') +

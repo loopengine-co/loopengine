@@ -325,7 +325,7 @@ export const devUiCss: string = `
   .le-agent-bar { display: flex; align-items: center; gap: 14px; min-height: 58px; padding: 10px 20px; }
   .le-crumb { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin: 0; font-size: 15px; font-weight: 600; letter-spacing: 0; }
   .le-crumb a { color: var(--ink-muted); text-decoration: none; }
-  .le-crumb a:hover { color: var(--ink); }
+  .le-crumb a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
   .le-crumb-sep { color: var(--ink-faint); font-weight: 400; }
   .le-crumb-here { color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .le-agent-head .le-head-id { font-size: 12px; margin-left: 8px; }
