@@ -441,7 +441,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     var code = '<code>workflow.ready_to_improve</code>';
     if (off) return {
       title: 'When a fix is ready to publish',
-      short: 'Auto-improve is off: only fixes you ask for',
+      short: 'Auto-improve is off, so no fixes are prepared for you. <a href="#" class="wf-link" data-goto-tab="draft" data-goto-el=".wf-ai">Turn it on in Draft &amp; Eval</a>',
       hint: 'Auto-improve is off in Draft &amp; Eval, so nothing is drafted on its own. Turn it on there, or press Suggest improvements yourself.',
       inbox: 'Nothing, until Auto-improve is on.',
       chat: 'Nothing, until Auto-improve is on.',
@@ -516,9 +516,12 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
           sw('msgResult', Boolean(chatName && d.result_to_chat), 'Post each result', !chatName, chatName ? 'Its result, with Good and Needs work links' : ''),
           appSw('appFinished', 'finished', 'Tell your app when a run finishes or fails (run.done, run.failed)')) +
         // Worded for whether fixes are auto-published; saved as switched.
-        tr(nudgeText(nudges.autoPublish, !nudges.autoImprove).title, '<span class="wf-msg-nudges-short">' + nudgeText(nudges.autoPublish, !nudges.autoImprove).short + '</span>', locked('Inbox: always on, a row to review the fix'),
-          sw('nudgeChat', Boolean(chatName) && nudges.chat, 'Tell the messaging app', !chatName, chatName ? tip('A message saying how the fix did') : ''),
-          sw('nudgeApp', nudges.app, 'Tell your app', false, tip('A signed workflow.ready_to_improve event')), 'wf-msg-nudges', 'wf-msg-nudges-h') +
+        // With Auto-improve off nothing is sent: greyed, its switches kept
+        // as they are for when it's back on.
+        tr(nudgeText(nudges.autoPublish, !nudges.autoImprove).title, '<span class="wf-msg-nudges-short">' + nudgeText(nudges.autoPublish, !nudges.autoImprove).short + '</span>',
+          locked('Inbox: always on, a row to review the fix') + '<span class="wfm-off">Off</span>',
+          sw('nudgeChat', Boolean(chatName) && nudges.chat, 'Tell the messaging app', !chatName || !nudges.autoImprove, chatName ? tip('A message saying how the fix did') : '').replace('<input ', '<input data-base-disabled="' + !chatName + '" '),
+          sw('nudgeApp', nudges.app, 'Tell your app', !nudges.autoImprove, tip('A signed workflow.ready_to_improve event')).replace('<input ', '<input data-base-disabled="false" '), 'wf-msg-nudges' + (nudges.autoImprove ? '' : ' is-off'), 'wf-msg-nudges-h') +
       '</tbody></table>' +
       (chat ? '<label class="wf-msg-notice"' + (d.chat_notice ? '' : ' hidden') + '><span class="wfm-k">Note posted when a run starts</span><input name="msgNotice" maxlength="1000" placeholder="' + escapeHtml(w.title) + ' started" value="' + escapeHtml(d.chat_notice || '') + '"><span class="hint">{{name}} puts in an input' + RSQ + 's value, e.g. {{topic}}.</span></label>' : '') +
       (chatName ? '' : '<p class="hint wfm-note">No messaging app yet: <a href="' + appsHref + '">connect Slack, Telegram or Lark</a> to use that column.</p>') +

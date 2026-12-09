@@ -283,6 +283,12 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     fill('.wf-msg-nudge-inbox', t.inbox);
     fill('.wf-msg-nudge-chat', t.chat);
     fill('.wf-msg-nudge-app', t.app);
+    // Delivery's row: greyed, its switches still, while Auto-improve is off.
+    var row = card.querySelector('tr.wf-msg-nudges');
+    if (row) {
+      row.classList.toggle('is-off', !n.autoImprove);
+      row.querySelectorAll('input[data-base-disabled]').forEach(function (x) { x.disabled = x.dataset.baseDisabled === 'true' || !n.autoImprove; });
+    }
   }
 
   function loadWorkflowFeedback(name, card, base) {
@@ -921,7 +927,11 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     card.addEventListener('click', function (ev) {
       var go = ev.target.closest && ev.target.closest('[data-goto-tab]');
       if (!go) return;
+      if (go.tagName === 'A') ev.preventDefault();
       showWorkflowTab(card, go.dataset.gotoTab);
+      // And to a part of that tab, once drawn.
+      var part = go.dataset.gotoEl && card.querySelector(go.dataset.gotoEl);
+      if (part) part.scrollIntoView({ behavior: 'smooth', block: 'center' });
       var tabs = card.querySelector('.wf-tabs');
       if (go.dataset.gotoTab === 'overview' && tabs) tabs.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });

@@ -561,6 +561,12 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   /* Each: its icon, what it does, its switch; how it decides and what was saved under them. On, it takes the accent. */
   .wf-dt-card { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; column-gap: 14px; row-gap: 10px; align-items: start; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); transition: border-color .15s, box-shadow .15s; }
   .wf-dt-card.is-on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  /* Delivery: the improvements row while Auto-improve is off. */
+  .wfm-off { display: none; font-size: 12.5px; font-weight: 600; color: var(--ink-faint); }
+  tr.wf-msg-nudges.is-off .wfm-always { display: none; }
+  tr.wf-msg-nudges.is-off .wfm-off { display: inline; }
+  tr.wf-msg-nudges.is-off .wfm-k { color: var(--ink-muted); }
+  tr.wf-msg-nudges.is-off td { opacity: .5; }
   /* Improve from feedback: Auto-improve, how often, and Auto-publish. */
   .wf-ai { margin: 14px 0 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); overflow: hidden; transition: border-color .15s, box-shadow .15s; }
   .wf-ai.is-on { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); box-shadow: 0 0 0 3px var(--accent-soft); }
