@@ -1766,18 +1766,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
           '<span class="wf-row-last">' + workflowLastRunHtml(last) + '</span>' +
           '<span class="wf-row-actions"><button type="button" class="workflow-triggers-open">Triggers</button><button type="button" class="workflow-edit">Edit</button></span>' +
         '</div>' +
-        '<div class="wf-row-body"' + (open ? '' : ' hidden') + '>' +
-          // What it does, in full, once it's open (the row shows just its name).
-          (w.description && w.description !== w.title ? '<p class="wf-desc">' + escapeHtml(w.description) + '</p>' : '') +
-          workflowTodosHtml(w, name) +
-          '<div class="wf-tabs" role="tablist">' + tabBtn('overview', 'Overview') + tabBtn('runs', 'Runs') + tabBtn('draft', 'Draft &amp; Eval' + (w.draft ? ' <span class="wf-tab-dot" title="A draft is open"></span>' : '')) + tabBtn('history', 'Versions') + '</div>' +
-          panel('overview', workflowOverviewTabHtml(w, name, params)) +
-          panel('runs', workflowActivityHtml(w, runs, name) + workflowFeedbackHtml()) +
-          panel('draft', workflowDraftTestHtml(w)) +
-          panel('history', workflowVersionsHtml()) +
-          '<div class="hint workflow-result"></div>' +
-          '<div class="wf-row-foot"><span class="hint">Skill <code>' + escapeHtml(w.id) + '</code></span><button type="button" class="wf-remove workflow-forget" title="Its schedules and webhooks go; its instructions stay as a skill for Chat">Remove</button></div>' +
-        '</div>' +
+        // The rest is on the task's own page, which the row opens.
         '</article>';
     }).join('') + '</div>';
   }

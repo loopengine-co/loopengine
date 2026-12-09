@@ -859,6 +859,15 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
         location.href = workflowPageHref(name, id);
       });
     }
+    // A row in the agent's Tasks list opens the task's own page: only its
+    // Triggers and Edit buttons work here. The rest is the task's page.
+    if (!card.querySelector('.wf-page-body')) {
+      var rowTriggers = card.querySelector('.workflow-triggers-open');
+      if (rowTriggers) rowTriggers.addEventListener('click', function () { location.href = workflowPageHref(name, id, 'triggers'); });
+      var rowEdit = card.querySelector('.workflow-edit');
+      if (rowEdit) rowEdit.addEventListener('click', function () { openWorkflowEditor(name, card); });
+      return;
+    }
     var tabs = card.querySelectorAll('.wf-tab');
     for (var t = 0; t < tabs.length; t++) tabs[t].addEventListener('click', function (ev) { showWorkflowTab(card, ev.currentTarget.dataset.tab); });
     loadWorkflowVersions(name, card, base);
