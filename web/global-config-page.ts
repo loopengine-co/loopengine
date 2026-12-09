@@ -927,17 +927,18 @@ ${consoleShellScript}
             var used = c.agents.length ? 'Used by ' + c.agents.map(escapeHtml).join(', ') : 'Not on an agent yet: add it from an agent' + String.fromCharCode(8217) + 's Apps & Tools tab.';
             var problem = (c.keyEnv && !c.keySet ? '<p class="error cf-problem">Its key, ' + escapeHtml(c.keyEnv) + ', isn' + String.fromCharCode(8217) + 't set.</p>' : '') +
               (c.oauthEnv && !c.keySet ? '<p class="error cf-problem">Its sign-in is gone. Disconnect it and connect it again to sign in.</p>' : '');
-            // Connected: in the theme colour, or red when its key or sign-in is missing.
             return cfCard(appIcon(findApp(c) || c), escapeHtml(c.title), c.tools.length + ' tool' + (c.tools.length === 1 ? '' : 's') + (c.oauthEnv ? ' &middot; signed in' : ''), used,
               '<button type="button" class="app-tools-btn" data-ability="' + escapeHtml(c.ability) + '">' + (openTools[c.ability] ? 'Hide tools' : 'Tools') + '</button><button type="button" class="delete-btn app-disconnect" data-ability="' + escapeHtml(c.ability) + '">Disconnect</button>',
-              problem + (openTools[c.ability] ? toolsPanel(c.ability) : '')).replace('<div class="cf-card"', '<div class="cf-card ' + (problem ? 'is-needed' : 'is-set') + '"');
+              problem + (openTools[c.ability] ? toolsPanel(c.ability) : ''));
           }))
         : '<div class="cf-empty">No apps connected yet. Pick one below: its tools become available to your agents.</div>') + '</section>' +
       '<section class="cf-sec">' + cfHead('Popular apps', 'Each connects through the app' + String.fromCharCode(8217) + 's own MCP server: by signing in, or with an API key.') +
         '<div class="cf-cats">' + categories.map(function (c) { return '<button type="button" aria-pressed="' + (c === appCategory) + '" data-app-cat="' + escapeHtml(c) + '">' + escapeHtml(c) + '</button>'; }).join('') + '</div>' +
         cfGrid(shown.map(function (a) {
           return cfCard(appIcon(a), escapeHtml(a.title), escapeHtml(a.category), escapeHtml(a.description),
-            '<div class="app-slot">' + (a.connected ? '<span class="cf-chip strong">Connected</span>' : '<button type="button" class="app-connect" data-id="' + escapeHtml(a.id) + '"' + (apps.canConnect ? '' : ' disabled') + '>Connect</button>') + '</div>');
+            '<div class="app-slot">' + (a.connected ? '<span class="cf-chip strong">Connected</span>' : '<button type="button" class="app-connect" data-id="' + escapeHtml(a.id) + '"' + (apps.canConnect ? '' : ' disabled') + '>Connect</button>') + '</div>')
+            // Connected already: in the theme colour, so it stands out in the list.
+            .replace('<div class="cf-card"', '<div class="cf-card' + (a.connected ? ' is-set' : '') + '"');
         })) +
       '</section>' +
       renderOwnServers() +
