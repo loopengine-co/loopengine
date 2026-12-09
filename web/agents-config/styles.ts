@@ -557,7 +557,7 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   details.wf-sec > summary .hint { font-weight: 400; font-size: 12.5px; margin-left: 6px; }
   /* Draft & Test: featured Auto-improve + Eval gate cards, then three numbered steps. */
   .wf-tab-dot { display: inline-block; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; background: var(--warn, #d9a400); vertical-align: middle; }
-  .wf-dt-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0 0 26px; }
+  .wf-dt-controls { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 0 0 26px; }
   /* Each: its icon, what it does, its switch; how it decides and what was saved under them. On, it takes the accent. */
   .wf-dt-card { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; column-gap: 14px; row-gap: 10px; align-items: start; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); transition: border-color .15s, box-shadow .15s; }
   .wf-dt-card.is-on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -1004,6 +1004,7 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .wf-pub-eval .wf-pub-rule { font-weight: 600; color: var(--ink); }
   .wf-pub-anyway-row { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--ink); }
   .wf-pub-anyway-row input { width: auto; margin: 0; }
+  .wf-pub-anyway-box { display: grid; gap: 8px; margin-top: 8px; }
   .wf-pub-stale { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--warn-soft, #fff8e1); font-size: 13px; }
   .wf-publish .ed-actions { align-items: center; }
   .wf-publish .ed-actions .hint { margin-right: auto; }

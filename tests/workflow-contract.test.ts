@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readWorkflow, readWorkspacePolicies, setWorkflowFields, workflowRunMessage, writeWorkspacePolicies } from '#core/workflows.js'
-import { addEvalCase, changeBlock, rotatableCases, adoptDraftEvaluation, publishedResults, compareCase, improveFromEvaluation, pickJudge, setJudgeModel, workflowChanges, trimSeen, draftEvalStatus, readEvals, setRequirePass, runFeedbackFrom, startEvalRound, workflowScores } from '#web/workflow-evidence.js'
+import { addEvalCase, changeBlock, rotatableCases, adoptDraftEvaluation, publishedResults, compareCase, improveFromEvaluation, pickJudge, setJudgeModel, workflowChanges, trimSeen, draftEvalStatus, publishCheck, readEvals, runFeedbackFrom, startEvalRound, workflowScores } from '#web/workflow-evidence.js'
 import type { WorkflowRun } from '#core/workflow-runs.js'
 import type { ModelCall } from '#core/run-agent.js'
 
@@ -187,17 +187,25 @@ describe('a workflow evidence', () => {
     expect(asked).toContain('Broke only because of what this run chose:\n- Invents a capability')
   })
 
-  it('requires a passing evaluation to publish unless turned off, and keeps only off in its file', () => {
+  it('always requires a passing evaluation to publish; worse or unjudged only "anyway", with a reason', () => {
     const dir = mkdtempSync(join(tmpdir(), 'le-require-'))
     mkdirSync(join(dir, 'skills', 'reply'), { recursive: true })
-    expect(readEvals(dir, 'reply').requirePass).toBe(true)
-    expect(draftEvalStatus(readEvals(dir, 'reply'), 'x')).toMatchObject({ state: 'no_cases', requirePass: true })
-    setRequirePass(dir, 'reply', false)
-    expect(readEvals(dir, 'reply').requirePass).toBe(false)
-    expect(readFileSync(join(dir, 'skills', 'reply', 'evals.json'), 'utf8')).toContain('"requirePass": false')
-    setRequirePass(dir, 'reply', true)
-    expect(readEvals(dir, 'reply').requirePass).toBe(true)
+    // An older file that turned it off: ignored, and dropped on the next write.
+    writeFileSync(join(dir, 'skills', 'reply', 'evals.json'), JSON.stringify({ cases: [], rounds: [], requirePass: false }))
+    expect(readEvals(dir, 'reply')).not.toHaveProperty('requirePass')
+    setJudgeModel(dir, 'reply', null)
     expect(readFileSync(join(dir, 'skills', 'reply', 'evals.json'), 'utf8')).not.toContain('requirePass')
+    expect(publishCheck({ state: 'no_cases', total: 0 })).toEqual({ ok: true })
+    expect(publishCheck({ state: 'passed', total: 2 }, 'ignored')).toEqual({ ok: true })
+    // Not evaluated, or changed since: never, reason or not.
+    expect(publishCheck({ state: 'untested', total: 2 }, 'urgent')).toMatchObject({ ok: false, error: expect.stringContaining("hasn't been evaluated") })
+    expect(publishCheck({ state: 'stale', total: 2 }, 'urgent')).toMatchObject({ ok: false })
+    // Worse on a case: only with a reason.
+    const broken = { state: 'broken' as const, total: 2, broken: [2] }
+    expect(publishCheck(broken)).toMatchObject({ ok: false, error: expect.stringContaining('To publish it anyway, say why') })
+    expect(publishCheck(broken, '   ')).toMatchObject({ ok: false })
+    expect(publishCheck(broken, ' No refunds now, on purpose ')).toEqual({ ok: true, anyway: 'No refunds now, on purpose' })
+    expect(publishCheck({ state: 'unjudged', total: 2, unjudged: [1] }, 'judge is down')).toEqual({ ok: true, anyway: 'judge is down' })
   })
 
   it('picks a judge: the workflow\'s own, else another provider\'s first model, else another model of its own provider', () => {

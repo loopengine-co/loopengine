@@ -339,17 +339,21 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
   function publishEvalHtml(ev) {
     if (!ev) return '';
     var plural = function (n) { return n + (n === 1 ? ' case' : ' cases'); };
-    var rule = ev.requirePass && ev.state !== 'passed' && ev.state !== 'no_cases' ? '<p class="wf-pub-rule">Evaluate before publishing is on: pass step 2 (Evaluate your draft) in Draft &amp; Eval first.</p>' : '';
+    var rule = '';
+    // Worse on a case, or a case its judge couldn't judge: published only
+    // with "Publish anyway" and a reason, kept with the version.
+    var anyway = '<div class="wf-pub-anyway-box"><label class="wf-pub-anyway-row"><input type="checkbox" class="wf-pub-anyway"> Publish anyway</label>' +
+      '<input class="wf-pub-anyway-why" maxlength="300" placeholder="Why? e.g. it no longer offers refunds, on purpose" hidden></div>';
     var test = '<button type="button" class="wf-pub-test">Evaluate draft first</button>';
-    if (ev.state === 'no_cases') return '<div class="wf-pub-eval is-none"><p>No eval cases yet, so it' + String.fromCharCode(8217) + 's published unevaluated. Add eval cases in Draft &amp; Eval, step 2, to check changes before they go live' + (ev.requirePass ? ': from then on, a draft must pass them to publish.' : '.') + '</p></div>';
+    if (ev.state === 'no_cases') return '<div class="wf-pub-eval is-none"><p>No eval cases yet, so it' + String.fromCharCode(8217) + 's published unevaluated. Add eval cases in Draft &amp; Eval, step 2, to check changes before they go live' + ': from then on, a draft must pass them to publish.' + '</p></div>';
     if (ev.state === 'untested' || ev.state === 'stale') return '<div class="wf-pub-eval is-warn"><p><strong>' + (ev.state === 'untested' ? 'The draft hasn' + String.fromCharCode(8217) + 't been evaluated.' : 'The draft changed since its last eval.') + '</strong> Evaluate it on the ' + plural(ev.total) + ' before it goes live.</p>' + rule + test + '</div>';
     var v = ev.verdicts || { better: 0, same: 0, worse: 0, mixed: 0, unjudged: 0 };
     var against = ' than published' + (ev.publishedVersion ? ' v' + ev.publishedVersion : '');
     var counts = [v.better ? v.better + ' better' : '', v.same ? v.same + ' the same' : '', v.worse ? v.worse + ' worse' : '', v.mixed ? v.mixed + ' mixed' : '', v.unjudged ? v.unjudged + ' not judged' : ''].filter(Boolean).join(', ');
     // A case the judge couldn't judge (an error, a rate limit) isn't a pass.
-    if (ev.state === 'unjudged') return '<div class="wf-pub-eval is-warn"><p><strong>' + plural((ev.unjudged || []).length) + ' couldn' + String.fromCharCode(8217) + 't be judged</strong> (case ' + (ev.unjudged || []).join(', ') + '), so the eval isn' + String.fromCharCode(8217) + 't finished. Of ' + plural(ev.total) + ': ' + counts + '.</p>' + rule + test + '</div>';
+    if (ev.state === 'unjudged') return '<div class="wf-pub-eval is-warn"><p><strong>' + plural((ev.unjudged || []).length) + ' couldn' + String.fromCharCode(8217) + 't be judged</strong> (case ' + (ev.unjudged || []).join(', ') + '), so the eval isn' + String.fromCharCode(8217) + 't finished. Of ' + plural(ev.total) + ': ' + counts + '.</p>' + rule + test + anyway + '</div>';
     if (ev.state === 'broken') return '<div class="wf-pub-eval is-bad"><p><strong>The draft does worse on ' + plural(ev.broken.length) + '</strong> (case ' + ev.broken.join(', ') + ')' + against + '. Of ' + plural(ev.total) + ': ' + counts + '.</p>' + rule +
-      (ev.requirePass ? '' : '<label class="wf-pub-anyway-row"><input type="checkbox" class="wf-pub-anyway"> Publish anyway</label>') + '</div>';
+      anyway + '</div>';
     // Green when it does better somewhere; worse nowhere but no better is neutral.
     return '<div class="wf-pub-eval ' + (v.better ? 'is-good' : 'is-none') + '"><p><strong>Evaluated: the draft does worse on no case' + against + '.</strong> Of ' + plural(ev.total) + ': ' + counts + '.</p></div>';
   }
@@ -389,14 +393,17 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
         '<div class="ed-actions"><span class="hint wf-pub-result" role="status"></span><button type="button" class="wf-pub-cancel">Cancel</button><button type="button" class="primary wf-pub-go">Publish version ' + (v.next || '') + '</button></div>';
       body.querySelector('.wf-pub-cancel').addEventListener('click', close);
       var go = body.querySelector('.wf-pub-go');
-      // Blocked by the workflow's rule, or held until "Publish anyway".
+      // Not evaluated (or changed since): blocked. Worse on a case, or not
+      // judged: held until "Publish anyway", with a reason.
       var ev = v.evaluation;
-      var blocked = ev && ev.requirePass && ev.state !== 'passed' && ev.state !== 'no_cases';
       var anyway = body.querySelector('.wf-pub-anyway');
+      var anywayWhy = body.querySelector('.wf-pub-anyway-why');
+      var blocked = ev && ev.state !== 'passed' && ev.state !== 'no_cases';
       if (blocked) go.disabled = true;
-      else if (anyway) {
-        go.disabled = true;
-        anyway.addEventListener('change', function () { go.disabled = !anyway.checked; });
+      if (anyway) {
+        var syncAnyway = function () { anywayWhy.hidden = !anyway.checked; go.disabled = !(anyway.checked && anywayWhy.value.trim()); };
+        anyway.addEventListener('change', function () { syncAnyway(); if (anyway.checked) anywayWhy.focus(); });
+        anywayWhy.addEventListener('input', syncAnyway);
       }
       var testFirst = body.querySelector('.wf-pub-test');
       if (testFirst) testFirst.addEventListener('click', function () {
@@ -412,7 +419,7 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
         go.disabled = true;
         var result = body.querySelector('.wf-pub-result');
         result.textContent = 'Publishing' + String.fromCharCode(8230);
-        fetchJsonRetryOnce(base + '/publish', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ note: body.querySelector('.wf-pub-note').value }) }).then(function (p) {
+        fetchJsonRetryOnce(base + '/publish', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ note: body.querySelector('.wf-pub-note').value }, anyway && anyway.checked ? { anyway: anywayWhy.value.trim() } : {})) }).then(function (p) {
           if (!p.ok) { go.disabled = false; result.textContent = p.body.error || 'Could not publish'; return; }
           body.innerHTML = '<p class="wf-pub-done"><span class="le-pill good">Published</span> Version ' + p.body.version + ' is live: every run from now on uses it.</p>' +
             '<div class="ed-actions"><button type="button" class="primary wf-pub-close">Done</button></div>';

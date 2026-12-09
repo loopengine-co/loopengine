@@ -100,7 +100,7 @@ import { improvementFocus, improvementOutcome, workflowHealth, type ImprovementO
 import { buildWorkflowAudit, type WorkflowAudit } from '#web/workflow-audit.js'
 import { workflowAuditReportHtml } from '#web/workflow-audit-report.js'
 import { compressResponses, serveConsoleAsset } from '#web/response-compression.js'
-import { EvidenceError, MAX_CASES, rotatableCases, type EvalRound, adoptDraftEvaluation, publishedResults, evalCaseDetail, improveFromEvaluation, pickJudge, setJudgeModel, type EvalCaseDetail, type JudgedWorkflow, type SeenCall, type StandIn, draftEvalStatus, setRequirePass, feedbackSourceOf, addEvalCase, evalCandidates, readEvals, removeEvalCase, runFeedbackFrom, startEvalRound, stopEvalRound } from '#web/workflow-evidence.js'
+import { EvidenceError, MAX_CASES, rotatableCases, type EvalRound, adoptDraftEvaluation, publishedResults, evalCaseDetail, improveFromEvaluation, pickJudge, setJudgeModel, type EvalCaseDetail, type JudgedWorkflow, type SeenCall, type StandIn, draftEvalStatus, publishCheck, feedbackSourceOf, addEvalCase, evalCandidates, readEvals, removeEvalCase, runFeedbackFrom, startEvalRound, stopEvalRound } from '#web/workflow-evidence.js'
 import { WorkflowRunner, getRun, getRunStore, listRuns, runsSince, searchRuns, workflowVersionOf, type WorkflowRun } from '#core/workflow-runs.js'
 import { CallbackUrlError, appGets, callbackSecret, deliverCallback, runCallbackPayload, type CallbackPending, type RunAppEvent, type RunCallbackEvent, type RunDecisionsTo } from '#core/run-callbacks.js'
 import {
@@ -1483,8 +1483,9 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
       removeEvalCase(dir, id, caseId)
       return json(200, readEvals(dir, id))
     }
-    // { requirePass }: whether the draft must pass an evaluation to publish;
-    // { judge }: the model that judges it, or null to choose one automatically.
+    // { judge }: the model that judges it, or null to choose one
+    // automatically. (A passing evaluation is always needed to publish:
+    // an older { requirePass } is ignored.)
     if (part === 'settings' && !caseId && req.method === 'PUT') {
       const body = await readJsonBody(req)
       if (body.judge !== undefined) {
@@ -1492,7 +1493,6 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
         if (j && !judgeOptions().some((o) => o.provider === j.provider)) return json(400, { error: `No key for ${String(j.provider)}: add one under Models first.` })
         setJudgeModel(dir, id, j)
       }
-      if (body.requirePass !== undefined) setRequirePass(dir, id, body.requirePass)
       return json(200, readEvals(dir, id))
     }
     // Improve the draft from its evaluation: changes to its instructions
@@ -1760,18 +1760,17 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       if (!draft) return json(400, { error: 'There is no draft to publish: change the workflow and save a draft first.', code: 'no_draft' })
       const { changes } = await draftStates(agentName, workflow, draft)
       if (!changes.length) return json(400, { error: 'The draft is the same as the published workflow: there is nothing to publish.', code: 'unchanged' })
-      // A workflow that requires it (the default) publishes only a draft
-      // evaluated on every case that does worse on none; one with no eval
-      // cases has nothing to test it on, and isn't held up.
-      const evaluation = draftEvalStatus(readEvals(dir, id), draft.savedAt)
-      if (evaluation.requirePass && evaluation.state !== 'passed' && evaluation.state !== 'no_cases') {
-        const broken = evaluation.broken ?? []
-        const unjudged = evaluation.unjudged ?? []
-        const why = { no_cases: 'it has no eval cases to evaluate the draft on', untested: "the draft hasn't been evaluated", stale: 'the draft changed since its evaluation (or cases were added): evaluate it again', broken: `the draft does worse than the published version on ${broken.length === 1 ? 'a case' : 'cases'} (case ${broken.join(', ')})`, unjudged: `${unjudged.length === 1 ? 'a case' : 'cases'} (case ${unjudged.join(', ')}) couldn't be judged: evaluate it again`, passed: '' }[evaluation.state]
-        return json(409, { error: `This workflow requires a passing evaluation to publish, and ${why}.`, code: 'evaluation_required', evaluation })
-      }
+      // Every task publishes only a draft evaluated on every case that does
+      // worse on none; one with no eval cases has nothing to evaluate it on,
+      // and isn't held up. One worse on a case, or with a case its judge
+      // couldn't judge, publishes only "anyway", with a reason kept with
+      // the version.
       const body = await readJsonBody(req)
-      const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : ''
+      const evaluation = draftEvalStatus(readEvals(dir, id), draft.savedAt)
+      const check = publishCheck(evaluation, body.anyway)
+      if (!check.ok) return json(409, { error: check.error, code: 'evaluation_required', evaluation })
+      const given = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : ''
+      const note = check.anyway ? `Published anyway: ${check.anyway}${given ? `. ${given}` : ''}` : given
       const previous = await noteWorkflowVersion(agentName, id)
       // A Self-Improve draft: what people flagged on the version it
       // replaces, to watch whether it's fixed.

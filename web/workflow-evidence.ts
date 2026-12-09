@@ -199,10 +199,6 @@ export interface WorkflowEvals {
   rounds: EvalRound[]
   /** Set while a round is running; `draft` when it's testing the draft. */
   running?: EvalRunning
-  /** Its draft can be published only once evaluated, breaking no case
-   * (draftEvalStatus's `passed`); one with no eval cases isn't held up.
-   * On unless turned off (saved as false). */
-  requirePass?: boolean
   /** The model that judges its evaluations; when not set, pickJudge's. */
   judge?: { provider: string; model: string }
 }
@@ -223,18 +219,19 @@ export function readEvals(agentDir: string, workflowId: string): WorkflowEvals {
     const cases = (Array.isArray(raw.cases) ? raw.cases : []).map(({ id, params, fromRun, auto, createdAt }) => ({ id, params: params ?? {}, ...(fromRun ? { fromRun } : {}), ...(auto ? { auto: true } : {}), createdAt }))
     const rounds = (Array.isArray(raw.rounds) ? raw.rounds : []).filter((r) => r && (r.mode === 'compare' || r.mode === 'instructions'))
     const judge = raw.judge && typeof raw.judge.provider === 'string' && typeof raw.judge.model === 'string' ? { judge: { provider: raw.judge.provider, model: raw.judge.model } } : {}
-    return { cases, rounds, ...(raw.running ? { running: raw.running } : {}), requirePass: raw.requirePass !== false, ...judge }
+    return { cases, rounds, ...(raw.running ? { running: raw.running } : {}), ...judge }
   } catch {
-    return { cases: [], rounds: [], requirePass: true }
+    return { cases: [], rounds: [] }
   }
 }
 
 function writeEvals(agentDir: string, workflowId: string, evals: WorkflowEvals): void {
   const file = evalsFile(agentDir, workflowId)
   if (!existsSync(dirname(file))) throw new EvidenceError(`No task ${workflowId}.`)
-  // Requiring a pass is the default: only off is kept.
-  const { requirePass, ...rest } = evals
-  writeJsonAtomic(file, requirePass === false ? { ...rest, requirePass: false } : rest)
+  // A passing evaluation is always needed to publish: an older file's
+  // { requirePass: false } is dropped.
+  const { requirePass: _old, ...rest } = evals as WorkflowEvals & { requirePass?: boolean }
+  writeJsonAtomic(file, rest)
 }
 
 /** Cases Self-Improve added that can make room for new ones: each passed
@@ -605,16 +602,6 @@ export function pickJudge(available: { provider: string; models: string[] }[], t
   return own && model ? { provider: own.provider, model, why: 'same_provider' } : undefined
 }
 
-/** Whether its draft must pass an evaluation before it's published. */
-export function setRequirePass(agentDir: string, workflowId: string, on: unknown): WorkflowEvals {
-  if (typeof on !== 'boolean') throw new EvidenceError('requirePass must be true or false.')
-  const evals = readEvals(agentDir, workflowId)
-  const { requirePass: _was, ...rest } = evals
-  // On is the default: only off is saved.
-  writeEvals(agentDir, workflowId, on ? rest : { ...rest, requirePass: false })
-  return readEvals(agentDir, workflowId)
-}
-
 /** Where a draft stands on its eval cases, for Review and publish:
  * - `no_cases`: nothing to test it on;
  * - `untested`: never evaluated against the published version; `stale`:
@@ -631,11 +618,10 @@ export interface DraftEvalStatus {
   publishedVersion?: number
   broken?: number[]
   unjudged?: number[]
-  requirePass: boolean
 }
 
 export function draftEvalStatus(evals: WorkflowEvals, draftSavedAt: string): DraftEvalStatus {
-  const base = { total: evals.cases.length, requirePass: evals.requirePass !== false }
+  const base = { total: evals.cases.length }
   if (!evals.cases.length) return { state: 'no_cases', ...base }
   const draftRounds = evals.rounds.filter((r) => r.draft && r.mode === 'compare')
   const tested = draftRounds.find((r) => r.draft!.savedAt === draftSavedAt)
@@ -655,6 +641,27 @@ export function draftEvalStatus(evals: WorkflowEvals, draftSavedAt: string): Dra
   })
   const state = broken.length ? 'broken' : unjudged.length ? 'unjudged' : 'passed'
   return { state, ...base, verdicts, ...(tested.workflowVersion ? { publishedVersion: tested.workflowVersion } : {}), ...(broken.length ? { broken } : {}), ...(unjudged.length ? { unjudged } : {}) }
+}
+
+/** Whether a draft may be published, from where it stands on its eval
+ * cases: always when it passed or has none to evaluate on. Worse on a
+ * case, or a case its judge couldn't judge: only "anyway", with a reason
+ * (kept with the version). Not evaluated, or changed since: never. */
+export function publishCheck(evaluation: DraftEvalStatus, anyway?: unknown): { ok: true; anyway?: string } | { ok: false; error: string } {
+  if (evaluation.state === 'passed' || evaluation.state === 'no_cases') return { ok: true }
+  const overridable = evaluation.state === 'broken' || evaluation.state === 'unjudged'
+  const reason = typeof anyway === 'string' ? anyway.trim().slice(0, 300) : ''
+  if (overridable && reason) return { ok: true, anyway: reason }
+  const broken = evaluation.broken ?? []
+  const unjudged = evaluation.unjudged ?? []
+  const cases = (n: number[]) => `${n.length === 1 ? 'a case' : 'cases'} (case ${n.join(', ')})`
+  const why = {
+    untested: "the draft hasn't been evaluated",
+    stale: 'the draft changed since its evaluation (or cases were added): evaluate it again',
+    broken: `the draft does worse than the published version on ${cases(broken)}`,
+    unjudged: `${cases(unjudged)} couldn't be judged: evaluate it again`,
+  }[evaluation.state]
+  return { ok: false, error: `Publishing needs a passing evaluation, and ${why}.${overridable ? ' To publish it anyway, say why ("anyway").' : ''}` }
 }
 
 /** `$name` in the instructions, as a case's input of that name; others left as written. */

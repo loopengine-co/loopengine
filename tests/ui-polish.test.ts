@@ -69,7 +69,7 @@ describe('Batch 3 workspace UI polish', () => {
     expect(() => new Function(scripts[0])).not.toThrow()
   })
 
-  it('parses agents-config-page inline script cleanly and features Auto-publish with Evaluate before publishing', () => {
+  it('parses agents-config-page inline script cleanly and features Auto-publish, and Publish anyway with a reason in place of a switch', () => {
     const scripts = [...agentsConfigPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])
     expect(scripts.length).toBeGreaterThan(0)
     for (const s of scripts) {
@@ -77,7 +77,8 @@ describe('Batch 3 workspace UI polish', () => {
     }
     expect(agentsConfigPageHtml).toContain('wf-dt-controls')
     expect(agentsConfigPageHtml).toContain('Auto-publish')
-    expect(agentsConfigPageHtml).toContain('Evaluate before publishing')
+    expect(agentsConfigPageHtml).toContain('wf-pub-anyway-why')
+    expect(agentsConfigPageHtml).not.toContain('ev-require')
     expect(agentsConfigPageHtml).not.toContain('>Auto-improve')
   })
 

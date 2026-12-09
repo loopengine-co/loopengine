@@ -65,10 +65,8 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     '</div>';
   }
 
-  // Draft & Test's cards: sparks for Auto-improve, a shield with a tick
-  // for Test before publishing.
+  // Draft & Eval's Auto-publish card: sparks.
   var DT_ICON_AUTO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>';
-  var DT_ICON_TEST = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>';
 
   // Draft & Test: changing it, in order. 1. Edit (the draft, and what
   // Self-Improve suggests from feedback); 2. Check the change on its test
@@ -77,23 +75,16 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     var d = w.draft;
     var RSQ = String.fromCharCode(8217);
     var nudges = nudgeChannels(w);
-    var evals = w.evals || { cases: [], rounds: [], requirePass: true };
+    var evals = w.evals || { cases: [], rounds: [] };
     var step = function (n, title, hint, body, state) {
       return '<section class="wf-step' + (state ? ' is-' + state : '') + '"><div class="wf-step-head"><span class="wf-step-n">' + n + '</span><h3>' + title + '</h3>' + (hint ? '<span class="hint">' + hint + '</span>' : '') + '</div><div class="wf-step-body">' + body + '</div></section>';
     };
-    // How a change goes live: Test before publishing, then Auto-improve,
-    // each a card with its icon, what it does and its switch.
+    // How a change goes live on its own: Auto-publish, a card with its
+    // icon, what it does and its switch. (Publishing always needs a passing
+    // evaluation; Review and publish has "Publish anyway", with a reason.)
     var autoOn = nudges.autoPublish;
-    var testOn = evals.requirePass !== false;
     var pill = function (on, cls) { return '<span class="le-pill ' + (on ? 'accent' : 'neutral') + ' ' + cls + '">' + (on ? 'On' : 'Off') + '</span>'; };
     var controls = '<div class="wf-dt-controls">' +
-      '<div class="wf-dt-card is-test' + (testOn ? ' is-on' : '') + '">' +
-        '<span class="wf-dt-icon">' + DT_ICON_TEST + '</span>' +
-        '<div class="wf-dt-text"><span class="wf-dt-card-title">Evaluate before publishing ' + pill(testOn, 'wf-test-pill') + '</span>' +
-          '<p class="hint">Drafts can only go live after passing every eval case. If you haven' + RSQ + 't added any yet, you can still publish.</p></div>' +
-        '<label class="wf-dt-switch"><input type="checkbox" class="wfm-switch ev-require"' + (testOn ? ' checked' : '') + ' aria-label="Evaluate before publishing"></label>' +
-        '<div class="wf-dt-foot"><span class="hint wf-req-status" role="status"></span></div>' +
-      '</div>' +
       '<div class="wf-dt-card is-auto' + (autoOn ? ' is-on' : '') + '">' +
         '<span class="wf-dt-icon">' + DT_ICON_AUTO + '</span>' +
         '<div class="wf-dt-text"><span class="wf-dt-card-title">Auto-publish ' + pill(autoOn, 'wf-auto-pill') + '</span>' +
@@ -114,7 +105,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     var needsTest = Boolean(d && nCases > 0 && !draftPassed);
     var step1State = d ? 'done' : 'now';
     var step2State = !d ? '' : (nCases > 0 && draftPassed) ? 'done' : (nCases > 0 ? 'now' : '');
-    var step3State = !d ? '' : (testOn && needsTest) ? '' : 'now';
+    var step3State = !d ? '' : needsTest ? '' : 'now';
     var at = d ? new Date(d.savedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
     var edit = (d
         ? '<div class="wf-step-bar"><span><span class="le-pill warn">Draft</span> Saved' + (d.savedBy ? ' by ' + escapeHtml(d.savedBy) : '') + ', ' + escapeHtml(at) + '. Live runs keep using the published version until you publish.</span><span class="wf-draft-actions"><button type="button" class="wf-step-edit">Edit draft</button><button type="button" class="delete-btn wf-step-discard">Discard</button></span></div>'
@@ -122,8 +113,8 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
       '<div class="wf-fb-improve-host"><p class="hint" style="margin:0">Loading' + String.fromCharCode(8230) + '</p></div>';
     var publish = !d
       ? '<p class="hint" style="margin:0">Nothing to publish yet ' + String.fromCharCode(8212) + ' draft your changes in step 1 first.</p>'
-      : (testOn && needsTest)
-        ? '<div class="wf-step-bar"><span>Run and pass step 2 (Evaluate your draft) first before publishing.</span><button type="button" class="plain wf-step-publish">Review draft</button></div>'
+      : needsTest
+        ? '<div class="wf-step-bar"><span>Evaluate it in step 2 before publishing.</span><button type="button" class="plain wf-step-publish">Review draft</button></div>'
         : '<div class="wf-step-bar"><span>' + (draftPassed ? 'All eval cases passed ' + String.fromCharCode(8212) + ' ready to make this version live.' : 'Review what changed, then make this version live.') + '</span><button type="button" class="le-btn-dark wf-step-publish">Review and publish</button></div>';
     return '<div class="wf-steps">' +
       step(1, 'Draft your changes', 'edit manually, or apply suggestions from feedback', edit, step1State) +
@@ -407,10 +398,8 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
           // The Evaluation tab shows the new cases at once.
           if (evalsNow && workflowsById[id]) {
             var ev = { cases: evalsNow.cases, rounds: evalsNow.rounds };
-            ['running', 'requirePass', 'judge'].forEach(function (k) { if (evalsNow[k] !== undefined) ev[k] = evalsNow[k]; });
+            ['running', 'judge'].forEach(function (k) { if (evalsNow[k] !== undefined) ev[k] = evalsNow[k]; });
             workflowsById[id].evals = ev;
-            var reqToggle = card.querySelector('.wf-dt-controls .ev-require');
-            if (reqToggle) reqToggle.checked = ev.requirePass !== false;
             var evPanel = card.querySelector('.wf-eval-host');
             if (evPanel) { evPanel.innerHTML = workflowEvaluationHtml(workflowsById[id]); loadCandidates(name, card, base); loadCaseDetails(card, base); loadJudge(card, base); loadModelTry(card, base); }
           }
@@ -1033,26 +1022,6 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
       }).catch(function (err) {
         autoBox.checked = !autoBox.checked;
         if (st) st.textContent = (err && err.message) || 'Could not save';
-      });
-    });
-    var requireBox = card.querySelector('.wf-dt-controls .ev-require');
-    if (requireBox) requireBox.addEventListener('change', function () {
-      var reqSt = card.querySelector('.wf-dt-controls .wf-req-status');
-      if (reqSt) reqSt.textContent = 'Saving' + String.fromCharCode(8230);
-      requireBox.disabled = true;
-      fetchJsonRetryOnce(base + '/evals/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requirePass: requireBox.checked }) }).then(function (r) {
-        requireBox.disabled = false;
-        if (!r.ok) { requireBox.checked = !requireBox.checked; if (reqSt) reqSt.textContent = r.body.error || 'Could not change it'; return; }
-        if (reqSt) reqSt.textContent = requireBox.checked ? 'On: drafts must pass their evals before going live.' : 'Off: drafts can be published without passing evals.';
-        var testCard = requireBox.closest('.wf-dt-card');
-        if (testCard) testCard.classList.toggle('is-on', requireBox.checked);
-        var testPill = testCard && testCard.querySelector('.wf-test-pill');
-        if (testPill) { testPill.textContent = requireBox.checked ? 'On' : 'Off'; testPill.className = 'le-pill ' + (requireBox.checked ? 'accent' : 'neutral') + ' wf-test-pill'; }
-        if (workflowsById[id] && workflowsById[id].evals) workflowsById[id].evals.requirePass = requireBox.checked;
-      }).catch(function (err) {
-        requireBox.disabled = false;
-        requireBox.checked = !requireBox.checked;
-        if (reqSt) reqSt.textContent = (err && err.message) || 'Could not change it';
       });
     });
     // Improve the draft from its evaluation: the suggested changes to its

@@ -1216,7 +1216,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
         var now = workflowsById[id];
         if (now && r.body && r.body.cases) {
           var ev = Object.assign({}, now.evals || {}, { cases: r.body.cases, rounds: r.body.rounds || (now.evals && now.evals.rounds) || [] });
-          ['running', 'requirePass', 'judge'].forEach(function (k) { if (r.body[k] !== undefined) ev[k] = r.body[k]; });
+          ['running', 'judge'].forEach(function (k) { if (r.body[k] !== undefined) ev[k] = r.body[k]; });
           now.evals = ev;
           var evPanel = card.querySelector('.wf-eval-host');
           if (evPanel) { evPanel.innerHTML = workflowEvaluationHtml(now); loadCandidates(name, card, base); loadCaseDetails(card, base); loadJudge(card, base); loadModelTry(card, base); }
