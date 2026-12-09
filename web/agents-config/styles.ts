@@ -186,6 +186,8 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   @media (max-width: 860px) { .wf-ov-facts { grid-template-columns: minmax(0, 1fr); } }
   .wf-page-hero h1 { margin: 0; font-size: 36px; font-weight: 400; letter-spacing: -0.03em; line-height: 1.15; overflow-wrap: anywhere; }
   .wf-page-desc { margin: 0; font-size: 15px; line-height: 1.5; color: var(--ink-muted); max-width: 80ch; }
+  .wf-page-id { margin: 0; font-size: 12.5px; color: var(--ink-faint); }
+  .wf-page-id code { font-size: 12px; color: var(--ink-muted); background: var(--surface); padding: 1px 6px; border-radius: 5px; user-select: all; }
   .wf-page-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12.5px; margin-top: 4px; }
   .wf-page-meta-item { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 7px; min-width: 0; color: var(--ink); }
   .wf-page-meta-k { font-size: 12px; font-weight: 400; color: var(--ink-faint); }

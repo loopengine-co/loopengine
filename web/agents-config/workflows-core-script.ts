@@ -1713,6 +1713,8 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
               '<span class="wf-row-actions"><button type="button" class="workflow-edit le-btn-dark">Edit task</button></span></div>' +
             '<div class="wf-page-hero"><h1>' + escapeHtml(w.title) + '</h1>' +
             (w.description && w.description !== w.title ? '<p class="wf-page-desc">' + escapeHtml(w.description) + '</p>' : '') +
+            // Its id, for the API, schedules and webhooks.
+            '<p class="wf-page-id">Task ID <code>' + escapeHtml(w.id) + '</code></p>' +
             // What it does, in its own words: the start of its instructions.
             (w.instructions ? '<div class="wf-page-instr"><p>' + escapeHtml(w.instructions) + '</p><button type="button" class="wf-link" data-goto-tab="overview">Read its instructions</button></div>' : '') +
             '<div class="wf-page-meta">' +
