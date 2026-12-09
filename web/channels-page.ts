@@ -114,6 +114,11 @@ ${consoleShellScript}
   var BSL = String.fromCharCode(92);
   var CALLBACK = 'https://your-app.example.com/loopengine/callback';
   var snip = { lang: 'curl', verify: 'js', workflow: '' };
+  // How an app signs in: on LoopEngine Cloud (a hosting router signs the
+  // console's requests) with an API key from the workspace dashboard, sent
+  // as a bearer token; on your own server with its admin login
+  // (LOOPENGINE_ADMIN_AUTH, user:password, as Basic auth).
+  var auth = { hosted: false, dashboardUrl: '' };
   var overview = null;
 
   // How to start a task from your own app, in the languages and
@@ -123,14 +128,17 @@ ${consoleShellScript}
   // server route (Next.js, Nuxt), which makes the call.
   var START_LANGS = [['curl', 'curl'], ['js', 'Node.js'], ['next', 'Next.js'], ['vue', 'Vue (Nuxt)'], ['python', 'Python'], ['laravel', 'Laravel'], ['ruby', 'Ruby'], ['go', 'Go'], ['java', 'Java']];
   var VERIFY_LANGS = [['js', 'Node.js'], ['next', 'Next.js'], ['vue', 'Vue (Nuxt)'], ['python', 'Python'], ['laravel', 'Laravel'], ['ruby', 'Ruby'], ['go', 'Go'], ['java', 'Java']];
-  var BASIC_JS = 'authorization: "Basic " + Buffer.from(process.env.LOOPENGINE_ADMIN_AUTH!).toString("base64"),';
+  function authJs(bang) {
+    return auth.hosted ? 'authorization: "Bearer " + process.env.LOOPENGINE_API_KEY' + (bang ? '!' : '') + ','
+      : 'authorization: "Basic " + Buffer.from(process.env.LOOPENGINE_ADMIN_AUTH' + (bang ? '!' : '') + ').toString("base64"),';
+  }
   function startSnippet(url, lang) {
     var body = '{"params": {}, "callback_url": "' + CALLBACK + '"}';
     if (lang === 'ruby') return [
       'require "net/http"', 'require "json"', '',
       'uri = URI("' + url + '")',
       'req = Net::HTTP::Post.new(uri, "content-type" => "application/json")',
-      'req.basic_auth(*ENV.fetch("LOOPENGINE_ADMIN_AUTH").split(":", 2))',
+      auth.hosted ? 'req["authorization"] = "Bearer " + ENV.fetch("LOOPENGINE_API_KEY")' : 'req.basic_auth(*ENV.fetch("LOOPENGINE_ADMIN_AUTH").split(":", 2))',
       'req.body = { params: {}, callback_url: "' + CALLBACK + '" }.to_json',
       'res = Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https") { |http| http.request(req) }',
       'puts res.body',
@@ -140,7 +148,7 @@ ${consoleShellScript}
       '  method: "POST",',
       '  headers: {',
       '    "content-type": "application/json",',
-      '    authorization: "Basic " + Buffer.from(process.env.LOOPENGINE_ADMIN_AUTH).toString("base64"),',
+      '    ' + authJs(false),
       '  },',
       '  body: JSON.stringify({ params: {}, callback_url: "' + CALLBACK + '" }),',
       '})',
@@ -155,7 +163,7 @@ ${consoleShellScript}
       '    method: "POST",',
       '    headers: {',
       '      "content-type": "application/json",',
-      '      ' + BASIC_JS,
+      '      ' + authJs(true),
       '    },',
       '    body: JSON.stringify({ params, callback_url: "' + CALLBACK + '" }),',
       '  })',
@@ -168,7 +176,7 @@ ${consoleShellScript}
       '  const params = await readBody(event)',
       '  return await $fetch("' + url + '", {',
       '    method: "POST",',
-      '    headers: { ' + BASIC_JS.replace(/,$/, '') + ' },',
+      '    headers: { ' + authJs(true).replace(/,$/, '') + ' },',
       '    body: { params, callback_url: "' + CALLBACK + '" },',
       '  })',
       '})', '',
@@ -177,24 +185,35 @@ ${consoleShellScript}
     ].join(NL);
     if (lang === 'python') return [
       'import os', 'import requests', '',
+    ].concat(auth.hosted ? [
+      'res = requests.post(',
+      '    "' + url + '",',
+      '    headers={"authorization": "Bearer " + os.environ["LOOPENGINE_API_KEY"]},',
+    ] : [
       'user, password = os.environ["LOOPENGINE_ADMIN_AUTH"].split(":", 1)',
       'res = requests.post(',
       '    "' + url + '",',
       '    auth=(user, password),',
+    ]).concat([
       '    json={"params": {}, "callback_url": "' + CALLBACK + '"},',
       ')',
       'print(res.json())',
-    ].join(NL);
+    ]).join(NL);
     if (lang === 'laravel') return [
       'use Illuminate' + BSL + 'Support' + BSL + 'Facades' + BSL + 'Http;', '',
+    ].concat(auth.hosted ? [
+      '// config/services.php: "loopengine" => ["key" => env("LOOPENGINE_API_KEY"), "callback_secret" => env("LOOPENGINE_CALLBACK_SECRET")],', '',
+      '$res = Http::withToken(config("services.loopengine.key"))->post("' + url + '", [',
+    ] : [
       '// config/services.php: "loopengine" => ["auth" => env("LOOPENGINE_ADMIN_AUTH"), "callback_secret" => env("LOOPENGINE_CALLBACK_SECRET")],',
       '[$user, $password] = explode(":", config("services.loopengine.auth"), 2);', '',
       '$res = Http::withBasicAuth($user, $password)->post("' + url + '", [',
+    ]).concat([
       '    "params" => [],',
       '    "callback_url" => "' + CALLBACK + '",',
       ']);', '',
       'return $res->json();',
-    ].join(NL);
+    ]).join(NL);
     if (lang === 'go') return [
       'body, _ := json.Marshal(map[string]any{',
       '    "params":       map[string]string{},',
@@ -202,15 +221,19 @@ ${consoleShellScript}
       '})',
       'req, _ := http.NewRequest("POST", "' + url + '", bytes.NewReader(body))',
       'req.Header.Set("content-type", "application/json")',
+    ].concat(auth.hosted ? [
+      'req.Header.Set("authorization", "Bearer "+os.Getenv("LOOPENGINE_API_KEY"))', '',
+    ] : [
       'user, password, _ := strings.Cut(os.Getenv("LOOPENGINE_ADMIN_AUTH"), ":")',
       'req.SetBasicAuth(user, password)', '',
+    ]).concat([
       'res, err := http.DefaultClient.Do(req)',
       'if err != nil {', '    log.Fatal(err)', '}',
       'defer res.Body.Close()',
       'var run map[string]any',
       'json.NewDecoder(res.Body).Decode(&run)',
       'fmt.Println(run)',
-    ].join(NL);
+    ]).join(NL);
     if (lang === 'java') return [
       '// Java 15+, with its own HTTP client',
       'import java.net.URI;',
@@ -218,13 +241,13 @@ ${consoleShellScript}
       'import java.net.http.HttpRequest;',
       'import java.net.http.HttpResponse;',
       'import java.util.Base64;', '',
-      'var auth = Base64.getEncoder().encodeToString(System.getenv("LOOPENGINE_ADMIN_AUTH").getBytes());',
+      auth.hosted ? 'var auth = "Bearer " + System.getenv("LOOPENGINE_API_KEY");' : 'var auth = "Basic " + Base64.getEncoder().encodeToString(System.getenv("LOOPENGINE_ADMIN_AUTH").getBytes());',
       'var body = """',
       '    {"params": {}, "callback_url": "' + CALLBACK + '"}',
       '    """;',
       'var req = HttpRequest.newBuilder(URI.create("' + url + '"))',
       '    .header("content-type", "application/json")',
-      '    .header("authorization", "Basic " + auth)',
+      '    .header("authorization", auth)',
       '    .POST(HttpRequest.BodyPublishers.ofString(body))',
       '    .build();',
       'var res = HttpClient.newHttpClient().send(req, HttpResponse.BodyHandlers.ofString());',
@@ -232,7 +255,7 @@ ${consoleShellScript}
     ].join(NL);
     return [
       'curl -X POST "' + url + '" ' + BSL,
-      '  -u "$LOOPENGINE_ADMIN_AUTH" ' + BSL,
+      (auth.hosted ? '  -H "authorization: Bearer $LOOPENGINE_API_KEY" ' : '  -u "$LOOPENGINE_ADMIN_AUTH" ') + BSL,
       '  -H ' + Q + 'content-type: application/json' + Q + ' ' + BSL,
       '  -d ' + Q + body + Q,
     ].join(NL);
@@ -351,6 +374,14 @@ ${consoleShellScript}
       'if (!ok) return res.status(401).end()',
     ].join(NL);
   }
+  // How an app signs in, said under Start a task.
+  function signInHint() {
+    var RSQ = String.fromCharCode(8217);
+    if (auth.hosted) return 'It signs in with an API key, kept in your app' + RSQ + 's environment as <code>LOOPENGINE_API_KEY</code>: create one under API keys in your ' +
+      (auth.dashboardUrl ? '<a href="' + esc(auth.dashboardUrl) + '">workspace dashboard</a>' : 'workspace dashboard') + '. A key can be limited to running tasks or deciding approvals, and to some agents.';
+    return 'It signs in with this server' + RSQ + 's admin login: <code>LOOPENGINE_ADMIN_AUTH</code> in the server' + RSQ + 's <code>.env</code>, as <code>user:password</code>, kept in your app' + RSQ + 's environment too. ' +
+      '<strong>It has full access to the workspace</strong>, so use it only from your server, never in a browser or mobile app.';
+  }
   // Your app: calling agents from your own code, as three steps, then the
   // reference (address, OpenAPI spec, default webhook) folded underneath.
   function apiViewHtml(d) {
@@ -367,7 +398,7 @@ ${consoleShellScript}
     return '<p class="ch-lead">Run your agents' + String.fromCharCode(8217) + ' tasks from your own app (Laravel, Next.js, Vue, Python, Rails, Go, Java, anything that speaks HTTP), and hear back when they need a person or finish.</p>' +
       '<div class="ch-box ch-steps">' +
         step(1, 'Start a task',
-          '<p class="hint">Your app sends one request. It signs in with the server' + String.fromCharCode(8217) + 's admin login (<code>LOOPENGINE_ADMIN_AUTH</code>), kept in your app' + String.fromCharCode(8217) + 's environment. Put the task' + String.fromCharCode(8217) + 's inputs in <code>params</code>.</p>' +
+          '<p class="hint">Your app sends one request, with the task' + String.fromCharCode(8217) + 's inputs in <code>params</code>. ' + signInHint() + '</p>' +
           '<div class="ch-snip"><div class="ch-snip-bar">' +
             (d.workflows.length ? '<select data-snip-workflow aria-label="Task">' + d.workflows.map(function (w) { var k = w.agent + '/' + w.id; return '<option value="' + esc(k) + '"' + (wf && k === wf.agent + '/' + wf.id ? ' selected' : '') + '>' + esc(w.title) + '</option>'; }).join('') + '</select>' : '<span class="hint">No tasks yet: the address shows {agent} and {task}.</span>') +
             tabs('start', snip.lang, START_LANGS) +
@@ -379,7 +410,7 @@ ${consoleShellScript}
             '<button type="button" class="ch-copy" data-copy="verify">Copy</button></div>' +
           '<pre data-code="verify">' + esc(verifySnippet(snip.verify)) + '</pre></div>') +
         step(3, 'Approve from your app (optional)',
-          '<p class="hint">When an update says a run is waiting, your app can show it to the right person and send their answer with <code>POST /pending-approvals/{id}/resolve</code>. Or leave it to the Inbox and the agent' + String.fromCharCode(8217) + 's messaging app.</p>') +
+          '<p class="hint">When an update says a run is waiting, your app can show it to the right person and send their answer with <code>POST /pending-approvals/{id}/resolve</code>' + (auth.hosted ? ' (its API key needs to be allowed to decide approvals)' : '') + '. Or leave it to the Inbox and the agent' + String.fromCharCode(8217) + 's messaging app.</p>') +
       '</div>' +
       '<details class="ch-ref"><summary>Reference</summary><div class="ch-box ch-api">' +
         '<div class="k">Address</div><div><code>' + esc(base) + '</code>' + (api.publicUrl ? '' : ' <span class="hint">(this browser' + String.fromCharCode(8217) + 's; set <code>LOOPENGINE_PUBLIC_URL</code> for links in messages)</span>') + '</div>' +
@@ -447,6 +478,13 @@ ${consoleShellScript}
       }).join('') + '</div>';
   }
 
+  Promise.resolve(window.leShell && leShell.settings ? leShell.settings() : null).then(function (st) {
+    var si = st && st.signIn;
+    if (!si || si.mode !== 'hosted') return;
+    auth.hosted = true;
+    auth.dashboardUrl = typeof si.dashboardUrl === 'string' && /^https?:[/][/]/.test(si.dashboardUrl) ? si.dashboardUrl : '';
+    if (overview) draw();
+  }).catch(function () {});
   fetch('/channels/overview', { cache: 'no-store' })
     .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
     .then(function (r) {

@@ -70,7 +70,7 @@ Try the Shopify Support Agent ([`@loopengine-co/agent-shopify-support`](https://
 ```bash
 curl -X POST http://localhost:8787/packs/launch \
   -H 'content-type: application/json' \
-  -u admin:$LOOPENGINE_ADMIN_AUTH \
+  -u "$LOOPENGINE_ADMIN_AUTH" \
   -d '{
     "spec": "@loopengine-co/agent-shopify-support",
     "config": {
@@ -295,7 +295,7 @@ Incoming calls that change something, and webhook calls, are limited per client:
 
 | Setting | What it does |
 | --- | --- |
-| `LOOPENGINE_ADMIN_AUTH` | Protects admin routes, secrets management, Pack launch, and ability installation (`user:pass` or bearer token). |
+| `LOOPENGINE_ADMIN_AUTH` | The server's admin login, as `user:password`: every request (the console, the API, Pack launch, ability installation) sends it as HTTP Basic auth. Unset, the server is open to anyone who can reach it. It has full access, so keep it on your server; on LoopEngine Cloud, apps use API keys from the workspace dashboard instead. |
 | `LOOPENGINE_TRUSTED_PROXY_SECRET` | Verifies signed `X-LoopEngine-Identity` headers (`signProxyIdentity`) with role-based access (`admin`, `operator`, `approver`, `viewer`) and enables `GET /internal/activity`. |
 | `LOOPENGINE_EXIT_ON_CODE_CHANGE=1` | Gracefully drains and exits after Pack launch or ability code changes so your supervisor/platform restarts cleanly. |
 | `LOOPENGINE_USAGE_LOG` | Emits JSONL token/cost usage records per model call (or call `setUsageSink()` in code). |

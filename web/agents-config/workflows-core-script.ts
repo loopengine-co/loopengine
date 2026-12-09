@@ -567,7 +567,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
       // Your own app or backend: a call with an API key.
       way('api', 'From your own app (API)', 'Your app or backend starts a run by calling this address with an API key, and can wait for the result.',
         workflowApiHtml(w, name) +
-        '<p class="hint" style="margin:0"><a href="/channels?view=api">Get an API key</a> under Channels &amp; API ' + String.fromCharCode(8594) + ' Your app. A key can be limited to running this agent.</p>') +
+        '<p class="hint" style="margin:0">It signs in with an API key on LoopEngine Cloud, or with this server' + String.fromCharCode(8217) + 's admin login when you run it yourself: <a href="/channels?view=api">examples in your language</a> under Channels &amp; API.</p>') +
       '</div>';
   }
 
