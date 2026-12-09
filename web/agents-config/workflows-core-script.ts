@@ -1758,7 +1758,8 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
           // The workflow icon the Workflows page uses; green when a
           // schedule or webhook starts it.
           '<span class="wf-row-icon' + (w.webhooks || (w.schedules || []).some(function (x) { return x.status !== 'paused' && x.status !== 'cancelled' && x.status !== 'done'; }) ? ' live' : '') + '" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/><path d="M7 11v3a3 3 0 0 0 3 3h3"/></svg></span>' +
-          '<div class="wf-row-main"><strong>' + escapeHtml(w.title) + '</strong>' +
+          // Its name is a real link: open in a new tab, copy, Cmd-click.
+          '<div class="wf-row-main"><strong><a class="wf-row-link" href="' + workflowPageHref(name, w.id) + '">' + escapeHtml(w.title) + '</a></strong>' +
             // The job(s) it does, linking back to each job's page.
             (w.jobs && w.jobs.length ? '<span class="wf-row-job">For goal: ' + w.jobs.map(function (j) { return '<a href="/goals?goal=' + encodeURIComponent(j.id) + '">' + escapeHtml(j.title) + '</a>'; }).join(', ') + '</span>' : '') + '</div>' +
           '<span class="wf-row-starts">' + workflowStartsSummary(w) + '</span>' +

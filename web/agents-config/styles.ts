@@ -233,6 +233,8 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .wf-row-icon.live { color: var(--good); }
   .wf-row-main { min-width: 0; display: grid; gap: 2px; }
   .wf-row-main strong { font-size: 14px; font-weight: 650; color: var(--ink); }
+  .wf-row-link { color: inherit; text-decoration: none; }
+  .wf-row-head:hover .wf-row-link, .wf-row-link:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
   .wf-desc { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--ink-muted); overflow-wrap: anywhere; }
   .wf-row-starts { display: grid; gap: 2px; font-size: 12.5px; color: var(--ink-muted); min-width: 0; }
   .wf-start-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
