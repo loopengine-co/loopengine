@@ -242,7 +242,7 @@ ${toolsSkillsScript}
   // Older tabs, and parts of one: opened in the tab that has them now, at
   // that part (actauth/permissions map to the promoted Policies & Guards tab).
   var TAB_ALIASES = { channels: 'messaging', tools: 'settings', skills: 'settings', apps: 'abilities', env: 'abilities', keys: 'abilities', actauth: 'policies', permissions: 'policies', guards: 'policies', activity: 'overview', runs: 'overview', advanced: 'settings' };
-  var TAB_PARTS = { workflows: '[data-tab-panel="workflows"]', tools: '#advanced-tools', skills: '#advanced-skills', env: '[data-tab-panel="env"]', keys: '[data-tab-panel="env"]', actauth: '#advanced-rules', permissions: '#advanced-rules' };
+  var TAB_PARTS = { tools: '#advanced-tools', skills: '#advanced-skills', env: '[data-tab-panel="env"]', keys: '[data-tab-panel="env"]', actauth: '#advanced-rules', permissions: '#advanced-rules' };
 
   function resolveTab(tab) {
     // A task's page is ?tab=tasks; the older ?tab=workflows opens it too.
