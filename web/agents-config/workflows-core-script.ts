@@ -530,9 +530,9 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
   function workflowDevHtml(w, name) {
     var d = draftedDelivery(w) || w.delivery || {};
     var RSQ = String.fromCharCode(8217);
-    return '<details class="wf-section wf-dev"><summary class="wf-ov-head"><h4 class="wf-sub">For developers</h4><span class="hint">Start runs from your code, and send its updates to your own app</span></summary>' +
+    // Starting a run from your app is on the Triggers tab.
+    return '<details class="wf-section wf-dev"><summary class="wf-ov-head"><h4 class="wf-sub">For developers</h4><span class="hint">Send its updates to your own app</span></summary>' +
       '<div class="wf-dev-body">' +
-        '<div class="wf-dev-part"><span class="wfm-k">Start a run from your app (API)</span><span class="hint">Call this address with an API key.</span>' + workflowApiHtml(w, name) + '</div>' +
         '<label class="wf-dev-part wfm-app"><span class="wfm-k">Send updates to your own app</span>' +
           '<span class="hint wfm-app-what">If your team has its own app or backend, LoopEngine can send it this task' + RSQ + 's updates: the ones switched on in the <b>Your app</b> column above. Give the web address (webhook URL) it should receive them at. No app of your own? Leave it empty.</span>' +
           '<input class="wf-dev-url" name="msgUrl" inputmode="url" placeholder="https://your-app.com/hooks/loopengine" value="' + escapeHtml(d.callback_url || '') + '">' +
@@ -544,7 +544,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
   }
 
   // Its Triggers tab: the four ways a run starts, each in its own box
-  // with what it is: Run now, a schedule, a webhook, the API.
+  // with what it is: Run now, a schedule, a webhook, your own app's API call.
   function workflowTriggersHtml(w, name, params) {
     var schedules = workflowScheduleItemsHtml(w, name);
     var hasHooks = Boolean(w.webhooks || w.webhooksWaiting || w.webhooksOff);
@@ -556,11 +556,14 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
       way('schedule', 'Schedule', 'Runs it on a timer, like every day at 9:00.',
         (schedules || '<p class="hint" style="margin:0">None yet.</p>') +
         '<div><button type="button" class="workflow-add-schedule">+ Schedule</button></div>') +
-      way('webhook', 'When another app says so', 'Stripe, GitHub, Shopify or your own app calls a private address (a webhook) when something happens, and each call starts a run.',
+      way('webhook', 'When another app says so', 'Stripe, GitHub, Shopify or another service calls a private address (a webhook) when something happens, and each call starts a run.',
         '<div class="workflow-hooks"></div>' +
         (hasHooks ? '' : '<p class="hint wf-hooks-none" style="margin:0">None yet.</p>') +
         '<div class="workflow-hooks-add"' + (w.webhooksWaiting ? ' hidden' : '') + '><button type="button" class="workflow-hooks-btn">+ Webhook</button></div>') +
-      // Starting it from code is under For developers.
+      // Your own app or backend: a call with an API key.
+      way('api', 'From your own app (API)', 'Your app or backend starts a run by calling this address with an API key, and can wait for the result.',
+        workflowApiHtml(w, name) +
+        '<p class="hint" style="margin:0"><a href="/channels?view=api">Get an API key</a> under Channels &amp; API ' + String.fromCharCode(8594) + ' Your app. A key can be limited to running this agent.</p>') +
       '</div>';
   }
 

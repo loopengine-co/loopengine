@@ -23,7 +23,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
   }
   // Triggers: the ways a run starts.
   function workflowTriggersTabHtml(w, name, params) {
-    return '<div class="wf-ov"><section class="wf-section wf-sec-triggers">' + workflowSectionHead('How it starts', 'Run manually, on a schedule, or via webhook') + workflowTriggersHtml(w, name, params) + '</section></div>';
+    return '<div class="wf-ov"><section class="wf-section wf-sec-triggers">' + workflowSectionHead('How it starts', 'Run it yourself, on a schedule, when another app says so, or from your own app') + workflowTriggersHtml(w, name, params) + '</section></div>';
   }
   // Delivery: where its messages go, and starting it from code.
   function workflowDeliveryTabHtml(w, name) {

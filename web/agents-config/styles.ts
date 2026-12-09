@@ -87,7 +87,7 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .wf-ov-group { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding-bottom: 10px; border-bottom: 1px solid var(--line); margin-bottom: -14px; }
   .wf-ov-group h3 { margin: 0; font-size: 20px; font-weight: 500; letter-spacing: -0.01em; }
   .wf-ov-group-how { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-muted); }
-  .wf-ov .wf-ways { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .wf-ov .wf-ways { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   @media (max-width: 1000px) { .wf-ov .wf-ways { grid-template-columns: minmax(0, 1fr); } }
   /* The messages table: a column not usable yet is left out; locked cells say Always. */
   .wfm-no-chat th:nth-child(3), .wfm-no-chat td:nth-child(3), .wfm-no-app th:nth-child(4), .wfm-no-app td:nth-child(4) { display: none; }
