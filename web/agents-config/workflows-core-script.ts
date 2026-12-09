@@ -440,7 +440,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     var RSQ = String.fromCharCode(8217);
     var code = '<code>workflow.ready_to_improve</code>';
     if (off) return {
-      title: 'When an improvement is ready',
+      title: 'When a fix is ready to publish',
       short: 'Auto-improve is off: only fixes you ask for',
       hint: 'Auto-improve is off in Draft &amp; Eval, so nothing is drafted on its own. Turn it on there, or press Suggest improvements yourself.',
       inbox: 'Nothing, until Auto-improve is on.',
@@ -448,15 +448,15 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
       app: 'Nothing, until Auto-improve is on.',
     };
     return auto ? {
-      title: 'When an improvement goes live',
-      short: 'A fix that went live by itself, or one that needs you',
+      title: 'When a fix is published',
+      short: 'After it went live by itself, having passed its evaluation. One that didn' + RSQ + 't pass isn' + RSQ + 't published: it waits for you',
       hint: 'Auto-publish is on: a fix that passes its checks goes live by itself. You' + RSQ + 're told when one does, and asked only when one needs you: it didn' + RSQ + 't pass its checks or has a question. A version that gets worse is put back by itself, and you' + RSQ + 're told.',
       inbox: 'A row when a fix needs you, until it' + RSQ + 's published or someone says not now. Fixes that went live are in Versions.',
       chat: 'A message when a fix goes live, saying what changed; and when one needs you, with a link to review it.',
       app: 'A signed ' + code + ' event when a fix goes live (with its version) or needs you, to its address and the agent' + RSQ + 's webhook. On by default once it has an address.',
     } : {
-      title: 'When an improvement is ready',
-      short: 'A fix drafted from feedback and evaluated, for you to review',
+      title: 'When a fix is ready to publish',
+      short: 'Before it goes live: drafted from feedback and evaluated, waiting for you to review and publish',
       hint: 'LoopEngine suggests changes from the feedback, puts them in the draft, adds the runs behind them as eval cases and evaluates the draft, then tells you how it did, so you only review and publish. A draft someone saved is never replaced.',
       inbox: 'A row that opens the evaluated draft, until it' + RSQ + 's published or someone says not now.',
       chat: 'A message saying how the draft did, with a link to review and publish it.',
