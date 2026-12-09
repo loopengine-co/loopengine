@@ -445,7 +445,7 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
     var isWebhook = channel === 'webhook';
     var secretSet = n.secretsSet && n.secretsSet[channel];
     var pills = isPrimary ? '<span class="sched-chip strong">Primary</span>' : isWebhook && saved ? '<span class="sched-chip strong">Always on</span>' : '';
-    pills += saved ? (secretSet ? '<span class="sched-chip">Saved</span>' : '<span class="sched-chip warn">Secret not set</span>') : '<span class="sched-chip">Not set up</span>';
+    pills += saved ? (secretSet ? '<span class="sched-chip good">Connected</span>' : '<span class="sched-chip warn">Secret not set</span>') : '<span class="sched-chip">Not set up</span>';
     var events = f.events || [];
     function eventBox(e) {
       return '<label><input type="checkbox" name="events" value="' + e[0] + '"' + (events.indexOf(e[0]) !== -1 ? ' checked' : '') + '> ' + e[1] + '</label>';
@@ -455,7 +455,8 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
     // that was open before a save redrew the tab.
     var inUse = isPrimary || (isWebhook && saved);
     if (part === 'card') {
-      return '<div class="msg-card' + (inUse ? ' is-primary' : '') + '" data-channel="' + channel + '">' +
+      // One that's set up stands out from the ones that aren't.
+      return '<div class="msg-card' + (saved ? ' is-set' : '') + (inUse ? ' is-primary' : '') + '" data-channel="' + channel + '">' +
         '<div class="sched-card-head"><span class="sched-icon">' + (CHANNEL_ICONS[channel] || '') + '</span>' +
           '<span class="sched-card-text"><span class="sched-card-title msg-conn-title">' + escapeHtml(CHANNEL_TITLES[channel] || channel) + '</span>' +
           '<span class="sched-card-desc">' + escapeHtml(CHANNEL_BLURBS[channel] || '') + '</span></span></div>' +

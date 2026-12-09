@@ -1638,6 +1638,7 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .sched-chip.strong { background: var(--surface); border-color: transparent; color: var(--ink); font-weight: 500; }
   .sched-chip.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn); font-weight: 600; }
   .sched-chip.bad { background: var(--bad-soft); border-color: transparent; color: var(--bad); }
+  .sched-chip.good { background: var(--good-soft); border-color: transparent; color: var(--good); font-weight: 600; }
   a.sched-chip:hover { color: var(--ink); border-color: var(--ink-faint); }
   .sched-chip input { margin: 0; }
   .sched-next { font-size: 12px; color: var(--ink-faint); margin-left: 4px; white-space: nowrap; }
@@ -1661,6 +1662,9 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .msg-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .msg-card { display: grid; gap: 14px; align-content: space-between; padding: 20px 22px; background: var(--bg); min-width: 0; }
   .msg-card .sched-icon .le-channel-icon { width: 17px; height: 17px; }
+  /* A channel that's set up: tinted and outlined, so it stands out from the ones that aren't. */
+  .msg-card.is-set { background: color-mix(in srgb, var(--accent-soft) 55%, var(--bg)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent); }
+  .msg-card.is-set .sched-icon { color: var(--accent-ink, var(--accent)); }
   .msg-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .msg-card-foot button { flex: none; height: 32px; padding: 0 14px; border-radius: 9px; font-size: 13px; }
   @media (max-width: 860px) { .msg-cards { grid-template-columns: minmax(0, 1fr); } }
