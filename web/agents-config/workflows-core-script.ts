@@ -67,7 +67,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     return '<div class="wf-api">' +
       '<pre>POST ' + escapeHtml(apiUrl) + String.fromCharCode(10) + escapeHtml(example) + '</pre>' +
       '<p class="hint" style="margin:0">' + (paramNames.length ? '<code>params</code>: ' + paramNames.map(function (p) { return '<code>' + escapeHtml(p) + '</code>' + (w.parameters[p].required ? ' (required)' : '') + (w.parameters[p].description ? ', ' + escapeHtml(w.parameters[p].description) : ''); }).join('; ') + '. ' : 'It takes no params. ') +
-        'Optional: <code>"wait": true</code> answers with the result once the run finishes; without it you get the run' + String.fromCharCode(8217) + 's id back at once. Its updates, approvals and result go where the <button type="button" class="wf-link" data-goto-tab="delivery">Delivery</button> tab says. An app can send its own <code>"callback_url"</code> (and <code>"decisions": "callback"</code>) to get this run' + String.fromCharCode(8217) + 's updates itself.</p>' +
+        'Optional: <code>"wait": true</code> answers with the result once the run finishes; without it you get the run' + String.fromCharCode(8217) + 's id back at once. Its updates, approvals and result go where the <button type="button" class="wf-link" data-goto-tab="delivery">Delivery</button> tab says. An app can send its own <code>"callback_url"</code> to get this run' + String.fromCharCode(8217) + 's updates there instead of your app' + String.fromCharCode(8217) + 's saved address (add <code>"decisions": "callback"</code> to get its approvals there too, in place of the Inbox).</p>' +
       '</div>';
   }
 
