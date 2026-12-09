@@ -930,10 +930,25 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
           if (changed && changed.type === 'checkbox') changed.checked = !changed.checked;
         });
       };
+      // The address saves with its Save button (or Enter), once changed.
+      var urlSave = card.querySelector('.wf-dev-url-save');
+      var urlSaved = urlNow();
+      var saveUrl = function () {
+        if (urlNow() === urlSaved) return;
+        syncMsgForm();
+        urlSaved = urlNow();
+        if (urlSave) urlSave.disabled = true;
+        saveMessages(urlStatus);
+      };
       if (urlInput) {
-        urlInput.addEventListener('input', syncMsgForm);
-        urlInput.addEventListener('change', function () { syncMsgForm(); saveMessages(urlStatus); });
+        urlInput.addEventListener('input', function () {
+          syncMsgForm();
+          if (urlSave) urlSave.disabled = urlNow() === urlSaved;
+          if (urlStatus) urlStatus.textContent = urlNow() === urlSaved ? '' : 'Not saved yet.';
+        });
+        urlInput.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); saveUrl(); } });
       }
+      if (urlSave) urlSave.addEventListener('click', function (ev) { ev.preventDefault(); saveUrl(); });
       ['msgNoticeOn', 'decideChat', 'msgResult', 'appStarted', 'appDecisions', 'appFinished'].forEach(function (n) {
         if (msgForm[n]) msgForm[n].addEventListener('change', function () { saveMessages(null, msgForm[n]); });
       });

@@ -101,7 +101,7 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .wf-dev-body { display: grid; gap: 20px; margin-top: 16px; }
   .wf-dev-part { display: grid; gap: 6px; min-width: 0; }
   .wf-dev .wfm-app { margin: 0; }
-  .wf-dev .wf-dev-url { max-width: 520px; }
+  .wf-dev .wf-dev-url-row { max-width: 600px; }
   /* Fewer lines: on Overview, what a section holds sits on a soft fill
      instead of in a ruled box, and space separates the sections. */
   .wf-page .wf-page-hero { border: 0; padding: 8px 0 22px; }
@@ -339,6 +339,9 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .wf-way button { justify-self: start; }
   .wf-trigger-item { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .wf-trigger-item button, .wf-way .workflow-hook button { padding: 2px 10px; font-size: 12px; }
+  .wf-dev-url-row { display: flex; gap: 8px; align-items: center; }
+  .wf-dev-url-row .wf-dev-url { flex: 1 1 auto; min-width: 0; }
+  .wf-dev-url-save { flex: none; }
   .wf-api { display: grid; gap: 6px; }
   .wf-api pre { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .wf-run-bar { display: grid; gap: 10px; }

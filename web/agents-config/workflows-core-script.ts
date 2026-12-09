@@ -535,7 +535,8 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
       '<div class="wf-dev-body">' +
         '<label class="wf-dev-part wfm-app"><span class="wfm-k">Send updates to your own app</span>' +
           '<span class="hint wfm-app-what">If your team has its own app or backend, LoopEngine can send it this task' + RSQ + 's updates: the ones switched on in the <b>Your app</b> column above. Give the web address (webhook URL) it should receive them at. No app of your own? Leave it empty.</span>' +
-          '<input class="wf-dev-url" name="msgUrl" inputmode="url" placeholder="https://your-app.com/hooks/loopengine" value="' + escapeHtml(d.callback_url || '') + '">' +
+          '<span class="wf-dev-url-row"><input class="wf-dev-url" name="msgUrl" inputmode="url" placeholder="https://your-app.com/hooks/loopengine" value="' + escapeHtml(d.callback_url || '') + '">' +
+          '<button type="button" class="wf-dev-url-save" disabled>Save</button></span>' +
           '<span class="hint wf-dev-url-status" role="status"></span></label>' +
         '<details class="wfm-app-how"><summary>How your app receives them</summary><p class="hint">Each update is a <code>POST</code> with a JSON body: the event (<code>run.started</code>, <code>run.awaiting_approval</code>, <code>run.done</code>, <code>run.failed</code> or <code>workflow.ready_to_improve</code>) and the run. ' +
           'It' + RSQ + 's signed: the <code>X-LoopEngine-Signature</code> header is <code>t=&lt;time&gt;,v1=&lt;HMAC-SHA256 of "&lt;time&gt;.&lt;body&gt;"&gt;</code> with your workspace' + RSQ + 's callback secret (<a href="/runs/callback-secret" target="_blank" rel="noopener">see it</a>), so your app can check it came from here. Only https addresses on the public internet are accepted.</p></details>' +
