@@ -464,11 +464,11 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
       (a.origin ? '<span class="sched-chip" title="' + escapeHtml(a.origin.label || '') + '">' + (isApp ? 'App' : a.origin.kind === 'private' ? 'Private' : a.origin.kind === 'official' ? 'Official' : 'Public') + '</span>' : '') +
       (a.upToDate ? '' : '<span class="sched-chip warn">Update available</span>');
     var configureHtml = isPack ? '<button type="button" class="ability-pack-configure-btn" data-name="' + escapeHtml(a.name) + '" data-spec="' + escapeHtml(spec) + '">Configure</button>' : '';
-    // Added to this agent: highlighted like a channel that's set up.
+    // Every card here is on this agent, so none is highlighted; Add more
+    // highlights the ones already added.
     return abCard(isApp ? AB_ICON_APP : AB_ICON_ABILITY, abName(a.name), a.version ? 'v' + escapeHtml(a.version) : '',
       tools.length ? escapeHtml(tools.join(', ')) : '', chips,
-      detailsHtml + configureHtml + actionHtml + '<button type="button" class="delete-btn ability-uninstall-btn" data-name="' + escapeHtml(a.name) + '">Remove</button>')
-      .replace('<div class="ab-card"', '<div class="ab-card is-added"');
+      detailsHtml + configureHtml + actionHtml + '<button type="button" class="delete-btn ability-uninstall-btn" data-name="' + escapeHtml(a.name) + '">Remove</button>');
   }
 
   // A practice Pack: a local store or test mode, never real money or messages.
