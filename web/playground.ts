@@ -43,20 +43,27 @@ ${themeHeadHtml}<style>${devUiCss}
   .chat-toggles button { height: 28px; border: 0; background: none; color: var(--ink-muted); border-radius: 8px; padding: 0 10px; }
   .chat-toggles button:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); }
   .chat-toggles button[aria-pressed="true"], .chat-toggles button[aria-pressed="true"]:hover:not(:disabled) { background: var(--bg); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
+  /* The conversation's title (its first message); its id on hover, copied on click. */
   #sessionLabel {
-    font-size: 12.5px;
-    color: var(--ink-faint);
+    min-width: 0;
+    max-width: 52ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink);
   }
+  #sessionLabel.is-new { font-weight: 400; color: var(--ink-faint); }
   #sessionLabel.copyable { cursor: pointer; }
-  #sessionLabel.copyable:hover { text-decoration: underline; }
   .chat-body {
     flex: 1;
     display: grid;
-    grid-template-columns: 220px minmax(0, 1fr) 340px;
+    grid-template-columns: 260px minmax(0, 1fr) 340px;
     min-height: 0;
   }
   .chat-body.no-history { grid-template-columns: minmax(0, 1fr) 340px; }
-  .chat-body.no-trace { grid-template-columns: 220px minmax(0, 1fr); }
+  .chat-body.no-trace { grid-template-columns: 260px minmax(0, 1fr); }
   .chat-body.no-history.no-trace { grid-template-columns: minmax(0, 1fr); }
   .chat-body.no-history .sessions-pane, .chat-body.no-trace .trace-pane { display: none; }
   .pane {
@@ -69,9 +76,13 @@ ${themeHeadHtml}<style>${devUiCss}
   .pane:last-child { border-right: none; }
   .sessions-pane { background: var(--bg); }
   .trace-pane { background: var(--surface); }
-  .sessions-pane .pane-body { padding: 6px; gap: 2px; }
-  .sessions-pane { flex: 0 0 200px; }
-  .sessions-pane .pane-body { padding: 6px; gap: 2px; }
+  .sessions-pane .pane-body { padding: 4px 8px 8px; gap: 2px; }
+  /* Finding a past conversation: a search box, then conversations by day. */
+  .sessions-search { padding: 0 8px 6px; }
+  .sessions-search input { width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 12.5px; box-sizing: border-box; }
+  .sessions-search input:focus { background: var(--bg); }
+  .session-group { margin: 10px 10px 2px; font-size: 11px; font-weight: 600; color: var(--ink-faint); }
+  .session-group:first-child { margin-top: 4px; }
   .session-item {
     display: flex;
     align-items: center;
@@ -290,6 +301,14 @@ ${themeHeadHtml}<style>${devUiCss}
   .chat-welcome p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--ink-muted); }
   .chat-welcome .chat-welcome-about { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .chat-welcome .chat-welcome-hint { font-size: 12.5px; color: var(--ink-faint); }
+  /* Starters: one click puts a first message in the box, ready to send. */
+  .chat-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
+  .chat-starters:empty { display: none; }
+  .chat-starters button { height: auto; min-height: 34px; padding: 7px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--ink); font-size: 13px; font-weight: 500; text-align: left; line-height: 1.35; }
+  .chat-starters button:hover { border-color: var(--accent); background: var(--accent-soft); }
+  /* Who said it: the agent's replies carry its robot. */
+  .msg-avatar { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--accent); vertical-align: middle; }
+  .msg-avatar svg { width: 12px; height: 12px; }
   ${MASCOT_CSS}
   .event {
     border-left: 3px solid var(--line);
@@ -324,10 +343,16 @@ ${themeHeadHtml}<style>${devUiCss}
   #messageInput { width: 100%; min-width: 0; resize: none; min-height: 44px; max-height: 220px; border: 0; padding: 8px 0 4px; background: none; font-size: 14px; line-height: 1.5; box-shadow: none; outline: none; }
   .send-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .send-hint { font-size: 11.5px; color: var(--ink-faint); }
+  .send-foot-left { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+  .send-opts { height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--ink-muted); font-size: 12px; }
+  .send-opts[aria-expanded="true"] { background: var(--surface); color: var(--ink); }
   #sendButton { background: var(--primary); border-color: var(--primary); color: var(--on-primary); height: 32px; padding: 0 16px; border-radius: 9px; }
   #messageInput:disabled, #sendButton:disabled { cursor: not-allowed; }
   details summary { cursor: pointer; font-size: 12px; color: var(--ink-muted); }
-  .composer > details { padding: 0 4px; }
+  /* Request options open from the Options button in the box, as a panel above it. */
+  #requestOptions > summary { display: none; }
+  #requestOptions[open] { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  #requestOptions .advanced-hint { margin-top: 0; }
   .advanced-hint { margin: 6px 0 0; font-size: 11px; }
   .advanced-fields { display: flex; gap: 8px; margin-top: 6px; }
   .advanced-fields > div { flex: 1; display: flex; flex-direction: column; gap: 4px; }
@@ -362,16 +387,13 @@ ${consoleSidebarHtml}
   <div class="chat-body" id="chatBody">
   <section class="pane sessions-pane">
     <h2>Conversations</h2>
+    <div class="sessions-search"><input id="sessionsSearch" type="search" placeholder="Search conversations" aria-label="Search conversations"></div>
     <div class="pane-body" id="sessionsPane"></div>
   </section>
   <section class="pane chat-pane" aria-label="Conversation">
     <div class="pane-body" id="chatPane"></div>
     <div class="composer">
-      <div class="send-row">
-        <textarea id="messageInput" rows="2" placeholder="Message&hellip;"></textarea>
-        <div class="send-foot"><span class="send-hint">Enter to send &middot; Shift+Enter for a new line</span><button id="sendButton" type="button">Send</button></div>
-      </div>
-      <details>
+      <details id="requestOptions">
         <summary>Request options</summary>
         <p class="advanced-hint muted">For agents whose sessionIdFor/tenantFor need something beyond a plain sessionId — e.g. customer-service reads customerEmail from the body.</p>
         <div class="advanced-fields">
@@ -385,6 +407,10 @@ ${consoleSidebarHtml}
           </div>
         </div>
       </details>
+      <div class="send-row">
+        <textarea id="messageInput" rows="2" placeholder="Message&hellip;"></textarea>
+        <div class="send-foot"><span class="send-foot-left"><button id="optionsToggle" class="send-opts" type="button" aria-expanded="false" aria-controls="requestOptions" title="Extra headers and body fields for this agent's requests">Options</button><span class="send-hint">Enter to send &middot; Shift+Enter for a new line</span></span><button id="sendButton" type="button">Send</button></div>
+      </div>
     </div>
   </section>
   <section class="pane trace-pane">
@@ -408,6 +434,7 @@ ${consoleShellScript}
   var agentCaption = document.getElementById('agentCaption');
   var configLink = document.getElementById('configLink');
   var sessionLabel = document.getElementById('sessionLabel');
+  var sessionsSearch = document.getElementById('sessionsSearch');
   // Its first characters are enough to tell one apart; the whole id is
   // in the tooltip and copied on click.
   function sessionText(id) { return 'Session ' + String(id).slice(0, 8); }
@@ -489,12 +516,31 @@ ${consoleShellScript}
   // A new conversation: the agent's name and what it's for, and how to
   // talk to it. Removed like any empty hint once a message is sent.
   var MASCOT = ${JSON.stringify(mascotSvg(72))};
+  // The agent's config (its tasks and tools), for the starters; set once
+  // the header has fetched it.
+  var currentConfig = null;
   function showWelcome(name) {
     var agent = currentAgents.filter(function (a) { return a.name === name; })[0] || {};
     chatPane.innerHTML = '<div class="empty-hint chat-welcome">' + MASCOT +
       '<h3>Chat with ' + escapeHtml(agent.displayName || name) + '</h3>' +
       (agent.systemPrompt ? '<p class="chat-welcome-about">' + escapeHtml(agent.systemPrompt) + '</p>' : '') +
-      '<p class="chat-welcome-hint">Ask it anything it can do, or to run one of its tasks. A tool call that needs your OK shows up here to approve.</p></div>';
+      '<div class="chat-starters" id="chatStarters"></div>' +
+      '<p class="chat-welcome-hint">Pick one to start, or type your own. A tool call that needs your OK shows up here to approve.</p></div>';
+    fillStarters();
+  }
+  // Starters: what it can do, then up to three of its tasks.
+  function fillStarters() {
+    var box = document.getElementById('chatStarters');
+    if (!box) return;
+    var cfg = currentConfig && currentConfig.name === agentSelect.value ? currentConfig : null;
+    var list = ['What can you do?'];
+    if (cfg) {
+      (cfg.skills || []).filter(function (sk) { return sk.workflow; }).slice(0, 3).forEach(function (sk) {
+        list.push('Run the ' + String(sk.name).replace(/-/g, ' ') + ' task');
+      });
+      if ((cfg.tools || []).length) list.push('Which tools can you use?');
+    }
+    box.innerHTML = list.map(function (t) { return '<button type="button" data-starter="' + escapeHtml(t) + '">' + escapeHtml(t) + '</button>'; }).join('');
   }
 
   function clearEmptyHint(pane) {
@@ -766,6 +812,7 @@ ${consoleShellScript}
     }
   });
 
+  var AGENT_AVATAR = '<span class="msg-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="12" rx="4"/><path d="M12 3v4"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/></svg></span>';
   // "You" for the person typing, the agent's own name for its replies.
   function messageLabel(role) {
     if (role === 'user') return 'You';
@@ -781,7 +828,8 @@ ${consoleShellScript}
     div.className = 'msg msg-' + role;
     var label = document.createElement('div');
     label.className = 'msg-label';
-    label.textContent = messageLabel(role);
+    if (role === 'assistant') label.innerHTML = AGENT_AVATAR + escapeHtml(messageLabel(role));
+    else label.textContent = messageLabel(role);
     var body = document.createElement('div');
     body.className = 'msg-body';
     // Only an assistant's own reply gets rendered as markdown — a user's
@@ -1265,25 +1313,56 @@ ${consoleShellScript}
     }
   }
 
-  function formatRelativeTime(ms) {
-    var minutes = Math.round((Date.now() - ms) / 60000);
-    if (minutes < 1) return 'now';
-    if (minutes < 60) return minutes + 'm';
-    var hours = Math.round(minutes / 60);
-    if (hours < 24) return hours + 'h';
-    return Math.round(hours / 24) + 'd';
+  // The toolbar names the conversation by its first message; its id is on
+  // hover and copied on click.
+  function setSessionLabel(id, title) {
+    var t = String(title || '').trim();
+    sessionLabel.textContent = t ? (t.length > 80 ? t.slice(0, 79) + String.fromCharCode(8230) : t) : sessionText(id);
+    sessionLabel.title = 'Session ' + id + ' (click to copy its id)';
+    sessionLabel.classList.add('copyable');
+    sessionLabel.classList.remove('is-new');
+  }
+
+  // When a conversation was last active: its time today, else its date.
+  function sessionWhen(ms) {
+    var d = new Date(ms);
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    if (d >= today) return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    return d.toLocaleDateString(undefined, d.getFullYear() === today.getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
+  }
+  // Which day group a conversation falls in.
+  function sessionGroup(ms) {
+    var day = 86400000;
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var t = today.getTime();
+    if (ms >= t) return 'Today';
+    if (ms >= t - day) return 'Yesterday';
+    if (ms >= t - 7 * day) return 'Previous 7 days';
+    if (ms >= t - 30 * day) return 'Previous 30 days';
+    return 'Older';
   }
 
   function renderSessionsPane() {
     var agent = agentSelect.value;
-    var list = loadSavedSessions().filter(function (s) { return s.agent === agent; });
+    var all = loadSavedSessions().filter(function (s) { return s.agent === agent; });
+    var q = sessionsSearch ? sessionsSearch.value.trim().toLowerCase() : '';
+    var list = q ? all.filter(function (s) { return String(s.preview || '').toLowerCase().indexOf(q) !== -1; }) : all;
     sessionsPane.textContent = '';
     if (!list.length) {
-      setEmptyHint(sessionsPane, 'Past conversations with this agent appear here.');
+      setEmptyHint(sessionsPane, q ? 'No conversation matches.' : 'Past conversations with this agent appear here.');
       return;
     }
+    var lastGroup = '';
     for (var i = 0; i < list.length; i++) {
       var item = list[i];
+      var group = sessionGroup(item.updatedAt);
+      if (group !== lastGroup) {
+        var gh = document.createElement('div');
+        gh.className = 'session-group';
+        gh.textContent = group;
+        sessionsPane.appendChild(gh);
+        lastGroup = group;
+      }
       var div = document.createElement('div');
       div.className = 'session-item' + (item.sessionId === sessionId ? ' active' : '');
       var preview = document.createElement('span');
@@ -1291,7 +1370,8 @@ ${consoleShellScript}
       preview.textContent = item.preview || '(empty)';
       var time = document.createElement('span');
       time.className = 'session-time';
-      time.textContent = formatRelativeTime(item.updatedAt);
+      time.textContent = sessionWhen(item.updatedAt);
+      time.title = new Date(item.updatedAt).toLocaleString();
       var removeBtn = document.createElement('button');
       removeBtn.type = 'button';
       removeBtn.className = 'session-remove';
@@ -1383,9 +1463,7 @@ ${consoleShellScript}
     agentSelect.value = item.agent;
     updateCaption();
     sessionId = item.sessionId;
-    sessionLabel.textContent = sessionText(sessionId);
-    sessionLabel.title = sessionId + ' (click to copy)';
-    sessionLabel.classList.add('copyable');
+    setSessionLabel(sessionId, item.preview);
     chatPane.textContent = '';
     toolCallCardsById = {};
     knownUrlsByBase = {};
@@ -1546,6 +1624,7 @@ ${consoleShellScript}
     removeThinking();
     sessionLabel.textContent = 'New conversation';
     sessionLabel.classList.remove('copyable');
+    sessionLabel.classList.add('is-new');
     sessionLabel.title = '';
     var name = agentSelect.value;
     if (name) showWelcome(name);
@@ -1574,6 +1653,8 @@ ${consoleShellScript}
       var chips = [];
       var counts = {};
       if (cfg) {
+        currentConfig = Object.assign({ name: name }, cfg);
+        fillStarters();
         chips.push(typeof cfg.model === 'string' ? { text: cfg.model, mono: true } : { text: (PROVIDER_NAMES[cfg.model.provider] || cfg.model.provider) + ' \u00b7 ' + (cfg.model.model || 'default model') });
         if (cfg.permissions) chips.push({ text: 'Other tool calls ' + (OTHER_CALLS[cfg.permissions.defaultDecision] || cfg.permissions.defaultDecision) });
         counts = { tools: cfg.tools.length, skills: cfg.skills.length, abilities: cfg.abilityCount, workflows: cfg.skills.filter(function (s) { return s.workflow; }).length };
@@ -1678,9 +1759,8 @@ ${consoleShellScript}
     }
     if (eventName === 'session') {
       sessionId = data.sessionId;
-      sessionLabel.textContent = sessionText(sessionId);
-      sessionLabel.title = sessionId + ' (click to copy)';
-      sessionLabel.classList.add('copyable');
+      var saved = loadSavedSessions().filter(function (x) { return x.sessionId === sessionId; })[0];
+      setSessionLabel(sessionId, (saved && saved.preview) || lastSentMessage);
       if (lastSentMessage) {
         rememberSession(agentSelect.value, sessionId, lastSentMessage);
         lastSentMessage = null;
@@ -1859,11 +1939,26 @@ ${consoleShellScript}
       sendMessage();
     }
   });
+  // A starter puts its words in the box, ready to send or edit.
+  chatPane.addEventListener('click', function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-starter]');
+    if (!b || isSending) return;
+    messageInput.value = b.getAttribute('data-starter');
+    updateSendButtonState();
+    messageInput.focus();
+  });
+  if (sessionsSearch) sessionsSearch.addEventListener('input', renderSessionsPane);
+  var optionsToggle = document.getElementById('optionsToggle');
+  var requestOptions = document.getElementById('requestOptions');
+  if (optionsToggle && requestOptions) optionsToggle.addEventListener('click', function () {
+    requestOptions.open = !requestOptions.open;
+    optionsToggle.setAttribute('aria-expanded', String(requestOptions.open));
+  });
   sessionLabel.addEventListener('click', function () {
     if (!sessionId || !navigator.clipboard) return;
     navigator.clipboard.writeText(sessionId).then(function () {
-      var original = sessionText(sessionId);
-      sessionLabel.textContent = 'copied!';
+      var original = sessionLabel.textContent;
+      sessionLabel.textContent = 'Session id copied';
       setTimeout(function () { sessionLabel.textContent = original; }, 1000);
     });
   });
