@@ -279,7 +279,7 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .wfm-sub { margin: -4px 0 8px; }
   input.wfm-switch:disabled { opacity: .5; cursor: not-allowed; }
   .wfm .wf-msg-notice { margin-top: 8px; max-width: 420px; }
-  .wfm-app input[name="msgUrl"] { margin-top: 8px; max-width: 520px; }
+  .wfm-app input[name="msgUrl"] { margin: 0; max-width: none; }
   input.wfm-switch { appearance: none; -webkit-appearance: none; position: relative; width: 36px; height: 21px; margin: 0; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--ink-faint) 45%, transparent); cursor: pointer; transition: background .15s; }
   input.wfm-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 15px; height: 15px; border-radius: 50%; background: var(--bg); box-shadow: 0 1px 2px rgba(0, 0, 0, .2); transition: left .15s; }
   input.wfm-switch:checked { background: var(--primary); }
@@ -340,7 +340,8 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .wf-trigger-item { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .wf-trigger-item button, .wf-way .workflow-hook button { padding: 2px 10px; font-size: 12px; }
   .wf-dev-url-row { display: flex; gap: 8px; align-items: center; }
-  .wf-dev-url-row .wf-dev-url { flex: 1 1 auto; min-width: 0; }
+  .wf-dev-url-row .wf-dev-url { flex: 1 1 auto; min-width: 0; margin: 0; }
+  .wf-dev-url-row { margin-top: 8px; }
   .wf-dev-url-save { flex: none; }
   .wf-api { display: grid; gap: 6px; }
   .wf-api pre { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
