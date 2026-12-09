@@ -562,20 +562,33 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .wf-dt-card { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; column-gap: 14px; row-gap: 10px; align-items: start; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); transition: border-color .15s, box-shadow .15s; }
   .wf-dt-card.is-on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   /* Improve from feedback: Auto-improve, how often, and Auto-publish. */
-  .wf-ai { display: grid; gap: 10px; margin: 12px 0 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
-  .wf-ai.is-on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
-  .wf-ai-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
-  .wf-ai-text { display: grid; gap: 2px; min-width: 0; }
-  .wf-ai-text b { font-size: 14px; font-weight: 600; color: var(--ink); }
-  .wf-ai-text .hint { font-size: 12.5px; line-height: 1.45; }
-  .wf-ai-sub { display: grid; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-  .wf-ai:not(.is-on) .wf-ai-sub { opacity: .55; }
-  .wf-ai-cadence { display: grid; gap: 6px; }
-  .wf-ai-opt { display: flex; align-items: baseline; gap: 8px; font-size: 13px; cursor: pointer; }
-  .wf-ai-opt input { width: auto; margin: 0; }
-  .wf-ai-opt .hint { font-size: 12.5px; }
+  .wf-ai { margin: 14px 0 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); overflow: hidden; transition: border-color .15s, box-shadow .15s; }
+  .wf-ai.is-on { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .wf-ai-head { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 16px 18px; }
+  .wf-ai.is-on .wf-ai-head { background: linear-gradient(180deg, var(--accent-soft), transparent); }
+  .wf-ai-icon { display: inline-grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--fill); color: var(--ink-muted); }
+  .wf-ai-icon svg { width: 19px; height: 19px; }
+  .wf-ai.is-on > .wf-ai-head .wf-ai-icon, .wf-ai-pub.is-on .wf-ai-icon { background: var(--accent); color: var(--on-accent); }
+  .wf-ai-icon.is-sm { width: 30px; height: 30px; border-radius: 9px; }
+  .wf-ai-icon.is-sm svg { width: 15px; height: 15px; }
+  .wf-ai-text { display: grid; gap: 3px; min-width: 0; }
+  .wf-ai-title { display: inline-flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 650; color: var(--ink); }
+  .wf-ai-title .le-pill { font-size: 11px; font-weight: 600; }
+  .wf-ai-text .hint { font-size: 12.5px; line-height: 1.5; }
+  .wf-ai-body { display: grid; gap: 0; padding: 0 18px 0 70px; border-top: 1px solid var(--line); }
+  .wf-ai:not(.is-on) .wf-ai-body { opacity: .6; }
+  .wf-ai-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .wf-ai-k { width: 76px; font-size: 12.5px; font-weight: 600; color: var(--ink-muted); }
+  .wf-ai-seg .wf-ai-cad { height: 28px; font-size: 12.5px; }
+  .wf-ai-seg .wf-ai-cad:disabled { cursor: not-allowed; }
+  .wf-ai-line > .hint { font-size: 12.5px; }
+  .wf-ai-pub { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 12px; }
+  .wf-ai .wf-fb-auto-more { padding: 10px 0 12px; }
   .wf-ai .wf-fb-auto-more summary { font-size: 12.5px; cursor: pointer; color: var(--ink-muted); }
+  .wf-ai .wf-fb-auto-more p { margin: 6px 0 0; font-size: 12.5px; line-height: 1.5; }
+  .wf-ai-status { display: block; padding: 0 18px 12px 70px; font-size: 12.5px; }
   .wf-ai-status:empty { display: none; }
+  @media (max-width: 560px) { .wf-ai-head { grid-template-columns: minmax(0, 1fr) auto; } .wf-ai-head > .wf-ai-icon { display: none; } .wf-ai-k { width: auto; } .wf-ai-body, .wf-ai-status { padding-left: 18px; } }
   .wf-dt-icon { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 11px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-muted); transition: background .15s, color .15s, border-color .15s; }
   .wf-dt-icon svg { width: 18px; height: 18px; }
   .wf-dt-card.is-on .wf-dt-icon { background: var(--accent-soft); border-color: transparent; color: var(--accent-ink, var(--accent)); }

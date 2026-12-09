@@ -198,18 +198,32 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
 
   // Auto-improve: gathering feedback, drafting a fix and evaluating it on
   // its own, weekly or continuously; and Auto-publish, which needs it on.
+  var AI_ICON_SPARK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>';
+  var AI_ICON_LIVE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>';
   function autoImproveHtml(n) {
     var RSQ = String.fromCharCode(8217);
-    var radio = function (value, label, hint) {
-      return '<label class="wf-ai-opt"><input type="radio" name="wfAiCadence" value="' + value + '"' + (n.cadence === value ? ' checked' : '') + (n.autoImprove ? '' : ' disabled') + '><span><b>' + label + '</b> <span class="hint">' + hint + '</span></span></label>';
+    var DOT = ' ' + String.fromCharCode(183) + ' ';
+    var cad = n.cadence === 'continuous' ? 'continuous' : 'weekly';
+    var seg = function (value, label) {
+      return '<button type="button" role="radio" class="wf-ai-cad" data-cadence="' + value + '" aria-checked="' + (cad === value) + '"' + (n.autoImprove ? '' : ' disabled') + '>' + label + '</button>';
     };
+    var state = n.autoImprove ? 'On' + DOT + (cad === 'weekly' ? 'Weekly' : 'Continuously') : 'Off';
     return '<div class="wf-ai' + (n.autoImprove ? ' is-on' : '') + '">' +
-      '<div class="wf-ai-row"><span class="wf-ai-text"><b>Auto-improve</b><span class="hint">Gathers feedback, drafts a fix and evaluates it on its own, then tells you how it did. Off: only when you press Suggest improvements.</span></span>' +
-        '<input type="checkbox" class="wfm-switch wf-ai-on"' + (n.autoImprove ? ' checked' : '') + ' aria-label="Auto-improve"></div>' +
-      '<div class="wf-ai-sub">' +
-        '<div class="wf-ai-cadence">' + radio('weekly', 'Weekly', 'at most once a week, from the week' + RSQ + 's feedback') + radio('continuous', 'Continuously', 'as soon as there' + RSQ + 's enough feedback, at most once a day') + '</div>' +
-        '<div class="wf-ai-row"><span class="wf-ai-text"><b>Auto-publish</b><span class="hint">' + (n.autoImprove ? 'A fix that passes its evaluation goes live by itself; off, it waits for you to publish.' : 'Needs Auto-improve on.') + '</span></span>' +
-          '<input type="checkbox" class="wfm-switch wf-ap-on"' + (n.autoPublish ? ' checked' : '') + (n.autoImprove ? '' : ' disabled') + ' aria-label="Auto-publish"></div>' +
+      '<div class="wf-ai-head">' +
+        '<span class="wf-ai-icon">' + AI_ICON_SPARK + '</span>' +
+        '<span class="wf-ai-text"><span class="wf-ai-title">Auto-improve <span class="le-pill ' + (n.autoImprove ? 'accent' : 'neutral') + '">' + state + '</span></span>' +
+          '<span class="hint">Gathers feedback, drafts a fix and evaluates it on its own, then tells you how it did.' + (n.autoImprove ? '' : ' Off: only when you press Suggest improvements.') + '</span></span>' +
+        '<input type="checkbox" class="wfm-switch wf-ai-on"' + (n.autoImprove ? ' checked' : '') + ' aria-label="Auto-improve">' +
+      '</div>' +
+      '<div class="wf-ai-body">' +
+        '<div class="wf-ai-line"><span class="wf-ai-k">How often</span>' +
+          '<span class="le-seg wf-ai-seg" role="radiogroup" aria-label="How often">' + seg('weekly', 'Weekly') + seg('continuous', 'Continuously') + '</span>' +
+          '<span class="hint">' + (cad === 'weekly' ? 'At most once a week, from the week' + RSQ + 's feedback.' : 'As soon as there' + RSQ + 's enough feedback, at most once a day.') + '</span></div>' +
+        '<div class="wf-ai-line wf-ai-pub' + (n.autoPublish ? ' is-on' : '') + '">' +
+          '<span class="wf-ai-icon is-sm">' + AI_ICON_LIVE + '</span>' +
+          '<span class="wf-ai-text"><span class="wf-ai-title">Auto-publish</span><span class="hint">' + (n.autoImprove ? 'A fix that passes its evaluation goes live by itself; off, it waits for you to publish.' : 'Needs Auto-improve on.') + '</span></span>' +
+          '<input type="checkbox" class="wfm-switch wf-ap-on"' + (n.autoPublish ? ' checked' : '') + (n.autoImprove ? '' : ' disabled') + ' aria-label="Auto-publish">' +
+        '</div>' +
         '<details class="wf-fb-auto-more"><summary>How it decides</summary><p class="hint">A prepared fix goes live without anyone pressing Publish only when it' + RSQ + 's better on the flagged runs, worse on none of its eval cases, changes only the instructions and leaves no question for you. A version that gets worse is put back by itself. Where you' + RSQ + 're told: <a href="#" class="wf-link wf-fb-to-messages">Delivery</a>.</p></details>' +
       '</div>' +
       '<span class="hint wf-ai-status" role="status"></span></div>';
@@ -224,8 +238,8 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     var to = box.querySelector('.wf-fb-to-messages');
     if (to) to.addEventListener('click', function (ev) { ev.preventDefault(); showWorkflowTab(card, 'delivery'); });
     var save = function (changed) {
-      var cad = box.querySelector('input[name="wfAiCadence"]:checked');
-      var reqBody = { autoImprove: on.checked, cadence: cad ? cad.value : 'weekly', autoPublish: on.checked && pub.checked };
+      var cad = box.querySelector('.wf-ai-cad[aria-checked="true"]');
+      var reqBody = { autoImprove: on.checked, cadence: cad ? cad.dataset.cadence : 'weekly', autoPublish: on.checked && pub.checked };
       st.textContent = 'Saving' + String.fromCharCode(8230);
       fetchJsonRetryOnce(base + '/nudges', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(reqBody) }).then(function (r) {
         if (!r.ok) { if (changed && changed.type === 'checkbox') changed.checked = !changed.checked; st.textContent = r.body.error || 'Could not save'; return; }
@@ -246,7 +260,13 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     };
     on.addEventListener('change', function () { save(on); });
     pub.addEventListener('change', function () { save(pub); });
-    box.querySelectorAll('input[name="wfAiCadence"]').forEach(function (r) { r.addEventListener('change', function () { save(r); }); });
+    box.querySelectorAll('.wf-ai-cad').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (b.getAttribute('aria-checked') === 'true') return;
+        box.querySelectorAll('.wf-ai-cad').forEach(function (x) { x.setAttribute('aria-checked', String(x === b)); });
+        save();
+      });
+    });
   }
   // What else on the page follows it: the tag under the title, Versions'
   // note, and Delivery's row for improvements.

@@ -80,7 +80,7 @@ describe('Batch 3 workspace UI polish', () => {
     expect(agentsConfigPageHtml).toContain('Auto-publish')
     expect(agentsConfigPageHtml).toContain('wf-pub-anyway-why')
     expect(agentsConfigPageHtml).not.toContain('ev-require')
-    expect(agentsConfigPageHtml).toContain('<b>Auto-improve</b>')
+    expect(agentsConfigPageHtml).toContain('class="wf-ai-title">Auto-improve ')
   })
 
   it('parses newWorkflowDialogScript cleanly and counts placeholder brackets without false positives on markdown links or checkboxes', () => {
