@@ -71,7 +71,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PAGE_ART_CSS}
   .gl-next { font-size: 12px; color: var(--ink-faint); margin-left: 4px; white-space: nowrap; }
   /* A card: an icon, its title and a line or two, and what to do. */
   .gl-card-head { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px; align-items: start; }
-  .gl-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); color: var(--ink-muted); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); background: var(--bg); }
+  .gl-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); color: var(--accent); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); background: var(--bg); }
   .gl-icon svg { width: 16px; height: 16px; }
   .gl-icon.good { color: var(--good); }
   .gl-card-text { display: grid; gap: 3px; min-width: 0; }
@@ -81,6 +81,10 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PAGE_ART_CSS}
   .gl-card-side { display: flex; gap: 8px; align-items: center; }
   a.gl-cell { text-decoration: none; color: inherit; transition: background .15s; }
   a.gl-cell:hover { background: var(--surface); }
+  /* Your goals: the goals themselves on grey, with a slightly darker line,
+     so they stand apart from the title and the New goal box. */
+  .le-tile-grid > a.gl-cell { background: var(--surface); border-color: color-mix(in srgb, var(--ink) 8%, var(--line)); position: relative; z-index: 1; }
+  .le-tile-grid > a.gl-cell:hover { background: color-mix(in srgb, var(--ink) 4%, var(--surface)); }
   .gl-cell.discarded .gl-card-text { opacity: .6; }
   .gl-menu { position: relative; }
   .gl-menu summary { list-style: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; cursor: pointer; color: var(--ink-muted); }
@@ -350,9 +354,9 @@ ${consoleShellScript}
         '<div class="gl-chips">' + chips.join('') + (date ? '<span class="gl-next">Set ' + esc(date) + '</span>' : '') + '</div></a>';
     });
     var newTile = '<a class="gl-tile" href="/goals?new=1" data-new-goal><b>+ New goal</b><span>Say what your agents should take care of, and get tasks suggested for it.</span></a>';
-    return '<div class="gl-hero"><div class="gl-hero-text"><h2 class="le-display">Your goals</h2><p class="le-display-sub">' +
+    return '<div class="le-tiles"><div class="gl-hero"><div class="gl-hero-text"><h2 class="le-display">Your goals</h2><p class="le-display-sub">' +
         (state.goals.length ? state.goals.length + (state.goals.length === 1 ? ' goal' : ' goals') : 'No goals yet') + (running ? ', ' + running + (running === 1 ? ' task' : ' tasks') + ' built for them' : '') + (state.goals.length ? '. Open one to see its tasks and suggestions.' : '. Set one and LoopEngine suggests the tasks it needs.') + '</p></div>' + mascot + '</div>' +
-      '<div class="le-grid gl-cols2">' + (!state.goals.length ? newTile + fillers(1, 2) : cards.length ? cards.join('') + (q ? fillers(cards.length, 2) : newTile + fillers(cards.length + 1, 2)) : '<p class="gl-empty gl-wide">No goal matches.</p>') + '</div>';
+      '<div class="le-grid le-tile-grid gl-cols2">' + (!state.goals.length ? newTile + fillers(1, 2) : cards.length ? cards.join('') + (q ? fillers(cards.length, 2) : newTile + fillers(cards.length + 1, 2)) : '<p class="gl-empty gl-wide">No goal matches.</p>') + '</div></div>';
   }
 
   // The goal box and its examples; and what LoopEngine knows about you.

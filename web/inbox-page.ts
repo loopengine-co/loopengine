@@ -341,7 +341,7 @@ ${renderMarkdownScript}
   function renderInbox() {
     page.classList.add('is-inbox');
     page.innerHTML =
-      '<div class="ib-split le-grid"><div class="ib-items" role="list"><p class="hint" style="padding:16px">Loading' + ELLIPSIS + '</p></div>' +
+      '<div class="ib-split le-grid le-tile-grid"><div class="ib-items" role="list"><p class="hint" style="padding:16px">Loading' + ELLIPSIS + '</p></div>' +
         '<section class="ib-thread" aria-live="polite"><div class="ib-thread-empty">Pick a conversation to see it here.</div></section></div>';
     document.getElementById('ibSearch').value = state.q;
     document.querySelector('.ib-tabs').addEventListener('click', function (ev) {

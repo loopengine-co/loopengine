@@ -426,7 +426,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     '</div>';
   }
   function abGrid(cards) {
-    return '<div class="le-grid ab-cards">' + cards.join('') + (cards.length % 2 ? '<div class="ab-card ab-filler" aria-hidden="true"></div>' : '') + '</div>';
+    return '<div class="le-grid le-tile-grid ab-cards">' + cards.join('') + (cards.length % 2 ? '<div class="ab-card ab-filler" aria-hidden="true"></div>' : '') + '</div>';
   }
   function abName(name) {
     return escapeHtml(String(name).replace(/^@loopengine-co[/]/, ''));

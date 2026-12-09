@@ -28,7 +28,7 @@
 import { devUiCss, themeHeadHtml } from './dev-ui-styles.js'
 import { renderMarkdownScript } from './markdown-script.js'
 import { consoleShellScript, consoleSidebarHtml } from './console-shell.js'
-import { MASCOT_CSS, mascotSvg } from './mascot.js'
+import { MASCOT_CSS, PAGE_ART_CSS, mascotSvg, workflowArtSvg } from './mascot.js'
 import { newWorkflowDialogCss, newWorkflowDialogHtml, newWorkflowDialogScript } from './new-workflow-dialog.js'
 import { REASONING_PROVIDERS } from './agent-file-admin.js'
 import { agentsConfigCss } from './agents-config/styles.js'
@@ -46,13 +46,14 @@ export const agentsConfigPageHtml: string = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LoopEngine Console</title>
-${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
+${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PAGE_ART_CSS}${newWorkflowDialogCss}
   .fb-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; } .fb-row > * { width: 100%; min-width: 0; box-sizing: border-box; }
 ${agentsConfigCss}
 </style>
 </head>
 <body data-le-page="agent-config">
 <template id="ovMascot">${mascotSvg(92)}</template>
+<template id="wfMascot">${workflowArtSvg(92)}</template>
 <div class="le-app">
 ${consoleSidebarHtml}
 <main class="le-main">

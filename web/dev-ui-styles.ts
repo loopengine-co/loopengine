@@ -373,6 +373,25 @@ export const devUiCss: string = `
   /* A hairline grid: cells share their lines. */
   .le-grid { position: relative; display: grid; border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
   .le-grid > * { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); min-width: 0; }
+  /* Joined rounded boxes (opt in). .le-tiles: a block whose boxes stack,
+     sharing one line (each overlaps the one before by 1px); .le-tile-grid:
+     a .le-grid whose cells do the same. Every box keeps a small radius and
+     the grey behind shows in the corners, so each reads as its own box. */
+  .le-tiles { display: grid; background: var(--fill); border-radius: 6px; }
+  .le-tiles[hidden] { display: none; }
+  .le-tiles > :not(.le-tile-grid) { border: 1px solid var(--line); border-radius: 6px; }
+  :where(.le-tiles > :not(.le-tile-grid)) { background: var(--bg); }
+  /* Doubled class: wins over a page's own margin on a box (e.g. margin: 0). */
+  .le-tiles.le-tiles > * + * { margin-top: -1px; }
+  .le-grid.le-tile-grid { border: 0; padding: 1px 0 0 1px; background: var(--fill); border-radius: 6px; }
+  .le-tiles > .le-grid.le-tile-grid { background: none; border-radius: 0; }
+  .le-grid.le-tile-grid > * { border: 1px solid var(--line); border-radius: 6px; margin: -1px 0 0 -1px; }
+  :where(.le-grid.le-tile-grid > *) { background: var(--bg); }
+  /* .le-tile-list: rows of a list, joined the same way. */
+  .le-tile-list { display: grid; background: var(--fill); border-radius: 6px; }
+  .le-tile-list > * { border: 1px solid var(--line); border-radius: 6px; }
+  :where(.le-tile-list > *) { background: var(--bg); }
+  .le-tile-list > * + * { margin-top: -1px; }
   /* An on/off switch. */
   .le-switch { position: relative; width: 36px; height: 21px; flex: none; border-radius: 999px; border: 0; padding: 0; background: var(--surface-2); cursor: pointer; transition: background .15s; }
   .le-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 15px; height: 15px; border-radius: 50%; background: var(--bg); box-shadow: 0 1px 2px rgba(0, 0, 0, .2); transition: left .15s; }

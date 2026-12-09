@@ -946,6 +946,13 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     });
     // The status strip's Run now: at once when it takes no inputs; else
     // to the Run now box, where its inputs are filled in.
+    // The header bar's Run now: the same as the status strip's.
+    var barRun = card.querySelector('.wf-bar-run');
+    if (barRun) barRun.addEventListener('click', function () {
+      showWorkflowTab(card, 'overview');
+      var st = card.querySelector('.wf-st-run');
+      if (st) st.click();
+    });
     var stRun = card.querySelector('.wf-st-run');
     if (stRun) stRun.addEventListener('click', function () {
       var box = card.querySelector('.wf-way-run');

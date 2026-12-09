@@ -193,6 +193,15 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .wf-page-meta-item a:hover { text-decoration: underline; }
   @media (max-width: 860px) { .wf-page-hero { padding: 22px; } .wf-page-hero h1 { font-size: 28px; } }
   .wf-page .wf-page-body { padding: 0; gap: 16px; }
+  /* Trial: a task's header in the agent Overview's style. */
+  .wf-page-head.wf-page-ovstyle { gap: 0; max-width: 1076px; }
+  .wf-page-ovstyle .ov-hero { padding: 30px 22px 24px; }
+  .wf-page-ovstyle .ov-hero-text { gap: 8px; }
+  .wf-page-ovstyle .ov-bar { margin-bottom: 0; }
+  .wf-page-ovstyle .ov-pill { gap: 2px; color: var(--ink); font-size: 12.5px; }
+  .wf-page-ovstyle .ov-pill[hidden] { display: none; }
+  .wf-page-ovstyle button.ov-pill { cursor: pointer; }
+  .wf-page-ovstyle .ov-bar-actions .le-btn-dark { height: 30px; padding: 0 13px; border-radius: 8px; font-size: 12.5px; }
   .wf-page-starts { display: inline-flex; flex-wrap: wrap; gap: 2px 8px; color: var(--ink); }
   .wf-page-last { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
   .wf-list-box.wf-page-box { border: 0; border-radius: 0; background: none; overflow: visible; }
@@ -1719,7 +1728,7 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ab-card .sched-icon { position: relative; overflow: hidden; }
   .ab-card .sched-icon .ab-app-icon { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 3px; box-sizing: border-box; background: var(--bg); }
   /* An app or ability added to this agent: highlighted like a channel that's set up (.msg-card.is-set). */
-  .ab-card.is-added { background: color-mix(in srgb, var(--accent-soft) 55%, var(--bg)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent); }
+  .ab-card.is-added { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 32%, var(--line)); position: relative; z-index: 1; }
   .ab-card.is-added .sched-icon { color: var(--accent-ink, var(--accent)); }
   .ab-added-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--good-soft); border-color: transparent; color: var(--good); font-weight: 600; }
   .ab-sub { font-size: 12px; color: var(--ink-faint); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1957,4 +1966,32 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ag-run-main { display: grid; gap: 2px; min-width: 0; }
   .ag-run-title { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ag-run-sub { font-size: 12.5px; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ag-run-side { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }`
+  .ag-run-side { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+  /* Overview as joined rounded boxes (the reference dashboard's grid):
+     every box has its own small radius and shares one line with its
+     neighbours (they overlap by 1px); the grey behind shows in the corners,
+     so each reads as a box of its own. */
+  [data-tab-panel="overview"] .ov-block { background: var(--fill); border-radius: 6px; display: grid; }
+  [data-tab-panel="overview"] .ov-block > .ov-hero,
+  [data-tab-panel="overview"] .ov-block > .ov-bar,
+  [data-tab-panel="overview"] .ov-block > .ov-week { border: 1px solid var(--line); border-radius: 6px; margin: 0; position: relative; }
+  [data-tab-panel="overview"] .ov-block > .ov-hero { background: var(--bg); }
+  [data-tab-panel="overview"] .ov-block > .ov-bar,
+  [data-tab-panel="overview"] .ov-block > .ov-week { margin-top: -1px; }
+  [data-tab-panel="overview"] .ov-block > .ov-settings { gap: 0; border: 0; margin-top: -1px; background: none; }
+  [data-tab-panel="overview"] .ov-block > .ov-settings > section { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+  [data-tab-panel="overview"] .ov-block > .ov-settings > section + section { margin-left: -1px; }
+  [data-tab-panel="overview"] .ov-recent { margin-top: 22px; }
+  [data-tab-panel="overview"] .ag-runs-list { border: 0; border-radius: 6px; background: var(--fill); overflow: visible; display: grid; }
+  [data-tab-panel="overview"] .ag-runs-list .ag-run-row { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+  [data-tab-panel="overview"] .ag-runs-list .ag-run-row + .ag-run-row { margin-top: -1px; }
+  @media (max-width: 860px) { [data-tab-panel="overview"] .ov-block > .ov-settings > section + section { margin-left: 0; margin-top: -1px; } }
+
+  /* Lists that join their rows as rounded boxes (dev-ui-styles' .le-tile-list). */
+  .wf-list-box.le-tile-list, .pm-list.le-tile-list { border: 0; border-radius: 6px; background: var(--fill); overflow: visible; }
+  .wf-list-box.le-tile-list > .wf-row + .wf-row, .pm-list.le-tile-list > .pm-row + .pm-row { border-top: 1px solid var(--line); }
+  .pm-list.le-tile-list > .pm-row:hover { background: var(--surface); }
+  /* Settings: its tables and boxes rounded like the rest. */
+  [data-tab-panel="advanced"] table { border: 1px solid var(--line); border-radius: 6px; border-spacing: 0; overflow: hidden; }
+  [data-tab-panel="advanced"] .agent-delete { border-radius: 6px; }
+`

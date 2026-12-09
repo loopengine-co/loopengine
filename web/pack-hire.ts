@@ -25,9 +25,13 @@ export const PACK_HIRE_CSS = `
   .ph-card { display: grid; gap: 12px; align-content: start; padding: 20px 22px; background: var(--bg); min-width: 0; }
   .ph-card:has(.pack-launch), .ph-card:has(.ability-details-row) { grid-column: 1 / -1; }
   .ph-filler { background: var(--bg); }
+  /* Ready-made agents on grey, with a slightly darker line, as on Your
+     agents; the empty filler stays white. */
+  .le-tile-grid > .ph-card { background: var(--surface); border-color: color-mix(in srgb, var(--ink) 8%, var(--line)); position: relative; z-index: 1; }
+  .le-tile-grid > .ph-card .ph-ico { background: var(--bg); }
   .ph-grid:has(.pack-launch) .ph-filler, .ph-grid:has(.ability-details-row) .ph-filler { display: none; }
   .ph-head { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; align-items: start; }
-  .ph-ico { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); color: var(--ink-muted); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
+  .ph-ico { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); color: var(--accent); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
   .ph-ico svg { width: 18px; height: 18px; }
   .ph-text { display: grid; gap: 3px; min-width: 0; }
   .ph-title { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
@@ -137,7 +141,7 @@ export const PACK_HIRE_SCRIPT = `
   }
 
   function grid(cards) {
-    return '<div class="le-grid ph-grid">' + cards.join('') + (cards.length % 2 ? '<div class="ph-filler" aria-hidden="true"></div>' : '') + '</div>';
+    return '<div class="le-grid le-tile-grid ph-grid">' + cards.join('') + (cards.length % 2 ? '<div class="ph-filler" aria-hidden="true"></div>' : '') + '</div>';
   }
 
   // "Support Agent, Ads Agent and Catalog Agent".
@@ -199,7 +203,7 @@ export const PACK_HIRE_SCRIPT = `
 
   function render() {
     if (!host) return;
-    if (!data) { host.innerHTML = '<p class="hint">Loading ready-made agents' + ELLIPSIS + '</p>'; return; }
+    if (!data) { host.innerHTML = '<div class="ph-loading"><p class="hint" style="margin:0">Loading ready-made agents' + ELLIPSIS + '</p></div>'; return; }
     var others = data.others.map(function (o) { return { spec: o.spec, name: o.name, version: o.version, role: o.role || (o.defaultAgent && o.defaultAgent.displayName) || titleOf(o.name), summary: o.summary, description: o.description, sandbox: o.sandbox, installed: true }; });
     host.innerHTML = data.presets.map(presetHtml).join('') +
       (others.length ? '<section class="ag-sec"><div class="ag-sec-head"><h3>More ready-made agents</h3><p class="hint">In this workspace, from no preset.</p></div>' + grid(others.map(cardHtml)) + '</section>' : '') +

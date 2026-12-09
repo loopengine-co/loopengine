@@ -17,7 +17,7 @@ describe('Agent-first UI shell, tabs, and Task inheritance', () => {
     expect(agentsConfigPageHtml).not.toContain('.wf-page-mode > .le-head')
     // The breadcrumb is the way back: no "All tasks" row; Edit task on the title's line.
     expect(agentsConfigPageHtml).not.toContain('wf-page-back')
-    expect(agentsConfigPageHtml).toContain('<div class="wf-page-title-row"><h1>')
+    expect(agentsConfigPageHtml).toContain('<header class="wf-page-head wf-page-ovstyle le-tiles">')
     expect(agentsConfigPageHtml).not.toContain('<div class="le-crumb"><a href="/agents">Agents</a>')
     expect(agentsConfigPageHtml).not.toContain('<div class="le-crumb"><a href="/tasks">Tasks</a>')
   })

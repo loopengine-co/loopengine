@@ -21,12 +21,25 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PACK_HIRE_CSS}
   .ag-hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding: 36px 22px 28px; border: 1px solid var(--line); border-bottom: 0; }
   .ag-hero .le-mascot { flex: none; margin-bottom: -6px; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, .12)); }
   .ag-cols2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Hire an agent as one block of joined rounded boxes: its wrappers
+     (#hirePacks, each .ag-sec) lay out nothing, so every heading, grid,
+     note and the add box is a box in the block, as on Your agents. */
+  .ag-hire > #hirePacks, .ag-hire .ag-sec { display: contents; }
+  .ag-hire .ag-sec-head, .ag-hire .ph-install, .ag-hire .ph-loading, .ag-hire #hirePacks > p { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); margin: -1px 0 0; }
+  .ag-hire .ph-loading { padding: 18px 22px; }
+  .ag-hire #hirePacks > .ag-sec + .ag-sec .ag-sec-head, .ag-hire .ag-sec + .ag-sec .ag-sec-head { border-top: 1px solid var(--line); }
+  .ag-hire #hirePacks > p { padding: 12px 22px; }
+  .ag-hire .le-grid.le-tile-grid { margin-top: -1px; background: none; border-radius: 0; }
   .ag-cols1 { grid-template-columns: minmax(0, 1fr); }
   .ag-cols1[hidden] { display: none; }
   .ag-card { display: grid; gap: 14px; align-content: start; padding: 20px 22px; background: var(--bg); }
   .ag-filler { background: var(--bg); }
+  /* Your agents: the agents themselves on grey, with a slightly darker
+     line, so they stand apart from the title and the Hire / Not sure boxes. */
+  #agentUl > .ag-card { background: var(--surface); border-color: color-mix(in srgb, var(--ink) 8%, var(--line)); position: relative; z-index: 1; }
+  #agentUl > .ag-card .ag-icon { background: var(--bg); }
   .ag-card-head { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px; align-items: start; }
-  .ag-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); color: var(--ink-muted); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
+  .ag-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); color: var(--accent); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
   .ag-icon svg { width: 16px; height: 16px; }
   .ag-icon.live { color: var(--good); }
   .ag-card-text { display: grid; gap: 3px; min-width: 0; }
@@ -117,16 +130,16 @@ ${consoleSidebarHtml}
     <a class="le-btn-dark" href="/agents?view=hire" data-to-view="hire" id="hireBtn">Hire an agent</a>
   </header>
   <div class="le-scroll"><div class="le-page">
-  <div class="ag ag-view" id="agYours">
+  <div class="ag ag-view le-tiles" id="agYours">
     <div class="ag-hero"><div><h2 class="le-display">Your agents</h2><p class="le-display-sub" id="agSub">Each has its own instructions, tools and permissions. Open one to chat with it, give it tasks, or change how it works.</p></div>${mascotSvg(92)}</div>
-    <div class="le-grid ag-cols2" id="agentUl"><p class="ag-empty">Loading&hellip;</p></div>
+    <div class="le-grid le-tile-grid ag-cols2" id="agentUl"><p class="ag-empty">Loading&hellip;</p></div>
     <p class="hint" id="newAgentResult" style="display:none"></p>
   </div>
-  <div class="ag ag-view" id="agHire" hidden>
+  <div class="ag ag-view le-tiles ag-hire" id="agHire" hidden>
     <div class="ag-hero"><div><h2 class="le-display">Hire an agent</h2><p class="le-display-sub">Start from a ready-made agent that already knows the job, with its tasks, tools, guards and permissions, or from scratch.</p></div>${mascotSvg(92)}</div>
     <div id="hirePacks"></div>
     <section class="ag-sec"><div class="ag-sec-head"><h3>Or build your own</h3></div>
-      <div class="le-grid ag-cols2">
+      <div class="le-grid le-tile-grid ag-cols2">
         <div class="ag-tile"><b>Start from scratch</b><span>A blank agent: you write its instructions and give it tools and tasks.</span><button type="button" id="newAgentBtn" class="ag-tile-btn">+ Custom agent</button></div>
         <a class="ag-tile" href="/interview"><b>Not sure what to hire?</b><span>Find an agent for your work: a short interview suggests one that fits, and creates it.</span></a>
       </div></section>

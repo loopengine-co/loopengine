@@ -33,10 +33,10 @@ ${themeHeadHtml}<style>${devUiCss}
   .au-grid { grid-template-columns: minmax(0, 1fr); }
   .au-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 14px 20px; background: var(--bg); }
   .au-bar select { height: 34px; padding: 0 10px; border: 0; border-radius: 9px; background: var(--surface); font-size: 13px; color: var(--ink); max-width: 200px; }
-  .au-check { padding: 12px 16px; border-radius: 10px; font-size: 13px; background: var(--good-soft); color: var(--good); }
+  .au-check { padding: 12px 16px; border-radius: 6px; font-size: 13px; background: var(--good-soft); color: var(--good); }
   .au-check.bad { background: var(--bad-soft); color: var(--bad); font-weight: 600; }
   .au-check .hint { display: block; margin-top: 2px; font-weight: 400; }
-  .au-summary { border: 1px solid var(--line); padding: 18px 20px; display: grid; gap: 10px; background: var(--bg); }
+  .au-summary { border: 1px solid var(--line); border-radius: 6px; padding: 18px 20px; display: grid; gap: 10px; background: var(--bg); }
   .au-summary[hidden], .au-check[hidden] { display: none; }
   .au-summary h2 { margin: 0; font-size: 22px; font-weight: 400; letter-spacing: -0.02em; }
   .au-summary ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 13.5px; line-height: 1.5; }
@@ -44,6 +44,7 @@ ${themeHeadHtml}<style>${devUiCss}
   .au-summary-tools a { display: inline-flex; align-items: center; height: 32px; font-size: 13px; font-weight: 600; color: var(--ink); text-decoration: none; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; }
   .au-summary-tools a.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
   .au-list { background: var(--bg); }
+  .au-grid > #auList { overflow: hidden; }
   .au-row, .au-head { display: grid; grid-template-columns: 136px minmax(0, 170px) minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: baseline; padding: 14px 20px; border-top: 1px solid var(--line); font-size: 13.5px; }
   .au-row:hover { background: var(--surface); }
   .au-head { padding-top: 10px; padding-bottom: 10px; background: var(--surface); font-size: 12px; font-weight: 500; color: var(--ink-faint); }
@@ -106,7 +107,7 @@ ${consoleSidebarHtml}
     </select>
     <div class="au-check" id="auCheck" role="status" hidden></div>
     <section class="au-summary" id="auSummary" hidden></section>
-    <div class="le-grid au-grid">
+    <div class="le-grid le-tile-grid au-grid">
       <div class="au-bar">
         <select id="auAgent" aria-label="Agent"><option value="">All agents</option></select>
         <select id="auWorkflow" aria-label="Task"><option value="">All tasks</option></select>

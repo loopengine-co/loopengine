@@ -29,7 +29,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PAGE_ART_CSS}${newWorkflowDialo
   .wo-section-title { margin: 0; padding: 30px 22px 16px; font-size: 22px; font-weight: 400; letter-spacing: -0.02em; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
   .wo-card { display: grid; gap: 14px; align-content: start; padding: 20px 22px; background: var(--bg); }
   .wo-card-head { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px; align-items: start; }
-  .wo-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); color: var(--ink-muted); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
+  .wo-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); color: var(--accent); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
   .wo-icon svg { width: 16px; height: 16px; }
   .wo-icon.live { color: var(--good); }
   .wo-card-text { display: grid; gap: 3px; min-width: 0; }
@@ -64,6 +64,10 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PAGE_ART_CSS}${newWorkflowDialo
   .wo-tile b { font-size: 15px; font-weight: 600; color: var(--ink); }
   .wo-tile span { font-size: 13px; color: var(--ink-muted); line-height: 1.45; }
   .wo-filler { background: var(--bg); }
+  /* Your tasks: the tasks themselves on grey, with a slightly darker line,
+     so they stand apart from the title and the New task / example boxes. */
+  .le-tile-grid > .wo-card:not(.wo-ex) { background: var(--surface); border-color: color-mix(in srgb, var(--ink) 8%, var(--line)); position: relative; z-index: 1; }
+  .le-tile-grid > .wo-card:not(.wo-ex) .wo-icon { background: var(--bg); }
   .wo-empty { padding: 40px 32px; text-align: center; color: var(--ink-muted); font-size: 14px; background: var(--bg); grid-column: 1 / -1; margin: 0; }
   .hint { font-size: 12.5px; color: var(--ink-muted); }
   .error { font-size: 13px; color: var(--bad); margin: 0; }
@@ -168,9 +172,9 @@ ${newWorkflowDialogScript}
     });
     var more = shown.length > exShown ? '<button type="button" class="wo-tile wo-more" data-ex-more><b>Show more</b><span>' + (shown.length - exShown) + ' more examples</span></button>' : '';
     if (more) cells.push(more);
-    page.innerHTML = hero(examples.length + ' examples to start from. Pick one, change it to fit, and it' + String.fromCharCode(8217) + 's built for you.', 'Task examples') +
+    page.innerHTML = '<div class="le-tiles">' + hero(examples.length + ' examples to start from. Pick one, change it to fit, and it' + String.fromCharCode(8217) + 's built for you.', 'Task examples') +
       '<div class="wo-cats"><button type="button" data-cat=""' + (exCategory ? '' : ' aria-pressed="true"') + '>All</button>' + cats.map(function (c) { return '<button type="button" data-cat="' + esc(c) + '"' + (c === exCategory ? ' aria-pressed="true"' : '') + '>' + esc(c) + '</button>'; }).join('') + '</div>' +
-      '<div class="le-grid wo-cols3">' + (cells.length ? cells.join('') + (cells.length % 3 ? new Array(3 - (cells.length % 3) + 1).join('<div class="wo-filler" aria-hidden="true"></div>') : '') : '<p class="wo-empty">No example matches.</p>') + '</div>';
+      '<div class="le-grid le-tile-grid wo-cols3">' + (cells.length ? cells.join('') + (cells.length % 3 ? new Array(3 - (cells.length % 3) + 1).join('<div class="wo-filler" aria-hidden="true"></div>') : '') : '<p class="wo-empty">No example matches.</p>') + '</div></div>';
   }
   page.addEventListener('click', function (ev) {
     var ex = ev.target.closest('[data-ex]');
@@ -215,8 +219,8 @@ ${newWorkflowDialogScript}
     if (view === 'examples') return renderExamples();
     var d = data;
     if (!d.workflows.length) {
-      page.innerHTML = hero('A task is how an agent does something again and again: on a schedule, from a webhook or your app. It asks you when it needs to, and every run is kept to check and improve.') +
-        '<div class="le-grid wo-cols2">' + TILES + '</div>';
+      page.innerHTML = '<div class="le-tiles">' + hero('A task is how an agent does something again and again: on a schedule, from a webhook or your app. It asks you when it needs to, and every run is kept to check and improve.') +
+        '<div class="le-grid le-tile-grid wo-cols2">' + TILES + '</div></div>';
       return;
     }
     var s = d.summary;
@@ -225,8 +229,8 @@ ${newWorkflowDialogScript}
     // As the Agents page: the cards, then New workflow and the examples
     // as two more in the same grid.
     var cells = shown.map(cardHtml).concat(q ? [] : [TILES]);
-    page.innerHTML = hero(plural(s.workflows, 'task', 'tasks') + (s.runsThisWeek ? ', ' + plural(s.runsThisWeek, 'run', 'runs') + ' in the last 7 days' : '') + '. Open one to run it, see how it' + String.fromCharCode(8217) + 's going, or improve it.') +
-      '<div class="le-grid wo-cols2">' + (shown.length || !q ? cells.join('') + ((shown.length + (q ? 0 : 2)) % 2 ? '<div class="wo-filler" aria-hidden="true"></div>' : '') : '<p class="wo-empty">No task matches.</p>') + '</div>';
+    page.innerHTML = '<div class="le-tiles">' + hero(plural(s.workflows, 'task', 'tasks') + (s.runsThisWeek ? ', ' + plural(s.runsThisWeek, 'run', 'runs') + ' in the last 7 days' : '') + '. Open one to run it, see how it' + String.fromCharCode(8217) + 's going, or improve it.') +
+      '<div class="le-grid le-tile-grid wo-cols2">' + (shown.length || !q ? cells.join('') + ((shown.length + (q ? 0 : 2)) % 2 ? '<div class="wo-filler" aria-hidden="true"></div>' : '') : '<p class="wo-empty">No task matches.</p>') + '</div></div>';
   }
   search.addEventListener('input', function () { if (data || view === 'examples') render(); });
 

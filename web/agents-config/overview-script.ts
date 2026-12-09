@@ -205,7 +205,7 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
           '<a class="le-btn-dark" data-new-workflow="' + escapeHtml(cfg.name) + '" href="/tasks?new=1&agent=' + encodeURIComponent(cfg.name) + '">+ New task</a>' +
         '</div>' +
       '</div>';
-    return '<div class="ov-hero"><div class="ov-hero-text"><div class="ov-hero-title"><h2 class="le-display">' + escapeHtml(cfg.displayName || cfg.name) + '</h2>' +
+    return '<div class="ov-block"><div class="ov-hero"><div class="ov-hero-text"><div class="ov-hero-title"><h2 class="le-display">' + escapeHtml(cfg.displayName || cfg.name) + '</h2>' +
         '<button type="button" class="edit-btn" id="editAgentBtn">Edit</button></div>' +
         (cfg.systemPrompt ? '<p class="ov-hero-sub">' + escapeHtml(cfg.systemPrompt) + '</p>' : '') + '</div>' + (mascotTpl ? mascotTpl.innerHTML : '') + agentDialog + '</div>' +
       summaryBar +
@@ -235,7 +235,7 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
           '<div class="error" id="limitsError"></div>' +
           '<div class="ed-actions"><button type="button" id="cancelLimitsBtn" data-dialog-cancel>Cancel</button><button type="submit" class="primary">Save</button></div>' +
         '</form>') +
-      '</section></div>' +
+      '</section></div></div>' +
       // What it did lately: runs and conversations (filled by loadRecentActivity).
       '<section class="ov-recent" id="ovRecent"><div class="ov-recent-head"><h3>Recent activity</h3></div><p class="hint">Loading' + String.fromCharCode(8230) + '</p></section>';
   }

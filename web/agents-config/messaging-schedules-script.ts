@@ -115,7 +115,7 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
       return '<div class="pm-stat pm-' + d + '"><span class="pm-stat-k">' + label + '</span><span class="pm-stat-v" data-pm-count="' + d + '">0</span></div>';
     };
     return '<p class="muted pm-intro">Decide which tool calls run on their own, which wait for you to approve, and which never run. A change is saved at once.</p>' +
-      '<div class="le-grid pm-stats">' + stat('allow', 'Run on their own') + stat('ask', 'Ask you first') + stat('deny', 'Never run') +
+      '<div class="le-grid le-tile-grid pm-stats">' + stat('allow', 'Run on their own') + stat('ask', 'Ask you first') + stat('deny', 'Never run') +
         '<div class="pm-stat pm-default"><span class="pm-stat-k">Anything else</span>' +
           decisionSwitch(cfg.defaultDecision, 'Decision when no rule matches', 'id="defaultDecisionSwitch"') +
           '<span class="pm-note">A tool with no rule, and any call no rule covers.</span>' +
@@ -126,7 +126,7 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
         ? groups.map(function (k) {
             var g = byFrom[k];
             return '<section class="pm-group"><div class="pm-group-k">' + g.label + '<span class="pm-group-n">' + g.tools.length + '</span></div>' +
-              '<div class="pm-list">' + g.tools.map(row).join('') + '</div></section>';
+              '<div class="pm-list le-tile-list">' + g.tools.map(row).join('') + '</div></section>';
           }).join('') + '<p class="pm-none" id="pmNone" hidden>No tool matches.</p>'
         : '<div class="ab-empty">This agent has no tools yet. Add an app or ability on its <a href="?tab=abilities" data-tab="abilities">Apps</a> tab.</div>') +
       '<p class="error" id="toolsDecisionError" style="margin:6px 0 0"></p>';
@@ -502,7 +502,7 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
   function renderConnectionsHtml(n) {
     var channels = n.channels || ['slack', 'telegram', 'lark', 'email', 'webhook'];
     return (n.canSave === false ? leShell.adminNote('Saving needs <code>LOOPENGINE_ADMIN_AUTH</code> set on the server, because this stores a secret. Add <code>LOOPENGINE_ADMIN_AUTH=user:pass</code> to <code>.env</code> and restart.') : '') +
-      '<div class="le-grid msg-cards">' + channels.map(function (c) { return renderConnectionSection(n, c, 'card'); }).join('') + (channels.length % 2 ? '<div class="msg-card" aria-hidden="true"></div>' : '') + '</div>' +
+      '<div class="le-grid le-tile-grid msg-cards">' + channels.map(function (c) { return renderConnectionSection(n, c, 'card'); }).join('') + (channels.length % 2 ? '<div class="msg-card" aria-hidden="true"></div>' : '') + '</div>' +
       channels.map(function (c) { return renderConnectionSection(n, c, 'dialog'); }).join('');
   }
 
@@ -1034,7 +1034,7 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
   function renderSchedulesHtml(tasks) {
     var active = tasks.filter(function (t) { return t.status !== 'cancelled' && t.status !== 'done'; });
     var ended = tasks.filter(function (t) { return t.status === 'cancelled' || t.status === 'done'; });
-    var grid = function (list) { return '<div class="le-grid sched-cards">' + list.map(renderScheduleRow).join('') + (list.length % 2 ? '<div class="sched-card" aria-hidden="true"></div>' : '') + '</div>'; };
+    var grid = function (list) { return '<div class="le-grid le-tile-grid sched-cards">' + list.map(renderScheduleRow).join('') + (list.length % 2 ? '<div class="sched-card" aria-hidden="true"></div>' : '') + '</div>'; };
     var list = (active.length ? grid(active) : '<p class="hint">Nothing scheduled yet. Add one with + Add schedule.</p>') +
       (ended.length ? '<details class="sched-ended"><summary class="hint">Ended (' + ended.length + ')</summary>' + grid(ended) + '</details>' : '');
     return '<div class="sched-top"><p class="muted" style="margin:0">Tasks and messages this agent runs on a timer, like a cron job. A task schedule runs the task&#39;s instructions as they are at each run. Each run works like an app calling it over HTTP: an approval goes wherever the Messaging Apps & Tools tab sends it, and with nowhere set, a call that needs approval is denied. The agent can also schedule its own tasks when asked in Chat (&ldquo;remind me tomorrow at 9&rdquo;); they appear here too.</p><button type="button" class="le-btn-dark" id="scheduleAddBtn">+ Add schedule</button></div>' +

@@ -176,6 +176,10 @@ ${themeHeadHtml}<style>${devUiCss}
   .gn-card { border: 1px solid var(--line); background: var(--bg); }
   .gn-row { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 28px; padding: 20px 22px; }
   .gn-row + .gn-row { border-top: 1px solid var(--line); }
+  /* Rounded like the rest: a group's rows, its card grids, its boxes. */
+  .gn-card.le-tile-list { border: 0; background: var(--fill); }
+  .gn-card.le-tile-list > .gn-row + .gn-row, .gn-card.le-tile-list > .gn-info + .gn-row { border-top: 1px solid var(--line); }
+  .cf-empty, .cf-box { border-radius: 6px; }
   .gn-k h4 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
   .gn-k p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-muted); }
   .gn-v { min-width: 0; font-size: 13px; }
@@ -198,6 +202,14 @@ ${themeHeadHtml}<style>${devUiCss}
   .md-card .cf-card-head { align-items: center; }
   .md-card .cf-card-text { flex: 1; }
   .md-card.is-needed { background: var(--bad-soft); }
+  /* A provider with its key: in the theme colour, as a needed one is in red. */
+  .md-card.is-set { background: var(--accent-soft); }
+  /* A coloured box keeps its line in a darker shade of its colour, drawn
+     over its neighbour's, so two coloured boxes side by side stay two. */
+  .cf-card.is-set { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 32%, var(--line)); position: relative; z-index: 1; }
+  .cf-card.is-needed { background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 30%, var(--line)); position: relative; z-index: 1; }
+  .cf-card.is-set .cf-ico, .cf-card.is-needed .cf-ico { background: var(--bg); }
+  .md-card.is-set .md-ico { background: var(--bg); }
   .md-ico svg, .md-ico img { width: 18px; height: 18px; }
   .md-ico .le-provider-icon { width: 18px; height: 18px; }
   .md-agent .cf-card-text { flex: 1; }
@@ -295,7 +307,7 @@ ${consoleShellScript}
         : open ? ''
         : '<button type="button" class="' + (needed ? 'primary' : '') + '" data-key-open="' + escapeHtml(p.provider) + '">' + (p.configured ? 'Replace key' : 'Add key') + '</button>' +
           (p.configured ? '<button type="button" class="delete-btn" data-remove-key="' + escapeHtml(p.provider) + '">Remove</button>' : '');
-      return '<div class="cf-card md-card' + (needed ? ' is-needed' : '') + '">' +
+      return '<div class="cf-card md-card' + (needed ? ' is-needed' : p.configured ? ' is-set' : '') + '">' +
         '<div class="cf-card-head"><span class="cf-ico md-ico">' + (PROVIDER_ICONS[p.provider] || '') + '</span>' +
           '<div class="cf-card-text"><strong>' + escapeHtml(PROVIDER_NAMES[p.provider] || p.provider) + '</strong></div>' + chip + '</div>' +
         '<p class="cf-desc">' + who + '</p>' + form +
@@ -321,9 +333,9 @@ ${consoleShellScript}
     var keyed = data.providers.filter(function (p) { return p.configured; }).length;
     return keysNote +
       '<section class="cf-sec">' + cfHead('Providers', keyed ? keyed + ' of ' + data.providers.length + ' have a key. Agents can use any provider with one.' : 'Add a key for at least one provider, so your agents can run.') +
-        '<div class="le-grid cf-grid">' + cols(cards, 3) + '</div></section>' +
+        '<div class="le-grid le-tile-grid cf-grid">' + cols(cards, 3) + '</div></section>' +
       '<section class="cf-sec">' + cfHead('Which model each agent uses', 'Change it on the agent' + String.fromCharCode(8217) + 's Overview.') +
-        (agentCards.length ? '<div class="le-grid cf-grid md-agents">' + cols(agentCards, 3) + '</div>'
+        (agentCards.length ? '<div class="le-grid le-tile-grid cf-grid md-agents">' + cols(agentCards, 3) + '</div>'
           : '<div class="cf-empty">No agents with a model set here (an agent with its own model code has nothing to report).</div>') + '</section>';
   }
 
@@ -470,7 +482,7 @@ ${consoleShellScript}
   }
   function cfGrid(cards) {
     var n = cards.length % 3 ? 3 - (cards.length % 3) : 0;
-    return '<div class="le-grid cf-grid">' + cards.join('') + new Array(n + 1).join('<div class="cf-card cf-filler" aria-hidden="true"></div>') + '</div>';
+    return '<div class="le-grid le-tile-grid cf-grid">' + cards.join('') + new Array(n + 1).join('<div class="cf-card cf-filler" aria-hidden="true"></div>') + '</div>';
   }
   function cfHead(title, hint) {
     return '<div class="cf-sec-head"><h3>' + title + '</h3>' + (hint ? '<p class="hint">' + hint + '</p>' : '') + '</div>';
@@ -915,9 +927,10 @@ ${consoleShellScript}
             var used = c.agents.length ? 'Used by ' + c.agents.map(escapeHtml).join(', ') : 'Not on an agent yet: add it from an agent' + String.fromCharCode(8217) + 's Apps & Tools tab.';
             var problem = (c.keyEnv && !c.keySet ? '<p class="error cf-problem">Its key, ' + escapeHtml(c.keyEnv) + ', isn' + String.fromCharCode(8217) + 't set.</p>' : '') +
               (c.oauthEnv && !c.keySet ? '<p class="error cf-problem">Its sign-in is gone. Disconnect it and connect it again to sign in.</p>' : '');
+            // Connected: in the theme colour, or red when its key or sign-in is missing.
             return cfCard(appIcon(findApp(c) || c), escapeHtml(c.title), c.tools.length + ' tool' + (c.tools.length === 1 ? '' : 's') + (c.oauthEnv ? ' &middot; signed in' : ''), used,
               '<button type="button" class="app-tools-btn" data-ability="' + escapeHtml(c.ability) + '">' + (openTools[c.ability] ? 'Hide tools' : 'Tools') + '</button><button type="button" class="delete-btn app-disconnect" data-ability="' + escapeHtml(c.ability) + '">Disconnect</button>',
-              problem + (openTools[c.ability] ? toolsPanel(c.ability) : ''));
+              problem + (openTools[c.ability] ? toolsPanel(c.ability) : '')).replace('<div class="cf-card"', '<div class="cf-card ' + (problem ? 'is-needed' : 'is-set') + '"');
           }))
         : '<div class="cf-empty">No apps connected yet. Pick one below: its tools become available to your agents.</div>') + '</section>' +
       '<section class="cf-sec">' + cfHead('Popular apps', 'Each connects through the app' + String.fromCharCode(8217) + 's own MCP server: by signing in, or with an API key.') +
@@ -1267,7 +1280,7 @@ ${consoleShellScript}
     var row = function (title, about, body) {
       return '<div class="gn-row"><div class="gn-k"><h4>' + title + '</h4>' + (about ? '<p>' + about + '</p>' : '') + '</div><div class="gn-v">' + body + '</div></div>';
     };
-    var group = function (title, rows) { return '<section class="gn-group"><h3>' + title + '</h3><div class="gn-card">' + rows + '</div></section>'; };
+    var group = function (title, rows) { return '<section class="gn-group"><h3>' + title + '</h3><div class="gn-card le-tile-list">' + rows + '</div></section>'; };
     var loading = '<p class="hint">Loading' + String.fromCharCode(8230) + '</p>';
     return group('Workspace',
         row('Appearance', 'System follows your computer. Kept in this browser; the theme button in the left rail changes it too.',

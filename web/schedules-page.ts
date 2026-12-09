@@ -36,9 +36,13 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PAGE_ART_CSS}
   .sc-hero .le-mascot { flex: none; margin-bottom: -6px; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, .12)); }
   .sc-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sc-card { display: grid; gap: 14px; padding: 20px 22px; background: var(--bg); }
+  /* Scheduled runs: the schedules themselves on grey, with a slightly darker
+     line, as tasks and agents are on their pages; the empty filler stays white. */
+  .le-tile-grid > .sc-card:not([aria-hidden]) { background: var(--surface); border-color: color-mix(in srgb, var(--ink) 8%, var(--line)); position: relative; z-index: 1; }
+  .le-tile-grid > .sc-card:not([aria-hidden]) .sc-icon { background: var(--bg); }
   .sc-card.is-off .sc-card-text { opacity: .55; }
   .sc-card-head { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto auto; gap: 12px; align-items: start; }
-  .sc-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); color: var(--ink-muted); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
+  .sc-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); color: var(--accent); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
   .sc-icon svg { width: 16px; height: 16px; margin: 0; opacity: 1; }
   .sc-card-text { display: grid; gap: 2px; min-width: 0; }
   .sc-card-title { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
@@ -340,15 +344,15 @@ ${consoleShellScript}
     var free = data.workflows.filter(function (w) { return !scheduled[w.agent + '/' + w.id]; });
     var count = data.tasks.filter(isLive).length;
     var paused = data.tasks.filter(function (t) { return t.status === 'paused'; }).length;
-    return '<div class="sc-hero"><div><h2 class="le-display">Scheduled runs</h2><p class="le-display-sub">' +
+    return '<div class="le-tiles"><div class="sc-hero"><div><h2 class="le-display">Scheduled runs</h2><p class="le-display-sub">' +
         (count ? count + (count === 1 ? ' schedule' : ' schedules') + (paused ? ', ' + paused + ' paused' : '') + '. Switch one off to pause it.' : 'Put a task on a timer, and your agents run it for you.') + '</p></div>' +
         mascot + '</div>' +
-      '<div class="le-grid sc-cards">' + (live.length ? live.map(cardHtml).join('') + (live.length % 2 ? '<div class="sc-card" aria-hidden="true"></div>' : '')
+      '<div class="le-grid le-tile-grid sc-cards">' + (live.length ? live.map(cardHtml).join('') + (live.length % 2 ? '<div class="sc-card" aria-hidden="true"></div>' : '')
         : '<p class="sc-empty">' + (q ? 'No schedule matches.' : 'No schedules yet. Add one to run a task every day, every week, or once.') + '</p>') + '</div>' +
-      (free.length ? '<h3 class="sc-section-title">Put a task on a timer</h3><div class="le-grid sc-adds">' +
+      (free.length ? '<h3 class="sc-section-title">Put a task on a timer</h3><div class="le-grid le-tile-grid sc-adds">' +
         free.slice(0, 9).map(function (w) {
           return '<button type="button" class="sc-add" data-add="' + esc(w.agent + '/' + w.id) + '"><span class="sc-add-head"><span class="sc-icon" title="Task">' + GLYPH_FLOW + '</span><b>' + esc(w.title) + '</b></span>' + (w.description && w.description !== w.title ? '<span>' + esc(w.description) + '</span>' : '') + '<small>' + esc(w.agentLabel) + '</small></button>';
-        }).join('') + (Math.min(free.length, 9) % 3 ? new Array(3 - (Math.min(free.length, 9) % 3) + 1).join('<div class="sc-add" aria-hidden="true" style="cursor:default"></div>') : '') + '</div>' : '');
+        }).join('') + (Math.min(free.length, 9) % 3 ? new Array(3 - (Math.min(free.length, 9) % 3) + 1).join('<div class="sc-add" aria-hidden="true" style="cursor:default"></div>') : '') + '</div>' : '') + '</div>';
   }
 
   // The week shown: Monday to Sunday, weekOffset weeks from this one.
@@ -396,8 +400,8 @@ ${consoleShellScript}
         mine.slice(0, 8).map(function (e) { return '<a class="sc-ev ' + e.kind + '" href="' + e.href + '" title="' + esc(e.title) + '"><b>' + esc(e.title) + '</b><span>' + esc(clock(e.at)) + (e.kind === 'error' ? ' ' + String.fromCharCode(183) + ' failed' : e.kind === 'ok' ? ' ' + String.fromCharCode(183) + ' done' : '') + '</span></a>'; }).join('') +
         (mine.length > 8 ? '<span class="sc-more">+' + (mine.length - 8) + ' more</span>' : '') + '</div>');
     }
-    return '<div class="sc-week-bar"><h2>' + esc(label) + '</h2><button type="button" data-week="-1" aria-label="Previous week">' + String.fromCharCode(8249) + '</button><button type="button" data-week="0">This week</button><button type="button" data-week="1" aria-label="Next week">' + String.fromCharCode(8250) + '</button></div>' +
-      '<div class="le-grid sc-week">' + days.join('') + '</div>' +
+    return '<div class="le-tiles"><div class="sc-week-bar"><h2>' + esc(label) + '</h2><button type="button" data-week="-1" aria-label="Previous week">' + String.fromCharCode(8249) + '</button><button type="button" data-week="0">This week</button><button type="button" data-week="1" aria-label="Next week">' + String.fromCharCode(8250) + '</button></div>' +
+      '<div class="le-grid le-tile-grid sc-week">' + days.join('') + '</div></div>' +
       '<div class="sc-legend"><span><i class="next"></i>Coming up</span><span><i class="ok"></i>Ran</span><span><i class="error"></i>Failed</span>' + (data.zone ? '<span>Times in ' + esc(data.zone) + '</span>' : '') + '</div>';
   }
 

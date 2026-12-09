@@ -1677,7 +1677,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     // Those that need someone first: waiting for a decision, then failed.
     var rank = function (w) { return workflowNeedsDecision(w) ? 0 : (workflowLastRun(w) || {}).status === 'error' ? 1 : 2; };
     var sorted = workflows.map(function (w, i) { return { w: w, i: i }; }).sort(function (a, b) { return rank(a.w) - rank(b.w) || a.i - b.i; }).map(function (x) { return x.w; });
-    return '<div class="wf-list-box' + (workflowPageId ? ' wf-page-box' : '') + '">' + sorted.map(function (w) {
+    return '<div class="wf-list-box' + (workflowPageId ? ' wf-page-box' : ' le-tile-list') + '">' + sorted.map(function (w) {
       var paramNames = Object.keys(w.parameters || {});
       var params = paramNames.map(function (p) {
         var spec = w.parameters[p];
@@ -1714,24 +1714,24 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
         var crumbTask = document.querySelector('[data-le-head-task]');
         if (crumbTask) crumbTask.textContent = w.title;
         return '<article class="workflow-card wf-page is-open' + (tab === 'overview' ? ' on-overview' : '') + '" data-workflow="' + escapeHtml(w.id) + '">' +
-          '<header class="wf-page-head">' +
-            // The breadcrumb above (Agents / its agent / it) is the way back;
-            // Edit task sits on its title's line.
-            '<div class="wf-page-hero"><div class="wf-page-title-row"><h1>' + escapeHtml(w.title) + '</h1>' +
-              '<span class="wf-row-actions"><button type="button" class="workflow-edit le-btn-dark">Edit task</button></span></div>' +
-            (w.description && w.description !== w.title ? '<p class="wf-page-desc">' + escapeHtml(w.description) + '</p>' : '') +
-            // Its id, for the API, schedules and webhooks.
-            '<p class="wf-page-id">Task ID <code>' + escapeHtml(w.id) + '</code></p>' +
-            // What it does, in its own words: the start of its instructions.
-            (w.instructions ? '<div class="wf-page-instr"><p>' + escapeHtml(w.instructions) + '</p><button type="button" class="wf-link" data-goto-tab="overview">Read its instructions</button></div>' : '') +
-            '<div class="wf-page-meta">' +
-              '<span class="wf-page-meta-item"><span class="wf-page-meta-k">Starts</span><span class="wf-page-starts">' + workflowStartsSummary(w) + '</span></span>' +
-              '<span class="wf-page-meta-item"><span class="wf-page-last">' + workflowLastRunHtml(last) + '</span></span>' +
+          // Laid out like the agent's Overview: a card with its name (Edit
+          // beside it), what it does, its id and instructions; then a bar
+          // with how it starts, its last run and version, and Run now.
+          '<header class="wf-page-head wf-page-ovstyle le-tiles">' +
+            '<div class="ov-hero"><div class="ov-hero-text"><div class="ov-hero-title"><h2 class="le-display">' + escapeHtml(w.title) + '</h2>' +
+              '<button type="button" class="edit-btn workflow-edit">Edit</button></div>' +
+              (w.description && w.description !== w.title ? '<p class="ov-hero-sub">' + escapeHtml(w.description) + '</p>' : '') +
+              '<p class="wf-page-id">Task ID <code>' + escapeHtml(w.id) + '</code></p>' +
+              (w.instructions ? '<div class="wf-page-instr"><p>' + escapeHtml(w.instructions) + '</p><button type="button" class="wf-link" data-goto-tab="overview">Read its instructions</button></div>' : '') +
+            '</div>' + ((document.getElementById('wfMascot') || {}).innerHTML || '') + '</div>' +
+            '<div class="ov-bar"><div class="ov-bar-stats">' +
+              '<span class="ov-pill"><span class="wf-page-meta-k">Starts</span>&nbsp;<span class="wf-page-starts">' + workflowStartsSummary(w) + '</span></span>' +
+              '<span class="ov-pill"><span class="wf-page-last">' + workflowLastRunHtml(last) + '</span></span>' +
               // Filled by loadWorkflowVersions.
-              '<span class="wf-page-meta-item wf-page-version-item" title="See past versions or go back to an earlier one" hidden><span class="wf-page-meta-k">Live</span><span class="wf-page-version"></span></span>' +
-              '<button type="button" class="wf-page-meta-item wf-page-auto" data-goto-tab="draft" title="Improvements that pass their checks are published on their own. Change it in Draft &amp; Eval."' + (nudgeChannels(w).autoPublish ? '' : ' hidden') + '>Auto-publish</button>' +
-              (w.jobs && w.jobs.length ? '<span class="wf-page-meta-item"><span class="wf-page-meta-k">For goal</span><span>' + w.jobs.map(function (j) { return '<a href="/goals?goal=' + encodeURIComponent(j.id) + '">' + escapeHtml(j.title) + '</a>'; }).join(', ') + '</span></span>' : '') +
-            '</div></div>' +
+              '<span class="ov-pill wf-page-version-item" title="See past versions or go back to an earlier one" hidden><span class="wf-page-meta-k">Live</span>&nbsp;<span class="wf-page-version"></span></span>' +
+              '<button type="button" class="ov-pill strong wf-page-auto" data-goto-tab="draft" title="Improvements that pass their checks are published on their own. Change it in Draft &amp; Eval."' + (nudgeChannels(w).autoPublish ? '' : ' hidden') + '>Auto-publish</button>' +
+              (w.jobs && w.jobs.length ? '<span class="ov-pill"><span class="wf-page-meta-k">For goal</span>&nbsp;<span>' + w.jobs.map(function (j) { return '<a href="/goals?goal=' + encodeURIComponent(j.id) + '">' + escapeHtml(j.title) + '</a>'; }).join(', ') + '</span></span>' : '') +
+            '</div><div class="ov-bar-actions"><button type="button" class="le-btn-dark wf-bar-run">Run now</button></div></div>' +
           '</header>' +
           workflowDraftBannerHtml(w) +
           workflowTodosHtml(w, name) +

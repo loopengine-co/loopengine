@@ -124,6 +124,9 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
   .hm-pulse { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   /* Control plane: the safety switch, then four numbers for the week. */
   .hm-control { display: grid; gap: 12px; }
+  .hm-control.le-tiles { gap: 0; }
+  /* The prompt card: a rounded box of its own, like the rest. */
+  .hm-hero { border-top: 1px solid var(--line); border-radius: 6px; }
   .hm-safety { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); font-size: 13.5px; }
   .hm-safety.on { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn-soft) 55%, var(--bg)); }
   .hm-safety svg { width: 18px; height: 18px; flex: none; color: var(--ink-muted); }
@@ -237,14 +240,14 @@ ${consoleSidebarHtml}
           <p class="hint" id="hmKeyMsg" style="margin:0"></p>
         </div>
       </section>
-      <div class="le-grid hm-ideas" id="hmIdeas">
+      <div class="le-grid le-tile-grid hm-ideas" id="hmIdeas">
         <button type="button" class="hm-idea" data-mode="goal" title="An outcome: your agents suggest the tasks it takes"><span class="hm-idea-icon">${IDEA_ICONS.mail}</span><span>Handle customer refunds under $50 automatically and ask me before approving anything higher</span></button>
         <button type="button" class="hm-idea" data-mode="one" title="One task: a trigger and its steps"><span class="hm-idea-icon">${IDEA_ICONS.chart}</span><span>Every Monday at 9:00, summarise last week's Stripe sales and send it to me</span></button>
         <button type="button" class="hm-idea" data-mode="one" title="One task: a trigger and its steps"><span class="hm-idea-icon">${IDEA_ICONS.invoice}</span><span>Every week, find unpaid invoices and draft a reminder for each, asking me before sending</span></button>
       </div>
       </div>
       <section class="hm-section" id="hmPacks" hidden></section>
-      <section class="hm-section hm-control" id="hmControl"></section>
+      <section class="hm-section hm-control le-tiles" id="hmControl"></section>
       <section class="hm-section" id="hmWaiting" hidden></section>
       <section class="hm-section" id="hmPulse" hidden></section>
       <section class="hm-section" id="hmAgents" hidden></section>
@@ -475,7 +478,7 @@ ${newWorkflowDialogScript}
     var qSub = q.runs ? q.runs + (q.runs === 1 ? ' run' : ' runs') + DOT + (q.attention ? q.attention + ' need attention' : 'none need attention') : 'No runs yet';
     var top = sp.byAgent[0];
     var spSub = (top ? 'most: ' + esc(top.label) + ' ' + money(top.usd) : 'No model calls yet') + (sp.unpriced ? DOT + sp.unpriced + ' calls without a price' : '');
-    box.innerHTML = safety + '<div class="le-grid hm-pulse">' +
+    box.innerHTML = safety + '<div class="le-grid le-tile-grid hm-pulse">' +
       kpiHtml('Waiting for approval', String(w.count), waitSub, '/inbox?view=needs', w.highImpact ? 'bad' : w.count ? 'warn' : '') +
       kpiHtml('Ran on their own, ' + c.days + ' days', pct(a.own, a.total), ownSub, '/policies', '') +
       kpiHtml('Runs that went fine', pct(q.succeeded, q.finished), qSub, q.attention ? '/inbox?view=failed' : '/tasks', q.attention ? 'warn' : '') +
@@ -541,7 +544,7 @@ ${newWorkflowDialogScript}
       packsEl.hidden = active || !workspacePacks.length;
       if (!active && workspacePacks.length) {
         packsEl.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Hire a ready-made agent</p><a href="/agents?view=hire">Hire an agent' + ARROW + '</a></div>' +
-          '<div class="le-grid hm-guide">' +
+          '<div class="le-grid le-tile-grid hm-guide">' +
             workspacePacks.slice(0, 3).map(function (p) {
               var da = p.defaultAgent;
               var title = p.role || (da && da.displayName) || packCardTitle(p.name);
@@ -561,7 +564,7 @@ ${newWorkflowDialogScript}
       waiting.hidden = !needs.length;
       if (needs.length) {
         waiting.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Waiting for you ' + String.fromCharCode(183) + ' ' + needs.length + '</p><a href="/inbox?view=needs">Open the Inbox' + ARROW + '</a></div>' +
-          '<div class="le-grid hm-list">' + needs.slice(0, 5).map(waitRowHtml).join('') + '</div>';
+          '<div class="le-grid le-tile-grid hm-list">' + needs.slice(0, 5).map(waitRowHtml).join('') + '</div>';
       }
       // The week's numbers are in the control strip above (renderControl).
       document.getElementById('hmPulse').hidden = true;
@@ -574,7 +577,7 @@ ${newWorkflowDialogScript}
         var needsByAgent = {};
         needs.forEach(function (i) { needsByAgent[i.agent] = (needsByAgent[i.agent] || 0) + 1; });
         agentsBox.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Your agents ' + String.fromCharCode(183) + ' ' + agentsList.length + '</p><a href="/agents">All agents' + ARROW + '</a></div>' +
-          '<div class="le-grid hm-list">' + agentsList.slice(0, 6).map(function (a) { return agentRowHtml(a, flowsByAgent, needsByAgent); }).join('') + '</div>';
+          '<div class="le-grid le-tile-grid hm-list">' + agentsList.slice(0, 6).map(function (a) { return agentRowHtml(a, flowsByAgent, needsByAgent); }).join('') + '</div>';
       }
       // Its workflows: schedules still paused (to turn on), then each with
       // its next run, Run now and Open.
@@ -586,20 +589,20 @@ ${newWorkflowDialogScript}
         var shown = flows.slice().sort(function (a, b) { return (b.live - a.live) || String((b.lastRun && b.lastRun.at) || '').localeCompare(String((a.lastRun && a.lastRun.at) || '')); }).slice(0, 6);
         var live = flows.filter(function (w) { return w.live; }).length;
         box.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Your tasks ' + String.fromCharCode(183) + ' ' + live + ' of ' + flows.length + ' live</p><a href="/tasks">All tasks' + ARROW + '</a></div>' +
-          (paused.length ? '<div class="le-grid hm-list">' + paused.slice(0, 3).map(function (x) {
+          (paused.length ? '<div class="le-grid le-tile-grid hm-list">' + paused.slice(0, 3).map(function (x) {
             return '<div class="hm-callout"><span><b>' + esc(x.w.title) + '</b>: its schedule, ' + esc(x.p.describe) + ', is paused. Turn it on once it works.</span><span class="hm-acts"><button type="button" class="go" data-resume="' + esc(x.p.taskId) + '">Turn on</button></span></div>';
           }).join('') + '</div>' : '') +
-          '<div class="le-grid hm-list">' + shown.map(flowRowHtml).join('') + '</div><p class="hint" style="margin:0" data-flow-msg></p>';
+          '<div class="le-grid le-tile-grid hm-list">' + shown.map(flowRowHtml).join('') + '</div><p class="hint" style="margin:0" data-flow-msg></p>';
       }
       var recent = document.getElementById('hmRecent');
       if (rest.length) {
         recent.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Latest runs</p><a href="/inbox?view=all">All runs' + ARROW + '</a></div>' +
-          '<div class="le-grid hm-list">' + rest.map(rowHtml).join('') + '</div>';
+          '<div class="le-grid le-tile-grid hm-list">' + rest.map(rowHtml).join('') + '</div>';
       } else if (active) {
         recent.innerHTML = '';
       } else {
         recent.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Get started</p><a href="/agents?view=hire">Hire an agent' + ARROW + '</a></div>' +
-          '<div class="le-grid hm-guide">' +
+          '<div class="le-grid le-tile-grid hm-guide">' +
             '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Hire a ready-made agent</b><span>Start with one that comes with its tasks, tools, deterministic code guards and approval rules, or create a custom agent from scratch.</span><a class="go" href="/agents?view=hire">Hire an agent' + ARROW + '</a></div>' +
             '<div class="hm-guide-step"><span class="hm-guide-n">2</span><b>Connect apps or your own API</b><span>Connect Slack, Gmail, Stripe, or call agents from Rails, Next.js, or Python over HTTP with signed callbacks and multi-channel approvals.</span><span class="hm-guide-links"><a class="go" href="/config?section=apps">Connect an app' + ARROW + '</a><a class="go" href="/channels">Channels &amp; API' + ARROW + '</a></span></div>' +
             '<div class="hm-guide-step"><span class="hm-guide-n">3</span><b>Add a task or policy rule</b><span>Have a repeatable process in mind? Describe a task, set auto-approve limits, or dry-run rules in the Policy Simulator first.</span><button type="button" class="go" data-hm-focus>Describe a task' + ARROW + '</button></div>' +
