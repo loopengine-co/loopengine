@@ -116,9 +116,14 @@ ${consoleShellScript}
   var snip = { lang: 'curl', verify: 'js', workflow: '' };
   var overview = null;
 
-  // How to start a workflow from your own app, in three languages. Signs
-  // in with the server's admin credentials (LOOPENGINE_ADMIN_AUTH, kept in
-  // your app's environment, never in its code).
+  // How to start a task from your own app, in the languages and
+  // frameworks apps are written in. Each signs in with the server's admin
+  // login (LOOPENGINE_ADMIN_AUTH, kept in the app's environment, never in
+  // its code), so it runs on a server: a Vue or React page calls its own
+  // server route (Next.js, Nuxt), which makes the call.
+  var START_LANGS = [['curl', 'curl'], ['js', 'Node.js'], ['next', 'Next.js'], ['vue', 'Vue (Nuxt)'], ['python', 'Python'], ['laravel', 'Laravel'], ['ruby', 'Ruby'], ['go', 'Go']];
+  var VERIFY_LANGS = [['js', 'Node.js'], ['next', 'Next.js'], ['python', 'Python'], ['laravel', 'Laravel'], ['ruby', 'Ruby'], ['go', 'Go']];
+  var BASIC_JS = 'authorization: "Basic " + Buffer.from(process.env.LOOPENGINE_ADMIN_AUTH!).toString("base64"),';
   function startSnippet(url, lang) {
     var body = '{"params": {}, "callback_url": "' + CALLBACK + '"}';
     if (lang === 'ruby') return [
@@ -141,6 +146,71 @@ ${consoleShellScript}
       '})',
       'console.log(await res.json())',
     ].join(NL);
+    if (lang === 'next') return [
+      '// app/api/run-task/route.ts: runs on your server, so the login stays out of the browser.',
+      '// Your pages call it: await fetch("/api/run-task", { method: "POST", body: JSON.stringify({ ... }) })',
+      'export async function POST(req: Request) {',
+      '  const params = await req.json()',
+      '  const res = await fetch("' + url + '", {',
+      '    method: "POST",',
+      '    headers: {',
+      '      "content-type": "application/json",',
+      '      ' + BASIC_JS,
+      '    },',
+      '    body: JSON.stringify({ params, callback_url: "' + CALLBACK + '" }),',
+      '  })',
+      '  return Response.json(await res.json(), { status: res.status })',
+      '}',
+    ].join(NL);
+    if (lang === 'vue') return [
+      '// server/api/run-task.post.ts (Nuxt): runs on your server, so the login stays out of the browser.',
+      'export default defineEventHandler(async (event) => {',
+      '  const params = await readBody(event)',
+      '  return await $fetch("' + url + '", {',
+      '    method: "POST",',
+      '    headers: { ' + BASIC_JS.replace(/,$/, '') + ' },',
+      '    body: { params, callback_url: "' + CALLBACK + '" },',
+      '  })',
+      '})', '',
+      '// In a Vue component:',
+      '// const run = await $fetch("/api/run-task", { method: "POST", body: { order: "1001" } })',
+    ].join(NL);
+    if (lang === 'python') return [
+      'import os', 'import requests', '',
+      'user, password = os.environ["LOOPENGINE_ADMIN_AUTH"].split(":", 1)',
+      'res = requests.post(',
+      '    "' + url + '",',
+      '    auth=(user, password),',
+      '    json={"params": {}, "callback_url": "' + CALLBACK + '"},',
+      ')',
+      'print(res.json())',
+    ].join(NL);
+    if (lang === 'laravel') return [
+      'use Illuminate' + BSL + 'Support' + BSL + 'Facades' + BSL + 'Http;', '',
+      '// config/services.php: "loopengine" => ["auth" => env("LOOPENGINE_ADMIN_AUTH"), "callback_secret" => env("LOOPENGINE_CALLBACK_SECRET")],',
+      '[$user, $password] = explode(":", config("services.loopengine.auth"), 2);', '',
+      '$res = Http::withBasicAuth($user, $password)->post("' + url + '", [',
+      '    "params" => [],',
+      '    "callback_url" => "' + CALLBACK + '",',
+      ']);', '',
+      'return $res->json();',
+    ].join(NL);
+    if (lang === 'go') return [
+      'body, _ := json.Marshal(map[string]any{',
+      '    "params":       map[string]string{},',
+      '    "callback_url": "' + CALLBACK + '",',
+      '})',
+      'req, _ := http.NewRequest("POST", "' + url + '", bytes.NewReader(body))',
+      'req.Header.Set("content-type", "application/json")',
+      'user, password, _ := strings.Cut(os.Getenv("LOOPENGINE_ADMIN_AUTH"), ":")',
+      'req.SetBasicAuth(user, password)', '',
+      'res, err := http.DefaultClient.Do(req)',
+      'if err != nil {', '    log.Fatal(err)', '}',
+      'defer res.Body.Close()',
+      'var run map[string]any',
+      'json.NewDecoder(res.Body).Decode(&run)',
+      'fmt.Println(run)',
+    ].join(NL);
     return [
       'curl -X POST "' + url + '" ' + BSL,
       '  -u "$LOOPENGINE_ADMIN_AUTH" ' + BSL,
@@ -149,7 +219,8 @@ ${consoleShellScript}
     ].join(NL);
   }
   // Checking that a callback is LoopEngine's: the X-LoopEngine-Signature
-  // header is t=<seconds>,v1=<HMAC-SHA256 of "t.body">.
+  // header is t=<seconds>,v1=<hex HMAC-SHA256 of "t.body">, at most five
+  // minutes old.
   function verifySnippet(lang) {
     if (lang === 'ruby') return [
       'require "openssl"', '',
@@ -159,6 +230,60 @@ ${consoleShellScript}
       'expected = OpenSSL::HMAC.hexdigest("SHA256", ENV.fetch("LOOPENGINE_CALLBACK_SECRET"), signed)',
       'fresh = (Time.now.to_i - parts["t"].to_i).abs < 300',
       'head :unauthorized unless fresh && ActiveSupport::SecurityUtils.secure_compare(expected, parts["v1"].to_s)',
+    ].join(NL);
+    if (lang === 'next') return [
+      'import { verifyLoopEngineWebhook } from "loopengine"', '',
+      '// app/api/loopengine/callback/route.ts',
+      'export async function POST(req: Request) {',
+      '  const raw = await req.text() // the body exactly as it arrived',
+      '  const signature = req.headers.get("x-loopengine-signature") ?? undefined',
+      '  if (!verifyLoopEngineWebhook(raw, signature, process.env.LOOPENGINE_CALLBACK_SECRET!)) {',
+      '    return new Response(null, { status: 401 })',
+      '  }',
+      '  const update = JSON.parse(raw) // update.event: run.started, run.awaiting_approval, run.done, run.failed',
+      '  return new Response(null, { status: 204 })',
+      '}',
+    ].join(NL);
+    if (lang === 'python') return [
+      'import hashlib, hmac, os, time', '',
+      '# In your callback view, with the body exactly as it arrived (Flask shown):',
+      'header = request.headers.get("X-LoopEngine-Signature", "")',
+      'parts = dict(p.split("=", 1) for p in header.split(",") if "=" in p)',
+      'signed = parts.get("t", "") + "." + request.get_data(as_text=True)',
+      'expected = hmac.new(os.environ["LOOPENGINE_CALLBACK_SECRET"].encode(), signed.encode(), hashlib.sha256).hexdigest()',
+      'fresh = abs(time.time() - int(parts.get("t", "0"))) < 300',
+      'if not (fresh and hmac.compare_digest(expected, parts.get("v1", ""))):',
+      '    abort(401)',
+    ].join(NL);
+    if (lang === 'laravel') return [
+      '// In your callback controller, with the body exactly as it arrived:',
+      '$parts = [];',
+      'foreach (explode(",", $request->header("X-LoopEngine-Signature", "")) as $piece) {',
+      '    [$k, $v] = array_pad(explode("=", $piece, 2), 2, "");',
+      '    $parts[$k] = $v;',
+      '}',
+      '$signed = ($parts["t"] ?? "") . "." . $request->getContent();',
+      '$expected = hash_hmac("sha256", $signed, config("services.loopengine.callback_secret"));',
+      '$fresh = abs(time() - (int) ($parts["t"] ?? 0)) < 300;',
+      'abort_unless($fresh && hash_equals($expected, $parts["v1"] ?? ""), 401);',
+    ].join(NL);
+    if (lang === 'go') return [
+      '// In your callback handler, with the body exactly as it arrived:',
+      'func fromLoopEngine(r *http.Request, body []byte) bool {',
+      '    parts := map[string]string{}',
+      '    for _, p := range strings.Split(r.Header.Get("X-LoopEngine-Signature"), ",") {',
+      '        if k, v, ok := strings.Cut(p, "="); ok {',
+      '            parts[k] = v',
+      '        }',
+      '    }',
+      '    t, err := strconv.ParseInt(parts["t"], 10, 64)',
+      '    if err != nil || time.Since(time.Unix(t, 0)).Abs() > 5*time.Minute {',
+      '        return false',
+      '    }',
+      '    mac := hmac.New(sha256.New, []byte(os.Getenv("LOOPENGINE_CALLBACK_SECRET")))',
+      '    mac.Write([]byte(parts["t"] + "." + string(body)))',
+      '    return hmac.Equal([]byte(hex.EncodeToString(mac.Sum(nil))), []byte(parts["v1"]))',
+      '}',
     ].join(NL);
     return [
       'import { verifyLoopEngineWebhook } from "loopengine"', '',
@@ -180,18 +305,18 @@ ${consoleShellScript}
     var step = function (n, title, body) {
       return '<div class="ch-step"><span class="ch-step-n">' + n + '</span><div class="ch-step-body"><b>' + title + '</b>' + body + '</div></div>';
     };
-    return '<p class="ch-lead">Run your agents' + String.fromCharCode(8217) + ' tasks from your own app (Rails, Next.js, Python, anything that speaks HTTP), and hear back when they need a person or finish.</p>' +
+    return '<p class="ch-lead">Run your agents' + String.fromCharCode(8217) + ' tasks from your own app (Laravel, Next.js, Vue, Python, Rails, Go, anything that speaks HTTP), and hear back when they need a person or finish.</p>' +
       '<div class="ch-box ch-steps">' +
         step(1, 'Start a task',
           '<p class="hint">Your app sends one request. It signs in with the server' + String.fromCharCode(8217) + 's admin login (<code>LOOPENGINE_ADMIN_AUTH</code>), kept in your app' + String.fromCharCode(8217) + 's environment. Put the task' + String.fromCharCode(8217) + 's inputs in <code>params</code>.</p>' +
           '<div class="ch-snip"><div class="ch-snip-bar">' +
             (d.workflows.length ? '<select data-snip-workflow aria-label="Task">' + d.workflows.map(function (w) { var k = w.agent + '/' + w.id; return '<option value="' + esc(k) + '"' + (wf && k === wf.agent + '/' + wf.id ? ' selected' : '') + '>' + esc(w.title) + '</option>'; }).join('') + '</select>' : '<span class="hint">No tasks yet: the address shows {agent} and {task}.</span>') +
-            tabs('start', snip.lang, [['curl', 'curl'], ['ruby', 'Ruby'], ['js', 'JavaScript']]) +
+            tabs('start', snip.lang, START_LANGS) +
             '<button type="button" class="ch-copy" data-copy="start">Copy</button></div>' +
           '<pre data-code="start">' + esc(startSnippet(url, snip.lang)) + '</pre></div>') +
         step(2, 'Get its updates, and check they' + String.fromCharCode(8217) + 're from LoopEngine',
           '<p class="hint">With a <code>callback_url</code>, LoopEngine posts each update to your app: started, waiting for approval, finished. Each is signed in the <code>' + esc(api.callbackHeader) + '</code> header; check it before trusting the body. The secret is at <code>GET /runs/callback-secret</code> (admins); keep it in your app as <code>LOOPENGINE_CALLBACK_SECRET</code>.</p>' +
-          '<div class="ch-snip"><div class="ch-snip-bar">' + tabs('verify', snip.verify, [['js', 'JavaScript'], ['ruby', 'Ruby']]) +
+          '<div class="ch-snip"><div class="ch-snip-bar">' + tabs('verify', snip.verify, VERIFY_LANGS) +
             '<button type="button" class="ch-copy" data-copy="verify">Copy</button></div>' +
           '<pre data-code="verify">' + esc(verifySnippet(snip.verify)) + '</pre></div>') +
         step(3, 'Approve from your app (optional)',
