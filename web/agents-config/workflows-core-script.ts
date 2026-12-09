@@ -93,11 +93,12 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
       history.replaceState(history.state, '', taskUrl);
     } catch (e) { /* the page works the same either way */ }
   }
-  // Its four tabs: Overview (what it does, how it starts, where its messages
-  // go), Runs (its activity and what people said), Draft & Test (edit,
-  // check, publish) and History (its versions). Older tab names, in links
-  // already sent, open the tab that has that part now, scrolled to it.
-  var OLD_TABS = { activity: 'runs', evidence: 'runs', changes: 'runs', audit: 'runs', feedback: 'draft', evaluation: 'draft', improve: 'draft', triggers: 'overview', messages: 'overview', brief: 'overview', contract: 'overview', versions: 'history' };
+  // Its tabs: Overview (is it OK, what it does), Tools (its model and
+  // tools), Triggers (how it starts), Delivery (where its messages go),
+  // Runs (its activity and what people said), Draft & Test (edit, check,
+  // publish) and History (its versions). Older tab names, in links already
+  // sent, open the tab that has that part now, scrolled to it.
+  var OLD_TABS = { activity: 'runs', evidence: 'runs', changes: 'runs', audit: 'runs', feedback: 'draft', evaluation: 'draft', improve: 'draft', messages: 'delivery', brief: 'overview', contract: 'overview', versions: 'history' };
   var TAB_SECTION = { triggers: '.wf-sec-triggers', messages: '.wf-sec-messages', feedback: '.wf-fb-improve-host', improve: '.wf-fb-improve-host', evaluation: '.wf-eval-host' };
   function wfTab(key) { return OLD_TABS[key] || key || 'overview'; }
   // A link to an older tab's part: scrolled to once the page is drawn.
@@ -1729,10 +1730,13 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
           workflowDraftBannerHtml(w) +
           workflowTodosHtml(w, name) +
           '<div class="wf-row-body wf-page-body">' +
-            '<div class="wf-tabs" role="tablist">' + tabBtn('overview', 'Overview') + tabBtn('runs', 'Runs') + tabBtn('draft', 'Draft &amp; Test' + (w.draft ? ' <span class="wf-tab-dot" title="A draft is open"></span>' : '')) + tabBtn('history', 'Versions') + '</div>' +
+            '<div class="wf-tabs" role="tablist">' + tabBtn('overview', 'Overview') + tabBtn('tools', 'Tools') + tabBtn('triggers', 'Triggers') + tabBtn('delivery', 'Delivery') + tabBtn('runs', 'Runs') + tabBtn('draft', 'Draft &amp; Test' + (w.draft ? ' <span class="wf-tab-dot" title="A draft is open"></span>' : '')) + tabBtn('history', 'Versions') + '</div>' +
             // Deleting it is on Overview only, at its end, not under every tab.
             panel('overview', workflowOverviewTabHtml(w, name, params) +
               '<div class="wf-row-foot wf-delete-foot"><span></span><button type="button" class="wf-remove workflow-forget" title="Its schedules and webhooks go; its instructions stay as a skill for Chat">Delete task</button></div>') +
+            panel('tools', workflowToolsTabHtml(w)) +
+            panel('triggers', workflowTriggersTabHtml(w, name, params)) +
+            panel('delivery', workflowDeliveryTabHtml(w, name)) +
             panel('runs', workflowActivityHtml(w, runs, name) + workflowFeedbackHtml()) +
             panel('draft', workflowDraftTestHtml(w)) +
             panel('history', workflowVersionsHtml()) +

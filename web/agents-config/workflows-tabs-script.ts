@@ -10,18 +10,25 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
   // suggested from that feedback, to review and add to its draft. Filled by loadWorkflowFeedback.
   // Overview: what it does, then how it starts (its triggers, in full) and
   // where its messages go (folded: a long form, set once).
+  // Overview: is it OK, what it does and what it takes and gives. How it
+  // starts, its model and tools, and where its messages go are tabs of
+  // their own (Tools, Triggers, Delivery).
+  function workflowSectionHead(title, hint) { return '<div class="wf-ov-head"><h4 class="wf-sub">' + title + '</h4><span class="hint">' + hint + '</span></div>'; }
   function workflowOverviewTabHtml(w, name, params) {
-    var head = function (title, hint) { return '<div class="wf-ov-head"><h4 class="wf-sub">' + title + '</h4><span class="hint">' + hint + '</span></div>'; };
-    return '<div class="wf-ov">' + workflowStatusHtml(w, name) +
-      workflowOverviewHtml(w, name, params) +
-      '<section class="wf-section wf-sec-triggers">' + head('How it starts', 'Run manually, on a schedule, or via webhook') + workflowTriggersHtml(w, name, params) + '</section>' +
-      // Its own model and tools (the agent's unless it says otherwise),
-      // where its messages go, and starting it from code.
-      workflowModelHtml(w) +
-      workflowToolsHtml(w) +
-      '<section class="wf-section wf-sec-messages">' + head('Delivery &amp; notifications', 'Where this task sends approvals, results, and updates (saved live)') + workflowMessagesHtml(w, name) + '</section>' +
-      workflowDevHtml(w, name) +
-      '</div>';
+    return '<div class="wf-ov">' + workflowStatusHtml(w, name) + workflowOverviewHtml(w, name, params) + '</div>';
+  }
+  // Tools: its own model and tools (the agent's unless it says otherwise).
+  function workflowToolsTabHtml(w) {
+    return '<div class="wf-ov">' + workflowModelHtml(w) + workflowToolsHtml(w) + '</div>';
+  }
+  // Triggers: the ways a run starts.
+  function workflowTriggersTabHtml(w, name, params) {
+    return '<div class="wf-ov"><section class="wf-section wf-sec-triggers">' + workflowSectionHead('How it starts', 'Run manually, on a schedule, or via webhook') + workflowTriggersHtml(w, name, params) + '</section></div>';
+  }
+  // Delivery: where its messages go, and starting it from code.
+  function workflowDeliveryTabHtml(w, name) {
+    return '<div class="wf-ov"><section class="wf-section wf-sec-messages">' + workflowSectionHead('Delivery &amp; notifications', 'Where this task sends approvals, results, and updates (saved live)') + workflowMessagesHtml(w, name) + '</section>' +
+      workflowDevHtml(w, name) + '</div>';
   }
 
   // The top of Overview: is it OK? Its last run, its next, what waits for
@@ -862,6 +869,9 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     var stRun = card.querySelector('.wf-st-run');
     if (stRun) stRun.addEventListener('click', function () {
       var box = card.querySelector('.wf-way-run');
+      var input0 = box && box.querySelector('.workflow-params input, .workflow-params textarea, .workflow-params select');
+      // Its inputs are on the Triggers tab.
+      if (input0) showWorkflowTab(card, 'triggers');
       var input = box && box.querySelector('.workflow-params input, .workflow-params textarea, .workflow-params select');
       if (input) { box.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(function () { input.focus(); }, 400); return; }
       var run = box && box.querySelector('.workflow-run');
