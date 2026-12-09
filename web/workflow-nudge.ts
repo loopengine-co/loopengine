@@ -144,7 +144,7 @@ export function autoPublishable(prepared: PreparedDraft, changes: string[]): str
   if (prepared.state !== 'passed') return 'it did not pass its evaluation'
   if (prepared.open.length) return 'it has questions only a person can answer'
   if (!prepared.flagged || prepared.flaggedBetter * 2 < prepared.flagged) return 'it is not better on the flagged runs'
-  if (prepared.total - prepared.flagged < AUTO_PUBLISH_OTHER_CASES) return `it was tested on fewer than ${AUTO_PUBLISH_OTHER_CASES} other cases`
+  if (prepared.total - prepared.flagged < AUTO_PUBLISH_OTHER_CASES) return `it was evaluated on fewer than ${AUTO_PUBLISH_OTHER_CASES} other cases`
   if (prepared.worse || prepared.mixed) return 'it does worse on a case'
   if (changes.some((c) => c !== 'instructions')) return 'it changes more than the instructions'
   return undefined
@@ -168,7 +168,7 @@ export function preparedText(input: { title: string; version?: number; prepared:
     const summary = `A draft from feedback${since} isn't ready: ${how}.${changed}`
     return { summary: summary + open, text: `*${input.title}*: ${summary.charAt(0).toLowerCase() + summary.slice(1)}${open}${link('Review the feedback')}` }
   }
-  const summary = `Draft ready from feedback${since}, not tested: it has no eval cases to test it on.${changed}`
+  const summary = `Draft ready from feedback${since}, not evaluated: it has no eval cases to evaluate it on.${changed}`
   return { summary: summary + open, text: `*${input.title}*: ${summary.charAt(0).toLowerCase() + summary.slice(1)}${open}${link('Review it')}` }
 }
 

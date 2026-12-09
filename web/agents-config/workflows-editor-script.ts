@@ -339,19 +339,19 @@ export const workflowsEditorScript: string = `  // ---- An input's type (core/in
   function publishEvalHtml(ev) {
     if (!ev) return '';
     var plural = function (n) { return n + (n === 1 ? ' case' : ' cases'); };
-    var rule = ev.requirePass && ev.state !== 'passed' && ev.state !== 'no_cases' ? '<p class="wf-pub-rule">Test before publishing is on: pass step 2 (Evaluate your draft) in Draft &amp; Test first.</p>' : '';
-    var test = '<button type="button" class="wf-pub-test">Test draft first</button>';
-    if (ev.state === 'no_cases') return '<div class="wf-pub-eval is-none"><p>No eval cases yet, so it' + String.fromCharCode(8217) + 's published untested. Add eval cases in Draft &amp; Test, step 2, to check changes before they go live' + (ev.requirePass ? ': from then on, a draft must pass them to publish.' : '.') + '</p></div>';
-    if (ev.state === 'untested' || ev.state === 'stale') return '<div class="wf-pub-eval is-warn"><p><strong>' + (ev.state === 'untested' ? 'The draft hasn' + String.fromCharCode(8217) + 't been tested.' : 'The draft changed since its last test.') + '</strong> Test it on the ' + plural(ev.total) + ' before it goes live.</p>' + rule + test + '</div>';
+    var rule = ev.requirePass && ev.state !== 'passed' && ev.state !== 'no_cases' ? '<p class="wf-pub-rule">Evaluate before publishing is on: pass step 2 (Evaluate your draft) in Draft &amp; Eval first.</p>' : '';
+    var test = '<button type="button" class="wf-pub-test">Evaluate draft first</button>';
+    if (ev.state === 'no_cases') return '<div class="wf-pub-eval is-none"><p>No eval cases yet, so it' + String.fromCharCode(8217) + 's published unevaluated. Add eval cases in Draft &amp; Eval, step 2, to check changes before they go live' + (ev.requirePass ? ': from then on, a draft must pass them to publish.' : '.') + '</p></div>';
+    if (ev.state === 'untested' || ev.state === 'stale') return '<div class="wf-pub-eval is-warn"><p><strong>' + (ev.state === 'untested' ? 'The draft hasn' + String.fromCharCode(8217) + 't been evaluated.' : 'The draft changed since its last eval.') + '</strong> Evaluate it on the ' + plural(ev.total) + ' before it goes live.</p>' + rule + test + '</div>';
     var v = ev.verdicts || { better: 0, same: 0, worse: 0, mixed: 0, unjudged: 0 };
     var against = ' than published' + (ev.publishedVersion ? ' v' + ev.publishedVersion : '');
     var counts = [v.better ? v.better + ' better' : '', v.same ? v.same + ' the same' : '', v.worse ? v.worse + ' worse' : '', v.mixed ? v.mixed + ' mixed' : '', v.unjudged ? v.unjudged + ' not judged' : ''].filter(Boolean).join(', ');
     // A case the judge couldn't judge (an error, a rate limit) isn't a pass.
-    if (ev.state === 'unjudged') return '<div class="wf-pub-eval is-warn"><p><strong>' + plural((ev.unjudged || []).length) + ' couldn' + String.fromCharCode(8217) + 't be judged</strong> (case ' + (ev.unjudged || []).join(', ') + '), so the test isn' + String.fromCharCode(8217) + 't finished. Of ' + plural(ev.total) + ': ' + counts + '.</p>' + rule + test + '</div>';
+    if (ev.state === 'unjudged') return '<div class="wf-pub-eval is-warn"><p><strong>' + plural((ev.unjudged || []).length) + ' couldn' + String.fromCharCode(8217) + 't be judged</strong> (case ' + (ev.unjudged || []).join(', ') + '), so the eval isn' + String.fromCharCode(8217) + 't finished. Of ' + plural(ev.total) + ': ' + counts + '.</p>' + rule + test + '</div>';
     if (ev.state === 'broken') return '<div class="wf-pub-eval is-bad"><p><strong>The draft does worse on ' + plural(ev.broken.length) + '</strong> (case ' + ev.broken.join(', ') + ')' + against + '. Of ' + plural(ev.total) + ': ' + counts + '.</p>' + rule +
       (ev.requirePass ? '' : '<label class="wf-pub-anyway-row"><input type="checkbox" class="wf-pub-anyway"> Publish anyway</label>') + '</div>';
     // Green when it does better somewhere; worse nowhere but no better is neutral.
-    return '<div class="wf-pub-eval ' + (v.better ? 'is-good' : 'is-none') + '"><p><strong>Tested: the draft does worse on no case' + against + '.</strong> Of ' + plural(ev.total) + ': ' + counts + '.</p></div>';
+    return '<div class="wf-pub-eval ' + (v.better ? 'is-good' : 'is-none') + '"><p><strong>Evaluated: the draft does worse on no case' + against + '.</strong> Of ' + plural(ev.total) + ': ' + counts + '.</p></div>';
   }
 
   // Review and publish: what the draft changes in the published workflow,

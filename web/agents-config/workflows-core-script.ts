@@ -447,9 +447,9 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
       app: 'A signed ' + code + ' event when a fix goes live (with its version) or needs you, to its address and the agent' + RSQ + 's webhook. On by default once it has an address.',
     } : {
       title: 'When an improvement is ready',
-      short: 'A fix drafted from feedback and tested, for you to review',
-      hint: 'LoopEngine suggests changes from the feedback, puts them in the draft, adds the runs behind them as eval cases and tests the draft, then tells you how it did, so you only review and publish. A draft someone saved is never replaced.',
-      inbox: 'A row that opens the tested draft, until it' + RSQ + 's published or someone says not now.',
+      short: 'A fix drafted from feedback and evaluated, for you to review',
+      hint: 'LoopEngine suggests changes from the feedback, puts them in the draft, adds the runs behind them as eval cases and evaluates the draft, then tells you how it did, so you only review and publish. A draft someone saved is never replaced.',
+      inbox: 'A row that opens the evaluated draft, until it' + RSQ + 's published or someone says not now.',
       chat: 'A message saying how the draft did, with a link to review and publish it.',
       app: 'A signed ' + code + ' event to its address, and to the agent' + RSQ + 's webhook. On by default once it has an address.',
     };
@@ -1221,7 +1221,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
           var evPanel = card.querySelector('.wf-eval-host');
           if (evPanel) { evPanel.innerHTML = workflowEvaluationHtml(now); loadCandidates(name, card, base); loadCaseDetails(card, base); loadJudge(card, base); loadModelTry(card, base); }
         }
-        panel.innerHTML = '<p style="margin:0"><span class="le-pill good">Saved</span> It' + RSQ + 's one of this task' + RSQ + 's eval cases now. <a href="#" class="wf-link wf-trace-evals">See them in Draft &amp; Test</a></p>';
+        panel.innerHTML = '<p style="margin:0"><span class="le-pill good">Saved</span> It' + RSQ + 's one of this task' + RSQ + 's eval cases now. <a href="#" class="wf-link wf-trace-evals">See them in Draft &amp; Eval</a></p>';
         panel.querySelector('.wf-trace-evals').addEventListener('click', function (ev) { ev.preventDefault(); closeRunTrace(card); showWorkflowTab(card, 'evaluation'); });
       });
     });
@@ -1280,17 +1280,17 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
       ? '<dl class="ev-pick-inputs">' + inputs.map(function (k) { return '<dt>' + escapeHtml(k) + '</dt><dd>' + escapeHtml(String(c.params[k])) + '</dd>'; }).join('') + '</dl>'
       : '<span class="hint">None</span>') + '</div>'];
     if (!c.fromRun) return parts.join('');
-    if (!d) return parts.join('') + '<p class="hint" style="margin:0">' + (loaded ? 'The run it was saved from is no longer kept, so a test has no recorded tool replies for it.' : 'Looking up its run' + String.fromCharCode(8230)) + '</p>';
+    if (!d) return parts.join('') + '<p class="hint" style="margin:0">' + (loaded ? 'The run it was saved from is no longer kept, so an eval has no recorded tool replies for it.' : 'Looking up its run' + String.fromCharCode(8230)) + '</p>';
     var href = workflowPageHref(currentName, w.id, 'activity') + '&run=' + encodeURIComponent(d.runId);
     parts.push('<div class="ev-pick-part"><span class="ev-pick-k">The run it came from</span><span>' +
       escapeHtml(new Date(d.at).toLocaleString()) + DOT + escapeHtml(RUN_SOURCES[d.source] || d.source) + (d.version ? DOT + 'v' + d.version : '') + DOT + escapeHtml(d.status === 'done' ? 'Finished' : d.status === 'error' ? 'Failed' : d.status) +
       ' <a class="wf-link ev-pick-trace" href="' + href + '" data-run="' + escapeHtml(d.runId) + '">Open trace</a></span></div>');
-    parts.push('<div class="ev-pick-part"><span class="ev-pick-k">Tool replies a test replays</span>' + (d.calls.length
-      ? '<span class="hint">A test doesn' + RSQ + 't call these tools: it gets the reply they gave in this run.</span><ul class="ev-pick-replies">' + d.calls.map(function (x) {
+    parts.push('<div class="ev-pick-part"><span class="ev-pick-k">Tool replies an eval replays</span>' + (d.calls.length
+      ? '<span class="hint">An eval doesn' + RSQ + 't call these tools: it gets the reply they gave in this run.</span><ul class="ev-pick-replies">' + d.calls.map(function (x) {
           var args = Object.keys(x.input || {}).map(function (k) { var v = typeof x.input[k] === 'string' ? x.input[k] : JSON.stringify(x.input[k]); return escapeHtml(k) + ': ' + escapeHtml(v.length > 80 ? v.slice(0, 80) + String.fromCharCode(8230) : v); }).join(DOT);
           return '<li><details><summary><code>' + escapeHtml(x.tool) + '</code>' + (x.failed ? ' <span class="le-pill bad">Failed</span>' : '') + (args ? ' <span class="hint">' + args + '</span>' : '') + '</summary><pre class="ev-pick-reply">' + escapeHtml(x.reply) + '</pre></details></li>';
         }).join('') + '</ul>'
-      : '<span class="ev-pick-calls is-none">None recorded: a test' + RSQ + 's tool calls get a stand-in reply, not real data, so its results can' + RSQ + 't be judged fairly. A run whose tool calls succeeded makes a better case.</span>') + '</div>');
+      : '<span class="ev-pick-calls is-none">None recorded: an eval' + RSQ + 's tool calls get a stand-in reply, not real data, so its results can' + RSQ + 't be judged fairly. A run whose tool calls succeeded makes a better case.</span>') + '</div>');
     parts.push('<div class="ev-pick-part"><span class="ev-pick-k">What it ended with</span>' + (d.result
       ? '<details class="ev-pick-result"><summary>Its result (what it did then, not what it should)</summary><div class="workflow-steps-text">' + escapeHtml(d.result) + '</div></details>'
       : '<span class="hint">' + escapeHtml(d.error ? 'Failed: ' + d.error : 'No result') + '</span>') + '</div>');
@@ -1382,13 +1382,13 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     // A case's verdict, as a chip.
     var VERDICT = { better: ['better', 'Better'], same: ['', 'Same'], worse: ['worse', 'Worse'], mixed: ['miss', 'Mixed'] };
     var verdictChip = function (c) {
-      if (!c || !c.judgment) return '<span class="ev-chip">Not tested</span>';
+      if (!c || !c.judgment) return '<span class="ev-chip">Not evaluated</span>';
       if (c.judgment.judgeError) return '<span class="ev-chip">Couldn' + RS + 't judge</span>';
       var v = VERDICT[c.judgment.verdict] || ['', c.judgment.verdict];
       return '<span class="ev-chip ' + v[0] + '">' + v[1] + '</span>';
     };
     var meetsChip = function (c) {
-      if (!c || !c.judgment) return '<span class="ev-chip">Not tested</span>';
+      if (!c || !c.judgment) return '<span class="ev-chip">Not evaluated</span>';
       if (c.judgment.judgeError) return '<span class="ev-chip">Couldn' + RS + 't judge</span>';
       var n = c.judgment.misses.length;
       return n ? '<span class="ev-chip worse">Misses ' + n + '</span>' : '<span class="ev-chip better">Does all it asks</span>';
@@ -1415,13 +1415,13 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     };
     var details = function (r) {
       return r ? '<details class="wf-eval-details"><summary>Details</summary>Ran with ' + escapeHtml(r.model) + DOT + 'judged by ' + escapeHtml(r.judge) + DOT + escapeHtml(new Date(r.at).toLocaleString()) +
-        (r.fromDraft ? DOT + 'from its test as a draft, published as it was tested' : '') + '</details>' : '';
+        (r.fromDraft ? DOT + 'from its eval as a draft, published as it was evaluated' : '') + '</details>' : '';
     };
     var runBtn = function (forDraft, label, primary) {
       var mine = running && Boolean(running.draft) === forDraft;
       var why = !nCases ? 'Add a eval case first' : '';
       return '<button type="button" class="' + (primary ? 'primary ' : 'plain ') + 'wf-evals-run"' + (forDraft ? ' data-draft="1"' : '') + (why || running ? ' disabled' : '') + (why ? ' title="' + why + '"' : '') + '>' +
-        (mine ? 'Testing' + ELL : label) + '</button>';
+        (mine ? 'Evaluating' + ELL : label) + '</button>';
     };
     // The buttons: the published version alone, or, with a draft, the
     // draft against it.
@@ -1430,7 +1430,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
           '<p class="hint">Runs every eval case with the published version<span class="ev-pub-v"></span> and checks each result against its instructions. Nothing is sent, refunded or submitted.</p>' + details(pubRound) + '</div>'
       : '<div class="ev-step ev-run">' +
           '<div class="ev-vs">' +
-            '<div class="ev-vs-row is-draft"><span class="ev-vs-k"><span class="le-pill warn">Draft</span></span><span class="ev-vs-v">' + (draftRound ? resultOf(draftRound) : '<span class="ev-none">' + (draftTests.length ? 'Changed since last test' : 'Not tested yet') + '</span>') + '</span>' + runBtn(true, 'Test draft', true) + '</div>' +
+            '<div class="ev-vs-row is-draft"><span class="ev-vs-k"><span class="le-pill warn">Draft</span></span><span class="ev-vs-v">' + (draftRound ? resultOf(draftRound) : '<span class="ev-none">' + (draftTests.length ? 'Changed since last eval' : 'Not evaluated yet') + '</span>') + '</span>' + runBtn(true, 'Evaluate draft', true) + '</div>' +
           '</div>' +
           '<p class="hint">Runs every eval case with the draft and compares each result with the published version' + RS + 's. Nothing is sent, refunded or submitted.</p>' + details(draftRound) + '</div>';
     // While it runs: its steps, each case run (and the published version
@@ -1456,7 +1456,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
           : 'Running it with ' + (running.draft ? 'the draft' : 'the published version') + ', its tool calls answered from the recorded run';
         steps.push(progStep('now', 'Case ' + (cur + 1), doing + ELL));
       }
-      progress = '<h5 class="ev-sub">Testing ' + (running.draft ? 'the draft' : 'the published version') + '</h5><ol class="ev-progress">' + steps.join('') + '</ol>';
+      progress = '<h5 class="ev-sub">Evaluating ' + (running.draft ? 'the draft' : 'the published version') + '</h5><ol class="ev-progress">' + steps.join('') + '</ol>';
     }
     // Each tool once, with how many of its calls the test answered instead.
     var standInsHtml = function (label, last) {
@@ -1466,7 +1466,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
         if (!g) groups.push(g = { tool: x.tool, n: 0, replayed: 0, inputs: [] });
         g.n++; if (x.replayed) g.replayed++; g.inputs.push(JSON.stringify(x.input));
       });
-      return groups.length ? '<p class="hint ev-standins">' + label + 'tool calls answered by the test, not really made: ' + groups.map(function (g) {
+      return groups.length ? '<p class="hint ev-standins">' + label + 'tool calls answered by the eval, not really made: ' + groups.map(function (g) {
         return '<code title="' + escapeHtml(g.inputs.join(String.fromCharCode(10))) + '">' + escapeHtml(g.tool) + '</code>' + (g.n > 1 ? ' ' + String.fromCharCode(215) + g.n : '') +
           ' (' + (g.replayed === g.n ? 'with the recorded reply' : g.replayed ? g.replayed + ' with the recorded reply' : 'no recorded reply') + ')';
       }).join(', ') + '</p>' : '';
@@ -1482,7 +1482,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
       return misses && misses.length ? '<div class="ev-points is-miss"><span class="ev-points-k">' + title + '</span><ul>' + misses.map(function (m) { return '<li><strong>' + escapeHtml(m.rule) + '</strong>' + (m.why ? ': ' + escapeHtml(m.why) : '') + '</li>'; }).join('') + '</ul></div>' : '';
     };
     // Did the change work: the first thing a case says (CaseJudgment.change).
-    var CHANGE = { worked: ['good', 'The change worked'], partly: ['warn', 'The change partly worked'], didnt: ['bad', 'The change didn' + String.fromCharCode(8217) + 't work'], untested: ['neutral', 'This case doesn' + String.fromCharCode(8217) + 't test the change'] };
+    var CHANGE = { worked: ['good', 'The change worked'], partly: ['warn', 'The change partly worked'], didnt: ['bad', 'The change didn' + String.fromCharCode(8217) + 't work'], untested: ['neutral', 'This case doesn' + String.fromCharCode(8217) + 't evaluate the change'] };
     var changeBlock = function (c) {
       if (!c || !CHANGE[c.result]) return '';
       return '<p class="ev-change"><span class="le-pill ' + CHANGE[c.result][0] + '">' + CHANGE[c.result][1] + '</span>' + (c.why ? ' ' + escapeHtml(c.why) : '') + '</p>';
@@ -1495,7 +1495,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
       var values = Object.keys(c.params || {}).map(function (k) { var v = String(c.params[k]); return escapeHtml(k) + ': ' + escapeHtml(v.length > 60 ? v.slice(0, 60) + ELL : v); }).join(DOT);
       var title = '<span class="ev-case-title"><strong>Case ' + (i + 1) + '</strong><span class="hint">' + (values || 'no inputs') + '</span></span>';
       var x = latest[c.id];
-      if (!x) return '<li class="wf-case ev-case" data-case="' + escapeHtml(c.id) + '"><div class="ev-case-sum">' + title + '<span class="ev-none">Not tested yet</span></div></li>';
+      if (!x) return '<li class="wf-case ev-case" data-case="' + escapeHtml(c.id) + '"><div class="ev-case-sum">' + title + '<span class="ev-none">Not evaluated yet</span></div></li>';
       var j = x.judgment || { summary: '', misses: [] };
       var bad = comparing ? j.verdict === 'worse' || j.verdict === 'mixed' : j.misses.length > 0;
       var body = (j.summary ? '<p class="ev-case-summary">' + escapeHtml(j.summary) + '</p>' : '') +
@@ -1528,8 +1528,8 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
         else if (k.better) { tone = 'better'; head = 'The draft does better than ' + against + ' on ' + cs(k.better); }
         else if (k.same) { tone = ''; head = 'No difference from ' + against; }
         else { tone = ''; head = 'The cases couldn' + RS + 't be judged'; }
-        next = tone === 'worse' || tone === 'mixed' ? 'Open the cases marked Worse or Mixed below to see what got worse. Improve the draft from these results, or edit it yourself, then test it again.'
-          : tone === 'better' ? 'Ready to publish in step 3.' : tone === '' && k.same ? 'It makes no difference on these cases: add a eval case the change is meant for to see it.' : 'Test the draft again.';
+        next = tone === 'worse' || tone === 'mixed' ? 'Open the cases marked Worse or Mixed below to see what got worse. Improve the draft from these results, or edit it yourself, then evaluate it again.'
+          : tone === 'better' ? 'Ready to publish in step 3.' : tone === '' && k.same ? 'It makes no difference on these cases: add a eval case the change is meant for to see it.' : 'Evaluate the draft again.';
         if (stillMiss) next += ' The draft still misses part of its instructions on ' + cs(stillMiss) + '.';
         // What got worse, is missed, broke by chance, or only partly worked can be fixed from these results.
         var stillOther = evals.cases.filter(function (c) { var y = latest[c.id]; var j = y && y.judgment; return j && ((j.chanceBreaks && j.chanceBreaks.length) || (j.change && (j.change.result === 'didnt' || j.change.result === 'partly'))); }).length;
@@ -1549,7 +1549,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
         // Its next steps, in a row under what it found.
         action + '</div>';
     }
-    var shown = round ? '<span class="hint ev-shown">' + (comparing ? 'The draft against published ' + escapeHtml(vLabel(round).replace('the published version', '')) : 'Results from ' + escapeHtml(vLabel(round)) + (round.fromDraft ? ', tested as a draft' : '')) + DOT + escapeHtml(new Date(round.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) + '</span>' : '';
+    var shown = round ? '<span class="hint ev-shown">' + (comparing ? 'The draft against published ' + escapeHtml(vLabel(round).replace('the published version', '')) : 'Results from ' + escapeHtml(vLabel(round)) + (round.fromDraft ? ', evaluated as a draft' : '')) + DOT + escapeHtml(new Date(round.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) + '</span>' : '';
     // A step of the page: its number, what to do, and where it stands.
     var stepSection = function (n, title, status, hint, body, cls) {
       return '<section class="wf-section ev-sec' + (cls ? ' ' + cls : '') + '" id="ev-step-' + n + '"><div class="ev-sec-head"><span class="ev-step-n">' + n + '</span><h4 class="wf-sub">' + title + '</h4><span class="ev-sec-status">' + status + '</span></div>' +
@@ -1567,10 +1567,10 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     }).join('');
     // Eval cases on top, then Run evals + results, with advanced options folded.
     return '<div class="ev-layout"><div class="ev-col ev-col-cases">' + stepSection(1, 'Eval cases', nCases ? plural(nCases, 'eval case') : '<span class="ev-none">None yet</span>',
-        'Real past runs every change is tested against, replaying the recorded tool replies safely.',
-        (picked ? '<ul class="ev-picks">' + picked + '</ul>' : '<p class="hint" style="margin:0">None yet. Pick a past run below to start testing changes.</p>') +
+        'Real past runs every change is evaluated against, replaying the recorded tool replies safely.',
+        (picked ? '<ul class="ev-picks">' + picked + '</ul>' : '<p class="hint" style="margin:0">None yet. Pick a past run below to start evaluating changes.</p>') +
         (workflowPageId ? '<details class="ev-fold" data-keep="sug-runs"' + (nCases ? '' : ' open') + '><summary>' + (nCases ? 'Add more eval cases from recent runs' : 'Suggested from recent runs') + '</summary><div class="wf-candidates" style="margin-top:8px"><p class="hint" style="margin:0">Looking through its runs' + ELL + '</p></div></details>' : '')) +
-      '</div><div class="ev-col ev-col-run">' + stepSection(2, w.draft ? 'Run draft evals' : 'Run evals', !w.draft ? (pubRound ? resultOf(pubRound) : '<span class="ev-none">Not run yet</span>') : draftRound ? resultOf(draftRound) : '<span class="ev-none">Draft not tested yet</span>', '',
+      '</div><div class="ev-col ev-col-run">' + stepSection(2, w.draft ? 'Run draft evals' : 'Run evals', !w.draft ? (pubRound ? resultOf(pubRound) : '<span class="ev-none">Not run yet</span>') : draftRound ? resultOf(draftRound) : '<span class="ev-none">Draft not evaluated yet</span>', '',
         evaluate + progress + (running ? '' : (verdict ? '<div class="ev-compare">' + verdict + (comparing ? '<div class="ev-improve-panel wf-fb-sugg" hidden></div>' : '') + '</div>' : '') +
         (round ? '<div class="wf-sub-row ev-results-head"><h5 class="ev-sub">Each case</h5>' + shown + '</div><ul class="wf-cases ev-cases">' + cases + '</ul>' : '') +
         '<details class="ev-fold" data-keep="ev-judge" style="margin-top:12px"><summary>Judge model</summary><div class="ev-judge" style="margin-top:8px">' + judgeHtml(judgeInfo[w.id]) + '</div></details>' +
@@ -1595,7 +1595,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
       return '<option value="' + i + '">' + escapeHtml(o.provider + ' ' + o.model) + (note ? escapeHtml(DOT + note) : '') + '</option>';
     }).join('');
     var why = !info.cases ? 'Add a eval case first: the models are compared on your eval cases.'
-      : info.otherChanges.length ? 'The draft also changes its ' + escapeHtml(info.otherChanges.join(', ')) + ': publish or discard that first, so the test shows what the model alone does.'
+      : info.otherChanges.length ? 'The draft also changes its ' + escapeHtml(info.otherChanges.join(', ')) + ': publish or discard that first, so the eval shows what the model alone does.'
       : '';
     return (fresh.length ? '<p class="ev-try-new"><span class="le-pill good">New</span> ' + fresh.map(function (o) { return '<b>' + escapeHtml(o.provider + ' ' + o.model) + '</b>'; }).join(', ') + (fresh.length === 1 ? ' was' : ' were') + ' added: see how this task does on ' + (fresh.length === 1 ? 'it' : 'them') + '.</p>' : '') +
       '<div class="ev-try-row"><select class="ev-try-select" aria-label="Model to try">' + opts + '</select><button type="button" class="plain ev-try-go"' + (why ? ' disabled' : '') + '>Compare</button></div>' +
@@ -1727,14 +1727,14 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
               '<span class="wf-page-meta-item"><span class="wf-page-last">' + workflowLastRunHtml(last) + '</span></span>' +
               // Filled by loadWorkflowVersions.
               '<span class="wf-page-meta-item wf-page-version-item" title="See past versions or go back to an earlier one" hidden><span class="wf-page-meta-k">Live</span><span class="wf-page-version"></span></span>' +
-              '<button type="button" class="wf-page-meta-item wf-page-auto" data-goto-tab="draft" title="Improvements that pass their checks are published on their own. Change it in Draft &amp; Test."' + (nudgeChannels(w).autoPublish ? '' : ' hidden') + '>Auto-improve</button>' +
+              '<button type="button" class="wf-page-meta-item wf-page-auto" data-goto-tab="draft" title="Improvements that pass their checks are published on their own. Change it in Draft &amp; Eval."' + (nudgeChannels(w).autoPublish ? '' : ' hidden') + '>Auto-improve</button>' +
               (w.jobs && w.jobs.length ? '<span class="wf-page-meta-item"><span class="wf-page-meta-k">For goal</span><span>' + w.jobs.map(function (j) { return '<a href="/goals?goal=' + encodeURIComponent(j.id) + '">' + escapeHtml(j.title) + '</a>'; }).join(', ') + '</span></span>' : '') +
             '</div></div>' +
           '</header>' +
           workflowDraftBannerHtml(w) +
           workflowTodosHtml(w, name) +
           '<div class="wf-row-body wf-page-body">' +
-            '<div class="wf-tabs" role="tablist">' + tabBtn('overview', 'Overview') + tabBtn('tools', 'Tools') + tabBtn('triggers', 'Triggers') + tabBtn('delivery', 'Delivery') + tabBtn('runs', 'Runs') + tabBtn('draft', 'Draft &amp; Test' + (w.draft ? ' <span class="wf-tab-dot" title="A draft is open"></span>' : '')) + tabBtn('history', 'Versions') + '</div>' +
+            '<div class="wf-tabs" role="tablist">' + tabBtn('overview', 'Overview') + tabBtn('tools', 'Tools') + tabBtn('triggers', 'Triggers') + tabBtn('delivery', 'Delivery') + tabBtn('runs', 'Runs') + tabBtn('draft', 'Draft &amp; Eval' + (w.draft ? ' <span class="wf-tab-dot" title="A draft is open"></span>' : '')) + tabBtn('history', 'Versions') + '</div>' +
             // Deleting it is on Overview only, at its end, not under every tab.
             panel('overview', workflowOverviewTabHtml(w, name, params) +
               '<div class="wf-row-foot wf-delete-foot"><span></span><button type="button" class="wf-remove workflow-forget" title="Its schedules and webhooks go; its instructions stay as a skill for Chat">Delete task</button></div>') +
@@ -1764,7 +1764,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
           // What it does, in full, once it's open (the row shows just its name).
           (w.description && w.description !== w.title ? '<p class="wf-desc">' + escapeHtml(w.description) + '</p>' : '') +
           workflowTodosHtml(w, name) +
-          '<div class="wf-tabs" role="tablist">' + tabBtn('overview', 'Overview') + tabBtn('runs', 'Runs') + tabBtn('draft', 'Draft &amp; Test' + (w.draft ? ' <span class="wf-tab-dot" title="A draft is open"></span>' : '')) + tabBtn('history', 'Versions') + '</div>' +
+          '<div class="wf-tabs" role="tablist">' + tabBtn('overview', 'Overview') + tabBtn('runs', 'Runs') + tabBtn('draft', 'Draft &amp; Eval' + (w.draft ? ' <span class="wf-tab-dot" title="A draft is open"></span>' : '')) + tabBtn('history', 'Versions') + '</div>' +
           panel('overview', workflowOverviewTabHtml(w, name, params)) +
           panel('runs', workflowActivityHtml(w, runs, name) + workflowFeedbackHtml()) +
           panel('draft', workflowDraftTestHtml(w)) +

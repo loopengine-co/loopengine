@@ -89,15 +89,15 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     var controls = '<div class="wf-dt-controls">' +
       '<div class="wf-dt-card is-test' + (testOn ? ' is-on' : '') + '">' +
         '<span class="wf-dt-icon">' + DT_ICON_TEST + '</span>' +
-        '<div class="wf-dt-text"><span class="wf-dt-card-title">Test before publishing ' + pill(testOn, 'wf-test-pill') + '</span>' +
+        '<div class="wf-dt-text"><span class="wf-dt-card-title">Evaluate before publishing ' + pill(testOn, 'wf-test-pill') + '</span>' +
           '<p class="hint">Drafts can only go live after passing every eval case. If you haven' + RSQ + 't added any yet, you can still publish.</p></div>' +
-        '<label class="wf-dt-switch"><input type="checkbox" class="wfm-switch ev-require"' + (testOn ? ' checked' : '') + ' aria-label="Test before publishing"></label>' +
+        '<label class="wf-dt-switch"><input type="checkbox" class="wfm-switch ev-require"' + (testOn ? ' checked' : '') + ' aria-label="Evaluate before publishing"></label>' +
         '<div class="wf-dt-foot"><span class="hint wf-req-status" role="status"></span></div>' +
       '</div>' +
       '<div class="wf-dt-card is-auto' + (autoOn ? ' is-on' : '') + '">' +
         '<span class="wf-dt-icon">' + DT_ICON_AUTO + '</span>' +
         '<div class="wf-dt-text"><span class="wf-dt-card-title">Auto-improve ' + pill(autoOn, 'wf-auto-pill') + '</span>' +
-          '<p class="hint">Automatically drafts and tests fixes from feedback, publishes them when they pass, and rolls back if results drop.</p></div>' +
+          '<p class="hint">Automatically drafts and evaluates fixes from feedback, publishes them when they pass, and rolls back if results drop.</p></div>' +
         '<label class="wf-dt-switch"><input type="checkbox" class="wfm-switch wf-fb-auto-on"' + (autoOn ? ' checked' : '') + ' aria-label="Auto-improve"></label>' +
         '<div class="wf-dt-foot">' +
           '<details class="wf-fb-auto-more"><summary>' + (autoOn ? 'How it decides' : 'What auto-improve does') + '</summary><p class="hint">A prepared draft goes live without anyone pressing Publish only when it' + RSQ + 's better on the flagged runs, worse on none of its eval cases, changes only the instructions and leaves no question for you. Where you' + RSQ + 're told: <a href="#" class="wf-link wf-fb-to-messages">Messaging</a>.</p></details>' +
@@ -169,7 +169,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
   function nudgeLabel(prep) {
     if (!prep) return 'Ready to improve.';
     if (prep.open && prep.open.length) return 'Needs your input.';
-    return prep.state === 'passed' ? 'Draft ready to review.' : prep.state === 'failed' ? 'Draft not ready.' : prep.state === 'untested' ? 'Draft ready, not tested.' : 'Ready to improve.';
+    return prep.state === 'passed' ? 'Draft ready to review.' : prep.state === 'failed' ? 'Draft not ready.' : prep.state === 'untested' ? 'Draft ready, not evaluated.' : 'Ready to improve.';
   }
 
   // Whether it's worth improving from what people said since its current
@@ -340,7 +340,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
           '<p class="wf-fb-tools-note" hidden></p>' : '') +
         (changed ? evalCasesOfferHtml(sg.evalCases) : '') +
         openQuestionsHtml(sg.open) +
-        '<div class="wf-fb-improve-bar"><button type="button" class="wf-fb-add">Add to draft</button><button type="button" class="le-btn-dark wf-fb-add wf-fb-add-publish" data-publish-offer hidden>Add and review</button><span class="hint wf-fb-add-status">Then test the draft in step 2, before you publish it.</span></div>' +
+        '<div class="wf-fb-improve-bar"><button type="button" class="wf-fb-add">Add to draft</button><button type="button" class="le-btn-dark wf-fb-add wf-fb-add-publish" data-publish-offer hidden>Add and review</button><span class="hint wf-fb-add-status">Then evaluate the draft in step 2, before you publish it.</span></div>' +
         '<p class="hint" style="margin:0">Suggested by ' + escapeHtml(sg.model) + ' from ' + sg.basedOn + ' piece' + (sg.basedOn === 1 ? '' : 's') + ' of feedback.</p>';
       offerPublish(panel);
       wireOpenQuestions(panel, name, card, base, box, answers);
@@ -424,7 +424,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
             return;
           }
           btn.textContent = 'Added to the draft' + withCases;
-          status.innerHTML = 'Next: test the draft in step 2, then publish it in step 3.';
+          status.innerHTML = 'Next: evaluate the draft in step 2, then publish it in step 3.';
           // Draft & Test shows the draft now (step 1 done, step 2 to test it,
           // step 3 to publish), and step 2 is where to go next.
           workflowTabs[id] = 'draft';
@@ -464,8 +464,8 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     var runs = function (n, kind) { return n + ' ' + kind + ' run' + (n === 1 ? '' : 's'); };
     var what = [offer.flagged.length ? runs(offer.flagged.length, 'flagged') : '', offer.good.length ? runs(offer.good.length, 'good') : ''].filter(Boolean).join(' and ');
     var why = offer.good.length
-      ? 'Evaluate then checks the fix on the flagged ones, and that what worked still works; every later version is tested on them too.'
-      : 'Evaluate then checks the fix on them, and every later version is tested on them too.';
+      ? 'Evaluate then checks the fix on the flagged ones, and that what worked still works; every later version is evaluated on them too.'
+      : 'Evaluate then checks the fix on them, and every later version is evaluated on them too.';
     return '<label class="wf-fb-cases"><input type="checkbox" class="wf-fb-take-cases" checked><span>Add ' + what + ' as eval cases<span class="hint">' + why + '</span></span></label>';
   }
 
@@ -685,7 +685,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
     };
     var hasDraft = Boolean(workflowsById[card.dataset.workflow] && workflowsById[card.dataset.workflow].draft);
     var autoOn = nudgeChannels(workflowsById[card.dataset.workflow] || {}).autoPublish;
-    box.innerHTML = '<p class="wf-versions-auto hint"' + (autoOn ? '' : ' hidden') + '><span class="le-pill accent">Auto-improve is on</span> Improvements that pass their checks are published as new versions on their own. <a href="#" class="wf-link wf-versions-to-feedback">Change it in Draft &amp; Test</a></p>' +
+    box.innerHTML = '<p class="wf-versions-auto hint"' + (autoOn ? '' : ' hidden') + '><span class="le-pill accent">Auto-improve is on</span> Improvements that pass their checks are published as new versions on their own. <a href="#" class="wf-link wf-versions-to-feedback">Change it in Draft &amp; Eval</a></p>' +
       '<p class="hint" style="margin:0">Every time you publish, LoopEngine saves a copy. Check what changed anytime, or restore an earlier version if results drop ' + (hasDraft ? '(restoring loads it into your current draft so you can review before publishing).' : '(restoring loads it as a draft so you can review before publishing).') + '</p>' +
       '<ol class="wf-version-cards">' + versions.map(function (v) {
         var isCurrent = v.number === current.number;
@@ -707,7 +707,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
           '<span class="hint wf-version-status" role="status"></span>' +
         '</li>';
       }).join('') + '</ol>' +
-      (versions.length === 1 ? '<p class="hint" style="margin:8px 0 0">This is your starting version. Future edits you publish in Draft &amp; Test will appear here so you can compare changes or roll back anytime.</p>' : '');
+      (versions.length === 1 ? '<p class="hint" style="margin:8px 0 0">This is your starting version. Future edits you publish in Draft &amp; Eval will appear here so you can compare changes or roll back anytime.</p>' : '');
     var toFeedback = box.querySelector('.wf-versions-to-feedback');
     if (toFeedback) toFeedback.addEventListener('click', function (ev) { ev.preventDefault(); showWorkflowTab(card, 'feedback'); });
     box.querySelector('.wf-version-cards').addEventListener('click', function (ev) {
@@ -1043,7 +1043,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
       fetchJsonRetryOnce(base + '/evals/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requirePass: requireBox.checked }) }).then(function (r) {
         requireBox.disabled = false;
         if (!r.ok) { requireBox.checked = !requireBox.checked; if (reqSt) reqSt.textContent = r.body.error || 'Could not change it'; return; }
-        if (reqSt) reqSt.textContent = requireBox.checked ? 'On: drafts must pass their tests before going live.' : 'Off: drafts can be published without passing tests.';
+        if (reqSt) reqSt.textContent = requireBox.checked ? 'On: drafts must pass their evals before going live.' : 'Off: drafts can be published without passing evals.';
         var testCard = requireBox.closest('.wf-dt-card');
         if (testCard) testCard.classList.toggle('is-on', requireBox.checked);
         var testPill = testCard && testCard.querySelector('.wf-test-pill');

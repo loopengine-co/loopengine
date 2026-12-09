@@ -546,7 +546,7 @@ export async function improveFromEvaluation(model: ModelCall, input: { published
   const block = (c: (typeof learn)[number], n: number) => {
     const j = c.result.judgment!
     const run = (label: string, r: Pick<EvalCaseResult, 'result' | 'error'> | undefined) => (r?.error ? `${label}: the run failed: ${r.error.slice(0, 300)}\n` : `${label}:\n<result>\n${(r?.result ?? '').slice(0, 6000)}\n</result>\n`)
-    const change = j.change ? `The change: ${j.change.result === 'didnt' ? "didn't work" : j.change.result === 'untested' ? 'not tested by this case' : j.change.result}${j.change.why ? `. ${j.change.why}` : ''}\n` : ''
+    const change = j.change ? `The change: ${j.change.result === 'didnt' ? "didn't work" : j.change.result === 'untested' ? 'not evaluated by this case' : j.change.result}${j.change.why ? `. ${j.change.why}` : ''}\n` : ''
     return `<case n="${n}">\n${inputsLine(c.params)}Verdict: ${j.verdict ?? 'not judged'}. ${j.summary}\n` + change +
       lines('Better', j.better) + lines('Worse', j.worse) + lines('Broke only because of what this run chose', j.chanceBreaks) + lines('The draft misses', j.misses.map((m) => `${m.rule}: ${m.why}`)) +
       run('The draft\'s result', c.result) + run('The published result', c.result.published) + '</case>'

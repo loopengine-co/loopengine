@@ -59,7 +59,7 @@ ${themeHeadHtml}<style>${devUiCss}
     </div>
     <label><span class="fb-k">// What should change? (optional)</span><textarea name="note" maxlength="1000" placeholder="e.g. It should give the tracking number, and keep it shorter">${esc(given?.note ?? '')}</textarea></label>
     <details><summary>Fix the result yourself (optional)</summary><textarea name="final" maxlength="50000" style="min-height:160px">${esc(given?.final ?? view.result)}</textarea><p class="hint">Change it to what you'd actually send. The task learns from the difference.</p></details>
-    <label class="fb-remember"><input type="checkbox" name="remember"${given?.remember ? ' checked' : ''}><span><b>Always follow this from now on</b><span class="hint">Drafts a change to the task right away, instead of waiting for more feedback. It's tested on past runs before it goes live.</span></span></label>
+    <label class="fb-remember"><input type="checkbox" name="remember"${given?.remember ? ' checked' : ''}><span><b>Always follow this from now on</b><span class="hint">Drafts a change to the task right away, instead of waiting for more feedback. It's evaluated on past runs before it goes live.</span></span></label>
     <label><span class="fb-k">// Your name (optional)</span><input type="text" name="name" maxlength="80" placeholder="So the team knows who said it"></label>
     ${view.error ? `<p class="error">${esc(view.error)}</p>` : ''}
     <button type="submit" class="send">Send feedback</button>

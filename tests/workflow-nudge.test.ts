@@ -83,7 +83,7 @@ describe('a nudge to improve a workflow', () => {
     const failed = preparedText({ title: 'Daily digest', version: 3, prepared: p({ state: 'failed', worse: 1, open: ['Which currency for UK customers?'] }) })
     expect(failed.summary).toBe("A draft from feedback since v3 isn't ready: worse on 1 of 3 eval cases. It changes one thing: Keep it under 200 words. Only you can answer: Which currency for UK customers?")
     expect(preparedText({ title: 'D', version: 3, prepared: p({ state: 'failed', better: 0, same: 3, flaggedBetter: 0 }) }).summary).toContain("isn't ready: no better on any of 3 eval cases")
-    expect(preparedText({ title: 'D', version: 3, prepared: p({ state: 'untested', total: 0 }) }).summary).toBe('Draft ready from feedback since v3, not tested: it has no eval cases to test it on. It changes one thing: Keep it under 200 words.')
+    expect(preparedText({ title: 'D', version: 3, prepared: p({ state: 'untested', total: 0 }) }).summary).toBe('Draft ready from feedback since v3, not evaluated: it has no eval cases to evaluate it on. It changes one thing: Keep it under 200 words.')
   })
 
   it('publishes a draft on its own only when every check holds', () => {
@@ -92,7 +92,7 @@ describe('a nudge to improve a workflow', () => {
     expect(autoPublishable(p({ state: 'failed' }), ['instructions'])).toBe('it did not pass its evaluation')
     expect(autoPublishable(p({ open: ['Which currency?'] }), ['instructions'])).toBe('it has questions only a person can answer')
     expect(autoPublishable(p({ flaggedBetter: 1 }), ['instructions'])).toBe('it is not better on the flagged runs')
-    expect(autoPublishable(p({ total: 4 }), ['instructions'])).toBe('it was tested on fewer than 2 other cases')
+    expect(autoPublishable(p({ total: 4 }), ['instructions'])).toBe('it was evaluated on fewer than 2 other cases')
     expect(autoPublishable(p({}), ['instructions', 'model'])).toBe('it changes more than the instructions')
   })
 

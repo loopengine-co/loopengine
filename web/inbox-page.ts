@@ -555,7 +555,7 @@ ${renderMarkdownScript}
         '<details><summary>Fix the result yourself (optional)</summary><textarea name="final" class="ib-fb-final">' + esc(f && f.final != null ? f.final : (run.result || '')) + '</textarea><span class="hint">Change it to what you' + String.fromCharCode(8217) + 'd actually send. The task learns from the difference.</span></details>' +
         // A rule from this one note or fix, at once: only once there's a
         // note or a changed result to make it from.
-        '<label class="ib-fb-remember"' + (f && (f.note || (f.final != null && f.final !== run.result)) ? '' : ' hidden') + '><input type="checkbox" name="remember"' + (f && f.remember ? ' checked' : '') + '><span><b>Always follow this from now on</b><span class="hint">Drafts a change to the task right away, instead of waiting for more feedback. It' + String.fromCharCode(8217) + 's tested on past runs before it goes live.</span></span></label>' +
+        '<label class="ib-fb-remember"' + (f && (f.note || (f.final != null && f.final !== run.result)) ? '' : ' hidden') + '><input type="checkbox" name="remember"' + (f && f.remember ? ' checked' : '') + '><span><b>Always follow this from now on</b><span class="hint">Drafts a change to the task right away, instead of waiting for more feedback. It' + String.fromCharCode(8217) + 's evaluated on past runs before it goes live.</span></span></label>' +
         '<div class="ib-actions"><button type="submit" class="ib-btn">Send feedback</button><button type="button" class="ib-btn plain ib-fb-cancel">Cancel</button><span class="hint ib-fb-result" role="status"></span></div>' +
       '</form></li>';
   }

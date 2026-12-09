@@ -1373,7 +1373,7 @@ async function startEvaluation(agentName: string, id: string, useDraft: boolean)
   const workflow = readWorkflow(dir, id)
   if (!workflow) throw new EvidenceError(`No workflow ${id}.`)
   const draft = useDraft ? readDraft(projectDir(), agentName, id) : undefined
-  if (useDraft && !draft) throw new EvidenceError('There is no draft to test.')
+  if (useDraft && !draft) throw new EvidenceError('There is no draft to evaluate.')
   const testedWorkflow = (): Workflow => (draft ? withDraft(readWorkflow(dir, id) ?? workflow, draft.fields) : readWorkflow(dir, id) ?? workflow)
   const first = testedWorkflow()
   const tested = await runModel(agentName, id, draft ? first : undefined)
@@ -1547,7 +1547,7 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
       if (!readEvals(dir, id).cases.length) return json(400, { error: 'Add an eval case first: a model is tried on the cases.' })
       const before = readDraft(projectDir(), agentName, id)
       const other = otherDraftChanges(workflow, before)
-      if (other.length) return json(409, { error: `The draft also changes its ${other.join(', ')}: publish or discard those first, so the test shows what the model alone does.` })
+      if (other.length) return json(409, { error: `The draft also changes its ${other.join(', ')}: publish or discard those first, so the eval shows what the model alone does.` })
       const live = await runModel(agentName, id)
       if (modelLabelOf(live.config) === `${provider} ${model}`) return json(400, { error: `It already runs on ${provider} ${model}.` })
       const about = { by: changedBy(req), basedOn: await noteWorkflowVersion(agentName, id) }
@@ -1558,7 +1558,7 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
     // against the published version, before it's published.
     if ((part === 'run' || trying) && req.method === 'POST') {
       const body = trying ? { draft: true } : await readJsonBody(req)
-      if (body.draft === true && !readDraft(projectDir(), agentName, id)) return json(400, { error: 'There is no draft to test.' })
+      if (body.draft === true && !readDraft(projectDir(), agentName, id)) return json(400, { error: 'There is no draft to evaluate.' })
       await startEvaluation(agentName, id, body.draft === true)
       return json(202, readEvals(dir, id))
     }
@@ -1767,7 +1767,7 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       if (evaluation.requirePass && evaluation.state !== 'passed' && evaluation.state !== 'no_cases') {
         const broken = evaluation.broken ?? []
         const unjudged = evaluation.unjudged ?? []
-        const why = { no_cases: 'it has no eval cases to test the draft on', untested: "the draft hasn't been evaluated", stale: 'the draft changed since its evaluation (or cases were added): evaluate it again', broken: `the draft does worse than the published version on ${broken.length === 1 ? 'a case' : 'cases'} (case ${broken.join(', ')})`, unjudged: `${unjudged.length === 1 ? 'a case' : 'cases'} (case ${unjudged.join(', ')}) couldn't be judged: evaluate it again`, passed: '' }[evaluation.state]
+        const why = { no_cases: 'it has no eval cases to evaluate the draft on', untested: "the draft hasn't been evaluated", stale: 'the draft changed since its evaluation (or cases were added): evaluate it again', broken: `the draft does worse than the published version on ${broken.length === 1 ? 'a case' : 'cases'} (case ${broken.join(', ')})`, unjudged: `${unjudged.length === 1 ? 'a case' : 'cases'} (case ${unjudged.join(', ')}) couldn't be judged: evaluate it again`, passed: '' }[evaluation.state]
         return json(409, { error: `This workflow requires a passing evaluation to publish, and ${why}.`, code: 'evaluation_required', evaluation })
       }
       const body = await readJsonBody(req)
