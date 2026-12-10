@@ -157,8 +157,12 @@ function short(text: string, max: number): string {
 }
 
 /** A case's name: its start message, else its workflow and first input. */
+const VIA_NAMES: Record<string, string> = { telegram: 'Telegram', slack: 'Slack', lark: 'Lark', chat: 'Chat' }
+
 function titleOf(run: WorkflowRun, workflowTitle: string): string {
   if (run.chat_notice) return short(run.chat_notice, 120)
+  // A conversation: what was asked, after the task it followed, if one.
+  if (run.source === 'message') return short(run.workflow_id ? `${workflowTitle}: ${plain(run.message)}` : plain(run.message) || 'A conversation', 120)
   const first = run.params ? Object.values(run.params)[0] : undefined
   return first ? `${workflowTitle}: ${short(first, 60)}` : workflowTitle
 }
@@ -195,7 +199,7 @@ export async function listInbox(deps: InboxDeps, filter: { view?: InboxView | 'a
   for (const p of pending) bySession.set(p.sessionId, [...(bySession.get(p.sessionId) ?? []), p])
   const runSessions = new Set(runs.map((r) => r.session_id))
   const items: InboxItem[] = runs.map((run) => {
-    const wfTitle = deps.workflowTitle(run.agent, run.workflow_id) ?? (run.workflow_id || 'One-off run')
+    const wfTitle = deps.workflowTitle(run.agent, run.workflow_id) ?? (run.workflow_id || (run.source === 'message' ? `${VIA_NAMES[run.via ?? ''] ?? 'Chat'} conversation` : 'One-off run'))
     const waits = run.status === 'awaiting_approval' ? (bySession.get(run.session_id) ?? []) : []
     const decided = [...(run.decisions ?? []), ...(run.answers ?? [])].sort((a, b) => a.at.localeCompare(b.at))
     const lastBy = decided.at(-1)?.by

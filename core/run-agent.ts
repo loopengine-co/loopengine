@@ -2005,6 +2005,24 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
           durationMs: Date.now() - laneStartedAt,
         })
         const effectiveValue = after.value
+        // Every call that ran is in the audit log, not only the ones a
+        // person decided: what ran, with what, and whether it worked.
+        if (!evalMode) {
+          const argsText = safeJson(meta?.args ?? {})
+          recordEvent({
+            agent: scope.agent,
+            kind: 'tool',
+            data: {
+              tool: result.name,
+              ok: result.status === 'fulfilled',
+              args: argsText.length > 2000 ? argsText.slice(0, 1999) + '\u2026' : meta?.args ?? {},
+              ...(result.status === 'rejected' ? { error: String(result.error).slice(0, 500) } : {}),
+              ms: Date.now() - laneStartedAt,
+              ...(sessionId ? { session_id: sessionId } : {}),
+              ...(ctx.customerId ? { customer_id: ctx.customerId } : {}),
+            },
+          })
+        }
         const asJson = result.status === 'fulfilled' ? safeJson(effectiveValue) : `ERROR: ${effectiveValue}`
         // Text goes to the model as it is: quoting it again would escape
         // every quote and newline, more tokens for the same words.

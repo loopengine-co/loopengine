@@ -26,6 +26,10 @@ export function eventText(e: AuditEvent): { what: string; detail: string } {
     return { what, detail: str(d.reason) }
   }
   if (e.kind === 'answer') return { what: 'Answered a question', detail: `${short(str(d.question), 200)} → ${short(str(d.answer), 400)}` }
+  if (e.kind === 'tool') {
+    const args = typeof d.args === 'string' ? d.args : d.args && typeof d.args === 'object' && Object.keys(d.args).length ? JSON.stringify(d.args) : ''
+    return { what: `${d.ok === false ? 'Failed' : 'Ran'} ${str(d.tool)}`, detail: [d.ok === false ? str(d.error) : '', short(args, 300)].filter(Boolean).join(' · ') }
+  }
   const verdict = d.verdict === 'good' ? 'Good' : d.verdict === 'bad' ? 'Bad' : ''
   const edit = d.edit === 'none' ? 'used unedited' : d.edit ? `${str(d.edit)} edits` : ''
   return { what: `Feedback${verdict || edit ? `: ${[verdict, edit].filter(Boolean).join(', ')}` : ''}`, detail: str(d.note) }
@@ -96,6 +100,7 @@ export function eventAction(e: AuditEvent, names: EventNames = PLAIN_NAMES): Eve
   const run = { type: 'Run', name: e.workflow_id ? workflowName(e.agent, e.workflow_id) : 'One-off run', agent: e.agent, ...(e.workflow_id ? { workflowId: e.workflow_id } : {}), ...(e.run_id ? { runId: e.run_id } : {}) }
   if (e.kind === 'decision') return { action: d.guard ? 'Tool call blocked by a guard' : d.approved ? (d.edited ? 'Tool call approved with changes' : 'Tool call approved') : 'Tool call denied', resource: run }
   if (e.kind === 'answer') return { action: 'Question answered', resource: run }
+  if (e.kind === 'tool') return { action: d.ok === false ? 'Tool call failed' : 'Tool call ran', resource: e.workflow_id || e.run_id ? run : { type: 'Agent', name: names.agentLabel(e.agent), agent: e.agent } }
   if (e.kind === 'feedback') return { action: 'Feedback given', resource: run }
   const method = str(d.method).toUpperCase()
   const path = str(d.path)

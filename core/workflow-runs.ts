@@ -36,9 +36,17 @@ export interface WorkflowRun {
   params?: Record<string, string>
   /** Who started it: the console's Run now, an app over the API, a
    * schedule, an outside service through a webhook trigger, a goal's
-   * one-off job assigned to the agent (workflow_id is then empty), or
-   * another run it follows in a job's chain. */
-  source: 'console' | 'api' | 'schedule' | 'webhook' | 'assignment' | 'chain'
+   * one-off job assigned to the agent (workflow_id is then empty), another
+   * run it follows in a job's chain, or a person's message to the agent
+   * (a Slack or Telegram thread, the console's chat): one run per
+   * conversation, counted toward the task whose tools it used, if one. */
+  source: 'console' | 'api' | 'schedule' | 'webhook' | 'assignment' | 'chain' | 'message'
+  /** For source "message": where the conversation is. */
+  via?: 'slack' | 'telegram' | 'lark' | 'chat'
+  /** For source "message": who asked (their name in the app, or its id). */
+  asked_by?: string
+  /** For source "message": the tools that ran in it, in first-use order. */
+  tools_used?: string[]
   /** A test run, from New workflow's Run once to test: every action that
    * changes something waits for a person, whatever its permission. */
   test?: boolean
@@ -667,6 +675,60 @@ export class WorkflowRunner {
     } catch (err) {
       await this.finish(run.run_id, { status: 'error', error: err instanceof Error ? err.message : String(err) })
     }
+  }
+
+  /** A turn of a conversation with the agent (source "message"): the
+   * conversation's run is made on its first turn that runs a tool, then
+   * updated each turn: the tools used, the latest reply, whether it waits
+   * on a decision. `workflowId`: the task the tools say it followed; kept
+   * once set. Not reported through onChange: a conversation has no
+   * delivery, chain or callbacks of its own. Returns the run, if any. */
+  async recordConversationTurn(input: {
+    agent: string
+    sessionId: string
+    via: NonNullable<WorkflowRun['via']>
+    askedBy?: string
+    message: string
+    result?: string
+    error?: string
+    pendingIds?: string[]
+    tools: string[]
+    workflowId?: string
+  }): Promise<WorkflowRun | undefined> {
+    const store = getRunStore()
+    const found = store.bySession ? await store.bySession(input.sessionId) : (await store.list()).find((r) => r.session_id === input.sessionId)
+    const existing = found?.source === 'message' && found.agent === input.agent ? found : undefined
+    if (!existing && !input.tools.length) return undefined
+    const now = new Date().toISOString()
+    const status: WorkflowRunStatus = input.error ? 'error' : input.pendingIds?.length ? 'awaiting_approval' : 'done'
+    const turn = (r: WorkflowRun): WorkflowRun => {
+      const { error: _e, pending_ids: _p, ...rest } = r
+      return {
+        ...rest,
+        ...(!r.workflow_id && input.workflowId ? { workflow_id: input.workflowId } : {}),
+        status,
+        ...(status === 'awaiting_approval' ? { pending_ids: input.pendingIds } : { finished_at: now }),
+        ...(input.result !== undefined ? { result: input.result.slice(0, 20_000) } : {}),
+        ...(input.error ? { error: input.error.slice(0, 2000) } : {}),
+        tools_used: [...new Set([...(r.tools_used ?? []), ...input.tools])],
+      }
+    }
+    if (existing) return getRunStore().update(existing.run_id, (r) => r && turn(r))
+    const run = turn({
+      run_id: randomUUID(),
+      agent: input.agent,
+      workflow_id: input.workflowId ?? '',
+      source: 'message',
+      via: input.via,
+      ...(input.askedBy ? { asked_by: input.askedBy.slice(0, 200) } : {}),
+      status,
+      started_at: now,
+      message: input.message.slice(0, 20_000),
+      session_id: input.sessionId,
+    })
+    await store.put(run)
+    await this.prune(input.agent)
+    return run
   }
 
   /** The run a session belongs to, if it's a workflow run's. */

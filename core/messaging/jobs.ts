@@ -29,8 +29,9 @@ export interface JobDeps {
   plan?: string
   /** Whether this person may start a job, or continue one, here. */
   allowed(message: InboundMessage): { allowed: boolean; message?: string }
-  /** One agent turn in `sessionId` with the person's message. */
-  runTurn(sessionId: string, text: string): Promise<JobTurn>
+  /** One agent turn in `sessionId` with the person's message, and who
+   * sent it (their id in the app, and name when known). */
+  runTurn(sessionId: string, text: string, from?: { user: string; name?: string }): Promise<JobTurn>
   /** The decision page for a pending item, when the server's address is known. */
   decideLink?(pendingId: string, kind: 'approval' | 'question'): string | undefined
 }
@@ -90,7 +91,7 @@ export async function handleJobMessage(message: InboundMessage, deps: JobDeps): 
   await sessionMutex.run(`${deps.agentName}:${sessionId}`, async () => {
     let turn: JobTurn
     try {
-      turn = await deps.runTurn(sessionId, text)
+      turn = await deps.runTurn(sessionId, text, { user: message.user, ...(message.userName ? { name: message.userName } : {}) })
     } catch (err) {
       await say(`That didn't work: ${connector.escape(err instanceof Error ? err.message : String(err))}`)
       return

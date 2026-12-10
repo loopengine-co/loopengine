@@ -713,3 +713,22 @@ export function migrateWorkflowsFile(agentDir: string): { id: string; scheduleNa
   renameSync(path, join(agentDir, 'workflows.migrated.yml'))
   return moved
 }
+
+/** The task a conversation with the agent followed, judged by the tools
+ * that ran in it: a task claims a tool its allowed tools list, or its
+ * instructions name; a tool only one task claims points at that task.
+ * The task most used tools point at, when it's the only one; else none
+ * (a chat that only used tools several tasks share isn't a task's run). */
+export function taskForToolsUsed(workflows: Pick<Workflow, 'id' | 'instructions' | 'allowedTools'>[], toolsUsed: string[]): string | undefined {
+  if (!toolsUsed.length || !workflows.length) return undefined
+  const named = (w: Pick<Workflow, 'instructions' | 'allowedTools'>, tool: string) =>
+    Boolean(w.allowedTools?.includes(tool)) || new RegExp(`(^|[^A-Za-z0-9_])${tool.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^A-Za-z0-9_]|$)`).test(w.instructions)
+  const score = new Map<string, number>()
+  for (const tool of new Set(toolsUsed)) {
+    const claiming = workflows.filter((w) => named(w, tool))
+    if (claiming.length === 1) score.set(claiming[0].id, (score.get(claiming[0].id) ?? 0) + 1)
+  }
+  const ranked = [...score.entries()].sort((a, b) => b[1] - a[1])
+  if (!ranked.length || (ranked[1] && ranked[1][1] === ranked[0][1])) return undefined
+  return ranked[0][0]
+}

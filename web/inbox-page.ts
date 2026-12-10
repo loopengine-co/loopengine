@@ -447,9 +447,10 @@ ${renderMarkdownScript}
       .catch(function (err) { if (state.item === id) box.innerHTML = '<div class="ib-thread-empty"><p class="error">Could not open it: ' + esc(err.message) + '</p></div>'; });
   }
 
-  var SOURCES = { webhook: 'a webhook', schedule: 'a schedule', console: 'Run now', api: 'an app', assignment: 'an assignment', chain: 'another task' };
+  var SOURCES = { webhook: 'a webhook', schedule: 'a schedule', console: 'Run now', api: 'an app', assignment: 'an assignment', chain: 'another task', message: 'a message' };
   // Who a run's first message is from, by what started it.
-  var STARTERS = { webhook: 'Webhook', schedule: 'Schedule', console: 'Run now', api: 'An app', assignment: 'Assignment', chain: 'Another task' };
+  var STARTERS = { webhook: 'Webhook', schedule: 'Schedule', console: 'Run now', api: 'An app', assignment: 'Assignment', chain: 'Another task', message: 'A message' };
+  var VIAS = { telegram: 'Telegram', slack: 'Slack', lark: 'Lark', chat: 'Chat' };
 
   var ICON_AGENT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/></svg>';
   var ICON_GEAR = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg>';
@@ -488,7 +489,7 @@ ${renderMarkdownScript}
       // What started it, as the first message: from whoever started it,
       // with the workflow and its inputs.
       var params = run.params && Object.keys(run.params).length ? kvHtml(run.params) : '';
-      var from = run.source === 'schedule' ? (run.task_name || 'Schedule') : (STARTERS[run.source] || 'Started');
+      var from = run.source === 'schedule' ? (run.task_name || 'Schedule') : run.source === 'message' ? (run.asked_by || VIAS[run.via] || 'A message') : (STARTERS[run.source] || 'Started');
       var startedAt = new Date(run.started_at);
       out.push('<li class="ib-day" title="' + esc(when(run.started_at)) + '">' + esc(startedAt.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: startedAt.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }) + ', ' + startedAt.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })) + '</li>');
       out.push(msgHtml('person', from, run.started_at, '<div>Run <strong>' + esc(c.workflowTitle || 'the task') + '</strong></div>' + params, 'request'));

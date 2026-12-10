@@ -93,7 +93,7 @@ ${consoleSidebarHtml}
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Audit</h1>
     <span class="le-seg" role="tablist" aria-label="Show" id="auKinds">
-      <button type="button" role="tab" data-kind="change" aria-selected="true">Changes</button><button type="button" role="tab" data-kind="decision" aria-selected="false">Approvals</button><button type="button" role="tab" data-kind="answer" aria-selected="false">Answers</button><button type="button" role="tab" data-kind="feedback" aria-selected="false">Feedback</button><button type="button" role="tab" data-kind="all" aria-selected="false">Everything</button>
+      <button type="button" role="tab" data-kind="change" aria-selected="true">Changes</button><button type="button" role="tab" data-kind="decision" aria-selected="false">Approvals</button><button type="button" role="tab" data-kind="tool" aria-selected="false">Tool calls</button><button type="button" role="tab" data-kind="answer" aria-selected="false">Answers</button><button type="button" role="tab" data-kind="feedback" aria-selected="false">Feedback</button><button type="button" role="tab" data-kind="all" aria-selected="false">Everything</button>
     </span>
     <span class="le-topbar-gap"></span>
     <label class="le-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="auQ" placeholder="Search the log" aria-label="Search"></label>
@@ -103,7 +103,7 @@ ${consoleSidebarHtml}
   </header>
   <div class="le-scroll"><div class="le-page"><div class="au">
     <select id="auKind" aria-label="Kind" hidden>
-      <option value="change">Changes to tasks and settings</option><option value="decision">Approvals in runs</option><option value="answer">Answers in runs</option><option value="feedback">Feedback on runs</option><option value="all">Everything</option>
+      <option value="change">Changes to tasks and settings</option><option value="decision">Approvals in runs</option><option value="tool">Tool calls that ran</option><option value="answer">Answers in runs</option><option value="feedback">Feedback on runs</option><option value="all">Everything</option>
     </select>
     <div class="au-check" id="auCheck" role="status" hidden></div>
     <section class="au-summary" id="auSummary" hidden></section>
@@ -130,7 +130,7 @@ ${consoleShellScript}
   var DOT = ' ' + String.fromCharCode(183) + ' ';
   var params = new URLSearchParams(location.search);
   // Changes by default: who did what to which workflow or setting.
-  var KINDS = ['change', 'decision', 'answer', 'feedback', 'all'];
+  var KINDS = ['change', 'decision', 'tool', 'answer', 'feedback', 'all'];
   var state = {
     agent: params.get('agent') || '', workflow: params.get('workflow') || '', by: params.get('by') || '',
     kind: KINDS.indexOf(params.get('kind')) >= 0 ? params.get('kind') : 'change',
@@ -220,6 +220,10 @@ ${consoleShellScript}
     var d = e.data || {};
     if (e.kind === 'change') return { what: d.label || 'Changed a setting', detail: '' };
     if (e.kind === 'decision') return { what: (d.guard ? 'Blocked by a guard: ' : d.approved ? (d.edited ? 'Approved as changed ' : 'Approved ') : 'Denied ') + (d.tool || ''), detail: d.reason ? String.fromCharCode(8220) + d.reason + String.fromCharCode(8221) : '' };
+    if (e.kind === 'tool') {
+      var args = typeof d.args === 'string' ? d.args : d.args && Object.keys(d.args).length ? JSON.stringify(d.args) : '';
+      return { what: (d.ok === false ? 'Failed ' : 'Ran ') + (d.tool || ''), detail: [d.ok === false ? d.error || '' : '', args.length > 300 ? args.slice(0, 299) + String.fromCharCode(8230) : args].filter(Boolean).join(' ' + String.fromCharCode(183) + ' ') };
+    }
     if (e.kind === 'answer') return { what: 'Answered ' + String.fromCharCode(8220) + String(d.answer || '').slice(0, 300) + String.fromCharCode(8221), detail: d.question ? 'to: ' + String(d.question).slice(0, 200) : '' };
     var v = [d.verdict === 'good' ? 'good' : d.verdict === 'bad' ? 'bad' : '', d.edit === 'none' ? 'used unedited' : d.edit ? d.edit + ' edits' : ''].filter(Boolean).join(', ');
     return { what: 'Feedback' + (v ? ': ' + v : ''), detail: d.note || '' };
@@ -254,11 +258,11 @@ ${consoleShellScript}
     var words = eventWords(e);
     var detail = e.kind === 'change' ? '' : words.detail;
     var changes = e.kind === 'change' ? changeDetailsHtml(e.data || {}) : '';
-    var denied = e.kind === 'decision' && e.data && !e.data.approved ? ' denied' : '';
+    var denied = (e.kind === 'decision' && e.data && !e.data.approved) || (e.kind === 'tool' && e.data && e.data.ok === false) ? ' denied' : '';
     return '<div class="au-row"><span class="au-when">' + esc(when(e.at)) + '</span>' +
       '<span class="au-who' + (e.by ? '' : ' system') + '">' + esc(e.by || 'System') + '</span>' +
       '<span class="au-what"><strong class="au-action' + denied + '">' + esc(e.action || words.what) + '</strong>' +
-        (e.kind === 'decision' && e.data && e.data.tool ? '<span class="au-detail"><code>' + esc(e.data.tool) + '</code></span>' : '') +
+        ((e.kind === 'decision' || e.kind === 'tool') && e.data && e.data.tool ? '<span class="au-detail"><code>' + esc(e.data.tool) + '</code></span>' : '') +
         (detail ? '<span class="au-detail">' + esc(detail) + '</span>' : '') +
         (changes ? '<details><summary>What changed</summary>' + changes + '</details>' : '') + '</span>' +
       resourceHtml(e) + '</div>';

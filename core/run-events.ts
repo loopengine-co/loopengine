@@ -58,3 +58,25 @@ export function reportRun(event: Omit<RunEvent, 'at'>): void {
 export function usedTool(newMessages: Message[]): boolean {
   return newMessages.some((m) => m.role === 'assistant' && Array.isArray(m.content) && m.content.some((b) => b.type === 'tool_use'))
 }
+
+/** The agent's own tools that ran in a turn (a result that isn't an
+ * error), in first-use order: not its built-in system_* tools or loading
+ * a skill, so a turn that only asked a question or looked at a schedule
+ * didn't "do" anything. */
+export function toolsRun(newMessages: Message[]): string[] {
+  const failed = new Set<string>()
+  for (const m of newMessages) {
+    if (m.role !== 'user' || !Array.isArray(m.content)) continue
+    for (const b of m.content) if (b.type === 'tool_result' && b.is_error && b.tool_use_id) failed.add(b.tool_use_id)
+  }
+  const names: string[] = []
+  for (const m of newMessages) {
+    if (m.role !== 'assistant' || !Array.isArray(m.content)) continue
+    for (const b of m.content) {
+      if (b.type !== 'tool_use' || !b.name || failed.has(b.id ?? '')) continue
+      if (b.name === 'Skill' || b.name.startsWith('system_')) continue
+      if (!names.includes(b.name)) names.push(b.name)
+    }
+  }
+  return names
+}

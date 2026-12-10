@@ -815,7 +815,13 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
   }
 
   var RUN_PILLS = { done: ['good', 'Done'], error: ['bad', 'Failed'], awaiting_approval: ['ask', 'Waiting'], running: ['accent', 'Running'] };
-  var RUN_SOURCES = { console: 'Run now', api: 'API', schedule: 'Schedule', webhook: 'Webhook', assignment: 'Assigned', chain: 'Another task' };
+  var RUN_SOURCES = { console: 'Run now', api: 'API', schedule: 'Schedule', webhook: 'Webhook', assignment: 'Assigned', chain: 'Another task', message: 'A message' };
+  var RUN_VIA = { telegram: 'Telegram', slack: 'Slack', lark: 'Lark', chat: 'Chat' };
+  // A run's start: what started it, and for a conversation, where and who.
+  function runSourceLabel(r) {
+    if (r.source === 'message') return [RUN_VIA[r.via] || 'A message', r.asked_by || ''].filter(Boolean).join(' ' + String.fromCharCode(183) + ' ');
+    return RUN_SOURCES[r.source] || r.source || '';
+  }
   function runPillHtml(status) {
     var p = RUN_PILLS[status] || ['', status];
     return '<span class="le-pill ' + p[0] + '">' + p[1] + '</span>';
@@ -910,7 +916,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
       '<span class="wf-run-ico" title="' + escapeHtml(label) + '">' + (RUN_ICONS[r.status] || '') + '</span>' +
       '<span class="wf-run-main">' +
         '<span class="wf-run-top"><strong>' + escapeHtml(runWhen(r.started_at)) + '</strong>' +
-          '<span class="wf-run-meta">' + escapeHtml(RUN_SOURCES[r.source] || r.source || '') + (took ? DOT + escapeHtml(took) : '') + (version ? DOT + 'v' + version : '') + '</span></span>' +
+          '<span class="wf-run-meta">' + escapeHtml(runSourceLabel(r)) + (took ? DOT + escapeHtml(took) : '') + (version ? DOT + 'v' + version : '') + '</span></span>' +
         (outcome ? '<span class="wf-run-out">' + escapeHtml(outcome.split(String.fromCharCode(10)).join(' ').slice(0, 240)) + '</span>' : '') +
         runEvidenceHtml(w || {}, r) +
       '</span>' +
@@ -1018,7 +1024,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     if (s.type === 'feedback') return [s.verdict, s.edit ? (s.edit === 'none' ? 'used unedited' : s.edit + ' edits') : ''].filter(Boolean).join(', ') || 'Given';
     if (s.type === 'prompt') return s.resumed ? 'Resumed' : 'System prompt, tools and input';
     if (s.type === 'end') return s.status === 'error' ? 'Failed' : s.status === 'done' ? 'Done' : s.status;
-    return RUN_SOURCES[t.source] || 'Started';
+    return runSourceLabel(t) || 'Started';
   }
   function stepFailed(s) {
     return Boolean(s.error) || (s.type === 'decision' && !s.approved) || (s.type === 'end' && s.status === 'error') || (s.type === 'tool_call' && /denied|error|fail/i.test(s.status || ''));
@@ -1085,7 +1091,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     var when = new Date(t.started_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     var sub = [
       t.workflow_version ? '<a href="#" class="wf-xd-version" data-version="' + t.workflow_version + '">Version ' + t.workflow_version + '</a>' : 'From before versions',
-      escapeHtml(RUN_SOURCES[t.source] || t.source || ''),
+      escapeHtml(runSourceLabel(t)),
       t.finished_at ? 'took ' + escapeHtml(traceMs(t.duration_ms)) : 'still running',
     ].filter(Boolean);
     var details = '<section class="wf-xd">' +
@@ -1177,7 +1183,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     if (s.type === 'prompt') { if (t.model) row('Model', escapeHtml((t.model.provider ? t.model.provider + ' ' : '') + t.model.model)); row('Tools offered', (s.tools || []).length ? s.tools.map(function (x) { return '<code>' + escapeHtml(x) + '</code>'; }).join(', ') : 'none'); if (s.prior_messages) row('Earlier messages', String(s.prior_messages)); }
     if (s.type === 'decision') { row('Tool', '<code>' + escapeHtml(s.tool) + '</code>'); row('Decision', s.approved ? (s.changed ? 'Approved as changed' : 'Approved') : 'Denied'); }
     if (s.by) row('By', escapeHtml(s.by));
-    if (s.type === 'start') row('Started by', escapeHtml(RUN_SOURCES[t.source] || t.source || ''));
+    if (s.type === 'start') row('Started by', escapeHtml(runSourceLabel(t)));
     // When, as a line: the time, how far into the run, how long it took.
     var whenLine = [escapeHtml(new Date(s.at).toLocaleTimeString()), '+' + escapeHtml(traceMs(Date.parse(s.at) - start)) + ' into the run'];
     if (s.duration_ms != null) whenLine.push('took ' + escapeHtml(traceMs(s.duration_ms)));

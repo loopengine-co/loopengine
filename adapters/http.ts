@@ -75,7 +75,7 @@ import {
 } from '../web/interview-admin.js'
 import { loadGatewayToolsFromDir, readGatewayToolsFromDir } from '#core/gateway-tools.js'
 import { agentDir, agentDirFor, createAgentEnv } from '#core/agent-env.js'
-import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, improveNudgeChannels, setImproveNudges, type ImproveCadence, setWorkflowDelivery, setWorkflowTodos, namesTool, setWorkflowTools, workflowToolNames, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, type Workflow, type WorkflowFields } from '#core/workflows.js'
+import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, improveNudgeChannels, setImproveNudges, type ImproveCadence, setWorkflowDelivery, setWorkflowTodos, namesTool, setWorkflowTools, taskForToolsUsed, workflowToolNames, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, type Workflow, type WorkflowFields } from '#core/workflows.js'
 import { auditDb, agentDecisionsSince, agentToolSpansSince, countEventsSince, countDecisionsSince, countCustomerCalls, customerCalls, recordCustomerCall, toolSpansSince, listTraceSpans, workflowContent, workflowFromContent, withoutRetired, type Version, type WorkflowSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
 import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-admin.js'
 import { auditPageFor } from '#web/audit-page.js'
@@ -109,7 +109,7 @@ import {
 } from '#core/workflow-triggers.js'
 import { TRUSTED_PROXY_IDENTITY_HEADER, verifyProxyIdentity } from '#core/trusted-proxy.js'
 import { agentsFor, canDecide, inboxOnly, inboxOnlyAllows, roleLabel, workspaceRole, type WorkspaceRole } from '#core/workspace-roles.js'
-import { reportRun, usedTool } from '#core/run-events.js'
+import { reportRun, toolsRun, usedTool } from '#core/run-events.js'
 import { createRollbackToken, decidePath, feedbackPath, verifyDecisionToken, verifyFeedbackToken, verifyRollbackToken } from '#core/approval-links.js'
 import { type BackgroundJob, backgroundFor, backgroundReported, backgroundResultMessage, backgroundRunning, setBackgroundFinisher } from '#core/background-work.js'
 import { agentFiles, setSharedLinkBase } from '#core/shared-files.js'
@@ -3091,7 +3091,7 @@ function eventFilterOf(req: IncomingMessage): EventFilter {
   return {
     ...(q.get('agent') ? { agent: q.get('agent')! } : {}),
     ...(q.get('workflow') ? { workflowId: q.get('workflow')! } : {}),
-    ...(kind === 'decision' || kind === 'answer' || kind === 'feedback' || kind === 'change' ? { kind: kind as AuditEventKind } : {}),
+    ...(kind === 'decision' || kind === 'answer' || kind === 'feedback' || kind === 'change' || kind === 'tool' ? { kind: kind as AuditEventKind } : {}),
     ...(q.get('by') ? { by: q.get('by')! } : {}),
     ...(q.get('since') ? { since: q.get('since')! } : {}),
     ...(q.get('until') ? { until: q.get('until')! } : {}),
@@ -3418,6 +3418,39 @@ function reportMessageRun(req: IncomingMessage, agent: string, newMessages: Mess
   reportRun({ agent, source: 'message', id: randomUUID(), caller: messageCaller(req), usedTool: usedTool(newMessages) })
 }
 
+// A conversation with the agent (the console's chat, a Slack or Telegram
+// thread) is kept as a run once one of its turns runs one of the agent's
+// tools (core/workflow-runs.ts), counted toward the task those tools
+// point at, so it shows with the agent's runs, and the task's.
+function recordConversation(agent: string, turn: { sessionId: string; via: 'slack' | 'telegram' | 'lark' | 'chat'; askedBy?: string; message: string; newMessages: Message[]; text?: string; pending?: PendingSummary[] }): void {
+  const entry = getEntry(agent)
+  if (!entry) return
+  const tools = toolsRun(turn.newMessages)
+  let workflowId: string | undefined
+  try {
+    workflowId = tools.length ? taskForToolsUsed(readWorkflows(agentDirFor(entry.config)), tools) : undefined
+  } catch {
+    // Tasks that can't be read: the run is kept without one.
+  }
+  void workflowRunner
+    .recordConversationTurn({
+      agent,
+      sessionId: turn.sessionId,
+      via: turn.via,
+      ...(turn.askedBy ? { askedBy: turn.askedBy } : {}),
+      message: turn.message,
+      ...(turn.text !== undefined ? { result: turn.text } : {}),
+      ...(turn.pending?.length ? { pendingIds: turn.pending.map((p) => p.pendingId) } : {}),
+      tools,
+      ...(workflowId ? { workflowId } : {}),
+    })
+    .catch((err) => console.error(`[loopengine] couldn't record ${agent}'s conversation as a run:`, err))
+}
+
+function threadVia(app: string | undefined): 'slack' | 'telegram' | 'lark' | 'chat' {
+  return app === 'slack' || app === 'telegram' || app === 'lark' ? app : 'chat'
+}
+
 async function handleMessages(req: IncomingMessage, res: ServerResponse, agentName: string): Promise<void> {
   const parsed = await parseRequest(req, agentName)
   if (!parsed.ok) {
@@ -3485,6 +3518,7 @@ async function handleMessages(req: IncomingMessage, res: ServerResponse, agentNa
       },
     })
     reportMessageRun(req, agentName, result.newMessages)
+    recordConversation(agentName, { sessionId: rawSessionId, via: 'chat', askedBy: callerOf(req).email, message, newMessages: result.newMessages, text: result.text, pending: pendingSummary(result.pending) })
     if (result.pending) {
       await createCheckpointFromPending(agentName, tenant, rawSessionId, result.pending, customerId)
     }
@@ -3597,6 +3631,7 @@ async function handleMessagesStream(req: IncomingMessage, res: ServerResponse, a
       },
     })
     reportMessageRun(req, agentName, result.newMessages)
+    recordConversation(agentName, { sessionId: rawSessionId, via: 'chat', askedBy: callerOf(req).email, message, newMessages: result.newMessages, text: result.text, pending: pendingSummary(result.pending) })
     if (result.pending) {
       await createCheckpointFromPending(agentName, tenant, rawSessionId, result.pending, customerId)
     }
@@ -4129,6 +4164,11 @@ async function respondAfterResolutionNow(res: ServerResponse, finalCheckpoint: T
     if (result.pending) {
       await createCheckpointFromPending(finalCheckpoint.agent, finalCheckpoint.tenant, finalCheckpoint.sessionId, result.pending, finalCheckpoint.customerId)
     }
+    // A conversation's turn after a decision (a task's run settles below).
+    if (!resumedRun) {
+      const thread = findJobThreadBySession(agentDirFor(entry.config), finalCheckpoint.sessionId)
+      recordConversation(finalCheckpoint.agent, { sessionId: finalCheckpoint.sessionId, via: threadVia(thread?.app), message: '', newMessages: result.newMessages, text: result.text, pending: pendingSummary(result.pending) })
+    }
     return { newMessages: result.newMessages, result: { text: result.text, stopReason: result.stopReason, pending: pendingSummary(result.pending) } }
   })
 
@@ -4464,6 +4504,21 @@ async function handleSlackEvents(req: IncomingMessage, res: ServerResponse, agen
 // (core/messaging/jobs.ts). Anything else is left alone. Checked before
 // the message counts as seen: Slack sends a mention twice (as a message
 // and as an app_mention), and only the app_mention starts a job.
+// A message in a Telegram group the agent didn't act on (no mention of the
+// bot, not a reply to it, not in one of its threads). Said in the log, at
+// most once an hour per group, so "the bot doesn't answer" can be traced;
+// never the message itself.
+const ignoredGroupNoted = new Map<string, number>()
+function noteIgnoredGroupMessage(agentName: string, message: InboundMessage, app: TwoWayApp, jobsAllowed: boolean): void {
+  if (app !== 'telegram' || message.direct) return
+  const key = `${agentName}:${message.conversation}`
+  const now = Date.now()
+  if (now - (ignoredGroupNoted.get(key) ?? 0) < 3_600_000) return
+  ignoredGroupNoted.set(key, now)
+  const why = jobsAllowed ? 'it doesn\'t mention the bot or reply to it' : 'starting runs from messages is off for this agent'
+  console.log(`[loopengine] ${agentName}: ignored a message in Telegram group ${message.conversation}: ${why}. (Messages the bot doesn't see at all, with Telegram's privacy mode on, aren't logged.)`)
+}
+
 async function routeInboundMessage(agentName: string, entry: RegistryEntry, message: InboundMessage, connector: MessagingConnector): Promise<void> {
   const app = connector.app as TwoWayApp
   const dir = agentDirFor(entry.config)
@@ -4474,7 +4529,11 @@ async function routeInboundMessage(agentName: string, entry: RegistryEntry, mess
     // A request already decided in a job's thread: the job carries on.
     if (link && (!jobs || (await checkpoints.get(link.pendingId)))) target = conversationsOn(entry.config, app) ? 'request' : undefined
   }
-  if (!target || !firstSighting(message)) return
+  if (!target) {
+    noteIgnoredGroupMessage(agentName, message, app, jobsOn(entry.config, app))
+    return
+  }
+  if (!firstSighting(message)) return
   if (target === 'request') await handleInboundMessage(message, messagingDeps(agentName, entry, connector))
   else await handleJobMessage(message, jobDeps(agentName, entry, connector))
 }
@@ -4591,7 +4650,7 @@ function jobDeps(agentName: string, entry: RegistryEntry, connector: MessagingCo
     connector,
     plan: process.env.LOOPENGINE_PLAN,
     allowed: (message) => jobAllowed(entry.config, app, message),
-    runTurn: (sessionId, text) => runJobTurn(agentName, sessionId, text, connector.app === 'telegram' ? 'telegram' : 'slack'),
+    runTurn: (sessionId, text, from) => runJobTurn(agentName, sessionId, text, connector.app === 'telegram' ? 'telegram' : 'slack', from),
     decideLink: (pendingId, kind) => {
       const base = publicBaseUrl(connectionPublicUrl(entry.config, app))
       return base ? `${base}${decidePath(pendingId, kind)}` : undefined
@@ -4630,7 +4689,7 @@ function jobTurnOf(text: string, pending: PendingSummary[] | undefined): JobTurn
 }
 
 // One turn of a job thread: the same session for the whole thread.
-async function runJobTurn(agent: string, rawSessionId: string, message: string, source: 'slack' | 'telegram'): Promise<JobTurn> {
+async function runJobTurn(agent: string, rawSessionId: string, message: string, source: 'slack' | 'telegram', from?: { user: string; name?: string }): Promise<JobTurn> {
   const entry = getEntry(agent)
   if (!entry) throw new Error(`no agent named "${agent}" in this project`)
   const tenant = 'default'
@@ -4645,6 +4704,7 @@ async function runJobTurn(agent: string, rawSessionId: string, message: string, 
     })
     // For a host's run observer (core/run-events.ts).
     reportRun({ agent, source, id: randomUUID(), usedTool: usedTool(result.newMessages) })
+    recordConversation(agent, { sessionId: rawSessionId, via: source, askedBy: from?.name ?? from?.user, message, newMessages: result.newMessages, text: result.text, pending: pendingSummary(result.pending) })
     if (result.pending) await createCheckpointFromPending(agent, tenant, rawSessionId, result.pending)
     return { newMessages: result.newMessages, result: { text: result.text, pending: pendingSummary(result.pending) } }
   })
@@ -4691,6 +4751,7 @@ async function runBackgroundTurn(job: BackgroundJob, message: string, entry: Reg
       questionHandler: threadQuestions,
     })
     reportRun({ agent: job.agentName, source: 'message', id: randomUUID(), usedTool: usedTool(result.newMessages) })
+    recordConversation(job.agentName, { sessionId: job.sessionId, via: threadVia(findJobThreadBySession(agentDirFor(entry.config), job.sessionId)?.app), message: job.label, newMessages: result.newMessages, text: result.text, pending: pendingSummary(result.pending) })
     if (result.pending) await createCheckpointFromPending(job.agentName, job.tenant, job.sessionId, result.pending)
     return { newMessages: result.newMessages, result: { text: result.text, pending: pendingSummary(result.pending) } }
   })

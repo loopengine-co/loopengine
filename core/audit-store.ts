@@ -48,7 +48,9 @@ export interface Version {
   content: string
 }
 
-export type AuditEventKind = 'decision' | 'answer' | 'feedback' | 'change'
+/** `tool`: a tool call that ran (allowed on its own or approved), with
+ * whether it worked; decisions about calls are `decision`. */
+export type AuditEventKind = 'decision' | 'answer' | 'feedback' | 'change' | 'tool'
 
 export interface AuditEvent {
   id: number
