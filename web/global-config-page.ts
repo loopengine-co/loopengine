@@ -177,7 +177,7 @@ ${themeHeadHtml}<style>${devUiCss}
   .gn-row { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 28px; padding: 20px 22px; }
   .gn-row + .gn-row { border-top: 1px solid var(--line); }
   /* Rounded like the rest: a group's rows, its card grids, its boxes. */
-  .gn-card.le-tile-list { border: 0; background: var(--fill); }
+  .gn-card.le-tile-list { border: 0; background: var(--line); }
   .gn-card.le-tile-list > .gn-row + .gn-row, .gn-card.le-tile-list > .gn-info + .gn-row { border-top: 1px solid var(--line); }
   .cf-empty, .cf-box { border-radius: 6px; }
   .gn-k h4 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }

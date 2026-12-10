@@ -378,20 +378,21 @@ export const devUiCss: string = `
      a .le-grid whose cells do the same. Every box keeps a small radius and
      the grey behind shows in the corners, so each reads as its own box. */
   /* Each block also draws its outline beneath its boxes, so where two boxes'
-     rounded corners meet at its edge the outer line still runs on unbroken;
-     the gaps show only inside. */
-  .le-tiles { display: grid; background: var(--fill); border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); }
+     rounded corners meet at its edge the outer line still runs on unbroken.
+     Behind the boxes is the line colour, so where corners meet the joint is
+     filled in and the block reads as one. */
+  .le-tiles { display: grid; background: var(--line); border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); }
   .le-tiles[hidden] { display: none; }
   .le-tiles > :not(.le-tile-grid) { border: 1px solid var(--line); border-radius: 6px; }
   :where(.le-tiles > :not(.le-tile-grid)) { background: var(--bg); }
   /* Doubled class: wins over a page's own margin on a box (e.g. margin: 0). */
   .le-tiles.le-tiles > * + * { margin-top: -1px; }
-  .le-grid.le-tile-grid { border: 0; padding: 1px 0 0 1px; background: var(--fill); border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); }
+  .le-grid.le-tile-grid { border: 0; padding: 1px 0 0 1px; background: var(--line); border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); }
   .le-tiles > .le-grid.le-tile-grid { background: none; border-radius: 0; box-shadow: none; }
   .le-grid.le-tile-grid > * { border: 1px solid var(--line); border-radius: 6px; margin: -1px 0 0 -1px; }
   :where(.le-grid.le-tile-grid > *) { background: var(--bg); }
   /* .le-tile-list: rows of a list, joined the same way. */
-  .le-tile-list { display: grid; background: var(--fill); border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); }
+  .le-tile-list { display: grid; background: var(--line); border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); }
   .le-tile-list > * { border: 1px solid var(--line); border-radius: 6px; }
   :where(.le-tile-list > *) { background: var(--bg); }
   .le-tile-list > * + * { margin-top: -1px; }
