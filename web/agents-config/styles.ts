@@ -1969,7 +1969,7 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
      every box has its own small radius and shares one line with its
      neighbours (they overlap by 1px); the grey behind shows in the corners,
      so each reads as a box of its own. */
-  [data-tab-panel="overview"] .ov-block { background: var(--fill); border-radius: 6px; display: grid; }
+  [data-tab-panel="overview"] .ov-block { background: var(--fill); border-radius: 6px; display: grid; box-shadow: inset 0 0 0 1px var(--line); }
   [data-tab-panel="overview"] .ov-block > .ov-hero,
   [data-tab-panel="overview"] .ov-block > .ov-bar,
   [data-tab-panel="overview"] .ov-block > .ov-week { border: 1px solid var(--line); border-radius: 6px; margin: 0; position: relative; }
@@ -1980,7 +1980,7 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   [data-tab-panel="overview"] .ov-block > .ov-settings > section { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
   [data-tab-panel="overview"] .ov-block > .ov-settings > section + section { margin-left: -1px; }
   [data-tab-panel="overview"] .ov-recent { margin-top: 22px; }
-  [data-tab-panel="overview"] .ag-runs-list { border: 0; border-radius: 6px; background: var(--fill); overflow: visible; display: grid; }
+  [data-tab-panel="overview"] .ag-runs-list { border: 0; border-radius: 6px; background: var(--fill); overflow: visible; display: grid; box-shadow: inset 0 0 0 1px var(--line); }
   [data-tab-panel="overview"] .ag-runs-list .ag-run-row { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
   [data-tab-panel="overview"] .ag-runs-list .ag-run-row + .ag-run-row { margin-top: -1px; }
   @media (max-width: 860px) { [data-tab-panel="overview"] .ov-block > .ov-settings > section + section { margin-left: 0; margin-top: -1px; } }
