@@ -306,6 +306,9 @@ describe('Agent-first UI pages & scripts', () => {
     expect(agentsListPageHtml).toContain("fetch('/packs'")
     expect(agentsListPageHtml).toContain("'/packs/launch'")
     expect(agentsListPageHtml).toContain('Hire as a new agent')
+    // An agent just added opens once the new list lands, not on the old one.
+    expect(agentsListPageHtml).toContain('if (fresh) openRequested();')
+    expect(agentsListPageHtml).toContain('render(true);')
     expect(agentsListPageHtml).toContain('Give its tasks and tools to an existing agent')
     expect(agentsListPageHtml).toContain('Add a preset or ready-made agent')
     expect(agentsListPageHtml).toContain('href="/interview"')

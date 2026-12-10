@@ -201,7 +201,11 @@ export const PACK_HIRE_SCRIPT = `
     }).join('');
   }
 
-  function render() {
+  // fresh: the list just came from /packs. Only then is a requested
+  // agent opened: the list shown while it loads is the old one, where an
+  // agent just added still looks uninstalled, and opening it there would
+  // add it again and be wiped when the new list lands.
+  function render(fresh) {
     if (!host) return;
     if (!data) { host.innerHTML = '<div class="ph-loading"><p class="hint" style="margin:0">Loading ready-made agents' + ELLIPSIS + '</p></div>'; return; }
     var others = data.others.map(function (o) { return { spec: o.spec, name: o.name, version: o.version, role: o.role || (o.defaultAgent && o.defaultAgent.displayName) || titleOf(o.name), summary: o.summary, description: o.description, sandbox: o.sandbox, installed: true }; });
@@ -222,7 +226,7 @@ export const PACK_HIRE_SCRIPT = `
         '<form class="ph-install-form"><input type="text" name="spec" placeholder="github:your-org/your-preset, @your-org/agent-name, or file:/path" aria-label="Preset or ready-made agent to add" autocapitalize="off" spellcheck="false" required>' +
         '<button type="submit">Add</button><span class="hint" data-ph-status></span></form>' +
         '<p class="hint">A preset (a set of agents for a kind of business) or one agent, from npm, GitHub, or a folder on this server. Private ones are read through <a href="/config?section=settings#private-sources">Settings ' + String.fromCharCode(8594) + ' Private sources</a>. To upload a folder or .tgz from your computer, use <a href="/config?section=abilities#private-abilities">Private abilities</a>.</p></div>';
-    openRequested();
+    if (fresh) openRequested();
   }
 
   function load(el, opts) {
@@ -234,7 +238,7 @@ export const PACK_HIRE_SCRIPT = `
       .then(function (res) {
         if (!res.ok) throw new Error(res.body.error || 'Could not load ready-made agents');
         data = { presets: res.body.presets || [], others: res.body.others || [], sourceAgents: res.body.sourceAgents || [], hiddenPresets: res.body.hiddenPresets || [], sourceErrors: res.body.sourceErrors || [], presetSettings: res.body.presetSettings, canManage: res.body.canManage !== false };
-        render();
+        render(true);
       })
       .catch(function (err) { host.innerHTML = '<div class="ph-install"><p class="error" style="margin:0">' + esc(err.message) + '</p></div>'; });
   }
