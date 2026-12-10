@@ -18,6 +18,8 @@ import { Recovery } from './recovery.js'
 import { collectKnownUrls, correctToolUseInput, recordKnownUrlsFromResult } from './known-urls.js'
 import { sanitizeToolPreview, type AgentConfig, type AgentHooks, type ApproverChannel, type QuestionHandler, type ToolContext, type ToolDefinition, type ToolPreview, type ToolSchema } from '#core/agent-config.js'
 import { agentDir, agentDirFor, createAgentEnv, setAgentDir } from './agent-env.js'
+import { backgroundFor } from './background-work.js'
+import { agentFiles } from './shared-files.js'
 import { recordUsage } from './usage.js'
 import { safeMode } from './safe-mode.js'
 import { countCustomerCalls, recordCustomerCall, recordEvent } from './audit-store.js'
@@ -1297,6 +1299,9 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
       tenant: scope.tenant,
       sessionId: options.sessionId,
       env: createAgentEnv(config.name, agentDirFor(config)),
+      files: agentFiles(config.name),
+      // Not in an eval: nothing there may outlive the call.
+      ...(options.evalMode ? {} : { background: backgroundFor(config.name, scope.tenant, options.sessionId) }),
     },
   }
 }

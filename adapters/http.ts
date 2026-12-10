@@ -111,6 +111,9 @@ import { TRUSTED_PROXY_IDENTITY_HEADER, verifyProxyIdentity } from '#core/truste
 import { agentsFor, canDecide, inboxOnly, inboxOnlyAllows, roleLabel, workspaceRole, type WorkspaceRole } from '#core/workspace-roles.js'
 import { reportRun, usedTool } from '#core/run-events.js'
 import { createRollbackToken, decidePath, feedbackPath, verifyDecisionToken, verifyFeedbackToken, verifyRollbackToken } from '#core/approval-links.js'
+import { type BackgroundJob, backgroundFor, backgroundReported, backgroundResultMessage, backgroundRunning, setBackgroundFinisher } from '#core/background-work.js'
+import { agentFiles, setSharedLinkBase } from '#core/shared-files.js'
+import { handleSharedLink } from '#web/http/shared-files-route.js'
 import { SETTLE_DAYS, casesFromSuggestion, feedbackSummary, isActionable, ofVersion, suggestImprovements, suggestedToolList } from '#web/workflow-feedback.js'
 import { modelOptions, otherDraftChanges, withTriedModel, type SeenModels } from '#web/workflow-model-trial.js'
 import { rollbackPageHtml } from '#web/rollback-page.js'
@@ -3203,7 +3206,9 @@ async function handleSessionGet(req: IncomingMessage, res: ServerResponse, agent
   const environment = process.env.LOOPENGINE_ENV ?? 'production'
   const storageSessionId = `${tenantResolution.value}:${environment}:${agentName}:${rawSessionId}`
   const history = await sessions.getHistory(storageSessionId)
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ sessionId: rawSessionId, history }))
+  // Work a tool left running here: the console's chat waits for its follow-up.
+  const background = backgroundRunning(agentName, tenantResolution.value, rawSessionId)
+  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ sessionId: rawSessionId, history, ...(background ? { background } : {}) }))
 }
 
 type PendingSignal = { type: 'question'; entry: PendingQuestion } | { type: 'approval'; entry: TrackedPendingApproval }
@@ -3868,6 +3873,8 @@ async function resolvePendingApproval(res: ServerResponse, pendingId: string, bo
             env: createAgentEnv(entry.config.name, agentDirFor(entry.config)),
             signal: timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined,
             idempotencyKey: idempotencyKeyFor(checkpoint.agent, checkpoint.sessionId, item.toolUseId),
+            files: agentFiles(entry.config.name),
+            background: backgroundFor(entry.config.name, checkpoint.tenant, checkpoint.sessionId),
           })
         } catch (err) {
           output = String(err)
@@ -4644,23 +4651,85 @@ async function runJobTurn(agent: string, rawSessionId: string, message: string, 
   return jobTurnOf(outcome.text, outcome.pending)
 }
 
+// The connector for the app a job thread is in, when it's still connected.
+function jobConnector(entry: RegistryEntry, app: string): MessagingConnector | undefined {
+  if (app === 'slack') {
+    const { botToken } = slackCredentialsFor(entry.config)
+    return botToken ? createSlackConnector(botToken) : undefined
+  }
+  if (app === 'telegram') {
+    const { botToken } = telegramCredentialsFor(entry.config)
+    return botToken ? createTelegramConnector(botToken, agentDirFor(entry.config)) : undefined
+  }
+  return undefined
+}
+
 // A resumed run that came from a job thread answers there.
 async function settleJobFromResume(agent: string, sessionId: string, text: string, pending: PendingSummary[] | undefined): Promise<void> {
   const entry = getEntry(agent)
   if (!entry) return
   const job = findJobThreadBySession(agentDirFor(entry.config), sessionId)
   if (!job) return
-  let connector: MessagingConnector | undefined
-  if (job.app === 'slack') {
-    const { botToken } = slackCredentialsFor(entry.config)
-    if (botToken) connector = createSlackConnector(botToken)
-  } else if (job.app === 'telegram') {
-    const { botToken } = telegramCredentialsFor(entry.config)
-    if (botToken) connector = createTelegramConnector(botToken, agentDirFor(entry.config))
-  }
+  const connector = jobConnector(entry, job.app)
   if (!connector) return
   await settleJobThread(jobDeps(agent, entry, connector), sessionId, jobTurnOf(text, pending))
 }
+
+// Background work a tool started (core/background-work.ts): once it
+// settles, the agent gets one more turn in the same session (the
+// conversation's own tenant, so the console's chat finds it), and its
+// answer goes to the job thread the conversation is in; with no thread,
+// to the agent's Delivery (its chat app, its webhook or "Your app").
+async function runBackgroundTurn(job: BackgroundJob, message: string, entry: RegistryEntry): Promise<JobTurn> {
+  const environment = process.env.LOOPENGINE_ENV ?? 'production'
+  const outcome = await sessions.withSession(`${job.tenant}:${environment}:${job.agentName}:${job.sessionId}`, async (history) => {
+    const result = await runAgent(entry.config, entry.createModelCall(), message, history, {
+      tenant: job.tenant,
+      sessionId: job.sessionId,
+      channel: 'http',
+      approver: threadApprover,
+      questionHandler: threadQuestions,
+    })
+    reportRun({ agent: job.agentName, source: 'message', id: randomUUID(), usedTool: usedTool(result.newMessages) })
+    if (result.pending) await createCheckpointFromPending(job.agentName, job.tenant, job.sessionId, result.pending)
+    return { newMessages: result.newMessages, result: { text: result.text, pending: pendingSummary(result.pending) } }
+  })
+  return jobTurnOf(outcome.text, outcome.pending)
+}
+
+setBackgroundFinisher((job) => {
+  backgroundWork++
+  void job.work
+    .then(
+      (text) => backgroundResultMessage(job.label, { ok: true, text }),
+      (err) => backgroundResultMessage(job.label, { ok: false, error: err instanceof Error ? err.message : String(err) }),
+    )
+    .then(async (message) => {
+      const entry = getEntry(job.agentName)
+      if (!entry) return
+      const turn = await runBackgroundTurn(job, message, entry)
+      const thread = findJobThreadBySession(agentDirFor(entry.config), job.sessionId)
+      const connector = thread ? jobConnector(entry, thread.app) : undefined
+      if (connector) {
+        await settleJobThread(jobDeps(job.agentName, entry, connector), job.sessionId, turn)
+        return
+      }
+      const text = turn.kind === 'done' ? turn.text.trim() : `${job.label}: waiting on ${turn.items.length === 1 ? 'a decision' : `${turn.items.length} decisions`} in the Inbox.`
+      if (text) announceToNotifier(entry.config, text, { event: 'background.finished', sessionId: job.sessionId, label: job.label }, defaultWebhook)
+    })
+    .catch((err) => console.error(`[loopengine] background work "${job.label}" couldn't report back:`, err))
+    .finally(() => {
+      backgroundReported(job)
+      backgroundWork--
+    })
+})
+
+// Shared file links (core/shared-files.ts) point where the agent's
+// decision links do.
+setSharedLinkBase((agentName) => {
+  const config = getEntry(agentName)?.config
+  return publicBaseUrl(config ? connectionPublicUrl(config, 'slack') || connectionPublicUrl(config, 'telegram') : undefined)
+})
 
 // What core/messaging/ needs from this server to answer, decide and
 // change an agent's Slack requests.
@@ -4998,6 +5067,13 @@ const server = createServer(async (req, res) => {
   const rollbackLinkMatch = (req.method === 'GET' || req.method === 'POST') && (req.url ?? '/').split('?')[0].match(/^\/rollback\/([A-Za-z0-9_.-]+)$/)
   if (rollbackLinkMatch) {
     await tracked(() => handleRollbackLink(req, res, rollbackLinkMatch[1]))
+    return
+  }
+  // A shared file or folder (core/shared-files.ts): the signed link is
+  // the permission, so it opens from Slack or Telegram.
+  const sharedMatch = (req.method === 'GET' || req.method === 'HEAD') && (req.url ?? '/').split('?')[0].match(/^\/shared\/([A-Za-z0-9_.-]+)(?:\/([^/]+))?$/)
+  if (sharedMatch) {
+    await tracked(() => handleSharedLink(req, res, sharedMatch[1], sharedMatch[2]))
     return
   }
   const decideMatch = (req.method === 'GET' || req.method === 'POST') && (req.url ?? '/').split('?')[0].match(/^\/decide\/([A-Za-z0-9_.-]+)$/)

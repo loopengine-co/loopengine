@@ -197,6 +197,42 @@ way keep working); then `process.env[name]`, unless an installed ability
 declared `name` with `scope: "agent"`. Per-agent values are never copied
 into `process.env`, since that's shared by every agent in the process.
 
+### Files for people, and work that takes minutes
+
+Two more things a tool gets from `ctx` when it runs on a server:
+
+- **`ctx.files`**: where the agent keeps files it makes for people
+  (`files/<agent>/` in the project; create subfolders as you need), and
+  `ctx.files.link(path)`, a signed link to one file or a whole folder.
+  The link opens without signing in, so it works from Slack, Telegram or
+  an email, and expires after 30 days (`LOOPENGINE_SHARED_LINK_TTL_DAYS`).
+  A folder opens as a page of its images and its other files, each with
+  a download; `link(path, { download: true })` downloads a file instead
+  of opening it. Nothing outside `files/` can be linked.
+- **`ctx.background(label, work)`**: for work longer than a chat turn
+  should wait (an export, a report, a batch of images). Return at once
+  ("started"); when `work` settles, the agent gets one more turn in the
+  same conversation with what it resolved to (or why it failed). Its
+  answer goes to the Slack or Telegram thread the conversation is in;
+  otherwise it stays in the session (the console's chat shows it as it
+  lands) and goes to the agent's Delivery (its chat app, webhook or "Your
+  app").
+
+```ts
+execute: async (input, ctx) => {
+  const run = makeExport(input)                    // a Promise
+  if (!ctx.background) return await finish(run)    // nothing to carry it on: do it now
+  ctx.background('the March sales export', run.then((file) => `Ready: ${ctx.files!.link(file)}`))
+  return { status: 'started' }
+}
+```
+
+`background` is unset when nothing can carry the work on (no session, an
+eval, a tool called directly), so always keep the do-it-now path. The
+work runs in the server's memory: a restart loses work still running,
+and nobody is told. When that matters, keep your own record (a status
+file next to the output) so the tool can say "interrupted" when asked.
+
 ### Tools from an MCP server
 
 An ability can take its tools from an MCP server instead of shipping

@@ -1447,6 +1447,9 @@ ${consoleShellScript}
     }
 
     if (typeof msg.content === 'string') {
+      // The note the server gives the agent when work a tool left running
+      // finishes (core/background-work.ts): only the agent's answer shows.
+      if (msg.role === 'user' && msg.content.indexOf('[Background work you started ') === 0) return;
       appendChatMessage(msg.role, msg.content);
       return;
     }
@@ -1482,6 +1485,7 @@ ${consoleShellScript}
           if (history[i].role === 'user' && typeof history[i].content === 'string') lastRenderedUserText = history[i].content;
         }
         if (!history.length) setEmptyHint(chatPane, 'This session has no messages yet.');
+        watchBackground(item.agent, item.sessionId);
         // The turn that's currently pending (see checkForPendingItems
         // below), if there is one, hasn't been persisted at all yet —
         // withSession only appends a whole turn once it fully completes,
@@ -1605,6 +1609,37 @@ ${consoleShellScript}
 
   function updateSendButtonState() {
     sendButton.disabled = isSending || !messageInput.value.trim() || !agentSelect.value;
+  }
+
+  // Work a tool left running in this conversation (a long export, a
+  // batch of images): the session says how many are still going. Once
+  // they're done, the agent's follow-up is shown as it lands.
+  var backgroundTimer = null;
+  function watchBackground(agent, sid) {
+    if (backgroundTimer) clearTimeout(backgroundTimer);
+    backgroundTimer = null;
+    if (!agent || !sid) return;
+    var url = '/agents/' + encodeURIComponent(agent) + '/sessions/' + encodeURIComponent(sid);
+    var seen = -1;
+    function poll() {
+      if (sessionId !== sid || isSending) return;
+      fetch(url, { cache: 'no-store' })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (sessionId !== sid || isSending) return;
+          var history = data.history || [];
+          if (data.background) {
+            if (seen < 0) seen = history.length;
+            backgroundTimer = setTimeout(poll, 4000);
+            return;
+          }
+          if (seen < 0) return;
+          var calls = {};
+          for (var i = seen; i < history.length; i++) renderHistoryMessage(history[i], calls);
+        })
+        .catch(function () { backgroundTimer = setTimeout(poll, 15000); });
+    }
+    poll();
   }
 
   function setSending(sending) {
@@ -1875,6 +1910,7 @@ ${consoleShellScript}
       removeThinking();
       setSending(false);
       messageInput.focus();
+      watchBackground(agent, sessionId);
     }
 
     fetch('/agents/' + encodeURIComponent(agent) + '/messages/stream', {

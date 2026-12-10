@@ -319,6 +319,31 @@ export interface ToolContext {
    * (Stripe's Idempotency-Key, say), so a call retried or resumed is never
    * made twice. Unset outside a run (a tool called directly). */
   idempotencyKey?: string
+  /** Carries on with work after this call returns (a batch of images, a
+   * long export): the tool answers at once ("started"), and when `work`
+   * settles the agent gets one more turn in this same conversation with
+   * what it resolved to (or why it failed), and its answer goes where the
+   * conversation is: the Slack or Telegram thread it came from, else the
+   * session (the console's chat shows it) and the agent's Delivery
+   * (core/background-work.ts). It runs in the server's memory, so a
+   * restart loses it: keep your own record when that matters. Unset where
+   * nothing can carry it on (no session, an eval, a tool called directly):
+   * do the work before returning then. */
+  background?: (label: string, work: Promise<string>) => void
+  /** Where this agent keeps files it makes for people, and links to them
+   * that open without signing in (core/shared-files.ts). Unset outside
+   * a server. */
+  files?: AgentFiles
+}
+
+export interface AgentFiles {
+  /** `<project>/files/<agent>`: write here what people should get. */
+  dir: string
+  /** A signed, expiring link to a file or a folder under `dir` (a folder
+   * opens as a page of its images and files). Full when the server knows
+   * its address (LOOPENGINE_PUBLIC_URL), else a path. `download`: a file
+   * downloads instead of opening. */
+  link(path: string, options?: { download?: boolean }): string
 }
 
 export type ToolPreviewImpact = 'low' | 'medium' | 'high'

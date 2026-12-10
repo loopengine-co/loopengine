@@ -46,6 +46,11 @@ function sign(body: string): string {
   return createHmac('sha256', linkSecret()).update(body).digest('base64url')
 }
 
+/** The same signature, for other signed links (core/shared-files.ts). */
+export function linkSignature(body: string): string {
+  return sign(body)
+}
+
 export function createDecisionToken(pendingId: string, kind: DecisionKind, nowMs = Date.now()): string {
   const body = Buffer.from(JSON.stringify({ p: pendingId, k: kind, exp: nowMs + decisionLinkTtlMs() })).toString('base64url')
   return `${body}.${sign(body)}`
