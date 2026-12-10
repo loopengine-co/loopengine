@@ -357,14 +357,14 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
             'Send a message there, open api.telegram.org/bot&lt;token&gt;/getUpdates and copy <code>chat.id</code>.'
           ]) +
           secretField(n, 'telegram', 'Bot token', 'From @BotFather.') +
-          msgField('Chat ID', input('chatId', '-1001234567890 or @channelname', f.chatId), '') +
+          msgField('Chat ID', input('chatId', '-1001234567890 or @channelname', f.chatId), 'In a group, the bot only sees @mentions once its privacy mode is off: in @BotFather send /setprivacy, choose the bot, Disable, then remove the bot from the group and add it back (or make it an admin). Replies to its own messages always reach it.') +
           '<div class="msg-field"><span class="msg-field-k">Buttons and replies' + (hooked ? '<span class="le-pill good">On</span>' : '') + '</span>' +
             '<span class="msg-field-hint">' + (hooked ? 'Requests have Approve and Deny buttons, and replies reach the agent.' : 'Connect the bot (after saving its token) to add Approve and Deny buttons.') + '</span>' +
             '<span class="msg-inline msg-inline-start"><button type="button" id="telegramWebhookSet"' + (tokenSet ? '' : ' disabled') + '>' + (hooked ? 'Connect again' : 'Connect the bot') + '</button>' +
             (hooked ? '<button type="button" id="telegramWebhookCheck">Check</button>' : '') + '</span>' +
             '<span class="msg-field-hint" id="telegramWebhookResult"></span></div>',
         options: renderConversationsField(n, f, 'telegram') + renderJobsField(n, f, 'telegram'),
-        advanced: '<p>In a group the bot only sees mentions when it&#39;s an admin or its privacy mode is off (@BotFather, /setprivacy); replies to its own messages always reach it.</p>'
+        advanced: ''
       };
     }
     if (channel === 'slack') {

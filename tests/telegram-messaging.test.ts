@@ -130,6 +130,17 @@ describe('Telegram updates', () => {
     expect(other).not.toHaveProperty('mentioned')
   })
 
+  it("tells whoever connects a group about the bot's privacy mode, where they enter the chat", async () => {
+    const { agentsConfigPageHtml } = await import('#web/agents-config-page.js')
+    expect(agentsConfigPageHtml).toContain('In a group, the bot only sees @mentions once its privacy mode is off')
+  })
+
+  it("reads a photo's caption as its text, a mention in it included", () => {
+    const caption = '@le_bot ad images from https://shop.example/p/1'
+    const parsed = parseTelegramUpdate(update({ text: undefined, photo: [{}], caption, caption_entities: [{ type: 'mention', offset: 0, length: 7 }] }), { botUsername: 'le_bot', rootOf })
+    expect(parsed).toMatchObject({ type: 'message', mentioned: true, text: 'ad images from https://shop.example/p/1' })
+  })
+
   it("ignores bots, /start's command and anything that isn't text", () => {
     expect(parseTelegramUpdate(update({ from: { id: 9, is_bot: true } }), { rootOf }).type).toBe('ignore')
     expect(parseTelegramUpdate(update({ text: undefined, photo: [] }), { rootOf }).type).toBe('ignore')

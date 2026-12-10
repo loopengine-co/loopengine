@@ -77,8 +77,9 @@ export type TelegramUpdate =
 
 const nameOf = (u: TelegramUser) => [u.first_name, u.last_name].filter(Boolean).join(' ') || undefined
 
-/** Reads an Update. Only people's new text messages and clicks on the
- * agent's buttons come through. `botUsername` (without @) is how a
+/** Reads an Update. Only people's new text messages (a photo's or a
+ * file's caption counts as its text) and clicks on the agent's buttons
+ * come through. `botUsername` (without @) is how a
  * mention is spotted; `rootOf` finds the thread a replied-to message is
  * in (./store.ts). */
 export function parseTelegramUpdate(rawBody: string, options: { botUsername?: string; rootOf: (chat: string, id: string) => string }): TelegramUpdate {
@@ -90,6 +91,8 @@ export function parseTelegramUpdate(rawBody: string, options: { botUsername?: st
       chat?: { id?: number; type?: string }
       text?: string
       entities?: { type?: string; offset?: number; length?: number }[]
+      caption?: string
+      caption_entities?: { type?: string; offset?: number; length?: number }[]
       reply_to_message?: { message_id?: number }
     }
     callback_query?: { id?: string; from?: TelegramUser; data?: string; message?: { message_id?: number; chat?: { id?: number } } }
@@ -116,14 +119,16 @@ export function parseTelegramUpdate(rawBody: string, options: { botUsername?: st
   }
   const message = update.message
   if (update.update_id === undefined || !message || message.message_id === undefined || message.chat?.id === undefined) return { type: 'ignore' }
-  if (!message.from?.id || message.from.is_bot || typeof message.text !== 'string') return { type: 'ignore' }
+  // A photo or file sent with a caption: the caption is what was said.
+  const said = typeof message.text === 'string' ? message.text : message.caption
+  if (!message.from?.id || message.from.is_bot || typeof said !== 'string') return { type: 'ignore' }
   const chat = String(message.chat.id)
   const bot = options.botUsername?.toLowerCase()
-  let text = message.text
+  let text = said
   let mentioned = false
   if (bot) {
     // @bot as a mention entity, or a command addressed to it (/do@bot).
-    for (const entity of message.entities ?? []) {
+    for (const entity of (typeof message.text === 'string' ? message.entities : message.caption_entities) ?? []) {
       const part = text.slice(entity.offset ?? 0, (entity.offset ?? 0) + (entity.length ?? 0)).toLowerCase()
       if ((entity.type === 'mention' && part === `@${bot}`) || (entity.type === 'bot_command' && part.endsWith(`@${bot}`))) mentioned = true
     }
