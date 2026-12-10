@@ -73,6 +73,34 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     }
 
     content.querySelector('#ruleCancelBtn').addEventListener('click', resetRuleForm);
+
+    // A tool's other rule, from the list under its note: Remove, then
+    // Remove? to confirm.
+    // Wired once: the list re-renders inside the same element.
+    if (perm.dataset.removeWired !== name) perm.dataset.removeWired = name, perm.addEventListener('click', function (ev) {
+      var btn = ev.target.closest('.pm-rule-remove');
+      if (!btn) return;
+      if (btn.dataset.armed !== '1') {
+        btn.dataset.armed = '1';
+        btn.textContent = 'Remove?';
+        return;
+      }
+      btn.disabled = true;
+      fetch('/agents/' + encodeURIComponent(name) + '/actauth/rules/' + encodeURIComponent(btn.dataset.rule), { method: 'DELETE' })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+        .then(function (result) {
+          if (!result.ok) throw new Error(result.body.error || 'request failed');
+          applyActauthConfig(name, result.body);
+          refreshOverviewPanel(name);
+        })
+        .catch(function (err) {
+          btn.disabled = false;
+          btn.textContent = 'Remove';
+          btn.dataset.armed = '';
+          var e = content.querySelector('#rulesError');
+          if (e) e.textContent = err.message;
+        });
+    });
     content.querySelector('.open-rule-form').addEventListener('click', function () {
       resetRuleForm();
       openEditDialog(content.querySelector('#ruleForm'));
@@ -491,7 +519,8 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
   }
 
   function renderAbilitiesConfigHtml(data) {
-    var installed = data.abilities || [];
+    // The ready-made agent it was hired from is its Role, on Overview.
+    var installed = (data.abilities || []).filter(function (a) { return a.kind !== 'pack'; });
     var installedHtml = installed.length
       ? abGrid(installed.map(renderInstalledAbilityRow))
       : '<div class="ab-empty">Nothing yet. Add an app or ability from the list below, and its tools become this agent' + String.fromCharCode(8217) + 's.</div>';
@@ -500,7 +529,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     };
     // What this agent has first; then what it could add: the workspace's
     // connected apps, official abilities and private ones, one at a time.
-    return '<p class="muted ab-intro">Apps, packs, and abilities give this agent its capabilities. An <b>app</b> connects a workspace service (Gmail, Slack' + String.fromCharCode(8230) + '); a <b>pack</b> bundles a full job (tools, deterministic guards, rules, tasks, and skills); an <b>ability</b> installs a focused set of tools or skills.</p>' +
+    return '<p class="muted ab-intro">Apps and abilities give this agent its tools. An <b>app</b> connects a workspace service (Gmail, Slack' + String.fromCharCode(8230) + ') and lets you pick which of its tools the agent gets; an <b>ability</b> installs a focused set of tools, with their permissions and skills. What the agent was hired as is its Role, on <a data-tab="overview" href="/agents/config?agent=' + encodeURIComponent(currentName) + '">Overview</a>.</p>' +
       '<h3>On this agent' + (installed.length ? ' (' + installed.length + ')' : '') + '</h3>' +
       installedHtml +
       '<p id="abilityUpgradeStatus" class="' + (abilityNotice && abilityNotice.bad ? 'error' : 'hint') + '">' + (abilityNotice ? escapeHtml(abilityNotice.text) : '') + '</p>' +
@@ -697,7 +726,8 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
       .then(function (d) {
         if (currentName !== name) return;
         // Connected apps are listed under Apps, above.
-        var abilities = (d.abilities || []).filter(function (a) { return !a.app; });
+        // Connected apps are listed under Apps; ready-made agents are hired.
+        var abilities = (d.abilities || []).filter(function (a) { return !a.app && a.kind !== 'pack' && !a.pack; });
         if (!abilities.length) {
           el.innerHTML = '<div class="ab-empty">No private abilities yet. <a href="/config?section=abilities#private-abilities">Install one for the workspace</a>, then add it here.</div>';
           return;
@@ -724,7 +754,8 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (result) {
         if (!result.ok) throw new Error(result.body.error || 'search failed');
-        var results = result.body.results || [];
+        // Ready-made agents are hired (Agents, Hire an agent), not added.
+        var results = (result.body.results || []).filter(function (pkg) { return pkg.kind !== 'pack' && pkg.pack !== true; });
         resultsEl.innerHTML = results.length
           ? abGrid(results.map(function (pkg) { return renderAbilitySearchResultRow(pkg, installedNames); }))
           : '<div class="ab-empty">No official abilities found.</div>';
@@ -741,6 +772,108 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
       });
   }
 
+  // Upgrade, Install deps, Configure and Remove on the cards in root:
+  // the Apps & Tools list, or the Overview's Role section.
+  function wireAbilityButtons(name, root, statusEl) {
+    root.querySelectorAll('.ability-upgrade-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () { upgradeAbility(name, btn.dataset.name, statusEl, btn); });
+    });
+    root.querySelectorAll('.ability-install-deps-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () { installAbilityDeps(name, btn.dataset.name, statusEl, btn); });
+    });
+    root.querySelectorAll('.ability-pack-configure-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () { configurePack(name, btn.dataset.name, btn.dataset.spec, btn); });
+    });
+    root.querySelectorAll('.ability-uninstall-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var abilityName = btn.dataset.name;
+        var what = btn.dataset.role
+          ? 'Remove the role ' + btn.dataset.role + ' from this agent? Its tools, tasks, skills and permission rules here are deleted; the agent itself stays.'
+          : 'Remove ' + abilityName + ' from this agent? This deletes its tool and skill files and permission rules here.';
+        if (!confirm(what)) return;
+        uninstallAbility(name, abilityName, statusEl, btn, false);
+      });
+    });
+  }
+
+  // ---- Role: the ready-made agent it was hired from (Overview) ----
+  // Drawn from the agent's config at once, then again once its packages
+  // are read (whether an update is out). A pack added to the agent before
+  // that option went away shows as "Added from", after its role.
+  var rolePacksFor = null;
+  var rolePacks = [];
+  function setRolePacks(name, packs) {
+    var byName = {};
+    rolePacks.forEach(function (p) { byName[p.name] = p; });
+    rolePacks = packs.map(function (p) {
+      var was = rolePacksFor === name ? byName[p.name] || {} : {};
+      var pk = p.pack || {};
+      return {
+        name: p.name,
+        version: p.version || was.version,
+        spec: p.spec || was.spec || p.name,
+        role: p.role || was.role,
+        sandbox: p.sandbox === true || pk.sandbox === true,
+        on: (p.enabledFeatures || pk.enabledFeatures || []).length,
+        total: p.featureCount !== undefined ? p.featureCount : was.total,
+        upToDate: p.upToDate !== undefined ? p.upToDate : was.upToDate,
+        deps: p.missingDependencies || was.deps || [],
+        enabledFeatures: p.enabledFeatures || pk.enabledFeatures || [],
+        config: p.config || pk.config || {},
+      };
+    });
+    rolePacksFor = name;
+    // The role pill in the summary bar scrolls here.
+    if (!detail.dataset.roleJumpWired) {
+      detail.dataset.roleJumpWired = '1';
+      detail.addEventListener('click', function (ev) {
+        var a = ev.target.closest && ev.target.closest('[data-jump]');
+        if (!a) return;
+        var to = detail.querySelector('#' + a.dataset.jump);
+        if (!to) return;
+        ev.preventDefault();
+        to.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+    // Configure reads the features and settings on from here.
+    rolePacks.forEach(function (p) {
+      if (!installedAbilities[p.name]) installedAbilities[p.name] = { name: p.name, pack: { enabledFeatures: p.enabledFeatures, config: p.config, sandbox: p.sandbox } };
+    });
+    renderRoleSection(name);
+  }
+  function renderRoleSection(name) {
+    var el = detail.querySelector('#ovRole');
+    if (!el || rolePacksFor !== name) return;
+    if (!rolePacks.length) { el.innerHTML = ''; el.hidden = true; return; }
+    el.hidden = false;
+    el.innerHTML = rolePacks.map(function (p, i) {
+      var title = p.role || abName(p.name);
+      var features = p.total !== undefined ? p.on + ' of ' + p.total + ' features on' : p.on + (p.on === 1 ? ' feature on' : ' features on');
+      var spec = p.spec;
+      if (!/^(git[+:]|github:|https?:|file:|[.]|[/])/.test(spec) && spec.lastIndexOf('@') <= 0 && p.version) spec += '@' + p.version;
+      return '<div class="ov-role" data-details-host>' +
+        '<div class="ov-role-main"><span class="ov-role-k">' + (i === 0 ? 'Role' : 'Added from') + '</span>' +
+          '<strong class="ov-role-title">' + escapeHtml(title) + '</strong>' +
+          '<span class="ov-role-meta">Ready-made agent ' + (title !== p.name ? '<code>' + escapeHtml(p.name) + '</code> ' : '') + (p.version ? 'v' + escapeHtml(p.version) : '') + '</span>' +
+          '<span class="ov-role-chips"><span class="sched-chip strong">' + escapeHtml(features) + '</span>' + (p.sandbox ? SANDBOX_CHIP : '') + (p.upToDate === false ? '<span class="sched-chip warn">Update available</span>' : '') + '</span></div>' +
+        '<div class="ov-role-actions">' +
+          '<button type="button" class="ability-pack-configure-btn" data-name="' + escapeHtml(p.name) + '" data-spec="' + escapeHtml(spec) + '">Features and settings</button>' +
+          '<button type="button" class="ability-details-btn" data-spec="' + escapeHtml(spec) + '" data-agent="' + escapeHtml(name) + '">Details</button>' +
+          (p.upToDate === false ? '<button type="button" class="ability-upgrade-btn" data-name="' + escapeHtml(p.name) + '">Update</button>' : '') +
+          (p.deps.length ? '<button type="button" class="ability-install-deps-btn" data-name="' + escapeHtml(p.name) + '">Install deps</button>' : '') +
+          '<button type="button" class="delete-btn ability-uninstall-btn" data-name="' + escapeHtml(p.name) + '" data-role="' + escapeHtml(title) + '">Remove</button>' +
+        '</div></div>';
+    }).join('') + '<p class="hint ov-role-status" id="roleStatus"></p>';
+    if (!el.dataset.detailsWired) {
+      el.dataset.detailsWired = '1';
+      el.addEventListener('click', function (ev) {
+        var btn = ev.target.closest && ev.target.closest('.ability-details-btn');
+        if (btn) leShell.toggleAbilityDetails(btn);
+      });
+    }
+    wireAbilityButtons(name, el, el.querySelector('#roleStatus'));
+  }
+
   function wireAbilitiesHandlers(name, installedNames) {
     var content = abilitiesContentEl();
     if (!content) return;
@@ -755,41 +888,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
       });
     }
 
-    var upgradeStatusEl = content.querySelector('#abilityUpgradeStatus');
-    var upgradeBtns = content.querySelectorAll('.ability-upgrade-btn');
-    for (var u = 0; u < upgradeBtns.length; u++) {
-      upgradeBtns[u].addEventListener('click', function (ev) {
-        var btn = ev.currentTarget;
-        upgradeAbility(name, btn.dataset.name, upgradeStatusEl, btn);
-      });
-    }
-
-    var installDepsBtns = content.querySelectorAll('.ability-install-deps-btn');
-    for (var d = 0; d < installDepsBtns.length; d++) {
-      installDepsBtns[d].addEventListener('click', function (ev) {
-        var btn = ev.currentTarget;
-        installAbilityDeps(name, btn.dataset.name, upgradeStatusEl, btn);
-      });
-    }
-
-    var configureBtns = content.querySelectorAll('.ability-pack-configure-btn');
-    for (var cf = 0; cf < configureBtns.length; cf++) {
-      configureBtns[cf].addEventListener('click', function (ev) {
-        var btn = ev.currentTarget;
-        configurePack(name, btn.dataset.name, btn.dataset.spec, btn);
-      });
-    }
-
-    var uninstallBtns = content.querySelectorAll('.ability-uninstall-btn');
-    for (var r = 0; r < uninstallBtns.length; r++) {
-      uninstallBtns[r].addEventListener('click', function (ev) {
-        var btn = ev.currentTarget;
-        var abilityName = btn.dataset.name;
-        if (!confirm('Remove ' + abilityName + ' from this agent? This deletes its tool and skill files and permission rules here.')) return;
-        uninstallAbility(name, abilityName, upgradeStatusEl, btn, false);
-      });
-    }
-
+    wireAbilityButtons(name, content, content.querySelector('#abilityUpgradeStatus'));
     var searchForm = content.querySelector('#abilitySearchForm');
     var resultsEl = content.querySelector('#abilitySearchResults');
     if (searchForm && resultsEl) {
@@ -1007,7 +1106,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
       .catch(function (err) { btn.disabled = false; btn.textContent = 'Configure'; alertInline(err.message); });
   }
   function alertInline(text) {
-    var st = abilitiesContentEl().querySelector('#abilityUpgradeStatus');
+    var st = detail.querySelector('#roleStatus') || abilitiesContentEl().querySelector('#abilityUpgradeStatus');
     if (st) { st.className = 'error'; st.textContent = text; }
   }
 
@@ -1273,8 +1372,10 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     installedAbilities = {};
     (data.abilities || []).forEach(function (a) { installedAbilities[a.name] = a; });
     var installedNames = (data.abilities || []).map(function (a) { return a.name; });
-    // Keeps the tab badge right after an install or uninstall here.
-    leShell.setCount('abilities', installedNames.length);
+    // Keeps the tab badge right after an install or uninstall here: apps
+    // and abilities only; the role is on Overview.
+    leShell.setCount('abilities', (data.abilities || []).filter(function (a) { return a.kind !== 'pack'; }).length);
+    setRolePacks(name, (data.abilities || []).filter(function (a) { return a.kind === 'pack'; }));
     wireAbilitiesHandlers(name, installedNames);
     abilitiesLoadedFor = name;
   }

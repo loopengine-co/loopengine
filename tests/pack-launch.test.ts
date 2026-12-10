@@ -13,6 +13,7 @@ import { readAbilityDetails } from '#core/ability-details.js'
 import { addWorkspaceAbility, WORKSPACE_ABILITIES_DIR_ENV } from '#core/workspace-abilities.js'
 import { abilitiesEnvScript } from '#web/agents-config/abilities-env-script.js'
 import { agentsListPageHtml } from '#web/agents-list-page.js'
+import { agentsConfigPageHtml } from '#web/agents-config-page.js'
 import { globalConfigPageHtml } from '#web/global-config-page.js'
 import { homePageHtml } from '#web/home-page.js'
 import { createAbilitiesRoutes } from '#web/http/abilities-routes.js'
@@ -305,11 +306,12 @@ describe('Agent-first UI pages & scripts', () => {
     expect(agentsListPageHtml).toContain('id="hirePacks"')
     expect(agentsListPageHtml).toContain("fetch('/packs'")
     expect(agentsListPageHtml).toContain("'/packs/launch'")
-    expect(agentsListPageHtml).toContain('Hire as a new agent')
     // An agent just added opens once the new list lands, not on the old one.
     expect(agentsListPageHtml).toContain('if (fresh) openRequested();')
     expect(agentsListPageHtml).toContain('render(true);')
-    expect(agentsListPageHtml).toContain('Give its tasks and tools to an existing agent')
+    // A ready-made agent is hired as its own agent, never added to another.
+    expect(agentsListPageHtml).not.toContain('Give its tasks and tools to an existing agent')
+    expect(agentsListPageHtml).not.toContain('existingAgent')
     expect(agentsListPageHtml).toContain('Add a preset or ready-made agent')
     expect(agentsListPageHtml).toContain('href="/interview"')
     expect(globalConfigPageHtml).not.toContain('pack-launch-btn')
@@ -337,8 +339,15 @@ describe('Agent-first UI pages & scripts', () => {
     }
   })
 
-  it('agent Apps tab cleanly distinguishes App, Pack, and Ability without contradictory copy', () => {
+  it("agent Apps tab is apps and abilities; the ready-made agent it was hired from is its Role on Overview", () => {
     expect(abilitiesEnvScript).not.toContain('an <b>ability</b> is a pack of tools')
-    expect(abilitiesEnvScript).toContain('a <b>pack</b> bundles a full job')
+    expect(abilitiesEnvScript).toContain('Apps and abilities give this agent its tools')
+    expect(abilitiesEnvScript).toContain("var installed = (data.abilities || []).filter(function (a) { return a.kind !== 'pack'; });")
+    expect(abilitiesEnvScript).toContain("pkg.kind !== 'pack' && pkg.pack !== true")
+    expect(abilitiesEnvScript).toContain("(i === 0 ? 'Role' : 'Added from')")
+    expect(agentsConfigPageHtml).toContain('id="ovRole"')
+    for (const s of [...agentsConfigPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])) {
+      expect(() => new Function(s)).not.toThrow()
+    }
   })
 })

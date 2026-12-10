@@ -378,9 +378,33 @@ async function describeAgent(entry: RegistryEntry): Promise<Record<string, unkno
 
   const installedAbilities = listInstalledAbilities(config.name)
   const installedHookNames = installedAbilities.flatMap((a) => a.hooks ?? [])
+  // The ready-made agent it was hired from (its role), and any added to it
+  // before that option went away: each with its features and settings, for
+  // the Overview's Role section. The title comes from the pack's own
+  // manifest when it's a copy in the workspace.
   const installedPacks = installedAbilities
     .filter((a) => Boolean(a.pack))
-    .map((a) => ({ name: a.name, sandbox: a.pack?.sandbox === true }))
+    .map((a) => {
+      let role: string | undefined
+      let featureCount: number | undefined
+      if (a.spec?.startsWith('file:')) {
+        try {
+          const d = readAbilityDetails(a.spec.slice('file:'.length))
+          role = d.pack?.role ?? d.pack?.defaultAgent?.displayName
+          featureCount = d.pack?.features?.length
+        } catch {}
+      }
+      return {
+        name: a.name,
+        ...(a.version ? { version: a.version } : {}),
+        ...(a.spec ? { spec: a.spec } : {}),
+        ...(role ? { role } : {}),
+        sandbox: a.pack?.sandbox === true,
+        enabledFeatures: a.pack?.enabledFeatures ?? [],
+        ...(featureCount !== undefined ? { featureCount } : {}),
+        config: a.pack?.config ?? {},
+      }
+    })
   let guardsState: GuardsState
   try {
     guardsState = (await loadDefaultHooks(config)) || config.hooks ? { state: 'active' } : { state: 'none' }
@@ -413,7 +437,7 @@ async function describeAgent(entry: RegistryEntry): Promise<Record<string, unkno
     // How many abilities are installed — just the count, for the console's
     // tab badge; the Apps tab's own GET .../abilities has the detail
     // (and its slower npm version lookups).
-    abilityCount: installedAbilities.length,
+    abilityCount: installedAbilities.filter((a) => !a.pack).length,
     packs: installedPacks,
     guards: {
       state: guardsState.state,
@@ -1259,6 +1283,8 @@ function agentKit(agentName: string, described: { apps: AppsCatalog; connected: 
   const kit: { title: string; kind: ToolGroup['kind']; icon?: string }[] = []
   try {
     for (const a of listInstalledAbilities(agentName)) {
+      // Its role (a ready-made agent) isn't one of its apps.
+      if (a.pack) continue
       const g = abilityGroup(a.name, Boolean(a.mcp), connected, described.apps)
       kit.push({ title: g.group, kind: g.kind, ...(g.icon ? { icon: g.icon } : {}) })
     }

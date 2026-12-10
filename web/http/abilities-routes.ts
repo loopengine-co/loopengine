@@ -403,7 +403,7 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
     try {
       if (deps.getEntry(prepared.agentName) || existsSync(agentRoot) || existsSync(agentDir(prepared.agentName))) {
         sendJson(res, 409, {
-          error: `Agent '${prepared.agentName}' already exists — choose another name or add this pack to the existing agent.`,
+          error: `Agent '${prepared.agentName}' already exists: choose another Agent ID.`,
         })
         return false
       }

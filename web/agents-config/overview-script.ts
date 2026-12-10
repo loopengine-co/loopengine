@@ -110,6 +110,7 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
   function paintOverview(cfg) {
     var o = detail.querySelector('[data-tab-panel="overview"]');
     if (o) o.innerHTML = renderOverviewHtml(cfg);
+    if (currentCfg && currentCfg.name === cfg.name) currentCfg.packs = cfg.packs;
   }
 
   function renderOverviewHtml(cfg) {
@@ -189,8 +190,9 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
     var ruleCount = (cfg.permissions && cfg.permissions.rules ? cfg.permissions.rules.length : 0);
     var guardCount = cfg.guards && cfg.guards.state === 'active' ? cfg.guards.count : 0;
     var packs = cfg.packs || [];
+    // Its role (the ready-made agent it was hired from): to the Role section below.
     var packPills = packs.map(function (p) {
-      return '<a class="ov-pill strong" data-tab="abilities" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=abilities">' + escapeHtml(p.name) + (p.sandbox ? ' (Sandbox)' : '') + '</a>';
+      return '<a class="ov-pill strong" href="#ovRole" data-jump="ovRole">' + escapeHtml(p.role || p.name) + (p.sandbox ? ' (Sandbox)' : '') + '</a>';
     }).join('');
     var summaryBar =
       '<div class="ov-bar">' +
@@ -209,6 +211,8 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
         '<button type="button" class="edit-btn" id="editAgentBtn">Edit</button></div>' +
         (cfg.systemPrompt ? '<p class="ov-hero-sub">' + escapeHtml(cfg.systemPrompt) + '</p>' : '') + '</div>' + (mascotTpl ? mascotTpl.innerHTML : '') + agentDialog + '</div>' +
       summaryBar +
+      // Its role: the ready-made agent it was hired from (filled by setRolePacks).
+      '<section class="ov-roles" id="ovRole" hidden></section>' +
       // Its week: what its tool calls did (filled by fillAgentWeek).
       '<div class="ov-week" id="ovWeek"><span class="hint">This week' + String.fromCharCode(8230) + '</span></div>' +
       // Its model and limits side by side under its intro; its workflows

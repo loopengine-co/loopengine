@@ -88,12 +88,18 @@ export function createActauthRoutes(deps: ActauthRoutesDeps) {
     const tools = toolNames.map((tool) => {
       const forTool = rules.filter((r) => r.tool === tool)
       const rule = forTool.find((r) => r.scope === '*/*') ?? forTool[0]
-      const others = forTool.length - (rule ? 1 : 0)
+      // Rules for other scopes, and rules for the same scope that the one
+      // shown comes before (so they never apply).
+      const scoped = forTool.filter((r) => r !== rule && r.scope !== rule?.scope).length
+      const shadowed = forTool.filter((r) => r !== rule && r.scope === rule?.scope).length
       const scopeNote =
         rule && rule.scope !== '*/*'
           ? `${rule.scope} only`
-          : others
-            ? `+${others} scoped ${others === 1 ? 'rule' : 'rules'} in Advanced`
+          : scoped || shadowed
+            ? [
+                scoped ? `+${scoped} scoped ${scoped === 1 ? 'rule' : 'rules'}` : '',
+                shadowed ? `+${shadowed} ${shadowed === 1 ? 'rule' : 'rules'} this one overrides` : '',
+              ].filter(Boolean).join(', ')
             : null
       return {
         tool,
@@ -103,6 +109,11 @@ export function createActauthRoutes(deps: ActauthRoutesDeps) {
         isDefault: !rule,
         editable: !rule || Boolean(rule.name),
         scopeNote,
+        // The tool's other rules, listed under the note: who each covers,
+        // what it decides, and whether the one shown wins over it.
+        others: forTool
+          .filter((r) => r !== rule)
+          .map((r) => ({ ...(r.name ? { name: r.name } : {}), scope: r.scope, decision: r.decision, ...(r.when ? { when: r.when } : {}), overridden: r.scope === rule?.scope })),
       }
     })
     return { ...config, rules, tools }

@@ -1799,6 +1799,14 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .pm-name { display: grid; gap: 2px; min-width: 0; }
   .pm-name code { font-size: 12.5px; background: none; padding: 0; overflow-wrap: anywhere; }
   .pm-note { font-size: 11.5px; color: var(--ink-faint); }
+  /* A tool's other rules, opened from its note. */
+  .pm-more summary { cursor: pointer; list-style: none; }
+  .pm-more summary::-webkit-details-marker { display: none; }
+  .pm-more summary::after { content: " ▾"; }
+  .pm-more[open] summary::after { content: " ▴"; }
+  .pm-others { list-style: none; margin: 6px 0 2px; padding: 0; display: grid; gap: 6px; font-size: 12px; }
+  .pm-others li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pm-others .delete-btn { font-size: 12px; padding: 2px 8px; }
   .pm-none { color: var(--ink-muted); font-size: 13px; }
   .tab-panel .decision-switch { gap: 2px; padding: 3px; border-radius: 10px; background: var(--surface); flex: none; }
   .tab-panel .decision-switch button { min-width: 0; height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--ink-muted); font-size: 12.5px; font-weight: 500; }
@@ -1972,10 +1980,27 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   [data-tab-panel="overview"] .ov-block { background: var(--line); border-radius: 6px; display: grid; box-shadow: inset 0 0 0 1px var(--line); }
   [data-tab-panel="overview"] .ov-block > .ov-hero,
   [data-tab-panel="overview"] .ov-block > .ov-bar,
-  [data-tab-panel="overview"] .ov-block > .ov-week { border: 1px solid var(--line); border-radius: 6px; margin: 0; position: relative; }
+  [data-tab-panel="overview"] .ov-block > .ov-week,
+  [data-tab-panel="overview"] .ov-block > .ov-roles { border: 1px solid var(--line); border-radius: 6px; margin: 0; position: relative; }
   [data-tab-panel="overview"] .ov-block > .ov-hero { background: var(--bg); }
   [data-tab-panel="overview"] .ov-block > .ov-bar,
-  [data-tab-panel="overview"] .ov-block > .ov-week { margin-top: -1px; }
+  [data-tab-panel="overview"] .ov-block > .ov-week,
+  [data-tab-panel="overview"] .ov-block > .ov-roles { margin-top: -1px; }
+  /* Its role: the ready-made agent it was hired from. */
+  .ov-roles { background: var(--surface); }
+  .ov-roles[hidden] { display: none; }
+  .ov-role { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; padding: 12px 16px; }
+  .ov-role + .ov-role { border-top: 1px solid var(--line); }
+  .ov-role-main { display: flex; align-items: baseline; gap: 6px 10px; flex-wrap: wrap; min-width: 0; }
+  .ov-role-k { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-faint); }
+  .ov-role-title { font-size: 15px; }
+  .ov-role-meta { font-size: 12px; color: var(--ink-faint); }
+  .ov-role-meta code { font-size: 11.5px; }
+  .ov-role-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+  .ov-role-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .ov-role .pack-cfg, .ov-role .ability-details-row { flex-basis: 100%; }
+  .ov-role-status:empty { display: none; }
+  .ov-role-status { margin: 0; padding: 0 16px 10px; }
   [data-tab-panel="overview"] .ov-block > .ov-settings { gap: 0; border: 0; margin-top: -1px; background: none; }
   [data-tab-panel="overview"] .ov-block > .ov-settings > section { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
   [data-tab-panel="overview"] .ov-block > .ov-settings > section + section { margin-left: -1px; }

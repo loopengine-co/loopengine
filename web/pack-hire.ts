@@ -336,10 +336,6 @@ export const PACK_HIRE_SCRIPT = `
       var role = btn.dataset.role || (pack.role || '');
       var suggestedId = uniqueAgentId(da.name || (role ? slugifyAgentId(role.replace(/ agent$/i, '')) : slugifyAgentId(d.name || packName)), existingNames);
       var suggestedTitle = da.displayName || role || titleOf(d.name || packName);
-      var modeName = 'plMode_' + Math.random().toString(36).slice(2, 8);
-      var agentOptions = agents.map(function (ag) {
-        return '<option value="' + esc(ag.name) + '">' + esc(ag.displayName ? ag.displayName + ' (' + ag.name + ')' : ag.name) + '</option>';
-      }).join('');
 
       // Each feature, with what it brings: its tasks by title first.
       var featuresHtml = (pack.features || []).map(function (f) {
@@ -364,17 +360,13 @@ export const PACK_HIRE_SCRIPT = `
         : '';
 
       panel.innerHTML =
-        '<div class="pl-head"><strong>Hire ' + esc(suggestedTitle) + '</strong>' +
-          '<fieldset class="pl-mode">' +
-            '<label><input type="radio" name="' + modeName + '" value="new" checked> Hire as a new agent</label>' +
-            '<label><input type="radio" name="' + modeName + '" value="existing"' + (agents.length ? '' : ' disabled') + '> Give its tasks and tools to an existing agent' + (agents.length ? '' : ' (none yet)') + '</label>' +
-          '</fieldset></div>' +
+        // A ready-made agent is hired as an agent of its own: its role.
+        '<div class="pl-head"><strong>Hire ' + esc(suggestedTitle) + '</strong></div>' +
         '<form class="pl-form">' +
           '<div class="pl-row" data-pl-new>' +
             '<label class="pl-field"><span>Display name</span><input type="text" name="displayName" value="' + esc(suggestedTitle) + '" placeholder="e.g. Shopify Support"></label>' +
             '<label class="pl-field"><span>Agent ID</span><input type="text" name="agentName" value="' + esc(suggestedId) + '" pattern="[a-z0-9]+(-[a-z0-9]+)*" required placeholder="e.g. shopify-support"><span class="hint">Lowercase letters, numbers and hyphens.</span></label>' +
           '</div>' +
-          '<div class="pl-row" data-pl-existing hidden><label class="pl-field"><span>Agent</span><select name="existingAgent">' + agentOptions + '</select></label></div>' +
           '<div><p class="pl-sec-title">Features and the tasks they bring</p><div class="pl-features">' + featuresHtml + '</div></div>' +
           (allFields.length ? '<div><p class="pl-sec-title">Settings</p><div class="pl-config">' + configHtml + '</div></div>' : '') +
           envHint +
@@ -386,18 +378,6 @@ export const PACK_HIRE_SCRIPT = `
       var submitBtn = panel.querySelector('[data-pl-submit]');
       var statusEl = panel.querySelector('[data-pl-status]');
       var resultEl = panel.querySelector('[data-pl-result]');
-      var modeRadios = panel.querySelectorAll('input[name="' + modeName + '"]');
-      function currentMode() {
-        for (var r = 0; r < modeRadios.length; r++) if (modeRadios[r].checked) return modeRadios[r].value;
-        return 'new';
-      }
-      function syncMode() {
-        var isNew = currentMode() === 'new';
-        panel.querySelector('[data-pl-new]').hidden = !isNew;
-        panel.querySelector('[data-pl-existing]').hidden = isNew;
-        form.agentName.required = isNew;
-        submitBtn.textContent = isNew ? 'Hire agent' : 'Add to agent';
-      }
       function syncFeatureConfig() {
         var enabled = {};
         var boxes = form.querySelectorAll('[data-pl-feature]');
@@ -411,10 +391,8 @@ export const PACK_HIRE_SCRIPT = `
           for (var k = 0; k < inputs.length; k++) inputs[k].disabled = !visible;
         }
       }
-      for (var r = 0; r < modeRadios.length; r++) modeRadios[r].addEventListener('change', syncMode);
       form.addEventListener('change', function (ev) { if (ev.target && ev.target.hasAttribute('data-pl-feature')) syncFeatureConfig(); });
       panel.querySelector('[data-pl-cancel]').addEventListener('click', function () { closeLaunch(card); });
-      syncMode();
       syncFeatureConfig();
 
       form.addEventListener('submit', function (ev) {
@@ -438,38 +416,22 @@ export const PACK_HIRE_SCRIPT = `
         statusEl.className = 'hint';
         resultEl.innerHTML = '';
         var fail = function (err) { statusEl.className = 'error'; statusEl.textContent = err.message; submitBtn.disabled = false; };
-        if (currentMode() === 'new') {
-          var agentName = form.agentName.value.trim();
-          statusEl.textContent = 'Hiring ' + agentName + ELLIPSIS;
-          fetch('/packs/launch', { method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ spec: spec, agentName: agentName, displayName: form.displayName.value.trim() || undefined, features: features, config: config }) })
-            .then(json)
-            .then(function (res) {
-              if (!res.ok) throw new Error(res.body.error || 'Could not hire the agent');
-              if (window.leShell && window.leShell.reloadAgents) window.leShell.reloadAgents();
-              document.dispatchEvent(new CustomEvent('le-agent-hired', { detail: { agent: res.body.agent || agentName } }));
-              statusEl.textContent = '';
-              var target = res.body.agent || agentName;
-              resultEl.innerHTML = '<div class="pl-result"><span><strong>' + esc(res.body.displayName || target) + '</strong> (<code>' + esc(target) + '</code>) is hired, with ' + res.body.installed.length + ' items installed.</span>' +
-                '<span class="pl-result-links"><a href="/agents/config?agent=' + encodeURIComponent(target) + '&tab=tasks">See its tasks ' + ARROW + '</a><a href="/playground?agent=' + encodeURIComponent(target) + '">Chat with it ' + ARROW + '</a></span></div>';
-              submitBtn.disabled = false;
-            })
-            .catch(fail);
-        } else {
-          var targetAgent = form.existingAgent.value;
-          statusEl.textContent = 'Adding it to ' + targetAgent + ELLIPSIS;
-          fetch('/agents/' + encodeURIComponent(targetAgent) + '/abilities', { method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ spec: spec, features: features, config: config }) })
-            .then(json)
-            .then(function (res) {
-              if (!res.ok) throw new Error(res.body.error || 'Could not add it');
-              statusEl.textContent = '';
-              resultEl.innerHTML = '<div class="pl-result"><span>Added to <strong>' + esc(targetAgent) + '</strong>.</span>' +
-                '<span class="pl-result-links"><a href="/agents/config?agent=' + encodeURIComponent(targetAgent) + '&tab=tasks">See its tasks ' + ARROW + '</a></span></div>';
-              submitBtn.disabled = false;
-            })
-            .catch(fail);
-        }
+        var agentName = form.agentName.value.trim();
+        statusEl.textContent = 'Hiring ' + agentName + ELLIPSIS;
+        fetch('/packs/launch', { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ spec: spec, agentName: agentName, displayName: form.displayName.value.trim() || undefined, features: features, config: config }) })
+          .then(json)
+          .then(function (res) {
+            if (!res.ok) throw new Error(res.body.error || 'Could not hire the agent');
+            if (window.leShell && window.leShell.reloadAgents) window.leShell.reloadAgents();
+            document.dispatchEvent(new CustomEvent('le-agent-hired', { detail: { agent: res.body.agent || agentName } }));
+            statusEl.textContent = '';
+            var target = res.body.agent || agentName;
+            resultEl.innerHTML = '<div class="pl-result"><span><strong>' + esc(res.body.displayName || target) + '</strong> (<code>' + esc(target) + '</code>) is hired, with ' + res.body.installed.length + ' items installed.</span>' +
+              '<span class="pl-result-links"><a href="/agents/config?agent=' + encodeURIComponent(target) + '&tab=tasks">See its tasks ' + ARROW + '</a><a href="/playground?agent=' + encodeURIComponent(target) + '">Chat with it ' + ARROW + '</a></span></div>';
+            submitBtn.disabled = false;
+          })
+          .catch(fail);
       });
     }).catch(function (err) {
       panel.innerHTML = '<p class="error" style="margin:0">Could not load this agent: ' + esc(err.message) + '</p>';

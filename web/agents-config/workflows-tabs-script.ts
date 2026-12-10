@@ -1257,6 +1257,12 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
 
   function fillOverviewCards(name) {
     fillAgentWeek(name);
+    // Its role, from its config at once; whether an update is out comes
+    // with its packages, read once in the background.
+    if (currentCfg && currentCfg.name === name) {
+      setRolePacks(name, currentCfg.packs || []);
+      if ((currentCfg.packs || []).length && abilitiesLoadedFor !== name) loadAbilitiesTab(name);
+    }
     loadRecentActivity(name);
     Promise.all([
       fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/notifier'),

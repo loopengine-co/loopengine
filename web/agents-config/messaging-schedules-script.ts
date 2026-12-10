@@ -107,8 +107,23 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
         ? decisionSwitch(t.decision, 'Decision for ' + t.tool, 'data-tool="' + escapeHtml(t.tool) + '"')
         : '<span class="le-pill ' + escapeHtml(t.decision) + '">' + escapeHtml(DECISION_LABELS[t.decision] || t.decision) + '</span>';
       var note = t.isDefault ? 'No rule: uses Anything else' : t.scopeNote;
+      var others = t.others || [];
+      // The tool's other rules, opened from the note: each one's scope,
+      // decision and condition, with Remove (two clicks).
+      var noteHtml = !note ? ''
+        : others.length
+          ? '<details class="pm-more"><summary class="pm-note">' + escapeHtml(note) + '</summary><ul class="pm-others">' + others.map(function (o) {
+              var when = o.when ? ' when ' + escapeHtml(JSON.stringify(o.when)) : '';
+              return '<li><span class="le-pill ' + escapeHtml(o.decision) + '">' + escapeHtml(DECISION_LABELS[o.decision] || o.decision) + '</span>' +
+                '<span>' + (o.scope === '*/*' ? 'Everyone' : '<code>' + escapeHtml(o.scope) + '</code> only') + when +
+                (o.overridden ? ' <span class="hint">(never applies: the rule above comes first)</span>' : '') +
+                (o.name ? ' <span class="hint">' + escapeHtml(o.name) + '</span>' : '') + '</span>' +
+                (o.name ? '<button type="button" class="pm-rule-remove delete-btn" data-rule="' + escapeHtml(o.name) + '">Remove</button>' : '<span class="hint">in actauth.yml</span>') +
+                '</li>';
+            }).join('') + '</ul></details>'
+          : '<span class="pm-note">' + escapeHtml(note) + '</span>';
       return '<div class="pm-row" data-tool-name="' + escapeHtml(String(t.tool).toLowerCase()) + '">' +
-        '<div class="pm-name"><code>' + escapeHtml(t.tool) + '</code>' + (note ? '<span class="pm-note">' + escapeHtml(note) + '</span>' : '') + '</div>' +
+        '<div class="pm-name"><code>' + escapeHtml(t.tool) + '</code>' + noteHtml + '</div>' +
         decision + '</div>';
     };
     var stat = function (d, label) {
