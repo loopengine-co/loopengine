@@ -4,8 +4,9 @@
 // built on top of this surface, not part of it — see the README section
 // "Using loopengine as a library" for the boundary and why.
 export { runAgent } from '#core/run-agent.js'
-export { agentFiles, createSharedToken, verifySharedToken, sharedFilesRoot } from '#core/shared-files.js'
-export { setBackgroundFinisher, backgroundFor, type BackgroundJob } from '#core/background-work.js'
+export { agentFiles, createSharedToken, verifySharedToken, sharedFilesRoot, setSharedLinkBase } from '#core/shared-files.js'
+export { setBackgroundFinisher, backgroundFor, backgroundReported, backgroundResultMessage, backgroundRunning, type BackgroundJob } from '#core/background-work.js'
+export { handleSharedLink } from '#web/http/shared-files-route.js'
 export { storageSigners } from '#core/storage-signers/index.js'
 export type { SignRequest, StorageSigner } from '#core/storage-signers/types.js'
 export type {
