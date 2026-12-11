@@ -141,7 +141,8 @@ function plain(text: string): string {
 function outcomeOf(run: WorkflowRun, waiting: boolean): string {
   if (waiting) return 'Waiting'
   if (run.status === 'error') return 'Failed'
-  if (run.status === 'running') return 'Running'
+  if (run.status === 'running') return run.source === 'message' ? 'Waiting for a reply' : 'Running'
+  if (run.no_reply) return 'Ended with no reply'
   const last = [...(run.decisions ?? []).map((d) => ({ at: d.at, by: d.by, what: d.approved ? (d.edited ? 'Changed' : 'Approved') : 'Denied' })), ...(run.answers ?? []).map((a) => ({ at: a.at, by: a.by, what: 'Answered' }))]
     .sort((a, b) => a.at.localeCompare(b.at)).pop()
   if (!last) return 'Done automatically'
@@ -210,7 +211,7 @@ export async function listInbox(deps: InboxDeps, filter: { view?: InboxView | 'a
     const summary = question ? questionOf(question)
       : state === 'failed' ? run.error ?? 'It failed.'
       : state === 'completed' ? run.result ?? outcomeOf(run, false)
-      : state === 'running' ? 'Working on it…'
+      : state === 'running' ? (run.source === 'message' && run.result ? run.result : 'Working on it…')
       : waits[0]!.preview?.summary ?? `Wants to run ${waits[0]!.tool}.`
     return {
       id: run.run_id, title: titleOf(run, wfTitle), agent: run.agent, agentLabel: label(run.agent), workflowId: run.workflow_id, workflowTitle: wfTitle, status: run.status, state,

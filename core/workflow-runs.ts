@@ -47,6 +47,13 @@ export interface WorkflowRun {
   asked_by?: string
   /** For source "message": the tools that ran in it, in first-use order. */
   tools_used?: string[]
+  /** For source "message": its last turn, and whether it has ended (it
+   * went quiet, or the conversation moved on to another task), when it
+   * went quiet open (no_reply), and whether feedback was asked. */
+  updated_at?: string
+  closed?: 'quiet' | 'switched'
+  no_reply?: true
+  feedback_asked?: true
   /** A test run, from New workflow's Run once to test: every action that
    * changes something waits for a person, whatever its permission. */
   test?: boolean
@@ -677,12 +684,30 @@ export class WorkflowRunner {
     }
   }
 
-  /** A turn of a conversation with the agent (source "message"): the
-   * conversation's run is made on its first turn that runs a tool, then
-   * updated each turn: the tools used, the latest reply, whether it waits
-   * on a decision. `workflowId`: the task the tools say it followed; kept
-   * once set. Not reported through onChange: a conversation has no
-   * delivery, chain or callbacks of its own. Returns the run, if any. */
+  /** The first thing asked in a conversation since its last run ended, by
+   * agent and session: a request often starts with a turn that runs no
+   * tool ("make ad images" asks for a link), and the run it becomes
+   * should say what was asked. Kept in memory: a restart loses it. */
+  private readonly firstAsks = new Map<string, string>()
+
+  /** A turn of a conversation with the agent (source "message"): kept as
+   * a run once a turn runs one of the agent's tools, counted toward the
+   * task its tools point at (`workflowId`).
+   *
+   * One run per request: the conversation's run stays current, each turn
+   * updating it, until it goes quiet for `idleMs`, or a turn runs another
+   * task's tools; then the next turn that runs a tool starts a new run.
+   * A turn that runs no tool updates the current run, if there is one.
+   *
+   * Each turn says where the run is: waiting on a decision, finished
+   * (`finished`: nothing waiting, nothing running in the background, and
+   * the reply doesn't end on a question), failed, or else still open
+   * (running). `canAskFeedback`: the conversation can show a feedback
+   * link; the first time the run finishes, `askFeedback` comes back true
+   * (once per run).
+   *
+   * Not reported through onChange: a conversation has no delivery, chain
+   * or callbacks of its own. */
   async recordConversationTurn(input: {
     agent: string
     sessionId: string
@@ -694,26 +719,53 @@ export class WorkflowRunner {
     pendingIds?: string[]
     tools: string[]
     workflowId?: string
-  }): Promise<WorkflowRun | undefined> {
+    finished?: boolean
+    idleMs?: number
+    canAskFeedback?: boolean
+    now?: number
+  }): Promise<{ run?: WorkflowRun; askFeedback: boolean }> {
     const store = getRunStore()
+    const nowMs = input.now ?? Date.now()
+    const now = new Date(nowMs).toISOString()
+    const key = `${input.agent}\u0000${input.sessionId}`
     const found = store.bySession ? await store.bySession(input.sessionId) : (await store.list()).find((r) => r.session_id === input.sessionId)
-    const existing = found?.source === 'message' && found.agent === input.agent ? found : undefined
-    if (!existing && !input.tools.length) return undefined
-    const now = new Date().toISOString()
-    const status: WorkflowRunStatus = input.error ? 'error' : input.pendingIds?.length ? 'awaiting_approval' : 'done'
+    let current = found?.source === 'message' && found.agent === input.agent && !found.closed ? found : undefined
+    if (current) {
+      const quiet = nowMs - Date.parse(current.updated_at ?? current.finished_at ?? current.started_at) > (input.idleMs ?? 3_600_000)
+      const switched = Boolean(input.tools.length && input.workflowId && current.workflow_id && input.workflowId !== current.workflow_id)
+      if (quiet || switched) {
+        await this.closeConversation(current, quiet ? 'quiet' : 'switched', now)
+        current = undefined
+      }
+    }
+    if (!current && !input.tools.length) {
+      if (input.message && !this.firstAsks.has(key)) this.firstAsks.set(key, input.message.slice(0, 20_000))
+      return { askFeedback: false }
+    }
+    const status: WorkflowRunStatus = input.error ? 'error' : input.pendingIds?.length ? 'awaiting_approval' : input.finished ? 'done' : 'running'
+    let askFeedback = false
     const turn = (r: WorkflowRun): WorkflowRun => {
-      const { error: _e, pending_ids: _p, ...rest } = r
+      const { error: _e, pending_ids: _p, finished_at: _f, ...rest } = r
+      askFeedback = status === 'done' && !r.feedback_asked && Boolean(input.canAskFeedback)
       return {
         ...rest,
         ...(!r.workflow_id && input.workflowId ? { workflow_id: input.workflowId } : {}),
         status,
-        ...(status === 'awaiting_approval' ? { pending_ids: input.pendingIds } : { finished_at: now }),
+        updated_at: now,
+        ...(status === 'awaiting_approval' ? { pending_ids: input.pendingIds } : {}),
+        ...(status === 'done' || status === 'error' ? { finished_at: now } : {}),
         ...(input.result !== undefined ? { result: input.result.slice(0, 20_000) } : {}),
         ...(input.error ? { error: input.error.slice(0, 2000) } : {}),
+        ...(askFeedback || r.feedback_asked ? { feedback_asked: true as const } : {}),
         tools_used: [...new Set([...(r.tools_used ?? []), ...input.tools])],
       }
     }
-    if (existing) return getRunStore().update(existing.run_id, (r) => r && turn(r))
+    if (current) {
+      const run = await getRunStore().update(current.run_id, (r) => r && turn(r))
+      return { ...(run ? { run } : {}), askFeedback }
+    }
+    const asked = this.firstAsks.get(key)
+    this.firstAsks.delete(key)
     const run = turn({
       run_id: randomUUID(),
       agent: input.agent,
@@ -723,12 +775,39 @@ export class WorkflowRunner {
       ...(input.askedBy ? { asked_by: input.askedBy.slice(0, 200) } : {}),
       status,
       started_at: now,
-      message: input.message.slice(0, 20_000),
+      message: (asked ?? input.message).slice(0, 20_000),
       session_id: input.sessionId,
     })
     await store.put(run)
     await this.prune(input.agent)
-    return run
+    return { run, askFeedback }
+  }
+
+  /** Ends a conversation's run: it went quiet (an open one is then
+   * "ended with no reply"), or the conversation moved on to another task. */
+  private async closeConversation(run: WorkflowRun, why: 'quiet' | 'switched', now: string): Promise<void> {
+    await getRunStore().update(run.run_id, (r) =>
+      r && {
+        ...r,
+        closed: why,
+        ...(r.status === 'running' ? { status: 'done' as const, finished_at: now, ...(why === 'quiet' ? { no_reply: true as const } : {}) } : {}),
+      },
+    )
+  }
+
+  /** Ends the conversations' runs that went quiet while open: each after
+   * `idleMsFor(its session)`. A run waiting on a decision waits on. For
+   * the server to call now and then. */
+  async closeQuietConversations(idleMsFor: (sessionId: string) => number, nowMs = Date.now()): Promise<number> {
+    const now = new Date(nowMs).toISOString()
+    let closed = 0
+    for (const r of await getRunStore().list()) {
+      if (r.source !== 'message' || r.closed || r.status !== 'running') continue
+      if (nowMs - Date.parse(r.updated_at ?? r.started_at) <= idleMsFor(r.session_id)) continue
+      await this.closeConversation(r, 'quiet', now)
+      closed++
+    }
+    return closed
   }
 
   /** The run a session belongs to, if it's a workflow run's. */

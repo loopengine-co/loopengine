@@ -60,26 +60,59 @@ describe('the tools that ran in a turn', () => {
 
 describe('a conversation kept as a run', () => {
   const runner = new WorkflowRunner({ execute: async () => ({ kind: 'done', text: '' }) })
+  const base = { agent: 'ads-agent', sessionId: 'telegram--100-7', via: 'telegram' as const, askedBy: 'Evan Y', idleMs: 24 * 3_600_000, canAskFeedback: true }
+  const at = (min: number) => Date.parse('2026-12-11T10:00:00Z') + min * 60_000
 
-  it('starts on its first turn that runs a tool, then follows each turn', async () => {
-    const base = { agent: 'ads-agent', sessionId: 'telegram--100-7', via: 'telegram' as const, askedBy: 'Evan Y' }
-    expect(await runner.recordConversationTurn({ ...base, message: 'hi', result: 'Hello!', tools: [] })).toBeUndefined()
+  it('starts on its first turn that runs a tool, saying what was first asked, and follows each turn', async () => {
+    expect(await runner.recordConversationTurn({ ...base, message: 'make ad images', result: 'Send me the link', tools: [], now: at(0) })).toEqual({ askFeedback: false })
     expect(await listRuns('ads-agent')).toHaveLength(0)
 
-    const first = await runner.recordConversationTurn({ ...base, message: 'ad images from https://x/p/1', result: 'How many?', tools: ['read_ad_source'], workflowId: 'ad-images' })
-    expect(first).toMatchObject({ source: 'message', via: 'telegram', asked_by: 'Evan Y', workflow_id: 'ad-images', status: 'done', message: 'ad images from https://x/p/1', tools_used: ['read_ad_source'] })
+    const first = await runner.recordConversationTurn({ ...base, message: 'https://x/p/1', result: 'How many, which format?', tools: ['read_ad_source'], workflowId: 'ad-images', now: at(1) })
+    expect(first.askFeedback).toBe(false)
+    expect(first.run).toMatchObject({ source: 'message', via: 'telegram', asked_by: 'Evan Y', workflow_id: 'ad-images', status: 'running', message: 'make ad images', tools_used: ['read_ad_source'] })
 
-    // A later turn with no tools still counts, and waits on a decision.
-    await runner.recordConversationTurn({ ...base, message: '4, mobile', result: 'Needs approval', tools: ['generate_ad_images'], pendingIds: ['p1'] })
+    // A turn with no tool is the same run; waiting on a decision.
+    await runner.recordConversationTurn({ ...base, message: '4, mobile', result: 'Needs approval', tools: ['generate_ad_images'], pendingIds: ['p1'], now: at(2) })
     let [run] = await listRuns('ads-agent')
-    expect(run).toMatchObject({ run_id: first!.run_id, status: 'awaiting_approval', pending_ids: ['p1'], tools_used: ['read_ad_source', 'generate_ad_images'], message: 'ad images from https://x/p/1' })
+    expect(run).toMatchObject({ run_id: first.run!.run_id, status: 'awaiting_approval', pending_ids: ['p1'], tools_used: ['read_ad_source', 'generate_ad_images'] })
 
-    await runner.recordConversationTurn({ ...base, message: '', result: 'Ready: https://x/shared/t', tools: [] })
+    // Finished: feedback asked once, never again for this run.
+    const done = await runner.recordConversationTurn({ ...base, message: '', result: 'Ready: https://x/shared/t', tools: [], finished: true, now: at(5) })
+    expect(done.askFeedback).toBe(true)
     ;[run] = await listRuns('ads-agent')
-    expect(run).toMatchObject({ status: 'done', result: 'Ready: https://x/shared/t', workflow_id: 'ad-images' })
+    expect(run).toMatchObject({ status: 'done', result: 'Ready: https://x/shared/t', feedback_asked: true })
     expect(run).not.toHaveProperty('pending_ids')
-    expect(run.finished_at).toBeTruthy()
+    const zip = await runner.recordConversationTurn({ ...base, message: 'zip them', result: 'Here: https://x/z', tools: ['zip_ad_images'], workflowId: 'ad-images', finished: true, now: at(6) })
+    expect(zip).toMatchObject({ askFeedback: false, run: { run_id: first.run!.run_id } })
     expect(await listRuns('ads-agent', { workflowId: 'ad-images' })).toHaveLength(1)
+  })
+
+  it('starts a new run after the conversation went quiet, or when it moves to another task', async () => {
+    const one = await runner.recordConversationTurn({ ...base, sessionId: 'telegram-dm-9', idleMs: 3_600_000, message: 'images of x', tools: ['read_ad_source'], workflowId: 'ad-images', finished: true, now: at(0) })
+    const two = await runner.recordConversationTurn({ ...base, sessionId: 'telegram-dm-9', idleMs: 3_600_000, message: 'images of y', tools: ['read_ad_source'], workflowId: 'ad-images', now: at(90) })
+    expect(two.run!.run_id).not.toBe(one.run!.run_id)
+    const three = await runner.recordConversationTurn({ ...base, sessionId: 'telegram-dm-9', idleMs: 3_600_000, message: 'now ad copy', tools: ['save_ad_draft'], workflowId: 'ad-copy', finished: true, now: at(92) })
+    expect(three.run).toMatchObject({ workflow_id: 'ad-copy', message: 'now ad copy' })
+    const runs = await listRuns('ads-agent')
+    expect(runs.find((r) => r.run_id === one.run!.run_id)).toMatchObject({ closed: 'quiet', status: 'done' })
+    // Moved on, not left unanswered.
+    expect(runs.find((r) => r.run_id === two.run!.run_id)).toMatchObject({ closed: 'switched', status: 'done' })
+    expect(runs.find((r) => r.run_id === two.run!.run_id)).not.toHaveProperty('no_reply')
+  })
+
+  it('asks for feedback only where it can show a link', async () => {
+    const r = await runner.recordConversationTurn({ ...base, sessionId: 'chat-1', via: 'chat', canAskFeedback: false, message: 'go', tools: ['read_ad_source'], finished: true, now: at(0) })
+    expect(r.askFeedback).toBe(false)
+  })
+
+  it('ends a run left open when it goes quiet, and keeps one waiting on a decision', async () => {
+    await runner.recordConversationTurn({ ...base, sessionId: 'telegram--1-1', message: 'a', tools: ['read_ad_source'], now: at(0) })
+    await runner.recordConversationTurn({ ...base, sessionId: 'telegram--1-2', message: 'b', tools: ['generate_ad_images'], pendingIds: ['p9'], now: at(0) })
+    expect(await runner.closeQuietConversations(() => 24 * 3_600_000, at(60))).toBe(0)
+    expect(await runner.closeQuietConversations(() => 24 * 3_600_000, at(25 * 60))).toBe(1)
+    const runs = await listRuns('ads-agent')
+    expect(runs.find((r) => r.session_id === 'telegram--1-1')).toMatchObject({ status: 'done', closed: 'quiet', no_reply: true })
+    expect(runs.find((r) => r.session_id === 'telegram--1-2')).toMatchObject({ status: 'awaiting_approval' })
   })
 
   it('stays out of the lookup that resumes task runs', async () => {

@@ -3448,9 +3448,28 @@ function reportMessageRun(req: IncomingMessage, agent: string, newMessages: Mess
 // thread) is kept as a run once one of its turns runs one of the agent's
 // tools (core/workflow-runs.ts), counted toward the task those tools
 // point at, so it shows with the agent's runs, and the task's.
-function recordConversation(agent: string, turn: { sessionId: string; via: 'slack' | 'telegram' | 'lark' | 'chat'; askedBy?: string; message: string; newMessages: Message[]; text?: string; pending?: PendingSummary[] }): void {
+// Whether a reply leaves the person something to answer: its last line
+// ends on a question.
+function endsOnQuestion(text: string | undefined): boolean {
+  const last = (text ?? '').trim().split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? ''
+  return /[?\uff1f][)*_\s]*$/.test(last)
+}
+
+// How long a conversation's run stays current with no turn: a thread in a
+// group is come back to, a direct message or the console's chat moves on.
+function conversationIdleMs(sessionId: string, via: string): number {
+  return (via === 'slack' || via === 'telegram' || via === 'lark') && !sessionId.includes('-dm-') ? 24 * 3_600_000 : 3_600_000
+}
+
+// A conversation with the agent (the console's chat, a Slack or Telegram
+// thread) is kept as a run once one of its turns runs one of the agent's
+// tools (core/workflow-runs.ts): one run per request, counted toward the
+// task those tools point at, finished when nothing waits and the reply
+// asks nothing. Returns the line asking for feedback, once per run, for a
+// thread's reply.
+async function recordConversation(agent: string, turn: { sessionId: string; tenant?: string; via: 'slack' | 'telegram' | 'lark' | 'chat'; askedBy?: string; message: string; newMessages: Message[]; text?: string; pending?: PendingSummary[]; backgroundDone?: number }): Promise<string | undefined> {
   const entry = getEntry(agent)
-  if (!entry) return
+  if (!entry) return undefined
   const tools = toolsRun(turn.newMessages)
   let workflowId: string | undefined
   try {
@@ -3458,8 +3477,10 @@ function recordConversation(agent: string, turn: { sessionId: string; via: 'slac
   } catch {
     // Tasks that can't be read: the run is kept without one.
   }
-  void workflowRunner
-    .recordConversationTurn({
+  const stillRunning = backgroundRunning(agent, turn.tenant ?? 'default', turn.sessionId) - (turn.backgroundDone ?? 0)
+  const inThread = turn.via === 'slack' || turn.via === 'telegram'
+  try {
+    const { run, askFeedback } = await workflowRunner.recordConversationTurn({
       agent,
       sessionId: turn.sessionId,
       via: turn.via,
@@ -3469,8 +3490,16 @@ function recordConversation(agent: string, turn: { sessionId: string; via: 'slac
       ...(turn.pending?.length ? { pendingIds: turn.pending.map((p) => p.pendingId) } : {}),
       tools,
       ...(workflowId ? { workflowId } : {}),
+      finished: !turn.pending?.length && stillRunning <= 0 && !endsOnQuestion(turn.text),
+      idleMs: conversationIdleMs(turn.sessionId, turn.via),
+      canAskFeedback: inThread && Boolean(feedbackLinkFor({ agent, run_id: 'x' } as WorkflowRun, turn.via, entry.config)),
     })
-    .catch((err) => console.error(`[loopengine] couldn't record ${agent}'s conversation as a run:`, err))
+    const url = run && askFeedback ? feedbackLinkFor(run, turn.via, entry.config) : undefined
+    return url ? `How did it do? [Good](${url}?v=good) · [Needs work](${url}?v=bad)` : undefined
+  } catch (err) {
+    console.error(`[loopengine] couldn't record ${agent}'s conversation as a run:`, err)
+    return undefined
+  }
 }
 
 function threadVia(app: string | undefined): 'slack' | 'telegram' | 'lark' | 'chat' {
@@ -3544,7 +3573,7 @@ async function handleMessages(req: IncomingMessage, res: ServerResponse, agentNa
       },
     })
     reportMessageRun(req, agentName, result.newMessages)
-    recordConversation(agentName, { sessionId: rawSessionId, via: 'chat', askedBy: callerOf(req).email, message, newMessages: result.newMessages, text: result.text, pending: pendingSummary(result.pending) })
+    void recordConversation(agentName, { sessionId: rawSessionId, tenant, via: 'chat', askedBy: callerOf(req).email, message, newMessages: result.newMessages, text: result.text, pending: pendingSummary(result.pending) })
     if (result.pending) {
       await createCheckpointFromPending(agentName, tenant, rawSessionId, result.pending, customerId)
     }
@@ -3657,7 +3686,7 @@ async function handleMessagesStream(req: IncomingMessage, res: ServerResponse, a
       },
     })
     reportMessageRun(req, agentName, result.newMessages)
-    recordConversation(agentName, { sessionId: rawSessionId, via: 'chat', askedBy: callerOf(req).email, message, newMessages: result.newMessages, text: result.text, pending: pendingSummary(result.pending) })
+    void recordConversation(agentName, { sessionId: rawSessionId, tenant, via: 'chat', askedBy: callerOf(req).email, message, newMessages: result.newMessages, text: result.text, pending: pendingSummary(result.pending) })
     if (result.pending) {
       await createCheckpointFromPending(agentName, tenant, rawSessionId, result.pending, customerId)
     }
@@ -4134,6 +4163,7 @@ async function respondAfterResolutionNow(res: ServerResponse, finalCheckpoint: T
   const storageSessionId = `${finalCheckpoint.tenant}:${environment}:${finalCheckpoint.agent}:${finalCheckpoint.sessionId}`
   const fromJobThread = Boolean(findJobThreadBySession(agentDirFor(entry.config), finalCheckpoint.sessionId))
 
+  let conversationFeedback: Promise<string | undefined> = Promise.resolve(undefined)
   const responseBody = await sessions.withSession(storageSessionId, async (history) => {
     // Same channel/approver/questionHandler fallback the original
     // (now-resolved) call used — a chained second pending item should
@@ -4193,7 +4223,7 @@ async function respondAfterResolutionNow(res: ServerResponse, finalCheckpoint: T
     // A conversation's turn after a decision (a task's run settles below).
     if (!resumedRun) {
       const thread = findJobThreadBySession(agentDirFor(entry.config), finalCheckpoint.sessionId)
-      recordConversation(finalCheckpoint.agent, { sessionId: finalCheckpoint.sessionId, via: threadVia(thread?.app), message: '', newMessages: result.newMessages, text: result.text, pending: pendingSummary(result.pending) })
+      conversationFeedback = recordConversation(finalCheckpoint.agent, { sessionId: finalCheckpoint.sessionId, tenant: finalCheckpoint.tenant, via: threadVia(thread?.app), message: '', newMessages: result.newMessages, text: result.text, pending: pendingSummary(result.pending) })
     }
     return { newMessages: result.newMessages, result: { text: result.text, stopReason: result.stopReason, pending: pendingSummary(result.pending) } }
   })
@@ -4220,7 +4250,11 @@ async function respondAfterResolutionNow(res: ServerResponse, finalCheckpoint: T
       await scheduler.settleFromResume(finalCheckpoint.sessionId, resumed)
     }
   })().catch((err) => console.error('[loopengine] could not settle resumed run:', err))
-  if (fromJobThread) void settleJobFromResume(finalCheckpoint.agent, finalCheckpoint.sessionId, responseBody.text, responseBody.pending).catch((err) => console.error('[loopengine] could not answer in the job thread:', err))
+  if (fromJobThread) {
+    void conversationFeedback
+      .then((line) => settleJobFromResume(finalCheckpoint.agent, finalCheckpoint.sessionId, withFeedback(responseBody.text, line), responseBody.pending))
+      .catch((err) => console.error('[loopengine] could not answer in the job thread:', err))
+  }
   res.writeHead(200, { 'content-type': 'application/json' }).end(
     JSON.stringify({ text: responseBody.text, sessionId: finalCheckpoint.sessionId, ...(responseBody.stopReason ? { stopReason: responseBody.stopReason } : {}), ...(responseBody.pending ? { pending: responseBody.pending } : {}) }),
   )
@@ -4720,6 +4754,7 @@ async function runJobTurn(agent: string, rawSessionId: string, message: string, 
   if (!entry) throw new Error(`no agent named "${agent}" in this project`)
   const tenant = 'default'
   const environment = process.env.LOOPENGINE_ENV ?? 'production'
+  let feedback: Promise<string | undefined> = Promise.resolve(undefined)
   const outcome = await sessions.withSession(`${tenant}:${environment}:${agent}:${rawSessionId}`, async (history) => {
     const result = await runAgent(entry.config, entry.createModelCall(), message, history, {
       tenant,
@@ -4730,11 +4765,16 @@ async function runJobTurn(agent: string, rawSessionId: string, message: string, 
     })
     // For a host's run observer (core/run-events.ts).
     reportRun({ agent, source, id: randomUUID(), usedTool: usedTool(result.newMessages) })
-    recordConversation(agent, { sessionId: rawSessionId, via: source, askedBy: from?.name ?? from?.user, message, newMessages: result.newMessages, text: result.text, pending: pendingSummary(result.pending) })
     if (result.pending) await createCheckpointFromPending(agent, tenant, rawSessionId, result.pending)
+    feedback = recordConversation(agent, { sessionId: rawSessionId, tenant, via: source, askedBy: from?.name ?? from?.user, message, newMessages: result.newMessages, text: result.text, pending: pendingSummary(result.pending) })
     return { newMessages: result.newMessages, result: { text: result.text, pending: pendingSummary(result.pending) } }
   })
-  return jobTurnOf(outcome.text, outcome.pending)
+  return jobTurnOf(withFeedback(outcome.text, await feedback), outcome.pending)
+}
+
+// A reply that finished a conversation's run, with the line asking how it did.
+function withFeedback(text: string, line: string | undefined): string {
+  return line ? `${text.trim()}\n\n${line}` : text
 }
 
 // The connector for the app a job thread is in, when it's still connected.
@@ -4768,6 +4808,7 @@ async function settleJobFromResume(agent: string, sessionId: string, text: strin
 // to the agent's Delivery (its chat app, its webhook or "Your app").
 async function runBackgroundTurn(job: BackgroundJob, message: string, entry: RegistryEntry): Promise<JobTurn> {
   const environment = process.env.LOOPENGINE_ENV ?? 'production'
+  let feedback: Promise<string | undefined> = Promise.resolve(undefined)
   const outcome = await sessions.withSession(`${job.tenant}:${environment}:${job.agentName}:${job.sessionId}`, async (history) => {
     const result = await runAgent(entry.config, entry.createModelCall(), message, history, {
       tenant: job.tenant,
@@ -4777,11 +4818,12 @@ async function runBackgroundTurn(job: BackgroundJob, message: string, entry: Reg
       questionHandler: threadQuestions,
     })
     reportRun({ agent: job.agentName, source: 'message', id: randomUUID(), usedTool: usedTool(result.newMessages) })
-    recordConversation(job.agentName, { sessionId: job.sessionId, via: threadVia(findJobThreadBySession(agentDirFor(entry.config), job.sessionId)?.app), message: job.label, newMessages: result.newMessages, text: result.text, pending: pendingSummary(result.pending) })
     if (result.pending) await createCheckpointFromPending(job.agentName, job.tenant, job.sessionId, result.pending)
+    // This job is still counted as running until it's reported: not it.
+    feedback = recordConversation(job.agentName, { sessionId: job.sessionId, tenant: job.tenant, via: threadVia(findJobThreadBySession(agentDirFor(entry.config), job.sessionId)?.app), message: job.label, newMessages: result.newMessages, text: result.text, pending: pendingSummary(result.pending), backgroundDone: 1 })
     return { newMessages: result.newMessages, result: { text: result.text, pending: pendingSummary(result.pending) } }
   })
-  return jobTurnOf(outcome.text, outcome.pending)
+  return jobTurnOf(withFeedback(outcome.text, await feedback), outcome.pending)
 }
 
 setBackgroundFinisher((job) => {
@@ -4810,6 +4852,15 @@ setBackgroundFinisher((job) => {
       backgroundWork--
     })
 })
+
+// Conversations' runs left open that went quiet end with no reply
+// (core/workflow-runs.ts closeQuietConversations): a thread in a group
+// after a day, a direct message or the console's chat after an hour.
+setInterval(() => {
+  void workflowRunner
+    .closeQuietConversations((sessionId) => conversationIdleMs(sessionId, /^(telegram|slack|lark)-/.exec(sessionId)?.[1] ?? 'chat'))
+    .catch((err) => console.error('[loopengine] closing quiet conversations failed:', err))
+}, 10 * 60_000).unref()
 
 // Shared file links (core/shared-files.ts) point where the agent's
 // decision links do.

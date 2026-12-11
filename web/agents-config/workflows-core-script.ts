@@ -515,6 +515,8 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
           sw('nudgeApp', nudges.app, 'Tell your app', !nudges.autoImprove, tip('A signed workflow.ready_to_improve event')).replace('<input ', '<input data-base-disabled="false" '), 'wf-msg-nudges' + (nudges.autoImprove ? '' : ' is-off'), 'wf-msg-nudges-h') +
       '</tbody></table>' +
       (chat ? '<label class="wf-msg-notice"' + (d.chat_notice ? '' : ' hidden') + '><span class="wfm-k">Note posted when a run starts</span><input name="msgNotice" maxlength="1000" placeholder="' + escapeHtml(w.title) + ' started" value="' + escapeHtml(d.chat_notice || '') + '"><span class="hint">{{name}} puts in an input' + RSQ + 's value, e.g. {{topic}}.</span></label>' : '') +
+      // Runs started from a message are the conversation's, not these settings'.
+      '<p class="hint wfm-note wfm-chat-runs">These are for runs this task starts: Run now, a schedule, a webhook or the API. A run that starts from a message (Telegram, Slack or Chat) answers in that conversation: its approvals, its result and a Good / Needs work link once it' + RSQ + 's done all go there, and it isn' + RSQ + 't sent to your app. It still shows in Runs and the Inbox.</p>' +
       (chatName ? '' : '<p class="hint wfm-note">No messaging app yet: <a href="' + appsHref + '">connect Slack, Telegram or Lark</a> to use that column.</p>') +
       '<p class="hint wfm-note wfm-needs-url"' + (hasUrl ? ' hidden' : '') + '>Your own app can get these too: give its address under <a href="#" class="wf-link wf-to-dev">For developers</a>, below.</p>' +
       (own.length
@@ -909,7 +911,14 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
   function runCardHtml(w, r) {
     var version = runVersionOf(r);
     var values = r.params ? Object.keys(r.params).map(function (k) { return k + ': ' + r.params[k]; }).join(DOT) : '';
-    var outcome = r.status === 'error' ? (r.error || 'Failed') : r.status === 'awaiting_approval' ? 'Waiting for your approval' : r.status === 'running' ? 'Running' + String.fromCharCode(8230) : (r.result || '');
+    // A conversation's run: open while the person is to reply; ended with
+    // no reply when it went quiet open.
+    var chatRun = r.source === 'message';
+    var outcome = r.status === 'error' ? (r.error || 'Failed')
+      : r.status === 'awaiting_approval' ? 'Waiting for your approval'
+      : r.status === 'running' ? (chatRun ? 'Waiting for a reply' + (r.result ? ': ' + r.result : '') : 'Running' + String.fromCharCode(8230))
+      : chatRun && r.no_reply ? 'Ended with no reply' + (r.result ? ': ' + r.result : '')
+      : (r.result || '');
     var took = r.finished_at ? healthTime(Date.parse(r.finished_at) - Date.parse(r.started_at)) : '';
     var label = (RUN_PILLS[r.status] || ['', r.status])[1];
     return '<li><button type="button" class="wf-run-row wf-run-trace is-' + escapeHtml(r.status) + '" data-run="' + escapeHtml(r.run_id) + '" data-status="' + escapeHtml(r.status) + '">' +
