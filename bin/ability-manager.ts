@@ -229,6 +229,10 @@ export interface AbilityPackFeature {
   hooks?: string[]
   /** Rule names in `manifest.actauth` owned by this feature. */
   actauthRules?: string[]
+  /** Workspace apps it uses, by MCP Registry name (e.g. com.stripe/mcp):
+   * added to the agent when the feature is on and the app is connected
+   * (web/pack-apps.ts). */
+  apps?: string[]
   /** Env var names in `manifest.env` owned by this feature. */
   env?: string[]
   /** Non-secret configuration fields specific to this feature. */

@@ -71,6 +71,10 @@ export const PACK_HIRE_CSS = `
   .pl-feat input { width: auto; margin: 3px 0 0; flex: none; }
   .pl-feat-body { display: grid; gap: 2px; min-width: 0; }
   .pl-feat-title { font-weight: 600; font-size: 13px; }
+  .pl-app { font-size: 12.5px; }
+  .pl-app.needs { color: var(--ink); border-left: 2px solid var(--warn); padding-left: 6px; }
+  .pl-app a { font-weight: 600; color: inherit; }
+  .pl-apps-after { margin: 6px 0 0; font-size: 12.5px; }
   .pl-config { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; max-width: 760px; }
   .pl-cfg-slot[hidden] { display: none; }
   .pl-check { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 500; padding-top: 6px; cursor: pointer; }
@@ -350,6 +354,15 @@ export const PACK_HIRE_SCRIPT = `
       var suggestedId = uniqueAgentId(da.name || (role ? slugifyAgentId(role.replace(/ agent$/i, '')) : slugifyAgentId(d.name || packName)), existingNames);
       var suggestedTitle = da.displayName || role || titleOf(d.name || packName);
 
+      // The workspace apps its features use: added on hiring when
+      // connected, else to connect first (Apps page, opened on it).
+      var appById = {};
+      (d.apps || []).forEach(function (a) { appById[a.id] = a; });
+      function appLine(id) {
+        var a = appById[id] || { id: id, title: id, state: 'connect' };
+        if (a.state === 'missing' || a.state === 'on-agent') return '<span class="hint pl-app">Uses ' + esc(a.title) + ': connected, added to the agent on hiring</span>';
+        return '<span class="pl-app needs">Needs ' + esc(a.title) + ': <a href="' + connectHref(a.id) + '" target="_blank" rel="noopener">' + (a.state === 'reconnect' ? 'Reconnect ' : 'Connect ') + esc(a.title) + ' first ' + ARROW + '</a></span>';
+      }
       // Each feature, with what it brings: its tasks by title first.
       var featuresHtml = (pack.features || []).map(function (f) {
         var parts = [];
@@ -360,7 +373,8 @@ export const PACK_HIRE_SCRIPT = `
         return '<label class="pl-feat"><input type="checkbox" data-pl-feature="' + esc(f.id) + '"' + (f.defaultEnabled !== false ? ' checked' : '') + '>' +
           '<span class="pl-feat-body"><span class="pl-feat-title">' + esc(f.title) + '</span>' +
           (f.description ? '<span class="hint">' + esc(f.description) + '</span>' : '') +
-          (parts.length ? '<span class="hint">' + esc(parts.join(DOT)) + '</span>' : '') + '</span></label>';
+          (parts.length ? '<span class="hint">' + esc(parts.join(DOT)) + '</span>' : '') +
+          (f.apps || []).map(appLine).join('') + '</span></label>';
       }).join('');
 
       // Shared settings, then each feature's (shown while it's on).
@@ -441,7 +455,8 @@ export const PACK_HIRE_SCRIPT = `
             statusEl.textContent = '';
             var target = res.body.agent || agentName;
             resultEl.innerHTML = '<div class="pl-result"><span><strong>' + esc(res.body.displayName || target) + '</strong> (<code>' + esc(target) + '</code>) is hired, with ' + res.body.installed.length + ' items installed.</span>' +
-              '<span class="pl-result-links"><a href="/agents/config?agent=' + encodeURIComponent(target) + '&tab=tasks">See its tasks ' + ARROW + '</a><a href="/playground?agent=' + encodeURIComponent(target) + '">Chat with it ' + ARROW + '</a></span></div>';
+              '<span class="pl-result-links"><a href="/agents/config?agent=' + encodeURIComponent(target) + '&tab=tasks">See its tasks ' + ARROW + '</a><a href="/playground?agent=' + encodeURIComponent(target) + '">Chat with it ' + ARROW + '</a></span></div>' +
+              appsAfterHire(res.body.apps || [], target);
             submitBtn.disabled = false;
           })
           .catch(fail);
@@ -449,6 +464,20 @@ export const PACK_HIRE_SCRIPT = `
     }).catch(function (err) {
       panel.innerHTML = '<p class="error" style="margin:0">Could not load this agent: ' + esc(err.message) + '</p>';
     });
+  }
+
+  // An app's Connect on the Apps page, opened on it.
+  function connectHref(id) {
+    return '/config?section=apps&view=apps&connect=' + encodeURIComponent(id);
+  }
+  // What hiring did with the apps its features use.
+  function appsAfterHire(apps, agent) {
+    if (!apps.length) return '';
+    return apps.map(function (a) {
+      if (a.state === 'added' || a.state === 'on-agent') return '<p class="pl-apps-after">' + esc(a.title) + ' is added to it (reads allowed, changes ask you first).</p>';
+      if (a.state === 'failed') return '<p class="pl-apps-after pl-app needs">' + esc(a.title) + ' couldn' + String.fromCharCode(8217) + 't be added: ' + esc(a.error || '') + '. Add it from the agent' + String.fromCharCode(8217) + 's Overview ' + ARROW + ' Role.</p>';
+      return '<p class="pl-apps-after pl-app needs">' + esc(a.features.join(', ')) + ' needs ' + esc(a.title) + ': <a href="' + connectHref(a.id) + '" target="_blank" rel="noopener">' + (a.state === 'reconnect' ? 'Reconnect ' : 'Connect ') + esc(a.title) + ' ' + ARROW + '</a>, then add it from <a href="/agents/config?agent=' + encodeURIComponent(agent) + '&tab=overview">the agent' + String.fromCharCode(8217) + 's Role</a>.</p>';
+    }).join('');
   }
 
   function remove(btn) {

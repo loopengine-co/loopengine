@@ -783,6 +783,9 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     root.querySelectorAll('.ability-install-deps-btn').forEach(function (btn) {
       btn.addEventListener('click', function () { installAbilityDeps(name, btn.dataset.name, statusEl, btn); });
     });
+    root.querySelectorAll('.role-app-add').forEach(function (btn) {
+      btn.addEventListener('click', function () { addRoleApps(name, btn.dataset.name, statusEl, btn); });
+    });
     root.querySelectorAll('.ability-pack-configure-btn').forEach(function (btn) {
       btn.addEventListener('click', function () { configurePack(name, btn.dataset.name, btn.dataset.spec, btn); });
     });
@@ -823,6 +826,8 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
         deps: p.missingDependencies || was.deps || [],
         enabledFeatures: p.enabledFeatures || pk.enabledFeatures || [],
         config: p.config || pk.config || {},
+        // The apps its features use, and whether this agent has them.
+        apps: p.apps || was.apps || [],
       };
     });
     rolePacksFor = name;
@@ -831,6 +836,38 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
       if (!installedAbilities[p.name]) installedAbilities[p.name] = { name: p.name, pack: { enabledFeatures: p.enabledFeatures, config: p.config, sandbox: p.sandbox } };
     });
     renderRoleSection(name);
+  }
+  // An app a feature uses that this agent doesn't have: Connect it on the
+  // Apps page first, or Add it here once connected.
+  function roleAppsHtml(p) {
+    return (p.apps || []).filter(function (a) { return a.state !== 'on-agent' && a.state !== 'added'; }).map(function (a) {
+      var needs = escapeHtml(a.features.join(', ')) + ' needs ' + escapeHtml(a.title) + ': ';
+      var action = a.state === 'connect' || a.state === 'reconnect'
+        ? '<a href="/config?section=apps&view=apps&connect=' + encodeURIComponent(a.id) + '">' + (a.state === 'reconnect' ? 'Reconnect ' : 'Connect ') + escapeHtml(a.title) + ' ' + String.fromCharCode(8594) + '</a>'
+        : '<button type="button" class="role-app-add" data-name="' + escapeHtml(p.name) + '">Add ' + escapeHtml(a.title) + '</button>';
+      return '<span class="ov-role-app">' + needs + action + '</span>';
+    }).join('');
+  }
+  function addRoleApps(name, packName, statusEl, btn) {
+    btn.disabled = true;
+    statusEl.className = 'hint';
+    statusEl.textContent = 'Adding' + String.fromCharCode(8230);
+    fetch('/agents/' + encodeURIComponent(name) + '/abilities/' + encodeURIComponent(packName) + '/pack/apps', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (result) {
+        if (!result.ok) throw new Error(result.body.error || 'request failed');
+        var failed = (result.body.apps || []).filter(function (a) { return a.state === 'failed'; });
+        statusEl.className = failed.length ? 'error' : 'hint';
+        statusEl.textContent = failed.length
+          ? failed.map(function (a) { return a.title + ' couldn' + String.fromCharCode(8217) + 't be added: ' + a.error; }).join(' ')
+          : (result.body.apps || []).filter(function (a) { return a.state === 'added'; }).map(function (a) { return a.title + ' is added (reads allowed, changes ask you first).'; }).join(' ');
+        loadAbilitiesTab(name);
+      })
+      .catch(function (err) {
+        statusEl.className = 'error';
+        statusEl.textContent = 'Could not add it: ' + err.message;
+        btn.disabled = false;
+      });
   }
   function renderRoleSection(name) {
     var el = detail.querySelector('#ovRole');
@@ -846,7 +883,8 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
         '<div class="ov-role-main"><span class="ov-role-k">' + (i === 0 ? 'Role' : 'Added from') + '</span>' +
           '<strong class="ov-role-title">' + escapeHtml(title) + '</strong>' +
           '<span class="ov-role-meta">Hired from <code>' + escapeHtml(p.name) + '</code>' + (p.version ? ' v' + escapeHtml(p.version) : '') + '</span>' +
-          '<span class="ov-role-chips"><span class="sched-chip strong">' + escapeHtml(features) + '</span>' + (p.sandbox ? SANDBOX_NOW_CHIP : '') + (p.upToDate === false ? '<span class="sched-chip warn">Update available</span>' : '') + '</span></div>' +
+          '<span class="ov-role-chips"><span class="sched-chip strong">' + escapeHtml(features) + '</span>' + (p.sandbox ? SANDBOX_NOW_CHIP : '') + (p.upToDate === false ? '<span class="sched-chip warn">Update available</span>' : '') + '</span>' +
+          roleAppsHtml(p) + '</div>' +
         '<div class="ov-role-actions">' +
           '<button type="button" class="ability-pack-configure-btn" data-name="' + escapeHtml(p.name) + '" data-spec="' + escapeHtml(spec) + '">Features and settings</button>' +
           '<button type="button" class="ability-details-btn" data-spec="' + escapeHtml(spec) + '" data-agent="' + escapeHtml(name) + '">Details</button>' +

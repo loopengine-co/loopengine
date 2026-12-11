@@ -315,6 +315,10 @@ describe('Agent-first UI pages & scripts', () => {
     // A ready-made agent already hired says as whom; hiring another is quieter.
     expect(agentsListPageHtml).toContain("'<p class=\"ph-hired\">Hired as '")
     expect(agentsListPageHtml).toContain("(hiredAs.length ? 'Hire another' : 'Hire')")
+    // A feature's apps: added on hiring when connected, else connect first.
+    expect(agentsListPageHtml).toContain("'/config?section=apps&view=apps&connect='")
+    expect(agentsListPageHtml).toContain('(f.apps || []).map(appLine)')
+    expect(agentsListPageHtml).toContain('appsAfterHire(res.body.apps || [], target)')
     expect(agentsListPageHtml).toContain('Add a preset or ready-made agent')
     expect(agentsListPageHtml).toContain('href="/interview"')
     expect(globalConfigPageHtml).not.toContain('pack-launch-btn')

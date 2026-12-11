@@ -1036,8 +1036,23 @@ ${consoleShellScript}
     loadedSections.apps = true;
     fetch('/config/apps', { cache: 'no-store' })
       .then(function (r) { return r.json(); })
-      .then(function (d) { apps = d; renderApps(); finishSignIn(); })
+      .then(function (d) { apps = d; renderApps(); finishSignIn(); openRequestedConnect(); })
       .catch(function (err) { document.getElementById('appsContent').innerHTML = '<p class="error">Could not load apps: ' + escapeHtml(err.message) + '</p>'; });
+  }
+
+  // ?connect=<app id> (from Hire an agent or an agent's Role, for an app
+  // a ready-made agent needs): opens that app's Connect.
+  function openRequestedConnect() {
+    var params = new URLSearchParams(location.search);
+    var id = params.get('connect');
+    if (!id) return;
+    params.delete('connect');
+    history.replaceState(null, '', location.pathname + '?' + params.toString());
+    var btn = null;
+    document.querySelectorAll('#appsContent .app-connect').forEach(function (b) { if (b.dataset.id === id) btn = b; });
+    if (!btn) return;
+    btn.scrollIntoView({ block: 'center' });
+    btn.click();
   }
 
   // Back from an app's sign-in page (/config/apps/oauth/callback sends

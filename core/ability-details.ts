@@ -41,6 +41,9 @@ export interface AbilityPackFeatureDetails {
   hooks: string[]
   actauthRules: string[]
   env: string[]
+  /** Workspace apps it uses (their MCP Registry names, e.g.
+   * com.stripe/mcp): added to the agent with it, once connected. */
+  apps: string[]
   configFields: Array<{
     key: string
     label: string
@@ -131,6 +134,7 @@ interface RawPackFeature {
   hooks?: unknown
   actauthRules?: unknown
   env?: unknown
+  apps?: unknown
   configFields?: unknown
 }
 
@@ -266,6 +270,7 @@ function readPackDetails(raw: RawPackManifest | undefined): AbilityPackDetails |
       hooks: strings(item.hooks),
       actauthRules: strings(item.actauthRules),
       env: strings(item.env),
+      apps: strings(item.apps),
       configFields: readPackConfigFields(item.configFields),
     })
   }

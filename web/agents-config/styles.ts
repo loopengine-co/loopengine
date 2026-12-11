@@ -74,7 +74,7 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .wf-st-k { font-size: 12px; color: var(--ink-faint); }
   .wf-st-v { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--ink); }
   .wf-st-v.muted { font-weight: 400; color: var(--ink-muted); }
-  .wf-st-item.is-warn .wf-st-v { color: var(--warn-ink, var(--ink)); }
+  .wf-st-item.is-warn .wf-st-v { color: var(--ink); }
   a.wf-st-wait { text-decoration: none; padding: 1px 8px; border-radius: 6px; background: var(--warn-soft, #fff4d6); }
   .wf-st-row { display: inline-flex; align-items: center; gap: 10px; }
   .wf-st-runs { font-size: 12.5px; }
@@ -2009,6 +2009,9 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ov-role-meta { font-size: 12px; color: var(--ink-faint); }
   .ov-role-meta code { font-size: 11.5px; }
   .ov-role-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+  .ov-role-app { border-left: 2px solid var(--warn); padding-left: 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink); }
+  .ov-role-app a { font-weight: 600; color: inherit; }
+  .ov-role-app button { padding: 3px 10px; font-size: 12px; }
   .ov-role-actions { display: flex; gap: 8px; flex-wrap: wrap; }
   .ov-role .pack-cfg, .ov-role .ability-details-row { flex-basis: 100%; }
   .ov-role-status:empty { display: none; }

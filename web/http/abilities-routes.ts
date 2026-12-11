@@ -52,6 +52,7 @@ import { WorkspaceAbilityError, listWorkspaceAbilities, removeWorkspaceAbility, 
 import { fetchLatestAbilityVersion, searchPublicAbilities } from '../abilities-admin.js'
 import { abilityDetails } from '../ability-details-admin.js'
 import { inSandbox, readAbilityDetails, sandboxAtHire } from '#core/ability-details.js'
+import { addPackApps, appsForFeatures, packAppsStatus, workspaceConnectedApps, type PackAppStatus } from '../pack-apps.js'
 import { PresetSettingsError, addPresetOrAgent, describePresetSettings, loadPresets, savePresetSettings, sourceOfferings } from '../presets-admin.js'
 import {
   describeAbilitySources,
@@ -139,6 +140,24 @@ function workspaceAbilitiesView() {
   })
 }
 
+/** The apps a pack's features use, each connected or not, for the Hire
+ * panel: added on hiring when connected, else suggested first. */
+function appsOfPack(pack: { features?: Array<{ id: string; title: string; apps?: string[] }> } | undefined): { apps?: PackAppStatus[] } {
+  const all = appsForFeatures(pack as never, (pack?.features ?? []).map((f) => f.id))
+  if (!all.size) return {}
+  return { apps: packAppsStatus('', all, workspaceConnectedApps([])) }
+}
+
+/** The apps an installed pack's enabled features use, for its agent. */
+function installedPackNeeds(agentName: string, a: { spec?: string; pack?: { enabledFeatures?: string[] } }): Map<string, string[]> {
+  if (!a.spec || !a.pack) return new Map()
+  try {
+    return appsForFeatures(readAbilityDetails(a.spec.startsWith('file:') ? a.spec.slice('file:'.length) : a.spec).pack, a.pack.enabledFeatures ?? [])
+  } catch {
+    return new Map()
+  }
+}
+
 /** A pack's hiring card: its sandbox "starts" (the default) or "can" (a
  * setting away); `sandbox` kept for the older "starts" flag. */
 function sandboxView(spec: string): { sandboxAtHire?: 'starts' | 'can'; sandbox?: true } {
@@ -205,6 +224,11 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
           latestVersion,
           // A pack in its sandbox now (its sandbox setting), for the Role.
           ...(a.pack ? { sandboxNow: sandboxNowOf(a) } : {}),
+          // The apps its features use, and whether the agent has them.
+          ...(() => {
+            const needs = a.pack ? installedPackNeeds(agentName, a) : new Map<string, string[]>()
+            return needs.size ? { apps: packAppsStatus(agentName, needs, workspaceConnectedApps(deps.listAgents?.() ?? [agentName])) } : {}
+          })(),
           // Unknown (null) when there's no telling: no notice then.
           upToDate: latestVersion === null ? null : !isNewer(latestVersion, a.version),
           missingDependencies,
@@ -292,7 +316,12 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
         ...(config !== undefined ? { config } : {}),
         force,
       })
-      sendJson(res, 200, result)
+      // A feature turned on that uses an app: added when connected.
+      let apps: PackAppStatus[] = []
+      const record = listInstalledAbilities(agentName).find((a) => a.name === abilityName)
+      const needs = record ? installedPackNeeds(agentName, record) : new Map<string, string[]>()
+      if (needs.size) apps = await addPackApps(agentName, needs, workspaceConnectedApps(deps.listAgents?.() ?? [agentName])).catch(() => [])
+      sendJson(res, 200, { ...result, ...(apps.length ? { apps } : {}) })
       return result.codeChanged
     } catch (err) {
       const status =
@@ -491,6 +520,16 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
         packConfig: prepared.config,
       })
 
+      // The workspace apps its features use: added when connected, else
+      // suggested to connect first. A failure here doesn't undo the hire.
+      let apps: PackAppStatus[] = []
+      try {
+        const needs = appsForFeatures(readAbilityDetails(prepared.abilityDir).pack, prepared.enabledFeatures)
+        if (needs.size) apps = await addPackApps(prepared.agentName, needs, workspaceConnectedApps([...(deps.listAgents?.() ?? []), prepared.agentName]))
+      } catch (err) {
+        console.error('[loopengine] adding a hired agent\'s apps failed:', err)
+      }
+
       let registered = false
       let registrationError: string | undefined
       if (deps.registerNewAgent) {
@@ -525,6 +564,7 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
         enabledFeatures: prepared.enabledFeatures,
         installed: installed.installed,
         dependencies: installed.dependencies,
+        ...(apps.length ? { apps } : {}),
       })
       return true
     } catch (err) {
@@ -595,7 +635,8 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
         return true
       }
       try {
-        sendJson(res, 200, await abilityDetails(spec, { agent }))
+        const details = await abilityDetails(spec, { agent })
+        sendJson(res, 200, { ...details, ...appsOfPack(details.pack) })
       } catch (err) {
         sendError(res, 502, err)
       }
@@ -781,6 +822,23 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
     if (abilityInstallDepsMatch && req.method === 'POST') {
       await handleAbilityInstallDepsPost(res, decodeURIComponent(abilityInstallDepsMatch[1]), decodeURIComponent(abilityInstallDepsMatch[2]))
       deps.exitIfCodeChanged(res)
+      return true
+    }
+
+    // Adds the connected apps a pack's features use that its agent lacks
+    // (the Role's Add), saying which still need connecting.
+    const packAppsMatch = req.method === 'POST' && pathname.match(/^\/agents\/([^/]+)\/abilities\/([^/]+)\/pack\/apps$/)
+    if (packAppsMatch) {
+      const agentName = decodeURIComponent(packAppsMatch[1])
+      if (!requireSecretsProtected(res, deps.secretsProtected, "Changing an agent's apps needs LOOPENGINE_ADMIN_AUTH set first.")) return true
+      if (!requireAgent(res, deps.getEntry, agentName)) return true
+      const record = listInstalledAbilities(agentName).find((a) => a.name === decodeURIComponent(packAppsMatch[2]))
+      if (!record?.pack) {
+        sendJson(res, 404, { error: `No ready-made agent ${decodeURIComponent(packAppsMatch[2])} on ${agentName}` })
+        return true
+      }
+      const apps = await addPackApps(agentName, installedPackNeeds(agentName, record), workspaceConnectedApps(deps.listAgents?.() ?? [agentName]))
+      sendJson(res, 200, { apps })
       return true
     }
 
