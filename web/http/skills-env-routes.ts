@@ -20,6 +20,7 @@ import {
   writeSkill,
 } from '../skills-admin.js'
 import { queryParams, requireAgent, requireSecretsProtected, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
+import { SkillImportError, findRepoSkills, installRepoSkills } from '#web/skill-import.js'
 
 export interface SkillsEnvRoutesDeps {
   getEntry: (name: string) => AgentModule | undefined
@@ -139,7 +140,37 @@ export function createSkillsEnvRoutes(deps: SkillsEnvRoutesDeps) {
     sendJson(res, 200, { ok: true })
   }
 
+  // Skills from GitHub (web/skill-import.ts): find what a repo holds, then
+  // install the ones picked. Installing writes files on this server, so it
+  // needs the admin sign-in.
+  async function handleSkillImport(req: IncomingMessage, res: ServerResponse, agentName: string, step: 'find' | 'install'): Promise<void> {
+    if (!deps.getEntry(agentName)) {
+      sendJson(res, 404, { error: `unknown agent '${agentName}'` })
+      return
+    }
+    if (!deps.secretsProtected) {
+      sendJson(res, 403, { error: 'Installing skills writes files on this server, so it needs LOOPENGINE_ADMIN_AUTH set first.' })
+      return
+    }
+    const body = await deps.readJsonBody(req)
+    try {
+      const source = String(body.source ?? '')
+      if (step === 'find') sendJson(res, 200, await findRepoSkills(source))
+      else {
+        const ids = Array.isArray(body.skills) ? body.skills.map(String) : []
+        sendJson(res, 200, await installRepoSkills(agentName, source, ids, { replace: body.replace === true }))
+      }
+    } catch (err) {
+      sendError(res, err instanceof SkillImportError ? 400 : 500, err)
+    }
+  }
+
   async function handleSkillsEnvRoute(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
+    const importMatch = req.method === 'POST' && pathname.match(/^\/agents\/([^/]+)\/skills\/(find|install)-from-github$/)
+    if (importMatch) {
+      await handleSkillImport(req, res, decodeURIComponent(importMatch[1]), importMatch[2] as 'find' | 'install')
+      return true
+    }
     const skillMatch = pathname.match(/^\/agents\/([^/]+)\/skills\/([^/]+)$/)
     if (skillMatch && req.method === 'GET') {
       handleSkillGet(res, decodeURIComponent(skillMatch[1]), decodeURIComponent(skillMatch[2]))

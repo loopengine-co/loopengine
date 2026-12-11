@@ -30,7 +30,8 @@ import { loadAgentModule } from './discover-agents.js'
 import { agentAsTool } from './agent-as-tool.js'
 import { loadGatewayToolsFromDir } from './gateway-tools.js'
 import { loadMcpAbilityTools } from './mcp-abilities.js'
-import { skillsForResult, skillsInHistory, toolSkillsFor, type ToolSkills } from './ability-skills.js'
+import { skillsForResult, skillsInHistory, toolSkillsFor, withoutSkills, type ToolSkills } from './ability-skills.js'
+import { createReadSkillFileTool, skillExtraFiles, summarizeSkillFiles } from './system-tools/read_skill_file.js'
 import { systemTools, createAskUserTool, createScheduleTools, CliQuestionHandler, isDurableQuestionHandler, type PendingQuestion } from './system-tools/index.js'
 import { resolveHttpNotifier } from './http-notifier.js'
 import type { LoopEvent } from './loop-events.js'
@@ -886,6 +887,8 @@ interface TurnContext {
   skillGarden: SkillGarden
   runningSkill: string | undefined
   toolSkills: ToolSkills
+  /** A skill's files besides SKILL.md (for the Skill tool's result). */
+  skillFolderFiles: (name: string) => string[]
   skillText: (name: string) => string | undefined
   toolsByName: Map<string, ToolDefinition>
   systemToolInstances: Set<ToolDefinition>
@@ -1056,7 +1059,32 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
       return undefined
     }
   }
-  const toolSkills = toolSkillsFor(agentDirFor(config), skillText)
+  // A task's run attaches guides to its tools' results, never a task's
+  // steps: its own are its first message, and another task's aren't its job.
+  const isTaskSkill = (name: string) => name === options.runningSkill || skillGarden.frontmatterOf(name)?.task === true || skillGarden.frontmatterOf(name)?.workflow === true
+  const toolSkills = options.runningSkill ? withoutSkills(toolSkillsFor(agentDirFor(config), skillText), isTaskSkill) : toolSkillsFor(agentDirFor(config), skillText)
+
+  // A skill's other files (references, templates, examples), read when its
+  // instructions point to them: for the skills this run is offered, and a
+  // task's own. Only offered when one of them has such files.
+  const readableSkills = new Set([...skillIndex.map((s) => s.name), ...(options.runningSkill ? [options.runningSkill] : [])])
+  const skillFileOf = (name: string): string | undefined => {
+    if (!readableSkills.has(name)) return undefined
+    try {
+      return skillGarden.load(name).filePath
+    } catch {
+      return undefined
+    }
+  }
+  const skillFolderFiles = (name: string): string[] => {
+    const file = skillFileOf(name)
+    return file ? summarizeSkillFiles(skillExtraFiles(file)) : []
+  }
+  if ([...readableSkills].some((name) => skillFolderFiles(name).length)) {
+    const readSkillFile = createReadSkillFileTool(skillFileOf)
+    tools.push(readSkillFile)
+    builtIn.add(readSkillFile)
+  }
 
   // Also the tail-preservation window recover() below relies on — kept as
   // one named constant so the two can never drift out of sync.
@@ -1260,6 +1288,7 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
     skillGarden,
     runningSkill: options.runningSkill,
     toolSkills,
+    skillFolderFiles,
     skillText,
     toolsByName,
     systemToolInstances,
@@ -1326,7 +1355,7 @@ async function runLoop(ctx: TurnContext, messages: Message[], newMessages: Messa
 }
 
 async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Message[], newMessages: Message[], starterMessage: Message): Promise<RunAgentResult> {
-  const { modelCall, maxToolResult, signal, toolTimeoutMs, log: logEvent, scope, sessionId, skillGarden, runningSkill, toolSkills, skillText, toolsByName, systemToolInstances, toolSchemas, systemPrompt, budgetTracker, compactor, rules, gate, wrappedApprover, setPendingPreview, hooks, toolLane, maxTurns, tailMessages, askUserTool, questionHandler, toolContext, agentDir: hookAgentDir, modelLabel, evalMode, unattended, onDemand } = ctx
+  const { modelCall, maxToolResult, signal, toolTimeoutMs, log: logEvent, scope, sessionId, skillGarden, runningSkill, toolSkills, skillFolderFiles, skillText, toolsByName, systemToolInstances, toolSchemas, systemPrompt, budgetTracker, compactor, rules, gate, wrappedApprover, setPendingPreview, hooks, toolLane, maxTurns, tailMessages, askUserTool, questionHandler, toolContext, agentDir: hookAgentDir, modelLabel, evalMode, unattended, onDemand } = ctx
 
   // This turn's tool calls and how each ended, for hooks.beforeReply.
   const turnToolCalls: Array<{ tool: string; args?: Record<string, unknown>; status: string }> = []
@@ -1678,7 +1707,12 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
           const body = skillGarden.invoke(skillName, block.input?.args as string | undefined, params)
           log({ type: 'skill:loaded', skill: skillName })
           seenSkills.add(skillName)
-          resultBlocks.push({ type: 'tool_result', tool_use_id: block.id!, content: body })
+          // Its other files, to read when its instructions point to them.
+          const files = skillFolderFiles(skillName)
+          const more = files.length
+            ? `\n\n[This skill's folder also has: ${files.slice(0, 40).join(', ')}${files.length > 40 ? `, and ${files.length - 40} more` : ''}. Read one with system_read_skill_file when the instructions point to it. Its scripts can't be run here.]`
+            : ''
+          resultBlocks.push({ type: 'tool_result', tool_use_id: block.id!, content: body + more })
         } catch (err) {
           resultBlocks.push({
             type: 'tool_result',

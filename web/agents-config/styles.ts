@@ -1986,6 +1986,18 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   [data-tab-panel="overview"] .ov-block > .ov-bar,
   [data-tab-panel="overview"] .ov-block > .ov-week,
   [data-tab-panel="overview"] .ov-block > .ov-roles { margin-top: -1px; }
+  /* Skills: Install from GitHub. */
+  .skill-add-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .skill-import { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); display: grid; gap: 10px; }
+  .skill-import[hidden] { display: none; }
+  .skill-import label { display: grid; gap: 6px; font-size: 13px; }
+  .skill-import-row { display: flex; gap: 8px; }
+  .skill-import-row input { flex: 1; min-width: 0; }
+  .skill-import-list { display: grid; gap: 8px; margin-bottom: 10px; }
+  .skill-import-item { display: flex !important; grid-template-columns: none; gap: 10px; align-items: flex-start; }
+  .skill-import-item > span { display: grid; gap: 2px; }
+  .skill-import-status { margin: 0; }
+  .skill-import-status:empty { display: none; }
   /* Its role: the ready-made agent it was hired from. */
   .ov-roles { background: var(--surface); }
   .ov-roles[hidden] { display: none; }

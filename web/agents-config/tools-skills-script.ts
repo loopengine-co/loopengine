@@ -30,7 +30,13 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
     var listHtml = cfg.skills.length ? cfg.skills.map(renderSkillCard).join('') : '<p class="hint">No skills yet.</p>';
     // Under Settings' own Skills heading: no second one.
     return '<section><div id="skillList">' + listHtml + '</div></section>' +
-      '<section><button type="button" class="open-skill-form">Add a skill</button>' +
+      '<section><div class="skill-add-btns"><button type="button" class="open-skill-form">Add a skill</button><button type="button" class="open-skill-import">Install from GitHub</button></div>' +
+      // Skills shared on GitHub: find what a repo holds, pick, install.
+      '<div class="skill-import" hidden>' +
+        '<form class="skill-import-find"><label>GitHub repo or folder <span class="hint">(owner/repo, or a github.com link to the repo or one skill' + String.fromCharCode(8217) + 's folder; a private one needs its owner under Settings ' + String.fromCharCode(8594) + ' Private sources)</span>' +
+          '<span class="skill-import-row"><input name="source" required placeholder="anthropics/skills" autocapitalize="off" spellcheck="false"><button type="submit">Find skills</button></span></label></form>' +
+        '<div class="skill-import-found"></div><p class="hint skill-import-status"></p>' +
+      '</div>' +
       editDialogHtml('<h3 id="skillFormHeading">Add a skill</h3>', '<p>Know-how the agent opens when a request matches its description.</p>',
         '<form class="add-source" id="skillForm">' +
           '<label>Id <span class="hint">(lowercase, hyphen-separated — becomes the SKILL.md folder name; nested skills aren\\'t editable here)</span>' +
@@ -59,9 +65,61 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
     return detail.querySelector('[data-tab-panel="skills"]');
   }
 
+  // Install from GitHub: the repo's skills, each to tick, then Install.
+  function wireSkillImport(name, panel) {
+    var box = panel.querySelector('.skill-import');
+    var openBtn = panel.querySelector('.open-skill-import');
+    if (!box || !openBtn) return;
+    var status = box.querySelector('.skill-import-status');
+    var found = box.querySelector('.skill-import-found');
+    var source = '';
+    var say = function (text, bad) { status.className = (bad ? 'error' : 'hint') + ' skill-import-status'; status.textContent = text; };
+    var post = function (path, body) {
+      return fetch('/agents/' + encodeURIComponent(name) + '/skills/' + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+        .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'request failed'); return j; }); });
+    };
+    openBtn.addEventListener('click', function () {
+      box.hidden = !box.hidden;
+      if (!box.hidden) box.querySelector('input[name="source"]').focus();
+    });
+    box.querySelector('.skill-import-find').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      source = ev.target.source.value.trim();
+      found.innerHTML = '';
+      say('Looking in ' + source + String.fromCharCode(8230));
+      post('find-from-github', { source: source }).then(function (d) {
+        var have = (currentCfg && currentCfg.skills || []).map(function (s) { return s.name; });
+        found.innerHTML = '<div class="skill-import-list">' + d.skills.map(function (s) {
+          var size = s.bytes >= 1048576 ? (s.bytes / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(s.bytes / 1024)) + ' KB';
+          var already = have.indexOf(s.id) !== -1;
+          return '<label class="skill-import-item"><input type="checkbox" value="' + escapeHtml(s.id) + '"' + (d.skills.length === 1 ? ' checked' : '') + '>' +
+            '<span><strong>' + escapeHtml(s.name) + '</strong>' + (already ? ' <span class="sched-chip warn">Replaces this agent' + String.fromCharCode(8217) + 's ' + escapeHtml(s.id) + '</span>' : '') +
+            '<span class="hint">' + escapeHtml(s.description) + '</span>' +
+            '<span class="hint">' + escapeHtml(s.path) + ' ' + String.fromCharCode(183) + ' ' + s.files + (s.files === 1 ? ' file' : ' files') + ', ' + size +
+              (s.scripts ? ' ' + String.fromCharCode(183) + ' has scripts, which won' + String.fromCharCode(8217) + 't run here' : '') + '</span></span></label>';
+        }).join('') + '</div><button type="button" class="primary skill-import-go">Install</button>';
+        say('Found ' + d.skills.length + (d.skills.length === 1 ? ' skill' : ' skills') + ' in ' + d.source + '. Tick the ones to install.');
+        found.querySelector('.skill-import-go').addEventListener('click', function (e) {
+          var btn = e.currentTarget;
+          var ids = Array.prototype.map.call(found.querySelectorAll('input[type="checkbox"]:checked'), function (c) { return c.value; });
+          if (!ids.length) { say('Tick at least one skill.', true); return; }
+          var replace = ids.some(function (id) { return have.indexOf(id) !== -1; });
+          btn.disabled = true;
+          say('Installing' + String.fromCharCode(8230));
+          post('install-from-github', { source: source, skills: ids, replace: replace }).then(function (r) {
+            say('Installed ' + r.installed.map(function (s) { return s.name; }).join(', ') + '. The agent can use ' + (r.installed.length === 1 ? 'it' : 'them') + ' from its next message.');
+            found.innerHTML = '';
+            refreshSkillsDependentPanels(name);
+          }).catch(function (err) { btn.disabled = false; say(err.message, true); });
+        });
+      }).catch(function (err) { say(err.message, true); });
+    });
+  }
+
   function wireSkillsHandlers(name) {
     var panel = skillsPanelEl();
     if (!panel) return;
+    wireSkillImport(name, panel);
     var editingSkillId = null;
 
     // Write/Preview toggle for the Body field — same idea as GitHub's own
