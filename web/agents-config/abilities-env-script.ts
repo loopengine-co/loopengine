@@ -467,7 +467,8 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     // any registry hiccup, leaves it false, so the button still shows
     // rather than silently hiding on an unknown instead of a genuine
     // "nothing to upgrade".
-    var actionHtml = a.upToDate ? '' : '<button type="button" class="ability-upgrade-btn" data-name="' + escapeHtml(a.name) + '">Upgrade</button>';
+    // Update when not known to be up to date (unknown: null).
+    var actionHtml = a.upToDate === true ? '' : '<button type="button" class="ability-upgrade-btn" data-name="' + escapeHtml(a.name) + '">Update</button>';
     // Same reasoning as upToDate above — missingDependencies (see
     // hasNodeModule) only ever hides this once the server actually
     // found every dependency already present in node_modules; anything
@@ -490,7 +491,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
       (isPack ? '<span class="sched-chip pack-chip">Pack</span>' + (a.pack && a.pack.sandbox ? SANDBOX_CHIP : '') + '<span class="sched-chip">' + on + (on === 1 ? ' feature on' : ' features on') + '</span>' : '') +
       (guards ? '<span class="sched-chip" title="Checks that run before or after its tools">' + guards + (guards === 1 ? ' guard' : ' guards') + '</span>' : '') +
       (a.origin ? '<span class="sched-chip" title="' + escapeHtml(a.origin.label || '') + '">' + (isApp ? 'App' : a.origin.kind === 'private' ? 'Private' : a.origin.kind === 'official' ? 'Official' : 'Public') + '</span>' : '') +
-      (a.upToDate ? '' : '<span class="sched-chip warn">Update available</span>');
+      (a.upToDate === false ? '<span class="sched-chip warn">Update available</span>' : '');
     var configureHtml = isPack ? '<button type="button" class="ability-pack-configure-btn" data-name="' + escapeHtml(a.name) + '" data-spec="' + escapeHtml(spec) + '">Configure</button>' : '';
     // Every card here is on this agent, so none is highlighted; Add more
     // highlights the ones already added.
@@ -854,12 +855,12 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
       return '<div class="ov-role" data-details-host>' +
         '<div class="ov-role-main"><span class="ov-role-k">' + (i === 0 ? 'Role' : 'Added from') + '</span>' +
           '<strong class="ov-role-title">' + escapeHtml(title) + '</strong>' +
-          '<span class="ov-role-meta">Ready-made agent ' + (title !== p.name ? '<code>' + escapeHtml(p.name) + '</code> ' : '') + (p.version ? 'v' + escapeHtml(p.version) : '') + '</span>' +
+          '<span class="ov-role-meta">Hired from <code>' + escapeHtml(p.name) + '</code>' + (p.version ? ' v' + escapeHtml(p.version) : '') + '</span>' +
           '<span class="ov-role-chips"><span class="sched-chip strong">' + escapeHtml(features) + '</span>' + (p.sandbox ? SANDBOX_CHIP : '') + (p.upToDate === false ? '<span class="sched-chip warn">Update available</span>' : '') + '</span></div>' +
         '<div class="ov-role-actions">' +
           '<button type="button" class="ability-pack-configure-btn" data-name="' + escapeHtml(p.name) + '" data-spec="' + escapeHtml(spec) + '">Features and settings</button>' +
           '<button type="button" class="ability-details-btn" data-spec="' + escapeHtml(spec) + '" data-agent="' + escapeHtml(name) + '">Details</button>' +
-          (p.upToDate === false ? '<button type="button" class="ability-upgrade-btn" data-name="' + escapeHtml(p.name) + '">Update</button>' : '') +
+          (p.upToDate !== true ? '<button type="button" class="ability-upgrade-btn" data-name="' + escapeHtml(p.name) + '">Update</button>' : '') +
           (p.deps.length ? '<button type="button" class="ability-install-deps-btn" data-name="' + escapeHtml(p.name) + '">Install deps</button>' : '') +
           '<button type="button" class="delete-btn ability-uninstall-btn" data-name="' + escapeHtml(p.name) + '" data-role="' + escapeHtml(title) + '">Remove</button>' +
         '</div></div>';

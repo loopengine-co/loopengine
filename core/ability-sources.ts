@@ -428,3 +428,35 @@ export function abilityFetchAuth(sources: AbilitySource[] = safeReadSources()): 
   writeFileSync(file, own + npmLines.join('\n') + '\n', { mode: 0o600 })
   return { args: ['--userconfig', file], env, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
 }
+
+const sourceVersions = new Map<string, { at: number; version: string | null }>()
+
+/** The version a spec's source has now: a GitHub repo's package.json
+ * (github:owner/repo, with the token of the private source for that
+ * owner, if one), or null when it can't be told (another kind of spec,
+ * no access, offline). Kept 10 minutes, so a page that lists abilities
+ * doesn't ask GitHub every time. */
+export async function sourceVersionOf(spec: string, options: { fetch?: typeof fetch; now?: number } = {}): Promise<string | null> {
+  const github = spec.match(/^github:([^/]+)\/([^/#]+)/)
+  if (!github) return null
+  const now = options.now ?? Date.now()
+  const kept = sourceVersions.get(spec)
+  if (kept && now - kept.at < 10 * 60_000) return kept.version
+  const [, owner, repo] = github
+  const source = safeReadSources().find((s) => s.type === 'github' && s.owner.toLowerCase() === owner.toLowerCase())
+  let version: string | null = null
+  try {
+    const pkg = await githubFile(owner, repo, 'package.json', source ? sourceToken(source) : undefined, options.fetch ?? fetch)
+    const v = (pkg.json as { version?: unknown } | undefined)?.version
+    version = typeof v === 'string' && v ? v : null
+  } catch {
+    version = null
+  }
+  sourceVersions.set(spec, { at: now, version })
+  return version
+}
+
+/** Forgets what sourceVersionOf kept, after a copy is refreshed. */
+export function forgetSourceVersion(spec: string): void {
+  sourceVersions.delete(spec)
+}

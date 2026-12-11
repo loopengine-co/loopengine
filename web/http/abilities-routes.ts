@@ -44,10 +44,11 @@ import {
 } from '#bin/cli.js'
 import { installMissingPackages } from '#core/ability-dependencies.js'
 import { agentDir } from '#core/agent-env.js'
-import { AbilitySourceError, abilityOrigin, readAbilitySources, type AbilitySource } from '#core/ability-sources.js'
+import semver from 'semver'
+import { AbilitySourceError, abilityOrigin, forgetSourceVersion, readAbilitySources, sourceVersionOf, type AbilitySource } from '#core/ability-sources.js'
 import type { AgentModule } from '#core/discover-agents.js'
 import { isAppAbility } from '#core/mcp-apps.js'
-import { WorkspaceAbilityError, listWorkspaceAbilities, removeWorkspaceAbility } from '#core/workspace-abilities.js'
+import { WorkspaceAbilityError, listWorkspaceAbilities, removeWorkspaceAbility, workspaceAbilityAt } from '#core/workspace-abilities.js'
 import { fetchLatestAbilityVersion, searchPublicAbilities } from '../abilities-admin.js'
 import { abilityDetails } from '../ability-details-admin.js'
 import { readAbilityDetails } from '#core/ability-details.js'
@@ -134,6 +135,17 @@ function workspaceAbilitiesView() {
   })
 }
 
+/** The newer of two versions; either may be missing or not a version. */
+function newest(a: string | null | undefined, b: string | null | undefined): string | null {
+  const ok = [a, b].filter((v): v is string => Boolean(v && semver.valid(v)))
+  return ok.length ? ok.reduce((x, y) => (semver.gt(y, x) ? y : x)) : a || b || null
+}
+
+function isNewer(latest: string, installed: string | undefined): boolean {
+  if (!installed) return true
+  return semver.valid(latest) && semver.valid(installed) ? semver.gt(latest, installed) : latest !== installed
+}
+
 export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
   async function handleAbilitiesGet(res: ServerResponse, agentName: string): Promise<void> {
     if (!requireAgent(res, deps.getEntry, agentName)) return
@@ -146,7 +158,14 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
       installed.map(async (a) => {
         const dependencies = a.dependencies !== undefined ? a.dependencies : ((await backfillDependencies(agentName, a.name)) ?? [])
         const origin = abilityOrigin(a.spec, a.name, sources)
-        const latestVersion = origin.kind === 'official' || origin.kind === 'public' ? await fetchLatestAbilityVersion(a.name) : null
+        // npm's latest for a public one; for a copy of a workspace ability,
+        // the newer of that copy and its source (a GitHub repo) now.
+        const copyOf = a.spec?.startsWith('file:') ? workspaceAbilityAt(a.spec.slice('file:'.length)) : undefined
+        const latestVersion = origin.kind === 'official' || origin.kind === 'public'
+          ? await fetchLatestAbilityVersion(a.name)
+          : copyOf
+            ? newest(copyOf.version, await sourceVersionOf(copyOf.source))
+            : null
         const missingDependencies = dependencies.filter((dep) => !hasNodeModule(dep))
         return {
           ...a,
@@ -156,7 +175,8 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
           origin,
           dependencies,
           latestVersion,
-          upToDate: latestVersion !== null && latestVersion === a.version,
+          // Unknown (null) when there's no telling: no notice then.
+          upToDate: latestVersion === null ? null : !isNewer(latestVersion, a.version),
           missingDependencies,
         }
       }),
@@ -258,6 +278,11 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
     }
   }
 
+  function copyOfWorkspaceAbility(agentName: string, abilityName: string) {
+    const record = listInstalledAbilities(agentName).find((a) => a.name === abilityName)
+    return record?.spec?.startsWith('file:') ? workspaceAbilityAt(record.spec.slice('file:'.length)) : undefined
+  }
+
   async function handleAbilityUpgradePost(req: IncomingMessage, res: ServerResponse, agentName: string, abilityName: string): Promise<void> {
     if (!requireSecretsProtected(res, deps.secretsProtected, 'Refusing to upgrade an ability without LOOPENGINE_ADMIN_AUTH configured — set it before upgrading abilities through this route.')) return
     if (!requireAgent(res, deps.getEntry, agentName)) return
@@ -266,6 +291,20 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
     // A Pack's settings to add or change with the upgrade (one the new
     // version requires, say).
     const packConfig = body.config && typeof body.config === 'object' && !Array.isArray(body.config) ? (body.config as Record<string, unknown>) : undefined
+    // An agent's copy of a workspace ability: the workspace's copy is
+    // fetched again from where it came from first (a GitHub repo, a
+    // registry), so Update brings what the source has now. An uploaded
+    // one has nowhere to come from again.
+    const copyOf = !spec ? copyOfWorkspaceAbility(agentName, abilityName) : undefined
+    if (copyOf && !/^(upload|mcp):/.test(copyOf.source)) {
+      try {
+        await installWorkspaceAbility(copyOf.source, deps.fetchAddDir ? { fetchDir: deps.fetchAddDir } : {})
+        forgetSourceVersion(copyOf.source)
+      } catch (err) {
+        sendError(res, 502, new Error(`Couldn't fetch ${copyOf.source} again: ${err instanceof Error ? err.message : String(err)}`))
+        return
+      }
+    }
     try {
       const result = await upgradeAbility(agentName, abilityName, { ...(spec ? { spec } : {}), ...(packConfig ? { packConfig } : {}) })
       await installMissingDependencies(listInstalledAbilities(agentName).find((a) => a.name === abilityName)?.dependencies ?? [])
