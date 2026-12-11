@@ -72,3 +72,27 @@ describe('where a skill comes from on GitHub', () => {
     expect(() => parseSkillSource('https://example.com/a/b')).toThrow(/GitHub repo/)
   })
 })
+
+describe("a pack's sandbox", () => {
+  it('marks an agent by its own setting, and a hiring card by the default', async () => {
+    const { inSandbox, sandboxAtHire } = await import('#core/ability-details.js')
+    const cs = { sandbox: true, sandboxSetting: { key: 'connection', value: 'practice' }, configFields: [{ key: 'connection', default: 'everymarket' }] }
+    expect(inSandbox(cs, { connection: 'practice' })).toBe(true)
+    expect(inSandbox(cs, { connection: 'everymarket' })).toBe(false)
+    expect(inSandbox(cs, {})).toBe(false)
+    expect(sandboxAtHire(cs)).toBe('can')
+    expect(sandboxAtHire({ ...cs, configFields: [{ key: 'connection', default: 'practice' }] })).toBe('starts')
+    // An older pack that only says sandbox: always, and starts in it.
+    expect(inSandbox({ sandbox: true }, { anything: 'x' })).toBe(true)
+    expect(sandboxAtHire({ sandbox: true })).toBe('starts')
+    expect(sandboxAtHire({})).toBeUndefined()
+  })
+})
+
+describe("a pack's sandbox in its manifest", () => {
+  it('reads sandbox: true, or the setting that switches it on', async () => {
+    const { readAbilityDetails } = await import('#core/ability-details.js')
+    const shopify = readAbilityDetails('packages/agent-shopify-support').pack!
+    expect(shopify).toMatchObject({ sandbox: true, sandboxSetting: { key: 'store', value: 'sandbox' } })
+  })
+})

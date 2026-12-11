@@ -51,7 +51,7 @@ import { isAppAbility } from '#core/mcp-apps.js'
 import { WorkspaceAbilityError, listWorkspaceAbilities, removeWorkspaceAbility, workspaceAbilityAt } from '#core/workspace-abilities.js'
 import { fetchLatestAbilityVersion, searchPublicAbilities } from '../abilities-admin.js'
 import { abilityDetails } from '../ability-details-admin.js'
-import { readAbilityDetails } from '#core/ability-details.js'
+import { inSandbox, readAbilityDetails, sandboxAtHire } from '#core/ability-details.js'
 import { PresetSettingsError, addPresetOrAgent, describePresetSettings, loadPresets, savePresetSettings, sourceOfferings } from '../presets-admin.js'
 import {
   describeAbilitySources,
@@ -78,6 +78,9 @@ import {
 
 export interface AbilitiesRoutesDeps {
   getEntry: (name: string) => AgentModule | undefined
+  /** The workspace's agents, to say which were hired from a ready-made
+   * agent (Hire an agent). */
+  listAgents?: () => string[]
   secretsProtected: boolean
   exitIfCodeChanged: (res: ServerResponse) => void
   readJsonBody: ReadJsonBodyFn
@@ -129,10 +132,35 @@ function workspaceAbilitiesView() {
       app,
       pack,
       kind: pack ? 'pack' : app ? 'app' : 'ability',
-      ...(pack && isSandboxPack(a) ? { sandbox: true } : {}),
+      // How hiring it goes: starting in its sandbox, or able to.
+      ...(pack ? sandboxView(a.spec) : {}),
       ...(defaultAgent ? { defaultAgent } : {}),
     }
   })
+}
+
+/** A pack's hiring card: its sandbox "starts" (the default) or "can" (a
+ * setting away); `sandbox` kept for the older "starts" flag. */
+function sandboxView(spec: string): { sandboxAtHire?: 'starts' | 'can'; sandbox?: true } {
+  let atHire: 'starts' | 'can' | undefined
+  try {
+    atHire = sandboxAtHire(readAbilityDetails(spec.startsWith('file:') ? spec.slice('file:'.length) : spec).pack)
+  } catch {
+    atHire = isSandboxPack(spec) ? 'starts' : undefined
+  }
+  return atHire ? { sandboxAtHire: atHire, ...(atHire === 'starts' ? { sandbox: true as const } : {}) } : {}
+}
+
+/** An installed pack in its sandbox with its settings now: by the
+ * setting its manifest names, else its sandbox flag. */
+function sandboxNowOf(a: { spec?: string; pack?: { sandbox?: true; config?: Record<string, unknown> } }): boolean {
+  if (a.spec?.startsWith('file:')) {
+    try {
+      const d = readAbilityDetails(a.spec.slice('file:'.length))
+      if (d.pack?.sandboxSetting) return inSandbox(d.pack, a.pack?.config)
+    } catch {}
+  }
+  return a.pack?.sandbox === true
 }
 
 /** The newer of two versions; either may be missing or not a version. */
@@ -175,6 +203,8 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
           origin,
           dependencies,
           latestVersion,
+          // A pack in its sandbox now (its sandbox setting), for the Role.
+          ...(a.pack ? { sandboxNow: sandboxNowOf(a) } : {}),
           // Unknown (null) when there's no telling: no notice then.
           upToDate: latestVersion === null ? null : !isNewer(latestVersion, a.version),
           missingDependencies,
@@ -638,12 +668,25 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
       const fromSources = offered.presets.filter((p) => !configuredSpecs.has(p.spec) && !presetSettings.hidden.includes(p.spec))
       const sourcePresets = await loadPresets({ ...fetchDir, specs: fromSources.map((p) => p.spec) })
       const sourceOf = new Map(fromSources.map((p) => [p.spec, p.source]))
+      // The agents already hired from each ready-made agent: its name, to
+      // the agents (and their names) it's the role of.
+      const hiredAs = new Map<string, Array<{ agent: string; displayName?: string }>>()
+      for (const agent of deps.listAgents?.() ?? []) {
+        try {
+          for (const a of listInstalledAbilities(agent)) {
+            if (!a.pack) continue
+            const displayName = (deps.getEntry(agent)?.config as { displayName?: string } | undefined)?.displayName
+            hiredAs.set(a.name, [...(hiredAs.get(a.name) ?? []), { agent, ...(displayName ? { displayName } : {}) }])
+          }
+        } catch {}
+      }
+      const hired = (name: string) => (hiredAs.has(name) ? { hiredAs: hiredAs.get(name) } : {})
       // Each agent marked with the workspace's own copy when it has one.
       const withInstalled = (preset: (typeof configured)[number]) => ({
         ...preset,
         agents: preset.agents.map((agent) => {
           const own = have.get(agent.name)
-          return own ? { ...agent, installed: true, spec: own.spec, version: own.version } : { ...agent, installed: false }
+          return own ? { ...agent, installed: true, spec: own.spec, version: own.version, ...hired(agent.name) } : { ...agent, installed: false, ...hired(agent.name) }
         }),
       })
       // Which presets the workspace added (removable), which came from a
@@ -662,7 +705,7 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
           role = d.pack?.role
           summary = d.pack?.summary
         } catch {}
-        return { ...p, ...(role ? { role } : {}), ...(summary ? { summary } : {}) }
+        return { ...p, ...(role ? { role } : {}), ...(summary ? { summary } : {}), ...hired(p.name) }
       })
       // A source's ready-made agents in no preset and not in the workspace yet.
       const sourceAgents = offered.agents

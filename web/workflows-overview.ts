@@ -21,6 +21,10 @@ export interface WorkflowOverviewRow {
   /** Running: a run under way, or a schedule or webhook on to start it.
    * Otherwise it's pending: it only runs when someone starts it. */
   live: boolean
+  /** A run under way now. */
+  running: boolean
+  /** A schedule or webhook on: it starts on its own. */
+  auto: boolean
   /** Runs started in the last 7 days, and how many of them failed. */
   runsThisWeek: number
   failedThisWeek: number
@@ -69,7 +73,11 @@ export function workflowsOverview(input: {
       id: view.id,
       title: view.title || view.id,
       starts: startsOf(view),
-      live: own.some((r) => r.status === 'running') || view.webhooks > 0 || view.schedules.some((s) => s.status !== 'paused' && s.status !== 'done' && s.status !== 'cancelled'),
+      ...(() => {
+        const running = own.some((r) => r.status === 'running')
+        const auto = view.webhooks > 0 || view.schedules.some((s) => s.status !== 'paused' && s.status !== 'done' && s.status !== 'cancelled')
+        return { live: running || auto, running, auto }
+      })(),
       runsThisWeek: week.length,
       failedThisWeek: week.filter((r) => r.status === 'error').length,
       ...(latest ? { lastRun: { status: latest.status, at: latest.started_at } } : {}),

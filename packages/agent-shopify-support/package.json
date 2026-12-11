@@ -1,6 +1,6 @@
 {
   "name": "@loopengine-co/agent-shopify-support",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Shopify Support Agent for LoopEngine: answers order questions, issues refunds and return labels under your limits, and checks every reply before a customer sees it. Starts on a local practice store (no real money moves); connect Shopify (or Stripe) in its settings for real orders and refunds.",
   "license": "MIT",
   "keywords": [

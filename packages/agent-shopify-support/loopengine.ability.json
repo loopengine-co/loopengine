@@ -17,7 +17,7 @@
     { "name": "STRIPE_SECRET_KEY", "description": "A Stripe secret or restricted key that can read payments and create refunds (store connection: stripe).", "secret": true, "scope": "overridable" }
   ],
   "pack": {
-    "sandbox": true,
+    "sandbox": { "key": "store", "value": "sandbox" },
     "role": "Shopify Support Agent",
     "summary": "Answers order questions, issues refunds and return labels under your limits, and checks every reply before a customer sees it.",
     "category": "ecommerce",

@@ -9,6 +9,7 @@ import { existsSync, rmSync } from 'node:fs'
 import { fetchAbilityDirAsync } from '../bin/ability-manager.js'
 import { BUILT_IN_PRESETS, NO_PRESETS, OFFICIAL_PRESETS, PRESETS_ENV, configuredPresetSpecs, presetSpecs, readPresetManifest, type PresetManifest } from '../core/presets.js'
 import { abilityDetails } from './ability-details-admin.js'
+import { sandboxAtHire } from '../core/ability-details.js'
 import { setEnvVar, unsetEnvVar } from './env-admin.js'
 import { describeSource, listSourceAbilities, listSourcePresets, readAbilitySources, type AbilitySource, type SourceAbility, type SourcePreset } from '../core/ability-sources.js'
 import { addWorkspaceAbility } from '../core/workspace-abilities.js'
@@ -23,6 +24,8 @@ export interface PresetAgentView {
   summary?: string
   description: string
   sandbox: boolean
+  /** Hiring it starts in its sandbox, or can: its card says which. */
+  sandboxAtHire?: 'starts' | 'can'
   error?: string
 }
 
@@ -81,7 +84,8 @@ export async function loadPresets(options: { specs?: string[]; fetchDir?: (spec:
               role: d.pack?.role || d.pack?.defaultAgent?.displayName || titleOf(d.name),
               ...(d.pack?.summary ? { summary: d.pack.summary } : {}),
               description: d.description,
-              sandbox: d.pack?.sandbox === true,
+              sandbox: sandboxAtHire(d.pack) === 'starts',
+              ...(sandboxAtHire(d.pack) ? { sandboxAtHire: sandboxAtHire(d.pack) } : {}),
               ...(d.pack ? {} : { error: `${d.name} isn't a ready-made agent (it has no "pack" section)` }),
             }
           } catch (err) {

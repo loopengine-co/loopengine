@@ -46,6 +46,8 @@ describe('workflows overview', () => {
       { agent: 'cs', agentLabel: 'cs', view: view({ id: 'paused', schedules: [{ describe: 'Daily', status: 'paused' }] as never }) },
     ] })
     expect(Object.fromEntries(live.workflows.map((w) => [w.id, w.live]))).toEqual({ disputes: true, weekly: true, hooked: true, paused: false })
+    // The sidebar's dot tells running apart from starting on its own.
+    expect(Object.fromEntries(live.workflows.map((w) => [w.id, [w.running, w.auto]]))).toEqual({ disputes: [true, false], weekly: [false, true], hooked: [false, true], paused: [false, false] })
     expect(out.summary).toEqual({ workflows: 2, runsThisWeek: 3, failedThisWeek: 1, waiting: 1 })
   })
 })

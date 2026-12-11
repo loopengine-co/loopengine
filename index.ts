@@ -416,7 +416,7 @@ export type { PublicAbilitySearchResult } from './web/abilities-admin.js'
 // ability's details: the console's Abilities page and agent Abilities tab.
 export { AbilitySourceError, abilityOrigin, readAbilitySources, saveAbilitySource, removeAbilitySource, listSourceAbilities, sourceTokenVar, type AbilitySource, type SourceAbility, type AbilityOrigin } from './core/ability-sources.js'
 export { describeAbilitySources, listPrivateAbilities, saveAbilitySourceFromConsole, removeAbilitySourceFromConsole } from './web/ability-sources-admin.js'
-export { readAbilityDetails, readToolDefinitions, type AbilityDetails, type AbilityPackDetails, type AbilityPackFeatureDetails } from './core/ability-details.js'
+export { readAbilityDetails, readToolDefinitions, inSandbox, sandboxAtHire, type SandboxSetting, type AbilityDetails, type AbilityPackDetails, type AbilityPackFeatureDetails } from './core/ability-details.js'
 export { loadMcpAbilityTools, mcpAbilityLoadError, closeMcpConnections, resolveMcpManifest, listMcpServerTools, isMcpAuthError, type McpServerManifest, type McpAuth, type InstalledMcpRecord, type McpToolInfo } from './core/mcp-abilities.js'
 export { searchMcpServers, getMcpServer, savedMcpServers, ownMcpServer, saveMcpServer, removeSavedMcpServer, McpServerInputError, type McpDirectoryServer } from './core/mcp-directory.js'
 export { generateMcpAbility, mcpAbilityNames, McpAbilityGenerationError, type GeneratedMcpAbility, type McpAbilityRequest } from './core/mcp-ability-generator.js'

@@ -500,8 +500,10 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
       detailsHtml + configureHtml + actionHtml + '<button type="button" class="delete-btn ability-uninstall-btn" data-name="' + escapeHtml(a.name) + '">Remove</button>');
   }
 
-  // A practice Pack: a local store or test mode, never real money or messages.
-  var SANDBOX_CHIP = '<span class="sched-chip warn" title="Starts on a practice store: no real money moves until its settings connect a real store">Sandbox</span>';
+  // A sandbox Pack: a local store or test mode, never real money or messages.
+  // An agent in its sandbox now (its setting says so).
+  var SANDBOX_NOW_CHIP = '<span class="sched-chip warn" title="It works on sandbox data (sample orders, a test store): nothing real is read or changed until its settings switch to the real thing">Sandbox mode</span>';
+  var SANDBOX_CHIP = '<span class="sched-chip warn" title="Starts on a sandbox store: no real money moves until its settings connect a real store">Sandbox</span>';
   var ADDED_CHIP = '<span class="sched-chip ab-added-chip"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Added to this agent</span>';
 
   // An official or private ability not installed here yet: its
@@ -813,7 +815,8 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
         version: p.version || was.version,
         spec: p.spec || was.spec || p.name,
         role: p.role || was.role,
-        sandbox: p.sandbox === true || pk.sandbox === true,
+        // In its sandbox now: the server reads the agent's own setting.
+        sandbox: p.sandboxNow !== undefined ? p.sandboxNow === true : p.sandbox === true || pk.sandbox === true,
         on: (p.enabledFeatures || pk.enabledFeatures || []).length,
         total: p.featureCount !== undefined ? p.featureCount : was.total,
         upToDate: p.upToDate !== undefined ? p.upToDate : was.upToDate,
@@ -843,7 +846,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
         '<div class="ov-role-main"><span class="ov-role-k">' + (i === 0 ? 'Role' : 'Added from') + '</span>' +
           '<strong class="ov-role-title">' + escapeHtml(title) + '</strong>' +
           '<span class="ov-role-meta">Hired from <code>' + escapeHtml(p.name) + '</code>' + (p.version ? ' v' + escapeHtml(p.version) : '') + '</span>' +
-          '<span class="ov-role-chips"><span class="sched-chip strong">' + escapeHtml(features) + '</span>' + (p.sandbox ? SANDBOX_CHIP : '') + (p.upToDate === false ? '<span class="sched-chip warn">Update available</span>' : '') + '</span></div>' +
+          '<span class="ov-role-chips"><span class="sched-chip strong">' + escapeHtml(features) + '</span>' + (p.sandbox ? SANDBOX_NOW_CHIP : '') + (p.upToDate === false ? '<span class="sched-chip warn">Update available</span>' : '') + '</span></div>' +
         '<div class="ov-role-actions">' +
           '<button type="button" class="ability-pack-configure-btn" data-name="' + escapeHtml(p.name) + '" data-spec="' + escapeHtml(spec) + '">Features and settings</button>' +
           '<button type="button" class="ability-details-btn" data-spec="' + escapeHtml(spec) + '" data-agent="' + escapeHtml(name) + '">Details</button>' +

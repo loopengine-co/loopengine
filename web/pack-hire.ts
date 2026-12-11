@@ -36,6 +36,8 @@ export const PACK_HIRE_CSS = `
   .ph-text { display: grid; gap: 3px; min-width: 0; }
   .ph-title { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
   .ph-sub { font-size: 12px; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ph-hired { margin: 0; font-size: 12.5px; color: var(--ink-muted); }
+  .ph-hired a { font-weight: 600; }
   .ph-desc { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink-muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
   .ph-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .ph-foot button { height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; white-space: nowrap; }
@@ -86,7 +88,13 @@ export const PACK_HIRE_SCRIPT = `
   var ARROW = String.fromCharCode(8594);
   var ELLIPSIS = String.fromCharCode(8230);
   var DOT = ' ' + String.fromCharCode(183) + ' ';
-  var SANDBOX_TITLE = 'Starts on a practice store: no real money moves until its settings connect a real store';
+  var SANDBOX_TITLE = 'Starts on a sandbox store: no real money moves until its settings connect a real store';
+  // Its sandbox on hiring: by default ("starts"), or a setting away ("can").
+  function sandboxChip(atHire) {
+    if (atHire === 'starts') return '<span class="ph-chip ask" title="' + SANDBOX_TITLE + '">Starts in sandbox mode</span>';
+    if (atHire === 'can') return '<span class="ph-chip" title="It works on the real thing by default; a setting switches it to sandbox data for trying it out">Can start in sandbox mode</span>';
+    return '';
+  }
   // The robot of the sidebar's Agents (web/console-shell.ts): a card here is an agent.
   var PACK_ICON = '<span class="ph-ico" aria-hidden="true"><svg viewBox="3 3 18 18" fill="currentColor"><path d="M11 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm3.5 1.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z"/><path fill-rule="evenodd" clip-rule="evenodd" d="M12 5.5a1 1 0 0 1 1 1V7h4a3 3 0 0 1 3 3v3.5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V10a3 3 0 0 1 3-3h4v-.5a1 1 0 0 1 1-1ZM7 9h10a1 1 0 0 1 1 1v3.5a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3V10a1 1 0 0 1 1-1Z"/></svg></span>';
 
@@ -124,6 +132,7 @@ export const PACK_HIRE_SCRIPT = `
   // copied in when hired (data-starter).
   function cardHtml(a) {
     var installed = a.installed !== false;
+    var hiredAs = a.hiredAs || [];
     if (a.error) {
       return '<div class="ph-card"><div class="ph-head">' + PACK_ICON + '<div class="ph-text"><span class="ph-title">' + esc(a.role || a.name) + '</span>' +
         '<span class="ph-sub">' + esc(a.name) + '</span></div></div><p class="error" style="margin:0">' + esc(a.error) + '</p></div>';
@@ -132,9 +141,13 @@ export const PACK_HIRE_SCRIPT = `
       '<div class="ph-head">' + PACK_ICON + '<div class="ph-text"><span class="ph-title">' + esc(a.role || titleOf(a.name)) + '</span>' +
         '<span class="ph-sub">' + esc(a.name) + (a.version ? ' ' + esc(a.version) : '') + '</span></div></div>' +
       ((a.summary || a.description) ? '<p class="ph-desc">' + esc(a.summary || a.description) + '</p>' : '') +
+      // Already hired: which agents, and hiring another is the quieter choice.
+      (hiredAs.length ? '<p class="ph-hired">Hired as ' + hiredAs.map(function (h) {
+        return '<a href="/agents/config?agent=' + encodeURIComponent(h.agent) + '">' + esc(h.displayName || h.agent) + '</a>';
+      }).join(', ') + '</p>' : '') +
       '<div class="ph-foot">' +
-        '<button type="button" class="primary ph-hire-btn" data-spec="' + esc(a.spec) + '" data-name="' + esc(a.name) + '" data-role="' + esc(a.role || '') + '"' + (installed ? '' : ' data-starter="1"') + '>Hire</button>' +
-        (a.sandbox ? '<span class="ph-chip ask" title="' + SANDBOX_TITLE + '">Sandbox</span>' : '') +
+        '<button type="button" class="' + (hiredAs.length ? '' : 'primary ') + 'ph-hire-btn" data-spec="' + esc(a.spec) + '" data-name="' + esc(a.name) + '" data-role="' + esc(a.role || '') + '" data-label="' + (hiredAs.length ? 'Hire another' : 'Hire') + '"' + (installed ? '' : ' data-starter="1"') + '>' + (hiredAs.length ? 'Hire another' : 'Hire') + '</button>' +
+        sandboxChip(a.sandboxAtHire || (a.sandbox ? 'starts' : '')) +
         '<button type="button" class="ability-details-btn" data-spec="' + esc(a.spec) + '">Details</button>' +
         (installed && a.removable !== false ? '<button type="button" class="delete-btn ph-remove-btn" data-name="' + esc(a.name) + '">Remove</button>' : '') +
       '</div></div>';
@@ -208,7 +221,7 @@ export const PACK_HIRE_SCRIPT = `
   function render(fresh) {
     if (!host) return;
     if (!data) { host.innerHTML = '<div class="ph-loading"><p class="hint" style="margin:0">Loading ready-made agents' + ELLIPSIS + '</p></div>'; return; }
-    var others = data.others.map(function (o) { return { spec: o.spec, name: o.name, version: o.version, role: o.role || (o.defaultAgent && o.defaultAgent.displayName) || titleOf(o.name), summary: o.summary, description: o.description, sandbox: o.sandbox, installed: true }; });
+    var others = data.others.map(function (o) { return { spec: o.spec, name: o.name, version: o.version, role: o.role || (o.defaultAgent && o.defaultAgent.displayName) || titleOf(o.name), summary: o.summary, description: o.description, sandbox: o.sandbox, sandboxAtHire: o.sandboxAtHire, installed: true, hiredAs: o.hiredAs }; });
     host.innerHTML = data.presets.map(presetHtml).join('') +
       (others.length ? '<section class="ag-sec"><div class="ag-sec-head"><h3>More ready-made agents</h3><p class="hint">In this workspace, from no preset.</p></div>' + grid(others.map(cardHtml)) + '</section>' : '') +
       (!data.presets.length && !others.length ? '<section class="ag-sec"><div class="ag-sec-head"><h3>Ready-made agents</h3><p class="hint">None yet. Add one below.</p></div></section>' : '') +
@@ -261,7 +274,7 @@ export const PACK_HIRE_SCRIPT = `
     var panel = card.querySelector('.pack-launch');
     if (panel) panel.remove();
     var b = card.querySelector('.ph-hire-btn');
-    if (b) b.textContent = 'Hire';
+    if (b) b.textContent = b.dataset.label || 'Hire';
   }
 
   // Hire: a Starter Pack is copied into the workspace first, then its
@@ -283,7 +296,7 @@ export const PACK_HIRE_SCRIPT = `
       })
       .catch(function (err) {
         btn.disabled = false;
-        btn.textContent = 'Hire';
+        btn.textContent = btn.dataset.label || 'Hire';
         var foot = card.querySelector('.ph-foot');
         var e = document.createElement('p');
         e.className = 'error';

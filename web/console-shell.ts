@@ -252,10 +252,20 @@ export const consoleShellScript: string = `<script>
   var openAgents = {};
   try { openAgents = JSON.parse(localStorage.getItem(OPEN_KEY) || '{}') || {}; } catch (e) {}
   var CHEVRON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+  // A task's dot: yellow when it needs you (something waits for a person,
+  // or its last run failed), green pulsing while it runs, green when a
+  // schedule or webhook starts it, a grey ring when it runs when started.
+  function taskState(w) {
+    if (w.waiting || (w.lastRun && w.lastRun.status === 'error')) return ['warn', w.waiting ? 'Waiting for you' : 'Its last run failed'];
+    if (w.running) return ['run', 'Running now'];
+    if (w.auto || (w.live && w.running === undefined)) return ['tint', 'Starts on its own: a schedule or webhook'];
+    return ['ring', 'Runs when you start it'];
+  }
   function taskHtml(w) {
     var on = currentTask && w.agent === currentTask.agent && w.id === currentTask.id;
-    return '<li><a class="le-agent-item le-task-item" href="/tasks/' + enc(w.agent) + '/' + enc(w.id) + '" title="' + esc(w.title) + (w.live ? ' (on)' : ' (runs when started)') + '"' + (on ? ' aria-current="page"' : '') + '>' +
-      '<span class="le-dot ' + (w.live ? 'tint' : 'pending') + '" aria-hidden="true"></span><span class="le-name">' + esc(w.title) + '</span></a></li>';
+    var state = taskState(w);
+    return '<li><a class="le-agent-item le-task-item" href="/tasks/' + enc(w.agent) + '/' + enc(w.id) + '" title="' + esc(w.title) + ' ' + String.fromCharCode(183) + ' ' + state[1] + '"' + (on ? ' aria-current="page"' : '') + '>' +
+      '<span class="le-dot ' + state[0] + '" aria-hidden="true"></span><span class="le-name">' + esc(w.title) + '</span></a></li>';
   }
   function renderList() {
     if (!list) return;
@@ -355,8 +365,7 @@ export const consoleShellScript: string = `<script>
   // run under way, or a schedule or webhook on); yellow is pending (it
   // only runs when someone starts it).
   // ---- Tasks, under their agents above: each opens on its agent's
-  // Tasks tab. A tinted dot is on (a schedule or webhook starts it, or it's
-  // running); yellow runs only when someone starts it.
+  // Tasks tab, its dot as taskState says.
   function reloadWorkflows() {
     var q = leQuery();
     var onTask = q.get('tab') === 'tasks' || q.get('tab') === 'workflows';
@@ -746,6 +755,15 @@ export const consoleShellScript: string = `<script>
   // permission: this agent's own when it's installed, else the one it
   // ships with), skills and settings.
   function renderAbilityDetails(d) {
+    // A pack's sandbox on hiring: "starts" (its default), "can" (a setting
+    // away), or nothing (core/ability-details.ts sandboxAtHire).
+    function packSandboxAtHire(pack) {
+      if (pack.sandboxSetting) {
+        var field = (pack.configFields || []).filter(function (f) { return f.key === pack.sandboxSetting.key; })[0];
+        return String(field && field.default !== undefined ? field.default : '') === pack.sandboxSetting.value ? 'starts' : 'can';
+      }
+      return pack.sandbox ? 'starts' : '';
+    }
     var tools = d.tools || [];
     var tasks = (d.skills || []).filter(function (s) { return s.task; });
     var skills = (d.skills || []).filter(function (s) { return !s.task; });
@@ -765,7 +783,7 @@ export const consoleShellScript: string = `<script>
       (tasks.length ? '<span class="ad-chip">' + tasks.length + (tasks.length === 1 ? ' task' : ' tasks') + '</span>' : '') +
       '<span class="ad-chip">' + skills.length + (skills.length === 1 ? ' skill' : ' skills') + '</span>' +
       (settings.length ? '<span class="ad-chip">' + settings.length + (settings.length === 1 ? ' setting' : ' settings') + '</span>' : '') +
-      (pack ? '<span class="ad-chip strong">Pack</span>' + (pack.sandbox ? '<span class="ad-chip ask" title="Starts on a practice store: no real money moves until its settings connect a real store">Sandbox</span>' : '') + '<span class="ad-chip">' + packFeatures.length + (packFeatures.length === 1 ? ' feature' : ' features') + '</span>' : '') +
+      (pack ? '<span class="ad-chip strong">Pack</span>' + (packSandboxAtHire(pack) === 'starts' ? '<span class="ad-chip ask" title="Starts on a sandbox store: no real money moves until its settings connect a real store">Starts in sandbox mode</span>' : packSandboxAtHire(pack) === 'can' ? '<span class="ad-chip" title="A setting switches it to sandbox data for trying it out">Can start in sandbox mode</span>' : '') + '<span class="ad-chip">' + packFeatures.length + (packFeatures.length === 1 ? ' feature' : ' features') + '</span>' : '') +
       (hooks.length ? '<span class="ad-chip">' + hooks.length + (hooks.length === 1 ? ' guard' : ' guards') + '</span>' : '');
     var row = function (name, desc, right) {
       return '<div class="ad-row"><div class="ad-row-head"><code class="ad-name">' + esc(name) + '</code>' + (right || '') + '</div>' +

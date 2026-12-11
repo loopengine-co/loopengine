@@ -60,9 +60,39 @@ export interface AbilityPackDefaultAgentDetails {
   systemPrompt?: string
 }
 
+/** A pack's sandbox setting: the setting that switches it to sandbox data
+ * (sample orders, a test store), in sandbox while setting `key` is `value`.
+ * In the manifest, `sandbox` is either `true` (always) or this. */
+export interface SandboxSetting {
+  key: string
+  value: string
+}
+
+/** Whether a pack's agent is in its sandbox with these settings: by its
+ * sandbox setting's value, else (`sandbox: true`) always. */
+export function inSandbox(pack: { sandbox?: boolean; sandboxSetting?: SandboxSetting } | undefined, config: Record<string, unknown> = {}): boolean {
+  if (!pack) return false
+  if (pack.sandboxSetting) return String(config[pack.sandboxSetting.key] ?? '') === pack.sandboxSetting.value
+  return pack.sandbox === true
+}
+
+/** How a hiring card puts it: hiring "starts" in the sandbox (by default),
+ * "can" be switched to it, or neither. */
+export function sandboxAtHire(pack: { sandbox?: boolean; sandboxSetting?: SandboxSetting; configFields?: Array<{ key: string; default?: unknown }> } | undefined): 'starts' | 'can' | undefined {
+  if (!pack) return undefined
+  if (pack.sandboxSetting) {
+    const field = pack.configFields?.find((f) => f.key === pack.sandboxSetting!.key)
+    return String(field?.default ?? '') === pack.sandboxSetting.value ? 'starts' : 'can'
+  }
+  return pack.sandbox === true ? 'starts' : undefined
+}
+
 export interface AbilityPackDetails {
-  /** A practice version: never real money or real messages. */
+  /** It has a sandbox (sample or test data): never real money or real messages
+   * there. */
   sandbox?: boolean
+  /** The setting that switches it to its sandbox, when it has one. */
+  sandboxSetting?: SandboxSetting
   /** The agent it makes, as people call it ("Shopify Support Agent"):
    * a ready-made agent's card title on Hire an agent. */
   role?: string
@@ -242,7 +272,7 @@ function readPackDetails(raw: RawPackManifest | undefined): AbilityPackDetails |
   if (!features.length) return undefined
   const defaultAgent = readPackDefaultAgent(raw.defaultAgent)
   return {
-    ...((raw as { sandbox?: unknown }).sandbox === true ? { sandbox: true } : {}),
+    ...readSandbox((raw as { sandbox?: unknown }).sandbox),
     ...(typeof (raw as { role?: unknown }).role === 'string' && (raw as { role: string }).role.trim() ? { role: (raw as { role: string }).role.trim() } : {}),
     ...(typeof (raw as { summary?: unknown }).summary === 'string' && (raw as { summary: string }).summary.trim() ? { summary: (raw as { summary: string }).summary.trim() } : {}),
     ...(typeof raw.category === 'string' && raw.category ? { category: raw.category } : {}),
@@ -359,4 +389,12 @@ function readSettings(manifest: AbilityManifest): Array<{ name: string; descript
     for (const [name, value] of Object.entries(raw)) add(name, typeof value === 'string' ? value : (value as { description?: unknown } | null)?.description)
   }
   return out
+}
+
+/** `sandbox: true`, or the setting that switches it on. */
+function readSandbox(value: unknown): { sandbox?: true; sandboxSetting?: SandboxSetting } {
+  if (value === true) return { sandbox: true }
+  if (!value || typeof value !== 'object') return {}
+  const { key, value: v } = value as { key?: unknown; value?: unknown }
+  return typeof key === 'string' && key && typeof v === 'string' ? { sandbox: true, sandboxSetting: { key, value: v } } : {}
 }

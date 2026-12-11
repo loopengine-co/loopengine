@@ -312,6 +312,9 @@ describe('Agent-first UI pages & scripts', () => {
     // A ready-made agent is hired as its own agent, never added to another.
     expect(agentsListPageHtml).not.toContain('Give its tasks and tools to an existing agent')
     expect(agentsListPageHtml).not.toContain('existingAgent')
+    // A ready-made agent already hired says as whom; hiring another is quieter.
+    expect(agentsListPageHtml).toContain("'<p class=\"ph-hired\">Hired as '")
+    expect(agentsListPageHtml).toContain("(hiredAs.length ? 'Hire another' : 'Hire')")
     expect(agentsListPageHtml).toContain('Add a preset or ready-made agent')
     expect(agentsListPageHtml).toContain('href="/interview"')
     expect(globalConfigPageHtml).not.toContain('pack-launch-btn')

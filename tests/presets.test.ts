@@ -106,6 +106,31 @@ describe('GET /packs with presets', () => {
     expect(agent.spec).toContain(join(dir, 'abilities'))
     expect(after.others).toEqual([])
   })
+
+  it('says which agents were hired from a ready-made agent', async () => {
+    process.env[WORKSPACE_ABILITIES_DIR_ENV] = join(dir, 'abilities')
+    addWorkspaceAbility(ECOM, `file:${ECOM}`)
+    const cwd = process.cwd()
+    mkdirSync(join(dir, 'agents', 'shop-support'), { recursive: true })
+    writeFileSync(join(dir, 'agents', 'shop-support', '.loopengine-abilities.json'), JSON.stringify({
+      '@loopengine-co/agent-shopify-support': { name: '@loopengine-co/agent-shopify-support', version: '1.0.0', spec: `file:${ECOM}`, tools: [], skills: [], actauthRules: [], env: [], pack: { enabledFeatures: [], config: {} } },
+    }))
+    process.chdir(dir)
+    try {
+      const routes = createAbilitiesRoutes({
+        getEntry: ((name: string) => (name === 'shop-support' ? { config: { name, displayName: 'Shopify Support' } } : undefined)) as never,
+        listAgents: () => ['shop-support', 'other'],
+        secretsProtected: true, exitIfCodeChanged: () => {}, readJsonBody: async () => ({}), readLimitedJsonBody: async () => ({}), fetchAddDir: officialFetch,
+      })
+      let body = ''
+      const res = { writeHead: () => res, setHeader: () => res, end: (c?: string) => { body = String(c ?? '') } } as unknown as ServerResponse
+      await routes.handleAbilitiesRoute({ method: 'GET', url: '/packs', headers: {} } as unknown as IncomingMessage, res, '/packs')
+      const agent = (JSON.parse(body) as { presets: Array<{ title: string; agents: Array<{ hiredAs?: unknown }> }> }).presets.find((p) => p.title === 'LoopEngine for Shopify')!.agents[0]!
+      expect(agent.hiredAs).toEqual([{ agent: 'shop-support', displayName: 'Shopify Support' }])
+    } finally {
+      process.chdir(cwd)
+    }
+  })
 })
 
 describe('Settings → Presets', () => {

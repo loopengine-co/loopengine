@@ -279,6 +279,12 @@ export const devUiCss: string = `
   .le-dot.warn { background: var(--warn); }
   .le-dot.tint { background: var(--accent); }
   .le-dot.pending { background: #E8B06A; }
+  /* A task that runs when started: a ring, nothing to worry about. */
+  .le-dot.ring { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-faint); }
+  /* A task running now. */
+  .le-dot.run { background: var(--accent); animation: le-dot-pulse 1.6s ease-in-out infinite; }
+  @keyframes le-dot-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+  @media (prefers-reduced-motion: reduce) { .le-dot.run { animation: none; } }
   .le-inbox-count { margin-left: auto; font-size: 11px; padding: 0 7px; }
   .le-inbox-only .le-rail-item:not([data-le-section="inbox"]):not(.le-theme-btn), .le-inbox-only .le-rail-row, .le-inbox-only .le-rail-group, .le-inbox-only .le-sub, .le-inbox-only .le-rail-scroll, .le-inbox-only .le-rail-bottom { display: none; }
   .le-dot.idle { background: var(--ink-faint); }

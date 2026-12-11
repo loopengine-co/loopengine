@@ -550,7 +550,7 @@ ${newWorkflowDialogScript}
               var title = p.role || (da && da.displayName) || packCardTitle(p.name);
               var sub = p.summary || p.description || 'Its tasks, tools, guards and rules, ready to configure.';
               return '<div class="hm-guide-step">' +
-                '<span class="hm-pack-badges"><span class="hm-pack-badge strong">Ready-made agent</span>' + (p.sandbox ? '<span class="hm-pack-badge">Sandbox</span>' : '') + '</span>' +
+                '<span class="hm-pack-badges"><span class="hm-pack-badge strong">Ready-made agent</span>' + (p.sandbox ? '<span class="hm-pack-badge">Starts in sandbox mode</span>' : '') + '</span>' +
                 '<b>' + esc(title) + '</b>' +
                 '<span>' + esc(sub) + '</span>' +
                 '<a class="go" href="/agents?view=hire&launch=' + encodeURIComponent(p.name) + '">Hire' + ARROW + '</a>' +

@@ -254,9 +254,11 @@ export interface AbilityPackManifest {
    * `{ secret: true }` so they live exclusively in `.env` / SecretStore. */
   configFields?: AbilityPackConfigField[]
   features: AbilityPackFeature[]
-  /** A practice version: it works against a sandbox (a local store, test
-   * mode), never real money or real messages. The console marks it. */
-  sandbox?: boolean
+  /** It has a sandbox: it works against sandbox data (a local store,
+   * test mode), never real money or real messages. `true`: always; or the
+   * setting that switches it on (in sandbox while config[key] is value),
+   * so the console marks an agent only while it really is in it. */
+  sandbox?: boolean | { key: string; value: string }
 }
 
 export interface InstalledPackRecord {
@@ -360,7 +362,8 @@ export function isSandboxPack(a: { spec: string } | string): boolean {
   const dir = raw.startsWith('file:') ? raw.slice('file:'.length) : raw
   try {
     const parsed = JSON.parse(readFileSync(join(dir, 'loopengine.ability.json'), 'utf8')) as { pack?: { sandbox?: unknown } }
-    return parsed?.pack?.sandbox === true
+    const sandbox = parsed?.pack?.sandbox
+    return sandbox === true || (Boolean(sandbox) && typeof sandbox === 'object')
   } catch {
     return false
   }
@@ -985,7 +988,7 @@ function resolveAbilityPlan(
     skillDirs,
     rules,
     env,
-    packRecord: { enabledFeatures, config: resolvedConfig, ...(manifest.pack?.sandbox === true ? { sandbox: true as const } : {}) },
+    packRecord: { enabledFeatures, config: resolvedConfig, ...(manifest.pack?.sandbox ? { sandbox: true as const } : {}) },
     config: resolvedConfig,
   }
 }
