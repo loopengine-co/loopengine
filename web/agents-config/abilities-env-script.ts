@@ -823,18 +823,6 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
       };
     });
     rolePacksFor = name;
-    // The role pill in the summary bar scrolls here.
-    if (!detail.dataset.roleJumpWired) {
-      detail.dataset.roleJumpWired = '1';
-      detail.addEventListener('click', function (ev) {
-        var a = ev.target.closest && ev.target.closest('[data-jump]');
-        if (!a) return;
-        var to = detail.querySelector('#' + a.dataset.jump);
-        if (!to) return;
-        ev.preventDefault();
-        to.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-    }
     // Configure reads the features and settings on from here.
     rolePacks.forEach(function (p) {
       if (!installedAbilities[p.name]) installedAbilities[p.name] = { name: p.name, pack: { enabledFeatures: p.enabledFeatures, config: p.config, sandbox: p.sandbox } };

@@ -189,15 +189,9 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
     var toolCount = (cfg.tools || []).length;
     var ruleCount = (cfg.permissions && cfg.permissions.rules ? cfg.permissions.rules.length : 0);
     var guardCount = cfg.guards && cfg.guards.state === 'active' ? cfg.guards.count : 0;
-    var packs = cfg.packs || [];
-    // Its role (the ready-made agent it was hired from): to the Role section below.
-    var packPills = packs.map(function (p) {
-      return '<a class="ov-pill strong" href="#ovRole" data-jump="ovRole">' + escapeHtml(p.role || p.name) + (p.sandbox ? ' (Sandbox)' : '') + '</a>';
-    }).join('');
     var summaryBar =
       '<div class="ov-bar">' +
         '<div class="ov-bar-stats">' +
-          packPills +
           '<a class="ov-pill" data-tab="workflows" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=tasks">' + taskCount + (taskCount === 1 ? ' task' : ' tasks') + '</a>' +
           '<a class="ov-pill" data-tab="abilities" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=abilities">' + toolCount + (toolCount === 1 ? ' tool' : ' tools') + '</a>' +
           '<a class="ov-pill' + (guardCount ? ' good' : '') + '" data-tab="policies" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=policies">' + ruleCount + (ruleCount === 1 ? ' rule' : ' rules') + (guardCount ? ' ' + String.fromCharCode(183) + ' ' + guardCount + (guardCount === 1 ? ' guard' : ' guards') : '') + '</a>' +
