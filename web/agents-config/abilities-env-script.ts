@@ -623,8 +623,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
         if (!files.length || (!updated.length && !conflicts.length)) {
           message = escapeHtml(abilityName) + ' is already up to date.';
         } else {
-          message = 'Upgraded ' + escapeHtml(abilityName) + ': ' + escapeHtml(updated.map(function (f) { return f.path; }).join(', ') || 'no files changed') +
-            '. Already running under npx loopengine dev? It becomes active automatically. Running under serve (or nothing yet)? Restart the server to pick it up.';
+          message = 'Updated ' + escapeHtml(abilityName) + ' (' + updated.length + (updated.length === 1 ? ' file' : ' files') + ' changed). It takes effect once the server reloads, in a few seconds; on a server of your own without automatic restarts, restart it.';
           if (conflicts.length) {
             message += ' <strong>' + conflicts.length + ' file(s) need resolving by hand: ' + escapeHtml(conflicts.map(function (f) { return f.path; }).join(', ')) + '</strong> — a hand-edited file with upstream changes too, left alone rather than overwritten.';
           }
@@ -1365,10 +1364,24 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
   }
 
-  function applyAbilitiesConfig(name, data) {
+  // A status line's message, kept across the redraw that follows a change.
+  function keptStatus(root, id) {
+    var el = root && root.querySelector('#' + id);
+    return el && el.innerHTML ? { cls: el.className, html: el.innerHTML } : null;
+  }
+  function restoreStatus(root, id, kept) {
+    var el = kept && root && root.querySelector('#' + id);
+    if (!el || el.innerHTML) return;
+    el.className = kept.cls;
+    el.innerHTML = kept.html;
+  }
+
+  function applyAbilitiesConfig(name, data, kept) {
     var content = abilitiesContentEl();
     if (!content) return;
+    var roleKept = keptStatus(detail.querySelector('#ovRole'), 'roleStatus');
     content.innerHTML = renderAbilitiesConfigHtml(data);
+    if (!abilityNotice) restoreStatus(content, 'abilityUpgradeStatus', kept);
     abilityNotice = null;
     installedAbilities = {};
     (data.abilities || []).forEach(function (a) { installedAbilities[a.name] = a; });
@@ -1377,22 +1390,37 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     // and abilities only; the role is on Overview.
     leShell.setCount('abilities', (data.abilities || []).filter(function (a) { return a.kind !== 'pack'; }).length);
     setRolePacks(name, (data.abilities || []).filter(function (a) { return a.kind === 'pack'; }));
+    restoreStatus(detail.querySelector('#ovRole'), 'roleStatus', roleKept);
     wireAbilitiesHandlers(name, installedNames);
     abilitiesLoadedFor = name;
   }
 
-  function loadAbilitiesTab(name) {
+  // Right after an install, update or removal the server may restart to
+  // load the changed code (a few seconds): a failed load is tried again
+  // for a while before it's an error, and the tab's status line is kept.
+  function loadAbilitiesTab(name, attempt, kept) {
     var content = abilitiesContentEl();
     if (!content) return;
-    content.innerHTML = '<p class="hint">Loading&hellip;</p>';
-    fetch('/agents/' + encodeURIComponent(name) + '/abilities')
-      .then(function (r) { return r.json(); })
+    attempt = attempt || 0;
+    if (!attempt) {
+      kept = keptStatus(content, 'abilityUpgradeStatus');
+      content.innerHTML = '<p class="hint">Loading&hellip;</p>';
+    }
+    fetch('/agents/' + encodeURIComponent(name) + '/abilities', { cache: 'no-store' })
+      .then(function (r) {
+        if (r.status >= 500) throw new Error('the server answered ' + r.status);
+        return r.json();
+      })
       .then(function (data) {
         if (currentName !== name) return;
-        applyAbilitiesConfig(name, data);
+        applyAbilitiesConfig(name, data, kept);
       })
       .catch(function (err) {
         if (currentName !== name) return;
+        if (attempt < 12) {
+          setTimeout(function () { loadAbilitiesTab(name, attempt + 1, kept); }, 1500);
+          return;
+        }
         content.innerHTML = '<p class="error">Could not load abilities: ' + escapeHtml(err.message) + '</p>';
       });
   }`

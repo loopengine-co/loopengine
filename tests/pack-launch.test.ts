@@ -346,6 +346,10 @@ describe('Agent-first UI pages & scripts', () => {
     expect(abilitiesEnvScript).toContain("pkg.kind !== 'pack' && pkg.pack !== true")
     expect(abilitiesEnvScript).toContain("(i === 0 ? 'Role' : 'Added from')")
     expect(agentsConfigPageHtml).toContain('id="ovRole"')
+    // After an update the server restarts to load it: the reload waits it
+    // out, and the status line keeps its message across the redraw.
+    expect(abilitiesEnvScript).toContain('loadAbilitiesTab(name, attempt + 1, kept)')
+    expect(abilitiesEnvScript).toContain("restoreStatus(detail.querySelector('#ovRole'), 'roleStatus', roleKept)")
     for (const s of [...agentsConfigPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])) {
       expect(() => new Function(s)).not.toThrow()
     }
