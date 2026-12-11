@@ -9,6 +9,7 @@ import { devUiCss, themeHeadHtml } from './dev-ui-styles.js'
 import { WORKFLOW_GLYPH, consoleShellScript, consoleSidebarHtml } from './console-shell.js'
 import { MASCOT_CSS, mascotSvg } from './mascot.js'
 import { PACK_HIRE_CSS, PACK_HIRE_SCRIPT } from './pack-hire.js'
+import { PACK_POPUP_CSS } from './pack-popup.js'
 
 export const agentsListPageHtml: string = `<!doctype html>
 <html lang="en">
@@ -16,7 +17,7 @@ export const agentsListPageHtml: string = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LoopEngine Agents</title>
-${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PACK_HIRE_CSS}
+${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PACK_HIRE_CSS}${PACK_POPUP_CSS}
   .ag { max-width: 1120px; display: grid; gap: 0; }
   .ag-hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding: 36px 22px 28px; border: 1px solid var(--line); border-bottom: 0; }
   .ag-hero .le-mascot { flex: none; margin-bottom: -6px; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, .12)); }

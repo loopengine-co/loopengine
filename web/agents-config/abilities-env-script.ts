@@ -800,14 +800,6 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     root.querySelectorAll('.ability-install-deps-btn').forEach(function (btn) {
       btn.addEventListener('click', function () { installAbilityDeps(name, btn.dataset.name, statusEl, btn); });
     });
-    // The features chip opens the same Features and settings.
-    root.querySelectorAll('.ov-role-feats').forEach(function (chip) {
-      chip.addEventListener('click', function () {
-        var role = chip.closest('.ov-role');
-        var open = role && role.querySelector('.ov-role-actions .ability-pack-configure-btn');
-        if (open) open.click();
-      });
-    });
     root.querySelectorAll('.role-app-add').forEach(function (btn) {
       btn.addEventListener('click', function () { addRoleApps(name, btn.dataset.name, statusEl, btn); });
     });
@@ -903,7 +895,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     var on = (p.featureTitles || []).filter(function (f) { return f.on; }).map(function (f) { return f.title; });
     var off = (p.featureTitles || []).filter(function (f) { return !f.on; }).map(function (f) { return f.title; });
     var tip = (on.length ? 'On: ' + on.join(', ') : 'None on') + (off.length ? '. Off: ' + off.join(', ') : '');
-    return tip + '. Click to change.';
+    return tip + '.';
   }
   // An app a feature uses that this agent doesn't have: Connect it on the
   // Apps page first, or Add it here once connected.
@@ -952,7 +944,8 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
         // would repeat the agent's own.
         '<div class="ov-role-main">' + (i === 0 ? '' : '<span class="ov-role-k">Added from</span>') +
           '<strong class="ov-role-title" title="' + escapeHtml(title) + '">' + (i === 0 ? 'Hired from ' : '') + '<code>' + escapeHtml(p.name) + '</code>' + (p.version ? ' <span class="ov-role-ver">v' + escapeHtml(p.version) + '</span>' : '') + '</strong>' +
-          '<span class="ov-role-chips"><button type="button" class="sched-chip strong ov-role-feats" title="' + escapeHtml(featuresTip(p)) + '">' + escapeHtml(features) + '</button><span class="ov-role-keyslot" data-pack="' + escapeHtml(p.name) + '">' + keysChipHtml(!p.sandbox && p.keysMissing) + '</span>' + (p.sandbox ? SANDBOX_NOW_CHIP : '') + (p.upToDate === false ? '<span class="sched-chip warn">Update available</span>' : '') + '</span>' +
+
+          '<span class="ov-role-chips"><span class="sched-chip ov-role-feats" title="' + escapeHtml(featuresTip(p)) + '">' + escapeHtml(features) + '</span><span class="ov-role-keyslot" data-pack="' + escapeHtml(p.name) + '">' + keysChipHtml(!p.sandbox && p.keysMissing) + '</span>' + (p.sandbox ? SANDBOX_NOW_CHIP : '') + (p.upToDate === false ? '<span class="sched-chip warn">Update available</span>' : '') + '</span>' +
           roleAppsHtml(p) + '</div>' +
         '<div class="ov-role-actions">' +
           '<button type="button" class="ability-pack-configure-btn" data-name="' + escapeHtml(p.name) + '" data-spec="' + escapeHtml(spec) + '">Features and settings</button>' +
@@ -1050,9 +1043,9 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
 
   function packFieldHtml(c, value, disabled) {
     var key = escapeHtml(c.key);
-    var hint = c.description ? '<span class="hint pack-desc">' + escapeHtml(c.description) + '</span>' : '';
+    var hint = c.description ? '<p class="pp-hint">' + escapeHtml(c.description) + '</p>' : '';
     if (c.type === 'boolean') {
-      return '<label class="pack-field pack-field-bool"><input type="checkbox" class="pack-config" data-key="' + key + '" data-type="boolean"' + (value === true || value === 'true' ? ' checked' : '') + disabled + '><span>' + escapeHtml(c.label) + hint + '</span></label>';
+      return '<div class="pp-field"><label class="pp-check"><input type="checkbox" class="pack-config pp-switch" data-key="' + key + '" data-type="boolean"' + (value === true || value === 'true' ? ' checked' : '') + disabled + '><span>' + escapeHtml(c.label) + '</span></label>' + hint + '</div>';
     }
     var control;
     if (c.type === 'select') {
@@ -1065,7 +1058,34 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
         (number ? ' step="any"' + (typeof c.min === 'number' ? ' min="' + c.min + '"' : '') + (typeof c.max === 'number' ? ' max="' + c.max + '"' : '') : '') +
         ' value="' + escapeHtml(value === undefined || value === null ? '' : String(value)) + '"' + (c.required ? ' required' : '') + disabled + '>';
     }
-    return '<label class="pack-field"><span class="pack-field-label">' + escapeHtml(c.label) + (c.required ? ' <span class="hint">(required)</span>' : '') + '</span>' + control + hint + '</label>';
+    return '<label class="pp-field"><span class="pp-label">' + escapeHtml(c.label) + (c.required ? ' <span class="pp-req">(required)</span>' : '') + '</span>' + control + hint + '</label>';
+  }
+
+  // What a feature adds, as tags: its tasks by name, then counts.
+  function packAddsHtml(f) {
+    var tags = (f.tasks || []).map(function (t) { return '<span class="pp-tag">Task <b>' + escapeHtml(t.title) + '</b></span>'; });
+    var tool = function (n, one, list) { return n ? '<span class="pp-tag" title="' + escapeHtml(list.map(packBase).join(', ')) + '">' + plural(n, one) + '</span>' : ''; };
+    tags.push(tool((f.tools || []).length, 'tool', f.tools || []));
+    tags.push(tool((f.hooks || []).length, 'guard', f.hooks || []));
+    tags.push(tool((f.skills || []).length, 'guide', f.skills || []));
+    var html = tags.join('');
+    return html ? '<span class="pp-adds">' + html + '</span>' : '';
+  }
+  // An app a feature uses: on the agent, added on Save, or to connect.
+  function packAppHtml(id, s) {
+    var a = (s.apps || []).filter(function (x) { return x.id === id; })[0] || { id: id, title: id, state: 'connect' };
+    if (a.state === 'on-agent' || a.state === 'added') return '<span class="pp-app">Uses <b>' + escapeHtml(a.title) + '</b>, on this agent</span>';
+    if (a.state === 'missing') return '<span class="pp-app">Uses <b>' + escapeHtml(a.title) + '</b>: connected, added to this agent when it' + String.fromCharCode(8217) + 's on</span>';
+    return '<span class="pp-app needs">Needs <b>' + escapeHtml(a.title) + '</b>: <a href="/config?section=apps&view=apps&connect=' + encodeURIComponent(a.id) + '" target="_blank" rel="noopener">' + (a.state === 'reconnect' ? 'Reconnect ' : 'Connect ') + escapeHtml(a.title) + ' ' + String.fromCharCode(8594) + '</a></span>';
+  }
+  // In its sandbox with these settings: its sandbox setting at its value.
+  function packInSandbox(p, s) {
+    var sb = p.sandboxSetting;
+    // An older pack that only says sandbox: true: by what the agent says.
+    if (!sb) return p.sandbox ? { on: s.sandboxNow !== false, label: '', legacy: true } : null;
+    var field = (p.configFields || []).filter(function (c) { return c.key === sb.key; })[0];
+    var value = s.config[sb.key] !== undefined ? s.config[sb.key] : field && field.default;
+    return { on: String(value === undefined ? '' : value) === sb.value, label: field ? field.label : sb.key };
   }
 
   function packPanelHtml(s) {
@@ -1073,34 +1093,67 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     var disabled = s.busy ? ' disabled' : '';
     var features = (p.features || []).map(function (f) {
       var on = s.features.indexOf(f.id) !== -1;
-      var brings = [];
-      if (f.tools.length) brings.push(plural(f.tools.length, 'tool') + ': ' + f.tools.map(packBase).join(', '));
-      if (f.hooks.length) brings.push(plural(f.hooks.length, 'guard') + ': ' + f.hooks.map(packBase).join(', '));
-      if (f.tasks && f.tasks.length) brings.push(plural(f.tasks.length, 'task') + ': ' + f.tasks.map(function (t) { return t.title; }).join(', '));
-      if (f.skills.length) brings.push(plural(f.skills.length, 'skill') + ': ' + f.skills.map(packBase).join(', '));
-      return '<label class="pack-feature"><input type="checkbox" class="pack-feature-check" value="' + escapeHtml(f.id) + '"' + (on ? ' checked' : '') + disabled + '>' +
-        '<span><b>' + escapeHtml(f.title) + '</b>' +
-          (f.description ? '<span class="hint pack-desc">' + escapeHtml(f.description) + '</span>' : '') +
-          (brings.length ? '<span class="hint pack-includes">' + escapeHtml(brings.join(DOT)) + '</span>' : '') +
-        '</span></label>';
+      return '<label class="pp-feat' + (on ? ' is-on' : '') + '"><span class="pp-feat-main">' +
+          '<span class="pp-feat-title">' + escapeHtml(f.title) + '</span>' +
+          (f.description ? '<span class="pp-feat-desc">' + escapeHtml(f.description) + '</span>' : '') +
+          packAddsHtml(f) + (f.apps || []).map(function (id) { return packAppHtml(id, s); }).join('') +
+        '</span><input type="checkbox" class="pack-feature-check pp-switch" value="' + escapeHtml(f.id) + '"' + (on ? ' checked' : '') + disabled + ' aria-label="' + escapeHtml(f.title) + '"></label>';
     }).join('');
-    var fields = packFieldsFor(p, s.features);
-    var settings = fields.map(function (c) {
-      return packFieldHtml(c, s.config[c.key] !== undefined ? s.config[c.key] : c.default, disabled);
+    var value = function (c) { return s.config[c.key] !== undefined ? s.config[c.key] : c.default; };
+    // General settings, then each feature's that's on.
+    var groups = [];
+    if ((p.configFields || []).length) groups.push({ title: 'General', fields: p.configFields });
+    (p.features || []).forEach(function (f) {
+      if (s.features.indexOf(f.id) === -1 || !(f.configFields || []).length) return;
+      groups.push({ title: f.title, fields: f.configFields });
+    });
+    var sandbox = packInSandbox(p, s);
+    var callout = sandbox
+      ? (sandbox.on
+          ? '<div class="pp-callout"><span><b>Sandbox mode.</b> It works on sample data: nothing real is read or changed, and it needs no keys yet. ' + (sandbox.legacy ? 'It goes live once its settings connect your real service.' : 'To go live, change <b>' + escapeHtml(sandbox.label) + '</b>.') + '</span></div>'
+          : '<div class="pp-callout live"><span><b>Live.</b> It works on your real data, with the keys below.</span></div>')
+      : '';
+    var settings = groups.map(function (g) {
+      return '<div class="pp-group"><p class="pp-group-h">' + escapeHtml(g.title) + '</p><div class="pp-fields">' +
+        g.fields.map(function (c) { return packFieldHtml(c, value(c), disabled); }).join('') + '</div></div>';
     }).join('');
-    var label = s.mode === 'add' ? 'Add with ' + plural(s.features.length, 'feature') : 'Save';
-    return '<p class="hint" style="margin:0">' + (s.mode === 'add' ? 'Choose what this agent gets from ' : 'What this agent has from ') + '<b>' + escapeHtml(abName(s.ability)) + '</b>. Turning a feature on adds its tools, guards, tasks and skills; turning one off removes them.</p>' +
-      '<div class="pack-features">' + features + '</div>' +
-      (settings ? '<div class="pack-k">Settings</div><div class="pack-fields">' + settings + '</div>' : '') +
-      packKeysHtml(s) +
-      '<div class="app-pick-bar"><button type="button" class="primary pack-save"' + (s.features.length && !s.busy ? '' : ' disabled') + '>' + (s.busy ? (s.mode === 'add' ? 'Adding' : 'Saving') + String.fromCharCode(8230) : label) + '</button>' +
+    var onCount = s.features.length + ' of ' + (p.features || []).length + ' on';
+    var label = s.mode === 'add' ? 'Add with ' + plural(s.features.length, 'feature') : 'Save changes';
+    return '<div class="pp-body">' +
+        '<section class="pp-sec"><div class="pp-sec-h"><h4>What it does</h4><span class="pp-count">' + onCount + '</span></div>' +
+          '<p class="pp-sec-sub">Switch on the jobs it should do. Switching one off removes its tasks, tools and rules from this agent.</p>' +
+          '<div class="pp-feats">' + features + '</div></section>' +
+        (settings ? '<section class="pp-sec"><div class="pp-sec-h"><h4>Settings</h4></div>' +
+          '<p class="pp-sec-sub">Your business' + String.fromCharCode(8217) + 's details and limits. They go into its instructions and permission rules.</p>' +
+          callout + settings + '</section>' : '') +
+        packKeysHtml(s, sandbox && sandbox.on) +
+      '</div>' +
+      '<div class="pp-foot"><button type="button" class="primary pack-save"' + (s.features.length && !s.busy ? '' : ' disabled') + '>' + (s.busy ? (s.mode === 'add' ? 'Adding' : 'Saving') + String.fromCharCode(8230) : label) + '</button>' +
         '<button type="button" class="pack-cancel"' + disabled + '>Cancel</button>' +
-        (s.message ? '<span class="' + (s.messageBad ? 'error' : 'hint') + ' pack-message">' + escapeHtml(s.message) + '</span>' : '') + '</div>';
+        (s.message ? '<span class="pp-msg ' + (s.messageBad ? 'error' : 'hint') + ' pack-message">' + escapeHtml(s.message) + '</span>' : '') + '</div>';
   }
 
-  // The keys it reads (API keys, tokens), beside its settings: each set
-  // or changed on its own, right away (the same as Apps & Tools' Keys).
-  function packKeysHtml(s) {
+  // The keys it reads: each with whether it's set and one box to set it
+  // (for this agent; for every agent when it's a shared one). Saved as
+  // soon as it's set, apart from Save.
+  function packKeyHtml(shared, own) {
+    var v = own || shared;
+    var slot = own ? 'agent' : 'shared';
+    var pill = own && own.set
+      ? '<span class="pp-pill good">Set</span>'
+      : shared && shared.set
+        ? '<span class="pp-pill" title="Set for every agent in this workspace">Set for all agents</span>'
+        : '<span class="pp-pill warn">Not set</span>';
+    var isSet = (own && own.set) || (shared && shared.set);
+    var field = v.options
+      ? '<select name="value">' + v.options.map(function (o) { return '<option value="' + escapeHtml(o) + '"' + (v.value === o ? ' selected' : '') + '>' + escapeHtml(o) + '</option>'; }).join('') + '</select>'
+      : '<input type="' + (v.secret ? 'password' : 'text') + '" name="value" placeholder="' + (isSet ? 'Replace it' : (v.secret ? 'Paste the key' : 'Enter it')) + '" autocomplete="off" required>';
+    return '<div class="pp-key"><div><div class="pp-key-name"><code>' + escapeHtml(v.name) + '</code>' + pill + '</div>' +
+        (v.description ? '<p class="pp-key-desc">' + escapeHtml(v.description) + '</p>' : '') + '</div>' +
+      '<div class="pp-key-side"><form class="env-var-form pp-key-form" data-name="' + escapeHtml(v.name) + '" data-slot="' + slot + '">' + field + '<button type="submit">' + (isSet ? 'Change' : 'Set') + '</button></form>' +
+        (own && own.set ? '<button type="button" class="env-var-remove pp-link" data-name="' + escapeHtml(v.name) + '" data-slot="agent">Remove</button>' : '') + '</div></div>';
+  }
+  function packKeysHtml(s, inSandbox) {
     if (!s.keys || !s.keys.length) return '';
     var names = [];
     var bySlot = {};
@@ -1112,11 +1165,11 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
       var own = bySlot[n].agent, shared = bySlot[n].shared;
       return !(own && own.set) && !(shared && shared.set);
     }).length;
-    return '<div class="pack-k">Keys</div>' +
-      '<p class="hint pack-desc" style="margin:0 0 6px">' + (missing ? (missing === 1 ? '1 key isn' + String.fromCharCode(8217) + 't set' : missing + ' keys aren' + String.fromCharCode(8217) + 't set') + ': tools that need them fail until it' + (missing === 1 ? ' is' : String.fromCharCode(8217) + 's done') + '. ' : '') +
-        'Each is saved as soon as you set it; a secret is never shown again.</p>' +
-      '<div class="pm-list pack-keys">' + names.map(function (n) { return renderEnvSettingRow(bySlot[n].shared, bySlot[n].agent); }).join('') + '</div>';
+    return '<section class="pp-sec"><div class="pp-sec-h"><h4>Keys</h4><span class="pp-count">' + (missing ? missing + ' not set' : 'All set') + '</span></div>' +
+      '<p class="pp-sec-sub">API keys its tools use to reach your services. ' + (inSandbox ? 'In sandbox mode it needs none yet. ' : '') + 'Each is saved when you set it; a secret is never shown again.</p>' +
+      '<div class="pp-keys">' + names.map(function (n) { return packKeyHtml(bySlot[n].shared, bySlot[n].agent); }).join('') + '</div></section>';
   }
+
   function loadPackKeys(name, abilityName, s) {
     return fetch('/agents/' + encodeURIComponent(name) + '/env', { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : []; })
@@ -1178,17 +1231,38 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     return { config: out, error: bad };
   }
 
-  // Opens (or closes) the panel in the card holding btn.
+  // Opens the panel in a popup like the Overview's Edit: its header, the
+  // features, settings and keys scrolling under it. Esc, the backdrop and
+  // the close button cancel. Kept in the card holding btn, so the card
+  // knows it's open.
   function openPackPanel(btn, s) {
-    var host = btn.closest('[data-details-host]');
-    if (!host) return;
-    var panel = document.createElement('div');
-    panel.className = 'app-pick pack-cfg';
-    host.appendChild(panel);
+    // On the page itself: the row it opened from may be redrawn meanwhile.
+    var dialog = document.createElement('dialog');
+    dialog.className = 'pp-dialog';
+    var title = s.mode === 'add' ? 'Add ' + escapeHtml(abName(s.ability)) : escapeHtml(s.title || 'Features and settings');
+    dialog.innerHTML = '<div class="pp-wrap"><header class="pp-head"><div><h3>' + title + '</h3>' +
+      '<p>' + (s.mode === 'add' ? 'From' : 'Hired from') + ' <code>' + escapeHtml(s.ability) + '</code>' + (s.mode === 'add' ? '' : ': what it does, its settings and its keys') + '</p></div>' +
+      '<button type="button" class="pp-close" aria-label="Close">&times;</button></header>' +
+      '<div class="pack-cfg"></div></div>';
+    document.body.appendChild(dialog);
+    var panel = dialog.querySelector('.pack-cfg');
     s.panel = panel;
-    var draw = function () { panel.innerHTML = packPanelHtml(s); };
+    s.dialog = dialog;
+    dialog.querySelector('.pp-close').addEventListener('click', function () { dialog.close(); });
+    dialog.addEventListener('click', function (ev) { if (ev.target === dialog) dialog.close(); });
+    dialog.addEventListener('close', function () { closePackPanel(s); });
+    dialog.showModal();
+    // Redrawn on each change (and when its keys load): keeps the place.
+    var draw = function () {
+      var old = panel.querySelector('.pp-body');
+      var top = old ? old.scrollTop : 0;
+      panel.innerHTML = packPanelHtml(s);
+      var body = panel.querySelector('.pp-body');
+      if (body) body.scrollTop = top;
+    };
     s.draw = draw;
     draw();
+    var sandboxKey = s.pack.sandboxSetting && s.pack.sandboxSetting.key;
     panel.addEventListener('change', function (ev) {
       var t = ev.target;
       if (t.classList.contains('pack-feature-check')) {
@@ -1198,6 +1272,8 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
         draw();
       } else if (t.classList.contains('pack-config')) {
         s.config[t.dataset.key] = t.dataset.type === 'boolean' ? t.checked : t.value;
+        // Sandbox or live: the note and the keys say which.
+        if (t.dataset.key === sandboxKey) draw();
       }
     });
     panel.addEventListener('input', function (ev) {
@@ -1211,7 +1287,12 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     });
   }
   function closePackPanel(s) {
-    if (s.panel) s.panel.remove();
+    if (s.dialog) {
+      var d = s.dialog;
+      s.dialog = null;
+      if (d.open) d.close();
+      d.remove();
+    } else if (s.panel) s.panel.remove();
     if (s.btn) { s.btn.disabled = false; s.btn.textContent = s.btnLabel; }
   }
 
@@ -1234,7 +1315,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
           config: {},
         };
         btn.disabled = false;
-        btn.textContent = 'Close';
+        btn.textContent = 'Add';
         s.submit = function () { submitPack(name, spec, s, false); };
         openPackPanel(btn, s);
       })
@@ -1247,7 +1328,8 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
   function closePackSettings(host) {
     var open = host && host.querySelector('.pack-cfg');
     if (!open) return;
-    open.remove();
+    var d = open.closest('dialog');
+    (d || open).remove();
     var b = host.querySelector('.ability-pack-configure-btn');
     if (b) { b.disabled = false; b.textContent = b.dataset.label || 'Configure'; }
   }
@@ -1265,7 +1347,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     var label = btn.dataset.label;
     var host = btn.closest('[data-details-host]');
     var open = host && host.querySelector('.pack-cfg');
-    if (open) { open.remove(); btn.textContent = label; return; }
+    if (open) { var d = open.closest('dialog'); (d || open).remove(); btn.textContent = label; return; }
     closePackDetails(host);
     var record = installedAbilities[abilityName] || {};
     btn.disabled = true;
@@ -1282,8 +1364,13 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
         var current = record.pack || {};
         var config = {};
         Object.keys(current.config || {}).forEach(function (k) { config[k] = current.config[k]; });
-        var s = { mode: 'configure', ability: abilityName, pack: r.body.pack, btn: btn, btnLabel: label, features: (current.enabledFeatures || []).slice(), config: config };
-        btn.textContent = 'Close';
+        // Each app its features use: this agent's own state first, else
+        // whether the workspace has it connected.
+        var rolePack = rolePacks.filter(function (x) { return x.name === abilityName; })[0];
+        var mine = (rolePack && rolePack.apps) || [];
+        var apps = mine.concat((r.body.apps || []).filter(function (a) { return !mine.some(function (m) { return m.id === a.id; }); }));
+        var s = { mode: 'configure', ability: abilityName, title: (rolePack && rolePack.role) || '', sandboxNow: rolePack ? rolePack.sandbox === true : undefined, apps: apps, pack: r.body.pack, btn: btn, btnLabel: label, features: (current.enabledFeatures || []).slice(), config: config };
+        btn.textContent = label;
         s.submit = function () { submitPack(name, abilityName, s, false); };
         openPackPanel(btn, s);
         wirePackKeys(name, abilityName, s);

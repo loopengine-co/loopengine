@@ -23,13 +23,13 @@ export const PACK_HIRE_CSS = `
   .ph-from { margin-left: 10px; font-size: 12px; font-weight: 500; color: var(--ink-faint); }
   .ph-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ph-card { display: grid; gap: 12px; align-content: start; padding: 20px 22px; background: var(--bg); min-width: 0; }
-  .ph-card:has(.pack-launch), .ph-card:has(.ability-details-row) { grid-column: 1 / -1; }
+  .ph-card:has(.ability-details-row) { grid-column: 1 / -1; }
   .ph-filler { background: var(--bg); }
   /* Ready-made agents on grey, with a slightly darker line, as on Your
      agents; the empty filler stays white. */
   .le-tile-grid > .ph-card { background: var(--surface); border-color: color-mix(in srgb, var(--ink) 8%, var(--line)); position: relative; z-index: 1; }
   .le-tile-grid > .ph-card .ph-ico { background: var(--bg); }
-  .ph-grid:has(.pack-launch) .ph-filler, .ph-grid:has(.ability-details-row) .ph-filler { display: none; }
+  .ph-grid:has(.ability-details-row) .ph-filler { display: none; }
   .ph-head { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; align-items: start; }
   .ph-ico { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); color: var(--accent); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
   .ph-ico svg { width: 18px; height: 18px; }
@@ -53,37 +53,6 @@ export const PACK_HIRE_CSS = `
   .ph-install input { flex: 1; min-width: 200px; max-width: 420px; height: 34px; border-radius: 8px; box-sizing: border-box; }
   .ph-install button { height: 34px; padding: 0 14px; border-radius: 8px; font-size: 13px; }
   .ph-install .hint { margin: 0; }
-  .pack-launch { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 4px; display: grid; gap: 12px; font-size: 13px; }
-  .pl-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-  .pl-head strong { font-size: 14px; }
-  .pl-mode { display: inline-flex; gap: 14px; flex-wrap: wrap; border: 0; margin: 0; padding: 0; }
-  .pl-mode label { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; cursor: pointer; }
-  .pl-mode input { width: auto; margin: 0; }
-  .pl-form { display: grid; gap: 12px; }
-  .pl-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; max-width: 720px; }
-  .pl-row[hidden] { display: none; }
-  .pl-field { display: grid; gap: 4px; font-size: 12.5px; }
-  .pl-field > span { font-weight: 500; }
-  .pl-field input[type=text], .pl-field input[type=number], .pl-field select { width: 100%; box-sizing: border-box; height: 34px; border-radius: 8px; }
-  .pl-sec-title { margin: 0 0 6px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-muted); }
-  .pl-features { display: grid; gap: 6px; max-width: 760px; }
-  .pl-feat { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); cursor: pointer; }
-  .pl-feat input { width: auto; margin: 3px 0 0; flex: none; }
-  .pl-feat-body { display: grid; gap: 2px; min-width: 0; }
-  .pl-feat-title { font-weight: 600; font-size: 13px; }
-  .pl-app { font-size: 12.5px; }
-  .pl-app.needs { color: var(--ink); border-left: 2px solid var(--warn); padding-left: 6px; }
-  .pl-app a { font-weight: 600; color: inherit; }
-  .pl-apps-after { margin: 6px 0 0; font-size: 12.5px; }
-  .pl-config { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; max-width: 760px; }
-  .pl-cfg-slot[hidden] { display: none; }
-  .pl-check { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 500; padding-top: 6px; cursor: pointer; }
-  .pl-check input { width: auto; margin: 0; }
-  .pl-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .pl-actions button { height: 34px; padding: 0 14px; border-radius: 8px; font-size: 13px; }
-  .pl-result { padding: 10px 12px; border: 1px solid var(--good); border-radius: 8px; background: var(--good-soft); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; }
-  .pl-result-links { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-  .pl-result-links a { font-weight: 600; color: var(--ink); }
   @media (max-width: 860px) { .ph-grid { grid-template-columns: minmax(0, 1fr); } .ph-filler { display: none; } }
 `
 
@@ -274,20 +243,10 @@ export const PACK_HIRE_SCRIPT = `
     }
   }
 
-  function closeLaunch(card) {
-    var panel = card.querySelector('.pack-launch');
-    if (panel) panel.remove();
-    var b = card.querySelector('.ph-hire-btn');
-    if (b) b.textContent = b.dataset.label || 'Hire';
-  }
-
   // Hire: a Starter Pack is copied into the workspace first, then its
   // configurator opens like any workspace pack's.
   function hire(btn) {
     var card = btn.closest('.ph-card');
-    if (card.querySelector('.pack-launch')) { closeLaunch(card); return; }
-    var open = host.querySelectorAll('.pack-launch');
-    for (var i = 0; i < open.length; i++) closeLaunch(open[i].closest('.ph-card'));
     if (!btn.dataset.starter) { openLaunch(card, btn.dataset.spec, btn.dataset.name); return; }
     btn.disabled = true;
     btn.textContent = 'Adding to workspace' + ELLIPSIS;
@@ -311,39 +270,51 @@ export const PACK_HIRE_SCRIPT = `
   }
 
   function fieldHtml(f) {
-    var req = f.required ? ' *' : '';
-    var help = f.description ? '<span class="hint">' + esc(f.description) + '</span>' : '';
+    var req = f.required ? ' <span class="pp-req">(required)</span>' : '';
+    var help = f.description ? '<p class="pp-hint">' + esc(f.description) + '</p>' : '';
     if (f.type === 'boolean') {
-      return '<div class="pl-field"><label class="pl-check"><input type="checkbox" data-cfg-key="' + esc(f.key) + '" data-cfg-type="boolean"' + (f.default ? ' checked' : '') + '><span>' + esc(f.label) + '</span></label>' + help + '</div>';
+      return '<div class="pp-field"><label class="pp-check"><input type="checkbox" class="pp-switch" data-cfg-key="' + esc(f.key) + '" data-cfg-type="boolean"' + (f.default ? ' checked' : '') + '><span>' + esc(f.label) + '</span></label>' + help + '</div>';
     }
     if (f.type === 'select') {
       var opts = (f.options || []).map(function (o) { return '<option value="' + esc(o) + '"' + (String(f.default || '') === o ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('');
-      return '<label class="pl-field"><span>' + esc(f.label) + req + '</span><select data-cfg-key="' + esc(f.key) + '" data-cfg-type="select">' + opts + '</select>' + help + '</label>';
+      return '<label class="pp-field"><span class="pp-label">' + esc(f.label) + req + '</span><select data-cfg-key="' + esc(f.key) + '" data-cfg-type="select">' + opts + '</select>' + help + '</label>';
     }
     if (f.type === 'number') {
       var attrs = (typeof f.min === 'number' ? ' min="' + f.min + '"' : '') + (typeof f.max === 'number' ? ' max="' + f.max + '"' : '');
-      return '<label class="pl-field"><span>' + esc(f.label) + req + '</span><input type="number" step="any"' + attrs + ' data-cfg-key="' + esc(f.key) + '" data-cfg-type="number" value="' + esc(f.default !== undefined ? String(f.default) : '') + '"' + (f.required ? ' required' : '') + '>' + help + '</label>';
+      return '<label class="pp-field"><span class="pp-label">' + esc(f.label) + req + '</span><input type="number" step="any"' + attrs + ' data-cfg-key="' + esc(f.key) + '" data-cfg-type="number" value="' + esc(f.default !== undefined ? String(f.default) : '') + '"' + (f.required ? ' required' : '') + '>' + help + '</label>';
     }
-    return '<label class="pl-field"><span>' + esc(f.label) + req + '</span><input type="text" data-cfg-key="' + esc(f.key) + '" data-cfg-type="string" value="' + esc(f.default !== undefined ? String(f.default) : '') + '"' + (f.required ? ' required' : '') + '>' + help + '</label>';
+    return '<label class="pp-field"><span class="pp-label">' + esc(f.label) + req + '</span><input type="text" data-cfg-key="' + esc(f.key) + '" data-cfg-type="string" value="' + esc(f.default !== undefined ? String(f.default) : '') + '"' + (f.required ? ' required' : '') + '>' + help + '</label>';
+  }
+  function tagsHtml(f) {
+    var tags = (f.tasks || []).map(function (t) { return '<span class="pp-tag">Task <b>' + esc(t.title) + '</b></span>'; });
+    var count = function (n, one) { return n ? '<span class="pp-tag">' + n + ' ' + one + (n === 1 ? '' : 's') + '</span>' : ''; };
+    tags.push(count((f.tools || []).length, 'tool'), count((f.hooks || []).length, 'guard'), count((f.skills || []).length, 'guide'));
+    var html = tags.join('');
+    return html ? '<span class="pp-adds">' + html + '</span>' : '';
   }
 
+  // Hire: a popup like the agent's Features and settings. Its name, what
+  // it does, its settings and the keys it'll need; then what's next.
   function openLaunch(card, spec, packName) {
     var btn = card.querySelector('.ph-hire-btn');
-    var panel = document.createElement('div');
-    panel.className = 'pack-launch';
-    panel.innerHTML = '<p class="hint" style="margin:0">Loading the agent' + ELLIPSIS + '</p>';
-    card.appendChild(panel);
-    btn.textContent = 'Close';
+    var dialog = document.createElement('dialog');
+    dialog.className = 'pp-dialog';
+    dialog.innerHTML = '<div class="pp-wrap"><header class="pp-head"><div><h3>Hire ' + esc(btn.dataset.role || titleOf(packName)) + '</h3><p>Loading' + ELLIPSIS + '</p></div>' +
+      '<button type="button" class="pp-close" aria-label="Close">&times;</button></header><div class="pp-body"></div></div>';
+    document.body.appendChild(dialog);
+    var close = function () { if (dialog.open) dialog.close(); };
+    dialog.querySelector('.pp-close').addEventListener('click', close);
+    dialog.addEventListener('click', function (ev) { if (ev.target === dialog) close(); });
+    dialog.addEventListener('close', function () { dialog.remove(); });
+    dialog.showModal();
+    var fail = function (msg) { dialog.querySelector('.pp-body').innerHTML = '<p class="error" style="margin:20px 0">' + esc(msg) + '</p>'; };
 
     Promise.all([
       fetch('/abilities/details?spec=' + encodeURIComponent(spec)).then(json),
       fetch('/agents').then(function (r) { return r.ok ? r.json() : { agents: [] }; }).catch(function () { return { agents: [] }; })
     ]).then(function (pair) {
       var detailRes = pair[0];
-      if (!detailRes.ok || !detailRes.body.pack) {
-        panel.innerHTML = '<p class="error" style="margin:0">' + esc((detailRes.body && detailRes.body.error) || 'Could not load this agent.') + '</p>';
-        return;
-      }
+      if (!detailRes.ok || !detailRes.body.pack) { fail((detailRes.body && detailRes.body.error) || 'Could not load this agent.'); return; }
       var d = detailRes.body;
       var pack = d.pack;
       var da = pack.defaultAgent || {};
@@ -353,6 +324,7 @@ export const PACK_HIRE_SCRIPT = `
       var role = btn.dataset.role || (pack.role || '');
       var suggestedId = uniqueAgentId(da.name || (role ? slugifyAgentId(role.replace(/ agent$/i, '')) : slugifyAgentId(d.name || packName)), existingNames);
       var suggestedTitle = da.displayName || role || titleOf(d.name || packName);
+      dialog.querySelector('.pp-head p').innerHTML = 'From <code>' + esc(d.name || packName) + '</code>' + (d.version ? ' v' + esc(d.version) : '') + (pack.summary ? DOT + esc(pack.summary) : '');
 
       // The workspace apps its features use: added on hiring when
       // connected, else to connect first (Apps page, opened on it).
@@ -360,55 +332,69 @@ export const PACK_HIRE_SCRIPT = `
       (d.apps || []).forEach(function (a) { appById[a.id] = a; });
       function appLine(id) {
         var a = appById[id] || { id: id, title: id, state: 'connect' };
-        if (a.state === 'missing' || a.state === 'on-agent') return '<span class="hint pl-app">Uses ' + esc(a.title) + ': connected, added to the agent on hiring</span>';
-        return '<span class="pl-app needs">Needs ' + esc(a.title) + ': <a href="' + connectHref(a.id) + '" target="_blank" rel="noopener">' + (a.state === 'reconnect' ? 'Reconnect ' : 'Connect ') + esc(a.title) + ' first ' + ARROW + '</a></span>';
+        if (a.state === 'missing' || a.state === 'on-agent') return '<span class="pp-app">Uses <b>' + esc(a.title) + '</b>: connected, added to the agent when hired</span>';
+        return '<span class="pp-app needs">Needs <b>' + esc(a.title) + '</b>: <a href="' + connectHref(a.id) + '" target="_blank" rel="noopener">' + (a.state === 'reconnect' ? 'Reconnect ' : 'Connect ') + esc(a.title) + ' first ' + ARROW + '</a></span>';
       }
-      // Each feature, with what it brings: its tasks by title first.
       var featuresHtml = (pack.features || []).map(function (f) {
-        var parts = [];
-        if (f.tasks && f.tasks.length) parts.push((f.tasks.length === 1 ? 'Task: ' : 'Tasks: ') + f.tasks.map(function (t) { return t.title; }).join(', '));
-        if (f.tools && f.tools.length) parts.push(f.tools.length + (f.tools.length === 1 ? ' tool' : ' tools'));
-        if (f.hooks && f.hooks.length) parts.push(f.hooks.length + (f.hooks.length === 1 ? ' guard' : ' guards'));
-        if (f.skills && f.skills.length) parts.push(f.skills.length + (f.skills.length === 1 ? ' skill' : ' skills'));
-        return '<label class="pl-feat"><input type="checkbox" data-pl-feature="' + esc(f.id) + '"' + (f.defaultEnabled !== false ? ' checked' : '') + '>' +
-          '<span class="pl-feat-body"><span class="pl-feat-title">' + esc(f.title) + '</span>' +
-          (f.description ? '<span class="hint">' + esc(f.description) + '</span>' : '') +
-          (parts.length ? '<span class="hint">' + esc(parts.join(DOT)) + '</span>' : '') +
-          (f.apps || []).map(appLine).join('') + '</span></label>';
+        var on = f.defaultEnabled !== false;
+        return '<label class="pp-feat' + (on ? ' is-on' : '') + '"><span class="pp-feat-main"><span class="pp-feat-title">' + esc(f.title) + '</span>' +
+          (f.description ? '<span class="pp-feat-desc">' + esc(f.description) + '</span>' : '') + tagsHtml(f) +
+          (f.apps || []).map(appLine).join('') + '</span>' +
+          '<input type="checkbox" class="pp-switch" data-pl-feature="' + esc(f.id) + '"' + (on ? ' checked' : '') + ' aria-label="' + esc(f.title) + '"></label>';
       }).join('');
 
-      // Shared settings, then each feature's (shown while it's on).
-      var allFields = [];
-      (pack.configFields || []).forEach(function (f) { allFields.push({ field: f, featureId: '' }); });
-      (pack.features || []).forEach(function (feat) { (feat.configFields || []).forEach(function (f) { allFields.push({ field: f, featureId: feat.id }); }); });
-      var configHtml = allFields.map(function (item) { return '<div class="pl-cfg-slot" data-pl-owner="' + esc(item.featureId) + '">' + fieldHtml(item.field) + '</div>'; }).join('');
-      var envHint = (d.settings && d.settings.length)
-        ? '<p class="hint" style="margin:0">Keys it needs (' + esc(d.settings.map(function (s) { return s.name; }).join(', ')) + ') are set after hiring, in <b>Features and settings</b> on the agent' + String.fromCharCode(8217) + 's Overview, never here.</p>'
+      // General settings, then each feature's (shown while it's on).
+      var groups = [];
+      if ((pack.configFields || []).length) groups.push({ title: 'General', owner: '', fields: pack.configFields });
+      (pack.features || []).forEach(function (f) { if ((f.configFields || []).length) groups.push({ title: f.title, owner: f.id, fields: f.configFields }); });
+      var settingsHtml = groups.map(function (g) {
+        return '<div class="pp-group pl-cfg-slot" data-pl-owner="' + esc(g.owner) + '"><p class="pp-group-h">' + esc(g.title) + '</p><div class="pp-fields">' + g.fields.map(fieldHtml).join('') + '</div></div>';
+      }).join('');
+      var keys = d.settings || [];
+      var keysHtml = keys.length
+        ? '<section class="pp-sec"><div class="pp-sec-h"><h4>Keys</h4><span class="pp-count">' + keys.length + ' to set after hiring</span></div>' +
+          '<p class="pp-sec-sub">API keys its tools use. You set them after hiring, in its <b>Features and settings</b>, never here.<span data-pl-keys-sandbox> In sandbox mode it needs none yet.</span></p>' +
+          '<div class="pp-keys">' + keys.map(function (k) { return '<div class="pp-key"><div><div class="pp-key-name"><code>' + esc(k.name) + '</code></div>' + (k.description ? '<p class="pp-key-desc">' + esc(k.description) + '</p>' : '') + '</div></div>'; }).join('') + '</div></section>'
         : '';
 
-      panel.innerHTML =
-        // A ready-made agent is hired as an agent of its own: its role.
-        '<div class="pl-head"><strong>Hire ' + esc(suggestedTitle) + '</strong></div>' +
-        '<form class="pl-form">' +
-          '<div class="pl-row" data-pl-new>' +
-            '<label class="pl-field"><span>Display name</span><input type="text" name="displayName" value="' + esc(suggestedTitle) + '" placeholder="e.g. Shopify Support"></label>' +
-            '<label class="pl-field"><span>Agent ID</span><input type="text" name="agentName" value="' + esc(suggestedId) + '" pattern="[a-z0-9]+(-[a-z0-9]+)*" required placeholder="e.g. shopify-support"><span class="hint">Lowercase letters, numbers and hyphens.</span></label>' +
-          '</div>' +
-          '<div><p class="pl-sec-title">Features and the tasks they bring</p><div class="pl-features">' + featuresHtml + '</div></div>' +
-          (allFields.length ? '<div><p class="pl-sec-title">Settings</p><div class="pl-config">' + configHtml + '</div></div>' : '') +
-          envHint +
-          '<div class="pl-actions"><button type="submit" class="primary" data-pl-submit>Hire agent</button><button type="button" data-pl-cancel>Cancel</button><span class="hint" data-pl-status></span></div>' +
-          '<div data-pl-result></div>' +
-        '</form>';
+      var wrap = dialog.querySelector('.pp-wrap');
+      wrap.querySelector('.pp-body').remove();
+      var form = document.createElement('form');
+      form.className = 'pp-form pl-form';
+      form.innerHTML =
+        '<div class="pp-body">' +
+          '<section class="pp-sec"><div class="pp-sec-h"><h4>Name</h4></div>' +
+            '<div class="pp-fields">' +
+              '<label class="pp-field"><span class="pp-label">Display name</span><input type="text" name="displayName" value="' + esc(suggestedTitle) + '" placeholder="e.g. Shopify Support"><p class="pp-hint">What people see. You can change it any time.</p></label>' +
+              '<label class="pp-field"><span class="pp-label">Agent ID</span><input type="text" name="agentName" value="' + esc(suggestedId) + '" pattern="[a-z0-9]+(-[a-z0-9]+)*" required placeholder="e.g. shopify-support"><p class="pp-hint">Used in links and the API: lowercase letters, numbers and hyphens. It can' + String.fromCharCode(8217) + 't be changed later.</p></label>' +
+            '</div></section>' +
+          '<section class="pp-sec"><div class="pp-sec-h"><h4>What it does</h4><span class="pp-count" data-pl-count></span></div>' +
+            '<p class="pp-sec-sub">Switch on the jobs it should do. You can change this any time after hiring.</p><div class="pp-feats">' + featuresHtml + '</div></section>' +
+          (settingsHtml ? '<section class="pp-sec"><div class="pp-sec-h"><h4>Settings</h4></div><p class="pp-sec-sub">Your business' + String.fromCharCode(8217) + 's details and limits. They go into its instructions and permission rules.</p><div data-pl-callout></div>' + settingsHtml + '</section>' : '') +
+          keysHtml +
+        '</div>' +
+        '<div class="pp-foot"><button type="submit" class="primary" data-pl-submit>Hire agent</button><button type="button" data-pl-cancel>Cancel</button><span class="pp-msg hint" data-pl-status></span></div>';
+      wrap.appendChild(form);
 
-      var form = panel.querySelector('.pl-form');
-      var submitBtn = panel.querySelector('[data-pl-submit]');
-      var statusEl = panel.querySelector('[data-pl-status]');
-      var resultEl = panel.querySelector('[data-pl-result]');
-      function syncFeatureConfig() {
+      var submitBtn = form.querySelector('[data-pl-submit]');
+      var statusEl = form.querySelector('[data-pl-status]');
+      var idInput = form.agentName;
+      var idTouched = false;
+      idInput.addEventListener('input', function () { idTouched = true; });
+      // The ID follows the name until it's edited.
+      form.displayName.addEventListener('input', function () {
+        if (!idTouched && form.displayName.value.trim()) idInput.value = uniqueAgentId(slugifyAgentId(form.displayName.value), existingNames);
+      });
+      function sync() {
         var enabled = {};
         var boxes = form.querySelectorAll('[data-pl-feature]');
-        for (var b = 0; b < boxes.length; b++) if (boxes[b].checked) enabled[boxes[b].getAttribute('data-pl-feature')] = true;
+        var on = 0;
+        for (var b = 0; b < boxes.length; b++) {
+          boxes[b].closest('.pp-feat').classList.toggle('is-on', boxes[b].checked);
+          if (boxes[b].checked) { enabled[boxes[b].getAttribute('data-pl-feature')] = true; on++; }
+        }
+        var count = form.querySelector('[data-pl-count]');
+        if (count) count.textContent = on + ' of ' + boxes.length + ' on';
         var slots = form.querySelectorAll('.pl-cfg-slot');
         for (var s = 0; s < slots.length; s++) {
           var owner = slots[s].getAttribute('data-pl-owner');
@@ -417,17 +403,35 @@ export const PACK_HIRE_SCRIPT = `
           var inputs = slots[s].querySelectorAll('input, select');
           for (var k = 0; k < inputs.length; k++) inputs[k].disabled = !visible;
         }
+        // Sandbox or live, by its sandbox setting.
+        var sb = pack.sandboxSetting;
+        var callout = form.querySelector('[data-pl-callout]');
+        var sbInput = sb && form.querySelector('[data-cfg-key="' + sb.key + '"]');
+        var inSandbox = sbInput ? String(sbInput.value) === sb.value : Boolean(pack.sandbox);
+        if (callout) {
+          var lbl = sbInput ? (sbInput.closest('.pp-field').querySelector('.pp-label') || {}).textContent : '';
+          callout.innerHTML = !sb && pack.sandbox
+            ? '<div class="pp-callout"><span><b>Starts in sandbox mode.</b> It works on sample data until its settings connect your real service.</span></div>'
+            : sb
+            ? (inSandbox
+                ? '<div class="pp-callout"><span><b>Starts in sandbox mode.</b> It works on sample data: nothing real is read or changed. To go live later, change <b>' + esc(lbl || sb.key) + '</b>.</span></div>'
+                : '<div class="pp-callout live"><span><b>Live.</b> It works on your real data once its keys are set after hiring.</span></div>')
+            : '';
+        }
+        var note = form.querySelector('[data-pl-keys-sandbox]');
+        if (note) note.hidden = !inSandbox;
+        return { enabled: enabled, inSandbox: inSandbox };
       }
-      form.addEventListener('change', function (ev) { if (ev.target && ev.target.hasAttribute('data-pl-feature')) syncFeatureConfig(); });
-      panel.querySelector('[data-pl-cancel]').addEventListener('click', function () { closeLaunch(card); });
-      syncFeatureConfig();
+      form.addEventListener('change', sync);
+      form.querySelector('[data-pl-cancel]').addEventListener('click', close);
+      sync();
 
       form.addEventListener('submit', function (ev) {
         ev.preventDefault();
         var features = [];
         var boxes = form.querySelectorAll('[data-pl-feature]');
         for (var b = 0; b < boxes.length; b++) if (boxes[b].checked) features.push(boxes[b].getAttribute('data-pl-feature'));
-        if (!features.length) { statusEl.className = 'error'; statusEl.textContent = 'Choose at least one feature.'; return; }
+        if (!features.length) { statusEl.className = 'pp-msg error'; statusEl.textContent = 'Switch on at least one job.'; return; }
         var config = {};
         var cfgInputs = form.querySelectorAll('[data-cfg-key]');
         for (var c = 0; c < cfgInputs.length; c++) {
@@ -439,12 +443,11 @@ export const PACK_HIRE_SCRIPT = `
           else if (type === 'number') { if (inp.value !== '') config[key] = Number(inp.value); }
           else if (inp.value !== '' || inp.required) config[key] = inp.value;
         }
+        var state = sync();
         submitBtn.disabled = true;
-        statusEl.className = 'hint';
-        resultEl.innerHTML = '';
-        var fail = function (err) { statusEl.className = 'error'; statusEl.textContent = err.message; submitBtn.disabled = false; };
-        var agentName = form.agentName.value.trim();
-        statusEl.textContent = 'Hiring ' + agentName + ELLIPSIS;
+        statusEl.className = 'pp-msg hint';
+        var agentName = idInput.value.trim();
+        statusEl.textContent = 'Hiring' + ELLIPSIS;
         fetch('/packs/launch', { method: 'POST', headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ spec: spec, agentName: agentName, displayName: form.displayName.value.trim() || undefined, features: features, config: config }) })
           .then(json)
@@ -452,18 +455,26 @@ export const PACK_HIRE_SCRIPT = `
             if (!res.ok) throw new Error(res.body.error || 'Could not hire the agent');
             if (window.leShell && window.leShell.reloadAgents) window.leShell.reloadAgents();
             document.dispatchEvent(new CustomEvent('le-agent-hired', { detail: { agent: res.body.agent || agentName } }));
-            statusEl.textContent = '';
             var target = res.body.agent || agentName;
-            resultEl.innerHTML = '<div class="pl-result"><span><strong>' + esc(res.body.displayName || target) + '</strong> (<code>' + esc(target) + '</code>) is hired, with ' + res.body.installed.length + ' items installed.</span>' +
-              '<span class="pl-result-links">' + ((d.settings && d.settings.length) ? '<a href="/agents/config?agent=' + encodeURIComponent(target) + '&tab=overview&keys=1">Set its keys ' + ARROW + '</a>' : '') + '<a href="/agents/config?agent=' + encodeURIComponent(target) + '&tab=tasks">See its tasks ' + ARROW + '</a><a href="/playground?agent=' + encodeURIComponent(target) + '">Chat with it ' + ARROW + '</a></span></div>' +
-              appsAfterHire(res.body.apps || [], target);
-            submitBtn.disabled = false;
+            var name = res.body.displayName || target;
+            var tasks = 0;
+            (pack.features || []).forEach(function (f) { if (features.indexOf(f.id) !== -1) tasks += (f.tasks || []).length; });
+            dialog.querySelector('.pp-head h3').textContent = name + ' is hired';
+            form.innerHTML = '<div class="pp-body"><div class="pp-done">' +
+                '<div class="pp-done-h"><span>' + String.fromCharCode(10003) + '</span>' + esc(name) + ' (<code>' + esc(target) + '</code>) is ready</div>' +
+                '<p class="pp-hint">' + features.length + ' of ' + (pack.features || []).length + ' jobs on' + DOT + tasks + (tasks === 1 ? ' task' : ' tasks') + (state.inSandbox ? DOT + 'in sandbox mode' : '') + '</p>' +
+                appsAfterHire(res.body.apps || [], target) +
+                '<ul class="pp-next">' +
+                  (keys.length && !state.inSandbox ? '<li class="needs"><span>Set its ' + keys.length + (keys.length === 1 ? ' key' : ' keys') + ' so its tools can reach your services</span><a href="/agents/config?agent=' + encodeURIComponent(target) + '&tab=overview&keys=1">Set keys ' + ARROW + '</a></li>' : '') +
+                  '<li><span>Try it: ask it something in chat</span><a href="/playground?agent=' + encodeURIComponent(target) + '">Chat with it ' + ARROW + '</a></li>' +
+                  '<li><span>See its tasks, and run or schedule them</span><a href="/agents/config?agent=' + encodeURIComponent(target) + '&tab=tasks">Its tasks ' + ARROW + '</a></li>' +
+                '</ul></div></div>' +
+              '<div class="pp-foot"><a class="pp-btn primary" href="/agents/config?agent=' + encodeURIComponent(target) + '&tab=overview">Open ' + esc(name) + '</a><button type="button" data-pl-done>Done</button></div>';
+            form.querySelector('[data-pl-done]').addEventListener('click', close);
           })
-          .catch(fail);
+          .catch(function (err) { statusEl.className = 'pp-msg error'; statusEl.textContent = err.message; submitBtn.disabled = false; });
       });
-    }).catch(function (err) {
-      panel.innerHTML = '<p class="error" style="margin:0">Could not load this agent: ' + esc(err.message) + '</p>';
-    });
+    }).catch(function (err) { fail('Could not load this agent: ' + err.message); });
   }
 
   // An app's Connect on the Apps page, opened on it.
@@ -473,11 +484,11 @@ export const PACK_HIRE_SCRIPT = `
   // What hiring did with the apps its features use.
   function appsAfterHire(apps, agent) {
     if (!apps.length) return '';
-    return apps.map(function (a) {
-      if (a.state === 'added' || a.state === 'on-agent') return '<p class="pl-apps-after">' + esc(a.title) + ' is added to it (reads allowed, changes ask you first).</p>';
-      if (a.state === 'failed') return '<p class="pl-apps-after pl-app needs">' + esc(a.title) + ' couldn' + String.fromCharCode(8217) + 't be added: ' + esc(a.error || '') + '. Add it from the agent' + String.fromCharCode(8217) + 's Overview ' + ARROW + ' Role.</p>';
-      return '<p class="pl-apps-after pl-app needs">' + esc(a.features.join(', ')) + ' needs ' + esc(a.title) + ': <a href="' + connectHref(a.id) + '" target="_blank" rel="noopener">' + (a.state === 'reconnect' ? 'Reconnect ' : 'Connect ') + esc(a.title) + ' ' + ARROW + '</a>, then add it from <a href="/agents/config?agent=' + encodeURIComponent(agent) + '&tab=overview">the agent' + String.fromCharCode(8217) + 's Role</a>.</p>';
-    }).join('');
+    return '<ul class="pp-next">' + apps.map(function (a) {
+      if (a.state === 'added' || a.state === 'on-agent') return '<li><span>' + esc(a.title) + ' is added to it: reads allowed, changes ask you first</span></li>';
+      if (a.state === 'failed') return '<li class="needs"><span>' + esc(a.title) + ' couldn' + String.fromCharCode(8217) + 't be added: ' + esc(a.error || '') + '</span><a href="/agents/config?agent=' + encodeURIComponent(agent) + '&tab=overview">Add it ' + ARROW + '</a></li>';
+      return '<li class="needs"><span>' + esc(a.features.join(', ')) + ' needs ' + esc(a.title) + '. Connect it, then add it from the agent' + String.fromCharCode(8217) + 's Overview</span><a href="' + connectHref(a.id) + '" target="_blank" rel="noopener">' + (a.state === 'reconnect' ? 'Reconnect ' : 'Connect ') + esc(a.title) + ' ' + ARROW + '</a></li>';
+    }).join('') + '</ul>';
   }
 
   function remove(btn) {

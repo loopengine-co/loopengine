@@ -2011,9 +2011,8 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ov-role-meta { font-size: 12px; color: var(--ink-faint); }
   .ov-role-meta code { font-size: 11.5px; }
   .ov-role-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; }
-  .sched-chip.ov-role-feats { cursor: pointer; font-family: inherit; border-color: var(--line); }
+  .sched-chip.ov-role-feats { cursor: default; }
   .sched-chip.ov-role-keys { cursor: pointer; font-family: inherit; }
-  .sched-chip.ov-role-feats:hover { filter: brightness(.96); }
   .ov-role-app { border-left: 2px solid var(--warn); padding-left: 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink); }
   .ov-role-app a { font-weight: 600; color: inherit; }
   .ov-role-app button { padding: 3px 10px; font-size: 12px; }

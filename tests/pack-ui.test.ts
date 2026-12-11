@@ -12,7 +12,7 @@ function fn(source: string, name: string): string {
 }
 
 const escapeHtml = (v: unknown) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-const HELPERS = ['abCard', 'abName', 'packBase', 'plural', 'packFieldsFor', 'packFieldHtml', 'packPanelHtml', 'packConfigToSend', 'packKeysHtml', 'renderEnvSettingRow', 'renderEnvSlotCell', 'renderInstalledAbilityRow', 'renderAbilitySearchResultRow', 'submitPack']
+const HELPERS = ['abCard', 'abName', 'packBase', 'plural', 'packFieldsFor', 'packFieldHtml', 'packPanelHtml', 'packConfigToSend', 'packKeysHtml', 'packKeyHtml', 'packAddsHtml', 'packAppHtml', 'packInSandbox', 'renderInstalledAbilityRow', 'renderAbilitySearchResultRow', 'submitPack']
 
 function load(stubs: Record<string, unknown> = {}) {
   const body = [
@@ -87,13 +87,15 @@ describe('Pack cards', () => {
 })
 
 describe('Pack configurator', () => {
-  it('lists each feature with a checkbox and what it brings, and only the settings of features that are on', () => {
+  it('lists each feature with a switch and what it adds, and only the settings of features that are on', () => {
     const ui = load()
     const off = ui.packPanelHtml(state(['orders'])) as string
-    expect(off).toMatch(/class="pack-feature-check" value="orders" checked/)
-    expect(off).toMatch(/class="pack-feature-check" value="refunds">/)
-    expect(off).toContain('1 tool: lookup_order')
-    expect(off).toContain('1 guard: refund_guard')
+    expect(off).toMatch(/class="pack-feature-check pp-switch" value="orders" checked/)
+    expect(off).toMatch(/class="pack-feature-check pp-switch" value="refunds" aria-label/)
+    expect(off).toContain('<span class="pp-tag" title="lookup_order">1 tool</span>')
+    expect(off).toContain('<span class="pp-tag" title="refund_guard">1 guard</span>')
+    expect(off).toContain('1 of 2 on')
+    expect(off).toContain('<p class="pp-group-h">General</p>')
     expect(off).toContain('data-key="storeName" data-type="string"')
     expect(off).toContain('<select class="pack-config" data-key="currency"')
     expect(off).not.toContain('refundAutoLimit')
@@ -101,18 +103,26 @@ describe('Pack configurator', () => {
 
     const on = ui.packPanelHtml(state(['orders', 'refunds'], { refundAutoLimit: '75' })) as string
     expect(on).toMatch(/type="number" class="pack-config" data-key="refundAutoLimit" data-type="number" step="any" min="0" value="75"/)
-    expect(on).toMatch(/type="checkbox" class="pack-config" data-key="autoLabels" data-type="boolean"/)
+    expect(on).toMatch(/type="checkbox" class="pack-config pp-switch" data-key="autoLabels" data-type="boolean"/)
   })
 
-  it('shows the keys it reads beside its settings, saying how many are not set', () => {
+  it('shows the keys it reads beside its settings, each set or not, with one box to set it', () => {
     const ui = load()
     const key = (name: string, slot: string, set: boolean) => ({ name, slot, scope: 'overridable', set, secret: true, description: name + ' for the store', abilityNames: ['shopify-pack'] })
     const html = ui.packPanelHtml({ ...state(['orders']), keys: [key('SHOPIFY_TOKEN', 'shared', false), key('SHOPIFY_TOKEN', 'agent', false), key('STRIPE_KEY', 'shared', true), key('STRIPE_KEY', 'agent', false)] }) as string
-    expect(html).toContain('<div class="pack-k">Keys</div>')
-    expect(html).toContain('1 key isn')
-    expect(html).toContain('<code>SHOPIFY_TOKEN</code>')
-    expect(html).toContain('class="add-source env-var-form env-inline" data-name="SHOPIFY_TOKEN" data-slot="agent"')
-    expect(ui.packPanelHtml(state(['orders'])) as string).not.toContain('pack-k">Keys')
+    expect(html).toContain('<h4>Keys</h4><span class="pp-count">1 not set</span>')
+    expect(html).toContain('<code>SHOPIFY_TOKEN</code><span class="pp-pill warn">Not set</span>')
+    expect(html).toContain('<code>STRIPE_KEY</code><span class="pp-pill" title="Set for every agent in this workspace">Set for all agents</span>')
+    expect(html).toContain('class="env-var-form pp-key-form" data-name="SHOPIFY_TOKEN" data-slot="agent"')
+    expect(ui.packPanelHtml(state(['orders'])) as string).not.toContain('<h4>Keys</h4>')
+  })
+
+  it('says whether it is in sandbox mode or live, by its sandbox setting', () => {
+    const ui = load()
+    const base = state(['orders']) as { pack: Record<string, unknown> }
+    const pack = { ...base.pack, sandboxSetting: { key: 'currency', value: 'USD' } }
+    expect(ui.packPanelHtml({ ...base, pack }) as string).toContain('<b>Sandbox mode.</b>')
+    expect(ui.packPanelHtml({ ...base, pack, config: { currency: 'EUR' } }) as string).toContain('<b>Live.</b>')
   })
 
   it('sends numbers as numbers, yes/no as booleans, and only the settings shown', () => {

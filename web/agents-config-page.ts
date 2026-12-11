@@ -32,6 +32,7 @@ import { MASCOT_CSS, PAGE_ART_CSS, mascotSvg, workflowArtSvg } from './mascot.js
 import { newWorkflowDialogCss, newWorkflowDialogHtml, newWorkflowDialogScript } from './new-workflow-dialog.js'
 import { REASONING_PROVIDERS } from './agent-file-admin.js'
 import { agentsConfigCss } from './agents-config/styles.js'
+import { PACK_POPUP_CSS } from './pack-popup.js'
 import { workflowsCoreScript } from './agents-config/workflows-core-script.js'
 import { workflowsEditorScript } from './agents-config/workflows-editor-script.js'
 import { workflowsTabsScript } from './agents-config/workflows-tabs-script.js'
@@ -48,7 +49,7 @@ export const agentsConfigPageHtml: string = `<!doctype html>
 <title>LoopEngine Console</title>
 ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PAGE_ART_CSS}${newWorkflowDialogCss}
   .fb-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; } .fb-row > * { width: 100%; min-width: 0; box-sizing: border-box; }
-${agentsConfigCss}
+${agentsConfigCss}${PACK_POPUP_CSS}
 </style>
 </head>
 <body data-le-page="agent-config">
