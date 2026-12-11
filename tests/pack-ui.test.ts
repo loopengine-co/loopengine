@@ -12,7 +12,7 @@ function fn(source: string, name: string): string {
 }
 
 const escapeHtml = (v: unknown) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-const HELPERS = ['abCard', 'abName', 'packBase', 'plural', 'packFieldsFor', 'packFieldHtml', 'packPanelHtml', 'packConfigToSend', 'renderInstalledAbilityRow', 'renderAbilitySearchResultRow', 'submitPack']
+const HELPERS = ['abCard', 'abName', 'packBase', 'plural', 'packFieldsFor', 'packFieldHtml', 'packPanelHtml', 'packConfigToSend', 'packKeysHtml', 'renderEnvSettingRow', 'renderEnvSlotCell', 'renderInstalledAbilityRow', 'renderAbilitySearchResultRow', 'submitPack']
 
 function load(stubs: Record<string, unknown> = {}) {
   const body = [
@@ -21,6 +21,7 @@ function load(stubs: Record<string, unknown> = {}) {
     "var ADDED_CHIP = '<span>Added</span>';",
     "var currentName = 'shop';",
     'var abilityNotice = null;',
+    "var ENV_SCOPE_LABELS = { shared: 'Shared by every agent', overridable: 'Shared; an agent can set its own', agent: 'Set per agent; never shared' };",
     ...HELPERS.map((n) => fn(abilitiesEnvScript, n)),
     `return { ${HELPERS.join(', ')}, notice: function () { return abilityNotice; } };`,
   ].join('\n')
@@ -101,6 +102,17 @@ describe('Pack configurator', () => {
     const on = ui.packPanelHtml(state(['orders', 'refunds'], { refundAutoLimit: '75' })) as string
     expect(on).toMatch(/type="number" class="pack-config" data-key="refundAutoLimit" data-type="number" step="any" min="0" value="75"/)
     expect(on).toMatch(/type="checkbox" class="pack-config" data-key="autoLabels" data-type="boolean"/)
+  })
+
+  it('shows the keys it reads beside its settings, saying how many are not set', () => {
+    const ui = load()
+    const key = (name: string, slot: string, set: boolean) => ({ name, slot, scope: 'overridable', set, secret: true, description: name + ' for the store', abilityNames: ['shopify-pack'] })
+    const html = ui.packPanelHtml({ ...state(['orders']), keys: [key('SHOPIFY_TOKEN', 'shared', false), key('SHOPIFY_TOKEN', 'agent', false), key('STRIPE_KEY', 'shared', true), key('STRIPE_KEY', 'agent', false)] }) as string
+    expect(html).toContain('<div class="pack-k">Keys</div>')
+    expect(html).toContain('1 key isn')
+    expect(html).toContain('<code>SHOPIFY_TOKEN</code>')
+    expect(html).toContain('class="add-source env-var-form env-inline" data-name="SHOPIFY_TOKEN" data-slot="agent"')
+    expect(ui.packPanelHtml(state(['orders'])) as string).not.toContain('pack-k">Keys')
   })
 
   it('sends numbers as numbers, yes/no as booleans, and only the settings shown', () => {

@@ -383,7 +383,7 @@ export const PACK_HIRE_SCRIPT = `
       (pack.features || []).forEach(function (feat) { (feat.configFields || []).forEach(function (f) { allFields.push({ field: f, featureId: feat.id }); }); });
       var configHtml = allFields.map(function (item) { return '<div class="pl-cfg-slot" data-pl-owner="' + esc(item.featureId) + '">' + fieldHtml(item.field) + '</div>'; }).join('');
       var envHint = (d.settings && d.settings.length)
-        ? '<p class="hint" style="margin:0">Secrets it needs (' + esc(d.settings.map(function (s) { return s.name; }).join(', ')) + ') are set afterwards on the agent' + String.fromCharCode(8217) + 's Secrets tab, never here.</p>'
+        ? '<p class="hint" style="margin:0">Keys it needs (' + esc(d.settings.map(function (s) { return s.name; }).join(', ')) + ') are set after hiring, in <b>Features and settings</b> on the agent' + String.fromCharCode(8217) + 's Overview, never here.</p>'
         : '';
 
       panel.innerHTML =
@@ -455,7 +455,7 @@ export const PACK_HIRE_SCRIPT = `
             statusEl.textContent = '';
             var target = res.body.agent || agentName;
             resultEl.innerHTML = '<div class="pl-result"><span><strong>' + esc(res.body.displayName || target) + '</strong> (<code>' + esc(target) + '</code>) is hired, with ' + res.body.installed.length + ' items installed.</span>' +
-              '<span class="pl-result-links"><a href="/agents/config?agent=' + encodeURIComponent(target) + '&tab=tasks">See its tasks ' + ARROW + '</a><a href="/playground?agent=' + encodeURIComponent(target) + '">Chat with it ' + ARROW + '</a></span></div>' +
+              '<span class="pl-result-links">' + ((d.settings && d.settings.length) ? '<a href="/agents/config?agent=' + encodeURIComponent(target) + '&tab=overview&keys=1">Set its keys ' + ARROW + '</a>' : '') + '<a href="/agents/config?agent=' + encodeURIComponent(target) + '&tab=tasks">See its tasks ' + ARROW + '</a><a href="/playground?agent=' + encodeURIComponent(target) + '">Chat with it ' + ARROW + '</a></span></div>' +
               appsAfterHire(res.body.apps || [], target);
             submitBtn.disabled = false;
           })

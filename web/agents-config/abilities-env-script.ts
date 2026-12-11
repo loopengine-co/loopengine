@@ -312,7 +312,8 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
   function renderEnvConfigHtml(vars) {
     var summaryHtml = '<p class="muted pm-intro">Keys and settings the agent' + String.fromCharCode(8217) + 's apps and abilities read, like an API key. A secret is never shown again once saved. A project-wide value is shared by every agent (the project <code>.env</code>); one set for this agent wins over it (<code>agents/&lt;name&gt;/.env</code>).</p>';
     if (!vars.length) return summaryHtml + '<div class="ab-empty">Nothing to set. When this agent gets an ability that needs a key or setting (Gmail' + String.fromCharCode(8217) + 's, say), it shows up here. Add one on its <a href="?tab=abilities" data-tab="abilities">Apps</a> tab.</div>';
-    var missing = vars.filter(function (v) { return v.slot === 'agent' && v.scope === 'agent' && !v.set; }).length;
+    var packKeys = packNamesOf();
+    var missing = vars.filter(function (v) { return v.slot === 'agent' && v.scope === 'agent' && !v.set && !v.abilityNames.every(function (n) { return packKeys[n]; }); }).length;
     if (missing) summaryHtml += '<div class="approvals-nudge">' + (missing === 1 ? '1 setting is' : missing + ' settings are') + ' missing, so tools that need ' + (missing === 1 ? 'it' : 'them') + ' fail until set.</div>';
 
     // Grouped by declaring ability, not a single flat list — a var
@@ -333,9 +334,25 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     });
     abilityNames.sort();
 
-    return summaryHtml + abilityNames.map(function (abilityName) {
+    // A ready-made agent's keys live with its settings (Overview, Features
+    // and settings): here, one line pointing there.
+    var packs = packNamesOf();
+    var pointers = abilityNames.filter(function (n) { return packs[n]; }).map(function (n) {
+      var count = {};
+      byAbility[n].forEach(function (v) { count[v.name] = true; });
+      var k = Object.keys(count).length;
+      return '<p class="hint ev-pack-pointer">' + escapeHtml(packs[n]) + String.fromCharCode(8217) + 's ' + (k === 1 ? 'key is' : k + ' keys are') + ' in <a href="?agent=' + encodeURIComponent(currentName) + '&tab=overview&keys=1" class="ev-pack-link">Features and settings on its Overview ' + String.fromCharCode(8594) + '</a></p>';
+    }).join('');
+    return summaryHtml + pointers + abilityNames.filter(function (n) { return !packs[n]; }).map(function (abilityName) {
       return renderEnvAbilityCard(abilityName, byAbility[abilityName]);
     }).join('');
+  }
+  // This agent's ready-made agents (packs): name -> what to call it.
+  function packNamesOf() {
+    var out = {};
+    if (rolePacksFor === currentName) rolePacks.forEach(function (p) { out[p.name] = p.role || abName(p.name); });
+    Object.keys(installedAbilities).forEach(function (n) { if (installedAbilities[n].pack && !out[n]) out[n] = installedAbilities[n].role || abName(n); });
+    return out;
   }
 
   function envContentEl() {
@@ -783,6 +800,14 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     root.querySelectorAll('.ability-install-deps-btn').forEach(function (btn) {
       btn.addEventListener('click', function () { installAbilityDeps(name, btn.dataset.name, statusEl, btn); });
     });
+    // The features chip opens the same Features and settings.
+    root.querySelectorAll('.ov-role-feats').forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        var role = chip.closest('.ov-role');
+        var open = role && role.querySelector('.ov-role-actions .ability-pack-configure-btn');
+        if (open) open.click();
+      });
+    });
     root.querySelectorAll('.role-app-add').forEach(function (btn) {
       btn.addEventListener('click', function () { addRoleApps(name, btn.dataset.name, statusEl, btn); });
     });
@@ -828,14 +853,57 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
         config: p.config || pk.config || {},
         // The apps its features use, and whether this agent has them.
         apps: p.apps || was.apps || [],
+        featureTitles: p.featureTitles || was.featureTitles || [],
       };
     });
     rolePacksFor = name;
+    loadRoleKeys(name);
     // Configure reads the features and settings on from here.
     rolePacks.forEach(function (p) {
       if (!installedAbilities[p.name]) installedAbilities[p.name] = { name: p.name, pack: { enabledFeatures: p.enabledFeatures, config: p.config, sandbox: p.sandbox } };
     });
     renderRoleSection(name);
+  }
+  // Keys its packs read that aren't set (this agent's own, or shared),
+  // for a chip on the Role that opens Features and settings.
+  function loadRoleKeys(name) {
+    fetch('/agents/' + encodeURIComponent(name) + '/env', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (vars) {
+        if (rolePacksFor !== name) return;
+        rolePacks.forEach(function (p) {
+          var setBy = {};
+          (vars || []).forEach(function (v) {
+            if ((v.abilityNames || []).indexOf(p.name) === -1) return;
+            setBy[v.name] = setBy[v.name] || v.set;
+          });
+          p.keysMissing = Object.keys(setBy).filter(function (k) { return !setBy[k]; }).length;
+        });
+        // Only the chips change: an open panel stays open.
+        detail.querySelectorAll('#ovRole .ov-role-keyslot').forEach(function (slot) {
+          var p = rolePacks.filter(function (x) { return x.name === slot.dataset.pack; })[0];
+          slot.innerHTML = keysChipHtml(p && !p.sandbox && p.keysMissing);
+        });
+        // From Hire an agent's "Set its keys": open Features and settings once.
+        var params = new URLSearchParams(location.search);
+        if (params.get('keys') === '1') {
+          params.delete('keys');
+          history.replaceState(null, '', location.pathname + '?' + params.toString());
+          var first = detail.querySelector('#ovRole .ov-role-actions .ability-pack-configure-btn');
+          if (first && !detail.querySelector('#ovRole .pack-cfg')) first.click();
+        }
+      })
+      .catch(function () {});
+  }
+  function keysChipHtml(n) {
+    return n ? '<button type="button" class="sched-chip warn ov-role-keys" title="Set them in Features and settings">' + (n === 1 ? '1 key not set' : n + ' keys not set') + '</button>' : '';
+  }
+  // The features chip's hover: each feature, on or off.
+  function featuresTip(p) {
+    var on = (p.featureTitles || []).filter(function (f) { return f.on; }).map(function (f) { return f.title; });
+    var off = (p.featureTitles || []).filter(function (f) { return !f.on; }).map(function (f) { return f.title; });
+    var tip = (on.length ? 'On: ' + on.join(', ') : 'None on') + (off.length ? '. Off: ' + off.join(', ') : '');
+    return tip + '. Click to change.';
   }
   // An app a feature uses that this agent doesn't have: Connect it on the
   // Apps page first, or Add it here once connected.
@@ -880,10 +948,11 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
       var spec = p.spec;
       if (!/^(git[+:]|github:|https?:|file:|[.]|[/])/.test(spec) && spec.lastIndexOf('@') <= 0 && p.version) spec += '@' + p.version;
       return '<div class="ov-role" data-details-host>' +
-        '<div class="ov-role-main"><span class="ov-role-k">' + (i === 0 ? 'Role' : 'Added from') + '</span>' +
-          '<strong class="ov-role-title">' + escapeHtml(title) + '</strong>' +
-          '<span class="ov-role-meta">Hired from <code>' + escapeHtml(p.name) + '</code>' + (p.version ? ' v' + escapeHtml(p.version) : '') + '</span>' +
-          '<span class="ov-role-chips"><span class="sched-chip strong">' + escapeHtml(features) + '</span>' + (p.sandbox ? SANDBOX_NOW_CHIP : '') + (p.upToDate === false ? '<span class="sched-chip warn">Update available</span>' : '') + '</span>' +
+        // Where it was hired from is what says what it is: the role's name
+        // would repeat the agent's own.
+        '<div class="ov-role-main">' + (i === 0 ? '' : '<span class="ov-role-k">Added from</span>') +
+          '<strong class="ov-role-title" title="' + escapeHtml(title) + '">' + (i === 0 ? 'Hired from ' : '') + '<code>' + escapeHtml(p.name) + '</code>' + (p.version ? ' <span class="ov-role-ver">v' + escapeHtml(p.version) + '</span>' : '') + '</strong>' +
+          '<span class="ov-role-chips"><button type="button" class="sched-chip strong ov-role-feats" title="' + escapeHtml(featuresTip(p)) + '">' + escapeHtml(features) + '</button><span class="ov-role-keyslot" data-pack="' + escapeHtml(p.name) + '">' + keysChipHtml(!p.sandbox && p.keysMissing) + '</span>' + (p.sandbox ? SANDBOX_NOW_CHIP : '') + (p.upToDate === false ? '<span class="sched-chip warn">Update available</span>' : '') + '</span>' +
           roleAppsHtml(p) + '</div>' +
         '<div class="ov-role-actions">' +
           '<button type="button" class="ability-pack-configure-btn" data-name="' + escapeHtml(p.name) + '" data-spec="' + escapeHtml(spec) + '">Features and settings</button>' +
@@ -896,8 +965,15 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     if (!el.dataset.detailsWired) {
       el.dataset.detailsWired = '1';
       el.addEventListener('click', function (ev) {
+        // The keys chip (redrawn on its own) opens Features and settings.
+        var keys = ev.target.closest && ev.target.closest('.ov-role-keys');
+        if (keys) {
+          var open = keys.closest('.ov-role').querySelector('.ov-role-actions .ability-pack-configure-btn');
+          if (open && !keys.closest('.ov-role').querySelector('.pack-cfg')) open.click();
+          return;
+        }
         var btn = ev.target.closest && ev.target.closest('.ability-details-btn');
-        if (btn) leShell.toggleAbilityDetails(btn);
+        if (btn) { closePackSettings(btn.closest('[data-details-host]')); leShell.toggleAbilityDetails(btn); }
       });
     }
     wireAbilityButtons(name, el, el.querySelector('#roleStatus'));
@@ -913,7 +989,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
       content.dataset.detailsWired = '1';
       content.addEventListener('click', function (ev) {
         var btn = ev.target.closest && ev.target.closest('.ability-details-btn');
-        if (btn) leShell.toggleAbilityDetails(btn);
+        if (btn) { closePackSettings(btn.closest('[data-details-host]')); leShell.toggleAbilityDetails(btn); }
       });
     }
 
@@ -1016,9 +1092,67 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     return '<p class="hint" style="margin:0">' + (s.mode === 'add' ? 'Choose what this agent gets from ' : 'What this agent has from ') + '<b>' + escapeHtml(abName(s.ability)) + '</b>. Turning a feature on adds its tools, guards, tasks and skills; turning one off removes them.</p>' +
       '<div class="pack-features">' + features + '</div>' +
       (settings ? '<div class="pack-k">Settings</div><div class="pack-fields">' + settings + '</div>' : '') +
+      packKeysHtml(s) +
       '<div class="app-pick-bar"><button type="button" class="primary pack-save"' + (s.features.length && !s.busy ? '' : ' disabled') + '>' + (s.busy ? (s.mode === 'add' ? 'Adding' : 'Saving') + String.fromCharCode(8230) : label) + '</button>' +
         '<button type="button" class="pack-cancel"' + disabled + '>Cancel</button>' +
         (s.message ? '<span class="' + (s.messageBad ? 'error' : 'hint') + ' pack-message">' + escapeHtml(s.message) + '</span>' : '') + '</div>';
+  }
+
+  // The keys it reads (API keys, tokens), beside its settings: each set
+  // or changed on its own, right away (the same as Apps & Tools' Keys).
+  function packKeysHtml(s) {
+    if (!s.keys || !s.keys.length) return '';
+    var names = [];
+    var bySlot = {};
+    s.keys.forEach(function (v) {
+      if (!bySlot[v.name]) { bySlot[v.name] = {}; names.push(v.name); }
+      bySlot[v.name][v.slot] = v;
+    });
+    var missing = names.filter(function (n) {
+      var own = bySlot[n].agent, shared = bySlot[n].shared;
+      return !(own && own.set) && !(shared && shared.set);
+    }).length;
+    return '<div class="pack-k">Keys</div>' +
+      '<p class="hint pack-desc" style="margin:0 0 6px">' + (missing ? (missing === 1 ? '1 key isn' + String.fromCharCode(8217) + 't set' : missing + ' keys aren' + String.fromCharCode(8217) + 't set') + ': tools that need them fail until it' + (missing === 1 ? ' is' : String.fromCharCode(8217) + 's done') + '. ' : '') +
+        'Each is saved as soon as you set it; a secret is never shown again.</p>' +
+      '<div class="pm-list pack-keys">' + names.map(function (n) { return renderEnvSettingRow(bySlot[n].shared, bySlot[n].agent); }).join('') + '</div>';
+  }
+  function loadPackKeys(name, abilityName, s) {
+    return fetch('/agents/' + encodeURIComponent(name) + '/env', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (vars) {
+        s.keys = (vars || []).filter(function (v) { return (v.abilityNames || []).indexOf(abilityName) !== -1; });
+        if (s.draw) s.draw();
+      })
+      .catch(function () {});
+  }
+  // A key set or removed in the panel: saved now, then the panel and the
+  // Apps & Tools Keys list read again.
+  function wirePackKeys(name, abilityName, s) {
+    var after = function () { loadPackKeys(name, abilityName, s); if (envLoadedFor === name) loadEnvTab(name); if (rolePacksFor === name) loadRoleKeys(name); };
+    s.panel.addEventListener('submit', function (ev) {
+      var form = ev.target.closest && ev.target.closest('.env-var-form');
+      if (!form) return;
+      ev.preventDefault();
+      var btn = form.querySelector('button[type="submit"]');
+      if (btn) btn.disabled = true;
+      fetch('/agents/' + encodeURIComponent(name) + '/env/' + encodeURIComponent(form.dataset.name) + '?slot=' + encodeURIComponent(form.dataset.slot), {
+        method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value: new FormData(form).get('value') }),
+      })
+        .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'request failed'); }); })
+        .then(after)
+        .catch(function (err) { s.message = 'Could not set ' + form.dataset.name + ': ' + err.message; s.messageBad = true; s.draw(); });
+    });
+    s.panel.addEventListener('click', function (ev) {
+      var btn = ev.target.closest && ev.target.closest('.env-var-remove');
+      if (!btn) return;
+      if (!confirm('Remove ' + btn.dataset.name + (btn.dataset.slot === 'agent' ? ' for this agent' : ' for every agent') + '? Tools that need it fail until it' + String.fromCharCode(8217) + 's set again.')) return;
+      btn.disabled = true;
+      fetch('/agents/' + encodeURIComponent(name) + '/env/' + encodeURIComponent(btn.dataset.name) + '?slot=' + encodeURIComponent(btn.dataset.slot), { method: 'DELETE' })
+        .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'request failed'); }); })
+        .then(after)
+        .catch(function (err) { s.message = 'Could not remove ' + btn.dataset.name + ': ' + err.message; s.messageBad = true; s.draw(); });
+    });
   }
 
   // The settings as typed: numbers as numbers, yes/no as true/false, an
@@ -1108,10 +1242,31 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
   }
 
   // Configure, on one already here: its panel, as it is now.
+  // One panel at a time under a pack: Details and Features and settings
+  // each close the other.
+  function closePackSettings(host) {
+    var open = host && host.querySelector('.pack-cfg');
+    if (!open) return;
+    open.remove();
+    var b = host.querySelector('.ability-pack-configure-btn');
+    if (b) { b.disabled = false; b.textContent = b.dataset.label || 'Configure'; }
+  }
+  function closePackDetails(host) {
+    var row = host && host.querySelector('.ability-details-row');
+    if (!row) return;
+    row.remove();
+    var d = host.querySelector('.ability-details-btn.is-open');
+    if (d) { d.textContent = 'Details'; d.classList.remove('is-open'); }
+  }
   function configurePack(name, abilityName, spec, btn) {
+    // Its own label (Features and settings on the Role, Configure in the
+    // list), put back when it closes.
+    if (!btn.dataset.label) btn.dataset.label = btn.textContent;
+    var label = btn.dataset.label;
     var host = btn.closest('[data-details-host]');
     var open = host && host.querySelector('.pack-cfg');
-    if (open) { open.remove(); btn.textContent = 'Configure'; return; }
+    if (open) { open.remove(); btn.textContent = label; return; }
+    closePackDetails(host);
     var record = installedAbilities[abilityName] || {};
     btn.disabled = true;
     btn.textContent = 'Opening' + String.fromCharCode(8230);
@@ -1120,19 +1275,21 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
       .then(function (r) {
         btn.disabled = false;
         if (!r.ok || !r.body.pack) {
-          btn.textContent = 'Configure';
+          btn.textContent = label;
           alertInline('Could not read ' + abilityName + String.fromCharCode(8217) + 's features: ' + ((r.body && r.body.error) || 'it isn' + String.fromCharCode(8217) + 't a Pack'));
           return;
         }
         var current = record.pack || {};
         var config = {};
         Object.keys(current.config || {}).forEach(function (k) { config[k] = current.config[k]; });
-        var s = { mode: 'configure', ability: abilityName, pack: r.body.pack, btn: btn, btnLabel: 'Configure', features: (current.enabledFeatures || []).slice(), config: config };
+        var s = { mode: 'configure', ability: abilityName, pack: r.body.pack, btn: btn, btnLabel: label, features: (current.enabledFeatures || []).slice(), config: config };
         btn.textContent = 'Close';
         s.submit = function () { submitPack(name, abilityName, s, false); };
         openPackPanel(btn, s);
+        wirePackKeys(name, abilityName, s);
+        loadPackKeys(name, abilityName, s);
       })
-      .catch(function (err) { btn.disabled = false; btn.textContent = 'Configure'; alertInline(err.message); });
+      .catch(function (err) { btn.disabled = false; btn.textContent = label; alertInline(err.message); });
   }
   function alertInline(text) {
     var st = detail.querySelector('#roleStatus') || abilitiesContentEl().querySelector('#abilityUpgradeStatus');

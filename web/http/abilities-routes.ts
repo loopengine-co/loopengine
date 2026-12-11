@@ -148,6 +148,19 @@ function appsOfPack(pack: { features?: Array<{ id: string; title: string; apps?:
   return { apps: packAppsStatus('', all, workspaceConnectedApps([])) }
 }
 
+/** An installed pack's features by title, each on or off, for the
+ * Role's features chip. */
+function featureTitlesOf(a: { spec?: string; pack?: { enabledFeatures?: string[] } }): { featureTitles?: Array<{ title: string; on: boolean }> } {
+  if (!a.spec) return {}
+  try {
+    const features = readAbilityDetails(a.spec.startsWith('file:') ? a.spec.slice('file:'.length) : a.spec).pack?.features ?? []
+    const on = a.pack?.enabledFeatures ?? []
+    return features.length ? { featureTitles: features.map((f) => ({ title: f.title, on: on.includes(f.id) })) } : {}
+  } catch {
+    return {}
+  }
+}
+
 /** The apps an installed pack's enabled features use, for its agent. */
 function installedPackNeeds(agentName: string, a: { spec?: string; pack?: { enabledFeatures?: string[] } }): Map<string, string[]> {
   if (!a.spec || !a.pack) return new Map()
@@ -223,7 +236,7 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
           dependencies,
           latestVersion,
           // A pack in its sandbox now (its sandbox setting), for the Role.
-          ...(a.pack ? { sandboxNow: sandboxNowOf(a) } : {}),
+          ...(a.pack ? { sandboxNow: sandboxNowOf(a), ...featureTitlesOf(a) } : {}),
           // The apps its features use, and whether the agent has them.
           ...(() => {
             const needs = a.pack ? installedPackNeeds(agentName, a) : new Map<string, string[]>()

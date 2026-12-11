@@ -351,7 +351,9 @@ describe('Agent-first UI pages & scripts', () => {
     expect(abilitiesEnvScript).toContain('Apps and abilities give this agent its tools')
     expect(abilitiesEnvScript).toContain("var installed = (data.abilities || []).filter(function (a) { return a.kind !== 'pack'; });")
     expect(abilitiesEnvScript).toContain("pkg.kind !== 'pack' && pkg.pack !== true")
-    expect(abilitiesEnvScript).toContain("(i === 0 ? 'Role' : 'Added from')")
+    // Hired from <its package> is the headline; no ROLE label over it.
+    expect(abilitiesEnvScript).toContain("(i === 0 ? '' : '<span class=\"ov-role-k\">Added from</span>')")
+    expect(abilitiesEnvScript).toContain("(i === 0 ? 'Hired from ' : '')")
     expect(agentsConfigPageHtml).toContain('id="ovRole"')
     // After an update the server restarts to load it: the reload waits it
     // out, and the status line keeps its message across the redraw.
