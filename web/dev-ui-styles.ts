@@ -197,6 +197,13 @@ export const devUiCss: string = `
   /* A section with things to make: + beside it, shown on pointing (always on the current one). */
   /* The row is the pill (its hover and current look), with + inside it at the right. */
   .le-rail-row { display: flex; align-items: center; border-radius: 9px; }
+  /* Hire an agent, first in the agents: an action, in the main colour,
+     lined up with the agents' names below it. */
+  .le-sidebar:not(.is-collapsed) .le-hire-item { height: 32px; margin-left: 18px; padding: 0 8px; gap: 8px; font-size: 13px; color: var(--accent-ink); }
+  .le-sidebar:not(.is-collapsed) .le-hire-item .le-nav-icon { width: 16px; height: 16px; }
+  .le-sidebar:not(.is-collapsed) .le-hire-item:hover { background: var(--surface-2); color: var(--accent-ink); }
+  /* A menu item hidden for now (Home, Goals): gone in either width. */
+  .le-rail .le-rail-item[hidden], .le-rail .le-rail-row[hidden] { display: none !important; }
   .le-rail-row:hover { background: var(--surface-2); }
   .le-rail-row.is-current { background: var(--bg); box-shadow: 0 1px 2px rgba(0, 0, 0, .06); }
   .le-rail-row .le-rail-item { flex: 1; background: none; box-shadow: none; }
@@ -217,6 +224,15 @@ export const devUiCss: string = `
      bottom, always in view. */
   .le-rail-scroll { flex: 1 1 auto; min-height: 120px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 1px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
   .le-rail-bottom { flex: none; display: flex; flex-direction: column; gap: 1px; padding-top: 6px; border-top: 1px solid var(--line); margin-top: 6px; }
+  /* Govern & configure, folded into one row until opened. */
+  .le-rail-more { display: flex; flex-direction: column; gap: 1px; }
+  .le-sidebar:not(.is-collapsed) .le-rail-bottom:not(.is-open) .le-rail-more { display: none; }
+  .le-more-btn { width: 100%; border: 0; background: none; cursor: pointer; font: inherit; font-size: 13.5px; font-weight: 500; }
+  .le-more-chev { flex: none; color: var(--ink-faint); transition: transform .12s; }
+  .le-rail-bottom.is-open .le-more-chev { transform: rotate(90deg); }
+  .le-rail-bottom.is-open .le-rail-more .le-rail-group:first-child { margin-top: 6px; }
+  .le-sidebar.is-collapsed .le-more-btn { display: none; }
+  @media (prefers-reduced-motion: reduce) { .le-more-chev { transition: none; } }
   .le-rail-agents .le-rail-item .le-label { font-weight: 650; color: var(--ink); }
   .le-sidebar.is-collapsed .le-rail-scroll, .le-sidebar.is-collapsed .le-rail-bottom { border-top: 0; padding-top: 0; }
   button.le-rail-item { width: 100%; flex: none; border: 0; background: none; cursor: pointer; font: inherit; font-size: 13.5px; }
@@ -274,6 +290,14 @@ export const devUiCss: string = `
   .le-agent-node.is-open > .le-task-list { display: grid; }
   .le-task-item { grid-template-columns: 14px minmax(0, 1fr) auto; gap: 8px; padding: 6px 8px; font-size: 12.5px; }
   .le-task-item .le-avatar, .le-task-item .le-avatar-robot { width: 14px; height: 14px; }
+  /* A long task title wraps to a second line, then ends in an ellipsis
+     (its whole title is on pointing): its icon and dot stay by line one. */
+  .le-task-list .le-task-item { align-items: start; }
+  .le-task-item .le-avatar { margin-top: 2px; }
+  .le-task-item .le-dot { margin-top: 5px; }
+  .le-task-list .le-task-item .le-name { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.35; overflow-wrap: anywhere; }
+  .le-task-more { display: block; padding: 5px 8px; font-size: 12px; font-weight: 500; color: var(--accent-ink); text-decoration: none; border-radius: 8px; }
+  .le-task-more:hover { background: var(--surface-2); }
   .le-task-new { display: block; padding: 5px 8px; font-size: 12px; font-weight: 500; color: var(--ink-faint); text-decoration: none; border-radius: 8px; }
   .le-task-new:hover { color: var(--accent-ink); background: var(--surface-2); }
   .le-agent-item { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; color: var(--ink); text-decoration: none; font-size: 13px; }

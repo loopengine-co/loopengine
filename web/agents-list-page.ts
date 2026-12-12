@@ -39,6 +39,21 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PACK_HIRE_CSS}${PACK_POPUP_CSS}
      line, so they stand apart from the title and the Hire / Not sure boxes. */
   #agentUl > .ag-card { background: var(--surface); border-color: color-mix(in srgb, var(--ink) 8%, var(--line)); position: relative; z-index: 1; }
   #agentUl > .ag-card .ag-icon { background: var(--bg); }
+  /* Your agents, as Hire an agent's: each its own box, lightly tinted with
+     the main colour, two to a row on white with room between them; its
+     icon and Open stay white on the tint. */
+  .le-tiles > .le-grid.le-tile-grid.ag-agent-grid { gap: 14px; padding: 16px; margin-top: -1px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; box-shadow: none; }
+  #agentUl.ag-agent-grid > .ag-card { margin: 0; border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line)); border-radius: 12px; background: color-mix(in srgb, var(--accent) 6%, var(--bg)); box-shadow: 0 1px 2px rgba(0, 0, 0, .03); transition: border-color .12s, box-shadow .12s; }
+  #agentUl.ag-agent-grid > .ag-card:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); box-shadow: 0 6px 18px rgba(0, 0, 0, .07); }
+  #agentUl.ag-agent-grid > .ag-empty { border: 0; }
+  #agentUl[hidden], #agentTiles[hidden] { display: none; }
+  /* Its tasks: a shade deeper than the card's tint, no edge, quiet text,
+     the icon in the main colour (as how a task starts, on Tasks). */
+  #agentUl .ag-chip.ag-wf { gap: 6px; background: color-mix(in srgb, var(--accent) 11%, var(--bg)); border-color: transparent; color: var(--ink-muted); font-weight: 500; }
+  #agentUl .ag-chip.ag-wf .le-glyph { color: var(--accent); }
+  #agentUl a.ag-chip.ag-wf:hover { background: color-mix(in srgb, var(--accent) 18%, var(--bg)); border-color: transparent; color: var(--ink); }
+  @media (prefers-reduced-motion: reduce) { #agentUl.ag-agent-grid > .ag-card { transition: none; } }
+  @media (max-width: 860px) { .le-tiles > .le-grid.le-tile-grid.ag-agent-grid { padding: 12px; gap: 12px; } }
   .ag-card-head { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px; align-items: start; }
   .ag-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); color: var(--accent); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
   .ag-icon svg { width: 16px; height: 16px; }
@@ -132,7 +147,8 @@ ${consoleSidebarHtml}
   <div class="le-scroll"><div class="le-page">
   <div class="ag ag-view le-tiles" id="agYours">
     <div class="ag-hero"><div><h2 class="le-display">Your agents</h2><p class="le-display-sub" id="agSub">Each has its own instructions, tools and permissions. Open one to chat with it, give it tasks, or change how it works.</p></div>${mascotSvg(92)}</div>
-    <div class="le-grid le-tile-grid ag-cols2" id="agentUl"><p class="ag-empty">Loading&hellip;</p></div>
+    <div class="le-grid le-tile-grid ag-cols2 ag-agent-grid" id="agentUl"><p class="ag-empty">Loading&hellip;</p></div>
+    <div class="le-grid le-tile-grid ag-cols2" id="agentTiles"></div>
     <p class="hint" id="newAgentResult" style="display:none"></p>
   </div>
   <div class="ag ag-view le-tiles ag-hire" id="agHire" hidden>
@@ -181,6 +197,7 @@ ${consoleShellScript}
 <script>
 (function () {
   var agentUl = document.getElementById('agentUl');
+  var agentTiles = document.getElementById('agentTiles');
   var newAgentBtn = document.getElementById('newAgentBtn');
   var newAgentDialog = document.getElementById('newAgentDialog');
   var newAgentForm = document.getElementById('newAgentForm');
@@ -245,10 +262,12 @@ ${consoleShellScript}
     if (agents.length) document.getElementById('agSub').textContent = agents.length + (agents.length === 1 ? ' agent' : ' agents') + (total ? ', ' + total + (total === 1 ? ' task' : ' tasks') : '') + '. Open one to chat with it, give it tasks, or change how it works.';
     var tiles = q ? [] : ['<a class="ag-tile" href="/agents?view=hire" data-to-view="hire"><b>+ Hire an agent</b><span>A ready-made agent that already knows the job, or one from scratch.</span></a>',
       '<a class="ag-tile" href="/interview"><b>Not sure what to hire?</b><span>A short interview suggests an agent that fits your work, and creates it.</span></a>'];
-    var cells = shown.map(cardHtml).concat(tiles);
-    agentUl.innerHTML = !agents.length && !q ? tiles.join('')
-      : shown.length || tiles.length ? cells.join('') + (cells.length % 2 ? '<div class="ag-filler" aria-hidden="true"></div>' : '')
-      : '<p class="ag-empty">No agent matches.</p>';
+    // As Hire an agent: the agents, each its own box, then Hire and Not
+    // sure in their own row below (alone, with no agents yet).
+    agentUl.hidden = !agents.length && !q;
+    agentUl.innerHTML = shown.length ? shown.map(cardHtml).join('') : '<p class="ag-empty">No agent matches.</p>';
+    agentTiles.hidden = !tiles.length;
+    agentTiles.innerHTML = tiles.join('');
   }
   search.addEventListener('input', render);
 

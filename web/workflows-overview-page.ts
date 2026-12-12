@@ -57,6 +57,12 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PAGE_ART_CSS}${newWorkflowDialo
   .wo-ex-msg { font-size: 13px; line-height: 1.5; color: var(--ink-muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
   button.wo-tile { border: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); text-align: left; font: inherit; cursor: pointer; height: auto; }
   .wo-chip-k { color: var(--ink-faint); font-weight: 400; margin-right: 6px; }
+  /* How it starts: a shade deeper than its card's tint, no edge, its
+     icon in the main colour saying how. */
+  .wo-chip.wo-start { gap: 6px; background: color-mix(in srgb, var(--accent) 11%, var(--bg)); border-color: transparent; color: var(--ink-muted); font-weight: 500; }
+  .wo-chip.wo-start svg { flex: none; color: var(--accent); }
+  .wo-chip.wo-start.is-paused { color: var(--ink-muted); }
+  .wo-chip.wo-start.is-paused svg { color: var(--ink-faint); }
   a.wo-chip:hover { color: var(--ink); border-color: var(--ink-faint); }
   .wo-next { font-size: 12px; color: var(--ink-faint); margin-left: 4px; white-space: nowrap; }
   .wo-tile { display: grid; gap: 6px; align-content: start; padding: 22px; background: var(--bg); text-decoration: none; color: inherit; transition: background .15s; }
@@ -68,6 +74,17 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PAGE_ART_CSS}${newWorkflowDialo
      so they stand apart from the title and the New task / example boxes. */
   .le-tile-grid > .wo-card:not(.wo-ex) { background: var(--surface); border-color: color-mix(in srgb, var(--ink) 8%, var(--line)); position: relative; z-index: 1; }
   .le-tile-grid > .wo-card:not(.wo-ex) .wo-icon { background: var(--bg); }
+  /* Your tasks, as Hire an agent's agents: each its own box, lightly
+     tinted with the main colour, two to a row on white with room between
+     them; its icon and Open stay white on the tint. New task and the
+     examples sit below in their own row. */
+  .le-tiles > .le-grid.le-tile-grid.wo-task-grid { gap: 14px; padding: 16px; margin-top: -1px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; box-shadow: none; }
+  .le-grid.le-tile-grid.wo-task-grid > .wo-card { margin: 0; border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line)); border-radius: 12px; background: color-mix(in srgb, var(--accent) 6%, var(--bg)); box-shadow: 0 1px 2px rgba(0, 0, 0, .03); transition: border-color .12s, box-shadow .12s; }
+  .le-grid.le-tile-grid.wo-task-grid > .wo-card:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); box-shadow: 0 6px 18px rgba(0, 0, 0, .07); }
+  .le-grid.le-tile-grid.wo-task-grid > .wo-card .wo-icon, .le-grid.le-tile-grid.wo-task-grid > .wo-card .wo-open { background: var(--bg); }
+  .le-grid.le-tile-grid.wo-task-grid > .wo-empty { border: 0; }
+  @media (prefers-reduced-motion: reduce) { .le-grid.le-tile-grid.wo-task-grid > .wo-card { transition: none; } }
+  @media (max-width: 860px) { .le-tiles > .le-grid.le-tile-grid.wo-task-grid { padding: 12px; gap: 12px; } }
   .wo-empty { padding: 40px 32px; text-align: center; color: var(--ink-muted); font-size: 14px; background: var(--bg); grid-column: 1 / -1; margin: 0; }
   .hint { font-size: 12.5px; color: var(--ink-muted); }
   .error { font-size: 13px; color: var(--bad); margin: 0; }
@@ -202,6 +219,21 @@ ${newWorkflowDialogScript}
   }
   views.addEventListener('click', function (ev) { var b = ev.target.closest('[data-view]'); if (b) setView(b.getAttribute('data-view')); });
 
+  // How a task starts, as a chip with its own icon: by hand, on a
+  // schedule (its words, e.g. "Every Monday at 9:00"), or by a webhook.
+  var START_ICON = {
+    hand: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg>',
+    schedule: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+    webhook: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>'
+  };
+  function startChip(x) {
+    var kind = x === 'Run now' ? 'hand' : /webhook/i.test(x) ? 'webhook' : 'schedule';
+    var text = kind === 'hand' ? 'Runs when you start it' : x;
+    var tip = kind === 'hand' ? 'Nothing starts it on its own: it runs when you or your app start it'
+      : kind === 'webhook' ? 'Starts when another app calls its webhook' : 'Starts on its own, on this schedule';
+    return '<span class="wo-chip wo-start' + (/[(]paused[)]/.test(x) ? ' is-paused' : '') + '" title="' + esc(tip) + '">' + START_ICON[kind] + esc(text) + '</span>';
+  }
+
   function cardHtml(w) {
     var decided = w.approved + w.refused;
     return '<div class="wo-card">' +
@@ -209,7 +241,7 @@ ${newWorkflowDialogScript}
         '<span class="wo-card-text"><a class="wo-card-title" href="' + href(w) + '">' + esc(w.title) + '</a>' +
           '<span class="wo-card-desc">' + plural(w.runsThisWeek, 'run', 'runs') + ' this week' + (w.failedThisWeek ? ', <span style="color:var(--bad)">' + w.failedThisWeek + ' failed</span>' : '') + (decided ? DOT + w.approved + ' of ' + decided + ' approved' : '') + '</span></span>' +
         '<a class="wo-open" href="' + href(w) + '">Open</a></div>' +
-      '<div class="wo-chips">' + w.starts.map(function (x, i) { var t = x === 'Run now' ? 'when someone runs it' : x; return '<span class="wo-chip' + (i === 0 ? ' strong' : '') + '" title="' + esc(t) + '">' + (i === 0 ? '<span class="wo-chip-k">Starts</span>' : '') + esc(t) + '</span>'; }).join('') +
+      '<div class="wo-chips">' + w.starts.map(startChip).join('') +
         '<a class="wo-chip" href="/agents/config?agent=' + encodeURIComponent(w.agent) + '" title="Agent">' + GLYPH_AGENT + esc(w.agentLabel) + '</a>' +
         lastRunChip(w) + (w.lastRun ? '<span class="wo-next">Last run ' + esc(ago(w.lastRun.at)) + '</span>' : '') + '</div>' +
     '</div>';
@@ -226,11 +258,11 @@ ${newWorkflowDialogScript}
     var s = d.summary;
     var q = (search.value || '').trim().toLowerCase();
     var shown = d.workflows.filter(function (w) { return !q || [w.title, w.agentLabel, w.starts.join(' ')].join(' ').toLowerCase().indexOf(q) !== -1; });
-    // As the Agents page: the cards, then New workflow and the examples
-    // as two more in the same grid.
-    var cells = shown.map(cardHtml).concat(q ? [] : [TILES]);
+    // As Hire an agent: the tasks, each its own box, then New task and
+    // the examples in their own row below.
     page.innerHTML = '<div class="le-tiles">' + hero(plural(s.workflows, 'task', 'tasks') + (s.runsThisWeek ? ', ' + plural(s.runsThisWeek, 'run', 'runs') + ' in the last 7 days' : '') + '. Open one to run it, see how it' + String.fromCharCode(8217) + 's going, or improve it.') +
-      '<div class="le-grid le-tile-grid wo-cols2">' + (shown.length || !q ? cells.join('') + ((shown.length + (q ? 0 : 2)) % 2 ? '<div class="wo-filler" aria-hidden="true"></div>' : '') : '<p class="wo-empty">No task matches.</p>') + '</div></div>';
+      '<div class="le-grid le-tile-grid wo-cols2 wo-task-grid">' + (shown.length ? shown.map(cardHtml).join('') : '<p class="wo-empty">No task matches.</p>') + '</div>' +
+      (q ? '' : '<div class="le-grid le-tile-grid wo-cols2">' + TILES + '</div>') + '</div>';
   }
   search.addEventListener('input', function () { if (data || view === 'examples') render(); });
 

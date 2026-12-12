@@ -38,10 +38,10 @@ describe('Batch 3 workspace UI polish', () => {
     expect(playgroundHtml).toContain('function safeUrl(')
   })
 
-  it('puts agents first: Home and Inbox, then the agents (scrolling), with Govern and Configure pinned below', () => {
+  it('pages first (Home, Inbox, All tasks, Schedules, Goals), then the agents (scrolling), Hire an agent first, with Govern and Configure folded below', () => {
     const at = (needle: string) => consoleSidebarHtml.indexOf(needle)
     const scroll = at('<div class="le-rail-scroll">')
-    const bottom = at('<div class="le-rail-bottom">')
+    const bottom = at('<div class="le-rail-bottom"')
     expect(consoleSidebarHtml).not.toContain('>Operate<')
     expect(at('data-le-section="home"')).toBeLessThan(at('data-le-section="inbox"'))
     expect(at('data-le-section="inbox"')).toBeLessThan(scroll)
@@ -53,11 +53,15 @@ describe('Batch 3 workspace UI polish', () => {
       expect(order.every((x) => x > 0)).toBe(true)
       expect(order).toEqual([...order].sort((a, b) => a - b))
     }
-    // The agents, their tree, then all tasks, schedules and goals: the part that scrolls.
-    inPart(scroll, bottom, ['agents', 'workflows', 'schedules', 'goals'])
+    // The pages, always in the same place above; then the agents and
+    // their tree: the part that scrolls.
+    inPart(0, scroll, ['home', 'inbox', 'workflows', 'schedules', 'goals'])
+    inPart(scroll, bottom, ['agents', 'hire'])
+    expect(at('data-le-section="hire"')).toBeLessThan(at('id="leAgentList"'))
     expect(at('id="leAgentList"')).toBeGreaterThan(scroll)
-    expect(at('id="leAgentList"')).toBeLessThan(at('data-le-section="workflows"'))
-    // Govern then Configure, always in view at the bottom.
+    expect(at('id="leAgentList"')).toBeLessThan(bottom)
+    // Govern then Configure at the bottom, folded into one row.
+    expect(consoleSidebarHtml).toContain('Govern &amp; configure')
     expect(at('<span class="le-rail-group">Govern</span>')).toBeGreaterThan(bottom)
     expect(at('<span class="le-rail-group">Configure</span>')).toBeGreaterThan(at('<span class="le-rail-group">Govern</span>'))
     inPart(bottom, consoleSidebarHtml.length, ['policies', 'audit', 'models', 'apps', 'channels', 'settings'])

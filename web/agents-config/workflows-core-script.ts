@@ -150,6 +150,40 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     return lines.map(function (l) { return '<span class="wf-start-line">' + l + '</span>'; }).join('');
   }
 
+  // The same, as chips on its card in the agent's Tasks list, as on the
+  // Tasks page: each way it starts with its icon (by hand, a schedule, a
+  // webhook), then how its last run went.
+  var START_ICONS = {
+    hand: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg>',
+    schedule: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+    webhook: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>'
+  };
+  function workflowStartChipsHtml(w) {
+    var chip = function (kind, text, tip, off) { return '<span class="wf-chip wf-start' + (off ? ' is-paused' : '') + '" title="' + escapeHtml(tip) + '">' + START_ICONS[kind] + text + '</span>'; };
+    var chips = [];
+    var schedules = (w.schedules || []).filter(function (x) { return x.status !== 'cancelled'; });
+    schedules.slice(0, 2).forEach(function (x) {
+      var paused = x.status === 'paused';
+      chips.push(chip('schedule', escapeHtml(x.describe.charAt(0).toUpperCase() + x.describe.slice(1)) + (paused ? ' (paused)' : ''), paused ? 'A schedule, paused' : 'Starts on its own, on this schedule', paused));
+    });
+    if (schedules.length > 2) chips.push('<span class="wf-chip">+' + (schedules.length - 2) + ' more</span>');
+    var on = w.webhooks || 0, waiting = w.webhooksWaiting || 0, off = w.webhooksOff || 0;
+    if (on) chips.push(chip('webhook', on + (on === 1 ? ' webhook' : ' webhooks'), 'Starts when another app calls its webhook'));
+    if (off) chips.push(chip('webhook', off + (off === 1 ? ' webhook off' : ' webhooks off'), 'A webhook, switched off', true));
+    if (waiting) chips.push('<span class="wf-chip warn">' + (waiting === 1 ? 'Webhook' : waiting + ' webhooks') + ' needs its signing secret</span>');
+    if (!chips.length) chips.push(chip('hand', 'Runs when you start it', 'Nothing starts it on its own: it runs when you or your app start it'));
+    return chips.join('');
+  }
+  function workflowLastRunChipHtml(w, r) {
+    var when = r ? new Date(r.started_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+    var next = when ? '<span class="wf-chip-next">Last run ' + escapeHtml(when) + '</span>' : '';
+    if (workflowNeedsDecision(w)) return '<span class="wf-chip warn">Waiting for you</span>' + next;
+    if (!r) return '<span class="wf-chip">Not run yet</span>';
+    if (r.status === 'running') return '<span class="wf-chip run">Running now</span>' + next;
+    if (r.status === 'error') return '<span class="wf-chip bad">Last run failed</span>' + next;
+    return '<span class="wf-chip good">Last run done</span>' + next;
+  }
+
   function workflowLastRunHtml(r) {
     if (!r) return '<span class="hint">No runs yet</span>';
     var when = new Date(r.started_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -1774,9 +1808,8 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
           '<div class="wf-row-main"><strong><a class="wf-row-link" href="' + workflowPageHref(name, w.id) + '">' + escapeHtml(w.title) + '</a></strong>' +
             // The job(s) it does, linking back to each job's page.
             (w.jobs && w.jobs.length ? '<span class="wf-row-job">For goal: ' + w.jobs.map(function (j) { return '<a href="/goals?goal=' + encodeURIComponent(j.id) + '">' + escapeHtml(j.title) + '</a>'; }).join(', ') + '</span>' : '') + '</div>' +
-          '<span class="wf-row-starts">' + workflowStartsSummary(w) + '</span>' +
-          '<span class="wf-row-last">' + workflowLastRunHtml(last) + '</span>' +
-          '<span class="wf-row-actions"><button type="button" class="workflow-triggers-open">Triggers</button><button type="button" class="workflow-edit">Edit</button></span>' +
+          '<span class="wf-row-chips">' + workflowStartChipsHtml(w) + workflowLastRunChipHtml(w, last) + '</span>' +
+          '<span class="wf-row-actions"><button type="button" class="workflow-edit">Edit</button></span>' +
         '</div>' +
         // The rest is on the task's own page, which the row opens.
         '</article>';

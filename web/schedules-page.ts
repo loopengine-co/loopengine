@@ -53,6 +53,11 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PAGE_ART_CSS}
   .sc-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .sc-chip { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line); font-size: 12px; color: var(--ink-muted); white-space: nowrap; text-decoration: none; }
   .sc-chip.strong { background: var(--surface); border-color: transparent; color: var(--ink); font-weight: 500; }
+  /* How often: a chip in the main colour, light, its clock saying so (as
+     how a task starts, on Tasks). */
+  .sc-chip.sc-when { gap: 6px; background: color-mix(in srgb, var(--accent) 11%, var(--bg)); border-color: transparent; color: var(--ink-muted); font-weight: 500; }
+  .sc-chip.sc-when svg { flex: none; color: var(--accent); }
+  .sc-card.is-off .sc-chip.sc-when svg { color: var(--ink-faint); }
   a.sc-chip:hover { color: var(--ink); border-color: var(--ink-faint); }
   .sc-chip.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn); font-weight: 600; }
   .sc-chip.bad { background: var(--bad-soft); border-color: transparent; color: var(--bad); }
@@ -216,6 +221,7 @@ ${consoleShellScript}
   var GLYPH_AGENT = '${AGENT_GLYPH}';
   var GLYPH_FLOW = '${WORKFLOW_GLYPH}';
   var GLYPH_MESSAGE = '${MESSAGE_GLYPH}';
+  var ICON_CLOCK = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
   var ICON_DOTS = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>';
 
   function api(method, path, body) {
@@ -321,7 +327,7 @@ ${consoleShellScript}
           (wf ? '<a href="' + wfHref(t.agent, t.workflow_id, 'activity') + '">Open its task</a>' : '') +
           '<button type="button" class="sc-danger" data-remove="' + esc(t.task_id) + '">Remove</button>' +
         '</div></details></div>' +
-      '<div class="sc-chips"><span class="sc-chip strong">' + esc(describe(t)) + '</span>' + what +
+      '<div class="sc-chips"><span class="sc-chip sc-when">' + ICON_CLOCK + esc(describe(t)) + '</span>' + what +
         // The agent's Schedules tab, this schedule marked there.
         '<a class="sc-chip" href="/agents/config?agent=' + encodeURIComponent(t.agent) + '&tab=schedules#schedule-' + esc(t.task_id) + '" title="The agent' + String.fromCharCode(8217) + 's schedules">' + GLYPH_AGENT + esc(t.agentLabel) + '</a>' +
         (t.notify ? '<span class="sc-chip">Result to chat</span>' : '') + state +

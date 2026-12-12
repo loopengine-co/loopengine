@@ -254,6 +254,35 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
      "+2 more schedules") at the same size as its schedule lines. */
   .wf-row-starts .hint, .wf-row-last .hint { font-size: 12.5px; }
   .wf-row-actions { display: flex; gap: 6px; }
+  /* An agent's tasks, as on Tasks: each its own box, lightly tinted with
+     the main colour, two to a row on white with room between them. In a
+     box: its icon, name and buttons, then how it starts, then its last run. */
+  .wf-list-box.le-tile-list:not(.wf-page-box) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 16px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; box-shadow: none; overflow: visible; }
+  .wf-list-box.le-tile-list:not(.wf-page-box) > .wf-row { margin: 0; border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line)); border-radius: 12px; background: color-mix(in srgb, var(--accent) 6%, var(--bg)); box-shadow: 0 1px 2px rgba(0, 0, 0, .03); overflow: hidden; transition: border-color .12s, box-shadow .12s; }
+  .wf-list-box.le-tile-list:not(.wf-page-box) > .wf-row:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); box-shadow: 0 6px 18px rgba(0, 0, 0, .07); }
+  .wf-list-box.le-tile-list:not(.wf-page-box) .wf-row-head { grid-template-columns: 34px minmax(0, 1fr) auto; grid-template-areas: "icon main actions" "chips chips chips"; align-items: start; row-gap: 8px; padding: 18px 20px; background: none; }
+  .wf-list-box.le-tile-list:not(.wf-page-box) .wf-row-icon { grid-area: icon; width: 34px; height: 34px; border-radius: 10px; color: var(--accent); }
+  .wf-list-box.le-tile-list:not(.wf-page-box) .wf-row-icon.live { color: var(--good); }
+  .wf-list-box.le-tile-list:not(.wf-page-box) .wf-row-main { grid-area: main; align-self: center; }
+  .wf-list-box.le-tile-list:not(.wf-page-box) .wf-row-main strong { font-size: 15px; font-weight: 600; }
+  .wf-list-box.le-tile-list:not(.wf-page-box) .wf-row-head:hover .wf-row-link { text-decoration: none; }
+  .wf-list-box.le-tile-list:not(.wf-page-box) .wf-row-head .wf-row-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .wf-list-box.le-tile-list:not(.wf-page-box) .wf-row-chips { grid-area: chips; padding-top: 4px; }
+  /* Its chips, as on the Tasks page: how it starts (a shade deeper than
+     the card, its icon in the main colour), then its last run. */
+  .wf-row-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+  .wf-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line); font-size: 12px; color: var(--ink-muted); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .wf-chip.wf-start { background: color-mix(in srgb, var(--accent) 11%, var(--bg)); border-color: transparent; font-weight: 500; }
+  .wf-chip.wf-start svg { flex: none; color: var(--accent); }
+  .wf-chip.wf-start.is-paused svg { color: var(--ink-faint); }
+  .wf-chip.good { background: var(--good-soft); border-color: transparent; color: var(--good); font-weight: 600; }
+  .wf-chip.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn); font-weight: 600; }
+  .wf-chip.bad { background: var(--bad-soft); border-color: transparent; color: var(--bad); font-weight: 600; }
+  .wf-chip.run { background: var(--accent-soft); border-color: transparent; color: var(--accent-ink); font-weight: 600; }
+  .wf-chip-next { font-size: 12px; color: var(--ink-faint); margin-left: 4px; white-space: nowrap; }
+  .wf-list-box.le-tile-list:not(.wf-page-box) .wf-row-actions { grid-area: actions; }
+  @media (prefers-reduced-motion: reduce) { .wf-list-box.le-tile-list:not(.wf-page-box) > .wf-row { transition: none; } }
+  @media (max-width: 860px) { .wf-list-box.le-tile-list:not(.wf-page-box) { grid-template-columns: minmax(0, 1fr); padding: 12px; gap: 12px; } }
   .wf-row-actions button, .wf-row-foot button { height: 30px; padding: 0 12px; border-radius: 9px; font-size: 13px; font-weight: 600; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
   .wf-row-actions button:hover:not(:disabled) { background: var(--surface); color: var(--ink); }
   .wf-row-body { padding: 4px 16px 16px 44px; display: grid; gap: 12px; }

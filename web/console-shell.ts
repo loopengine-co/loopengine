@@ -52,8 +52,8 @@ const INBOX_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" str
 const HOME_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>'
 
 // A shield with a tick, for Policies & Guards.
-// Hire an agent: a round-headed robot, outlined, beside Agents' filled one.
-const HIRE_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="5"/><path d="M12 7V4"/><circle cx="12" cy="3.2" r="1.3" fill="currentColor" stroke="none"/><circle cx="9" cy="13" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="13" r="1.2" fill="currentColor" stroke="none"/><path d="M2 12v2M22 12v2"/></svg>'
+// Hire an agent: a plus, first in the agents.
+const HIRE_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>'
 
 const POLICIES_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/></svg>'
 
@@ -78,12 +78,17 @@ const AUDIT_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" str
 // A panel with its side folding in, for collapsing the menu.
 const COLLAPSE_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path d="m15 10-2 2 2 2"/></svg>'
 // A gear, for Settings.
+// Sliders: the folded Govern & configure.
+const SLIDERS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>'
+
 const SETTINGS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>'
 
-// One column: each section with its icon and name (Work: Inbox, Goals,
-// Workflows, Schedules; Setup: Models, Apps, Agents, Audit, Settings), the current one's
-// list open under it (its agents, its workflows) with + to make a new
-// one. Collapsed (remembered in the browser), it's icons only, each name
+// One column: the pages first, always in the same place (Inbox, All
+// tasks, Schedules; Home and Goals are hidden for now, Home still a
+// click on the brand), then your agents, Hire an agent first, each
+// with its tasks (one agent open at a time), then Govern and Configure,
+// folded into one row so the agents have the room.
+// Collapsed (remembered in the browser), it's icons only, each name
 // shown on pointing.
 export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label="Console navigation">
   <nav class="le-rail" aria-label="Sections">
@@ -91,20 +96,22 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
       <a class="le-brand" href="/" title="Home"><span class="le-brand-mark">${BRAND_MARK}</span><span class="le-brand-name">LoopEngine</span></a>
       <button type="button" class="le-collapse-btn" id="leCollapseBtn" aria-label="Collapse the menu" title="Collapse the menu">${COLLAPSE_ICON}</button>
     </div>
-    <a class="le-rail-item" href="/" data-le-nav-head="home" data-le-section="home">${HOME_ICON}<span class="le-label">Home</span></a>
+    <a class="le-rail-item" href="/" data-le-nav-head="home" data-le-section="home" hidden>${HOME_ICON}<span class="le-label">Home</span></a>
     <a class="le-rail-item" href="/inbox" data-le-nav-head="inbox" data-le-section="inbox">${INBOX_ICON}<span class="le-label">Inbox</span><span class="le-pill warn le-inbox-count" id="leInboxCount" hidden></span></a>
-    <a class="le-rail-item" href="/agents?view=hire" data-le-nav-head="hire" data-le-section="hire">${HIRE_ICON}<span class="le-label">Hire an agent</span></a>
+    <div class="le-rail-row" data-le-row="workflows"><a class="le-rail-item" href="/tasks" data-le-nav-head="workflows" data-le-section="workflows">${WORKFLOWS_ICON}<span class="le-label">All tasks</span></a><a class="le-rail-new" href="/tasks?new=1" title="New task" aria-label="New task">+</a></div>
+    <a class="le-rail-item" href="/schedules" data-le-nav-head="schedules" data-le-section="schedules">${SCHEDULES_ICON}<span class="le-label">Schedules</span></a>
+    <div class="le-rail-row" data-le-row="goals" hidden><a class="le-rail-item" href="/goals" data-le-nav-head="goals" data-le-section="goals">${GOALS_ICON}<span class="le-label">Goals</span></a><a class="le-rail-new" href="/goals?new=1" data-le-goal-new title="New goal" aria-label="New goal">+</a></div>
     <div class="le-rail-scroll">
     <div class="le-rail-row le-rail-agents" data-le-row="agents"><a class="le-rail-item" href="/agents" data-le-nav-head="agents" data-le-section="agents">${AGENTS_ICON}<span class="le-label">Agents</span></a></div>
+    <a class="le-rail-item le-hire-item" href="/agents?view=hire" data-le-nav-head="hire" data-le-section="hire">${HIRE_ICON}<span class="le-label">Hire an agent</span></a>
     <div class="le-sub le-agents-tree">
       <ul class="le-agent-list" id="leAgentList"></ul>
       <a class="le-sub-link" href="/interview" data-le-nav="interview" id="leFirstAgent" hidden>Find your first agent</a>
     </div>
-    <div class="le-rail-row le-rail-child" data-le-row="workflows"><a class="le-rail-item" href="/tasks" data-le-nav-head="workflows" data-le-section="workflows">${WORKFLOWS_ICON}<span class="le-label">All tasks</span></a><a class="le-rail-new" href="/tasks?new=1" title="New task" aria-label="New task">+</a></div>
-    <a class="le-rail-item le-rail-child" href="/schedules" data-le-nav-head="schedules" data-le-section="schedules">${SCHEDULES_ICON}<span class="le-label">Schedules</span></a>
-    <div class="le-rail-row le-rail-child" data-le-row="goals"><a class="le-rail-item" href="/goals" data-le-nav-head="goals" data-le-section="goals">${GOALS_ICON}<span class="le-label">Goals</span></a><a class="le-rail-new" href="/goals?new=1" data-le-goal-new title="New goal" aria-label="New goal">+</a></div>
     </div>
-    <div class="le-rail-bottom">
+    <div class="le-rail-bottom" id="leRailBottom">
+    <button type="button" class="le-rail-item le-more-btn" id="leMoreBtn" aria-expanded="false" aria-controls="leRailMore">${SLIDERS_ICON}<span class="le-label">Govern &amp; configure</span><span class="le-pill warn le-safe-pill" id="leSafeModeMore" title="Safe Mode is on: every agent asks before anything that changes something" hidden>Safe</span><svg class="le-more-chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+    <div class="le-rail-more" id="leRailMore">
     <span class="le-rail-group">Govern</span>
     <a class="le-rail-item" href="/policies" data-le-nav-head="policies" data-le-section="policies">${POLICIES_ICON}<span class="le-label">Policies &amp; Guards</span><span class="le-pill warn le-safe-pill" id="leSafeMode" title="Safe Mode is on: every agent asks before anything that changes something" aria-label="Safe Mode is on" hidden>On</span></a>
     <a class="le-rail-item" href="/audit" data-le-nav-head="audit" data-le-section="audit">${AUDIT_ICON}<span class="le-label">Audit</span></a>
@@ -113,6 +120,7 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
     <a class="le-rail-item" href="/config?section=apps" data-le-nav-head="apps" data-le-section="apps">${APPS_ICON}<span class="le-label">Apps &amp; Abilities</span></a>
     <a class="le-rail-item" href="/channels" data-le-nav-head="channels" data-le-section="channels">${CHANNELS_ICON}<span class="le-label">Channels &amp; API</span></a>
     <a class="le-rail-item" href="/config?section=settings" data-le-nav-head="settings" data-le-section="settings">${SETTINGS_ICON}<span class="le-label">Settings</span></a>
+    </div>
     </div>
     <button type="button" class="le-rail-item le-theme-btn" id="leThemeBtn" aria-label="Theme"></button>
     <div class="le-who" id="leWho" hidden></div>
@@ -230,6 +238,8 @@ export const consoleShellScript: string = `<script>
   function showSafeMode(on) {
     var pill = document.getElementById('leSafeMode');
     if (pill) pill.hidden = !on;
+    var folded = document.getElementById('leSafeModeMore');
+    if (folded) folded.hidden = !on;
   }
   settings.then(function (s) { if (s) showSafeMode(s.safeMode === true); });
 
@@ -254,9 +264,11 @@ export const consoleShellScript: string = `<script>
   // browser), with + New task for it.
   var tasksByAgent = null;
   var currentTask = null;
-  var OPEN_KEY = 'loopengine.agents-open';
-  var openAgents = {};
-  try { openAgents = JSON.parse(localStorage.getItem(OPEN_KEY) || '{}') || {}; } catch (e) {}
+  // One agent open at a time: the one you're on, or the one you opened.
+  var openAgent = null;
+  // An agent shows its first few tasks, those needing you first; the
+  // rest are a link away, on its Tasks tab.
+  var TASKS_SHOWN = 3;
   var CHEVRON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
   // Each agent's icon: the outlined robot on its card on Agents.
   var ROBOT = '<svg class="le-avatar-robot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/></svg>';
@@ -288,18 +300,33 @@ export const consoleShellScript: string = `<script>
       list.innerHTML = '<li class="le-agent-item"><span></span><span class="le-meta">No agents yet</span><span></span></li>';
       return;
     }
+    var here = currentTask ? currentTask.agent : activeAgent;
+    var opened = openAgent !== null ? openAgent : here;
     list.innerHTML = agents.map(function (a) {
       var n = toSet[a.name] || 0;
-      var meta = n ? '<span class="le-pill warn" title="Settings this agent must set before its tools work">' + n + ' to set</span>' : '';
       var tasks = tasksByAgent ? (tasksByAgent[a.name] || []) : null;
-      var open = a.name === activeAgent || Boolean(currentTask && currentTask.agent === a.name) || openAgents[a.name] === true;
-      var count = tasks && tasks.length ? '<span class="le-meta" title="Its tasks">' + tasks.length + '</span>' : '';
+      var open = a.name === opened;
+      // What needs you comes first, then what's running, then the rest.
+      var rank = function (w) { var st = taskState(w)[0]; return st === 'warn' ? 0 : st === 'run' ? 1 : 2; };
+      var sorted = (tasks || []).slice().sort(function (x, y) { return rank(x) - rank(y) || x.title.localeCompare(y.title); });
+      var needs = sorted.filter(function (w) { return rank(w) === 0; }).length;
+      var shown = sorted.slice(0, TASKS_SHOWN);
+      // The task you're on stays in the list, even past the first few.
+      var mine = currentTask && currentTask.agent === a.name ? sorted.filter(function (w) { return w.id === currentTask.id; })[0] : null;
+      if (mine && shown.indexOf(mine) === -1) shown.push(mine);
+      var more = sorted.length - shown.length;
+      // Its row: settings still to set, else a dot when a task needs you,
+      // else how many tasks it has.
+      var meta = n ? '<span class="le-pill warn" title="Settings this agent must set before its tools work">' + n + ' to set</span>'
+        : needs ? '<span class="le-dot warn" title="' + needs + (needs === 1 ? ' task needs' : ' tasks need') + ' you"></span>'
+        : tasks && tasks.length ? '<span class="le-meta" title="Its tasks">' + tasks.length + '</span>' : '';
       return '<li class="le-agent-node' + (open ? ' is-open' : '') + '">' +
         '<div class="le-agent-row"><button type="button" class="le-agent-toggle" data-le-toggle="' + esc(a.name) + '" aria-expanded="' + open + '" aria-label="' + esc(a.displayName || a.name) + String.fromCharCode(8217) + 's tasks">' + CHEVRON + '</button>' +
         '<a class="le-agent-item" href="' + agentHref(a.name) + '" data-le-agent="' + esc(a.name) + '"' + (a.displayName ? ' title="' + esc(a.name) + '"' : '') + (a.name === activeAgent && !currentTask ? ' aria-current="page"' : '') + '>' +
         '<span class="le-avatar" aria-hidden="true">' + ROBOT + '</span>' +
-        '<span class="le-name">' + esc(a.displayName || a.name) + '</span>' + (meta || count) + '</a></div>' +
-        '<ul class="le-task-list">' + (tasks ? tasks.map(taskHtml).join('') : '') +
+        '<span class="le-name">' + esc(a.displayName || a.name) + '</span>' + meta + '</a></div>' +
+        '<ul class="le-task-list">' + shown.map(taskHtml).join('') +
+          (more > 0 ? '<li><a class="le-task-more" href="' + tabHref(a.name, 'tasks') + '">All ' + sorted.length + ' tasks ' + String.fromCharCode(8594) + '</a></li>' : '') +
           '<li><a class="le-task-new" href="/tasks?new=1&agent=' + enc(a.name) + '">+ New task</a></li></ul>' +
         '</li>';
     }).join('');
@@ -317,10 +344,15 @@ export const consoleShellScript: string = `<script>
     var name = t.getAttribute('data-le-toggle');
     var node = t.closest('.le-agent-node');
     var open = !node.classList.contains('is-open');
-    node.classList.toggle('is-open', open);
-    t.setAttribute('aria-expanded', String(open));
-    openAgents[name] = open;
-    try { localStorage.setItem(OPEN_KEY, JSON.stringify(openAgents)); } catch (e) {}
+    // Opening one folds the others.
+    var nodes = list.querySelectorAll('.le-agent-node');
+    for (var i = 0; i < nodes.length; i++) {
+      var on = open && nodes[i] === node;
+      nodes[i].classList.toggle('is-open', on);
+      var tg = nodes[i].querySelector('[data-le-toggle]');
+      if (tg) tg.setAttribute('aria-expanded', String(on));
+    }
+    openAgent = open ? name : '';
   });
 
   function envCountHtml(name) {
@@ -490,6 +522,8 @@ export const consoleShellScript: string = `<script>
 
   function setActive(name) {
     activeAgent = name;
+    // Going to an agent opens it, folding the one opened by hand.
+    openAgent = null;
     renderList();
   }
 
@@ -531,6 +565,24 @@ export const consoleShellScript: string = `<script>
     : page === 'inbox' ? 'inbox'
     : page === 'home' ? 'home'
     : '';
+  // Govern & configure: folded, open on one of its pages or when opened
+  // by hand (remembered in this browser).
+  var MORE_KEY = 'loopengine.menu-more';
+  var railBottom = document.getElementById('leRailBottom');
+  var moreBtn = document.getElementById('leMoreBtn');
+  function setMore(on) {
+    if (!railBottom || !moreBtn) return;
+    railBottom.classList.toggle('is-open', on);
+    moreBtn.setAttribute('aria-expanded', String(on));
+  }
+  var moreSaved = false;
+  try { moreSaved = localStorage.getItem(MORE_KEY) === '1'; } catch (e) {}
+  setMore(moreSaved || ['policies', 'audit', 'models', 'apps', 'channels', 'settings'].indexOf(section0) !== -1);
+  if (moreBtn) moreBtn.addEventListener('click', function () {
+    var on = !railBottom.classList.contains('is-open');
+    setMore(on);
+    try { if (on) localStorage.setItem(MORE_KEY, '1'); else localStorage.removeItem(MORE_KEY); } catch (e) {}
+  });
   var railItems = document.querySelectorAll('[data-le-section]');
   for (var ri = 0; ri < railItems.length; ri++) {
     if (railItems[ri].getAttribute('data-le-section') === section0) railItems[ri].classList.add('is-current');

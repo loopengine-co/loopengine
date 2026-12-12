@@ -859,7 +859,8 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
       });
     }
     // A row in the agent's Tasks list opens the task's own page: only its
-    // Triggers and Edit buttons work here. The rest is the task's page.
+    // Edit button works here (Triggers, when a row has it). The rest is
+    // the task's page.
     if (!card.querySelector('.wf-page-body')) {
       var rowTriggers = card.querySelector('.workflow-triggers-open');
       if (rowTriggers) rowTriggers.addEventListener('click', function () { location.href = workflowPageHref(name, id, 'triggers'); });
