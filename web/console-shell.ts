@@ -50,6 +50,9 @@ const INBOX_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" str
 const HOME_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>'
 
 // A shield with a tick, for Policies & Guards.
+// Hire an agent: a round-headed robot, outlined, beside Agents' filled one.
+const HIRE_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="5"/><path d="M12 7V4"/><circle cx="12" cy="3.2" r="1.3" fill="currentColor" stroke="none"/><circle cx="9" cy="13" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="13" r="1.2" fill="currentColor" stroke="none"/><path d="M2 12v2M22 12v2"/></svg>'
+
 const POLICIES_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/></svg>'
 
 // Two arrows, in and out, for Channels & API.
@@ -88,8 +91,9 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
     </div>
     <a class="le-rail-item" href="/" data-le-nav-head="home" data-le-section="home">${HOME_ICON}<span class="le-label">Home</span></a>
     <a class="le-rail-item" href="/inbox" data-le-nav-head="inbox" data-le-section="inbox">${INBOX_ICON}<span class="le-label">Inbox</span><span class="le-pill warn le-inbox-count" id="leInboxCount" hidden></span></a>
+    <a class="le-rail-item" href="/agents?view=hire" data-le-nav-head="hire" data-le-section="hire">${HIRE_ICON}<span class="le-label">Hire an agent</span></a>
     <div class="le-rail-scroll">
-    <div class="le-rail-row le-rail-agents" data-le-row="agents"><a class="le-rail-item" href="/agents" data-le-nav-head="agents" data-le-section="agents">${AGENTS_ICON}<span class="le-label">Agents</span></a><a class="le-rail-new" href="/agents?view=hire" title="Hire an agent" aria-label="Hire an agent">+</a></div>
+    <div class="le-rail-row le-rail-agents" data-le-row="agents"><a class="le-rail-item" href="/agents" data-le-nav-head="agents" data-le-section="agents">${AGENTS_ICON}<span class="le-label">Agents</span></a></div>
     <div class="le-sub le-agents-tree">
       <ul class="le-agent-list" id="leAgentList"></ul>
       <a class="le-sub-link" href="/interview" data-le-nav="interview" id="leFirstAgent" hidden>Find your first agent</a>
@@ -333,7 +337,7 @@ export const consoleShellScript: string = `<script>
   // ---- Goals: + New opens a new one. The Goals page reloads its list
   // when it adds or removes one (leShell.reloadGoals); the menu has none.
   var agentsHead = document.querySelector('[data-le-nav-head="agents"]');
-  if (agentsHead && page === 'agents') agentsHead.setAttribute('aria-current', 'page');
+  if (agentsHead && page === 'agents' && params.get('view') !== 'hire') agentsHead.setAttribute('aria-current', 'page');
   // The agents and their tasks show on every page: they're the main thing.
   var agentsTree = document.querySelector('.le-agents-tree');
   if (agentsTree) agentsTree.classList.add('is-shown');
@@ -507,6 +511,7 @@ export const consoleShellScript: string = `<script>
   // An agent's own pages (and its tasks) are marked in the agent tree
   // itself, so the rows above it are lit only for their own pages.
   var section0 = page === 'goals' ? 'goals'
+    : page === 'agents' && params.get('view') === 'hire' ? 'hire'
     : page === 'agents' || page === 'interview' ? 'agents'
     : page === 'agent-config' || page === 'chat' ? ''
     : page === 'workflows' || page === 'workflows-overview' ? 'workflows'

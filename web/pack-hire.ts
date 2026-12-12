@@ -1,4 +1,5 @@
-// Hire an agent's ready-made agents (on /agents?view=hire), by preset
+// Hire an agent's ready-made agents (on /agents?view=hire, the menu's
+// Hire an agent), by preset
 // (GET /packs: each preset the workspace offers, core/presets.ts, then its
 // ready-made agents in no preset). Each card is titled by the agent's
 // role ("Shopify Support Agent"), with Hire, Details and, for one in
@@ -8,7 +9,7 @@
 // brings) and its settings. One not in the workspace yet is copied in
 // first (POST /abilities/workspace). Below them, a box adds a preset or
 // an agent by name (POST /packs/add); a preset the workspace added has
-// Remove, and LoopEngine's can be hidden (PUT /config/presets).
+// Remove (PUT /config/presets).
 // (Inside, a ready-made agent is still a Pack: an ability with a "pack"
 // section.)
 //
@@ -16,44 +17,75 @@
 // a <script>, then calls window.lePackHire.load(el, { launch }).
 
 export const PACK_HIRE_CSS = `
+  /* Finding one: a search box and a chip per set, above the sets. */
+  .ph-toolbar { display: grid; gap: 12px; padding: 14px 22px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; margin: -1px 0 0; }
+  .ph-search { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--ink-faint); max-width: 460px; }
+  .ph-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+  .ph-search input { flex: 1; min-width: 0; height: 100%; border: 0; padding: 0; background: none; font-size: 13.5px; color: var(--ink); outline: none; box-shadow: none; }
+  .ph-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .ph-chip-btn { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink-muted); font-size: 12.5px; font-weight: 500; cursor: pointer; }
+  .ph-chip-btn span { font-size: 11.5px; color: var(--ink-faint); }
+  .ph-chip-btn:hover { color: var(--ink); border-color: color-mix(in srgb, var(--ink) 20%, var(--line)); }
+  .ph-chip-btn[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+  .ph-chip-btn[aria-pressed="true"] span { color: inherit; opacity: .7; }
+  #hirePacks .ag-sec[hidden], #hirePacks .ph-card[hidden], #hirePacks [data-ph-none][hidden] { display: none !important; }
+  .ph-none { margin: -1px 0 0; padding: 28px 22px; text-align: center; font-size: 13.5px; color: var(--ink-muted); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+  .ph-link { border: 0; background: none; padding: 0; font: inherit; color: var(--accent-ink, var(--ink)); text-decoration: underline; cursor: pointer; }
+
+  /* A set's heading: its name and how many agents, its tagline below. */
   .ph-preset-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .ph-preset-top h3 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .ph-count { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: var(--surface); font-size: 11.5px; font-weight: 500; color: var(--ink-muted); }
   .ph-preset-btn { height: 28px; padding: 0 10px; border-radius: 8px; font-size: 12px; white-space: nowrap; }
-  .ph-link-btn { border: 0; background: none; padding: 0; color: var(--accent-ink, var(--ink)); text-decoration: underline; cursor: pointer; font: inherit; }
   .ph-hidden-note { margin: 4px 0 14px; }
-  .ph-from { margin-left: 10px; font-size: 12px; font-weight: 500; color: var(--ink-faint); }
+  .ph-from { font-size: 12px; font-weight: 500; color: var(--ink-faint); }
+
+  /* Each agent its own box, lightly tinted with the main colour, two to
+     a row on the page's white with room between them: one agent reads as
+     one thing to hire. Its icon and buttons stay white on the tint, and
+     its buttons sit at the bottom, so a row's line up. */
   .ph-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ph-card { display: grid; gap: 12px; align-content: start; padding: 20px 22px; background: var(--bg); min-width: 0; }
+  #hirePacks .le-grid.le-tile-grid.ph-grid { gap: 14px; padding: 16px; margin-top: -1px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; box-shadow: none; }
+  .le-grid.le-tile-grid.ph-grid > .ph-card { margin: 0; border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line)); border-radius: 12px; background: color-mix(in srgb, var(--accent) 6%, var(--bg)); box-shadow: 0 1px 2px rgba(0, 0, 0, .03); transition: border-color .12s, box-shadow .12s; }
+  .le-grid.le-tile-grid.ph-grid > .ph-card:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); box-shadow: 0 6px 18px rgba(0, 0, 0, .07); }
+  @media (prefers-reduced-motion: reduce) { .le-grid.le-tile-grid.ph-grid > .ph-card { transition: none; } }
+  .ph-card { display: flex; flex-direction: column; gap: 12px; padding: 20px 22px; min-width: 0; }
   .ph-card:has(.ability-details-row) { grid-column: 1 / -1; }
-  .ph-filler { background: var(--bg); }
-  /* Ready-made agents on grey, with a slightly darker line, as on Your
-     agents; the empty filler stays white. */
-  .le-tile-grid > .ph-card { background: var(--surface); border-color: color-mix(in srgb, var(--ink) 8%, var(--line)); position: relative; z-index: 1; }
-  .le-tile-grid > .ph-card .ph-ico { background: var(--bg); }
-  .ph-grid:has(.ability-details-row) .ph-filler { display: none; }
-  .ph-head { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; align-items: start; }
-  .ph-ico { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); color: var(--accent); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
-  .ph-ico svg { width: 18px; height: 18px; }
-  .ph-text { display: grid; gap: 3px; min-width: 0; }
-  .ph-title { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
-  .ph-sub { font-size: 12px; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ph-hired { margin: 0; font-size: 12.5px; color: var(--ink-muted); }
+  .ph-head { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 12px; align-items: start; }
+  .ph-ico { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 10px; background: var(--bg); color: var(--accent); }
+  .ph-ico svg { width: 20px; height: 20px; }
+  .ph-text { display: grid; gap: 6px; min-width: 0; align-content: center; min-height: 38px; }
+  .ph-title { font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+  .ph-badges { display: flex; gap: 6px; flex-wrap: wrap; }
+  .ph-badges .ph-chip { height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; }
+  /* What it does, in full: it's what picking one comes down to. */
+  .ph-desc { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--ink-muted); }
+  .ph-hired { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; color: var(--ink-muted); }
+  .ph-hired svg { flex: none; color: var(--good); }
   .ph-hired a { font-weight: 600; }
-  .ph-desc { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink-muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
-  .ph-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .ph-foot button { height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; white-space: nowrap; }
-  .ph-foot .delete-btn { background: var(--bg); border-color: var(--line); color: var(--bad); }
-  .ph-foot .delete-btn:hover:not(:disabled) { background: var(--bad-soft); border-color: var(--bad-soft); }
+  .ph-foot { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 4px; }
+  .ph-foot button { height: 32px; padding: 0 14px; border-radius: 8px; font-size: 13px; white-space: nowrap; }
+  .ph-foot .ph-hire-btn.primary { padding: 0 18px; }
+  .ph-foot button:not(.primary):not(.ph-remove-btn) { background: var(--bg); }
+  /* Remove: apart from Hire, quiet until pointed at. */
+  .ph-foot .ph-remove-btn { margin-left: auto; height: 28px; padding: 0 8px; border: 0; background: none; color: var(--ink-faint); font-size: 12px; font-weight: 500; }
+  .ph-foot .ph-remove-btn:hover:not(:disabled), .ph-foot .ph-remove-btn[data-confirm] { color: var(--bad); background: var(--bad-soft); }
   .ph-chip { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line); font-size: 12px; color: var(--ink-muted); white-space: nowrap; }
   .ph-chip.strong { background: var(--surface); border-color: transparent; color: var(--ink); font-weight: 500; }
   .ph-chip.ask { background: var(--warn-soft); border-color: transparent; color: var(--warn); font-weight: 500; }
-  .ph-install { display: grid; gap: 8px; padding: 16px 22px; background: var(--bg); border: 1px solid var(--line); border-top: 0; }
-  #hirePacks > .ag-sec + .ag-sec .ag-sec-head { border-top: 0; }
-  .ph-install b { font-size: 14px; font-weight: 600; }
+
+  /* Adding from a package: last, folded. */
+  .ph-install { display: grid; gap: 10px; padding: 14px 22px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; margin: -1px 0 0; }
+  .ph-adv > summary { cursor: pointer; font-size: 13px; font-weight: 500; color: var(--ink-muted); list-style: none; display: flex; align-items: center; gap: 8px; }
+  .ph-adv > summary::-webkit-details-marker { display: none; }
+  .ph-adv > summary::before { content: ''; width: 6px; height: 6px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(-45deg); transition: transform .12s; }
+  .ph-adv[open] > summary::before { transform: rotate(45deg); }
+  .ph-adv > summary:hover { color: var(--ink); }
   .ph-install form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .ph-install input { flex: 1; min-width: 200px; max-width: 420px; height: 34px; border-radius: 8px; box-sizing: border-box; }
+  .ph-install input { flex: 1; min-width: 200px; max-width: 460px; height: 34px; border-radius: 8px; box-sizing: border-box; }
   .ph-install button { height: 34px; padding: 0 14px; border-radius: 8px; font-size: 13px; }
   .ph-install .hint { margin: 0; }
-  @media (max-width: 860px) { .ph-grid { grid-template-columns: minmax(0, 1fr); } .ph-filler { display: none; } }
+  @media (max-width: 860px) { .ph-grid { grid-template-columns: minmax(0, 1fr); } .le-grid.le-tile-grid.ph-grid { padding: 12px; gap: 12px; } .ph-toolbar { padding: 12px 16px; } }
 `
 
 export const PACK_HIRE_SCRIPT = `
@@ -71,8 +103,15 @@ export const PACK_HIRE_SCRIPT = `
   // The robot of the sidebar's Agents (web/console-shell.ts): a card here is an agent.
   var PACK_ICON = '<span class="ph-ico" aria-hidden="true"><svg viewBox="3 3 18 18" fill="currentColor"><path d="M11 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm3.5 1.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z"/><path fill-rule="evenodd" clip-rule="evenodd" d="M12 5.5a1 1 0 0 1 1 1V7h4a3 3 0 0 1 3 3v3.5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V10a3 3 0 0 1 3-3h4v-.5a1 1 0 0 1 1-1ZM7 9h10a1 1 0 0 1 1 1v3.5a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3V10a1 1 0 0 1 1-1Z"/></svg></span>';
 
+  var CHECK = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+  var SEARCH = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
+
   var host = null;
   var data = null;
+  // What the search box and the set chips narrow the list to; kept when
+  // the list is drawn again (after a hire, an add or a remove).
+  var query = '';
+  var only = '';
   var requestedLaunch = '';
 
   function esc(s) {
@@ -101,70 +140,78 @@ export const PACK_HIRE_SCRIPT = `
   }
 
   // A ready-made agent's card: titled by its role ("E-Commerce Support
-  // Agent"), what it does, and Hire. One not in this workspace yet is
-  // copied in when hired (data-starter).
-  function cardHtml(a) {
+  // Agent"), what it does, whether it starts in sandbox and where it's
+  // already hired, then Hire and Details; Remove sits apart, quietly.
+  // Its package name is on pointing at the title (and in Details). One
+  // not in this workspace yet is copied in when hired (data-starter).
+  function cardHtml(a, setTitle) {
     var installed = a.installed !== false;
     var hiredAs = a.hiredAs || [];
+    var what = a.summary || a.description || '';
+    var find = esc([a.role, a.name, what, setTitle || ''].join(' ').toLowerCase());
+    var pkg = esc(a.name) + (a.version ? ' ' + esc(a.version) : '');
     if (a.error) {
-      return '<div class="ph-card"><div class="ph-head">' + PACK_ICON + '<div class="ph-text"><span class="ph-title">' + esc(a.role || a.name) + '</span>' +
-        '<span class="ph-sub">' + esc(a.name) + '</span></div></div><p class="error" style="margin:0">' + esc(a.error) + '</p></div>';
+      return '<div class="ph-card" data-ph-find="' + find + '"><div class="ph-head">' + PACK_ICON + '<div class="ph-text"><span class="ph-title" title="' + pkg + '">' + esc(a.role || a.name) + '</span></div></div>' +
+        '<p class="error" style="margin:0">' + esc(a.error) + '</p></div>';
     }
-    return '<div class="ph-card" data-details-host data-pack="' + esc(a.name) + '">' +
-      '<div class="ph-head">' + PACK_ICON + '<div class="ph-text"><span class="ph-title">' + esc(a.role || titleOf(a.name)) + '</span>' +
-        '<span class="ph-sub">' + esc(a.name) + (a.version ? ' ' + esc(a.version) : '') + '</span></div></div>' +
-      ((a.summary || a.description) ? '<p class="ph-desc">' + esc(a.summary || a.description) + '</p>' : '') +
+    var badges = sandboxChip(a.sandboxAtHire || (a.sandbox ? 'starts' : ''));
+    return '<div class="ph-card" data-details-host data-pack="' + esc(a.name) + '" data-ph-find="' + find + '">' +
+      '<div class="ph-head">' + PACK_ICON + '<div class="ph-text"><span class="ph-title" title="' + pkg + '">' + esc(a.role || titleOf(a.name)) + '</span>' +
+        (badges ? '<span class="ph-badges">' + badges + '</span>' : '') + '</div></div>' +
+      (what ? '<p class="ph-desc">' + esc(what) + '</p>' : '') +
       // Already hired: which agents, and hiring another is the quieter choice.
-      (hiredAs.length ? '<p class="ph-hired">Hired as ' + hiredAs.map(function (h) {
+      (hiredAs.length ? '<p class="ph-hired">' + CHECK + '<span>Hired as ' + hiredAs.map(function (h) {
         return '<a href="/agents/config?agent=' + encodeURIComponent(h.agent) + '">' + esc(h.displayName || h.agent) + '</a>';
-      }).join(', ') + '</p>' : '') +
+      }).join(', ') + '</span></p>' : '') +
       '<div class="ph-foot">' +
         '<button type="button" class="' + (hiredAs.length ? '' : 'primary ') + 'ph-hire-btn" data-spec="' + esc(a.spec) + '" data-name="' + esc(a.name) + '" data-role="' + esc(a.role || '') + '" data-label="' + (hiredAs.length ? 'Hire another' : 'Hire') + '"' + (installed ? '' : ' data-starter="1"') + '>' + (hiredAs.length ? 'Hire another' : 'Hire') + '</button>' +
-        sandboxChip(a.sandboxAtHire || (a.sandbox ? 'starts' : '')) +
         '<button type="button" class="ability-details-btn" data-spec="' + esc(a.spec) + '">Details</button>' +
-        (installed && a.removable !== false ? '<button type="button" class="delete-btn ph-remove-btn" data-name="' + esc(a.name) + '">Remove</button>' : '') +
+        (installed && a.removable !== false ? '<button type="button" class="ph-remove-btn" data-name="' + esc(a.name) + '" title="Take this ready-made agent out of the workspace. Agents already hired from it stay.">Remove</button>' : '') +
       '</div></div>';
   }
 
   function grid(cards) {
-    return '<div class="le-grid le-tile-grid ph-grid">' + cards.join('') + (cards.length % 2 ? '<div class="ph-filler" aria-hidden="true"></div>' : '') + '</div>';
+    return '<div class="le-grid le-tile-grid ph-grid">' + cards.join('') + '</div>';
   }
 
-  // "Support Agent, Ads Agent and Catalog Agent".
-  function listOf(names) {
-    return names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+  // A section: its heading (title, how many agents, a button) over its
+  // cards. data-ph-sec names it for the filter above.
+  function sectionHtml(key, title, count, side, extra, cards) {
+    return '<section class="ag-sec" data-ph-sec="' + esc(key) + '"><div class="ag-sec-head"><div class="ph-preset-top"><h3>' + title +
+        (count ? '<span class="ph-count">' + count + ' agent' + (count === 1 ? '' : 's') + '</span>' : '') + '</h3>' + (side || '') + '</div>' + (extra || '') + '</div>' +
+      (cards.length ? grid(cards) : '') + '</section>';
   }
 
-  function presetHtml(p) {
+  // A preset: its title ("LoopEngine for Shopify"), tagline and how many
+  // agents. Its cards say the rest, so the header doesn't list them.
+  // A set the workspace added can be removed (two clicks, like Remove
+  // on a card); the others stay.
+  function presetHtml(p, i) {
     var ok = p.agents.filter(function (a) { return !a.error; });
-    var lead = p.error
-      ? '<p class="error" style="margin:0">' + esc(p.error) + '</p>'
-      : '<p class="hint">' + esc(p.title) + ' comes with ' + ok.length + ' ready-made agent' + (ok.length === 1 ? '' : 's') + ': ' + esc(listOf(ok.map(function (a) { return a.role; }))) + '. Click Hire to configure and launch one.</p>';
-    // A preset the workspace added can be removed; LoopEngine's are hidden
-    // (all together, as Settings did). Two clicks, like Remove on a card.
-    // One from a private source is hidden by itself.
-    var manage = !data.canManage ? ''
-      : p.own ? '<button type="button" class="ph-preset-btn" data-preset-remove="' + esc(p.spec) + '">Remove preset</button>'
-      : p.source ? '<button type="button" class="ph-preset-btn" data-preset-hide-spec="' + esc(p.spec) + '">Hide</button>'
-      : '<button type="button" class="ph-preset-btn" data-preset-hide="1">Hide</button>';
+    var lead = p.error ? '<p class="error" style="margin:0">' + esc(p.error) + '</p>' : '';
+    var manage = data.canManage && p.own ? '<button type="button" class="ph-preset-btn" data-preset-remove="' + esc(p.spec) + '" title="Take this set off Hire an agent. Agents already hired from it stay.">Remove set</button>' : '';
     var from = p.source ? '<span class="ph-from">From ' + esc(p.source) + '</span>' : '';
     var unreadable = p.error ? '<p class="hint" style="margin:0">If it' + String.fromCharCode(8217) + 's private, add where it comes from (its GitHub org or npm registry) under <a href="/config?section=settings#private-sources">Settings ' + String.fromCharCode(8594) + ' Private sources</a>.</p>' : '';
-    return '<section class="ag-sec"><div class="ag-sec-head"><div class="ph-preset-top"><h3>' + esc(p.title) + '</h3>' + manage + '</div>' + (p.tagline ? '<p class="hint">' + esc(p.tagline) + '</p>' : '') + lead + unreadable + '</div>' +
-      (p.agents.length ? grid(p.agents.map(cardHtml)) : '') + '</section>';
+    return sectionHtml('set-' + i, esc(p.title) + from, ok.length, manage, (p.tagline ? '<p class="hint">' + esc(p.tagline) + '</p>' : '') + lead + unreadable,
+      p.agents.map(function (a) { return cardHtml(a, p.title); }));
+  }
+
+  // "LoopEngine for Shopify" on its chip is "Shopify".
+  function chipLabel(title) {
+    return String(title).replace(/^LoopEngine for /i, '');
   }
 
   // Saves the workspace's presets (PUT /config/presets), then reloads.
-  function savePresets(specs, includeBuiltIn, btn, hidden) {
+  function savePresets(specs, includeBuiltIn, btn) {
     if (btn) { btn.disabled = true; btn.textContent = 'Saving' + ELLIPSIS; }
     var body = { specs: specs, includeBuiltIn: includeBuiltIn };
-    if (hidden) body.hidden = hidden;
     return fetch('/config/presets', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       .then(json)
       .then(function (res) { if (!res.ok) throw new Error(res.body.error || 'Could not save'); return load(); })
       .catch(function (err) {
         if (!btn) return;
         btn.disabled = false;
-        btn.textContent = btn.dataset.presetRemove ? 'Remove preset' : btn.dataset.presetUnhide || btn.dataset.presetShow ? 'Show' : 'Hide';
+        btn.textContent = 'Remove set';
         delete btn.dataset.confirm;
         var note = document.createElement('p');
         note.className = 'error';
@@ -181,9 +228,9 @@ export const PACK_HIRE_SCRIPT = `
     (data.sourceAgents || []).forEach(function (a) { (bySource[a.source] = bySource[a.source] || []).push(a); });
     return Object.keys(bySource).map(function (source) {
       var cards = bySource[source].map(function (a) {
-        return cardHtml({ spec: a.spec, name: a.name, version: a.version, role: a.role || titleOf(a.name), summary: a.summary, description: a.description, sandbox: false, installed: false });
+        return cardHtml({ spec: a.spec, name: a.name, version: a.version, role: a.role || titleOf(a.name), summary: a.summary, description: a.description, sandbox: false, installed: false }, source);
       });
-      return '<section class="ag-sec"><div class="ag-sec-head"><h3>More ready-made agents<span class="ph-from">From ' + esc(source) + '</span></h3><p class="hint">In no preset. Hire one to add it to this workspace.</p></div>' + grid(cards) + '</section>';
+      return sectionHtml('src-' + source, 'More ready-made agents<span class="ph-from">From ' + esc(source) + '</span>', cards.length, '', '<p class="hint">Not in any agent set. Hire one to add it to this workspace.</p>', cards);
     }).join('');
   }
 
@@ -195,24 +242,65 @@ export const PACK_HIRE_SCRIPT = `
     if (!host) return;
     if (!data) { host.innerHTML = '<div class="ph-loading"><p class="hint" style="margin:0">Loading ready-made agents' + ELLIPSIS + '</p></div>'; return; }
     var others = data.others.map(function (o) { return { spec: o.spec, name: o.name, version: o.version, role: o.role || (o.defaultAgent && o.defaultAgent.displayName) || titleOf(o.name), summary: o.summary, description: o.description, sandbox: o.sandbox, sandboxAtHire: o.sandboxAtHire, installed: true, hiredAs: o.hiredAs }; });
-    host.innerHTML = data.presets.map(presetHtml).join('') +
-      (others.length ? '<section class="ag-sec"><div class="ag-sec-head"><h3>More ready-made agents</h3><p class="hint">In this workspace, from no preset.</p></div>' + grid(others.map(cardHtml)) + '</section>' : '') +
-      (!data.presets.length && !others.length ? '<section class="ag-sec"><div class="ag-sec-head"><h3>Ready-made agents</h3><p class="hint">None yet. Add one below.</p></div></section>' : '') +
+    // The chips: All, then each set by its short name, then the rest.
+    var chips = data.presets.map(function (p, i) { return ['set-' + i, chipLabel(p.title), p.agents.length]; });
+    if (others.length) chips.push(['others', 'More', others.length]);
+    Object.keys((data.sourceAgents || []).reduce(function (m, a) { m[a.source] = 1; return m; }, {})).forEach(function (src) {
+      chips.push(['src-' + src, src, data.sourceAgents.filter(function (a) { return a.source === src; }).length]);
+    });
+    var total = chips.reduce(function (n, c) { return n + c[2]; }, 0);
+    if (only && !chips.some(function (c) { return c[0] === only; })) only = '';
+    var toolbar = total > 1
+      ? '<div class="ph-toolbar"><label class="ph-search">' + SEARCH + '<input type="search" data-ph-search placeholder="Search by job, e.g. refunds, ads, listings" aria-label="Search ready-made agents" value="' + esc(query) + '"></label>' +
+        (chips.length > 1 ? '<div class="ph-chips" role="group" aria-label="Show agents for">' +
+          [['', 'All', total]].concat(chips).map(function (c) {
+            return '<button type="button" class="ph-chip-btn" data-ph-only="' + esc(c[0]) + '" aria-pressed="' + String(c[0] === only) + '">' + esc(c[1]) + '<span>' + c[2] + '</span></button>';
+          }).join('') + '</div>' : '') +
+        '</div>'
+      : '';
+    host.innerHTML = toolbar + data.presets.map(presetHtml).join('') +
+      (others.length ? sectionHtml('others', 'More ready-made agents', others.length, '', '<p class="hint">In this workspace, not in any agent set.</p>', others.map(function (o) { return cardHtml(o, ''); })) : '') +
+      (!data.presets.length && !others.length && !(data.sourceAgents || []).length ? '<section class="ag-sec"><div class="ag-sec-head"><h3>Ready-made agents</h3><p class="hint">None yet. Build your own below, or add an agent set from a package.</p></div></section>' : '') +
       sourceAgentsHtml() +
       (data.sourceErrors || []).map(function (e) {
         return '<p class="hint ph-hidden-note"><span class="error">Can' + String.fromCharCode(8217) + 't read ' + esc(e.source) + ':</span> ' + esc(e.error) + ' <a href="/config?section=settings#private-sources">Private sources</a></p>';
       }).join('') +
-      (data.presetSettings && !data.presetSettings.includeBuiltIn && data.canManage
-        ? '<p class="hint ph-hidden-note">LoopEngine' + String.fromCharCode(8217) + 's presets (' + esc((data.presetSettings.builtIn || []).join(', ')) + ') are hidden. <button type="button" class="ph-link-btn" data-preset-show="1">Show them</button></p>'
-        : '') +
-      (data.canManage ? (data.hiddenPresets || []).map(function (h) {
-        return '<p class="hint ph-hidden-note">' + esc(h.title) + ' (from ' + esc(h.source) + ') is hidden. <button type="button" class="ph-link-btn" data-preset-unhide="' + esc(h.spec) + '">Show it</button></p>';
-      }).join('') : '') +
-      '<div class="ph-install"><b>Add a preset or ready-made agent</b>' +
-        '<form class="ph-install-form"><input type="text" name="spec" placeholder="github:your-org/your-preset, @your-org/agent-name, or file:/path" aria-label="Preset or ready-made agent to add" autocapitalize="off" spellcheck="false" required>' +
+      '<p class="ph-none" data-ph-none hidden>No ready-made agent matches. Try another word, or <button type="button" class="ph-link" data-ph-clear>show them all</button>.</p>';
+    // Adding from a package is for admins and rare: last on the page,
+    // folded, below Build your own (#hireAdd), or here without it.
+    var add = '<details class="ph-install ph-adv"><summary>Add an agent set or agent from a package</summary>' +
+        '<form class="ph-install-form"><input type="text" name="spec" placeholder="github:your-org/your-preset, @your-org/agent-name, or file:/path" aria-label="Agent set or ready-made agent to add" autocapitalize="off" spellcheck="false" required>' +
         '<button type="submit">Add</button><span class="hint" data-ph-status></span></form>' +
-        '<p class="hint">A preset (a set of agents for a kind of business) or one agent, from npm, GitHub, or a folder on this server. Private ones are read through <a href="/config?section=settings#private-sources">Settings ' + String.fromCharCode(8594) + ' Private sources</a>. To upload a folder or .tgz from your computer, use <a href="/config?section=abilities#private-abilities">Private abilities</a>.</p></div>';
+        '<p class="hint">An agent set (ready-made agents for one kind of business, published as a preset) or one agent, from npm, GitHub, or a folder on this server. Private ones are read through <a href="/config?section=settings#private-sources">Settings ' + String.fromCharCode(8594) + ' Private sources</a>. To upload a folder or .tgz from your computer, use <a href="/config?section=abilities#private-abilities">Private abilities</a>.</p></details>';
+    var addHost = document.getElementById('hireAdd');
+    if (addHost) addHost.innerHTML = add; else host.insertAdjacentHTML('beforeend', add);
+    applyFilter();
     if (fresh) openRequested();
+  }
+
+  // Shows the cards the search and the chosen set leave, each section
+  // only while it has one, and a note when none is left.
+  function applyFilter() {
+    if (!host) return;
+    var q = query.trim().toLowerCase();
+    var secs = host.querySelectorAll('[data-ph-sec]');
+    var any = false;
+    for (var i = 0; i < secs.length; i++) {
+      var inSet = !only || secs[i].getAttribute('data-ph-sec') === only;
+      var cards = secs[i].querySelectorAll('.ph-card');
+      var shown = 0;
+      for (var c = 0; c < cards.length; c++) {
+        var hit = inSet && (!q || (cards[c].getAttribute('data-ph-find') || '').indexOf(q) !== -1);
+        cards[c].hidden = !hit;
+        if (hit) shown++;
+      }
+      secs[i].hidden = !shown && (cards.length > 0 || !inSet || Boolean(q));
+      if (shown) any = true;
+    }
+    var none = host.querySelector('[data-ph-none]');
+    if (none) none.hidden = any || !secs.length;
+    var chips = host.querySelectorAll('[data-ph-only]');
+    for (var k = 0; k < chips.length; k++) chips[k].setAttribute('aria-pressed', String(chips[k].getAttribute('data-ph-only') === only));
   }
 
   function load(el, opts) {
@@ -223,7 +311,7 @@ export const PACK_HIRE_SCRIPT = `
       .then(json)
       .then(function (res) {
         if (!res.ok) throw new Error(res.body.error || 'Could not load ready-made agents');
-        data = { presets: res.body.presets || [], others: res.body.others || [], sourceAgents: res.body.sourceAgents || [], hiddenPresets: res.body.hiddenPresets || [], sourceErrors: res.body.sourceErrors || [], presetSettings: res.body.presetSettings, canManage: res.body.canManage !== false };
+        data = { presets: res.body.presets || [], others: res.body.others || [], sourceAgents: res.body.sourceAgents || [], sourceErrors: res.body.sourceErrors || [], presetSettings: res.body.presetSettings, canManage: res.body.canManage !== false };
         render(true);
       })
       .catch(function (err) { host.innerHTML = '<div class="ph-install"><p class="error" style="margin:0">' + esc(err.message) + '</p></div>'; });
@@ -503,27 +591,29 @@ export const PACK_HIRE_SCRIPT = `
     if (!host || !host.contains(ev.target)) return;
     var btn = ev.target.closest && ev.target.closest('button');
     if (!btn) return;
-    if (btn.classList.contains('ph-hire-btn')) hire(btn);
+    if (btn.hasAttribute('data-ph-only')) { only = btn.getAttribute('data-ph-only'); applyFilter(); }
+    else if (btn.hasAttribute('data-ph-clear')) {
+      query = ''; only = '';
+      var box = host.querySelector('[data-ph-search]');
+      if (box) { box.value = ''; box.focus(); }
+      applyFilter();
+    }
+    else if (btn.classList.contains('ph-hire-btn')) hire(btn);
     else if (btn.classList.contains('ability-details-btn') && window.leShell) window.leShell.toggleAbilityDetails(btn);
     else if (btn.classList.contains('ph-remove-btn')) {
       if (btn.dataset.confirm) remove(btn);
       else { btn.dataset.confirm = '1'; btn.textContent = 'Remove from workspace?'; }
     }
-    else if (btn.dataset.presetRemove || btn.dataset.presetHide || btn.dataset.presetHideSpec) {
-      if (!btn.dataset.confirm) { btn.dataset.confirm = '1'; btn.textContent = btn.dataset.presetRemove ? 'Remove this preset?' : btn.dataset.presetHideSpec ? 'Hide this preset?' : 'Hide LoopEngine' + String.fromCharCode(8217) + 's presets?'; return; }
-      var set = data.presetSettings || { specs: [], includeBuiltIn: true, hidden: [] };
-      if (btn.dataset.presetRemove) savePresets(set.specs.filter(function (s) { return s !== btn.dataset.presetRemove; }), set.includeBuiltIn, btn);
-      else if (btn.dataset.presetHideSpec) savePresets(set.specs, set.includeBuiltIn, btn, (set.hidden || []).concat([btn.dataset.presetHideSpec]));
-      else savePresets(set.specs, false, btn);
+    else if (btn.dataset.presetRemove) {
+      if (!btn.dataset.confirm) { btn.dataset.confirm = '1'; btn.textContent = 'Remove this set?'; return; }
+      var set = data.presetSettings || { specs: [], includeBuiltIn: true };
+      savePresets(set.specs.filter(function (s) { return s !== btn.dataset.presetRemove; }), set.includeBuiltIn, btn);
     }
-    else if (btn.dataset.presetShow) {
-      var cur = data.presetSettings || { specs: [] };
-      savePresets(cur.specs, true, btn);
-    }
-    else if (btn.dataset.presetUnhide) {
-      var now = data.presetSettings || { specs: [], includeBuiltIn: true, hidden: [] };
-      savePresets(now.specs, now.includeBuiltIn, btn, (now.hidden || []).filter(function (s) { return s !== btn.dataset.presetUnhide; }));
-    }
+  });
+  document.addEventListener('input', function (ev) {
+    if (!ev.target.hasAttribute || !ev.target.hasAttribute('data-ph-search')) return;
+    query = ev.target.value;
+    applyFilter();
   });
   document.addEventListener('submit', function (ev) {
     var form = ev.target;

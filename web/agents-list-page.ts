@@ -25,7 +25,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PACK_HIRE_CSS}${PACK_POPUP_CSS}
   /* Hire an agent as one block of joined rounded boxes: its wrappers
      (#hirePacks, each .ag-sec) lay out nothing, so every heading, grid,
      note and the add box is a box in the block, as on Your agents. */
-  .ag-hire > #hirePacks, .ag-hire .ag-sec { display: contents; }
+  .ag-hire > #hirePacks, .ag-hire > #hireAdd, .ag-hire .ag-sec { display: contents; }
   .ag-hire .ag-sec-head, .ag-hire .ph-install, .ag-hire .ph-loading, .ag-hire #hirePacks > p { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); margin: -1px 0 0; }
   .ag-hire .ph-loading { padding: 18px 22px; }
   .ag-hire #hirePacks > .ag-sec + .ag-sec .ag-sec-head, .ag-hire .ag-sec + .ag-sec .ag-sec-head { border-top: 1px solid var(--line); }
@@ -124,8 +124,7 @@ ${consoleSidebarHtml}
 <main class="le-main">
   <header class="le-topbar">
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
-    <h1 class="le-topbar-title">Agents</h1>
-    <span class="le-seg" role="tablist" aria-label="View" id="agViews"><button type="button" role="tab" data-view="yours" aria-selected="true">Your agents</button><button type="button" role="tab" data-view="hire" aria-selected="false">Hire an agent</button></span>
+    <h1 class="le-topbar-title" id="agTitle">Agents</h1>
     <span class="le-topbar-gap"></span>
     <label class="le-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="agSearch" placeholder="Search agents" aria-label="Search agents"></label>
     <a class="le-btn-dark" href="/agents?view=hire" data-to-view="hire" id="hireBtn">Hire an agent</a>
@@ -137,13 +136,14 @@ ${consoleSidebarHtml}
     <p class="hint" id="newAgentResult" style="display:none"></p>
   </div>
   <div class="ag ag-view le-tiles ag-hire" id="agHire" hidden>
-    <div class="ag-hero"><div><h2 class="le-display">Hire an agent</h2><p class="le-display-sub">Start from a ready-made agent that already knows the job, with its tasks, tools, guards and permissions, or from scratch.</p></div>${mascotSvg(92)}</div>
+    <div class="ag-hero"><div><h2 class="le-display">Hire an agent</h2><p class="le-display-sub">Pick a ready-made agent for your business. Each one already knows the job: it comes with its tasks, tools and guards, and asks you before anything you haven't allowed.</p></div>${mascotSvg(92)}</div>
     <div id="hirePacks"></div>
     <section class="ag-sec"><div class="ag-sec-head"><h3>Or build your own</h3></div>
       <div class="le-grid le-tile-grid ag-cols2">
         <div class="ag-tile"><b>Start from scratch</b><span>A blank agent: you write its instructions and give it tools and tasks.</span><button type="button" id="newAgentBtn" class="ag-tile-btn">+ Custom agent</button></div>
         <a class="ag-tile" href="/interview"><b>Not sure what to hire?</b><span>Find an agent for your work: a short interview suggests one that fits, and creates it.</span></a>
       </div></section>
+    <div id="hireAdd"></div>
   </div>
   </div></div>
 </main>
@@ -390,15 +390,27 @@ ${consoleShellScript}
       });
   });
 
-  // ---- Your agents | Hire an agent, like Tasks | Examples. ----
+  // ---- Your agents, or Hire an agent (its own item in the menu). ----
   var params = new URLSearchParams(location.search);
-  var views = document.getElementById('agViews');
   var view = 'yours';
+  // The menu marks the view shown: Agents, or Hire an agent.
+  function markMenu() {
+    var heads = { agents: view === 'yours', hire: view === 'hire' };
+    Object.keys(heads).forEach(function (k) {
+      var el = document.querySelector('[data-le-section="' + k + '"]');
+      if (!el) return;
+      el.classList.toggle('is-current', heads[k]);
+      if (heads[k]) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
+      var row = el.closest('[data-le-row]');
+      if (row) row.classList.toggle('is-current', heads[k]);
+    });
+  }
   var packsLoaded = false;
   function setView(v) {
     view = v === 'hire' ? 'hire' : 'yours';
-    var bs = views.querySelectorAll('[data-view]');
-    for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-selected', String(bs[i].getAttribute('data-view') === view));
+    document.getElementById('agTitle').textContent = view === 'hire' ? 'Hire an agent' : 'Agents';
+    document.title = 'LoopEngine ' + (view === 'hire' ? 'Hire an agent' : 'Agents');
+    markMenu();
     document.getElementById('agYours').hidden = view !== 'yours';
     document.getElementById('agHire').hidden = view !== 'hire';
     search.parentNode.style.visibility = view === 'yours' ? '' : 'hidden';
@@ -413,7 +425,6 @@ ${consoleShellScript}
     }
     document.querySelector('.le-scroll').scrollTop = 0;
   }
-  views.addEventListener('click', function (ev) { var b = ev.target.closest('[data-view]'); if (b) setView(b.getAttribute('data-view')); });
   document.addEventListener('click', function (ev) {
     var to = ev.target.closest && ev.target.closest('[data-to-view]');
     if (to && !ev.metaKey && !ev.ctrlKey) { ev.preventDefault(); setView(to.getAttribute('data-to-view')); }

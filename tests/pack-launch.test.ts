@@ -13,6 +13,7 @@ import { readAbilityDetails } from '#core/ability-details.js'
 import { addWorkspaceAbility, WORKSPACE_ABILITIES_DIR_ENV } from '#core/workspace-abilities.js'
 import { abilitiesEnvScript } from '#web/agents-config/abilities-env-script.js'
 import { agentsListPageHtml } from '#web/agents-list-page.js'
+import { consoleSidebarHtml } from '#web/console-shell.js'
 import { agentsConfigPageHtml } from '#web/agents-config-page.js'
 import { globalConfigPageHtml } from '#web/global-config-page.js'
 import { homePageHtml } from '#web/home-page.js'
@@ -301,8 +302,8 @@ describe('POST /packs/launch atomic route', () => {
 })
 
 describe('Agent-first UI pages & scripts', () => {
-  it('Hire an agent (on the Agents page) has the 1-click pack configurator; Apps & Abilities no longer does', () => {
-    expect(agentsListPageHtml).toContain('data-view="hire"')
+  it('Hire an agent (its own menu item) has the 1-click pack configurator; Apps & Abilities no longer does', () => {
+    expect(consoleSidebarHtml).toContain('href="/agents?view=hire" data-le-nav-head="hire"')
     expect(agentsListPageHtml).toContain('id="hirePacks"')
     expect(agentsListPageHtml).toContain("fetch('/packs'")
     expect(agentsListPageHtml).toContain("'/packs/launch'")
@@ -313,13 +314,13 @@ describe('Agent-first UI pages & scripts', () => {
     expect(agentsListPageHtml).not.toContain('Give its tasks and tools to an existing agent')
     expect(agentsListPageHtml).not.toContain('existingAgent')
     // A ready-made agent already hired says as whom; hiring another is quieter.
-    expect(agentsListPageHtml).toContain("'<p class=\"ph-hired\">Hired as '")
+    expect(agentsListPageHtml).toContain('<span>Hired as ')
     expect(agentsListPageHtml).toContain("(hiredAs.length ? 'Hire another' : 'Hire')")
     // A feature's apps: added on hiring when connected, else connect first.
     expect(agentsListPageHtml).toContain("'/config?section=apps&view=apps&connect='")
     expect(agentsListPageHtml).toContain('(f.apps || []).map(appLine)')
     expect(agentsListPageHtml).toContain('appsAfterHire(res.body.apps || [], target)')
-    expect(agentsListPageHtml).toContain('Add a preset or ready-made agent')
+    expect(agentsListPageHtml).toContain('Add an agent set or agent from a package')
     expect(agentsListPageHtml).toContain('href="/interview"')
     expect(globalConfigPageHtml).not.toContain('pack-launch-btn')
     expect(globalConfigPageHtml).not.toContain('data-cf-view="packs"')

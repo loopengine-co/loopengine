@@ -63,7 +63,7 @@ A **Pack** bundles everything an operational agent needs for a job: tools, deter
 
 Try the Shopify Support Agent ([`@loopengine-co/agent-shopify-support`](https://www.npmjs.com/package/@loopengine-co/agent-shopify-support), from the preset `@loopengine-co/preset-shopify`; its source is in `packages/`). It starts on a local practice store, so no real money moves; set its **Store connection** to `shopify` or `stripe` (with `SHOPIFY_STORE_DOMAIN` + `SHOPIFY_ADMIN_TOKEN`, or `STRIPE_SECRET_KEY`, in the agent's settings) for real order lookups and refunds. Its return labels and customer replies stay practice-only:
 
-1. Open **Agents → Hire an agent** (`/agents?view=hire`, the `+` beside Agents in the sidebar), or click **Hire from a Pack** on Day-1 Home. It's listed under **LoopEngine for Shopify**, which every workspace offers unless it's hidden there; add other presets or agents in the box at the bottom.
+1. Open **Hire an agent** in the sidebar (`/agents?view=hire`), or click **Hire from a Pack** on Day-1 Home. It's listed under **LoopEngine for Shopify**, which every workspace offers unless it's hidden there; add other presets or agents in the box at the bottom.
 2. Click **Hire**, choose its features (each lists the tasks it brings) and store settings (auto-approve refund threshold, hard refund cap, return window), then **Hire agent**.
 3. Or call the atomic HTTP launch endpoint directly:
 
