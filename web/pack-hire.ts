@@ -26,8 +26,9 @@ export const PACK_HIRE_CSS = `
   .ph-chip-btn { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink-muted); font-size: 12.5px; font-weight: 500; cursor: pointer; }
   .ph-chip-btn span { font-size: 11.5px; color: var(--ink-faint); }
   .ph-chip-btn:hover { color: var(--ink); border-color: color-mix(in srgb, var(--ink) 20%, var(--line)); }
-  .ph-chip-btn[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
-  .ph-chip-btn[aria-pressed="true"] span { color: inherit; opacity: .7; }
+  /* The chosen chip: the main colour, light, like the cards it shows. */
+  .ph-chip-btn[aria-pressed="true"] { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--accent-ink); font-weight: 600; }
+  .ph-chip-btn[aria-pressed="true"] span { color: inherit; opacity: .75; }
   #hirePacks .ag-sec[hidden], #hirePacks .ph-card[hidden], #hirePacks [data-ph-none][hidden] { display: none !important; }
   .ph-none { margin: -1px 0 0; padding: 28px 22px; text-align: center; font-size: 13.5px; color: var(--ink-muted); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
   .ph-link { border: 0; background: none; padding: 0; font: inherit; color: var(--accent-ink, var(--ink)); text-decoration: underline; cursor: pointer; }

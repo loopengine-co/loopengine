@@ -265,9 +265,15 @@ export const devUiCss: string = `
   .le-agent-toggle:hover { color: var(--ink); background: var(--surface-2); }
   .le-agent-toggle svg { transition: transform .12s; }
   .le-agent-node.is-open > .le-agent-row .le-agent-toggle svg { transform: rotate(90deg); }
+  /* An agent in the tree: a small robot, then its name. */
+  .le-agent-row > .le-agent-item { grid-template-columns: 16px minmax(0, 1fr) auto; gap: 8px; }
+  .le-avatar { display: grid; place-items: center; width: 16px; height: 16px; color: var(--ink-muted); }
+  .le-agent-item[aria-current="page"] .le-avatar { color: var(--accent-ink); }
+  .le-avatar-robot { width: 15px; height: 15px; }
   .le-task-list { display: none; list-style: none; margin: 1px 0 4px 26px; padding: 0 0 0 6px; border-left: 1px solid var(--line); gap: 1px; }
   .le-agent-node.is-open > .le-task-list { display: grid; }
-  .le-task-item { padding: 6px 8px; font-size: 12.5px; }
+  .le-task-item { grid-template-columns: 14px minmax(0, 1fr) auto; gap: 8px; padding: 6px 8px; font-size: 12.5px; }
+  .le-task-item .le-avatar, .le-task-item .le-avatar-robot { width: 14px; height: 14px; }
   .le-task-new { display: block; padding: 5px 8px; font-size: 12px; font-weight: 500; color: var(--ink-faint); text-decoration: none; border-radius: 8px; }
   .le-task-new:hover { color: var(--accent-ink); background: var(--surface-2); }
   .le-agent-item { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; color: var(--ink); text-decoration: none; font-size: 13px; }

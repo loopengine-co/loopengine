@@ -30,16 +30,18 @@ const BRAND_MARK =
   '<path d="M3 7a4 4 0 1 0 4-4" stroke="var(--on-accent)" stroke-width="1.8" stroke-linecap="round"/>' +
   '<path d="M7 1.2v3.6L9.2 3z" fill="var(--on-accent)"/></svg>'
 
-// A robot for Agents. It's drawn smaller in its 24 box than the other
+// A robot: one agent. It's drawn smaller in its 24 box than the other
 // icons: cropped to its middle 18, it shows at the same size.
-const AGENTS_ICON = '<svg class="le-nav-icon" viewBox="3 3 18 18" fill="currentColor" aria-hidden="true"><path d="M11 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm3.5 1.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z"/><path fill-rule="evenodd" clip-rule="evenodd" d="M12 5.5a1 1 0 0 1 1 1V7h4a3 3 0 0 1 3 3v3.5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V10a3 3 0 0 1 3-3h4v-.5a1 1 0 0 1 1-1ZM7 9h10a1 1 0 0 1 1 1v3.5a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3V10a1 1 0 0 1 1-1Z"/></svg>'
+const AGENT_ROBOT = '<svg class="le-nav-icon" viewBox="3 3 18 18" fill="currentColor" aria-hidden="true"><path d="M11 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm3.5 1.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z"/><path fill-rule="evenodd" clip-rule="evenodd" d="M12 5.5a1 1 0 0 1 1 1V7h4a3 3 0 0 1 3 3v3.5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V10a3 3 0 0 1 3-3h4v-.5a1 1 0 0 1 1-1ZM7 9h10a1 1 0 0 1 1 1v3.5a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3V10a1 1 0 0 1 1-1Z"/></svg>'
+
+const AGENTS_ICON = AGENT_ROBOT
 
 // Two linked steps going round, for Workflows.
 const WORKFLOWS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M10 6.5h4a3.5 3.5 0 0 1 3.5 3.5v4"/><path d="M14 17.5h-4A3.5 3.5 0 0 1 6.5 14v-4"/></svg>'
 
 // The same two, small, for a chip or a line naming an agent or a
 // workflow, and a speech bubble for a message.
-export const AGENT_GLYPH: string = AGENTS_ICON.replace('class="le-nav-icon"', 'class="le-glyph"')
+export const AGENT_GLYPH: string = AGENT_ROBOT.replace('class="le-nav-icon"', 'class="le-glyph"')
 export const WORKFLOW_GLYPH: string = WORKFLOWS_ICON.replace('class="le-nav-icon"', 'class="le-glyph"')
 export const MESSAGE_GLYPH = '<svg class="le-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>'
 
@@ -256,6 +258,8 @@ export const consoleShellScript: string = `<script>
   var openAgents = {};
   try { openAgents = JSON.parse(localStorage.getItem(OPEN_KEY) || '{}') || {}; } catch (e) {}
   var CHEVRON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+  // Each agent's icon: the outlined robot on its card on Agents.
+  var ROBOT = '<svg class="le-avatar-robot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/></svg>';
   // A task's dot: yellow when it needs you (something waits for a person,
   // or its last run failed), green pulsing while it runs, green when a
   // schedule or webhook starts it, a grey ring when it runs when started.
@@ -265,11 +269,15 @@ export const consoleShellScript: string = `<script>
     if (w.auto || (w.live && w.running === undefined)) return ['tint', 'Starts on its own: a schedule or webhook'];
     return ['ring', 'Runs when you start it'];
   }
+  // Each task's icon: the linked steps on its card on Tasks. Its dot
+  // shows after its name only when it needs you or is running.
+  var TASK_ICON = '<svg class="le-avatar-robot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/><path d="M7 11v3a3 3 0 0 0 3 3h3"/></svg>';
   function taskHtml(w) {
     var on = currentTask && w.agent === currentTask.agent && w.id === currentTask.id;
     var state = taskState(w);
+    var dot = state[0] === 'warn' || state[0] === 'run' ? '<span class="le-dot ' + state[0] + '" aria-hidden="true"></span>' : '<span></span>';
     return '<li><a class="le-agent-item le-task-item" href="/tasks/' + enc(w.agent) + '/' + enc(w.id) + '" title="' + esc(w.title) + ' ' + String.fromCharCode(183) + ' ' + state[1] + '"' + (on ? ' aria-current="page"' : '') + '>' +
-      '<span class="le-dot ' + state[0] + '" aria-hidden="true"></span><span class="le-name">' + esc(w.title) + '</span></a></li>';
+      '<span class="le-avatar" aria-hidden="true">' + TASK_ICON + '</span><span class="le-name">' + esc(w.title) + '</span>' + dot + '</a></li>';
   }
   function renderList() {
     if (!list) return;
@@ -289,7 +297,7 @@ export const consoleShellScript: string = `<script>
       return '<li class="le-agent-node' + (open ? ' is-open' : '') + '">' +
         '<div class="le-agent-row"><button type="button" class="le-agent-toggle" data-le-toggle="' + esc(a.name) + '" aria-expanded="' + open + '" aria-label="' + esc(a.displayName || a.name) + String.fromCharCode(8217) + 's tasks">' + CHEVRON + '</button>' +
         '<a class="le-agent-item" href="' + agentHref(a.name) + '" data-le-agent="' + esc(a.name) + '"' + (a.displayName ? ' title="' + esc(a.name) + '"' : '') + (a.name === activeAgent && !currentTask ? ' aria-current="page"' : '') + '>' +
-        '<span class="le-dot' + (n ? ' warn' : '') + '" aria-hidden="true"></span>' +
+        '<span class="le-avatar" aria-hidden="true">' + ROBOT + '</span>' +
         '<span class="le-name">' + esc(a.displayName || a.name) + '</span>' + (meta || count) + '</a></div>' +
         '<ul class="le-task-list">' + (tasks ? tasks.map(taskHtml).join('') : '') +
           '<li><a class="le-task-new" href="/tasks?new=1&agent=' + enc(a.name) + '">+ New task</a></li></ul>' +
