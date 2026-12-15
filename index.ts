@@ -221,6 +221,10 @@ export { listQuestions, answerQuestion as resolvePendingQuestion, findQuestion, 
 export { addNote, readNotes, searchNotes, ContextError, type ContextNote, type NoteQuery } from './core/context-store.js'
 export { noteRunFinished } from './core/context-run-notes.js'
 export { workspaceFacts, workspaceName } from './core/workspace-facts.js'
+export { getNote, updateNote, deleteNote } from './core/context-store.js'
+export { readSources, getSource, createSource, updateSource, deleteSource, runSource, tickSources, nextSourceWakeAt, fetchSource, pickableFields, checkSourceTarget, secretEnvName, type ContextSource, type SourceInput } from './core/context-sources.js'
+export { createContextRoutes, sourceKey, type ContextRoutesDeps } from './web/http/context-routes.js'
+export { contextPageHtml } from './web/context-page.js'
 export type { PendingQuestion } from './core/system-tools/index.js'
 
 export { editAgentFile, AgentEditNotSupportedError, AgentFileNotFoundError } from './web/agent-file-admin.js'

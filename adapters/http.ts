@@ -166,7 +166,10 @@ import { scaffoldAgent, AgentNameError, AgentExistsError, AgentModelError, type 
 import { createTrackedApprover, listApprovals, decideApproval, findApproval, type TrackedPendingApproval } from '#web/web-approver.js'
 import { listQuestions, answerQuestion, findQuestion, createAskUserTool, createScheduleTools, createContextTools, type PendingQuestion } from '#core/system-tools/index.js'
 import { noteRunFinished } from '#core/context-run-notes.js'
-import { searchNotes } from '#core/context-store.js'
+import { nextSourceWakeAt, tickSources } from '#core/context-sources.js'
+import { createContextRoutes, sourceKey } from '#web/http/context-routes.js'
+import { setEnvVar, unsetEnvVar } from '#web/env-admin.js'
+import { contextPageHtml } from '#web/context-page.js'
 import { WebhookNotifier, publicBaseUrl } from '#core/http-notify-triggers/webhook.js'
 import type { LoopEvent } from '#core/loop-events.js'
 import { describeTool, loadAllAgentTools, storageSessionKey } from '#web/http/respond.js'
@@ -4354,7 +4357,7 @@ async function handleActivityGet(res: ServerResponse): Promise<void> {
       scheduledRuns: scheduler.running,
       // When the next scheduled task is due — wake this server by then
       // (POST /internal/scheduler/tick) if it's been stopped while idle.
-      nextWakeAt: (await nextScheduledWakeAt()) ?? null,
+      nextWakeAt: [await nextScheduledWakeAt(), nextSourceWakeAt()].filter(Boolean).sort()[0] ?? null,
       openStreams,
       lastRequestAt: new Date(lastRequestAt).toISOString(),
       idleSeconds: Math.floor((Date.now() - lastRequestAt) / 1000),
@@ -5083,6 +5086,7 @@ const configRoutes = createConfigRoutes({
 const toolsAdminRoutes = createToolsAdminRoutes({ getEntry, updateAgent, secretsProtected, readJsonBody })
 const skillsEnvRoutes = createSkillsEnvRoutes({ getEntry, secretsProtected, readJsonBody })
 const notifierRoutes = createNotifierRoutes({ getEntry, defaultWebhook, secretsProtected, readJsonBody })
+const contextRoutes = createContextRoutes({ readJsonBody, secretsProtected, setSecret: setEnvVar, unsetSecret: unsetEnvVar })
 const schedulesRoutes = createSchedulesRoutes({ getEntry, tickScheduler: () => void scheduler.tick(), readJsonBody })
 const abilitiesRoutes = createAbilitiesRoutes({
   getEntry,
@@ -5271,7 +5275,11 @@ const server = createServer(async (req, res) => {
     try {
       if (req.method === 'GET' && internalPath === '/internal/activity') return await handleActivityGet(res)
       // A host waking this server for a due task: fire whatever is due now.
-      if (req.method === 'POST' && internalPath === '/internal/scheduler/tick') return json(200, { fired: await scheduler.tick() })
+      if (req.method === 'POST' && internalPath === '/internal/scheduler/tick') {
+        const fired = await scheduler.tick()
+        await tickSources(sourceKey)
+        return json(200, { fired })
+      }
       return json(404, { error: 'not found' })
     } catch (err) {
       return json(500, { error: err instanceof Error ? err.message : String(err) })
@@ -5397,13 +5405,10 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'text/html' }).end(homePageHtml)
       return
     }
-    // The workspace's shared context (core/context-store.ts), newest
-    // first: GET /context/notes?query=&kind=&about=&from=&to=&limit=
-    if (req.method === 'GET' && pathname === '/context/notes') {
-      const q = new URLSearchParams((req.url ?? "").split("?")[1] ?? "")
-      const get = (k: string) => q.get(k) || undefined
-      const notes = searchNotes({ query: get('query'), kind: get('kind'), about: get('about'), source: get('source'), from: get('from'), to: get('to'), limit: Number(get('limit')) || 50 })
-      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ count: notes.length, notes }))
+    // Context (/context): the workspace's shared notes and the sources
+    // that feed them (web/context-page.ts; data at /context/*).
+    if (req.method === 'GET' && pathname === '/context') {
+      res.writeHead(200, { 'content-type': 'text/html' }).end(contextPageHtml)
       return
     }
     // Schedules (/schedules): every workflow on a timer, as cards and as a
@@ -6092,6 +6097,7 @@ const server = createServer(async (req, res) => {
     if (await skillsEnvRoutes.handleSkillsEnvRoute(req, res, pathname)) return
     if (await notifierRoutes.handleNotifierRoute(req, res, pathname)) return
     if (await schedulesRoutes.handleSchedulesRoute(req, res, pathname)) return
+    if (await contextRoutes.handleContextRoute(req, res, pathname)) return
 
     const pendingListMatch = req.method === 'GET' && pathname.match(/^\/agents\/([^/]+)\/pending$/)
     if (pendingListMatch) {
@@ -6174,6 +6180,8 @@ server.listen(port, () => {
     if (process.env.LOOPENGINE_SCHEDULER !== 'off') {
       await workflowRunner.recover()
       await scheduler.start()
+      // Context sources due to run (core/context-sources.ts), checked each minute.
+      setInterval(() => void tickSources(sourceKey).catch((err) => console.error('[loopengine] context sources failed:', err)), 60_000).unref()
     }
   }
   void startScheduling().catch((err) => console.error('[loopengine] scheduler failed to start:', err))

@@ -1,0 +1,428 @@
+// Context sources: what feeds the workspace's shared context
+// (core/context-store.ts) without an agent doing it. A workspace admin
+// adds one on the console's Context page, tests it, picks what to keep,
+// and LoopEngine fetches it on its schedule and writes one note per day
+// for it — no model call, so the numbers are exactly what the source
+// said and it costs nothing.
+//
+// An API source: a JSON endpoint (GET), with an optional key sent as a
+// bearer token, a header or a query parameter. Its URL may hold
+// {yesterday}, {today} (UTC dates) and {yesterday_start_ms},
+// {yesterday_end_ms}, {today_start_ms} (Unix ms), for APIs that take a
+// day. The key is kept as the workspace setting secretEnvName(id), never
+// in this file.
+//
+// Kept in <scheduler dir>/context/sources.json (written to a temporary
+// file, then renamed over it).
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import path from 'node:path'
+import { schedulerDir } from './audit-store.js'
+import { addNote, checkKind, ContextError, readNotes, updateNote, type ContextNote } from './context-store.js'
+import { nextTimeOfDay, parseTimeOfDay, workspaceTimeZone } from './time-zone.js'
+
+export type SourceEvery = '1h' | '6h' | '12h' | '1d'
+export const SOURCE_EVERY: SourceEvery[] = ['1h', '6h', '12h', '1d']
+const EVERY_MS: Record<SourceEvery, number> = { '1h': 3_600_000, '6h': 21_600_000, '12h': 43_200_000, '1d': 86_400_000 }
+
+export interface SourceAuth {
+  /** none; bearer: Authorization: Bearer <key>; header: <name>: <key>;
+   * query: ?<name>=<key>. */
+  type: 'none' | 'bearer' | 'header' | 'query'
+  name?: string
+}
+
+export interface SourceField {
+  /** Where in the JSON: "downloads", "data.0.count", "" for the whole response. */
+  path: string
+  /** How the note names it: "downloads". */
+  label: string
+}
+
+export interface SourceRun {
+  at: string
+  ok: boolean
+  error?: string
+  noteId?: string
+  text?: string
+}
+
+export interface ContextSource {
+  id: string
+  name: string
+  kind: 'api'
+  url: string
+  auth: SourceAuth
+  fields: SourceField[]
+  /** The kind of note it writes (metrics, status…). */
+  noteKind: string
+  /** Tags on each of its notes, besides "source:<id>". */
+  about: string[]
+  every: SourceEvery
+  /** For "1d": the time of day in the workspace's time zone ("08:30"). */
+  at?: string
+  enabled: boolean
+  createdAt: string
+  updatedAt: string
+  nextRunAt?: string
+  lastRun?: SourceRun
+}
+
+const MAX_SOURCES = 50
+const MAX_FIELDS = 20
+const FETCH_TIMEOUT_MS = 15_000
+const MAX_RESPONSE_BYTES = 1_000_000
+
+function sourcesFile(): string {
+  return path.join(schedulerDir(), 'context', 'sources.json')
+}
+
+/** The workspace setting that holds a source's key. */
+export function secretEnvName(id: string): string {
+  return `CONTEXT_SOURCE_${id.replace(/^src_/, '').toUpperCase()}_KEY`
+}
+
+export function readSources(): ContextSource[] {
+  const file = sourcesFile()
+  if (!existsSync(file)) return []
+  try {
+    const list = JSON.parse(readFileSync(file, 'utf8')) as unknown
+    return Array.isArray(list) ? (list as ContextSource[]) : []
+  } catch {
+    return []
+  }
+}
+
+function writeSources(list: ContextSource[]): void {
+  const file = sourcesFile()
+  mkdirSync(path.dirname(file), { recursive: true })
+  writeFileSync(`${file}.tmp`, JSON.stringify(list, null, 2))
+  renameSync(`${file}.tmp`, file)
+}
+
+export function getSource(id: string): ContextSource | undefined {
+  return readSources().find((s) => s.id === id)
+}
+
+// ---- Checking what an admin sends -------------------------------------
+
+function checkUrl(value: unknown): string {
+  const url = String(value ?? '').trim()
+  let parsed: URL
+  try {
+    parsed = new URL(url.replace(/\{[a-z_]+\}/g, 'x'))
+  } catch {
+    throw new ContextError('url must be a full address, like https://api.example.com/stats')
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw new ContextError('url must start with https:// or http://')
+  // The cloud's instance metadata (and link-local addresses) is never a source.
+  if (/^169\.254\./.test(parsed.hostname) || parsed.hostname === 'metadata.google.internal') throw new ContextError("that address can't be a source")
+  if (url.length > 2000) throw new ContextError('url is too long')
+  return url
+}
+
+function checkAuth(value: unknown): SourceAuth {
+  const a = (value ?? { type: 'none' }) as Record<string, unknown>
+  const type = String(a.type ?? 'none')
+  if (type === 'none' || type === 'bearer') return { type }
+  if (type === 'header' || type === 'query') {
+    const name = String(a.name ?? '').trim()
+    if (!/^[A-Za-z0-9_.-]{1,64}$/.test(name)) throw new ContextError(`the key's ${type === 'header' ? 'header' : 'parameter'} name must be letters, digits, -, _ or .`)
+    return { type, name }
+  }
+  throw new ContextError('auth type must be none, bearer, header or query')
+}
+
+function checkFields(value: unknown): SourceField[] {
+  if (!Array.isArray(value) || !value.length) throw new ContextError('pick at least one field to keep')
+  if (value.length > MAX_FIELDS) throw new ContextError(`keep at most ${MAX_FIELDS} fields`)
+  return value.map((f) => {
+    const p = String((f as SourceField)?.path ?? '').trim()
+    const label = String((f as SourceField)?.label ?? '').trim() || p || 'value'
+    if (p.length > 200 || label.length > 60) throw new ContextError('a field path or label is too long')
+    return { path: p, label }
+  })
+}
+
+function checkEvery(every: unknown, at: unknown): { every: SourceEvery; at?: string } {
+  const e = String(every ?? '1d') as SourceEvery
+  if (!SOURCE_EVERY.includes(e)) throw new ContextError('every must be 1h, 6h, 12h or 1d')
+  if (e !== '1d') return { every: e }
+  const time = String(at ?? '08:00')
+  if (!parseTimeOfDay(time)) throw new ContextError('at must be a time of day, like 08:30')
+  return { every: e, at: time }
+}
+
+function checkName(value: unknown): string {
+  const name = String(value ?? '').trim()
+  if (!name || name.length > 60) throw new ContextError('name is required (up to 60 characters)')
+  return name
+}
+
+function checkTags(value: unknown): string[] {
+  if (value === undefined || value === null) return []
+  if (!Array.isArray(value) || value.length > 8) throw new ContextError('about must be a list of up to 8 tags')
+  return [...new Set(value.map((t) => String(t).trim().toLowerCase()).filter(Boolean))].map((t) => t.slice(0, 80))
+}
+
+/** The address and key placement, checked as a saved source's are, for a
+ * test fetch before anything is saved. */
+export function checkSourceTarget(url: unknown, auth: unknown): Pick<ContextSource, 'url' | 'auth'> {
+  return { url: checkUrl(url), auth: checkAuth(auth) }
+}
+
+export type SourceInput = Partial<Pick<ContextSource, 'name' | 'url' | 'auth' | 'fields' | 'noteKind' | 'about' | 'every' | 'at' | 'enabled'>>
+
+export function createSource(input: SourceInput, now = new Date()): ContextSource {
+  const list = readSources()
+  if (list.length >= MAX_SOURCES) throw new ContextError(`a workspace can have up to ${MAX_SOURCES} sources`)
+  const when = checkEvery(input.every, input.at)
+  const source: ContextSource = {
+    id: `src_${randomBytes(5).toString('hex')}`,
+    name: checkName(input.name),
+    kind: 'api',
+    url: checkUrl(input.url),
+    auth: checkAuth(input.auth),
+    fields: checkFields(input.fields),
+    noteKind: checkKind(input.noteKind ?? 'metrics'),
+    about: checkTags(input.about),
+    ...when,
+    enabled: input.enabled !== false,
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString(),
+  }
+  source.nextRunAt = source.enabled ? new Date(nextRunAfter(source, now.getTime(), true)).toISOString() : undefined
+  writeSources([...list, source])
+  return source
+}
+
+export function updateSource(id: string, patch: SourceInput, now = new Date()): ContextSource | undefined {
+  const list = readSources()
+  const i = list.findIndex((s) => s.id === id)
+  if (i < 0) return undefined
+  const old = list[i]!
+  const when = checkEvery(patch.every ?? old.every, patch.at ?? old.at)
+  const next: ContextSource = {
+    ...old,
+    name: patch.name === undefined ? old.name : checkName(patch.name),
+    url: patch.url === undefined ? old.url : checkUrl(patch.url),
+    auth: patch.auth === undefined ? old.auth : checkAuth(patch.auth),
+    fields: patch.fields === undefined ? old.fields : checkFields(patch.fields),
+    noteKind: patch.noteKind === undefined ? old.noteKind : checkKind(patch.noteKind),
+    about: patch.about === undefined ? old.about : checkTags(patch.about),
+    every: when.every,
+    at: when.at,
+    enabled: patch.enabled === undefined ? old.enabled : patch.enabled !== false,
+    updatedAt: now.toISOString(),
+  }
+  const timingChanged = next.every !== old.every || next.at !== old.at || next.enabled !== old.enabled
+  if (!next.enabled) next.nextRunAt = undefined
+  else if (timingChanged || !old.nextRunAt) next.nextRunAt = new Date(nextRunAfter(next, now.getTime(), !old.lastRun)).toISOString()
+  list[i] = next
+  writeSources(list)
+  return next
+}
+
+export function deleteSource(id: string): boolean {
+  const list = readSources()
+  const kept = list.filter((s) => s.id !== id)
+  if (kept.length === list.length) return false
+  writeSources(kept)
+  return true
+}
+
+// ---- When it runs ------------------------------------------------------
+
+/** The next run after `nowMs`: a daily one at its time of day in the
+ * workspace's time zone; an hourly one an interval on (a new one at once). */
+function nextRunAfter(source: Pick<ContextSource, 'every' | 'at'>, nowMs: number, isNew = false): number {
+  if (source.every === '1d') return nextTimeOfDay(parseTimeOfDay(source.at ?? '08:00')!, nowMs, workspaceTimeZone())
+  return isNew ? nowMs : nowMs + EVERY_MS[source.every]
+}
+
+/** When the next enabled source is due, for a host that wakes this
+ * server (GET /internal/activity). */
+export function nextSourceWakeAt(): string | undefined {
+  return readSources()
+    .filter((s) => s.enabled && s.nextRunAt)
+    .map((s) => s.nextRunAt!)
+    .sort()[0]
+}
+
+// ---- Fetching ----------------------------------------------------------
+
+function dayStartMs(date: Date): number {
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+}
+
+/** The URL with its placeholders filled in, and the day its note is about. */
+export function fillUrl(url: string, now = new Date()): { url: string; day: string; usesDay: boolean } {
+  const today = dayStartMs(now)
+  const yesterday = today - 86_400_000
+  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10)
+  const values: Record<string, string> = {
+    today: iso(today),
+    yesterday: iso(yesterday),
+    today_start_ms: String(today),
+    yesterday_start_ms: String(yesterday),
+    yesterday_end_ms: String(today - 1),
+  }
+  const usesYesterday = /\{yesterday(_start_ms|_end_ms)?\}/.test(url)
+  const usesToday = /\{today(_start_ms)?\}/.test(url)
+  const filled = url.replace(/\{([a-z_]+)\}/g, (all, name: string) => values[name] ?? all)
+  return { url: filled, day: usesYesterday ? values.yesterday! : values.today!, usesDay: usesYesterday || usesToday }
+}
+
+export interface FetchResult {
+  status: number
+  json?: unknown
+  error?: string
+}
+
+export async function fetchSource(source: Pick<ContextSource, 'url' | 'auth'>, key: string | undefined, now = new Date()): Promise<FetchResult & { day: string }> {
+  const { url, day } = fillUrl(source.url, now)
+  const target = new URL(url)
+  const headers: Record<string, string> = { accept: 'application/json', 'user-agent': 'LoopEngine context source' }
+  if (source.auth.type !== 'none') {
+    if (!key) return { status: 0, day, error: 'this source needs its key, and none is saved' }
+    if (source.auth.type === 'bearer') headers.authorization = `Bearer ${key}`
+    else if (source.auth.type === 'header') headers[source.auth.name!.toLowerCase()] = key
+    else target.searchParams.set(source.auth.name!, key)
+  }
+  try {
+    const res = await fetch(target, { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), redirect: 'follow' })
+    const text = await res.text()
+    if (text.length > MAX_RESPONSE_BYTES) return { status: res.status, day, error: `the response is over ${MAX_RESPONSE_BYTES / 1_000_000} MB` }
+    if (!res.ok) return { status: res.status, day, error: `HTTP ${res.status}${text ? `: ${text.slice(0, 200)}` : ''}` }
+    try {
+      return { status: res.status, day, json: JSON.parse(text) }
+    } catch {
+      return { status: res.status, day, error: "the response isn't JSON" }
+    }
+  } catch (err) {
+    const message = err instanceof Error ? (err.name === 'TimeoutError' ? `no answer in ${FETCH_TIMEOUT_MS / 1000} s` : err.message) : String(err)
+    return { status: 0, day, error: message }
+  }
+}
+
+// ---- Reading fields ----------------------------------------------------
+
+export function valueAt(json: unknown, p: string): unknown {
+  if (!p) return json
+  let v: unknown = json
+  for (const part of p.split('.')) {
+    if (v === null || v === undefined) return undefined
+    v = Array.isArray(v) ? v[Number(part)] : (v as Record<string, unknown>)[part]
+  }
+  return v
+}
+
+function short(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text
+}
+
+/** A value as a note shows it: a number or word as is; a list of rows as
+ * its first few ("google.com 12, x.com 4"); an object as its plain values. */
+export function renderValue(v: unknown, max = 200): string {
+  if (v === null || v === undefined) return '—'
+  if (typeof v !== 'object') return short(String(v), max)
+  if (Array.isArray(v)) {
+    if (!v.length) return 'none'
+    const rows = v.slice(0, 5).map((item) => {
+      if (item === null || typeof item !== 'object') return String(item)
+      return Object.values(item as Record<string, unknown>)
+        .filter((x) => x === null || typeof x !== 'object')
+        .slice(0, 2)
+        .join(' ')
+    })
+    return short(rows.join(', ') + (v.length > 5 ? ` (+${v.length - 5} more)` : ''), max)
+  }
+  const pairs = Object.entries(v as Record<string, unknown>)
+    .filter(([, x]) => x === null || typeof x !== 'object')
+    .slice(0, 6)
+    .map(([k, x]) => `${k} ${x}`)
+  return short(pairs.join(', ') || '{…}', max)
+}
+
+/** The fields an admin can pick from a test response: every number, word
+ * and list, with a sample value, up to a few levels down. */
+export function pickableFields(json: unknown, limit = 120): { path: string; sample: string; type: string }[] {
+  const out: { path: string; sample: string; type: string }[] = []
+  function walk(v: unknown, p: string, depth: number): void {
+    if (out.length >= limit) return
+    if (Array.isArray(v)) {
+      out.push({ path: p, sample: renderValue(v, 120), type: 'list' })
+      if (depth < 3 && v.length && typeof v[0] === 'object' && v[0] !== null && !Array.isArray(v[0])) walk(v[0], p ? `${p}.0` : '0', depth + 1)
+      return
+    }
+    if (v !== null && typeof v === 'object') {
+      if (depth >= 4) return
+      for (const [k, x] of Object.entries(v as Record<string, unknown>)) walk(x, p ? `${p}.${k}` : k, depth + 1)
+      return
+    }
+    if (p) out.push({ path: p, sample: renderValue(v, 120), type: typeof v })
+  }
+  walk(json, '', 0)
+  return out
+}
+
+export function noteText(source: Pick<ContextSource, 'name' | 'fields'>, json: unknown): string {
+  const parts = source.fields.map((f) => `${f.label} ${renderValue(valueAt(json, f.path))}`)
+  return short(`${source.name}: ${parts.join('; ')}`, 1000)
+}
+
+// ---- Running -----------------------------------------------------------
+
+/** The note this source already wrote for `day`, if any (a re-run updates it). */
+function noteFor(source: ContextSource, day: string): ContextNote | undefined {
+  const tag = `source:${source.id}`
+  return readNotes().find((n) => n.date === day && n.about.includes(tag))
+}
+
+function record(id: string, run: SourceRun, nextRunAt: string | undefined): void {
+  const list = readSources()
+  const i = list.findIndex((s) => s.id === id)
+  if (i < 0) return
+  list[i] = { ...list[i]!, lastRun: run, ...(nextRunAt === undefined ? {} : { nextRunAt }) }
+  writeSources(list)
+}
+
+/** Fetches a source and writes (or, for a day it already noted, updates)
+ * its note. Never throws: the outcome is its lastRun. */
+export async function runSource(id: string, keyFor: (id: string) => string | undefined, now = new Date()): Promise<SourceRun> {
+  const source = getSource(id)
+  if (!source) return { at: now.toISOString(), ok: false, error: 'no such source' }
+  const nextRunAt = source.enabled ? new Date(nextRunAfter(source, now.getTime())).toISOString() : undefined
+  const result = await fetchSource(source, keyFor(source.id), now)
+  let run: SourceRun
+  if (result.error || result.json === undefined) {
+    run = { at: now.toISOString(), ok: false, error: result.error ?? 'no data' }
+  } else {
+    try {
+      const text = noteText(source, result.json)
+      const about = [`source:${source.id}`, ...source.about]
+      const existing = noteFor(source, result.day)
+      const note = existing ? updateNote(existing.id, { text, kind: source.noteKind, about })! : addNote({ kind: source.noteKind, text, about, date: result.day }, source.name)
+      run = { at: now.toISOString(), ok: true, noteId: note.id, text }
+    } catch (err) {
+      run = { at: now.toISOString(), ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+  record(source.id, run, nextRunAt)
+  return run
+}
+
+let ticking = false
+
+/** Runs every enabled source that's due, one after another. */
+export async function tickSources(keyFor: (id: string) => string | undefined, now = new Date()): Promise<string[]> {
+  if (ticking) return []
+  ticking = true
+  try {
+    const due = readSources().filter((s) => s.enabled && s.nextRunAt && Date.parse(s.nextRunAt) <= now.getTime())
+    for (const s of due) await runSource(s.id, keyFor, now)
+    return due.map((s) => s.id)
+  } finally {
+    ticking = false
+  }
+}

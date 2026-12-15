@@ -55,7 +55,7 @@ describe('Batch 3 workspace UI polish', () => {
     }
     // The pages, always in the same place above; then the agents and
     // their tree: the part that scrolls.
-    inPart(0, scroll, ['home', 'inbox', 'workflows', 'schedules', 'goals'])
+    inPart(0, scroll, ['home', 'inbox', 'workflows', 'schedules', 'context', 'goals'])
     inPart(scroll, bottom, ['agents', 'hire'])
     expect(at('data-le-section="hire"')).toBeLessThan(at('id="leAgentList"'))
     expect(at('id="leAgentList"')).toBeGreaterThan(scroll)

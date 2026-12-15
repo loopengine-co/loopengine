@@ -67,6 +67,8 @@ const GOALS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" str
 const APPS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>'
 
 // A clock, for Schedules.
+// Context: stacked layers, what the workspace knows.
+const CONTEXT_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg>'
 const SCHEDULES_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>'
 
 // A chip, for Models.
@@ -100,6 +102,7 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
     <a class="le-rail-item" href="/inbox" data-le-nav-head="inbox" data-le-section="inbox">${INBOX_ICON}<span class="le-label">Inbox</span><span class="le-pill warn le-inbox-count" id="leInboxCount" hidden></span></a>
     <div class="le-rail-row" data-le-row="workflows"><a class="le-rail-item" href="/tasks" data-le-nav-head="workflows" data-le-section="workflows">${WORKFLOWS_ICON}<span class="le-label">All tasks</span></a><a class="le-rail-new" href="/tasks?new=1" title="New task" aria-label="New task">+</a></div>
     <a class="le-rail-item" href="/schedules" data-le-nav-head="schedules" data-le-section="schedules">${SCHEDULES_ICON}<span class="le-label">Schedules</span></a>
+    <a class="le-rail-item" href="/context" data-le-nav-head="context" data-le-section="context">${CONTEXT_ICON}<span class="le-label">Context</span></a>
     <div class="le-rail-row" data-le-row="goals" hidden><a class="le-rail-item" href="/goals" data-le-nav-head="goals" data-le-section="goals">${GOALS_ICON}<span class="le-label">Goals</span></a><a class="le-rail-new" href="/goals?new=1" data-le-goal-new title="New goal" aria-label="New goal">+</a></div>
     <div class="le-rail-scroll">
     <div class="le-rail-row le-rail-agents" data-le-row="agents"><a class="le-rail-item" href="/agents" data-le-nav-head="agents" data-le-section="agents">${AGENTS_ICON}<span class="le-label">Agents</span></a></div>
@@ -558,6 +561,7 @@ export const consoleShellScript: string = `<script>
     : page === 'agent-config' || page === 'chat' ? ''
     : page === 'workflows' || page === 'workflows-overview' ? 'workflows'
     : page === 'schedules' ? 'schedules'
+    : page === 'context' ? 'context'
     : page === 'config' ? (section === 'settings' ? 'settings' : section === 'abilities' || section === 'packs' || section === 'gateways' || section === 'apps' ? 'apps' : 'models')
     : page === 'audit' ? 'audit'
     : page === 'policies' ? 'policies'

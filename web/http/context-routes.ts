@@ -1,0 +1,151 @@
+// The workspace's shared context over HTTP, for the console's Context
+// page (web/context-page.ts) and apps:
+//
+//   GET    /context/notes?query=&kind=&about=&source=&from=&to=&limit=
+//   POST   /context/notes            { kind, text, about?, date?, link? }   a person's note
+//   PUT    /context/notes/:id        any of those
+//   DELETE /context/notes/:id
+//
+//   GET    /context/sources
+//   POST   /context/sources/test     { url, auth, key? | id? }   fetch once: status and the fields to pick
+//   POST   /context/sources          { name, url, auth, key?, fields, noteKind?, about?, every, at?, enabled? }
+//   PUT    /context/sources/:id      any of those; key "" keeps it, null removes it
+//   DELETE /context/sources/:id
+//   POST   /context/sources/:id/run  fetch now and write its note
+//
+// A source's key is a workspace setting (core/context-sources.ts's
+// secretEnvName), saved and removed only when the server is protected.
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { ContextError, deleteNote, searchNotes, updateNote, addNote } from '#core/context-store.js'
+import { checkSourceTarget, createSource, deleteSource, fetchSource, getSource, pickableFields, readSources, runSource, secretEnvName, updateSource, type ContextSource, type SourceInput } from '#core/context-sources.js'
+import { queryParams, requireSecretsProtected, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
+
+export interface ContextRoutesDeps {
+  readJsonBody: ReadJsonBodyFn
+  secretsProtected: boolean
+  setSecret: (name: string, value: string) => Promise<void>
+  unsetSecret: (name: string) => Promise<void>
+}
+
+/** A note a person adds on the Context page is theirs. */
+export const PERSON_SOURCE = 'person'
+
+export function sourceKey(id: string): string | undefined {
+  return process.env[secretEnvName(id)] || undefined
+}
+
+function describeSource(s: ContextSource) {
+  return { ...s, keySaved: Boolean(sourceKey(s.id)) }
+}
+
+function sourceInput(body: Record<string, unknown>): SourceInput {
+  const pick = ['name', 'url', 'auth', 'fields', 'noteKind', 'about', 'every', 'at', 'enabled'] as const
+  const out: Record<string, unknown> = {}
+  for (const k of pick) if (body[k] !== undefined) out[k] = body[k]
+  return out as SourceInput
+}
+
+export function createContextRoutes(deps: ContextRoutesDeps) {
+  const noStore = { noStore: true }
+
+  async function saveKey(res: ServerResponse, id: string, key: unknown): Promise<boolean> {
+    if (key === undefined || key === '') return true
+    if (!requireSecretsProtected(res, deps.secretsProtected, 'Saving a key needs LOOPENGINE_ADMIN_AUTH set first.', noStore)) return false
+    if (key === null) await deps.unsetSecret(secretEnvName(id))
+    else await deps.setSecret(secretEnvName(id), String(key))
+    return true
+  }
+
+  async function handleContextRoute(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
+    if (!pathname.startsWith('/context/')) return false
+    try {
+      if (req.method === 'GET' && pathname === '/context/notes') {
+        const q = queryParams(req)
+        const get = (k: string) => q.get(k) || undefined
+        const notes = searchNotes({ query: get('query'), kind: get('kind'), about: get('about'), source: get('source'), from: get('from'), to: get('to'), limit: Number(get('limit')) || 50 })
+        sendJson(res, 200, { count: notes.length, notes }, noStore)
+        return true
+      }
+      if (req.method === 'POST' && pathname === '/context/notes') {
+        const body = await deps.readJsonBody(req)
+        sendJson(res, 201, { note: addNote(body as never, PERSON_SOURCE) }, noStore)
+        return true
+      }
+      const noteMatch = pathname.match(/^\/context\/notes\/(n_[a-f0-9]+)$/)
+      if (noteMatch && req.method === 'PUT') {
+        const body = await deps.readJsonBody(req)
+        const patch: Record<string, unknown> = {}
+        for (const k of ['kind', 'text', 'about', 'date', 'link']) if (body[k] !== undefined) patch[k] = body[k]
+        const note = updateNote(noteMatch[1]!, patch)
+        if (!note) sendJson(res, 404, { error: 'no such note' }, noStore)
+        else sendJson(res, 200, { note }, noStore)
+        return true
+      }
+      if (noteMatch && req.method === 'DELETE') {
+        if (!deleteNote(noteMatch[1]!)) sendJson(res, 404, { error: 'no such note' }, noStore)
+        else sendJson(res, 200, { deleted: true }, noStore)
+        return true
+      }
+
+      if (req.method === 'GET' && pathname === '/context/sources') {
+        sendJson(res, 200, { sources: readSources().map(describeSource), canSaveKeys: deps.secretsProtected }, noStore)
+        return true
+      }
+      if (req.method === 'POST' && pathname === '/context/sources/test') {
+        const body = await deps.readJsonBody(req)
+        const saved = typeof body.id === 'string' ? getSource(body.id) : undefined
+        const input = sourceInput(body)
+        // Checked as a source would be, without saving one.
+        const probe = checkSourceTarget(input.url ?? saved?.url, input.auth ?? saved?.auth ?? { type: 'none' })
+        const key = typeof body.key === 'string' && body.key ? body.key : saved ? sourceKey(saved.id) : undefined
+        const result = await fetchSource(probe, key)
+        sendJson(res, 200, { ok: !result.error, status: result.status, day: result.day, error: result.error, fields: result.json === undefined ? [] : pickableFields(result.json) }, noStore)
+        return true
+      }
+      if (req.method === 'POST' && pathname === '/context/sources') {
+        const body = await deps.readJsonBody(req)
+        if (body.key && !deps.secretsProtected) return requireSecretsProtected(res, false, 'Saving a key needs LOOPENGINE_ADMIN_AUTH set first.', noStore)
+        const source = createSource(sourceInput(body))
+        if (!(await saveKey(res, source.id, body.key))) return true
+        sendJson(res, 201, { source: describeSource(source) }, noStore)
+        return true
+      }
+      const runMatch = pathname.match(/^\/context\/sources\/(src_[a-f0-9]+)\/run$/)
+      if (runMatch && req.method === 'POST') {
+        if (!getSource(runMatch[1]!)) sendJson(res, 404, { error: 'no such source' }, noStore)
+        else sendJson(res, 200, { run: await runSource(runMatch[1]!, sourceKey), source: describeSource(getSource(runMatch[1]!)!) }, noStore)
+        return true
+      }
+      const sourceMatch = pathname.match(/^\/context\/sources\/(src_[a-f0-9]+)$/)
+      if (sourceMatch && req.method === 'PUT') {
+        const body = await deps.readJsonBody(req)
+        const source = updateSource(sourceMatch[1]!, sourceInput(body))
+        if (!source) {
+          sendJson(res, 404, { error: 'no such source' }, noStore)
+          return true
+        }
+        if (!(await saveKey(res, source.id, body.key))) return true
+        sendJson(res, 200, { source: describeSource(source) }, noStore)
+        return true
+      }
+      if (sourceMatch && req.method === 'DELETE') {
+        const id = sourceMatch[1]!
+        if (!deleteSource(id)) {
+          sendJson(res, 404, { error: 'no such source' }, noStore)
+          return true
+        }
+        if (sourceKey(id) && deps.secretsProtected) await deps.unsetSecret(secretEnvName(id))
+        sendJson(res, 200, { deleted: true }, noStore)
+        return true
+      }
+      return false
+    } catch (err) {
+      if (err instanceof ContextError) sendError(res, 400, err, noStore)
+      else sendError(res, 500, err, noStore)
+      return true
+    }
+  }
+
+  return { handleContextRoute }
+}
+

@@ -36,6 +36,8 @@
     "dist/core/workspace-facts.d.ts",
     "dist/core/context-run-notes.js",
     "dist/core/context-run-notes.d.ts",
+    "dist/core/context-sources.js",
+    "dist/core/context-sources.d.ts",
     "dist/core/shared-files.js",
     "dist/core/shared-files.d.ts",
     "dist/core/background-work.js",
