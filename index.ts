@@ -215,7 +215,12 @@ export { WebhookNotifier } from './core/http-notify-triggers/webhook.js'
 // answerQuestion above (core/client.ts) is the HTTP client-side helper —
 // this is the server-side function that actually resolves a pending
 // question in-process, aliased to avoid colliding with that name.
-export { listQuestions, answerQuestion as resolvePendingQuestion, findQuestion, createAskUserTool, createScheduleTools } from './core/system-tools/index.js'
+export { listQuestions, answerQuestion as resolvePendingQuestion, findQuestion, createAskUserTool, createScheduleTools, createContextTools } from './core/system-tools/index.js'
+// The workspace's shared context (core/context-store.ts) and what every run is told
+// about the workspace (core/workspace-facts.ts).
+export { addNote, readNotes, searchNotes, ContextError, type ContextNote, type NoteQuery } from './core/context-store.js'
+export { noteRunFinished } from './core/context-run-notes.js'
+export { workspaceFacts, workspaceName } from './core/workspace-facts.js'
 export type { PendingQuestion } from './core/system-tools/index.js'
 
 export { editAgentFile, AgentEditNotSupportedError, AgentFileNotFoundError } from './web/agent-file-admin.js'

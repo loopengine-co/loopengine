@@ -32,7 +32,8 @@ import { loadGatewayToolsFromDir } from './gateway-tools.js'
 import { loadMcpAbilityTools } from './mcp-abilities.js'
 import { skillsForResult, skillsInHistory, toolSkillsFor, withoutSkills, type ToolSkills } from './ability-skills.js'
 import { createReadSkillFileTool, skillExtraFiles, summarizeSkillFiles } from './system-tools/read_skill_file.js'
-import { systemTools, createAskUserTool, createScheduleTools, CliQuestionHandler, isDurableQuestionHandler, type PendingQuestion } from './system-tools/index.js'
+import { workspaceFacts, workspaceFactsEnabled } from './workspace-facts.js'
+import { systemTools, createAskUserTool, createScheduleTools, createContextTools, CliQuestionHandler, isDurableQuestionHandler, type PendingQuestion } from './system-tools/index.js'
 import { resolveHttpNotifier } from './http-notifier.js'
 import type { LoopEvent } from './loop-events.js'
 import { startTurnTrace, type TurnTrace } from './trace.js'
@@ -1015,17 +1016,22 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   // thousand tokens) on every call of every run; chat keeps them.
   const scheduleTools = config.selfScheduling === false || options.runningSkill ? [] : createScheduleTools(config.name, { agentDir: agentDirFor(config) })
 
+  // The workspace's shared context, within this agent's scope
+  // (AgentConfig.context; false leaves it out).
+  const contextTools = config.context === false ? [] : createContextTools(config.name, config.context)
+
   const allTools = dedupeToolsByName([
     ...systemTools,
     askUserTool,
     ...scheduleTools,
+    ...contextTools,
     ...(config.tools ?? (await loadDefaultTools(config))),
     ...(await loadSubagentAsTools(config)),
     ...(await loadGatewayToolsFromDir(agentDirFor(config))),
   ])
   // A workflow's run is offered the tools it uses, not every tool's
   // definition on every model call; the built-in ones always.
-  const builtIn = new Set<ToolDefinition>([...systemTools, askUserTool, ...scheduleTools])
+  const builtIn = new Set<ToolDefinition>([...systemTools, askUserTool, ...scheduleTools, ...contextTools])
   const only = options.onlyTools ? new Set(options.onlyTools) : undefined
   const tools = only ? allTools.filter((t) => builtIn.has(t) || only.has(t.name)) : allTools
 
@@ -1270,7 +1276,10 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
     : config.systemPrompt
   const withTools = onDemand ? `${withSkills}\n\n${onDemand.index()}` : withSkills
   // Outside content comes marked: how to read it.
-  const systemPrompt = tools.some((t) => t.untrusted) ? `${withTools}\n\n${UNTRUSTED_NOTE}` : withTools
+  const withNote = tools.some((t) => t.untrusted) ? `${withTools}\n\n${UNTRUSTED_NOTE}` : withTools
+  // Today's date and the workspace's name (core/workspace-facts.ts), last,
+  // so the agent's own prompt stays the same leading text from day to day.
+  const systemPrompt = workspaceFactsEnabled() ? `${withNote}\n\n${workspaceFacts()}` : withNote
 
   // Nothing else in this loop bounds a model stuck re-requesting the same
   // (or ping-ponging) tool calls forever — checked before spending a model

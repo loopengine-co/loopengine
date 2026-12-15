@@ -721,6 +721,12 @@ export interface AgentConfig {
    * checks — and list or cancel its own scheduled tasks. Default true;
    * false leaves them out of this agent's tools entirely. */
   selfScheduling?: boolean
+  /** What this agent may read and write in the workspace's shared context
+   * (core/context-store.ts, through system_context_search and
+   * system_context_note): lists of note kinds ("metrics", "release"…),
+   * "*" or left out for every kind. Default: every kind, both ways.
+   * false leaves the two tools out. */
+  context?: false | { read?: string[]; write?: string[] }
   /** Fires once, fire-and-forget, at the start of every `runAgent()`/
    * `resumeAgent()` call on the `http` channel (or no channel at all —
    * see below) — the "someone triggered this agent" signal, for

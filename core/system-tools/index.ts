@@ -14,6 +14,8 @@ export const systemTools: ToolDefinition[] = [readFile]
 
 export { createScheduleTools } from './schedule.js'
 
+export { createContextTools } from './context.js'
+
 export {
   createAskUserTool,
   listQuestions,

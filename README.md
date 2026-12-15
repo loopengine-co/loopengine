@@ -217,6 +217,12 @@ One built-in scheduler (`core/scheduler.ts`) runs workflows or prompts on a time
 
 Agents can also self-schedule via built-in `system_schedule_task`, `system_list_scheduled_tasks`, `system_check_scheduled_task`, and `system_cancel_scheduled_task` tools (set `selfScheduling: false` on `AgentConfig` to disable). Behind a hosting platform, `GET /internal/activity` reports `nextWakeAt` and `POST /internal/scheduler/tick` fires due tasks.
 
+## Workspace context
+
+Every run is told today's date (in the workspace's time zone, and in UTC) and the workspace's name (`LOOPENGINE_WORKSPACE_NAME`, else from `LOOPENGINE_PUBLIC_URL`), after the agent's own prompt. `LOOPENGINE_WORKSPACE_FACTS=off` turns that off.
+
+Agents share one context: short, dated notes (`kind`, `text`, `about` tags, `link`) any agent can write with `system_context_note` and find with `system_context_search`, so what one agent learns is there for the others. Each finished scheduled task and workflow run leaves a `run` note on its own. An agent's `context` setting limits the kinds it reads and writes (`context: { read: ['metrics', 'release'], write: ['metrics'] }`), or `false` leaves the tools out. `GET /context/notes` lists them (`query`, `kind`, `about`, `from`, `to`, `limit`).
+
 ---
 
 ## Running an agent

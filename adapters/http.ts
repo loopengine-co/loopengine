@@ -164,7 +164,9 @@ import { readActauthConfig } from '#web/actauth-admin.js'
 import { callCost, describeModelProviders, readModelsFile, listProviderModels, requireReview } from '#web/global-config.js'
 import { scaffoldAgent, AgentNameError, AgentExistsError, AgentModelError, type AgentTemplateOptions } from '#bin/cli.js'
 import { createTrackedApprover, listApprovals, decideApproval, findApproval, type TrackedPendingApproval } from '#web/web-approver.js'
-import { listQuestions, answerQuestion, findQuestion, createAskUserTool, createScheduleTools, type PendingQuestion } from '#core/system-tools/index.js'
+import { listQuestions, answerQuestion, findQuestion, createAskUserTool, createScheduleTools, createContextTools, type PendingQuestion } from '#core/system-tools/index.js'
+import { noteRunFinished } from '#core/context-run-notes.js'
+import { searchNotes } from '#core/context-store.js'
 import { WebhookNotifier, publicBaseUrl } from '#core/http-notify-triggers/webhook.js'
 import type { LoopEvent } from '#core/loop-events.js'
 import { describeTool, loadAllAgentTools, storageSessionKey } from '#web/http/respond.js'
@@ -459,7 +461,7 @@ async function describeAgent(entry: RegistryEntry): Promise<Record<string, unkno
     // createAskUserTool() with no onPending, purely to describe its
     // schema here — never executed, so the console-prompt fallback its
     // own doc comment mentions never applies to this call.
-    systemTools: [...systemTools, createAskUserTool({ agent: config.name }), ...(config.selfScheduling === false ? [] : createScheduleTools(config.name, { agentDir: agentDirFor(config) }))].map(describeTool),
+    systemTools: [...systemTools, createAskUserTool({ agent: config.name }), ...(config.selfScheduling === false ? [] : createScheduleTools(config.name, { agentDir: agentDirFor(config) })), ...(config.context === false ? [] : createContextTools(config.name, config.context))].map(describeTool),
     localTools: localTools.map((t) => ({ ...describeTool(t), httpToolEditable: editableHttpToolNames.has(t.name) })),
     agentAsTools: agentAsTools.map(describeTool),
     gatewayTools: gatewayTools.map(describeTool),
@@ -2221,6 +2223,8 @@ async function reportWorkflowRun(run: WorkflowRun): Promise<void> {
   // A Self-Improve version that got worse is reported at once.
   if (run.workflow_id && (run.status === 'done' || run.status === 'error')) void checkImprovementWatch(run.agent, run.workflow_id).catch(() => {})
   if (run.status === 'done') void startChainedRuns(run)
+  // A task's run (not a conversation's) leaves a note in the shared context.
+  if ((run.status === 'done' || run.status === 'error') && run.source !== 'message') noteRunFinished({ agent: run.agent, name: run.workflow_id || 'job', ok: run.status === 'done', result: run.result, error: run.error })
   // For a host's run observer (core/run-events.ts); a failed run isn't reported.
   if (run.status !== 'error') reportRun({ agent: run.agent, source: 'workflow', id: run.run_id, via: run.source, usedTool: true })
   const entry = getEntry(run.agent)
@@ -3161,6 +3165,13 @@ function fireScheduledTask(task: ScheduledTask, rawSessionId: string): ReturnTyp
   })
 }
 
+// A scheduled message's run leaves a note in the shared context (a
+// workflow's run already left one, from reportWorkflowRun).
+function noteScheduledRun(task: ScheduledTask, run: ScheduledTaskRun): void {
+  if (task.workflow_id) return
+  noteRunFinished({ agent: task.agent, name: task.task_name || 'scheduled task', ok: run.status === 'ok', result: run.result, error: run.error })
+}
+
 // A task with `notify` on reports each run through its agent's notifier.
 function announceScheduledRun(task: ScheduledTask, run: ScheduledTaskRun): void {
   if (!task.notify) return
@@ -3182,7 +3193,10 @@ const scheduler = new Scheduler({
     const workflow = getEntry(agent) ? readWorkflow(agentDir(agent), workflowId) : undefined
     return workflow && composeWorkflowMessage(agent, workflow, validateParams(workflow, params))
   },
-  onSettled: announceScheduledRun,
+  onSettled: (task, run) => {
+    noteScheduledRun(task, run)
+    announceScheduledRun(task, run)
+  },
 })
 
 // Every approval/question still waiting for this agent — for an app that
@@ -5381,6 +5395,15 @@ const server = createServer(async (req, res) => {
     // and the latest runs (web/home-page.ts).
     if (req.method === 'GET' && (pathname === '/' || pathname === '/home')) {
       res.writeHead(200, { 'content-type': 'text/html' }).end(homePageHtml)
+      return
+    }
+    // The workspace's shared context (core/context-store.ts), newest
+    // first: GET /context/notes?query=&kind=&about=&from=&to=&limit=
+    if (req.method === 'GET' && pathname === '/context/notes') {
+      const q = new URLSearchParams((req.url ?? "").split("?")[1] ?? "")
+      const get = (k: string) => q.get(k) || undefined
+      const notes = searchNotes({ query: get('query'), kind: get('kind'), about: get('about'), source: get('source'), from: get('from'), to: get('to'), limit: Number(get('limit')) || 50 })
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ count: notes.length, notes }))
       return
     }
     // Schedules (/schedules): every workflow on a timer, as cards and as a
