@@ -12,10 +12,13 @@
 // in this file, or borrowed from a setting the workspace already has
 // (auth.keyFrom: METRICS_TOKEN, which an HTTP tool already sends).
 //
-// Two modes, one per kind of context they feed. "fields" (numbers, the
+// Three modes, one per kind of context they feed. "fields" (numbers, the
 // default) keeps the numbers picked from the answer as metrics
 // (core/metrics-store.ts): exact, no model, and no note, so each number
-// lives in one place. "digest" (findings) writes a note. "digest" hands the whole answer,
+// lives in one place. "digest" (findings) writes a note. "records" is never
+// run on a schedule: it says where a business system's rows are (an API's
+// list, paged, or an uploaded CSV, kind "file"), and agents query them when
+// they need to (core/records.ts); an API's rows are never kept. "digest" hands the whole answer,
 // with what to look for (lookFor) and earlier notes, to a model that
 // writes the findings (core/context-digest.ts): one model call a run.
 //
@@ -33,6 +36,7 @@ import { addNote, checkKind, ContextError, readNotes, updateNote, type ContextNo
 import { nextTimeOfDay, parseTimeOfDay, workspaceTimeZone } from './time-zone.js'
 import type { Digester } from './context-digest.js'
 import { recordSourcePoints } from './metrics-store.js'
+import { deleteUpload, fetchApiRows, readUpload, type FetchedRows, type Pagination, type RecordRange, type Row } from './records.js'
 
 export type SourceEvery = '1h' | '6h' | '12h' | '1d'
 export const SOURCE_EVERY: SourceEvery[] = ['1h', '6h', '12h', '1d']
@@ -65,14 +69,23 @@ export interface SourceRun {
   points?: number
 }
 
-export type SourceMode = 'fields' | 'digest'
+export type SourceMode = 'fields' | 'digest' | 'records'
 
 export interface ContextSource {
   id: string
   name: string
-  kind: 'api'
-  /** fields (when absent): the picked fields; digest: a model's findings. */
+  /** api: fetched from its URL; file: an uploaded CSV (records only). */
+  kind: 'api' | 'file'
+  /** fields (when absent): the picked numbers; digest: a model's findings;
+   * records: rows agents query live. */
   mode?: SourceMode
+  /** records: where the list of rows is in the answer ("data", "" for the whole answer). */
+  rowsPath?: string
+  pagination?: Pagination
+  /** records: the only fields agents see (all when absent). */
+  columns?: string[]
+  /** file: how many rows the upload has. */
+  rows?: number
   /** digest: what the model looks for in each answer. */
   lookFor?: string
   url: string
@@ -194,10 +207,46 @@ function checkFields(value: unknown): SourceField[] {
   })
 }
 
-function checkMode(mode: unknown, lookFor: unknown, fields: unknown): Pick<ContextSource, 'mode' | 'lookFor' | 'fields'> {
+function checkPagination(value: unknown): Pagination {
+  const p = (value ?? { type: 'none' }) as Record<string, unknown>
+  const name = (v: unknown, what: string) => {
+    const n = String(v ?? '').trim()
+    if (!/^[A-Za-z0-9_.\[\]-]{1,64}$/.test(n)) throw new ContextError(`pagination ${what} must be a parameter or field name`)
+    return n
+  }
+  switch (p.type ?? 'none') {
+    case 'none':
+      return { type: 'none' }
+    case 'page':
+      return { type: 'page', param: name(p.param ?? 'page', 'param'), ...(Number.isInteger(p.start) ? { start: p.start as number } : {}) }
+    case 'next':
+      return { type: 'next', ...(p.path ? { path: name(p.path, 'path') } : {}) }
+    case 'cursor':
+      return { type: 'cursor', param: name(p.param, 'param'), from: name(p.from ?? 'id', 'from'), ...(p.more ? { more: name(p.more, 'more') } : {}) }
+    default:
+      throw new ContextError('pagination type must be none, page, next or cursor')
+  }
+}
+
+function checkColumns(value: unknown): string[] | undefined {
+  if (value === undefined || value === null) return undefined
+  if (!Array.isArray(value) || value.length > 60) throw new ContextError('columns must be a list of up to 60 field names')
+  const cols = [...new Set(value.map((c) => String(c).trim()).filter(Boolean))].map((c) => c.slice(0, 120))
+  return cols.length ? cols : undefined
+}
+
+type ModeFields = Pick<ContextSource, 'mode' | 'lookFor' | 'fields' | 'rowsPath' | 'pagination' | 'columns'>
+
+function checkMode(mode: unknown, lookFor: unknown, fields: unknown, records: Partial<Pick<ContextSource, 'rowsPath' | 'pagination' | 'columns'>> = {}): ModeFields {
   const m = String(mode ?? 'fields')
   if (m === 'fields') return { fields: checkFields(fields) }
-  if (m !== 'digest') throw new ContextError('mode must be fields or digest')
+  if (m === 'records') {
+    const rowsPath = String(records.rowsPath ?? '').trim()
+    if (rowsPath.length > 200) throw new ContextError('rowsPath is too long')
+    const columns = checkColumns(records.columns)
+    return { mode: 'records', fields: [], rowsPath, pagination: checkPagination(records.pagination), ...(columns ? { columns } : {}) }
+  }
+  if (m !== 'digest') throw new ContextError('mode must be fields, digest or records')
   const text = String(lookFor ?? '').trim()
   if (text.length < 10 || text.length > 1000) throw new ContextError('lookFor is required for a digest: what to look for in the data (10 to 1,000 characters)')
   return { mode: 'digest', lookFor: text, fields: [] }
@@ -230,7 +279,7 @@ export function checkSourceTarget(url: unknown, auth: unknown): Pick<ContextSour
   return { url: checkUrl(url), auth: checkAuth(auth) }
 }
 
-export type SourceInput = Partial<Pick<ContextSource, 'name' | 'mode' | 'lookFor' | 'url' | 'auth' | 'fields' | 'noteKind' | 'about' | 'every' | 'at' | 'enabled'>>
+export type SourceInput = Partial<Pick<ContextSource, 'name' | 'kind' | 'mode' | 'lookFor' | 'rowsPath' | 'pagination' | 'columns' | 'rows' | 'url' | 'auth' | 'fields' | 'noteKind' | 'about' | 'every' | 'at' | 'enabled'>>
 
 /** Creates a source; with `draft`, a proposal that stays off until approved. */
 export function createSource(input: SourceInput, now = new Date(), draft?: SourceDraft): ContextSource {
@@ -244,14 +293,17 @@ export function createSource(input: SourceInput, now = new Date(), draft?: Sourc
 /** The source `input` would make, checked, without saving it. */
 export function checkSource(input: SourceInput, now = new Date(), draft?: SourceDraft): ContextSource {
   const when = checkEvery(input.every, input.at)
+  const file = input.kind === 'file'
+  if (file && input.mode !== 'records') throw new ContextError('an uploaded file is a records source')
   const source: ContextSource = {
     id: `src_${randomBytes(5).toString('hex')}`,
     name: checkName(input.name),
-    kind: 'api',
-    ...checkMode(input.mode, input.lookFor, input.fields),
-    url: checkUrl(input.url),
-    auth: checkAuth(input.auth),
-    noteKind: checkKind(input.noteKind ?? (input.mode === 'digest' ? 'insight' : 'metrics')),
+    kind: file ? 'file' : 'api',
+    ...checkMode(input.mode, input.lookFor, input.fields, input),
+    url: file ? '' : checkUrl(input.url),
+    auth: file ? { type: 'none' } : checkAuth(input.auth),
+    ...(file && Number.isInteger(input.rows) ? { rows: input.rows } : {}),
+    noteKind: checkKind(input.noteKind ?? (input.mode === 'digest' ? 'insight' : input.mode === 'records' ? 'records' : 'metrics')),
     about: checkTags(input.about),
     ...when,
     enabled: !draft && input.enabled !== false,
@@ -259,7 +311,8 @@ export function checkSource(input: SourceInput, now = new Date(), draft?: Source
     updatedAt: now.toISOString(),
     ...(draft ? { draft: { by: draft.by.slice(0, 60), reason: draft.reason.trim().slice(0, 600), ...(draft.preview ? { preview: draft.preview.slice(0, 1000) } : {}) } } : {}),
   }
-  source.nextRunAt = source.enabled ? new Date(nextRunAfter(source, now.getTime(), true)).toISOString() : undefined
+  // Records are queried when needed, never run on a schedule.
+  source.nextRunAt = source.enabled && source.mode !== 'records' ? new Date(nextRunAfter(source, now.getTime(), true)).toISOString() : undefined
   return source
 }
 
@@ -269,14 +322,20 @@ export function updateSource(id: string, patch: SourceInput, now = new Date()): 
   if (i < 0) return undefined
   const old = list[i]!
   const when = checkEvery(patch.every ?? old.every, patch.at ?? old.at)
-  const mode = checkMode(patch.mode ?? old.mode, patch.lookFor ?? old.lookFor, patch.fields ?? old.fields)
-  const { mode: _m, lookFor: _l, ...rest } = old
+  const file = old.kind === 'file'
+  if (file && patch.mode !== undefined && patch.mode !== 'records') throw new ContextError('an uploaded file is a records source')
+  const mode = checkMode(patch.mode ?? old.mode, patch.lookFor ?? old.lookFor, patch.fields ?? old.fields, {
+    rowsPath: patch.rowsPath ?? old.rowsPath,
+    pagination: patch.pagination ?? old.pagination,
+    columns: patch.columns === undefined ? old.columns : patch.columns,
+  })
+  const { mode: _m, lookFor: _l, rowsPath: _r, pagination: _p, columns: _c, ...rest } = old
   const next: ContextSource = {
     ...rest,
     ...mode,
     name: patch.name === undefined ? old.name : checkName(patch.name),
-    url: patch.url === undefined ? old.url : checkUrl(patch.url),
-    auth: patch.auth === undefined ? old.auth : checkAuth(patch.auth),
+    url: file || patch.url === undefined ? old.url : checkUrl(patch.url),
+    auth: file || patch.auth === undefined ? old.auth : checkAuth(patch.auth),
     noteKind: patch.noteKind === undefined ? old.noteKind : checkKind(patch.noteKind),
     about: patch.about === undefined ? old.about : checkTags(patch.about),
     every: when.every,
@@ -285,8 +344,8 @@ export function updateSource(id: string, patch: SourceInput, now = new Date()): 
     enabled: old.draft ? false : patch.enabled === undefined ? old.enabled : patch.enabled !== false,
     updatedAt: now.toISOString(),
   }
-  const timingChanged = next.every !== old.every || next.at !== old.at || next.enabled !== old.enabled
-  if (!next.enabled) next.nextRunAt = undefined
+  const timingChanged = next.every !== old.every || next.at !== old.at || next.enabled !== old.enabled || next.mode !== old.mode
+  if (!next.enabled || next.mode === 'records') next.nextRunAt = undefined
   else if (timingChanged || !old.nextRunAt) next.nextRunAt = new Date(nextRunAfter(next, now.getTime(), !old.lastRun)).toISOString()
   list[i] = next
   writeSources(list)
@@ -312,6 +371,7 @@ export function deleteSource(id: string): boolean {
   const kept = list.filter((s) => s.id !== id)
   if (kept.length === list.length) return false
   writeSources(kept)
+  if (list.find((s) => s.id === id)?.kind === 'file') deleteUpload(id)
   return true
 }
 
@@ -477,6 +537,7 @@ function record(id: string, run: SourceRun, nextRunAt: string | undefined): void
 export async function runSource(id: string, keyFor: (id: string) => string | undefined, now = new Date(), digest?: Digester): Promise<SourceRun> {
   const source = getSource(id)
   if (!source) return { at: now.toISOString(), ok: false, error: 'no such source' }
+  if (source.mode === 'records') return { at: now.toISOString(), ok: false, error: 'a records source is queried by agents when they need it, not run' }
   const nextRunAt = source.enabled ? new Date(nextRunAfter(source, now.getTime())).toISOString() : undefined
   const result = await fetchSource(source, keyFor(source.id), now)
   let run: SourceRun
@@ -518,4 +579,48 @@ export async function tickSources(keyFor: (id: string) => string | undefined, no
   } finally {
     ticking = false
   }
+}
+
+// ---- Keys and records --------------------------------------------------
+
+/** Records an uploaded file's row count. */
+export function updateSourceRows(id: string, rows: number): void {
+  const list = readSources()
+  const i = list.findIndex((s) => s.id === id)
+  if (i < 0) return
+  list[i] = { ...list[i]!, rows, updatedAt: new Date().toISOString() }
+  writeSources(list)
+}
+
+/** A source's key: its own setting, else the one it borrows (auth.keyFrom). */
+export function sourceKeyOf(id: string): string | undefined {
+  const own = process.env[secretEnvName(id)]
+  if (own) return own
+  const from = getSource(id)?.auth.keyFrom
+  return from ? process.env[from] || undefined : undefined
+}
+
+// The rows a query just read, kept in memory for a couple of minutes so an
+// agent's next questions in the same run don't fetch them again. Never
+// written anywhere.
+const rowCache = new Map<string, { at: number; fetched: FetchedRows }>()
+const ROW_CACHE_MS = 2 * 60_000
+
+/** A records source's rows for a range: an upload's, or its API's, fetched
+ * now; only its `columns` when it names some. */
+export async function sourceRows(source: ContextSource, range: RecordRange, keyFor: (id: string) => string | undefined = sourceKeyOf): Promise<FetchedRows> {
+  if (source.mode !== 'records') throw new ContextError(`${source.name} isn't a records source`)
+  const cacheKey = `${source.id}|${source.updatedAt}|${range.from}|${range.to}`
+  const hit = rowCache.get(cacheKey)
+  let fetched: FetchedRows
+  if (hit && Date.now() - hit.at < ROW_CACHE_MS) fetched = hit.fetched
+  else {
+    fetched = source.kind === 'file' ? { rows: readUpload(source.id), pages: 1 } : await fetchApiRows({ url: source.url, auth: source.auth, rowsPath: source.rowsPath ?? '', pagination: source.pagination ?? { type: 'none' } }, keyFor(source.id), range)
+    for (const [k, v] of rowCache) if (Date.now() - v.at >= ROW_CACHE_MS) rowCache.delete(k)
+    if (rowCache.size >= 5) rowCache.delete(rowCache.keys().next().value!)
+    rowCache.set(cacheKey, { at: Date.now(), fetched })
+  }
+  if (!source.columns?.length) return fetched
+  const cols = source.columns
+  return { ...fetched, rows: fetched.rows.map((r: Row) => Object.fromEntries(cols.map((c) => [c, c.split('.').reduce<unknown>((v, k) => (v && typeof v === 'object' ? (v as Row)[k] : undefined), r)]))) }
 }

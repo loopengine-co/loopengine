@@ -7,7 +7,10 @@
 //   DELETE /context/notes/:id
 //
 //   GET    /context/sources
-//   POST   /context/sources/test     { url, auth, key? | id? }   fetch once: status and the fields to pick
+//   POST   /context/sources/test     { url, auth, key? | id?, mode?, rowsPath? }   fetch once: status and the fields to pick
+//                                     (records: where the rows are, and their fields)
+//   POST   /context/sources/upload   { name, csv, noteKind?, columns? }   a CSV as a records source (kept: it's the only copy)
+//   POST   /context/sources/:id/upload  { csv }   replace an uploaded file
 //   POST   /context/sources          { name, url, auth, key?, fields | mode: "digest" + lookFor, noteKind?, about?, every, at?, enabled? }
 //   PUT    /context/sources/:id      any of those; key "" keeps it, null removes it
 //   DELETE /context/sources/:id
@@ -36,8 +39,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { ContextError, deleteNote, searchNotes, updateNote, addNote } from '#core/context-store.js'
 import type { Digester } from '#core/context-digest.js'
 import { deleteMetric, forecastSeries, listMetrics, querySeries } from '#core/metrics-store.js'
+import { defaultRange, describeRows, fillRange, findRowsPath, readUpload, saveUpload, valueAtPath } from '#core/records.js'
 import { createTarget, deleteTarget, readProfile, targetView, targetViews, updateTarget } from '#core/targets.js'
-import { approveSource, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, pickableFields, readSources, runSource, secretEnvName, updateSource, type ContextSource, type SourceInput } from '#core/context-sources.js'
+import { approveSource, sourceKeyOf, updateSourceRows, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, pickableFields, readSources, runSource, secretEnvName, updateSource, type ContextSource, type SourceInput } from '#core/context-sources.js'
 import { answerBuilder, BuilderError, builderEnabled, readBuilder, resetBuilder, type BuilderDeps } from '#web/context-builder-admin.js'
 import { queryParams, requireSecretsProtected, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
 
@@ -59,19 +63,14 @@ export interface ContextRoutesDeps {
 export const PERSON_SOURCE = 'person'
 
 /** A source's key: its own, else the setting it borrows (auth.keyFrom). */
-export function sourceKey(id: string): string | undefined {
-  const own = process.env[secretEnvName(id)]
-  if (own) return own
-  const from = getSource(id)?.auth.keyFrom
-  return from ? process.env[from] || undefined : undefined
-}
+export const sourceKey = sourceKeyOf
 
 function describeSource(s: ContextSource) {
   return { ...s, keySaved: Boolean(sourceKey(s.id)), ownKey: Boolean(process.env[secretEnvName(s.id)]) }
 }
 
 function sourceInput(body: Record<string, unknown>): SourceInput {
-  const pick = ['name', 'mode', 'lookFor', 'url', 'auth', 'fields', 'noteKind', 'about', 'every', 'at', 'enabled'] as const
+  const pick = ['name', 'mode', 'lookFor', 'rowsPath', 'pagination', 'columns', 'url', 'auth', 'fields', 'noteKind', 'about', 'every', 'at', 'enabled'] as const
   const out: Record<string, unknown> = {}
   for (const k of pick) if (body[k] !== undefined) out[k] = body[k]
   return out as SourceInput
@@ -195,8 +194,44 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
         const probe = checkSourceTarget(input.url ?? saved?.url, input.auth ?? saved?.auth ?? { type: 'none' })
         const borrowed = probe.auth.keyFrom ? process.env[probe.auth.keyFrom] || undefined : undefined
         const key = typeof body.key === 'string' && body.key ? body.key : saved ? sourceKey(saved.id) ?? borrowed : borrowed
-        const result = await fetchSource(probe, key)
-        sendJson(res, 200, { ok: !result.error, status: result.status, day: result.day, error: result.error, fields: result.json === undefined ? [] : pickableFields(result.json) }, noStore)
+        const result = await fetchSource({ ...probe, url: fillRange(probe.url, defaultRange()) }, key)
+        let records: unknown
+        if (body.mode === 'records' && result.json !== undefined) {
+          const rowsPath = typeof body.rowsPath === 'string' ? body.rowsPath.trim() : findRowsPath(result.json)
+          const found = rowsPath === undefined ? undefined : valueAtPath(result.json, rowsPath)
+          const rows = Array.isArray(found) ? found.filter((r): r is Record<string, unknown> => r !== null && typeof r === 'object' && !Array.isArray(r)) : []
+          records = { rowsPath: rowsPath ?? '', rows: rows.length, fields: describeRows(rows), ...(rowsPath === undefined || !Array.isArray(found) ? { error: 'no list of rows found there' } : {}) }
+        }
+        sendJson(res, 200, { ok: !result.error, status: result.status, day: result.day, error: result.error, fields: result.json === undefined ? [] : pickableFields(result.json), ...(records ? { records } : {}) }, noStore)
+        return true
+      }
+      if (req.method === 'POST' && pathname === '/context/sources/upload') {
+        // A CSV up to 5 MB, as JSON text.
+        const body = await deps.readJsonBody(req, 7_000_000)
+        if (typeof body.csv !== 'string') throw new ContextError('csv is required: the file as text')
+        const source = createSource({ name: body.name as string, kind: 'file', mode: 'records', noteKind: body.noteKind as string | undefined, columns: body.columns as string[] | undefined, rows: 0 })
+        try {
+          const rows = saveUpload(source.id, body.csv)
+          updateSourceRows(source.id, rows)
+        } catch (err) {
+          deleteSource(source.id)
+          throw err
+        }
+        const saved = getSource(source.id)!
+        sendJson(res, 201, { source: describeSource(saved), fields: describeRows(readUpload(saved.id)) }, noStore)
+        return true
+      }
+      const uploadMatch = pathname.match(/^\/context\/sources\/(src_[a-f0-9]+)\/upload$/)
+      if (uploadMatch && req.method === 'POST') {
+        const body = await deps.readJsonBody(req, 7_000_000)
+        const old = getSource(uploadMatch[1]!)
+        if (!old || old.kind !== 'file') {
+          sendJson(res, 404, { error: 'no such uploaded file' }, noStore)
+          return true
+        }
+        if (typeof body.csv !== 'string') throw new ContextError('csv is required: the file as text')
+        updateSourceRows(old.id, saveUpload(old.id, body.csv))
+        sendJson(res, 200, { source: describeSource(getSource(old.id)!), fields: describeRows(readUpload(old.id)) }, noStore)
         return true
       }
       if (req.method === 'POST' && pathname === '/context/sources') {

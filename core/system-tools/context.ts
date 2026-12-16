@@ -1,13 +1,16 @@
 // The tools every agent gets for the workspace's shared context: write a
 // note and search the notes (core/context-store.ts), and query and
 // forecast the metrics its sources keep (core/metrics-store.ts), and read
-// the workspace's profile and targets with their status (core/targets.ts). Bound to
+// the workspace's profile and targets with their status (core/targets.ts),
+// and query a business system's records live (core/records.ts). Bound to
 // the calling agent: its notes carry its name as their source, and it
 // reads and writes only the kinds its config allows (AgentConfig.context).
 import type { AgentConfig, ToolDefinition } from '../agent-config.js'
 import { addNote, ContextError, searchNotes } from '../context-store.js'
 import { forecastSeries, listMetrics, querySeries } from '../metrics-store.js'
 import { periodOf, readProfile, targetViews } from '../targets.js'
+import { readSources, sourceRows } from '../context-sources.js'
+import { defaultRange, describeRows, pick, queryRows, type RecordQuery } from '../records.js'
 
 type Scope = Exclude<AgentConfig['context'], false | undefined>
 
@@ -147,6 +150,64 @@ export function createContextTools(agentName: string, scope: Scope = {}): ToolDe
         const days = Math.min(Math.max(Math.floor(Number(q.days) || 30), 1), 90)
         const forecast = forecastSeries(metric, series.points, days)
         return ok(forecast ?? { error: `"${metric}" has ${series.points.length} days of history; a forecast needs 7` })
+      },
+    },
+    {
+      name: 'system_records',
+      description:
+        "Ask questions of a business system's records — payments, invoices, subscriptions, seats, tickets, tasks — read live from the records sources set up on the Context page (or an uploaded file), and answered exactly here: you get the answer and a few rows as evidence, not every row, and nothing is kept. " +
+        'Without a source: the list of records sources. With a source and nothing to ask: its fields, with samples. Then ask with where (filters), measure (count, sum, avg, min, max of a field), group_by, duplicates_by, sort and limit. ' +
+        'Use it for totals, breakdowns and checks (duplicate payments, unused seats, overdue items) instead of reasoning over raw data. ' +
+        `Kinds you can read: ${listed(readable)}.`,
+      input_schema: {
+        type: 'object',
+        properties: {
+          source: { type: 'string', description: 'A records source, by name or id.' },
+          from: { type: 'string', description: 'For an API that takes dates: from this day, YYYY-MM-DD (default: 30 days ago).' },
+          to: { type: 'string', description: 'Up to this day, YYYY-MM-DD (default: today).' },
+          where: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                field: { type: 'string', description: 'A field, e.g. "amount" or "customer.email" (dots for nested).' },
+                op: { type: 'string', enum: ['=', '!=', '>', '>=', '<', '<=', 'contains', 'empty', 'not_empty', 'older_than_days', 'within_days'] },
+                value: { description: 'What to compare with; for older_than_days and within_days, a number of days.' },
+              },
+              required: ['field', 'op'],
+            },
+          },
+          measure: { type: 'object', properties: { op: { type: 'string', enum: ['count', 'sum', 'avg', 'min', 'max'] }, field: { type: 'string' } }, required: ['op'] },
+          group_by: { description: 'A field, or a list of fields: one result per group, largest first.' },
+          duplicates_by: { type: 'array', items: { type: 'string' }, description: 'Rows sharing all these fields, more than one each (e.g. ["vendor", "amount", "date"]).' },
+          sort: { type: 'object', properties: { field: { type: 'string' }, desc: { type: 'boolean' } }, required: ['field'] },
+          limit: { type: 'number', description: 'Rows or groups to return (default 10, at most 50).' },
+          fields: { type: 'array', items: { type: 'string' }, description: 'Only these fields of each evidence row.' },
+        },
+      },
+      execute: async (input) => {
+        const q = input as Record<string, unknown>
+        const sources = readSources().filter((x) => x.mode === 'records' && x.enabled && !x.draft && (!readable || readable.has(x.noteKind)))
+        const name = typeof q.source === 'string' ? q.source.trim() : ''
+        if (!name) {
+          return ok(sources.length
+            ? { sources: sources.map((x) => ({ name: x.name, id: x.id, from: x.kind === 'file' ? `an uploaded file (${x.rows ?? '?'} rows)` : 'an API, read live', ...(x.columns ? { fields: x.columns } : {}) })) }
+            : { sources: [], hint: 'No records sources yet: a person adds one on the Context page (Sources, + Add source, Records).' })
+        }
+        const source = sources.find((x) => x.id === name || x.name.toLowerCase() === name.toLowerCase())
+        if (!source) return ok({ error: `no records source named "${name}" that you can read; call system_records without a source for the list` })
+        const day = /^\d{4}-\d{2}-\d{2}$/
+        const fallback = defaultRange()
+        const range = { from: typeof q.from === 'string' && day.test(q.from) ? q.from : fallback.from, to: typeof q.to === 'string' && day.test(q.to) ? q.to : fallback.to }
+        try {
+          const fetched = await sourceRows(source, range)
+          const about = { source: source.name, range: source.kind === 'file' ? 'the whole file' : range, fetched: fetched.rows.length, ...(fetched.truncated ? { truncated: fetched.truncated } : {}) }
+          const asks = ['where', 'measure', 'group_by', 'duplicates_by', 'sort', 'fields'].some((k) => q[k] !== undefined)
+          if (!asks) return ok({ ...about, fields: describeRows(fetched.rows), sample: fetched.rows.slice(0, 3).map((r) => pick(r)) })
+          return ok({ ...about, ...queryRows(fetched.rows, q as RecordQuery) })
+        } catch (err) {
+          return ok({ error: err instanceof Error ? err.message : String(err) })
+        }
       },
     },
     {
