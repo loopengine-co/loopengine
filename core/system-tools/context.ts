@@ -1,11 +1,13 @@
 // The tools every agent gets for the workspace's shared context: write a
 // note and search the notes (core/context-store.ts), and query and
-// forecast the metrics its sources keep (core/metrics-store.ts). Bound to
+// forecast the metrics its sources keep (core/metrics-store.ts), and read
+// the workspace's profile and targets with their status (core/targets.ts). Bound to
 // the calling agent: its notes carry its name as their source, and it
 // reads and writes only the kinds its config allows (AgentConfig.context).
 import type { AgentConfig, ToolDefinition } from '../agent-config.js'
 import { addNote, ContextError, searchNotes } from '../context-store.js'
 import { forecastSeries, listMetrics, querySeries } from '../metrics-store.js'
+import { readProfile, targetViews } from '../targets.js'
 
 type Scope = Exclude<AgentConfig['context'], false | undefined>
 
@@ -132,6 +134,23 @@ export function createContextTools(agentName: string, scope: Scope = {}): ToolDe
         const days = Math.min(Math.max(Math.floor(Number(q.days) || 30), 1), 90)
         const forecast = forecastSeries(metric, series.points, days)
         return ok(forecast ?? { error: `"${metric}" has ${series.points.length} days of history; a forecast needs 7` })
+      },
+    },
+    {
+      name: 'system_targets',
+      description:
+        "What the business is (its profile) and what good looks like: each target — a metric at least or at most a value a day, week or month, budgets included — with its status computed from the metrics: " +
+        'the period so far, projected to its end, the last full period, and on_track, at_risk (the projection misses), off_track (the projection and the last period both miss) or no_data. Worst first. ' +
+        'Start any review or report here: a problem is a gap to a target.',
+      input_schema: { type: 'object', properties: {} },
+      execute: async () => {
+        const profile = readProfile()
+        const targets = targetViews(readable)
+        return ok({
+          profile: profile.about ? profile : { about: '', hint: 'No profile yet: the person writes it on the Goals page (About your business).' },
+          targets: targets.length ? targets : [],
+          ...(targets.length ? {} : { hint: 'No targets yet: people set them on the Context page, Targets.' }),
+        })
       },
     },
   ]

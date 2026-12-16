@@ -42,6 +42,8 @@
     "dist/core/context-digest.d.ts",
     "dist/core/metrics-store.js",
     "dist/core/metrics-store.d.ts",
+    "dist/core/targets.js",
+    "dist/core/targets.d.ts",
     "dist/core/shared-files.js",
     "dist/core/shared-files.d.ts",
     "dist/core/background-work.js",

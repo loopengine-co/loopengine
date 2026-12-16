@@ -15,11 +15,16 @@
 // - Metrics: the numbers sources keep (core/metrics-store.ts), each with
 //   its latest value, the last 7 days against the 7 before, and a line of
 //   its last 30 days; one opens to its history and a 14-day forecast.
+// - Targets: the business's profile (the Goals page's About your
+//   business) and its targets (core/targets.ts): a metric at least or at
+//   most a value a day, week or month, each with its computed status, the
+//   period so far and where it's heading. + Add target, Edit, Remove.
 // - Context Builder (core/system-agents/context-builder.ts): a panel at
 //   the side, open alongside either view, where the admin says which apps
 //   they use and it proposes sources.
 //
-// Its data is /context/notes, /context/sources, /context/metrics and /context/builder
+// Its data is /context/notes, /context/sources, /context/metrics,
+// /context/targets and /context/builder
 // (web/http/context-routes.ts).
 // Like the other console pages, its inline script avoids backslashes and
 // template placeholders, since it lives inside a template literal.
@@ -112,6 +117,18 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-chart text { fill: var(--ink-faint); font-size: 11px; }
   .cx-facts { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--ink-muted); }
   .cx-facts b { color: var(--ink); font-weight: 600; }
+  .cx-chip.warn { color: #b7791f; }
+  .cx-profile { display: grid; gap: 8px; padding: 16px 18px; border-radius: 14px; border: 1px solid var(--line); }
+  .cx-profile h3 { margin: 0; font-size: 14px; }
+  .cx-profile p { margin: 0; font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
+  .cx-profile textarea { width: 100%; min-height: 90px; font: inherit; font-size: 14px; }
+  .cx-targets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .cx-target { display: grid; gap: 8px; padding: 16px 18px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 5%, var(--bg)); border: 1px solid color-mix(in srgb, var(--accent) 14%, var(--line)); }
+  .cx-target .rule { font-size: 13px; color: var(--ink-muted); }
+  .cx-bar-track { position: relative; height: 8px; border-radius: 999px; background: var(--surface); overflow: visible; }
+  .cx-bar-fill { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--accent); }
+  .cx-bar-proj { position: absolute; top: -3px; width: 2px; height: 14px; background: var(--ink-muted); }
+  .cx-bar-goal { position: absolute; top: -4px; width: 2px; height: 16px; background: var(--ink); }
   .cx-section { margin: 4px 0 0; font-size: 13px; font-weight: 600; color: var(--ink-muted); }
   .cx-source.is-draft { border-style: dashed; background: var(--bg); }
   .cx-look { margin: 0; font-size: 13px; color: var(--ink-muted); overflow-wrap: anywhere; }
@@ -142,7 +159,7 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-compose textarea { width: 100%; min-height: 64px; max-height: 200px; resize: vertical; font: inherit; font-size: 14px; }
   .cx-compose-row { display: flex; align-items: center; gap: 8px; }
   .cx-compose-row .hint { margin: 0 auto 0 0; font-size: 12px; }
-  @media (max-width: 760px) { .cx-sources, .cx-modes { grid-template-columns: minmax(0, 1fr); } .cx-pick { grid-template-columns: 20px minmax(0, 1fr); } .cx-pick .sample, .cx-pick input[type="text"] { grid-column: 2; } }
+  @media (max-width: 760px) { .cx-targets, .cx-sources, .cx-modes { grid-template-columns: minmax(0, 1fr); } .cx-pick { grid-template-columns: 20px minmax(0, 1fr); } .cx-pick .sample, .cx-pick input[type="text"] { grid-column: 2; } }
 </style>
 </head>
 <body data-le-page="context">
@@ -156,6 +173,7 @@ ${consoleSidebarHtml}
       <button type="button" role="tab" data-view="notes" aria-selected="true">Notes</button>
       <button type="button" role="tab" data-view="sources" aria-selected="false">Sources</button>
       <button type="button" role="tab" data-view="metrics" aria-selected="false">Metrics</button>
+      <button type="button" role="tab" data-view="targets" aria-selected="false">Targets</button>
     </span>
     <span class="le-topbar-gap"></span>
     <label class="le-search" id="cxSearchWrap"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="cxSearch" placeholder="Search notes" aria-label="Search notes"></label>
@@ -208,6 +226,23 @@ ${consoleSidebarHtml}
     <div class="cx-foot" id="cxSourceFoot"></div>
   </form>
 </dialog>
+<dialog class="cx-dialog" id="cxTarget" aria-labelledby="cxTargetTitle">
+  <form method="dialog" class="cx-form" id="cxTargetForm" novalidate>
+    <div class="cx-dlg-head"><h2 id="cxTargetTitle">Add a target</h2><button type="button" data-close>Cancel</button><button type="submit" class="primary">Save</button></div>
+    <div class="cx-dlg-body">
+      <div class="cx-field"><label for="cxGName">Name</label><input id="cxGName" maxlength="80" placeholder="e.g. Weekly npm downloads, Cloud spend"></div>
+      <div class="cx-field"><label for="cxGMetric">Metric</label><select id="cxGMetric"></select><input id="cxGPart" maxlength="80" placeholder="One part only (optional), e.g. news.ycombinator.com"><p class="hint">From the Metrics view: what a numbers source keeps.</p></div>
+      <div class="cx-field"><span class="cx-field-k">Target</span>
+        <div class="cx-row"><select id="cxGDir" aria-label="At least or at most"><option value="at_least">At least</option><option value="at_most">At most (a budget, a limit)</option></select><input id="cxGValue" type="number" step="any" placeholder="Value" aria-label="Value"><input id="cxGUnit" maxlength="20" placeholder="Unit, e.g. $ or sign-ups" aria-label="Unit"></div>
+        <div class="cx-row"><select id="cxGPeriod" aria-label="Period"><option value="week">a week</option><option value="month">a month</option><option value="day">a day</option></select><select id="cxGAgg" aria-label="How the days add up"><option value="sum">total of the days</option><option value="average">daily average</option><option value="last">value at the end</option></select></div>
+        <p class="hint">Total for counts and spend; daily average for times and rates; value at the end for things like stars or MRR.</p></div>
+      <div class="cx-field"><label for="cxGGoal">For goal <span class="hint">(optional)</span></label><select id="cxGGoal"></select></div>
+      <div class="cx-field"><label for="cxGNote">Note <span class="hint">(optional)</span></label><input id="cxGNote" maxlength="500" placeholder="Why this number, or what it's for"></div>
+    </div>
+    <div class="cx-foot" id="cxTargetFoot"></div>
+  </form>
+</dialog>
+
 <dialog class="cx-builder" id="cxBuilder" aria-labelledby="cxBuilderTitle">
   <div class="cx-builder-head"><h2 id="cxBuilderTitle">Context Builder</h2><button type="button" id="cxBuilderReset">Start over</button><button type="button" id="cxBuilderClose">Close</button></div>
   <div class="cx-chat" id="cxChat"></div>
@@ -224,7 +259,12 @@ ${renderMarkdownScript}
   var ago = window.leShell.ago;
   var page = document.getElementById('cxPage');
   var params = new URLSearchParams(location.search);
-  var view = params.get('view') === 'sources' || params.get('view') === 'metrics' ? params.get('view') : 'notes';
+  var view = ['sources', 'metrics', 'targets'].indexOf(params.get('view')) >= 0 ? params.get('view') : 'notes';
+  var targets = [];
+  var profile = { about: '' };
+  var goals = [];
+  var editingProfile = false;
+  var editingTarget = null;
   var metrics = [];
   var openMetric = '';
   var metricDetail = null;
@@ -466,16 +506,100 @@ ${renderMarkdownScript}
     }).catch(function (err) { metricDetail = null; openMetric = ''; page.insertAdjacentHTML('beforeend', '<p class="cx-last bad">' + esc(err.message) + '</p>'); });
   }
 
+  // ---- Targets ----
+  function loadTargets() {
+    return api('GET', '/context/targets').then(function (data) { targets = data.targets || []; profile = data.profile || { about: '' }; goals = data.goals || []; });
+  }
+  var STATUS = { on_track: ['ok', 'On track'], at_risk: ['warn', 'At risk'], off_track: ['bad', 'Off track'], no_data: ['', 'No data yet'] };
+  var KINDS = ['ecommerce', 'saas', 'agency', 'local', 'creator', 'nonprofit', 'other'];
+  function amount(t, v) {
+    var n = fmt(v);
+    return t.unit === '$' ? '$' + n : n + (t.unit ? ' ' + esc(t.unit) : '');
+  }
+  function periodWord(t) { return t.period === 'day' ? 'Today' : (t.period === 'week' ? 'This week' : 'This month'); }
+  function targetHtml(t) {
+    var st = STATUS[t.status] || STATUS.no_data;
+    var goal = t.goalId ? goals.filter(function (g) { return g.id === t.goalId; })[0] : null;
+    var body = '';
+    var c = t.current;
+    if (c) {
+      var scale = Math.max(t.value, c.projected, c.toDate, c.high || 0) || 1;
+      var pct = function (v) { return Math.max(0, Math.min(100, v / scale * 100)).toFixed(1) + '%'; };
+      body += '<div class="cx-bar-track" aria-hidden="true"><div class="cx-bar-fill" style="width:' + pct(t.aggregate === 'sum' ? c.toDate : c.projected) + '"></div>' +
+        (t.aggregate === 'sum' ? '<div class="cx-bar-proj" style="left:' + pct(c.projected) + '"></div>' : '') + '<div class="cx-bar-goal" style="left:' + pct(t.value) + '"></div></div>';
+      var range = c.low !== undefined ? ' (80%: ' + amount(t, c.low) + '&ndash;' + amount(t, c.high) + ')' : '';
+      body += '<p class="cx-last">' + periodWord(t) + ' (' + esc(c.period) + ', ' + c.daysWithData + ' of ' + c.daysInPeriod + ' days): ' +
+        (t.aggregate === 'sum' ? amount(t, c.toDate) + ' so far, heading for about ' + amount(t, c.projected) + range : 'heading for about ' + amount(t, c.projected) + range) + '.</p>';
+    }
+    if (t.last) body += '<p class="cx-last">Last (' + esc(t.last.period) + '): ' + amount(t, t.last.value) + (t.last.met ? ', met.' : ', missed.') + '</p>';
+    if (!c && !t.last) body += '<p class="cx-last">The metric has no days in this period or the last yet.</p>';
+    return '<article class="cx-target"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(t.name) + '</div><div class="rule">' + esc(t.metric) + (t.part ? ' &middot; ' + esc(t.part) : '') + ': ' + esc(t.rule) + '</div></div><span class="cx-chip ' + st[0] + '">' + st[1] + '</span></div>' +
+      body + (goal ? '<p class="cx-look"><b>For goal:</b> ' + esc(goal.goal) + '</p>' : '') + (t.note ? '<p class="cx-look">' + esc(t.note) + '</p>' : '') +
+      (confirming === t.id
+        ? '<div class="cx-actions">Remove this target? <button type="button" class="cx-link danger" data-tdel-yes="' + esc(t.id) + '">Remove</button><button type="button" class="cx-link" data-del-no>Keep</button></div>'
+        : '<div class="cx-actions"><button type="button" class="cx-link" data-tedit="' + esc(t.id) + '">Edit</button><button type="button" class="cx-link danger" data-tdel="' + esc(t.id) + '">Remove</button></div>') + '</article>';
+  }
+  function profileHtml() {
+    if (editingProfile) {
+      return '<section class="cx-profile"><h3>About your business</h3><textarea id="cxPAbout" maxlength="2000" placeholder="What you sell, to whom, how you make money, what matters most right now.">' + esc(profile.about || '') + '</textarea>' +
+        '<div class="cx-row"><select id="cxPKind" aria-label="Kind of business"><option value="">Kind of business&hellip;</option>' + KINDS.map(function (k) { return '<option value="' + k + '"' + (profile.businessKind === k ? ' selected' : '') + '>' + k + '</option>'; }).join('') + '</select>' +
+        '<button type="button" class="primary" data-psave>Save</button><button type="button" data-pcancel>Cancel</button></div></section>';
+    }
+    return '<section class="cx-profile"><h3>About your business' + (profile.businessKind ? ' <span class="cx-chip">' + esc(profile.businessKind) + '</span>' : '') + '</h3>' +
+      (profile.about ? '<p>' + esc(profile.about) + '</p>' : '<p class="hint">Not written yet. Agents read it before every review: what you sell, to whom, how you make money, what matters now.</p>') +
+      '<div class="cx-actions"><button type="button" class="cx-link" data-pedit>' + (profile.about ? 'Edit' : 'Write it') + '</button></div></section>';
+  }
+  function renderTargets() {
+    var lead = '<p class="cx-lead">What good looks like: each target is a metric at least or at most a value a day, week or month (a budget is an at most target). Its status comes from the metrics, so agents can tell a problem from a normal week.</p>';
+    var list = targets.length ? '<div class="cx-targets">' + targets.map(targetHtml).join('') + '</div>'
+      : '<div class="cx-empty"><strong>No targets yet.</strong><span>' + (metrics.length ? 'Add one with + Add target: pick a metric and the number you want it to reach or stay under.' : 'Targets are set on metrics, and there are none yet: add a numbers source first.') + '</span></div>';
+    page.innerHTML = lead + profileHtml() + list;
+  }
+  var tdlg = document.getElementById('cxTarget');
+  function openTarget(t) {
+    editingTarget = t || null;
+    document.getElementById('cxTargetTitle').textContent = t ? 'Edit target' : 'Add a target';
+    var msel = document.getElementById('cxGMetric');
+    var names = metrics.map(function (m) { return m.metric; });
+    if (t && names.indexOf(t.metric) < 0) names.unshift(t.metric);
+    msel.innerHTML = names.length ? names.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('') : '<option value="">No metrics yet</option>';
+    msel.value = t ? t.metric : (names[0] || '');
+    document.getElementById('cxGGoal').innerHTML = '<option value="">None</option>' + goals.map(function (g) { return '<option value="' + esc(g.id) + '">' + esc(g.goal.length > 80 ? g.goal.slice(0, 79) + '…' : g.goal) + '</option>'; }).join('');
+    document.getElementById('cxGName').value = t ? t.name : '';
+    document.getElementById('cxGPart').value = t && t.part ? t.part : '';
+    document.getElementById('cxGDir').value = t ? t.direction : 'at_least';
+    document.getElementById('cxGValue').value = t ? t.value : '';
+    document.getElementById('cxGUnit').value = t && t.unit ? t.unit : '';
+    document.getElementById('cxGPeriod').value = t ? t.period : 'week';
+    document.getElementById('cxGAgg').value = t ? t.aggregate : 'sum';
+    document.getElementById('cxGGoal').value = t && t.goalId ? t.goalId : '';
+    document.getElementById('cxGNote').value = t && t.note ? t.note : '';
+    document.getElementById('cxTargetFoot').textContent = '';
+    tdlg.showModal();
+    document.getElementById('cxGName').focus();
+  }
+  document.getElementById('cxTargetForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var val = function (id) { return document.getElementById(id).value.trim(); };
+    var body = { name: val('cxGName'), metric: val('cxGMetric'), direction: val('cxGDir'), value: val('cxGValue') === '' ? null : Number(val('cxGValue')), period: val('cxGPeriod'), aggregate: val('cxGAgg') };
+    ['part', 'unit', 'goalId', 'note'].forEach(function (k) {
+      var v = val({ part: 'cxGPart', unit: 'cxGUnit', goalId: 'cxGGoal', note: 'cxGNote' }[k]);
+      if (v) body[k] = v; else if (editingTarget) body[k] = null;
+    });
+    var save = editingTarget ? api('PUT', '/context/targets/' + editingTarget.id, body) : api('POST', '/context/targets', body);
+    save.then(function () { tdlg.close(); return reload(); }).catch(function (err) { document.getElementById('cxTargetFoot').textContent = err.message; });
+  });
+
   function render() {
     document.querySelectorAll('[data-view]').forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-view') === view ? 'true' : 'false'); });
     document.getElementById('cxSearchWrap').hidden = view !== 'notes';
-    document.getElementById('cxAdd').textContent = view === 'notes' ? '+ Teach' : '+ Add source';
+    document.getElementById('cxAdd').textContent = view === 'notes' ? '+ Teach' : (view === 'targets' ? '+ Add target' : '+ Add source');
     document.getElementById('cxAdd').hidden = view === 'metrics';
     document.getElementById('cxBuild').hidden = !builder.enabled;
-    if (view === 'notes') renderNotes(); else if (view === 'metrics') renderMetrics(); else renderSources();
+    if (view === 'notes') renderNotes(); else if (view === 'metrics') renderMetrics(); else if (view === 'targets') renderTargets(); else renderSources();
   }
   function reload() {
-    return Promise.all([loadNotes(), loadSources(), loadMetrics()]).then(render).catch(function (err) {
+    return Promise.all([loadNotes(), loadSources(), loadMetrics(), loadTargets()]).then(render).catch(function (err) {
       page.innerHTML = '<p class="cx-last bad">Could not load the context: ' + esc(err.message) + '</p>';
     });
   }
@@ -519,7 +643,19 @@ ${renderMarkdownScript}
       api('PUT', '/context/sources/' + id, { enabled: on }).then(reload);
       return;
     }
-    if ((id = t.getAttribute('data-sedit'))) { openSource(sources.filter(function (s) { return s.id === id; })[0]); }
+    if ((id = t.getAttribute('data-sedit'))) { openSource(sources.filter(function (s) { return s.id === id; })[0]); return; }
+    if ((id = t.getAttribute('data-tedit'))) { openTarget(targets.filter(function (x) { return x.id === id; })[0]); return; }
+    if ((id = t.getAttribute('data-tdel'))) { confirming = id; render(); return; }
+    if ((id = t.getAttribute('data-tdel-yes'))) { api('DELETE', '/context/targets/' + id).then(function () { confirming = ''; return reload(); }); return; }
+    if (t.hasAttribute('data-pedit')) { editingProfile = true; render(); var ta = document.getElementById('cxPAbout'); if (ta) ta.focus(); return; }
+    if (t.hasAttribute('data-pcancel')) { editingProfile = false; render(); return; }
+    if (t.hasAttribute('data-psave')) {
+      t.disabled = true;
+      api('PUT', '/context/profile', { about: document.getElementById('cxPAbout').value, businessKind: document.getElementById('cxPKind').value || null })
+        .then(function (data) { profile = data.profile || profile; editingProfile = false; render(); })
+        .catch(function (err) { t.disabled = false; t.textContent = err.message; });
+      return;
+    }
   });
 
   document.querySelectorAll('[data-view]').forEach(function (b) {
@@ -533,7 +669,7 @@ ${renderMarkdownScript}
     });
   });
   document.getElementById('cxSearch').addEventListener('input', function (e) { query = e.target.value; if (view === 'notes') renderNotes(); });
-  document.getElementById('cxAdd').addEventListener('click', function () { if (view === 'notes') openTeach(); else openSource(null); });
+  document.getElementById('cxAdd').addEventListener('click', function () { if (view === 'notes') openTeach(); else if (view === 'targets') openTarget(null); else openSource(null); });
   document.querySelectorAll('[data-close]').forEach(function (b) { b.addEventListener('click', function () { b.closest('dialog').close(); }); });
 
   // ---- Teach ----

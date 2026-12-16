@@ -168,6 +168,8 @@ import { listQuestions, answerQuestion, findQuestion, createAskUserTool, createS
 import { noteRunFinished } from '#core/context-run-notes.js'
 import { nextSourceWakeAt, tickSources } from '#core/context-sources.js'
 import { writeDigest, type Digester } from '#core/context-digest.js'
+import { setProfileProject } from '#core/targets.js'
+import { ContextError } from '#core/context-store.js'
 import { createContextRoutes, sourceKey } from '#web/http/context-routes.js'
 import { setEnvVar, unsetEnvVar } from '#web/env-admin.js'
 import { contextPageHtml } from '#web/context-page.js'
@@ -5119,6 +5121,21 @@ const contextRoutes = createContextRoutes({
   secretsProtected,
   setSecret: setEnvVar,
   unsetSecret: unsetEnvVar,
+  goals: () => {
+    try {
+      return listGoals(goalsDeps).filter((g) => !g.standalone).map((g) => ({ id: g.id, goal: g.goal }))
+    } catch {
+      return []
+    }
+  },
+  writeProfile: (input) => {
+    try {
+      return writeGoalSettings(goalsDeps, input)
+    } catch (err) {
+      if (err instanceof GoalError) throw new ContextError(err.message)
+      throw err
+    }
+  },
   digest: digestSource,
   builder: () => {
     let ready = false
@@ -6196,6 +6213,7 @@ server.listen(port, () => {
   // The goal planner's playbook: the bundled one, plus the latest one a
   // Cloud workspace fetches daily (core/playbook-sync.ts).
   setPlaybookProjectDir(projectDir())
+  setProfileProject(projectDir())
   startPlaybookSync(projectDir(), (m) => console.log(m))
   // Goals saved before jobs are rewritten as goals with jobs, once.
   try {

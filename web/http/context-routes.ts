@@ -19,6 +19,12 @@
 //   GET    /context/metrics/forecast?metric=&days=&part=
 //   DELETE /context/metrics?metric=  remove a metric's points
 //
+//   GET    /context/targets          profile, every target with its status, and the goals to link
+//   POST   /context/targets          { name, metric, part?, period, aggregate, direction, value, unit?, goalId?, note? }
+//   PUT    /context/targets/:id      any of those (null removes part, unit, goalId, note)
+//   DELETE /context/targets/:id
+//   PUT    /context/profile          { about?, businessKind? }   the Goals page's "About your business"
+//
 //   GET    /context/builder          Context Builder's conversation (and whether it's ready)
 //   POST   /context/builder/messages { text }   the admin's message; its reply
 //   DELETE /context/builder          start over (its proposals stay)
@@ -30,6 +36,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { ContextError, deleteNote, searchNotes, updateNote, addNote } from '#core/context-store.js'
 import type { Digester } from '#core/context-digest.js'
 import { deleteMetric, forecastSeries, listMetrics, querySeries } from '#core/metrics-store.js'
+import { createTarget, deleteTarget, readProfile, targetView, targetViews, updateTarget } from '#core/targets.js'
 import { approveSource, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, pickableFields, readSources, runSource, secretEnvName, updateSource, type ContextSource, type SourceInput } from '#core/context-sources.js'
 import { answerBuilder, BuilderError, builderEnabled, readBuilder, resetBuilder, type BuilderDeps } from '#web/context-builder-admin.js'
 import { queryParams, requireSecretsProtected, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
@@ -39,6 +46,9 @@ export interface ContextRoutesDeps {
   secretsProtected: boolean
   setSecret: (name: string, value: string) => Promise<void>
   unsetSecret: (name: string) => Promise<void>
+  /** The Goals page's goals, to link a target to; and its profile writer. */
+  goals?: () => { id: string; goal: string }[]
+  writeProfile?: (input: { about?: unknown; businessKind?: unknown }) => unknown
   /** Writes a digest source's findings; without it, a digest's run fails. */
   digest?: Digester
   /** Context Builder's model and view of the workspace; without it, its routes answer 404. */
@@ -137,6 +147,38 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
           const forecast = forecastSeries(metric!, series.points, days)
           if (!forecast) sendJson(res, 422, { error: `${series.points.length} days of history; a forecast needs 7` }, noStore)
           else sendJson(res, 200, forecast, noStore)
+          return true
+        }
+        return false
+      }
+      if (pathname === '/context/targets' || pathname.startsWith('/context/targets/') || pathname === '/context/profile') {
+        if (req.method === 'GET' && pathname === '/context/targets') {
+          sendJson(res, 200, { profile: readProfile(), targets: targetViews(), goals: deps.goals?.() ?? [] }, noStore)
+          return true
+        }
+        if (req.method === 'PUT' && pathname === '/context/profile') {
+          if (!deps.writeProfile) {
+            sendJson(res, 404, { error: 'not available here' }, noStore)
+            return true
+          }
+          deps.writeProfile(await deps.readJsonBody(req))
+          sendJson(res, 200, { profile: readProfile() }, noStore)
+          return true
+        }
+        if (req.method === 'POST' && pathname === '/context/targets') {
+          sendJson(res, 201, { target: targetView(createTarget(await deps.readJsonBody(req))) }, noStore)
+          return true
+        }
+        const m = pathname.match(/^\/context\/targets\/(tg_[a-f0-9]+)$/)
+        if (m && req.method === 'PUT') {
+          const target = updateTarget(m[1]!, await deps.readJsonBody(req))
+          if (!target) sendJson(res, 404, { error: 'no such target' }, noStore)
+          else sendJson(res, 200, { target: targetView(target) }, noStore)
+          return true
+        }
+        if (m && req.method === 'DELETE') {
+          if (!deleteTarget(m[1]!)) sendJson(res, 404, { error: 'no such target' }, noStore)
+          else sendJson(res, 200, { deleted: true }, noStore)
           return true
         }
         return false
