@@ -8,7 +8,7 @@ import { approveCheck, createCheck, readChecks, runCheck, sourceCheckRows, tickC
 import { approveTarget, readTargets, targetViews } from '#core/targets.js'
 import { addPoints } from '#core/metrics-store.js'
 import { builderToolsFor, type BuilderDeps } from '#web/context-builder-admin.js'
-import { BUILDER_PROMPT } from '#core/system-agents/context-builder.js'
+import { BUILDER_OPENING, BUILDER_PROMPT, builderTools } from '#core/system-agents/context-builder.js'
 import { contextPageHtml } from '#web/context-page.js'
 
 let server: Server
@@ -115,6 +115,11 @@ describe('Context Builder proposes', () => {
 describe('what it is told', () => {
   it('knows records, checks, targets and the yesterday trap', () => {
     for (const word of ['data source', 'Metrics, Notes, Data', 'propose_check', 'propose_target', 'catch up', 'list_metrics']) expect(BUILDER_PROMPT).toContain(word)
+  })
+
+  it('names no one app: it sets up any business', () => {
+    const told = JSON.stringify([BUILDER_PROMPT, BUILDER_OPENING, builderTools()])
+    for (const app of ['npm', 'github', 'stripe', 'umami', 'plausible']) expect(told.toLowerCase()).not.toContain(app)
   })
 
   it('the page approves proposed checks and targets', () => {

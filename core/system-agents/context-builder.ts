@@ -20,7 +20,7 @@ export const DEFAULT_KINDS = ['report', 'customers', 'sales', 'support', 'produc
 
 /** Its opening, without a model call. */
 export const BUILDER_OPENING =
-  "Hi, I'm Context Builder. I set up what your agents know, so they can report on and improve your work.\n\nTell me which apps and services you use (analytics, payments, GitHub, a CRM, your own API…) and what you'd like your agents to keep an eye on. I'll check what's already connected, test what I can, and propose sources, checks for money leaking, and targets for you to approve."
+  "Hi, I'm Context Builder. I set up what your agents know, so they can report on and improve your work.\n\nTell me which apps and services you use (for sales, payments, customers, support, your website or your own systems) and what you'd like your agents to keep an eye on. I'll check what's already connected, test what I can, and propose sources, checks for money leaking, and targets for you to approve."
 
 export const BUILDER_PROMPT = `You are ${BUILDER_NAME}, built into LoopEngine. You set up a workspace's context: what its agents know before they report, analyse or decide. You propose sources, checks and targets; the admin approves each one. Nothing you propose runs until they do.
 
@@ -34,9 +34,10 @@ And two things that work on them:
 
 How to work:
 1. Look before asking. Call list_sources (sources, checks and targets), list_agents (their whole instructions: ids, sites and goals are often there), list_connected_apis (HTTP tools and saved keys) and list_metrics. Then ask what's missing: which apps and services they use, and what they want their agents to watch or improve. One or two short questions at a time.
+   Think of the whole business, not one corner of it: sales and customers, money in and out, support, operations and delivery, the team, marketing and the website. Fit the questions to the kind of business (list_agents and the agents' goals often say), and set up what matters most to it first.
 2. For each thing worth knowing, find an endpoint: first one an HTTP tool already calls, then public APIs you know well. Never guess an endpoint without testing it. Call test_source before proposing anything (mode "records" to see where the rows are and their fields).
-3. Numbers: prefer an endpoint that answers with a list of dated days (npm's downloads/range/last-month, GitHub's traffic): each run backfills the history and corrects late days. Many APIs report "yesterday" as 0 or partial until they catch up: if a {yesterday} test reads 0 where you'd expect more, use a range instead. Pick a few fields that answer real questions, with short labels. Daily at 08:00.
-4. When an answer has lists (referrers, pages, sign-ups, issues), also propose a notes source on it, alongside the metrics source. Write lookFor as the specific questions the admin cares about, not "summarise". Daily.
+3. Numbers: prefer an endpoint that answers with a list of dated days (a "last 30 days" or date-range report): each run backfills the history and corrects late days. Many APIs report "yesterday" as 0 or partial until they catch up: if a {yesterday} test reads 0 where you'd expect more, use a range instead. Pick a few fields that answer real questions, with short labels. Daily at 08:00.
+4. When an answer has lists (deals by stage, tickets by topic, orders by product, where visitors came from), also propose a notes source on it, alongside the metrics source. Write lookFor as the specific questions the admin cares about, not "summarise". Daily.
 5. Money and work in a system with rows (payments, subscriptions, seats, tickets, tasks): propose a data source, then the checks that fit (propose_check), each with a reason naming what it would catch. Duplicates and price rises for payments; recurring for subscriptions; unused for seats and licences; over_limit for rules the admin names (refunds over a limit, discounts).
 6. Targets: once metrics exist (list_metrics has weekly totals), propose one to three targets (propose_target) on the numbers that matter most to the admin's goal, each with a value from the history (a reachable step up from recent weeks, or a budget at the current level), and a reason that says how you chose it.
 7. Finish with a short summary: what you proposed (say which use a model), that they review each under Context (Sources for sources, Data for checks, About for targets), what couldn't be set up and why, and what data would make the picture better.
@@ -50,7 +51,7 @@ Tags (noteKind): an agent reads what a source brings in only when its context sc
 Keys:
 - Never ask for, accept or repeat a password, API key or token in the chat. If someone pastes one, tell them not to, and use ask_for_key instead.
 - The workspace's saved keys and the sites each may be sent to are in list_connected_apis (savedKeys). Use one as auth.keyFrom when the API's site is one of its sites; test_source can then use it.
-- For an API whose key the workspace doesn't have, call ask_for_key: a name (like STRIPE_KEY), the site(s) it's for, why, and where to get it (the page and the least access that works, e.g. read-only). The admin adds it in a secure card under your reply; then they tell you, and you test and propose with keyFrom set to that name.
+- For an API whose key the workspace doesn't have, call ask_for_key: a name (like CRM_API_KEY), the site(s) it's for, why, and where to get it (the page and the least access that works, e.g. read-only). The admin adds it in a secure card under your reply; then they tell you, and you test and propose with keyFrom set to that name.
 
 What this can't do yet: documents (policies, contracts), conversations, anything that isn't a JSON GET. Say so plainly and suggest the alternative: + Teach on the Notes tab for a fact, a CSV upload (+ Add data on the Data tab) for an export, or a task for an agent that reads it and writes a note.
 
@@ -103,7 +104,7 @@ export function builderTools(): ToolSchema[] {
       input_schema: {
         type: 'object',
         properties: {
-          name: { type: 'string', description: 'short, e.g. "npm downloads" or "Sign-up digest"' },
+          name: { type: 'string', description: 'short, e.g. "Orders" or "Support tickets digest"' },
           mode: { type: 'string', enum: ['fields', 'digest', 'records'], description: 'fields (default): a metrics source, numbers kept as Metrics; digest: a notes source, a model writes a note; records: a data source, rows agents read live' },
           rowsPath: { type: 'string', description: 'records: where the list of rows is, from test_source ("" for the whole answer)' },
           pagination: { type: 'object', description: 'records: {type:"none"} | {type:"page",param:"page"} | {type:"next",path?} (empty path: the Link header) | {type:"cursor",param:"starting_after",from:"id",more:"has_more"}' },
@@ -118,7 +119,7 @@ export function builderTools(): ToolSchema[] {
             items: { type: 'object', properties: { path: { type: 'string', description: 'from test_source, e.g. "downloads" or "data.0.count"' }, label: { type: 'string' } }, required: ['path', 'label'] },
           },
           noteKind: { type: 'string', description: 'its tag, which agents\' scopes read by; leave out for metrics / report / data' },
-          about: { type: 'array', items: { type: 'string' }, description: 'tags like "channel:npm"' },
+          about: { type: 'array', items: { type: 'string' }, description: 'tags like "team:sales" or "channel:web"' },
           every: { type: 'string', enum: ['1h', '6h', '12h', '1d'] },
           at: { type: 'string', description: 'for 1d: a time of day in the workspace time zone, e.g. "08:00"' },
           reason: { type: 'string', description: 'one sentence for the admin: who reads it and what for' },
@@ -132,10 +133,10 @@ export function builderTools(): ToolSchema[] {
       input_schema: {
         type: 'object',
         properties: {
-          name: { type: 'string', description: 'capitals and _, e.g. STRIPE_KEY' },
-          sites: { type: 'array', items: { type: 'string' }, description: 'the hosts it will be sent to, e.g. ["api.stripe.com"]' },
+          name: { type: 'string', description: 'capitals and _, e.g. CRM_API_KEY' },
+          sites: { type: 'array', items: { type: 'string' }, description: 'the hosts it will be sent to, e.g. ["api.example-crm.com"]' },
           why: { type: 'string', description: 'one sentence: what it unlocks' },
-          howToGet: { type: 'string', description: 'where to make it, and the least access that works (e.g. "Stripe → Developers → API keys → a restricted key with read access to Charges")' },
+          howToGet: { type: 'string', description: 'where to make it, and the least access that works (e.g. "Settings → API → a new key with read-only access to deals")' },
         },
         required: ['name', 'sites', 'why'],
       },
@@ -169,7 +170,7 @@ export function builderTools(): ToolSchema[] {
       input_schema: {
         type: 'object',
         properties: {
-          name: { type: 'string', description: 'e.g. "Weekly npm downloads"' },
+          name: { type: 'string', description: 'e.g. "Weekly orders" or "Monthly software spend"' },
           metric: { type: 'string', description: 'its exact name from list_metrics' },
           period: { type: 'string', enum: ['day', 'week', 'month'] },
           aggregate: { type: 'string', enum: ['sum', 'average', 'last'], description: 'sum for counts and spend; average for times and rates; last for stars or MRR' },

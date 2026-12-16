@@ -365,7 +365,7 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
         // An API's "yesterday" is often 0 or missing until it catches up.
         const values = fields.map((f) => valueAt(fresh, String(f?.path ?? '')))
         if (/\{yesterday/.test(target.url) && values.length && values.every((v) => v === 0 || v === '0') && input.zero_ok !== true) {
-          throw new BuilderError("Every picked value is 0 for yesterday: many APIs fill a day in late (npm does). Prefer an endpoint that returns a list of dated days (it backfills and corrects late days), or send zero_ok: true if 0 is real.")
+          throw new BuilderError("Every picked value is 0 for yesterday: many APIs fill a day in late. Prefer an endpoint that returns a list of dated days (it backfills and corrects late days), or send zero_ok: true if 0 is real.")
         }
       }
       const name = String(input.name ?? '')

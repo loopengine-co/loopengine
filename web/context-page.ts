@@ -201,7 +201,7 @@ ${consoleSidebarHtml}
     <div class="cx-dlg-body">
       <div class="cx-field"><label for="cxTText">What should they know?</label><textarea id="cxTText" maxlength="1000" placeholder="e.g. Our return window is 30 days. Refunds over $200 need my OK."></textarea><p class="hint">One fact, decision or thing to keep in mind. Every agent can find it.</p></div>
       <div class="cx-field"><label for="cxTKind">Tag</label><input id="cxTKind" list="cxKinds" value="fact" maxlength="40"><datalist id="cxKinds"><option value="fact"><option value="decision"><option value="report"><option value="posted"><option value="release"><option value="feedback"><option value="customers"><option value="product"></datalist><p class="hint">One short word agents filter by: fact, decision, report, release, feedback&hellip;</p></div>
-      <div class="cx-field"><label for="cxTTags">About <span class="hint">(optional)</span></label><input id="cxTTags" placeholder="e.g. campaign:hn-launch, refunds"><p class="hint">Tags, separated by commas, so it can be found with related notes.</p></div>
+      <div class="cx-field"><label for="cxTTags">About <span class="hint">(optional)</span></label><input id="cxTTags" placeholder="e.g. campaign:spring-sale, refunds"><p class="hint">Tags, separated by commas, so it can be found with related notes.</p></div>
       <div class="cx-field"><div class="cx-row"><label for="cxTDate" class="cx-field-k">Day</label><input type="date" id="cxTDate"><label for="cxTLink" class="cx-field-k">Link <span class="hint">(optional)</span></label><input id="cxTLink" placeholder="https://&hellip;"></div></div>
     </div>
     <div class="cx-foot" id="cxTeachFoot"></div>
@@ -212,7 +212,7 @@ ${consoleSidebarHtml}
   <form method="dialog" class="cx-form" id="cxSourceForm" novalidate>
     <div class="cx-dlg-head"><h2 id="cxSourceTitle">Add a source</h2><button type="button" data-close>Cancel</button><button type="submit" class="primary" id="cxSSave">Save</button></div>
     <div class="cx-dlg-body">
-      <div class="cx-field"><label for="cxSName">Name</label><input id="cxSName" maxlength="60" placeholder="e.g. npm downloads"></div>
+      <div class="cx-field"><label for="cxSName">Name</label><input id="cxSName" maxlength="60" placeholder="e.g. Orders"></div>
       <div class="cx-field" id="cxSModeWrap"><span class="cx-field-k">What it brings in</span>
         <div class="cx-modes" role="radiogroup" aria-label="What it brings in">
           <label class="cx-mode"><input type="radio" name="cxSMode" value="fields" checked><span>Metrics</span><small>The numbers you pick, kept day by day. Exact, no model.</small></label>
@@ -238,7 +238,7 @@ ${consoleSidebarHtml}
       <div class="cx-field" id="cxSEveryWrap"><span class="cx-field-k">How often</span>
         <div class="cx-row"><select id="cxSEvery" aria-label="How often"><option value="1d">Daily</option><option value="12h">Every 12 hours</option><option value="6h">Every 6 hours</option><option value="1h">Every hour</option></select><input type="time" id="cxSAt" value="08:00" aria-label="At"></div>
         <p class="hint" id="cxSZone">One note a day: a later run the same day updates it.</p></div>
-      <div class="cx-field"><div class="cx-row"><label for="cxSKind" class="cx-field-k">Tag</label><input id="cxSKind" list="cxKinds" value="metrics" maxlength="40"><label for="cxSTags" class="cx-field-k">About</label><input id="cxSTags" placeholder="e.g. channel:npm"></div><p class="hint">Agents whose context lists this tag read what it brings in. A narrower one (sales, payroll) keeps it from the others.</p></div>
+      <div class="cx-field"><div class="cx-row"><label for="cxSKind" class="cx-field-k">Tag</label><input id="cxSKind" list="cxKinds" value="metrics" maxlength="40"><label for="cxSTags" class="cx-field-k">About</label><input id="cxSTags" placeholder="e.g. team:sales"></div><p class="hint">Agents whose context lists this tag read what it brings in. A narrower one (sales, payroll) keeps it from the others.</p></div>
     </div>
     <div class="cx-foot" id="cxSourceFoot"></div>
   </form>
@@ -247,8 +247,8 @@ ${consoleSidebarHtml}
   <form method="dialog" class="cx-form" id="cxTargetForm" novalidate>
     <div class="cx-dlg-head"><h2 id="cxTargetTitle">Add a target</h2><button type="button" data-close>Cancel</button><button type="submit" class="primary">Save</button></div>
     <div class="cx-dlg-body">
-      <div class="cx-field"><label for="cxGName">Name</label><input id="cxGName" maxlength="80" placeholder="e.g. Weekly npm downloads, Cloud spend"></div>
-      <div class="cx-field"><label for="cxGMetric">Metric</label><select id="cxGMetric"></select><input id="cxGPart" maxlength="80" placeholder="One part only (optional), e.g. news.ycombinator.com"><p class="hint">From the Metrics tab: what a metrics source keeps.</p></div>
+      <div class="cx-field"><label for="cxGName">Name</label><input id="cxGName" maxlength="80" placeholder="e.g. Weekly orders, Monthly software spend"></div>
+      <div class="cx-field"><label for="cxGMetric">Metric</label><select id="cxGMetric"></select><input id="cxGPart" maxlength="80" placeholder="One part only (optional), e.g. one product or channel"><p class="hint">From the Metrics tab: what a metrics source keeps.</p></div>
       <div class="cx-field"><span class="cx-field-k">Target</span>
         <div class="cx-row"><select id="cxGDir" aria-label="At least or at most"><option value="at_least">At least</option><option value="at_most">At most (a budget, a limit)</option></select><input id="cxGValue" type="number" step="any" placeholder="Value" aria-label="Value"><input id="cxGUnit" maxlength="20" placeholder="Unit, e.g. $ or sign-ups" aria-label="Unit"></div>
         <div class="cx-row"><select id="cxGPeriod" aria-label="Period"><option value="week">a week</option><option value="month">a month</option><option value="day">a day</option></select><select id="cxGAgg" aria-label="How the days add up"><option value="sum">total of the days</option><option value="average">daily average</option><option value="last">value at the end</option></select></div>
@@ -283,7 +283,7 @@ ${consoleSidebarHtml}
   <div class="cx-builder-head"><h2 id="cxBuilderTitle">Context Builder</h2><button type="button" id="cxBuilderReset">Start over</button><button type="button" id="cxBuilderClose">Close</button></div>
   <div class="cx-chat" id="cxChat"></div>
   <form class="cx-compose" id="cxCompose">
-    <textarea id="cxSay" maxlength="4000" placeholder="e.g. I use GitHub, Stripe and Plausible. I want to know what brings sign-ups."></textarea>
+    <textarea id="cxSay" maxlength="4000" placeholder="e.g. We sell online and use a CRM, a helpdesk and accounting software. I want to know where money leaks and why customers leave."></textarea>
     <div class="cx-compose-row"><p class="hint" id="cxSayHint">It proposes sources; nothing runs until you approve.</p><button type="submit" class="primary" id="cxSend">Send</button></div>
   </form>
 </dialog>
@@ -458,7 +458,7 @@ ${renderMarkdownScript}
     var drafts = sources.filter(function (s) { return s.draft; });
     var live = sources.filter(function (s) { return !s.draft; });
     if (!sources.length) {
-      page.innerHTML = lead + '<div class="cx-empty"><strong>No sources yet.</strong><span>' + (builder.enabled ? 'Open Context Builder and say which apps you use: it finds and tests what is worth tracking, and proposes sources for you to approve. Or add' : 'Add') + ' an API that answers with JSON yourself: your analytics, sales, downloads, sign-ups. For example npm downloads: https://api.npmjs.org/downloads/point/{yesterday}/loopengine, keeping the field downloads.</span></div>';
+      page.innerHTML = lead + '<div class="cx-empty"><strong>No sources yet.</strong><span>' + (builder.enabled ? 'Open Context Builder and say which apps you use: it finds and tests what is worth tracking, and proposes sources for you to approve. Or add' : 'Add') + ' an API that answers with JSON yourself: your sales, orders, customers, tickets or visits.</span></div>';
       return;
     }
     var html = lead;
@@ -555,7 +555,7 @@ ${renderMarkdownScript}
     var lead = '<p class="cx-lead">Numbers over time: the history agents query for trends, period totals and forecasts, even after the app itself forgets it. Only these numbers are kept, never the app&rsquo;s records.</p>' +
       '<p class="cx-from"><b>Comes from:</b> ' + (metricSources.length ? metricSources.length + ' metrics ' + (metricSources.length === 1 ? 'source' : 'sources') + ' (' + metricSources.map(function (x) { return esc(x.name); }).join(', ') + ')' : 'metrics sources, and there are none yet') + (checks.length ? ', and checks (what each found)' : '') + '. Add one with + Add source' + (builder.enabled ? ', or ask Context Builder' : '') + '.</p>';
     if (!metrics.length) {
-      page.innerHTML = lead + '<div class="cx-empty"><strong>No metrics yet.</strong><span>Every metrics source keeps its numbers here when it runs. An API that answers with a list of days (like npm&rsquo;s downloads/range/last-month) brings its whole history at once.</span></div>';
+      page.innerHTML = lead + '<div class="cx-empty"><strong>No metrics yet.</strong><span>Every metrics source keeps its numbers here when it runs. An API that answers with a list of days (a last-30-days report) brings its whole history at once.</span></div>';
       return;
     }
     var rows = metrics.map(function (m) {
