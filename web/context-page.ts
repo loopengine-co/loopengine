@@ -133,7 +133,7 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-bar-proj { position: absolute; top: -3px; width: 2px; height: 14px; background: var(--ink-muted); }
   .cx-bar-goal { position: absolute; top: -4px; width: 2px; height: 16px; background: var(--ink); }
   .cx-section { margin: 4px 0 0; font-size: 13px; font-weight: 600; color: var(--ink-muted); }
-  .cx-source.is-draft { border-style: dashed; background: var(--bg); }
+  .cx-source.is-draft, .cx-target.is-draft { border-style: dashed; background: var(--bg); }
   .cx-look { margin: 0; font-size: 13px; color: var(--ink-muted); overflow-wrap: anywhere; }
   .cx-look b { color: var(--ink); font-weight: 600; }
   .cx-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -573,6 +573,11 @@ ${renderMarkdownScript}
   }
   function periodWord(t) { return t.period === 'day' ? 'Today' : (t.period === 'week' ? 'This week' : 'This month'); }
   function targetHtml(t) {
+    if (t.draft) {
+      return '<article class="cx-target is-draft"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(t.name) + '</div><div class="rule">' + esc(t.metric) + ': ' + esc(t.rule) + '</div></div><span class="cx-chip">Proposed</span></div>' +
+        '<p class="cx-why">' + esc(t.draft.reason) + '</p>' + (t.current ? '<p class="cx-last">' + periodWord(t) + ' so far: ' + amount(t, t.current.toDate) + ', heading for about ' + amount(t, t.current.projected) + '.</p>' : '') +
+        '<div class="cx-draft-actions"><button type="button" class="primary" data-tapprove="' + esc(t.id) + '">Approve</button><button type="button" data-tedit="' + esc(t.id) + '">Edit</button><button type="button" class="cx-link danger" data-tdel-yes="' + esc(t.id) + '">Discard</button></div></article>';
+    }
     var st = STATUS[t.status] || STATUS.no_data;
     var goal = t.goalId ? goals.filter(function (g) { return g.id === t.goalId; })[0] : null;
     var body = '';
@@ -607,7 +612,8 @@ ${renderMarkdownScript}
   function renderAbout() {
     var lead = '<p class="cx-lead">Who the business is, and what good looks like. Agents read this first: a problem is a target that&rsquo;s off track, not just a number that changed.</p>' +
       '<p class="cx-from"><b>Comes from:</b> you. each target is a number from <button type="button" data-go="metrics">Metrics</button> at least or at most a value a day, week or month (a budget is an at most target).</p>';
-    var list = targets.length ? '<div class="cx-targets">' + targets.map(targetHtml).join('') + '</div>'
+    var ordered = targets.filter(function (t) { return t.draft; }).concat(targets.filter(function (t) { return !t.draft; }));
+    var list = targets.length ? '<div class="cx-targets">' + ordered.map(targetHtml).join('') + '</div>'
       : '<div class="cx-empty"><strong>No targets yet.</strong><span>' + (metrics.length ? 'Add one with + Add target: pick a metric and the number you want it to reach or stay under.' : 'Targets are set on metrics, and there are none yet: add a numbers source first.') + '</span></div>';
     var review = targets.length ? '<p class="hint">Want a weekly review of these, with causes, what to try and forecasts? Start the <a href="/tasks?view=examples">Weekly business review</a> example (under Management).</p>' : '';
     page.innerHTML = lead + profileHtml() + '<h3 class="cx-section">Targets</h3>' + list + review;
@@ -671,6 +677,11 @@ ${renderMarkdownScript}
     var r = c.lastRun;
     var last = r ? (r.ok ? '<p class="cx-last">' + esc(ago(r.at)) + ': ' + esc(r.text || '') + '</p>' : '<p class="cx-last bad">' + esc(ago(r.at)) + ': ' + esc(r.error || 'failed') + '</p>') : '<p class="cx-last">Not run yet' + (c.nextRunAt ? '; first run ' + esc(new Date(c.nextRunAt).toLocaleString()) : '') + '.</p>';
     var found = r && r.ok ? (r.found ? '<span class="cx-chip warn">' + r.found + ' found' + (r.amount ? ' &middot; ' + checkMoney(c, r.amount) : '') + '</span>' : '<span class="cx-chip ok">Nothing found</span>') : '';
+    if (c.draft) {
+      return '<article class="cx-source is-draft"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(c.name) + '</div><div class="rule cx-msrc">' + esc(CHECK_TYPES[c.type][0]) + ' in ' + esc(src ? src.name : 'a removed source') + (src && src.draft ? ' (itself waiting for approval)' : '') + '</div></div><span class="cx-chip">Proposed</span></div>' +
+        '<p class="cx-why">' + esc(c.draft.reason) + '</p>' + (c.draft.preview ? '<p class="cx-would">Would find today: ' + esc(c.draft.preview) + '</p>' : '') +
+        '<div class="cx-draft-actions"><button type="button" class="primary" data-capprove="' + esc(c.id) + '"' + (src && src.draft ? ' disabled title="Approve its source first"' : '') + '>Approve</button><button type="button" data-cedit="' + esc(c.id) + '">Edit</button><button type="button" class="cx-link danger" data-cdel-yes="' + esc(c.id) + '">Discard</button></div></article>';
+    }
     return '<article class="cx-source' + (c.enabled ? '' : ' is-off') + '"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(c.name) + '</div><div class="rule cx-msrc">' + esc(CHECK_TYPES[c.type][0]) + ' in ' + esc(src ? src.name : 'a removed source') + '</div></div></div>' +
       '<div class="cx-tags"><span class="cx-chip kind">Check &rarr; Notes</span><span class="cx-chip">' + (c.every === '1d' ? 'Daily' : 'Mondays') + ' at ' + esc(c.at) + '</span>' + found + '</div>' + last +
       (confirming === c.id
@@ -821,6 +832,16 @@ ${renderMarkdownScript}
     }
     if ((id = t.getAttribute('data-sedit'))) { openSource(sources.filter(function (s) { return s.id === id; })[0]); return; }
     if (t.hasAttribute('data-cadd')) { openCheck(null); return; }
+    if ((id = t.getAttribute('data-capprove'))) {
+      t.disabled = true; t.textContent = 'Approving…';
+      api('POST', '/context/checks/' + id + '/approve').then(reload).catch(function (err) { t.disabled = false; t.textContent = err.message; });
+      return;
+    }
+    if ((id = t.getAttribute('data-tapprove'))) {
+      t.disabled = true;
+      api('POST', '/context/targets/' + id + '/approve').then(reload).catch(function (err) { t.disabled = false; t.textContent = err.message; });
+      return;
+    }
     if ((id = t.getAttribute('data-cedit'))) { openCheck(checks.filter(function (x) { return x.id === id; })[0]); return; }
     if ((id = t.getAttribute('data-cdel'))) { confirming = id; render(); return; }
     if ((id = t.getAttribute('data-cdel-yes'))) { api('DELETE', '/context/checks/' + id).then(function () { confirming = ''; return reload(); }); return; }
@@ -1120,7 +1141,8 @@ ${renderMarkdownScript}
   var say = document.getElementById('cxSay');
   function lineHtml(m) {
     if (m.role === 'user') return '<div class="cx-msg user">' + esc(m.text) + '</div>';
-    var review = m.proposed && m.proposed.length ? '<button type="button" class="cx-review" data-review>Review ' + m.proposed.length + (m.proposed.length === 1 ? ' proposal' : ' proposals') + '</button>' : '';
+    var onlyTargets = m.proposed && m.proposed.length && m.proposed.every(function (id) { return id.indexOf('tg_') === 0; });
+    var review = m.proposed && m.proposed.length ? '<button type="button" class="cx-review" data-review="' + (onlyTargets ? 'about' : 'sources') + '">Review ' + m.proposed.length + (m.proposed.length === 1 ? ' proposal' : ' proposals') + '</button>' : '';
     var cards = (m.keyRequests || []).map(keyCardHtml).join('');
     return '<div class="cx-msg assistant">' + renderMarkdownPreview(m.text) + review + cards + '</div>';
   }
@@ -1176,12 +1198,9 @@ ${renderMarkdownScript}
       }).catch(function (err) { saveBtn.disabled = false; msg.textContent = err.message; });
       return;
     }
-    if (!e.target.closest('[data-review]')) return;
-    view = 'sources';
-    var u = new URL(location.href);
-    u.searchParams.set('view', 'sources');
-    history.replaceState(null, '', u.toString());
-    reload();
+    var rv = e.target.closest('[data-review]');
+    if (!rv) return;
+    reload().then(function () { goTo(rv.getAttribute('data-review') || 'sources'); });
   });
   say.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); document.getElementById('cxCompose').requestSubmit(); }

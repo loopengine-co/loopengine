@@ -22,6 +22,11 @@ import { checkKeyFrom, checkSource, checkSourceTarget, createSource, deleteSourc
 import { BUILDER_NAME, BUILDER_OPENING, runBuilderTurn, type BuilderTools, type KeyRequest } from '../core/system-agents/context-builder.js'
 import { checkKeyName, checkSites, keyAllowsHost, readKeyInfo } from '../core/workspace-keys.js'
 import { compactData, type Digester } from '../core/context-digest.js'
+import { checkCheck, checkText, createCheck, deleteCheck, findIssues, getCheck, readChecks, type CheckInput } from '../core/checks.js'
+import { checkTarget, createTarget, deleteTarget, periodOf, readTargets, targetViews, type TargetInput } from '../core/targets.js'
+import { listMetrics, querySeries } from '../core/metrics-store.js'
+import { defaultRange, describeRows, fillRange, findRowsPath, valueAtPath, type Row } from '../core/records.js'
+import { sourceRows } from '../core/context-sources.js'
 import { listEditableHttpToolNames, readHttpToolSpec } from './http-tool-admin.js'
 
 export class BuilderError extends Error {}
@@ -67,7 +72,7 @@ interface BuilderState {
 // The model sees at most this many messages, cut at a message from the admin.
 const MAX_TRANSCRIPT = 60
 const MAX_DISPLAY = 200
-const MAX_DRAFTS = 12
+const MAX_DRAFTS = 30
 
 function stateFile(): string {
   return path.join(schedulerDir(), 'context', 'builder.json')
@@ -261,8 +266,10 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
   return {
     async list_sources() {
       const sources = readSources()
-      if (!sources.length) return 'No sources yet.'
-      return sources.map((s) => ({
+      const checks = readChecks().map((c) => ({ id: c.id, name: c.name, type: c.type, sourceId: c.sourceId, status: c.draft ? 'draft, waiting for approval' : c.enabled ? 'on' : 'off', ...(c.lastRun?.ok ? { last: c.lastRun.text } : {}) }))
+      const targets = targetViews(undefined, undefined, true).map((t) => ({ id: t.id, name: t.name, metric: t.metric, rule: t.rule, status: t.draft ? 'draft, waiting for approval' : t.status }))
+      if (!sources.length && !checks.length && !targets.length) return 'No sources, checks or targets yet.'
+      return { checks, targets, sources: sources.map((s) => ({
         id: s.id,
         name: s.name,
         url: s.url,
@@ -272,14 +279,28 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
         every: s.every,
         ...(s.at ? { at: s.at } : {}),
         status: s.draft ? `draft (proposed by ${s.draft.by}, waiting for approval)` : s.enabled ? 'on' : 'off',
+        mode: s.mode ?? 'fields',
         ...(s.lastRun ? { lastRun: s.lastRun.ok ? `ok: ${s.lastRun.text ?? ''}` : `failed: ${s.lastRun.error ?? ''}` } : {}),
-      }))
+      })) }
+    },
+    async list_metrics() {
+      const metrics = listMetrics()
+      if (!metrics.length) return 'No metrics yet: numbers sources keep them once approved and run.'
+      return metrics.slice(0, 40).map((m) => {
+        const weeks = new Map<string, number>()
+        for (const p of querySeries({ metric: m.metric })?.points ?? []) {
+          const w = periodOf('week', p.day).label
+          weeks.set(w, Math.round(((weeks.get(w) ?? 0) + p.value) * 100) / 100)
+        }
+        return { metric: m.metric, latest: m.latest, days: m.days, weeklyTotals: [...weeks.entries()].slice(-8).map(([week, total]) => ({ week, total })) }
+      })
     },
     async list_agents() {
       return deps.agents().map((a) => ({
         name: a.name,
         ...(a.displayName ? { displayName: a.displayName } : {}),
-        does: String(a.config.systemPrompt ?? '').replace(/\s+/g, ' ').slice(0, 400),
+        // Whole instructions (to 2,500 characters): ids, sites and what each agent watches are often in them.
+        does: String(a.config.systemPrompt ?? '').replace(/\s+/g, ' ').slice(0, 2500),
         context: scopeOf(a.config.context),
       }))
     },
@@ -307,8 +328,14 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
       const target = checkBuilderTarget(input.url, input.auth, keyHosts(apis()), allowHost)
       const key = target.auth.keyFrom ? process.env[target.auth.keyFrom] || undefined : undefined
       if (target.auth.type !== 'none' && !key) return 'This needs a key the workspace has no setting for, so it can only be tested by the admin. You can still propose it; they add the key with Edit.'
-      const result = await fetchSource(target, key)
+      const result = await fetchSource({ ...target, url: fillRange(target.url, defaultRange()) }, key)
       if (result.json !== undefined) tested.set(target.url, { json: result.json, day: result.day, at: Date.now() })
+      if (input.mode === 'records' && result.json !== undefined) {
+        const rowsPath = typeof input.rowsPath === 'string' ? input.rowsPath : findRowsPath(result.json)
+        const found = rowsPath === undefined ? undefined : valueAtPath(result.json, rowsPath)
+        const rows = Array.isArray(found) ? (found as unknown[]).filter((r): r is Row => r !== null && typeof r === 'object' && !Array.isArray(r)) : []
+        return { ok: !result.error, status: result.status, ...(result.error ? { error: result.error } : {}), records: { rowsPath: rowsPath ?? null, rowsOnFirstPage: rows.length, fields: describeRows(rows).slice(0, 40) } }
+      }
       return {
         ok: !result.error,
         status: result.status,
@@ -321,28 +348,39 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
     async propose_source(input) {
       const target = checkBuilderTarget(input.url, input.auth, keyHosts(apis()), allowHost)
       const all = readSources()
-      if (all.some((s) => s.url === target.url)) throw new BuilderError('A source (or draft) with this URL already exists')
+      const mode = input.mode === 'digest' || input.mode === 'records' ? input.mode : 'fields'
+      if (all.some((s) => s.url === target.url && (s.mode ?? 'fields') === mode)) throw new BuilderError(`A ${mode === 'fields' ? 'numbers' : mode === 'digest' ? 'findings' : 'records'} source (or draft) with this URL already exists`)
       if (all.filter((s) => s.draft).length >= MAX_DRAFTS) throw new BuilderError(`There are already ${MAX_DRAFTS} drafts waiting; let the admin review them first`)
       const reason = String(input.reason ?? '').trim()
       if (!reason) throw new BuilderError('reason is required: who reads it and what for')
       checkKind(input.noteKind)
-      const digest = input.mode === 'digest'
-      const fields = digest ? [] : Array.isArray(input.fields) ? (input.fields as { path?: unknown; label?: unknown }[]) : []
+      const digest = mode === 'digest'
+      const records = mode === 'records'
+      const fields = digest || records ? [] : Array.isArray(input.fields) ? (input.fields as { path?: unknown; label?: unknown }[]) : []
       const seen = tested.get(target.url)
       const fresh = seen && Date.now() - seen.at < TESTED_MS ? seen.json : undefined
-      if (fresh !== undefined && !digest) {
+      if (fresh !== undefined && mode === 'fields') {
         const missing = fields.filter((f) => valueAt(fresh, String(f?.path ?? '')) === undefined).map((f) => String(f?.path ?? ''))
         if (missing.length) throw new BuilderError(`Not in the answer: ${missing.join(', ')}. Use paths test_source listed.`)
+        // An API's "yesterday" is often 0 or missing until it catches up.
+        const values = fields.map((f) => valueAt(fresh, String(f?.path ?? '')))
+        if (/\{yesterday/.test(target.url) && values.length && values.every((v) => v === 0 || v === '0') && input.zero_ok !== true) {
+          throw new BuilderError("Every picked value is 0 for yesterday: many APIs fill a day in late (npm does). Prefer an endpoint that returns a list of dated days (it backfills and corrects late days), or send zero_ok: true if 0 is real.")
+        }
       }
       const name = String(input.name ?? '')
       const draftFields = fields.map((f) => ({ path: String(f?.path ?? ''), label: String(f?.label ?? '') }))
       const lookFor = digest ? String(input.lookFor ?? '') : undefined
       const base = { name, url: target.url, auth: target.auth, noteKind: input.noteKind as string, about: input.about as string[] | undefined, every: input.every as never, at: input.at as string | undefined }
-      const sourceInput = digest ? { ...base, mode: 'digest' as const, lookFor } : { ...base, fields: draftFields }
+      const sourceInput = digest
+        ? { ...base, mode: 'digest' as const, lookFor }
+        : records
+          ? { ...base, mode: 'records' as const, rowsPath: typeof input.rowsPath === 'string' ? input.rowsPath : '', pagination: input.pagination as never, columns: input.columns as string[] | undefined }
+          : { ...base, fields: draftFields }
       // Checked before the sample is written, so a bad draft costs no model call.
       checkSource(sourceInput)
       let preview: string | undefined
-      if (fresh !== undefined) {
+      if (fresh !== undefined && !records) {
         if (!digest) preview = noteText({ name: name.trim(), fields: draftFields }, fresh)
         else if (deps.digest) {
           try {
@@ -356,10 +394,58 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
       return { id: source.id, status: 'draft, waiting for the admin', preview: source.draft?.preview ?? 'none: not tested' }
     },
     async withdraw_proposal(input) {
-      const s = getSource(String(input.id ?? ''))
+      const id = String(input.id ?? '')
+      const own = (d?: { by: string }) => d?.by === BUILDER_NAME
+      if (id.startsWith('ck_')) {
+        if (!own(getCheck(id)?.draft)) throw new BuilderError('Only your own drafts that are still waiting can be withdrawn')
+        deleteCheck(id)
+        return 'withdrawn'
+      }
+      if (id.startsWith('tg_')) {
+        if (!own(readTargets().find((t) => t.id === id)?.draft)) throw new BuilderError('Only your own drafts that are still waiting can be withdrawn')
+        deleteTarget(id)
+        return 'withdrawn'
+      }
+      const s = getSource(id)
       if (!s || !s.draft || s.draft.by !== BUILDER_NAME) throw new BuilderError('Only your own drafts that are still waiting can be withdrawn')
       deleteSource(s.id)
       return 'withdrawn'
+    },
+    async propose_check(input) {
+      const reason = String(input.reason ?? '').trim()
+      if (!reason) throw new BuilderError('reason is required: what it would catch, and roughly what it is worth')
+      const source = getSource(String(input.sourceId ?? ''))
+      if (!source || source.mode !== 'records') throw new BuilderError('sourceId must be a records source (or a records draft) from list_sources')
+      const { reason: _r, ...rest } = input
+      const checkInputs = rest as CheckInput
+      checkCheck(checkInputs)
+      if (readChecks().filter((c) => c.draft).length >= MAX_DRAFTS) throw new BuilderError(`There are already ${MAX_DRAFTS} checks waiting; let the admin review them first`)
+      // What it would find today, when its source can be read (nothing is saved).
+      let preview: string | undefined
+      if (!source.draft) {
+        try {
+          const lookback = Math.min(Number(checkInputs.lookbackDays) || 90, 400)
+          const range = { from: new Date(Date.now() - (lookback - 1) * 86_400_000).toISOString().slice(0, 10), to: new Date().toISOString().slice(0, 10) }
+          const { rows } = await sourceRows(source, range)
+          const probe = { ...checkInputs, id: 'ck_preview', every: checkInputs.every ?? '7d', at: checkInputs.at ?? '07:00', enabled: true, createdAt: '', updatedAt: '' } as never
+          preview = checkText(probe, findIssues(probe, rows), rows.length)
+        } catch (err) {
+          preview = `couldn't read its rows yet: ${err instanceof Error ? err.message : String(err)}`
+        }
+      }
+      const check = createCheck(checkInputs, new Date(), { by: BUILDER_NAME, reason, ...(preview ? { preview } : {}) })
+      return { id: check.id, status: 'draft, waiting for the admin', preview: preview ?? 'none: its records source is still a draft' }
+    },
+    async propose_target(input) {
+      const reason = String(input.reason ?? '').trim()
+      if (!reason) throw new BuilderError('reason is required: why this number, from the history')
+      const { reason: _r, ...rest } = input
+      const t = rest as TargetInput
+      checkTarget(t)
+      const known = listMetrics().some((m) => m.metric === t.metric)
+      if (readTargets().filter((x) => x.draft).length >= MAX_DRAFTS) throw new BuilderError(`There are already ${MAX_DRAFTS} targets waiting; let the admin review them first`)
+      const target = createTarget(t, new Date(), { by: BUILDER_NAME, reason })
+      return { id: target.id, status: 'draft, waiting for the admin', ...(known ? {} : { note: `no metric named "${t.metric}" yet: it shows no data until a numbers source keeps it` }) }
     },
   }
 }

@@ -63,6 +63,8 @@ export interface Check {
   updatedAt: string
   nextRunAt?: string
   lastRun?: CheckRun
+  /** Proposed by Context Builder, not yet approved: it never runs. */
+  draft?: { by: string; reason: string; preview?: string }
 }
 
 export interface CheckFinding {
@@ -182,10 +184,22 @@ function nextRun(check: Pick<Check, 'at' | 'every'>, nowMs: number): string {
   return new Date(nextTimeOfDay(at, nowMs, workspaceTimeZone(), check.every === '7d' ? 1 : undefined)).toISOString()
 }
 
-export function createCheck(input: CheckInput, now = new Date()): Check {
+/** The check `input` would make, checked, without saving it. */
+export function checkCheck(input: CheckInput): void {
+  checkInput(input)
+}
+
+/** Creates a check; with `draft`, a proposal that stays off until approved. */
+export function createCheck(input: CheckInput, now = new Date(), draft?: { by: string; reason: string; preview?: string }): Check {
   const list = readChecks()
   if (list.length >= MAX_CHECKS) throw new ContextError(`a workspace can have up to ${MAX_CHECKS} checks`)
-  const check: Check = { id: `ck_${randomBytes(5).toString('hex')}`, ...checkInput(input), createdAt: now.toISOString(), updatedAt: now.toISOString() }
+  const check: Check = {
+    id: `ck_${randomBytes(5).toString('hex')}`,
+    ...checkInput(input),
+    ...(draft ? { enabled: false, draft: { by: draft.by.slice(0, 60), reason: draft.reason.trim().slice(0, 600), ...(draft.preview ? { preview: draft.preview.slice(0, 1000) } : {}) } } : {}),
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString(),
+  }
   check.nextRunAt = check.enabled ? nextRun(check, now.getTime()) : undefined
   writeChecks([...list, check])
   return check
@@ -196,8 +210,21 @@ export function updateCheck(id: string, patch: CheckInput, now = new Date()): Ch
   const i = list.findIndex((c) => c.id === id)
   if (i < 0) return undefined
   const old = list[i]!
-  const next: Check = { ...checkInput(patch, old), id, createdAt: old.createdAt, updatedAt: now.toISOString() }
+  const next: Check = { ...checkInput(patch, old), id, createdAt: old.createdAt, updatedAt: now.toISOString(), ...(old.draft ? { draft: old.draft, enabled: false } : {}) }
   next.nextRunAt = next.enabled ? nextRun(next, now.getTime()) : undefined
+  list[i] = next
+  writeChecks(list)
+  return next
+}
+
+/** Approves a proposed check: it turns on and runs at its next time. */
+export function approveCheck(id: string, now = new Date()): Check | undefined {
+  const list = readChecks()
+  const i = list.findIndex((c) => c.id === id)
+  if (i < 0 || !list[i]!.draft) return undefined
+  const { draft: _d, ...rest } = list[i]!
+  const next: Check = { ...rest, enabled: true, updatedAt: now.toISOString() }
+  next.nextRunAt = nextRun(next, now.getTime())
   list[i] = next
   writeChecks(list)
   return next
@@ -346,6 +373,7 @@ export type CheckRows = (check: Check, range: { from: string; to: string }) => P
 export const sourceCheckRows: CheckRows = async (check, range) => {
   const source = getSource(check.sourceId)
   if (!source || source.mode !== 'records') throw new Error('its records source was removed')
+  if (source.draft) throw new Error('its records source is waiting for approval on the Sources tab')
   return sourceRows(source, range)
 }
 

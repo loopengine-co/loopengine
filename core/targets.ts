@@ -46,6 +46,8 @@ export interface Target {
   note?: string
   createdAt: string
   updatedAt: string
+  /** Proposed by Context Builder, not yet approved: agents don't see it. */
+  draft?: { by: string; reason: string }
 }
 
 export type TargetStatus = 'on_track' | 'at_risk' | 'off_track' | 'no_data'
@@ -110,10 +112,16 @@ function check(input: TargetInput, old?: Target): Omit<Target, 'id' | 'createdAt
   return { name, metric, ...(part ? { part } : {}), period: period as TargetPeriod, aggregate: aggregate as TargetAggregate, direction, value, ...(unit ? { unit } : {}), ...(goalId ? { goalId } : {}), ...(note ? { note } : {}) }
 }
 
-export function createTarget(input: TargetInput, now = new Date()): Target {
+/** Throws if `input` isn't a target, without saving it. */
+export function checkTarget(input: TargetInput): void {
+  check(input)
+}
+
+/** Creates a target; with `draft`, a proposal agents don't see until approved. */
+export function createTarget(input: TargetInput, now = new Date(), draft?: { by: string; reason: string }): Target {
   const list = readTargets()
   if (list.length >= MAX_TARGETS) throw new ContextError(`a workspace can have up to ${MAX_TARGETS} targets`)
-  const target: Target = { id: `tg_${randomBytes(5).toString('hex')}`, ...check(input), createdAt: now.toISOString(), updatedAt: now.toISOString() }
+  const target: Target = { id: `tg_${randomBytes(5).toString('hex')}`, ...check(input), createdAt: now.toISOString(), updatedAt: now.toISOString(), ...(draft ? { draft: { by: draft.by.slice(0, 60), reason: draft.reason.trim().slice(0, 600) } } : {}) }
   writeTargets([...list, target])
   return target
 }
@@ -126,7 +134,18 @@ export function updateTarget(id: string, patch: TargetInput | Record<string, unk
   const old = { ...list[i]! }
   for (const k of ['part', 'unit', 'goalId', 'note'] as const) if ((patch as Record<string, unknown>)[k] === null) delete old[k]
   const clean = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== null)) as TargetInput
-  list[i] = { ...check(clean, old), id, createdAt: old.createdAt, updatedAt: now.toISOString() }
+  list[i] = { ...check(clean, old), id, createdAt: old.createdAt, updatedAt: now.toISOString(), ...(old.draft ? { draft: old.draft } : {}) }
+  writeTargets(list)
+  return list[i]
+}
+
+/** Approves a proposed target: agents see it from now on. */
+export function approveTarget(id: string, now = new Date()): Target | undefined {
+  const list = readTargets()
+  const i = list.findIndex((t) => t.id === id)
+  if (i < 0 || !list[i]!.draft) return undefined
+  const { draft: _d, ...rest } = list[i]!
+  list[i] = { ...rest, updatedAt: now.toISOString() }
   writeTargets(list)
   return list[i]
 }
@@ -241,12 +260,14 @@ export function targetView(t: Target, readable?: Set<string>, today?: string): T
 }
 
 /** Every target with its status, worst first. With `readable`, a target
- * on a metric of another kind is left out (one with no points yet stays). */
-export function targetViews(readable?: Set<string>, today?: string): TargetView[] {
+ * on a metric of another kind is left out (one with no points yet stays).
+ * Proposed ones are left out unless `withDrafts` (the Context page). */
+export function targetViews(readable?: Set<string>, today?: string, withDrafts = false): TargetView[] {
   const order: Record<TargetStatus, number> = { off_track: 0, at_risk: 1, on_track: 2, no_data: 3 }
   const kindOf = new Map<string, string>()
   if (readable) for (const p of readPoints()) kindOf.set(p.metric, p.kind)
   return readTargets()
+    .filter((t) => withDrafts || !t.draft)
     .filter((t) => !readable || !kindOf.has(t.metric) || readable.has(kindOf.get(t.metric)!))
     .map((t) => targetView(t, readable, today))
     .sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name))

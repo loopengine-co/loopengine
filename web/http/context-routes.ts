@@ -34,6 +34,8 @@
 //   PUT    /context/checks/:id       any of those
 //   DELETE /context/checks/:id
 //   POST   /context/checks/:id/run   run now: its findings, and its note
+//   POST   /context/checks/:id/approve   turn a proposed check on, and run it once
+//   POST   /context/targets/:id/approve  turn a proposed target on
 //
 //   GET    /context/builder          Context Builder's conversation (and whether it's ready)
 //   POST   /context/builder/messages { text }   the admin's message; its reply
@@ -47,8 +49,8 @@ import { ContextError, deleteNote, searchNotes, updateNote, addNote } from '#cor
 import type { Digester } from '#core/context-digest.js'
 import { deleteMetric, forecastSeries, listMetrics, querySeries } from '#core/metrics-store.js'
 import { defaultRange, describeRows, fillRange, findRowsPath, readUpload, saveUpload, valueAtPath } from '#core/records.js'
-import { createCheck, deleteCheck, readChecks, runCheck, sourceCheckRows, updateCheck } from '#core/checks.js'
-import { createTarget, deleteTarget, readProfile, targetView, targetViews, updateTarget } from '#core/targets.js'
+import { approveCheck, createCheck, deleteCheck, readChecks, runCheck, sourceCheckRows, updateCheck } from '#core/checks.js'
+import { approveTarget, createTarget, deleteTarget, readProfile, targetView, targetViews, updateTarget } from '#core/targets.js'
 import { approveSource, sourceKeyOf, sourceRows, updateSourceRows, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, pickableFields, readSources, runSource, secretEnvName, updateSource, type ContextSource, type SourceInput } from '#core/context-sources.js'
 import { answerBuilder, BuilderError, builderEnabled, readBuilder, resetBuilder, type BuilderDeps } from '#web/context-builder-admin.js'
 import { queryParams, requireSecretsProtected, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
@@ -167,6 +169,14 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
           sendJson(res, 201, { check: createCheck(await deps.readJsonBody(req)) }, noStore)
           return true
         }
+        const approveC = pathname.match(/^\/context\/checks\/(ck_[a-f0-9]+)\/approve$/)
+        if (approveC && req.method === 'POST') {
+          const c = approveCheck(approveC[1]!)
+          if (!c) sendJson(res, 404, { error: 'no such proposal' }, noStore)
+          // Run once at once, so it shows what it finds.
+          else sendJson(res, 200, { check: c, run: await runCheck(c.id, sourceCheckRows) }, noStore)
+          return true
+        }
         const run = pathname.match(/^\/context\/checks\/(ck_[a-f0-9]+)\/run$/)
         if (run && req.method === 'POST') {
           if (!readChecks().some((c) => c.id === run[1])) sendJson(res, 404, { error: 'no such check' }, noStore)
@@ -189,7 +199,7 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
       }
       if (pathname === '/context/targets' || pathname.startsWith('/context/targets/') || pathname === '/context/profile') {
         if (req.method === 'GET' && pathname === '/context/targets') {
-          sendJson(res, 200, { profile: readProfile(), targets: targetViews(), goals: deps.goals?.() ?? [] }, noStore)
+          sendJson(res, 200, { profile: readProfile(), targets: targetViews(undefined, undefined, true), goals: deps.goals?.() ?? [] }, noStore)
           return true
         }
         if (req.method === 'PUT' && pathname === '/context/profile') {
@@ -203,6 +213,13 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
         }
         if (req.method === 'POST' && pathname === '/context/targets') {
           sendJson(res, 201, { target: targetView(createTarget(await deps.readJsonBody(req))) }, noStore)
+          return true
+        }
+        const approveT = pathname.match(/^\/context\/targets\/(tg_[a-f0-9]+)\/approve$/)
+        if (approveT && req.method === 'POST') {
+          const t = approveTarget(approveT[1]!)
+          if (!t) sendJson(res, 404, { error: 'no such proposal' }, noStore)
+          else sendJson(res, 200, { target: targetView(t) }, noStore)
           return true
         }
         const m = pathname.match(/^\/context\/targets\/(tg_[a-f0-9]+)$/)
