@@ -1,9 +1,9 @@
-import { rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runAgent, type ModelCall, type ModelResponse } from '#core/run-agent.js'
 import type { AgentConfig, ToolDefinition } from '#core/agent-config.js'
-import { addNote, ContextError, readNotes, searchNotes } from '#core/context-store.js'
+import { addNote, ContextError, readNotes, scopeKinds, searchNotes } from '#core/context-store.js'
 import { createContextTools } from '#core/system-tools/context.js'
 import { noteRunFinished } from '#core/context-run-notes.js'
 import { workspaceFacts, workspaceName } from '#core/workspace-facts.js'
@@ -93,8 +93,24 @@ describe('context tools', () => {
     expect((await growth('system_context_note', { kind: 'feedback', text: 'x' })).error).toMatch(/only these kinds: metrics/)
     await tools('support')('system_context_note', { kind: 'feedback', text: 'Customer asked about refunds' })
     const seen = await growth('system_context_search', {})
-    expect(seen.notes.map((n: { kind: string }) => n.kind)).toEqual(['metrics'])
+    // "metrics" on a note is saved as "report": a summary in words isn't a metric.
+    expect(seen.notes.map((n: { kind: string }) => n.kind)).toEqual(['report'])
     expect((await tools('brief')('system_context_search', {})).count).toBe(2)
+  })
+
+  it('read notes from before "report" as report, and scopes made for them still work', async () => {
+    const file = join(process.env.LOOPENGINE_SCHEDULER_DIR!, 'context', 'notes.jsonl')
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, ['metrics', 'insight', 'release'].map((kind, i) => JSON.stringify({ id: `n_${i}`, at: '2026-12-15T00:00:00Z', date: '2026-12-15', kind, text: kind, about: [], source: 'growth' })).join('\n') + '\n')
+    expect(readNotes().map((n) => n.kind)).toEqual(['report', 'report', 'release'])
+    const old = tools('old', { read: ['insight'], write: ['metrics'] })
+    expect((await old('system_context_search', { kind: 'metrics' })).notes.map((n: { text: string }) => n.text).sort()).toEqual(['insight', 'metrics'])
+    expect((await old('system_context_note', { kind: 'report', text: 'x' })).added.kind).toBe('report')
+  })
+
+  it('treat "data" and "records" alike in a scope', () => {
+    expect([...scopeKinds(['records'])].sort()).toEqual(['data', 'records'])
+    expect([...scopeKinds(['Data', 'sales'])].sort()).toEqual(['data', 'records', 'sales'])
   })
 
   it('report a bad note as an error the model can fix', async () => {

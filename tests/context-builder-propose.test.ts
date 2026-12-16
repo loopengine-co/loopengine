@@ -43,7 +43,7 @@ describe('Context Builder proposes', () => {
     await t.test_source({ url: `${base}/stats` })
     await t.propose_source({ name: 'Stats', url: `${base}/stats`, fields: [{ path: 'downloads', label: 'downloads' }], noteKind: 'metrics', every: '1d', reason: 'r' })
     await t.propose_source({ name: 'Stats findings', url: `${base}/stats`, mode: 'digest', lookFor: 'which referrers grew this week', noteKind: 'insight', every: '1d', reason: 'r' })
-    await expect(t.propose_source({ name: 'Again', url: `${base}/stats`, fields: [{ path: 'downloads', label: 'd' }], noteKind: 'metrics', every: '1d', reason: 'r' })).rejects.toThrow('numbers source')
+    await expect(t.propose_source({ name: 'Again', url: `${base}/stats`, fields: [{ path: 'downloads', label: 'd' }], noteKind: 'metrics', every: '1d', reason: 'r' })).rejects.toThrow('metrics source')
     expect(readSources().map((s) => s.mode ?? 'fields')).toEqual(['fields', 'digest'])
   })
 
@@ -79,7 +79,7 @@ describe('Context Builder proposes', () => {
     expect(later.preview).toBe('Duplicate payments 2: 1 duplicated, about $61.20, in 3 rows. Fly · 61.2: 2 times ($61.20).')
     expect(readChecks().find((c) => c.id === later.id)).toMatchObject({ enabled: false, draft: { by: 'Context Builder', reason: 'double charges' } })
     expect(await tickChecks(sourceCheckRows, new Date(Date.now() + 30 * 86_400_000))).not.toContain(later.id)
-    await expect(t.propose_check({ ...check, sourceId: 'src_nope' })).rejects.toThrow('records source')
+    await expect(t.propose_check({ ...check, sourceId: 'src_nope' })).rejects.toThrow('data source')
     await expect(t.propose_check({ ...check, type: 'over_limit', reason: 'x' })).rejects.toThrow('where')
   })
 
@@ -114,7 +114,7 @@ describe('Context Builder proposes', () => {
 
 describe('what it is told', () => {
   it('knows records, checks, targets and the yesterday trap', () => {
-    for (const word of ['records source', 'propose_check', 'propose_target', 'catch up', 'list_metrics']) expect(BUILDER_PROMPT).toContain(word)
+    for (const word of ['data source', 'Metrics, Notes, Data', 'propose_check', 'propose_target', 'catch up', 'list_metrics']) expect(BUILDER_PROMPT).toContain(word)
   })
 
   it('the page approves proposed checks and targets', () => {

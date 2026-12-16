@@ -1,8 +1,9 @@
 // Context sources: what feeds the workspace's context without an agent
 // doing it. A workspace admin adds one on the console's Context page (or
 // approves one Context Builder proposed), tests it, and LoopEngine fetches
-// it on its schedule: a numbers source keeps its picked numbers as
-// metrics, a findings source writes one note a day.
+// it on its schedule. Each fills one of the three kinds of context: a
+// metrics source keeps the numbers it picks, a notes source writes one
+// note a day, and a data source lets agents read an app's rows.
 //
 // An API source: a JSON endpoint (GET), with an optional key sent as a
 // bearer token, a header or a query parameter. Its URL may hold
@@ -12,15 +13,15 @@
 // in this file, or borrowed from a setting the workspace already has
 // (auth.keyFrom: METRICS_TOKEN, which an HTTP tool already sends).
 //
-// Three modes, one per kind of context they feed. "fields" (numbers, the
-// default) keeps the numbers picked from the answer as metrics
-// (core/metrics-store.ts): exact, no model, and no note, so each number
-// lives in one place. "digest" (findings) writes a note. "records" is never
+// Three modes, one per kind of context (the page calls them Metrics,
+// Notes and Data). "fields" (the default) keeps the numbers picked from
+// the answer as metrics (core/metrics-store.ts): exact, no model, and no
+// note, so each number lives in one place. "digest" writes a note. "records" (Data) is never
 // run on a schedule: it says where a business system's rows are (an API's
 // list, paged, or an uploaded CSV, kind "file"), and agents query them when
 // they need to (core/records.ts); an API's rows are never kept. "digest" hands the whole answer,
 // with what to look for (lookFor) and earlier notes, to a model that
-// writes the findings (core/context-digest.ts): one model call a run.
+// writes the note (core/context-digest.ts): one model call a run.
 //
 // A draft is a source Context Builder proposed
 // (core/system-agents/context-builder.ts): saved, never run, until an
@@ -32,7 +33,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { schedulerDir } from './audit-store.js'
-import { addNote, checkKind, ContextError, readNotes, updateNote, type ContextNote } from './context-store.js'
+import { addNote, checkKind, ContextError, normalizeKind, readNotes, updateNote, type ContextNote } from './context-store.js'
 import { nextTimeOfDay, parseTimeOfDay, workspaceTimeZone } from './time-zone.js'
 import type { Digester } from './context-digest.js'
 import { recordSourcePoints } from './metrics-store.js'
@@ -66,19 +67,25 @@ export interface SourceRun {
   error?: string
   noteId?: string
   text?: string
-  /** A numbers source: how many metric points it kept. */
+  /** A metrics source: how many metric points it kept. */
   points?: number
 }
 
 export type SourceMode = 'fields' | 'digest' | 'records'
+
+/** A source's tag when none is given: agents whose scope lists it read
+ * what it brings in. A narrower one ("sales", "payroll") keeps it from
+ * agents that shouldn't see it. */
+export const DEFAULT_TAG: Record<SourceMode, string> = { fields: 'metrics', digest: 'report', records: 'data' }
 
 export interface ContextSource {
   id: string
   name: string
   /** api: fetched from its URL; file: an uploaded CSV (records only). */
   kind: 'api' | 'file'
-  /** fields (when absent): the picked numbers; digest: a model's findings;
-   * records: rows agents query live. */
+  /** Which kind of context it fills. fields (when absent): Metrics, the
+   * picked numbers; digest: Notes, a model's note; records: Data, rows
+   * agents query live. */
   mode?: SourceMode
   /** records: where the list of rows is in the answer ("data", "" for the whole answer). */
   rowsPath?: string
@@ -93,7 +100,8 @@ export interface ContextSource {
   auth: SourceAuth
   /** fields mode: what each note keeps. Empty for a digest. */
   fields: SourceField[]
-  /** The kind of note it writes (metrics, status…). */
+  /** Its tag: on the notes, metric points or rows it brings in, so an
+   * agent's context scope decides who reads them (DEFAULT_TAG). */
   noteKind: string
   /** Tags on each of its notes, besides "source:<id>". */
   about: string[]
@@ -137,7 +145,8 @@ export function readSources(): ContextSource[] {
   if (!existsSync(file)) return []
   try {
     const list = JSON.parse(readFileSync(file, 'utf8')) as unknown
-    return Array.isArray(list) ? (list as ContextSource[]) : []
+    // A notes source's tag from before "report" (insight) reads as its notes do.
+    return Array.isArray(list) ? (list as ContextSource[]).map((s) => (s.mode === 'digest' ? { ...s, noteKind: normalizeKind(s.noteKind) } : s)) : []
   } catch {
     return []
   }
@@ -295,7 +304,7 @@ export function createSource(input: SourceInput, now = new Date(), draft?: Sourc
 export function checkSource(input: SourceInput, now = new Date(), draft?: SourceDraft): ContextSource {
   const when = checkEvery(input.every, input.at)
   const file = input.kind === 'file'
-  if (file && input.mode !== 'records') throw new ContextError('an uploaded file is a records source')
+  if (file && input.mode !== 'records') throw new ContextError('an uploaded file is a data source')
   const source: ContextSource = {
     id: `src_${randomBytes(5).toString('hex')}`,
     name: checkName(input.name),
@@ -304,7 +313,7 @@ export function checkSource(input: SourceInput, now = new Date(), draft?: Source
     url: file ? '' : checkUrl(input.url),
     auth: file ? { type: 'none' } : checkAuth(input.auth),
     ...(file && Number.isInteger(input.rows) ? { rows: input.rows } : {}),
-    noteKind: checkKind(input.noteKind ?? (input.mode === 'digest' ? 'insight' : input.mode === 'records' ? 'records' : 'metrics')),
+    noteKind: checkKind(input.noteKind || DEFAULT_TAG[input.mode ?? 'fields']),
     about: checkTags(input.about),
     ...when,
     enabled: !draft && input.enabled !== false,
@@ -324,7 +333,7 @@ export function updateSource(id: string, patch: SourceInput, now = new Date()): 
   const old = list[i]!
   const when = checkEvery(patch.every ?? old.every, patch.at ?? old.at)
   const file = old.kind === 'file'
-  if (file && patch.mode !== undefined && patch.mode !== 'records') throw new ContextError('an uploaded file is a records source')
+  if (file && patch.mode !== undefined && patch.mode !== 'records') throw new ContextError('an uploaded file is a data source')
   const mode = checkMode(patch.mode ?? old.mode, patch.lookFor ?? old.lookFor, patch.fields ?? old.fields, {
     rowsPath: patch.rowsPath ?? old.rowsPath,
     pagination: patch.pagination ?? old.pagination,
@@ -546,7 +555,7 @@ function record(id: string, run: SourceRun, nextRunAt: string | undefined): void
 export async function runSource(id: string, keyFor: (id: string) => string | undefined, now = new Date(), digest?: Digester): Promise<SourceRun> {
   const source = getSource(id)
   if (!source) return { at: now.toISOString(), ok: false, error: 'no such source' }
-  if (source.mode === 'records') return { at: now.toISOString(), ok: false, error: 'a records source is queried by agents when they need it, not run' }
+  if (source.mode === 'records') return { at: now.toISOString(), ok: false, error: 'a data source is read by agents when they need it, not run' }
   const nextRunAt = source.enabled ? new Date(nextRunAfter(source, now.getTime())).toISOString() : undefined
   const result = await fetchSource(source, keyFor(source.id), now)
   let run: SourceRun
@@ -555,7 +564,7 @@ export async function runSource(id: string, keyFor: (id: string) => string | und
   } else {
     try {
       if (source.mode === 'digest') {
-        if (!digest) throw new Error('no model is ready to write its findings: set one on an agent (Overview → Model) and add its key under Models')
+        if (!digest) throw new Error('no model is ready to write its note: set one on an agent (Overview → Model) and add its key under Models')
         const text = await digest({ source, json: result.json, day: result.day })
         const about = [`source:${source.id}`, ...source.about]
         const existing = noteFor(source, result.day)
@@ -564,7 +573,7 @@ export async function runSource(id: string, keyFor: (id: string) => string | und
       } else {
         // Numbers go to the metrics only: one place for each number.
         const points = recordSourcePoints(source, source.fields.map((f) => valueAt(result.json, f.path)), result.day, now)
-        if (!points) throw new Error('none of the picked fields holds a number: pick numbers, or make it a findings source')
+        if (!points) throw new Error('none of the picked fields holds a number: pick numbers, or make it a notes source')
         run = { at: now.toISOString(), ok: true, text: noteText(source, result.json), points }
       }
     } catch (err) {
@@ -615,10 +624,10 @@ export function sourceKeyOf(id: string): string | undefined {
 const rowCache = new Map<string, { at: number; fetched: FetchedRows }>()
 const ROW_CACHE_MS = 2 * 60_000
 
-/** A records source's rows for a range: an upload's, or its API's, fetched
+/** A data source's rows for a range: an upload's, or its API's, fetched
  * now; only its `columns` when it names some. */
 export async function sourceRows(source: ContextSource, range: RecordRange, keyFor: (id: string) => string | undefined = sourceKeyOf): Promise<FetchedRows> {
-  if (source.mode !== 'records') throw new ContextError(`${source.name} isn't a records source`)
+  if (source.mode !== 'records') throw new ContextError(`${source.name} isn't a data source`)
   const cacheKey = `${source.id}|${source.updatedAt}|${range.from}|${range.to}`
   const hit = rowCache.get(cacheKey)
   let fetched: FetchedRows

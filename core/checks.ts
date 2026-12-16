@@ -1,7 +1,7 @@
 // Checks: rules that look for money leaking and work slipping in a
 // business system's records (core/records.ts), on a schedule, with no
 // model involved — so "you could save $1,200" is computed, not guessed.
-// Each check reads one records source and writes what it found as a note
+// Each check reads one data source and writes what it found as a note
 // (kind "check"), with the estimated amount and the rows behind it, and
 // keeps its count and amount as metrics, so a leak shows as a trend.
 //
@@ -34,7 +34,7 @@ export interface Check {
   id: string
   name: string
   type: CheckType
-  /** The records source it reads (core/context-sources.ts). */
+  /** The data source it reads (core/context-sources.ts). */
   sourceId: string
   /** The rows' fields it uses. */
   amountField?: string
@@ -139,7 +139,7 @@ function checkInput(input: CheckInput, old?: Check): Omit<Check, 'id' | 'created
   const type = get('type') as CheckType
   if (!CHECK_TYPES.includes(type)) throw new ContextError(`type must be one of ${CHECK_TYPES.join(', ')}`)
   const sourceId = String(get('sourceId') ?? '')
-  if (!/^src_[a-f0-9]+$/.test(sourceId)) throw new ContextError('sourceId must be a records source')
+  if (!/^src_[a-f0-9]+$/.test(sourceId)) throw new ContextError('sourceId must be a data source')
   const every = (get('every') ?? '7d') as Check['every']
   if (every !== '1d' && every !== '7d') throw new ContextError('every must be 1d or 7d')
   const at = String(get('at') ?? '07:00')
@@ -369,11 +369,11 @@ function record(id: string, run: CheckRun, nextRunAt: string | undefined): void 
 /** Rows for a check: its source's, over its lookback. */
 export type CheckRows = (check: Check, range: { from: string; to: string }) => Promise<{ rows: Row[]; truncated?: string }>
 
-/** A check's rows from its records source, read now (core/context-sources.ts). */
+/** A check's rows from its data source, read now (core/context-sources.ts). */
 export const sourceCheckRows: CheckRows = async (check, range) => {
   const source = getSource(check.sourceId)
-  if (!source || source.mode !== 'records') throw new Error('its records source was removed')
-  if (source.draft) throw new Error('its records source is waiting for approval on the Sources tab')
+  if (!source || source.mode !== 'records') throw new Error('its data source was removed')
+  if (source.draft) throw new Error('its data source is waiting for approval on the Sources tab')
   return sourceRows(source, range)
 }
 

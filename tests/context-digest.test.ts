@@ -27,11 +27,11 @@ beforeEach(() => rmSync(join(process.env.LOOPENGINE_SCHEDULER_DIR!, 'context'), 
 const lookFor = 'Which channels bring sign-ups that run tasks?'
 
 describe('digest sources', () => {
-  it('need what to look for, keep no fields, and write insight notes', () => {
+  it('need what to look for, keep no fields, and write report notes', () => {
     expect(() => createSource({ name: 'Sign-ups', url: base, mode: 'digest' })).toThrow('lookFor')
     expect(() => createSource({ name: 'Sign-ups', url: base, mode: 'other' as never, lookFor })).toThrow('mode')
     const s = createSource({ name: 'Sign-ups', url: base, mode: 'digest', lookFor, fields: [{ path: 'x', label: 'x' }] })
-    expect(s).toMatchObject({ mode: 'digest', lookFor, fields: [], noteKind: 'insight' })
+    expect(s).toMatchObject({ mode: 'digest', lookFor, fields: [], noteKind: 'report' })
     // Back to numbers needs fields; with them, it drops what to look for.
     expect(() => updateSource(s.id, { mode: 'fields' })).toThrow('at least one field')
     const back = updateSource(s.id, { mode: 'fields', fields: [{ path: 'signups', label: 'sign-ups' }] })!
@@ -52,7 +52,7 @@ describe('digest sources', () => {
     await runSource(s.id, () => undefined, now, digest)
     const notes = readNotes()
     expect(notes).toHaveLength(1)
-    expect(notes[0]).toMatchObject({ kind: 'insight', text: 'finding 2', source: 'Sign-ups', about: [`source:${s.id}`] })
+    expect(notes[0]).toMatchObject({ kind: 'report', text: 'finding 2', source: 'Sign-ups', about: [`source:${s.id}`] })
   })
 
   it('fail without a model, writing nothing', async () => {
@@ -74,13 +74,15 @@ describe('writing a digest', () => {
     expect(compactData({ a: 1 })).toBe('{"a":1}')
   })
 
-  it('compares with its own last week and recent numbers', () => {
+  it('compares with its own last week, never another writer’s numbers', () => {
     const own = addNote({ kind: 'insight', text: 'HN brought both', about: ['source:src_aa'], date: '2026-12-14' }, 'Sign-ups')
     addNote({ kind: 'metrics', text: 'npm downloads: downloads 84', date: '2026-12-15' }, 'npm')
     addNote({ kind: 'metrics', text: 'too old', date: '2026-11-01' }, 'npm')
     addNote({ kind: 'fact', text: 'not numbers', date: '2026-12-15' }, 'person')
     addNote({ kind: 'insight', text: 'today itself', about: ['source:src_aa'], date: '2026-12-16' }, 'Sign-ups')
-    expect(earlierNotes('src_aa', '2026-12-16')).toEqual([`2026-12-14 [insight] Sign-ups: ${own.text}`, '2026-12-15 [metrics] npm: npm downloads: downloads 84'])
+    // An agent's summary may say npm read 0 on a day npm hadn't filled in.
+    addNote({ kind: 'report', text: 'npm downloads were 0', date: '2026-12-15' }, 'growth')
+    expect(earlierNotes('src_aa', '2026-12-16')).toEqual([`2026-12-14 [report] Sign-ups: ${own.text}`])
   })
 
   it('makes one model call with no tools, and keeps the note short', async () => {

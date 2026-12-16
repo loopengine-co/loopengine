@@ -5,7 +5,7 @@
 // read back out. What's kept here is about it — the sites, a note, when it
 // changed — in <scheduler dir>/keys.json.
 //
-// The sites are a rule, not a hint: a context source or a records source
+// The sites are a rule, not a hint: a context source or a data source
 // that borrows a key (auth.keyFrom) fetches only from a site the key
 // allows (keyAllowsHost), and Context Builder tests with a key only
 // there. A site is a host ("api.github.com") or every host under one

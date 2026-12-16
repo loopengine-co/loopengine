@@ -285,7 +285,7 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
     },
     async list_metrics() {
       const metrics = listMetrics()
-      if (!metrics.length) return 'No metrics yet: numbers sources keep them once approved and run.'
+      if (!metrics.length) return 'No metrics yet: metrics sources keep them once approved and run.'
       return metrics.slice(0, 40).map((m) => {
         const weeks = new Map<string, number>()
         for (const p of querySeries({ metric: m.metric })?.points ?? []) {
@@ -349,11 +349,11 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
       const target = checkBuilderTarget(input.url, input.auth, keyHosts(apis()), allowHost)
       const all = readSources()
       const mode = input.mode === 'digest' || input.mode === 'records' ? input.mode : 'fields'
-      if (all.some((s) => s.url === target.url && (s.mode ?? 'fields') === mode)) throw new BuilderError(`A ${mode === 'fields' ? 'numbers' : mode === 'digest' ? 'findings' : 'records'} source (or draft) with this URL already exists`)
+      if (all.some((s) => s.url === target.url && (s.mode ?? 'fields') === mode)) throw new BuilderError(`A ${mode === 'fields' ? 'metrics' : mode === 'digest' ? 'notes' : 'data'} source (or draft) with this URL already exists`)
       if (all.filter((s) => s.draft).length >= MAX_DRAFTS) throw new BuilderError(`There are already ${MAX_DRAFTS} drafts waiting; let the admin review them first`)
       const reason = String(input.reason ?? '').trim()
       if (!reason) throw new BuilderError('reason is required: who reads it and what for')
-      checkKind(input.noteKind)
+      if (input.noteKind !== undefined) checkKind(input.noteKind)
       const digest = mode === 'digest'
       const records = mode === 'records'
       const fields = digest || records ? [] : Array.isArray(input.fields) ? (input.fields as { path?: unknown; label?: unknown }[]) : []
@@ -371,7 +371,7 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
       const name = String(input.name ?? '')
       const draftFields = fields.map((f) => ({ path: String(f?.path ?? ''), label: String(f?.label ?? '') }))
       const lookFor = digest ? String(input.lookFor ?? '') : undefined
-      const base = { name, url: target.url, auth: target.auth, noteKind: input.noteKind as string, about: input.about as string[] | undefined, every: input.every as never, at: input.at as string | undefined }
+      const base = { name, url: target.url, auth: target.auth, noteKind: input.noteKind as string | undefined, about: input.about as string[] | undefined, every: input.every as never, at: input.at as string | undefined }
       const sourceInput = digest
         ? { ...base, mode: 'digest' as const, lookFor }
         : records
@@ -415,7 +415,7 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
       const reason = String(input.reason ?? '').trim()
       if (!reason) throw new BuilderError('reason is required: what it would catch, and roughly what it is worth')
       const source = getSource(String(input.sourceId ?? ''))
-      if (!source || source.mode !== 'records') throw new BuilderError('sourceId must be a records source (or a records draft) from list_sources')
+      if (!source || source.mode !== 'records') throw new BuilderError('sourceId must be a data source (or a data draft) from list_sources')
       const { reason: _r, ...rest } = input
       const checkInputs = rest as CheckInput
       checkCheck(checkInputs)
@@ -434,7 +434,7 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
         }
       }
       const check = createCheck(checkInputs, new Date(), { by: BUILDER_NAME, reason, ...(preview ? { preview } : {}) })
-      return { id: check.id, status: 'draft, waiting for the admin', preview: preview ?? 'none: its records source is still a draft' }
+      return { id: check.id, status: 'draft, waiting for the admin', preview: preview ?? 'none: its data source is still a draft' }
     },
     async propose_target(input) {
       const reason = String(input.reason ?? '').trim()
@@ -445,7 +445,7 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
       const known = listMetrics().some((m) => m.metric === t.metric)
       if (readTargets().filter((x) => x.draft).length >= MAX_DRAFTS) throw new BuilderError(`There are already ${MAX_DRAFTS} targets waiting; let the admin review them first`)
       const target = createTarget(t, new Date(), { by: BUILDER_NAME, reason })
-      return { id: target.id, status: 'draft, waiting for the admin', ...(known ? {} : { note: `no metric named "${t.metric}" yet: it shows no data until a numbers source keeps it` }) }
+      return { id: target.id, status: 'draft, waiting for the admin', ...(known ? {} : { note: `no metric named "${t.metric}" yet: it shows no data until a metrics source keeps it` }) }
     },
   }
 }

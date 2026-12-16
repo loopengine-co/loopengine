@@ -1,7 +1,7 @@
 // The workspace's metrics: the numbers its sources read, kept as dated
 // points so agents can query a series, compare periods and forecast —
 // what a note's text ("downloads 84") can't do. Only the numbers a
-// numbers source picked are kept, a few points a source a day: the
+// metrics source picked are kept, a few points a source a day: the
 // history the apps themselves forget (GitHub keeps 14 days of traffic),
 // never their records.
 //
@@ -105,7 +105,7 @@ const short = (s: string, max = 80) => (s.length > max ? s.slice(0, max) : s)
 // own when its label already says it ("downloads" of "npm · downloads").
 const rowMetric = (metric: string, k: string) => (metric === k || metric.endsWith(` · ${k}`) ? metric : `${metric} · ${k}`)
 
-/** The points a numbers source's picked field holds (see the header). */
+/** The points a metrics source's picked field holds (see the header). */
 export function pointsFromValue(metric: string, value: unknown, day: string): Omit<MetricPoint, 'kind' | 'source' | 'at'>[] {
   const n = asNumber(value)
   if (n !== undefined) return [{ metric, day, value: n }]
@@ -138,7 +138,7 @@ export function pointsFromValue(metric: string, value: unknown, day: string): Om
   return []
 }
 
-/** Records what a numbers source read: each picked field's points. */
+/** Records what a metrics source read: each picked field's points. */
 export function recordSourcePoints(source: { name: string; noteKind: string; fields: { path: string; label: string }[] }, values: unknown[], day: string, now = new Date()): number {
   const at = now.toISOString()
   const points = source.fields

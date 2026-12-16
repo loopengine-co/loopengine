@@ -23,8 +23,9 @@ export interface ContextNote {
   /** The day it's about (YYYY-MM-DD), by default the day it was written,
    * in the workspace's time zone. */
   date: string
-  /** What sort of note: open words like metrics, release, posted,
-   * feedback, run. */
+  /** Its tag, shown as "Tag" on the Context page: an open word like
+   * report, release, posted, feedback, run. Never one of the kinds of
+   * context themselves (metrics, data…): see RENAMED. */
   kind: string
   text: string
   /** Tags for what it's about: "campaign:hn-launch", "release:0.5.84". */
@@ -53,9 +54,35 @@ function today(): string {
   return formatWallTime(Date.now(), workspaceTimeZone()).slice(0, 10)
 }
 
+// Words that name a kind of context (Metrics, Data) or that earlier
+// versions used for one (numbers sources wrote "metrics" notes, findings
+// sources "insight"): as a note's tag they made a summary in words look
+// like a metric. On a note, each is read and written as "report".
+const RENAMED: Record<string, string> = { metrics: 'report', metric: 'report', numbers: 'report', insight: 'report', insights: 'report', findings: 'report', records: 'report', data: 'report' }
+
+/** A tag as it's kept: lowercase, the old words as "report". Unchecked. */
+export function normalizeKind(kind: unknown): string {
+  const k = String(kind ?? '').trim().toLowerCase()
+  return RENAMED[k] ?? k
+}
+
+/** The words an agent's context scope lists (AgentConfig.context), as a
+ * set. A source's tag says who reads what it brings in (a metric tagged
+ * "sales" stays hidden from an agent that reads only "metrics"), so the
+ * words keep their meaning, with two additions: a scope made for
+ * "metrics" or "insight" notes reads their "report" notes too, and
+ * "data" and "records" (its name before 0.5.90) are the same. */
+export function scopeKinds(list: string[]): Set<string> {
+  const words = list.map((k) => k.trim().toLowerCase()).filter(Boolean)
+  const data = words.some((w) => w === 'data' || w === 'records')
+  return new Set([...words, ...words.filter((w) => w !== 'data' && w !== 'records').map(normalizeKind), ...(data ? ['data', 'records'] : [])])
+}
+
+/** A tag, checked: a short lowercase word. A note's goes through
+ * normalizeKind first (checkNote); a source's is kept as given. */
 export function checkKind(kind: unknown): string {
   const k = String(kind ?? '').trim().toLowerCase()
-  if (!KIND.test(k)) throw new ContextError('kind must be a short lowercase word (letters, digits, -), e.g. "metrics" or "release"')
+  if (!KIND.test(k)) throw new ContextError('a tag must be a short lowercase word (letters, digits, -), e.g. "report" or "release"')
   return k
 }
 
@@ -70,7 +97,7 @@ export function addNote(input: NoteInput, source: string): ContextNote {
 }
 
 function checkNote(input: NoteInput): Pick<ContextNote, 'date' | 'kind' | 'text' | 'about' | 'link'> {
-  const kind = checkKind(input.kind)
+  const kind = checkKind(normalizeKind(input.kind))
   const text = String(input.text ?? '').trim()
   if (!text) throw new ContextError('text is required')
   if (text.length > MAX_TEXT) throw new ContextError(`text is ${text.length} characters; keep a note under ${MAX_TEXT} (a summary, with a link to the detail)`)
@@ -128,7 +155,7 @@ export function readNotes(): ContextNote[] {
     if (!line.trim()) continue
     try {
       const n = JSON.parse(line) as ContextNote
-      if (n && typeof n.id === 'string' && typeof n.kind === 'string' && typeof n.text === 'string') notes.push({ ...n, about: Array.isArray(n.about) ? n.about : [] })
+      if (n && typeof n.id === 'string' && typeof n.kind === 'string' && typeof n.text === 'string') notes.push({ ...n, kind: normalizeKind(n.kind), about: Array.isArray(n.about) ? n.about : [] })
     } catch {
       // A partial last line from a crash: skipped.
     }
@@ -151,7 +178,7 @@ export interface NoteQuery {
 /** Newest first. `readable`: the kinds the reader may see (undefined = all). */
 export function searchNotes(q: NoteQuery, readable?: Set<string>): ContextNote[] {
   const words = (q.query ?? '').toLowerCase().split(/\s+/).filter(Boolean)
-  const kind = q.kind?.trim().toLowerCase()
+  const kind = q.kind === undefined ? undefined : normalizeKind(q.kind)
   const about = q.about?.trim().toLowerCase()
   const limit = Math.min(Math.max(Math.floor(Number(q.limit) || 20), 1), MAX_SEARCH)
   // Newest first: by day, then by when written, then by place in the file

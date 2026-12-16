@@ -128,9 +128,9 @@ describe('querying rows', () => {
 describe('records sources', () => {
   it('are never run on a schedule, and show agents only their columns', async () => {
     const s = createSource({ name: 'Charges', url: `${base}/paged`, mode: 'records', rowsPath: 'data', pagination: { type: 'page', param: 'page' }, columns: ['vendor', 'amount'] })
-    expect(s).toMatchObject({ mode: 'records', noteKind: 'records', fields: [] })
+    expect(s).toMatchObject({ mode: 'records', noteKind: 'data', fields: [] })
     expect(s.nextRunAt).toBeUndefined()
-    expect((await runSource(s.id, () => undefined)).error).toContain('queried by agents')
+    expect((await runSource(s.id, () => undefined)).error).toContain('read by agents')
     const got = await sourceRows(getSource(s.id)!, range)
     expect(got.rows[0]).toEqual({ vendor: 'Supabase', amount: 1000 })
     expect(() => createSource({ name: 'x', url: base, mode: 'records', pagination: { type: 'cursor' } as never })).toThrow('pagination')
@@ -143,7 +143,7 @@ describe('records sources', () => {
     saveUpload(s.id, 'date,amount\n2026-12-01,5\n')
     const file = join(process.env.LOOPENGINE_SCHEDULER_DIR!, 'context', 'files', `${s.id}.csv`)
     expect(existsSync(file)).toBe(true)
-    expect(() => createSource({ name: 'x', kind: 'file', mode: 'fields', fields: [{ path: 'a', label: 'a' }] })).toThrow('records source')
+    expect(() => createSource({ name: 'x', kind: 'file', mode: 'fields', fields: [{ path: 'a', label: 'a' }] })).toThrow('data source')
     deleteSource(s.id)
     expect(existsSync(file)).toBe(false)
   })
@@ -159,7 +159,7 @@ describe('records sources', () => {
     expect(described.sample).toHaveLength(3)
     const total = await run({ source: 'Charges', group_by: 'vendor', measure: { op: 'sum', field: 'amount' } })
     expect(total).toMatchObject({ source: 'Charges', fetched: 7, groups: [{ key: { vendor: 'Supabase' }, value: 5500, rows: 4 }, { key: { vendor: 'Fly' }, value: 4500, rows: 3 }] })
-    expect((await run({ source: 'Payroll' })).error).toContain('no records source')
+    expect((await run({ source: 'Payroll' })).error).toContain('no data source')
   })
 })
 

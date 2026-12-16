@@ -9,9 +9,9 @@
 //   GET    /context/sources
 //   POST   /context/sources/test     { url, auth, key? | id?, mode?, rowsPath? }   fetch once: status and the fields to pick
 //                                     (records: where the rows are, and their fields)
-//   POST   /context/sources/upload   { name, csv, noteKind?, columns? }   a CSV as a records source (kept: it's the only copy)
+//   POST   /context/sources/upload   { name, csv, noteKind?, columns? }   a CSV as a data source (kept: it's the only copy)
 //   POST   /context/sources/:id/upload  { csv }   replace an uploaded file
-//   GET    /context/sources/:id/fields  a records source's fields, read now (for setting up a check)
+//   GET    /context/sources/:id/fields  a data source's fields, read now (for setting up a check)
 //   POST   /context/sources          { name, url, auth, key?, fields | mode: "digest" + lookFor, noteKind?, about?, every, at?, enabled? }
 //   PUT    /context/sources/:id      any of those; key "" keeps it, null removes it
 //   DELETE /context/sources/:id
@@ -279,7 +279,7 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
       if (fieldsMatch && req.method === 'GET') {
         const source = getSource(fieldsMatch[1]!)
         if (!source || source.mode !== 'records') {
-          sendJson(res, 404, { error: 'no such records source' }, noStore)
+          sendJson(res, 404, { error: 'no such data source' }, noStore)
           return true
         }
         const fetched = await sourceRows(source, defaultRange())

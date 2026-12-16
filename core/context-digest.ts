@@ -51,16 +51,16 @@ function line(n: ContextNote): string {
   return `${n.date} [${n.kind}] ${n.source}: ${n.text.replace(/\s+/g, ' ')}`
 }
 
-/** Earlier notes to compare with: this source's last week, and any
- * metrics notes (from agents, or numbers sources before 0.5.88) from the
- * two weeks before the day. The numbers themselves come from the metrics
- * (recentNumbers). */
+/** Earlier notes to compare with: this source's own, from the week
+ * before the day. The numbers come from the metrics (recentNumbers), not
+ * from notes: an agent's summary may carry a number the app hadn't
+ * filled in yet, and a source shouldn't repeat it. */
 export function earlierNotes(sourceId: string, day: string, notes: ContextNote[] = readNotes()): string[] {
-  const before = notes.filter((n) => n.date < day)
-  const own = before.filter((n) => n.about.includes(`source:${sourceId}`)).slice(-7)
-  const since = new Date(Date.parse(`${day}T00:00:00Z`) - 14 * 86_400_000).toISOString().slice(0, 10)
-  const numbers = before.filter((n) => n.kind === 'metrics' && n.date >= since && !own.includes(n)).slice(-30)
-  return [...own, ...numbers].sort((a, b) => a.date.localeCompare(b.date)).map(line)
+  return notes
+    .filter((n) => n.date < day && n.about.includes(`source:${sourceId}`))
+    .slice(-7)
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map(line)
 }
 
 /** The workspace's numbers, one line each: latest value and the last 7

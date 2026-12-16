@@ -1,6 +1,6 @@
 // Records: the rows of a business system — payments, invoices,
 // subscriptions, seats, tickets, tasks — read when an agent asks a
-// question, never kept. A records source (core/context-sources.ts, mode
+// question, never kept. A data source (core/context-sources.ts, mode
 // "records") says where the rows are: an API that answers with a list
 // (paged or not), or a CSV a person uploaded (kept, as it's the only
 // copy). A query fetches the rows, works on them here — filters, a count,

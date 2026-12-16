@@ -6,7 +6,7 @@
 // the calling agent: its notes carry its name as their source, and it
 // reads and writes only the kinds its config allows (AgentConfig.context).
 import type { AgentConfig, ToolDefinition } from '../agent-config.js'
-import { addNote, ContextError, searchNotes } from '../context-store.js'
+import { addNote, ContextError, normalizeKind, scopeKinds, searchNotes } from '../context-store.js'
 import { forecastSeries, listMetrics, querySeries } from '../metrics-store.js'
 import { periodOf, readProfile, targetViews } from '../targets.js'
 import { readSources, sourceRows } from '../context-sources.js'
@@ -14,10 +14,10 @@ import { defaultRange, describeRows, pick, queryRows, type RecordQuery } from '.
 
 type Scope = Exclude<AgentConfig['context'], false | undefined>
 
-/** The kinds a list allows; undefined (or "*") = every kind. */
+/** The words a list allows; undefined (or "*") = every kind (scopeKinds). */
 function kinds(list: string[] | undefined): Set<string> | undefined {
   if (!list || list.includes('*')) return undefined
-  return new Set(list.map((k) => k.trim().toLowerCase()))
+  return scopeKinds(list)
 }
 
 export function createContextTools(agentName: string, scope: Scope = {}): ToolDefinition[] {
@@ -34,13 +34,14 @@ export function createContextTools(agentName: string, scope: Scope = {}): ToolDe
       name: 'system_context_note',
       description:
         "Add a note to the workspace's shared context, which every agent and the people in this workspace can read. " +
-        'A note is one short, dated fact or summary (under 1000 characters), not raw data: e.g. kind "metrics", "420 visits; top referrer x.com; 2 sign-ups (1 from hn)". ' +
-        'Tag what it is about (about: ["campaign:hn-launch", "release:0.5.84"]) so it can be found and linked later. ' +
+        'A note is one short, dated fact or summary in words (under 1000 characters), not raw data: e.g. kind "report", "420 visits; top referrer x.com; 2 sign-ups (1 from hn)". ' +
+        "The numbers themselves are the workspace's metrics (system_metrics), kept by its sources: read them there rather than noting them again, and before calling a number a drop, check it isn't a day the app hasn't filled in yet. " +
+        'Say what it is about (about: ["campaign:hn-launch", "release:0.5.84"]) so it can be found and linked later. ' +
         `Kinds you may write: ${listed(writable)}. Never include personal details (names, emails) of customers or users.`,
       input_schema: {
         type: 'object',
         properties: {
-          kind: { type: 'string', description: 'A short lowercase word: metrics, release, posted, feedback, decision…' },
+          kind: { type: 'string', description: 'Its tag, a short lowercase word: report, release, posted, feedback, decision… (metrics and insight are saved as report)' },
           text: { type: 'string', description: 'The note: one fact or summary, with numbers where there are some.' },
           about: { type: 'array', items: { type: 'string' }, description: 'Tags like "campaign:hn-launch", "release:0.5.84", "channel:x" (up to 10).' },
           date: { type: 'string', description: 'The day it is about, YYYY-MM-DD (default: today in the workspace).' },
@@ -50,7 +51,7 @@ export function createContextTools(agentName: string, scope: Scope = {}): ToolDe
       },
       execute: async (input) => {
         try {
-          const kind = String((input as { kind?: unknown }).kind ?? '').trim().toLowerCase()
+          const kind = normalizeKind((input as { kind?: unknown }).kind)
           if (writable && !writable.has(kind)) throw new ContextError(`this agent may write only these kinds: ${listed(writable)}`)
           return ok({ added: addNote(input as Record<string, unknown> as never, agentName) })
         } catch (err) {
@@ -106,7 +107,7 @@ export function createContextTools(agentName: string, scope: Scope = {}): ToolDe
         const metric = str(q.metric)
         if (!metric) {
           const list = listMetrics(readable)
-          return ok(list.length ? { metrics: list } : { metrics: [], hint: 'No metrics yet: numbers sources on the Context page keep them.' })
+          return ok(list.length ? { metrics: list } : { metrics: [], hint: 'No metrics yet: metrics sources on the Context page keep them.' })
         }
         const compareDays = Math.min(Math.max(Math.floor(Number(q.compare_days) || 7), 1), 90)
         const series = querySeries({ metric, from: str(q.from), to: str(q.to), part: str(q.part) }, readable, compareDays)
@@ -155,14 +156,14 @@ export function createContextTools(agentName: string, scope: Scope = {}): ToolDe
     {
       name: 'system_records',
       description:
-        "Ask questions of a business system's records — payments, invoices, subscriptions, seats, tickets, tasks — read live from the records sources set up on the Context page (or an uploaded file), and answered exactly here: you get the answer and a few rows as evidence, not every row, and nothing is kept. " +
-        'Without a source: the list of records sources. With a source and nothing to ask: its fields, with samples. Then ask with where (filters), measure (count, sum, avg, min, max of a field), group_by, duplicates_by, sort and limit. ' +
+        "Ask questions of a business system's records — payments, invoices, subscriptions, seats, tickets, tasks — read live from the data sources set up on the Context page (or an uploaded file), and answered exactly here: you get the answer and a few rows as evidence, not every row, and nothing is kept. " +
+        'Without a source: the list of data sources. With a source and nothing to ask: its fields, with samples. Then ask with where (filters), measure (count, sum, avg, min, max of a field), group_by, duplicates_by, sort and limit. ' +
         'Use it for totals, breakdowns and checks (duplicate payments, unused seats, overdue items) instead of reasoning over raw data. ' +
         `Kinds you can read: ${listed(readable)}.`,
       input_schema: {
         type: 'object',
         properties: {
-          source: { type: 'string', description: 'A records source, by name or id.' },
+          source: { type: 'string', description: 'A data source, by name or id.' },
           from: { type: 'string', description: 'For an API that takes dates: from this day, YYYY-MM-DD (default: 30 days ago).' },
           to: { type: 'string', description: 'Up to this day, YYYY-MM-DD (default: today).' },
           where: {
@@ -192,10 +193,10 @@ export function createContextTools(agentName: string, scope: Scope = {}): ToolDe
         if (!name) {
           return ok(sources.length
             ? { sources: sources.map((x) => ({ name: x.name, id: x.id, from: x.kind === 'file' ? `an uploaded file (${x.rows ?? '?'} rows)` : 'an API, read live', ...(x.columns ? { fields: x.columns } : {}) })) }
-            : { sources: [], hint: 'No records sources yet: a person adds one on the Context page (Sources, + Add source, Records).' })
+            : { sources: [], hint: 'No data sources yet: a person adds one on the Context page (Sources, + Add source, Data).' })
         }
         const source = sources.find((x) => x.id === name || x.name.toLowerCase() === name.toLowerCase())
-        if (!source) return ok({ error: `no records source named "${name}" that you can read; call system_records without a source for the list` })
+        if (!source) return ok({ error: `no data source named "${name}" that you can read; call system_records without a source for the list` })
         const day = /^\d{4}-\d{2}-\d{2}$/
         const fallback = defaultRange()
         const range = { from: typeof q.from === 'string' && day.test(q.from) ? q.from : fallback.from, to: typeof q.to === 'string' && day.test(q.to) ? q.to : fallback.to }
