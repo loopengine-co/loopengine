@@ -7,7 +7,7 @@
 import type { AgentConfig, ToolDefinition } from '../agent-config.js'
 import { addNote, ContextError, searchNotes } from '../context-store.js'
 import { forecastSeries, listMetrics, querySeries } from '../metrics-store.js'
-import { readProfile, targetViews } from '../targets.js'
+import { periodOf, readProfile, targetViews } from '../targets.js'
 
 type Scope = Exclude<AgentConfig['context'], false | undefined>
 
@@ -94,6 +94,7 @@ export function createContextTools(agentName: string, scope: Scope = {}): ToolDe
           to: { type: 'string', description: 'Up to this day, YYYY-MM-DD.' },
           part: { type: 'string', description: 'For a metric with parts (a breakdown): one part, or "*" for each part\'s total over the range.' },
           compare_days: { type: 'number', description: 'How many recent days to compare with the same number before them (default 7).' },
+          group: { type: 'string', enum: ['week', 'month'], description: 'Also total the values by week (Monday to Sunday) or month, computed exactly: use it instead of adding days up yourself.' },
         },
       },
       execute: async (input) => {
@@ -107,8 +108,20 @@ export function createContextTools(agentName: string, scope: Scope = {}): ToolDe
         const compareDays = Math.min(Math.max(Math.floor(Number(q.compare_days) || 7), 1), 90)
         const series = querySeries({ metric, from: str(q.from), to: str(q.to), part: str(q.part) }, readable, compareDays)
         if (!series) return ok({ error: `no metric named "${metric}" that you can read; call system_metrics without a metric for the list` })
+        const group = q.group === 'week' || q.group === 'month' ? q.group : undefined
+        const totals = group
+          ? Object.values(
+              series.points.reduce<Record<string, { period: string; from: string; to: string; days: number; total: number }>>((acc, p) => {
+                const per = periodOf(group, p.day)
+                acc[per.label] ??= { period: per.label, from: per.from, to: per.to, days: 0, total: 0 }
+                acc[per.label]!.days++
+                acc[per.label]!.total = Math.round((acc[per.label]!.total + p.value) * 100) / 100
+                return acc
+              }, {}),
+            )
+          : undefined
         // The newest 120 days at most; the stats cover the whole range.
-        return ok({ ...series, points: series.points.slice(-120) })
+        return ok({ ...series, points: series.points.slice(-120), ...(totals ? { totals } : {}) })
       },
     },
     {

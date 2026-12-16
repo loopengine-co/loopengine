@@ -553,7 +553,8 @@ ${renderMarkdownScript}
     var lead = '<p class="cx-lead">What good looks like: each target is a metric at least or at most a value a day, week or month (a budget is an at most target). Its status comes from the metrics, so agents can tell a problem from a normal week.</p>';
     var list = targets.length ? '<div class="cx-targets">' + targets.map(targetHtml).join('') + '</div>'
       : '<div class="cx-empty"><strong>No targets yet.</strong><span>' + (metrics.length ? 'Add one with + Add target: pick a metric and the number you want it to reach or stay under.' : 'Targets are set on metrics, and there are none yet: add a numbers source first.') + '</span></div>';
-    page.innerHTML = lead + profileHtml() + list;
+    var review = targets.length ? '<p class="hint">Want a weekly review of these, with causes, what to try and forecasts? Start the <a href="/tasks?view=examples">Weekly business review</a> example (under Management).</p>' : '';
+    page.innerHTML = lead + profileHtml() + list + review;
   }
   var tdlg = document.getElementById('cxTarget');
   function openTarget(t) {

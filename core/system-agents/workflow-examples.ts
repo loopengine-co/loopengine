@@ -427,6 +427,61 @@ Rules:
     notes: ['Edit "Who handles what" and the repository at the top of its instructions (Overview tab)'],
   }),
 
+  example('weekly-business-review', 'Management', { message: "Every Monday at 8, review the business against our targets: what's off track and why, what it costs us, what to try next, and where we're heading. Send me the review.", apps: [], asksFirst: [] }, {
+    name: 'Weekly business review',
+    id: 'weekly-business-review',
+    summary: "Every Monday morning, reviews the business against its targets from the workspace's context: problems ranked by how far off they are, their likely causes, what to try next as decisions to check later, and forecasts with ranges.",
+    trigger: { kind: 'schedule', description: 'Mondays at 08:00', every: '7d', at: '08:00', weekday: 1 },
+    steps: [
+      { title: 'Read the profile and every target with its status', kind: 'tool', tool: 'system_targets' },
+      { title: 'Check the trend and forecast behind each target', kind: 'tool', tool: 'system_metrics', detail: 'and system_metrics_forecast' },
+      { title: 'Look for causes and last decisions in the context', kind: 'tool', tool: 'system_context_search' },
+      { title: 'Record the review and each decision to check later', kind: 'tool', tool: 'system_context_note' },
+      { title: 'Write the review', kind: 'other', detail: 'sent to you when the run finishes' },
+    ],
+    abilities: [],
+    rules: [],
+    keys: [],
+    needsApprovals: false,
+    notify: { on: true, reason: 'The review is the result, and no step posts it.' },
+    skill: {
+      description: "Review the business against its targets: problems, causes, what to try, forecasts, and last decisions' outcomes.",
+      body: `1. Call system_targets: the profile, and each target with its status. A problem is a target off track or at risk; a target on track needs one line at most.
+2. For each problem, call system_metrics for its metric over the last 8 weeks (compare_days 7, group by the target's period), and system_metrics_forecast for the rest of its period. Use their numbers, totals included; never add up or estimate a number yourself.
+3. Find likely causes: call system_context_search for the period (insight, run, release, posted and decision notes), and system_metrics with part "*" for a metric with parts, to see which part moved. Say "cause unclear" when the context doesn't show one.
+4. Revisit decisions: system_context_search with kind "decision". For each whose check date (its "check:" tag) has passed, compare its metric before and after, and say whether it worked.
+5. Propose what to try, at most three, each aimed at the biggest gaps. Record each with system_context_note: kind "decision", the text "Try: <what>. Expect: <metric> <direction> by <amount> by <date>.", about ["check:<YYYY-MM-DD>", "target:<target name>"]. A proposal is a suggestion for the person; never start it yourself.
+6. Record the review with system_context_note: kind "review", one paragraph with the statuses and the main finding.
+7. Answer with the review alone, as it's sent:
+   - Status: one line per target (on track, at risk, off track), with this period so far and where it's heading.
+   - Problems: worst first, each with the gap, the trend, and the likely cause.
+   - Last decisions: worked, didn't, or too early to tell.
+   - Try next: the proposals.
+   - Outlook: each problem's forecast for the period, with its range, and what could change it.
+
+- With no targets yet, say so first, then review the metrics' trends and suggest two or three targets to set, with numbers from the history.`,
+    },
+    startMessage: "Write this week's business review.",
+    newAgent: {
+      name: 'chief',
+      systemPrompt: `You are the chief of staff for this business. You review how it's doing against its targets, find problems and their causes, and propose what to try next. You only read and record: you never change anything in the business's systems.
+
+What matters most right now (edit this):
+- [The one or two outcomes this quarter is about]
+
+Rules:
+- Every number comes from the workspace's metrics and notes, with its day or period. If a number isn't there, say it's missing; never estimate one.
+- Forecasts come from system_metrics_forecast, with their range. Say what could break them.
+- Separate what the data shows from what you suspect, and say which is which.
+- Keep it short: the person reads this in two minutes. Lead with what's off track.
+- Never include customers' or users' personal details.`,
+    },
+    notes: [
+      'Write "About your business" (Context page, Targets) and set targets there: the review judges against them',
+      'Edit "What matters most right now" at the top of its instructions (Overview tab)',
+    ],
+  }),
+
   example('weekly-research-digest', 'Research', { message: "Every Monday at 9, search the web for last week's news on our topics and competitors, and send me a short digest with links.", apps: ["Firecrawl", "Slack"], asksFirst: [] }, {
     name: 'Weekly research digest',
     id: 'weekly-research-digest',
