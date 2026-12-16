@@ -9,13 +9,19 @@
 //   + Add source: an API's address and key, Test to fetch it once, the
 //   fields to keep (ticked from the answer), and how often. Each source's
 //   card shows its last run and note, with Run now, a switch, Edit and
-//   Remove.
+//   Remove. Sources Context Builder proposed head the view as drafts,
+//   each with why, the note it would write, Approve and Discard.
+// - Context Builder (core/system-agents/context-builder.ts): a panel at
+//   the side, open alongside either view, where the admin says which apps
+//   they use and it proposes sources.
 //
-// Its data is /context/notes and /context/sources (web/http/context-routes.ts).
+// Its data is /context/notes, /context/sources and /context/builder
+// (web/http/context-routes.ts).
 // Like the other console pages, its inline script avoids backslashes and
 // template placeholders, since it lives inside a template literal.
 import { devUiCss, themeHeadHtml } from './dev-ui-styles.js'
 import { consoleShellScript, consoleSidebarHtml } from './console-shell.js'
+import { renderMarkdownScript } from './markdown-script.js'
 
 export const contextPageHtml: string = `<!doctype html>
 <html lang="en">
@@ -81,6 +87,28 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-test.ok { color: var(--good, #2f855a); }
   .cx-test.bad { color: var(--bad); }
   .cx-foot { padding: 12px 22px; font-size: 13px; color: var(--bad); min-height: 20px; }
+  .cx-section { margin: 4px 0 0; font-size: 13px; font-weight: 600; color: var(--ink-muted); }
+  .cx-source.is-draft { border-style: dashed; background: var(--bg); }
+  .cx-why { margin: 0; font-size: 13.5px; line-height: 1.45; }
+  .cx-would { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--surface); font-size: 13px; color: var(--ink-muted); overflow-wrap: anywhere; }
+  .cx-draft-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .cx-draft-actions button { height: 32px; padding: 0 14px; border-radius: 8px; font-size: 13px; }
+  .cx-builder { position: fixed; inset: 0 0 0 auto; width: min(440px, 100vw); height: 100vh; max-height: none; margin: 0; padding: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: var(--bg); color: var(--ink); box-shadow: -18px 0 48px rgba(0, 0, 0, .14); z-index: 40; }
+  .cx-builder[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+  .cx-builder-head { display: flex; align-items: center; gap: 8px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .cx-builder-head h2 { margin: 0 auto 0 0; font-size: 16px; font-weight: 600; }
+  .cx-builder-head button { height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; }
+  .cx-chat { overflow: auto; padding: 16px 18px; display: grid; gap: 12px; align-content: start; }
+  .cx-msg { max-width: 92%; padding: 10px 13px; border-radius: 12px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+  .cx-msg p { margin: 0 0 8px; } .cx-msg p:last-child { margin-bottom: 0; } .cx-msg ul, .cx-msg ol { margin: 4px 0 8px; padding-left: 20px; }
+  .cx-msg.user { justify-self: end; background: color-mix(in srgb, var(--accent) 14%, var(--bg)); white-space: pre-wrap; }
+  .cx-msg.assistant { justify-self: start; background: var(--surface); }
+  .cx-msg.wait { color: var(--ink-muted); font-style: italic; }
+  .cx-msg .cx-review { margin-top: 8px; height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; }
+  .cx-compose { display: grid; gap: 8px; padding: 12px 18px 16px; border-top: 1px solid var(--line); }
+  .cx-compose textarea { width: 100%; min-height: 64px; max-height: 200px; resize: vertical; font: inherit; font-size: 14px; }
+  .cx-compose-row { display: flex; align-items: center; gap: 8px; }
+  .cx-compose-row .hint { margin: 0 auto 0 0; font-size: 12px; }
   @media (max-width: 760px) { .cx-sources { grid-template-columns: minmax(0, 1fr); } .cx-pick { grid-template-columns: 20px minmax(0, 1fr); } .cx-pick .sample, .cx-pick input[type="text"] { grid-column: 2; } }
 </style>
 </head>
@@ -97,6 +125,7 @@ ${consoleSidebarHtml}
     </span>
     <span class="le-topbar-gap"></span>
     <label class="le-search" id="cxSearchWrap"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="cxSearch" placeholder="Search notes" aria-label="Search notes"></label>
+    <button type="button" id="cxBuild" hidden>Context Builder</button>
     <button type="button" class="le-btn-dark" id="cxAdd">+ Teach</button>
   </header>
   <div class="le-scroll"><div class="le-page">
@@ -139,8 +168,17 @@ ${consoleSidebarHtml}
     <div class="cx-foot" id="cxSourceFoot"></div>
   </form>
 </dialog>
+<dialog class="cx-builder" id="cxBuilder" aria-labelledby="cxBuilderTitle">
+  <div class="cx-builder-head"><h2 id="cxBuilderTitle">Context Builder</h2><button type="button" id="cxBuilderReset">Start over</button><button type="button" id="cxBuilderClose">Close</button></div>
+  <div class="cx-chat" id="cxChat"></div>
+  <form class="cx-compose" id="cxCompose">
+    <textarea id="cxSay" maxlength="4000" placeholder="e.g. I use GitHub, Stripe and Plausible. I want to know what brings sign-ups."></textarea>
+    <div class="cx-compose-row"><p class="hint" id="cxSayHint">It proposes sources; nothing runs until you approve.</p><button type="submit" class="primary" id="cxSend">Send</button></div>
+  </form>
+</dialog>
 ${consoleShellScript}
 <script>
+${renderMarkdownScript}
 (function () {
   var esc = window.leShell.esc;
   var ago = window.leShell.ago;
@@ -157,6 +195,8 @@ ${consoleShellScript}
   var editingSource = null;
   var picked = {};
   var testFields = [];
+  var builder = { enabled: false, ready: false, display: [] };
+  var builderBusy = false;
 
   function api(method, url, body) {
     var opts = { method: method, headers: { 'content-type': 'application/json' } };
@@ -256,19 +296,42 @@ ${consoleShellScript}
         : '<div class="cx-actions"><button type="button" class="cx-link" data-run="' + esc(s.id) + '">Run now</button><button type="button" class="cx-link" data-sedit="' + esc(s.id) + '">Edit</button><button type="button" class="cx-link danger" data-sdel="' + esc(s.id) + '">Remove</button></div>') +
       '</article>';
   }
+  function keyLine(s) {
+    if (s.auth.type === 'none') return 'No key needed.';
+    if (s.auth.keyFrom && !s.ownKey) return 'Uses your saved setting ' + s.auth.keyFrom + (s.keySaved ? '.' : ', which is empty: add the key with Edit.');
+    return s.keySaved ? 'Key saved.' : 'Needs a key: add it with Edit before approving.';
+  }
+  function draftHtml(s) {
+    var when = EVERY[s.every] + (s.every === '1d' && s.at ? ' at ' + s.at : '');
+    var blocked = s.auth.type !== 'none' && !s.keySaved;
+    return '<article class="cx-source is-draft">' +
+      '<div class="cx-source-head"><div><div class="cx-source-name">' + esc(s.name) + '</div><div class="cx-url">' + esc(s.url) + '</div></div><span class="cx-chip">Proposed</span></div>' +
+      '<p class="cx-why">' + esc(s.draft.reason) + '</p>' +
+      (s.draft.preview ? '<p class="cx-would">Would write: ' + esc(s.draft.preview) + '</p>' : '<p class="cx-would">Not tested yet: Edit, then Test, to see what it writes.</p>') +
+      '<div class="cx-tags"><span class="cx-chip kind">' + esc(s.noteKind) + '</span><span class="cx-chip">' + esc(when) + '</span></div>' +
+      '<p class="cx-last' + (blocked ? ' bad' : '') + '">' + esc(keyLine(s)) + '</p>' +
+      '<div class="cx-draft-actions"><button type="button" class="primary" data-approve="' + esc(s.id) + '"' + (blocked ? ' disabled' : '') + '>Approve</button><button type="button" data-sedit="' + esc(s.id) + '">Edit</button><button type="button" class="cx-link danger" data-sdel-yes="' + esc(s.id) + '">Discard</button></div>' +
+      '</article>';
+  }
   function renderSources() {
-    var lead = '<p class="cx-lead">Sources feed the context on a schedule, with no agent and no model involved: an API you add here is fetched, and the fields you pick become one note a day that every agent can read.</p>';
+    var lead = '<p class="cx-lead">Sources feed the context on a schedule, with no agent and no model involved: an API is fetched, and the fields picked become one note a day that every agent can read.' + (builder.enabled ? ' Not sure what to add? Tell Context Builder which apps you use.' : '') + '</p>';
+    var drafts = sources.filter(function (s) { return s.draft; });
+    var live = sources.filter(function (s) { return !s.draft; });
     if (!sources.length) {
-      page.innerHTML = lead + '<div class="cx-empty"><strong>No sources yet.</strong><span>Add an API that answers with JSON: your analytics, sales, downloads, sign-ups. For example npm downloads: https://api.npmjs.org/downloads/point/{yesterday}/loopengine, keeping the field downloads.</span></div>';
+      page.innerHTML = lead + '<div class="cx-empty"><strong>No sources yet.</strong><span>' + (builder.enabled ? 'Open Context Builder and say which apps you use: it finds and tests what is worth tracking, and proposes sources for you to approve. Or add' : 'Add') + ' an API that answers with JSON yourself: your analytics, sales, downloads, sign-ups. For example npm downloads: https://api.npmjs.org/downloads/point/{yesterday}/loopengine, keeping the field downloads.</span></div>';
       return;
     }
-    page.innerHTML = lead + '<div class="cx-sources">' + sources.map(sourceHtml).join('') + '</div>';
+    var html = lead;
+    if (drafts.length) html += '<h3 class="cx-section">Waiting for your approval (' + drafts.length + ')</h3><div class="cx-sources">' + drafts.map(draftHtml).join('') + '</div>';
+    if (live.length) html += (drafts.length ? '<h3 class="cx-section">Running</h3>' : '') + '<div class="cx-sources">' + live.map(sourceHtml).join('') + '</div>';
+    page.innerHTML = html;
   }
 
   function render() {
     document.querySelectorAll('[data-view]').forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-view') === view ? 'true' : 'false'); });
     document.getElementById('cxSearchWrap').hidden = view !== 'notes';
     document.getElementById('cxAdd').textContent = view === 'notes' ? '+ Teach' : '+ Add source';
+    document.getElementById('cxBuild').hidden = !builder.enabled;
     if (view === 'notes') renderNotes(); else renderSources();
   }
   function reload() {
@@ -302,6 +365,11 @@ ${consoleShellScript}
     if ((id = t.getAttribute('data-run'))) {
       t.disabled = true; t.textContent = 'Running…';
       api('POST', '/context/sources/' + id + '/run').then(reload).catch(function (err) { t.textContent = err.message; });
+      return;
+    }
+    if ((id = t.getAttribute('data-approve'))) {
+      t.disabled = true; t.textContent = 'Approving…';
+      api('POST', '/context/sources/' + id + '/approve').then(reload).catch(function (err) { t.disabled = false; t.textContent = err.message; });
       return;
     }
     if ((id = t.getAttribute('data-toggle'))) {
@@ -358,8 +426,9 @@ ${consoleShellScript}
     nameIn.hidden = type !== 'header' && type !== 'query';
     nameIn.placeholder = type === 'query' ? 'Parameter name, e.g. api_key' : 'Header name, e.g. x-api-key';
     keyIn.hidden = type === 'none';
-    keyIn.placeholder = editingSource && editingSource.keySaved ? 'Saved; type a new one to replace it' : 'Key';
-    document.getElementById('cxSKeyHint').textContent = type === 'none' ? 'For an API that needs no key.' : (canSaveKeys ? 'Saved as a workspace setting, never shown again.' : 'Saving a key needs the console protected by a sign-in (LOOPENGINE_ADMIN_AUTH).');
+    var borrowed = editingSource && editingSource.auth.keyFrom && !editingSource.ownKey ? editingSource.auth.keyFrom : '';
+    keyIn.placeholder = borrowed ? 'Uses ' + borrowed + '; type a key to use its own' : (editingSource && editingSource.keySaved ? 'Saved; type a new one to replace it' : 'Key');
+    document.getElementById('cxSKeyHint').textContent = type === 'none' ? 'For an API that needs no key.' : (borrowed ? 'Uses the workspace setting ' + borrowed + ', which your HTTP tools already send to this site.' : (canSaveKeys ? 'Saved as a workspace setting, never shown again.' : 'Saving a key needs the console protected by a sign-in (LOOPENGINE_ADMIN_AUTH).'));
   }
   function syncEvery() {
     document.getElementById('cxSAt').hidden = everySel.value !== '1d';
@@ -405,6 +474,8 @@ ${consoleShellScript}
     if (everySel.value === '1d') body.at = document.getElementById('cxSAt').value || '08:00';
     var key = document.getElementById('cxSKey').value;
     if (type !== 'none' && key) body.key = key;
+    // A borrowed key stays borrowed unless a key of its own is typed.
+    if (type !== 'none' && editingSource && editingSource.auth.keyFrom && editingSource.auth.type === type) body.auth.keyFrom = editingSource.auth.keyFrom;
     return body;
   }
   function openSource(s) {
@@ -468,8 +539,71 @@ ${consoleShellScript}
     }).catch(function (err) { foot.textContent = err.message; });
   });
 
+  // ---- Context Builder ----
+  var panel = document.getElementById('cxBuilder');
+  var chat = document.getElementById('cxChat');
+  var say = document.getElementById('cxSay');
+  function lineHtml(m) {
+    if (m.role === 'user') return '<div class="cx-msg user">' + esc(m.text) + '</div>';
+    var review = m.proposed && m.proposed.length ? '<button type="button" class="cx-review" data-review>Review ' + m.proposed.length + (m.proposed.length === 1 ? ' proposal' : ' proposals') + '</button>' : '';
+    return '<div class="cx-msg assistant">' + renderMarkdownPreview(m.text) + review + '</div>';
+  }
+  function renderChat(waiting) {
+    var html = builder.display.map(lineHtml).join('');
+    if (waiting) html += '<div class="cx-msg user">' + esc(waiting) + '</div><div class="cx-msg assistant wait">Looking at your workspace and testing what I can&hellip; this can take a minute.</div>';
+    if (!builder.ready) html += '<div class="cx-msg assistant wait">No model is ready yet: set one on an agent (Overview, Model) and add its key under Models.</div>';
+    chat.innerHTML = html;
+    chat.scrollTop = chat.scrollHeight;
+    document.getElementById('cxSend').disabled = builderBusy || !builder.ready;
+  }
+  function loadBuilder() {
+    return fetch('/context/builder').then(function (r) {
+      if (r.status === 404) { builder.enabled = false; return; }
+      return r.json().then(function (data) { builder = { enabled: true, ready: !!data.ready, display: data.display || [] }; });
+    }).catch(function () { builder.enabled = false; }).then(render);
+  }
+  function openBuilder() {
+    renderChat();
+    panel.show();
+    say.focus();
+  }
+  document.getElementById('cxBuild').addEventListener('click', function () { if (panel.open) panel.close(); else openBuilder(); });
+  document.getElementById('cxBuilderClose').addEventListener('click', function () { panel.close(); });
+  document.getElementById('cxBuilderReset').addEventListener('click', function () {
+    if (builderBusy) return;
+    api('DELETE', '/context/builder').then(function (data) { builder.display = data.display || []; builder.ready = !!data.ready; renderChat(); });
+  });
+  chat.addEventListener('click', function (e) {
+    if (!e.target.closest('[data-review]')) return;
+    view = 'sources';
+    var u = new URL(location.href);
+    u.searchParams.set('view', 'sources');
+    history.replaceState(null, '', u.toString());
+    reload();
+  });
+  say.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); document.getElementById('cxCompose').requestSubmit(); }
+  });
+  document.getElementById('cxCompose').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var text = say.value.trim();
+    if (!text || builderBusy) return;
+    builderBusy = true;
+    say.value = '';
+    renderChat(text);
+    api('POST', '/context/builder/messages', { text: text }).then(function (data) {
+      builder.display = data.display || [];
+      var last = builder.display[builder.display.length - 1];
+      if (last && last.proposed && last.proposed.length) reload();
+    }).catch(function (err) {
+      say.value = text;
+      builder.display = builder.display.concat([{ role: 'assistant', text: 'That did not work: ' + err.message }]);
+    }).then(function () { builderBusy = false; renderChat(); });
+  });
+
   render();
   reload();
+  loadBuilder().then(function () { if (builder.enabled && params.get('builder') === '1') openBuilder(); });
 })();
 </script>
 </body>

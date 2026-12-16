@@ -12,12 +12,19 @@
 //   PUT    /context/sources/:id      any of those; key "" keeps it, null removes it
 //   DELETE /context/sources/:id
 //   POST   /context/sources/:id/run  fetch now and write its note
+//   POST   /context/sources/:id/approve  turn a proposed (draft) source on, and run it once
+//
+//   GET    /context/builder          Context Builder's conversation (and whether it's ready)
+//   POST   /context/builder/messages { text }   the admin's message; its reply
+//   DELETE /context/builder          start over (its proposals stay)
 //
 // A source's key is a workspace setting (core/context-sources.ts's
-// secretEnvName), saved and removed only when the server is protected.
+// secretEnvName), saved and removed only when the server is protected, or
+// one the workspace already has, named by auth.keyFrom.
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { ContextError, deleteNote, searchNotes, updateNote, addNote } from '#core/context-store.js'
-import { checkSourceTarget, createSource, deleteSource, fetchSource, getSource, pickableFields, readSources, runSource, secretEnvName, updateSource, type ContextSource, type SourceInput } from '#core/context-sources.js'
+import { approveSource, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, pickableFields, readSources, runSource, secretEnvName, updateSource, type ContextSource, type SourceInput } from '#core/context-sources.js'
+import { answerBuilder, BuilderError, builderEnabled, readBuilder, resetBuilder, type BuilderDeps } from '#web/context-builder-admin.js'
 import { queryParams, requireSecretsProtected, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
 
 export interface ContextRoutesDeps {
@@ -25,17 +32,23 @@ export interface ContextRoutesDeps {
   secretsProtected: boolean
   setSecret: (name: string, value: string) => Promise<void>
   unsetSecret: (name: string) => Promise<void>
+  /** Context Builder's model and view of the workspace; without it, its routes answer 404. */
+  builder?: () => BuilderDeps
 }
 
 /** A note a person adds on the Context page is theirs. */
 export const PERSON_SOURCE = 'person'
 
+/** A source's key: its own, else the setting it borrows (auth.keyFrom). */
 export function sourceKey(id: string): string | undefined {
-  return process.env[secretEnvName(id)] || undefined
+  const own = process.env[secretEnvName(id)]
+  if (own) return own
+  const from = getSource(id)?.auth.keyFrom
+  return from ? process.env[from] || undefined : undefined
 }
 
 function describeSource(s: ContextSource) {
-  return { ...s, keySaved: Boolean(sourceKey(s.id)) }
+  return { ...s, keySaved: Boolean(sourceKey(s.id)), ownKey: Boolean(process.env[secretEnvName(s.id)]) }
 }
 
 function sourceInput(body: Record<string, unknown>): SourceInput {
@@ -97,7 +110,8 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
         const input = sourceInput(body)
         // Checked as a source would be, without saving one.
         const probe = checkSourceTarget(input.url ?? saved?.url, input.auth ?? saved?.auth ?? { type: 'none' })
-        const key = typeof body.key === 'string' && body.key ? body.key : saved ? sourceKey(saved.id) : undefined
+        const borrowed = probe.auth.keyFrom ? process.env[probe.auth.keyFrom] || undefined : undefined
+        const key = typeof body.key === 'string' && body.key ? body.key : saved ? sourceKey(saved.id) ?? borrowed : borrowed
         const result = await fetchSource(probe, key)
         sendJson(res, 200, { ok: !result.error, status: result.status, day: result.day, error: result.error, fields: result.json === undefined ? [] : pickableFields(result.json) }, noStore)
         return true
@@ -114,6 +128,13 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
       if (runMatch && req.method === 'POST') {
         if (!getSource(runMatch[1]!)) sendJson(res, 404, { error: 'no such source' }, noStore)
         else sendJson(res, 200, { run: await runSource(runMatch[1]!, sourceKey), source: describeSource(getSource(runMatch[1]!)!) }, noStore)
+        return true
+      }
+      const approveMatch = pathname.match(/^\/context\/sources\/(src_[a-f0-9]+)\/approve$/)
+      if (approveMatch && req.method === 'POST') {
+        const approved = approveSource(approveMatch[1]!)
+        if (!approved) sendJson(res, 404, { error: 'no such proposal' }, noStore)
+        else sendJson(res, 200, { run: await runSource(approved.id, sourceKey), source: describeSource(getSource(approved.id)!) }, noStore)
         return true
       }
       const sourceMatch = pathname.match(/^\/context\/sources\/(src_[a-f0-9]+)$/)
@@ -138,9 +159,30 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
         sendJson(res, 200, { deleted: true }, noStore)
         return true
       }
+      if (pathname === '/context/builder' || pathname === '/context/builder/messages') {
+        if (!deps.builder || !builderEnabled()) {
+          sendJson(res, 404, { error: 'Context Builder is turned off here (LOOPENGINE_CONTEXT_BUILDER=off)' }, noStore)
+          return true
+        }
+        const builder = deps.builder()
+        if (req.method === 'GET' && pathname === '/context/builder') {
+          sendJson(res, 200, { ...readBuilder(), ready: Boolean(builder.modelCall) }, noStore)
+          return true
+        }
+        if (req.method === 'DELETE' && pathname === '/context/builder') {
+          sendJson(res, 200, { ...resetBuilder(), ready: Boolean(builder.modelCall) }, noStore)
+          return true
+        }
+        if (req.method === 'POST' && pathname === '/context/builder/messages') {
+          const body = await deps.readJsonBody(req)
+          sendJson(res, 200, { ...(await answerBuilder(body.text, builder)), ready: true }, noStore)
+          return true
+        }
+      }
       return false
     } catch (err) {
-      if (err instanceof ContextError) sendError(res, 400, err, noStore)
+      if (err instanceof BuilderError) sendError(res, 400, err, noStore)
+      else if (err instanceof ContextError) sendError(res, 400, err, noStore)
       else sendError(res, 500, err, noStore)
       return true
     }

@@ -222,9 +222,11 @@ export { addNote, readNotes, searchNotes, ContextError, type ContextNote, type N
 export { noteRunFinished } from './core/context-run-notes.js'
 export { workspaceFacts, workspaceName } from './core/workspace-facts.js'
 export { getNote, updateNote, deleteNote } from './core/context-store.js'
-export { readSources, getSource, createSource, updateSource, deleteSource, runSource, tickSources, nextSourceWakeAt, fetchSource, pickableFields, checkSourceTarget, secretEnvName, type ContextSource, type SourceInput } from './core/context-sources.js'
+export { readSources, getSource, createSource, updateSource, approveSource, deleteSource, runSource, tickSources, nextSourceWakeAt, fetchSource, pickableFields, checkSourceTarget, checkKeyFrom, secretEnvName, type ContextSource, type SourceInput, type SourceDraft } from './core/context-sources.js'
 export { createContextRoutes, sourceKey, type ContextRoutesDeps } from './web/http/context-routes.js'
 export { contextPageHtml } from './web/context-page.js'
+export { answerBuilder, readBuilder, resetBuilder, builderEnabled, builderToolsFor, connectedApis, keyHosts, isPrivateHost, trimTranscript, BuilderError, type BuilderDeps, type BuilderAgent, type BuilderLine } from './web/context-builder-admin.js'
+export { runBuilderTurn, builderTools, BUILDER_PROMPT, BUILDER_NAME, DEFAULT_KINDS, type BuilderTools } from './core/system-agents/context-builder.js'
 export type { PendingQuestion } from './core/system-tools/index.js'
 
 export { editAgentFile, AgentEditNotSupportedError, AgentFileNotFoundError } from './web/agent-file-admin.js'

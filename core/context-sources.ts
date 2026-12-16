@@ -10,7 +10,12 @@
 // {yesterday}, {today} (UTC dates) and {yesterday_start_ms},
 // {yesterday_end_ms}, {today_start_ms} (Unix ms), for APIs that take a
 // day. The key is kept as the workspace setting secretEnvName(id), never
-// in this file.
+// in this file, or borrowed from a setting the workspace already has
+// (auth.keyFrom: METRICS_TOKEN, which an HTTP tool already sends).
+//
+// A draft is a source Context Builder proposed
+// (core/system-agents/context-builder.ts): saved, never run, until an
+// admin approves it (approveSource).
 //
 // Kept in <scheduler dir>/context/sources.json (written to a temporary
 // file, then renamed over it).
@@ -30,6 +35,9 @@ export interface SourceAuth {
    * query: ?<name>=<key>. */
   type: 'none' | 'bearer' | 'header' | 'query'
   name?: string
+  /** A workspace setting to use as the key when the source has none of
+   * its own (e.g. METRICS_TOKEN). */
+  keyFrom?: string
 }
 
 export interface SourceField {
@@ -66,6 +74,17 @@ export interface ContextSource {
   updatedAt: string
   nextRunAt?: string
   lastRun?: SourceRun
+  /** Proposed, not yet approved: it never runs. */
+  draft?: SourceDraft
+}
+
+export interface SourceDraft {
+  /** Who proposed it: "Context Builder". */
+  by: string
+  /** Why, for the admin deciding. */
+  reason: string
+  /** The note it would write, from a test fetch. */
+  preview?: string
 }
 
 const MAX_SOURCES = 50
@@ -121,14 +140,28 @@ function checkUrl(value: unknown): string {
   return url
 }
 
+// Settings a source may never borrow as its key: LoopEngine's own, model
+// providers' keys, and other sources' keys.
+const NOT_BORROWABLE = /^(LOOPENGINE_|CONTEXT_SOURCE_)|^(ANTHROPIC|OPENAI|GEMINI|GOOGLE|XAI|DEEPSEEK|KIMI|MOONSHOT|GLM|ZHIPU|META|LLAMA|OPENROUTER)_API_KEY$/
+
+/** A setting name a source may borrow as its key, or a ContextError. */
+export function checkKeyFrom(value: unknown): string {
+  const name = String(value ?? '').trim()
+  if (!/^[A-Z][A-Z0-9_]{1,63}$/.test(name)) throw new ContextError('keyFrom must be a setting name in capitals, like METRICS_TOKEN')
+  if (NOT_BORROWABLE.test(name)) throw new ContextError(`${name} can't be used as a source's key`)
+  return name
+}
+
 function checkAuth(value: unknown): SourceAuth {
   const a = (value ?? { type: 'none' }) as Record<string, unknown>
   const type = String(a.type ?? 'none')
-  if (type === 'none' || type === 'bearer') return { type }
+  if (type === 'none') return { type }
+  const keyFrom = a.keyFrom === undefined || a.keyFrom === null || a.keyFrom === '' ? {} : { keyFrom: checkKeyFrom(a.keyFrom) }
+  if (type === 'bearer') return { type, ...keyFrom }
   if (type === 'header' || type === 'query') {
     const name = String(a.name ?? '').trim()
     if (!/^[A-Za-z0-9_.-]{1,64}$/.test(name)) throw new ContextError(`the key's ${type === 'header' ? 'header' : 'parameter'} name must be letters, digits, -, _ or .`)
-    return { type, name }
+    return { type, name, ...keyFrom }
   }
   throw new ContextError('auth type must be none, bearer, header or query')
 }
@@ -173,7 +206,8 @@ export function checkSourceTarget(url: unknown, auth: unknown): Pick<ContextSour
 
 export type SourceInput = Partial<Pick<ContextSource, 'name' | 'url' | 'auth' | 'fields' | 'noteKind' | 'about' | 'every' | 'at' | 'enabled'>>
 
-export function createSource(input: SourceInput, now = new Date()): ContextSource {
+/** Creates a source; with `draft`, a proposal that stays off until approved. */
+export function createSource(input: SourceInput, now = new Date(), draft?: SourceDraft): ContextSource {
   const list = readSources()
   if (list.length >= MAX_SOURCES) throw new ContextError(`a workspace can have up to ${MAX_SOURCES} sources`)
   const when = checkEvery(input.every, input.at)
@@ -187,9 +221,10 @@ export function createSource(input: SourceInput, now = new Date()): ContextSourc
     noteKind: checkKind(input.noteKind ?? 'metrics'),
     about: checkTags(input.about),
     ...when,
-    enabled: input.enabled !== false,
+    enabled: !draft && input.enabled !== false,
     createdAt: now.toISOString(),
     updatedAt: now.toISOString(),
+    ...(draft ? { draft: { by: draft.by.slice(0, 60), reason: draft.reason.trim().slice(0, 600), ...(draft.preview ? { preview: draft.preview.slice(0, 1000) } : {}) } } : {}),
   }
   source.nextRunAt = source.enabled ? new Date(nextRunAfter(source, now.getTime(), true)).toISOString() : undefined
   writeSources([...list, source])
@@ -212,12 +247,27 @@ export function updateSource(id: string, patch: SourceInput, now = new Date()): 
     about: patch.about === undefined ? old.about : checkTags(patch.about),
     every: when.every,
     at: when.at,
-    enabled: patch.enabled === undefined ? old.enabled : patch.enabled !== false,
+    // A draft stays off until it's approved.
+    enabled: old.draft ? false : patch.enabled === undefined ? old.enabled : patch.enabled !== false,
     updatedAt: now.toISOString(),
   }
   const timingChanged = next.every !== old.every || next.at !== old.at || next.enabled !== old.enabled
   if (!next.enabled) next.nextRunAt = undefined
   else if (timingChanged || !old.nextRunAt) next.nextRunAt = new Date(nextRunAfter(next, now.getTime(), !old.lastRun)).toISOString()
+  list[i] = next
+  writeSources(list)
+  return next
+}
+
+/** Approves a draft: it turns on, a new hourly one due at once, a daily
+ * one at its time. undefined when there's no such draft. */
+export function approveSource(id: string, now = new Date()): ContextSource | undefined {
+  const list = readSources()
+  const i = list.findIndex((s) => s.id === id)
+  if (i < 0 || !list[i]!.draft) return undefined
+  const { draft: _draft, ...rest } = list[i]!
+  const next: ContextSource = { ...rest, enabled: true, updatedAt: now.toISOString() }
+  next.nextRunAt = new Date(nextRunAfter(next, now.getTime(), true)).toISOString()
   list[i] = next
   writeSources(list)
   return next

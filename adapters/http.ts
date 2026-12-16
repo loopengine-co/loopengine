@@ -5086,7 +5086,29 @@ const configRoutes = createConfigRoutes({
 const toolsAdminRoutes = createToolsAdminRoutes({ getEntry, updateAgent, secretsProtected, readJsonBody })
 const skillsEnvRoutes = createSkillsEnvRoutes({ getEntry, secretsProtected, readJsonBody })
 const notifierRoutes = createNotifierRoutes({ getEntry, defaultWebhook, secretsProtected, readJsonBody })
-const contextRoutes = createContextRoutes({ readJsonBody, secretsProtected, setSecret: setEnvVar, unsetSecret: unsetEnvVar })
+// Context Builder (web/context-builder-admin.ts) runs on the same model
+// the interviewer borrows, and reads the agents as the registry has them.
+const contextRoutes = createContextRoutes({
+  readJsonBody,
+  secretsProtected,
+  setSecret: setEnvVar,
+  unsetSecret: unsetEnvVar,
+  builder: () => {
+    let modelCall: ModelCall | undefined
+    try {
+      modelCall = pickInterviewModel(interviewAgents())?.modelCall
+    } catch {
+      modelCall = undefined
+    }
+    return {
+      modelCall,
+      agents: () => listAgents().flatMap((name) => {
+        const entry = getEntry(name)
+        return entry ? [{ name, ...(entry.config.displayName ? { displayName: entry.config.displayName } : {}), config: entry.config }] : []
+      }),
+    }
+  },
+})
 const schedulesRoutes = createSchedulesRoutes({ getEntry, tickScheduler: () => void scheduler.tick(), readJsonBody })
 const abilitiesRoutes = createAbilitiesRoutes({
   getEntry,
