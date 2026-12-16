@@ -12,11 +12,14 @@
 //   card shows its last run and note, with Run now, a switch, Edit and
 //   Remove. Sources Context Builder proposed head the view as drafts,
 //   each with why, the note it would write, Approve and Discard.
+// - Metrics: the numbers sources keep (core/metrics-store.ts), each with
+//   its latest value, the last 7 days against the 7 before, and a line of
+//   its last 30 days; one opens to its history and a 14-day forecast.
 // - Context Builder (core/system-agents/context-builder.ts): a panel at
 //   the side, open alongside either view, where the admin says which apps
 //   they use and it proposes sources.
 //
-// Its data is /context/notes, /context/sources and /context/builder
+// Its data is /context/notes, /context/sources, /context/metrics and /context/builder
 // (web/http/context-routes.ts).
 // Like the other console pages, its inline script avoids backslashes and
 // template placeholders, since it lives inside a template literal.
@@ -33,7 +36,7 @@ export const contextPageHtml: string = `<!doctype html>
 ${themeHeadHtml}<style>${devUiCss}
   .cx { max-width: 1040px; display: grid; gap: 18px; }
   /* Their own display rules would otherwise show them while hidden. */
-  .cx-fields[hidden], .le-search[hidden], .cx-row > [hidden] { display: none !important; }
+  .cx-fields[hidden], .le-search[hidden], .cx-row > [hidden], .le-topbar > button[hidden] { display: none !important; }
   .cx-lead { margin: 0; color: var(--ink-muted); font-size: 14px; max-width: 720px; }
   .cx-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .cx-kind { height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink-muted); font-size: 12.5px; cursor: pointer; }
@@ -88,6 +91,27 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-test.ok { color: var(--good, #2f855a); }
   .cx-test.bad { color: var(--bad); }
   .cx-foot { padding: 12px 22px; font-size: 13px; color: var(--bad); min-height: 20px; }
+  .cx-mtable { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .cx-mtable th { text-align: left; font-size: 12px; font-weight: 600; color: var(--ink-faint); padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  .cx-mtable td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .cx-mtable tr[data-metric] { cursor: pointer; }
+  .cx-mtable tr[data-metric]:hover td, .cx-mtable tr.is-on td { background: color-mix(in srgb, var(--accent) 6%, var(--bg)); }
+  .cx-mtable .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cx-mname { font-weight: 600; overflow-wrap: anywhere; }
+  .cx-msrc { font-size: 12px; color: var(--ink-faint); }
+  .cx-up { color: var(--good, #2f855a); } .cx-down { color: var(--bad); }
+  .cx-spark { display: block; }
+  .cx-spark path { fill: none; stroke: var(--accent); stroke-width: 1.6; }
+  .cx-detail { display: grid; gap: 10px; padding: 16px 18px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--accent) 14%, var(--line)); background: color-mix(in srgb, var(--accent) 4%, var(--bg)); }
+  .cx-detail h3 { margin: 0; font-size: 15px; }
+  .cx-chart { width: 100%; height: auto; }
+  .cx-chart .hist { fill: none; stroke: var(--accent); stroke-width: 2; }
+  .cx-chart .fc { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 4; opacity: .8; }
+  .cx-chart .band { fill: var(--accent); opacity: .12; }
+  .cx-chart .axis { stroke: var(--line); }
+  .cx-chart text { fill: var(--ink-faint); font-size: 11px; }
+  .cx-facts { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--ink-muted); }
+  .cx-facts b { color: var(--ink); font-weight: 600; }
   .cx-section { margin: 4px 0 0; font-size: 13px; font-weight: 600; color: var(--ink-muted); }
   .cx-source.is-draft { border-style: dashed; background: var(--bg); }
   .cx-look { margin: 0; font-size: 13px; color: var(--ink-muted); overflow-wrap: anywhere; }
@@ -131,6 +155,7 @@ ${consoleSidebarHtml}
     <span class="le-seg" role="tablist" aria-label="View">
       <button type="button" role="tab" data-view="notes" aria-selected="true">Notes</button>
       <button type="button" role="tab" data-view="sources" aria-selected="false">Sources</button>
+      <button type="button" role="tab" data-view="metrics" aria-selected="false">Metrics</button>
     </span>
     <span class="le-topbar-gap"></span>
     <label class="le-search" id="cxSearchWrap"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="cxSearch" placeholder="Search notes" aria-label="Search notes"></label>
@@ -199,7 +224,10 @@ ${renderMarkdownScript}
   var ago = window.leShell.ago;
   var page = document.getElementById('cxPage');
   var params = new URLSearchParams(location.search);
-  var view = params.get('view') === 'sources' ? 'sources' : 'notes';
+  var view = params.get('view') === 'sources' || params.get('view') === 'metrics' ? params.get('view') : 'notes';
+  var metrics = [];
+  var openMetric = '';
+  var metricDetail = null;
   var notes = [];
   var sources = [];
   var canSaveKeys = false;
@@ -345,21 +373,117 @@ ${renderMarkdownScript}
     page.innerHTML = html;
   }
 
+  // ---- Metrics ----
+  function loadMetrics() {
+    return api('GET', '/context/metrics?recent=30').then(function (data) { metrics = data.metrics || []; });
+  }
+  function fmt(n) {
+    if (n === null || n === undefined) return '&mdash;';
+    return Number(n).toLocaleString(undefined, { maximumFractionDigits: Math.abs(n) >= 100 ? 0 : 2 });
+  }
+  function changeHtml(c) {
+    if (!c || c.percent === null) return '<span class="cx-msrc">&mdash;</span>';
+    var cls = c.percent > 0 ? 'cx-up' : (c.percent < 0 ? 'cx-down' : '');
+    return '<span class="' + cls + '">' + (c.percent > 0 ? '+' : '') + fmt(c.percent) + '%</span>';
+  }
+  function spark(points) {
+    if (!points || points.length < 2) return '';
+    var w = 120, h = 28;
+    var vals = points.map(function (p) { return p.value; });
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+    var span = hi - lo || 1;
+    var d = points.map(function (p, i) { return (i ? 'L' : 'M') + (i * w / (points.length - 1)).toFixed(1) + ' ' + (h - 2 - (p.value - lo) / span * (h - 4)).toFixed(1); }).join(' ');
+    return '<svg class="cx-spark" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" aria-hidden="true"><path d="' + d + '"/></svg>';
+  }
+  function shortName(m) {
+    var prefix = m.source + ' · ';
+    return m.metric.indexOf(prefix) === 0 ? m.metric.slice(prefix.length) : m.metric;
+  }
+  function chart(hist, fc) {
+    var W = 640, H = 200, L = 64, R = 12, T = 12, B = 26;
+    var all = hist.concat(fc ? fc.daily : []);
+    if (all.length < 2) return '<p class="hint">Not enough days to draw yet.</p>';
+    var vals = [];
+    all.forEach(function (p) { vals.push(p.value); if (p.high !== undefined) { vals.push(p.high); vals.push(p.low); } });
+    var lo = Math.min(0, Math.min.apply(null, vals)), hi = Math.max.apply(null, vals) || 1;
+    var x = function (i) { return L + i * (W - L - R) / (all.length - 1); };
+    var y = function (v) { return T + (H - T - B) * (1 - (v - lo) / (hi - lo)); };
+    var path = function (pts, off) { return pts.map(function (p, i) { return (i ? 'L' : 'M') + x(i + off).toFixed(1) + ' ' + y(p.value).toFixed(1); }).join(' '); };
+    var out = '<svg class="cx-chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="History and forecast">';
+    out += '<line class="axis" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(lo) + '" y2="' + y(lo) + '"/>';
+    out += '<text x="' + (L - 6) + '" y="' + (y(hi) + 4) + '" text-anchor="end">' + fmt(hi) + '</text><text x="' + (L - 6) + '" y="' + (y(lo) + 4) + '" text-anchor="end">' + fmt(lo) + '</text>';
+    if (fc && fc.daily.length) {
+      var off = hist.length - 1;
+      var top = fc.daily.map(function (p, i) { return x(i + hist.length).toFixed(1) + ' ' + y(p.high).toFixed(1); });
+      var bottom = fc.daily.slice().reverse().map(function (p, i) { return x(hist.length + fc.daily.length - 1 - i).toFixed(1) + ' ' + y(p.low).toFixed(1); });
+      out += '<path class="band" d="M' + top.join(' L') + ' L' + bottom.join(' L') + ' Z"/>';
+      out += '<path class="fc" d="' + path([hist[hist.length - 1]].concat(fc.daily), off) + '"/>';
+    }
+    out += '<path class="hist" d="' + path(hist, 0) + '"/>';
+    out += '<text x="' + L + '" y="' + (H - 6) + '">' + esc(all[0].day) + '</text><text x="' + (W - R) + '" y="' + (H - 6) + '" text-anchor="end">' + esc(all[all.length - 1].day) + '</text>';
+    return out + '</svg>';
+  }
+  function detailHtml() {
+    if (!openMetric) return '';
+    if (!metricDetail) return '<div class="cx-detail"><p class="hint">Loading&hellip;</p></div>';
+    var s = metricDetail.series, f = metricDetail.forecast, st = s.stats || {};
+    var facts = '<div class="cx-facts"><span>Days <b>' + fmt(st.days) + '</b></span><span>Average <b>' + fmt(st.average) + '</b></span>' +
+      (st.max ? '<span>Highest <b>' + fmt(st.max.value) + '</b> on ' + esc(st.max.day) + '</span>' : '') +
+      (st.change ? '<span>Last 7 days <b>' + fmt(st.change.recent) + '</b> vs ' + fmt(st.change.before) + ' before (' + changeHtml(st.change) + ')</span>' : '') +
+      (f ? '<span>Next 14 days <b>' + fmt(f.total.value) + '</b> (80%: ' + fmt(f.total.low) + '&ndash;' + fmt(f.total.high) + ')</span>' : '') + '</div>';
+    var parts = metricDetail.parts && metricDetail.parts.length ? '<p class="cx-look"><b>Largest parts (last 90 days):</b> ' + metricDetail.parts.slice(0, 8).map(function (p) { return esc(p.part) + ' ' + fmt(p.total); }).join(', ') + '</p>' : '';
+    var note = f ? '<p class="hint">Dashed: forecast from the trend and weekday pattern (' + esc(f.caution || '') + ').</p>' : '<p class="hint">A forecast needs 7 days of history.</p>';
+    return '<div class="cx-detail"><h3>' + esc(openMetric) + '</h3>' + chart(s.points, f) + facts + parts + note + '</div>';
+  }
+  function renderMetrics() {
+    var lead = '<p class="cx-lead">The numbers your numbers sources keep, day by day: the history agents query for trends and forecasts, even after the app itself forgets it. Only these numbers are kept, never the app&rsquo;s records.</p>';
+    if (!metrics.length) {
+      page.innerHTML = lead + '<div class="cx-empty"><strong>No metrics yet.</strong><span>Every numbers source keeps its numbers here when it runs. An API that answers with a list of days (like npm&rsquo;s downloads/range/last-month) brings its whole history at once.</span></div>';
+      return;
+    }
+    var rows = metrics.map(function (m) {
+      return '<tr data-metric="' + esc(m.metric) + '"' + (openMetric === m.metric ? ' class="is-on"' : '') + '><td><div class="cx-mname">' + esc(shortName(m)) + (m.parts ? ' <span class="cx-msrc">by ' + m.parts + ' parts</span>' : '') + '</div><div class="cx-msrc">' + esc(m.source) + '</div></td>' +
+        '<td class="num">' + fmt(m.latest.value) + '<div class="cx-msrc">' + esc(m.latest.day) + '</div></td>' +
+        '<td class="num">' + changeHtml(m.change) + '</td><td>' + spark(m.recent) + '</td><td class="num">' + m.days + '</td></tr>';
+    }).join('');
+    page.innerHTML = lead + '<table class="cx-mtable"><thead><tr><th>Metric</th><th class="num">Latest</th><th class="num">7 days vs before</th><th>Last 30 days</th><th class="num">Days</th></tr></thead><tbody>' + rows + '</tbody></table>' + detailHtml();
+  }
+  function showMetric(name) {
+    if (openMetric === name) { openMetric = ''; metricDetail = null; renderMetrics(); return; }
+    openMetric = name;
+    metricDetail = null;
+    renderMetrics();
+    var from = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);
+    var q = 'metric=' + encodeURIComponent(name);
+    Promise.all([
+      api('GET', '/context/metrics/series?' + q + '&from=' + from),
+      api('GET', '/context/metrics/forecast?' + q + '&days=14').catch(function () { return null; }),
+      api('GET', '/context/metrics/series?' + q + '&from=' + from + '&part=*').catch(function () { return null; })
+    ]).then(function (r) {
+      if (openMetric !== name) return;
+      metricDetail = { series: r[0], forecast: r[1], parts: r[2] && r[2].parts };
+      renderMetrics();
+    }).catch(function (err) { metricDetail = null; openMetric = ''; page.insertAdjacentHTML('beforeend', '<p class="cx-last bad">' + esc(err.message) + '</p>'); });
+  }
+
   function render() {
     document.querySelectorAll('[data-view]').forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-view') === view ? 'true' : 'false'); });
     document.getElementById('cxSearchWrap').hidden = view !== 'notes';
     document.getElementById('cxAdd').textContent = view === 'notes' ? '+ Teach' : '+ Add source';
+    document.getElementById('cxAdd').hidden = view === 'metrics';
     document.getElementById('cxBuild').hidden = !builder.enabled;
-    if (view === 'notes') renderNotes(); else renderSources();
+    if (view === 'notes') renderNotes(); else if (view === 'metrics') renderMetrics(); else renderSources();
   }
   function reload() {
-    return Promise.all([loadNotes(), loadSources()]).then(render).catch(function (err) {
+    return Promise.all([loadNotes(), loadSources(), loadMetrics()]).then(render).catch(function (err) {
       page.innerHTML = '<p class="cx-last bad">Could not load the context: ' + esc(err.message) + '</p>';
     });
   }
 
   // ---- Clicks on the page ----
   page.addEventListener('click', function (e) {
+    var row = e.target.closest('tr[data-metric]');
+    if (row) { showMetric(row.getAttribute('data-metric')); return; }
     var t = e.target.closest('button');
     if (!t) return;
     var id;
@@ -403,7 +527,7 @@ ${renderMarkdownScript}
       view = b.getAttribute('data-view');
       editing = ''; confirming = '';
       var u = new URL(location.href);
-      if (view === 'sources') u.searchParams.set('view', 'sources'); else u.searchParams.delete('view');
+      if (view !== 'notes') u.searchParams.set('view', view); else u.searchParams.delete('view');
       history.replaceState(null, '', u.toString());
       render();
     });

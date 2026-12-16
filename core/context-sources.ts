@@ -14,7 +14,8 @@
 // (auth.keyFrom: METRICS_TOKEN, which an HTTP tool already sends).
 //
 // Two modes. "fields" (the default) keeps the fields picked from the
-// answer: exact, and no model involved. "digest" hands the whole answer,
+// answer: exact, and no model involved; their numbers also go to the
+// metrics (core/metrics-store.ts). "digest" hands the whole answer,
 // with what to look for (lookFor) and earlier notes, to a model that
 // writes the findings (core/context-digest.ts): one model call a run.
 //
@@ -31,6 +32,7 @@ import { schedulerDir } from './audit-store.js'
 import { addNote, checkKind, ContextError, readNotes, updateNote, type ContextNote } from './context-store.js'
 import { nextTimeOfDay, parseTimeOfDay, workspaceTimeZone } from './time-zone.js'
 import type { Digester } from './context-digest.js'
+import { recordSourcePoints } from './metrics-store.js'
 
 export type SourceEvery = '1h' | '6h' | '12h' | '1d'
 export const SOURCE_EVERY: SourceEvery[] = ['1h', '6h', '12h', '1d']
@@ -486,6 +488,12 @@ export async function runSource(id: string, keyFor: (id: string) => string | und
         text = await digest({ source, json: result.json, day: result.day })
       } else {
         text = noteText(source, result.json)
+        // Its numbers also go to the metrics, for series and forecasts.
+        try {
+          recordSourcePoints(source, source.fields.map((f) => valueAt(result.json, f.path)), result.day, now)
+        } catch (err) {
+          console.error(`[loopengine] context source ${source.id}: couldn't keep its metrics:`, err)
+        }
       }
       const about = [`source:${source.id}`, ...source.about]
       const existing = noteFor(source, result.day)

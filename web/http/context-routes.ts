@@ -14,6 +14,11 @@
 //   POST   /context/sources/:id/run  fetch now and write its note
 //   POST   /context/sources/:id/approve  turn a proposed (draft) source on, and run it once
 //
+//   GET    /context/metrics          every metric: latest value, days, parts
+//   GET    /context/metrics/series?metric=&from=&to=&part=   its daily values and totals
+//   GET    /context/metrics/forecast?metric=&days=&part=
+//   DELETE /context/metrics?metric=  remove a metric's points
+//
 //   GET    /context/builder          Context Builder's conversation (and whether it's ready)
 //   POST   /context/builder/messages { text }   the admin's message; its reply
 //   DELETE /context/builder          start over (its proposals stay)
@@ -24,6 +29,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { ContextError, deleteNote, searchNotes, updateNote, addNote } from '#core/context-store.js'
 import type { Digester } from '#core/context-digest.js'
+import { deleteMetric, forecastSeries, listMetrics, querySeries } from '#core/metrics-store.js'
 import { approveSource, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, pickableFields, readSources, runSource, secretEnvName, updateSource, type ContextSource, type SourceInput } from '#core/context-sources.js'
 import { answerBuilder, BuilderError, builderEnabled, readBuilder, resetBuilder, type BuilderDeps } from '#web/context-builder-admin.js'
 import { queryParams, requireSecretsProtected, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
@@ -103,6 +109,38 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
         return true
       }
 
+      if (pathname === '/context/metrics' || pathname.startsWith('/context/metrics/')) {
+        const q = queryParams(req)
+        const get = (k: string) => q.get(k) || undefined
+        if (req.method === 'GET' && pathname === '/context/metrics') {
+          sendJson(res, 200, { metrics: listMetrics(undefined, Number(get('recent')) || undefined) }, noStore)
+          return true
+        }
+        if (req.method === 'DELETE' && pathname === '/context/metrics') {
+          const metric = get('metric')
+          if (!metric) sendJson(res, 400, { error: 'metric is required' }, noStore)
+          else sendJson(res, 200, { deleted: deleteMetric(metric) }, noStore)
+          return true
+        }
+        const metric = get('metric')
+        if (req.method === 'GET' && (pathname === '/context/metrics/series' || pathname === '/context/metrics/forecast')) {
+          const series = metric ? querySeries({ metric, from: get('from'), to: get('to'), part: get('part') }) : undefined
+          if (!series) {
+            sendJson(res, 404, { error: 'no such metric' }, noStore)
+            return true
+          }
+          if (pathname === '/context/metrics/series') {
+            sendJson(res, 200, series, noStore)
+            return true
+          }
+          const days = Math.min(Math.max(Math.floor(Number(get('days')) || 30), 1), 90)
+          const forecast = forecastSeries(metric!, series.points, days)
+          if (!forecast) sendJson(res, 422, { error: `${series.points.length} days of history; a forecast needs 7` }, noStore)
+          else sendJson(res, 200, forecast, noStore)
+          return true
+        }
+        return false
+      }
       if (req.method === 'GET' && pathname === '/context/sources') {
         sendJson(res, 200, { sources: readSources().map(describeSource), canSaveKeys: deps.secretsProtected }, noStore)
         return true
