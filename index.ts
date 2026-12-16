@@ -229,6 +229,7 @@ export { readPoints, addPoints, deleteMetric, pointsFromValue, recordSourcePoint
 export { readTargets, createTarget, updateTarget, deleteTarget, targetView, targetViews, periodOf, describeRule, readProfile, setProfileProject, type Target, type TargetView, type TargetStatus, type TargetInput, type WorkspaceProfile } from './core/targets.js'
 export { fetchApiRows, parseCsv, saveUpload, readUpload, deleteUpload, queryRows, describeRows, findRowsPath, fillRange, defaultRange, type Row, type RecordQuery, type QueryResult, type Pagination, type FetchedRows } from './core/records.js'
 export { sourceRows, sourceKeyOf } from './core/context-sources.js'
+export { readChecks, getCheck, createCheck, updateCheck, deleteCheck, runCheck, tickChecks, findIssues, checkText, nextCheckWakeAt, sourceCheckRows, CHECK_TYPES, type Check, type CheckType, type CheckRun, type CheckFinding, type CheckInput, type CheckRows } from './core/checks.js'
 export { writeDigest, compactData, earlierNotes, digestMessage, DIGEST_PROMPT, type Digester, type DigestInput } from './core/context-digest.js'
 export { answerBuilder, readBuilder, resetBuilder, builderEnabled, builderToolsFor, connectedApis, keyHosts, isPrivateHost, trimTranscript, BuilderError, type BuilderDeps, type BuilderAgent, type BuilderLine } from './web/context-builder-admin.js'
 export { runBuilderTurn, builderTools, BUILDER_PROMPT, BUILDER_NAME, DEFAULT_KINDS, type BuilderTools } from './core/system-agents/context-builder.js'

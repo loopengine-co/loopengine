@@ -427,15 +427,16 @@ Rules:
     notes: ['Edit "Who handles what" and the repository at the top of its instructions (Overview tab)'],
   }),
 
-  example('weekly-business-review', 'Management', { message: "Every Monday at 8, review the business against our targets: what's off track and why, what it costs us, what to try next, and where we're heading. Send me the review.", apps: [], asksFirst: [] }, {
+  example('weekly-business-review', 'Management', { message: "Every Monday at 8, review the business against our targets: what's off track and why, where money is leaking, what to try next, and where we're heading. Send me the review.", apps: [], asksFirst: [] }, {
     name: 'Weekly business review',
     id: 'weekly-business-review',
-    summary: "Every Monday morning, reviews the business against its targets from the workspace's context: problems ranked by how far off they are, their likely causes, what to try next as decisions to check later, and forecasts with ranges.",
+    summary: "Every Monday morning, reviews the business against its targets from the workspace's context: problems ranked by how far off they are, their likely causes, money leaking and work slipping that the checks found, what to try next as decisions to check later, and forecasts with ranges.",
     trigger: { kind: 'schedule', description: 'Mondays at 08:00', every: '7d', at: '08:00', weekday: 1 },
     steps: [
       { title: 'Read the profile and every target with its status', kind: 'tool', tool: 'system_targets' },
       { title: 'Check the trend and forecast behind each target', kind: 'tool', tool: 'system_metrics', detail: 'and system_metrics_forecast' },
-      { title: 'Look for causes and last decisions in the context', kind: 'tool', tool: 'system_context_search' },
+      { title: 'Look for causes, checks\' findings and last decisions in the context', kind: 'tool', tool: 'system_context_search' },
+      { title: 'Look into a finding in its records', kind: 'tool', tool: 'system_records' },
       { title: 'Record the review and each decision to check later', kind: 'tool', tool: 'system_context_note' },
       { title: 'Write the review', kind: 'other', detail: 'sent to you when the run finishes' },
     ],
@@ -449,12 +450,14 @@ Rules:
       body: `1. Call system_targets: the profile, and each target with its status. A problem is a target off track or at risk; a target on track needs one line at most.
 2. For each problem, call system_metrics for its metric over the last 8 weeks (compare_days 7, group by the target's period), and system_metrics_forecast for the rest of its period. Use their numbers, totals included; never add up or estimate a number yourself.
 3. Find likely causes: call system_context_search for the period (insight, run, release, posted and decision notes), and system_metrics with part "*" for a metric with parts, to see which part moved. Say "cause unclear" when the context doesn't show one.
-4. Revisit decisions: system_context_search with kind "decision". For each whose check date (its "check:" tag) has passed, compare its metric before and after, and say whether it worked.
-5. Propose what to try, at most three, each aimed at the biggest gaps. Record each with system_context_note: kind "decision", the text "Try: <what>. Expect: <metric> <direction> by <amount> by <date>.", about ["check:<YYYY-MM-DD>", "target:<target name>"]. A proposal is a suggestion for the person; never start it yourself.
-6. Record the review with system_context_note: kind "review", one paragraph with the statuses and the main finding.
-7. Answer with the review alone, as it's sent:
+4. Find money leaking and work slipping: system_context_search with kind "check" for this week's checks (duplicated, unused, rising, recurring or over-the-limit charges and work), with their amounts. For one worth a closer look, ask its records source with system_records (where, group_by, duplicates_by) for the rows behind it; never guess an amount.
+5. Revisit decisions: system_context_search with kind "decision". For each whose check date (its "check:" tag) has passed, compare its metric before and after, and say whether it worked.
+6. Propose what to try, at most three, each aimed at the biggest gaps or the largest savings. Record each with system_context_note: kind "decision", the text "Try: <what>. Expect: <metric> <direction> by <amount> by <date>.", about ["check:<YYYY-MM-DD>", "target:<target name>"]. A proposal is a suggestion for the person; never start it yourself.
+7. Record the review with system_context_note: kind "review", one paragraph with the statuses and the main finding.
+8. Answer with the review alone, as it's sent:
    - Status: one line per target (on track, at risk, off track), with this period so far and where it's heading.
    - Problems: worst first, each with the gap, the trend, and the likely cause.
+   - Costs and holes: what the checks found, largest amount first, each with its amount and what to do (cancel, claim back, chase, decide); a monthly cost as a yearly one too.
    - Last decisions: worked, didn't, or too early to tell.
    - Try next: the proposals.
    - Outlook: each problem's forecast for the period, with its range, and what could change it.

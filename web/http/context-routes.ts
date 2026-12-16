@@ -11,6 +11,7 @@
 //                                     (records: where the rows are, and their fields)
 //   POST   /context/sources/upload   { name, csv, noteKind?, columns? }   a CSV as a records source (kept: it's the only copy)
 //   POST   /context/sources/:id/upload  { csv }   replace an uploaded file
+//   GET    /context/sources/:id/fields  a records source's fields, read now (for setting up a check)
 //   POST   /context/sources          { name, url, auth, key?, fields | mode: "digest" + lookFor, noteKind?, about?, every, at?, enabled? }
 //   PUT    /context/sources/:id      any of those; key "" keeps it, null removes it
 //   DELETE /context/sources/:id
@@ -28,6 +29,12 @@
 //   DELETE /context/targets/:id
 //   PUT    /context/profile          { about?, businessKind? }   the Goals page's "About your business"
 //
+//   GET    /context/checks           every check, with its last run
+//   POST   /context/checks           { name, type, sourceId, keyFields?, amountField?, dateField?, … }
+//   PUT    /context/checks/:id       any of those
+//   DELETE /context/checks/:id
+//   POST   /context/checks/:id/run   run now: its findings, and its note
+//
 //   GET    /context/builder          Context Builder's conversation (and whether it's ready)
 //   POST   /context/builder/messages { text }   the admin's message; its reply
 //   DELETE /context/builder          start over (its proposals stay)
@@ -40,8 +47,9 @@ import { ContextError, deleteNote, searchNotes, updateNote, addNote } from '#cor
 import type { Digester } from '#core/context-digest.js'
 import { deleteMetric, forecastSeries, listMetrics, querySeries } from '#core/metrics-store.js'
 import { defaultRange, describeRows, fillRange, findRowsPath, readUpload, saveUpload, valueAtPath } from '#core/records.js'
+import { createCheck, deleteCheck, readChecks, runCheck, sourceCheckRows, updateCheck } from '#core/checks.js'
 import { createTarget, deleteTarget, readProfile, targetView, targetViews, updateTarget } from '#core/targets.js'
-import { approveSource, sourceKeyOf, updateSourceRows, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, pickableFields, readSources, runSource, secretEnvName, updateSource, type ContextSource, type SourceInput } from '#core/context-sources.js'
+import { approveSource, sourceKeyOf, sourceRows, updateSourceRows, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, pickableFields, readSources, runSource, secretEnvName, updateSource, type ContextSource, type SourceInput } from '#core/context-sources.js'
 import { answerBuilder, BuilderError, builderEnabled, readBuilder, resetBuilder, type BuilderDeps } from '#web/context-builder-admin.js'
 import { queryParams, requireSecretsProtected, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
 
@@ -150,6 +158,35 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
         }
         return false
       }
+      if (pathname === '/context/checks' || pathname.startsWith('/context/checks/')) {
+        if (req.method === 'GET' && pathname === '/context/checks') {
+          sendJson(res, 200, { checks: readChecks() }, noStore)
+          return true
+        }
+        if (req.method === 'POST' && pathname === '/context/checks') {
+          sendJson(res, 201, { check: createCheck(await deps.readJsonBody(req)) }, noStore)
+          return true
+        }
+        const run = pathname.match(/^\/context\/checks\/(ck_[a-f0-9]+)\/run$/)
+        if (run && req.method === 'POST') {
+          if (!readChecks().some((c) => c.id === run[1])) sendJson(res, 404, { error: 'no such check' }, noStore)
+          else sendJson(res, 200, { run: await runCheck(run[1]!, sourceCheckRows) }, noStore)
+          return true
+        }
+        const one = pathname.match(/^\/context\/checks\/(ck_[a-f0-9]+)$/)
+        if (one && req.method === 'PUT') {
+          const check = updateCheck(one[1]!, await deps.readJsonBody(req))
+          if (!check) sendJson(res, 404, { error: 'no such check' }, noStore)
+          else sendJson(res, 200, { check }, noStore)
+          return true
+        }
+        if (one && req.method === 'DELETE') {
+          if (!deleteCheck(one[1]!)) sendJson(res, 404, { error: 'no such check' }, noStore)
+          else sendJson(res, 200, { deleted: true }, noStore)
+          return true
+        }
+        return false
+      }
       if (pathname === '/context/targets' || pathname.startsWith('/context/targets/') || pathname === '/context/profile') {
         if (req.method === 'GET' && pathname === '/context/targets') {
           sendJson(res, 200, { profile: readProfile(), targets: targetViews(), goals: deps.goals?.() ?? [] }, noStore)
@@ -219,6 +256,17 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
         }
         const saved = getSource(source.id)!
         sendJson(res, 201, { source: describeSource(saved), fields: describeRows(readUpload(saved.id)) }, noStore)
+        return true
+      }
+      const fieldsMatch = pathname.match(/^\/context\/sources\/(src_[a-f0-9]+)\/fields$/)
+      if (fieldsMatch && req.method === 'GET') {
+        const source = getSource(fieldsMatch[1]!)
+        if (!source || source.mode !== 'records') {
+          sendJson(res, 404, { error: 'no such records source' }, noStore)
+          return true
+        }
+        const fetched = await sourceRows(source, defaultRange())
+        sendJson(res, 200, { rows: fetched.rows.length, fields: describeRows(fetched.rows) }, noStore)
         return true
       }
       const uploadMatch = pathname.match(/^\/context\/sources\/(src_[a-f0-9]+)\/upload$/)
