@@ -8,7 +8,7 @@
 //
 //   GET    /context/sources
 //   POST   /context/sources/test     { url, auth, key? | id? }   fetch once: status and the fields to pick
-//   POST   /context/sources          { name, url, auth, key?, fields, noteKind?, about?, every, at?, enabled? }
+//   POST   /context/sources          { name, url, auth, key?, fields | mode: "digest" + lookFor, noteKind?, about?, every, at?, enabled? }
 //   PUT    /context/sources/:id      any of those; key "" keeps it, null removes it
 //   DELETE /context/sources/:id
 //   POST   /context/sources/:id/run  fetch now and write its note
@@ -23,6 +23,7 @@
 // one the workspace already has, named by auth.keyFrom.
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { ContextError, deleteNote, searchNotes, updateNote, addNote } from '#core/context-store.js'
+import type { Digester } from '#core/context-digest.js'
 import { approveSource, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, pickableFields, readSources, runSource, secretEnvName, updateSource, type ContextSource, type SourceInput } from '#core/context-sources.js'
 import { answerBuilder, BuilderError, builderEnabled, readBuilder, resetBuilder, type BuilderDeps } from '#web/context-builder-admin.js'
 import { queryParams, requireSecretsProtected, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
@@ -32,6 +33,8 @@ export interface ContextRoutesDeps {
   secretsProtected: boolean
   setSecret: (name: string, value: string) => Promise<void>
   unsetSecret: (name: string) => Promise<void>
+  /** Writes a digest source's findings; without it, a digest's run fails. */
+  digest?: Digester
   /** Context Builder's model and view of the workspace; without it, its routes answer 404. */
   builder?: () => BuilderDeps
 }
@@ -52,7 +55,7 @@ function describeSource(s: ContextSource) {
 }
 
 function sourceInput(body: Record<string, unknown>): SourceInput {
-  const pick = ['name', 'url', 'auth', 'fields', 'noteKind', 'about', 'every', 'at', 'enabled'] as const
+  const pick = ['name', 'mode', 'lookFor', 'url', 'auth', 'fields', 'noteKind', 'about', 'every', 'at', 'enabled'] as const
   const out: Record<string, unknown> = {}
   for (const k of pick) if (body[k] !== undefined) out[k] = body[k]
   return out as SourceInput
@@ -127,14 +130,14 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
       const runMatch = pathname.match(/^\/context\/sources\/(src_[a-f0-9]+)\/run$/)
       if (runMatch && req.method === 'POST') {
         if (!getSource(runMatch[1]!)) sendJson(res, 404, { error: 'no such source' }, noStore)
-        else sendJson(res, 200, { run: await runSource(runMatch[1]!, sourceKey), source: describeSource(getSource(runMatch[1]!)!) }, noStore)
+        else sendJson(res, 200, { run: await runSource(runMatch[1]!, sourceKey, new Date(), deps.digest), source: describeSource(getSource(runMatch[1]!)!) }, noStore)
         return true
       }
       const approveMatch = pathname.match(/^\/context\/sources\/(src_[a-f0-9]+)\/approve$/)
       if (approveMatch && req.method === 'POST') {
         const approved = approveSource(approveMatch[1]!)
         if (!approved) sendJson(res, 404, { error: 'no such proposal' }, noStore)
-        else sendJson(res, 200, { run: await runSource(approved.id, sourceKey), source: describeSource(getSource(approved.id)!) }, noStore)
+        else sendJson(res, 200, { run: await runSource(approved.id, sourceKey, new Date(), deps.digest), source: describeSource(getSource(approved.id)!) }, noStore)
         return true
       }
       const sourceMatch = pathname.match(/^\/context\/sources\/(src_[a-f0-9]+)$/)

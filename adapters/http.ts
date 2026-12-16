@@ -167,6 +167,7 @@ import { createTrackedApprover, listApprovals, decideApproval, findApproval, typ
 import { listQuestions, answerQuestion, findQuestion, createAskUserTool, createScheduleTools, createContextTools, type PendingQuestion } from '#core/system-tools/index.js'
 import { noteRunFinished } from '#core/context-run-notes.js'
 import { nextSourceWakeAt, tickSources } from '#core/context-sources.js'
+import { writeDigest, type Digester } from '#core/context-digest.js'
 import { createContextRoutes, sourceKey } from '#web/http/context-routes.js'
 import { setEnvVar, unsetEnvVar } from '#web/env-admin.js'
 import { contextPageHtml } from '#web/context-page.js'
@@ -5086,6 +5087,31 @@ const configRoutes = createConfigRoutes({
 const toolsAdminRoutes = createToolsAdminRoutes({ getEntry, updateAgent, secretsProtected, readJsonBody })
 const skillsEnvRoutes = createSkillsEnvRoutes({ getEntry, secretsProtected, readJsonBody })
 const notifierRoutes = createNotifierRoutes({ getEntry, defaultWebhook, secretsProtected, readJsonBody })
+// The workspace's model (the one the interviewer borrows) with room to
+// think and answer in one reply: an agent's own model call stops at its
+// maxTokens (often 4096), which a reasoning model can spend on thinking
+// alone and answer nothing. Built at each call, so a key or model changed
+// in the console counts at once.
+function roomyModelCall(maxTokens: number): ModelCall {
+  return async (messages, system, tools) => {
+    let picked: ReturnType<typeof pickInterviewModel>
+    try {
+      picked = pickInterviewModel(interviewAgents())
+    } catch {
+      picked = undefined
+    }
+    if (!picked) throw new Error('no model is ready: set one on an agent (Overview → Model) and add its key under Models')
+    let call = picked.modelCall
+    try {
+      call = (await synthesizeCreateModelCall({ ...picked.model, maxTokens } as AgentModelConfig))()
+    } catch {}
+    return call(messages, system, tools)
+  }
+}
+
+// A digest source's findings (core/context-digest.ts).
+const digestSource: Digester = (input) => writeDigest(roomyModelCall(8192), input)
+
 // Context Builder (web/context-builder-admin.ts) runs on the same model
 // the interviewer borrows, and reads the agents as the registry has them.
 const contextRoutes = createContextRoutes({
@@ -5093,15 +5119,15 @@ const contextRoutes = createContextRoutes({
   secretsProtected,
   setSecret: setEnvVar,
   unsetSecret: unsetEnvVar,
+  digest: digestSource,
   builder: () => {
-    let modelCall: ModelCall | undefined
+    let ready = false
     try {
-      modelCall = pickInterviewModel(interviewAgents())?.modelCall
-    } catch {
-      modelCall = undefined
-    }
+      ready = Boolean(pickInterviewModel(interviewAgents()))
+    } catch {}
     return {
-      modelCall,
+      ...(ready ? { modelCall: roomyModelCall(16000) } : {}),
+      digest: digestSource,
       agents: () => listAgents().flatMap((name) => {
         const entry = getEntry(name)
         return entry ? [{ name, ...(entry.config.displayName ? { displayName: entry.config.displayName } : {}), config: entry.config }] : []
@@ -5299,7 +5325,7 @@ const server = createServer(async (req, res) => {
       // A host waking this server for a due task: fire whatever is due now.
       if (req.method === 'POST' && internalPath === '/internal/scheduler/tick') {
         const fired = await scheduler.tick()
-        await tickSources(sourceKey)
+        await tickSources(sourceKey, new Date(), digestSource)
         return json(200, { fired })
       }
       return json(404, { error: 'not found' })
@@ -6203,7 +6229,7 @@ server.listen(port, () => {
       await workflowRunner.recover()
       await scheduler.start()
       // Context sources due to run (core/context-sources.ts), checked each minute.
-      setInterval(() => void tickSources(sourceKey).catch((err) => console.error('[loopengine] context sources failed:', err)), 60_000).unref()
+      setInterval(() => void tickSources(sourceKey, new Date(), digestSource).catch((err) => console.error('[loopengine] context sources failed:', err)), 60_000).unref()
     }
   }
   void startScheduling().catch((err) => console.error('[loopengine] scheduler failed to start:', err))

@@ -18,8 +18,9 @@ import type { AgentConfig } from '../core/agent-config.js'
 import type { Message, ModelCall } from '../core/run-agent.js'
 import { KeyedMutex } from '../core/session-store.js'
 import { checkKind, readNotes, searchNotes } from '../core/context-store.js'
-import { checkKeyFrom, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, noteText, pickableFields, readSources, valueAt, type SourceAuth } from '../core/context-sources.js'
+import { checkKeyFrom, checkSource, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, noteText, pickableFields, readSources, valueAt, type SourceAuth } from '../core/context-sources.js'
 import { BUILDER_NAME, BUILDER_OPENING, runBuilderTurn, type BuilderTools } from '../core/system-agents/context-builder.js'
+import { compactData, type Digester } from '../core/context-digest.js'
 import { listEditableHttpToolNames, readHttpToolSpec } from './http-tool-admin.js'
 
 export class BuilderError extends Error {}
@@ -42,6 +43,8 @@ export interface BuilderDeps {
   /** Whether it may fetch a host; default: any but this machine or a
    * private network (isPrivateHost). Tests allow their local server. */
   allowHost?: (host: string) => boolean
+  /** Writes a digest's sample for a proposal; without it, a digest draft has none. */
+  digest?: Digester
 }
 
 export interface BuilderLine {
@@ -234,7 +237,7 @@ function checkBuilderTarget(url: unknown, auth: unknown, hosts: Map<string, Set<
 
 // What the last test of each URL answered, for a draft's preview and to
 // check its fields exist. Kept a while, in memory only.
-const tested = new Map<string, { json: unknown; at: number }>()
+const tested = new Map<string, { json: unknown; day: string; at: number }>()
 const TESTED_MS = 30 * 60_000
 
 function scopeOf(context: AgentConfig['context']): string {
@@ -288,8 +291,15 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
       const key = target.auth.keyFrom ? process.env[target.auth.keyFrom] || undefined : undefined
       if (target.auth.type !== 'none' && !key) return 'This needs a key the workspace has no setting for, so it can only be tested by the admin. You can still propose it; they add the key with Edit.'
       const result = await fetchSource(target, key)
-      if (result.json !== undefined) tested.set(target.url, { json: result.json, at: Date.now() })
-      return { ok: !result.error, status: result.status, day: result.day, ...(result.error ? { error: result.error } : {}), fields: result.json === undefined ? [] : pickableFields(result.json, 80) }
+      if (result.json !== undefined) tested.set(target.url, { json: result.json, day: result.day, at: Date.now() })
+      return {
+        ok: !result.error,
+        status: result.status,
+        day: result.day,
+        ...(result.error ? { error: result.error } : {}),
+        fields: result.json === undefined ? [] : pickableFields(result.json, 80),
+        ...(result.json === undefined ? {} : { start: compactData(result.json, 1500) }),
+      }
     },
     async propose_source(input) {
       const target = checkBuilderTarget(input.url, input.auth, keyHosts(apis()), allowHost)
@@ -299,21 +309,34 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
       const reason = String(input.reason ?? '').trim()
       if (!reason) throw new BuilderError('reason is required: who reads it and what for')
       checkKind(input.noteKind)
-      const fields = Array.isArray(input.fields) ? (input.fields as { path?: unknown; label?: unknown }[]) : []
+      const digest = input.mode === 'digest'
+      const fields = digest ? [] : Array.isArray(input.fields) ? (input.fields as { path?: unknown; label?: unknown }[]) : []
       const seen = tested.get(target.url)
       const fresh = seen && Date.now() - seen.at < TESTED_MS ? seen.json : undefined
-      if (fresh !== undefined) {
+      if (fresh !== undefined && !digest) {
         const missing = fields.filter((f) => valueAt(fresh, String(f?.path ?? '')) === undefined).map((f) => String(f?.path ?? ''))
         if (missing.length) throw new BuilderError(`Not in the answer: ${missing.join(', ')}. Use paths test_source listed.`)
       }
       const name = String(input.name ?? '')
       const draftFields = fields.map((f) => ({ path: String(f?.path ?? ''), label: String(f?.label ?? '') }))
-      const source = createSource(
-        { name, url: target.url, auth: target.auth, fields: draftFields, noteKind: input.noteKind as string, about: input.about as string[] | undefined, every: input.every as never, at: input.at as string | undefined },
-        new Date(),
-        { by: BUILDER_NAME, reason, ...(fresh !== undefined ? { preview: noteText({ name: name.trim(), fields: draftFields }, fresh) } : {}) },
-      )
-      return { id: source.id, status: 'draft, waiting for the admin', ...(source.draft?.preview ? { preview: source.draft.preview } : { preview: 'none: not tested' }) }
+      const lookFor = digest ? String(input.lookFor ?? '') : undefined
+      const base = { name, url: target.url, auth: target.auth, noteKind: input.noteKind as string, about: input.about as string[] | undefined, every: input.every as never, at: input.at as string | undefined }
+      const sourceInput = digest ? { ...base, mode: 'digest' as const, lookFor } : { ...base, fields: draftFields }
+      // Checked before the sample is written, so a bad draft costs no model call.
+      checkSource(sourceInput)
+      let preview: string | undefined
+      if (fresh !== undefined) {
+        if (!digest) preview = noteText({ name: name.trim(), fields: draftFields }, fresh)
+        else if (deps.digest) {
+          try {
+            preview = await deps.digest({ source: { id: 'preview', name: name.trim(), lookFor }, json: fresh, day: seen!.day })
+          } catch {
+            preview = undefined
+          }
+        }
+      }
+      const source = createSource(sourceInput, new Date(), { by: BUILDER_NAME, reason, ...(preview ? { preview } : {}) })
+      return { id: source.id, status: 'draft, waiting for the admin', preview: source.draft?.preview ?? 'none: not tested' }
     },
     async withdraw_proposal(input) {
       const s = getSource(String(input.id ?? ''))

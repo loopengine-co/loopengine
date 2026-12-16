@@ -6,8 +6,9 @@
 //   source, or a person) and can be edited or removed in place. + Teach
 //   adds a person's note: a fact, a decision, something to keep in mind.
 // - Sources: what feeds the context on a schedule (core/context-sources.ts).
-//   + Add source: an API's address and key, Test to fetch it once, the
-//   fields to keep (ticked from the answer), and how often. Each source's
+//   + Add source: an API's address and key, Test to fetch it once, what
+//   each note holds (the fields ticked from the answer, or a model's
+//   findings on what to look for), and how often. Each source's
 //   card shows its last run and note, with Run now, a switch, Edit and
 //   Remove. Sources Context Builder proposed head the view as drafts,
 //   each with why, the note it would write, Approve and Discard.
@@ -89,6 +90,14 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-foot { padding: 12px 22px; font-size: 13px; color: var(--bad); min-height: 20px; }
   .cx-section { margin: 4px 0 0; font-size: 13px; font-weight: 600; color: var(--ink-muted); }
   .cx-source.is-draft { border-style: dashed; background: var(--bg); }
+  .cx-look { margin: 0; font-size: 13px; color: var(--ink-muted); overflow-wrap: anywhere; }
+  .cx-look b { color: var(--ink); font-weight: 600; }
+  .cx-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .cx-mode { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 2px 8px; align-items: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; font-size: 13.5px; }
+  .cx-mode:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--bg)); }
+  .cx-mode input { margin: 3px 0 0; }
+  .cx-mode span { font-weight: 600; }
+  .cx-mode small { grid-column: 2; color: var(--ink-muted); font-size: 12.5px; }
   .cx-why { margin: 0; font-size: 13.5px; line-height: 1.45; }
   .cx-would { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--surface); font-size: 13px; color: var(--ink-muted); overflow-wrap: anywhere; }
   .cx-draft-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -109,7 +118,7 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-compose textarea { width: 100%; min-height: 64px; max-height: 200px; resize: vertical; font: inherit; font-size: 14px; }
   .cx-compose-row { display: flex; align-items: center; gap: 8px; }
   .cx-compose-row .hint { margin: 0 auto 0 0; font-size: 12px; }
-  @media (max-width: 760px) { .cx-sources { grid-template-columns: minmax(0, 1fr); } .cx-pick { grid-template-columns: 20px minmax(0, 1fr); } .cx-pick .sample, .cx-pick input[type="text"] { grid-column: 2; } }
+  @media (max-width: 760px) { .cx-sources, .cx-modes { grid-template-columns: minmax(0, 1fr); } .cx-pick { grid-template-columns: 20px minmax(0, 1fr); } .cx-pick .sample, .cx-pick input[type="text"] { grid-column: 2; } }
 </style>
 </head>
 <body data-le-page="context">
@@ -139,7 +148,7 @@ ${consoleSidebarHtml}
     <div class="cx-dlg-head"><h2 id="cxTeachTitle">Teach your agents</h2><button type="button" data-close>Cancel</button><button type="submit" class="primary">Save</button></div>
     <div class="cx-dlg-body">
       <div class="cx-field"><label for="cxTText">What should they know?</label><textarea id="cxTText" maxlength="1000" placeholder="e.g. Our return window is 30 days. Refunds over $200 need my OK."></textarea><p class="hint">One fact, decision or thing to keep in mind. Every agent can find it.</p></div>
-      <div class="cx-field"><label for="cxTKind">Kind</label><input id="cxTKind" list="cxKinds" value="fact" maxlength="40"><datalist id="cxKinds"><option value="fact"><option value="decision"><option value="posted"><option value="release"><option value="feedback"><option value="metrics"></datalist><p class="hint">A short word agents filter by: fact, decision, posted, release, feedback&hellip;</p></div>
+      <div class="cx-field"><label for="cxTKind">Kind</label><input id="cxTKind" list="cxKinds" value="fact" maxlength="40"><datalist id="cxKinds"><option value="fact"><option value="decision"><option value="posted"><option value="release"><option value="feedback"><option value="metrics"><option value="insight"></datalist><p class="hint">A short word agents filter by: fact, decision, posted, release, feedback&hellip;</p></div>
       <div class="cx-field"><label for="cxTTags">About <span class="hint">(optional)</span></label><input id="cxTTags" placeholder="e.g. campaign:hn-launch, refunds"><p class="hint">Tags, separated by commas, so it can be found with related notes.</p></div>
       <div class="cx-field"><div class="cx-row"><label for="cxTDate" class="cx-field-k">Day</label><input type="date" id="cxTDate"><label for="cxTLink" class="cx-field-k">Link <span class="hint">(optional)</span></label><input id="cxTLink" placeholder="https://&hellip;"></div></div>
     </div>
@@ -157,7 +166,13 @@ ${consoleSidebarHtml}
       <div class="cx-field"><span class="cx-field-k">Key</span>
         <div class="cx-row"><select id="cxSAuth" aria-label="How the key is sent"><option value="none">No key</option><option value="bearer">Bearer token</option><option value="header">In a header</option><option value="query">In the address</option></select><input id="cxSAuthName" placeholder="Header name, e.g. x-api-key" hidden><input id="cxSKey" type="password" autocomplete="off" placeholder="Key" hidden></div>
         <p class="hint" id="cxSKeyHint">Saved as a workspace setting, never shown again.</p></div>
-      <div class="cx-field"><div class="cx-row"><span class="cx-field-k">What to keep</span><span class="le-topbar-gap"></span><button type="button" id="cxSTest">Test</button></div>
+      <div class="cx-field"><span class="cx-field-k">Each note holds</span>
+        <div class="cx-modes" role="radiogroup" aria-label="Each note holds">
+          <label class="cx-mode"><input type="radio" name="cxSMode" value="fields" checked><span>Numbers</span><small>The fields you pick, exactly as the API says. No model.</small></label>
+          <label class="cx-mode"><input type="radio" name="cxSMode" value="digest"><span>Findings</span><small>A model reads the whole answer and writes what stands out. One model call a run.</small></label>
+        </div></div>
+      <div class="cx-field" id="cxSLookWrap" hidden><label for="cxSLook">What to look for</label><textarea id="cxSLook" maxlength="1000" placeholder="e.g. Which channels bring sign-ups that go on to run tasks? Who signed up but never ran anything? Anything unusual against last week?"></textarea><p class="hint">The questions each day's findings answer. It compares with earlier notes.</p></div>
+      <div class="cx-field"><div class="cx-row"><span class="cx-field-k" id="cxSKeepK">What to keep</span><span class="le-topbar-gap"></span><button type="button" id="cxSTest">Test</button></div>
         <p class="cx-test hint" id="cxSTestOut">Test fetches it once, then you tick the fields that go into each note.</p>
         <div class="cx-fields" id="cxSFields" hidden></div></div>
       <div class="cx-field"><span class="cx-field-k">How often</span>
@@ -290,11 +305,14 @@ ${renderMarkdownScript}
     return '<article class="cx-source' + (s.enabled ? '' : ' is-off') + '">' +
       '<div class="cx-source-head"><div><div class="cx-source-name">' + esc(s.name) + '</div><div class="cx-url">' + esc(s.url) + '</div></div>' +
       '<button type="button" class="le-switch" role="switch" aria-checked="' + (s.enabled ? 'true' : 'false') + '" aria-label="On" data-toggle="' + esc(s.id) + '"></button></div>' +
-      '<div class="cx-tags"><span class="cx-chip kind">' + esc(s.noteKind) + '</span><span class="cx-chip">' + esc(when) + '</span>' + status + key + '</div>' + last +
+      '<div class="cx-tags"><span class="cx-chip kind">' + esc(s.noteKind) + '</span><span class="cx-chip">' + esc(when) + '</span>' + (s.mode === 'digest' ? '<span class="cx-chip">Uses a model</span>' : '') + status + key + '</div>' + lookHtml(s) + last +
       (confirming === s.id
         ? '<div class="cx-actions">Remove this source? Its notes stay. <button type="button" class="cx-link danger" data-sdel-yes="' + esc(s.id) + '">Remove</button><button type="button" class="cx-link" data-del-no>Keep</button></div>'
         : '<div class="cx-actions"><button type="button" class="cx-link" data-run="' + esc(s.id) + '">Run now</button><button type="button" class="cx-link" data-sedit="' + esc(s.id) + '">Edit</button><button type="button" class="cx-link danger" data-sdel="' + esc(s.id) + '">Remove</button></div>') +
       '</article>';
+  }
+  function lookHtml(s) {
+    return s.mode === 'digest' && s.lookFor ? '<p class="cx-look"><b>Looks for:</b> ' + esc(s.lookFor) + '</p>' : '';
   }
   function keyLine(s) {
     if (s.auth.type === 'none') return 'No key needed.';
@@ -306,15 +324,15 @@ ${renderMarkdownScript}
     var blocked = s.auth.type !== 'none' && !s.keySaved;
     return '<article class="cx-source is-draft">' +
       '<div class="cx-source-head"><div><div class="cx-source-name">' + esc(s.name) + '</div><div class="cx-url">' + esc(s.url) + '</div></div><span class="cx-chip">Proposed</span></div>' +
-      '<p class="cx-why">' + esc(s.draft.reason) + '</p>' +
-      (s.draft.preview ? '<p class="cx-would">Would write: ' + esc(s.draft.preview) + '</p>' : '<p class="cx-would">Not tested yet: Edit, then Test, to see what it writes.</p>') +
-      '<div class="cx-tags"><span class="cx-chip kind">' + esc(s.noteKind) + '</span><span class="cx-chip">' + esc(when) + '</span></div>' +
+      '<p class="cx-why">' + esc(s.draft.reason) + '</p>' + lookHtml(s) +
+      (s.draft.preview ? '<p class="cx-would">' + (s.mode === 'digest' ? 'Sample from today&rsquo;s data: ' : 'Would write: ') + esc(s.draft.preview) + '</p>' : '<p class="cx-would">' + (s.mode === 'digest' ? 'Its first findings appear when you approve it.' : 'Not tested yet: Edit, then Test, to see what it writes.') + '</p>') +
+      '<div class="cx-tags"><span class="cx-chip kind">' + esc(s.noteKind) + '</span><span class="cx-chip">' + esc(when) + '</span>' + (s.mode === 'digest' ? '<span class="cx-chip">Uses a model</span>' : '') + '</div>' +
       '<p class="cx-last' + (blocked ? ' bad' : '') + '">' + esc(keyLine(s)) + '</p>' +
       '<div class="cx-draft-actions"><button type="button" class="primary" data-approve="' + esc(s.id) + '"' + (blocked ? ' disabled' : '') + '>Approve</button><button type="button" data-sedit="' + esc(s.id) + '">Edit</button><button type="button" class="cx-link danger" data-sdel-yes="' + esc(s.id) + '">Discard</button></div>' +
       '</article>';
   }
   function renderSources() {
-    var lead = '<p class="cx-lead">Sources feed the context on a schedule, with no agent and no model involved: an API is fetched, and the fields picked become one note a day that every agent can read.' + (builder.enabled ? ' Not sure what to add? Tell Context Builder which apps you use.' : '') + '</p>';
+    var lead = '<p class="cx-lead">Sources feed the context on a schedule: an API is fetched once a day (or more often), and becomes one note a day every agent can read. Either the numbers picked from it, exactly, or a model&rsquo;s findings on what you asked it to look for.' + (builder.enabled ? ' Not sure what to add? Tell Context Builder which apps you use.' : '') + '</p>';
     var drafts = sources.filter(function (s) { return s.draft; });
     var live = sources.filter(function (s) { return !s.draft; });
     if (!sources.length) {
@@ -433,6 +451,20 @@ ${renderMarkdownScript}
   function syncEvery() {
     document.getElementById('cxSAt').hidden = everySel.value !== '1d';
   }
+  function modeNow() {
+    var on = document.querySelector('input[name="cxSMode"]:checked');
+    return on ? on.value : 'fields';
+  }
+  function syncMode() {
+    var digest = modeNow() === 'digest';
+    document.getElementById('cxSLookWrap').hidden = !digest;
+    document.getElementById('cxSKeepK').textContent = digest ? 'Check the answer' : 'What to keep';
+    document.getElementById('cxSFields').hidden = digest || !testFields.length;
+    var kind = document.getElementById('cxSKind');
+    if (digest && kind.value === 'metrics') kind.value = 'insight';
+    if (!digest && kind.value === 'insight') kind.value = 'metrics';
+  }
+  document.querySelectorAll('input[name="cxSMode"]').forEach(function (r) { r.addEventListener('change', syncMode); });
   authSel.addEventListener('change', syncAuth);
   everySel.addEventListener('change', syncEvery);
   function fieldsHtml() {
@@ -446,7 +478,7 @@ ${renderMarkdownScript}
   function showFields() {
     var box = document.getElementById('cxSFields');
     box.innerHTML = fieldsHtml();
-    box.hidden = !testFields.length;
+    box.hidden = !testFields.length || modeNow() === 'digest';
   }
   document.getElementById('cxSFields').addEventListener('change', function (e) {
     var i = e.target.getAttribute('data-pick');
@@ -469,8 +501,10 @@ ${renderMarkdownScript}
       every: everySel.value,
       noteKind: document.getElementById('cxSKind').value,
       about: tagsOf(document.getElementById('cxSTags').value),
-      fields: Object.keys(picked).map(function (p) { return { path: p, label: picked[p] }; })
+      mode: modeNow()
     };
+    if (body.mode === 'digest') body.lookFor = document.getElementById('cxSLook').value.trim();
+    else body.fields = Object.keys(picked).map(function (p) { return { path: p, label: picked[p] }; });
     if (everySel.value === '1d') body.at = document.getElementById('cxSAt').value || '08:00';
     var key = document.getElementById('cxSKey').value;
     if (type !== 'none' && key) body.key = key;
@@ -493,9 +527,14 @@ ${renderMarkdownScript}
     document.getElementById('cxSKind').value = s ? s.noteKind : 'metrics';
     document.getElementById('cxSTags').value = s ? s.about.join(', ') : '';
     document.getElementById('cxSourceFoot').textContent = '';
+    var mode = s && s.mode === 'digest' ? 'digest' : 'fields';
+    document.querySelectorAll('input[name="cxSMode"]').forEach(function (r) { r.checked = r.value === mode; });
+    document.getElementById('cxSLook').value = s && s.lookFor ? s.lookFor : '';
     var out = document.getElementById('cxSTestOut');
     out.className = 'cx-test hint';
-    if (s) {
+    if (s && s.mode === 'digest') {
+      out.textContent = 'Test fetches it once, so you can check the answer holds what to look for.';
+    } else if (s) {
       s.fields.forEach(function (f) { picked[f.path] = f.label; });
       testFields = s.fields.map(function (f) { return { path: f.path, sample: 'run Test to see its value', type: '' }; });
       out.textContent = 'Kept now: ' + s.fields.map(function (f) { return f.label; }).join(', ') + '. Test to see the answer and change them.';
@@ -505,6 +544,7 @@ ${renderMarkdownScript}
     showFields();
     syncAuth();
     syncEvery();
+    syncMode();
     dlg.showModal();
   }
   document.getElementById('cxSTest').addEventListener('click', function () {
@@ -518,7 +558,9 @@ ${renderMarkdownScript}
     api('POST', '/context/sources/test', probe).then(function (r) {
       if (!r.ok) { out.className = 'cx-test bad'; out.textContent = 'It answered ' + (r.status || 'nothing') + ': ' + r.error; testFields = []; showFields(); return; }
       out.className = 'cx-test ok';
-      out.textContent = 'It answered (for ' + r.day + '). Tick what each note should keep, and name it.';
+      out.textContent = modeNow() === 'digest'
+        ? 'It answered (for ' + r.day + ') with ' + r.fields.length + ' fields and lists. A model reads all of it each run.'
+        : 'It answered (for ' + r.day + '). Tick what each note should keep, and name it.';
       var known = {};
       r.fields.forEach(function (f) { known[f.path] = true; });
       Object.keys(picked).forEach(function (p) { if (!known[p]) delete picked[p]; });

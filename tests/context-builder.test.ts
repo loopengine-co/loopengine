@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { approveSource, checkKeyFrom, createSource, getSource, readSources, tickSources, updateSource } from '#core/context-sources.js'
 import { readNotes } from '#core/context-store.js'
 import type { Message, ModelCall, ModelContentBlock } from '#core/run-agent.js'
-import { BUILDER_NAME, runBuilderTurn } from '#core/system-agents/context-builder.js'
+import { BUILDER_NAME, FINISH_NUDGE, runBuilderTurn } from '#core/system-agents/context-builder.js'
 import { answerBuilder, builderEnabled, builderToolsFor, connectedApis, isPrivateHost, keyHosts, readBuilder, resetBuilder, trimTranscript, type BuilderDeps } from '#web/context-builder-admin.js'
 import { sourceKey } from '#web/http/context-routes.js'
 import { contextPageHtml } from '#web/context-page.js'
@@ -181,6 +181,19 @@ describe('a Context Builder turn', () => {
     const result = (calls[1]!.at(-1)!.content as ModelContentBlock[])[0]!
     expect(result).toMatchObject({ type: 'tool_result', tool_use_id: 't1' })
     expect(String(result.content)).toContain('error: Only your own drafts')
+  })
+
+  it('asks once to finish when it answers nothing after its tools, keeping no empty reply', async () => {
+    const { modelCall, calls } = scripted([
+      [{ type: 'tool_use', id: 't1', name: 'list_sources', input: {} }],
+      [],
+      [{ type: 'text', text: 'Nothing to propose yet.' }],
+    ])
+    const turn = await runBuilderTurn(modelCall, [], 'hi', builderToolsFor(deps()))
+    expect(turn.reply).toBe('Nothing to propose yet.')
+    expect(calls).toHaveLength(3)
+    expect(calls[2]!.at(-1)).toEqual({ role: 'user', content: FINISH_NUDGE })
+    expect(turn.newMessages.some((m) => m.role === 'assistant' && Array.isArray(m.content) && !m.content.length)).toBe(false)
   })
 
   it('needs a model and a message', async () => {

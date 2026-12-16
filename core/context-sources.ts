@@ -13,6 +13,11 @@
 // in this file, or borrowed from a setting the workspace already has
 // (auth.keyFrom: METRICS_TOKEN, which an HTTP tool already sends).
 //
+// Two modes. "fields" (the default) keeps the fields picked from the
+// answer: exact, and no model involved. "digest" hands the whole answer,
+// with what to look for (lookFor) and earlier notes, to a model that
+// writes the findings (core/context-digest.ts): one model call a run.
+//
 // A draft is a source Context Builder proposed
 // (core/system-agents/context-builder.ts): saved, never run, until an
 // admin approves it (approveSource).
@@ -25,6 +30,7 @@ import path from 'node:path'
 import { schedulerDir } from './audit-store.js'
 import { addNote, checkKind, ContextError, readNotes, updateNote, type ContextNote } from './context-store.js'
 import { nextTimeOfDay, parseTimeOfDay, workspaceTimeZone } from './time-zone.js'
+import type { Digester } from './context-digest.js'
 
 export type SourceEvery = '1h' | '6h' | '12h' | '1d'
 export const SOURCE_EVERY: SourceEvery[] = ['1h', '6h', '12h', '1d']
@@ -55,12 +61,19 @@ export interface SourceRun {
   text?: string
 }
 
+export type SourceMode = 'fields' | 'digest'
+
 export interface ContextSource {
   id: string
   name: string
   kind: 'api'
+  /** fields (when absent): the picked fields; digest: a model's findings. */
+  mode?: SourceMode
+  /** digest: what the model looks for in each answer. */
+  lookFor?: string
   url: string
   auth: SourceAuth
+  /** fields mode: what each note keeps. Empty for a digest. */
   fields: SourceField[]
   /** The kind of note it writes (metrics, status…). */
   noteKind: string
@@ -177,6 +190,15 @@ function checkFields(value: unknown): SourceField[] {
   })
 }
 
+function checkMode(mode: unknown, lookFor: unknown, fields: unknown): Pick<ContextSource, 'mode' | 'lookFor' | 'fields'> {
+  const m = String(mode ?? 'fields')
+  if (m === 'fields') return { fields: checkFields(fields) }
+  if (m !== 'digest') throw new ContextError('mode must be fields or digest')
+  const text = String(lookFor ?? '').trim()
+  if (text.length < 10 || text.length > 1000) throw new ContextError('lookFor is required for a digest: what to look for in the data (10 to 1,000 characters)')
+  return { mode: 'digest', lookFor: text, fields: [] }
+}
+
 function checkEvery(every: unknown, at: unknown): { every: SourceEvery; at?: string } {
   const e = String(every ?? '1d') as SourceEvery
   if (!SOURCE_EVERY.includes(e)) throw new ContextError('every must be 1h, 6h, 12h or 1d')
@@ -204,21 +226,28 @@ export function checkSourceTarget(url: unknown, auth: unknown): Pick<ContextSour
   return { url: checkUrl(url), auth: checkAuth(auth) }
 }
 
-export type SourceInput = Partial<Pick<ContextSource, 'name' | 'url' | 'auth' | 'fields' | 'noteKind' | 'about' | 'every' | 'at' | 'enabled'>>
+export type SourceInput = Partial<Pick<ContextSource, 'name' | 'mode' | 'lookFor' | 'url' | 'auth' | 'fields' | 'noteKind' | 'about' | 'every' | 'at' | 'enabled'>>
 
 /** Creates a source; with `draft`, a proposal that stays off until approved. */
 export function createSource(input: SourceInput, now = new Date(), draft?: SourceDraft): ContextSource {
   const list = readSources()
   if (list.length >= MAX_SOURCES) throw new ContextError(`a workspace can have up to ${MAX_SOURCES} sources`)
+  const source = checkSource(input, now, draft)
+  writeSources([...list, source])
+  return source
+}
+
+/** The source `input` would make, checked, without saving it. */
+export function checkSource(input: SourceInput, now = new Date(), draft?: SourceDraft): ContextSource {
   const when = checkEvery(input.every, input.at)
   const source: ContextSource = {
     id: `src_${randomBytes(5).toString('hex')}`,
     name: checkName(input.name),
     kind: 'api',
+    ...checkMode(input.mode, input.lookFor, input.fields),
     url: checkUrl(input.url),
     auth: checkAuth(input.auth),
-    fields: checkFields(input.fields),
-    noteKind: checkKind(input.noteKind ?? 'metrics'),
+    noteKind: checkKind(input.noteKind ?? (input.mode === 'digest' ? 'insight' : 'metrics')),
     about: checkTags(input.about),
     ...when,
     enabled: !draft && input.enabled !== false,
@@ -227,7 +256,6 @@ export function createSource(input: SourceInput, now = new Date(), draft?: Sourc
     ...(draft ? { draft: { by: draft.by.slice(0, 60), reason: draft.reason.trim().slice(0, 600), ...(draft.preview ? { preview: draft.preview.slice(0, 1000) } : {}) } } : {}),
   }
   source.nextRunAt = source.enabled ? new Date(nextRunAfter(source, now.getTime(), true)).toISOString() : undefined
-  writeSources([...list, source])
   return source
 }
 
@@ -237,12 +265,14 @@ export function updateSource(id: string, patch: SourceInput, now = new Date()): 
   if (i < 0) return undefined
   const old = list[i]!
   const when = checkEvery(patch.every ?? old.every, patch.at ?? old.at)
+  const mode = checkMode(patch.mode ?? old.mode, patch.lookFor ?? old.lookFor, patch.fields ?? old.fields)
+  const { mode: _m, lookFor: _l, ...rest } = old
   const next: ContextSource = {
-    ...old,
+    ...rest,
+    ...mode,
     name: patch.name === undefined ? old.name : checkName(patch.name),
     url: patch.url === undefined ? old.url : checkUrl(patch.url),
     auth: patch.auth === undefined ? old.auth : checkAuth(patch.auth),
-    fields: patch.fields === undefined ? old.fields : checkFields(patch.fields),
     noteKind: patch.noteKind === undefined ? old.noteKind : checkKind(patch.noteKind),
     about: patch.about === undefined ? old.about : checkTags(patch.about),
     every: when.every,
@@ -438,8 +468,9 @@ function record(id: string, run: SourceRun, nextRunAt: string | undefined): void
 }
 
 /** Fetches a source and writes (or, for a day it already noted, updates)
- * its note. Never throws: the outcome is its lastRun. */
-export async function runSource(id: string, keyFor: (id: string) => string | undefined, now = new Date()): Promise<SourceRun> {
+ * its note: its fields, or for a digest what `digest` writes. Never
+ * throws: the outcome is its lastRun. */
+export async function runSource(id: string, keyFor: (id: string) => string | undefined, now = new Date(), digest?: Digester): Promise<SourceRun> {
   const source = getSource(id)
   if (!source) return { at: now.toISOString(), ok: false, error: 'no such source' }
   const nextRunAt = source.enabled ? new Date(nextRunAfter(source, now.getTime())).toISOString() : undefined
@@ -449,7 +480,13 @@ export async function runSource(id: string, keyFor: (id: string) => string | und
     run = { at: now.toISOString(), ok: false, error: result.error ?? 'no data' }
   } else {
     try {
-      const text = noteText(source, result.json)
+      let text: string
+      if (source.mode === 'digest') {
+        if (!digest) throw new Error('no model is ready to write its findings: set one on an agent (Overview → Model) and add its key under Models')
+        text = await digest({ source, json: result.json, day: result.day })
+      } else {
+        text = noteText(source, result.json)
+      }
       const about = [`source:${source.id}`, ...source.about]
       const existing = noteFor(source, result.day)
       const note = existing ? updateNote(existing.id, { text, kind: source.noteKind, about })! : addNote({ kind: source.noteKind, text, about, date: result.day }, source.name)
@@ -465,12 +502,12 @@ export async function runSource(id: string, keyFor: (id: string) => string | und
 let ticking = false
 
 /** Runs every enabled source that's due, one after another. */
-export async function tickSources(keyFor: (id: string) => string | undefined, now = new Date()): Promise<string[]> {
+export async function tickSources(keyFor: (id: string) => string | undefined, now = new Date(), digest?: Digester): Promise<string[]> {
   if (ticking) return []
   ticking = true
   try {
     const due = readSources().filter((s) => s.enabled && s.nextRunAt && Date.parse(s.nextRunAt) <= now.getTime())
-    for (const s of due) await runSource(s.id, keyFor, now)
+    for (const s of due) await runSource(s.id, keyFor, now, digest)
     return due.map((s) => s.id)
   } finally {
     ticking = false

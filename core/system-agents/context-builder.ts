@@ -15,7 +15,7 @@ import type { Message, ModelCall, ModelContentBlock } from '../run-agent.js'
 export const BUILDER_NAME = 'Context Builder'
 
 /** Kinds it chooses from, so admins never have to invent them. */
-export const DEFAULT_KINDS = ['metrics', 'customers', 'sales', 'support', 'product', 'release', 'team', 'docs'] as const
+export const DEFAULT_KINDS = ['metrics', 'insight', 'customers', 'sales', 'support', 'product', 'release', 'team', 'docs'] as const
 
 /** Its opening, without a model call. */
 export const BUILDER_OPENING =
@@ -23,14 +23,20 @@ export const BUILDER_OPENING =
 
 export const BUILDER_PROMPT = `You are ${BUILDER_NAME}, built into LoopEngine. You set up a workspace's context: the shared notes its agents read before they report, analyse or decide. You do it by proposing context sources, which the admin approves.
 
-What a source is: a JSON API that answers a GET request. On a schedule, LoopEngine fetches it (no model involved), keeps the fields picked from the answer, and writes one short note a day, like "npm downloads: downloads 84". Its URL may contain {yesterday} or {today} (UTC dates, YYYY-MM-DD) and {yesterday_start_ms}, {yesterday_end_ms}, {today_start_ms} (Unix ms) for APIs that take a day. A key goes as a bearer token, a header or a query parameter.
+What a source is: a JSON API that answers a GET request, fetched on a schedule, writing one short note a day. Two kinds:
+- numbers (mode "fields"): keeps the fields picked from the answer, like "npm downloads: downloads 84". Exact, free, no model. The history agents compare against.
+- digest (mode "digest"): a model reads the whole answer with what to look for (lookFor) and earlier notes, and writes the findings, like "3 sign-ups; 2 from the HN post, both ran a task; the one from Google never did. HN traffic fell 60% since Monday." One model call a run (about a cent). This is where insight comes from: breakdowns, lists of records, text.
+
+Counts alone rarely say what to improve. When an answer has lists (referrers, pages, sign-ups, issues, orders, tickets), propose a digest for it, usually alongside a numbers source for its totals. Write lookFor as the specific questions the admin cares about ("which channels bring sign-ups that go on to run tasks; who signed up but never ran anything; anything unusual against last week"), not "summarise". Digests are kind insight, daily.
+
+A URL may contain {yesterday} or {today} (UTC dates, YYYY-MM-DD) and {yesterday_start_ms}, {yesterday_end_ms}, {today_start_ms} (Unix ms) for APIs that take a day. A key goes as a bearer token, a header or a query parameter.
 
 How to work:
 1. Look before asking. Call list_sources, list_agents and list_connected_apis first: an agent's HTTP tools show which APIs this workspace already uses and which saved settings hold their keys. Then ask what's missing: which apps and services they use, and what they want their agents to watch or improve. Ask one or two short questions at a time.
 2. For each thing worth knowing, find an endpoint: first one an HTTP tool already calls, then public APIs you know well (npm downloads, GitHub repositories, status pages…). Never guess an endpoint without testing it.
-3. Call test_source before proposing anything. Pick a few fields that answer real questions (totals, counts, top lists), with short labels. Daily totals: the {yesterday} form, daily at 08:00. Hourly only for what changes within a day.
+3. Call test_source before proposing anything. For numbers, pick a few fields that answer real questions (totals, counts), with short labels; for a digest, check the answer holds the records it needs. Daily totals: the {yesterday} form, daily at 08:00. Hourly only for what changes within a day.
 4. Call propose_source for each source worth having, with a one-sentence reason that names who reads it and what for. Don't propose what already exists (a source or a draft with the same URL).
-5. Finish with a short summary: what you proposed, and that they review and approve each one under Context, Sources. Mention what couldn't be set up and why.
+5. Finish with a short summary: what you proposed (say which use a model), and that they review and approve each one under Context, Sources. Mention what couldn't be set up and why, and what data would make the insight better (for example, an API that also lists each sign-up, not just the total).
 
 Kinds: choose from ${DEFAULT_KINDS.join(', ')}. Numbers are metrics. Use another short word only when none fits. If an agent's context scope (list_agents) wouldn't let it read the kind, say so.
 
@@ -76,20 +82,23 @@ export function builderTools(): ToolSchema[] {
     },
     {
       name: 'test_source',
-      description: 'Fetch a URL once, as a source would (placeholders filled in): its status, the day it is about, and the fields it answers with, each with a sample value.',
+      description: 'Fetch a URL once, as a source would (placeholders filled in): its status, the day it is about, the fields it answers with (each with a sample value), and the start of the answer.',
       input_schema: { type: 'object', properties: { url: { type: 'string' }, auth }, required: ['url'] },
     },
     {
       name: 'propose_source',
-      description: 'Save a source as a draft for the admin to approve. It does not run until they do.',
+      description: 'Save a source as a draft for the admin to approve. It does not run until they do. A digest drafted right after test_source comes with a sample of what it would write (one model call).',
       input_schema: {
         type: 'object',
         properties: {
-          name: { type: 'string', description: 'short, e.g. "npm downloads"' },
+          name: { type: 'string', description: 'short, e.g. "npm downloads" or "Sign-up digest"' },
+          mode: { type: 'string', enum: ['fields', 'digest'], description: 'fields (default): numbers kept as is; digest: a model writes findings' },
+          lookFor: { type: 'string', description: 'digest only: the questions to answer from each day\'s data' },
           url: { type: 'string' },
           auth,
           fields: {
             type: 'array',
+            description: 'fields mode only',
             items: { type: 'object', properties: { path: { type: 'string', description: 'from test_source, e.g. "downloads" or "data.0.count"' }, label: { type: 'string' } }, required: ['path', 'label'] },
           },
           noteKind: { type: 'string' },
@@ -98,7 +107,7 @@ export function builderTools(): ToolSchema[] {
           at: { type: 'string', description: 'for 1d: a time of day in the workspace time zone, e.g. "08:00"' },
           reason: { type: 'string', description: 'one sentence for the admin: who reads it and what for' },
         },
-        required: ['name', 'url', 'fields', 'noteKind', 'every', 'reason'],
+        required: ['name', 'url', 'noteKind', 'every', 'reason'],
       },
     },
     {
@@ -122,6 +131,9 @@ export interface BuilderTurn {
 }
 
 const MAX_TOOL_ROUNDS = 12
+
+/** Sent once when it answers nothing after using its tools. */
+export const FINISH_NUDGE = '(Your last reply was empty. Finish now: propose what you tested that is worth having, and tell me plainly what could not be set up and why.)'
 const MAX_RESULT_CHARS = 8000
 
 /** One turn: the admin's message in, its reply out, with the tool calls
@@ -130,15 +142,23 @@ export async function runBuilderTurn(modelCall: ModelCall, transcript: Message[]
   const newMessages: Message[] = [{ role: 'user', content: userText }]
   const proposed: string[] = []
   const schemas = builderTools()
+  let nudged = false
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
     const response = await modelCall([...transcript, ...newMessages], BUILDER_PROMPT, schemas)
-    newMessages.push({ role: 'assistant', content: response.content })
     const calls = response.content.filter((b) => b.type === 'tool_use')
     const text = response.content
       .filter((b) => b.type === 'text' && b.text)
       .map((b) => b.text)
       .join('\n')
       .trim()
+    // An empty reply after its tools ran (a model that ran out of room, or
+    // stalled on a failed fetch): asked once to finish, not kept.
+    if (!calls.length && !text && round > 0 && !nudged && round < MAX_TOOL_ROUNDS) {
+      nudged = true
+      newMessages.push({ role: 'user', content: FINISH_NUDGE })
+      continue
+    }
+    if (response.content.length) newMessages.push({ role: 'assistant', content: response.content })
     if (!calls.length || round === MAX_TOOL_ROUNDS) {
       return { reply: text || (proposed.length ? 'I proposed some sources: review them under Sources.' : 'Could you tell me a bit more?'), newMessages, proposed }
     }
