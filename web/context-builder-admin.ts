@@ -21,6 +21,7 @@ import { checkKind, readNotes, searchNotes } from '../core/context/notes.js'
 import { coverage } from '../core/context/coverage.js'
 import { readPeople } from '../core/context/people.js'
 import { readLibrary } from '../core/context/library.js'
+import { readProfile } from '../core/context/targets.js'
 import { checkKeyFrom, checkSource, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, noteText, pickableFields, readSources, valueAt, type SourceAuth } from '../core/context/sources.js'
 import { BUILDER_NAME, BUILDER_OPENING, runBuilderTurn, type BuilderTools, type KeyRequest } from '../core/system-agents/context-builder.js'
 import { checkKeyName, checkSites, keyAllowsHost, readKeyInfo } from '../core/workspace-keys.js'
@@ -289,7 +290,7 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
     },
     async list_coverage() {
       const areas = coverage().map((a) => ({ area: a.id, label: a.label, level: a.level, owners: a.owners, sources: a.sources.map((x) => `${x.name} (${x.feeds}${x.guessed ? ', area guessed' : ''})`), checks: a.checks, targets: a.targets, plans: a.plans, documents: a.documents, missing: a.gaps }))
-      return { areas, people: readPeople().length, documents: readLibrary().length }
+      return { profile: readProfile(), areas, people: readPeople().length, documents: readLibrary().length }
     },
     async list_metrics() {
       const metrics = listMetrics()
@@ -423,7 +424,7 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
       const reason = String(input.reason ?? '').trim()
       if (!reason) throw new BuilderError('reason is required: what it would catch, and roughly what it is worth')
       const source = getSource(String(input.sourceId ?? ''))
-      if (!source || source.mode !== 'records') throw new BuilderError('sourceId must be a data source (or a data draft) from list_sources')
+      if (!source || source.mode !== 'records') throw new BuilderError('sourceId must be a records source (or a records draft) from list_sources')
       const { reason: _r, ...rest } = input
       const checkInputs = rest as CheckInput
       checkCheck(checkInputs)
@@ -442,7 +443,7 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
         }
       }
       const check = createCheck(checkInputs, new Date(), { by: BUILDER_NAME, reason, ...(preview ? { preview } : {}) })
-      return { id: check.id, status: 'draft, waiting for the admin', preview: preview ?? 'none: its data source is still a draft' }
+      return { id: check.id, status: 'draft, waiting for the admin', preview: preview ?? 'none: its records source is still a draft' }
     },
     async propose_target(input) {
       const reason = String(input.reason ?? '').trim()

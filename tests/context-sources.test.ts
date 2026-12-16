@@ -142,7 +142,7 @@ describe('Context page', () => {
     expect(scripts.length).toBeGreaterThan(0)
     for (const s of scripts) expect(() => new Function(s)).not.toThrow()
     expect(contextPageHtml).toContain('data-le-page="context"')
-    expect(contextPageHtml).toContain('data-view="sources"')
+    expect(contextPageHtml).toContain('data-srcs')
     expect(contextPageHtml).toContain('id="cxSTest"')
     expect(contextPageHtml).toContain('Teach your agents')
   })

@@ -79,7 +79,7 @@ describe('Context Builder proposes', () => {
     expect(later.preview).toBe('Duplicate payments 2: 1 duplicated, about $61.20, in 3 rows. Fly · 61.2: 2 times ($61.20).')
     expect(readChecks().find((c) => c.id === later.id)).toMatchObject({ enabled: false, draft: { by: 'Context Builder', reason: 'double charges' } })
     expect(await tickChecks(sourceCheckRows, new Date(Date.now() + 30 * 86_400_000))).not.toContain(later.id)
-    await expect(t.propose_check({ ...check, sourceId: 'src_nope' })).rejects.toThrow('data source')
+    await expect(t.propose_check({ ...check, sourceId: 'src_nope' })).rejects.toThrow('records source')
     await expect(t.propose_check({ ...check, type: 'over_limit', reason: 'x' })).rejects.toThrow('where')
   })
 
@@ -114,7 +114,7 @@ describe('Context Builder proposes', () => {
 
 describe('what it is told', () => {
   it('knows records, checks, targets and the yesterday trap', () => {
-    for (const word of ['data source', 'Metrics, Notes, Data', 'propose_check', 'propose_target', 'catch up', 'list_metrics']) expect(BUILDER_PROMPT).toContain(word)
+    for (const word of ['records source', 'Metrics, Notes, Records', 'propose_check', 'propose_target', 'catch up', 'list_metrics']) expect(BUILDER_PROMPT).toContain(word)
   })
 
   it('names no one app: it sets up any business', () => {

@@ -4,7 +4,7 @@
 // the workspace's profile and targets with their status (core/context/targets.ts),
 // query an app's rows live (core/context/records.ts), and read the team and who
 // owns what (core/context/people.ts), the plans (core/context/plans.ts), the documents
-// (core/context/library.ts) and how much of the business the context covers
+// (core/context/library.ts) and how much of the work the context covers
 // (core/context/coverage.ts). In a context scope, "people" (or "about") opens the
 // team, "plans" the plans, and a document's tag the document. Bound to
 // the calling agent: its notes carry its name as their source, and it
@@ -165,14 +165,14 @@ export function createContextTools(agentName: string, scope: Scope = {}): ToolDe
     {
       name: 'system_records',
       description:
-        "Ask questions of a business system's records — payments, invoices, subscriptions, seats, tickets, tasks — read live from the data sources set up on the Context page (or an uploaded file), and answered exactly here: you get the answer and a few rows as evidence, not every row, and nothing is kept. " +
-        'Without a source: the list of data sources. With a source and nothing to ask: its fields, with samples. Then ask with where (filters), measure (count, sum, avg, min, max of a field), group_by, duplicates_by, sort and limit. ' +
+        "Ask questions of a business system's records — payments, invoices, subscriptions, seats, tickets, tasks — read live from the records sources set up on the Context page (or an uploaded file), and answered exactly here: you get the answer and a few rows as evidence, not every row, and nothing is kept. " +
+        'Without a source: the list of records sources. With a source and nothing to ask: its fields, with samples. Then ask with where (filters), measure (count, sum, avg, min, max of a field), group_by, duplicates_by, sort and limit. ' +
         'Use it for totals, breakdowns and checks (duplicate payments, unused seats, overdue items) instead of reasoning over raw data. ' +
         `Kinds you can read: ${listed(readable)}.`,
       input_schema: {
         type: 'object',
         properties: {
-          source: { type: 'string', description: 'A data source, by name or id.' },
+          source: { type: 'string', description: 'A records source, by name or id.' },
           from: { type: 'string', description: 'For an API that takes dates: from this day, YYYY-MM-DD (default: 30 days ago).' },
           to: { type: 'string', description: 'Up to this day, YYYY-MM-DD (default: today).' },
           where: {
@@ -202,10 +202,10 @@ export function createContextTools(agentName: string, scope: Scope = {}): ToolDe
         if (!name) {
           return ok(sources.length
             ? { sources: sources.map((x) => ({ name: x.name, id: x.id, from: x.kind === 'file' ? `an uploaded file (${x.rows ?? '?'} rows)` : 'an API, read live', ...(x.columns ? { fields: x.columns } : {}) })) }
-            : { sources: [], hint: 'No data sources yet: a person adds one on the Context page (Sources, + Add source, Data).' })
+            : { sources: [], hint: 'No records sources yet: a person adds one on the Context page (Records, + Add records).' })
         }
         const source = sources.find((x) => x.id === name || x.name.toLowerCase() === name.toLowerCase())
-        if (!source) return ok({ error: `no data source named "${name}" that you can read; call system_records without a source for the list` })
+        if (!source) return ok({ error: `no records source named "${name}" that you can read; call system_records without a source for the list` })
         const day = /^\d{4}-\d{2}-\d{2}$/
         const fallback = defaultRange()
         const range = { from: typeof q.from === 'string' && day.test(q.from) ? q.from : fallback.from, to: typeof q.to === 'string' && day.test(q.to) ? q.to : fallback.to }
@@ -223,7 +223,7 @@ export function createContextTools(agentName: string, scope: Scope = {}): ToolDe
     {
       name: 'system_targets',
       description:
-        "What the business is (its profile) and what good looks like: each target — a metric at least or at most a value a day, week or month, budgets included — with its status computed from the metrics: " +
+        "What this workspace's work is (its profile: a business, a team or one person's work) and what good looks like: each target — a metric at least or at most a value a day, week or month, budgets included — with its status computed from the metrics: " +
         'the period so far, projected to its end, the last full period, and on_track, at_risk (the projection misses), off_track (the projection and the last period both miss) or no_data. Worst first. ' +
         'Start any review or report here: a problem is a gap to a target.',
       input_schema: { type: 'object', properties: {} },
@@ -231,7 +231,7 @@ export function createContextTools(agentName: string, scope: Scope = {}): ToolDe
         const profile = readProfile()
         const targets = targetViews(readable)
         return ok({
-          profile: profile.about ? profile : { about: '', hint: 'No profile yet: the person writes it on the Goals page (About your business).' },
+          profile: profile.about ? profile : { about: '', hint: 'No profile yet: a person writes it on the Context page, Profile.' },
           targets: targets.length ? targets : [],
           ...(targets.length ? {} : { hint: 'No targets yet: people set them on the Context page, Plans.' }),
         })
@@ -240,7 +240,7 @@ export function createContextTools(agentName: string, scope: Scope = {}): ToolDe
     {
       name: 'system_people',
       description:
-        "Who is on the team and who owns what: each person's role, the areas of the business they own (sales, money, support, operations, team, marketing), other things they own (a vendor, a metric, a customer) and what they approve. " +
+        "Who is involved and who owns what: each person's role, the areas of the work they own (sales, money, support, operations, team, marketing), other things they own (a vendor, a metric, a customer) and what they approve. " +
         'Use it to say whose a problem is and who should act, and to spot what nobody owns.',
       input_schema: { type: 'object', properties: {} },
       execute: async () => {
@@ -252,7 +252,7 @@ export function createContextTools(agentName: string, scope: Scope = {}): ToolDe
     {
       name: 'system_plans',
       description:
-        'What the business has committed to and by when: projects, deadlines (renewals, notice dates, filings), commitments to customers, and decisions with the result each should bring. ' +
+        'What has been committed to, and by when: projects, deadlines (renewals, notice dates, filings), commitments to customers, and decisions with the result each should bring. ' +
         'Each has a computed state: overdue, due_soon (within 14 days), to_review (a decision past its check date, its outcome not in), open, done or dropped; most urgent first, with its owner. ' +
         'Use it to predict what slips and to check past decisions against what happened. Targets are in system_targets.',
       input_schema: {
@@ -312,7 +312,7 @@ export function createContextTools(agentName: string, scope: Scope = {}): ToolDe
     {
       name: 'system_library',
       description:
-        "The business's documents: contracts, policies, price lists. Without arguments: the list, with each one's terms (dates, notice period, price) where they have been read. " +
+        "The workspace's documents: contracts, policies, price lists, briefs. Without arguments: the list, with each one's terms (dates, notice period, price) where they have been read. " +
         'With query: the documents holding every word, with passages and where each starts. With id: read the text from at (a passage\'s start), in parts. ' +
         'Quote what a document says; never guess a term it does not state.',
       input_schema: {
@@ -342,7 +342,7 @@ export function createContextTools(agentName: string, scope: Scope = {}): ToolDe
     {
       name: 'system_coverage',
       description:
-        'How much of the business the context covers, area by area (sales and customers, money, support, operations, team, marketing): its owners, the sources bringing in its metrics, notes and data, its checks, targets, plans and documents, and what is missing. ' +
+        'How much of the work the context covers, area by area (sales and customers, money, support, operations, team, marketing): its owners, the sources bringing in its metrics, notes and data, its checks, targets, plans and documents, and what is missing. ' +
         'Say plainly when a question falls in an area with gaps: the answer may miss what the context does not hold.',
       input_schema: { type: 'object', properties: {} },
       execute: async () => ok({ areas: coverage() }),

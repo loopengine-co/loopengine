@@ -3,7 +3,7 @@
 // approves one Context Builder proposed), tests it, and LoopEngine fetches
 // it on its schedule. Each fills one of the three kinds of context: a
 // metrics source keeps the numbers it picks, a notes source writes one
-// note a day, and a data source lets agents read an app's rows.
+// note a day, and a records source lets agents read an app's rows.
 //
 // An API source: a JSON endpoint (GET), with an optional key sent as a
 // bearer token, a header or a query parameter. Its URL may hold
@@ -77,7 +77,7 @@ export type SourceMode = 'fields' | 'digest' | 'records'
 /** A source's tag when none is given: agents whose scope lists it read
  * what it brings in. A narrower one ("sales", "payroll") keeps it from
  * agents that shouldn't see it. */
-export const DEFAULT_TAG: Record<SourceMode, string> = { fields: 'metrics', digest: 'report', records: 'data' }
+export const DEFAULT_TAG: Record<SourceMode, string> = { fields: 'metrics', digest: 'report', records: 'records' }
 
 export interface ContextSource {
   id: string
@@ -307,7 +307,7 @@ export function createSource(input: SourceInput, now = new Date(), draft?: Sourc
 export function checkSource(input: SourceInput, now = new Date(), draft?: SourceDraft): ContextSource {
   const when = checkEvery(input.every, input.at)
   const file = input.kind === 'file'
-  if (file && input.mode !== 'records') throw new ContextError('an uploaded file is a data source')
+  if (file && input.mode !== 'records') throw new ContextError('an uploaded file is a records source')
   const source: ContextSource = {
     id: `src_${randomBytes(5).toString('hex')}`,
     name: checkName(input.name),
@@ -337,7 +337,7 @@ export function updateSource(id: string, patch: SourceInput, now = new Date()): 
   const old = list[i]!
   const when = checkEvery(patch.every ?? old.every, patch.at ?? old.at)
   const file = old.kind === 'file'
-  if (file && patch.mode !== undefined && patch.mode !== 'records') throw new ContextError('an uploaded file is a data source')
+  if (file && patch.mode !== undefined && patch.mode !== 'records') throw new ContextError('an uploaded file is a records source')
   const mode = checkMode(patch.mode ?? old.mode, patch.lookFor ?? old.lookFor, patch.fields ?? old.fields, {
     rowsPath: patch.rowsPath ?? old.rowsPath,
     pagination: patch.pagination ?? old.pagination,
@@ -560,7 +560,7 @@ function record(id: string, run: SourceRun, nextRunAt: string | undefined): void
 export async function runSource(id: string, keyFor: (id: string) => string | undefined, now = new Date(), digest?: Digester): Promise<SourceRun> {
   const source = getSource(id)
   if (!source) return { at: now.toISOString(), ok: false, error: 'no such source' }
-  if (source.mode === 'records') return { at: now.toISOString(), ok: false, error: 'a data source is read by agents when they need it, not run' }
+  if (source.mode === 'records') return { at: now.toISOString(), ok: false, error: 'a records source is read by agents when they need it, not run' }
   const nextRunAt = source.enabled ? new Date(nextRunAfter(source, now.getTime())).toISOString() : undefined
   const result = await fetchSource(source, keyFor(source.id), now)
   let run: SourceRun
@@ -629,10 +629,10 @@ export function sourceKeyOf(id: string): string | undefined {
 const rowCache = new Map<string, { at: number; fetched: FetchedRows }>()
 const ROW_CACHE_MS = 2 * 60_000
 
-/** A data source's rows for a range: an upload's, or its API's, fetched
+/** A records source's rows for a range: an upload's, or its API's, fetched
  * now; only its `columns` when it names some. */
 export async function sourceRows(source: ContextSource, range: RecordRange, keyFor: (id: string) => string | undefined = sourceKeyOf): Promise<FetchedRows> {
-  if (source.mode !== 'records') throw new ContextError(`${source.name} isn't a data source`)
+  if (source.mode !== 'records') throw new ContextError(`${source.name} isn't a records source`)
   const cacheKey = `${source.id}|${source.updatedAt}|${range.from}|${range.to}`
   const hit = rowCache.get(cacheKey)
   let fetched: FetchedRows

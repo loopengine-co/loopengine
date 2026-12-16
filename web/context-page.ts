@@ -1,36 +1,31 @@
-// The console's Context page (/context): what the workspace's agents know,
-// one tab per kind of context, each saying where its content comes from,
-// and the sources that bring it in.
+// The console's Context page (/context): what the workspace's agents know.
+// A workspace may be a whole business, a team, or one person's work. One
+// landing tab, then one tab per kind of context, each saying where its
+// content comes from and holding the sources that bring it in:
 //
-// - About: who the business is (the Goals page's About your business) and
-//   who owns what: people, their roles, the areas each owns and what they
-//   approve (core/context/people.ts). Written by people.
-// - Plans: what the business committed to. Targets (core/context/targets.ts), a
-//   metric at least or at most a value a day, week or month, each with its
-//   computed status; and projects, deadlines, commitments and decisions
-//   (core/context/plans.ts), each with its computed state (overdue, due soon…).
+// - Overview: what needs a person (every draft to approve, targets off
+//   track, deadlines due, what checks found) and coverage
+//   (core/context/coverage.ts): each area of the work, what covers it and
+//   what's missing. The only tab that isn't a kind of context.
+// - Profile: what this work is (the Goals page's About) and who's
+//   involved: people, their roles, the areas each owns and what they
+//   approve (core/context/people.ts).
+// - Plans: targets (core/context/targets.ts), a metric at least or at
+//   most a value a day, week or month, with its computed status; and
+//   projects, deadlines, commitments and decisions (core/context/plans.ts),
+//   each with its computed state.
 // - Metrics: numbers over time (core/context/metrics.ts), each with its
-//   latest value, the last 7 days against the 7 before, its target's
-//   status and a line of its last 30 days; one opens to its history and a
-//   14-day forecast. Kept by metrics sources.
-// - Notes: dated facts in words (core/context/notes.ts): facts and
-//   decisions people teach (+ Teach), reports and decisions agents
-//   write, finished tasks, checks' and notes sources' notes, each with a
-//   tag. Edited or removed in place.
-// - Data: an app's rows (core/context/records.ts), read live by agents when they
-//   need them, never kept (an uploaded CSV is: it's the only copy). Below
-//   them, checks (core/context/checks.ts): rules over a data source that find
-//   duplicated, unused, rising, recurring or over-the-limit charges and
-//   work, writing what they find as a note with its amount.
-// - Library: documents (core/context/library.ts): contracts, policies, price
-//   lists, whose dates Find dates proposes as deadlines on Plans.
-// - Sources: coverage first (core/context/coverage.ts), each area of the business
-//   with what covers it and what's missing; then what brings context in
-//   (core/context/sources.ts), each card saying which of Metrics, Notes or
-//   Data it fills. Drafts Context Builder proposed head it.
+//   chart and forecast, and the metrics sources that keep them.
+// - Notes: dated facts in words (core/context/notes.ts) from people,
+//   agents, finished tasks, checks and the notes sources listed with them.
+// - Records: an app's rows, read live and never kept (an uploaded CSV
+//   is: it's the only copy), as records sources (core/context/sources.ts),
+//   and the checks over them (core/context/checks.ts).
+// - Library: documents (core/context/library.ts), whose dates Find dates
+//   proposes as deadlines on Plans.
 // - Context Builder (core/system-agents/context-builder.ts): a panel at
-//   the side, open alongside any tab, where the admin says which apps
-//   they use and it proposes sources.
+//   the side, open alongside any tab, that proposes sources, checks and
+//   targets as drafts.
 //
 // Its data is /context/notes, /context/sources, /context/metrics,
 // /context/targets and /context/builder (web/http/context-routes.ts).
@@ -173,6 +168,11 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-compose textarea { width: 100%; min-height: 64px; max-height: 200px; resize: vertical; font: inherit; font-size: 14px; }
   .cx-compose-row { display: flex; align-items: center; gap: 8px; }
   .cx-compose-row .hint { margin: 0 auto 0 0; font-size: 12px; }
+  .cx-srcs { margin: 4px 0 16px; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; }
+  .cx-srcs > summary { cursor: pointer; padding: 10px 0; font-size: 13.5px; color: var(--ink-muted); }
+  .cx-srcs[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+  .cx-srcs .cx-sources { margin-bottom: 12px; }
+  .le-topbar .le-seg { overflow-x: auto; max-width: 100%; }
   .cx-cover { display: grid; gap: 8px; margin: 0 0 18px; }
   .cx-cover-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
   .cx-cover-row .gaps { grid-column: 1 / -1; font-size: 12.5px; color: var(--ink-muted); }
@@ -191,13 +191,13 @@ ${consoleSidebarHtml}
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Context</h1>
     <span class="le-seg" role="tablist" aria-label="View">
-      <button type="button" role="tab" data-view="about" aria-selected="true">About</button>
+      <button type="button" role="tab" data-view="overview" aria-selected="true">Overview</button>
+      <button type="button" role="tab" data-view="profile" aria-selected="false">Profile</button>
       <button type="button" role="tab" data-view="plans" aria-selected="false">Plans</button>
       <button type="button" role="tab" data-view="metrics" aria-selected="false">Metrics</button>
       <button type="button" role="tab" data-view="notes" aria-selected="false">Notes</button>
-      <button type="button" role="tab" data-view="data" aria-selected="false">Data</button>
+      <button type="button" role="tab" data-view="records" aria-selected="false">Records</button>
       <button type="button" role="tab" data-view="library" aria-selected="false">Library</button>
-      <button type="button" role="tab" data-view="sources" aria-selected="false">Sources</button>
     </span>
     <span class="le-topbar-gap"></span>
     <label class="le-search" id="cxSearchWrap"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="cxSearch" placeholder="Search notes" aria-label="Search notes"></label>
@@ -232,7 +232,7 @@ ${consoleSidebarHtml}
         <div class="cx-modes" role="radiogroup" aria-label="What it brings in">
           <label class="cx-mode"><input type="radio" name="cxSMode" value="fields" checked><span>Metrics</span><small>The numbers you pick, kept day by day. Exact, no model.</small></label>
           <label class="cx-mode"><input type="radio" name="cxSMode" value="digest"><span>Notes</span><small>A model reads the whole answer and writes what stands out, as a note. One model call a run.</small></label>
-          <label class="cx-mode"><input type="radio" name="cxSMode" value="records"><span>Data</span><small>An app&rsquo;s rows (payments, seats, tickets). Agents read them live; nothing is kept.</small></label>
+          <label class="cx-mode"><input type="radio" name="cxSMode" value="records"><span>Records</span><small>An app&rsquo;s rows (payments, seats, tickets). Agents read them live; nothing is kept.</small></label>
         </div></div>
       <div class="cx-field" id="cxSUrlWrap"><label for="cxSUrl">Address</label><input id="cxSUrl" placeholder="https://api.example.com/stats?day={yesterday}">
         <p class="hint" id="cxSUrlHint">An address that answers with JSON. For APIs that take a day: {yesterday} or {today} (a UTC date), {yesterday_start_ms} and {yesterday_end_ms} (Unix ms).</p></div>
@@ -353,8 +353,11 @@ ${renderMarkdownScript}
   var ago = window.leShell.ago;
   var page = document.getElementById('cxPage');
   var params = new URLSearchParams(location.search);
-  // Older links: Targets is now part of Plans.
-  var view = params.get('view') === 'targets' ? 'plans' : (['plans', 'metrics', 'notes', 'data', 'library', 'sources'].indexOf(params.get('view')) >= 0 ? params.get('view') : 'about');
+  var VIEWS = ['overview', 'profile', 'plans', 'metrics', 'notes', 'records', 'library'];
+  // Older links, and places that name a part: each lands on its tab.
+  var ALIAS = { about: 'profile', targets: 'plans', data: 'records', sources: 'overview' };
+  function viewOf(name) { return VIEWS.indexOf(name) >= 0 ? name : (ALIAS[name] || 'overview'); }
+  var view = viewOf(params.get('view'));
   var targets = [];
   var people = [];
   var areaList = [];
@@ -446,13 +449,14 @@ ${renderMarkdownScript}
       : '<span class="cx-actions"><button type="button" class="cx-link" data-edit="' + esc(n.id) + '">Edit</button><button type="button" class="cx-link danger" data-del="' + esc(n.id) + '">Remove</button></span>';
     return '<article class="cx-note"><div class="cx-note-top"><span class="cx-chip kind">' + esc(n.kind) + '</span><span class="cx-meta">' + meta + link + '</span></div>' + body + (editing === n.id ? '' : actions) + '</article>';
   }
-  function renderNotes() {
+  function renderNotes() { drawNotes(); withSources('digest', 'notes'); }
+  function drawNotes() {
     var kinds = [];
     notes.forEach(function (n) { if (kinds.indexOf(n.kind) < 0) kinds.push(n.kind); });
     kinds.sort();
     var noteSources = sources.filter(function (x) { return x.mode === 'digest' && !x.draft; });
     var lead = '<p class="cx-lead">Dated facts in words: what happened, what was decided, what was found. Agents search them before they report or decide, within what each may read.</p>' +
-      '<p class="cx-from"><b>Comes from:</b> you (+ Teach), your agents, finished tasks' + (checks.length ? ', ' + checks.length + (checks.length === 1 ? ' check' : ' checks') : '') + (noteSources.length ? ', and ' + noteSources.length + ' notes ' + (noteSources.length === 1 ? 'source' : 'sources') : '') + '. Numbers are on <button type="button" data-go="metrics">Metrics</button>; an app&rsquo;s rows on <button type="button" data-go="data">Data</button>.</p>';
+      '<p class="cx-from"><b>Comes from:</b> you (+ Teach), your agents, finished tasks' + (checks.length ? ', ' + checks.length + (checks.length === 1 ? ' check' : ' checks') : '') + (noteSources.length ? ', and ' + noteSources.length + ' notes ' + (noteSources.length === 1 ? 'source' : 'sources') : '') + '. Numbers are on <button type="button" data-go="metrics">Metrics</button>; an app&rsquo;s rows on <button type="button" data-go="records">Records</button>.</p>';
     if (!notes.length) {
       page.innerHTML = lead + '<div class="cx-empty"><strong>No notes yet.</strong><span>Notes appear as agents finish tasks and sources run. Add one yourself with + Teach: a fact, a decision, or what you just posted.</span></div>';
       return;
@@ -485,7 +489,7 @@ ${renderMarkdownScript}
     return s.area ? '<span class="cx-chip">' + esc(areaName(s.area)) + '</span>' : '';
   }
   function feedsChip(s) {
-    if (s.mode === 'records') return '<span class="cx-chip kind">&rarr; Data &middot; ' + (s.kind === 'file' ? 'uploaded file' : 'read live') + '</span>';
+    if (s.mode === 'records') return '<span class="cx-chip kind">&rarr; Records &middot; ' + (s.kind === 'file' ? 'uploaded file' : 'read live') + '</span>';
     return s.mode === 'digest' ? '<span class="cx-chip kind">&rarr; Notes</span>' : '<span class="cx-chip kind">&rarr; Metrics</span>';
   }
   function sourceHtml(s) {
@@ -525,38 +529,41 @@ ${renderMarkdownScript}
       '<div class="cx-draft-actions"><button type="button" class="primary" data-approve="' + esc(s.id) + '"' + (blocked ? ' disabled' : '') + '>Approve</button><button type="button" data-sedit="' + esc(s.id) + '">Edit</button><button type="button" class="cx-link danger" data-sdel-yes="' + esc(s.id) + '">Discard</button></div>' +
       '</article>';
   }
-  function renderSources() {
-    var lead = '<p class="cx-lead">What brings context in from your apps. Each source fills one kind: <button type="button" class="cx-link" data-go="metrics">Metrics</button>, the numbers it picks, kept daily with no model; <button type="button" class="cx-link" data-go="notes">Notes</button>, what a model finds worth noting, written daily; or <button type="button" class="cx-link" data-go="data">Data</button>, an app&rsquo;s rows that agents read live, keeping nothing.' + (builder.enabled ? ' Not sure what to add? Tell Context Builder which apps you use.' : '') + '</p>';
-    var drafts = sources.filter(function (s) { return s.draft; });
-    var live = sources.filter(function (s) { return !s.draft; });
-    if (!sources.length) {
-      page.innerHTML = lead + coverageHtml() + '<div class="cx-empty"><strong>No sources yet.</strong><span>' + (builder.enabled ? 'Open Context Builder and say which apps you use: it finds and tests what is worth tracking, and proposes sources for you to approve. Or add' : 'Add') + ' an API that answers with JSON yourself: your sales, orders, customers, tickets or visits.</span></div>';
-      return;
-    }
-    var html = lead + coverageHtml();
-    if (drafts.length) html += '<h3 class="cx-section">Waiting for your approval (' + drafts.length + ')</h3><div class="cx-sources">' + drafts.map(draftHtml).join('') + '</div>';
-    if (live.length) html += (drafts.length ? '<h3 class="cx-section">Running</h3>' : '') + '<div class="cx-sources">' + live.map(sourceHtml).join('') + '</div>';
-    page.innerHTML = html;
+  // The sources that fill a tab, under its lead: open when there are
+  // none yet, folded once they run.
+  function sourcesBlock(mode, what) {
+    var mine = sources.filter(function (x) { return (x.mode || 'fields') === mode && !x.draft; });
+    var waiting = sources.filter(function (x) { return (x.mode || 'fields') === mode && x.draft; }).length;
+    var add = '<button type="button" data-sadd="' + mode + '">+ Add ' + what + ' source</button>';
+    var head = (mine.length ? mine.length + ' ' + what + ' ' + (mine.length === 1 ? 'source brings' : 'sources bring') + ' these in' : 'No ' + what + ' sources yet') +
+      (waiting ? ' &middot; ' + waiting + ' waiting on Overview' : '');
+    var open = srcOpen[mode] === undefined ? !mine.length : srcOpen[mode];
+    return '<details class="cx-srcs" data-srcs="' + mode + '"' + (open ? ' open' : '') + '><summary>' + head + '</summary>' +
+      (mine.length ? '<div class="cx-sources">' + mine.map(sourceHtml).join('') + '</div>' : '') +
+      '<div class="cx-actions" style="margin-bottom:12px">' + add + (builder.enabled ? '<span class="hint">or ask Context Builder which to add</span>' : '') + '</div></details>';
+  }
+  // Whether each tab's sources are open, kept across redraws.
+  var srcOpen = {};
+  page.addEventListener('toggle', function (e) {
+    var d = e.target;
+    if (d && d.getAttribute && d.getAttribute('data-srcs')) srcOpen[d.getAttribute('data-srcs')] = d.open;
+  }, true);
+  function withSources(mode, what) {
+    var from = page.querySelector('.cx-from');
+    if (from) from.insertAdjacentHTML('afterend', sourcesBlock(mode, what));
   }
 
-  // ---- Data ----
-  function dataHtml(s) {
-    var mine = checks.filter(function (c) { return c.sourceId === s.id && !c.draft; });
-    var from = s.kind === 'file' ? 'Uploaded file &middot; ' + fmt(s.rows || 0) + ' rows, kept' : 'Read live from ' + esc(hostOf(s.url)) + ', never kept';
-    return '<article class="cx-source' + (s.enabled ? '' : ' is-off') + '"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(s.name) + '</div><div class="cx-url">' + from + '</div></div></div>' +
-      '<p class="cx-last">' + (s.columns ? 'Agents see: ' + esc(s.columns.join(', ')) + '.' : 'Agents see every field.') + ' ' + (mine.length ? mine.length + (mine.length === 1 ? ' check reads it.' : ' checks read it.') : 'No checks on it yet.') + '</p>' +
-      '<div class="cx-actions"><button type="button" class="cx-link" data-sedit="' + esc(s.id) + '">Edit</button></div></article>';
-  }
+  // ---- Records ----
   function hostOf(url) {
     var m = String(url || '').match(/^https?:[/][/]([^/?#]+)/);
     return m ? m[1] : url;
   }
-  function renderData() {
-    var data = sources.filter(function (x) { return x.mode === 'records' && !x.draft; });
+  function renderRecords() {
+    var mine = sources.filter(function (x) { return x.mode === 'records' && !x.draft; });
     var waiting = sources.filter(function (x) { return x.mode === 'records' && x.draft; }).length;
-    var lead = '<p class="cx-lead">An app&rsquo;s rows: payments, invoices, subscriptions, seats, tickets. Agents read them live when they need them (system_records) and get exact answers; nothing is kept here, except a CSV you upload, which is the only copy.</p>' +
-      '<p class="cx-from"><b>Comes from:</b> ' + (data.length ? data.length + ' data ' + (data.length === 1 ? 'source' : 'sources') : 'data sources, and there are none yet') + (waiting ? ', and ' + waiting + ' waiting on <button type="button" data-go="sources">Sources</button>' : '') + '. Add one with + Add data' + (builder.enabled ? ', or ask Context Builder' : '') + '.</p>';
-    var list = data.length ? '<div class="cx-sources">' + data.map(dataHtml).join('') + '</div>' : '<div class="cx-empty"><strong>No data yet.</strong><span>Point at an app&rsquo;s list of payments, seats or tickets, or upload an export as a CSV. Checks then look for money leaking in it.</span></div>';
+    var lead = '<p class="cx-lead">An app&rsquo;s rows: payments, invoices, subscriptions, seats, tickets. Read live from your apps when agents need them, and answered exactly. Never copied here, except a CSV you upload, which is the only copy.</p>' +
+      '<p class="cx-from"><b>Comes from:</b> ' + (mine.length ? mine.length + ' records ' + (mine.length === 1 ? 'source' : 'sources') : 'records sources, and there are none yet') + (waiting ? ', and ' + waiting + ' waiting on <button type="button" data-go="overview">Overview</button>' : '') + '. Add one with + Add records' + (builder.enabled ? ', or ask Context Builder' : '') + '.</p>';
+    var list = mine.length ? '<div class="cx-sources">' + mine.map(sourceHtml).join('') + '</div>' : '<div class="cx-empty"><strong>No records yet.</strong><span>Point at an app&rsquo;s list of payments, seats or tickets, or upload an export as a CSV. Checks then look for money leaking and work slipping in it.</span></div>';
     page.innerHTML = lead + list + checksHtml();
   }
 
@@ -622,7 +629,8 @@ ${renderMarkdownScript}
     var note = f ? '<p class="hint">Dashed: forecast from the trend and weekday pattern (' + esc(f.caution || '') + ').</p>' : '<p class="hint">A forecast needs 7 days of history.</p>';
     return '<div class="cx-detail"><h3>' + esc(openMetric) + '</h3>' + chart(s.points, f) + facts + parts + note + '</div>';
   }
-  function renderMetrics() {
+  function renderMetrics() { drawMetrics(); withSources('fields', 'metrics'); }
+  function drawMetrics() {
     var metricSources = sources.filter(function (x) { return (!x.mode || x.mode === 'fields') && !x.draft; });
     var lead = '<p class="cx-lead">Numbers over time: the history agents query for trends, period totals and forecasts, even after the app itself forgets it. Only these numbers are kept, never the app&rsquo;s records.</p>' +
       '<p class="cx-from"><b>Comes from:</b> ' + (metricSources.length ? metricSources.length + ' metrics ' + (metricSources.length === 1 ? 'source' : 'sources') + ' (' + metricSources.map(function (x) { return esc(x.name); }).join(', ') + ')' : 'metrics sources, and there are none yet') + (checks.length ? ', and checks (what each found)' : '') + '. Add one with + Add source' + (builder.enabled ? ', or ask Context Builder' : '') + '.</p>';
@@ -662,7 +670,8 @@ ${renderMarkdownScript}
     return api('GET', '/context/targets').then(function (data) { targets = data.targets || []; profile = data.profile || { about: '' }; goals = data.goals || []; });
   }
   var STATUS = { on_track: ['ok', 'On track'], at_risk: ['warn', 'At risk'], off_track: ['bad', 'Off track'], no_data: ['', 'No data yet'] };
-  var KINDS = ['ecommerce', 'saas', 'agency', 'local', 'creator', 'nonprofit', 'other'];
+  var KINDS = [['ecommerce', 'Online store'], ['saas', 'Software or app'], ['agency', 'Agency or services'], ['local', 'Local business'], ['creator', 'Creator or media'], ['nonprofit', 'Nonprofit'], ['team', 'A team in a company'], ['individual', 'My own work'], ['other', 'Something else']];
+  function kindLabel(k) { var m = KINDS.filter(function (x) { return x[0] === k; })[0]; return m ? m[1] : k; }
   function amount(t, v) {
     var n = fmt(v);
     return t.unit === '$' ? '$' + n : n + (t.unit ? ' ' + esc(t.unit) : '');
@@ -697,12 +706,12 @@ ${renderMarkdownScript}
   }
   function profileHtml() {
     if (editingProfile) {
-      return '<section class="cx-profile"><h3>About your business</h3><textarea id="cxPAbout" maxlength="2000" placeholder="What you sell, to whom, how you make money, what matters most right now.">' + esc(profile.about || '') + '</textarea>' +
-        '<div class="cx-row"><select id="cxPKind" aria-label="Kind of business"><option value="">Kind of business&hellip;</option>' + KINDS.map(function (k) { return '<option value="' + k + '"' + (profile.businessKind === k ? ' selected' : '') + '>' + k + '</option>'; }).join('') + '</select>' +
+      return '<section class="cx-profile"><h3>About this work</h3><textarea id="cxPAbout" maxlength="2000" placeholder="What this work is: what you sell or do, and for whom; how it makes money or how it is judged; what matters most right now.">' + esc(profile.about || '') + '</textarea>' +
+        '<div class="cx-row"><select id="cxPKind" aria-label="What kind of work"><option value="">What kind of work&hellip;</option>' + KINDS.map(function (k) { return '<option value="' + k[0] + '"' + (profile.businessKind === k[0] ? ' selected' : '') + '>' + k[1] + '</option>'; }).join('') + '</select>' +
         '<button type="button" class="primary" data-psave>Save</button><button type="button" data-pcancel>Cancel</button></div></section>';
     }
-    return '<section class="cx-profile"><h3>About your business' + (profile.businessKind ? ' <span class="cx-chip">' + esc(profile.businessKind) + '</span>' : '') + '</h3>' +
-      (profile.about ? '<p>' + esc(profile.about) + '</p>' : '<p class="hint">Not written yet. Agents read it before every review: what you sell, to whom, how you make money, what matters now.</p>') +
+    return '<section class="cx-profile"><h3>About this work' + (profile.businessKind ? ' <span class="cx-chip">' + esc(kindLabel(profile.businessKind)) + '</span>' : '') + '</h3>' +
+      (profile.about ? '<p>' + esc(profile.about) + '</p>' : '<p class="hint">Not written yet. Agents read it before every review: what this work is, for whom, how it&rsquo;s judged, what matters now.</p>') +
       '<div class="cx-actions"><button type="button" class="cx-link" data-pedit>' + (profile.about ? 'Edit' : 'Write it') + '</button></div></section>';
   }
   function areaName(id) {
@@ -728,14 +737,14 @@ ${renderMarkdownScript}
         ? '<div class="cx-actions">Remove ' + esc(p.name) + '? <button type="button" class="cx-link danger" data-ppl-del-yes="' + esc(p.id) + '">Remove</button><button type="button" class="cx-link" data-del-no>Keep</button></div>'
         : '<div class="cx-actions"><button type="button" class="cx-link" data-ppl-edit="' + esc(p.id) + '">Edit</button><button type="button" class="cx-link danger" data-ppl-del="' + esc(p.id) + '">Remove</button></div>') + '</article>';
   }
-  function renderAbout() {
-    var lead = '<p class="cx-lead">Who the business is, and who owns what. Agents read this before they review or decide: what matters, and whose a problem is.</p>' +
-      '<p class="cx-from"><b>Comes from:</b> you. What the business has committed to, targets included, is on <button type="button" data-go="plans">Plans</button>.</p>';
+  function renderProfile() {
+    var lead = '<p class="cx-lead">What this work is, and who&rsquo;s involved: a business, a team, or one person&rsquo;s own work. Agents read this before they review or decide: what matters, and whose a problem is.</p>' +
+      '<p class="cx-from"><b>Comes from:</b> you. What&rsquo;s been committed to, targets included, is on <button type="button" data-go="plans">Plans</button>.</p>';
     var unowned = areaList.filter(function (a) { return !people.some(function (p) { return p.areas.indexOf(a.id) >= 0; }); });
-    var team = '<div class="cx-row" style="margin-top:14px"><h3 class="cx-section" style="margin:0">People and owners</h3><span class="le-topbar-gap"></span>' + (people.length ? '<button type="button" data-ppl-add>+ Add person</button>' : '') + '</div>' +
+    var team = '<div class="cx-row" style="margin-top:14px"><h3 class="cx-section" style="margin:0">People and what they own</h3><span class="le-topbar-gap"></span>' + (people.length ? '<button type="button" data-ppl-add>+ Add person</button>' : '') + '</div>' +
       (people.length
         ? '<div class="cx-sources">' + people.map(personHtml).join('') + '</div>' + (unowned.length ? '<p class="hint">No one owns: ' + unowned.map(function (a) { return esc(a.label); }).join(', ') + '.</p>' : '')
-        : '<div class="cx-empty"><strong>No one listed yet.</strong><span>Add who&rsquo;s on the team, the areas each owns (sales, money, support&hellip;) and what they approve. Many holes are ownership holes: a tool nobody owns that renews by itself, a number falling that nobody answers for.</span></div>');
+        : '<div class="cx-empty"><strong>No one listed yet.</strong><span>Add who&rsquo;s involved (you, your team, the people who sign off), the areas each owns and what they approve. Many holes are ownership holes: a tool nobody owns that renews by itself, a number falling that nobody answers for.</span></div>');
     page.innerHTML = lead + profileHtml() + team;
   }
   var edlg = document.getElementById('cxPerson');
@@ -798,18 +807,19 @@ ${renderMarkdownScript}
         : '<div class="cx-actions">' + act + '<button type="button" class="cx-link" data-pl-edit="' + esc(p.id) + '">Edit</button><button type="button" class="cx-link danger" data-pl-del="' + esc(p.id) + '">Remove</button></div>') + '</article>';
   }
   function renderPlans() {
-    var lead = '<p class="cx-lead">What the business has committed to, and by when: targets, projects, deadlines, promises to customers, and decisions with the result each should bring. Agents read it to see what&rsquo;s slipping and which decisions worked.</p>' +
+    var lead = '<p class="cx-lead">What&rsquo;s been committed to, and by when: targets, projects, deadlines, promises to customers, and decisions with the result each should bring. Agents read it to see what&rsquo;s slipping and which decisions worked.</p>' +
       '<p class="cx-from"><b>Comes from:</b> you, Context Builder&rsquo;s proposed targets, and dates found in the <button type="button" data-go="library">Library</button>. Targets are set on numbers from <button type="button" data-go="metrics">Metrics</button>.</p>';
-    var ordered = targets.filter(function (t) { return t.draft; }).concat(targets.filter(function (t) { return !t.draft; }));
-    var tlist = targets.length ? '<div class="cx-targets">' + ordered.map(targetHtml).join('') + '</div>'
-      : '<div class="cx-empty"><strong>No targets yet.</strong><span>' + (metrics.length ? 'Add one: pick a metric and the number you want it to reach or stay under (a budget is an at most target).' : 'Targets are set on metrics, and there are none yet: add a metrics source first.') + '</span></div>';
+    var ordered = targets.filter(function (t) { return !t.draft; });
+    var tlist = ordered.length ? '<div class="cx-targets">' + ordered.map(targetHtml).join('') + '</div>'
+      : '<div class="cx-empty"><strong>No targets yet.</strong><span>' + (metrics.length ? 'Add one: pick a metric and the number you want it to reach or stay under (a budget is an at most target).' : 'A target is a number on a metric, and there are no metrics yet.') + '</span>' + (metrics.length ? '' : '<span class="cx-actions"><button type="button" data-sadd="fields">+ Add metrics source</button>' + (builder.enabled ? '<button type="button" data-ask-builder="Help me track the numbers that matter for this work, so I can set targets.">Ask Context Builder</button>' : '') + '</span>') + '</div>';
     var review = targets.length ? '<p class="hint">Want a weekly review of these, with causes, what to try and forecasts? Start the <a href="/tasks?view=examples">Weekly business review</a> example (under Management).</p>' : '';
     var head = function (title, button) { return '<div class="cx-row" style="margin-top:14px"><h3 class="cx-section" style="margin:0">' + title + '</h3><span class="le-topbar-gap"></span>' + button + '</div>'; };
     var drafts = plans.filter(function (p) { return p.draft; });
     var work = plans.filter(function (p) { return !p.draft && p.type !== 'decision'; });
     var decisions = plans.filter(function (p) { return !p.draft && p.type === 'decision'; });
-    var html = lead + head('Targets', metrics.length ? '<button type="button" data-tadd>+ Add target</button>' : '') + tlist + review;
-    if (drafts.length) html += '<h3 class="cx-section">Waiting for you (' + drafts.length + ')</h3><div class="cx-sources">' + drafts.map(planHtml).join('') + '</div>';
+    var waiting = drafts.length + targets.filter(function (t) { return t.draft; }).length;
+    var html = lead + (waiting ? '<p class="hint">' + waiting + ' proposed, waiting on <button type="button" class="cx-link" data-go="overview">Overview</button>.</p>' : '') +
+      head('Targets', metrics.length ? '<button type="button" data-tadd>+ Add target</button>' : '') + tlist + review;
     html += head('Projects, deadlines and commitments', '<button type="button" data-pl-add="project">+ Add</button>') +
       (work.length ? '<div class="cx-sources">' + work.map(planHtml).join('') + '</div>' : '<div class="cx-empty"><span>None yet. Add what has a date: a launch, a renewal or the last day to cancel one, a filing, a promise to a customer.</span></div>');
     html += head('Decisions', '<button type="button" data-pl-add="decision">+ Add decision</button>') +
@@ -898,7 +908,7 @@ ${renderMarkdownScript}
           '<button type="button" class="cx-link" data-doc-edit="' + esc(d.id) + '">Edit</button><button type="button" class="cx-link danger" data-doc-del="' + esc(d.id) + '">Remove</button></div>') + '</article>';
   }
   function renderLibrary() {
-    var lead = '<p class="cx-lead">What the business agreed to in writing: contracts, policies, price lists. Agents search them and quote what they say; a contract&rsquo;s end and the last day to give notice become deadlines on <button type="button" class="cx-link" data-go="plans">Plans</button>' + (canReadTerms ? ' when you press Find dates (one model call)' : '') + '.</p>' +
+    var lead = '<p class="cx-lead">What&rsquo;s agreed in writing: contracts, policies, price lists, briefs. Agents search them and quote what they say; a contract&rsquo;s end and the last day to give notice become deadlines on <button type="button" class="cx-link" data-go="plans">Plans</button>' + (canReadTerms ? ' when you press Find dates (one model call)' : '') + '.</p>' +
       '<p class="cx-from"><b>Comes from:</b> you: paste a document&rsquo;s text or upload a .txt or .md file.</p>';
     page.innerHTML = lead + (docs.length ? '<div class="cx-sources">' + docs.map(docHtml).join('') + '</div>'
       : '<div class="cx-empty"><strong>No documents yet.</strong><span>Start with what costs money if missed: contracts that renew by themselves (software, rent, suppliers), then the policies agents should follow (refunds, discounts).</span></div>');
@@ -962,8 +972,40 @@ ${renderMarkdownScript}
     var relevant = cover.filter(function (a) { return a.level !== 'not_relevant'; });
     var done = relevant.filter(function (a) { return a.level === 'covered'; }).length;
     return '<h3 class="cx-section">Coverage: ' + done + ' of ' + relevant.length + ' areas covered</h3>' +
-      '<p class="cx-lead">Complete context covers every area of the business, not only the ones easiest to connect. An area is covered when someone owns it, something brings in its numbers or rows, and a target says what good is.</p>' +
-      '<div class="cx-cover">' + rows.join('') + '</div><h3 class="cx-section">Sources</h3>';
+      '<p class="cx-lead">Complete context covers every area of the work, not only the ones easiest to connect; mark an area Not relevant when it doesn&rsquo;t apply. An area is covered when someone owns it, something brings in its numbers or rows, and a target says what good is.</p>' +
+      '<div class="cx-cover">' + rows.join('') + '</div>';
+  }
+  function attentionRow(title, chip, line, go, label) {
+    return '<div class="cx-cover-row"><div><b>' + title + '</b> ' + chip + '<div class="cx-url">' + line + '</div></div><div class="cx-actions"><button type="button" class="cx-link" data-go="' + go + '">' + label + '</button></div></div>';
+  }
+  function renderOverview() {
+    var drafts = {
+      sources: sources.filter(function (x) { return x.draft; }),
+      checks: checks.filter(function (x) { return x.draft; }),
+      targets: targets.filter(function (x) { return x.draft; }),
+      plans: plans.filter(function (x) { return x.draft; })
+    };
+    var nDrafts = drafts.sources.length + drafts.checks.length + drafts.targets.length + drafts.plans.length;
+    var rows = [];
+    targets.filter(function (t) { return !t.draft && (t.status === 'off_track' || t.status === 'at_risk'); }).forEach(function (t) {
+      var st = STATUS[t.status];
+      rows.push(attentionRow(esc(t.name), '<span class="cx-chip ' + st[0] + '">' + st[1] + '</span>', esc(t.metric) + ': ' + esc(t.rule) + (t.current ? '; heading for about ' + amount(t, t.current.projected) : ''), 'plans', 'Plans'));
+    });
+    plans.filter(function (p) { return !p.draft && (p.state === 'overdue' || p.state === 'due_soon' || p.state === 'to_review'); }).forEach(function (p) {
+      var st = PLAN_STATE[p.state];
+      rows.push(attentionRow(esc(p.name), '<span class="cx-chip ' + st[0] + '">' + st[1] + '</span>', (p.due ? dueText(p) : '') + (p.owner ? ' Owner: ' + esc(p.owner) + '.' : ' No owner.') + (p.amount !== undefined ? ' ' + moneyText(p.amount, p.unit) + ' at stake.' : ''), 'plans', 'Plans'));
+    });
+    checks.filter(function (c) { return !c.draft && c.lastRun && c.lastRun.ok && c.lastRun.found; }).forEach(function (c) {
+      var r = c.lastRun;
+      rows.push(attentionRow(esc(c.name), '<span class="cx-chip warn">' + r.found + ' found' + (r.amount ? ' &middot; ' + checkMoney(c, r.amount) : '') + '</span>', esc((r.text || '').slice(0, 220)), 'records', 'Records'));
+    });
+    var empty = !sources.length && !people.length && !targets.length && !docs.length && !plans.length;
+    var lead = '<p class="cx-lead">What needs you, and how much of the work your agents can see. Each tab after this one is a kind of context: who and what (Profile), what&rsquo;s committed (Plans), numbers (Metrics), words (Notes), an app&rsquo;s rows (Records) and documents (Library).</p>';
+    var start = empty ? '<div class="cx-empty"><strong>Start here.</strong><span>' + (builder.enabled ? 'Open Context Builder and say what this work is and which apps you use: it finds what&rsquo;s worth knowing, tests it, and proposes it for you to approve. Then ' : 'Add a source on Metrics, Notes or Records, then ') + 'write the profile and who owns what on Profile.</span></div>' : '';
+    var needs = '<h3 class="cx-section">Needs you</h3>' + (rows.length ? '<div class="cx-cover">' + rows.join('') + '</div>' : (nDrafts ? '' : '<p class="hint">Nothing needs you right now.</p>'));
+    var approvals = nDrafts ? '<h3 class="cx-section">Waiting for your approval (' + nDrafts + ')</h3><div class="cx-sources">' +
+      drafts.sources.map(draftHtml).join('') + drafts.checks.map(checkHtml).join('') + drafts.targets.map(targetHtml).join('') + drafts.plans.map(planHtml).join('') + '</div>' : '';
+    page.innerHTML = lead + start + needs + approvals + coverageHtml();
   }
   function setCoverage(id, relevant) {
     var off = cover.filter(function (a) { return a.level === 'not_relevant' && a.id !== id; }).map(function (a) { return a.id; });
@@ -1044,9 +1086,11 @@ ${renderMarkdownScript}
   function checksHtml() {
     var recordSources = sources.filter(function (x) { return x.mode === 'records' && !x.draft; });
     var head = '<div class="cx-row" style="margin-top:14px"><h3 class="cx-section" style="margin:0">Checks</h3><span class="le-topbar-gap"></span>' + (recordSources.length ? '<button type="button" data-cadd>+ Add check</button>' : '') + '</div>' +
-      '<p class="cx-lead">Rules that look for money leaking and work slipping in your data, on a schedule, with no model: each writes what it finds as a note on <button type="button" class="cx-link" data-go="notes">Notes</button>, with its amount and the rows behind it.</p>';
-    if (!checks.length) return head + '<div class="cx-empty"><span>' + (recordSources.length ? 'No checks yet. Add one: duplicate payments, unused seats, price rises, recurring charges, or rows over a limit.' : 'Checks read data: add some first (an API&rsquo;s list of payments or seats, or an uploaded bank CSV).') + '</span></div>';
-    return head + '<div class="cx-sources">' + checks.map(checkHtml).join('') + '</div>';
+      '<p class="cx-lead">Rules that look for money leaking and work slipping in your records, on a schedule, with no model: each writes what it finds as a note on <button type="button" class="cx-link" data-go="notes">Notes</button>, with its amount and the rows behind it.</p>';
+    var live = checks.filter(function (c) { return !c.draft; });
+    var waiting = checks.length - live.length;
+    if (!live.length) return head + (waiting ? '<p class="hint">' + waiting + ' proposed, waiting on <button type="button" class="cx-link" data-go="overview">Overview</button>.</p>' : '') + '<div class="cx-empty"><span>' + (recordSources.length ? 'No checks yet. Add one: duplicate payments, unused seats, price rises, recurring charges, or rows over a limit.' : 'Checks read records: add some first (an API&rsquo;s list of payments or seats, or an uploaded bank CSV).') + '</span></div>';
+    return head + (waiting ? '<p class="hint">' + waiting + ' more proposed, waiting on <button type="button" class="cx-link" data-go="overview">Overview</button>.</p>' : '') + '<div class="cx-sources">' + live.map(checkHtml).join('') + '</div>';
   }
   var cdlg = document.getElementById('cxCheck');
   function syncCheckType() {
@@ -1133,9 +1177,11 @@ ${renderMarkdownScript}
   function render() {
     document.querySelectorAll('[data-view]').forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-view') === view ? 'true' : 'false'); });
     document.getElementById('cxSearchWrap').hidden = view !== 'notes';
-    document.getElementById('cxAdd').textContent = { notes: '+ Teach', about: '+ Add person', plans: '+ Add to plan', data: '+ Add data', library: '+ Add document' }[view] || '+ Add source';
+    var add = { profile: '+ Add person', plans: '+ Add to plan', metrics: '+ Add source', notes: '+ Teach', records: '+ Add records', library: '+ Add document' }[view];
+    document.getElementById('cxAdd').hidden = !add;
+    document.getElementById('cxAdd').textContent = add || '';
     document.getElementById('cxBuild').hidden = !builder.enabled;
-    if (view === 'notes') renderNotes(); else if (view === 'metrics') renderMetrics(); else if (view === 'about') renderAbout(); else if (view === 'plans') renderPlans(); else if (view === 'data') renderData(); else if (view === 'library') renderLibrary(); else renderSources();
+    if (view === 'notes') renderNotes(); else if (view === 'metrics') renderMetrics(); else if (view === 'profile') renderProfile(); else if (view === 'plans') renderPlans(); else if (view === 'records') renderRecords(); else if (view === 'library') renderLibrary(); else renderOverview();
   }
   function reload() {
     return Promise.all([loadNotes(), loadSources(), loadMetrics(), loadTargets(), loadChecks(), loadSavedKeys(), loadPeople(), loadPlans(), loadLibrary(), loadCoverage()]).then(render).catch(function (err) {
@@ -1207,6 +1253,13 @@ ${renderMarkdownScript}
     if ((id = t.getAttribute('data-tdel'))) { confirming = id; render(); return; }
     if ((id = t.getAttribute('data-tdel-yes'))) { api('DELETE', '/context/targets/' + id).then(function () { confirming = ''; return reload(); }); return; }
     if (t.hasAttribute('data-tadd')) { openTarget(null); return; }
+    if ((id = t.getAttribute('data-sadd'))) { openSource(null, id); return; }
+    if ((id = t.getAttribute('data-ask-builder'))) {
+      if (!panel.open) openBuilder();
+      say.value = id;
+      say.focus();
+      return;
+    }
     if (t.hasAttribute('data-ppl-add')) { openPerson(null); return; }
     if ((id = t.getAttribute('data-ppl-edit'))) { openPerson(people.filter(function (x) { return x.id === id; })[0]); return; }
     if ((id = t.getAttribute('data-ppl-del'))) { confirming = id; render(); return; }
@@ -1257,10 +1310,10 @@ ${renderMarkdownScript}
   });
 
   function goTo(next) {
-    view = next;
+    view = viewOf(next);
     editing = ''; confirming = '';
     var u = new URL(location.href);
-    if (view !== 'about') u.searchParams.set('view', view); else u.searchParams.delete('view');
+    if (view !== 'overview') u.searchParams.set('view', view); else u.searchParams.delete('view');
     history.replaceState(null, '', u.toString());
     render();
   }
@@ -1269,13 +1322,13 @@ ${renderMarkdownScript}
       view = b.getAttribute('data-view');
       editing = ''; confirming = '';
       var u = new URL(location.href);
-      if (view !== 'about') u.searchParams.set('view', view); else u.searchParams.delete('view');
+      if (view !== 'overview') u.searchParams.set('view', view); else u.searchParams.delete('view');
       history.replaceState(null, '', u.toString());
       render();
     });
   });
   document.getElementById('cxSearch').addEventListener('input', function (e) { query = e.target.value; if (view === 'notes') renderNotes(); });
-  document.getElementById('cxAdd').addEventListener('click', function () { if (view === 'notes') openTeach(); else if (view === 'about') openPerson(null); else if (view === 'plans') openPlan(null); else if (view === 'library') openDoc(null); else openSource(null, view === 'data' ? 'records' : ''); });
+  document.getElementById('cxAdd').addEventListener('click', function () { if (view === 'notes') openTeach(); else if (view === 'profile') openPerson(null); else if (view === 'plans') openPlan(null); else if (view === 'library') openDoc(null); else if (view === 'records') openSource(null, 'records'); else openSource(null, 'fields'); });
   document.querySelectorAll('[data-close]').forEach(function (b) { b.addEventListener('click', function () { b.closest('dialog').close(); }); });
 
   // ---- Teach ----
@@ -1326,7 +1379,7 @@ ${renderMarkdownScript}
     var on = document.querySelector('input[name="cxSMode"]:checked');
     return on ? on.value : 'fields';
   }
-  var DEFAULT_TAG = { fields: 'metrics', digest: 'report', records: 'data' };
+  var DEFAULT_TAG = { fields: 'metrics', digest: 'report', records: 'records' };
   function syncMode() {
     var mode = modeNow();
     var file = !!(editingSource && editingSource.kind === 'file');
@@ -1535,9 +1588,7 @@ ${renderMarkdownScript}
   var say = document.getElementById('cxSay');
   function lineHtml(m) {
     if (m.role === 'user') return '<div class="cx-msg user">' + esc(m.text) + '</div>';
-    // Where its proposals wait: sources on Sources, checks on Data, targets on About.
-    var only = function (prefix) { return m.proposed && m.proposed.length && m.proposed.every(function (id) { return id.indexOf(prefix) === 0; }); };
-    var review = m.proposed && m.proposed.length ? '<button type="button" class="cx-review" data-review="' + (only('tg_') ? 'plans' : (only('ck_') ? 'data' : 'sources')) + '">Review ' + m.proposed.length + (m.proposed.length === 1 ? ' proposal' : ' proposals') + '</button>' : '';
+    var review = m.proposed && m.proposed.length ? '<button type="button" class="cx-review" data-review="overview">Review ' + m.proposed.length + (m.proposed.length === 1 ? ' proposal' : ' proposals') + '</button>' : '';
     var cards = (m.keyRequests || []).map(keyCardHtml).join('');
     return '<div class="cx-msg assistant">' + renderMarkdownPreview(m.text) + review + cards + '</div>';
   }
@@ -1595,7 +1646,7 @@ ${renderMarkdownScript}
     }
     var rv = e.target.closest('[data-review]');
     if (!rv) return;
-    reload().then(function () { goTo(rv.getAttribute('data-review') || 'sources'); });
+    reload().then(function () { goTo(rv.getAttribute('data-review') || 'overview'); });
   });
   say.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); document.getElementById('cxCompose').requestSubmit(); }

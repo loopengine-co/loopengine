@@ -293,7 +293,9 @@ export function deleteGoal(deps: GoalsDeps, id: string): void {
 // ---- What the person says about their business, its kind, and whether
 // it shares anonymous lever stats (all goals share these): goals/about.json.
 
-export const BUSINESS_KINDS = ['ecommerce', 'saas', 'agency', 'local', 'creator', 'nonprofit', 'other'] as const
+// What the workspace is: a kind of business, or a team, or one person's
+// own work (a finance worker, a designer).
+export const BUSINESS_KINDS = ['ecommerce', 'saas', 'agency', 'local', 'creator', 'nonprofit', 'team', 'individual', 'other'] as const
 export type BusinessKind = (typeof BUSINESS_KINDS)[number]
 
 export interface GoalSettings {
