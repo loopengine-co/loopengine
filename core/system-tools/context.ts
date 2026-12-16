@@ -2,7 +2,11 @@
 // note and search the notes (core/context-store.ts), and query and
 // forecast the metrics its sources keep (core/metrics-store.ts), and read
 // the workspace's profile and targets with their status (core/targets.ts),
-// and query a business system's records live (core/records.ts). Bound to
+// query an app's rows live (core/records.ts), and read the team and who
+// owns what (core/people.ts), the plans (core/plans.ts), the documents
+// (core/library.ts) and how much of the business the context covers
+// (core/coverage.ts). In a context scope, "people" (or "about") opens the
+// team, "plans" the plans, and a document's tag the document. Bound to
 // the calling agent: its notes carry its name as their source, and it
 // reads and writes only the kinds its config allows (AgentConfig.context).
 import type { AgentConfig, ToolDefinition } from '../agent-config.js'
@@ -11,6 +15,11 @@ import { forecastSeries, listMetrics, querySeries } from '../metrics-store.js'
 import { periodOf, readProfile, targetViews } from '../targets.js'
 import { readSources, sourceRows } from '../context-sources.js'
 import { defaultRange, describeRows, pick, queryRows, type RecordQuery } from '../records.js'
+import { AREAS } from '../business-areas.js'
+import { coverage } from '../coverage.js'
+import { readDoc, readLibrary, searchLibrary } from '../library.js'
+import { readPeople } from '../people.js'
+import { createPlan, PLAN_TYPES, planViews, readPlans } from '../plans.js'
 
 type Scope = Exclude<AgentConfig['context'], false | undefined>
 
@@ -224,9 +233,119 @@ export function createContextTools(agentName: string, scope: Scope = {}): ToolDe
         return ok({
           profile: profile.about ? profile : { about: '', hint: 'No profile yet: the person writes it on the Goals page (About your business).' },
           targets: targets.length ? targets : [],
-          ...(targets.length ? {} : { hint: 'No targets yet: people set them on the Context page, Targets.' }),
+          ...(targets.length ? {} : { hint: 'No targets yet: people set them on the Context page, Plans.' }),
         })
       },
+    },
+    {
+      name: 'system_people',
+      description:
+        "Who is on the team and who owns what: each person's role, the areas of the business they own (sales, money, support, operations, team, marketing), other things they own (a vendor, a metric, a customer) and what they approve. " +
+        'Use it to say whose a problem is and who should act, and to spot what nobody owns.',
+      input_schema: { type: 'object', properties: {} },
+      execute: async () => {
+        if (readable && !readable.has('people') && !readable.has('about')) return ok({ error: 'this agent may not read the team (its context scope lists neither people nor about)' })
+        const people = readPeople().map(({ createdAt: _c, updatedAt: _u, ...p }) => p)
+        return ok(people.length ? { people } : { people: [], hint: 'No one listed yet: a person adds the team on the Context page, About.' })
+      },
+    },
+    {
+      name: 'system_plans',
+      description:
+        'What the business has committed to and by when: projects, deadlines (renewals, notice dates, filings), commitments to customers, and decisions with the result each should bring. ' +
+        'Each has a computed state: overdue, due_soon (within 14 days), to_review (a decision past its check date, its outcome not in), open, done or dropped; most urgent first, with its owner. ' +
+        'Use it to predict what slips and to check past decisions against what happened. Targets are in system_targets.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          type: { type: 'string', enum: [...PLAN_TYPES] },
+          area: { type: 'string', enum: AREAS.map((a) => a.id) },
+          state: { type: 'string', enum: ['overdue', 'due_soon', 'to_review', 'open', 'done', 'dropped'] },
+        },
+      },
+      execute: async (input) => {
+        if (readable && !readable.has('plans')) return ok({ error: 'this agent may not read the plans (its context scope does not list plans)' })
+        const q = input as { type?: string; area?: string; state?: string }
+        const items = planViews()
+          .filter((p) => (!q.type || p.type === q.type) && (!q.area || p.area === q.area) && (!q.state || p.state === q.state))
+          .slice(0, 100)
+          .map(({ createdAt: _c, updatedAt: _u, ownerId: _o, ...p }) => p)
+        return ok(items.length ? { plans: items } : { plans: [], hint: 'Nothing planned matches: people add plans on the Context page, Plans.' })
+      },
+    },
+    {
+      name: 'system_propose_plan',
+      description:
+        'Propose a plan item for a person to keep or discard on the Plans tab: a decision to try (with the result it should bring and when to check it), a deadline you found (a renewal, a notice date), a project or a commitment. ' +
+        'It is only a proposal: nothing starts, and agents see it only once a person keeps it.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          type: { type: 'string', enum: [...PLAN_TYPES] },
+          name: { type: 'string', description: 'e.g. "Try: annual plans at 2 months free"' },
+          expected: { type: 'string', description: 'a decision: the result it should bring, measurable, e.g. "Monthly churn under 3% by 2027-03-31"' },
+          due: { type: 'string', description: 'YYYY-MM-DD: when it is due; for a decision, when to check its result' },
+          area: { type: 'string', enum: AREAS.map((a) => a.id) },
+          owner: { type: 'string', description: 'the name of who should own it, from system_people' },
+          amount: { type: 'number', description: 'money at stake, if any' },
+          unit: { type: 'string' },
+          reason: { type: 'string', description: 'one or two sentences for the person: why, with the numbers behind it' },
+        },
+        required: ['type', 'name', 'reason'],
+      },
+      execute: async (input) => {
+        try {
+          if (writable && !writable.has('plans')) throw new ContextError('this agent may not propose plans (its context scope does not let it write plans)')
+          const q = input as Record<string, unknown>
+          const reason = String(q.reason ?? '').trim()
+          if (!reason) throw new ContextError('reason is required: why, with the numbers behind it')
+          const name = String(q.name ?? '').trim().toLowerCase()
+          if (readPlans().some((p) => p.status === 'open' && p.name.toLowerCase() === name)) throw new ContextError('that is already on the plan (or waiting there): leave it, or propose something different')
+          const owner = typeof q.owner === 'string' ? readPeople().find((p) => p.name.toLowerCase() === q.owner!.toString().trim().toLowerCase()) : undefined
+          const item = createPlan({ type: q.type as never, name: q.name as string, expected: q.expected as string, due: q.due as string, area: q.area as never, amount: q.amount as number, unit: q.unit as string, ...(owner ? { ownerId: owner.id } : {}) }, new Date(), { by: agentName, reason })
+          return ok({ proposed: item.id, status: 'waiting for a person on the Plans tab', ...(q.owner && !owner ? { note: `no one named "${q.owner}" under About; left without an owner` } : {}) })
+        } catch (err) {
+          return fail(err)
+        }
+      },
+    },
+    {
+      name: 'system_library',
+      description:
+        "The business's documents: contracts, policies, price lists. Without arguments: the list, with each one's terms (dates, notice period, price) where they have been read. " +
+        'With query: the documents holding every word, with passages and where each starts. With id: read the text from at (a passage\'s start), in parts. ' +
+        'Quote what a document says; never guess a term it does not state.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'Words to find, e.g. "notice period" or "refund"' },
+          id: { type: 'string', description: 'A document to read (doc_…)' },
+          at: { type: 'number', description: 'Where to start reading (from a passage or the last part\'s next)' },
+        },
+      },
+      execute: async (input) => {
+        const q = input as { query?: unknown; id?: unknown; at?: unknown }
+        const docs = readLibrary().filter((d) => !readable || readable.has(d.tag))
+        if (typeof q.id === 'string' && q.id) {
+          const doc = docs.find((d) => d.id === q.id)
+          if (!doc) return ok({ error: `no document ${q.id} that you can read; call system_library without arguments for the list` })
+          return ok({ id: doc.id, title: doc.title, ...readDoc(doc.id, Number(q.at) || 0) })
+        }
+        if (typeof q.query === 'string' && q.query.trim()) {
+          const hits = searchLibrary(q.query, readable ? new Set(docs.map((d) => d.tag)) : undefined)
+          return ok(hits.length ? { hits } : { hits: [], hint: 'No document holds all those words; try fewer.' })
+        }
+        const list = docs.map(({ createdAt: _c, tag: _t, ...d }) => d)
+        return ok(list.length ? { documents: list } : { documents: [], hint: 'No documents yet: a person adds them on the Context page, Library.' })
+      },
+    },
+    {
+      name: 'system_coverage',
+      description:
+        'How much of the business the context covers, area by area (sales and customers, money, support, operations, team, marketing): its owners, the sources bringing in its metrics, notes and data, its checks, targets, plans and documents, and what is missing. ' +
+        'Say plainly when a question falls in an area with gaps: the answer may miss what the context does not hold.',
+      input_schema: { type: 'object', properties: {} },
+      execute: async () => ok({ areas: coverage() }),
     },
   ]
 }

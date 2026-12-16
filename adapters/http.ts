@@ -169,6 +169,7 @@ import { noteRunFinished } from '#core/context-run-notes.js'
 import { nextSourceWakeAt, tickSources } from '#core/context-sources.js'
 import { nextCheckWakeAt, sourceCheckRows, tickChecks } from '#core/checks.js'
 import { writeDigest, type Digester } from '#core/context-digest.js'
+import { modelTermsReader } from '#core/library.js'
 import { setProfileProject } from '#core/targets.js'
 import { ContextError } from '#core/context-store.js'
 import { createContextRoutes, sourceKey } from '#web/http/context-routes.js'
@@ -5140,6 +5141,8 @@ const contextRoutes = createContextRoutes({
     }
   },
   digest: digestSource,
+  // The Library's Find dates (core/library.ts): one model call a document.
+  terms: (doc, text) => modelTermsReader(roomyModelCall(4096))(doc, text),
   builder: () => {
     let ready = false
     try {

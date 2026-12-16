@@ -3,9 +3,12 @@
 // and the sources that bring it in.
 //
 // - About: who the business is (the Goals page's About your business) and
-//   what good looks like: targets (core/targets.ts), a metric at least or
-//   at most a value a day, week or month, each with its computed status.
-//   Written by people.
+//   who owns what: people, their roles, the areas each owns and what they
+//   approve (core/people.ts). Written by people.
+// - Plans: what the business committed to. Targets (core/targets.ts), a
+//   metric at least or at most a value a day, week or month, each with its
+//   computed status; and projects, deadlines, commitments and decisions
+//   (core/plans.ts), each with its computed state (overdue, due soon…).
 // - Metrics: numbers over time (core/metrics-store.ts), each with its
 //   latest value, the last 7 days against the 7 before, its target's
 //   status and a line of its last 30 days; one opens to its history and a
@@ -19,9 +22,12 @@
 //   them, checks (core/checks.ts): rules over a data source that find
 //   duplicated, unused, rising, recurring or over-the-limit charges and
 //   work, writing what they find as a note with its amount.
-// - Sources: what brings context in (core/context-sources.ts), each card
-//   saying which of Metrics, Notes or Data it fills. Drafts Context
-//   Builder proposed head it, with Approve and Discard.
+// - Library: documents (core/library.ts): contracts, policies, price
+//   lists, whose dates Find dates proposes as deadlines on Plans.
+// - Sources: coverage first (core/coverage.ts), each area of the business
+//   with what covers it and what's missing; then what brings context in
+//   (core/context-sources.ts), each card saying which of Metrics, Notes or
+//   Data it fills. Drafts Context Builder proposed head it.
 // - Context Builder (core/system-agents/context-builder.ts): a panel at
 //   the side, open alongside any tab, where the admin says which apps
 //   they use and it proposes sources.
@@ -167,7 +173,14 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-compose textarea { width: 100%; min-height: 64px; max-height: 200px; resize: vertical; font: inherit; font-size: 14px; }
   .cx-compose-row { display: flex; align-items: center; gap: 8px; }
   .cx-compose-row .hint { margin: 0 auto 0 0; font-size: 12px; }
-  @media (max-width: 760px) { .cx-targets, .cx-sources, .cx-modes { grid-template-columns: minmax(0, 1fr); } .cx-pick { grid-template-columns: 20px minmax(0, 1fr); } .cx-pick .sample, .cx-pick input[type="text"] { grid-column: 2; } }
+  .cx-cover { display: grid; gap: 8px; margin: 0 0 18px; }
+  .cx-cover-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
+  .cx-cover-row .gaps { grid-column: 1 / -1; font-size: 12.5px; color: var(--ink-muted); }
+  .cx-checks { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13.5px; }
+  .cx-checks label { display: inline-flex; gap: 6px; align-items: center; }
+  .cx-doc-text { white-space: pre-wrap; max-height: 320px; overflow: auto; margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--surface); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+  #cxDText { min-height: 180px; }
+  @media (max-width: 760px) { .cx-cover-row { grid-template-columns: minmax(0, 1fr); } .cx-targets, .cx-sources, .cx-modes { grid-template-columns: minmax(0, 1fr); } .cx-pick { grid-template-columns: 20px minmax(0, 1fr); } .cx-pick .sample, .cx-pick input[type="text"] { grid-column: 2; } }
 </style>
 </head>
 <body data-le-page="context">
@@ -179,9 +192,11 @@ ${consoleSidebarHtml}
     <h1 class="le-topbar-title">Context</h1>
     <span class="le-seg" role="tablist" aria-label="View">
       <button type="button" role="tab" data-view="about" aria-selected="true">About</button>
+      <button type="button" role="tab" data-view="plans" aria-selected="false">Plans</button>
       <button type="button" role="tab" data-view="metrics" aria-selected="false">Metrics</button>
       <button type="button" role="tab" data-view="notes" aria-selected="false">Notes</button>
       <button type="button" role="tab" data-view="data" aria-selected="false">Data</button>
+      <button type="button" role="tab" data-view="library" aria-selected="false">Library</button>
       <button type="button" role="tab" data-view="sources" aria-selected="false">Sources</button>
     </span>
     <span class="le-topbar-gap"></span>
@@ -238,9 +253,52 @@ ${consoleSidebarHtml}
       <div class="cx-field" id="cxSEveryWrap"><span class="cx-field-k">How often</span>
         <div class="cx-row"><select id="cxSEvery" aria-label="How often"><option value="1d">Daily</option><option value="12h">Every 12 hours</option><option value="6h">Every 6 hours</option><option value="1h">Every hour</option></select><input type="time" id="cxSAt" value="08:00" aria-label="At"></div>
         <p class="hint" id="cxSZone">One note a day: a later run the same day updates it.</p></div>
-      <div class="cx-field"><div class="cx-row"><label for="cxSKind" class="cx-field-k">Tag</label><input id="cxSKind" list="cxKinds" value="metrics" maxlength="40"><label for="cxSTags" class="cx-field-k">About</label><input id="cxSTags" placeholder="e.g. team:sales"></div><p class="hint">Agents whose context lists this tag read what it brings in. A narrower one (sales, payroll) keeps it from the others.</p></div>
+      <div class="cx-field"><div class="cx-row"><label for="cxSKind" class="cx-field-k">Tag</label><input id="cxSKind" list="cxKinds" value="metrics" maxlength="40"><label for="cxSTags" class="cx-field-k">About</label><input id="cxSTags" placeholder="e.g. team:sales"></div><div class="cx-row"><label for="cxSArea" class="cx-field-k">Area</label><select id="cxSArea" data-area-select></select></div><p class="hint">Agents whose context lists this tag read what it brings in. A narrower one (sales, payroll) keeps it from the others.</p></div>
     </div>
     <div class="cx-foot" id="cxSourceFoot"></div>
+  </form>
+</dialog>
+<dialog class="cx-dialog" id="cxPerson" aria-labelledby="cxPersonTitle">
+  <form method="dialog" class="cx-form" id="cxPersonForm" novalidate>
+    <div class="cx-dlg-head"><h2 id="cxPersonTitle">Add a person</h2><button type="button" data-close>Cancel</button><button type="submit" class="primary">Save</button></div>
+    <div class="cx-dlg-body">
+      <div class="cx-field"><div class="cx-row"><label for="cxEName" class="cx-field-k">Name</label><input id="cxEName" maxlength="80" placeholder="e.g. Maria"><label for="cxERole" class="cx-field-k">Role</label><input id="cxERole" maxlength="80" placeholder="e.g. Head of sales"></div><p class="hint">Only a name and a role: agents never need contact details here.</p></div>
+      <div class="cx-field"><span class="cx-field-k">Owns these areas</span><div class="cx-checks" id="cxEAreas"></div></div>
+      <div class="cx-field"><label for="cxEOwns">Also owns <span class="hint">(optional)</span></label><textarea id="cxEOwns" maxlength="3000" placeholder="One a line, e.g.&#10;vendor: our hosting&#10;customer: Acme&#10;metric: Orders"></textarea></div>
+      <div class="cx-field"><label for="cxEApproves">Approves <span class="hint">(optional)</span></label><input id="cxEApproves" maxlength="300" placeholder="e.g. refunds over $200, new vendors, discounts over 20%"></div>
+      <div class="cx-field"><label for="cxENote">Note <span class="hint">(optional)</span></label><input id="cxENote" maxlength="500"></div>
+    </div>
+    <div class="cx-foot" id="cxPersonFoot"></div>
+  </form>
+</dialog>
+<dialog class="cx-dialog" id="cxPlan" aria-labelledby="cxPlanTitle">
+  <form method="dialog" class="cx-form" id="cxPlanForm" novalidate>
+    <div class="cx-dlg-head"><h2 id="cxPlanTitle">Add to the plan</h2><button type="button" data-close>Cancel</button><button type="submit" class="primary">Save</button></div>
+    <div class="cx-dlg-body">
+      <div class="cx-field"><label for="cxLType">What is it?</label><select id="cxLType"><option value="project">A project: work with an end</option><option value="deadline">A deadline: a renewal, notice date or filing</option><option value="commitment">A commitment to a customer or partner</option><option value="decision">A decision, and the result it should bring</option><option value="target">A target: a number to reach or stay under</option></select></div>
+      <div class="cx-field"><label for="cxLName">Name</label><input id="cxLName" maxlength="120" placeholder="e.g. Open the second shop"></div>
+      <div class="cx-field" id="cxLExpWrap" hidden><label for="cxLExpected">Expected result</label><textarea id="cxLExpected" maxlength="500" placeholder="e.g. Refunds down 10% by March, without fewer orders"></textarea></div>
+      <div class="cx-field"><div class="cx-row"><label for="cxLDue" class="cx-field-k" id="cxLDueK">Due</label><input type="date" id="cxLDue"><label for="cxLOwner" class="cx-field-k">Owner</label><select id="cxLOwner"></select></div>
+        <div class="cx-row"><label for="cxLArea" class="cx-field-k">Area</label><select id="cxLArea" data-area-select></select><input id="cxLAmount" type="number" step="any" placeholder="Amount (optional)" aria-label="Amount"><input id="cxLUnit" maxlength="20" placeholder="Unit, e.g. $" aria-label="Unit"></div></div>
+      <div class="cx-field" id="cxLStatusWrap" hidden><label for="cxLStatus">Status</label><select id="cxLStatus"><option value="open">Open</option><option value="done">Done</option><option value="dropped">Dropped</option></select></div>
+      <div class="cx-field" id="cxLOutWrap" hidden><span class="cx-field-k">Result</span><div class="cx-row"><select id="cxLResult" aria-label="Result"><option value="">Not known yet</option><option value="worked">Worked</option><option value="partly">Partly worked</option><option value="did_not">Did not work</option><option value="unclear">Unclear</option></select><input id="cxLOutNote" maxlength="500" placeholder="What happened" aria-label="What happened"></div></div>
+      <div class="cx-field"><label for="cxLNote">Note <span class="hint">(optional)</span></label><input id="cxLNote" maxlength="1000"></div>
+    </div>
+    <div class="cx-foot" id="cxPlanFoot"></div>
+  </form>
+</dialog>
+<dialog class="cx-dialog" id="cxDoc" aria-labelledby="cxDocTitle">
+  <form method="dialog" class="cx-form" id="cxDocForm" novalidate>
+    <div class="cx-dlg-head"><h2 id="cxDocTitle">Add a document</h2><button type="button" data-close>Cancel</button><button type="submit" class="primary">Save</button></div>
+    <div class="cx-dlg-body">
+      <div class="cx-field"><label for="cxDName">Title</label><input id="cxDName" maxlength="120" placeholder="e.g. Office lease, Refund policy, Supplier price list 2027"></div>
+      <div class="cx-field"><div class="cx-row"><label for="cxDType" class="cx-field-k">Type</label><select id="cxDType"><option value="contract">Contract</option><option value="policy">Policy</option><option value="price_list">Price list</option><option value="other">Other</option></select><label for="cxDArea" class="cx-field-k">Area</label><select id="cxDArea" data-area-select></select></div></div>
+      <div class="cx-field"><label for="cxDText">Text</label><textarea id="cxDText" maxlength="300000" placeholder="Paste the document's text"></textarea>
+        <div class="cx-row"><label for="cxDFile" class="cx-field-k">Or upload</label><input type="file" id="cxDFile" accept=".txt,.md,text/plain,text/markdown"></div>
+        <p class="hint">A .txt or .md file, up to 300,000 characters. For a PDF, copy its text and paste it here.</p></div>
+      <div class="cx-field"><div class="cx-row"><label for="cxDLink" class="cx-field-k">Link</label><input id="cxDLink" maxlength="500" placeholder="Where the original is (optional)"><label for="cxDTag" class="cx-field-k">Tag</label><input id="cxDTag" maxlength="40" value="library"></div><p class="hint">Agents whose context lists this tag read it. A narrower one (legal, hr) keeps it from the others.</p></div>
+    </div>
+    <div class="cx-foot" id="cxDocFoot"></div>
   </form>
 </dialog>
 <dialog class="cx-dialog" id="cxTarget" aria-labelledby="cxTargetTitle">
@@ -295,9 +353,20 @@ ${renderMarkdownScript}
   var ago = window.leShell.ago;
   var page = document.getElementById('cxPage');
   var params = new URLSearchParams(location.search);
-  // Older links: Targets is now part of About.
-  var view = params.get('view') === 'targets' ? 'about' : (['metrics', 'notes', 'data', 'sources'].indexOf(params.get('view')) >= 0 ? params.get('view') : 'about');
+  // Older links: Targets is now part of Plans.
+  var view = params.get('view') === 'targets' ? 'plans' : (['plans', 'metrics', 'notes', 'data', 'library', 'sources'].indexOf(params.get('view')) >= 0 ? params.get('view') : 'about');
   var targets = [];
+  var people = [];
+  var areaList = [];
+  var plans = [];
+  var docs = [];
+  var canReadTerms = false;
+  var cover = [];
+  var docText = {};
+  var viewingDoc = '';
+  var editingPerson = null;
+  var editingPlan = null;
+  var editingDoc = null;
   var profile = { about: '' };
   var goals = [];
   var editingProfile = false;
@@ -412,6 +481,9 @@ ${renderMarkdownScript}
     var kept = 'kept ' + r.points + (r.points === 1 ? ' number' : ' numbers');
     return (r.points <= 3 && r.text ? esc(r.text) + ' (' + kept + ')' : kept) + ' &middot; <button type="button" class="cx-link" data-go="metrics">See on Metrics</button>';
   }
+  function areaChip(s) {
+    return s.area ? '<span class="cx-chip">' + esc(areaName(s.area)) + '</span>' : '';
+  }
   function feedsChip(s) {
     if (s.mode === 'records') return '<span class="cx-chip kind">&rarr; Data &middot; ' + (s.kind === 'file' ? 'uploaded file' : 'read live') + '</span>';
     return s.mode === 'digest' ? '<span class="cx-chip kind">&rarr; Notes</span>' : '<span class="cx-chip kind">&rarr; Metrics</span>';
@@ -426,7 +498,7 @@ ${renderMarkdownScript}
     return '<article class="cx-source' + (s.enabled ? '' : ' is-off') + '">' +
       '<div class="cx-source-head"><div><div class="cx-source-name">' + esc(s.name) + '</div><div class="cx-url">' + esc(s.url) + '</div></div>' +
       '<button type="button" class="le-switch" role="switch" aria-checked="' + (s.enabled ? 'true' : 'false') + '" aria-label="On" data-toggle="' + esc(s.id) + '"></button></div>' +
-      '<div class="cx-tags">' + feedsChip(s) + (s.mode === 'records' ? '' : '<span class="cx-chip">' + esc(when) + '</span>') + (s.mode === 'digest' ? '<span class="cx-chip">Uses a model</span>' : '') + (s.mode === 'records' ? '' : status) + key + '</div>' + lookHtml(s) +
+      '<div class="cx-tags">' + feedsChip(s) + areaChip(s) + (s.mode === 'records' ? '' : '<span class="cx-chip">' + esc(when) + '</span>') + (s.mode === 'digest' ? '<span class="cx-chip">Uses a model</span>' : '') + (s.mode === 'records' ? '' : status) + key + '</div>' + lookHtml(s) +
       (s.mode === 'records' ? '<p class="cx-last">' + (s.kind === 'file' ? 'Kept as uploaded: ' + fmt(s.rows || 0) + ' rows. Agents query it with system_records; replace it with Edit.' : 'Agents query it with system_records when they need to; its rows are never kept.') + (s.columns ? ' Fields shown: ' + esc(s.columns.join(', ')) + '.' : '') + '</p>' : last) +
       (confirming === s.id
         ? '<div class="cx-actions">Remove this source? Its notes stay. <button type="button" class="cx-link danger" data-sdel-yes="' + esc(s.id) + '">Remove</button><button type="button" class="cx-link" data-del-no>Keep</button></div>'
@@ -458,10 +530,10 @@ ${renderMarkdownScript}
     var drafts = sources.filter(function (s) { return s.draft; });
     var live = sources.filter(function (s) { return !s.draft; });
     if (!sources.length) {
-      page.innerHTML = lead + '<div class="cx-empty"><strong>No sources yet.</strong><span>' + (builder.enabled ? 'Open Context Builder and say which apps you use: it finds and tests what is worth tracking, and proposes sources for you to approve. Or add' : 'Add') + ' an API that answers with JSON yourself: your sales, orders, customers, tickets or visits.</span></div>';
+      page.innerHTML = lead + coverageHtml() + '<div class="cx-empty"><strong>No sources yet.</strong><span>' + (builder.enabled ? 'Open Context Builder and say which apps you use: it finds and tests what is worth tracking, and proposes sources for you to approve. Or add' : 'Add') + ' an API that answers with JSON yourself: your sales, orders, customers, tickets or visits.</span></div>';
       return;
     }
-    var html = lead;
+    var html = lead + coverageHtml();
     if (drafts.length) html += '<h3 class="cx-section">Waiting for your approval (' + drafts.length + ')</h3><div class="cx-sources">' + drafts.map(draftHtml).join('') + '</div>';
     if (live.length) html += (drafts.length ? '<h3 class="cx-section">Running</h3>' : '') + '<div class="cx-sources">' + live.map(sourceHtml).join('') + '</div>';
     page.innerHTML = html;
@@ -633,15 +705,272 @@ ${renderMarkdownScript}
       (profile.about ? '<p>' + esc(profile.about) + '</p>' : '<p class="hint">Not written yet. Agents read it before every review: what you sell, to whom, how you make money, what matters now.</p>') +
       '<div class="cx-actions"><button type="button" class="cx-link" data-pedit>' + (profile.about ? 'Edit' : 'Write it') + '</button></div></section>';
   }
-  function renderAbout() {
-    var lead = '<p class="cx-lead">Who the business is, and what good looks like. Agents read this first: a problem is a target that&rsquo;s off track, not just a number that changed.</p>' +
-      '<p class="cx-from"><b>Comes from:</b> you. each target is a number from <button type="button" data-go="metrics">Metrics</button> at least or at most a value a day, week or month (a budget is an at most target).</p>';
-    var ordered = targets.filter(function (t) { return t.draft; }).concat(targets.filter(function (t) { return !t.draft; }));
-    var list = targets.length ? '<div class="cx-targets">' + ordered.map(targetHtml).join('') + '</div>'
-      : '<div class="cx-empty"><strong>No targets yet.</strong><span>' + (metrics.length ? 'Add one with + Add target: pick a metric and the number you want it to reach or stay under.' : 'Targets are set on metrics, and there are none yet: add a metrics source first.') + '</span></div>';
-    var review = targets.length ? '<p class="hint">Want a weekly review of these, with causes, what to try and forecasts? Start the <a href="/tasks?view=examples">Weekly business review</a> example (under Management).</p>' : '';
-    page.innerHTML = lead + profileHtml() + '<h3 class="cx-section">Targets</h3>' + list + review;
+  function areaName(id) {
+    var a = areaList.filter(function (x) { return x.id === id; })[0];
+    return a ? a.label : id;
   }
+  function areaOptions(value) {
+    return '<option value="">No area</option>' + areaList.map(function (a) { return '<option value="' + esc(a.id) + '"' + (a.id === value ? ' selected' : '') + '>' + esc(a.label) + '</option>'; }).join('');
+  }
+
+  // ---- About: the profile, and people and owners ----
+  function loadPeople() {
+    return api('GET', '/context/people').then(function (data) { people = data.people || []; areaList = data.areas || []; });
+  }
+  function personHtml(p) {
+    var areas = p.areas.map(function (a) { return '<span class="cx-chip kind">' + esc(areaName(a)) + '</span>'; }).join('');
+    return '<article class="cx-source"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(p.name) + '</div>' + (p.role ? '<div class="cx-url">' + esc(p.role) + '</div>' : '') + '</div></div>' +
+      (areas ? '<div class="cx-tags">' + areas + '</div>' : '') +
+      (p.owns.length ? '<p class="cx-look"><b>Owns:</b> ' + esc(p.owns.join('; ')) + '</p>' : '') +
+      (p.approves ? '<p class="cx-look"><b>Approves:</b> ' + esc(p.approves) + '</p>' : '') +
+      (p.note ? '<p class="cx-last">' + esc(p.note) + '</p>' : '') +
+      (confirming === p.id
+        ? '<div class="cx-actions">Remove ' + esc(p.name) + '? <button type="button" class="cx-link danger" data-ppl-del-yes="' + esc(p.id) + '">Remove</button><button type="button" class="cx-link" data-del-no>Keep</button></div>'
+        : '<div class="cx-actions"><button type="button" class="cx-link" data-ppl-edit="' + esc(p.id) + '">Edit</button><button type="button" class="cx-link danger" data-ppl-del="' + esc(p.id) + '">Remove</button></div>') + '</article>';
+  }
+  function renderAbout() {
+    var lead = '<p class="cx-lead">Who the business is, and who owns what. Agents read this before they review or decide: what matters, and whose a problem is.</p>' +
+      '<p class="cx-from"><b>Comes from:</b> you. What the business has committed to, targets included, is on <button type="button" data-go="plans">Plans</button>.</p>';
+    var unowned = areaList.filter(function (a) { return !people.some(function (p) { return p.areas.indexOf(a.id) >= 0; }); });
+    var team = '<div class="cx-row" style="margin-top:14px"><h3 class="cx-section" style="margin:0">People and owners</h3><span class="le-topbar-gap"></span>' + (people.length ? '<button type="button" data-ppl-add>+ Add person</button>' : '') + '</div>' +
+      (people.length
+        ? '<div class="cx-sources">' + people.map(personHtml).join('') + '</div>' + (unowned.length ? '<p class="hint">No one owns: ' + unowned.map(function (a) { return esc(a.label); }).join(', ') + '.</p>' : '')
+        : '<div class="cx-empty"><strong>No one listed yet.</strong><span>Add who&rsquo;s on the team, the areas each owns (sales, money, support&hellip;) and what they approve. Many holes are ownership holes: a tool nobody owns that renews by itself, a number falling that nobody answers for.</span></div>');
+    page.innerHTML = lead + profileHtml() + team;
+  }
+  var edlg = document.getElementById('cxPerson');
+  function openPerson(p) {
+    editingPerson = p || null;
+    document.getElementById('cxPersonTitle').textContent = p ? 'Edit ' + p.name : 'Add a person';
+    document.getElementById('cxEName').value = p ? p.name : '';
+    document.getElementById('cxERole').value = p && p.role ? p.role : '';
+    document.getElementById('cxEAreas').innerHTML = areaList.map(function (a) { return '<label><input type="checkbox" value="' + esc(a.id) + '"' + (p && p.areas.indexOf(a.id) >= 0 ? ' checked' : '') + '>' + esc(a.label) + '</label>'; }).join('');
+    document.getElementById('cxEOwns').value = p ? p.owns.join(String.fromCharCode(10)) : '';
+    document.getElementById('cxEApproves').value = p && p.approves ? p.approves : '';
+    document.getElementById('cxENote').value = p && p.note ? p.note : '';
+    document.getElementById('cxPersonFoot').textContent = '';
+    edlg.showModal();
+  }
+  document.getElementById('cxPersonForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var val = function (id) { return document.getElementById(id).value.trim(); };
+    var body = {
+      name: val('cxEName'), role: val('cxERole'), approves: val('cxEApproves'), note: val('cxENote'),
+      areas: [].slice.call(document.querySelectorAll('#cxEAreas input:checked')).map(function (x) { return x.value; }),
+      owns: document.getElementById('cxEOwns').value.split(String.fromCharCode(10)).map(function (x) { return x.trim(); }).filter(Boolean)
+    };
+    var save = editingPerson ? api('PUT', '/context/people/' + editingPerson.id, body) : api('POST', '/context/people', body);
+    save.then(function () { edlg.close(); return reload(); }).catch(function (err) { document.getElementById('cxPersonFoot').textContent = err.message; });
+  });
+
+  // ---- Plans: targets, and projects, deadlines, commitments and decisions ----
+  function loadPlans() {
+    return api('GET', '/context/plans').then(function (data) { plans = data.plans || []; });
+  }
+  var PLAN_STATE = { overdue: ['bad', 'Overdue'], due_soon: ['warn', 'Due soon'], to_review: ['warn', 'Check the result'], open: ['', 'Open'], done: ['ok', 'Done'], dropped: ['', 'Dropped'] };
+  var PLAN_TYPE = { project: 'Project', deadline: 'Deadline', commitment: 'Commitment', decision: 'Decision' };
+  var RESULT = { worked: 'Worked', partly: 'Partly worked', did_not: 'Did not work', unclear: 'Unclear' };
+  function moneyText(v, unit) {
+    return unit === '$' ? '$' + fmt(v) : fmt(v) + (unit ? ' ' + esc(unit) : '');
+  }
+  function dueText(p) {
+    var d = p.daysLeft;
+    var when = d === 0 ? 'today' : (d > 0 ? 'in ' + d + (d === 1 ? ' day' : ' days') : (-d) + (d === -1 ? ' day' : ' days') + ' ago');
+    return (p.type === 'decision' ? 'Check the result on ' : 'Due ') + esc(p.due) + (p.status === 'open' ? ' (' + when + ')' : '') + '.';
+  }
+  function planHtml(p) {
+    var st = PLAN_STATE[p.state] || PLAN_STATE.open;
+    var meta = '<div class="cx-url">' + PLAN_TYPE[p.type] + (p.area ? ' &middot; ' + esc(areaName(p.area)) : '') + ' &middot; ' + (p.owner ? esc(p.owner) : 'no owner') + (p.amount !== undefined ? ' &middot; ' + moneyText(p.amount, p.unit) : '') + '</div>';
+    var lines = (p.due ? '<p class="cx-last' + (p.state === 'overdue' ? ' bad' : '') + '">' + dueText(p) + '</p>' : '') +
+      (p.expected ? '<p class="cx-look"><b>Expected:</b> ' + esc(p.expected) + '</p>' : '') +
+      (p.outcome ? '<p class="cx-look"><b>Result:</b> ' + RESULT[p.outcome.result] + (p.outcome.note ? '. ' + esc(p.outcome.note) : '') + '</p>' : '') +
+      (p.note ? '<p class="cx-last">' + esc(p.note) + '</p>' : '');
+    if (p.draft) {
+      return '<article class="cx-source is-draft"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(p.name) + '</div>' + meta + '</div><span class="cx-chip">Proposed</span></div><p class="cx-why">' + esc(p.draft.reason) + '</p>' + lines +
+        '<div class="cx-draft-actions"><button type="button" class="primary" data-pl-approve="' + esc(p.id) + '">Keep</button><button type="button" data-pl-edit="' + esc(p.id) + '">Edit</button><button type="button" class="cx-link danger" data-pl-del-yes="' + esc(p.id) + '">Discard</button></div></article>';
+    }
+    var act = p.status !== 'open' ? '' : (p.type === 'decision'
+      ? '<button type="button" class="cx-link" data-pl-edit="' + esc(p.id) + '">Record the result</button>'
+      : '<button type="button" class="cx-link" data-pl-done="' + esc(p.id) + '">Mark done</button>');
+    return '<article class="cx-source' + (p.status === 'open' ? '' : ' is-off') + '"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(p.name) + '</div>' + meta + '</div><span class="cx-chip ' + st[0] + '">' + st[1] + '</span></div>' + lines +
+      (confirming === p.id
+        ? '<div class="cx-actions">Remove this? <button type="button" class="cx-link danger" data-pl-del-yes="' + esc(p.id) + '">Remove</button><button type="button" class="cx-link" data-del-no>Keep</button></div>'
+        : '<div class="cx-actions">' + act + '<button type="button" class="cx-link" data-pl-edit="' + esc(p.id) + '">Edit</button><button type="button" class="cx-link danger" data-pl-del="' + esc(p.id) + '">Remove</button></div>') + '</article>';
+  }
+  function renderPlans() {
+    var lead = '<p class="cx-lead">What the business has committed to, and by when: targets, projects, deadlines, promises to customers, and decisions with the result each should bring. Agents read it to see what&rsquo;s slipping and which decisions worked.</p>' +
+      '<p class="cx-from"><b>Comes from:</b> you, Context Builder&rsquo;s proposed targets, and dates found in the <button type="button" data-go="library">Library</button>. Targets are set on numbers from <button type="button" data-go="metrics">Metrics</button>.</p>';
+    var ordered = targets.filter(function (t) { return t.draft; }).concat(targets.filter(function (t) { return !t.draft; }));
+    var tlist = targets.length ? '<div class="cx-targets">' + ordered.map(targetHtml).join('') + '</div>'
+      : '<div class="cx-empty"><strong>No targets yet.</strong><span>' + (metrics.length ? 'Add one: pick a metric and the number you want it to reach or stay under (a budget is an at most target).' : 'Targets are set on metrics, and there are none yet: add a metrics source first.') + '</span></div>';
+    var review = targets.length ? '<p class="hint">Want a weekly review of these, with causes, what to try and forecasts? Start the <a href="/tasks?view=examples">Weekly business review</a> example (under Management).</p>' : '';
+    var head = function (title, button) { return '<div class="cx-row" style="margin-top:14px"><h3 class="cx-section" style="margin:0">' + title + '</h3><span class="le-topbar-gap"></span>' + button + '</div>'; };
+    var drafts = plans.filter(function (p) { return p.draft; });
+    var work = plans.filter(function (p) { return !p.draft && p.type !== 'decision'; });
+    var decisions = plans.filter(function (p) { return !p.draft && p.type === 'decision'; });
+    var html = lead + head('Targets', metrics.length ? '<button type="button" data-tadd>+ Add target</button>' : '') + tlist + review;
+    if (drafts.length) html += '<h3 class="cx-section">Waiting for you (' + drafts.length + ')</h3><div class="cx-sources">' + drafts.map(planHtml).join('') + '</div>';
+    html += head('Projects, deadlines and commitments', '<button type="button" data-pl-add="project">+ Add</button>') +
+      (work.length ? '<div class="cx-sources">' + work.map(planHtml).join('') + '</div>' : '<div class="cx-empty"><span>None yet. Add what has a date: a launch, a renewal or the last day to cancel one, a filing, a promise to a customer.</span></div>');
+    html += head('Decisions', '<button type="button" data-pl-add="decision">+ Add decision</button>') +
+      (decisions.length ? '<div class="cx-sources">' + decisions.map(planHtml).join('') + '</div>' : '<div class="cx-empty"><span>None yet. Write down what you decided, the result it should bring and when to check: then you, and the weekly review, can see what worked.</span></div>');
+    page.innerHTML = html;
+  }
+  var ldlg = document.getElementById('cxPlan');
+  function syncPlanType() {
+    var t = document.getElementById('cxLType').value;
+    var decision = t === 'decision';
+    document.getElementById('cxLExpWrap').hidden = !decision;
+    document.getElementById('cxLDueK').textContent = decision ? 'Check on' : 'Due';
+    document.getElementById('cxLOutWrap').hidden = !decision || !editingPlan;
+    document.getElementById('cxLName').placeholder = decision ? 'e.g. Raise prices 8% from January' : (t === 'deadline' ? 'e.g. Last day to cancel the office lease' : (t === 'commitment' ? 'e.g. Acme’s data export' : 'e.g. Open the second shop'));
+  }
+  document.getElementById('cxLType').addEventListener('change', function () {
+    if (this.value === 'target') { ldlg.close(); openTarget(null); return; }
+    syncPlanType();
+  });
+  function openPlan(p, type) {
+    editingPlan = p || null;
+    document.getElementById('cxPlanTitle').textContent = p ? 'Edit' : 'Add to the plan';
+    var v = function (id, val) { document.getElementById(id).value = val === undefined || val === null ? '' : val; };
+    v('cxLType', p ? p.type : (type || 'project'));
+    document.getElementById('cxLType').disabled = !!p;
+    v('cxLName', p ? p.name : '');
+    v('cxLExpected', p ? p.expected : '');
+    v('cxLDue', p ? p.due : '');
+    document.getElementById('cxLOwner').innerHTML = '<option value="">No owner</option>' + people.map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>'; }).join('');
+    v('cxLOwner', p ? p.ownerId : '');
+    document.getElementById('cxLArea').innerHTML = areaOptions(p ? p.area : '');
+    v('cxLAmount', p ? p.amount : '');
+    v('cxLUnit', p ? p.unit : '');
+    v('cxLStatus', p ? p.status : 'open');
+    document.getElementById('cxLStatusWrap').hidden = !p;
+    v('cxLResult', p && p.outcome ? p.outcome.result : '');
+    v('cxLOutNote', p && p.outcome ? p.outcome.note : '');
+    v('cxLNote', p ? p.note : '');
+    document.getElementById('cxPlanFoot').textContent = '';
+    syncPlanType();
+    ldlg.showModal();
+  }
+  document.getElementById('cxPlanForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var val = function (id) { return document.getElementById(id).value.trim(); };
+    var type = val('cxLType');
+    var body = { type: type, name: val('cxLName') };
+    var fields = { due: 'cxLDue', ownerId: 'cxLOwner', area: 'cxLArea', unit: 'cxLUnit', note: 'cxLNote', expected: 'cxLExpected' };
+    Object.keys(fields).forEach(function (k) {
+      var x = val(fields[k]);
+      if (x) body[k] = x; else if (editingPlan) body[k] = null;
+    });
+    if (val('cxLAmount') !== '') body.amount = Number(val('cxLAmount')); else if (editingPlan) body.amount = null;
+    if (editingPlan) {
+      body.status = val('cxLStatus');
+      if (type === 'decision') body.outcome = val('cxLResult') ? { result: val('cxLResult'), note: val('cxLOutNote') } : null;
+    }
+    var save = editingPlan ? api('PUT', '/context/plans/' + editingPlan.id, body) : api('POST', '/context/plans', body);
+    save.then(function () { ldlg.close(); return reload(); }).catch(function (err) { document.getElementById('cxPlanFoot').textContent = err.message; });
+  });
+
+  // ---- Library ----
+  function loadLibrary() {
+    return api('GET', '/context/library').then(function (data) { docs = data.documents || []; canReadTerms = !!data.canReadTerms; });
+  }
+  var DOC_TYPE = { contract: 'Contract', policy: 'Policy', price_list: 'Price list', other: 'Document' };
+  function termsHtml(t) {
+    var bits = [];
+    if (t.parties && t.parties.length) bits.push('Between ' + esc(t.parties.join(', ')));
+    if (t.starts) bits.push('from ' + esc(t.starts));
+    if (t.ends) bits.push((t.autoRenews ? 'renews by itself on ' : 'ends ') + esc(t.ends));
+    if (t.noticeDays) bits.push(t.noticeDays + ' days&rsquo; notice');
+    if (t.amount !== undefined) bits.push(moneyText(t.amount, t.unit) + (t.every && t.every !== 'once' ? ' a ' + esc(t.every) : ''));
+    return '<p class="cx-look">' + (t.summary ? esc(t.summary) + ' ' : '') + (bits.length ? '<b>' + bits.join(' &middot; ') + '.</b>' : '') + '</p>';
+  }
+  function docHtml(d) {
+    var from = plans.filter(function (p) { return p.docId === d.id; }).length;
+    var text = viewingDoc === d.id ? (docText[d.id] === undefined ? '<p class="hint">Loading&hellip;</p>' : '<pre class="cx-doc-text">' + esc(docText[d.id]) + '</pre>') : '';
+    return '<article class="cx-source"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(d.title) + '</div><div class="cx-url">' + DOC_TYPE[d.type] + (d.area ? ' &middot; ' + esc(areaName(d.area)) : '') + ' &middot; ' + fmt(d.chars) + ' characters' + (d.tag !== 'library' ? ' &middot; tag ' + esc(d.tag) : '') + '</div></div></div>' +
+      (d.terms ? termsHtml(d.terms) : '') + (from ? '<p class="cx-last">' + from + (from === 1 ? ' date' : ' dates') + ' on <button type="button" class="cx-link" data-go="plans">Plans</button>.</p>' : '') + text +
+      (confirming === d.id
+        ? '<div class="cx-actions">Remove this document? <button type="button" class="cx-link danger" data-doc-del-yes="' + esc(d.id) + '">Remove</button><button type="button" class="cx-link" data-del-no>Keep</button></div>'
+        : '<div class="cx-actions"><button type="button" class="cx-link" data-doc-view="' + esc(d.id) + '">' + (viewingDoc === d.id ? 'Hide text' : 'Show text') + '</button>' +
+          (canReadTerms ? '<button type="button" class="cx-link" data-doc-terms="' + esc(d.id) + '">' + (d.terms ? 'Read dates again' : 'Find dates') + '</button>' : '') +
+          (d.link ? '<a class="cx-link" href="' + esc(window.leShell.safeWebUrl(d.link) || '#') + '" target="_blank" rel="noopener">Original</a>' : '') +
+          '<button type="button" class="cx-link" data-doc-edit="' + esc(d.id) + '">Edit</button><button type="button" class="cx-link danger" data-doc-del="' + esc(d.id) + '">Remove</button></div>') + '</article>';
+  }
+  function renderLibrary() {
+    var lead = '<p class="cx-lead">What the business agreed to in writing: contracts, policies, price lists. Agents search them and quote what they say; a contract&rsquo;s end and the last day to give notice become deadlines on <button type="button" class="cx-link" data-go="plans">Plans</button>' + (canReadTerms ? ' when you press Find dates (one model call)' : '') + '.</p>' +
+      '<p class="cx-from"><b>Comes from:</b> you: paste a document&rsquo;s text or upload a .txt or .md file.</p>';
+    page.innerHTML = lead + (docs.length ? '<div class="cx-sources">' + docs.map(docHtml).join('') + '</div>'
+      : '<div class="cx-empty"><strong>No documents yet.</strong><span>Start with what costs money if missed: contracts that renew by themselves (software, rent, suppliers), then the policies agents should follow (refunds, discounts).</span></div>');
+  }
+  var ddlg = document.getElementById('cxDoc');
+  function openDoc(d) {
+    editingDoc = d || null;
+    document.getElementById('cxDocTitle').textContent = d ? 'Edit ' + d.title : 'Add a document';
+    document.getElementById('cxDName').value = d ? d.title : '';
+    document.getElementById('cxDType').value = d ? d.type : 'contract';
+    document.getElementById('cxDArea').innerHTML = areaOptions(d ? d.area : '');
+    document.getElementById('cxDLink').value = d && d.link ? d.link : '';
+    document.getElementById('cxDTag').value = d ? d.tag : 'library';
+    document.getElementById('cxDFile').value = '';
+    var ta = document.getElementById('cxDText');
+    ta.value = '';
+    ta.placeholder = d ? 'Loading…' : 'Paste the document' + String.fromCharCode(8217) + 's text';
+    document.getElementById('cxDocFoot').textContent = '';
+    if (d) api('GET', '/context/library/' + d.id).then(function (r) { ta.value = r.text || ''; ta.setAttribute('data-was', ta.value); ta.placeholder = ''; });
+    ddlg.showModal();
+  }
+  document.getElementById('cxDFile').addEventListener('change', function () {
+    var f = this.files && this.files[0];
+    if (!f) return;
+    f.text().then(function (t) {
+      document.getElementById('cxDText').value = t;
+      var name = document.getElementById('cxDName');
+      if (!name.value) name.value = f.name.replace(/[.][a-z]+$/i, '');
+    });
+  });
+  document.getElementById('cxDocForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var val = function (id) { return document.getElementById(id).value.trim(); };
+    var ta = document.getElementById('cxDText');
+    var body = { title: val('cxDName'), type: val('cxDType'), area: val('cxDArea') || null, link: val('cxDLink') || null, tag: val('cxDTag') || 'library' };
+    if (!editingDoc || ta.value !== ta.getAttribute('data-was')) body.text = ta.value;
+    var save = editingDoc ? api('PUT', '/context/library/' + editingDoc.id, body) : api('POST', '/context/library', body);
+    save.then(function () { ddlg.close(); if (editingDoc) delete docText[editingDoc.id]; return reload(); }).catch(function (err) { document.getElementById('cxDocFoot').textContent = err.message; });
+  });
+
+  // ---- Coverage, on Sources ----
+  function loadCoverage() {
+    return api('GET', '/context/coverage').then(function (data) { cover = data.areas || []; });
+  }
+  var COVER = { covered: ['ok', 'Covered'], partial: ['warn', 'Partly'], missing: ['bad', 'Missing'], not_relevant: ['', 'Not relevant'] };
+  function coverageHtml() {
+    if (!cover.length) return '';
+    var count = function (n, one, many) { return n ? n + ' ' + (n === 1 ? one : many) : ''; };
+    var rows = cover.map(function (a) {
+      var st = COVER[a.level];
+      var feeds = function (k) { return a.sources.filter(function (x) { return x.feeds === k; }).length; };
+      var has = [count(feeds('metrics'), 'metrics source', 'metrics sources'), count(feeds('notes'), 'notes source', 'notes sources'), count(feeds('data'), 'data source', 'data sources'), count(a.checks, 'check', 'checks'), count(a.targets, 'target', 'targets'), count(a.plans, 'plan', 'plans'), count(a.documents, 'document', 'documents')].filter(Boolean);
+      var guessed = a.sources.some(function (x) { return x.guessed; }) ? ' (some placed by a guess: set a source&rsquo;s area with Edit)' : '';
+      var off = a.level === 'not_relevant';
+      return '<div class="cx-cover-row"><div><b>' + esc(a.label) + '</b> <span class="cx-chip ' + st[0] + '">' + st[1] + '</span>' +
+        '<div class="cx-url">' + (a.owners.length ? 'Owner: ' + esc(a.owners.join(', ')) + ' &middot; ' : '') + (has.length ? esc(has.join(', ')) : 'Nothing yet') + guessed + '</div></div>' +
+        '<div class="cx-actions">' + (off ? '<button type="button" class="cx-link" data-cov-on="' + esc(a.id) + '">It applies</button>'
+          : (a.gaps.length && builder.enabled ? '<button type="button" class="cx-link" data-cov-ask="' + esc(a.id) + '">Ask Context Builder</button>' : '') + '<button type="button" class="cx-link" data-cov-skip="' + esc(a.id) + '">Not relevant</button>') + '</div>' +
+        (!off && a.gaps.length ? '<div class="gaps">Missing: ' + esc(a.gaps.join('; ')) + '.</div>' : '') + '</div>';
+    });
+    var relevant = cover.filter(function (a) { return a.level !== 'not_relevant'; });
+    var done = relevant.filter(function (a) { return a.level === 'covered'; }).length;
+    return '<h3 class="cx-section">Coverage: ' + done + ' of ' + relevant.length + ' areas covered</h3>' +
+      '<p class="cx-lead">Complete context covers every area of the business, not only the ones easiest to connect. An area is covered when someone owns it, something brings in its numbers or rows, and a target says what good is.</p>' +
+      '<div class="cx-cover">' + rows.join('') + '</div><h3 class="cx-section">Sources</h3>';
+  }
+  function setCoverage(id, relevant) {
+    var off = cover.filter(function (a) { return a.level === 'not_relevant' && a.id !== id; }).map(function (a) { return a.id; });
+    if (!relevant) off.push(id);
+    return api('PUT', '/context/coverage', { notRelevant: off }).then(function (data) { cover = data.areas || cover; render(); });
+  }
+
   var tdlg = document.getElementById('cxTarget');
   function openTarget(t) {
     editingTarget = t || null;
@@ -804,12 +1133,12 @@ ${renderMarkdownScript}
   function render() {
     document.querySelectorAll('[data-view]').forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-view') === view ? 'true' : 'false'); });
     document.getElementById('cxSearchWrap').hidden = view !== 'notes';
-    document.getElementById('cxAdd').textContent = view === 'notes' ? '+ Teach' : (view === 'about' ? '+ Add target' : (view === 'data' ? '+ Add data' : '+ Add source'));
+    document.getElementById('cxAdd').textContent = { notes: '+ Teach', about: '+ Add person', plans: '+ Add to plan', data: '+ Add data', library: '+ Add document' }[view] || '+ Add source';
     document.getElementById('cxBuild').hidden = !builder.enabled;
-    if (view === 'notes') renderNotes(); else if (view === 'metrics') renderMetrics(); else if (view === 'about') renderAbout(); else if (view === 'data') renderData(); else renderSources();
+    if (view === 'notes') renderNotes(); else if (view === 'metrics') renderMetrics(); else if (view === 'about') renderAbout(); else if (view === 'plans') renderPlans(); else if (view === 'data') renderData(); else if (view === 'library') renderLibrary(); else renderSources();
   }
   function reload() {
-    return Promise.all([loadNotes(), loadSources(), loadMetrics(), loadTargets(), loadChecks(), loadSavedKeys()]).then(render).catch(function (err) {
+    return Promise.all([loadNotes(), loadSources(), loadMetrics(), loadTargets(), loadChecks(), loadSavedKeys(), loadPeople(), loadPlans(), loadLibrary(), loadCoverage()]).then(render).catch(function (err) {
       page.innerHTML = '<p class="cx-last bad">Could not load the context: ' + esc(err.message) + '</p>';
     });
   }
@@ -877,6 +1206,45 @@ ${renderMarkdownScript}
     if ((id = t.getAttribute('data-tedit'))) { openTarget(targets.filter(function (x) { return x.id === id; })[0]); return; }
     if ((id = t.getAttribute('data-tdel'))) { confirming = id; render(); return; }
     if ((id = t.getAttribute('data-tdel-yes'))) { api('DELETE', '/context/targets/' + id).then(function () { confirming = ''; return reload(); }); return; }
+    if (t.hasAttribute('data-tadd')) { openTarget(null); return; }
+    if (t.hasAttribute('data-ppl-add')) { openPerson(null); return; }
+    if ((id = t.getAttribute('data-ppl-edit'))) { openPerson(people.filter(function (x) { return x.id === id; })[0]); return; }
+    if ((id = t.getAttribute('data-ppl-del'))) { confirming = id; render(); return; }
+    if ((id = t.getAttribute('data-ppl-del-yes'))) { api('DELETE', '/context/people/' + id).then(function () { confirming = ''; return reload(); }); return; }
+    if ((id = t.getAttribute('data-pl-add'))) { openPlan(null, id); return; }
+    if ((id = t.getAttribute('data-pl-edit'))) { openPlan(plans.filter(function (x) { return x.id === id; })[0]); return; }
+    if ((id = t.getAttribute('data-pl-del'))) { confirming = id; render(); return; }
+    if ((id = t.getAttribute('data-pl-del-yes'))) { api('DELETE', '/context/plans/' + id).then(function () { confirming = ''; return reload(); }); return; }
+    if ((id = t.getAttribute('data-pl-done'))) { t.disabled = true; api('PUT', '/context/plans/' + id, { status: 'done' }).then(reload); return; }
+    if ((id = t.getAttribute('data-pl-approve'))) { t.disabled = true; api('POST', '/context/plans/' + id + '/approve').then(reload).catch(function (err) { t.disabled = false; t.textContent = err.message; }); return; }
+    if ((id = t.getAttribute('data-doc-edit'))) { openDoc(docs.filter(function (x) { return x.id === id; })[0]); return; }
+    if ((id = t.getAttribute('data-doc-del'))) { confirming = id; render(); return; }
+    if ((id = t.getAttribute('data-doc-del-yes'))) { api('DELETE', '/context/library/' + id).then(function () { confirming = ''; return reload(); }); return; }
+    if ((id = t.getAttribute('data-doc-view'))) {
+      viewingDoc = viewingDoc === id ? '' : id;
+      render();
+      if (viewingDoc && docText[id] === undefined) api('GET', '/context/library/' + id).then(function (r) { docText[id] = r.text || ''; render(); });
+      return;
+    }
+    if ((id = t.getAttribute('data-doc-terms'))) {
+      t.disabled = true; t.textContent = 'Reading…';
+      api('POST', '/context/library/' + id + '/terms').then(function (r) {
+        return reload().then(function () {
+          var n = (r.proposed || []).length;
+          if (n) { goTo('plans'); }
+        });
+      }).catch(function (err) { t.disabled = false; t.textContent = err.message; });
+      return;
+    }
+    if ((id = t.getAttribute('data-cov-skip'))) { setCoverage(id, false); return; }
+    if ((id = t.getAttribute('data-cov-on'))) { setCoverage(id, true); return; }
+    if ((id = t.getAttribute('data-cov-ask'))) {
+      var area = cover.filter(function (x) { return x.id === id; })[0];
+      if (!panel.open) openBuilder();
+      say.value = 'Help me cover ' + area.label.toLowerCase() + '. It is missing: ' + area.gaps.join('; ') + '.';
+      say.focus();
+      return;
+    }
     if (t.hasAttribute('data-pedit')) { editingProfile = true; render(); var ta = document.getElementById('cxPAbout'); if (ta) ta.focus(); return; }
     if (t.hasAttribute('data-pcancel')) { editingProfile = false; render(); return; }
     if (t.hasAttribute('data-psave')) {
@@ -907,7 +1275,7 @@ ${renderMarkdownScript}
     });
   });
   document.getElementById('cxSearch').addEventListener('input', function (e) { query = e.target.value; if (view === 'notes') renderNotes(); });
-  document.getElementById('cxAdd').addEventListener('click', function () { if (view === 'notes') openTeach(); else if (view === 'about') openTarget(null); else openSource(null, view === 'data' ? 'records' : ''); });
+  document.getElementById('cxAdd').addEventListener('click', function () { if (view === 'notes') openTeach(); else if (view === 'about') openPerson(null); else if (view === 'plans') openPlan(null); else if (view === 'library') openDoc(null); else openSource(null, view === 'data' ? 'records' : ''); });
   document.querySelectorAll('[data-close]').forEach(function (b) { b.addEventListener('click', function () { b.closest('dialog').close(); }); });
 
   // ---- Teach ----
@@ -1034,6 +1402,7 @@ ${renderMarkdownScript}
       every: everySel.value,
       noteKind: document.getElementById('cxSKind').value,
       about: tagsOf(document.getElementById('cxSTags').value),
+      area: document.getElementById('cxSArea').value || null,
       mode: modeNow()
     };
     if (body.mode === 'digest') body.lookFor = document.getElementById('cxSLook').value.trim();
@@ -1071,6 +1440,7 @@ ${renderMarkdownScript}
     document.getElementById('cxSAt').value = s && s.at ? s.at : '08:00';
     document.getElementById('cxSKind').value = s ? s.noteKind : 'metrics';
     document.getElementById('cxSTags').value = s ? s.about.join(', ') : '';
+    document.getElementById('cxSArea').innerHTML = areaOptions(s ? s.area : '');
     document.getElementById('cxSourceFoot').textContent = '';
     var mode = s ? (s.mode === 'digest' || s.mode === 'records' ? s.mode : 'fields') : (newMode || 'fields');
     document.querySelectorAll('input[name="cxSMode"]').forEach(function (r) { r.checked = r.value === mode; });
@@ -1167,7 +1537,7 @@ ${renderMarkdownScript}
     if (m.role === 'user') return '<div class="cx-msg user">' + esc(m.text) + '</div>';
     // Where its proposals wait: sources on Sources, checks on Data, targets on About.
     var only = function (prefix) { return m.proposed && m.proposed.length && m.proposed.every(function (id) { return id.indexOf(prefix) === 0; }); };
-    var review = m.proposed && m.proposed.length ? '<button type="button" class="cx-review" data-review="' + (only('tg_') ? 'about' : (only('ck_') ? 'data' : 'sources')) + '">Review ' + m.proposed.length + (m.proposed.length === 1 ? ' proposal' : ' proposals') + '</button>' : '';
+    var review = m.proposed && m.proposed.length ? '<button type="button" class="cx-review" data-review="' + (only('tg_') ? 'plans' : (only('ck_') ? 'data' : 'sources')) + '">Review ' + m.proposed.length + (m.proposed.length === 1 ? ' proposal' : ' proposals') + '</button>' : '';
     var cards = (m.keyRequests || []).map(keyCardHtml).join('');
     return '<div class="cx-msg assistant">' + renderMarkdownPreview(m.text) + review + cards + '</div>';
   }

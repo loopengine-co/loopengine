@@ -18,6 +18,9 @@ import type { AgentConfig } from '../core/agent-config.js'
 import type { Message, ModelCall } from '../core/run-agent.js'
 import { KeyedMutex } from '../core/session-store.js'
 import { checkKind, readNotes, searchNotes } from '../core/context-store.js'
+import { coverage } from '../core/coverage.js'
+import { readPeople } from '../core/people.js'
+import { readLibrary } from '../core/library.js'
 import { checkKeyFrom, checkSource, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, noteText, pickableFields, readSources, valueAt, type SourceAuth } from '../core/context-sources.js'
 import { BUILDER_NAME, BUILDER_OPENING, runBuilderTurn, type BuilderTools, type KeyRequest } from '../core/system-agents/context-builder.js'
 import { checkKeyName, checkSites, keyAllowsHost, readKeyInfo } from '../core/workspace-keys.js'
@@ -276,12 +279,17 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
         auth: { type: s.auth.type, ...(s.auth.name ? { name: s.auth.name } : {}), ...(s.auth.keyFrom ? { keyFrom: s.auth.keyFrom } : {}) },
         fields: s.fields,
         noteKind: s.noteKind,
+        ...(s.area ? { area: s.area } : {}),
         every: s.every,
         ...(s.at ? { at: s.at } : {}),
         status: s.draft ? `draft (proposed by ${s.draft.by}, waiting for approval)` : s.enabled ? 'on' : 'off',
         mode: s.mode ?? 'fields',
         ...(s.lastRun ? { lastRun: s.lastRun.ok ? `ok: ${s.lastRun.text ?? ''}` : `failed: ${s.lastRun.error ?? ''}` } : {}),
       })) }
+    },
+    async list_coverage() {
+      const areas = coverage().map((a) => ({ area: a.id, label: a.label, level: a.level, owners: a.owners, sources: a.sources.map((x) => `${x.name} (${x.feeds}${x.guessed ? ', area guessed' : ''})`), checks: a.checks, targets: a.targets, plans: a.plans, documents: a.documents, missing: a.gaps }))
+      return { areas, people: readPeople().length, documents: readLibrary().length }
     },
     async list_metrics() {
       const metrics = listMetrics()
@@ -371,7 +379,7 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
       const name = String(input.name ?? '')
       const draftFields = fields.map((f) => ({ path: String(f?.path ?? ''), label: String(f?.label ?? '') }))
       const lookFor = digest ? String(input.lookFor ?? '') : undefined
-      const base = { name, url: target.url, auth: target.auth, noteKind: input.noteKind as string | undefined, about: input.about as string[] | undefined, every: input.every as never, at: input.at as string | undefined }
+      const base = { name, url: target.url, auth: target.auth, noteKind: input.noteKind as string | undefined, area: input.area as never, about: input.about as string[] | undefined, every: input.every as never, at: input.at as string | undefined }
       const sourceInput = digest
         ? { ...base, mode: 'digest' as const, lookFor }
         : records

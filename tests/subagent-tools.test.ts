@@ -5,7 +5,7 @@ import { runAgent, type Message, type ModelCall, type ModelResponse } from '#cor
 import type { AgentConfig } from '#core/agent-config.js'
 
 const SCHEDULE_TOOLS = ['system_schedule_task', 'system_list_scheduled_tasks', 'system_check_scheduled_task', 'system_cancel_scheduled_task']
-const CONTEXT_TOOLS = ['system_context_note', 'system_context_search', 'system_metrics', 'system_metrics_forecast', 'system_records', 'system_targets']
+const CONTEXT_TOOLS = ['system_context_note', 'system_context_search', 'system_metrics', 'system_metrics_forecast', 'system_records', 'system_targets', 'system_people', 'system_plans', 'system_propose_plan', 'system_library', 'system_coverage']
 
 // agentsRootDir (run-agent.ts) is resolved next to run-agent.ts itself,
 // not process.cwd() — but in this test run they're the same directory,
@@ -269,6 +269,6 @@ export function createModelCall() {
     // Just the always-on system tool/skill, not "flat_secret_tool" —
     // proves the subagent's tools default resolved against its own
     // nested (empty) folder, not the flat same-named top-level one.
-    expect(firstToolResult(secondCallMessages)?.content).toBe('tools seen: Skill,system_ask_user,system_cancel_scheduled_task,system_check_scheduled_task,system_context_note,system_context_search,system_list_scheduled_tasks,system_metrics,system_metrics_forecast,system_read_file,system_records,system_schedule_task,system_targets')
+    expect(firstToolResult(secondCallMessages)?.content).toBe('tools seen: Skill,system_ask_user,system_cancel_scheduled_task,system_check_scheduled_task,system_context_note,system_context_search,system_coverage,system_library,system_list_scheduled_tasks,system_metrics,system_metrics_forecast,system_people,system_plans,system_propose_plan,system_read_file,system_records,system_schedule_task,system_targets')
   })
 })

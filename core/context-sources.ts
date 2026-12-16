@@ -34,6 +34,7 @@ import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { schedulerDir } from './audit-store.js'
 import { addNote, checkKind, ContextError, normalizeKind, readNotes, updateNote, type ContextNote } from './context-store.js'
+import { checkArea, type AreaId } from './business-areas.js'
 import { nextTimeOfDay, parseTimeOfDay, workspaceTimeZone } from './time-zone.js'
 import type { Digester } from './context-digest.js'
 import { recordSourcePoints } from './metrics-store.js'
@@ -103,6 +104,8 @@ export interface ContextSource {
   /** Its tag: on the notes, metric points or rows it brings in, so an
    * agent's context scope decides who reads them (DEFAULT_TAG). */
   noteKind: string
+  /** The area of the business it covers (core/business-areas.ts). */
+  area?: AreaId
   /** Tags on each of its notes, besides "source:<id>". */
   about: string[]
   every: SourceEvery
@@ -289,7 +292,7 @@ export function checkSourceTarget(url: unknown, auth: unknown): Pick<ContextSour
   return { url: checkUrl(url), auth: checkAuth(auth) }
 }
 
-export type SourceInput = Partial<Pick<ContextSource, 'name' | 'kind' | 'mode' | 'lookFor' | 'rowsPath' | 'pagination' | 'columns' | 'rows' | 'url' | 'auth' | 'fields' | 'noteKind' | 'about' | 'every' | 'at' | 'enabled'>>
+export type SourceInput = Partial<Pick<ContextSource, 'name' | 'kind' | 'mode' | 'lookFor' | 'rowsPath' | 'pagination' | 'columns' | 'rows' | 'url' | 'auth' | 'fields' | 'noteKind' | 'about' | 'every' | 'at' | 'enabled'>> & { area?: AreaId | null }
 
 /** Creates a source; with `draft`, a proposal that stays off until approved. */
 export function createSource(input: SourceInput, now = new Date(), draft?: SourceDraft): ContextSource {
@@ -314,6 +317,7 @@ export function checkSource(input: SourceInput, now = new Date(), draft?: Source
     auth: file ? { type: 'none' } : checkAuth(input.auth),
     ...(file && Number.isInteger(input.rows) ? { rows: input.rows } : {}),
     noteKind: checkKind(input.noteKind || DEFAULT_TAG[input.mode ?? 'fields']),
+    ...(checkArea(input.area) ? { area: checkArea(input.area)! } : {}),
     about: checkTags(input.about),
     ...when,
     enabled: !draft && input.enabled !== false,
@@ -339,7 +343,7 @@ export function updateSource(id: string, patch: SourceInput, now = new Date()): 
     pagination: patch.pagination ?? old.pagination,
     columns: patch.columns === undefined ? old.columns : patch.columns,
   })
-  const { mode: _m, lookFor: _l, rowsPath: _r, pagination: _p, columns: _c, ...rest } = old
+  const { mode: _m, lookFor: _l, rowsPath: _r, pagination: _p, columns: _c, area: _a, ...rest } = old
   const next: ContextSource = {
     ...rest,
     ...mode,
@@ -347,6 +351,7 @@ export function updateSource(id: string, patch: SourceInput, now = new Date()): 
     url: file || patch.url === undefined ? old.url : checkUrl(patch.url),
     auth: file || patch.auth === undefined ? old.auth : checkAuth(patch.auth),
     noteKind: patch.noteKind === undefined ? old.noteKind : checkKind(patch.noteKind),
+    ...((patch.area === undefined ? old.area : checkArea(patch.area)) ? { area: (patch.area === undefined ? old.area : checkArea(patch.area))! } : {}),
     about: patch.about === undefined ? old.about : checkTags(patch.about),
     every: when.every,
     at: when.at,

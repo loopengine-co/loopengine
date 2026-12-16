@@ -29,6 +29,27 @@
 //   DELETE /context/targets/:id
 //   PUT    /context/profile          { about?, businessKind? }   the Goals page's "About your business"
 //
+//   GET    /context/people           the team: who owns what
+//   POST   /context/people           { name, role?, areas?, owns?, approves?, note? }
+//   PUT    /context/people/:id       any of those ("" or null removes role, approves, note)
+//   DELETE /context/people/:id
+//
+//   GET    /context/plans            every plan item with its state, and the people to pick an owner from
+//   POST   /context/plans            { type, name, area?, ownerId?, due?, status?, amount?, unit?, expected?, note? }
+//   PUT    /context/plans/:id        any of those, or outcome { result, note? } (null clears a field)
+//   DELETE /context/plans/:id
+//   POST   /context/plans/:id/approve   keep a proposed plan item
+//
+//   GET    /context/library          the documents
+//   POST   /context/library          { title, type?, area?, tag?, link?, text }
+//   GET    /context/library/:id      a document with its text
+//   PUT    /context/library/:id      any of those (text replaces it)
+//   DELETE /context/library/:id
+//   POST   /context/library/:id/terms   have the model read its terms; proposes its dates as plans
+//
+//   GET    /context/coverage         each area of the business: what covers it, what's missing
+//   PUT    /context/coverage         { notRelevant: [area…] }
+//
 //   GET    /context/checks           every check, with its last run
 //   POST   /context/checks           { name, type, sourceId, keyFields?, amountField?, dateField?, … }
 //   PUT    /context/checks/:id       any of those
@@ -54,6 +75,11 @@ import { approveTarget, createTarget, deleteTarget, readProfile, targetView, tar
 import { approveSource, sourceKeyOf, sourceRows, updateSourceRows, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, pickableFields, readSources, runSource, secretEnvName, updateSource, type ContextSource, type SourceInput } from '#core/context-sources.js'
 import { answerBuilder, BuilderError, builderEnabled, readBuilder, resetBuilder, type BuilderDeps } from '#web/context-builder-admin.js'
 import { queryParams, requireSecretsProtected, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
+import { createPerson, deletePerson, readPeople, updatePerson } from '#core/people.js'
+import { approvePlan, createPlan, deletePlan, planViews, updatePlan } from '#core/plans.js'
+import { createDoc, deleteDoc, findTerms, readDocText, readLibrary, updateDoc, type TermsReader } from '#core/library.js'
+import { coverage, setNotRelevant } from '#core/coverage.js'
+import { AREAS } from '#core/business-areas.js'
 
 export interface ContextRoutesDeps {
   readJsonBody: ReadJsonBodyFn
@@ -65,6 +91,8 @@ export interface ContextRoutesDeps {
   writeProfile?: (input: { about?: unknown; businessKind?: unknown }) => unknown
   /** Writes a digest source's findings; without it, a digest's run fails. */
   digest?: Digester
+  /** Reads a document's terms with the workspace's model; without it, Find dates answers 404. */
+  terms?: TermsReader
   /** Context Builder's model and view of the workspace; without it, its routes answer 404. */
   builder?: () => BuilderDeps
 }
@@ -80,7 +108,7 @@ function describeSource(s: ContextSource) {
 }
 
 function sourceInput(body: Record<string, unknown>): SourceInput {
-  const pick = ['name', 'mode', 'lookFor', 'rowsPath', 'pagination', 'columns', 'url', 'auth', 'fields', 'noteKind', 'about', 'every', 'at', 'enabled'] as const
+  const pick = ['name', 'mode', 'lookFor', 'rowsPath', 'pagination', 'columns', 'url', 'auth', 'fields', 'noteKind', 'area', 'about', 'every', 'at', 'enabled'] as const
   const out: Record<string, unknown> = {}
   for (const k of pick) if (body[k] !== undefined) out[k] = body[k]
   return out as SourceInput
@@ -193,6 +221,119 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
         if (one && req.method === 'DELETE') {
           if (!deleteCheck(one[1]!)) sendJson(res, 404, { error: 'no such check' }, noStore)
           else sendJson(res, 200, { deleted: true }, noStore)
+          return true
+        }
+        return false
+      }
+      if (pathname === '/context/people' || pathname.startsWith('/context/people/')) {
+        if (req.method === 'GET' && pathname === '/context/people') {
+          sendJson(res, 200, { people: readPeople(), areas: AREAS }, noStore)
+          return true
+        }
+        if (req.method === 'POST' && pathname === '/context/people') {
+          sendJson(res, 201, { person: createPerson(await deps.readJsonBody(req)) }, noStore)
+          return true
+        }
+        const m = pathname.match(/^\/context\/people\/(pe_[a-f0-9]+)$/)
+        if (m && req.method === 'PUT') {
+          const person = updatePerson(m[1]!, await deps.readJsonBody(req))
+          if (!person) sendJson(res, 404, { error: 'no such person' }, noStore)
+          else sendJson(res, 200, { person }, noStore)
+          return true
+        }
+        if (m && req.method === 'DELETE') {
+          if (!deletePerson(m[1]!)) sendJson(res, 404, { error: 'no such person' }, noStore)
+          else sendJson(res, 200, { deleted: true }, noStore)
+          return true
+        }
+        return false
+      }
+      if (pathname === '/context/plans' || pathname.startsWith('/context/plans/')) {
+        const view = (id: string) => planViews(undefined, true).find((p) => p.id === id)
+        if (req.method === 'GET' && pathname === '/context/plans') {
+          sendJson(res, 200, { plans: planViews(undefined, true), people: readPeople().map((p) => ({ id: p.id, name: p.name })) }, noStore)
+          return true
+        }
+        if (req.method === 'POST' && pathname === '/context/plans') {
+          sendJson(res, 201, { plan: view(createPlan(await deps.readJsonBody(req)).id) }, noStore)
+          return true
+        }
+        const approve = pathname.match(/^\/context\/plans\/(pl_[a-f0-9]+)\/approve$/)
+        if (approve && req.method === 'POST') {
+          if (!approvePlan(approve[1]!)) sendJson(res, 404, { error: 'no such proposal' }, noStore)
+          else sendJson(res, 200, { plan: view(approve[1]!) }, noStore)
+          return true
+        }
+        const m = pathname.match(/^\/context\/plans\/(pl_[a-f0-9]+)$/)
+        if (m && req.method === 'PUT') {
+          if (!updatePlan(m[1]!, await deps.readJsonBody(req))) sendJson(res, 404, { error: 'no such plan item' }, noStore)
+          else sendJson(res, 200, { plan: view(m[1]!) }, noStore)
+          return true
+        }
+        if (m && req.method === 'DELETE') {
+          if (!deletePlan(m[1]!)) sendJson(res, 404, { error: 'no such plan item' }, noStore)
+          else sendJson(res, 200, { deleted: true }, noStore)
+          return true
+        }
+        return false
+      }
+      if (pathname === '/context/library' || pathname.startsWith('/context/library/')) {
+        if (req.method === 'GET' && pathname === '/context/library') {
+          sendJson(res, 200, { documents: readLibrary(), canReadTerms: Boolean(deps.terms) }, noStore)
+          return true
+        }
+        if (req.method === 'POST' && pathname === '/context/library') {
+          sendJson(res, 201, { document: createDoc(await deps.readJsonBody(req, 2_000_000)) }, noStore)
+          return true
+        }
+        const terms = pathname.match(/^\/context\/library\/(doc_[a-f0-9]+)\/terms$/)
+        if (terms && req.method === 'POST') {
+          if (!deps.terms) {
+            sendJson(res, 404, { error: 'no model is ready to read documents' }, noStore)
+            return true
+          }
+          try {
+            const found = await findTerms(terms[1]!, deps.terms)
+            sendJson(res, 200, { document: found.doc, proposed: found.proposed }, noStore)
+          } catch (err) {
+            if (err instanceof ContextError) throw err
+            sendJson(res, 502, { error: `couldn't read its terms: ${err instanceof Error ? err.message : String(err)}` }, noStore)
+          }
+          return true
+        }
+        const m = pathname.match(/^\/context\/library\/(doc_[a-f0-9]+)$/)
+        const doc = m ? readLibrary().find((d) => d.id === m[1]) : undefined
+        if (m && req.method === 'GET') {
+          if (!doc) sendJson(res, 404, { error: 'no such document' }, noStore)
+          else sendJson(res, 200, { document: doc, text: readDocText(doc.id) }, noStore)
+          return true
+        }
+        if (m && req.method === 'PUT') {
+          const updated = updateDoc(m[1]!, await deps.readJsonBody(req, 2_000_000))
+          if (!updated) sendJson(res, 404, { error: 'no such document' }, noStore)
+          else sendJson(res, 200, { document: updated }, noStore)
+          return true
+        }
+        if (m && req.method === 'DELETE') {
+          if (!deleteDoc(m[1]!)) sendJson(res, 404, { error: 'no such document' }, noStore)
+          else sendJson(res, 200, { deleted: true }, noStore)
+          return true
+        }
+        return false
+      }
+      if (pathname === '/context/coverage') {
+        if (req.method === 'GET') {
+          sendJson(res, 200, { areas: coverage() }, noStore)
+          return true
+        }
+        if (req.method === 'PUT') {
+          const body = await deps.readJsonBody(req)
+          try {
+            setNotRelevant(body.notRelevant)
+          } catch (err) {
+            throw new ContextError(err instanceof Error ? err.message : String(err))
+          }
+          sendJson(res, 200, { areas: coverage() }, noStore)
           return true
         }
         return false
