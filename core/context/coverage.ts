@@ -1,5 +1,5 @@
 // Coverage: how much of the business the context covers, area by area
-// (core/business-areas.ts). Six places to keep context don't make it
+// (core/context/areas.ts). Six places to keep context don't make it
 // complete; each area having something does. For each area: who owns it,
 // the sources that bring in its metrics, notes and data, the checks and
 // targets on it, its plans and its documents — and what's missing.
@@ -9,12 +9,12 @@
 // A source's area is the one set on it, else guessed from its name and
 // address (shown as a guess); a check's and a target's come from their
 // source. The areas marked not relevant are in context/coverage.json.
-import { AREAS, checkArea, guessArea, type AreaId } from './business-areas.js'
+import { AREAS, checkArea, guessArea, type AreaId } from './areas.js'
 import { readChecks } from './checks.js'
-import { readList, writeList } from './context-lists.js'
-import { readSources, type ContextSource } from './context-sources.js'
+import { readList, writeList } from './lists.js'
+import { readSources, type ContextSource } from './sources.js'
 import { readLibrary } from './library.js'
-import { readPoints } from './metrics-store.js'
+import { readPoints } from './metrics.js'
 import { readPeople } from './people.js'
 import { readPlans } from './plans.js'
 import { readTargets } from './targets.js'

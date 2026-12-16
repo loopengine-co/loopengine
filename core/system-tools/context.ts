@@ -1,25 +1,25 @@
 // The tools every agent gets for the workspace's shared context: write a
-// note and search the notes (core/context-store.ts), and query and
-// forecast the metrics its sources keep (core/metrics-store.ts), and read
-// the workspace's profile and targets with their status (core/targets.ts),
-// query an app's rows live (core/records.ts), and read the team and who
-// owns what (core/people.ts), the plans (core/plans.ts), the documents
-// (core/library.ts) and how much of the business the context covers
-// (core/coverage.ts). In a context scope, "people" (or "about") opens the
+// note and search the notes (core/context/notes.ts), and query and
+// forecast the metrics its sources keep (core/context/metrics.ts), and read
+// the workspace's profile and targets with their status (core/context/targets.ts),
+// query an app's rows live (core/context/records.ts), and read the team and who
+// owns what (core/context/people.ts), the plans (core/context/plans.ts), the documents
+// (core/context/library.ts) and how much of the business the context covers
+// (core/context/coverage.ts). In a context scope, "people" (or "about") opens the
 // team, "plans" the plans, and a document's tag the document. Bound to
 // the calling agent: its notes carry its name as their source, and it
 // reads and writes only the kinds its config allows (AgentConfig.context).
 import type { AgentConfig, ToolDefinition } from '../agent-config.js'
-import { addNote, ContextError, normalizeKind, scopeKinds, searchNotes } from '../context-store.js'
-import { forecastSeries, listMetrics, querySeries } from '../metrics-store.js'
-import { periodOf, readProfile, targetViews } from '../targets.js'
-import { readSources, sourceRows } from '../context-sources.js'
-import { defaultRange, describeRows, pick, queryRows, type RecordQuery } from '../records.js'
-import { AREAS } from '../business-areas.js'
-import { coverage } from '../coverage.js'
-import { readDoc, readLibrary, searchLibrary } from '../library.js'
-import { readPeople } from '../people.js'
-import { createPlan, PLAN_TYPES, planViews, readPlans } from '../plans.js'
+import { addNote, ContextError, normalizeKind, scopeKinds, searchNotes } from '../context/notes.js'
+import { forecastSeries, listMetrics, querySeries } from '../context/metrics.js'
+import { periodOf, readProfile, targetViews } from '../context/targets.js'
+import { readSources, sourceRows } from '../context/sources.js'
+import { defaultRange, describeRows, pick, queryRows, type RecordQuery } from '../context/records.js'
+import { AREAS } from '../context/areas.js'
+import { coverage } from '../context/coverage.js'
+import { readDoc, readLibrary, searchLibrary } from '../context/library.js'
+import { readPeople } from '../context/people.js'
+import { createPlan, PLAN_TYPES, planViews, readPlans } from '../context/plans.js'
 
 type Scope = Exclude<AgentConfig['context'], false | undefined>
 

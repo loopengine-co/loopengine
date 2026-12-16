@@ -1,10 +1,10 @@
 // The areas of a business that its context should cover, whatever the
 // business: a café, a law firm and a software company all sell, handle
 // money, look after customers, deliver, have a team and get found.
-// People own areas (core/people.ts); sources, plans and documents belong
-// to one (core/context-sources.ts, core/plans.ts, core/library.ts); and
-// the coverage view (core/coverage.ts) shows what each area has and lacks.
-import { ContextError } from './context-store.js'
+// People own areas (core/context/people.ts); sources, plans and documents belong
+// to one (core/context/sources.ts, core/context/plans.ts, core/context/library.ts); and
+// the coverage view (core/context/coverage.ts) shows what each area has and lacks.
+import { ContextError } from './notes.js'
 
 export const AREAS = [
   { id: 'sales', label: 'Sales and customers', hint: 'orders, deals, customers, subscriptions' },

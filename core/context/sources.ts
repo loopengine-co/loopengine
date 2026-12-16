@@ -15,13 +15,13 @@
 //
 // Three modes, one per kind of context (the page calls them Metrics,
 // Notes and Data). "fields" (the default) keeps the numbers picked from
-// the answer as metrics (core/metrics-store.ts): exact, no model, and no
+// the answer as metrics (core/context/metrics.ts): exact, no model, and no
 // note, so each number lives in one place. "digest" writes a note. "records" (Data) is never
 // run on a schedule: it says where a business system's rows are (an API's
 // list, paged, or an uploaded CSV, kind "file"), and agents query them when
-// they need to (core/records.ts); an API's rows are never kept. "digest" hands the whole answer,
+// they need to (core/context/records.ts); an API's rows are never kept. "digest" hands the whole answer,
 // with what to look for (lookFor) and earlier notes, to a model that
-// writes the note (core/context-digest.ts): one model call a run.
+// writes the note (core/context/digest.ts): one model call a run.
 //
 // A draft is a source Context Builder proposed
 // (core/system-agents/context-builder.ts): saved, never run, until an
@@ -32,13 +32,13 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
-import { schedulerDir } from './audit-store.js'
-import { addNote, checkKind, ContextError, normalizeKind, readNotes, updateNote, type ContextNote } from './context-store.js'
-import { checkArea, type AreaId } from './business-areas.js'
-import { nextTimeOfDay, parseTimeOfDay, workspaceTimeZone } from './time-zone.js'
-import type { Digester } from './context-digest.js'
-import { recordSourcePoints } from './metrics-store.js'
-import { assertKeyAllowed } from './workspace-keys.js'
+import { schedulerDir } from '../audit-store.js'
+import { addNote, checkKind, ContextError, normalizeKind, readNotes, updateNote, type ContextNote } from './notes.js'
+import { checkArea, type AreaId } from './areas.js'
+import { nextTimeOfDay, parseTimeOfDay, workspaceTimeZone } from '../time-zone.js'
+import type { Digester } from './digest.js'
+import { recordSourcePoints } from './metrics.js'
+import { assertKeyAllowed } from '../workspace-keys.js'
 import { deleteUpload, fetchApiRows, fillRange, readUpload, type FetchedRows, type Pagination, type RecordRange, type Row } from './records.js'
 
 export type SourceEvery = '1h' | '6h' | '12h' | '1d'
@@ -104,7 +104,7 @@ export interface ContextSource {
   /** Its tag: on the notes, metric points or rows it brings in, so an
    * agent's context scope decides who reads them (DEFAULT_TAG). */
   noteKind: string
-  /** The area of the business it covers (core/business-areas.ts). */
+  /** The area of the business it covers (core/context/areas.ts). */
   area?: AreaId
   /** Tags on each of its notes, besides "source:<id>". */
   about: string[]

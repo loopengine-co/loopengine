@@ -7,15 +7,15 @@
 // Only what agents need: a name and a role, never contact details.
 // Kept in <scheduler dir>/context/people.json; shown under About.
 import { randomBytes } from 'node:crypto'
-import { checkAreas, type AreaId } from './business-areas.js'
-import { ContextError } from './context-store.js'
-import { readList, textOf, writeList } from './context-lists.js'
+import { checkAreas, type AreaId } from './areas.js'
+import { ContextError } from './notes.js'
+import { readList, textOf, writeList } from './lists.js'
 
 export interface Person {
   id: string
   name: string
   role?: string
-  /** The areas of the business they own (core/business-areas.ts). */
+  /** The areas of the business they own (core/context/areas.ts). */
   areas: AreaId[]
   /** Other things they own, in words: "vendor: Fly.io", "metric: Orders · count", "customer: Acme". */
   owns: string[]

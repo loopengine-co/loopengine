@@ -13,8 +13,8 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
-import { schedulerDir } from './audit-store.js'
-import { formatWallTime, workspaceTimeZone } from './time-zone.js'
+import { schedulerDir } from '../audit-store.js'
+import { formatWallTime, workspaceTimeZone } from '../time-zone.js'
 
 export interface ContextNote {
   id: string

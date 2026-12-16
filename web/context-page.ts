@@ -4,29 +4,29 @@
 //
 // - About: who the business is (the Goals page's About your business) and
 //   who owns what: people, their roles, the areas each owns and what they
-//   approve (core/people.ts). Written by people.
-// - Plans: what the business committed to. Targets (core/targets.ts), a
+//   approve (core/context/people.ts). Written by people.
+// - Plans: what the business committed to. Targets (core/context/targets.ts), a
 //   metric at least or at most a value a day, week or month, each with its
 //   computed status; and projects, deadlines, commitments and decisions
-//   (core/plans.ts), each with its computed state (overdue, due soon…).
-// - Metrics: numbers over time (core/metrics-store.ts), each with its
+//   (core/context/plans.ts), each with its computed state (overdue, due soon…).
+// - Metrics: numbers over time (core/context/metrics.ts), each with its
 //   latest value, the last 7 days against the 7 before, its target's
 //   status and a line of its last 30 days; one opens to its history and a
 //   14-day forecast. Kept by metrics sources.
-// - Notes: dated facts in words (core/context-store.ts): facts and
+// - Notes: dated facts in words (core/context/notes.ts): facts and
 //   decisions people teach (+ Teach), reports and decisions agents
 //   write, finished tasks, checks' and notes sources' notes, each with a
 //   tag. Edited or removed in place.
-// - Data: an app's rows (core/records.ts), read live by agents when they
+// - Data: an app's rows (core/context/records.ts), read live by agents when they
 //   need them, never kept (an uploaded CSV is: it's the only copy). Below
-//   them, checks (core/checks.ts): rules over a data source that find
+//   them, checks (core/context/checks.ts): rules over a data source that find
 //   duplicated, unused, rising, recurring or over-the-limit charges and
 //   work, writing what they find as a note with its amount.
-// - Library: documents (core/library.ts): contracts, policies, price
+// - Library: documents (core/context/library.ts): contracts, policies, price
 //   lists, whose dates Find dates proposes as deadlines on Plans.
-// - Sources: coverage first (core/coverage.ts), each area of the business
+// - Sources: coverage first (core/context/coverage.ts), each area of the business
 //   with what covers it and what's missing; then what brings context in
-//   (core/context-sources.ts), each card saying which of Metrics, Notes or
+//   (core/context/sources.ts), each card saying which of Metrics, Notes or
 //   Data it fills. Drafts Context Builder proposed head it.
 // - Context Builder (core/system-agents/context-builder.ts): a panel at
 //   the side, open alongside any tab, where the admin says which apps

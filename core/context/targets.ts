@@ -1,5 +1,5 @@
 // Targets: what "good" is for the workspace, so a problem is a gap to a
-// target, not just a change. A target is a metric (core/metrics-store.ts)
+// target, not just a change. A target is a metric (core/context/metrics.ts)
 // over a period — a day, a week (Monday to Sunday) or a month — at least
 // or at most a value: "npm downloads at least 10,000 a week", "Cloud spend
 // at most $300 a month" (a budget is an "at most" target). It may belong
@@ -19,9 +19,9 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
-import { schedulerDir } from './audit-store.js'
-import { ContextError } from './context-store.js'
-import { forecastSeries, querySeries, readPoints } from './metrics-store.js'
+import { schedulerDir } from '../audit-store.js'
+import { ContextError } from './notes.js'
+import { forecastSeries, querySeries, readPoints } from './metrics.js'
 
 export type TargetPeriod = 'day' | 'week' | 'month'
 export type TargetAggregate = 'sum' | 'average' | 'last'

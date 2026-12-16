@@ -1,5 +1,5 @@
 // Checks: rules that look for money leaking and work slipping in a
-// business system's records (core/records.ts), on a schedule, with no
+// business system's records (core/context/records.ts), on a schedule, with no
 // model involved — so "you could save $1,200" is computed, not guessed.
 // Each check reads one data source and writes what it found as a note
 // (kind "check"), with the estimated amount and the rows behind it, and
@@ -20,12 +20,12 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
-import { schedulerDir } from './audit-store.js'
-import { addNote, ContextError, readNotes, updateNote, type ContextNote } from './context-store.js'
-import { addPoints } from './metrics-store.js'
+import { schedulerDir } from '../audit-store.js'
+import { addNote, ContextError, readNotes, updateNote, type ContextNote } from './notes.js'
+import { addPoints } from './metrics.js'
 import { asNumber, matches, pick, valueAtPath, type Row, type Where } from './records.js'
-import { nextTimeOfDay, parseTimeOfDay, workspaceTimeZone } from './time-zone.js'
-import { getSource, sourceRows } from './context-sources.js'
+import { nextTimeOfDay, parseTimeOfDay, workspaceTimeZone } from '../time-zone.js'
+import { getSource, sourceRows } from './sources.js'
 
 export const CHECK_TYPES = ['duplicates', 'unused', 'increases', 'recurring', 'over_limit'] as const
 export type CheckType = (typeof CHECK_TYPES)[number]
@@ -34,7 +34,7 @@ export interface Check {
   id: string
   name: string
   type: CheckType
-  /** The data source it reads (core/context-sources.ts). */
+  /** The data source it reads (core/context/sources.ts). */
   sourceId: string
   /** The rows' fields it uses. */
   amountField?: string
@@ -369,7 +369,7 @@ function record(id: string, run: CheckRun, nextRunAt: string | undefined): void 
 /** Rows for a check: its source's, over its lookback. */
 export type CheckRows = (check: Check, range: { from: string; to: string }) => Promise<{ rows: Row[]; truncated?: string }>
 
-/** A check's rows from its data source, read now (core/context-sources.ts). */
+/** A check's rows from its data source, read now (core/context/sources.ts). */
 export const sourceCheckRows: CheckRows = async (check, range) => {
   const source = getSource(check.sourceId)
   if (!source || source.mode !== 'records') throw new Error('its data source was removed')

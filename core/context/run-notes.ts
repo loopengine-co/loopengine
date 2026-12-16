@@ -1,7 +1,7 @@
 // A note in the shared context each time a scheduled task or a workflow
-// run finishes (core/context-store.ts), so every workspace has context
+// run finishes (core/context/notes.ts), so every workspace has context
 // without anyone writing it: what ran, whether it worked, its first line.
-import { addNote } from './context-store.js'
+import { addNote } from './notes.js'
 
 function firstLine(text: string | null | undefined, max = 240): string {
   const line = (text ?? '').split('\n').map((l) => l.trim()).find(Boolean) ?? ''

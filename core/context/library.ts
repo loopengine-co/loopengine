@@ -1,6 +1,6 @@
 // The Library: what the business agreed to in writing — contracts,
 // policies, price lists. Agents search it and read the part they need
-// (system_library); a contract's dates become plans (core/plans.ts): its
+// (system_library); a contract's dates become plans (core/context/plans.ts): its
 // end, and the last day to give notice before it renews by itself, the
 // commonest money hole there is.
 //
@@ -16,11 +16,11 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
-import { checkArea, type AreaId } from './business-areas.js'
-import { checkKind, ContextError } from './context-store.js'
-import { contextFile, dayOf, readList, textOf, workspaceToday, writeList } from './context-lists.js'
+import { checkArea, type AreaId } from './areas.js'
+import { checkKind, ContextError } from './notes.js'
+import { contextFile, dayOf, readList, textOf, workspaceToday, writeList } from './lists.js'
 import { createPlan, readPlans, type PlanItem } from './plans.js'
-import type { ModelCall } from './run-agent.js'
+import type { ModelCall } from '../run-agent.js'
 
 export const DOC_TYPES = ['contract', 'policy', 'price_list', 'other'] as const
 export type DocType = (typeof DOC_TYPES)[number]

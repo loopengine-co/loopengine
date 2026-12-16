@@ -165,13 +165,13 @@ import { callCost, describeModelProviders, readModelsFile, listProviderModels, r
 import { scaffoldAgent, AgentNameError, AgentExistsError, AgentModelError, type AgentTemplateOptions } from '#bin/cli.js'
 import { createTrackedApprover, listApprovals, decideApproval, findApproval, type TrackedPendingApproval } from '#web/web-approver.js'
 import { listQuestions, answerQuestion, findQuestion, createAskUserTool, createScheduleTools, createContextTools, type PendingQuestion } from '#core/system-tools/index.js'
-import { noteRunFinished } from '#core/context-run-notes.js'
-import { nextSourceWakeAt, tickSources } from '#core/context-sources.js'
-import { nextCheckWakeAt, sourceCheckRows, tickChecks } from '#core/checks.js'
-import { writeDigest, type Digester } from '#core/context-digest.js'
-import { modelTermsReader } from '#core/library.js'
-import { setProfileProject } from '#core/targets.js'
-import { ContextError } from '#core/context-store.js'
+import { noteRunFinished } from '#core/context/run-notes.js'
+import { nextSourceWakeAt, tickSources } from '#core/context/sources.js'
+import { nextCheckWakeAt, sourceCheckRows, tickChecks } from '#core/context/checks.js'
+import { writeDigest, type Digester } from '#core/context/digest.js'
+import { modelTermsReader } from '#core/context/library.js'
+import { setProfileProject } from '#core/context/targets.js'
+import { ContextError } from '#core/context/notes.js'
 import { createContextRoutes, sourceKey } from '#web/http/context-routes.js'
 import { setEnvVar, unsetEnvVar } from '#web/env-admin.js'
 import { contextPageHtml } from '#web/context-page.js'
@@ -5115,7 +5115,7 @@ function roomyModelCall(maxTokens: number): ModelCall {
   }
 }
 
-// A digest source's findings (core/context-digest.ts).
+// A digest source's findings (core/context/digest.ts).
 const digestSource: Digester = (input) => writeDigest(roomyModelCall(8192), input)
 
 // Context Builder (web/context-builder-admin.ts) runs on the same model
@@ -5141,7 +5141,7 @@ const contextRoutes = createContextRoutes({
     }
   },
   digest: digestSource,
-  // The Library's Find dates (core/library.ts): one model call a document.
+  // The Library's Find dates (core/context/library.ts): one model call a document.
   terms: (doc, text) => modelTermsReader(roomyModelCall(4096))(doc, text),
   builder: () => {
     let ready = false
@@ -6262,9 +6262,9 @@ server.listen(port, () => {
     if (process.env.LOOPENGINE_SCHEDULER !== 'off') {
       await workflowRunner.recover()
       await scheduler.start()
-      // Context sources due to run (core/context-sources.ts), checked each minute.
+      // Context sources due to run (core/context/sources.ts), checked each minute.
       setInterval(() => void tickSources(sourceKey, new Date(), digestSource).catch((err) => console.error('[loopengine] context sources failed:', err)), 60_000).unref()
-      // Checks due to run (core/checks.ts), the same way.
+      // Checks due to run (core/context/checks.ts), the same way.
       setInterval(() => void tickChecks(sourceCheckRows).catch((err) => console.error('[loopengine] checks failed:', err)), 60_000).unref()
     }
   }

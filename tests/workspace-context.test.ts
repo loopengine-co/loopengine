@@ -3,9 +3,9 @@ import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runAgent, type ModelCall, type ModelResponse } from '#core/run-agent.js'
 import type { AgentConfig, ToolDefinition } from '#core/agent-config.js'
-import { addNote, ContextError, readNotes, scopeKinds, searchNotes } from '#core/context-store.js'
+import { addNote, ContextError, readNotes, scopeKinds, searchNotes } from '#core/context/notes.js'
 import { createContextTools } from '#core/system-tools/context.js'
-import { noteRunFinished } from '#core/context-run-notes.js'
+import { noteRunFinished } from '#core/context/run-notes.js'
 import { workspaceFacts, workspaceName } from '#core/workspace-facts.js'
 
 const ctx = {} as Parameters<ToolDefinition['execute']>[1]

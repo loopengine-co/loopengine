@@ -23,7 +23,7 @@
 // lines once they are most of it.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { schedulerDir } from './audit-store.js'
+import { schedulerDir } from '../audit-store.js'
 
 export interface MetricPoint {
   metric: string

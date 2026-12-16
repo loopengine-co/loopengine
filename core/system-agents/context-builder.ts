@@ -2,7 +2,7 @@
 // what the workspace's agents know. The admin says which apps they use
 // and what they care about; it looks at what's already here (sources,
 // agents, the APIs their HTTP tools call, recent notes), tests endpoints,
-// and proposes context sources (core/context-sources.ts) as drafts.
+// and proposes context sources (core/context/sources.ts) as drafts.
 //
 // Like the interviewer (./interviewer.ts), it isn't an agent under
 // agents/: just a small loop of its own around the workspace's model.

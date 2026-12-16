@@ -62,24 +62,24 @@
 //   POST   /context/builder/messages { text }   the admin's message; its reply
 //   DELETE /context/builder          start over (its proposals stay)
 //
-// A source's key is a workspace setting (core/context-sources.ts's
+// A source's key is a workspace setting (core/context/sources.ts's
 // secretEnvName), saved and removed only when the server is protected, or
 // one the workspace already has, named by auth.keyFrom.
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { ContextError, deleteNote, searchNotes, updateNote, addNote } from '#core/context-store.js'
-import type { Digester } from '#core/context-digest.js'
-import { deleteMetric, forecastSeries, listMetrics, querySeries } from '#core/metrics-store.js'
-import { defaultRange, describeRows, fillRange, findRowsPath, readUpload, saveUpload, valueAtPath } from '#core/records.js'
-import { approveCheck, createCheck, deleteCheck, readChecks, runCheck, sourceCheckRows, updateCheck } from '#core/checks.js'
-import { approveTarget, createTarget, deleteTarget, readProfile, targetView, targetViews, updateTarget } from '#core/targets.js'
-import { approveSource, sourceKeyOf, sourceRows, updateSourceRows, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, pickableFields, readSources, runSource, secretEnvName, updateSource, type ContextSource, type SourceInput } from '#core/context-sources.js'
+import { ContextError, deleteNote, searchNotes, updateNote, addNote } from '#core/context/notes.js'
+import type { Digester } from '#core/context/digest.js'
+import { deleteMetric, forecastSeries, listMetrics, querySeries } from '#core/context/metrics.js'
+import { defaultRange, describeRows, fillRange, findRowsPath, readUpload, saveUpload, valueAtPath } from '#core/context/records.js'
+import { approveCheck, createCheck, deleteCheck, readChecks, runCheck, sourceCheckRows, updateCheck } from '#core/context/checks.js'
+import { approveTarget, createTarget, deleteTarget, readProfile, targetView, targetViews, updateTarget } from '#core/context/targets.js'
+import { approveSource, sourceKeyOf, sourceRows, updateSourceRows, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, pickableFields, readSources, runSource, secretEnvName, updateSource, type ContextSource, type SourceInput } from '#core/context/sources.js'
 import { answerBuilder, BuilderError, builderEnabled, readBuilder, resetBuilder, type BuilderDeps } from '#web/context-builder-admin.js'
 import { queryParams, requireSecretsProtected, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
-import { createPerson, deletePerson, readPeople, updatePerson } from '#core/people.js'
-import { approvePlan, createPlan, deletePlan, planViews, updatePlan } from '#core/plans.js'
-import { createDoc, deleteDoc, findTerms, readDocText, readLibrary, updateDoc, type TermsReader } from '#core/library.js'
-import { coverage, setNotRelevant } from '#core/coverage.js'
-import { AREAS } from '#core/business-areas.js'
+import { createPerson, deletePerson, readPeople, updatePerson } from '#core/context/people.js'
+import { approvePlan, createPlan, deletePlan, planViews, updatePlan } from '#core/context/plans.js'
+import { createDoc, deleteDoc, findTerms, readDocText, readLibrary, updateDoc, type TermsReader } from '#core/context/library.js'
+import { coverage, setNotRelevant } from '#core/context/coverage.js'
+import { AREAS } from '#core/context/areas.js'
 
 export interface ContextRoutesDeps {
   readJsonBody: ReadJsonBodyFn

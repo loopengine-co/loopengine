@@ -1,5 +1,5 @@
 // Plans: what the business has committed to, and by when. Targets
-// (core/targets.ts) are the numeric part; this is the rest:
+// (core/context/targets.ts) are the numeric part; this is the rest:
 //   project     work with an end: "Open the second shop", due 2027-03-01
 //   deadline    a date that costs money if missed: a renewal, a notice
 //               period, a filing
@@ -7,15 +7,15 @@
 //   decision    what was decided, the result it should bring (expected),
 //               and when to check (due); its outcome is filled in later,
 //               so the chief agent can see what worked
-// Each may have an owner (core/people.ts) and an area. What's late is
+// Each may have an owner (core/context/people.ts) and an area. What's late is
 // computed (planState), never typed. A draft is one proposed (by the
 // Library's "Find dates", or an agent) and waits for a person.
 //
 // Kept in <scheduler dir>/context/plans.json; shown on the Plans tab.
 import { randomBytes } from 'node:crypto'
-import { checkArea, type AreaId } from './business-areas.js'
-import { ContextError } from './context-store.js'
-import { dayOf, readList, textOf, workspaceToday, writeList } from './context-lists.js'
+import { checkArea, type AreaId } from './areas.js'
+import { ContextError } from './notes.js'
+import { dayOf, readList, textOf, workspaceToday, writeList } from './lists.js'
 import { readPeople } from './people.js'
 
 export const PLAN_TYPES = ['project', 'deadline', 'commitment', 'decision'] as const

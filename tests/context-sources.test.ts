@@ -3,10 +3,10 @@ import type { AddressInfo } from 'node:net'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { ContextError, readNotes, searchNotes, updateNote, deleteNote, addNote } from '#core/context-store.js'
-import { createSource, deleteSource, fillUrl, getSource, nextSourceWakeAt, noteText, pickableFields, readSources, renderValue, runSource, secretEnvName, tickSources, updateSource } from '#core/context-sources.js'
+import { ContextError, readNotes, searchNotes, updateNote, deleteNote, addNote } from '#core/context/notes.js'
+import { createSource, deleteSource, fillUrl, getSource, nextSourceWakeAt, noteText, pickableFields, readSources, renderValue, runSource, secretEnvName, tickSources, updateSource } from '#core/context/sources.js'
 import { contextPageHtml } from '#web/context-page.js'
-import { querySeries } from '#core/metrics-store.js'
+import { querySeries } from '#core/context/metrics.js'
 
 const dir = () => join(process.env.LOOPENGINE_SCHEDULER_DIR!, 'context')
 let server: Server

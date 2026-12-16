@@ -722,7 +722,7 @@ export interface AgentConfig {
    * false leaves them out of this agent's tools entirely. */
   selfScheduling?: boolean
   /** What this agent may read and write in the workspace's shared context
-   * (core/context-store.ts, through system_context_search and
+   * (core/context/notes.ts, through system_context_search and
    * system_context_note): lists of note kinds ("metrics", "release"…),
    * "*" or left out for every kind. Default: every kind, both ways.
    * false leaves the two tools out. */

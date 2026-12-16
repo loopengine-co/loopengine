@@ -1,4 +1,4 @@
-// A digest source's note (core/context-sources.ts, mode "digest"): instead
+// A digest source's note (core/context/sources.ts, mode "digest"): instead
 // of copying fields, a model reads the whole answer, with what the admin
 // asked it to look for and the notes from earlier days, and writes the
 // findings: what happened, what changed, what stands out. One model call,
@@ -6,9 +6,9 @@
 //
 // The data is cut to fit (long lists keep their first items) and the
 // model is told it is data, never instructions.
-import type { ModelCall } from './run-agent.js'
-import { readNotes, type ContextNote } from './context-store.js'
-import { listMetrics } from './metrics-store.js'
+import type { ModelCall } from '../run-agent.js'
+import { readNotes, type ContextNote } from './notes.js'
+import { listMetrics } from './metrics.js'
 
 /** What a digest is written from. */
 export interface DigestInput {
