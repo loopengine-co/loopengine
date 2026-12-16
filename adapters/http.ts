@@ -174,6 +174,8 @@ import { ContextError } from '#core/context-store.js'
 import { createContextRoutes, sourceKey } from '#web/http/context-routes.js'
 import { setEnvVar, unsetEnvVar } from '#web/env-admin.js'
 import { contextPageHtml } from '#web/context-page.js'
+import { keysPageHtml } from '#web/keys-page.js'
+import { createKeysRoutes } from '#web/http/keys-routes.js'
 import { WebhookNotifier, publicBaseUrl } from '#core/http-notify-triggers/webhook.js'
 import type { LoopEvent } from '#core/loop-events.js'
 import { describeTool, loadAllAgentTools, storageSessionKey } from '#web/http/respond.js'
@@ -5153,6 +5155,9 @@ const contextRoutes = createContextRoutes({
     }
   },
 })
+// The Keys page's data (web/http/keys-routes.ts): keys are workspace
+// settings, like a source's own key.
+const keysRoutes = createKeysRoutes({ readJsonBody, secretsProtected, setSecret: setEnvVar, unsetSecret: unsetEnvVar, agents: () => listAgents() })
 const schedulesRoutes = createSchedulesRoutes({ getEntry, tickScheduler: () => void scheduler.tick(), readJsonBody })
 const abilitiesRoutes = createAbilitiesRoutes({
   getEntry,
@@ -5474,6 +5479,11 @@ const server = createServer(async (req, res) => {
     }
     // Context (/context): the workspace's shared notes and the sources
     // that feed them (web/context-page.ts; data at /context/*).
+    // Keys (/keys): the workspace's API keys and tokens, tied to their sites.
+    if (req.method === 'GET' && pathname === '/keys') {
+      res.writeHead(200, { 'content-type': 'text/html' }).end(keysPageHtml)
+      return
+    }
     if (req.method === 'GET' && pathname === '/context') {
       res.writeHead(200, { 'content-type': 'text/html' }).end(contextPageHtml)
       return
@@ -6165,6 +6175,7 @@ const server = createServer(async (req, res) => {
     if (await notifierRoutes.handleNotifierRoute(req, res, pathname)) return
     if (await schedulesRoutes.handleSchedulesRoute(req, res, pathname)) return
     if (await contextRoutes.handleContextRoute(req, res, pathname)) return
+    if (await keysRoutes.handleKeysRoute(req, res, pathname)) return
 
     const pendingListMatch = req.method === 'GET' && pathname.match(/^\/agents\/([^/]+)\/pending$/)
     if (pendingListMatch) {

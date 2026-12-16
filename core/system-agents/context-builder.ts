@@ -41,9 +41,9 @@ How to work:
 Kinds: choose from ${DEFAULT_KINDS.join(', ')}. Numbers are metrics. Use another short word only when none fits. If an agent's context scope (list_agents) wouldn't let it read the kind, say so.
 
 Keys:
-- Never ask for, accept or repeat a password, API key or token. If someone pastes one, tell them not to, and that keys go in the source's Edit dialog.
-- When an HTTP tool already sends a saved setting to the same host, use it as auth.keyFrom; test_source can then use it.
-- For an API whose key the workspace doesn't have, propose the source with its auth type and no keyFrom, and tell the admin to add the key with Edit before approving. test_source can't test it.
+- Never ask for, accept or repeat a password, API key or token in the chat. If someone pastes one, tell them not to, and use ask_for_key instead.
+- The workspace's saved keys and the sites each may be sent to are in list_connected_apis (savedKeys). Use one as auth.keyFrom when the API's site is one of its sites; test_source can then use it.
+- For an API whose key the workspace doesn't have, call ask_for_key: a name (like STRIPE_KEY), the site(s) it's for, why, and where to get it (the page and the least access that works, e.g. read-only). The admin adds it in a secure card under your reply; then they tell you, and you test and propose the source with keyFrom set to that name.
 
 What sources can't do: documents, conversations, tickets that need reading, anything that isn't a JSON GET. Say so plainly and suggest the alternative: + Teach on the Notes tab for a fact, or a task for an agent that reads it and writes a note. Don't propose a source for them.
 
@@ -111,6 +111,20 @@ export function builderTools(): ToolSchema[] {
       },
     },
     {
+      name: 'ask_for_key',
+      description: 'Ask the admin to add a key the workspace lacks. They see a secure Add key card under your reply; the value never passes through the chat. Then propose the source with auth.keyFrom set to this name.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'capitals and _, e.g. STRIPE_KEY' },
+          sites: { type: 'array', items: { type: 'string' }, description: 'the hosts it will be sent to, e.g. ["api.stripe.com"]' },
+          why: { type: 'string', description: 'one sentence: what it unlocks' },
+          howToGet: { type: 'string', description: 'where to make it, and the least access that works (e.g. "Stripe → Developers → API keys → a restricted key with read access to Charges")' },
+        },
+        required: ['name', 'sites', 'why'],
+      },
+    },
+    {
       name: 'withdraw_proposal',
       description: 'Remove one of your drafts that turned out wrong.',
       input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
@@ -119,7 +133,15 @@ export function builderTools(): ToolSchema[] {
 }
 
 /** What the tools do, over this workspace (web/context-builder-admin.ts). */
-export type BuilderTools = Record<'list_sources' | 'list_agents' | 'list_connected_apis' | 'recent_notes' | 'test_source' | 'propose_source' | 'withdraw_proposal', (input: Record<string, unknown>) => Promise<unknown>>
+export type BuilderTools = Record<'list_sources' | 'list_agents' | 'list_connected_apis' | 'recent_notes' | 'test_source' | 'propose_source' | 'ask_for_key' | 'withdraw_proposal', (input: Record<string, unknown>) => Promise<unknown>>
+
+/** A key it asked the admin for, shown as an Add key card under its reply. */
+export interface KeyRequest {
+  name: string
+  sites: string[]
+  why: string
+  howToGet?: string
+}
 
 export interface BuilderTurn {
   /** Its reply to show. */
@@ -128,6 +150,8 @@ export interface BuilderTurn {
   newMessages: Message[]
   /** Ids of the drafts it proposed this turn. */
   proposed: string[]
+  /** Keys it asked for this turn. */
+  keyRequests: KeyRequest[]
 }
 
 const MAX_TOOL_ROUNDS = 12
@@ -141,6 +165,7 @@ const MAX_RESULT_CHARS = 8000
 export async function runBuilderTurn(modelCall: ModelCall, transcript: Message[], userText: string, tools: BuilderTools): Promise<BuilderTurn> {
   const newMessages: Message[] = [{ role: 'user', content: userText }]
   const proposed: string[] = []
+  const keyRequests: KeyRequest[] = []
   const schemas = builderTools()
   let nudged = false
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
@@ -160,7 +185,7 @@ export async function runBuilderTurn(modelCall: ModelCall, transcript: Message[]
     }
     if (response.content.length) newMessages.push({ role: 'assistant', content: response.content })
     if (!calls.length || round === MAX_TOOL_ROUNDS) {
-      return { reply: text || (proposed.length ? 'I proposed some sources: review them under Sources.' : 'Could you tell me a bit more?'), newMessages, proposed }
+      return { reply: text || (proposed.length ? 'I proposed some sources: review them under Sources.' : keyRequests.length ? 'I need a key to go on: add it below.' : 'Could you tell me a bit more?'), newMessages, proposed, keyRequests }
     }
     const results: ModelContentBlock[] = []
     for (const call of calls) {
@@ -169,6 +194,11 @@ export async function runBuilderTurn(modelCall: ModelCall, transcript: Message[]
       try {
         output = run ? await run(call.input ?? {}) : `unknown tool ${call.name}`
         if (call.name === 'propose_source' && output && typeof output === 'object' && typeof (output as { id?: unknown }).id === 'string') proposed.push((output as { id: string }).id)
+        if (call.name === 'ask_for_key' && output && typeof output === 'object' && (output as { request?: KeyRequest }).request) {
+          const req = (output as { request: KeyRequest }).request
+          if (!keyRequests.some((k) => k.name === req.name)) keyRequests.push(req)
+          output = { asked: req.name, status: 'the admin sees an Add key card under your reply' }
+        }
       } catch (err) {
         output = `error: ${err instanceof Error ? err.message : String(err)}`
       }
@@ -177,5 +207,5 @@ export async function runBuilderTurn(modelCall: ModelCall, transcript: Message[]
     }
     newMessages.push({ role: 'user', content: results })
   }
-  return { reply: 'Could you tell me a bit more?', newMessages, proposed }
+  return { reply: 'Could you tell me a bit more?', newMessages, proposed, keyRequests }
 }

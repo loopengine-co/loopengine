@@ -19,7 +19,8 @@ import type { Message, ModelCall } from '../core/run-agent.js'
 import { KeyedMutex } from '../core/session-store.js'
 import { checkKind, readNotes, searchNotes } from '../core/context-store.js'
 import { checkKeyFrom, checkSource, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, noteText, pickableFields, readSources, valueAt, type SourceAuth } from '../core/context-sources.js'
-import { BUILDER_NAME, BUILDER_OPENING, runBuilderTurn, type BuilderTools } from '../core/system-agents/context-builder.js'
+import { BUILDER_NAME, BUILDER_OPENING, runBuilderTurn, type BuilderTools, type KeyRequest } from '../core/system-agents/context-builder.js'
+import { checkKeyName, checkSites, keyAllowsHost, readKeyInfo } from '../core/workspace-keys.js'
 import { compactData, type Digester } from '../core/context-digest.js'
 import { listEditableHttpToolNames, readHttpToolSpec } from './http-tool-admin.js'
 
@@ -52,6 +53,8 @@ export interface BuilderLine {
   text: string
   /** Drafts it proposed in this reply. */
   proposed?: string[]
+  /** Keys it asked for in this reply (Add key cards). */
+  keyRequests?: KeyRequest[]
 }
 
 interface BuilderState {
@@ -126,7 +129,7 @@ export async function answerBuilder(text: unknown, deps: BuilderDeps): Promise<{
   return locks.run('builder', async () => {
     const state = load()
     const result = await runBuilderTurn(modelCall, state.transcript, text.trim(), builderToolsFor(deps))
-    state.display.push({ role: 'user', text: text.trim() }, { role: 'assistant', text: result.reply, ...(result.proposed.length ? { proposed: result.proposed } : {}) })
+    state.display.push({ role: 'user', text: text.trim() }, { role: 'assistant', text: result.reply, ...(result.proposed.length ? { proposed: result.proposed } : {}), ...(result.keyRequests.length ? { keyRequests: result.keyRequests } : {}) })
     state.display = state.display.slice(-MAX_DISPLAY)
     state.transcript = trimTranscript([...state.transcript, ...result.newMessages])
     save(state)
@@ -228,7 +231,11 @@ function checkBuilderTarget(url: unknown, auth: unknown, hosts: Map<string, Set<
   const from = target.auth.keyFrom
   if (from) {
     checkKeyFrom(from)
-    if (!hosts.get(from)?.has(host)) throw new BuilderError(`${from} isn't sent to ${host} by any HTTP tool here, so it can't be used there. Leave keyFrom out: the admin adds the key with Edit.`)
+    // A key's sites (the Keys page) are the rule; a key saved before them
+    // may go where an HTTP tool already sends it.
+    const allowed = keyAllowsHost(from, host)
+    if (allowed === false) throw new BuilderError(`${from} may only be sent to its sites on the Keys page, not ${host}. Use another key, or ask_for_key for one for ${host}.`)
+    if (allowed === undefined && !hosts.get(from)?.has(host)) throw new BuilderError(`${from} has no sites set and isn't sent to ${host} by any HTTP tool here, so it can't be used there. Call ask_for_key for a key for ${host}.`)
   }
   return target
 }
@@ -278,7 +285,17 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
     },
     async list_connected_apis() {
       const list = apis()
-      return list.length ? list : 'No agent here has HTTP tools.'
+      const savedKeys = readKeyInfo().map((k) => ({ name: k.name, sites: k.sites, set: Boolean(process.env[k.name]) }))
+      return { httpTools: list.length ? list : 'No agent here has HTTP tools.', savedKeys }
+    },
+    async ask_for_key(input) {
+      const name = checkKeyName(input.name)
+      const sites = checkSites(input.sites)
+      const why = String(input.why ?? '').trim().slice(0, 300)
+      if (!why) throw new BuilderError('why is required: what the key unlocks')
+      const how = String(input.howToGet ?? '').trim().slice(0, 400)
+      const request: KeyRequest = { name, sites, why, ...(how ? { howToGet: how } : {}) }
+      return { request }
     },
     async recent_notes() {
       const counts: Record<string, number> = {}

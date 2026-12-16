@@ -158,6 +158,9 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-msg.assistant { justify-self: start; background: var(--surface); }
   .cx-msg.wait { color: var(--ink-muted); font-style: italic; }
   .cx-msg .cx-review { margin-top: 8px; height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; }
+  .cx-keycard { display: grid; gap: 8px; margin-top: 10px; padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); }
+  .cx-keycard p { margin: 0; font-size: 13px; }
+  .cx-keycard input { width: 100%; }
   .cx-compose { display: grid; gap: 8px; padding: 12px 18px 16px; border-top: 1px solid var(--line); }
   .cx-compose textarea { width: 100%; min-height: 64px; max-height: 200px; resize: vertical; font: inherit; font-size: 14px; }
   .cx-compose-row { display: flex; align-items: center; gap: 8px; }
@@ -216,6 +219,7 @@ ${consoleSidebarHtml}
       <div class="cx-field" id="cxSUrlWrap"><label for="cxSUrl">Address</label><input id="cxSUrl" placeholder="https://api.example.com/stats?day={yesterday}">
         <p class="hint" id="cxSUrlHint">An address that answers with JSON. For APIs that take a day: {yesterday} or {today} (a UTC date), {yesterday_start_ms} and {yesterday_end_ms} (Unix ms).</p></div>
       <div class="cx-field" id="cxSKeyWrap"><span class="cx-field-k">Key</span>
+        <div class="cx-row"><select id="cxSKeyFrom" aria-label="Which key"><option value="">Its own key</option></select></div>
         <div class="cx-row"><select id="cxSAuth" aria-label="How the key is sent"><option value="none">No key</option><option value="bearer">Bearer token</option><option value="header">In a header</option><option value="query">In the address</option></select><input id="cxSAuthName" placeholder="Header name, e.g. x-api-key" hidden><input id="cxSKey" type="password" autocomplete="off" placeholder="Key" hidden></div>
         <p class="hint" id="cxSKeyHint">Saved as a workspace setting, never shown again.</p></div>
       <div class="cx-field" id="cxSLookWrap" hidden><label for="cxSLook">What to look for</label><textarea id="cxSLook" maxlength="1000" placeholder="e.g. Which channels bring sign-ups that go on to run tasks? Who signed up but never ran anything? Anything unusual against last week?"></textarea><p class="hint">The questions each day's findings answer. It compares with earlier notes.</p></div>
@@ -310,6 +314,7 @@ ${renderMarkdownScript}
   var testFields = [];
   var builder = { enabled: false, ready: false, display: [] };
   var checks = [];
+  var savedKeys = [];
   var editingCheck = null;
   var builderBusy = false;
 
@@ -643,6 +648,9 @@ ${renderMarkdownScript}
   });
 
   // ---- Checks ----
+  function loadSavedKeys() {
+    return api('GET', '/config/keys').then(function (data) { savedKeys = data.keys || []; }).catch(function () { savedKeys = []; });
+  }
   function loadChecks() {
     return api('GET', '/context/checks').then(function (data) { checks = data.checks || []; });
   }
@@ -766,7 +774,7 @@ ${renderMarkdownScript}
     if (view === 'notes') renderNotes(); else if (view === 'metrics') renderMetrics(); else if (view === 'about') renderAbout(); else renderSources();
   }
   function reload() {
-    return Promise.all([loadNotes(), loadSources(), loadMetrics(), loadTargets(), loadChecks()]).then(render).catch(function (err) {
+    return Promise.all([loadNotes(), loadSources(), loadMetrics(), loadTargets(), loadChecks(), loadSavedKeys()]).then(render).catch(function (err) {
       page.innerHTML = '<p class="cx-last bad">Could not load the context: ' + esc(err.message) + '</p>';
     });
   }
@@ -888,10 +896,15 @@ ${renderMarkdownScript}
     var keyIn = document.getElementById('cxSKey');
     nameIn.hidden = type !== 'header' && type !== 'query';
     nameIn.placeholder = type === 'query' ? 'Parameter name, e.g. api_key' : 'Header name, e.g. x-api-key';
-    keyIn.hidden = type === 'none';
-    var borrowed = editingSource && editingSource.auth.keyFrom && !editingSource.ownKey ? editingSource.auth.keyFrom : '';
-    keyIn.placeholder = borrowed ? 'Uses ' + borrowed + '; type a key to use its own' : (editingSource && editingSource.keySaved ? 'Saved; type a new one to replace it' : 'Key');
-    document.getElementById('cxSKeyHint').textContent = type === 'none' ? 'For an API that needs no key.' : (borrowed ? 'Uses the workspace setting ' + borrowed + ', which your HTTP tools already send to this site.' : (canSaveKeys ? 'Saved as a workspace setting, never shown again.' : 'Saving a key needs the console protected by a sign-in (LOOPENGINE_ADMIN_AUTH).'));
+    var fromSel = document.getElementById('cxSKeyFrom');
+    var borrowed = type === 'none' ? '' : fromSel.value;
+    var saved = savedKeys.filter(function (k) { return k.name === borrowed; })[0];
+    fromSel.hidden = type === 'none';
+    keyIn.hidden = type === 'none' || !!borrowed;
+    keyIn.placeholder = editingSource && editingSource.ownKey ? 'Saved; type a new one to replace it' : 'Key';
+    document.getElementById('cxSKeyHint').innerHTML = type === 'none' ? 'For an API that needs no key.'
+      : borrowed ? 'Uses the saved key ' + esc(borrowed) + (saved && saved.saved ? ', sent only to ' + esc(saved.sites.join(', ')) : '') + '. Manage keys on the <a href="/keys">Keys</a> page.'
+      : (canSaveKeys ? 'Saved for this source only, never shown again. To reuse a key across sources, save it on the <a href="/keys">Keys</a> page.' : 'Saving a key needs the console protected by a sign-in (LOOPENGINE_ADMIN_AUTH).');
   }
   function syncEvery() {
     document.getElementById('cxSAt').hidden = everySel.value !== '1d';
@@ -940,6 +953,7 @@ ${renderMarkdownScript}
   }
   document.querySelectorAll('input[name="cxSMode"]').forEach(function (r) { r.addEventListener('change', syncMode); });
   authSel.addEventListener('change', syncAuth);
+  document.getElementById('cxSKeyFrom').addEventListener('change', syncAuth);
   everySel.addEventListener('change', syncEvery);
   function fieldsHtml() {
     if (!testFields.length) return '';
@@ -986,10 +1000,10 @@ ${renderMarkdownScript}
     }
     else body.fields = Object.keys(picked).map(function (p) { return { path: p, label: picked[p] }; });
     if (everySel.value === '1d') body.at = document.getElementById('cxSAt').value || '08:00';
+    var keyFrom = document.getElementById('cxSKeyFrom').value;
     var key = document.getElementById('cxSKey').value;
-    if (type !== 'none' && key) body.key = key;
-    // A borrowed key stays borrowed unless a key of its own is typed.
-    if (type !== 'none' && editingSource && editingSource.auth.keyFrom && editingSource.auth.type === type) body.auth.keyFrom = editingSource.auth.keyFrom;
+    if (type !== 'none' && keyFrom) body.auth.keyFrom = keyFrom;
+    else if (type !== 'none' && key) body.key = key;
     return body;
   }
   function openSource(s) {
@@ -1000,6 +1014,12 @@ ${renderMarkdownScript}
     document.getElementById('cxSName').value = s ? s.name : '';
     document.getElementById('cxSUrl').value = s ? s.url : '';
     authSel.value = s ? s.auth.type : 'none';
+    var fromSel = document.getElementById('cxSKeyFrom');
+    var usable = savedKeys.filter(function (k) { return k.set; });
+    var current = s && s.auth.keyFrom && !s.ownKey ? s.auth.keyFrom : '';
+    if (current && !usable.some(function (k) { return k.name === current; })) usable.push({ name: current, sites: [], saved: false });
+    fromSel.innerHTML = '<option value="">Its own key</option>' + usable.map(function (k) { return '<option value="' + esc(k.name) + '">Saved key: ' + esc(k.name) + (k.saved && k.sites.length ? ' (' + esc(k.sites.join(', ')) + ')' : '') + '</option>'; }).join('');
+    fromSel.value = current;
     document.getElementById('cxSAuthName').value = s && s.auth.name ? s.auth.name : '';
     document.getElementById('cxSKey').value = '';
     everySel.value = s ? s.every : '1d';
@@ -1101,7 +1121,17 @@ ${renderMarkdownScript}
   function lineHtml(m) {
     if (m.role === 'user') return '<div class="cx-msg user">' + esc(m.text) + '</div>';
     var review = m.proposed && m.proposed.length ? '<button type="button" class="cx-review" data-review>Review ' + m.proposed.length + (m.proposed.length === 1 ? ' proposal' : ' proposals') + '</button>' : '';
-    return '<div class="cx-msg assistant">' + renderMarkdownPreview(m.text) + review + '</div>';
+    var cards = (m.keyRequests || []).map(keyCardHtml).join('');
+    return '<div class="cx-msg assistant">' + renderMarkdownPreview(m.text) + review + cards + '</div>';
+  }
+  // A key Context Builder asked for: saved straight to the Keys page, never through the chat.
+  function keyCardHtml(k) {
+    var saved = savedKeys.filter(function (x) { return x.name === k.name && x.set; })[0];
+    if (saved) return '<div class="cx-keycard"><b>' + esc(k.name) + '</b> is saved.</div>';
+    return '<div class="cx-keycard" data-keycard="' + esc(k.name) + '"><b>Add the key ' + esc(k.name) + '</b><p>' + esc(k.why) + '</p>' + (k.howToGet ? '<p class="hint">' + esc(k.howToGet) + '</p>' : '') +
+      '<input type="password" autocomplete="off" data-key-value placeholder="Paste the key here, not in the chat" aria-label="Key">' +
+      '<input data-key-sites value="' + esc(k.sites.join(', ')) + '" aria-label="May be sent to">' +
+      '<div class="cx-row"><button type="button" class="primary" data-key-save="' + esc(k.name) + '">Save key</button><span class="hint" data-key-msg>Only sent to ' + esc(k.sites.join(', ')) + '. Kept on the <a href="/keys">Keys</a> page.</span></div></div>';
   }
   function renderChat(waiting) {
     var html = builder.display.map(lineHtml).join('');
@@ -1129,6 +1159,23 @@ ${renderMarkdownScript}
     api('DELETE', '/context/builder').then(function (data) { builder.display = data.display || []; builder.ready = !!data.ready; renderChat(); });
   });
   chat.addEventListener('click', function (e) {
+    var saveBtn = e.target.closest('[data-key-save]');
+    if (saveBtn) {
+      var card = saveBtn.closest('[data-keycard]');
+      var name = saveBtn.getAttribute('data-key-save');
+      var value = card.querySelector('[data-key-value]').value;
+      var sites = card.querySelector('[data-key-sites]').value;
+      var msg = card.querySelector('[data-key-msg]');
+      if (!value) { msg.textContent = 'Paste the key first.'; return; }
+      saveBtn.disabled = true;
+      api('PUT', '/config/keys/' + encodeURIComponent(name), { value: value, sites: sites }).then(function () {
+        return loadSavedKeys();
+      }).then(function () {
+        renderChat();
+        sendToBuilder('(I added the key ' + name + ' for ' + sites + '. Go on.)');
+      }).catch(function (err) { saveBtn.disabled = false; msg.textContent = err.message; });
+      return;
+    }
     if (!e.target.closest('[data-review]')) return;
     view = 'sources';
     var u = new URL(location.href);
@@ -1139,9 +1186,7 @@ ${renderMarkdownScript}
   say.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); document.getElementById('cxCompose').requestSubmit(); }
   });
-  document.getElementById('cxCompose').addEventListener('submit', function (e) {
-    e.preventDefault();
-    var text = say.value.trim();
+  function sendToBuilder(text) {
     if (!text || builderBusy) return;
     builderBusy = true;
     say.value = '';
@@ -1154,6 +1199,10 @@ ${renderMarkdownScript}
       say.value = text;
       builder.display = builder.display.concat([{ role: 'assistant', text: 'That did not work: ' + err.message }]);
     }).then(function () { builderBusy = false; renderChat(); });
+  }
+  document.getElementById('cxCompose').addEventListener('submit', function (e) {
+    e.preventDefault();
+    sendToBuilder(say.value.trim());
   });
 
   render();

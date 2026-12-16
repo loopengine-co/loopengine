@@ -48,6 +48,8 @@
     "dist/core/records.d.ts",
     "dist/core/checks.js",
     "dist/core/checks.d.ts",
+    "dist/core/workspace-keys.js",
+    "dist/core/workspace-keys.d.ts",
     "dist/core/shared-files.js",
     "dist/core/shared-files.d.ts",
     "dist/core/background-work.js",

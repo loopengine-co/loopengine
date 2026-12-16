@@ -36,7 +36,8 @@ import { addNote, checkKind, ContextError, readNotes, updateNote, type ContextNo
 import { nextTimeOfDay, parseTimeOfDay, workspaceTimeZone } from './time-zone.js'
 import type { Digester } from './context-digest.js'
 import { recordSourcePoints } from './metrics-store.js'
-import { deleteUpload, fetchApiRows, readUpload, type FetchedRows, type Pagination, type RecordRange, type Row } from './records.js'
+import { assertKeyAllowed } from './workspace-keys.js'
+import { deleteUpload, fetchApiRows, fillRange, readUpload, type FetchedRows, type Pagination, type RecordRange, type Row } from './records.js'
 
 export type SourceEvery = '1h' | '6h' | '12h' | '1d'
 export const SOURCE_EVERY: SourceEvery[] = ['1h', '6h', '12h', '1d']
@@ -429,6 +430,14 @@ export async function fetchSource(source: Pick<ContextSource, 'url' | 'auth'>, k
   const headers: Record<string, string> = { accept: 'application/json', 'user-agent': 'LoopEngine context source' }
   if (source.auth.type !== 'none') {
     if (!key) return { status: 0, day, error: 'this source needs its key, and none is saved' }
+    // A borrowed workspace key goes only to the sites it allows (core/workspace-keys.ts).
+    if (source.auth.keyFrom && key === process.env[source.auth.keyFrom]) {
+      try {
+        assertKeyAllowed(source.auth.keyFrom, url)
+      } catch (err) {
+        return { status: 0, day, error: err instanceof Error ? err.message : String(err) }
+      }
+    }
     if (source.auth.type === 'bearer') headers.authorization = `Bearer ${key}`
     else if (source.auth.type === 'header') headers[source.auth.name!.toLowerCase()] = key
     else target.searchParams.set(source.auth.name!, key)
@@ -615,7 +624,9 @@ export async function sourceRows(source: ContextSource, range: RecordRange, keyF
   let fetched: FetchedRows
   if (hit && Date.now() - hit.at < ROW_CACHE_MS) fetched = hit.fetched
   else {
-    fetched = source.kind === 'file' ? { rows: readUpload(source.id), pages: 1 } : await fetchApiRows({ url: source.url, auth: source.auth, rowsPath: source.rowsPath ?? '', pagination: source.pagination ?? { type: 'none' } }, keyFor(source.id), range)
+    const key = source.kind === 'file' ? undefined : keyFor(source.id)
+    if (source.auth.keyFrom && key && key === process.env[source.auth.keyFrom]) assertKeyAllowed(source.auth.keyFrom, fillRange(source.url, range))
+    fetched = source.kind === 'file' ? { rows: readUpload(source.id), pages: 1 } : await fetchApiRows({ url: source.url, auth: source.auth, rowsPath: source.rowsPath ?? '', pagination: source.pagination ?? { type: 'none' } }, key, range)
     for (const [k, v] of rowCache) if (Date.now() - v.at >= ROW_CACHE_MS) rowCache.delete(k)
     if (rowCache.size >= 5) rowCache.delete(rowCache.keys().next().value!)
     rowCache.set(cacheKey, { at: Date.now(), fetched })

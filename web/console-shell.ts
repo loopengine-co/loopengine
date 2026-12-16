@@ -68,6 +68,8 @@ const APPS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stro
 
 // A clock, for Schedules.
 // Context: stacked layers, what the workspace knows.
+// A key: the workspace's API keys and tokens (/keys).
+const KEYS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2"/><path d="m16 7 3 3"/><path d="m19 4 2 2"/></svg>'
 const CONTEXT_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg>'
 const SCHEDULES_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>'
 
@@ -120,6 +122,7 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
     <a class="le-rail-item" href="/audit" data-le-nav-head="audit" data-le-section="audit">${AUDIT_ICON}<span class="le-label">Audit</span></a>
     <span class="le-rail-group">Configure</span>
     <a class="le-rail-item" href="/config?section=models" data-le-nav-head="models" data-le-section="models">${MODELS_ICON}<span class="le-label">Models</span></a>
+    <a class="le-rail-item" href="/keys" data-le-nav-head="keys" data-le-section="keys">${KEYS_ICON}<span class="le-label">Keys</span></a>
     <a class="le-rail-item" href="/config?section=apps" data-le-nav-head="apps" data-le-section="apps">${APPS_ICON}<span class="le-label">Apps &amp; Abilities</span></a>
     <a class="le-rail-item" href="/channels" data-le-nav-head="channels" data-le-section="channels">${CHANNELS_ICON}<span class="le-label">Channels &amp; API</span></a>
     <a class="le-rail-item" href="/config?section=settings" data-le-nav-head="settings" data-le-section="settings">${SETTINGS_ICON}<span class="le-label">Settings</span></a>
@@ -550,7 +553,7 @@ export const consoleShellScript: string = `<script>
   var section = params.get('section');
   var foot = page === 'config'
     ? (section === 'abilities' || section === 'packs' || section === 'gateways' || section === 'apps' ? 'apps' : section === 'settings' ? 'settings' : 'models')
-    : page === 'interview' || page === 'workflows' || page === 'schedules' || page === 'audit' || page === 'policies' || page === 'channels' ? page : '';
+    : page === 'interview' || page === 'workflows' || page === 'schedules' || page === 'audit' || page === 'policies' || page === 'channels' || page === 'keys' ? page : '';
   // The section this page is in, whose column shows beside the sections.
   var sidebar = document.querySelector('.le-sidebar');
   // An agent's own pages (and its tasks) are marked in the agent tree
@@ -566,6 +569,7 @@ export const consoleShellScript: string = `<script>
     : page === 'audit' ? 'audit'
     : page === 'policies' ? 'policies'
     : page === 'channels' ? 'channels'
+    : page === 'keys' ? 'keys'
     : page === 'inbox' ? 'inbox'
     : page === 'home' ? 'home'
     : '';
@@ -581,7 +585,7 @@ export const consoleShellScript: string = `<script>
   }
   var moreSaved = false;
   try { moreSaved = localStorage.getItem(MORE_KEY) === '1'; } catch (e) {}
-  setMore(moreSaved || ['policies', 'audit', 'models', 'apps', 'channels', 'settings'].indexOf(section0) !== -1);
+  setMore(moreSaved || ['policies', 'audit', 'models', 'keys', 'apps', 'channels', 'settings'].indexOf(section0) !== -1);
   if (moreBtn) moreBtn.addEventListener('click', function () {
     var on = !railBottom.classList.contains('is-open');
     setMore(on);
