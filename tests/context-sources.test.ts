@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ContextError, readNotes, searchNotes, updateNote, deleteNote, addNote } from '#core/context-store.js'
 import { createSource, deleteSource, fillUrl, getSource, nextSourceWakeAt, noteText, pickableFields, readSources, renderValue, runSource, secretEnvName, tickSources, updateSource } from '#core/context-sources.js'
 import { contextPageHtml } from '#web/context-page.js'
+import { querySeries } from '#core/metrics-store.js'
 
 const dir = () => join(process.env.LOOPENGINE_SCHEDULER_DIR!, 'context')
 let server: Server
@@ -72,19 +73,27 @@ describe('context sources', () => {
     expect(noteText({ name: 'Web', fields: [{ path: 'data.visits', label: 'visits' }, { path: 'data.top', label: 'top' }, { path: 'nope', label: 'missing' }] }, { data: { visits: 412, top: [{ x: 'x.com', y: 130 }] } })).toBe('Web: visits 412; top x.com 130; missing —')
   })
 
-  it('fetches with its key where it belongs, writes one note a day, and updates it on a re-run', async () => {
+  it('fetches with its key where it belongs, and keeps its numbers as metrics, not notes', async () => {
     const s = createSource({ name: 'npm', url: `${base}/stats?day={yesterday}`, fields, auth: { type: 'header', name: 'x-api-key' }, every: '1h', about: ['channel:npm'] })
     const keys: Record<string, string> = { [s.id]: 'k3y' }
     const now = new Date('2026-12-15T03:00:00Z')
     const run = await runSource(s.id, (id) => keys[id], now)
-    expect(run).toMatchObject({ ok: true, text: 'npm: downloads 84' })
+    expect(run).toMatchObject({ ok: true, text: 'npm: downloads 84', points: 1 })
     expect(seen[0]).toMatchObject({ url: '/stats?day=2026-12-14', key: 'k3y' })
-    const [note] = searchNotes({ about: `source:${s.id}` })
-    expect(note).toMatchObject({ kind: 'metrics', date: '2026-12-14', source: 'npm', about: [`source:${s.id}`, 'channel:npm'] })
+    expect(querySeries({ metric: 'npm · downloads' })!.points).toEqual([{ day: '2026-12-14', value: 84 }])
+    expect(readNotes()).toHaveLength(0)
+    // A re-run the same day replaces the day's value.
     await runSource(s.id, (id) => keys[id], new Date('2026-12-15T09:00:00Z'))
-    expect(searchNotes({ about: `source:${s.id}` })).toHaveLength(1)
-    expect(getSource(s.id)!.lastRun).toMatchObject({ ok: true, noteId: note!.id })
+    expect(querySeries({ metric: 'npm · downloads' })!.points).toHaveLength(1)
+    expect(getSource(s.id)!.lastRun).toMatchObject({ ok: true, points: 1 })
     expect(getSource(s.id)!.nextRunAt).toBe('2026-12-15T10:00:00.000Z')
+  })
+
+  it('fails a numbers source whose picked fields hold no number', async () => {
+    const s = createSource({ name: 'npm', url: base, fields: [{ path: 'package', label: 'package' }] })
+    const run = await runSource(s.id, () => undefined)
+    expect(run.ok).toBe(false)
+    expect(run.error).toContain('holds a number')
   })
 
   it('sends a bearer key, or puts it in the address', async () => {

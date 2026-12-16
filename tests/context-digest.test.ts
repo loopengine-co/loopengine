@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { addNote, readNotes } from '#core/context-store.js'
 import { createSource, getSource, runSource, updateSource } from '#core/context-sources.js'
-import { compactData, DIGEST_PROMPT, earlierNotes, writeDigest, type DigestInput } from '#core/context-digest.js'
+import { compactData, DIGEST_PROMPT, digestMessage, earlierNotes, writeDigest, type DigestInput } from '#core/context-digest.js'
 import type { Message, ModelCall } from '#core/run-agent.js'
 import { builderToolsFor } from '#web/context-builder-admin.js'
 
@@ -97,6 +97,7 @@ describe('writing a digest', () => {
     const message = String(calls[0]!.messages[0]!.content)
     expect(message).toContain(`What to look for: ${lookFor}`)
     expect(message).toContain('{"signups":2}')
+    expect(digestMessage({ source: { id: 'x', name: 'x' }, json: {}, day: '2026-12-16' }, [], ['npm · downloads: 84 on 2026-12-15'])).toContain("The workspace's numbers:\nnpm · downloads: 84 on 2026-12-15")
     const empty: ModelCall = async () => ({ stop_reason: 'end_turn', content: [] })
     await expect(writeDigest(empty, { source: { id: 'x', name: 'x' }, json: {}, day: '2026-12-16' }, [])).rejects.toThrow('wrote nothing')
   })

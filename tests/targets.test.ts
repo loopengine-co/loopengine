@@ -123,7 +123,7 @@ describe('Context page', () => {
   it('has a Targets view with the profile', () => {
     const scripts = [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)
     for (const s of scripts) expect(() => new Function(s)).not.toThrow()
-    expect(contextPageHtml).toContain('data-view="targets"')
+    expect(contextPageHtml).toContain('data-view="about"')
     expect(contextPageHtml).toContain("'/context/profile'")
     expect(contextPageHtml).toContain('id="cxTarget"')
   })

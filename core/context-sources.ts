@@ -1,9 +1,8 @@
-// Context sources: what feeds the workspace's shared context
-// (core/context-store.ts) without an agent doing it. A workspace admin
-// adds one on the console's Context page, tests it, picks what to keep,
-// and LoopEngine fetches it on its schedule and writes one note per day
-// for it — no model call, so the numbers are exactly what the source
-// said and it costs nothing.
+// Context sources: what feeds the workspace's context without an agent
+// doing it. A workspace admin adds one on the console's Context page (or
+// approves one Context Builder proposed), tests it, and LoopEngine fetches
+// it on its schedule: a numbers source keeps its picked numbers as
+// metrics, a findings source writes one note a day.
 //
 // An API source: a JSON endpoint (GET), with an optional key sent as a
 // bearer token, a header or a query parameter. Its URL may hold
@@ -13,9 +12,10 @@
 // in this file, or borrowed from a setting the workspace already has
 // (auth.keyFrom: METRICS_TOKEN, which an HTTP tool already sends).
 //
-// Two modes. "fields" (the default) keeps the fields picked from the
-// answer: exact, and no model involved; their numbers also go to the
-// metrics (core/metrics-store.ts). "digest" hands the whole answer,
+// Two modes, one per kind of context they feed. "fields" (numbers, the
+// default) keeps the numbers picked from the answer as metrics
+// (core/metrics-store.ts): exact, no model, and no note, so each number
+// lives in one place. "digest" (findings) writes a note. "digest" hands the whole answer,
 // with what to look for (lookFor) and earlier notes, to a model that
 // writes the findings (core/context-digest.ts): one model call a run.
 //
@@ -61,6 +61,8 @@ export interface SourceRun {
   error?: string
   noteId?: string
   text?: string
+  /** A numbers source: how many metric points it kept. */
+  points?: number
 }
 
 export type SourceMode = 'fields' | 'digest'
@@ -482,23 +484,19 @@ export async function runSource(id: string, keyFor: (id: string) => string | und
     run = { at: now.toISOString(), ok: false, error: result.error ?? 'no data' }
   } else {
     try {
-      let text: string
       if (source.mode === 'digest') {
         if (!digest) throw new Error('no model is ready to write its findings: set one on an agent (Overview → Model) and add its key under Models')
-        text = await digest({ source, json: result.json, day: result.day })
+        const text = await digest({ source, json: result.json, day: result.day })
+        const about = [`source:${source.id}`, ...source.about]
+        const existing = noteFor(source, result.day)
+        const note = existing ? updateNote(existing.id, { text, kind: source.noteKind, about })! : addNote({ kind: source.noteKind, text, about, date: result.day }, source.name)
+        run = { at: now.toISOString(), ok: true, noteId: note.id, text }
       } else {
-        text = noteText(source, result.json)
-        // Its numbers also go to the metrics, for series and forecasts.
-        try {
-          recordSourcePoints(source, source.fields.map((f) => valueAt(result.json, f.path)), result.day, now)
-        } catch (err) {
-          console.error(`[loopengine] context source ${source.id}: couldn't keep its metrics:`, err)
-        }
+        // Numbers go to the metrics only: one place for each number.
+        const points = recordSourcePoints(source, source.fields.map((f) => valueAt(result.json, f.path)), result.day, now)
+        if (!points) throw new Error('none of the picked fields holds a number: pick numbers, or make it a findings source')
+        run = { at: now.toISOString(), ok: true, text: noteText(source, result.json), points }
       }
-      const about = [`source:${source.id}`, ...source.about]
-      const existing = noteFor(source, result.day)
-      const note = existing ? updateNote(existing.id, { text, kind: source.noteKind, about })! : addNote({ kind: source.noteKind, text, about, date: result.day }, source.name)
-      run = { at: now.toISOString(), ok: true, noteId: note.id, text }
     } catch (err) {
       run = { at: now.toISOString(), ok: false, error: err instanceof Error ? err.message : String(err) }
     }

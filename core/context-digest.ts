@@ -8,6 +8,7 @@
 // model is told it is data, never instructions.
 import type { ModelCall } from './run-agent.js'
 import { readNotes, type ContextNote } from './context-store.js'
+import { listMetrics } from './metrics-store.js'
 
 /** What a digest is written from. */
 export interface DigestInput {
@@ -50,8 +51,10 @@ function line(n: ContextNote): string {
   return `${n.date} [${n.kind}] ${n.source}: ${n.text.replace(/\s+/g, ' ')}`
 }
 
-/** Earlier notes to compare with: this source's last week, and the
- * numbers notes from the two weeks before the day. */
+/** Earlier notes to compare with: this source's last week, and any
+ * metrics notes (from agents, or numbers sources before 0.5.88) from the
+ * two weeks before the day. The numbers themselves come from the metrics
+ * (recentNumbers). */
 export function earlierNotes(sourceId: string, day: string, notes: ContextNote[] = readNotes()): string[] {
   const before = notes.filter((n) => n.date < day)
   const own = before.filter((n) => n.about.includes(`source:${sourceId}`)).slice(-7)
@@ -60,8 +63,16 @@ export function earlierNotes(sourceId: string, day: string, notes: ContextNote[]
   return [...own, ...numbers].sort((a, b) => a.date.localeCompare(b.date)).map(line)
 }
 
+/** The workspace's numbers, one line each: latest value and the last 7
+ * days against the 7 before (at most 30 metrics). */
+export function recentNumbers(): string[] {
+  return listMetrics(undefined, 14)
+    .slice(0, 30)
+    .map((m) => `${m.metric}: ${m.latest.value} on ${m.latest.day}${m.change ? `; last 7 days ${m.change.recent} vs ${m.change.before} before${m.change.percent === null ? '' : ` (${m.change.percent > 0 ? '+' : ''}${m.change.percent}%)`}` : ''}`)
+}
+
 /** The message a digest is written from. */
-export function digestMessage(input: DigestInput, earlier: string[]): string {
+export function digestMessage(input: DigestInput, earlier: string[], numbers: string[] = []): string {
   return [
     `Source: ${input.source.name}`,
     `Day: ${input.day}`,
@@ -70,6 +81,7 @@ export function digestMessage(input: DigestInput, earlier: string[]): string {
     'Earlier notes:',
     earlier.length ? earlier.join('\n') : '(none yet)',
     '',
+    ...(numbers.length ? ["The workspace's numbers:", ...numbers, ''] : []),
     "The day's data (JSON):",
     compactData(input.json),
   ].join('\n')
@@ -77,7 +89,7 @@ export function digestMessage(input: DigestInput, earlier: string[]): string {
 
 /** Writes a digest with `modelCall`. Throws when the model writes nothing. */
 export async function writeDigest(modelCall: ModelCall, input: DigestInput, notes?: ContextNote[]): Promise<string> {
-  const response = await modelCall([{ role: 'user', content: digestMessage(input, earlierNotes(input.source.id, input.day, notes)) }], DIGEST_PROMPT, [])
+  const response = await modelCall([{ role: 'user', content: digestMessage(input, earlierNotes(input.source.id, input.day, notes), recentNumbers()) }], DIGEST_PROMPT, [])
   const text = response.content
     .filter((b) => b.type === 'text' && b.text)
     .map((b) => b.text)

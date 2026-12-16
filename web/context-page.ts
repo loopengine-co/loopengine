@@ -1,31 +1,28 @@
 // The console's Context page (/context): what the workspace's agents know,
-// in two views under its top bar.
+// one tab per kind of context, each saying where its content comes from,
+// and the sources that bring it in.
 //
-// - Notes: the shared context (core/context-store.ts), newest day first,
-//   filtered by kind or words. Each note shows who wrote it (an agent, a
-//   source, or a person) and can be edited or removed in place. + Teach
-//   adds a person's note: a fact, a decision, something to keep in mind.
-// - Sources: what feeds the context on a schedule (core/context-sources.ts).
-//   + Add source: an API's address and key, Test to fetch it once, what
-//   each note holds (the fields ticked from the answer, or a model's
-//   findings on what to look for), and how often. Each source's
-//   card shows its last run and note, with Run now, a switch, Edit and
-//   Remove. Sources Context Builder proposed head the view as drafts,
-//   each with why, the note it would write, Approve and Discard.
-// - Metrics: the numbers sources keep (core/metrics-store.ts), each with
-//   its latest value, the last 7 days against the 7 before, and a line of
-//   its last 30 days; one opens to its history and a 14-day forecast.
-// - Targets: the business's profile (the Goals page's About your
-//   business) and its targets (core/targets.ts): a metric at least or at
-//   most a value a day, week or month, each with its computed status, the
-//   period so far and where it's heading. + Add target, Edit, Remove.
+// - About: who the business is (the Goals page's About your business) and
+//   what good looks like: targets (core/targets.ts), a metric at least or
+//   at most a value a day, week or month, each with its computed status.
+//   Written by people.
+// - Metrics: numbers over time (core/metrics-store.ts), each with its
+//   latest value, the last 7 days against the 7 before, its target's
+//   status and a line of its last 30 days; one opens to its history and a
+//   14-day forecast. Kept by numbers sources.
+// - Notes: dated facts in words (core/context-store.ts): facts and
+//   decisions people teach (+ Teach), findings, reviews and decisions
+//   agents write, finished tasks, and findings sources' notes. Edited or
+//   removed in place.
+// - Sources: what brings context in on a schedule (core/context-sources.ts),
+//   each card saying what it feeds: numbers to Metrics, findings to Notes.
+//   Drafts Context Builder proposed head it, with Approve and Discard.
 // - Context Builder (core/system-agents/context-builder.ts): a panel at
-//   the side, open alongside either view, where the admin says which apps
+//   the side, open alongside any tab, where the admin says which apps
 //   they use and it proposes sources.
 //
 // Its data is /context/notes, /context/sources, /context/metrics,
-// /context/targets and /context/builder
-// (web/http/context-routes.ts).
+// /context/targets and /context/builder (web/http/context-routes.ts).
 // Like the other console pages, its inline script avoids backslashes and
 // template placeholders, since it lives inside a template literal.
 import { devUiCss, themeHeadHtml } from './dev-ui-styles.js'
@@ -118,6 +115,9 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-facts { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--ink-muted); }
   .cx-facts b { color: var(--ink); font-weight: 600; }
   .cx-chip.warn { color: #b7791f; }
+  .cx-from { margin: -6px 0 0; font-size: 13px; color: var(--ink-muted); }
+  .cx-from b { color: var(--ink); font-weight: 600; }
+  .cx-from button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .cx-profile { display: grid; gap: 8px; padding: 16px 18px; border-radius: 14px; border: 1px solid var(--line); }
   .cx-profile h3 { margin: 0; font-size: 14px; }
   .cx-profile p { margin: 0; font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
@@ -170,10 +170,10 @@ ${consoleSidebarHtml}
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Context</h1>
     <span class="le-seg" role="tablist" aria-label="View">
-      <button type="button" role="tab" data-view="notes" aria-selected="true">Notes</button>
-      <button type="button" role="tab" data-view="sources" aria-selected="false">Sources</button>
+      <button type="button" role="tab" data-view="about" aria-selected="true">About</button>
       <button type="button" role="tab" data-view="metrics" aria-selected="false">Metrics</button>
-      <button type="button" role="tab" data-view="targets" aria-selected="false">Targets</button>
+      <button type="button" role="tab" data-view="notes" aria-selected="false">Notes</button>
+      <button type="button" role="tab" data-view="sources" aria-selected="false">Sources</button>
     </span>
     <span class="le-topbar-gap"></span>
     <label class="le-search" id="cxSearchWrap"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="cxSearch" placeholder="Search notes" aria-label="Search notes"></label>
@@ -259,7 +259,8 @@ ${renderMarkdownScript}
   var ago = window.leShell.ago;
   var page = document.getElementById('cxPage');
   var params = new URLSearchParams(location.search);
-  var view = ['sources', 'metrics', 'targets'].indexOf(params.get('view')) >= 0 ? params.get('view') : 'notes';
+  // Older links: Targets is now part of About.
+  var view = params.get('view') === 'targets' ? 'about' : (['metrics', 'notes', 'sources'].indexOf(params.get('view')) >= 0 ? params.get('view') : 'about');
   var targets = [];
   var profile = { about: '' };
   var goals = [];
@@ -341,7 +342,9 @@ ${renderMarkdownScript}
     var kinds = [];
     notes.forEach(function (n) { if (kinds.indexOf(n.kind) < 0) kinds.push(n.kind); });
     kinds.sort();
-    var lead = '<p class="cx-lead">What your agents know about this workspace: notes from your sources, your agents and you. Agents search it before they report or decide, within what each may read.</p>';
+    var findings = sources.filter(function (x) { return x.mode === 'digest' && !x.draft; });
+    var lead = '<p class="cx-lead">Dated facts in words: what happened, what was decided, what was found. Agents search them before they report or decide, within what each may read.</p>' +
+      '<p class="cx-from"><b>Comes from:</b> you (+ Teach), your agents, finished tasks' + (findings.length ? ', and ' + findings.length + ' findings ' + (findings.length === 1 ? 'source' : 'sources') : '') + '. Numbers are on <button type="button" data-go="metrics">Metrics</button>.</p>';
     if (!notes.length) {
       page.innerHTML = lead + '<div class="cx-empty"><strong>No notes yet.</strong><span>Notes appear as agents finish tasks and sources run. Add one yourself with + Teach: a fact, a decision, or what you just posted.</span></div>';
       return;
@@ -363,17 +366,27 @@ ${renderMarkdownScript}
     return api('GET', '/context/sources').then(function (data) { sources = data.sources || []; canSaveKeys = !!data.canSaveKeys; });
   }
   var EVERY = { '1h': 'Every hour', '6h': 'Every 6 hours', '12h': 'Every 12 hours', '1d': 'Daily' };
+  // A findings source's last note; a numbers source's count of numbers kept, and them when they're few.
+  function lastRunText(s) {
+    var r = s.lastRun;
+    if (s.mode === 'digest' || r.points === undefined) return esc(r.text || '');
+    var kept = 'kept ' + r.points + (r.points === 1 ? ' number' : ' numbers');
+    return (r.points <= 3 && r.text ? esc(r.text) + ' (' + kept + ')' : kept) + ' &middot; <button type="button" class="cx-link" data-go="metrics">See on Metrics</button>';
+  }
+  function feedsChip(s) {
+    return s.mode === 'digest' ? '<span class="cx-chip kind">Findings &rarr; Notes</span>' : '<span class="cx-chip kind">Numbers &rarr; Metrics</span>';
+  }
   function sourceHtml(s) {
     var when = EVERY[s.every] + (s.every === '1d' && s.at ? ' at ' + s.at : '');
     var last = s.lastRun
-      ? (s.lastRun.ok ? '<p class="cx-last">' + esc(ago(s.lastRun.at)) + ': ' + esc(s.lastRun.text || '') + '</p>' : '<p class="cx-last bad">' + esc(ago(s.lastRun.at)) + ': ' + esc(s.lastRun.error || 'failed') + '</p>')
+      ? (s.lastRun.ok ? '<p class="cx-last">' + esc(ago(s.lastRun.at)) + ': ' + lastRunText(s) + '</p>' : '<p class="cx-last bad">' + esc(ago(s.lastRun.at)) + ': ' + esc(s.lastRun.error || 'failed') + '</p>')
       : '<p class="cx-last">Not run yet' + (s.nextRunAt ? '; first run ' + esc(new Date(s.nextRunAt).toLocaleString()) : '') + '.</p>';
     var status = s.lastRun ? (s.lastRun.ok ? '<span class="cx-chip ok">Working</span>' : '<span class="cx-chip bad">Failing</span>') : '';
     var key = s.auth.type === 'none' ? '' : (s.keySaved ? '<span class="cx-chip">Key saved</span>' : '<span class="cx-chip bad">Key missing</span>');
     return '<article class="cx-source' + (s.enabled ? '' : ' is-off') + '">' +
       '<div class="cx-source-head"><div><div class="cx-source-name">' + esc(s.name) + '</div><div class="cx-url">' + esc(s.url) + '</div></div>' +
       '<button type="button" class="le-switch" role="switch" aria-checked="' + (s.enabled ? 'true' : 'false') + '" aria-label="On" data-toggle="' + esc(s.id) + '"></button></div>' +
-      '<div class="cx-tags"><span class="cx-chip kind">' + esc(s.noteKind) + '</span><span class="cx-chip">' + esc(when) + '</span>' + (s.mode === 'digest' ? '<span class="cx-chip">Uses a model</span>' : '') + status + key + '</div>' + lookHtml(s) + last +
+      '<div class="cx-tags">' + feedsChip(s) + '<span class="cx-chip">' + esc(when) + '</span>' + (s.mode === 'digest' ? '<span class="cx-chip">Uses a model</span>' : '') + status + key + '</div>' + lookHtml(s) + last +
       (confirming === s.id
         ? '<div class="cx-actions">Remove this source? Its notes stay. <button type="button" class="cx-link danger" data-sdel-yes="' + esc(s.id) + '">Remove</button><button type="button" class="cx-link" data-del-no>Keep</button></div>'
         : '<div class="cx-actions"><button type="button" class="cx-link" data-run="' + esc(s.id) + '">Run now</button><button type="button" class="cx-link" data-sedit="' + esc(s.id) + '">Edit</button><button type="button" class="cx-link danger" data-sdel="' + esc(s.id) + '">Remove</button></div>') +
@@ -393,14 +406,14 @@ ${renderMarkdownScript}
     return '<article class="cx-source is-draft">' +
       '<div class="cx-source-head"><div><div class="cx-source-name">' + esc(s.name) + '</div><div class="cx-url">' + esc(s.url) + '</div></div><span class="cx-chip">Proposed</span></div>' +
       '<p class="cx-why">' + esc(s.draft.reason) + '</p>' + lookHtml(s) +
-      (s.draft.preview ? '<p class="cx-would">' + (s.mode === 'digest' ? 'Sample from today&rsquo;s data: ' : 'Would write: ') + esc(s.draft.preview) + '</p>' : '<p class="cx-would">' + (s.mode === 'digest' ? 'Its first findings appear when you approve it.' : 'Not tested yet: Edit, then Test, to see what it writes.') + '</p>') +
-      '<div class="cx-tags"><span class="cx-chip kind">' + esc(s.noteKind) + '</span><span class="cx-chip">' + esc(when) + '</span>' + (s.mode === 'digest' ? '<span class="cx-chip">Uses a model</span>' : '') + '</div>' +
+      (s.draft.preview ? '<p class="cx-would">' + (s.mode === 'digest' ? 'Sample from today&rsquo;s data: ' : 'Would keep: ') + esc(s.draft.preview) + '</p>' : '<p class="cx-would">' + (s.mode === 'digest' ? 'Its first findings appear when you approve it.' : 'Not tested yet: Edit, then Test, to see what it keeps.') + '</p>') +
+      '<div class="cx-tags">' + feedsChip(s) + '<span class="cx-chip">' + esc(when) + '</span>' + (s.mode === 'digest' ? '<span class="cx-chip">Uses a model</span>' : '') + '</div>' +
       '<p class="cx-last' + (blocked ? ' bad' : '') + '">' + esc(keyLine(s)) + '</p>' +
       '<div class="cx-draft-actions"><button type="button" class="primary" data-approve="' + esc(s.id) + '"' + (blocked ? ' disabled' : '') + '>Approve</button><button type="button" data-sedit="' + esc(s.id) + '">Edit</button><button type="button" class="cx-link danger" data-sdel-yes="' + esc(s.id) + '">Discard</button></div>' +
       '</article>';
   }
   function renderSources() {
-    var lead = '<p class="cx-lead">Sources feed the context on a schedule: an API is fetched once a day (or more often), and becomes one note a day every agent can read. Either the numbers picked from it, exactly, or a model&rsquo;s findings on what you asked it to look for.' + (builder.enabled ? ' Not sure what to add? Tell Context Builder which apps you use.' : '') + '</p>';
+    var lead = '<p class="cx-lead">What brings context in on a schedule. Each source feeds one kind: a <b>numbers</b> source keeps the numbers it picks on <button type="button" class="cx-link" data-go="metrics">Metrics</button>, exactly and with no model; a <b>findings</b> source has a model write what stands out, as a note on <button type="button" class="cx-link" data-go="notes">Notes</button>.' + (builder.enabled ? ' Not sure what to add? Tell Context Builder which apps you use.' : '') + '</p>';
     var drafts = sources.filter(function (s) { return s.draft; });
     var live = sources.filter(function (s) { return !s.draft; });
     if (!sources.length) {
@@ -476,13 +489,17 @@ ${renderMarkdownScript}
     return '<div class="cx-detail"><h3>' + esc(openMetric) + '</h3>' + chart(s.points, f) + facts + parts + note + '</div>';
   }
   function renderMetrics() {
-    var lead = '<p class="cx-lead">The numbers your numbers sources keep, day by day: the history agents query for trends and forecasts, even after the app itself forgets it. Only these numbers are kept, never the app&rsquo;s records.</p>';
+    var numbersSources = sources.filter(function (x) { return x.mode !== 'digest' && !x.draft; });
+    var lead = '<p class="cx-lead">Numbers over time: the history agents query for trends, period totals and forecasts, even after the app itself forgets it. Only these numbers are kept, never the app&rsquo;s records.</p>' +
+      '<p class="cx-from"><b>Comes from:</b> ' + (numbersSources.length ? numbersSources.length + ' numbers ' + (numbersSources.length === 1 ? 'source' : 'sources') + ' (' + numbersSources.map(function (x) { return esc(x.name); }).join(', ') + ')' : 'numbers sources, and there are none yet') + '. Add one with + Add source' + (builder.enabled ? ', or ask Context Builder' : '') + '.</p>';
     if (!metrics.length) {
       page.innerHTML = lead + '<div class="cx-empty"><strong>No metrics yet.</strong><span>Every numbers source keeps its numbers here when it runs. An API that answers with a list of days (like npm&rsquo;s downloads/range/last-month) brings its whole history at once.</span></div>';
       return;
     }
     var rows = metrics.map(function (m) {
-      return '<tr data-metric="' + esc(m.metric) + '"' + (openMetric === m.metric ? ' class="is-on"' : '') + '><td><div class="cx-mname">' + esc(shortName(m)) + (m.parts ? ' <span class="cx-msrc">by ' + m.parts + ' parts</span>' : '') + '</div><div class="cx-msrc">' + esc(m.source) + '</div></td>' +
+      var tg = targets.filter(function (t) { return t.metric === m.metric && !t.part; })[0];
+      var tgChip = tg ? ' <span class="cx-chip ' + (STATUS[tg.status] || STATUS.no_data)[0] + '" title="' + esc(tg.name + ': ' + tg.rule) + '">' + (STATUS[tg.status] || STATUS.no_data)[1] + '</span>' : '';
+      return '<tr data-metric="' + esc(m.metric) + '"' + (openMetric === m.metric ? ' class="is-on"' : '') + '><td><div class="cx-mname">' + esc(shortName(m)) + (m.parts ? ' <span class="cx-msrc">by ' + m.parts + ' parts</span>' : '') + tgChip + '</div><div class="cx-msrc">' + esc(m.source) + '</div></td>' +
         '<td class="num">' + fmt(m.latest.value) + '<div class="cx-msrc">' + esc(m.latest.day) + '</div></td>' +
         '<td class="num">' + changeHtml(m.change) + '</td><td>' + spark(m.recent) + '</td><td class="num">' + m.days + '</td></tr>';
     }).join('');
@@ -549,12 +566,13 @@ ${renderMarkdownScript}
       (profile.about ? '<p>' + esc(profile.about) + '</p>' : '<p class="hint">Not written yet. Agents read it before every review: what you sell, to whom, how you make money, what matters now.</p>') +
       '<div class="cx-actions"><button type="button" class="cx-link" data-pedit>' + (profile.about ? 'Edit' : 'Write it') + '</button></div></section>';
   }
-  function renderTargets() {
-    var lead = '<p class="cx-lead">What good looks like: each target is a metric at least or at most a value a day, week or month (a budget is an at most target). Its status comes from the metrics, so agents can tell a problem from a normal week.</p>';
+  function renderAbout() {
+    var lead = '<p class="cx-lead">Who the business is, and what good looks like. Agents read this first: a problem is a target that&rsquo;s off track, not just a number that changed.</p>' +
+      '<p class="cx-from"><b>Comes from:</b> you. each target is a number from <button type="button" data-go="metrics">Metrics</button> at least or at most a value a day, week or month (a budget is an at most target).</p>';
     var list = targets.length ? '<div class="cx-targets">' + targets.map(targetHtml).join('') + '</div>'
       : '<div class="cx-empty"><strong>No targets yet.</strong><span>' + (metrics.length ? 'Add one with + Add target: pick a metric and the number you want it to reach or stay under.' : 'Targets are set on metrics, and there are none yet: add a numbers source first.') + '</span></div>';
     var review = targets.length ? '<p class="hint">Want a weekly review of these, with causes, what to try and forecasts? Start the <a href="/tasks?view=examples">Weekly business review</a> example (under Management).</p>' : '';
-    page.innerHTML = lead + profileHtml() + list + review;
+    page.innerHTML = lead + profileHtml() + '<h3 class="cx-section">Targets</h3>' + list + review;
   }
   var tdlg = document.getElementById('cxTarget');
   function openTarget(t) {
@@ -594,10 +612,9 @@ ${renderMarkdownScript}
   function render() {
     document.querySelectorAll('[data-view]').forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-view') === view ? 'true' : 'false'); });
     document.getElementById('cxSearchWrap').hidden = view !== 'notes';
-    document.getElementById('cxAdd').textContent = view === 'notes' ? '+ Teach' : (view === 'targets' ? '+ Add target' : '+ Add source');
-    document.getElementById('cxAdd').hidden = view === 'metrics';
+    document.getElementById('cxAdd').textContent = view === 'notes' ? '+ Teach' : (view === 'about' ? '+ Add target' : '+ Add source');
     document.getElementById('cxBuild').hidden = !builder.enabled;
-    if (view === 'notes') renderNotes(); else if (view === 'metrics') renderMetrics(); else if (view === 'targets') renderTargets(); else renderSources();
+    if (view === 'notes') renderNotes(); else if (view === 'metrics') renderMetrics(); else if (view === 'about') renderAbout(); else renderSources();
   }
   function reload() {
     return Promise.all([loadNotes(), loadSources(), loadMetrics(), loadTargets()]).then(render).catch(function (err) {
@@ -611,6 +628,7 @@ ${renderMarkdownScript}
     if (row) { showMetric(row.getAttribute('data-metric')); return; }
     var t = e.target.closest('button');
     if (!t) return;
+    if (t.hasAttribute('data-go')) { goTo(t.getAttribute('data-go')); return; }
     var id;
     if (t.hasAttribute('data-kind')) { kindFilter = t.getAttribute('data-kind'); render(); return; }
     if ((id = t.getAttribute('data-edit'))) { editing = id; confirming = ''; render(); return; }
@@ -659,18 +677,26 @@ ${renderMarkdownScript}
     }
   });
 
+  function goTo(next) {
+    view = next;
+    editing = ''; confirming = '';
+    var u = new URL(location.href);
+    if (view !== 'about') u.searchParams.set('view', view); else u.searchParams.delete('view');
+    history.replaceState(null, '', u.toString());
+    render();
+  }
   document.querySelectorAll('[data-view]').forEach(function (b) {
     b.addEventListener('click', function () {
       view = b.getAttribute('data-view');
       editing = ''; confirming = '';
       var u = new URL(location.href);
-      if (view !== 'notes') u.searchParams.set('view', view); else u.searchParams.delete('view');
+      if (view !== 'about') u.searchParams.set('view', view); else u.searchParams.delete('view');
       history.replaceState(null, '', u.toString());
       render();
     });
   });
   document.getElementById('cxSearch').addEventListener('input', function (e) { query = e.target.value; if (view === 'notes') renderNotes(); });
-  document.getElementById('cxAdd').addEventListener('click', function () { if (view === 'notes') openTeach(); else if (view === 'targets') openTarget(null); else openSource(null); });
+  document.getElementById('cxAdd').addEventListener('click', function () { if (view === 'notes') openTeach(); else if (view === 'about') openTarget(null); else openSource(null); });
   document.querySelectorAll('[data-close]').forEach(function (b) { b.addEventListener('click', function () { b.closest('dialog').close(); }); });
 
   // ---- Teach ----
