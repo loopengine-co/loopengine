@@ -1,13 +1,13 @@
-// The Library: what the business agreed to in writing — contracts,
-// policies, price lists. Agents search it and read the part they need
-// (system_context_library); a contract's dates become plans (core/context/plans.ts): its
+// Documents: what the business agreed to in writing — contracts,
+// policies, price lists. Agents search them and read the part they need
+// (system_context_documents); a contract's dates become plans (core/context/plans.ts): its
 // end, and the last day to give notice before it renews by itself, the
 // commonest money hole there is.
 //
 // A document is its text (pasted, or a .txt / .md file), up to 300,000
 // characters, kept in <scheduler dir>/context/library/<id>.txt, with what
 // is known about it in context/library.json. Its tag decides which agents
-// read it, as a source's does ("library" by default; "legal" or "hr" for
+// read it, as a source's does ("documents" by default; "legal" or "hr" for
 // what only some agents should see). A link may point at the original.
 //
 // findTerms has the workspace's model read a document once and say its
@@ -66,7 +66,8 @@ const MAX_DOCS = 300
 export const MAX_DOC_CHARS = 300_000
 
 export function readLibrary(): LibraryDoc[] {
-  return readList<LibraryDoc>(FILE)
+  // "library" was the default tag before it was "documents".
+  return readList<LibraryDoc>(FILE).map((d) => (d.tag === 'library' ? { ...d, tag: 'documents' } : d))
 }
 
 function textFile(id: string): string {
@@ -95,7 +96,7 @@ function check(input: DocInput, old?: LibraryDoc): Pick<LibraryDoc, 'title' | 't
   const link = textOf(pick('link'), 500)
   if (link && !/^https?:\/\//.test(link)) throw new ContextError('link must be an http(s) address')
   const area = checkArea(pick('area'))
-  const tag = checkKind(pick('tag') || 'library')
+  const tag = checkKind(pick('tag') || 'documents')
   const rawSens = pick('sensitive')
   const sensitive =
     rawSens === true
@@ -268,11 +269,13 @@ export function termsToPlans(doc: LibraryDoc, today: string, now = new Date()): 
   if (!t?.ends || t.ends < today) return []
   const planned = new Set(readPlans().filter((p) => p.docId === doc.id).map((p) => p.due))
   const money = t.amount !== undefined ? { amount: t.amount, ...(t.unit ? { unit: t.unit } : {}) } : {}
-  const by = { by: 'Library', reason: `From ${doc.title}${t.every && t.amount !== undefined ? `: ${t.unit ?? ''}${t.amount} a ${t.every}` : ''}.` }
+  const by = { by: 'Documents', reason: `From ${doc.title}${t.every && t.amount !== undefined ? `: ${t.unit ?? ''}${t.amount} a ${t.every}` : ''}.` }
   const out: PlanItem[] = []
   const add = (name: string, due: string, note: string) => {
     if (planned.has(due) || due < today) return
-    out.push(createPlan({ type: 'deadline', name, due, docId: doc.id, ...(doc.area ? { area: doc.area } : {}), note, ...money }, now, by))
+    // A sensitive document's dates are sensitive too.
+    const sensitive = isSensitiveItem(doc.sensitive, doc.tag)
+    out.push(createPlan({ type: 'deadline', name, due, docId: doc.id, ...(doc.area ? { area: doc.area } : {}), note, ...money, ...(sensitive ? { sensitive } : {}) }, now, by))
     planned.add(due)
   }
   if (t.autoRenews && t.noticeDays) add(`Decide on ${doc.title}: last day to give notice`, shift(t.ends, -t.noticeDays), `It renews by itself on ${t.ends} unless notice is given ${t.noticeDays} days before.`)

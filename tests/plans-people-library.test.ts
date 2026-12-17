@@ -5,6 +5,7 @@ import { createPerson, deletePerson, readPeople, updatePerson } from '#core/cont
 import { createPlan, planState, planViews, readPlans, updatePlan } from '#core/context/plans.js'
 import { checkTerms, createDoc, deleteDoc, findTerms, readDoc, readLibrary, searchLibrary, termsToPlans, updateDoc } from '#core/context/library.js'
 import { guessArea } from '#core/context/areas.js'
+import { readList, writeList } from '#core/context/lists.js'
 import { createContextTools } from '#core/system-tools/context.js'
 import { contextPageHtml } from '#web/context-page.js'
 
@@ -70,7 +71,7 @@ describe('the Library', () => {
   it('keeps a document’s text, finds passages and reads it in parts', () => {
     const doc = createDoc({ title: 'Office lease', type: 'contract', area: 'money', text: lease })
     expect(existsSync(join(dir(), 'library', `${doc.id}.txt`))).toBe(true)
-    expect(doc).toMatchObject({ tag: 'library', chars: lease.trim().length })
+    expect(doc).toMatchObject({ tag: 'documents', chars: lease.trim().length })
     const [hit] = searchLibrary('notice renews')
     expect(hit!.passages[0]!.text).toContain('60 days notice')
     expect(searchLibrary('notice', new Set(['legal']))).toEqual([])
@@ -92,13 +93,20 @@ describe('the Library', () => {
       ['Decide on Office lease: last day to give notice', '2026-12-30'],
       ['Office lease renews', '2027-02-28'],
     ])
-    expect(proposed[0]).toMatchObject({ type: 'deadline', area: 'money', amount: 2400, docId: doc.id, draft: { by: 'Library' } })
+    expect(proposed[0]).toMatchObject({ type: 'deadline', area: 'money', amount: 2400, docId: doc.id, draft: { by: 'Documents' } })
     // Read again: nothing new.
     expect((await findTerms(doc.id, reader, new Date('2026-12-16T09:00:00Z'))).proposed).toEqual([])
     expect(termsToPlans({ ...read, terms: { ...read.terms!, ends: '2026-01-01' } }, '2026-12-16')).toEqual([])
     // Drafts wait for a person: agents don't see them.
     expect(planViews('2026-12-16')).toEqual([])
     expect(readPlans()).toHaveLength(2)
+  })
+
+  it('reads documents saved under the old "library" tag as "documents"', async () => {
+    const doc = createDoc({ title: 'Refund policy', type: 'policy', text: 'Refunds within 30 days.' })
+    writeList('library.json', readList<Record<string, unknown>>('library.json').map((d) => ({ ...d, tag: 'library' })))
+    expect(readLibrary()[0]).toMatchObject({ id: doc.id, tag: 'documents' })
+    expect((await tools({ read: ['documents'] })('system_context_documents')).documents).toHaveLength(1)
   })
 
   it('keeps only well-formed terms', () => {
@@ -129,6 +137,18 @@ describe('agents’ tools', () => {
     expect((await tools({ read: ['about', 'plans'] })('system_context_people')).people).toHaveLength(1)
   })
 
+  it('hide a sensitive plan from Standard agents, and a sensitive document’s dates too', async () => {
+    createPlan({ type: 'decision', name: 'Cut two roles', due: '2027-02-01', sensitive: true })
+    const open = createPlan({ type: 'deadline', name: 'File VAT', due: '2027-01-31' })
+    expect(updatePlan(open.id, { note: 'quarterly' })).not.toHaveProperty('sensitive')
+    const names = async (scope: { sensitive?: boolean }) => (await tools(scope as never)('system_context_plans')).plans.map((p: { name: string }) => p.name)
+    expect(await names({ sensitive: false })).toEqual(['File VAT'])
+    expect((await names({ sensitive: true })).sort()).toEqual(['Cut two roles', 'File VAT'])
+    const hr = createDoc({ title: 'Payroll contract', type: 'contract', tag: 'payroll', text: 'Renews on 2027-06-30.' })
+    termsToPlans({ ...hr, terms: { ends: '2027-06-30', autoRenews: true, noticeDays: 30 } }, '2026-12-16')
+    expect(readPlans().filter((p) => p.docId === hr.id).every((p) => p.sensitive)).toBe(true)
+  })
+
   it('propose a decision once, with its owner by name', async () => {
     createPerson({ name: 'Maria', areas: ['sales'] })
     const chief = tools()
@@ -144,10 +164,10 @@ describe('agents’ tools', () => {
     const open = createDoc({ title: 'Refund policy', type: 'policy', text: 'Refunds within 30 days. Over $200 needs the owner.' })
     createDoc({ title: 'Salaries', type: 'other', tag: 'hr', text: 'Refunds of expenses go through payroll.' })
     const chief = tools({ read: ['library'] })
-    expect((await chief('system_context_library')).documents.map((d: { title: string }) => d.title)).toEqual(['Refund policy'])
-    expect((await chief('system_context_library', { query: 'refunds' })).hits.map((h: { id: string }) => h.id)).toEqual([open.id])
-    expect((await chief('system_context_library', { id: open.id })).text).toContain('$200')
-    expect((await tools()('system_context_library', { query: 'refunds' })).hits).toHaveLength(2)
+    expect((await chief('system_context_documents')).documents.map((d: { title: string }) => d.title)).toEqual(['Refund policy'])
+    expect((await chief('system_context_documents', { query: 'refunds' })).hits.map((h: { id: string }) => h.id)).toEqual([open.id])
+    expect((await chief('system_context_documents', { id: open.id })).text).toContain('$200')
+    expect((await tools()('system_context_documents', { query: 'refunds' })).hits).toHaveLength(2)
     const names = createContextTools('chief', {}).map((t) => t.name)
     expect(names.every((n) => n.startsWith('system_context_'))).toBe(true)
     expect(names).not.toContain('system_coverage')
@@ -156,11 +176,11 @@ describe('agents’ tools', () => {
 })
 
 describe('the Context page', () => {
-  it('has the four human tabs, optional People, quick ingest, recipes and approve-all, without Coverage', () => {
+  it('has the four tabs, About and the team on Overview, quick ingest, recipes and approve-all, without Coverage', () => {
     for (const s of [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
     for (const id of [
       'data-view="overview"',
-      'data-view="goals"',
+      'data-view="plans"',
       'data-view="data"',
       'data-view="memory"',
       'id="cxDraftBadge"',
@@ -168,7 +188,7 @@ describe('the Context page', () => {
       'id="cxDropOverlay"',
       'id="cxSRecipes"',
       'id="cxHeroForm"',
-      'id="cxPeopleWrap"',
+      'id="cxERemove"',
       'data-approve-all',
       '&query=',
       'id="cxPerson"',
@@ -181,5 +201,14 @@ describe('the Context page', () => {
     expect(contextPageHtml).not.toContain('data-cov-skip')
     expect(contextPageHtml).not.toContain('system_context_records')
     expect(contextPageHtml).not.toContain('system_records')
+  })
+
+  it('add forms share one layout: choice cards, quick dates, required fields and a two-step source picker', () => {
+    for (const id of ['data-choices="cxLType"', 'data-choices="cxDType"', 'data-choices="cxCType"', 'data-date-for="cxLDue"', 'id="cxSSetup"', 'id="cxSPickFile"', 'id="cxDDrop"', 'id="cxDTerms"', 'id="cxGPreview"']) {
+      expect(contextPageHtml).toContain(id)
+    }
+    // Every dialog saves from its footer, and names what's missing before it asks the server.
+    expect(contextPageHtml.match(/class="cx-dlg-foot"/g)).toHaveLength(7)
+    for (const id of ['cxTText', 'cxSName', 'cxEName', 'cxLName', 'cxDName', 'cxGValue']) expect(contextPageHtml).toMatch(new RegExp(`id="${id}"[^>]*data-required`))
   })
 })

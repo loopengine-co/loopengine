@@ -138,7 +138,7 @@ describe('agents’ metrics tools', () => {
 })
 
 describe('Context page', () => {
-  it('has a Metrics section under Live Data with forecast and delete', () => {
+  it('has a Metrics section under Data with forecast and delete', () => {
     const scripts = [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)
     for (const s of scripts) expect(() => new Function(s)).not.toThrow()
     expect(contextPageHtml).toContain('data-view="data"')

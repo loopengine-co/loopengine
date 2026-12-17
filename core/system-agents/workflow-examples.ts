@@ -438,7 +438,7 @@ Rules:
       { title: 'Check the trend and forecast behind each target', kind: 'tool', tool: 'system_context_metrics', detail: 'and system_context_metrics_forecast' },
       { title: 'Look for causes, checks\' findings and last decisions in the context', kind: 'tool', tool: 'system_context_search' },
       { title: 'Look into a finding in its records', kind: 'tool', tool: 'system_context_records' },
-      { title: 'Check deadlines, commitments and last decisions', kind: 'tool', tool: 'system_context_plans', detail: 'and system_context_library for a contract\'s terms' },
+      { title: 'Check deadlines, commitments and last decisions', kind: 'tool', tool: 'system_context_plans', detail: 'and system_context_documents for a contract\'s terms' },
       { title: 'Propose what to try, as decisions to check later', kind: 'tool', tool: 'system_context_propose_plan' },
       { title: 'Record the review', kind: 'tool', tool: 'system_context_note' },
       { title: 'Write the review', kind: 'other', detail: 'sent to you when the run finishes' },
@@ -454,8 +454,8 @@ Rules:
 2. For each problem, call system_context_metrics for its metric over the last 8 weeks (compare_days 7, group by the target's period), and system_context_metrics_forecast for the rest of its period. Use their numbers, totals included; never add up or estimate a number yourself.
 3. Find likely causes: call system_context_search for the period (report, run, release, posted and decision notes), and system_context_metrics with part "*" for a metric with parts, to see which part moved. Say "cause unclear" when the context doesn't show one.
 4. Find money leaking and work slipping: system_context_search with kind "check" for this week's checks (duplicated, unused, rising, recurring or over-the-limit charges and work), with their amounts. For one worth a closer look, ask its records source with system_context_records (where, group_by, duplicates_by) for the rows behind it; never guess an amount.
-5. Deadlines and commitments: system_context_plans with state "overdue", then "due_soon". For a renewal or notice date, read its contract's terms with system_context_library and say what it costs a year and what to decide (keep, cancel, renegotiate) before the date.
-6. Revisit decisions: system_context_plans with state "to_review" (past their check date). Compare each one's metric before and after with system_context_metrics, and say whether it got its expected result. The person records the result on the Goals & Plans tab.
+5. Deadlines and commitments: system_context_plans with state "overdue", then "due_soon". For a renewal or notice date, read its contract's terms with system_context_documents and say what it costs a year and what to decide (keep, cancel, renegotiate) before the date.
+6. Revisit decisions: system_context_plans with state "to_review" (past their check date). Compare each one's metric before and after with system_context_metrics, and say whether it got its expected result. The person records the result on the Plans tab.
 7. Propose what to try, at most three, each aimed at the biggest gaps or the largest savings: system_context_propose_plan with type "decision", what to try as its name, the expected result as a number and a date, due = when to check, its owner if a team is listed, and the reason with the numbers behind it. A proposal waits for the person; never start it yourself.
 8. Record the review with system_context_note: kind "review", one paragraph with the statuses and the main finding.
 9. Answer with the review alone, as it's sent:

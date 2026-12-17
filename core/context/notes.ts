@@ -93,7 +93,9 @@ export function normalizeKind(kind: unknown): string {
 export function scopeKinds(list: string[]): Set<string> {
   const words = list.map((k) => k.trim().toLowerCase()).filter(Boolean)
   const data = words.some((w) => w === 'data' || w === 'records')
-  return new Set([...words, ...words.filter((w) => w !== 'data' && w !== 'records').map(normalizeKind), ...(data ? ['data', 'records'] : [])])
+  // "library" is the documents' old tag.
+  const docs = words.some((w) => w === 'documents' || w === 'library')
+  return new Set([...words, ...words.filter((w) => w !== 'data' && w !== 'records').map(normalizeKind), ...(data ? ['data', 'records'] : []), ...(docs ? ['documents', 'library'] : [])])
 }
 
 /** A tag, checked: a short lowercase word. A note's goes through

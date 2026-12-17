@@ -7,7 +7,8 @@
 //   decision    what was decided, the result it should bring (expected),
 //               and when to check (due); its outcome is filled in later,
 //               so the chief agent can see what worked
-// Each may have an owner (core/context/people.ts) and an area. What's late is
+// Each may have an owner (core/context/people.ts), an area, and be marked
+// sensitive (only Full-access agents read it). What's late is
 // computed (planState), never typed. A draft is one proposed (by the
 // Library's "Find dates", or an agent) and waits for a person.
 //
@@ -42,6 +43,8 @@ export interface PlanItem {
   /** Where it came from: a Library document. */
   docId?: string
   note?: string
+  /** Hidden from Standard agents; only Full-access agents read it. */
+  sensitive?: boolean
   draft?: { by: string; reason: string }
   createdAt: string
   updatedAt: string
@@ -57,7 +60,7 @@ export interface PlanView extends PlanItem {
   daysLeft?: number
 }
 
-export type PlanInput = Partial<Pick<PlanItem, 'type' | 'name' | 'area' | 'ownerId' | 'due' | 'status' | 'amount' | 'unit' | 'expected' | 'docId' | 'note'>> & { outcome?: { result?: unknown; note?: unknown } | null }
+export type PlanInput = Partial<Pick<PlanItem, 'type' | 'name' | 'area' | 'ownerId' | 'due' | 'status' | 'amount' | 'unit' | 'expected' | 'docId' | 'note' | 'sensitive'>> & { outcome?: { result?: unknown; note?: unknown } | null }
 
 const FILE = 'plans.json'
 const MAX_ITEMS = 500
@@ -111,6 +114,7 @@ function check(input: PlanInput, old?: PlanItem, now = new Date()): Omit<PlanIte
     ...(outcome ? { outcome } : {}),
     ...(docId ? { docId } : {}),
     ...(note ? { note } : {}),
+    ...(pick('sensitive') === true ? { sensitive: true } : {}),
   }
 }
 

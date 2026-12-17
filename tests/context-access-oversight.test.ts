@@ -65,7 +65,7 @@ describe('Simple Off / Standard / Full (+ Sensitive) Context Access', () => {
     }
 
     // Default (no code scope, no override) => Standard: reads normal docs, notes & CSV, hides Sensitive items!
-    const defaultDocs = (await callTool('new-agent', 'system_context_library')) as { documents: { title: string }[] }
+    const defaultDocs = (await callTool('new-agent', 'system_context_documents')) as { documents: { title: string }[] }
     expect(defaultDocs.documents.map((d) => d.title)).toEqual(['Refund Policy', 'Engineering Runbook'])
     const defaultNotes = (await callTool('new-agent', 'system_context_search')) as { notes: { text: string }[] }
     expect(defaultNotes.notes.map((n) => n.text)).toEqual(['Public store hours 9-5'])
@@ -75,11 +75,11 @@ describe('Simple Off / Standard / Full (+ Sensitive) Context Access', () => {
     // Off: no context tools at all
     setAgentAccessTier('new-agent', 'off')
     expect(effectiveContextScope('new-agent', undefined)).toBe(false)
-    expect(await callTool('new-agent', 'system_context_library')).toBeNull()
+    expect(await callTool('new-agent', 'system_context_documents')).toBeNull()
 
     // Full (+ Sensitive): reads everything including sensitive docs, notes & CSV
     setAgentAccessTier('new-agent', 'full')
-    const fullDocs = (await callTool('new-agent', 'system_context_library')) as { documents: { title: string }[] }
+    const fullDocs = (await callTool('new-agent', 'system_context_documents')) as { documents: { title: string }[] }
     expect(fullDocs.documents.map((d) => d.title)).toEqual(['Refund Policy', 'Engineering Runbook', 'Board Memo', 'Executive Payroll'])
     const fullNotes = (await callTool('new-agent', 'system_context_search')) as { notes: { text: string }[] }
     expect(fullNotes.notes).toHaveLength(3)
@@ -179,7 +179,7 @@ describe('Daily Oversight cards and on-demand runs', () => {
     expect(cost.markdown).toContain('Office Lease renewal')
   })
 
-  it('generates Morning Brief and structured 1-click Workflow Suggestions using the workspace model', async () => {
+  it('generates Morning Brief and structured 1-click Task Suggestions using the workspace model', async () => {
     addNote({ kind: 'fact', text: 'Refunds over $200 need Maria approval.' }, 'person')
 
     const briefModel: ModelCall = async () => ({

@@ -92,6 +92,8 @@ export const devUiCss: string = `
     padding: 6px 10px;
   }
   input:focus, textarea:focus, select:focus { border-color: var(--ink-faint); }
+  /* A focused field shows one line: its own border in the accent colour, no outline around it. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):focus-visible, textarea:focus-visible, select:focus-visible { outline: none; border-color: var(--accent); }
   input:focus:not(:focus-visible), textarea:focus:not(:focus-visible), select:focus:not(:focus-visible) { outline: none; }
   textarea { line-height: 1.45; }
   button {
@@ -402,6 +404,7 @@ export const devUiCss: string = `
   .le-search { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: 10px; background: var(--surface); color: var(--ink-faint); min-width: 200px; }
   .le-search input { border: 0; background: none; padding: 0; height: 100%; font-size: 13px; flex: 1; min-width: 0; }
   .le-search input:focus:not(:focus-visible) { outline: none; }
+  .le-search:focus-within { box-shadow: inset 0 0 0 1px var(--accent); }
   /* A big, light title: a sentence, with its key words darker. */
   .le-display { margin: 0; font-size: 40px; line-height: 1.12; font-weight: 400; letter-spacing: -0.03em; color: var(--ink); }
   .le-display .soft { color: var(--ink-faint); }

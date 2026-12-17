@@ -341,7 +341,7 @@ describe('Context MCP bridge', () => {
       'id="cxSMcpApps"',
       'id="cxSMcpWrap"',
       'id="cxSApiAdv"',
-      'Advanced: Custom JSON API (HTTP GET)',
+      'id="cxSPickApi"',
       '/context/recipes',
       '/context/mcp/',
     ]) {

@@ -35,7 +35,7 @@
 //   DELETE /context/people/:id
 //
 //   GET    /context/plans            every plan item with its state, and the people to pick an owner from
-//   POST   /context/plans            { type, name, area?, ownerId?, due?, status?, amount?, unit?, expected?, note? }
+//   POST   /context/plans            { type, name, area?, ownerId?, due?, status?, amount?, unit?, expected?, note?, sensitive? }
 //   PUT    /context/plans/:id        any of those, or outcome { result, note? } (null clears a field)
 //   DELETE /context/plans/:id
 //   POST   /context/plans/:id/approve   keep a proposed plan item
@@ -99,7 +99,7 @@ export interface ContextRoutesDeps {
   agents?: () => { name: string; displayName?: string; context: AgentConfig['context'] }[]
   /** Workspace workflows, to link Daily Oversight cards to already-scheduled tasks. */
   workflows?: () => OversightWorkflowRef[]
-  /** Workspace model for on-demand Morning Brief, Daily Report and Workflow Suggestions. */
+  /** Workspace model for on-demand Morning Brief, Daily Report and Task Suggestions. */
   oversightModel?: () => ModelCall | undefined
   /** Context Builder's model and view of the workspace; without it, its routes answer 404. */
   builder?: () => BuilderDeps

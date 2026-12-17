@@ -205,7 +205,7 @@ describe('checks', () => {
 })
 
 describe('Context page', () => {
-  it('has checks under Live Data', () => {
+  it('has checks under Data', () => {
     const scripts = [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)
     for (const s of scripts) expect(() => new Function(s)).not.toThrow()
     expect(contextPageHtml).toContain('id="cxCheck"')

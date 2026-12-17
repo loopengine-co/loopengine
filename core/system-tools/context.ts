@@ -90,7 +90,7 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
       description:
         "Search the workspace's shared context notes: dated notes written by agents (and people) about what happened — numbers, releases, posts, feedback, finished runs. " +
         'Use it before reporting or deciding, to compare with earlier days and see what others noted. Newest first. ' +
-        'For other workspace context use the sibling system_context_* tools (system_context_targets, system_context_metrics, system_context_records, system_context_plans, system_context_library, system_context_people). ' +
+        'For other workspace context use the sibling system_context_* tools (system_context_targets, system_context_metrics, system_context_records, system_context_plans, system_context_documents, system_context_people). ' +
         `Kinds you can read: ${listed(readable)}.`,
       input_schema: {
         type: 'object',
@@ -252,9 +252,9 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
         const profile = readProfile()
         const targets = targetViews(readable, undefined, false, allowSensitive)
         return ok({
-          profile: profile.about ? profile : { about: '', hint: 'No profile yet: a person writes it on the Context page, Goals & Plans.' },
+          profile: profile.about ? profile : { about: '', hint: 'No profile yet: a person writes it on the Context page, Overview.' },
           targets: targets.length ? targets : [],
-          ...(targets.length ? {} : { hint: 'No targets yet: people set them on the Context page, Goals & Plans.' }),
+          ...(targets.length ? {} : { hint: 'No targets yet: people set them on the Context page, Plans.' }),
         })
       },
     },
@@ -288,10 +288,11 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
         if (readable && !readable.has('plans')) return ok({ error: 'this agent may not read the plans (its context scope does not list plans)' })
         const q = input as { type?: string; area?: string; state?: string }
         const items = planViews()
+          .filter((p) => allowSensitive || !p.sensitive)
           .filter((p) => (!q.type || p.type === q.type) && (!q.area || p.area === q.area) && (!q.state || p.state === q.state))
           .slice(0, 100)
           .map(({ createdAt: _c, updatedAt: _u, ownerId: _o, ...p }) => p)
-        return ok(items.length ? { plans: items } : { plans: [], hint: 'Nothing planned matches: people add plans on the Context page, Goals & Plans.' })
+        return ok(items.length ? { plans: items } : { plans: [], hint: 'Nothing planned matches: people add plans on the Context page, Plans.' })
       },
     },
     {
@@ -331,7 +332,7 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
       },
     },
     {
-      name: 'system_context_library',
+      name: 'system_context_documents',
       untrusted: true,
       description:
         "The workspace's documents: contracts, policies, price lists, briefs. Without arguments: the list, with each one's terms (dates, notice period, price) where they have been read. " +
@@ -350,7 +351,7 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
         const docs = readLibrary().filter((d) => (allowSensitive || !isSensitiveItem(d.sensitive, d.tag)) && (!readable || readable.has(d.tag)))
         if (typeof q.id === 'string' && q.id) {
           const doc = docs.find((d) => d.id === q.id)
-          if (!doc) return ok({ error: `no document ${q.id} that you can read; call system_context_library without arguments for the list` })
+          if (!doc) return ok({ error: `no document ${q.id} that you can read; call system_context_documents without arguments for the list` })
           return ok({ id: doc.id, title: doc.title, ...readDoc(doc.id, Number(q.at) || 0) })
         }
         if (typeof q.query === 'string' && q.query.trim()) {
@@ -358,7 +359,7 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
           return ok(hits.length ? { hits } : { hits: [], hint: 'No document holds all those words; try fewer.' })
         }
         const list = docs.map(({ createdAt: _c, tag: _t, ...d }) => d)
-        return ok(list.length ? { documents: list } : { documents: [], hint: 'No documents yet: a person adds them on the Context page, Memory & Docs.' })
+        return ok(list.length ? { documents: list } : { documents: [], hint: 'No documents yet: a person adds them on the Context page, Memory.' })
       },
     },
   ]
@@ -384,7 +385,7 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
   const profile = canReadAny ? readProfile() : { about: '' }
   const targets = canReadAny ? targetViews(readable, undefined, false, allowSensitive) : []
   const people = canReadPeople ? readPeople() : []
-  const plans = canReadPlans ? readPlans().filter((p) => !p.draft) : []
+  const plans = canReadPlans ? readPlans().filter((p) => !p.draft && (allowSensitive || !p.sensitive)) : []
   const docs = canReadAny ? readLibrary().filter((d) => (allowSensitive || !isSensitiveItem(d.sensitive, d.tag)) && (!readable || readable.has(d.tag))) : []
   const hasAnyContext =
     Boolean(profile.about) ||
@@ -420,9 +421,9 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
   }
   if (
     canReadAny &&
-    (docs.length > 0 || (requested('system_context_library', 'system_library') && (!readable || readable.has('library'))))
+    (docs.length > 0 || (requested('system_context_documents', 'system_context_library', 'system_library') && (!readable || readable.has('documents'))))
   ) {
-    allow.add('system_context_library')
+    allow.add('system_context_documents')
   }
 
   return all.filter((t) => allow.has(t.name))

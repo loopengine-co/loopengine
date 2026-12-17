@@ -59,7 +59,7 @@ export const PACK_POPUP_CSS = `
   .pp-req { font-weight: 400; color: var(--ink-muted); }
   .pp-hint { margin: 0; font-size: 12px; line-height: 1.45; color: var(--ink-muted); }
   .pp-dialog input:not([type="checkbox"]):not([type="radio"]), .pp-dialog select { width: 100%; box-sizing: border-box; height: 38px; padding: 0 12px; font: inherit; font-size: 14px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
-  .pp-dialog input:focus, .pp-dialog select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .pp-dialog input:focus, .pp-dialog select:focus { outline: none; border-color: var(--accent); }
   .pp-check { display: flex; gap: 10px; align-items: center; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
 
   /* Keys: one row each, its state and one box to set it. */
