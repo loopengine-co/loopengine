@@ -157,7 +157,8 @@ describe('context tools', () => {
     saveUpload(rec.id, 'vendor,amount\nFly,100\n')
 
     const full = await sent()
-    expect(full.names).toEqual(expect.arrayContaining(['system_metrics', 'system_people', 'system_plans', 'system_propose_plan', 'system_records', 'system_library', 'system_coverage']))
+    expect(full.names).toEqual(expect.arrayContaining(['system_metrics', 'system_people', 'system_plans', 'system_propose_plan', 'system_records', 'system_library']))
+    expect(full.names).not.toContain('system_coverage')
     expect(full.names).not.toContain('system_metrics_forecast') // needs 7 days of history
     expect(full.system).toContain(UNTRUSTED_NOTE)
 

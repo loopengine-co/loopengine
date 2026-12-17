@@ -2,11 +2,10 @@
 // note and search the notes (core/context/notes.ts), and query and
 // forecast the metrics its sources keep (core/context/metrics.ts), and read
 // the workspace's profile and targets with their status (core/context/targets.ts),
-// query an app's rows live (core/context/records.ts), and read the team and who
-// owns what (core/context/people.ts), the plans (core/context/plans.ts), the documents
-// (core/context/library.ts) and how much of the work the context covers
-// (core/context/coverage.ts). In a context scope, "people" (or "about") opens the
-// team, "plans" the plans, and a document's tag the document. Bound to
+// query an app's rows live (core/context/records.ts), and read optional team
+// owners (core/context/people.ts), the plans (core/context/plans.ts), and the
+// documents (core/context/library.ts). In a context scope, "people" (or "about")
+// opens the team, "plans" the plans, and a document's tag the document. Bound to
 // the calling agent: its notes carry its name as their source, and it
 // reads and writes only the kinds its config allows (AgentConfig.context).
 import type { AgentConfig, ToolDefinition } from '../agent-config.js'
@@ -16,7 +15,6 @@ import { periodOf, readProfile, readTargets, targetViews } from '../context/targ
 import { readSources, sourceRows } from '../context/sources.js'
 import { defaultRange, describeRows, pick, queryRows, type RecordQuery } from '../context/records.js'
 import { AREAS } from '../context/areas.js'
-import { coverage } from '../context/coverage.js'
 import { readDoc, readLibrary, searchLibrary } from '../context/library.js'
 import { readPeople } from '../context/people.js'
 import { createPlan, PLAN_TYPES, planViews, readPlans } from '../context/plans.js'
@@ -254,13 +252,13 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
     {
       name: 'system_people',
       description:
-        "Who is involved and who owns what: each person's role, the areas of the work they own (sales, money, support, operations, team, marketing), other things they own (a vendor, a metric, a customer) and what they approve. " +
-        'Use it to say whose a problem is and who should act, and to spot what nobody owns.',
+        "Optional team & ownership directory: who is on the team, their role, what they own (areas, vendors, metrics, customers) and what they approve. " +
+        'Use it when people are listed to attribute owners or route approvals; solo workspaces leave it empty.',
       input_schema: { type: 'object', properties: {} },
       execute: async () => {
         if (readable && !readable.has('people') && !readable.has('about')) return ok({ error: 'this agent may not read the team (its context scope lists neither people nor about)' })
         const people = readPeople().map(({ createdAt: _c, updatedAt: _u, ...p }) => p)
-        return ok(people.length ? { people } : { people: [], hint: 'No one listed yet: a person adds the team on the Context page, About.' })
+        return ok(people.length ? { people } : { people: [], hint: 'No team members listed (optional — solo workspaces leave this empty).' })
       },
     },
     {
@@ -354,14 +352,6 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
         return ok(list.length ? { documents: list } : { documents: [], hint: 'No documents yet: a person adds them on the Context page, Library.' })
       },
     },
-    {
-      name: 'system_coverage',
-      description:
-        'How much of the work the context covers, area by area (sales and customers, money, support, operations, team, marketing): its owners, the sources bringing in its metrics, notes and data, its checks, targets, plans and documents, and what is missing. ' +
-        'Say plainly when a question falls in an area with gaps: the answer may miss what the context does not hold.',
-      input_schema: { type: 'object', properties: {} },
-      execute: async () => ok({ areas: coverage() }),
-    },
   ]
   if (!options.activeOnly) return all
 
@@ -409,7 +399,6 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
   if (canReadAny && (docs.length > 0 || (requested('system_library') && (!readable || readable.has('library'))))) {
     allow.add('system_library')
   }
-  if (canReadAny && (hasAnyContext || requested('system_coverage'))) allow.add('system_coverage')
 
   return all.filter((t) => allow.has(t.name))
 }

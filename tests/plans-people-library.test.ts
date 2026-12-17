@@ -4,11 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createPerson, deletePerson, readPeople, updatePerson } from '#core/context/people.js'
 import { createPlan, planState, planViews, readPlans, updatePlan } from '#core/context/plans.js'
 import { checkTerms, createDoc, deleteDoc, findTerms, readDoc, readLibrary, searchLibrary, termsToPlans, updateDoc } from '#core/context/library.js'
-import { coverage, setNotRelevant } from '#core/context/coverage.js'
 import { guessArea } from '#core/context/areas.js'
-import { createSource } from '#core/context/sources.js'
-import { createTarget } from '#core/context/targets.js'
-import { addPoints } from '#core/context/metrics.js'
 import { createContextTools } from '#core/system-tools/context.js'
 import { contextPageHtml } from '#web/context-page.js'
 
@@ -110,23 +106,10 @@ describe('the Library', () => {
   })
 })
 
-describe('coverage', () => {
-  it('shows each area’s owners, sources, targets and gaps, and leaves out what doesn’t apply', () => {
+describe('areas', () => {
+  it('guesses common areas from names and addresses', () => {
     expect(guessArea('Stripe charges')).toBe('money')
     expect(guessArea('Website visits')).toBe('marketing')
-    createPerson({ name: 'Maria', areas: ['sales'] })
-    createSource({ name: 'Orders', url: 'https://shop.example.com/orders', fields: [{ path: 'n', label: 'count' }], area: 'sales' })
-    createSource({ name: 'Website visits', url: 'https://stats.example.com/v', fields: [{ path: 'n', label: 'visits' }] })
-    addPoints([{ metric: 'Orders · count', day: '2026-12-15', value: 40, kind: 'metrics', source: 'Orders', at: '' }])
-    createTarget({ name: 'Weekly orders', metric: 'Orders · count', period: 'week', aggregate: 'sum', direction: 'at_least', value: 300 })
-    const areas = Object.fromEntries(coverage().map((a) => [a.id, a]))
-    expect(areas.sales).toMatchObject({ level: 'covered', owners: ['Maria'], targets: 1, gaps: [] })
-    expect(areas.marketing).toMatchObject({ level: 'partial', sources: [{ name: 'Website visits', feeds: 'metrics', guessed: true }] })
-    expect(areas.marketing!.gaps).toEqual(['no one owns it', 'no target says what good is'])
-    expect(areas.money!.level).toBe('missing')
-    expect(areas.money!.gaps).toContain('no check looks for money leaking')
-    setNotRelevant(['team'])
-    expect(coverage().find((a) => a.id === 'team')).toMatchObject({ level: 'not_relevant', gaps: [] })
   })
 })
 
@@ -157,7 +140,7 @@ describe('agents’ tools', () => {
     expect((await tools({ write: ['report'] })('system_propose_plan', { ...input, name: 'y' })).error).toContain('may not propose plans')
   })
 
-  it('search and read documents by their tag, and see coverage', async () => {
+  it('search and read documents by their tag, without exposing coverage', async () => {
     const open = createDoc({ title: 'Refund policy', type: 'policy', text: 'Refunds within 30 days. Over $200 needs the owner.' })
     createDoc({ title: 'Salaries', type: 'other', tag: 'hr', text: 'Refunds of expenses go through payroll.' })
     const chief = tools({ read: ['library'] })
@@ -165,13 +148,13 @@ describe('agents’ tools', () => {
     expect((await chief('system_library', { query: 'refunds' })).hits.map((h: { id: string }) => h.id)).toEqual([open.id])
     expect((await chief('system_library', { id: open.id })).text).toContain('$200')
     expect((await tools()('system_library', { query: 'refunds' })).hits).toHaveLength(2)
-    expect((await chief('system_coverage')).areas).toHaveLength(6)
+    expect(createContextTools('chief', {}).map((t) => t.name)).not.toContain('system_coverage')
     expect(readLibrary()).toHaveLength(2)
   })
 })
 
 describe('the Context page', () => {
-  it('has the four human tabs, quick ingest, recipes and approve-all, and its scripts parse', () => {
+  it('has the four human tabs, optional People, quick ingest, recipes and approve-all, without Coverage', () => {
     for (const s of [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
     for (const id of [
       'data-view="overview"',
@@ -183,15 +166,17 @@ describe('the Context page', () => {
       'id="cxDropOverlay"',
       'id="cxSRecipes"',
       'id="cxHeroForm"',
+      'id="cxPeopleWrap"',
       'data-approve-all',
       '&query=',
       'id="cxPerson"',
       'id="cxPlan"',
       'id="cxDoc"',
-      'data-cov-skip',
       'data-pl-approve',
     ]) expect(contextPageHtml).toContain(id)
-    // Plain-language copy: no raw internal tool names shown in user-facing records descriptions.
+    // Coverage removed and no raw internal tool names shown in user-facing records descriptions.
+    expect(contextPageHtml).not.toContain('/context/coverage')
+    expect(contextPageHtml).not.toContain('data-cov-skip')
     expect(contextPageHtml).not.toContain('system_records')
   })
 })

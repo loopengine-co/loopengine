@@ -47,9 +47,6 @@
 //   DELETE /context/library/:id
 //   POST   /context/library/:id/terms   have the model read its terms; proposes its dates as plans
 //
-//   GET    /context/coverage         each area of the business: what covers it, what's missing
-//   PUT    /context/coverage         { notRelevant: [area…] }
-//
 //   GET    /context/checks           every check, with its last run
 //   POST   /context/checks           { name, type, sourceId, keyFields?, amountField?, dateField?, … }
 //   PUT    /context/checks/:id       any of those
@@ -84,7 +81,6 @@ import { queryParams, requireSecretsProtected, sendError, sendJson, type ReadJso
 import { createPerson, deletePerson, readPeople, updatePerson } from '#core/context/people.js'
 import { approvePlan, createPlan, deletePlan, planViews, updatePlan } from '#core/context/plans.js'
 import { createDoc, deleteDoc, findTerms, readDocText, readLibrary, updateDoc, type TermsReader } from '#core/context/library.js'
-import { coverage, setNotRelevant } from '#core/context/coverage.js'
 import { AREAS } from '#core/context/areas.js'
 
 export interface ContextRoutesDeps {
@@ -345,23 +341,6 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
         if (m && req.method === 'DELETE') {
           if (!deleteDoc(m[1]!)) sendJson(res, 404, { error: 'no such document' }, noStore)
           else sendJson(res, 200, { deleted: true }, noStore)
-          return true
-        }
-        return false
-      }
-      if (pathname === '/context/coverage') {
-        if (req.method === 'GET') {
-          sendJson(res, 200, { areas: coverage() }, noStore)
-          return true
-        }
-        if (req.method === 'PUT') {
-          const body = await deps.readJsonBody(req)
-          try {
-            setNotRelevant(body.notRelevant)
-          } catch (err) {
-            throw new ContextError(err instanceof Error ? err.message : String(err))
-          }
-          sendJson(res, 200, { areas: coverage() }, noStore)
           return true
         }
         return false

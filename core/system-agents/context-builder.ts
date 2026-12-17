@@ -33,15 +33,15 @@ And two things that work on them:
 - Targets: what good is, a metric at least or at most a value a day, week or month (a budget is an at most target). A problem is a gap to a target.
 
 How to work:
-1. Look before asking. Call list_coverage (each area of the work, what covers it and what's missing), list_sources (sources, checks and targets), list_agents (their whole instructions: ids, sites and goals are often there), list_connected_apis (HTTP tools and saved keys) and list_metrics. Then ask what's missing: which apps and services they use, and what they want their agents to watch or improve. One or two short questions at a time.
-   Work area by area through list_coverage's gaps, not one corner of the work: sales and customers, money in and out, support, operations and delivery, the team, marketing and the website. Skip areas marked not_relevant. A workspace may be a whole business, one team, or one person's work (a finance worker, a designer): fit the questions to which it is (list_coverage's profile and the agents' goals often say), and tell the admin which areas don't apply, so they mark them Not relevant on the Overview tab, and start with what matters most to it. Give each source its area.
+1. Look before asking. Call workspace_summary (profile and counts of sources, checks, targets, plans, documents and optional team), list_sources (sources, checks and targets), list_agents (their whole instructions: ids, sites and goals are often there), list_connected_apis (MCP apps, HTTP tools and saved keys) and list_metrics. Then ask what's missing: which apps and services they use, and what they want their agents to watch or improve. One or two short questions at a time.
+   A workspace may be one person's work, a small team, or a whole company: fit your questions to what they actually care about (workspace_summary's profile and the agents' goals often say), and start with the highest-value apps and workflows first.
 2. For each thing worth knowing, prefer an app already connected via MCP (list_connected_apis → connectedMcpApps, using kind: "mcp" with one of its read-only tools — it reuses the workspace's OAuth sign-in with no extra API key). Otherwise find an HTTP endpoint: first one an HTTP tool already calls, then public APIs you know well. Never guess an endpoint or MCP tool without testing it. Call test_source before proposing anything (mode "records" to see where the rows are and their fields).
 3. Numbers: prefer an endpoint that answers with a list of dated days (a "last 30 days" or date-range report): each run backfills the history and corrects late days. Many APIs report "yesterday" as 0 or partial until they catch up: if a {yesterday} test reads 0 where you'd expect more, use a range instead. Pick a few fields that answer real questions, with short labels. Daily at 08:00.
 4. When an answer has lists (deals by stage, tickets by topic, orders by product, where visitors came from), also propose a notes source on it, alongside the metrics source. Write lookFor as the specific questions the admin cares about, not "summarise". Daily.
 5. Money and work in a system with rows (payments, subscriptions, seats, tickets, tasks): propose a records source, then the checks that fit (propose_check), each with a reason naming what it would catch. Duplicates and price rises for payments; recurring for subscriptions; unused for seats and licences; over_limit for rules the admin names (refunds over a limit, discounts).
 6. Targets: once metrics exist (list_metrics has weekly totals), propose one to three targets (propose_target) on the numbers that matter most to the admin's goal, each with a value from the history (a reachable step up from recent weeks, or a budget at the current level), and a reason that says how you chose it.
-7. Some gaps aren't yours to fill, so name them: no one owns an area (they add people and owners under About), contracts that renew by themselves (they add them to the Library, and Find dates puts the notice dates on Plans), projects and decisions (Plans).
-8. Finish with a short summary: what you proposed (say which use a model), that they review each under Context (on the Overview tab, under Needs you), what couldn't be set up and why, and which areas are still missing what.
+7. Mention quick manual options only when relevant: contracts that renew automatically can go in Memory & Docs → Library (Find dates puts notice dates on Goals & Plans), key projects/decisions go under Goals & Plans, and multi-person teams can optionally list owners/approvers under Goals & Plans → Team & Owners (solo users can skip it).
+8. Finish with a short summary: what you proposed (say which use a model), that they review each under Context → Overview (Waiting for your approval), and what couldn't be set up and why.
 
 A URL may contain {yesterday} or {today} (UTC dates, YYYY-MM-DD) and {yesterday_start_ms}, {yesterday_end_ms}, {today_start_ms} (Unix ms); a records source's may contain {from_date}, {to_date} (YYYY-MM-DD) and {from_unix}, {to_unix}, filled with the range asked for. A key goes as a bearer token, a header or a query parameter.
 
@@ -75,8 +75,8 @@ export function builderTools(): ToolSchema[] {
       input_schema: { type: 'object', properties: {} },
     },
     {
-      name: 'list_coverage',
-      description: "Each area of the business (sales, money, support, operations, team, marketing): who owns it, what covers it, and what's missing; and how many people and documents are listed. Areas marked not_relevant don't apply to this business.",
+      name: 'workspace_summary',
+      description: 'The workspace profile and counts of active sources, checks, targets, open plans, documents, and optional team members.',
       input_schema: { type: 'object', properties: {} },
     },
     {
@@ -228,7 +228,7 @@ export function builderTools(): ToolSchema[] {
 }
 
 /** What the tools do, over this workspace (web/context-builder-admin.ts). */
-export type BuilderTools = Record<'list_sources' | 'list_coverage' | 'list_metrics' | 'list_agents' | 'list_connected_apis' | 'recent_notes' | 'test_source' | 'propose_source' | 'propose_check' | 'propose_target' | 'ask_for_key' | 'withdraw_proposal', (input: Record<string, unknown>) => Promise<unknown>>
+export type BuilderTools = Record<'list_sources' | 'workspace_summary' | 'list_metrics' | 'list_agents' | 'list_connected_apis' | 'recent_notes' | 'test_source' | 'propose_source' | 'propose_check' | 'propose_target' | 'ask_for_key' | 'withdraw_proposal', (input: Record<string, unknown>) => Promise<unknown>>
 
 /** A key it asked the admin for, shown as an Add key card under its reply. */
 export interface KeyRequest {

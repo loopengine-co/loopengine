@@ -1,9 +1,6 @@
-// The areas of a business that its context should cover, whatever the
-// business: a café, a law firm and a software company all sell, handle
-// money, look after customers, deliver, have a team and get found.
-// People own areas (core/context/people.ts); sources, plans and documents belong
-// to one (core/context/sources.ts, core/context/plans.ts, core/context/library.ts); and
-// the coverage view (core/context/coverage.ts) shows what each area has and lacks.
+// Optional category tags for workspace context items (sources, plans,
+// documents, and people). Useful for grouping work across areas without
+// forcing every workspace to fill all six.
 import { ContextError } from './notes.js'
 
 export const AREAS = [

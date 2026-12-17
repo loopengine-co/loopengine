@@ -18,8 +18,8 @@ import type { AgentConfig } from '../core/agent-config.js'
 import type { Message, ModelCall } from '../core/run-agent.js'
 import { KeyedMutex } from '../core/session-store.js'
 import { checkKind, readNotes, searchNotes } from '../core/context/notes.js'
-import { coverage } from '../core/context/coverage.js'
 import { readPeople } from '../core/context/people.js'
+import { readPlans } from '../core/context/plans.js'
 import { readLibrary } from '../core/context/library.js'
 import { readProfile } from '../core/context/targets.js'
 import { checkKeyFrom, checkSource, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, noteText, pickableFields, readSources, valueAt, type SourceAuth } from '../core/context/sources.js'
@@ -291,9 +291,20 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
         ...(s.lastRun ? { lastRun: s.lastRun.ok ? `ok: ${s.lastRun.text ?? ''}` : `failed: ${s.lastRun.error ?? ''}` } : {}),
       })) }
     },
-    async list_coverage() {
-      const areas = coverage().map((a) => ({ area: a.id, label: a.label, level: a.level, owners: a.owners, sources: a.sources.map((x) => `${x.name} (${x.feeds}${x.guessed ? ', area guessed' : ''})`), checks: a.checks, targets: a.targets, plans: a.plans, documents: a.documents, missing: a.gaps }))
-      return { profile: readProfile(), areas, people: readPeople().length, documents: readLibrary().length }
+    async workspace_summary() {
+      const people = readPeople().length
+      return {
+        profile: readProfile(),
+        counts: {
+          sources: readSources().filter((s) => !s.draft).length,
+          checks: readChecks().filter((c) => !c.draft).length,
+          targets: readTargets().filter((t) => !t.draft).length,
+          plans: readPlans().filter((p) => !p.draft && p.status === 'open').length,
+          documents: readLibrary().length,
+          people,
+        },
+        hasTeam: people > 0,
+      }
     },
     async list_metrics() {
       const metrics = listMetrics()

@@ -120,7 +120,7 @@ describe('the profile and the agents’ tool', () => {
 })
 
 describe('Context page', () => {
-  it('has Goals & People with profile and targets', () => {
+  it('has Goals & Plans with profile and targets', () => {
     const scripts = [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)
     for (const s of scripts) expect(() => new Function(s)).not.toThrow()
     expect(contextPageHtml).toContain('data-view="goals"')

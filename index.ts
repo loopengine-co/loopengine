@@ -237,7 +237,6 @@ export { AREAS, checkArea, guessArea, type AreaId } from './core/context/areas.j
 export { readPeople, createPerson, updatePerson, deletePerson, ownersOf, type Person, type PersonInput } from './core/context/people.js'
 export { readPlans, createPlan, updatePlan, approvePlan, deletePlan, planState, planViews, PLAN_TYPES, type PlanItem, type PlanView, type PlanType, type PlanState, type PlanInput } from './core/context/plans.js'
 export { readLibrary, readDocText, createDoc, updateDoc, deleteDoc, searchLibrary, readDoc, findTerms, termsToPlans, modelTermsReader, checkTerms, DOC_TYPES, type LibraryDoc, type DocTerms, type DocType, type TermsReader } from './core/context/library.js'
-export { coverage, readNotRelevant, setNotRelevant, areaOfSource, type AreaCoverage, type CoverageLevel } from './core/context/coverage.js'
 export { writeDigest, compactData, earlierNotes, digestMessage, DIGEST_PROMPT, type Digester, type DigestInput } from './core/context/digest.js'
 export { answerBuilder, readBuilder, resetBuilder, builderEnabled, builderToolsFor, connectedApis, keyHosts, isPrivateHost, trimTranscript, BuilderError, type BuilderDeps, type BuilderAgent, type BuilderLine } from './web/context-builder-admin.js'
 export { runBuilderTurn, builderTools, BUILDER_PROMPT, BUILDER_NAME, DEFAULT_KINDS, type BuilderTools } from './core/system-agents/context-builder.js'

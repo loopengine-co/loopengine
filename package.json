@@ -60,8 +60,6 @@
     "dist/core/context/plans.d.ts",
     "dist/core/context/library.js",
     "dist/core/context/library.d.ts",
-    "dist/core/context/coverage.js",
-    "dist/core/context/coverage.d.ts",
     "dist/core/context/mcp-bridge.js",
     "dist/core/context/mcp-bridge.d.ts",
     "dist/core/context/recipes.js",

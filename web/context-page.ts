@@ -3,10 +3,11 @@
 // human-first tabs over the context stores in core/context/:
 //
 // - Overview: what needs a person right now (Hero Context Builder when
-//   starting out, every draft to approve with 1-click Approve all, off-track
-//   targets, deadlines due, what checks found) and area coverage.
-// - Goals & People: what this work is (Profile), who owns what (People),
-//   numeric Targets, and Plans (projects, deadlines, commitments, decisions).
+//   starting out, every draft to approve with 1-click Approve all, Daily
+//   Oversight cards, off-track targets, deadlines due, what checks found).
+// - Goals & Plans: what this work is (Profile), optional Team & Owners (People),
+//   numeric Targets, Plans (projects, deadlines, commitments, decisions) and
+//   Agent Access tiers.
 // - Live Data: Metrics (charts, forecasts, delete, sources), Records (live
 //   API rows or uploaded CSVs) and Checks (cost/leak rules over records).
 // - Memory & Docs: Library documents (contracts/policies + Find dates) and
@@ -164,7 +165,6 @@ ${themeHeadHtml}<style>${devUiCss}
   .le-topbar .le-seg { overflow-x: auto; max-width: 100%; }
   .cx-cover { display: grid; gap: 8px; margin: 0 0 18px; }
   .cx-cover-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
-  .cx-cover-row .gaps { grid-column: 1 / -1; font-size: 12.5px; color: var(--ink-muted); }
   .cx-checks { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13.5px; }
   .cx-checks label { display: inline-flex; gap: 6px; align-items: center; }
   .cx-doc-text { white-space: pre-wrap; max-height: 320px; overflow: auto; margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--surface); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
@@ -254,7 +254,7 @@ ${consoleSidebarHtml}
     <h1 class="le-topbar-title">Context</h1>
     <span class="le-seg" role="tablist" aria-label="View">
       <button type="button" role="tab" data-view="overview" aria-selected="true">Overview<span class="cx-tab-badge" id="cxDraftBadge" hidden></span></button>
-      <button type="button" role="tab" data-view="goals" aria-selected="false">Goals &amp; People</button>
+      <button type="button" role="tab" data-view="goals" aria-selected="false">Goals &amp; Plans</button>
       <button type="button" role="tab" data-view="data" aria-selected="false">Live Data</button>
       <button type="button" role="tab" data-view="memory" aria-selected="false">Memory &amp; Docs</button>
     </span>
@@ -269,7 +269,7 @@ ${consoleSidebarHtml}
         <button type="button" role="menuitem" data-quick-add="file"><b>Upload CSV or document</b><small>CSV &rarr; Records &middot; .txt / .md &rarr; Library</small></button>
         <button type="button" role="menuitem" data-quick-add="doc"><b>Paste a document</b><small>Contract, policy or price list</small></button>
         <button type="button" role="menuitem" data-quick-add="plan"><b>Add target or plan</b><small>Goal, deadline, commitment or decision</small></button>
-        <button type="button" role="menuitem" data-quick-add="person"><b>Add a person</b><small>Role, owned areas and what they approve</small></button>
+        <button type="button" role="menuitem" data-quick-add="person"><b>Add a person</b><small>Optional: role, owned items &amp; approvals</small></button>
       </div>
     </div>
     <input type="file" id="cxQuickFile" accept=".csv,.txt,.md,text/csv,text/plain,text/markdown" hidden>
@@ -346,7 +346,7 @@ ${consoleSidebarHtml}
         <div class="cx-field" id="cxSRecApi" hidden><span class="cx-field-k">API pagination</span>
           <div class="cx-row"><select id="cxSPage" aria-label="Pages"><option value="none">One page</option><option value="page">Numbered pages (?page=1, 2…)</option><option value="next">A next-page link</option><option value="cursor">A cursor (after the last row)</option></select><input id="cxSPageParam" placeholder="Parameter, e.g. page or starting_after" hidden><input id="cxSPageFrom" placeholder="Cursor from, e.g. id" hidden><input id="cxSPageMore" placeholder="More flag or next link field, e.g. has_more" hidden></div></div>
       </div></details></div>
-      <div class="cx-field"><details class="cx-adv" id="cxSAdv"><summary>Advanced: Area, visibility &amp; labels</summary><div class="cx-adv-body"><div class="cx-row"><label for="cxSArea" class="cx-field-k">Area</label><select id="cxSArea" data-area-select></select><label for="cxSVis" class="cx-field-k">Visibility</label><select id="cxSVis"><option value="shared">Shared (all agents)</option><option value="internal" selected>Internal (team &amp; ops agents)</option><option value="sensitive">Sensitive (full-access agents only)</option></select></div><div class="cx-row"><label for="cxSKind" class="cx-field-k">Tag</label><input id="cxSKind" list="cxKinds" value="metrics" maxlength="40"><label for="cxSTags" class="cx-field-k">About</label><input id="cxSTags" placeholder="e.g. team:sales"></div><p class="hint">Visibility sets which agent access tier can read this source (manage agent tiers under Goals &amp; People &rarr; Agent Access).</p></div></details></div>
+      <div class="cx-field"><details class="cx-adv" id="cxSAdv"><summary>Advanced: Area, visibility &amp; labels</summary><div class="cx-adv-body"><div class="cx-row"><label for="cxSArea" class="cx-field-k">Area</label><select id="cxSArea" data-area-select></select><label for="cxSVis" class="cx-field-k">Visibility</label><select id="cxSVis"><option value="shared">Shared (all agents)</option><option value="internal" selected>Internal (team &amp; ops agents)</option><option value="sensitive">Sensitive (full-access agents only)</option></select></div><div class="cx-row"><label for="cxSKind" class="cx-field-k">Tag</label><input id="cxSKind" list="cxKinds" value="metrics" maxlength="40"><label for="cxSTags" class="cx-field-k">About</label><input id="cxSTags" placeholder="e.g. team:sales"></div><p class="hint">Visibility sets which agent access tier can read this source (manage agent tiers under Goals &amp; Plans &rarr; Agent Access).</p></div></details></div>
     </div>
     <div class="cx-foot" id="cxSourceFoot"></div>
   </form>
@@ -356,7 +356,7 @@ ${consoleSidebarHtml}
     <div class="cx-dlg-head"><h2 id="cxPersonTitle">Add a person</h2><button type="button" data-close>Cancel</button><button type="submit" class="primary">Save</button></div>
     <div class="cx-dlg-body">
       <div class="cx-field"><div class="cx-row"><label for="cxEName" class="cx-field-k">Name</label><input id="cxEName" maxlength="80" placeholder="e.g. Maria"><label for="cxERole" class="cx-field-k">Role</label><input id="cxERole" maxlength="80" placeholder="e.g. Head of sales"></div><p class="hint">Only a name and a role: agents never need contact details here.</p></div>
-      <div class="cx-field"><span class="cx-field-k">Owns these areas</span><div class="cx-checks" id="cxEAreas"></div></div>
+      <div class="cx-field"><span class="cx-field-k">Owns these areas <span class="hint">(optional)</span></span><div class="cx-checks" id="cxEAreas"></div></div>
       <div class="cx-field"><label for="cxEOwns">Also owns <span class="hint">(optional)</span></label><textarea id="cxEOwns" maxlength="3000" placeholder="One a line, e.g.&#10;vendor: our hosting&#10;customer: Acme&#10;metric: Orders"></textarea></div>
       <div class="cx-field"><label for="cxEApproves">Approves <span class="hint">(optional)</span></label><input id="cxEApproves" maxlength="300" placeholder="e.g. refunds over $200, new vendors, discounts over 20%"></div>
       <div class="cx-field"><label for="cxENote">Note <span class="hint">(optional)</span></label><input id="cxENote" maxlength="500"></div>
@@ -371,7 +371,7 @@ ${consoleSidebarHtml}
       <div class="cx-field"><label for="cxLType">What is it?</label><select id="cxLType"><option value="project">A project: work with an end</option><option value="deadline">A deadline: a renewal, notice date or filing</option><option value="commitment">A commitment to a customer or partner</option><option value="decision">A decision, and the result it should bring</option><option value="target">A target: a number to reach or stay under</option></select></div>
       <div class="cx-field"><label for="cxLName">Name</label><input id="cxLName" maxlength="120" placeholder="e.g. Open the second shop"></div>
       <div class="cx-field" id="cxLExpWrap" hidden><label for="cxLExpected">Expected result</label><textarea id="cxLExpected" maxlength="500" placeholder="e.g. Refunds down 10% by March, without fewer orders"></textarea></div>
-      <div class="cx-field"><div class="cx-row"><label for="cxLDue" class="cx-field-k" id="cxLDueK">Due</label><input type="date" id="cxLDue"><label for="cxLOwner" class="cx-field-k">Owner</label><select id="cxLOwner"></select></div>
+      <div class="cx-field"><div class="cx-row"><label for="cxLDue" class="cx-field-k" id="cxLDueK">Due</label><input type="date" id="cxLDue"><label for="cxLOwner" class="cx-field-k">Owner <span class="hint">(optional)</span></label><select id="cxLOwner"></select></div>
         <div class="cx-row"><label for="cxLArea" class="cx-field-k">Area</label><select id="cxLArea" data-area-select></select><input id="cxLAmount" type="number" step="any" placeholder="Amount (optional)" aria-label="Amount"><input id="cxLUnit" maxlength="20" placeholder="Unit, e.g. $" aria-label="Unit"></div></div>
       <div class="cx-field" id="cxLStatusWrap" hidden><label for="cxLStatus">Status</label><select id="cxLStatus"><option value="open">Open</option><option value="done">Done</option><option value="dropped">Dropped</option></select></div>
       <div class="cx-field" id="cxLOutWrap" hidden><span class="cx-field-k">Result</span><div class="cx-row"><select id="cxLResult" aria-label="Result"><option value="">Not known yet</option><option value="worked">Worked</option><option value="partly">Partly worked</option><option value="did_not">Did not work</option><option value="unclear">Unclear</option></select><input id="cxLOutNote" maxlength="500" placeholder="What happened" aria-label="What happened"></div></div>
@@ -460,7 +460,6 @@ ${renderMarkdownScript}
   var plans = [];
   var docs = [];
   var canReadTerms = false;
-  var cover = [];
   var docText = {};
   var viewingDoc = '';
   var editingPerson = null;
@@ -920,13 +919,15 @@ ${renderMarkdownScript}
         : '<div class="cx-actions"><button type="button" class="cx-link" data-ppl-edit="' + esc(p.id) + '">Edit</button><button type="button" class="cx-link danger" data-ppl-del="' + esc(p.id) + '">Remove</button></div>') + '</article>';
   }
   function profileSectionHtml() {
-    var unowned = areaList.filter(function (a) { return !people.some(function (p) { return p.areas.indexOf(a.id) >= 0; }); });
-    var head = '<div class="cx-block-head"><h2>About &amp; Team</h2><span class="le-topbar-gap"></span><button type="button" data-ppl-add>+ Add person</button></div>';
-    var lead = '<p class="cx-lead">What this work is, and who owns each area. Agents read this before every review so they know what matters and whose a problem is.</p>';
-    var team = '<h3 class="cx-section">People and what they own</h3>' +
-      (people.length
-        ? '<div class="cx-sources">' + people.map(personHtml).join('') + '</div>' + (unowned.length ? '<p class="hint">No one owns: ' + unowned.map(function (a) { return esc(a.label); }).join(', ') + '.</p>' : '')
-        : '<div class="cx-empty"><strong>No one listed yet.</strong><span>Add who&rsquo;s involved (you, your team, the people who sign off), the areas each owns and what they approve. Many holes are ownership holes: a tool nobody owns that renews by itself, a number falling that nobody answers for.</span></div>');
+    var head = '<div class="cx-block-head"><h2>About this workspace</h2></div>';
+    var lead = '<p class="cx-lead">What this work is about. Agents read this before every brief or review so they understand your priorities.</p>';
+    var teamSummary = people.length
+      ? 'Team &amp; Owners (' + people.length + ')'
+      : 'Team &amp; Owners (Optional &mdash; skip if working solo)';
+    var teamBody = people.length
+      ? '<div class="cx-row" style="margin-bottom:10px"><p class="hint" style="margin:0">Agents use this to attribute owners to deadlines and route approvals.</p><span class="le-topbar-gap"></span><button type="button" data-ppl-add>+ Add person</button></div><div class="cx-sources">' + people.map(personHtml).join('') + '</div>'
+      : '<div class="cx-row"><p class="hint" style="margin:0">Only needed for teams: list teammates, what each owns (vendors, metrics, areas) and what they approve. Solo users can leave this empty.</p><span class="le-topbar-gap"></span><button type="button" data-ppl-add>+ Add person</button></div>';
+    var team = '<details class="cx-adv" id="cxPeopleWrap" style="margin-top:14px"' + (people.length ? ' open' : '') + '><summary>' + teamSummary + '</summary><div class="cx-adv-body">' + teamBody + '</div></details>';
     return '<section class="cx-block" id="cx-sec-profile">' + head + lead + profileHtml() + team + '</section>';
   }
   var edlg = document.getElementById('cxPerson');
@@ -971,7 +972,7 @@ ${renderMarkdownScript}
   }
   function planHtml(p) {
     var st = PLAN_STATE[p.state] || PLAN_STATE.open;
-    var meta = '<div class="cx-url">' + PLAN_TYPE[p.type] + (p.area ? ' &middot; ' + esc(areaName(p.area)) : '') + ' &middot; ' + (p.owner ? esc(p.owner) : 'no owner') + (p.amount !== undefined ? ' &middot; ' + moneyText(p.amount, p.unit) : '') + '</div>';
+    var meta = '<div class="cx-url">' + PLAN_TYPE[p.type] + (p.area ? ' &middot; ' + esc(areaName(p.area)) : '') + (p.owner ? ' &middot; ' + esc(p.owner) : '') + (p.amount !== undefined ? ' &middot; ' + moneyText(p.amount, p.unit) : '') + '</div>';
     var lines = (p.due ? '<p class="cx-last' + (p.state === 'overdue' ? ' bad' : '') + '">' + dueText(p) + '</p>' : '') +
       (p.expected ? '<p class="cx-look"><b>Expected:</b> ' + esc(p.expected) + '</p>' : '') +
       (p.outcome ? '<p class="cx-look"><b>Result:</b> ' + RESULT[p.outcome.result] + (p.outcome.note ? '. ' + esc(p.outcome.note) : '') + '</p>' : '') +
@@ -1039,7 +1040,7 @@ ${renderMarkdownScript}
     return '<section class="cx-block" id="cx-sec-access">' + head + lead + '<div class="cx-access-list">' + rows + '</div></section>';
   }
   function renderGoals() {
-    var subnav = '<div class="cx-subnav"><button type="button" data-jump="cx-sec-profile">About &amp; Team</button><button type="button" data-jump="cx-sec-targets">Targets</button><button type="button" data-jump="cx-sec-plans">Plans &amp; Decisions</button><button type="button" data-jump="cx-sec-access">Agent Access</button></div>';
+    var subnav = '<div class="cx-subnav"><button type="button" data-jump="cx-sec-profile">About</button><button type="button" data-jump="cx-sec-targets">Targets</button><button type="button" data-jump="cx-sec-plans">Plans &amp; Decisions</button><button type="button" data-jump="cx-sec-access">Agent Access</button></div>';
     page.innerHTML = bannerHtml() + subnav + profileSectionHtml() + targetsSectionHtml() + plansSectionHtml() + accessSectionHtml();
   }
   var ldlg = document.getElementById('cxPlan');
@@ -1064,7 +1065,7 @@ ${renderMarkdownScript}
     v('cxLName', p ? p.name : '');
     v('cxLExpected', p ? p.expected : '');
     v('cxLDue', p ? p.due : '');
-    document.getElementById('cxLOwner').innerHTML = '<option value="">No owner</option>' + people.map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>'; }).join('');
+    document.getElementById('cxLOwner').innerHTML = '<option value="">None (optional)</option>' + people.map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>'; }).join('');
     v('cxLOwner', p ? p.ownerId : '');
     document.getElementById('cxLArea').innerHTML = areaOptions(p ? p.area : '');
     v('cxLAmount', p ? p.amount : '');
@@ -1115,7 +1116,7 @@ ${renderMarkdownScript}
     var from = plans.filter(function (p) { return p.docId === d.id; }).length;
     var text = viewingDoc === d.id ? (docText[d.id] === undefined ? '<p class="hint">Loading&hellip;</p>' : '<pre class="cx-doc-text">' + esc(docText[d.id]) + '</pre>') : '';
     return '<article class="cx-source"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(d.title) + '</div><div class="cx-url">' + DOC_TYPE[d.type] + (d.area ? ' &middot; ' + esc(areaName(d.area)) : '') + ' &middot; ' + fmt(d.chars) + ' characters' + (d.tag !== 'library' ? ' &middot; tag ' + esc(d.tag) : '') + '</div></div>' + visChip(d.tag) + '</div>' +
-      (d.terms ? termsHtml(d.terms) : '') + (from ? '<p class="cx-last">' + from + (from === 1 ? ' date' : ' dates') + ' on <button type="button" class="cx-link" data-go="plans">Goals &amp; People</button>.</p>' : '') + text +
+      (d.terms ? termsHtml(d.terms) : '') + (from ? '<p class="cx-last">' + from + (from === 1 ? ' date' : ' dates') + ' on <button type="button" class="cx-link" data-go="plans">Goals &amp; Plans</button>.</p>' : '') + text +
       (confirming === d.id
         ? '<div class="cx-actions">Remove this document? <button type="button" class="cx-link danger" data-doc-del-yes="' + esc(d.id) + '">Remove</button><button type="button" class="cx-link" data-del-no>Keep</button></div>'
         : '<div class="cx-actions"><button type="button" class="cx-link" data-doc-view="' + esc(d.id) + '">' + (viewingDoc === d.id ? 'Hide text' : 'Show text') + '</button>' +
@@ -1125,7 +1126,7 @@ ${renderMarkdownScript}
   }
   function librarySectionHtml() {
     var head = '<div class="cx-block-head"><h2>Library</h2><span class="le-topbar-gap"></span><button type="button" data-quick-file>Upload .txt / .md</button><button type="button" data-doc-add>+ Add document</button></div>';
-    var lead = '<p class="cx-lead">What&rsquo;s agreed in writing: contracts, policies, price lists, briefs. Agents search them and quote what they say; a contract&rsquo;s end and notice deadline land on <button type="button" class="cx-link" data-go="plans">Goals &amp; People</button>' + (canReadTerms ? ' when you press Find dates (one model call)' : '') + '.</p>' +
+    var lead = '<p class="cx-lead">What&rsquo;s agreed in writing: contracts, policies, price lists, briefs. Agents search them and quote what they say; a contract&rsquo;s end and notice deadline land on <button type="button" class="cx-link" data-go="plans">Goals &amp; Plans</button>' + (canReadTerms ? ' when you press Find dates (one model call)' : '') + '.</p>' +
       '<p class="cx-from"><b>Comes from:</b> you &mdash; paste a document&rsquo;s text or drop a .txt or .md file anywhere on this page.</p>';
     return '<section class="cx-block" id="cx-sec-library">' + head + lead + (docs.length ? '<div class="cx-sources">' + docs.map(docHtml).join('') + '</div>'
       : '<div class="cx-empty"><strong>No documents yet.</strong><span>Start with what costs money if missed: contracts that renew by themselves (software, rent, suppliers), then the policies agents should follow (refunds, discounts).</span></div>') + '</section>';
@@ -1242,31 +1243,6 @@ ${renderMarkdownScript}
       render();
     });
   }
-  function loadCoverage() {
-    return api('GET', '/context/coverage').then(function (data) { cover = data.areas || []; });
-  }
-  var COVER = { covered: ['ok', 'Covered'], partial: ['warn', 'Partly'], missing: ['bad', 'Missing'], not_relevant: ['', 'Not relevant'] };
-  function coverageHtml() {
-    if (!cover.length) return '';
-    var count = function (n, one, many) { return n ? n + ' ' + (n === 1 ? one : many) : ''; };
-    var rows = cover.map(function (a) {
-      var st = COVER[a.level];
-      var feeds = function (k) { return a.sources.filter(function (x) { return x.feeds === k; }).length; };
-      var has = [count(feeds('metrics'), 'metrics source', 'metrics sources'), count(feeds('notes'), 'notes source', 'notes sources'), count(feeds('data'), 'data source', 'data sources'), count(a.checks, 'check', 'checks'), count(a.targets, 'target', 'targets'), count(a.plans, 'plan', 'plans'), count(a.documents, 'document', 'documents')].filter(Boolean);
-      var guessed = a.sources.some(function (x) { return x.guessed; }) ? ' (some placed by a guess: set a source&rsquo;s area with Edit)' : '';
-      var off = a.level === 'not_relevant';
-      return '<div class="cx-cover-row"><div><b>' + esc(a.label) + '</b> <span class="cx-chip ' + st[0] + '">' + st[1] + '</span>' +
-        '<div class="cx-url">' + (a.owners.length ? 'Owner: ' + esc(a.owners.join(', ')) + ' &middot; ' : '') + (has.length ? esc(has.join(', ')) : 'Nothing yet') + guessed + '</div></div>' +
-        '<div class="cx-actions">' + (off ? '<button type="button" class="cx-link" data-cov-on="' + esc(a.id) + '">It applies</button>'
-          : (a.gaps.length && builder.enabled ? '<button type="button" class="cx-link" data-cov-ask="' + esc(a.id) + '">Ask Context Builder</button>' : '') + '<button type="button" class="cx-link" data-cov-skip="' + esc(a.id) + '">Not relevant</button>') + '</div>' +
-        (!off && a.gaps.length ? '<div class="gaps">Missing: ' + esc(a.gaps.join('; ')) + '.</div>' : '') + '</div>';
-    });
-    var relevant = cover.filter(function (a) { return a.level !== 'not_relevant'; });
-    var done = relevant.filter(function (a) { return a.level === 'covered'; }).length;
-    return '<h3 class="cx-section">Coverage: ' + done + ' of ' + relevant.length + ' areas covered</h3>' +
-      '<p class="cx-lead">Complete context covers every area of the work, not only the ones easiest to connect; mark an area Not relevant when it doesn&rsquo;t apply. An area is covered when someone owns it, something brings in its numbers or rows, and a target says what good is.</p>' +
-      '<div class="cx-cover">' + rows.join('') + '</div>';
-  }
   function attentionRow(title, chip, line, go, label) {
     return '<div class="cx-cover-row"><div><b>' + title + '</b> ' + chip + '<div class="cx-url">' + line + '</div></div><div class="cx-actions"><button type="button" class="cx-link" data-go="' + go + '">' + label + '</button></div></div>';
   }
@@ -1293,18 +1269,18 @@ ${renderMarkdownScript}
     var rows = [];
     targets.filter(function (t) { return !t.draft && (t.status === 'off_track' || t.status === 'at_risk'); }).forEach(function (t) {
       var st = STATUS[t.status];
-      rows.push(attentionRow(esc(t.name), '<span class="cx-chip ' + st[0] + '">' + st[1] + '</span>', esc(t.metric) + ': ' + esc(t.rule) + (t.current ? '; heading for about ' + amount(t, t.current.projected) : ''), 'targets', 'Goals &amp; People'));
+      rows.push(attentionRow(esc(t.name), '<span class="cx-chip ' + st[0] + '">' + st[1] + '</span>', esc(t.metric) + ': ' + esc(t.rule) + (t.current ? '; heading for about ' + amount(t, t.current.projected) : ''), 'targets', 'Goals &amp; Plans'));
     });
     plans.filter(function (p) { return !p.draft && (p.state === 'overdue' || p.state === 'due_soon' || p.state === 'to_review'); }).forEach(function (p) {
       var st = PLAN_STATE[p.state];
-      rows.push(attentionRow(esc(p.name), '<span class="cx-chip ' + st[0] + '">' + st[1] + '</span>', (p.due ? dueText(p) : '') + (p.owner ? ' Owner: ' + esc(p.owner) + '.' : ' No owner.') + (p.amount !== undefined ? ' ' + moneyText(p.amount, p.unit) + ' at stake.' : ''), 'plans', 'Goals &amp; People'));
+      rows.push(attentionRow(esc(p.name), '<span class="cx-chip ' + st[0] + '">' + st[1] + '</span>', (p.due ? dueText(p) : '') + (p.owner ? ' Owner: ' + esc(p.owner) + '.' : '') + (p.amount !== undefined ? ' ' + moneyText(p.amount, p.unit) + ' at stake.' : ''), 'plans', 'Goals &amp; Plans'));
     });
     checks.filter(function (c) { return !c.draft && c.lastRun && c.lastRun.ok && c.lastRun.found; }).forEach(function (c) {
       var r = c.lastRun;
       rows.push(attentionRow(esc(c.name), '<span class="cx-chip warn">' + r.found + ' found' + (r.amount ? ' &middot; ' + checkMoney(c, r.amount) : '') + '</span>', esc((r.text || '').slice(0, 220)), 'checks', 'Live Data'));
     });
     var empty = !sources.length && !people.length && !targets.length && !docs.length && !plans.length && !profile.about;
-    var lead = '<p class="cx-lead">What needs you right now, and how much of the work your agents can see. Everything lives across three tabs: <b>Goals &amp; People</b> (about, owners, targets, plans), <b>Live Data</b> (metrics, live records, checks) and <b>Memory &amp; Docs</b> (library, dated notes).</p>';
+    var lead = '<p class="cx-lead">What needs you right now, plus one-click daily oversight over your workspace. Everything lives across three tabs: <b>Goals &amp; Plans</b> (profile, targets, plans, access), <b>Live Data</b> (metrics, live records, checks) and <b>Memory &amp; Docs</b> (library, dated notes).</p>';
     var start = empty ? heroHtml() : '';
     var approvals = nDrafts
       ? '<div class="cx-row" style="margin-top:4px"><h3 class="cx-section" style="margin:0">Waiting for your approval (' + nDrafts + ')</h3><span class="le-topbar-gap"></span>' +
@@ -1314,7 +1290,7 @@ ${renderMarkdownScript}
     var needs = rows.length
       ? '<h3 class="cx-section">Needs you</h3><div class="cx-cover">' + rows.join('') + '</div>'
       : (!empty && !nDrafts ? '<h3 class="cx-section">Needs you</h3><p class="hint">Nothing needs you right now.</p>' : '');
-    page.innerHTML = bannerHtml() + lead + start + approvals + oversightHtml() + needs + coverageHtml();
+    page.innerHTML = bannerHtml() + lead + start + approvals + oversightHtml() + needs;
   }
   function approveAllReady(btn) {
     var ready = readyDrafts(allDrafts());
@@ -1338,11 +1314,6 @@ ${renderMarkdownScript}
         : { kind: 'info', title: 'Approved ' + ok + (ok === 1 ? ' item' : ' items'), detail: 'Everything ready is now live.' };
       return reload();
     });
-  }
-  function setCoverage(id, relevant) {
-    var off = cover.filter(function (a) { return a.level === 'not_relevant' && a.id !== id; }).map(function (a) { return a.id; });
-    if (!relevant) off.push(id);
-    return api('PUT', '/context/coverage', { notRelevant: off }).then(function (data) { cover = data.areas || cover; render(); });
   }
 
   var tdlg = document.getElementById('cxTarget');
@@ -1523,7 +1494,7 @@ ${renderMarkdownScript}
     if (view === 'goals') renderGoals(); else if (view === 'data') renderData(); else if (view === 'memory') renderMemory(); else renderOverview();
   }
   function reload() {
-    return Promise.all([loadNotes(), loadSources(), loadRecipes(), loadAccess(), loadOversight(), loadMetrics(), loadTargets(), loadChecks(), loadSavedKeys(), loadPeople(), loadPlans(), loadLibrary(), loadCoverage()]).then(function () {
+    return Promise.all([loadNotes(), loadSources(), loadRecipes(), loadAccess(), loadOversight(), loadMetrics(), loadTargets(), loadChecks(), loadSavedKeys(), loadPeople(), loadPlans(), loadLibrary()]).then(function () {
       render();
       if (pendingAnchor) { var a = pendingAnchor; pendingAnchor = ''; scrollToAnchor(a); }
     }).catch(function (err) {
@@ -1704,15 +1675,6 @@ ${renderMarkdownScript}
           : { kind: 'info', title: 'Read document', detail: 'No renewal or notice dates were found to schedule.' };
         return reload().then(function () { if (n) goTo('overview'); });
       }).catch(function (err) { t.disabled = false; t.textContent = err.message; });
-      return;
-    }
-    if ((id = t.getAttribute('data-cov-skip'))) { setCoverage(id, false); return; }
-    if ((id = t.getAttribute('data-cov-on'))) { setCoverage(id, true); return; }
-    if ((id = t.getAttribute('data-cov-ask'))) {
-      var area = cover.filter(function (x) { return x.id === id; })[0];
-      if (!panel.open) openBuilder();
-      say.value = 'Help me cover ' + area.label.toLowerCase() + '. It is missing: ' + area.gaps.join('; ') + '.';
-      say.focus();
       return;
     }
     if (t.hasAttribute('data-pedit')) { editingProfile = true; render(); var ta = document.getElementById('cxPAbout'); if (ta) ta.focus(); return; }
