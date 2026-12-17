@@ -1,12 +1,15 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { checkText, createCheck, deleteCheck, findIssues, nextCheckWakeAt, readChecks, runCheck, sourceCheckRows, tickChecks, updateCheck, type Check, type CheckRows } from '#core/context/checks.js'
-import { createSource } from '#core/context/sources.js'
+import { createSource, getSource } from '#core/context/sources.js'
 import { readNotes } from '#core/context/notes.js'
 import { querySeries } from '#core/context/metrics.js'
 import { saveUpload, type Row } from '#core/context/records.js'
 import { contextPageHtml } from '#web/context-page.js'
+import { createContextRoutes } from '#web/http/context-routes.js'
 import { workspaceTimeZone } from '#core/time-zone.js'
 
 beforeEach(() => rmSync(join(process.env.LOOPENGINE_SCHEDULER_DIR!, 'context'), { recursive: true, force: true }))
@@ -134,13 +137,79 @@ describe('checks', () => {
     const gone = createCheck({ name: 'Orphan', type: 'duplicates', sourceId: 'src_00', keyFields: ['vendor'] })
     expect((await runCheck(gone.id, sourceCheckRows)).error).toContain('removed')
   })
+
+  it('approving a draft check via HTTP auto-approves its ready draft source, or refuses when its source needs a key', async () => {
+    const dataServer = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+        data: [
+          { id: 'p1', vendor: 'Fly', amount: 1200, date: '2026-12-01' },
+          { id: 'p2', vendor: 'Fly', amount: 1200, date: '2026-12-02' },
+        ],
+      }))
+    })
+    await new Promise<void>((r) => dataServer.listen(0, '127.0.0.1', r))
+    const dataUrl = `http://127.0.0.1:${(dataServer.address() as AddressInfo).port}/charges`
+    const routes = createContextRoutes({
+      readJsonBody: async () => ({}),
+      secretsProtected: false,
+      setSecret: async () => {},
+      unsetSecret: async () => {},
+    })
+    const apiServer = createServer(async (req, res) => {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+      if (!(await routes.handleContextRoute(req, res, url.pathname))) res.writeHead(404).end()
+    })
+    await new Promise<void>((r) => apiServer.listen(0, '127.0.0.1', r))
+    const apiBase = `http://127.0.0.1:${(apiServer.address() as AddressInfo).port}`
+    try {
+      // 1. Draft source needing a key blocks approving the draft check.
+      const lockedSrc = createSource(
+        { name: 'Locked Charges', mode: 'records', url: dataUrl, rowsPath: 'data', auth: { type: 'bearer' } },
+        new Date(NOW),
+        { by: 'Context Builder', reason: 'Payments' },
+      )
+      const lockedCheck = createCheck(
+        { name: 'Locked Dupes', type: 'duplicates', sourceId: lockedSrc.id, keyFields: ['vendor', 'amount'], amountField: 'amount', dateField: 'date' },
+        new Date(NOW),
+        { by: 'Context Builder', reason: 'Catch doubles' },
+      )
+      const blocked = await fetch(`${apiBase}/context/checks/${lockedCheck.id}/approve`, { method: 'POST' })
+      expect(blocked.status).toBe(400)
+      expect((await blocked.json() as { error: string }).error).toContain('needs its key')
+      expect(getSource(lockedSrc.id)?.draft).toBeTruthy()
+      expect(readChecks().find((x) => x.id === lockedCheck.id)?.draft).toBeTruthy()
+
+      // 2. Ready draft source (auth: none) is approved automatically alongside the check.
+      const readySrc = createSource(
+        { name: 'Open Charges', mode: 'records', url: dataUrl, rowsPath: 'data', auth: { type: 'none' } },
+        new Date(NOW),
+        { by: 'Context Builder', reason: 'Payments' },
+      )
+      const readyCheck = createCheck(
+        { name: 'Open Dupes', type: 'duplicates', sourceId: readySrc.id, keyFields: ['vendor', 'amount'], amountField: 'amount', dateField: 'date' },
+        new Date(NOW),
+        { by: 'Context Builder', reason: 'Catch doubles' },
+      )
+      const ok = await fetch(`${apiBase}/context/checks/${readyCheck.id}/approve`, { method: 'POST' })
+      expect(ok.status).toBe(200)
+      const payload = await ok.json() as { check: Check; run: { ok: boolean; found?: number; amount?: number } }
+      expect(payload.check.draft).toBeUndefined()
+      expect(payload.run).toMatchObject({ ok: true, found: 1, amount: 1200 })
+      expect(getSource(readySrc.id)?.draft).toBeUndefined()
+      expect(getSource(readySrc.id)?.enabled).toBe(true)
+    } finally {
+      await new Promise<void>((r) => apiServer.close(() => r()))
+      await new Promise<void>((r) => dataServer.close(() => r()))
+    }
+  })
 })
 
 describe('Context page', () => {
-  it('has checks under Sources', () => {
+  it('has checks under Live Data', () => {
     const scripts = [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)
     for (const s of scripts) expect(() => new Function(s)).not.toThrow()
     expect(contextPageHtml).toContain('id="cxCheck"')
+    expect(contextPageHtml).toContain('id="cx-sec-checks"')
     expect(contextPageHtml).toContain("'/context/checks/'")
   })
 })

@@ -199,10 +199,22 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
         }
         const approveC = pathname.match(/^\/context\/checks\/(ck_[a-f0-9]+)\/approve$/)
         if (approveC && req.method === 'POST') {
-          const c = approveCheck(approveC[1]!)
-          if (!c) sendJson(res, 404, { error: 'no such proposal' }, noStore)
+          const pendingCheck = readChecks().find((x) => x.id === approveC[1] && x.draft)
+          if (!pendingCheck) {
+            sendJson(res, 404, { error: 'no such proposal' }, noStore)
+            return true
+          }
+          // If its records source is also a ready draft, approve it first so approving the check works in one click.
+          const parent = getSource(pendingCheck.sourceId)
+          if (parent?.draft) {
+            if (parent.auth.type !== 'none' && !sourceKey(parent.id)) {
+              throw new ContextError(`"${parent.name}" needs its key before this check can run; add its key with Edit first`)
+            }
+            approveSource(parent.id)
+          }
+          const c = approveCheck(pendingCheck.id)!
           // Run once at once, so it shows what it finds.
-          else sendJson(res, 200, { check: c, run: await runCheck(c.id, sourceCheckRows) }, noStore)
+          sendJson(res, 200, { check: c, run: await runCheck(c.id, sourceCheckRows) }, noStore)
           return true
         }
         const run = pathname.match(/^\/context\/checks\/(ck_[a-f0-9]+)\/run$/)

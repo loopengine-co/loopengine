@@ -120,10 +120,12 @@ describe('the profile and the agents’ tool', () => {
 })
 
 describe('Context page', () => {
-  it('has a Targets view with the profile', () => {
+  it('has Goals & People with profile and targets', () => {
     const scripts = [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)
     for (const s of scripts) expect(() => new Function(s)).not.toThrow()
-    expect(contextPageHtml).toContain('data-view="profile"')
+    expect(contextPageHtml).toContain('data-view="goals"')
+    expect(contextPageHtml).toContain('id="cx-sec-profile"')
+    expect(contextPageHtml).toContain('id="cx-sec-targets"')
     expect(contextPageHtml).toContain("'/context/profile'")
     expect(contextPageHtml).toContain('id="cxTarget"')
   })

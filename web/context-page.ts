@@ -1,36 +1,25 @@
 // The console's Context page (/context): what the workspace's agents know.
-// A workspace may be a whole business, a team, or one person's work. One
-// landing tab, then one tab per kind of context, each saying where its
-// content comes from and holding the sources that bring it in:
+// A workspace may be a whole business, a team, or one person's work. Four
+// human-first tabs over the context stores in core/context/:
 //
-// - Overview: what needs a person (every draft to approve, targets off
-//   track, deadlines due, what checks found) and coverage
-//   (core/context/coverage.ts): each area of the work, what covers it and
-//   what's missing. The only tab that isn't a kind of context.
-// - Profile: what this work is (the Goals page's About) and who's
-//   involved: people, their roles, the areas each owns and what they
-//   approve (core/context/people.ts).
-// - Plans: targets (core/context/targets.ts), a metric at least or at
-//   most a value a day, week or month, with its computed status; and
-//   projects, deadlines, commitments and decisions (core/context/plans.ts),
-//   each with its computed state.
-// - Metrics: numbers over time (core/context/metrics.ts), each with its
-//   chart and forecast, and the metrics sources that keep them.
-// - Notes: dated facts in words (core/context/notes.ts) from people,
-//   agents, finished tasks, checks and the notes sources listed with them.
-// - Records: an app's rows, read live and never kept (an uploaded CSV
-//   is: it's the only copy), as records sources (core/context/sources.ts),
-//   and the checks over them (core/context/checks.ts).
-// - Library: documents (core/context/library.ts), whose dates Find dates
-//   proposes as deadlines on Plans.
-// - Context Builder (core/system-agents/context-builder.ts): a panel at
-//   the side, open alongside any tab, that proposes sources, checks and
-//   targets as drafts.
+// - Overview: what needs a person right now (Hero Context Builder when
+//   starting out, every draft to approve with 1-click Approve all, off-track
+//   targets, deadlines due, what checks found) and area coverage.
+// - Goals & People: what this work is (Profile), who owns what (People),
+//   numeric Targets, and Plans (projects, deadlines, commitments, decisions).
+// - Live Data: Metrics (charts, forecasts, delete, sources), Records (live
+//   API rows or uploaded CSVs) and Checks (cost/leak rules over records).
+// - Memory & Docs: Library documents (contracts/policies + Find dates) and
+//   Notes (dated facts, digests, run logs, server-backed search).
 //
-// Its data is /context/notes, /context/sources, /context/metrics,
-// /context/targets and /context/builder (web/http/context-routes.ts).
-// Like the other console pages, its inline script avoids backslashes and
-// template placeholders, since it lives inside a template literal.
+// Drop any .csv (becomes live Records ready for cost checks) or .txt/.md
+// (opens Add document ready for Find dates) anywhere on the page. Older tab
+// links (?view=profile|plans|targets|metrics|records|notes|library|sources)
+// land on their new section cleanly.
+//
+// Its data is /context/* (web/http/context-routes.ts). Like the other console
+// pages, its inline script avoids backslashes and template placeholders, since
+// it lives inside a template literal.
 import { devUiCss, themeHeadHtml } from './dev-ui-styles.js'
 import { consoleShellScript, consoleSidebarHtml } from './console-shell.js'
 import { renderMarkdownScript } from './markdown-script.js'
@@ -180,6 +169,45 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-checks label { display: inline-flex; gap: 6px; align-items: center; }
   .cx-doc-text { white-space: pre-wrap; max-height: 320px; overflow: auto; margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--surface); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
   #cxDText { min-height: 180px; }
+  .cx-tab-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 999px; background: var(--accent); color: var(--on-accent, #fff); font-size: 11px; font-weight: 700; line-height: 1; }
+  .cx-tab-badge[hidden] { display: none !important; }
+  .cx-add-wrap { position: relative; }
+  .cx-add-menu { position: absolute; right: 0; top: calc(100% + 6px); min-width: 240px; padding: 6px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); box-shadow: 0 16px 40px rgba(0, 0, 0, .18); display: grid; gap: 2px; z-index: 30; }
+  .cx-add-menu[hidden] { display: none !important; }
+  .cx-add-menu button { display: grid; gap: 1px; text-align: left; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--ink); font-size: 13.5px; cursor: pointer; }
+  .cx-add-menu button:hover { background: var(--surface); }
+  .cx-add-menu button small { font-size: 12px; color: var(--ink-muted); }
+  .cx-hero { display: grid; gap: 12px; padding: 20px 22px; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line)); background: color-mix(in srgb, var(--accent) 6%, var(--bg)); }
+  .cx-hero h2 { margin: 0; font-size: 18px; font-weight: 600; }
+  .cx-hero p { margin: 0; font-size: 13.5px; color: var(--ink-muted); max-width: 680px; }
+  .cx-hero-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: stretch; }
+  .cx-hero-form input { flex: 1 1 280px; height: 40px; padding: 0 12px; border-radius: 10px; font-size: 14px; }
+  .cx-hero-form button { height: 40px; padding: 0 16px; border-radius: 10px; font-size: 13.5px; font-weight: 600; }
+  .cx-hero-quick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--ink-muted); }
+  .cx-hero-quick button { height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; }
+  .cx-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line)); background: color-mix(in srgb, var(--accent) 9%, var(--bg)); font-size: 13.5px; }
+  .cx-banner b { font-weight: 600; }
+  .cx-banner .cx-banner-act { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .cx-subnav { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .cx-subnav button { height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink-muted); font-size: 12.5px; cursor: pointer; }
+  .cx-subnav button:hover { color: var(--ink); background: var(--surface); }
+  .cx-block { display: grid; gap: 12px; padding-top: 6px; }
+  .cx-block + .cx-block { border-top: 1px solid var(--line); padding-top: 20px; margin-top: 4px; }
+  .cx-block-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .cx-block-head h2 { margin: 0; font-size: 16px; font-weight: 600; }
+  .cx-drop { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(4px); z-index: 60; pointer-events: none; }
+  .cx-drop[hidden] { display: none !important; }
+  .cx-drop-box { max-width: 480px; width: 100%; padding: 34px 28px; border-radius: 18px; border: 2px dashed var(--accent); background: var(--bg); text-align: center; display: grid; gap: 8px; box-shadow: 0 20px 50px rgba(0, 0, 0, .18); }
+  .cx-drop-box strong { font-size: 17px; }
+  .cx-drop-box span { font-size: 13.5px; color: var(--ink-muted); }
+  .cx-recipes { display: flex; flex-wrap: wrap; gap: 6px; }
+  .cx-recipe { height: 30px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 12.5px; cursor: pointer; }
+  .cx-recipe:hover { background: var(--surface); border-color: var(--accent); }
+  .cx-recipe[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--bg)); font-weight: 600; }
+  .cx-adv { border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; }
+  .cx-adv > summary { cursor: pointer; padding: 9px 0; font-size: 13px; color: var(--ink-muted); }
+  .cx-adv[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+  .cx-adv-body { display: grid; gap: 10px; padding-bottom: 12px; }
   @media (max-width: 760px) { .cx-cover-row { grid-template-columns: minmax(0, 1fr); } .cx-targets, .cx-sources, .cx-modes { grid-template-columns: minmax(0, 1fr); } .cx-pick { grid-template-columns: 20px minmax(0, 1fr); } .cx-pick .sample, .cx-pick input[type="text"] { grid-column: 2; } }
 </style>
 </head>
@@ -191,23 +219,37 @@ ${consoleSidebarHtml}
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Context</h1>
     <span class="le-seg" role="tablist" aria-label="View">
-      <button type="button" role="tab" data-view="overview" aria-selected="true">Overview</button>
-      <button type="button" role="tab" data-view="profile" aria-selected="false">Profile</button>
-      <button type="button" role="tab" data-view="plans" aria-selected="false">Plans</button>
-      <button type="button" role="tab" data-view="metrics" aria-selected="false">Metrics</button>
-      <button type="button" role="tab" data-view="notes" aria-selected="false">Notes</button>
-      <button type="button" role="tab" data-view="records" aria-selected="false">Records</button>
-      <button type="button" role="tab" data-view="library" aria-selected="false">Library</button>
+      <button type="button" role="tab" data-view="overview" aria-selected="true">Overview<span class="cx-tab-badge" id="cxDraftBadge" hidden></span></button>
+      <button type="button" role="tab" data-view="goals" aria-selected="false">Goals &amp; People</button>
+      <button type="button" role="tab" data-view="data" aria-selected="false">Live Data</button>
+      <button type="button" role="tab" data-view="memory" aria-selected="false">Memory &amp; Docs</button>
     </span>
     <span class="le-topbar-gap"></span>
-    <label class="le-search" id="cxSearchWrap"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="cxSearch" placeholder="Search notes" aria-label="Search notes"></label>
+    <label class="le-search" id="cxSearchWrap" hidden><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="cxSearch" placeholder="Search notes" aria-label="Search notes"></label>
     <button type="button" id="cxBuild" hidden>Context Builder</button>
-    <button type="button" class="le-btn-dark" id="cxAdd">+ Teach</button>
+    <div class="cx-add-wrap">
+      <button type="button" class="le-btn-dark" id="cxAdd" aria-haspopup="menu" aria-expanded="false">+ Add</button>
+      <div class="cx-add-menu" id="cxAddMenu" role="menu" hidden>
+        <button type="button" role="menuitem" data-quick-add="teach"><b>Teach a fact</b><small>Short dated note agents search</small></button>
+        <button type="button" role="menuitem" data-quick-add="source"><b>Connect an app or API</b><small>Pick a recipe or custom JSON feed</small></button>
+        <button type="button" role="menuitem" data-quick-add="file"><b>Upload CSV or document</b><small>CSV &rarr; Records &middot; .txt / .md &rarr; Library</small></button>
+        <button type="button" role="menuitem" data-quick-add="doc"><b>Paste a document</b><small>Contract, policy or price list</small></button>
+        <button type="button" role="menuitem" data-quick-add="plan"><b>Add target or plan</b><small>Goal, deadline, commitment or decision</small></button>
+        <button type="button" role="menuitem" data-quick-add="person"><b>Add a person</b><small>Role, owned areas and what they approve</small></button>
+      </div>
+    </div>
+    <input type="file" id="cxQuickFile" accept=".csv,.txt,.md,text/csv,text/plain,text/markdown" hidden>
   </header>
   <div class="le-scroll"><div class="le-page">
     <div class="cx" id="cxPage"><p class="hint">Loading&hellip;</p></div>
   </div></div>
 </main>
+</div>
+<div class="cx-drop" id="cxDropOverlay" hidden>
+  <div class="cx-drop-box">
+    <strong>Drop file to add to Context</strong>
+    <span><code>.csv</code> becomes live queryable Records (ready for cost checks) &middot; <code>.txt</code> / <code>.md</code> goes into Library (ready for Find dates).</span>
+  </div>
 </div>
 
 <dialog class="cx-dialog" id="cxTeach" aria-labelledby="cxTeachTitle">
@@ -227,6 +269,15 @@ ${consoleSidebarHtml}
   <form method="dialog" class="cx-form" id="cxSourceForm" novalidate>
     <div class="cx-dlg-head"><h2 id="cxSourceTitle">Add a source</h2><button type="button" data-close>Cancel</button><button type="submit" class="primary" id="cxSSave">Save</button></div>
     <div class="cx-dlg-body">
+      <div class="cx-field" id="cxSRecipesWrap"><span class="cx-field-k">Quick start</span>
+        <div class="cx-recipes" id="cxSRecipes">
+          <button type="button" class="cx-recipe" data-recipe="stripe_charges">Stripe charges</button>
+          <button type="button" class="cx-recipe" data-recipe="github_repo">GitHub repo stats</button>
+          <button type="button" class="cx-recipe" data-recipe="npm_downloads">npm downloads</button>
+          <button type="button" class="cx-recipe" data-recipe="csv_upload">Upload CSV</button>
+          <button type="button" class="cx-recipe" data-recipe="custom" aria-pressed="true">Custom JSON API</button>
+        </div>
+        <p class="hint" id="cxSRecipeHint">Pick a common setup to pre-fill the URL and format, or configure any JSON GET endpoint below.</p></div>
       <div class="cx-field"><label for="cxSName">Name</label><input id="cxSName" maxlength="60" placeholder="e.g. Orders"></div>
       <div class="cx-field" id="cxSModeWrap"><span class="cx-field-k">What it brings in</span>
         <div class="cx-modes" role="radiogroup" aria-label="What it brings in">
@@ -253,7 +304,7 @@ ${consoleSidebarHtml}
       <div class="cx-field" id="cxSEveryWrap"><span class="cx-field-k">How often</span>
         <div class="cx-row"><select id="cxSEvery" aria-label="How often"><option value="1d">Daily</option><option value="12h">Every 12 hours</option><option value="6h">Every 6 hours</option><option value="1h">Every hour</option></select><input type="time" id="cxSAt" value="08:00" aria-label="At"></div>
         <p class="hint" id="cxSZone">One note a day: a later run the same day updates it.</p></div>
-      <div class="cx-field"><div class="cx-row"><label for="cxSKind" class="cx-field-k">Tag</label><input id="cxSKind" list="cxKinds" value="metrics" maxlength="40"><label for="cxSTags" class="cx-field-k">About</label><input id="cxSTags" placeholder="e.g. team:sales"></div><div class="cx-row"><label for="cxSArea" class="cx-field-k">Area</label><select id="cxSArea" data-area-select></select></div><p class="hint">Agents whose context lists this tag read what it brings in. A narrower one (sales, payroll) keeps it from the others.</p></div>
+      <div class="cx-field"><details class="cx-adv" id="cxSAdv"><summary>Advanced (area, access tag, labels)</summary><div class="cx-adv-body"><div class="cx-row"><label for="cxSArea" class="cx-field-k">Area</label><select id="cxSArea" data-area-select></select></div><div class="cx-row"><label for="cxSKind" class="cx-field-k">Tag</label><input id="cxSKind" list="cxKinds" value="metrics" maxlength="40"><label for="cxSTags" class="cx-field-k">About</label><input id="cxSTags" placeholder="e.g. team:sales"></div><p class="hint">Agents whose context lists this tag read what it brings in. A narrower one (sales, payroll) keeps it from the others.</p></div></details></div>
     </div>
     <div class="cx-foot" id="cxSourceFoot"></div>
   </form>
@@ -306,7 +357,7 @@ ${consoleSidebarHtml}
     <div class="cx-dlg-head"><h2 id="cxTargetTitle">Add a target</h2><button type="button" data-close>Cancel</button><button type="submit" class="primary">Save</button></div>
     <div class="cx-dlg-body">
       <div class="cx-field"><label for="cxGName">Name</label><input id="cxGName" maxlength="80" placeholder="e.g. Weekly orders, Monthly software spend"></div>
-      <div class="cx-field"><label for="cxGMetric">Metric</label><select id="cxGMetric"></select><input id="cxGPart" maxlength="80" placeholder="One part only (optional), e.g. one product or channel"><p class="hint">From the Metrics tab: what a metrics source keeps.</p></div>
+      <div class="cx-field"><label for="cxGMetric">Metric</label><select id="cxGMetric"></select><input id="cxGPart" maxlength="80" placeholder="One part only (optional), e.g. one product or channel"><p class="hint">From Live Data (Metrics): what a metrics source keeps.</p></div>
       <div class="cx-field"><span class="cx-field-k">Target</span>
         <div class="cx-row"><select id="cxGDir" aria-label="At least or at most"><option value="at_least">At least</option><option value="at_most">At most (a budget, a limit)</option></select><input id="cxGValue" type="number" step="any" placeholder="Value" aria-label="Value"><input id="cxGUnit" maxlength="20" placeholder="Unit, e.g. $ or sign-ups" aria-label="Unit"></div>
         <div class="cx-row"><select id="cxGPeriod" aria-label="Period"><option value="week">a week</option><option value="month">a month</option><option value="day">a day</option></select><select id="cxGAgg" aria-label="How the days add up"><option value="sum">total of the days</option><option value="average">daily average</option><option value="last">value at the end</option></select></div>
@@ -353,11 +404,14 @@ ${renderMarkdownScript}
   var ago = window.leShell.ago;
   var page = document.getElementById('cxPage');
   var params = new URLSearchParams(location.search);
-  var VIEWS = ['overview', 'profile', 'plans', 'metrics', 'notes', 'records', 'library'];
-  // Older links, and places that name a part: each lands on its tab.
-  var ALIAS = { about: 'profile', targets: 'plans', data: 'records', sources: 'overview' };
+  var VIEWS = ['overview', 'goals', 'data', 'memory'];
+  // Older tab links and section names still land on their exact section.
+  var ALIAS = { about: 'goals', profile: 'goals', plans: 'goals', targets: 'goals', metrics: 'data', records: 'data', checks: 'data', sources: 'overview', notes: 'memory', library: 'memory' };
+  var ANCHOR = { about: 'cx-sec-profile', profile: 'cx-sec-profile', targets: 'cx-sec-targets', plans: 'cx-sec-plans', metrics: 'cx-sec-metrics', records: 'cx-sec-records', checks: 'cx-sec-checks', library: 'cx-sec-library', notes: 'cx-sec-notes' };
   function viewOf(name) { return VIEWS.indexOf(name) >= 0 ? name : (ALIAS[name] || 'overview'); }
-  var view = viewOf(params.get('view'));
+  var initialParam = params.get('view');
+  var view = viewOf(initialParam);
+  var pendingAnchor = ANCHOR[initialParam] || '';
   var targets = [];
   var people = [];
   var areaList = [];
@@ -378,6 +432,9 @@ ${renderMarkdownScript}
   var openMetric = '';
   var metricDetail = null;
   var notes = [];
+  var allNoteKinds = [];
+  var notesReq = 0;
+  var searchTimer = 0;
   var sources = [];
   var canSaveKeys = false;
   var kindFilter = '';
@@ -392,6 +449,7 @@ ${renderMarkdownScript}
   var savedKeys = [];
   var editingCheck = null;
   var builderBusy = false;
+  var banner = null;
 
   function api(method, url, body) {
     var opts = { method: method, headers: { 'content-type': 'application/json' } };
@@ -416,18 +474,58 @@ ${renderMarkdownScript}
     if (s === 'person') return 'you';
     return s;
   }
+  function scrollToAnchor(id) {
+    if (!id) return;
+    var el = document.getElementById(id);
+    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function bannerHtml() {
+    if (!banner) return '';
+    var act = '';
+    if (banner.kind === 'csv' && banner.sourceId) {
+      act = '<button type="button" class="primary" data-cadd-src="' + esc(banner.sourceId) + '">+ Add a cost check</button>';
+    } else if (banner.kind === 'doc' && banner.docId && canReadTerms) {
+      act = '<button type="button" class="primary" data-doc-terms="' + esc(banner.docId) + '">Find renewal &amp; notice dates</button>';
+    }
+    var cls = banner.kind === 'error' ? ' cx-last bad' : '';
+    return '<div class="cx-banner" role="status"><div class="' + cls.trim() + '"><b>' + esc(banner.title) + '</b>' + (banner.detail ? ' &mdash; ' + esc(banner.detail) : '') + '</div>' +
+      '<div class="cx-banner-act">' + act + '<button type="button" class="cx-link" data-banner-close>Dismiss</button></div></div>';
+  }
+  function allDrafts() {
+    return {
+      sources: sources.filter(function (x) { return x.draft; }),
+      checks: checks.filter(function (x) { return x.draft; }),
+      targets: targets.filter(function (x) { return x.draft; }),
+      plans: plans.filter(function (x) { return x.draft; })
+    };
+  }
+  function readyDrafts(d) {
+    var readySources = d.sources.filter(function (s) { return s.auth.type === 'none' || s.keySaved; });
+    var readyChecks = d.checks.filter(function (c) {
+      var src = sources.filter(function (x) { return x.id === c.sourceId; })[0];
+      return !src || !src.draft || src.auth.type === 'none' || src.keySaved;
+    });
+    return { sources: readySources, checks: readyChecks, targets: d.targets, plans: d.plans };
+  }
 
   // ---- Notes ----
   function loadNotes() {
-    return api('GET', '/context/notes?limit=100').then(function (data) { notes = data.notes || []; });
-  }
-  function shownNotes() {
-    var words = query.toLowerCase().split(' ').filter(Boolean);
-    return notes.filter(function (n) {
-      if (kindFilter && n.kind !== kindFilter) return false;
-      if (!words.length) return true;
-      var hay = (n.text + ' ' + n.about.join(' ') + ' ' + n.source).toLowerCase();
-      return words.every(function (w) { return hay.indexOf(w) >= 0; });
+    var seq = ++notesReq;
+    var url = '/context/notes?limit=100';
+    var q = query.trim();
+    if (q) url += '&query=' + encodeURIComponent(q);
+    if (kindFilter) url += '&kind=' + encodeURIComponent(kindFilter);
+    return api('GET', url).then(function (data) {
+      if (seq !== notesReq) return;
+      notes = data.notes || [];
+      if (!q && !kindFilter) {
+        allNoteKinds = [];
+        notes.forEach(function (n) { if (allNoteKinds.indexOf(n.kind) < 0) allNoteKinds.push(n.kind); });
+        allNoteKinds.sort();
+      } else {
+        notes.forEach(function (n) { if (allNoteKinds.indexOf(n.kind) < 0) allNoteKinds.push(n.kind); });
+        allNoteKinds.sort();
+      }
     });
   }
   function noteHtml(n) {
@@ -449,28 +547,28 @@ ${renderMarkdownScript}
       : '<span class="cx-actions"><button type="button" class="cx-link" data-edit="' + esc(n.id) + '">Edit</button><button type="button" class="cx-link danger" data-del="' + esc(n.id) + '">Remove</button></span>';
     return '<article class="cx-note"><div class="cx-note-top"><span class="cx-chip kind">' + esc(n.kind) + '</span><span class="cx-meta">' + meta + link + '</span></div>' + body + (editing === n.id ? '' : actions) + '</article>';
   }
-  function renderNotes() { drawNotes(); withSources('digest', 'notes'); }
-  function drawNotes() {
-    var kinds = [];
-    notes.forEach(function (n) { if (kinds.indexOf(n.kind) < 0) kinds.push(n.kind); });
-    kinds.sort();
+  function notesSectionHtml() {
     var noteSources = sources.filter(function (x) { return x.mode === 'digest' && !x.draft; });
+    var head = '<div class="cx-block-head"><h2>Notes</h2><span class="le-topbar-gap"></span><button type="button" data-teach-add>+ Teach a fact</button></div>';
     var lead = '<p class="cx-lead">Dated facts in words: what happened, what was decided, what was found. Agents search them before they report or decide, within what each may read.</p>' +
-      '<p class="cx-from"><b>Comes from:</b> you (+ Teach), your agents, finished tasks' + (checks.length ? ', ' + checks.length + (checks.length === 1 ? ' check' : ' checks') : '') + (noteSources.length ? ', and ' + noteSources.length + ' notes ' + (noteSources.length === 1 ? 'source' : 'sources') : '') + '. Numbers are on <button type="button" data-go="metrics">Metrics</button>; an app&rsquo;s rows on <button type="button" data-go="records">Records</button>.</p>';
-    if (!notes.length) {
-      page.innerHTML = lead + '<div class="cx-empty"><strong>No notes yet.</strong><span>Notes appear as agents finish tasks and sources run. Add one yourself with + Teach: a fact, a decision, or what you just posted.</span></div>';
-      return;
+      '<p class="cx-from"><b>Comes from:</b> you (+ Teach), your agents, finished tasks' + (checks.length ? ', ' + checks.length + (checks.length === 1 ? ' check' : ' checks') : '') + (noteSources.length ? ', and ' + noteSources.length + ' notes ' + (noteSources.length === 1 ? 'source' : 'sources') : '') + '. Numbers and rows are on <button type="button" data-go="data">Live Data</button>.</p>';
+    var srcs = sourcesBlock('digest', 'notes');
+    var hasFilter = !!(query.trim() || kindFilter);
+    if (!notes.length && !hasFilter) {
+      return '<section class="cx-block" id="cx-sec-notes">' + head + lead + srcs + '<div class="cx-empty"><strong>No notes yet.</strong><span>Notes appear as agents finish tasks and sources run. Add one yourself with + Teach a fact: a rule, a decision, or what you just shipped.</span></div></section>';
     }
-    var bar = '<div class="cx-bar" aria-label="Tags"><button type="button" class="cx-kind" data-kind="" aria-pressed="' + (kindFilter ? 'false' : 'true') + '">All</button>' +
-      kinds.map(function (k) { return '<button type="button" class="cx-kind" data-kind="' + esc(k) + '" aria-pressed="' + (kindFilter === k ? 'true' : 'false') + '">' + esc(k) + '</button>'; }).join('') + '</div>';
-    var list = shownNotes();
+    var kinds = allNoteKinds.slice();
+    if (kindFilter && kinds.indexOf(kindFilter) < 0) kinds.push(kindFilter);
+    var bar = kinds.length ? '<div class="cx-bar" aria-label="Tags"><button type="button" class="cx-kind" data-kind="" aria-pressed="' + (kindFilter ? 'false' : 'true') + '">All</button>' +
+      kinds.map(function (k) { return '<button type="button" class="cx-kind" data-kind="' + esc(k) + '" aria-pressed="' + (kindFilter === k ? 'true' : 'false') + '">' + esc(k) + '</button>'; }).join('') + '</div>' : '';
     var html = '';
     var day = '';
-    list.forEach(function (n) {
+    notes.forEach(function (n) {
       if (n.date !== day) { day = n.date; html += '<h3 class="cx-day">' + esc(day) + '</h3>'; }
       html += noteHtml(n);
     });
-    page.innerHTML = lead + bar + '<div class="cx-notes">' + (html || '<p class="hint">No notes match.</p>') + '</div>';
+    var emptySearch = query.trim() ? '<p class="hint">No notes match &ldquo;' + esc(query.trim()) + '&rdquo;.</p>' : '<p class="hint">No notes match.</p>';
+    return '<section class="cx-block" id="cx-sec-notes">' + head + lead + srcs + bar + '<div class="cx-notes">' + (html || emptySearch) + '</div></section>';
   }
 
   // ---- Sources ----
@@ -503,7 +601,7 @@ ${renderMarkdownScript}
       '<div class="cx-source-head"><div><div class="cx-source-name">' + esc(s.name) + '</div><div class="cx-url">' + esc(s.url) + '</div></div>' +
       '<button type="button" class="le-switch" role="switch" aria-checked="' + (s.enabled ? 'true' : 'false') + '" aria-label="On" data-toggle="' + esc(s.id) + '"></button></div>' +
       '<div class="cx-tags">' + feedsChip(s) + areaChip(s) + (s.mode === 'records' ? '' : '<span class="cx-chip">' + esc(when) + '</span>') + (s.mode === 'digest' ? '<span class="cx-chip">Uses a model</span>' : '') + (s.mode === 'records' ? '' : status) + key + '</div>' + lookHtml(s) +
-      (s.mode === 'records' ? '<p class="cx-last">' + (s.kind === 'file' ? 'Kept as uploaded: ' + fmt(s.rows || 0) + ' rows. Agents query it with system_records; replace it with Edit.' : 'Agents query it with system_records when they need to; its rows are never kept.') + (s.columns ? ' Fields shown: ' + esc(s.columns.join(', ')) + '.' : '') + '</p>' : last) +
+      (s.mode === 'records' ? '<p class="cx-last">' + (s.kind === 'file' ? 'Kept as uploaded: ' + fmt(s.rows || 0) + ' rows. Read live by agents and checks; replace it with Edit.' : 'Read live by agents when needed; rows are never stored here.') + (s.columns ? ' Fields shown: ' + esc(s.columns.join(', ')) + '.' : '') + '</p>' : last) +
       (confirming === s.id
         ? '<div class="cx-actions">Remove this source? Its notes stay. <button type="button" class="cx-link danger" data-sdel-yes="' + esc(s.id) + '">Remove</button><button type="button" class="cx-link" data-del-no>Keep</button></div>'
         : '<div class="cx-actions">' + (s.mode === 'records' ? '' : '<button type="button" class="cx-link" data-run="' + esc(s.id) + '">Run now</button>') + '<button type="button" class="cx-link" data-sedit="' + esc(s.id) + '">Edit</button><button type="button" class="cx-link danger" data-sdel="' + esc(s.id) + '">Remove</button></div>') +
@@ -533,8 +631,7 @@ ${renderMarkdownScript}
       '<div class="cx-draft-actions"><button type="button" class="primary" data-approve="' + esc(s.id) + '"' + (blocked ? ' disabled' : '') + '>Approve</button><button type="button" data-sedit="' + esc(s.id) + '">Edit</button><button type="button" class="cx-link danger" data-sdel-yes="' + esc(s.id) + '">Discard</button></div>' +
       '</article>';
   }
-  // The sources that fill a tab, under its lead: open when there are
-  // none yet, folded once they run.
+  // The sources that fill a section: open when there are none yet, folded once they run.
   function sourcesBlock(mode, what) {
     var mine = sources.filter(function (x) { return (x.mode || 'fields') === mode && !x.draft; });
     var waiting = sources.filter(function (x) { return (x.mode || 'fields') === mode && x.draft; }).length;
@@ -546,29 +643,22 @@ ${renderMarkdownScript}
       (mine.length ? '<div class="cx-sources">' + mine.map(sourceHtml).join('') + '</div>' : '') +
       '<div class="cx-actions" style="margin-bottom:12px">' + add + (builder.enabled ? '<span class="hint">or ask Context Builder which to add</span>' : '') + '</div></details>';
   }
-  // Whether each tab's sources are open, kept across redraws.
+  // Whether each section's sources are open, kept across redraws.
   var srcOpen = {};
   page.addEventListener('toggle', function (e) {
     var d = e.target;
     if (d && d.getAttribute && d.getAttribute('data-srcs')) srcOpen[d.getAttribute('data-srcs')] = d.open;
   }, true);
-  function withSources(mode, what) {
-    var from = page.querySelector('.cx-from');
-    if (from) from.insertAdjacentHTML('afterend', sourcesBlock(mode, what));
-  }
 
   // ---- Records ----
-  function hostOf(url) {
-    var m = String(url || '').match(/^https?:[/][/]([^/?#]+)/);
-    return m ? m[1] : url;
-  }
-  function renderRecords() {
+  function recordsSectionHtml() {
     var mine = sources.filter(function (x) { return x.mode === 'records' && !x.draft; });
     var waiting = sources.filter(function (x) { return x.mode === 'records' && x.draft; }).length;
+    var head = '<div class="cx-block-head"><h2>Records</h2><span class="le-topbar-gap"></span><button type="button" data-quick-file>Upload CSV</button><button type="button" data-sadd="records">+ Add records</button></div>';
     var lead = '<p class="cx-lead">An app&rsquo;s rows: payments, invoices, subscriptions, seats, tickets. Read live from your apps when agents need them, and answered exactly. Never copied here, except a CSV you upload, which is the only copy.</p>' +
-      '<p class="cx-from"><b>Comes from:</b> ' + (mine.length ? mine.length + ' records ' + (mine.length === 1 ? 'source' : 'sources') : 'records sources, and there are none yet') + (waiting ? ', and ' + waiting + ' waiting on <button type="button" data-go="overview">Overview</button>' : '') + '. Add one with + Add records' + (builder.enabled ? ', or ask Context Builder' : '') + '.</p>';
-    var list = mine.length ? '<div class="cx-sources">' + mine.map(sourceHtml).join('') + '</div>' : '<div class="cx-empty"><strong>No records yet.</strong><span>Point at an app&rsquo;s list of payments, seats or tickets, or upload an export as a CSV. Checks then look for money leaking and work slipping in it.</span></div>';
-    page.innerHTML = lead + list + checksHtml();
+      '<p class="cx-from"><b>Comes from:</b> ' + (mine.length ? mine.length + ' records ' + (mine.length === 1 ? 'source' : 'sources') : 'records sources, and there are none yet') + (waiting ? ', and ' + waiting + ' waiting on <button type="button" data-go="overview">Overview</button>' : '') + '. Drop any .csv file onto this page, or add an API source.</p>';
+    var list = mine.length ? '<div class="cx-sources">' + mine.map(sourceHtml).join('') + '</div>' : '<div class="cx-empty"><strong>No records yet.</strong><span>Point at an app&rsquo;s list of payments, seats or tickets, or drop a CSV export anywhere on this page. Checks then look for money leaking and work slipping in it.</span></div>';
+    return '<section class="cx-block" id="cx-sec-records">' + head + lead + list + '</section>';
   }
 
   // ---- Metrics ----
@@ -631,16 +721,20 @@ ${renderMarkdownScript}
       (f ? '<span>Next 14 days <b>' + fmt(f.total.value) + '</b> (80%: ' + fmt(f.total.low) + '&ndash;' + fmt(f.total.high) + ')</span>' : '') + '</div>';
     var parts = metricDetail.parts && metricDetail.parts.length ? '<p class="cx-look"><b>Largest parts (last 90 days):</b> ' + metricDetail.parts.slice(0, 8).map(function (p) { return esc(p.part) + ' ' + fmt(p.total); }).join(', ') + '</p>' : '';
     var note = f ? '<p class="hint">Dashed: forecast from the trend and weekday pattern (' + esc(f.caution || '') + ').</p>' : '<p class="hint">A forecast needs 7 days of history.</p>';
-    return '<div class="cx-detail"><h3>' + esc(openMetric) + '</h3>' + chart(s.points, f) + facts + parts + note + '</div>';
+    var delKey = 'metric:' + openMetric;
+    var del = confirming === delKey
+      ? '<div class="cx-actions">Remove all history for this metric? <button type="button" class="cx-link danger" data-mdel-yes="' + esc(openMetric) + '">Remove</button><button type="button" class="cx-link" data-del-no>Keep</button></div>'
+      : '<div class="cx-actions"><button type="button" class="cx-link danger" data-mdel="' + esc(openMetric) + '">Remove metric</button></div>';
+    return '<div class="cx-detail"><h3>' + esc(openMetric) + '</h3>' + chart(s.points, f) + facts + parts + note + del + '</div>';
   }
-  function renderMetrics() { drawMetrics(); withSources('fields', 'metrics'); }
-  function drawMetrics() {
+  function metricsSectionHtml() {
     var metricSources = sources.filter(function (x) { return (!x.mode || x.mode === 'fields') && !x.draft; });
+    var head = '<div class="cx-block-head"><h2>Metrics</h2><span class="le-topbar-gap"></span><button type="button" data-sadd="fields">+ Add metrics source</button></div>';
     var lead = '<p class="cx-lead">Numbers over time: the history agents query for trends, period totals and forecasts, even after the app itself forgets it. Only these numbers are kept, never the app&rsquo;s records.</p>' +
-      '<p class="cx-from"><b>Comes from:</b> ' + (metricSources.length ? metricSources.length + ' metrics ' + (metricSources.length === 1 ? 'source' : 'sources') + ' (' + metricSources.map(function (x) { return esc(x.name); }).join(', ') + ')' : 'metrics sources, and there are none yet') + (checks.length ? ', and checks (what each found)' : '') + '. Add one with + Add source' + (builder.enabled ? ', or ask Context Builder' : '') + '.</p>';
+      '<p class="cx-from"><b>Comes from:</b> ' + (metricSources.length ? metricSources.length + ' metrics ' + (metricSources.length === 1 ? 'source' : 'sources') + ' (' + metricSources.map(function (x) { return esc(x.name); }).join(', ') + ')' : 'metrics sources, and there are none yet') + (checks.length ? ', and checks (what each found)' : '') + '.</p>';
+    var srcs = sourcesBlock('fields', 'metrics');
     if (!metrics.length) {
-      page.innerHTML = lead + '<div class="cx-empty"><strong>No metrics yet.</strong><span>Every metrics source keeps its numbers here when it runs. An API that answers with a list of days (a last-30-days report) brings its whole history at once.</span></div>';
-      return;
+      return '<section class="cx-block" id="cx-sec-metrics">' + head + lead + srcs + '<div class="cx-empty"><strong>No metrics yet.</strong><span>Every metrics source keeps its numbers here when it runs. An API that answers with a list of days (a last-30-days report) brings its whole history at once.</span></div></section>';
     }
     var rows = metrics.map(function (m) {
       var tg = targets.filter(function (t) { return t.metric === m.metric && !t.part; })[0];
@@ -649,13 +743,13 @@ ${renderMarkdownScript}
         '<td class="num">' + fmt(m.latest.value) + '<div class="cx-msrc">' + esc(m.latest.day) + '</div></td>' +
         '<td class="num">' + changeHtml(m.change) + '</td><td>' + spark(m.recent) + '</td><td class="num">' + m.days + '</td></tr>';
     }).join('');
-    page.innerHTML = lead + '<table class="cx-mtable"><thead><tr><th>Metric</th><th class="num">Latest</th><th class="num">7 days vs before</th><th>Last 30 days</th><th class="num">Days</th></tr></thead><tbody>' + rows + '</tbody></table>' + detailHtml();
+    return '<section class="cx-block" id="cx-sec-metrics">' + head + lead + srcs + '<table class="cx-mtable"><thead><tr><th>Metric</th><th class="num">Latest</th><th class="num">7 days vs before</th><th>Last 30 days</th><th class="num">Days</th></tr></thead><tbody>' + rows + '</tbody></table>' + detailHtml() + '</section>';
   }
   function showMetric(name) {
-    if (openMetric === name) { openMetric = ''; metricDetail = null; renderMetrics(); return; }
+    if (openMetric === name) { openMetric = ''; metricDetail = null; render(); return; }
     openMetric = name;
     metricDetail = null;
-    renderMetrics();
+    render();
     var from = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);
     var q = 'metric=' + encodeURIComponent(name);
     Promise.all([
@@ -665,7 +759,7 @@ ${renderMarkdownScript}
     ]).then(function (r) {
       if (openMetric !== name) return;
       metricDetail = { series: r[0], forecast: r[1], parts: r[2] && r[2].parts };
-      renderMetrics();
+      render();
     }).catch(function (err) { metricDetail = null; openMetric = ''; page.insertAdjacentHTML('beforeend', '<p class="cx-last bad">' + esc(err.message) + '</p>'); });
   }
 
@@ -741,15 +835,15 @@ ${renderMarkdownScript}
         ? '<div class="cx-actions">Remove ' + esc(p.name) + '? <button type="button" class="cx-link danger" data-ppl-del-yes="' + esc(p.id) + '">Remove</button><button type="button" class="cx-link" data-del-no>Keep</button></div>'
         : '<div class="cx-actions"><button type="button" class="cx-link" data-ppl-edit="' + esc(p.id) + '">Edit</button><button type="button" class="cx-link danger" data-ppl-del="' + esc(p.id) + '">Remove</button></div>') + '</article>';
   }
-  function renderProfile() {
-    var lead = '<p class="cx-lead">What this work is, and who&rsquo;s involved: a business, a team, or one person&rsquo;s own work. Agents read this before they review or decide: what matters, and whose a problem is.</p>' +
-      '<p class="cx-from"><b>Comes from:</b> you. What&rsquo;s been committed to, targets included, is on <button type="button" data-go="plans">Plans</button>.</p>';
+  function profileSectionHtml() {
     var unowned = areaList.filter(function (a) { return !people.some(function (p) { return p.areas.indexOf(a.id) >= 0; }); });
-    var team = '<div class="cx-row" style="margin-top:14px"><h3 class="cx-section" style="margin:0">People and what they own</h3><span class="le-topbar-gap"></span>' + (people.length ? '<button type="button" data-ppl-add>+ Add person</button>' : '') + '</div>' +
+    var head = '<div class="cx-block-head"><h2>About &amp; Team</h2><span class="le-topbar-gap"></span><button type="button" data-ppl-add>+ Add person</button></div>';
+    var lead = '<p class="cx-lead">What this work is, and who owns each area. Agents read this before every review so they know what matters and whose a problem is.</p>';
+    var team = '<h3 class="cx-section">People and what they own</h3>' +
       (people.length
         ? '<div class="cx-sources">' + people.map(personHtml).join('') + '</div>' + (unowned.length ? '<p class="hint">No one owns: ' + unowned.map(function (a) { return esc(a.label); }).join(', ') + '.</p>' : '')
         : '<div class="cx-empty"><strong>No one listed yet.</strong><span>Add who&rsquo;s involved (you, your team, the people who sign off), the areas each owns and what they approve. Many holes are ownership holes: a tool nobody owns that renews by itself, a number falling that nobody answers for.</span></div>');
-    page.innerHTML = lead + profileHtml() + team;
+    return '<section class="cx-block" id="cx-sec-profile">' + head + lead + profileHtml() + team + '</section>';
   }
   var edlg = document.getElementById('cxPerson');
   function openPerson(p) {
@@ -810,25 +904,32 @@ ${renderMarkdownScript}
         ? '<div class="cx-actions">Remove this? <button type="button" class="cx-link danger" data-pl-del-yes="' + esc(p.id) + '">Remove</button><button type="button" class="cx-link" data-del-no>Keep</button></div>'
         : '<div class="cx-actions">' + act + '<button type="button" class="cx-link" data-pl-edit="' + esc(p.id) + '">Edit</button><button type="button" class="cx-link danger" data-pl-del="' + esc(p.id) + '">Remove</button></div>') + '</article>';
   }
-  function renderPlans() {
-    var lead = '<p class="cx-lead">What&rsquo;s been committed to, and by when: targets, projects, deadlines, promises to customers, and decisions with the result each should bring. Agents read it to see what&rsquo;s slipping and which decisions worked.</p>' +
-      '<p class="cx-from"><b>Comes from:</b> you, Context Builder&rsquo;s proposed targets, and dates found in the <button type="button" data-go="library">Library</button>. Targets are set on numbers from <button type="button" data-go="metrics">Metrics</button>.</p>';
+  function targetsSectionHtml() {
     var ordered = targets.filter(function (t) { return !t.draft; });
+    var waiting = targets.filter(function (t) { return t.draft; }).length;
+    var head = '<div class="cx-block-head"><h2>Targets</h2><span class="le-topbar-gap"></span>' + (metrics.length ? '<button type="button" data-tadd>+ Add target</button>' : '') + '</div>';
+    var lead = '<p class="cx-lead">Numbers to reach or stay under (a budget is an at-most target), checked against <button type="button" class="cx-link" data-go="metrics">Live Data &rarr; Metrics</button>.</p>';
     var tlist = ordered.length ? '<div class="cx-targets">' + ordered.map(targetHtml).join('') + '</div>'
-      : '<div class="cx-empty"><strong>No targets yet.</strong><span>' + (metrics.length ? 'Add one: pick a metric and the number you want it to reach or stay under (a budget is an at most target).' : 'A target is a number on a metric, and there are no metrics yet.') + '</span>' + (metrics.length ? '' : '<span class="cx-actions"><button type="button" data-sadd="fields">+ Add metrics source</button>' + (builder.enabled ? '<button type="button" data-ask-builder="Help me track the numbers that matter for this work, so I can set targets.">Ask Context Builder</button>' : '') + '</span>') + '</div>';
+      : '<div class="cx-empty"><strong>No targets yet.</strong><span>' + (metrics.length ? 'Add one: pick a metric and the number you want it to reach or stay under.' : 'A target tracks a metric, and there are no metrics yet.') + '</span>' + (metrics.length ? '' : '<span class="cx-actions"><button type="button" data-sadd="fields">+ Add metrics source</button>' + (builder.enabled ? '<button type="button" data-ask-builder="Help me track the numbers that matter for this work, so I can set targets.">Ask Context Builder</button>' : '') + '</span>') + '</div>';
     var review = targets.length ? '<p class="hint">Want a weekly review of these, with causes, what to try and forecasts? Start the <a href="/tasks?view=examples">Weekly business review</a> example (under Management).</p>' : '';
-    var head = function (title, button) { return '<div class="cx-row" style="margin-top:14px"><h3 class="cx-section" style="margin:0">' + title + '</h3><span class="le-topbar-gap"></span>' + button + '</div>'; };
+    return '<section class="cx-block" id="cx-sec-targets">' + head + lead + (waiting ? '<p class="hint">' + waiting + ' proposed, waiting on <button type="button" class="cx-link" data-go="overview">Overview</button>.</p>' : '') + tlist + review + '</section>';
+  }
+  function plansSectionHtml() {
     var drafts = plans.filter(function (p) { return p.draft; });
     var work = plans.filter(function (p) { return !p.draft && p.type !== 'decision'; });
     var decisions = plans.filter(function (p) { return !p.draft && p.type === 'decision'; });
-    var waiting = drafts.length + targets.filter(function (t) { return t.draft; }).length;
-    var html = lead + (waiting ? '<p class="hint">' + waiting + ' proposed, waiting on <button type="button" class="cx-link" data-go="overview">Overview</button>.</p>' : '') +
-      head('Targets', metrics.length ? '<button type="button" data-tadd>+ Add target</button>' : '') + tlist + review;
-    html += head('Projects, deadlines and commitments', '<button type="button" data-pl-add="project">+ Add</button>') +
+    var head = '<div class="cx-block-head"><h2>Plans &amp; Decisions</h2><span class="le-topbar-gap"></span><button type="button" data-pl-add="project">+ Add plan</button><button type="button" data-pl-add="decision">+ Add decision</button></div>';
+    var lead = '<p class="cx-lead">What&rsquo;s been committed to and by when: projects, renewal deadlines, customer promises, and decisions with the result each should bring. Contract dates from <button type="button" class="cx-link" data-go="library">Library</button> land here too.</p>';
+    var html = '<section class="cx-block" id="cx-sec-plans">' + head + lead + (drafts.length ? '<p class="hint">' + drafts.length + ' proposed, waiting on <button type="button" class="cx-link" data-go="overview">Overview</button>.</p>' : '');
+    html += '<h3 class="cx-section">Projects, deadlines and commitments</h3>' +
       (work.length ? '<div class="cx-sources">' + work.map(planHtml).join('') + '</div>' : '<div class="cx-empty"><span>None yet. Add what has a date: a launch, a renewal or the last day to cancel one, a filing, a promise to a customer.</span></div>');
-    html += head('Decisions', '<button type="button" data-pl-add="decision">+ Add decision</button>') +
+    html += '<h3 class="cx-section">Decisions</h3>' +
       (decisions.length ? '<div class="cx-sources">' + decisions.map(planHtml).join('') + '</div>' : '<div class="cx-empty"><span>None yet. Write down what you decided, the result it should bring and when to check: then you, and the weekly review, can see what worked.</span></div>');
-    page.innerHTML = html;
+    return html + '</section>';
+  }
+  function renderGoals() {
+    var subnav = '<div class="cx-subnav"><button type="button" data-jump="cx-sec-profile">About &amp; Team</button><button type="button" data-jump="cx-sec-targets">Targets</button><button type="button" data-jump="cx-sec-plans">Plans &amp; Decisions</button></div>';
+    page.innerHTML = bannerHtml() + subnav + profileSectionHtml() + targetsSectionHtml() + plansSectionHtml();
   }
   var ldlg = document.getElementById('cxPlan');
   function syncPlanType() {
@@ -903,7 +1004,7 @@ ${renderMarkdownScript}
     var from = plans.filter(function (p) { return p.docId === d.id; }).length;
     var text = viewingDoc === d.id ? (docText[d.id] === undefined ? '<p class="hint">Loading&hellip;</p>' : '<pre class="cx-doc-text">' + esc(docText[d.id]) + '</pre>') : '';
     return '<article class="cx-source"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(d.title) + '</div><div class="cx-url">' + DOC_TYPE[d.type] + (d.area ? ' &middot; ' + esc(areaName(d.area)) : '') + ' &middot; ' + fmt(d.chars) + ' characters' + (d.tag !== 'library' ? ' &middot; tag ' + esc(d.tag) : '') + '</div></div></div>' +
-      (d.terms ? termsHtml(d.terms) : '') + (from ? '<p class="cx-last">' + from + (from === 1 ? ' date' : ' dates') + ' on <button type="button" class="cx-link" data-go="plans">Plans</button>.</p>' : '') + text +
+      (d.terms ? termsHtml(d.terms) : '') + (from ? '<p class="cx-last">' + from + (from === 1 ? ' date' : ' dates') + ' on <button type="button" class="cx-link" data-go="plans">Goals &amp; People</button>.</p>' : '') + text +
       (confirming === d.id
         ? '<div class="cx-actions">Remove this document? <button type="button" class="cx-link danger" data-doc-del-yes="' + esc(d.id) + '">Remove</button><button type="button" class="cx-link" data-del-no>Keep</button></div>'
         : '<div class="cx-actions"><button type="button" class="cx-link" data-doc-view="' + esc(d.id) + '">' + (viewingDoc === d.id ? 'Hide text' : 'Show text') + '</button>' +
@@ -911,24 +1012,33 @@ ${renderMarkdownScript}
           (d.link ? '<a class="cx-link" href="' + esc(window.leShell.safeWebUrl(d.link) || '#') + '" target="_blank" rel="noopener">Original</a>' : '') +
           '<button type="button" class="cx-link" data-doc-edit="' + esc(d.id) + '">Edit</button><button type="button" class="cx-link danger" data-doc-del="' + esc(d.id) + '">Remove</button></div>') + '</article>';
   }
-  function renderLibrary() {
-    var lead = '<p class="cx-lead">What&rsquo;s agreed in writing: contracts, policies, price lists, briefs. Agents search them and quote what they say; a contract&rsquo;s end and the last day to give notice become deadlines on <button type="button" class="cx-link" data-go="plans">Plans</button>' + (canReadTerms ? ' when you press Find dates (one model call)' : '') + '.</p>' +
-      '<p class="cx-from"><b>Comes from:</b> you: paste a document&rsquo;s text or upload a .txt or .md file.</p>';
-    page.innerHTML = lead + (docs.length ? '<div class="cx-sources">' + docs.map(docHtml).join('') + '</div>'
-      : '<div class="cx-empty"><strong>No documents yet.</strong><span>Start with what costs money if missed: contracts that renew by themselves (software, rent, suppliers), then the policies agents should follow (refunds, discounts).</span></div>');
+  function librarySectionHtml() {
+    var head = '<div class="cx-block-head"><h2>Library</h2><span class="le-topbar-gap"></span><button type="button" data-quick-file>Upload .txt / .md</button><button type="button" data-doc-add>+ Add document</button></div>';
+    var lead = '<p class="cx-lead">What&rsquo;s agreed in writing: contracts, policies, price lists, briefs. Agents search them and quote what they say; a contract&rsquo;s end and notice deadline land on <button type="button" class="cx-link" data-go="plans">Goals &amp; People</button>' + (canReadTerms ? ' when you press Find dates (one model call)' : '') + '.</p>' +
+      '<p class="cx-from"><b>Comes from:</b> you &mdash; paste a document&rsquo;s text or drop a .txt or .md file anywhere on this page.</p>';
+    return '<section class="cx-block" id="cx-sec-library">' + head + lead + (docs.length ? '<div class="cx-sources">' + docs.map(docHtml).join('') + '</div>'
+      : '<div class="cx-empty"><strong>No documents yet.</strong><span>Start with what costs money if missed: contracts that renew by themselves (software, rent, suppliers), then the policies agents should follow (refunds, discounts).</span></div>') + '</section>';
+  }
+  function renderMemory() {
+    var subnav = '<div class="cx-subnav"><button type="button" data-jump="cx-sec-library">Library</button><button type="button" data-jump="cx-sec-notes">Notes</button></div>';
+    page.innerHTML = bannerHtml() + subnav + librarySectionHtml() + notesSectionHtml();
+  }
+  function renderData() {
+    var subnav = '<div class="cx-subnav"><button type="button" data-jump="cx-sec-metrics">Metrics</button><button type="button" data-jump="cx-sec-records">Records</button><button type="button" data-jump="cx-sec-checks">Checks</button></div>';
+    page.innerHTML = bannerHtml() + subnav + metricsSectionHtml() + recordsSectionHtml() + checksHtml();
   }
   var ddlg = document.getElementById('cxDoc');
-  function openDoc(d) {
+  function openDoc(d, prefill) {
     editingDoc = d || null;
     document.getElementById('cxDocTitle').textContent = d ? 'Edit ' + d.title : 'Add a document';
-    document.getElementById('cxDName').value = d ? d.title : '';
-    document.getElementById('cxDType').value = d ? d.type : 'contract';
+    document.getElementById('cxDName').value = d ? d.title : (prefill && prefill.title ? prefill.title : '');
+    document.getElementById('cxDType').value = d ? d.type : (prefill && prefill.type ? prefill.type : 'contract');
     document.getElementById('cxDArea').innerHTML = areaOptions(d ? d.area : '');
     document.getElementById('cxDLink').value = d && d.link ? d.link : '';
     document.getElementById('cxDTag').value = d ? d.tag : 'library';
     document.getElementById('cxDFile').value = '';
     var ta = document.getElementById('cxDText');
-    ta.value = '';
+    ta.value = !d && prefill && prefill.text ? prefill.text : '';
     ta.placeholder = d ? 'Loading…' : 'Paste the document' + String.fromCharCode(8217) + 's text';
     document.getElementById('cxDocFoot').textContent = '';
     if (d) api('GET', '/context/library/' + d.id).then(function (r) { ta.value = r.text || ''; ta.setAttribute('data-was', ta.value); ta.placeholder = ''; });
@@ -949,11 +1059,19 @@ ${renderMarkdownScript}
     var ta = document.getElementById('cxDText');
     var body = { title: val('cxDName'), type: val('cxDType'), area: val('cxDArea') || null, link: val('cxDLink') || null, tag: val('cxDTag') || 'library' };
     if (!editingDoc || ta.value !== ta.getAttribute('data-was')) body.text = ta.value;
+    var wasNew = !editingDoc;
     var save = editingDoc ? api('PUT', '/context/library/' + editingDoc.id, body) : api('POST', '/context/library', body);
-    save.then(function () { ddlg.close(); if (editingDoc) delete docText[editingDoc.id]; return reload(); }).catch(function (err) { document.getElementById('cxDocFoot').textContent = err.message; });
+    save.then(function (r) {
+      ddlg.close();
+      if (editingDoc) delete docText[editingDoc.id];
+      if (wasNew && r && r.document && r.document.type === 'contract' && canReadTerms) {
+        banner = { kind: 'doc', title: 'Saved ' + r.document.title, detail: 'Scan it for renewal and notice deadlines?', docId: r.document.id };
+      }
+      return reload().then(function () { if (wasNew) goTo('memory', 'cx-sec-library'); });
+    }).catch(function (err) { document.getElementById('cxDocFoot').textContent = err.message; });
   });
 
-  // ---- Coverage, on Sources ----
+  // ---- Coverage & Overview ----
   function loadCoverage() {
     return api('GET', '/context/coverage').then(function (data) { cover = data.areas || []; });
   }
@@ -982,34 +1100,74 @@ ${renderMarkdownScript}
   function attentionRow(title, chip, line, go, label) {
     return '<div class="cx-cover-row"><div><b>' + title + '</b> ' + chip + '<div class="cx-url">' + line + '</div></div><div class="cx-actions"><button type="button" class="cx-link" data-go="' + go + '">' + label + '</button></div></div>';
   }
+  function heroHtml() {
+    var form = builder.enabled
+      ? (builder.ready
+          ? '<form class="cx-hero-form" id="cxHeroForm"><input id="cxHeroInput" maxlength="2000" placeholder="e.g. We run a SaaS using Stripe, GitHub and Linear. Watch for duplicate charges and churn."><button type="submit" class="primary">Ask Context Builder</button></form>'
+          : '<p class="hint">Context Builder needs a model key first. <a href="/config?section=models">Add any provider API key under Models</a> &mdash; no agent required.</p>')
+      : '';
+    return '<section class="cx-hero"><h2>Set up your workspace context in 2 minutes</h2>' +
+      '<p>Tell Context Builder what you do and which tools you use: it discovers read-only API feeds, checks and targets for you to approve. Or drop any CSV or .txt / .md document anywhere on this page.</p>' +
+      form +
+      '<div class="cx-hero-quick"><span>Or start manually:</span>' +
+      '<button type="button" data-hero-action="profile">Write profile</button>' +
+      '<button type="button" data-hero-action="source">Connect an app</button>' +
+      '<button type="button" data-hero-action="file">Upload CSV / doc</button>' +
+      '<button type="button" data-hero-action="teach">Teach a fact</button></div></section>';
+  }
   function renderOverview() {
-    var drafts = {
-      sources: sources.filter(function (x) { return x.draft; }),
-      checks: checks.filter(function (x) { return x.draft; }),
-      targets: targets.filter(function (x) { return x.draft; }),
-      plans: plans.filter(function (x) { return x.draft; })
-    };
+    var drafts = allDrafts();
     var nDrafts = drafts.sources.length + drafts.checks.length + drafts.targets.length + drafts.plans.length;
+    var ready = readyDrafts(drafts);
+    var nReady = ready.sources.length + ready.checks.length + ready.targets.length + ready.plans.length;
     var rows = [];
     targets.filter(function (t) { return !t.draft && (t.status === 'off_track' || t.status === 'at_risk'); }).forEach(function (t) {
       var st = STATUS[t.status];
-      rows.push(attentionRow(esc(t.name), '<span class="cx-chip ' + st[0] + '">' + st[1] + '</span>', esc(t.metric) + ': ' + esc(t.rule) + (t.current ? '; heading for about ' + amount(t, t.current.projected) : ''), 'plans', 'Plans'));
+      rows.push(attentionRow(esc(t.name), '<span class="cx-chip ' + st[0] + '">' + st[1] + '</span>', esc(t.metric) + ': ' + esc(t.rule) + (t.current ? '; heading for about ' + amount(t, t.current.projected) : ''), 'targets', 'Goals &amp; People'));
     });
     plans.filter(function (p) { return !p.draft && (p.state === 'overdue' || p.state === 'due_soon' || p.state === 'to_review'); }).forEach(function (p) {
       var st = PLAN_STATE[p.state];
-      rows.push(attentionRow(esc(p.name), '<span class="cx-chip ' + st[0] + '">' + st[1] + '</span>', (p.due ? dueText(p) : '') + (p.owner ? ' Owner: ' + esc(p.owner) + '.' : ' No owner.') + (p.amount !== undefined ? ' ' + moneyText(p.amount, p.unit) + ' at stake.' : ''), 'plans', 'Plans'));
+      rows.push(attentionRow(esc(p.name), '<span class="cx-chip ' + st[0] + '">' + st[1] + '</span>', (p.due ? dueText(p) : '') + (p.owner ? ' Owner: ' + esc(p.owner) + '.' : ' No owner.') + (p.amount !== undefined ? ' ' + moneyText(p.amount, p.unit) + ' at stake.' : ''), 'plans', 'Goals &amp; People'));
     });
     checks.filter(function (c) { return !c.draft && c.lastRun && c.lastRun.ok && c.lastRun.found; }).forEach(function (c) {
       var r = c.lastRun;
-      rows.push(attentionRow(esc(c.name), '<span class="cx-chip warn">' + r.found + ' found' + (r.amount ? ' &middot; ' + checkMoney(c, r.amount) : '') + '</span>', esc((r.text || '').slice(0, 220)), 'records', 'Records'));
+      rows.push(attentionRow(esc(c.name), '<span class="cx-chip warn">' + r.found + ' found' + (r.amount ? ' &middot; ' + checkMoney(c, r.amount) : '') + '</span>', esc((r.text || '').slice(0, 220)), 'checks', 'Live Data'));
     });
-    var empty = !sources.length && !people.length && !targets.length && !docs.length && !plans.length;
-    var lead = '<p class="cx-lead">What needs you, and how much of the work your agents can see. Each tab after this one is a kind of context: who and what (Profile), what&rsquo;s committed (Plans), numbers (Metrics), words (Notes), an app&rsquo;s rows (Records) and documents (Library).</p>';
-    var start = empty ? '<div class="cx-empty"><strong>Start here.</strong><span>' + (builder.enabled ? 'Open Context Builder and say what this work is and which apps you use: it finds what&rsquo;s worth knowing, tests it, and proposes it for you to approve. Then ' : 'Add a source on Metrics, Notes or Records, then ') + 'write the profile and who owns what on Profile.</span></div>' : '';
-    var needs = '<h3 class="cx-section">Needs you</h3>' + (rows.length ? '<div class="cx-cover">' + rows.join('') + '</div>' : (nDrafts ? '' : '<p class="hint">Nothing needs you right now.</p>'));
-    var approvals = nDrafts ? '<h3 class="cx-section">Waiting for your approval (' + nDrafts + ')</h3><div class="cx-sources">' +
-      drafts.sources.map(draftHtml).join('') + drafts.checks.map(checkHtml).join('') + drafts.targets.map(targetHtml).join('') + drafts.plans.map(planHtml).join('') + '</div>' : '';
-    page.innerHTML = lead + start + needs + approvals + coverageHtml();
+    var empty = !sources.length && !people.length && !targets.length && !docs.length && !plans.length && !profile.about;
+    var lead = '<p class="cx-lead">What needs you right now, and how much of the work your agents can see. Everything lives across three tabs: <b>Goals &amp; People</b> (about, owners, targets, plans), <b>Live Data</b> (metrics, live records, checks) and <b>Memory &amp; Docs</b> (library, dated notes).</p>';
+    var start = empty ? heroHtml() : '';
+    var approvals = nDrafts
+      ? '<div class="cx-row" style="margin-top:4px"><h3 class="cx-section" style="margin:0">Waiting for your approval (' + nDrafts + ')</h3><span class="le-topbar-gap"></span>' +
+        (nReady ? '<button type="button" class="primary" data-approve-all>Approve all ready (' + nReady + ')</button>' : '') + '</div>' +
+        '<div class="cx-sources">' + drafts.sources.map(draftHtml).join('') + drafts.checks.map(checkHtml).join('') + drafts.targets.map(targetHtml).join('') + drafts.plans.map(planHtml).join('') + '</div>'
+      : '';
+    var needs = rows.length
+      ? '<h3 class="cx-section">Needs you</h3><div class="cx-cover">' + rows.join('') + '</div>'
+      : (!empty && !nDrafts ? '<h3 class="cx-section">Needs you</h3><p class="hint">Nothing needs you right now.</p>' : '');
+    page.innerHTML = bannerHtml() + lead + start + approvals + needs + coverageHtml();
+  }
+  function approveAllReady(btn) {
+    var ready = readyDrafts(allDrafts());
+    var steps = [];
+    ready.sources.forEach(function (s) { steps.push({ name: s.name, url: '/context/sources/' + s.id + '/approve' }); });
+    ready.checks.forEach(function (c) { steps.push({ name: c.name, url: '/context/checks/' + c.id + '/approve' }); });
+    ready.targets.forEach(function (t) { steps.push({ name: t.name, url: '/context/targets/' + t.id + '/approve' }); });
+    ready.plans.forEach(function (p) { steps.push({ name: p.name, url: '/context/plans/' + p.id + '/approve' }); });
+    if (!steps.length) return;
+    btn.disabled = true;
+    btn.textContent = 'Approving ' + steps.length + '…';
+    var ok = 0;
+    var errs = [];
+    steps.reduce(function (p, item) {
+      return p.then(function () {
+        return api('POST', item.url).then(function () { ok += 1; }).catch(function (err) { errs.push(item.name + ': ' + err.message); });
+      });
+    }, Promise.resolve()).then(function () {
+      banner = errs.length
+        ? { kind: 'error', title: 'Approved ' + ok + ' of ' + steps.length, detail: errs.slice(0, 2).join('; ') }
+        : { kind: 'info', title: 'Approved ' + ok + (ok === 1 ? ' item' : ' items'), detail: 'Everything ready is now live.' };
+      return reload();
+    });
   }
   function setCoverage(id, relevant) {
     var off = cover.filter(function (a) { return a.level === 'not_relevant' && a.id !== id; }).map(function (a) { return a.id; });
@@ -1077,9 +1235,12 @@ ${renderMarkdownScript}
     var last = r ? (r.ok ? '<p class="cx-last">' + esc(ago(r.at)) + ': ' + esc(r.text || '') + '</p>' : '<p class="cx-last bad">' + esc(ago(r.at)) + ': ' + esc(r.error || 'failed') + '</p>') : '<p class="cx-last">Not run yet' + (c.nextRunAt ? '; first run ' + esc(new Date(c.nextRunAt).toLocaleString()) : '') + '.</p>';
     var found = r && r.ok ? (r.found ? '<span class="cx-chip warn">' + r.found + ' found' + (r.amount ? ' &middot; ' + checkMoney(c, r.amount) : '') + '</span>' : '<span class="cx-chip ok">Nothing found</span>') : '';
     if (c.draft) {
-      return '<article class="cx-source is-draft"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(c.name) + '</div><div class="rule cx-msrc">' + esc(CHECK_TYPES[c.type][0]) + ' in ' + esc(src ? src.name : 'a removed source') + (src && src.draft ? ' (itself waiting for approval)' : '') + '</div></div><span class="cx-chip">Proposed</span></div>' +
+      var srcMissingKey = !!(src && src.draft && src.auth.type !== 'none' && !src.keySaved);
+      var srcReadyDraft = !!(src && src.draft && !srcMissingKey);
+      var srcNote = srcMissingKey ? ' (add key to its source first)' : (srcReadyDraft ? ' (approves its source too)' : '');
+      return '<article class="cx-source is-draft"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(c.name) + '</div><div class="rule cx-msrc">' + esc(CHECK_TYPES[c.type][0]) + ' in ' + esc(src ? src.name : 'a removed source') + srcNote + '</div></div><span class="cx-chip">Proposed</span></div>' +
         '<p class="cx-why">' + esc(c.draft.reason) + '</p>' + (c.draft.preview ? '<p class="cx-would">Would find today: ' + esc(c.draft.preview) + '</p>' : '') +
-        '<div class="cx-draft-actions"><button type="button" class="primary" data-capprove="' + esc(c.id) + '"' + (src && src.draft ? ' disabled title="Approve its source first"' : '') + '>Approve</button><button type="button" data-cedit="' + esc(c.id) + '">Edit</button><button type="button" class="cx-link danger" data-cdel-yes="' + esc(c.id) + '">Discard</button></div></article>';
+        '<div class="cx-draft-actions"><button type="button" class="primary" data-capprove="' + esc(c.id) + '"' + (srcMissingKey ? ' disabled title="Add key to its source first"' : (srcReadyDraft ? ' title="Approves its source and runs this check"' : '')) + '>' + (srcReadyDraft ? 'Approve (+ source)' : 'Approve') + '</button><button type="button" data-cedit="' + esc(c.id) + '">Edit</button><button type="button" class="cx-link danger" data-cdel-yes="' + esc(c.id) + '">Discard</button></div></article>';
     }
     return '<article class="cx-source' + (c.enabled ? '' : ' is-off') + '"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(c.name) + '</div><div class="rule cx-msrc">' + esc(CHECK_TYPES[c.type][0]) + ' in ' + esc(src ? src.name : 'a removed source') + '</div></div>' +
       '<button type="button" class="le-switch" role="switch" aria-checked="' + (c.enabled ? 'true' : 'false') + '" aria-label="On" data-ctoggle="' + esc(c.id) + '"></button></div>' +
@@ -1090,12 +1251,14 @@ ${renderMarkdownScript}
   }
   function checksHtml() {
     var recordSources = sources.filter(function (x) { return x.mode === 'records' && !x.draft; });
-    var head = '<div class="cx-row" style="margin-top:14px"><h3 class="cx-section" style="margin:0">Checks</h3><span class="le-topbar-gap"></span>' + (recordSources.length ? '<button type="button" data-cadd>+ Add check</button>' : '') + '</div>' +
-      '<p class="cx-lead">Rules that look for money leaking and work slipping in your records, on a schedule, with no model: each writes what it finds as a note on <button type="button" class="cx-link" data-go="notes">Notes</button>, with its amount and the rows behind it.</p>';
+    var head = '<div class="cx-block-head"><h2>Checks</h2><span class="le-topbar-gap"></span>' + (recordSources.length ? '<button type="button" data-cadd>+ Add check</button>' : '') + '</div>' +
+      '<p class="cx-lead">Rules that look for money leaking and work slipping in your records, on a schedule, with no model: each writes what it finds as a note on <button type="button" class="cx-link" data-go="notes">Memory &amp; Docs</button>, with its amount and the rows behind it.</p>';
     var live = checks.filter(function (c) { return !c.draft; });
     var waiting = checks.length - live.length;
-    if (!live.length) return head + (waiting ? '<p class="hint">' + waiting + ' proposed, waiting on <button type="button" class="cx-link" data-go="overview">Overview</button>.</p>' : '') + '<div class="cx-empty"><span>' + (recordSources.length ? 'No checks yet. Add one: duplicate payments, unused seats, price rises, recurring charges, or rows over a limit.' : 'Checks read records: add some first (an API&rsquo;s list of payments or seats, or an uploaded bank CSV).') + '</span></div>';
-    return head + (waiting ? '<p class="hint">' + waiting + ' more proposed, waiting on <button type="button" class="cx-link" data-go="overview">Overview</button>.</p>' : '') + '<div class="cx-sources">' + live.map(checkHtml).join('') + '</div>';
+    var body = !live.length
+      ? (waiting ? '<p class="hint">' + waiting + ' proposed, waiting on <button type="button" class="cx-link" data-go="overview">Overview</button>.</p>' : '') + '<div class="cx-empty"><span>' + (recordSources.length ? 'No checks yet. Add one: duplicate payments, unused seats, price rises, recurring charges, or rows over a limit.' : 'Checks read records: add some first (an API&rsquo;s list of payments or seats, or drop a bank CSV onto this page).') + '</span></div>'
+      : (waiting ? '<p class="hint">' + waiting + ' more proposed, waiting on <button type="button" class="cx-link" data-go="overview">Overview</button>.</p>' : '') + '<div class="cx-sources">' + live.map(checkHtml).join('') + '</div>';
+    return '<section class="cx-block" id="cx-sec-checks">' + head + body + '</section>';
   }
   var cdlg = document.getElementById('cxCheck');
   function syncCheckType() {
@@ -1126,7 +1289,7 @@ ${renderMarkdownScript}
     }).catch(function (err) { hint.textContent = 'Couldn' + String.fromCharCode(8217) + 't read it: ' + err.message; });
   }
   document.getElementById('cxCSource').addEventListener('change', loadCheckFields);
-  function openCheck(c) {
+  function openCheck(c, sourceId) {
     editingCheck = c || null;
     var recordSources = sources.filter(function (x) { return x.mode === 'records' && !x.draft; });
     document.getElementById('cxCheckTitle').textContent = c ? 'Edit check' : 'Add a check';
@@ -1134,7 +1297,7 @@ ${renderMarkdownScript}
     var v = function (id, val) { document.getElementById(id).value = val === undefined || val === null ? '' : val; };
     v('cxCName', c ? c.name : '');
     v('cxCType', c ? c.type : 'duplicates');
-    v('cxCSource', c ? c.sourceId : (recordSources[0] ? recordSources[0].id : ''));
+    v('cxCSource', c ? c.sourceId : (sourceId || (recordSources[0] ? recordSources[0].id : '')));
     v('cxCKeys', c && c.keyFields ? c.keyFields.join(', ') : '');
     v('cxCAmount', c ? c.amountField : '');
     v('cxCDate', c ? c.dateField : '');
@@ -1181,20 +1344,34 @@ ${renderMarkdownScript}
 
   function render() {
     document.querySelectorAll('[data-view]').forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-view') === view ? 'true' : 'false'); });
-    document.getElementById('cxSearchWrap').hidden = view !== 'notes';
-    var add = { profile: '+ Add person', plans: '+ Add to plan', metrics: '+ Add source', notes: '+ Teach', records: '+ Add records', library: '+ Add document' }[view];
-    document.getElementById('cxAdd').hidden = !add;
-    document.getElementById('cxAdd').textContent = add || '';
+    var drafts = allDrafts();
+    var nDrafts = drafts.sources.length + drafts.checks.length + drafts.targets.length + drafts.plans.length;
+    var badge = document.getElementById('cxDraftBadge');
+    if (badge) { badge.hidden = !nDrafts; badge.textContent = nDrafts ? String(nDrafts) : ''; }
+    document.getElementById('cxSearchWrap').hidden = view !== 'memory';
     document.getElementById('cxBuild').hidden = !builder.enabled;
-    if (view === 'notes') renderNotes(); else if (view === 'metrics') renderMetrics(); else if (view === 'profile') renderProfile(); else if (view === 'plans') renderPlans(); else if (view === 'records') renderRecords(); else if (view === 'library') renderLibrary(); else renderOverview();
+    if (view === 'goals') renderGoals(); else if (view === 'data') renderData(); else if (view === 'memory') renderMemory(); else renderOverview();
   }
   function reload() {
-    return Promise.all([loadNotes(), loadSources(), loadMetrics(), loadTargets(), loadChecks(), loadSavedKeys(), loadPeople(), loadPlans(), loadLibrary(), loadCoverage()]).then(render).catch(function (err) {
+    return Promise.all([loadNotes(), loadSources(), loadMetrics(), loadTargets(), loadChecks(), loadSavedKeys(), loadPeople(), loadPlans(), loadLibrary(), loadCoverage()]).then(function () {
+      render();
+      if (pendingAnchor) { var a = pendingAnchor; pendingAnchor = ''; scrollToAnchor(a); }
+    }).catch(function (err) {
       page.innerHTML = '<p class="cx-last bad">Could not load the context: ' + esc(err.message) + '</p>';
     });
   }
 
-  // ---- Clicks on the page ----
+  // ---- Forms and clicks inside the page ----
+  page.addEventListener('submit', function (e) {
+    if (e.target && e.target.id === 'cxHeroForm') {
+      e.preventDefault();
+      var inp = document.getElementById('cxHeroInput');
+      var text = inp ? inp.value.trim() : '';
+      if (!text) return;
+      openBuilder();
+      sendToBuilder(text);
+    }
+  });
   page.addEventListener('click', function (e) {
     var row = e.target.closest('tr[data-metric]');
     if (row) { showMetric(row.getAttribute('data-metric')); return; }
@@ -1202,7 +1379,21 @@ ${renderMarkdownScript}
     if (!t) return;
     if (t.hasAttribute('data-go')) { goTo(t.getAttribute('data-go')); return; }
     var id;
-    if (t.hasAttribute('data-kind')) { kindFilter = t.getAttribute('data-kind'); render(); return; }
+    if ((id = t.getAttribute('data-jump'))) { scrollToAnchor(id); return; }
+    if (t.hasAttribute('data-banner-close')) { banner = null; render(); return; }
+    if ((id = t.getAttribute('data-cadd-src'))) { openCheck(null, id); return; }
+    if (t.hasAttribute('data-doc-add')) { openDoc(null); return; }
+    if (t.hasAttribute('data-teach-add')) { openTeach(); return; }
+    if (t.hasAttribute('data-quick-file')) { document.getElementById('cxQuickFile').click(); return; }
+    if ((id = t.getAttribute('data-hero-action'))) {
+      if (id === 'profile') { editingProfile = true; goTo('profile'); var pa = document.getElementById('cxPAbout'); if (pa) pa.focus(); }
+      else if (id === 'source') openSource(null, 'fields');
+      else if (id === 'file') document.getElementById('cxQuickFile').click();
+      else if (id === 'teach') openTeach();
+      return;
+    }
+    if (t.hasAttribute('data-approve-all')) { approveAllReady(t); return; }
+    if (t.hasAttribute('data-kind')) { kindFilter = t.getAttribute('data-kind'); loadNotes().then(render); return; }
     if ((id = t.getAttribute('data-edit'))) { editing = id; confirming = ''; render(); return; }
     if (t.hasAttribute('data-cancel')) { editing = ''; render(); return; }
     if ((id = t.getAttribute('data-save'))) {
@@ -1213,6 +1404,15 @@ ${renderMarkdownScript}
       api('PUT', '/context/notes/' + id, { text: box.querySelector('[data-edit-text]').value, about: kept.concat(tagsOf(box.querySelector('[data-edit-tags]').value)) })
         .then(function () { editing = ''; return reload(); })
         .catch(function (err) { t.textContent = err.message; });
+      return;
+    }
+    if ((id = t.getAttribute('data-mdel'))) { confirming = 'metric:' + id; render(); return; }
+    if ((id = t.getAttribute('data-mdel-yes'))) {
+      api('DELETE', '/context/metrics?metric=' + encodeURIComponent(id)).then(function () {
+        if (openMetric === id) { openMetric = ''; metricDetail = null; }
+        confirming = '';
+        return reload();
+      });
       return;
     }
     if ((id = t.getAttribute('data-del')) || (id = t.getAttribute('data-sdel'))) { confirming = id; render(); return; }
@@ -1292,10 +1492,11 @@ ${renderMarkdownScript}
     if ((id = t.getAttribute('data-doc-terms'))) {
       t.disabled = true; t.textContent = 'Reading…';
       api('POST', '/context/library/' + id + '/terms').then(function (r) {
-        return reload().then(function () {
-          var n = (r.proposed || []).length;
-          if (n) { goTo('plans'); }
-        });
+        var n = (r.proposed || []).length;
+        banner = n
+          ? { kind: 'info', title: 'Found ' + n + (n === 1 ? ' date' : ' dates'), detail: 'Review and approve the proposed deadline' + (n === 1 ? '' : 's') + ' below.' }
+          : { kind: 'info', title: 'Read document', detail: 'No renewal or notice dates were found to schedule.' };
+        return reload().then(function () { if (n) goTo('overview'); });
       }).catch(function (err) { t.disabled = false; t.textContent = err.message; });
       return;
     }
@@ -1319,26 +1520,121 @@ ${renderMarkdownScript}
     }
   });
 
-  function goTo(next) {
+  function goTo(next, anchor) {
+    var targetAnchor = anchor || ANCHOR[next] || '';
     view = viewOf(next);
     editing = ''; confirming = '';
     var u = new URL(location.href);
     if (view !== 'overview') u.searchParams.set('view', view); else u.searchParams.delete('view');
     history.replaceState(null, '', u.toString());
     render();
+    if (targetAnchor) scrollToAnchor(targetAnchor);
   }
   document.querySelectorAll('[data-view]').forEach(function (b) {
-    b.addEventListener('click', function () {
-      view = b.getAttribute('data-view');
-      editing = ''; confirming = '';
-      var u = new URL(location.href);
-      if (view !== 'overview') u.searchParams.set('view', view); else u.searchParams.delete('view');
-      history.replaceState(null, '', u.toString());
-      render();
-    });
+    b.addEventListener('click', function () { goTo(b.getAttribute('data-view')); });
   });
-  document.getElementById('cxSearch').addEventListener('input', function (e) { query = e.target.value; if (view === 'notes') renderNotes(); });
-  document.getElementById('cxAdd').addEventListener('click', function () { if (view === 'notes') openTeach(); else if (view === 'profile') openPerson(null); else if (view === 'plans') openPlan(null); else if (view === 'library') openDoc(null); else if (view === 'records') openSource(null, 'records'); else openSource(null, 'fields'); });
+  document.getElementById('cxSearch').addEventListener('input', function (e) {
+    query = e.target.value;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(function () {
+      loadNotes().then(function () { if (view === 'memory') render(); });
+    }, query.trim() ? 220 : 0);
+  });
+
+  // ---- Unified + Add menu & universal drag-and-drop file ingest ----
+  var addBtn = document.getElementById('cxAdd');
+  var addMenu = document.getElementById('cxAddMenu');
+  function closeAddMenu() { addMenu.hidden = true; addBtn.setAttribute('aria-expanded', 'false'); }
+  addBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    var open = addMenu.hidden;
+    addMenu.hidden = !open;
+    addBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  document.addEventListener('click', function (e) {
+    if (!addMenu.hidden && !addMenu.contains(e.target) && e.target !== addBtn) closeAddMenu();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !addMenu.hidden) closeAddMenu();
+  });
+  addMenu.addEventListener('click', function (e) {
+    var item = e.target.closest('[data-quick-add]');
+    if (!item) return;
+    closeAddMenu();
+    var what = item.getAttribute('data-quick-add');
+    if (what === 'teach') openTeach();
+    else if (what === 'source') openSource(null, 'fields');
+    else if (what === 'file') document.getElementById('cxQuickFile').click();
+    else if (what === 'doc') openDoc(null);
+    else if (what === 'plan') openPlan(null);
+    else if (what === 'person') openPerson(null);
+  });
+
+  function friendlyFileName(name, fallback) {
+    var base = String(name || '').replace(/[.][a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').trim();
+    return (base || fallback).slice(0, 60);
+  }
+  function ingestFile(file) {
+    if (!file) return;
+    var lower = String(file.name || '').toLowerCase();
+    var isCsv = lower.slice(-4) === '.csv' || file.type === 'text/csv';
+    var isDoc = lower.slice(-4) === '.txt' || lower.slice(-3) === '.md' || file.type === 'text/plain' || file.type === 'text/markdown';
+    if (isCsv) {
+      if (file.size > 5000000) { banner = { kind: 'error', title: 'CSV too large', detail: 'Uploads can be up to 5 MB.' }; render(); return; }
+      var name = friendlyFileName(file.name, 'Uploaded CSV');
+      file.text().then(function (csv) {
+        return api('POST', '/context/sources/upload', { name: name, csv: csv });
+      }).then(function (r) {
+        banner = { kind: 'csv', title: 'Uploaded ' + r.source.name, detail: fmt(r.source.rows || 0) + ' rows saved as live Records.', sourceId: r.source.id };
+        return reload().then(function () { goTo('data', 'cx-sec-records'); });
+      }).catch(function (err) {
+        banner = { kind: 'error', title: 'Upload failed', detail: err.message };
+        render();
+      });
+      return;
+    }
+    if (isDoc) {
+      if (file.size > 300000) { banner = { kind: 'error', title: 'Document too large', detail: 'Library documents can be up to 300,000 characters.' }; render(); return; }
+      file.text().then(function (text) {
+        openDoc(null, { title: friendlyFileName(file.name, 'Document'), text: text });
+      });
+      return;
+    }
+    banner = { kind: 'error', title: 'Unsupported file type', detail: 'Drop a .csv (for Records) or .txt / .md file (for Library). For a PDF, copy its text and paste into Add document.' };
+    render();
+  }
+  document.getElementById('cxQuickFile').addEventListener('change', function () {
+    var f = this.files && this.files[0];
+    this.value = '';
+    ingestFile(f);
+  });
+  var dropOverlay = document.getElementById('cxDropOverlay');
+  var dragDepth = 0;
+  function hasFiles(e) {
+    return e.dataTransfer && e.dataTransfer.types && [].indexOf.call(e.dataTransfer.types, 'Files') >= 0;
+  }
+  document.addEventListener('dragenter', function (e) {
+    if (!hasFiles(e) || document.querySelector('dialog[open]')) return;
+    dragDepth += 1;
+    dropOverlay.hidden = false;
+  });
+  document.addEventListener('dragover', function (e) {
+    if (!hasFiles(e) || document.querySelector('dialog[open]')) return;
+    e.preventDefault();
+  });
+  document.addEventListener('dragleave', function (e) {
+    if (dropOverlay.hidden) return;
+    dragDepth -= 1;
+    if (dragDepth <= 0) { dragDepth = 0; dropOverlay.hidden = true; }
+  });
+  document.addEventListener('drop', function (e) {
+    if (dropOverlay.hidden) return;
+    e.preventDefault();
+    dragDepth = 0;
+    dropOverlay.hidden = true;
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) ingestFile(f);
+  });
   document.querySelectorAll('[data-close]').forEach(function (b) { b.addEventListener('click', function () { b.closest('dialog').close(); }); });
 
   // ---- Teach ----
@@ -1366,6 +1662,79 @@ ${renderMarkdownScript}
   var dlg = document.getElementById('cxSource');
   var authSel = document.getElementById('cxSAuth');
   var everySel = document.getElementById('cxSEvery');
+  var RECIPES = {
+    stripe_charges: {
+      name: 'Stripe charges', mode: 'records',
+      url: 'https://api.stripe.com/v1/charges?limit=100&created[gte]={from_unix}&created[lte]={to_unix}',
+      auth: 'bearer', rowsPath: 'data',
+      page: { type: 'cursor', param: 'starting_after', from: 'id', more: 'has_more' },
+      area: 'money',
+      hint: 'Pre-filled for live Stripe charges. Paste a read-only restricted Stripe key under Key, then press Test.'
+    },
+    github_repo: {
+      name: 'GitHub repo', mode: 'fields',
+      url: 'https://api.github.com/repos/OWNER/REPO',
+      auth: 'none', every: '1d', area: 'operations',
+      hint: 'Replace OWNER/REPO with your repository. Public repos need no key; for private repos pick Bearer token.'
+    },
+    npm_downloads: {
+      name: 'npm downloads', mode: 'fields',
+      url: 'https://api.npmjs.org/downloads/point/last-day/PACKAGE',
+      auth: 'none', every: '1d', area: 'marketing',
+      hint: 'Replace PACKAGE with your npm package name. Needs no key — press Test to pick the downloads field.'
+    },
+    csv_upload: {
+      name: '', mode: 'records', url: '', auth: 'none', area: '',
+      hint: 'Choose a CSV export (bank transactions, seats, invoices, tickets) below — or drop it onto the Context page anytime.'
+    },
+    custom: {
+      hint: 'Pick a common setup to pre-fill the URL and format, or configure any JSON GET endpoint below.'
+    }
+  };
+  function markRecipe(key) {
+    document.querySelectorAll('#cxSRecipes [data-recipe]').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-recipe') === key ? 'true' : 'false');
+    });
+  }
+  function applyRecipe(key) {
+    var r = RECIPES[key] || RECIPES.custom;
+    markRecipe(key);
+    document.getElementById('cxSRecipeHint').textContent = r.hint;
+    if (key === 'custom') return;
+    document.getElementById('cxSName').value = r.name || '';
+    document.getElementById('cxSUrl').value = r.url || '';
+    authSel.value = r.auth || 'none';
+    document.getElementById('cxSKeyFrom').value = '';
+    if (r.every) everySel.value = r.every;
+    if (r.mode) document.querySelectorAll('input[name="cxSMode"]').forEach(function (x) { x.checked = x.value === r.mode; });
+    document.getElementById('cxSRows').value = r.rowsPath || '';
+    var pg = r.page || { type: 'none' };
+    document.getElementById('cxSPage').value = pg.type;
+    document.getElementById('cxSPageParam').value = pg.param || '';
+    document.getElementById('cxSPageFrom').value = pg.from || '';
+    document.getElementById('cxSPageMore').value = pg.more || '';
+    if (r.area !== undefined) document.getElementById('cxSArea').value = r.area;
+    testFields = [];
+    picked = {};
+    showFields();
+    syncAuth();
+    syncEvery();
+    syncMode();
+    if (key === 'csv_upload') {
+      var fin = document.getElementById('cxSFile');
+      if (fin && fin.scrollIntoView) fin.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+  document.getElementById('cxSRecipes').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-recipe]');
+    if (b) applyRecipe(b.getAttribute('data-recipe'));
+  });
+  document.getElementById('cxSFile').addEventListener('change', function () {
+    var f = this.files && this.files[0];
+    if (f && !document.getElementById('cxSName').value.trim()) {
+      document.getElementById('cxSName').value = friendlyFileName(f.name, 'Uploaded CSV');
+    }
+  });
   function syncAuth() {
     var type = authSel.value;
     var nameIn = document.getElementById('cxSAuthName');
@@ -1487,6 +1856,10 @@ ${renderMarkdownScript}
     editingSource = s || null;
     picked = {};
     testFields = [];
+    document.getElementById('cxSRecipesWrap').hidden = !!s;
+    markRecipe('custom');
+    document.getElementById('cxSRecipeHint').textContent = RECIPES.custom.hint;
+    document.getElementById('cxSAdv').open = !!(s && (s.area || s.about.length || ['metrics', 'report', 'records'].indexOf(s.noteKind) < 0));
     document.getElementById('cxSourceTitle').textContent = s ? 'Edit source' : 'Add a source';
     document.getElementById('cxSName').value = s ? s.name : '';
     document.getElementById('cxSUrl').value = s ? s.url : '';
@@ -1586,9 +1959,12 @@ ${renderMarkdownScript}
     }
     save.then(function (r) {
       dlg.close();
-      view = 'sources';
-      // A new source runs at once when it's hourly; a daily one at its time.
-      return reload().then(function () { return r; });
+      var target = body.mode === 'digest' ? 'memory' : 'data';
+      var anchor = body.mode === 'digest' ? 'cx-sec-notes' : (body.mode === 'records' ? 'cx-sec-records' : 'cx-sec-metrics');
+      if (file && r && r.source) {
+        banner = { kind: 'csv', title: 'Uploaded ' + r.source.name, detail: fmt(r.source.rows || 0) + ' rows saved as live Records.', sourceId: r.source.id };
+      }
+      return reload().then(function () { goTo(target, anchor); return r; });
     }).catch(function (err) { foot.textContent = err.message; });
   });
 
@@ -1614,7 +1990,7 @@ ${renderMarkdownScript}
   function renderChat(waiting) {
     var html = builder.display.map(lineHtml).join('');
     if (waiting) html += '<div class="cx-msg user">' + esc(waiting) + '</div><div class="cx-msg assistant wait">Looking at your workspace and testing what I can&hellip; this can take a minute.</div>';
-    if (!builder.ready) html += '<div class="cx-msg assistant wait">No model is ready yet: set one on an agent (Overview, Model) and add its key under Models.</div>';
+    if (!builder.ready) html += '<div class="cx-msg assistant wait">No model is ready yet: add any provider API key under Models (or set a model on an agent).</div>';
     chat.innerHTML = html;
     chat.scrollTop = chat.scrollHeight;
     document.getElementById('cxSend').disabled = builderBusy || !builder.ready;

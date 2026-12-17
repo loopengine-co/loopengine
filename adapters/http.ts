@@ -5093,24 +5093,36 @@ const configRoutes = createConfigRoutes({
 const toolsAdminRoutes = createToolsAdminRoutes({ getEntry, updateAgent, secretsProtected, readJsonBody })
 const skillsEnvRoutes = createSkillsEnvRoutes({ getEntry, secretsProtected, readJsonBody })
 const notifierRoutes = createNotifierRoutes({ getEntry, defaultWebhook, secretsProtected, readJsonBody })
-// The workspace's model (the one the interviewer borrows) with room to
-// think and answer in one reply: an agent's own model call stops at its
-// maxTokens (often 4096), which a reasoning model can spend on thinking
-// alone and answer nothing. Built at each call, so a key or model changed
-// in the console counts at once.
+// The workspace's model: borrowed from an agent that has one set, else the
+// first provider with a saved key under Models (so Context Builder, digests
+// and Library Find dates work even before any agent is created).
+function pickWorkspaceModel(): { model: { provider: string; model?: string }; modelCall?: ModelCall } | undefined {
+  try {
+    const picked = pickInterviewModel(interviewAgents())
+    if (picked) return picked
+  } catch {}
+  const { models } = readModelsFile()
+  for (const p of describeModelProviders([], () => undefined).providers) {
+    if (!p.configured) continue
+    const model = models[p.provider]?.[0]
+    if (model || p.provider === 'anthropic') return { model: { provider: p.provider, ...(model ? { model } : {}) } }
+  }
+  return undefined
+}
+
+// The workspace's model with room to think and answer in one reply: an agent's
+// own model call stops at its maxTokens (often 4096), which a reasoning model
+// can spend on thinking alone and answer nothing. Built at each call, so a key
+// or model changed in the console counts at once.
 function roomyModelCall(maxTokens: number): ModelCall {
   return async (messages, system, tools) => {
-    let picked: ReturnType<typeof pickInterviewModel>
-    try {
-      picked = pickInterviewModel(interviewAgents())
-    } catch {
-      picked = undefined
-    }
-    if (!picked) throw new Error('no model is ready: set one on an agent (Overview → Model) and add its key under Models')
+    const picked = pickWorkspaceModel()
+    if (!picked) throw new Error('no model is ready: add an API key under Models (or set a model on an agent)')
     let call = picked.modelCall
     try {
       call = (await synthesizeCreateModelCall({ ...picked.model, maxTokens } as AgentModelConfig))()
     } catch {}
+    if (!call) throw new Error('no model is ready: add an API key under Models')
     return call(messages, system, tools)
   }
 }
@@ -5144,10 +5156,7 @@ const contextRoutes = createContextRoutes({
   // The Library's Find dates (core/context/library.ts): one model call a document.
   terms: (doc, text) => modelTermsReader(roomyModelCall(4096))(doc, text),
   builder: () => {
-    let ready = false
-    try {
-      ready = Boolean(pickInterviewModel(interviewAgents()))
-    } catch {}
+    const ready = Boolean(pickWorkspaceModel())
     return {
       ...(ready ? { modelCall: roomyModelCall(16000) } : {}),
       digest: digestSource,

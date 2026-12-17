@@ -171,8 +171,27 @@ describe('agents’ tools', () => {
 })
 
 describe('the Context page', () => {
-  it('has Plans and Library, and its scripts parse', () => {
+  it('has the four human tabs, quick ingest, recipes and approve-all, and its scripts parse', () => {
     for (const s of [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
-    for (const id of ['data-view="overview"', 'data-view="profile"', 'data-view="plans"', 'data-view="records"', 'data-view="library"', 'id="cxPerson"', 'id="cxPlan"', 'id="cxDoc"', 'data-cov-skip', 'data-pl-approve']) expect(contextPageHtml).toContain(id)
+    for (const id of [
+      'data-view="overview"',
+      'data-view="goals"',
+      'data-view="data"',
+      'data-view="memory"',
+      'id="cxDraftBadge"',
+      'id="cxAddMenu"',
+      'id="cxDropOverlay"',
+      'id="cxSRecipes"',
+      'id="cxHeroForm"',
+      'data-approve-all',
+      '&query=',
+      'id="cxPerson"',
+      'id="cxPlan"',
+      'id="cxDoc"',
+      'data-cov-skip',
+      'data-pl-approve',
+    ]) expect(contextPageHtml).toContain(id)
+    // Plain-language copy: no raw internal tool names shown in user-facing records descriptions.
+    expect(contextPageHtml).not.toContain('system_records')
   })
 })

@@ -138,10 +138,12 @@ describe('agents’ metrics tools', () => {
 })
 
 describe('Context page', () => {
-  it('has a Metrics view', () => {
+  it('has a Metrics section under Live Data with forecast and delete', () => {
     const scripts = [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)
     for (const s of scripts) expect(() => new Function(s)).not.toThrow()
-    expect(contextPageHtml).toContain('data-view="metrics"')
+    expect(contextPageHtml).toContain('data-view="data"')
+    expect(contextPageHtml).toContain('id="cx-sec-metrics"')
     expect(contextPageHtml).toContain('/context/metrics/forecast')
+    expect(contextPageHtml).toContain('/context/metrics?metric=')
   })
 })
