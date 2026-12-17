@@ -979,7 +979,20 @@ function withAskBeforeChanges(own: RuleSet, tools: ToolDefinition[], system: Set
   return new AskBeforeChangesRuleSet(own, new Set(tools.filter((t) => !system.has(t) && !reads(t)).map((t) => t.name)), label, active)
 }
 
-async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, options: RunAgentOptions): Promise<TurnContext> {
+function contextToolHints(config: AgentConfig, history: Message[], userMessage?: string, onlyTools?: string[]): { namedText: string; usedTools: Set<string> } {
+  const parts = [config.systemPrompt, userMessage ?? '']
+  const usedTools = new Set<string>(onlyTools ?? [])
+  for (const m of history) {
+    if (typeof m.content === 'string') {
+      if (m.role === 'user') parts.push(m.content)
+    } else {
+      for (const b of m.content) if (b.type === 'tool_use' && b.name) usedTools.add(b.name)
+    }
+  }
+  return { namedText: parts.join('\n'), usedTools }
+}
+
+async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, options: RunAgentOptions, history: Message[] = [], userMessage?: string): Promise<TurnContext> {
   const log = options.onEvent ?? (() => {})
   // tenant: resolved by the caller (adapters/http.ts calls
   // AgentConfig.tenantFor with the request's headers/body; every other
@@ -1017,8 +1030,12 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   const scheduleTools = config.selfScheduling === false || options.runningSkill ? [] : createScheduleTools(config.name, { agentDir: agentDirFor(config) })
 
   // The workspace's shared context, within this agent's scope
-  // (AgentConfig.context; false leaves it out).
-  const contextTools = config.context === false ? [] : createContextTools(config.name, config.context)
+  // (AgentConfig.context; false leaves it out). Only tools the scope allows
+  // and the workspace has data for (or the run explicitly names) are sent.
+  const contextTools =
+    config.context === false
+      ? []
+      : createContextTools(config.name, config.context, { activeOnly: true, ...contextToolHints(config, history, userMessage, options.onlyTools) })
 
   const allTools = dedupeToolsByName([
     ...systemTools,
@@ -2217,7 +2234,7 @@ export async function runAgent(
   history: Message[] = [],
   options: RunAgentOptions = {},
 ): Promise<RunAgentResult> {
-  const ctx = await buildTurnContext(config, modelCall, options)
+  const ctx = await buildTurnContext(config, modelCall, options, history, userMessage)
   // config.onRunStart, if set, still wins outright over notifier's own
   // derived hook — see NotifierConfig's own doc comment on precedence.
   const onRunStart = config.onRunStart ?? (options.channel === 'http' && !options.callerDecides ? ctx.httpNotifier.onRunStart : undefined)
@@ -2277,7 +2294,7 @@ export async function resumeAgent(
   resolution: ModelContentBlock[],
   options: RunAgentOptions = {},
 ): Promise<RunAgentResult> {
-  const ctx = await buildTurnContext(config, modelCall, options)
+  const ctx = await buildTurnContext(config, modelCall, options, history)
   const onRunStart = config.onRunStart ?? (options.channel === 'http' && !options.callerDecides ? ctx.httpNotifier.onRunStart : undefined)
   if (onRunStart && shouldFireLifecycleHooks(options.channel)) {
     fireLifecycleHook('onRunStart', config.name, () =>

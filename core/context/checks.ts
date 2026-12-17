@@ -260,7 +260,10 @@ function timeOf(row: Row, f?: string): number | undefined {
 }
 
 const amountOf = (row: Row, f?: string) => (f ? asNumber(valueAtPath(row, f)) ?? 0 : 0)
-const keyOf = (row: Row, fields: string[]) => fields.map((f) => String(valueAtPath(row, f) ?? '')).join(' · ')
+const keyOf = (row: Row, fields: string[]) => {
+  const parts = fields.map((f) => String(valueAtPath(row, f) ?? '').trim())
+  return parts.every(Boolean) ? parts.join(' · ') : undefined
+}
 const monthOf = (t: number) => new Date(t).toISOString().slice(0, 7)
 
 /** What a check finds in rows, biggest amount first. */
@@ -271,24 +274,38 @@ export function findIssues(check: Check, rows: Row[], now = Date.now()): CheckFi
     const groups = new Map<string, Row[]>()
     for (const r of rows) {
       const k = keyOf(r, check.keyFields!)
+      if (!k) continue
       if (!groups.has(k)) groups.set(k, [])
       groups.get(k)!.push(r)
     }
     const window = (check.days ?? 3) * DAY_MS
     for (const [k, group] of groups) {
       if (group.length < 2) continue
-      // Copies close in time: each row with another within the window.
-      const sorted = check.dateField ? [...group].sort((a, b) => (timeOf(a, check.dateField) ?? 0) - (timeOf(b, check.dateField) ?? 0)) : group
-      const close = check.dateField
-        ? sorted.filter((r, i) => {
-            const t = timeOf(r, check.dateField)
-            const near = (j: number) => j >= 0 && j < sorted.length && t !== undefined && Math.abs((timeOf(sorted[j]!, check.dateField) ?? Infinity) - t) <= window
-            return near(i - 1) || near(i + 1)
-          })
-        : sorted
-      if (close.length < 2) continue
-      const extra = close.slice(1).reduce((s, r) => s + amountOf(r, check.amountField), 0)
-      findings.push({ label: `${k}: ${close.length} times`, amount: round(extra), rows: close.slice(0, 5).map(show) })
+      // Copies close in time: split into clusters where consecutive rows sit
+      // within `window` so separate incidents (e.g. Jan and Mar) don't merge.
+      const clusters: Row[][] = []
+      if (check.dateField) {
+        const dated = group
+          .map((row) => ({ row, t: timeOf(row, check.dateField) }))
+          .filter((x): x is { row: Row; t: number } => x.t !== undefined)
+          .sort((a, b) => a.t - b.t)
+        let cur: { row: Row; t: number }[] = []
+        for (const item of dated) {
+          if (cur.length && item.t - cur[cur.length - 1]!.t > window) {
+            if (cur.length >= 2) clusters.push(cur.map((x) => x.row))
+            cur = [item]
+          } else {
+            cur.push(item)
+          }
+        }
+        if (cur.length >= 2) clusters.push(cur.map((x) => x.row))
+      } else {
+        clusters.push(group)
+      }
+      for (const cluster of clusters) {
+        const extra = cluster.slice(1).reduce((s, r) => s + amountOf(r, check.amountField), 0)
+        findings.push({ label: `${k}: ${cluster.length} times`, amount: round(extra), rows: cluster.slice(0, 5).map(show) })
+      }
     }
   } else if (check.type === 'unused') {
     const cutoff = now - (check.days ?? 30) * DAY_MS
@@ -303,6 +320,7 @@ export function findIssues(check: Check, rows: Row[], now = Date.now()): CheckFi
     for (const r of rows) {
       if (timeOf(r, check.dateField) === undefined) continue
       const k = keyOf(r, check.keyFields!)
+      if (!k) continue
       if (!byKey.has(k)) byKey.set(k, [])
       byKey.get(k)!.push(r)
     }

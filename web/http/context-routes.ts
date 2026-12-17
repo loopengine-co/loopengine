@@ -458,6 +458,7 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
       if (approveMatch && req.method === 'POST') {
         const approved = approveSource(approveMatch[1]!)
         if (!approved) sendJson(res, 404, { error: 'no such proposal' }, noStore)
+        else if (approved.mode === 'records') sendJson(res, 200, { source: describeSource(approved) }, noStore)
         else sendJson(res, 200, { run: await runSource(approved.id, sourceKey, new Date(), deps.digest), source: describeSource(getSource(approved.id)!) }, noStore)
         return true
       }

@@ -12,7 +12,7 @@
 import type { AgentConfig, ToolDefinition } from '../agent-config.js'
 import { addNote, ContextError, normalizeKind, scopeKinds, searchNotes } from '../context/notes.js'
 import { forecastSeries, listMetrics, querySeries } from '../context/metrics.js'
-import { periodOf, readProfile, targetViews } from '../context/targets.js'
+import { periodOf, readProfile, readTargets, targetViews } from '../context/targets.js'
 import { readSources, sourceRows } from '../context/sources.js'
 import { defaultRange, describeRows, pick, queryRows, type RecordQuery } from '../context/records.js'
 import { AREAS } from '../context/areas.js'
@@ -23,13 +23,26 @@ import { createPlan, PLAN_TYPES, planViews, readPlans } from '../context/plans.j
 
 type Scope = Exclude<AgentConfig['context'], false | undefined>
 
+export interface ContextToolsOptions {
+  /** Only include tools this agent's scope permits and that have data to read
+   * (or are explicitly named in `namedText` / already in `usedTools`). Keeps
+   * empty workspaces and narrow-scope agents from sending 11 tool schemas on
+   * every model call. */
+  activeOnly?: boolean
+  /** Prompt / user message / workflow instructions text; context tools named
+   * here are kept when the agent's scope allows them. */
+  namedText?: string
+  /** Tool names already used in the conversation or listed in onlyTools. */
+  usedTools?: Set<string>
+}
+
 /** The words a list allows; undefined (or "*") = every kind (scopeKinds). */
 function kinds(list: string[] | undefined): Set<string> | undefined {
   if (!list || list.includes('*')) return undefined
   return scopeKinds(list)
 }
 
-export function createContextTools(agentName: string, scope: Scope = {}): ToolDefinition[] {
+export function createContextTools(agentName: string, scope: Scope = {}, options: ContextToolsOptions = {}): ToolDefinition[] {
   const readable = kinds(scope.read)
   const writable = kinds(scope.write)
   const listed = (s: Set<string> | undefined) => (s ? [...s].join(', ') : 'any')
@@ -38,7 +51,7 @@ export function createContextTools(agentName: string, scope: Scope = {}): ToolDe
     if (err instanceof ContextError) return JSON.stringify({ error: err.message })
     throw err
   }
-  return [
+  const all: ToolDefinition[] = [
     {
       name: 'system_context_note',
       description:
@@ -164,6 +177,7 @@ export function createContextTools(agentName: string, scope: Scope = {}): ToolDe
     },
     {
       name: 'system_records',
+      untrusted: true,
       description:
         "Ask questions of a business system's records — payments, invoices, subscriptions, seats, tickets, tasks — read live from the records sources set up on the Context page (or an uploaded file), and answered exactly here: you get the answer and a few rows as evidence, not every row, and nothing is kept. " +
         'Without a source: the list of records sources. With a source and nothing to ask: its fields, with samples. Then ask with where (filters), measure (count, sum, avg, min, max of a field), group_by, duplicates_by, sort and limit. ' +
@@ -311,6 +325,7 @@ export function createContextTools(agentName: string, scope: Scope = {}): ToolDe
     },
     {
       name: 'system_library',
+      untrusted: true,
       description:
         "The workspace's documents: contracts, policies, price lists, briefs. Without arguments: the list, with each one's terms (dates, notice period, price) where they have been read. " +
         'With query: the documents holding every word, with passages and where each starts. With id: read the text from at (a passage\'s start), in parts. ' +
@@ -348,4 +363,53 @@ export function createContextTools(agentName: string, scope: Scope = {}): ToolDe
       execute: async () => ok({ areas: coverage() }),
     },
   ]
+  if (!options.activeOnly) return all
+
+  const canReadAny = !readable || readable.size > 0
+  const canWriteAny = !writable || writable.size > 0
+  const canReadPeople = !readable || readable.has('people') || readable.has('about')
+  const canReadPlans = !readable || readable.has('plans')
+  const canWritePlans = !writable || writable.has('plans')
+  const requested = (name: string) =>
+    Boolean(options.usedTools?.has(name)) ||
+    (Boolean(options.namedText) && new RegExp(`(^|[^A-Za-z0-9_])${name}([^A-Za-z0-9_]|$)`).test(options.namedText!))
+
+  const metrics = canReadAny ? listMetrics(readable) : []
+  const sources = readSources().filter((s) => !s.draft)
+  const activeRecords = canReadAny
+    ? sources.filter((x) => x.mode === 'records' && x.enabled && (!readable || readable.has(x.noteKind)))
+    : []
+  const profile = canReadAny ? readProfile() : { about: '' }
+  const targets = canReadAny ? readTargets().filter((t) => !t.draft) : []
+  const people = canReadPeople ? readPeople() : []
+  const plans = canReadPlans ? readPlans().filter((p) => !p.draft) : []
+  const docs = canReadAny ? readLibrary().filter((d) => !readable || readable.has(d.tag)) : []
+  const hasAnyContext =
+    Boolean(profile.about) ||
+    targets.length > 0 ||
+    metrics.length > 0 ||
+    activeRecords.length > 0 ||
+    people.length > 0 ||
+    plans.length > 0 ||
+    docs.length > 0 ||
+    sources.length > 0
+
+  const allow = new Set<string>()
+  if (canWriteAny) allow.add('system_context_note')
+  if (canReadAny) allow.add('system_context_search')
+  if (canReadAny && (metrics.length > 0 || requested('system_metrics'))) allow.add('system_metrics')
+  if (canReadAny && (metrics.some((m) => m.days >= 7) || requested('system_metrics_forecast'))) allow.add('system_metrics_forecast')
+  if (canReadAny && (activeRecords.length > 0 || (requested('system_records') && (!readable || readable.has('records') || readable.has('data'))))) {
+    allow.add('system_records')
+  }
+  if (canReadAny && (Boolean(profile.about) || targets.length > 0 || requested('system_targets'))) allow.add('system_targets')
+  if (canReadPeople && (people.length > 0 || requested('system_people'))) allow.add('system_people')
+  if (canReadPlans && (plans.length > 0 || requested('system_plans'))) allow.add('system_plans')
+  if (canWritePlans && (hasAnyContext || requested('system_propose_plan'))) allow.add('system_propose_plan')
+  if (canReadAny && (docs.length > 0 || (requested('system_library') && (!readable || readable.has('library'))))) {
+    allow.add('system_library')
+  }
+  if (canReadAny && (hasAnyContext || requested('system_coverage'))) allow.add('system_coverage')
+
+  return all.filter((t) => allow.has(t.name))
 }

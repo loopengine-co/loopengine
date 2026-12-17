@@ -4,7 +4,7 @@ import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ContextError, readNotes, searchNotes, updateNote, deleteNote, addNote } from '#core/context/notes.js'
-import { createSource, deleteSource, fillUrl, getSource, nextSourceWakeAt, noteText, pickableFields, readSources, renderValue, runSource, secretEnvName, tickSources, updateSource } from '#core/context/sources.js'
+import { approveSource, createSource, deleteSource, fillUrl, getSource, nextSourceWakeAt, noteText, pickableFields, readSources, renderValue, runSource, secretEnvName, tickSources, updateSource } from '#core/context/sources.js'
 import { contextPageHtml } from '#web/context-page.js'
 import { querySeries } from '#core/context/metrics.js'
 
@@ -18,6 +18,9 @@ beforeAll(async () => {
     seen.push({ url: req.url ?? '', auth: req.headers.authorization, key: req.headers['x-api-key'] as string | undefined })
     if (req.url?.startsWith('/broken')) return void res.writeHead(500).end('boom')
     if (req.url?.startsWith('/text')) return void res.writeHead(200).end('not json')
+    if (req.url?.startsWith('/redir-same')) return void res.writeHead(302, { location: '/stats' }).end()
+    if (req.url?.startsWith('/redir-other')) return void res.writeHead(302, { location: 'https://evil.example.com/steal' }).end()
+    if (req.url?.startsWith('/redir-meta')) return void res.writeHead(302, { location: 'http://169.254.169.254/latest/meta-data/' }).end()
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ downloads: 84, package: 'loopengine', data: { visits: 412, top: [{ x: 'x.com', y: 130 }, { x: 'google.com', y: 40 }] } }))
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
@@ -133,6 +136,25 @@ describe('context sources', () => {
 
   it('keeps each key as its own workspace setting', () => {
     expect(secretEnvName('src_ab12cd34ef')).toBe('CONTEXT_SOURCE_AB12CD34EF_KEY')
+  })
+
+  it('approving a records draft leaves it unscheduled so tickSources never loops on it', async () => {
+    const draft = createSource({ name: 'Charges', mode: 'records', url: `${base}/charges`, rowsPath: 'data' }, new Date('2026-12-15T00:00:00Z'), { by: 'Context Builder', reason: 'Payments' })
+    const approved = approveSource(draft.id, new Date('2026-12-15T00:05:00Z'))!
+    expect(approved.enabled).toBe(true)
+    expect(approved.draft).toBeUndefined()
+    expect(approved.nextRunAt).toBeUndefined()
+    expect(nextSourceWakeAt()).toBeUndefined()
+    expect(await tickSources(() => undefined, new Date('2026-12-15T01:00:00Z'))).toEqual([])
+  })
+
+  it('follows same-host redirects, refuses cross-host redirects while sending a key, and blocks metadata redirects', async () => {
+    const same = createSource({ name: 'same', url: `${base}/redir-same`, fields, auth: { type: 'header', name: 'x-api-key' } })
+    expect(await runSource(same.id, () => 'secret')).toMatchObject({ ok: true, points: 1 })
+    const other = createSource({ name: 'other', url: `${base}/redir-other`, fields, auth: { type: 'header', name: 'x-api-key' } })
+    expect(await runSource(other.id, () => 'secret')).toMatchObject({ ok: false, error: expect.stringContaining('refused redirect to evil.example.com') })
+    const meta = createSource({ name: 'meta', url: `${base}/redir-meta`, fields })
+    expect(await runSource(meta.id, () => undefined)).toMatchObject({ ok: false, error: expect.stringContaining("can't be fetched") })
   })
 })
 

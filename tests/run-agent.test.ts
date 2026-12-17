@@ -10,7 +10,7 @@ import { setAgentDir } from '#core/agent-env.js'
 import { setUsageSink, type UsageEvent } from '#core/usage.js'
 
 const SCHEDULE_TOOLS = ['system_schedule_task', 'system_list_scheduled_tasks', 'system_check_scheduled_task', 'system_cancel_scheduled_task']
-const CONTEXT_TOOLS = ['system_context_note', 'system_context_search', 'system_metrics', 'system_metrics_forecast', 'system_records', 'system_targets', 'system_people', 'system_plans', 'system_propose_plan', 'system_library', 'system_coverage']
+const CONTEXT_TOOLS = ['system_context_note', 'system_context_search']
 
 function baseConfig(overrides: Partial<AgentConfig> = {}): AgentConfig {
   return {

@@ -520,11 +520,15 @@ ${renderMarkdownScript}
   function draftHtml(s) {
     var when = EVERY[s.every] + (s.every === '1d' && s.at ? ' at ' + s.at : '');
     var blocked = s.auth.type !== 'none' && !s.keySaved;
+    var would = s.draft.preview
+      ? '<p class="cx-would">' + (s.mode === 'digest' ? 'Sample from today&rsquo;s data: ' : 'Would keep: ') + esc(s.draft.preview) + '</p>'
+      : (s.mode === 'records'
+          ? '<p class="cx-would">Read live by agents and checks once approved; nothing is kept.</p>'
+          : '<p class="cx-would">' + (s.mode === 'digest' ? 'Its first note appears when you approve it.' : 'Not tested yet: Edit, then Test, to see what it keeps.') + '</p>');
     return '<article class="cx-source is-draft">' +
       '<div class="cx-source-head"><div><div class="cx-source-name">' + esc(s.name) + '</div><div class="cx-url">' + esc(s.url) + '</div></div><span class="cx-chip">Proposed</span></div>' +
-      '<p class="cx-why">' + esc(s.draft.reason) + '</p>' + lookHtml(s) +
-      (s.draft.preview ? '<p class="cx-would">' + (s.mode === 'digest' ? 'Sample from today&rsquo;s data: ' : 'Would keep: ') + esc(s.draft.preview) + '</p>' : '<p class="cx-would">' + (s.mode === 'digest' ? 'Its first note appears when you approve it.' : 'Not tested yet: Edit, then Test, to see what it keeps.') + '</p>') +
-      '<div class="cx-tags">' + feedsChip(s) + '<span class="cx-chip">' + esc(when) + '</span>' + (s.mode === 'digest' ? '<span class="cx-chip">Uses a model</span>' : '') + '</div>' +
+      '<p class="cx-why">' + esc(s.draft.reason) + '</p>' + lookHtml(s) + would +
+      '<div class="cx-tags">' + feedsChip(s) + (s.mode === 'records' ? '' : '<span class="cx-chip">' + esc(when) + '</span>') + (s.mode === 'digest' ? '<span class="cx-chip">Uses a model</span>' : '') + '</div>' +
       '<p class="cx-last' + (blocked ? ' bad' : '') + '">' + esc(keyLine(s)) + '</p>' +
       '<div class="cx-draft-actions"><button type="button" class="primary" data-approve="' + esc(s.id) + '"' + (blocked ? ' disabled' : '') + '>Approve</button><button type="button" data-sedit="' + esc(s.id) + '">Edit</button><button type="button" class="cx-link danger" data-sdel-yes="' + esc(s.id) + '">Discard</button></div>' +
       '</article>';
@@ -1077,7 +1081,8 @@ ${renderMarkdownScript}
         '<p class="cx-why">' + esc(c.draft.reason) + '</p>' + (c.draft.preview ? '<p class="cx-would">Would find today: ' + esc(c.draft.preview) + '</p>' : '') +
         '<div class="cx-draft-actions"><button type="button" class="primary" data-capprove="' + esc(c.id) + '"' + (src && src.draft ? ' disabled title="Approve its source first"' : '') + '>Approve</button><button type="button" data-cedit="' + esc(c.id) + '">Edit</button><button type="button" class="cx-link danger" data-cdel-yes="' + esc(c.id) + '">Discard</button></div></article>';
     }
-    return '<article class="cx-source' + (c.enabled ? '' : ' is-off') + '"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(c.name) + '</div><div class="rule cx-msrc">' + esc(CHECK_TYPES[c.type][0]) + ' in ' + esc(src ? src.name : 'a removed source') + '</div></div></div>' +
+    return '<article class="cx-source' + (c.enabled ? '' : ' is-off') + '"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(c.name) + '</div><div class="rule cx-msrc">' + esc(CHECK_TYPES[c.type][0]) + ' in ' + esc(src ? src.name : 'a removed source') + '</div></div>' +
+      '<button type="button" class="le-switch" role="switch" aria-checked="' + (c.enabled ? 'true' : 'false') + '" aria-label="On" data-ctoggle="' + esc(c.id) + '"></button></div>' +
       '<div class="cx-tags"><span class="cx-chip kind">Check &rarr; Notes</span><span class="cx-chip">' + (c.every === '1d' ? 'Daily' : 'Mondays') + ' at ' + esc(c.at) + '</span>' + found + '</div>' + last +
       (confirming === c.id
         ? '<div class="cx-actions">Remove this check? Its notes stay. <button type="button" class="cx-link danger" data-cdel-yes="' + esc(c.id) + '">Remove</button><button type="button" class="cx-link" data-del-no>Keep</button></div>'
@@ -1155,17 +1160,17 @@ ${renderMarkdownScript}
     var t = val('cxCType');
     var body = { name: val('cxCName'), type: t, sourceId: val('cxCSource'), every: val('cxCEvery'), at: val('cxCAt') || '07:00', unit: val('cxCUnit') || null };
     if (t !== 'unused' && t !== 'over_limit') body.keyFields = tagsOf(val('cxCKeys'));
-    if (val('cxCAmount')) body.amountField = val('cxCAmount');
-    if (val('cxCDate')) body.dateField = val('cxCDate');
-    if ((t === 'duplicates' || t === 'unused') && val('cxCDays')) body.days = Number(val('cxCDays'));
-    if (t === 'increases' && val('cxCPercent')) body.percent = Number(val('cxCPercent'));
-    if (t === 'unused' && val('cxCCost')) body.costEach = Number(val('cxCCost'));
+    if (val('cxCAmount')) body.amountField = val('cxCAmount'); else if (editingCheck) body.amountField = null;
+    if (val('cxCDate')) body.dateField = val('cxCDate'); else if (editingCheck) body.dateField = null;
+    if (t === 'duplicates' || t === 'unused') { if (val('cxCDays')) body.days = Number(val('cxCDays')); else if (editingCheck) body.days = null; }
+    if (t === 'increases') { if (val('cxCPercent')) body.percent = Number(val('cxCPercent')); else if (editingCheck) body.percent = null; }
+    if (t === 'unused') { if (val('cxCCost')) body.costEach = Number(val('cxCCost')); else if (editingCheck) body.costEach = null; }
     if (t === 'over_limit') {
       var raw = val('cxCRuleValue');
       body.where = [{ field: val('cxCRuleField'), op: val('cxCRuleOp'), value: raw !== '' && !isNaN(Number(raw)) ? Number(raw) : raw }];
     }
     var show = tagsOf(val('cxCShow'));
-    if (show.length) body.showFields = show;
+    if (show.length) body.showFields = show; else if (editingCheck) body.showFields = [];
     var save = editingCheck ? api('PUT', '/context/checks/' + editingCheck.id, body) : api('POST', '/context/checks', body);
     save.then(function (r) {
       cdlg.close();
@@ -1239,6 +1244,11 @@ ${renderMarkdownScript}
     if ((id = t.getAttribute('data-tapprove'))) {
       t.disabled = true;
       api('POST', '/context/targets/' + id + '/approve').then(reload).catch(function (err) { t.disabled = false; t.textContent = err.message; });
+      return;
+    }
+    if ((id = t.getAttribute('data-ctoggle'))) {
+      var con = t.getAttribute('aria-checked') !== 'true';
+      api('PUT', '/context/checks/' + id, { enabled: con }).then(reload);
       return;
     }
     if ((id = t.getAttribute('data-cedit'))) { openCheck(checks.filter(function (x) { return x.id === id; })[0]); return; }

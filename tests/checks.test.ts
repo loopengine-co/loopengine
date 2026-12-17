@@ -31,6 +31,21 @@ describe('what checks find', () => {
     expect(found).toEqual([{ label: 'Fly · 1,200.00: 2 times', amount: 1200, rows: [{ id: 'p1' }, { id: 'p2' }] }])
   })
 
+  it('duplicates: clusters separate incidents cleanly and ignores blank keys', () => {
+    const rows: Row[] = [
+      { id: 'a1', vendor: 'Fly', amount: 100, date: '2026-01-01' },
+      { id: 'a2', vendor: 'Fly', amount: 100, date: '2026-01-02' },
+      { id: 'b1', vendor: 'Fly', amount: 100, date: '2026-03-01' },
+      { id: 'b2', vendor: 'Fly', amount: 100, date: '2026-03-02' },
+      { id: 'x1', vendor: '', amount: 50, date: '2026-03-01' },
+      { id: 'x2', vendor: '', amount: 50, date: '2026-03-02' },
+    ]
+    const found = findIssues(check({ type: 'duplicates', keyFields: ['vendor', 'amount'], amountField: 'amount', dateField: 'date', days: 3, showFields: ['id'] }), rows, NOW)
+    expect(found).toHaveLength(2)
+    expect(found.reduce((s, f) => s + f.amount, 0)).toBe(200)
+    expect(found.map((f) => f.rows.map((r) => r.id))).toEqual([['a1', 'a2'], ['b1', 'b2']])
+  })
+
   it('unused: idle longer than the days, at a cost each or from a field', () => {
     const seats: Row[] = [{ email: 'a@x.co', last: '2026-09-01' }, { email: 'b@x.co', last: '2026-12-14' }, { email: 'c@x.co', last: '' }]
     const found = findIssues(check({ type: 'unused', dateField: 'last', days: 30, costEach: 12, showFields: ['email'] }), seats, NOW)
@@ -74,6 +89,11 @@ describe('checks', () => {
     expect(new Date(c.nextRunAt!).toLocaleString('en-US', { timeZone: workspaceTimeZone(), weekday: 'long' })).toBe('Monday')
     expect(nextCheckWakeAt()).toBe(c.nextRunAt)
     expect(updateCheck(c.id, { enabled: false })!.nextRunAt).toBeUndefined()
+    const withOpt = createCheck({ name: 'Dupes opt', type: 'duplicates', sourceId: 'src_1', keyFields: ['vendor'], amountField: 'amount', showFields: ['id'] }, new Date(NOW))
+    const cleared = updateCheck(withOpt.id, { amountField: null as never, showFields: [] })!
+    expect(cleared.amountField).toBeUndefined()
+    expect(cleared.showFields).toBeUndefined()
+    expect(deleteCheck(withOpt.id)).toBe(true)
     expect(deleteCheck(c.id)).toBe(true)
     expect(readChecks()).toHaveLength(0)
   })

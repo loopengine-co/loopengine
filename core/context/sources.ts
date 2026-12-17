@@ -38,7 +38,7 @@ import { checkArea, type AreaId } from './areas.js'
 import { nextTimeOfDay, parseTimeOfDay, workspaceTimeZone } from '../time-zone.js'
 import type { Digester } from './digest.js'
 import { recordSourcePoints } from './metrics.js'
-import { assertKeyAllowed } from '../workspace-keys.js'
+import { assertKeyAllowed, fetchWithSafeRedirects } from '../workspace-keys.js'
 import { deleteUpload, fetchApiRows, fillRange, readUpload, type FetchedRows, type Pagination, type RecordRange, type Row } from './records.js'
 
 export type SourceEvery = '1h' | '6h' | '12h' | '1d'
@@ -368,14 +368,15 @@ export function updateSource(id: string, patch: SourceInput, now = new Date()): 
 }
 
 /** Approves a draft: it turns on, a new hourly one due at once, a daily
- * one at its time. undefined when there's no such draft. */
+ * one at its time (a records source is read live, so it has no schedule).
+ * undefined when there's no such draft. */
 export function approveSource(id: string, now = new Date()): ContextSource | undefined {
   const list = readSources()
   const i = list.findIndex((s) => s.id === id)
   if (i < 0 || !list[i]!.draft) return undefined
   const { draft: _draft, ...rest } = list[i]!
   const next: ContextSource = { ...rest, enabled: true, updatedAt: now.toISOString() }
-  next.nextRunAt = new Date(nextRunAfter(next, now.getTime(), true)).toISOString()
+  next.nextRunAt = next.mode === 'records' ? undefined : new Date(nextRunAfter(next, now.getTime(), true)).toISOString()
   list[i] = next
   writeSources(list)
   return next
@@ -403,7 +404,7 @@ function nextRunAfter(source: Pick<ContextSource, 'every' | 'at'>, nowMs: number
  * server (GET /internal/activity). */
 export function nextSourceWakeAt(): string | undefined {
   return readSources()
-    .filter((s) => s.enabled && s.nextRunAt)
+    .filter((s) => s.enabled && s.mode !== 'records' && s.nextRunAt)
     .map((s) => s.nextRunAt!)
     .sort()[0]
 }
@@ -457,7 +458,8 @@ export async function fetchSource(source: Pick<ContextSource, 'url' | 'auth'>, k
     else target.searchParams.set(source.auth.name!, key)
   }
   try {
-    const res = await fetch(target, { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), redirect: 'follow' })
+    const borrowedKey = source.auth.keyFrom && key === process.env[source.auth.keyFrom] ? source.auth.keyFrom : undefined
+    const res = await fetchWithSafeRedirects(target, headers, { timeoutMs: FETCH_TIMEOUT_MS, hasKey: source.auth.type !== 'none', keyFrom: borrowedKey })
     const text = await res.text()
     if (text.length > MAX_RESPONSE_BYTES) return { status: res.status, day, error: `the response is over ${MAX_RESPONSE_BYTES / 1_000_000} MB` }
     if (!res.ok) return { status: res.status, day, error: `HTTP ${res.status}${text ? `: ${text.slice(0, 200)}` : ''}` }
@@ -596,7 +598,7 @@ export async function tickSources(keyFor: (id: string) => string | undefined, no
   if (ticking) return []
   ticking = true
   try {
-    const due = readSources().filter((s) => s.enabled && s.nextRunAt && Date.parse(s.nextRunAt) <= now.getTime())
+    const due = readSources().filter((s) => s.enabled && s.mode !== 'records' && s.nextRunAt && Date.parse(s.nextRunAt) <= now.getTime())
     for (const s of due) await runSource(s.id, keyFor, now, digest)
     return due.map((s) => s.id)
   } finally {

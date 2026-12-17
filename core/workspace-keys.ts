@@ -139,3 +139,44 @@ export function assertKeyAllowed(name: string, url: string): void {
   }
   if (keyAllowsHost(name, host) === false) throw new ContextError(`the key ${name} may only be sent to ${getKeyInfo(name)!.sites.join(', ')}, not ${host}. Change its sites on the Keys page if this is right.`)
 }
+
+const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308])
+const MAX_REDIRECTS = 5
+
+/** Fetches `url`, following up to 5 redirects while refusing non-HTTP or
+ * cloud-metadata redirects and refusing to forward a key across hosts
+ * (unless `keyFrom` explicitly allows the destination) or downgrade HTTPS
+ * to HTTP while sending a key. */
+export async function fetchWithSafeRedirects(
+  url: URL,
+  headers: Record<string, string>,
+  options: { timeoutMs: number; hasKey?: boolean; keyFrom?: string },
+): Promise<Response> {
+  let current = new URL(url)
+  const deadline = Date.now() + options.timeoutMs
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const remaining = Math.max(1, deadline - Date.now())
+    const res = await fetch(current, { headers, signal: AbortSignal.timeout(remaining), redirect: 'manual' })
+    if (!REDIRECT_STATUS.has(res.status)) return res
+    const location = res.headers.get('location')
+    if (!location) return res
+    await res.body?.cancel()
+    if (hop === MAX_REDIRECTS) throw new ContextError('too many redirects')
+    let next: URL
+    try {
+      next = new URL(location, current)
+    } catch {
+      throw new ContextError('invalid redirect address')
+    }
+    if (next.protocol !== 'https:' && next.protocol !== 'http:') throw new ContextError("that redirect address can't be fetched")
+    if (/^169\.254\./.test(next.hostname) || next.hostname === 'metadata.google.internal') throw new ContextError("that redirect address can't be fetched")
+    if (options.hasKey) {
+      if (current.protocol === 'https:' && next.protocol !== 'https:') throw new ContextError('refused redirect from https to http while sending a key')
+      if (next.host !== current.host && (!options.keyFrom || keyAllowsHost(options.keyFrom, next.hostname) !== true)) {
+        throw new ContextError(`refused redirect to ${next.hostname} while sending a key`)
+      }
+    }
+    current = next
+  }
+  throw new ContextError('too many redirects')
+}

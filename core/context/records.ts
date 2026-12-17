@@ -12,6 +12,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { schedulerDir } from '../audit-store.js'
+import { fetchWithSafeRedirects } from '../workspace-keys.js'
 import { ContextError } from './notes.js'
 
 export type Row = Record<string, unknown>
@@ -74,7 +75,7 @@ export interface FetchedRows {
 
 export interface ApiTarget {
   url: string
-  auth: { type: 'none' | 'bearer' | 'header' | 'query'; name?: string }
+  auth: { type: 'none' | 'bearer' | 'header' | 'query'; name?: string; keyFrom?: string }
   rowsPath: string
   pagination: Pagination
 }
@@ -88,8 +89,8 @@ function nextLink(header: string | null): string | undefined {
   return undefined
 }
 
-async function getJson(url: URL, headers: Record<string, string>): Promise<{ json: unknown; link: string | null }> {
-  const res = await fetch(url, { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), redirect: 'follow' })
+async function getJson(url: URL, headers: Record<string, string>, redirectOpts: { hasKey: boolean; keyFrom?: string }): Promise<{ json: unknown; link: string | null }> {
+  const res = await fetchWithSafeRedirects(url, headers, { timeoutMs: FETCH_TIMEOUT_MS, ...redirectOpts })
   const text = await res.text()
   if (text.length > MAX_BODY) throw new ContextError(`a page is over ${MAX_BODY / 1_000_000} MB`)
   if (!res.ok) throw new ContextError(`HTTP ${res.status}${text ? `: ${text.slice(0, 200)}` : ''}`)
@@ -108,6 +109,8 @@ export async function fetchApiRows(target: ApiTarget, key: string | undefined, r
     if (target.auth.type === 'bearer') headers.authorization = `Bearer ${key}`
     else if (target.auth.type === 'header') headers[target.auth.name!.toLowerCase()] = key
   }
+  const borrowedKey = target.auth.keyFrom && key === process.env[target.auth.keyFrom] ? target.auth.keyFrom : undefined
+  const redirectOpts = { hasKey: target.auth.type !== 'none', keyFrom: borrowedKey }
   const withKey = (u: URL) => {
     if (target.auth.type === 'query' && key) u.searchParams.set(target.auth.name!, key)
     return u
@@ -121,7 +124,7 @@ export async function fetchApiRows(target: ApiTarget, key: string | undefined, r
   let pages = 0
   while (url) {
     if (pages >= limits.pages) return { rows, pages, truncated: `stopped after ${limits.pages} pages` }
-    const { json, link } = await getJson(url, headers)
+    const { json, link } = await getJson(url, headers, redirectOpts)
     pages++
     const found = valueAtPath(json, target.rowsPath)
     if (!Array.isArray(found)) throw new ContextError(`no list of rows at "${target.rowsPath || '(the whole answer)'}"`)
