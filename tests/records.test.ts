@@ -148,10 +148,10 @@ describe('records sources', () => {
     expect(existsSync(file)).toBe(false)
   })
 
-  it('answer agents through system_records, within the kinds they read', async () => {
+  it('answer agents through system_context_records, within the kinds they read', async () => {
     createSource({ name: 'Charges', url: `${base}/all`, mode: 'records', rowsPath: 'data' })
     createSource({ name: 'Payroll', url: `${base}/all`, mode: 'records', rowsPath: 'data', noteKind: 'payroll' })
-    const tool = createContextTools('chief', { read: ['records'] }).find((t) => t.name === 'system_records')!
+    const tool = createContextTools('chief', { read: ['records'] }).find((t) => t.name === 'system_context_records')!
     const run = async (input: Record<string, unknown>) => JSON.parse(String(await tool.execute(input as never, {} as never)))
     expect((await run({})).sources.map((x: { name: string }) => x.name)).toEqual(['Charges'])
     const described = await run({ source: 'charges' })

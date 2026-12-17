@@ -51,7 +51,7 @@ describe('3-tier Agent Access control', () => {
       const scope = effectiveContextScope(agent, undefined)
       if (scope === false) return null
       const tools = createContextTools(agent, scope, { activeOnly: true })
-      const lib = tools.find((t) => t.name === 'system_library')
+      const lib = tools.find((t) => t.name === 'system_context_library')
       if (!lib) return []
       const res = JSON.parse(await lib.execute({}, { agentName: agent, tenant: 'default', env: { get: () => undefined, require: () => '' } })) as { documents: { title: string }[] }
       return res.documents.map((d) => d.title)
@@ -66,13 +66,13 @@ describe('3-tier Agent Access control', () => {
     setAgentAccessTier('bot-a', 'shared')
     expect(await callLib('bot-a')).toEqual(['Refund Policy'])
     const sharedTools = createContextTools('bot-a', effectiveContextScope('bot-a', undefined) as never, { activeOnly: true }).map((t) => t.name)
-    expect(sharedTools).not.toContain('system_records')
+    expect(sharedTools).not.toContain('system_context_records')
 
     // Internal: shared + custom non-sensitive (engineering) + live records, STILL blocks payroll & sensitive
     setAgentAccessTier('bot-a', 'internal')
     expect(await callLib('bot-a')).toEqual(['Refund Policy', 'Engineering Runbook'])
     const internalTools = createContextTools('bot-a', effectiveContextScope('bot-a', undefined) as never, { activeOnly: true }).map((t) => t.name)
-    expect(internalTools).toContain('system_records')
+    expect(internalTools).toContain('system_context_records')
 
     // Sensitive: full access
     setAgentAccessTier('bot-a', 'sensitive')
@@ -91,7 +91,7 @@ describe('3-tier Agent Access control', () => {
       return { content: [{ type: 'text', text: 'ok' }], stopReason: 'end_turn' }
     }
     await runAgent({ name: 'guarded-bot', systemPrompt: 'test', selfScheduling: false, tools: [] }, modelCall, 'hello')
-    expect(seenTools.filter((n) => n.startsWith('system_context') || n.startsWith('system_library') || n.startsWith('system_records'))).toEqual([])
+    expect(seenTools.filter((n) => n.startsWith('system_context_'))).toEqual([])
   })
 
   it('describes inferred and overridden tiers cleanly', () => {

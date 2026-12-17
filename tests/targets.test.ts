@@ -108,7 +108,7 @@ describe('the profile and the agents’ tool', () => {
       expect(readProfile()).toEqual({ about: 'Open-source agent runtime; Cloud hosting.', businessKind: 'saas' })
       daily('dl', '2026-11-16', Array(31).fill(500))
       weekly()
-      const tool = createContextTools('chief', { read: ['metrics'] }).find((t) => t.name === 'system_targets')!
+      const tool = createContextTools('chief', { read: ['metrics'] }).find((t) => t.name === 'system_context_targets')!
       const out = JSON.parse(String(await tool.execute({} as never, {} as never)))
       expect(out.profile.businessKind).toBe('saas')
       expect(out.targets[0]).toMatchObject({ name: 'Weekly downloads', status: 'off_track', rule: 'at least 7,000 a week (total)' })

@@ -55,7 +55,7 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
       description:
         "Add a note to the workspace's shared context, which every agent and the people in this workspace can read. " +
         'A note is one short, dated fact or summary in words (under 1000 characters), not raw data: e.g. kind "report", "420 visits; top referrer x.com; 2 sign-ups (1 from hn)". ' +
-        "The numbers themselves are the workspace's metrics (system_metrics), kept by its sources: read them there rather than noting them again, and before calling a number a drop, check it isn't a day the app hasn't filled in yet. " +
+        "The numbers themselves are the workspace's metrics (system_context_metrics), kept by its sources: read them there rather than noting them again, and before calling a number a drop, check it isn't a day the app hasn't filled in yet. " +
         'Say what it is about (about: ["campaign:hn-launch", "release:0.5.84"]) so it can be found and linked later. ' +
         `Kinds you may write: ${listed(writable)}. Never include personal details (names, emails) of customers or users.`,
       input_schema: {
@@ -82,8 +82,9 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
     {
       name: 'system_context_search',
       description:
-        "Search the workspace's shared context: dated notes written by agents (and people) about what happened — numbers, releases, posts, feedback, finished runs. " +
+        "Search the workspace's shared context notes: dated notes written by agents (and people) about what happened — numbers, releases, posts, feedback, finished runs. " +
         'Use it before reporting or deciding, to compare with earlier days and see what others noted. Newest first. ' +
+        'For other workspace context use the sibling system_context_* tools (system_context_targets, system_context_metrics, system_context_records, system_context_plans, system_context_library, system_context_people). ' +
         `Kinds you can read: ${listed(readable)}.`,
       input_schema: {
         type: 'object',
@@ -104,7 +105,7 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
       },
     },
     {
-      name: 'system_metrics',
+      name: 'system_context_metrics',
       description:
         "The workspace's metrics: daily numbers its sources keep (downloads, visits, sign-ups, revenue…), with history the apps themselves may no longer have. " +
         'Without a metric: the list, each with its latest value and how many days it has. With one: its daily values over a range, totals, min and max, and the last days against the same number before them. ' +
@@ -131,7 +132,7 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
         }
         const compareDays = Math.min(Math.max(Math.floor(Number(q.compare_days) || 7), 1), 90)
         const series = querySeries({ metric, from: str(q.from), to: str(q.to), part: str(q.part) }, readable, compareDays)
-        if (!series) return ok({ error: `no metric named "${metric}" that you can read; call system_metrics without a metric for the list` })
+        if (!series) return ok({ error: `no metric named "${metric}" that you can read; call system_context_metrics without a metric for the list` })
         const group = q.group === 'week' || q.group === 'month' ? q.group : undefined
         const totals = group
           ? Object.values(
@@ -149,14 +150,14 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
       },
     },
     {
-      name: 'system_metrics_forecast',
+      name: 'system_context_metrics_forecast',
       description:
         "A computed forecast for a metric: a straight-line trend over its last 8 weeks at most, plus its usual weekday pattern, with an 80% range for each day and for the total. " +
         'Use it for any prediction instead of estimating yourself, then explain it and say what could break it (a launch, a campaign, an outage). Needs 7 days of history.',
       input_schema: {
         type: 'object',
         properties: {
-          metric: { type: 'string', description: 'Its exact name, from system_metrics.' },
+          metric: { type: 'string', description: 'Its exact name, from system_context_metrics.' },
           days: { type: 'number', description: 'How many days ahead (1 to 90, default 30).' },
           part: { type: 'string', description: 'One part of a metric with parts.' },
         },
@@ -174,7 +175,7 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
       },
     },
     {
-      name: 'system_records',
+      name: 'system_context_records',
       untrusted: true,
       description:
         "Ask questions of a business system's records — payments, invoices, subscriptions, seats, tickets, tasks — read live from the records sources set up on the Context page (or an uploaded file), and answered exactly here: you get the answer and a few rows as evidence, not every row, and nothing is kept. " +
@@ -217,7 +218,7 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
             : { sources: [], hint: 'No records sources yet: a person adds one on the Context page (Records, + Add records).' })
         }
         const source = sources.find((x) => x.id === name || x.name.toLowerCase() === name.toLowerCase())
-        if (!source) return ok({ error: `no records source named "${name}" that you can read; call system_records without a source for the list` })
+        if (!source) return ok({ error: `no records source named "${name}" that you can read; call system_context_records without a source for the list` })
         const day = /^\d{4}-\d{2}-\d{2}$/
         const fallback = defaultRange()
         const range = { from: typeof q.from === 'string' && day.test(q.from) ? q.from : fallback.from, to: typeof q.to === 'string' && day.test(q.to) ? q.to : fallback.to }
@@ -233,7 +234,7 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
       },
     },
     {
-      name: 'system_targets',
+      name: 'system_context_targets',
       description:
         "What this workspace's work is (its profile: a business, a team or one person's work) and what good looks like: each target — a metric at least or at most a value a day, week or month, budgets included — with its status computed from the metrics: " +
         'the period so far, projected to its end, the last full period, and on_track, at_risk (the projection misses), off_track (the projection and the last period both miss) or no_data. Worst first. ' +
@@ -243,14 +244,14 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
         const profile = readProfile()
         const targets = targetViews(readable)
         return ok({
-          profile: profile.about ? profile : { about: '', hint: 'No profile yet: a person writes it on the Context page, Profile.' },
+          profile: profile.about ? profile : { about: '', hint: 'No profile yet: a person writes it on the Context page, Goals & Plans.' },
           targets: targets.length ? targets : [],
-          ...(targets.length ? {} : { hint: 'No targets yet: people set them on the Context page, Plans.' }),
+          ...(targets.length ? {} : { hint: 'No targets yet: people set them on the Context page, Goals & Plans.' }),
         })
       },
     },
     {
-      name: 'system_people',
+      name: 'system_context_people',
       description:
         "Optional team & ownership directory: who is on the team, their role, what they own (areas, vendors, metrics, customers) and what they approve. " +
         'Use it when people are listed to attribute owners or route approvals; solo workspaces leave it empty.',
@@ -262,11 +263,11 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
       },
     },
     {
-      name: 'system_plans',
+      name: 'system_context_plans',
       description:
         'What has been committed to, and by when: projects, deadlines (renewals, notice dates, filings), commitments to customers, and decisions with the result each should bring. ' +
         'Each has a computed state: overdue, due_soon (within 14 days), to_review (a decision past its check date, its outcome not in), open, done or dropped; most urgent first, with its owner. ' +
-        'Use it to predict what slips and to check past decisions against what happened. Targets are in system_targets.',
+        'Use it to predict what slips and to check past decisions against what happened. Targets are in system_context_targets.',
       input_schema: {
         type: 'object',
         properties: {
@@ -282,13 +283,13 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
           .filter((p) => (!q.type || p.type === q.type) && (!q.area || p.area === q.area) && (!q.state || p.state === q.state))
           .slice(0, 100)
           .map(({ createdAt: _c, updatedAt: _u, ownerId: _o, ...p }) => p)
-        return ok(items.length ? { plans: items } : { plans: [], hint: 'Nothing planned matches: people add plans on the Context page, Plans.' })
+        return ok(items.length ? { plans: items } : { plans: [], hint: 'Nothing planned matches: people add plans on the Context page, Goals & Plans.' })
       },
     },
     {
-      name: 'system_propose_plan',
+      name: 'system_context_propose_plan',
       description:
-        'Propose a plan item for a person to keep or discard on the Plans tab: a decision to try (with the result it should bring and when to check it), a deadline you found (a renewal, a notice date), a project or a commitment. ' +
+        'Propose a plan item for a person to keep or discard on the Context page: a decision to try (with the result it should bring and when to check it), a deadline you found (a renewal, a notice date), a project or a commitment. ' +
         'It is only a proposal: nothing starts, and agents see it only once a person keeps it.',
       input_schema: {
         type: 'object',
@@ -298,7 +299,7 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
           expected: { type: 'string', description: 'a decision: the result it should bring, measurable, e.g. "Monthly churn under 3% by 2027-03-31"' },
           due: { type: 'string', description: 'YYYY-MM-DD: when it is due; for a decision, when to check its result' },
           area: { type: 'string', enum: AREAS.map((a) => a.id) },
-          owner: { type: 'string', description: 'the name of who should own it, from system_people' },
+          owner: { type: 'string', description: 'the name of who should own it, from system_context_people' },
           amount: { type: 'number', description: 'money at stake, if any' },
           unit: { type: 'string' },
           reason: { type: 'string', description: 'one or two sentences for the person: why, with the numbers behind it' },
@@ -322,7 +323,7 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
       },
     },
     {
-      name: 'system_library',
+      name: 'system_context_library',
       untrusted: true,
       description:
         "The workspace's documents: contracts, policies, price lists, briefs. Without arguments: the list, with each one's terms (dates, notice period, price) where they have been read. " +
@@ -341,7 +342,7 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
         const docs = readLibrary().filter((d) => !readable || readable.has(d.tag))
         if (typeof q.id === 'string' && q.id) {
           const doc = docs.find((d) => d.id === q.id)
-          if (!doc) return ok({ error: `no document ${q.id} that you can read; call system_library without arguments for the list` })
+          if (!doc) return ok({ error: `no document ${q.id} that you can read; call system_context_library without arguments for the list` })
           return ok({ id: doc.id, title: doc.title, ...readDoc(doc.id, Number(q.at) || 0) })
         }
         if (typeof q.query === 'string' && q.query.trim()) {
@@ -349,7 +350,7 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
           return ok(hits.length ? { hits } : { hits: [], hint: 'No document holds all those words; try fewer.' })
         }
         const list = docs.map(({ createdAt: _c, tag: _t, ...d }) => d)
-        return ok(list.length ? { documents: list } : { documents: [], hint: 'No documents yet: a person adds them on the Context page, Library.' })
+        return ok(list.length ? { documents: list } : { documents: [], hint: 'No documents yet: a person adds them on the Context page, Memory & Docs.' })
       },
     },
   ]
@@ -360,9 +361,12 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
   const canReadPeople = !readable || readable.has('people') || readable.has('about')
   const canReadPlans = !readable || readable.has('plans')
   const canWritePlans = !writable || writable.has('plans')
-  const requested = (name: string) =>
-    Boolean(options.usedTools?.has(name)) ||
-    (Boolean(options.namedText) && new RegExp(`(^|[^A-Za-z0-9_])${name}([^A-Za-z0-9_]|$)`).test(options.namedText!))
+  const requested = (...names: string[]) =>
+    names.some(
+      (name) =>
+        Boolean(options.usedTools?.has(name)) ||
+        (Boolean(options.namedText) && new RegExp(`(^|[^A-Za-z0-9_])${name}([^A-Za-z0-9_]|$)`).test(options.namedText!)),
+    )
 
   const metrics = canReadAny ? listMetrics(readable) : []
   const sources = readSources().filter((s) => !s.draft)
@@ -387,17 +391,30 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
   const allow = new Set<string>()
   if (canWriteAny) allow.add('system_context_note')
   if (canReadAny) allow.add('system_context_search')
-  if (canReadAny && (metrics.length > 0 || requested('system_metrics'))) allow.add('system_metrics')
-  if (canReadAny && (metrics.some((m) => m.days >= 7) || requested('system_metrics_forecast'))) allow.add('system_metrics_forecast')
-  if (canReadAny && (activeRecords.length > 0 || (requested('system_records') && (!readable || readable.has('records') || readable.has('data'))))) {
-    allow.add('system_records')
+  if (canReadAny && (metrics.length > 0 || requested('system_context_metrics', 'system_metrics'))) allow.add('system_context_metrics')
+  if (canReadAny && (metrics.some((m) => m.days >= 7) || requested('system_context_metrics_forecast', 'system_metrics_forecast'))) {
+    allow.add('system_context_metrics_forecast')
   }
-  if (canReadAny && (Boolean(profile.about) || targets.length > 0 || requested('system_targets'))) allow.add('system_targets')
-  if (canReadPeople && (people.length > 0 || requested('system_people'))) allow.add('system_people')
-  if (canReadPlans && (plans.length > 0 || requested('system_plans'))) allow.add('system_plans')
-  if (canWritePlans && (hasAnyContext || requested('system_propose_plan'))) allow.add('system_propose_plan')
-  if (canReadAny && (docs.length > 0 || (requested('system_library') && (!readable || readable.has('library'))))) {
-    allow.add('system_library')
+  if (
+    canReadAny &&
+    (activeRecords.length > 0 ||
+      (requested('system_context_records', 'system_records') && (!readable || readable.has('records') || readable.has('data'))))
+  ) {
+    allow.add('system_context_records')
+  }
+  if (canReadAny && (Boolean(profile.about) || targets.length > 0 || requested('system_context_targets', 'system_targets'))) {
+    allow.add('system_context_targets')
+  }
+  if (canReadPeople && (people.length > 0 || requested('system_context_people', 'system_people'))) allow.add('system_context_people')
+  if (canReadPlans && (plans.length > 0 || requested('system_context_plans', 'system_plans'))) allow.add('system_context_plans')
+  if (canWritePlans && (hasAnyContext || requested('system_context_propose_plan', 'system_propose_plan'))) {
+    allow.add('system_context_propose_plan')
+  }
+  if (
+    canReadAny &&
+    (docs.length > 0 || (requested('system_context_library', 'system_library') && (!readable || readable.has('library'))))
+  ) {
+    allow.add('system_context_library')
   }
 
   return all.filter((t) => allow.has(t.name))

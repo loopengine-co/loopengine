@@ -120,20 +120,20 @@ describe('agents’ metrics tools', () => {
     addPoints([pt('revenue', '2026-12-01', 900, { kind: 'sales' })])
     const tools = Object.fromEntries(createContextTools('growth', { read: ['metrics'] }).map((t) => [t.name, t]))
     const run = async (name: string, input: Record<string, unknown>) => JSON.parse(String(await tools[name]!.execute(input as never, {} as never)))
-    expect((await run('system_metrics', {})).metrics.map((m: { metric: string }) => m.metric)).toEqual(['visits'])
-    const series = await run('system_metrics', { metric: 'visits', compare_days: 7 })
+    expect((await run('system_context_metrics', {})).metrics.map((m: { metric: string }) => m.metric)).toEqual(['visits'])
+    const series = await run('system_context_metrics', { metric: 'visits', compare_days: 7 })
     expect(series.stats.change).toMatchObject({ recent: 189, before: 140 })
-    expect((await run('system_metrics', { metric: 'revenue' })).error).toContain('no metric')
+    expect((await run('system_context_metrics', { metric: 'revenue' })).error).toContain('no metric')
     // 2026-11-01 is a Sunday: its own week, then two whole weeks.
-    expect((await run('system_metrics', { metric: 'visits', group: 'week' })).totals).toEqual([
+    expect((await run('system_context_metrics', { metric: 'visits', group: 'week' })).totals).toEqual([
       { period: '2026-W44', from: '2026-10-26', to: '2026-11-01', days: 1, total: 10 },
       { period: '2026-W45', from: '2026-11-02', to: '2026-11-08', days: 7, total: 98 },
       { period: '2026-W46', from: '2026-11-09', to: '2026-11-15', days: 7, total: 147 },
       { period: '2026-W47', from: '2026-11-16', to: '2026-11-22', days: 6, total: 165 },
     ])
-    const f = await run('system_metrics_forecast', { metric: 'visits', days: 3 })
+    const f = await run('system_context_metrics_forecast', { metric: 'visits', days: 3 })
     expect(f.daily.map((p: { value: number }) => p.value)).toEqual([31, 32, 33])
-    expect((await run('system_metrics_forecast', { metric: 'nope' })).error).toBeTruthy()
+    expect((await run('system_context_metrics_forecast', { metric: 'nope' })).error).toBeTruthy()
   })
 })
 

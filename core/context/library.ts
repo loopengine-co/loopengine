@@ -1,6 +1,6 @@
 // The Library: what the business agreed to in writing — contracts,
 // policies, price lists. Agents search it and read the part they need
-// (system_library); a contract's dates become plans (core/context/plans.ts): its
+// (system_context_library); a contract's dates become plans (core/context/plans.ts): its
 // end, and the last day to give notice before it renews by itself, the
 // commonest money hole there is.
 //
