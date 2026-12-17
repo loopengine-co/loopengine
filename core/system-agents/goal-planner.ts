@@ -14,7 +14,7 @@
 // Each step is one model call answered with one tool call, so each can be
 // tested and scored on its own (tests/evals/ runs all three on the eval
 // set). Nothing here builds a workflow: a plan's requests are what the
-// workflow planner (workflow-planner.ts) would be given on Build.
+// workflow planner (task-planner.ts) would be given on Build.
 import type { Message, ModelCall } from '#core/run-agent.js'
 import type { ToolSchema } from '#core/agent-config.js'
 import { activePlaybook, leversFor, type Focus, type GoalFocus, type Lever } from './goal-playbooks.js'

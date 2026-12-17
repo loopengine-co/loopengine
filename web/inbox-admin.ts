@@ -4,7 +4,7 @@
 // last said in a line; and one in full: what it was given, what the agent
 // did, what it asks now, and who decided what.
 //
-// Built from what's already kept: workflow runs (core/workflow-runs.ts),
+// Built from what's already kept: workflow runs (core/task-runs.ts),
 // open approvals and questions (the checkpoint store, as
 // listAgentPending lists them) and each run's session history. A decision
 // waiting outside a workflow run (in a chat, a plain scheduled message) is
@@ -12,7 +12,7 @@
 import type { ToolPreview } from '../core/agent-config.js'
 import type { Message } from '../core/run-agent.js'
 import type { UsageRow } from '../core/usage.js'
-import type { WorkflowRun } from '../core/workflow-runs.js'
+import type { WorkflowRun } from '../core/task-runs.js'
 
 /** An open approval or question, as listAgentPending gives it. */
 export interface InboxPending {
@@ -41,7 +41,7 @@ export interface InboxDeps {
   /** The cases put away (web/inbox-archive.ts), by id. */
   archived?(): Record<string, InboxArchived>
   /** Workflows with enough feedback to improve, still waiting on a
-   * person (web/workflow-nudge.ts). */
+   * person (web/task-nudge.ts). */
   nudges?(): InboxNudge[]
 }
 

@@ -5,12 +5,12 @@
 // people decided, answered and said about it), any error, how long it
 // took, what it cost, and the feedback on it.
 //
-// Built from what's kept: the run (core/workflow-runs.ts), its steps
+// Built from what's kept: the run (core/task-runs.ts), its steps
 // (core/trace.ts, in core/audit-store.ts's trace_spans), its model calls
 // (core/usage.ts, priced from models.yaml) and its events (feedback).
 import type { AuditEvent, TraceSpan } from '../core/audit-store.js'
 import type { UsageRow } from '../core/usage.js'
-import { workflowVersionOf, type WorkflowRun } from '../core/workflow-runs.js'
+import { workflowVersionOf, type WorkflowRun } from '../core/task-runs.js'
 
 export interface TraceToolCall {
   id: string

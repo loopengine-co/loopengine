@@ -7,8 +7,8 @@ import { setAgentDir } from '#core/agent-env.js'
 import { listEvents, openAuditDb, setAuditDb } from '#core/audit-store.js'
 import { runAgent, type Message, type ModelCall, type ModelResponse } from '#core/run-agent.js'
 import { toolsRun } from '#core/run-events.js'
-import { FileRunStore, WorkflowRunner, listRuns, setRunStore } from '#core/workflow-runs.js'
-import { taskForToolsUsed } from '#core/workflows.js'
+import { FileRunStore, WorkflowRunner, listRuns, setRunStore } from '#core/task-runs.js'
+import { taskForToolsUsed } from '#core/tasks.js'
 import { eventAction, eventText } from '#web/audit-admin.js'
 
 let dir: string

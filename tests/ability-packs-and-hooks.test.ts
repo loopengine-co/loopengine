@@ -18,11 +18,11 @@ import { readAbilityDetails } from '#core/ability-details.js'
 import type { AgentConfig, ToolPreview } from '#core/agent-config.js'
 import { loadDefaultHooks, loadDefaultTools, loadRules, resolveAgentHooks, runAgent, type ModelResponse } from '#core/run-agent.js'
 import { composeHooks } from '#core/tool-guards.js'
-import { readWorkflows } from '#core/workflows.js'
+import { readWorkflows } from '#core/tasks.js'
 import { addWorkspaceAbility, WORKSPACE_ABILITIES_DIR_ENV } from '#core/workspace-abilities.js'
 import { readActauthConfig } from '#web/actauth-admin.js'
 import { createAbilitiesRoutes } from '#web/http/abilities-routes.js'
-import { readEvals } from '#web/workflow-evidence.js'
+import { readEvals } from '#web/task-evidence.js'
 
 process.env.LOOPENGINE_ALLOW_UNOFFICIAL_ABILITIES = '1'
 

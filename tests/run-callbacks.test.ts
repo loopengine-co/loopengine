@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { callbackSecret, checkCallbackUrl, deliverCallback, isPrivateAddress, runCallbackPayload, signCallback } from '#core/run-callbacks.js'
-import { FileRunStore, WorkflowRunner, getRun, setRunStore, type WorkflowRun } from '#core/workflow-runs.js'
+import { FileRunStore, WorkflowRunner, getRun, setRunStore, type WorkflowRun } from '#core/task-runs.js'
 
 let dir: string
 beforeEach(() => {

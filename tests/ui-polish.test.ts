@@ -4,7 +4,7 @@ import { agentsConfigPageHtml } from '#web/agents-config-page.js'
 import { devUiCss } from '#web/dev-ui-styles.js'
 import { playgroundHtml } from '#web/playground.js'
 import { consoleSidebarHtml, consoleShellScript } from '#web/console-shell.js'
-import { newWorkflowDialogHtml, newWorkflowDialogScript } from '#web/new-workflow-dialog.js'
+import { newWorkflowDialogHtml, newWorkflowDialogScript } from '#web/new-task-dialog.js'
 import { homePageHtml } from '#web/home-page.js'
 import { goalsPageHtml } from '#web/goals-page.js'
 

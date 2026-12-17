@@ -23,8 +23,8 @@ import {
 } from '#core/scheduler.js'
 import { substituteParameters } from '#core/skillgarden/index.js'
 import { workspaceTimeZone } from '#core/time-zone.js'
-import { readWorkflow, readWorkflows, validateParams } from '#core/workflows.js'
-import { migrateAgentWorkflows, postWorkflowResults } from '../workflow-admin.js'
+import { readWorkflow, readWorkflows, validateParams } from '#core/tasks.js'
+import { migrateAgentWorkflows, postWorkflowResults } from '../task-admin.js'
 import { requireAgent, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
 
 export interface SchedulesRoutesDeps {

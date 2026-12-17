@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openAuditDb, recordEvent, listEvents, eventPeople, setAuditDb } from '#core/audit-store.js'
-import { SqliteRunStore, searchRuns, setRunStore, type WorkflowRun } from '#core/workflow-runs.js'
+import { SqliteRunStore, searchRuns, setRunStore, type WorkflowRun } from '#core/task-runs.js'
 import { caseRow, eventAction, eventText, eventsCsv } from '#web/audit-admin.js'
 
 let dir: string

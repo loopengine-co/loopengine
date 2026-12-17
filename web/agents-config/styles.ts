@@ -1,5 +1,5 @@
 // CSS for the Agent Config page (web/agents-config-page.ts).
-import { WORKFLOW_SECTIONS_CSS } from '../workflow-sections.js'
+import { WORKFLOW_SECTIONS_CSS } from '../task-sections.js'
 
 export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column inside the shell's scrolling
      main area (see web/console-shell.ts); everything below styles the

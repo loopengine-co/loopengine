@@ -21,7 +21,7 @@ import type { AgentModule } from '#core/discover-agents.js'
 import { workspaceTimeZone } from '#core/time-zone.js'
 import { TRUSTED_PROXY_IDENTITY_HEADER, verifyProxyIdentity } from '#core/trusted-proxy.js'
 import { loopengineVersion } from '#core/version.js'
-import { readWorkspacePolicies, writeWorkspacePolicies } from '#core/workflows.js'
+import { readWorkspacePolicies, writeWorkspacePolicies } from '#core/tasks.js'
 import {
   ModelKeyError,
   TimeZoneError,

@@ -246,7 +246,7 @@ export interface RunAgentOptions {
    * that genuinely has an answering mechanism (adapters/http.ts, for both
    * its routes) should pass this. */
   onQuestionPending?: (question: PendingQuestion) => void
-  /** A test run (a workflow's eval cases, web/workflow-evidence.ts):
+  /** A test run (a workflow's eval cases, web/task-evidence.ts):
    * only calls that just read (a tool marked `safe`, or isSafeTool) and
    * that its rules allow are made. Every other call (anything that sends,
    * writes or changes something, one that would need approval, the
@@ -261,13 +261,13 @@ export interface RunAgentOptions {
    * call (the tool, or system_ask_user) instead. */
   unattended?: boolean
   /** The workflow skill this call runs, its instructions already in the
-   * message (core/workflows.ts's workflowRunMessage): left out of the
+   * message (core/tasks.ts's workflowRunMessage): left out of the
    * skill index, so the model doesn't spend a turn loading what it has,
    * and a Skill call for it anyway gets a line saying so, not the body a
    * second time. */
   runningSkill?: string
   /** Only these of the agent's tools are offered (a workflow's run: the
-   * tools it uses, core/workflows.ts's workflowToolNames), besides the
+   * tools it uses, core/tasks.ts's workflowToolNames), besides the
    * built-in ones. A call to another gets an error naming those it has.
    * Not set: every tool. */
   onlyTools?: string[]

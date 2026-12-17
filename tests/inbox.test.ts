@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { canDecide, inboxOnly, inboxOnlyAllows, workspaceRole } from '#core/workspace-roles.js'
 import { getInboxCase, listInbox, timelineOf, type InboxDeps, type InboxPending } from '#web/inbox-admin.js'
-import type { WorkflowRun } from '#core/workflow-runs.js'
+import type { WorkflowRun } from '#core/task-runs.js'
 
 describe('workspace roles', () => {
   it('reads a role, treating one it does not know as viewer and none as the owner', () => {

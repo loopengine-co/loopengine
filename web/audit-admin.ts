@@ -1,9 +1,9 @@
 // The Audit page's data (web/audit-page.ts): the workspace's log in words
 // and as a CSV file, and its cases (every run kept) as rows. The log is
-// core/audit-store.ts's events; the cases, core/workflow-runs.ts's runs.
+// core/audit-store.ts's events; the cases, core/task-runs.ts's runs.
 import type { AuditEvent } from '../core/audit-store.js'
 import { changesSummary, type FieldChange } from './change-log.js'
-import { workflowVersionOf, type WorkflowRun } from '../core/workflow-runs.js'
+import { workflowVersionOf, type WorkflowRun } from '../core/task-runs.js'
 
 const short = (text: string, max: number): string => {
   const flat = text.replace(/\s+/g, ' ').trim()

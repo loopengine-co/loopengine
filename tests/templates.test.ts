@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FileSchedulerStore, listScheduledTasks, setSchedulerStore } from '#core/scheduler.js'
 import { validateCandidate } from '#core/system-agents/interviewer.js'
 import { STARTER_TEMPLATES, templateScheduleStart } from '#core/system-agents/templates.js'
-import { WORKFLOW_EXAMPLES } from '#core/system-agents/workflow-examples.js'
+import { WORKFLOW_EXAMPLES } from '#core/system-agents/task-examples.js'
 
 // Every step is recorded in one list, so the tests can check the order.
 const steps: string[] = []
@@ -23,13 +23,13 @@ vi.mock('#web/actauth-admin.js', () => {
 })
 vi.mock('#web/env-admin.js', () => ({ setAgentEnvVar: vi.fn(async (name: string, variable: string, value: string) => void steps.push(`env ${variable}=${value}`)) }))
 vi.mock('#web/skills-admin.js', () => ({ writeSkill: vi.fn((name: string, id: string) => void steps.push(`skill ${id}`)) }))
-vi.mock('#core/workflows.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('#core/workflows.js')>()),
+vi.mock('#core/tasks.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#core/tasks.js')>()),
   setWorkflowFields: vi.fn((agentDir: string, id: string, fields: { title?: string; parameters?: Record<string, unknown> }) => void steps.push(`workflow ${id} "${fields.title}" (${Object.keys(fields.parameters ?? {}).join(',')})`)),
 }))
 
 const admin = await import('#web/templates-admin.js')
-const { validateWorkflowPlan, workflowTemplate } = await import('#core/system-agents/workflow-planner.js')
+const { validateWorkflowPlan, workflowTemplate } = await import('#core/system-agents/task-planner.js')
 type Deps = Parameters<typeof admin.createFromTemplate>[1]
 
 let dir: string

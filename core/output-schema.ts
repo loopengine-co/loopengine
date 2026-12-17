@@ -1,6 +1,6 @@
 // A workflow's output schema: a JSON Schema its result must match. With
 // one, the agent is told to end with JSON that matches it; each run's
-// reply is checked (core/workflow-runs.ts), and when it doesn't match the
+// reply is checked (core/task-runs.ts), and when it doesn't match the
 // agent is told what's wrong and asked again, up to MAX_OUTPUT_RETRIES
 // times, before the run fails. A run that matches keeps the parsed JSON
 // as its `output`, beside the text `result`, for apps, callbacks and the

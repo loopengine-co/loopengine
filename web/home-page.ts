@@ -3,7 +3,7 @@
 // to answer it in, with the mascot perched on its edge. Two ways to send
 // it: Suggest workflows (the default) starts a goal (web/goals-page.ts,
 // which suggests the workflows it takes), One workflow plans a single one
-// for the agent chosen (web/workflow-page.ts). Under the box, a link to
+// for the agent chosen (web/task-page.ts). Under the box, a link to
 // connect apps, three ideas to start from, then what's waiting for you
 // and the latest runs, from the Inbox's data (/inbox/items), each opening
 // its conversation. Every workflow, as a table, is at /workflows.
@@ -16,7 +16,7 @@
 import { devUiCss, themeHeadHtml } from './dev-ui-styles.js'
 import { consoleShellScript, consoleSidebarHtml } from './console-shell.js'
 import { MASCOT_CSS, mascotSvg } from './mascot.js'
-import { newWorkflowDialogCss, newWorkflowDialogHtml, newWorkflowDialogScript } from './new-workflow-dialog.js'
+import { newWorkflowDialogCss, newWorkflowDialogHtml, newWorkflowDialogScript } from './new-task-dialog.js'
 
 const IDEA_ICONS = {
   mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>',

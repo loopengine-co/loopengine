@@ -3,7 +3,7 @@
 // act. Built from data the server already keeps: the Inbox, workflow runs,
 // traced tool calls (who decided each), people's decisions in the audit
 // log, and model usage priced from models.yaml.
-import type { WorkflowRun } from '#core/workflow-runs.js'
+import type { WorkflowRun } from '#core/task-runs.js'
 import type { UsageRow } from '#core/usage.js'
 
 export const CONTROL_DAYS = 7

@@ -29,13 +29,13 @@ import { devUiCss, themeHeadHtml } from './dev-ui-styles.js'
 import { renderMarkdownScript } from './markdown-script.js'
 import { consoleShellScript, consoleSidebarHtml } from './console-shell.js'
 import { MASCOT_CSS, PAGE_ART_CSS, mascotSvg, workflowArtSvg } from './mascot.js'
-import { newWorkflowDialogCss, newWorkflowDialogHtml, newWorkflowDialogScript } from './new-workflow-dialog.js'
+import { newWorkflowDialogCss, newWorkflowDialogHtml, newWorkflowDialogScript } from './new-task-dialog.js'
 import { REASONING_PROVIDERS } from './agent-file-admin.js'
 import { agentsConfigCss } from './agents-config/styles.js'
 import { PACK_POPUP_CSS } from './pack-popup.js'
-import { workflowsCoreScript } from './agents-config/workflows-core-script.js'
-import { workflowsEditorScript } from './agents-config/workflows-editor-script.js'
-import { workflowsTabsScript } from './agents-config/workflows-tabs-script.js'
+import { workflowsCoreScript } from './agents-config/tasks-core-script.js'
+import { workflowsEditorScript } from './agents-config/tasks-editor-script.js'
+import { workflowsTabsScript } from './agents-config/tasks-tabs-script.js'
 import { overviewScript } from './agents-config/overview-script.js'
 import { messagingSchedulesScript } from './agents-config/messaging-schedules-script.js'
 import { abilitiesEnvScript } from './agents-config/abilities-env-script.js'
@@ -110,7 +110,7 @@ ${newWorkflowDialogScript}
   var currentName = null;
   var currentTab = 'overview';
   // Build a workflow opens the New workflow dialog with this agent
-  // chosen (web/new-workflow-dialog.ts); one built there joins the list.
+  // chosen (web/new-task-dialog.ts); one built there joins the list.
   document.addEventListener('click', function (ev) {
     var b = ev.target.closest && ev.target.closest('[data-new-workflow]');
     if (!b || ev.metaKey || ev.ctrlKey || !window.leNewWorkflow) return;

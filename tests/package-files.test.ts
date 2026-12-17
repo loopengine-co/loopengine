@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 // package.json's "files" lists what npm publishes, file by file. A module
 // the package imports but "files" leaves out makes the published package
-// fail to load (0.3.0 shipped without core/workflow-runs and two others),
+// fail to load (0.3.0 shipped without core/workflow-runs, now core/task-runs, and two others),
 // and nothing else notices: the tests run against the source, not the
 // package. This follows every import from the package's entry points and
 // checks each module reached is published.

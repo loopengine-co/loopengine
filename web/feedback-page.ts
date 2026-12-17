@@ -4,7 +4,7 @@
 // name, sent with no sign-in (POST, the link is the permission). Plain
 // HTML and a form, so it works anywhere, scripts or not.
 import { devUiCss, themeHeadHtml } from './dev-ui-styles.js'
-import type { RunFeedback } from '../core/workflow-runs.js'
+import type { RunFeedback } from '../core/task-runs.js'
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string)
 
