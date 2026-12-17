@@ -73,6 +73,10 @@ import { defaultRange, describeRows, fillRange, findRowsPath, readUpload, saveUp
 import { approveCheck, createCheck, deleteCheck, readChecks, runCheck, sourceCheckRows, updateCheck } from '#core/context/checks.js'
 import { approveTarget, createTarget, deleteTarget, readProfile, targetView, targetViews, updateTarget } from '#core/context/targets.js'
 import { approveSource, sourceKeyOf, sourceRows, updateSourceRows, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, pickableFields, readSources, runSource, secretEnvName, updateSource, type ContextSource, type SourceInput } from '#core/context/sources.js'
+import type { AgentConfig } from '#core/agent-config.js'
+import type { ModelCall } from '#core/run-agent.js'
+import { describeAgentAccess, setAgentAccessTier } from '#core/context/access.js'
+import { describeOversight, OVERSIGHT_KINDS, runOversight, type OversightKind, type OversightWorkflowRef } from '#core/context/oversight.js'
 import { checkMcp, fetchMcpSource, listReadOnlyMcpTools, mcpSourceReady, resolveConnectedMcpApp } from '#core/context/mcp-bridge.js'
 import { describeRecipes } from '#core/context/recipes.js'
 import { answerBuilder, BuilderError, builderEnabled, readBuilder, resetBuilder, type BuilderDeps } from '#web/context-builder-admin.js'
@@ -95,6 +99,12 @@ export interface ContextRoutesDeps {
   digest?: Digester
   /** Reads a document's terms with the workspace's model; without it, Find dates answers 404. */
   terms?: TermsReader
+  /** Workspace agents, for the 3-tier Agent Access panel (GET/PUT /context/access). */
+  agents?: () => { name: string; displayName?: string; context: AgentConfig['context'] }[]
+  /** Workspace workflows, to link Daily Oversight cards to already-scheduled tasks. */
+  workflows?: () => OversightWorkflowRef[]
+  /** Workspace model for on-demand Morning Brief, Daily Report and Workflow Suggestions. */
+  oversightModel?: () => ModelCall | undefined
   /** Context Builder's model and view of the workspace; without it, its routes answer 404. */
   builder?: () => BuilderDeps
 }
@@ -398,6 +408,50 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
       if (req.method === 'GET' && pathname === '/context/recipes') {
         sendJson(res, 200, describeRecipes(), noStore)
         return true
+      }
+      if (pathname === '/context/access' || pathname.startsWith('/context/access/')) {
+        const listAgentsInfo = () => deps.agents?.() ?? []
+        if (req.method === 'GET' && pathname === '/context/access') {
+          sendJson(res, 200, describeAgentAccess(listAgentsInfo()), noStore)
+          return true
+        }
+        const m = pathname.match(/^\/context\/access\/([^/]+)$/)
+        if (m && req.method === 'PUT') {
+          const agentName = decodeURIComponent(m[1]!)
+          const known = listAgentsInfo()
+          if (known.length && !known.some((a) => a.name === agentName)) {
+            sendJson(res, 404, { error: `no such agent "${agentName}"` }, noStore)
+            return true
+          }
+          const body = await deps.readJsonBody(req)
+          const tier = setAgentAccessTier(agentName, body.tier)
+          sendJson(res, 200, { agent: agentName, tier: tier ?? null, ...describeAgentAccess(listAgentsInfo()) }, noStore)
+          return true
+        }
+        return false
+      }
+      if (pathname === '/context/oversight' || pathname.startsWith('/context/oversight/')) {
+        if (req.method === 'GET' && pathname === '/context/oversight') {
+          sendJson(
+            res,
+            200,
+            describeOversight({ canGenerate: Boolean(deps.oversightModel?.()), workflows: deps.workflows?.() ?? [] }),
+            noStore,
+          )
+          return true
+        }
+        const m = pathname.match(/^\/context\/oversight\/([a-z-]+)$/)
+        if (m && req.method === 'POST') {
+          const kind = m[1]! as OversightKind
+          if (!OVERSIGHT_KINDS.includes(kind)) {
+            sendJson(res, 404, { error: 'no such oversight function' }, noStore)
+            return true
+          }
+          const result = await runOversight(kind, deps.oversightModel?.())
+          sendJson(res, 200, result, noStore)
+          return true
+        }
+        return false
       }
       const mcpToolsMatch = pathname.match(/^\/context\/mcp\/([^/]+)\/tools$/)
       if (mcpToolsMatch && req.method === 'GET') {

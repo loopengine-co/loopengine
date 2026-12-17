@@ -167,6 +167,7 @@ import { createTrackedApprover, listApprovals, decideApproval, findApproval, typ
 import { listQuestions, answerQuestion, findQuestion, createAskUserTool, createScheduleTools, createContextTools, type PendingQuestion } from '#core/system-tools/index.js'
 import { noteRunFinished } from '#core/context/run-notes.js'
 import { nextSourceWakeAt, tickSources } from '#core/context/sources.js'
+import { effectiveContextScope } from '#core/context/access.js'
 import { nextCheckWakeAt, sourceCheckRows, tickChecks } from '#core/context/checks.js'
 import { writeDigest, type Digester } from '#core/context/digest.js'
 import { modelTermsReader } from '#core/context/library.js'
@@ -471,7 +472,7 @@ async function describeAgent(entry: RegistryEntry): Promise<Record<string, unkno
     // createAskUserTool() with no onPending, purely to describe its
     // schema here — never executed, so the console-prompt fallback its
     // own doc comment mentions never applies to this call.
-    systemTools: [...systemTools, createAskUserTool({ agent: config.name }), ...(config.selfScheduling === false ? [] : createScheduleTools(config.name, { agentDir: agentDirFor(config) })), ...(config.context === false ? [] : createContextTools(config.name, config.context))].map(describeTool),
+    systemTools: [...systemTools, createAskUserTool({ agent: config.name }), ...(config.selfScheduling === false ? [] : createScheduleTools(config.name, { agentDir: agentDirFor(config) })), ...((() => { const s = effectiveContextScope(config.name, config.context); return s === false ? [] : createContextTools(config.name, s) })())].map(describeTool),
     localTools: localTools.map((t) => ({ ...describeTool(t), httpToolEditable: editableHttpToolNames.has(t.name) })),
     agentAsTools: agentAsTools.map(describeTool),
     gatewayTools: gatewayTools.map(describeTool),
@@ -5155,6 +5156,18 @@ const contextRoutes = createContextRoutes({
   digest: digestSource,
   // The Library's Find dates (core/context/library.ts): one model call a document.
   terms: (doc, text) => modelTermsReader(roomyModelCall(4096))(doc, text),
+  agents: () => listAgents().flatMap((name) => {
+    const entry = getEntry(name)
+    return entry ? [{ name, ...(entry.config.displayName ? { displayName: entry.config.displayName } : {}), context: entry.config.context }] : []
+  }),
+  workflows: () => listAgents().flatMap((agent) => {
+    try {
+      return readWorkflows(agentDir(agent)).map((w) => ({ id: w.id, title: w.title, agent, live: true }))
+    } catch {
+      return []
+    }
+  }),
+  oversightModel: () => (pickWorkspaceModel() ? roomyModelCall(6000) : undefined),
   builder: () => {
     const ready = Boolean(pickWorkspaceModel())
     return {

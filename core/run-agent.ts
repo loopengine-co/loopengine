@@ -34,6 +34,7 @@ import { skillsForResult, skillsInHistory, toolSkillsFor, withoutSkills, type To
 import { createReadSkillFileTool, skillExtraFiles, summarizeSkillFiles } from './system-tools/read_skill_file.js'
 import { workspaceFacts, workspaceFactsEnabled } from './workspace-facts.js'
 import { systemTools, createAskUserTool, createScheduleTools, createContextTools, CliQuestionHandler, isDurableQuestionHandler, type PendingQuestion } from './system-tools/index.js'
+import { effectiveContextScope } from './context/access.js'
 import { resolveHttpNotifier } from './http-notifier.js'
 import type { LoopEvent } from './loop-events.js'
 import { startTurnTrace, type TurnTrace } from './trace.js'
@@ -1029,13 +1030,15 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   // thousand tokens) on every call of every run; chat keeps them.
   const scheduleTools = config.selfScheduling === false || options.runningSkill ? [] : createScheduleTools(config.name, { agentDir: agentDirFor(config) })
 
-  // The workspace's shared context, within this agent's scope
-  // (AgentConfig.context; false leaves it out). Only tools the scope allows
-  // and the workspace has data for (or the run explicitly names) are sent.
+  // The workspace's shared context, within this agent's effective access tier
+  // (UI tier override in context/access.json wins over code AgentConfig.context;
+  // false / 'off' leaves it out). Only tools the scope allows and the workspace
+  // has data for (or the run explicitly names) are sent.
+  const contextScope = effectiveContextScope(config.name, config.context)
   const contextTools =
-    config.context === false
+    contextScope === false
       ? []
-      : createContextTools(config.name, config.context, { activeOnly: true, ...contextToolHints(config, history, userMessage, options.onlyTools) })
+      : createContextTools(config.name, contextScope, { activeOnly: true, ...contextToolHints(config, history, userMessage, options.onlyTools) })
 
   const allTools = dedupeToolsByName([
     ...systemTools,

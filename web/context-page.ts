@@ -215,7 +215,34 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-adv-body { display: grid; gap: 10px; padding-bottom: 12px; }
   .cx-adv-body .cx-field { padding: 8px 0; border-bottom: 1px solid var(--line); }
   .cx-adv-body .cx-field:last-child { border-bottom: 0; padding-bottom: 0; }
-  @media (max-width: 760px) { .cx-cover-row { grid-template-columns: minmax(0, 1fr); } .cx-targets, .cx-sources, .cx-modes { grid-template-columns: minmax(0, 1fr); } .cx-pick { grid-template-columns: 20px minmax(0, 1fr); } .cx-pick .sample, .cx-pick input[type="text"] { grid-column: 2; } }
+  .cx-chip.sens { background: color-mix(in srgb, var(--bad) 11%, var(--bg)); border-color: color-mix(in srgb, var(--bad) 30%, var(--line)); color: var(--bad); }
+  .cx-oversight { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .cx-os-card { display: grid; gap: 8px; padding: 15px 17px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg); align-content: start; }
+  .cx-os-card-head { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+  .cx-os-card-head h4 { margin: 0; font-size: 14.5px; font-weight: 600; }
+  .cx-os-sub { margin: 0; font-size: 12.5px; color: var(--ink-muted); line-height: 1.4; }
+  .cx-os-sum { margin: 0; font-size: 13px; color: var(--ink); line-height: 1.4; }
+  .cx-os-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 2px; }
+  .cx-os-actions button, .cx-btn-link { height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; display: inline-flex; align-items: center; text-decoration: none; }
+  .cx-btn-link { border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-weight: 500; }
+  .cx-btn-link:hover { background: var(--surface); border-color: var(--accent); }
+  .cx-os-out { display: grid; gap: 10px; padding: 16px 18px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line)); background: color-mix(in srgb, var(--accent) 4%, var(--bg)); }
+  .cx-os-out-body { font-size: 13.5px; line-height: 1.55; }
+  .cx-os-out-body h3, .cx-os-out-body h4 { margin: 8px 0 4px; font-size: 14px; }
+  .cx-os-out-body p { margin: 0 0 8px; }
+  .cx-os-out-body ul { margin: 4px 0 8px; padding-left: 20px; }
+  .cx-sug-list { display: grid; gap: 8px; }
+  .cx-sug { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); }
+  .cx-sug > div { flex: 1 1 260px; font-size: 13px; }
+  .cx-access-list { display: grid; gap: 8px; }
+  .cx-access-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+  .cx-access-info { flex: 1 1 220px; min-width: 0; }
+  .cx-access-info b { font-size: 14px; }
+  .cx-tiers { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+  .cx-tiers button { height: 28px; padding: 0 10px; border: 0; border-radius: 0; background: var(--bg); color: var(--ink-muted); font-size: 12px; font-weight: 500; cursor: pointer; }
+  .cx-tiers button + button { border-left: 1px solid var(--line); }
+  .cx-tiers button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 16%, var(--bg)); color: var(--ink); font-weight: 700; }
+  @media (max-width: 760px) { .cx-cover-row { grid-template-columns: minmax(0, 1fr); } .cx-oversight, .cx-targets, .cx-sources, .cx-modes { grid-template-columns: minmax(0, 1fr); } .cx-pick { grid-template-columns: 20px minmax(0, 1fr); } .cx-pick .sample, .cx-pick input[type="text"] { grid-column: 2; } }
 </style>
 </head>
 <body data-le-page="context">
@@ -319,7 +346,7 @@ ${consoleSidebarHtml}
         <div class="cx-field" id="cxSRecApi" hidden><span class="cx-field-k">API pagination</span>
           <div class="cx-row"><select id="cxSPage" aria-label="Pages"><option value="none">One page</option><option value="page">Numbered pages (?page=1, 2…)</option><option value="next">A next-page link</option><option value="cursor">A cursor (after the last row)</option></select><input id="cxSPageParam" placeholder="Parameter, e.g. page or starting_after" hidden><input id="cxSPageFrom" placeholder="Cursor from, e.g. id" hidden><input id="cxSPageMore" placeholder="More flag or next link field, e.g. has_more" hidden></div></div>
       </div></details></div>
-      <div class="cx-field"><details class="cx-adv" id="cxSAdv"><summary>Advanced: Area, access tag &amp; labels</summary><div class="cx-adv-body"><div class="cx-row"><label for="cxSArea" class="cx-field-k">Area</label><select id="cxSArea" data-area-select></select></div><div class="cx-row"><label for="cxSKind" class="cx-field-k">Tag</label><input id="cxSKind" list="cxKinds" value="metrics" maxlength="40"><label for="cxSTags" class="cx-field-k">About</label><input id="cxSTags" placeholder="e.g. team:sales"></div><p class="hint">Agents whose context lists this tag read what it brings in. A narrower one (sales, payroll) keeps it from the others.</p></div></details></div>
+      <div class="cx-field"><details class="cx-adv" id="cxSAdv"><summary>Advanced: Area, visibility &amp; labels</summary><div class="cx-adv-body"><div class="cx-row"><label for="cxSArea" class="cx-field-k">Area</label><select id="cxSArea" data-area-select></select><label for="cxSVis" class="cx-field-k">Visibility</label><select id="cxSVis"><option value="shared">Shared (all agents)</option><option value="internal" selected>Internal (team &amp; ops agents)</option><option value="sensitive">Sensitive (full-access agents only)</option></select></div><div class="cx-row"><label for="cxSKind" class="cx-field-k">Tag</label><input id="cxSKind" list="cxKinds" value="metrics" maxlength="40"><label for="cxSTags" class="cx-field-k">About</label><input id="cxSTags" placeholder="e.g. team:sales"></div><p class="hint">Visibility sets which agent access tier can read this source (manage agent tiers under Goals &amp; People &rarr; Agent Access).</p></div></details></div>
     </div>
     <div class="cx-foot" id="cxSourceFoot"></div>
   </form>
@@ -362,7 +389,7 @@ ${consoleSidebarHtml}
       <div class="cx-field"><label for="cxDText">Text</label><textarea id="cxDText" maxlength="300000" placeholder="Paste the document's text"></textarea>
         <div class="cx-row"><label for="cxDFile" class="cx-field-k">Or upload</label><input type="file" id="cxDFile" accept=".txt,.md,text/plain,text/markdown"></div>
         <p class="hint">A .txt or .md file, up to 300,000 characters. For a PDF, copy its text and paste it here.</p></div>
-      <div class="cx-field"><div class="cx-row"><label for="cxDLink" class="cx-field-k">Link</label><input id="cxDLink" maxlength="500" placeholder="Where the original is (optional)"><label for="cxDTag" class="cx-field-k">Tag</label><input id="cxDTag" maxlength="40" value="library"></div><p class="hint">Agents whose context lists this tag read it. A narrower one (legal, hr) keeps it from the others.</p></div>
+      <div class="cx-field"><div class="cx-row"><label for="cxDVis" class="cx-field-k">Visibility</label><select id="cxDVis"><option value="shared">Shared (all agents)</option><option value="internal">Internal (team &amp; ops agents)</option><option value="sensitive">Sensitive (full-access agents only)</option></select><label for="cxDTag" class="cx-field-k">Tag</label><input id="cxDTag" maxlength="40" value="library"></div><div class="cx-row"><label for="cxDLink" class="cx-field-k">Link</label><input id="cxDLink" maxlength="500" placeholder="Where the original is (optional)"></div><p class="hint">Shared docs (e.g. refund policy) are readable by every agent. Sensitive docs (legal, HR, payroll) stay hidden from Shared and Internal agents.</p></div>
     </div>
     <div class="cx-foot" id="cxDocFoot"></div>
   </form>
@@ -421,8 +448,8 @@ ${renderMarkdownScript}
   var params = new URLSearchParams(location.search);
   var VIEWS = ['overview', 'goals', 'data', 'memory'];
   // Older tab links and section names still land on their exact section.
-  var ALIAS = { about: 'goals', profile: 'goals', plans: 'goals', targets: 'goals', metrics: 'data', records: 'data', checks: 'data', sources: 'overview', notes: 'memory', library: 'memory' };
-  var ANCHOR = { about: 'cx-sec-profile', profile: 'cx-sec-profile', targets: 'cx-sec-targets', plans: 'cx-sec-plans', metrics: 'cx-sec-metrics', records: 'cx-sec-records', checks: 'cx-sec-checks', library: 'cx-sec-library', notes: 'cx-sec-notes' };
+  var ALIAS = { about: 'goals', profile: 'goals', plans: 'goals', targets: 'goals', access: 'goals', metrics: 'data', records: 'data', checks: 'data', sources: 'overview', notes: 'memory', library: 'memory' };
+  var ANCHOR = { about: 'cx-sec-profile', profile: 'cx-sec-profile', targets: 'cx-sec-targets', plans: 'cx-sec-plans', access: 'cx-sec-access', metrics: 'cx-sec-metrics', records: 'cx-sec-records', checks: 'cx-sec-checks', library: 'cx-sec-library', notes: 'cx-sec-notes' };
   function viewOf(name) { return VIEWS.indexOf(name) >= 0 ? name : (ALIAS[name] || 'overview'); }
   var initialParam = params.get('view');
   var view = viewOf(initialParam);
@@ -470,6 +497,22 @@ ${renderMarkdownScript}
   var editingCheck = null;
   var builderBusy = false;
   var banner = null;
+  var accessData = { agents: [], tiers: [], sensitiveTags: ['sensitive', 'payroll', 'hr', 'legal', 'confidential'] };
+  var oversightData = { cards: [], canGenerate: false };
+  var oversightOut = null;
+  var oversightBusy = '';
+  var SHARED_TAG_LIST = ['fact', 'policy', 'library', 'release', 'posted', 'product', 'decision', 'report', 'run', 'docs'];
+  function visForTag(tag) {
+    var k = String(tag || '').trim().toLowerCase();
+    if (!k) return 'shared';
+    if ((accessData.sensitiveTags || []).indexOf(k) >= 0) return 'sensitive';
+    if (SHARED_TAG_LIST.indexOf(k) >= 0) return 'shared';
+    return 'internal';
+  }
+  function visChip(tag) {
+    var v = visForTag(tag);
+    return v === 'sensitive' ? '<span class="cx-chip sens" title="Restricted to Sensitive-tier agents">Sensitive</span>' : '';
+  }
 
   function api(method, url, body) {
     var opts = { method: method, headers: { 'content-type': 'application/json' } };
@@ -640,7 +683,7 @@ ${renderMarkdownScript}
     return '<article class="cx-source' + (s.enabled ? '' : ' is-off') + '">' +
       '<div class="cx-source-head"><div><div class="cx-source-name">' + esc(s.name) + '</div><div class="cx-url">' + esc(sourceSubtitle(s)) + '</div></div>' +
       '<button type="button" class="le-switch" role="switch" aria-checked="' + (s.enabled ? 'true' : 'false') + '" aria-label="On" data-toggle="' + esc(s.id) + '"></button></div>' +
-      '<div class="cx-tags">' + feedsChip(s) + mcpChip + areaChip(s) + (s.mode === 'records' ? '' : '<span class="cx-chip">' + esc(when) + '</span>') + (s.mode === 'digest' ? '<span class="cx-chip">Uses a model</span>' : '') + (s.mode === 'records' ? '' : status) + key + '</div>' + lookHtml(s) +
+      '<div class="cx-tags">' + feedsChip(s) + mcpChip + visChip(s.noteKind) + areaChip(s) + (s.mode === 'records' ? '' : '<span class="cx-chip">' + esc(when) + '</span>') + (s.mode === 'digest' ? '<span class="cx-chip">Uses a model</span>' : '') + (s.mode === 'records' ? '' : status) + key + '</div>' + lookHtml(s) +
       (s.mode === 'records' ? '<p class="cx-last">' + (s.kind === 'file' ? 'Kept as uploaded: ' + fmt(s.rows || 0) + ' rows. Read live by agents and checks; replace it with Edit.' : 'Read live by agents when needed; rows are never stored here.') + (s.columns ? ' Fields shown: ' + esc(s.columns.join(', ')) + '.' : '') + '</p>' : last) +
       (confirming === s.id
         ? '<div class="cx-actions">Remove this source? Its notes stay. <button type="button" class="cx-link danger" data-sdel-yes="' + esc(s.id) + '">Remove</button><button type="button" class="cx-link" data-del-no>Keep</button></div>'
@@ -667,7 +710,7 @@ ${renderMarkdownScript}
     return '<article class="cx-source is-draft">' +
       '<div class="cx-source-head"><div><div class="cx-source-name">' + esc(s.name) + '</div><div class="cx-url">' + esc(sourceSubtitle(s)) + '</div></div><span class="cx-chip">Proposed</span></div>' +
       '<p class="cx-why">' + esc(s.draft.reason) + '</p>' + lookHtml(s) + would +
-      '<div class="cx-tags">' + feedsChip(s) + (s.kind === 'mcp' ? '<span class="cx-chip">MCP</span>' : '') + (s.mode === 'records' ? '' : '<span class="cx-chip">' + esc(when) + '</span>') + (s.mode === 'digest' ? '<span class="cx-chip">Uses a model</span>' : '') + '</div>' +
+      '<div class="cx-tags">' + feedsChip(s) + (s.kind === 'mcp' ? '<span class="cx-chip">MCP</span>' : '') + visChip(s.noteKind) + (s.mode === 'records' ? '' : '<span class="cx-chip">' + esc(when) + '</span>') + (s.mode === 'digest' ? '<span class="cx-chip">Uses a model</span>' : '') + '</div>' +
       '<p class="cx-last' + (blocked ? ' bad' : '') + '">' + esc(keyLine(s)) + '</p>' +
       '<div class="cx-draft-actions"><button type="button" class="primary" data-approve="' + esc(s.id) + '"' + (blocked ? ' disabled' : '') + '>Approve</button><button type="button" data-sedit="' + esc(s.id) + '">Edit</button><button type="button" class="cx-link danger" data-sdel-yes="' + esc(s.id) + '">Discard</button></div>' +
       '</article>';
@@ -968,9 +1011,36 @@ ${renderMarkdownScript}
       (decisions.length ? '<div class="cx-sources">' + decisions.map(planHtml).join('') + '</div>' : '<div class="cx-empty"><span>None yet. Write down what you decided, the result it should bring and when to check: then you, and the weekly review, can see what worked.</span></div>');
     return html + '</section>';
   }
+  // ---- Agent Access (3 tiers: Off / Shared / Internal / Sensitive) ----
+  function loadAccess() {
+    return api('GET', '/context/access').then(function (data) {
+      if (data && data.agents) accessData = data;
+    }).catch(function () {});
+  }
+  function accessSectionHtml() {
+    var head = '<div class="cx-block-head"><h2>Agent Access</h2></div>';
+    var lead = '<p class="cx-lead">Choose how much of this workspace each agent can read. Changes apply on the agent&rsquo;s very next run &mdash; no code edits or restarts needed.</p>' +
+      '<p class="cx-from"><b>Shared:</b> policies, facts, releases, general docs &middot; <b>Internal:</b> + metrics, targets, plans, live records &amp; checks (blocks sensitive/HR/legal) &middot; <b>Sensitive:</b> full workspace access.</p>';
+    var list = accessData.agents || [];
+    if (!list.length) {
+      return '<section class="cx-block" id="cx-sec-access">' + head + lead + '<div class="cx-empty"><strong>No agents in this workspace yet.</strong><span>Once you hire or create an agent, set its Context tier (Off / Shared / Internal / Sensitive) right here.</span></div></section>';
+    }
+    var tiers = [['off', 'Off'], ['shared', 'Shared'], ['internal', 'Internal'], ['sensitive', 'Sensitive']];
+    var rows = list.map(function (a) {
+      var label = a.displayName ? esc(a.displayName) + ' <span class="cx-msrc">(' + esc(a.name) + ')</span>' : esc(a.name);
+      var pills = '<span class="cx-tiers" role="group" aria-label="Context access for ' + esc(a.name) + '">' +
+        tiers.map(function (pair) {
+          return '<button type="button" data-agent-tier="' + esc(a.name) + '" data-tier="' + pair[0] + '" aria-pressed="' + (a.tier === pair[0] ? 'true' : 'false') + '">' + pair[1] + '</button>';
+        }).join('') + '</span>';
+      var customChip = a.tier === 'custom' ? ' <span class="cx-chip">Custom</span>' : '';
+      var reset = a.overridden ? '<button type="button" class="cx-link" data-agent-tier-reset="' + esc(a.name) + '">Reset</button>' : '';
+      return '<div class="cx-access-row"><div class="cx-access-info"><b>' + label + '</b>' + customChip + '<div class="cx-url">' + esc(a.summary || '') + '</div></div>' + pills + reset + '</div>';
+    }).join('');
+    return '<section class="cx-block" id="cx-sec-access">' + head + lead + '<div class="cx-access-list">' + rows + '</div></section>';
+  }
   function renderGoals() {
-    var subnav = '<div class="cx-subnav"><button type="button" data-jump="cx-sec-profile">About &amp; Team</button><button type="button" data-jump="cx-sec-targets">Targets</button><button type="button" data-jump="cx-sec-plans">Plans &amp; Decisions</button></div>';
-    page.innerHTML = bannerHtml() + subnav + profileSectionHtml() + targetsSectionHtml() + plansSectionHtml();
+    var subnav = '<div class="cx-subnav"><button type="button" data-jump="cx-sec-profile">About &amp; Team</button><button type="button" data-jump="cx-sec-targets">Targets</button><button type="button" data-jump="cx-sec-plans">Plans &amp; Decisions</button><button type="button" data-jump="cx-sec-access">Agent Access</button></div>';
+    page.innerHTML = bannerHtml() + subnav + profileSectionHtml() + targetsSectionHtml() + plansSectionHtml() + accessSectionHtml();
   }
   var ldlg = document.getElementById('cxPlan');
   function syncPlanType() {
@@ -1044,7 +1114,7 @@ ${renderMarkdownScript}
   function docHtml(d) {
     var from = plans.filter(function (p) { return p.docId === d.id; }).length;
     var text = viewingDoc === d.id ? (docText[d.id] === undefined ? '<p class="hint">Loading&hellip;</p>' : '<pre class="cx-doc-text">' + esc(docText[d.id]) + '</pre>') : '';
-    return '<article class="cx-source"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(d.title) + '</div><div class="cx-url">' + DOC_TYPE[d.type] + (d.area ? ' &middot; ' + esc(areaName(d.area)) : '') + ' &middot; ' + fmt(d.chars) + ' characters' + (d.tag !== 'library' ? ' &middot; tag ' + esc(d.tag) : '') + '</div></div></div>' +
+    return '<article class="cx-source"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(d.title) + '</div><div class="cx-url">' + DOC_TYPE[d.type] + (d.area ? ' &middot; ' + esc(areaName(d.area)) : '') + ' &middot; ' + fmt(d.chars) + ' characters' + (d.tag !== 'library' ? ' &middot; tag ' + esc(d.tag) : '') + '</div></div>' + visChip(d.tag) + '</div>' +
       (d.terms ? termsHtml(d.terms) : '') + (from ? '<p class="cx-last">' + from + (from === 1 ? ' date' : ' dates') + ' on <button type="button" class="cx-link" data-go="plans">Goals &amp; People</button>.</p>' : '') + text +
       (confirming === d.id
         ? '<div class="cx-actions">Remove this document? <button type="button" class="cx-link danger" data-doc-del-yes="' + esc(d.id) + '">Remove</button><button type="button" class="cx-link" data-del-no>Keep</button></div>'
@@ -1076,7 +1146,9 @@ ${renderMarkdownScript}
     document.getElementById('cxDType').value = d ? d.type : (prefill && prefill.type ? prefill.type : 'contract');
     document.getElementById('cxDArea').innerHTML = areaOptions(d ? d.area : '');
     document.getElementById('cxDLink').value = d && d.link ? d.link : '';
-    document.getElementById('cxDTag').value = d ? d.tag : 'library';
+    var dtag = d ? d.tag : 'library';
+    document.getElementById('cxDTag').value = dtag;
+    document.getElementById('cxDVis').value = visForTag(dtag);
     document.getElementById('cxDFile').value = '';
     var ta = document.getElementById('cxDText');
     ta.value = !d && prefill && prefill.text ? prefill.text : '';
@@ -1085,6 +1157,13 @@ ${renderMarkdownScript}
     if (d) api('GET', '/context/library/' + d.id).then(function (r) { ta.value = r.text || ''; ta.setAttribute('data-was', ta.value); ta.placeholder = ''; });
     ddlg.showModal();
   }
+  document.getElementById('cxDVis').addEventListener('change', function () {
+    var v = this.value;
+    document.getElementById('cxDTag').value = v === 'sensitive' ? 'sensitive' : (v === 'internal' ? 'internal' : 'library');
+  });
+  document.getElementById('cxDTag').addEventListener('input', function () {
+    document.getElementById('cxDVis').value = visForTag(this.value);
+  });
   document.getElementById('cxDFile').addEventListener('change', function () {
     var f = this.files && this.files[0];
     if (!f) return;
@@ -1112,7 +1191,57 @@ ${renderMarkdownScript}
     }).catch(function (err) { document.getElementById('cxDocFoot').textContent = err.message; });
   });
 
-  // ---- Coverage & Overview ----
+  // ---- Daily Oversight, Coverage & Overview ----
+  function loadOversight() {
+    return api('GET', '/context/oversight').then(function (data) {
+      if (data && data.cards) oversightData = data;
+    }).catch(function () {});
+  }
+  function oversightOutHtml() {
+    if (!oversightOut) return '';
+    var sugs = (oversightOut.suggestions || []).length
+      ? '<div class="cx-sug-list">' + oversightOut.suggestions.map(function (s) {
+          return '<div class="cx-sug"><div><b>' + esc(s.title) + '</b><div class="hint">' + esc(s.why) + '</div></div>' +
+            '<a class="cx-btn-link" href="' + esc(s.href) + '">Build this workflow &rarr;</a></div>';
+        }).join('') + '</div>'
+      : '';
+    return '<div class="cx-os-out"><div class="cx-row"><h4 style="margin:0;font-size:15px">' + esc(oversightOut.title) + '</h4><span class="cx-msrc">' + esc(ago(oversightOut.at)) + '</span><span class="le-topbar-gap"></span>' +
+      '<button type="button" class="cx-link" data-os-save>Save as Note</button><button type="button" class="cx-link" data-os-close>Close</button></div>' +
+      '<div class="cx-os-out-body">' + renderMarkdownPreview(oversightOut.markdown || '') + '</div>' + sugs + '</div>';
+  }
+  function oversightHtml() {
+    var cards = oversightData.cards || [];
+    if (!cards.length) return '';
+    var items = cards.map(function (c) {
+      var chipCls = c.status === 'active' ? 'ok' : (c.status === 'ready' ? 'kind' : '');
+      var busy = oversightBusy === c.id;
+      var runBtn = c.canRun
+        ? '<button type="button" class="primary" data-os-run="' + esc(c.id) + '"' + (oversightBusy ? ' disabled' : '') + '>' + (busy ? 'Running…' : esc(c.runLabel)) + '</button>'
+        : (c.needsModel && !oversightData.canGenerate
+            ? '<a class="cx-btn-link" href="/config?section=models">Add model key</a>'
+            : (c.id === 'cost-watch' ? '<button type="button" data-quick-file>Upload CSV</button>' : ''));
+      return '<article class="cx-os-card"><div class="cx-os-card-head"><h4>' + esc(c.title) + '</h4><span class="cx-chip ' + chipCls + '">' + esc(c.statusLabel) + '</span></div>' +
+        '<p class="cx-os-sub">' + esc(c.subtitle) + '</p>' +
+        '<p class="cx-os-sum">' + esc(c.summary) + '</p>' +
+        '<div class="cx-os-actions">' + runBtn + '<a class="cx-btn-link" href="' + esc(c.scheduleHref) + '">' + esc(c.scheduleLabel) + '</a></div></article>';
+    }).join('');
+    return '<h3 class="cx-section">Daily Oversight</h3><div class="cx-oversight" id="cxOversight">' + items + '</div>' + oversightOutHtml();
+  }
+  function runOversightCard(kind) {
+    if (oversightBusy) return;
+    oversightBusy = kind;
+    render();
+    api('POST', '/context/oversight/' + encodeURIComponent(kind)).then(function (r) {
+      oversightOut = r;
+      oversightBusy = '';
+      if (kind === 'cost-watch') return reload();
+      render();
+    }).catch(function (err) {
+      oversightBusy = '';
+      banner = { kind: 'error', title: 'Could not run ' + kind, detail: err.message };
+      render();
+    });
+  }
   function loadCoverage() {
     return api('GET', '/context/coverage').then(function (data) { cover = data.areas || []; });
   }
@@ -1185,7 +1314,7 @@ ${renderMarkdownScript}
     var needs = rows.length
       ? '<h3 class="cx-section">Needs you</h3><div class="cx-cover">' + rows.join('') + '</div>'
       : (!empty && !nDrafts ? '<h3 class="cx-section">Needs you</h3><p class="hint">Nothing needs you right now.</p>' : '');
-    page.innerHTML = bannerHtml() + lead + start + approvals + needs + coverageHtml();
+    page.innerHTML = bannerHtml() + lead + start + approvals + oversightHtml() + needs + coverageHtml();
   }
   function approveAllReady(btn) {
     var ready = readyDrafts(allDrafts());
@@ -1394,7 +1523,7 @@ ${renderMarkdownScript}
     if (view === 'goals') renderGoals(); else if (view === 'data') renderData(); else if (view === 'memory') renderMemory(); else renderOverview();
   }
   function reload() {
-    return Promise.all([loadNotes(), loadSources(), loadRecipes(), loadMetrics(), loadTargets(), loadChecks(), loadSavedKeys(), loadPeople(), loadPlans(), loadLibrary(), loadCoverage()]).then(function () {
+    return Promise.all([loadNotes(), loadSources(), loadRecipes(), loadAccess(), loadOversight(), loadMetrics(), loadTargets(), loadChecks(), loadSavedKeys(), loadPeople(), loadPlans(), loadLibrary(), loadCoverage()]).then(function () {
       render();
       if (pendingAnchor) { var a = pendingAnchor; pendingAnchor = ''; scrollToAnchor(a); }
     }).catch(function (err) {
@@ -1434,6 +1563,42 @@ ${renderMarkdownScript}
       return;
     }
     if (t.hasAttribute('data-approve-all')) { approveAllReady(t); return; }
+    if ((id = t.getAttribute('data-os-run'))) { runOversightCard(id); return; }
+    if (t.hasAttribute('data-os-close')) { oversightOut = null; render(); return; }
+    if (t.hasAttribute('data-os-save') && oversightOut) {
+      t.disabled = true; t.textContent = 'Saving…';
+      var plain = String(oversightOut.markdown || '').replace(/[*#]+/g, '').split(String.fromCharCode(96)).join('').trim().slice(0, 980);
+      api('POST', '/context/notes', { kind: 'review', text: (oversightOut.title + ': ' + plain).slice(0, 995), about: ['oversight:' + oversightOut.kind], date: today() })
+        .then(function () {
+          banner = { kind: 'info', title: 'Saved to Notes', detail: oversightOut.title + ' is now searchable by agents on Memory & Docs.' };
+          return reload();
+        })
+        .catch(function (err) { t.disabled = false; t.textContent = err.message; });
+      return;
+    }
+    if ((id = t.getAttribute('data-agent-tier'))) {
+      var nextTier = t.getAttribute('data-tier');
+      t.disabled = true;
+      api('PUT', '/context/access/' + encodeURIComponent(id), { tier: nextTier }).then(function (data) {
+        if (data && data.agents) accessData = data;
+        render();
+      }).catch(function (err) {
+        banner = { kind: 'error', title: 'Could not update access', detail: err.message };
+        render();
+      });
+      return;
+    }
+    if ((id = t.getAttribute('data-agent-tier-reset'))) {
+      t.disabled = true;
+      api('PUT', '/context/access/' + encodeURIComponent(id), { tier: null }).then(function (data) {
+        if (data && data.agents) accessData = data;
+        render();
+      }).catch(function (err) {
+        banner = { kind: 'error', title: 'Could not reset access', detail: err.message };
+        render();
+      });
+      return;
+    }
     if (t.hasAttribute('data-kind')) { kindFilter = t.getAttribute('data-kind'); loadNotes().then(render); return; }
     if ((id = t.getAttribute('data-edit'))) { editing = id; confirming = ''; render(); return; }
     if (t.hasAttribute('data-cancel')) { editing = ''; render(); return; }
@@ -1968,8 +2133,19 @@ ${renderMarkdownScript}
     document.getElementById('cxSFields').hidden = mode !== 'fields' || !testFields.length;
     var tag = document.getElementById('cxSKind');
     if (['metrics', 'report', 'data', 'insight', 'records'].indexOf(tag.value) >= 0) tag.value = DEFAULT_TAG[mode];
+    document.getElementById('cxSVis').value = visForTag(tag.value);
     syncPage();
   }
+  document.getElementById('cxSVis').addEventListener('change', function () {
+    var v = this.value;
+    var tag = document.getElementById('cxSKind');
+    if (v === 'sensitive') tag.value = 'sensitive';
+    else if (v === 'shared') tag.value = 'report';
+    else tag.value = modeNow() === 'digest' ? 'internal' : (DEFAULT_TAG[modeNow()] || 'internal');
+  });
+  document.getElementById('cxSKind').addEventListener('input', function () {
+    document.getElementById('cxSVis').value = visForTag(this.value);
+  });
   function syncPage() {
     var t = document.getElementById('cxSPage').value;
     var param = document.getElementById('cxSPageParam');
