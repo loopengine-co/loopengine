@@ -23,6 +23,7 @@ import { readPeople } from '../core/context/people.js'
 import { readLibrary } from '../core/context/library.js'
 import { readProfile } from '../core/context/targets.js'
 import { checkKeyFrom, checkSource, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, noteText, pickableFields, readSources, valueAt, type SourceAuth } from '../core/context/sources.js'
+import { checkMcp, fetchMcpSource, listConnectedContextApps, listReadOnlyMcpTools } from '../core/context/mcp-bridge.js'
 import { BUILDER_NAME, BUILDER_OPENING, runBuilderTurn, type BuilderTools, type KeyRequest } from '../core/system-agents/context-builder.js'
 import { checkKeyName, checkSites, keyAllowsHost, readKeyInfo } from '../core/workspace-keys.js'
 import { compactData, type Digester } from '../core/context/digest.js'
@@ -276,6 +277,8 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
       return { checks, targets, sources: sources.map((s) => ({
         id: s.id,
         name: s.name,
+        kind: s.kind,
+        ...(s.mcp ? { mcp: s.mcp } : {}),
         url: s.url,
         auth: { type: s.auth.type, ...(s.auth.name ? { name: s.auth.name } : {}), ...(s.auth.keyFrom ? { keyFrom: s.auth.keyFrom } : {}) },
         fields: s.fields,
@@ -316,7 +319,22 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
     async list_connected_apis() {
       const list = apis()
       const savedKeys = readKeyInfo().map((k) => ({ name: k.name, sites: k.sites, set: Boolean(process.env[k.name]) }))
-      return { httpTools: list.length ? list : 'No agent here has HTTP tools.', savedKeys }
+      const connectedMcpApps = await Promise.all(
+        listConnectedContextApps().map(async (app) => {
+          if (!app.keySet) return { ability: app.ability, title: app.title, keySet: false, readOnlyTools: [] as { name: string; description: string }[] }
+          try {
+            const tools = (await listReadOnlyMcpTools(app.ability)).slice(0, 20).map((t) => ({ name: t.name, description: t.description }))
+            return { ability: app.ability, title: app.title, keySet: true, readOnlyTools: tools }
+          } catch (err) {
+            return { ability: app.ability, title: app.title, keySet: true, toolsError: err instanceof Error ? err.message : String(err) }
+          }
+        }),
+      )
+      return {
+        connectedMcpApps: connectedMcpApps.length ? connectedMcpApps : 'No MCP apps connected yet on Apps & Abilities.',
+        httpTools: list.length ? list : 'No agent here has HTTP tools.',
+        savedKeys,
+      }
     },
     async ask_for_key(input) {
       const name = checkKeyName(input.name)
@@ -334,13 +352,25 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
       return { kinds: counts, newest }
     },
     async test_source(input) {
-      const target = checkBuilderTarget(input.url, input.auth, keyHosts(apis()), allowHost)
-      const key = target.auth.keyFrom ? process.env[target.auth.keyFrom] || undefined : undefined
-      if (target.auth.type !== 'none' && !key) return 'This needs a key the workspace has no setting for, so it can only be tested by the admin. You can still propose it; they add the key with Edit.'
-      const result = await fetchSource({ ...target, url: fillRange(target.url, defaultRange()) }, key)
-      if (result.json !== undefined) tested.set(target.url, { json: result.json, day: result.day, at: Date.now() })
+      let cacheUrl: string
+      let result: { status: number; day: string; json?: unknown; text?: string; error?: string }
+      if (input.kind === 'mcp' || (input.mcp && !input.url)) {
+        const mcp = checkMcp(input.mcp)
+        cacheUrl = `mcp://${mcp.ability}/${mcp.tool}`
+        const res = await fetchMcpSource(mcp, { range: defaultRange() })
+        result = { status: res.error ? 0 : 200, day: res.day, ...(res.json !== undefined ? { json: res.json } : {}), ...(res.text !== undefined ? { text: res.text } : {}), ...(res.error ? { error: res.error } : {}) }
+      } else {
+        const target = checkBuilderTarget(input.url, input.auth, keyHosts(apis()), allowHost)
+        cacheUrl = target.url
+        const key = target.auth.keyFrom ? process.env[target.auth.keyFrom] || undefined : undefined
+        if (target.auth.type !== 'none' && !key) return 'This needs a key the workspace has no setting for, so it can only be tested by the admin. You can still propose it; they add the key with Edit.'
+        result = await fetchSource({ ...target, url: fillRange(target.url, defaultRange()) }, key)
+      }
+      const payload = result.json !== undefined ? result.json : result.text ? { text: result.text } : undefined
+      if (payload !== undefined) tested.set(cacheUrl, { json: payload, day: result.day, at: Date.now() })
       if (input.mode === 'records' && result.json !== undefined) {
-        const rowsPath = typeof input.rowsPath === 'string' ? input.rowsPath : findRowsPath(result.json)
+        const explicit = typeof input.rowsPath === 'string' ? input.rowsPath.trim() : ''
+        const rowsPath = explicit || findRowsPath(result.json)
         const found = rowsPath === undefined ? undefined : valueAtPath(result.json, rowsPath)
         const rows = Array.isArray(found) ? (found as unknown[]).filter((r): r is Row => r !== null && typeof r === 'object' && !Array.isArray(r)) : []
         return { ok: !result.error, status: result.status, ...(result.error ? { error: result.error } : {}), records: { rowsPath: rowsPath ?? null, rowsOnFirstPage: rows.length, fields: describeRows(rows).slice(0, 40) } }
@@ -351,14 +381,16 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
         day: result.day,
         ...(result.error ? { error: result.error } : {}),
         fields: result.json === undefined ? [] : pickableFields(result.json, 80),
-        ...(result.json === undefined ? {} : { start: compactData(result.json, 1500) }),
+        ...(result.json !== undefined ? { start: compactData(result.json, 1500) } : result.text ? { textPreview: result.text.slice(0, 1500) } : {}),
       }
     },
     async propose_source(input) {
-      const target = checkBuilderTarget(input.url, input.auth, keyHosts(apis()), allowHost)
+      const isMcp = input.kind === 'mcp' || Boolean(input.mcp && !input.url)
+      const mcp = isMcp ? checkMcp(input.mcp) : undefined
+      const target = isMcp ? { url: `mcp://${mcp!.ability}/${mcp!.tool}`, auth: { type: 'none' as const } } : checkBuilderTarget(input.url, input.auth, keyHosts(apis()), allowHost)
       const all = readSources()
       const mode = input.mode === 'digest' || input.mode === 'records' ? input.mode : 'fields'
-      if (all.some((s) => s.url === target.url && (s.mode ?? 'fields') === mode)) throw new BuilderError(`A ${mode === 'fields' ? 'metrics' : mode === 'digest' ? 'notes' : 'data'} source (or draft) with this URL already exists`)
+      if (all.some((s) => s.url === target.url && (s.mode ?? 'fields') === mode)) throw new BuilderError(`A ${mode === 'fields' ? 'metrics' : mode === 'digest' ? 'notes' : 'data'} source (or draft) with this ${isMcp ? 'MCP tool' : 'URL'} already exists`)
       if (all.filter((s) => s.draft).length >= MAX_DRAFTS) throw new BuilderError(`There are already ${MAX_DRAFTS} drafts waiting; let the admin review them first`)
       const reason = String(input.reason ?? '').trim()
       if (!reason) throw new BuilderError('reason is required: who reads it and what for')
@@ -380,7 +412,9 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
       const name = String(input.name ?? '')
       const draftFields = fields.map((f) => ({ path: String(f?.path ?? ''), label: String(f?.label ?? '') }))
       const lookFor = digest ? String(input.lookFor ?? '') : undefined
-      const base = { name, url: target.url, auth: target.auth, noteKind: input.noteKind as string | undefined, area: input.area as never, about: input.about as string[] | undefined, every: input.every as never, at: input.at as string | undefined }
+      const base = isMcp
+        ? { name, kind: 'mcp' as const, mcp: mcp!, noteKind: input.noteKind as string | undefined, area: input.area as never, about: input.about as string[] | undefined, every: input.every as never, at: input.at as string | undefined }
+        : { name, url: target.url, auth: target.auth, noteKind: input.noteKind as string | undefined, area: input.area as never, about: input.about as string[] | undefined, every: input.every as never, at: input.at as string | undefined }
       const sourceInput = digest
         ? { ...base, mode: 'digest' as const, lookFor }
         : records

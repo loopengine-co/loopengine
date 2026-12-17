@@ -252,6 +252,83 @@ export interface McpToolInfo {
   destructive?: boolean
 }
 
+/** Raw result from a direct MCP tool call (keeps JSON intact for structured consumers
+ * like Context sources, without reformatting long objects into markdown sections). */
+export interface McpToolCallResult {
+  json?: unknown
+  text: string
+  isError?: boolean
+}
+
+function tryParseJson(text: string): unknown {
+  const trimmed = text.trim()
+  if (!trimmed) return undefined
+  if (trimmed[0] !== '{' && trimmed[0] !== '[') return undefined
+  try {
+    return JSON.parse(trimmed)
+  } catch {
+    return undefined
+  }
+}
+
+function extractRawResult(result: Record<string, unknown>): McpToolCallResult {
+  const isError = Boolean(result.isError)
+  if (result.structuredContent !== undefined) {
+    return { json: result.structuredContent, text: JSON.stringify(result.structuredContent), isError }
+  }
+  if ('toolResult' in result) {
+    const tr = result.toolResult
+    if (typeof tr === 'string') return { json: tryParseJson(tr), text: tr, isError }
+    return { json: tr, text: JSON.stringify(tr), isError }
+  }
+  const content = Array.isArray(result.content) ? (result.content as Array<Record<string, unknown>>) : []
+  const parts: string[] = []
+  let json: unknown
+  for (const part of content) {
+    if (part.type === 'text') {
+      const s = String(part.text ?? '')
+      parts.push(s)
+      if (json === undefined) json = tryParseJson(s)
+    } else if (part.type === 'resource') {
+      const resource = part.resource as { text?: string; uri?: string } | undefined
+      const s = resource?.text ?? `[resource ${resource?.uri ?? ''}]`
+      parts.push(s)
+      if (json === undefined && resource?.text) json = tryParseJson(resource.text)
+    }
+  }
+  const text = parts.join('\n\n')
+  if (json === undefined) json = tryParseJson(text)
+  return { ...(json !== undefined ? { json } : {}), text, isError }
+}
+
+/** Calls one tool on a workspace MCP server, reusing its pooled connection
+ * (with one fresh retry on a dropped session) and its OAuth/key auth. */
+export async function callMcpServerTool(
+  server: InstalledMcpRecord['server'],
+  env: AgentEnv,
+  toolName: string,
+  args: Record<string, unknown> = {},
+  options: { cacheKey?: string; timeoutMs?: number } = {},
+): Promise<McpToolCallResult> {
+  const resolved = resolveServer(server, env)
+  const key = options.cacheKey ?? server.url ?? server.command ?? 'mcp'
+  const merged = { ...args }
+  for (const [k, v] of Object.entries(defaultValues(server.defaults, env))) {
+    if (merged[k] === undefined || merged[k] === '') merged[k] = v
+  }
+  const signal = AbortSignal.timeout(options.timeoutMs ?? 15_000)
+  const invoke = async () => (await getClient('__context__', key, resolved)).callTool({ name: toolName, arguments: merged }, undefined, { signal })
+  let result: Awaited<ReturnType<typeof invoke>>
+  try {
+    result = await invoke()
+  } catch (err) {
+    if (!isConnectionError(err)) throw err
+    dropClient('__context__', key, resolved)
+    result = await invoke()
+  }
+  return extractRawResult(result as Record<string, unknown>)
+}
+
 /** Every tool a server offers, over a one-off connection (closed after).
  * `server` is an `mcp` block without its allowlist; settings in it are
  * read from `env`. */

@@ -73,6 +73,8 @@ import { defaultRange, describeRows, fillRange, findRowsPath, readUpload, saveUp
 import { approveCheck, createCheck, deleteCheck, readChecks, runCheck, sourceCheckRows, updateCheck } from '#core/context/checks.js'
 import { approveTarget, createTarget, deleteTarget, readProfile, targetView, targetViews, updateTarget } from '#core/context/targets.js'
 import { approveSource, sourceKeyOf, sourceRows, updateSourceRows, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, pickableFields, readSources, runSource, secretEnvName, updateSource, type ContextSource, type SourceInput } from '#core/context/sources.js'
+import { checkMcp, fetchMcpSource, listReadOnlyMcpTools, mcpSourceReady, resolveConnectedMcpApp } from '#core/context/mcp-bridge.js'
+import { describeRecipes } from '#core/context/recipes.js'
 import { answerBuilder, BuilderError, builderEnabled, readBuilder, resetBuilder, type BuilderDeps } from '#web/context-builder-admin.js'
 import { queryParams, requireSecretsProtected, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
 import { createPerson, deletePerson, readPeople, updatePerson } from '#core/context/people.js'
@@ -104,11 +106,12 @@ export const PERSON_SOURCE = 'person'
 export const sourceKey = sourceKeyOf
 
 function describeSource(s: ContextSource) {
+  if (s.kind === 'mcp') return { ...s, keySaved: mcpSourceReady(s.mcp), ownKey: false }
   return { ...s, keySaved: Boolean(sourceKey(s.id)), ownKey: Boolean(process.env[secretEnvName(s.id)]) }
 }
 
 function sourceInput(body: Record<string, unknown>): SourceInput {
-  const pick = ['name', 'mode', 'lookFor', 'rowsPath', 'pagination', 'columns', 'url', 'auth', 'fields', 'noteKind', 'area', 'about', 'every', 'at', 'enabled'] as const
+  const pick = ['name', 'kind', 'mcp', 'mode', 'lookFor', 'rowsPath', 'pagination', 'columns', 'url', 'auth', 'fields', 'noteKind', 'area', 'about', 'every', 'at', 'enabled'] as const
   const out: Record<string, unknown> = {}
   for (const k of pick) if (body[k] !== undefined) out[k] = body[k]
   return out as SourceInput
@@ -207,7 +210,10 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
           // If its records source is also a ready draft, approve it first so approving the check works in one click.
           const parent = getSource(pendingCheck.sourceId)
           if (parent?.draft) {
-            if (parent.auth.type !== 'none' && !sourceKey(parent.id)) {
+            if (parent.kind === 'mcp' && !mcpSourceReady(parent.mcp)) {
+              throw new ContextError(`"${parent.name}" needs its app signed in on Apps & Abilities before this check can run`)
+            }
+            if (parent.kind !== 'mcp' && parent.auth.type !== 'none' && !sourceKey(parent.id)) {
               throw new ContextError(`"${parent.name}" needs its key before this check can run; add its key with Edit first`)
             }
             approveSource(parent.id)
@@ -389,6 +395,23 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
         }
         return false
       }
+      if (req.method === 'GET' && pathname === '/context/recipes') {
+        sendJson(res, 200, describeRecipes(), noStore)
+        return true
+      }
+      const mcpToolsMatch = pathname.match(/^\/context\/mcp\/([^/]+)\/tools$/)
+      if (mcpToolsMatch && req.method === 'GET') {
+        const ability = decodeURIComponent(mcpToolsMatch[1]!)
+        const app = resolveConnectedMcpApp(ability)
+        if (!app) {
+          sendJson(res, 404, { error: `connected app "${ability}" not found` }, noStore)
+          return true
+        }
+        const fresh = queryParams(req).get('fresh') === '1'
+        const tools = await listReadOnlyMcpTools(ability, fresh)
+        sendJson(res, 200, { ability: app.ability, title: app.title, keySet: app.keySet, tools }, noStore)
+        return true
+      }
       if (req.method === 'GET' && pathname === '/context/sources') {
         sendJson(res, 200, { sources: readSources().map(describeSource), canSaveKeys: deps.secretsProtected }, noStore)
         return true
@@ -397,19 +420,46 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
         const body = await deps.readJsonBody(req)
         const saved = typeof body.id === 'string' ? getSource(body.id) : undefined
         const input = sourceInput(body)
-        // Checked as a source would be, without saving one.
-        const probe = checkSourceTarget(input.url ?? saved?.url, input.auth ?? saved?.auth ?? { type: 'none' })
-        const borrowed = probe.auth.keyFrom ? process.env[probe.auth.keyFrom] || undefined : undefined
-        const key = typeof body.key === 'string' && body.key ? body.key : saved ? sourceKey(saved.id) ?? borrowed : borrowed
-        const result = await fetchSource({ ...probe, url: fillRange(probe.url, defaultRange()) }, key)
-        let records: unknown
-        if (body.mode === 'records' && result.json !== undefined) {
-          const rowsPath = typeof body.rowsPath === 'string' ? body.rowsPath.trim() : findRowsPath(result.json)
-          const found = rowsPath === undefined ? undefined : valueAtPath(result.json, rowsPath)
-          const rows = Array.isArray(found) ? found.filter((r): r is Record<string, unknown> => r !== null && typeof r === 'object' && !Array.isArray(r)) : []
-          records = { rowsPath: rowsPath ?? '', rows: rows.length, fields: describeRows(rows), ...(rowsPath === undefined || !Array.isArray(found) ? { error: 'no list of rows found there' } : {}) }
+        const isMcp = input.kind === 'mcp' || (saved?.kind === 'mcp' && input.kind !== 'api')
+        let result: { status: number; day: string; json?: unknown; text?: string; error?: string }
+        if (isMcp) {
+          const mcp = checkMcp(input.mcp ?? saved?.mcp)
+          const resMcp = await fetchMcpSource(mcp, { range: defaultRange() })
+          result = {
+            status: resMcp.error ? 0 : 200,
+            day: resMcp.day,
+            ...(resMcp.json !== undefined ? { json: resMcp.json } : {}),
+            ...(resMcp.text !== undefined ? { text: resMcp.text } : {}),
+            ...(resMcp.error ? { error: resMcp.error } : {}),
+          }
+        } else {
+          // Checked as a source would be, without saving one.
+          const probe = checkSourceTarget(input.url ?? saved?.url, input.auth ?? saved?.auth ?? { type: 'none' })
+          const borrowed = probe.auth.keyFrom ? process.env[probe.auth.keyFrom] || undefined : undefined
+          const key = typeof body.key === 'string' && body.key ? body.key : saved ? sourceKey(saved.id) ?? borrowed : borrowed
+          result = await fetchSource({ ...probe, url: fillRange(probe.url, defaultRange()) }, key)
         }
-        sendJson(res, 200, { ok: !result.error, status: result.status, day: result.day, error: result.error, fields: result.json === undefined ? [] : pickableFields(result.json), ...(records ? { records } : {}) }, noStore)
+        let records: unknown
+        if (body.mode === 'records') {
+          if (result.json !== undefined) {
+            const explicit = typeof body.rowsPath === 'string' ? body.rowsPath.trim() : ''
+            const rowsPath = explicit || findRowsPath(result.json)
+            const found = rowsPath === undefined ? undefined : valueAtPath(result.json, rowsPath)
+            const rows = Array.isArray(found) ? found.filter((r): r is Record<string, unknown> => r !== null && typeof r === 'object' && !Array.isArray(r)) : []
+            records = { rowsPath: rowsPath ?? '', rows: rows.length, fields: describeRows(rows), ...(rowsPath === undefined || !Array.isArray(found) ? { error: 'no list of rows found there' } : {}) }
+          } else if (!result.error && result.text) {
+            records = { rowsPath: '', rows: 0, fields: [], error: 'this MCP tool returned text instead of JSON rows — switch to Notes mode' }
+          }
+        }
+        sendJson(res, 200, {
+          ok: !result.error,
+          status: result.status,
+          day: result.day,
+          error: result.error,
+          fields: result.json === undefined ? [] : pickableFields(result.json),
+          ...(result.json === undefined && result.text ? { textPreview: result.text.slice(0, 300) } : {}),
+          ...(records ? { records } : {}),
+        }, noStore)
         return true
       }
       if (req.method === 'POST' && pathname === '/context/sources/upload') {

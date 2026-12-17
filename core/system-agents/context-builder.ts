@@ -35,7 +35,7 @@ And two things that work on them:
 How to work:
 1. Look before asking. Call list_coverage (each area of the work, what covers it and what's missing), list_sources (sources, checks and targets), list_agents (their whole instructions: ids, sites and goals are often there), list_connected_apis (HTTP tools and saved keys) and list_metrics. Then ask what's missing: which apps and services they use, and what they want their agents to watch or improve. One or two short questions at a time.
    Work area by area through list_coverage's gaps, not one corner of the work: sales and customers, money in and out, support, operations and delivery, the team, marketing and the website. Skip areas marked not_relevant. A workspace may be a whole business, one team, or one person's work (a finance worker, a designer): fit the questions to which it is (list_coverage's profile and the agents' goals often say), and tell the admin which areas don't apply, so they mark them Not relevant on the Overview tab, and start with what matters most to it. Give each source its area.
-2. For each thing worth knowing, find an endpoint: first one an HTTP tool already calls, then public APIs you know well. Never guess an endpoint without testing it. Call test_source before proposing anything (mode "records" to see where the rows are and their fields).
+2. For each thing worth knowing, prefer an app already connected via MCP (list_connected_apis → connectedMcpApps, using kind: "mcp" with one of its read-only tools — it reuses the workspace's OAuth sign-in with no extra API key). Otherwise find an HTTP endpoint: first one an HTTP tool already calls, then public APIs you know well. Never guess an endpoint or MCP tool without testing it. Call test_source before proposing anything (mode "records" to see where the rows are and their fields).
 3. Numbers: prefer an endpoint that answers with a list of dated days (a "last 30 days" or date-range report): each run backfills the history and corrects late days. Many APIs report "yesterday" as 0 or partial until they catch up: if a {yesterday} test reads 0 where you'd expect more, use a range instead. Pick a few fields that answer real questions, with short labels. Daily at 08:00.
 4. When an answer has lists (deals by stage, tickets by topic, orders by product, where visitors came from), also propose a notes source on it, alongside the metrics source. Write lookFor as the specific questions the admin cares about, not "summarise". Daily.
 5. Money and work in a system with rows (payments, subscriptions, seats, tickets, tasks): propose a records source, then the checks that fit (propose_check), each with a reason naming what it would catch. Duplicates and price rises for payments; recurring for subscriptions; unused for seats and licences; over_limit for rules the admin names (refunds over a limit, discounts).
@@ -91,7 +91,7 @@ export function builderTools(): ToolSchema[] {
     },
     {
       name: 'list_connected_apis',
-      description: "The APIs this workspace's agents already call through HTTP tools: method, URL, and the saved settings used as keys (names only), with whether each is set.",
+      description: "What this workspace is already connected to: connected MCP Apps (with their read-only tools, reusable via kind:'mcp' with no extra key), agents' HTTP tools (method, URL, saved key names), and saved workspace keys.",
       input_schema: { type: 'object', properties: {} },
     },
     {
@@ -101,16 +101,46 @@ export function builderTools(): ToolSchema[] {
     },
     {
       name: 'test_source',
-      description: 'Fetch a URL once, as a source would (placeholders filled in): its status, the day it is about, the fields it answers with (each with a sample value), and the start of the answer.',
-      input_schema: { type: 'object', properties: { url: { type: 'string' }, auth, mode: { type: 'string', enum: ['fields', 'digest', 'records'], description: 'records: also where the rows are and their fields' }, rowsPath: { type: 'string' } }, required: ['url'] },
+      description: 'Fetch a URL (kind:"api", default) or call a read-only tool on a connected MCP app (kind:"mcp") once, as a source would: its status, the day it is about, the fields it answers with, and the start of the answer.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ['api', 'mcp'], description: 'api (default) for a JSON GET URL; mcp for a connected MCP app read-only tool' },
+          url: { type: 'string' },
+          auth,
+          mcp: {
+            type: 'object',
+            description: 'kind:"mcp" only: which connected app and read-only tool to call',
+            properties: {
+              ability: { type: 'string' },
+              tool: { type: 'string' },
+              args: { type: 'object', description: 'optional tool arguments; string values may use {today}, {yesterday}, {from_date}, {to_date}, {from_unix}, {to_unix}' },
+            },
+            required: ['ability', 'tool'],
+          },
+          mode: { type: 'string', enum: ['fields', 'digest', 'records'], description: 'records: also where the rows are and their fields' },
+          rowsPath: { type: 'string' },
+        },
+      },
     },
     {
       name: 'propose_source',
-      description: 'Save a source as a draft for the admin to approve. It does not run until they do. A digest drafted right after test_source comes with a sample of what it would write (one model call).',
+      description: 'Save a source (kind:"api" URL or kind:"mcp" connected app read-only tool) as a draft for the admin to approve. It does not run until they do. A digest drafted right after test_source comes with a sample of what it would write (one model call).',
       input_schema: {
         type: 'object',
         properties: {
           name: { type: 'string', description: 'short, e.g. "Orders" or "Support tickets digest"' },
+          kind: { type: 'string', enum: ['api', 'mcp'], description: 'api (default) or mcp (connected workspace MCP app)' },
+          mcp: {
+            type: 'object',
+            description: 'kind:"mcp" only: { ability, tool, args? } from list_connected_apis',
+            properties: {
+              ability: { type: 'string' },
+              tool: { type: 'string' },
+              args: { type: 'object' },
+            },
+            required: ['ability', 'tool'],
+          },
           mode: { type: 'string', enum: ['fields', 'digest', 'records'], description: 'fields (default): a metrics source, numbers kept as Metrics; digest: a notes source, a model writes a note; records: a records source, rows agents read live' },
           rowsPath: { type: 'string', description: 'records: where the list of rows is, from test_source ("" for the whole answer)' },
           pagination: { type: 'object', description: 'records: {type:"none"} | {type:"page",param:"page"} | {type:"next",path?} (empty path: the Link header) | {type:"cursor",param:"starting_after",from:"id",more:"has_more"}' },
@@ -131,7 +161,7 @@ export function builderTools(): ToolSchema[] {
           at: { type: 'string', description: 'for 1d: a time of day in the workspace time zone, e.g. "08:00"' },
           reason: { type: 'string', description: 'one sentence for the admin: who reads it and what for' },
         },
-        required: ['name', 'url', 'every', 'reason'],
+        required: ['name', 'every', 'reason'],
       },
     },
     {

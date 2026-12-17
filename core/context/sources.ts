@@ -39,7 +39,8 @@ import { nextTimeOfDay, parseTimeOfDay, workspaceTimeZone } from '../time-zone.j
 import type { Digester } from './digest.js'
 import { recordSourcePoints } from './metrics.js'
 import { assertKeyAllowed, fetchWithSafeRedirects } from '../workspace-keys.js'
-import { deleteUpload, fetchApiRows, fillRange, readUpload, type FetchedRows, type Pagination, type RecordRange, type Row } from './records.js'
+import { checkMcp, fetchMcpSource, type SourceMcp } from './mcp-bridge.js'
+import { deleteUpload, fetchApiRows, fillRange, findRowsPath, readUpload, valueAtPath, type FetchedRows, type Pagination, type RecordRange, type Row } from './records.js'
 
 export type SourceEvery = '1h' | '6h' | '12h' | '1d'
 export const SOURCE_EVERY: SourceEvery[] = ['1h', '6h', '12h', '1d']
@@ -82,8 +83,10 @@ export const DEFAULT_TAG: Record<SourceMode, string> = { fields: 'metrics', dige
 export interface ContextSource {
   id: string
   name: string
-  /** api: fetched from its URL; file: an uploaded CSV (records only). */
-  kind: 'api' | 'file'
+  /** api: fetched from its URL; file: an uploaded CSV (records only); mcp: read-only tool on a connected workspace MCP app. */
+  kind: 'api' | 'file' | 'mcp'
+  /** mcp kind: which connected workspace MCP app and read-only tool to call. */
+  mcp?: SourceMcp
   /** Which kind of context it fills. fields (when absent): Metrics, the
    * picked numbers; digest: Notes, a model's note; records: Data, rows
    * agents query live. */
@@ -292,7 +295,7 @@ export function checkSourceTarget(url: unknown, auth: unknown): Pick<ContextSour
   return { url: checkUrl(url), auth: checkAuth(auth) }
 }
 
-export type SourceInput = Partial<Pick<ContextSource, 'name' | 'kind' | 'mode' | 'lookFor' | 'rowsPath' | 'pagination' | 'columns' | 'rows' | 'url' | 'auth' | 'fields' | 'noteKind' | 'about' | 'every' | 'at' | 'enabled'>> & { area?: AreaId | null }
+export type SourceInput = Partial<Pick<ContextSource, 'name' | 'kind' | 'mcp' | 'mode' | 'lookFor' | 'rowsPath' | 'pagination' | 'columns' | 'rows' | 'url' | 'auth' | 'fields' | 'noteKind' | 'about' | 'every' | 'at' | 'enabled'>> & { area?: AreaId | null }
 
 /** Creates a source; with `draft`, a proposal that stays off until approved. */
 export function createSource(input: SourceInput, now = new Date(), draft?: SourceDraft): ContextSource {
@@ -307,14 +310,17 @@ export function createSource(input: SourceInput, now = new Date(), draft?: Sourc
 export function checkSource(input: SourceInput, now = new Date(), draft?: SourceDraft): ContextSource {
   const when = checkEvery(input.every, input.at)
   const file = input.kind === 'file'
+  const mcpKind = input.kind === 'mcp'
   if (file && input.mode !== 'records') throw new ContextError('an uploaded file is a records source')
+  const mcp = mcpKind ? checkMcp(input.mcp) : undefined
   const source: ContextSource = {
     id: `src_${randomBytes(5).toString('hex')}`,
     name: checkName(input.name),
-    kind: file ? 'file' : 'api',
+    kind: file ? 'file' : mcpKind ? 'mcp' : 'api',
+    ...(mcp ? { mcp } : {}),
     ...checkMode(input.mode, input.lookFor, input.fields, input),
-    url: file ? '' : checkUrl(input.url),
-    auth: file ? { type: 'none' } : checkAuth(input.auth),
+    url: file ? '' : mcp ? `mcp://${mcp.ability}/${mcp.tool}` : checkUrl(input.url),
+    auth: file || mcp ? { type: 'none' } : checkAuth(input.auth),
     ...(file && Number.isInteger(input.rows) ? { rows: input.rows } : {}),
     noteKind: checkKind(input.noteKind || DEFAULT_TAG[input.mode ?? 'fields']),
     ...(checkArea(input.area) ? { area: checkArea(input.area)! } : {}),
@@ -337,19 +343,22 @@ export function updateSource(id: string, patch: SourceInput, now = new Date()): 
   const old = list[i]!
   const when = checkEvery(patch.every ?? old.every, patch.at ?? old.at)
   const file = old.kind === 'file'
+  const mcpKind = old.kind === 'mcp'
   if (file && patch.mode !== undefined && patch.mode !== 'records') throw new ContextError('an uploaded file is a records source')
+  const mcp = mcpKind ? (patch.mcp === undefined ? old.mcp : checkMcp(patch.mcp)) : undefined
   const mode = checkMode(patch.mode ?? old.mode, patch.lookFor ?? old.lookFor, patch.fields ?? old.fields, {
     rowsPath: patch.rowsPath ?? old.rowsPath,
     pagination: patch.pagination ?? old.pagination,
     columns: patch.columns === undefined ? old.columns : patch.columns,
   })
-  const { mode: _m, lookFor: _l, rowsPath: _r, pagination: _p, columns: _c, area: _a, ...rest } = old
+  const { mode: _m, lookFor: _l, rowsPath: _r, pagination: _p, columns: _c, area: _a, mcp: _mcp, ...rest } = old
   const next: ContextSource = {
     ...rest,
     ...mode,
+    ...(mcp ? { mcp } : {}),
     name: patch.name === undefined ? old.name : checkName(patch.name),
-    url: file || patch.url === undefined ? old.url : checkUrl(patch.url),
-    auth: file || patch.auth === undefined ? old.auth : checkAuth(patch.auth),
+    url: file ? old.url : mcp ? `mcp://${mcp.ability}/${mcp.tool}` : patch.url === undefined ? old.url : checkUrl(patch.url),
+    auth: file || mcpKind || patch.auth === undefined ? old.auth : checkAuth(patch.auth),
     noteKind: patch.noteKind === undefined ? old.noteKind : checkKind(patch.noteKind),
     ...((patch.area === undefined ? old.area : checkArea(patch.area)) ? { area: (patch.area === undefined ? old.area : checkArea(patch.area))! } : {}),
     about: patch.about === undefined ? old.about : checkTags(patch.about),
@@ -436,10 +445,26 @@ export function fillUrl(url: string, now = new Date()): { url: string; day: stri
 export interface FetchResult {
   status: number
   json?: unknown
+  /** Plain text/markdown output (e.g. from an MCP tool that returns prose instead of JSON). */
+  text?: string
   error?: string
 }
 
-export async function fetchSource(source: Pick<ContextSource, 'url' | 'auth'>, key: string | undefined, now = new Date()): Promise<FetchResult & { day: string }> {
+export async function fetchSource(
+  source: Pick<ContextSource, 'url' | 'auth'> & Partial<Pick<ContextSource, 'kind' | 'mcp'>>,
+  key: string | undefined,
+  now = new Date(),
+): Promise<FetchResult & { day: string }> {
+  if (source.kind === 'mcp' && source.mcp) {
+    const res = await fetchMcpSource(source.mcp, { now })
+    return {
+      status: res.error ? 0 : 200,
+      day: res.day,
+      ...(res.json !== undefined ? { json: res.json } : {}),
+      ...(res.text !== undefined ? { text: res.text } : {}),
+      ...(res.error ? { error: res.error } : {}),
+    }
+  }
   const { url, day } = fillUrl(source.url, now)
   const target = new URL(url)
   const headers: Record<string, string> = { accept: 'application/json', 'user-agent': 'LoopEngine context source' }
@@ -566,13 +591,15 @@ export async function runSource(id: string, keyFor: (id: string) => string | und
   const nextRunAt = source.enabled ? new Date(nextRunAfter(source, now.getTime())).toISOString() : undefined
   const result = await fetchSource(source, keyFor(source.id), now)
   let run: SourceRun
-  if (result.error || result.json === undefined) {
-    run = { at: now.toISOString(), ok: false, error: result.error ?? 'no data' }
+  const digestPayload = result.json !== undefined ? result.json : result.text ? { text: result.text } : undefined
+  if (result.error || (source.mode === 'digest' ? digestPayload === undefined : result.json === undefined)) {
+    const textOnlyErr = !result.error && source.mode !== 'digest' && result.text ? 'this MCP tool returned text instead of JSON — switch it to Notes (digest) mode' : undefined
+    run = { at: now.toISOString(), ok: false, error: result.error ?? textOnlyErr ?? 'no data' }
   } else {
     try {
       if (source.mode === 'digest') {
-        if (!digest) throw new Error('no model is ready to write its note: set one on an agent (Overview → Model) and add its key under Models')
-        const text = await digest({ source, json: result.json, day: result.day })
+        if (!digest) throw new Error('no model is ready to write its note: add an API key under Models (or set a model on an agent)')
+        const text = await digest({ source, json: digestPayload, day: result.day })
         const about = [`source:${source.id}`, ...source.about]
         const existing = noteFor(source, result.day)
         const note = existing ? updateNote(existing.id, { text, kind: source.noteKind, about })! : addNote({ kind: source.noteKind, text, about, date: result.day }, source.name)
@@ -640,9 +667,21 @@ export async function sourceRows(source: ContextSource, range: RecordRange, keyF
   let fetched: FetchedRows
   if (hit && Date.now() - hit.at < ROW_CACHE_MS) fetched = hit.fetched
   else {
-    const key = source.kind === 'file' ? undefined : keyFor(source.id)
-    if (source.auth.keyFrom && key && key === process.env[source.auth.keyFrom]) assertKeyAllowed(source.auth.keyFrom, fillRange(source.url, range))
-    fetched = source.kind === 'file' ? { rows: readUpload(source.id), pages: 1 } : await fetchApiRows({ url: source.url, auth: source.auth, rowsPath: source.rowsPath ?? '', pagination: source.pagination ?? { type: 'none' } }, key, range)
+    if (source.kind === 'file') {
+      fetched = { rows: readUpload(source.id), pages: 1 }
+    } else if (source.kind === 'mcp' && source.mcp) {
+      const res = await fetchMcpSource(source.mcp, { range })
+      if (res.error) throw new ContextError(res.error)
+      if (res.json === undefined) throw new ContextError(`${source.name} returned text instead of JSON rows`)
+      const p = source.rowsPath || findRowsPath(res.json)
+      const found = p === undefined ? undefined : valueAtPath(res.json, p)
+      const rows = Array.isArray(found) ? (found as unknown[]).filter((r): r is Row => r !== null && typeof r === 'object' && !Array.isArray(r)) : []
+      fetched = { rows, pages: 1 }
+    } else {
+      const key = keyFor(source.id)
+      if (source.auth.keyFrom && key && key === process.env[source.auth.keyFrom]) assertKeyAllowed(source.auth.keyFrom, fillRange(source.url, range))
+      fetched = await fetchApiRows({ url: source.url, auth: source.auth, rowsPath: source.rowsPath ?? '', pagination: source.pagination ?? { type: 'none' } }, key, range)
+    }
     for (const [k, v] of rowCache) if (Date.now() - v.at >= ROW_CACHE_MS) rowCache.delete(k)
     if (rowCache.size >= 5) rowCache.delete(rowCache.keys().next().value!)
     rowCache.set(cacheKey, { at: Date.now(), fetched })

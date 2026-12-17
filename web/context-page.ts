@@ -201,13 +201,20 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-drop-box strong { font-size: 17px; }
   .cx-drop-box span { font-size: 13.5px; color: var(--ink-muted); }
   .cx-recipes { display: flex; flex-wrap: wrap; gap: 6px; }
-  .cx-recipe { height: 30px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 12.5px; cursor: pointer; }
+  .cx-recipe { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 12.5px; cursor: pointer; }
   .cx-recipe:hover { background: var(--surface); border-color: var(--accent); }
   .cx-recipe[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--bg)); font-weight: 600; }
+  .cx-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--good, #2f855a); display: inline-block; flex: 0 0 auto; }
+  .cx-dot.warn { background: #b7791f; }
+  .cx-callout { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line)); background: color-mix(in srgb, var(--accent) 7%, var(--bg)); font-size: 13px; }
+  .cx-callout[hidden] { display: none !important; }
+  .cx-callout a { color: var(--ink); font-weight: 600; text-underline-offset: 3px; }
   .cx-adv { border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; }
   .cx-adv > summary { cursor: pointer; padding: 9px 0; font-size: 13px; color: var(--ink-muted); }
   .cx-adv[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 10px; }
   .cx-adv-body { display: grid; gap: 10px; padding-bottom: 12px; }
+  .cx-adv-body .cx-field { padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .cx-adv-body .cx-field:last-child { border-bottom: 0; padding-bottom: 0; }
   @media (max-width: 760px) { .cx-cover-row { grid-template-columns: minmax(0, 1fr); } .cx-targets, .cx-sources, .cx-modes { grid-template-columns: minmax(0, 1fr); } .cx-pick { grid-template-columns: 20px minmax(0, 1fr); } .cx-pick .sample, .cx-pick input[type="text"] { grid-column: 2; } }
 </style>
 </head>
@@ -267,44 +274,52 @@ ${consoleSidebarHtml}
 
 <dialog class="cx-dialog" id="cxSource" aria-labelledby="cxSourceTitle">
   <form method="dialog" class="cx-form" id="cxSourceForm" novalidate>
-    <div class="cx-dlg-head"><h2 id="cxSourceTitle">Add a source</h2><button type="button" data-close>Cancel</button><button type="submit" class="primary" id="cxSSave">Save</button></div>
+    <div class="cx-dlg-head"><h2 id="cxSourceTitle">Connect an app or source</h2><button type="button" data-close>Cancel</button><button type="submit" class="primary" id="cxSSave">Save</button></div>
     <div class="cx-dlg-body">
-      <div class="cx-field" id="cxSRecipesWrap"><span class="cx-field-k">Quick start</span>
-        <div class="cx-recipes" id="cxSRecipes">
-          <button type="button" class="cx-recipe" data-recipe="stripe_charges">Stripe charges</button>
-          <button type="button" class="cx-recipe" data-recipe="github_repo">GitHub repo stats</button>
-          <button type="button" class="cx-recipe" data-recipe="npm_downloads">npm downloads</button>
-          <button type="button" class="cx-recipe" data-recipe="csv_upload">Upload CSV</button>
-          <button type="button" class="cx-recipe" data-recipe="custom" aria-pressed="true">Custom JSON API</button>
-        </div>
-        <p class="hint" id="cxSRecipeHint">Pick a common setup to pre-fill the URL and format, or configure any JSON GET endpoint below.</p></div>
-      <div class="cx-field"><label for="cxSName">Name</label><input id="cxSName" maxlength="60" placeholder="e.g. Orders"></div>
+      <div class="cx-field" id="cxSRecipesWrap">
+        <span class="cx-field-k">Your connected Apps (MCP)</span>
+        <div class="cx-recipes" id="cxSMcpApps"></div>
+        <p class="hint" id="cxSMcpAppsHint">Reuse 1-click OAuth apps from <a href="/config?section=apps">Apps &amp; Abilities</a> — read-only, no extra API keys.</p>
+        <span class="cx-field-k" style="margin-top:6px">Popular recipes &amp; files</span>
+        <div class="cx-recipes" id="cxSRecipes"></div>
+        <div class="cx-callout" id="cxSRecipeCallout" hidden></div>
+        <p class="hint" id="cxSRecipeHint">Pick a connected app or recipe above, upload a CSV, or open Advanced below for any custom JSON API.</p>
+      </div>
+      <div class="cx-field" id="cxSMcpWrap" hidden>
+        <div class="cx-row"><label for="cxSMcpApp" class="cx-field-k">Connected app</label><select id="cxSMcpApp"></select><button type="button" id="cxSMcpRefresh">Refresh tools</button></div>
+        <div class="cx-row"><label for="cxSMcpTool" class="cx-field-k">Read-only tool</label><select id="cxSMcpTool"></select></div>
+        <p class="hint" id="cxSMcpToolDesc">Only read-only MCP tools are shown; Context sources never write or delete data.</p>
+        <details class="cx-adv" id="cxSMcpArgsAdv"><summary>Tool arguments (optional JSON)</summary><div class="cx-adv-body"><textarea id="cxSMcpArgs" maxlength="4000" placeholder="{&quot;limit&quot;: 50}"></textarea><p class="hint">Supports {today}, {yesterday}, {from_date}, {to_date}, {from_unix} and {to_unix}.</p></div></details>
+      </div>
+      <div class="cx-field"><label for="cxSName">Name</label><input id="cxSName" maxlength="60" placeholder="e.g. Stripe charges, Linear issues"></div>
       <div class="cx-field" id="cxSModeWrap"><span class="cx-field-k">What it brings in</span>
         <div class="cx-modes" role="radiogroup" aria-label="What it brings in">
           <label class="cx-mode"><input type="radio" name="cxSMode" value="fields" checked><span>Metrics</span><small>The numbers you pick, kept day by day. Exact, no model.</small></label>
-          <label class="cx-mode"><input type="radio" name="cxSMode" value="digest"><span>Notes</span><small>A model reads the whole answer and writes what stands out, as a note. One model call a run.</small></label>
+          <label class="cx-mode"><input type="radio" name="cxSMode" value="digest"><span>Notes</span><small>A model reads the answer and writes what stands out, as a note. One model call a run.</small></label>
           <label class="cx-mode"><input type="radio" name="cxSMode" value="records"><span>Records</span><small>An app&rsquo;s rows (payments, seats, tickets). Agents read them live; nothing is kept.</small></label>
         </div></div>
-      <div class="cx-field" id="cxSUrlWrap"><label for="cxSUrl">Address</label><input id="cxSUrl" placeholder="https://api.example.com/stats?day={yesterday}">
-        <p class="hint" id="cxSUrlHint">An address that answers with JSON. For APIs that take a day: {yesterday} or {today} (a UTC date), {yesterday_start_ms} and {yesterday_end_ms} (Unix ms).</p></div>
-      <div class="cx-field" id="cxSKeyWrap"><span class="cx-field-k">Key</span>
-        <div class="cx-row"><select id="cxSKeyFrom" aria-label="Which key"><option value="">Its own key</option></select></div>
-        <div class="cx-row"><select id="cxSAuth" aria-label="How the key is sent"><option value="none">No key</option><option value="bearer">Bearer token</option><option value="header">In a header</option><option value="query">In the address</option></select><input id="cxSAuthName" placeholder="Header name, e.g. x-api-key" hidden><input id="cxSKey" type="password" autocomplete="off" placeholder="Key" hidden></div>
-        <p class="hint" id="cxSKeyHint">Saved as a workspace setting, never shown again.</p></div>
-      <div class="cx-field" id="cxSLookWrap" hidden><label for="cxSLook">What to look for</label><textarea id="cxSLook" maxlength="1000" placeholder="e.g. Which channels bring sign-ups that go on to run tasks? Who signed up but never ran anything? Anything unusual against last week?"></textarea><p class="hint">The questions each day's note answers. It compares with its earlier notes.</p></div>
-      <div class="cx-field" id="cxSRecWrap" hidden><span class="cx-field-k">The rows</span>
-        <div class="cx-row" id="cxSRecApi"><input id="cxSRows" placeholder="Where the list is, e.g. data (Test finds it)" aria-label="Where the rows are"><select id="cxSPage" aria-label="Pages"><option value="none">One page</option><option value="page">Numbered pages (?page=1, 2…)</option><option value="next">A next-page link</option><option value="cursor">A cursor (after the last row)</option></select><input id="cxSPageParam" placeholder="Parameter, e.g. page or starting_after" hidden><input id="cxSPageFrom" placeholder="Cursor from, e.g. id" hidden><input id="cxSPageMore" placeholder="More flag or next link field, e.g. has_more" hidden></div>
-        <input id="cxSCols" placeholder="Only these fields for agents (optional), e.g. date, vendor, amount">
-        <p class="hint" id="cxSRecHint">For APIs that take dates: {from_date} and {to_date} (YYYY-MM-DD), {from_unix} and {to_unix} in the address; agents choose the range when they ask.</p>
-        <div class="cx-row"><label for="cxSFile" class="cx-field-k" id="cxSFileK">Or upload a CSV</label><input type="file" id="cxSFile" accept=".csv,text/csv"></div>
-        <p class="hint">An upload is kept in the workspace, as it&rsquo;s the only copy (up to 5 MB). Rows from an API never are.</p></div>
+      <div class="cx-field" id="cxSLookWrap" hidden><label for="cxSLook">What to look for</label><textarea id="cxSLook" maxlength="1000" placeholder="e.g. Which issues are overdue or blocked? Anything unusual against last week?"></textarea><p class="hint">The questions each day&rsquo;s note answers. It compares with its earlier notes.</p></div>
+      <div class="cx-field" id="cxSRecWrap" hidden><span class="cx-field-k">Rows &amp; CSV</span>
+        <div class="cx-row" id="cxSRecRowsWrap"><input id="cxSRows" placeholder="Where the list is, e.g. data (Test auto-detects)" aria-label="Where the rows are"><input id="cxSCols" placeholder="Only these fields for agents (optional), e.g. date, vendor, amount"></div>
+        <div class="cx-row" id="cxSFileWrap"><label for="cxSFile" class="cx-field-k" id="cxSFileK">Or upload a CSV</label><input type="file" id="cxSFile" accept=".csv,text/csv"></div>
+        <p class="hint" id="cxSFileHint">An upload is kept in the workspace, as it&rsquo;s the only copy (up to 5 MB). Rows from an app or API never are.</p></div>
       <div class="cx-field" id="cxSTestWrap"><div class="cx-row"><span class="cx-field-k" id="cxSKeepK">What to keep</span><span class="le-topbar-gap"></span><button type="button" id="cxSTest">Test</button></div>
-        <p class="cx-test hint" id="cxSTestOut">Test fetches it once, then you tick the fields that go into each note.</p>
+        <p class="cx-test hint" id="cxSTestOut">Test fetches it once, then you tick the fields to keep.</p>
         <div class="cx-fields" id="cxSFields" hidden></div></div>
       <div class="cx-field" id="cxSEveryWrap"><span class="cx-field-k">How often</span>
         <div class="cx-row"><select id="cxSEvery" aria-label="How often"><option value="1d">Daily</option><option value="12h">Every 12 hours</option><option value="6h">Every 6 hours</option><option value="1h">Every hour</option></select><input type="time" id="cxSAt" value="08:00" aria-label="At"></div>
         <p class="hint" id="cxSZone">One note a day: a later run the same day updates it.</p></div>
-      <div class="cx-field"><details class="cx-adv" id="cxSAdv"><summary>Advanced (area, access tag, labels)</summary><div class="cx-adv-body"><div class="cx-row"><label for="cxSArea" class="cx-field-k">Area</label><select id="cxSArea" data-area-select></select></div><div class="cx-row"><label for="cxSKind" class="cx-field-k">Tag</label><input id="cxSKind" list="cxKinds" value="metrics" maxlength="40"><label for="cxSTags" class="cx-field-k">About</label><input id="cxSTags" placeholder="e.g. team:sales"></div><p class="hint">Agents whose context lists this tag read what it brings in. A narrower one (sales, payroll) keeps it from the others.</p></div></details></div>
+      <div class="cx-field" id="cxSApiAdvWrap"><details class="cx-adv" id="cxSApiAdv"><summary>Advanced: Custom JSON API (HTTP GET)</summary><div class="cx-adv-body">
+        <div class="cx-field" id="cxSUrlWrap"><label for="cxSUrl">Address</label><input id="cxSUrl" placeholder="https://api.example.com/stats?day={yesterday}">
+          <p class="hint" id="cxSUrlHint">A JSON GET address. Placeholders: {yesterday}, {today}, {yesterday_start_ms}, {yesterday_end_ms}; for Records: {from_date}, {to_date}, {from_unix}, {to_unix}.</p></div>
+        <div class="cx-field" id="cxSKeyWrap"><span class="cx-field-k">Key</span>
+          <div class="cx-row"><select id="cxSKeyFrom" aria-label="Which key"><option value="">Its own key</option></select></div>
+          <div class="cx-row"><select id="cxSAuth" aria-label="How the key is sent"><option value="none">No key</option><option value="bearer">Bearer token</option><option value="header">In a header</option><option value="query">In the address</option></select><input id="cxSAuthName" placeholder="Header name, e.g. x-api-key" hidden><input id="cxSKey" type="password" autocomplete="off" placeholder="Key" hidden></div>
+          <p class="hint" id="cxSKeyHint">Saved as a workspace setting, never shown again.</p></div>
+        <div class="cx-field" id="cxSRecApi" hidden><span class="cx-field-k">API pagination</span>
+          <div class="cx-row"><select id="cxSPage" aria-label="Pages"><option value="none">One page</option><option value="page">Numbered pages (?page=1, 2…)</option><option value="next">A next-page link</option><option value="cursor">A cursor (after the last row)</option></select><input id="cxSPageParam" placeholder="Parameter, e.g. page or starting_after" hidden><input id="cxSPageFrom" placeholder="Cursor from, e.g. id" hidden><input id="cxSPageMore" placeholder="More flag or next link field, e.g. has_more" hidden></div></div>
+      </div></details></div>
+      <div class="cx-field"><details class="cx-adv" id="cxSAdv"><summary>Advanced: Area, access tag &amp; labels</summary><div class="cx-adv-body"><div class="cx-row"><label for="cxSArea" class="cx-field-k">Area</label><select id="cxSArea" data-area-select></select></div><div class="cx-row"><label for="cxSKind" class="cx-field-k">Tag</label><input id="cxSKind" list="cxKinds" value="metrics" maxlength="40"><label for="cxSTags" class="cx-field-k">About</label><input id="cxSTags" placeholder="e.g. team:sales"></div><p class="hint">Agents whose context lists this tag read what it brings in. A narrower one (sales, payroll) keeps it from the others.</p></div></details></div>
     </div>
     <div class="cx-foot" id="cxSourceFoot"></div>
   </form>
@@ -436,6 +451,11 @@ ${renderMarkdownScript}
   var notesReq = 0;
   var searchTimer = 0;
   var sources = [];
+  var mcpApps = [];
+  var recipeList = [];
+  var mcpToolsByApp = {};
+  var sourceKind = 'api';
+  var activeRecipe = null;
   var canSaveKeys = false;
   var kindFilter = '';
   var query = '';
@@ -499,11 +519,22 @@ ${renderMarkdownScript}
       plans: plans.filter(function (x) { return x.draft; })
     };
   }
+  function sourceBlocked(s) {
+    return s.kind === 'mcp' ? !s.keySaved : (s.auth.type !== 'none' && !s.keySaved);
+  }
+  function mcpAppTitle(ability) {
+    var a = mcpApps.filter(function (x) { return x.ability === ability; })[0];
+    return a ? a.title : ability;
+  }
+  function sourceSubtitle(s) {
+    if (s.kind === 'mcp' && s.mcp) return 'MCP · ' + mcpAppTitle(s.mcp.ability) + ' → ' + s.mcp.tool;
+    return s.url;
+  }
   function readyDrafts(d) {
-    var readySources = d.sources.filter(function (s) { return s.auth.type === 'none' || s.keySaved; });
+    var readySources = d.sources.filter(function (s) { return !sourceBlocked(s); });
     var readyChecks = d.checks.filter(function (c) {
       var src = sources.filter(function (x) { return x.id === c.sourceId; })[0];
-      return !src || !src.draft || src.auth.type === 'none' || src.keySaved;
+      return !src || !src.draft || !sourceBlocked(src);
     });
     return { sources: readySources, checks: readyChecks, targets: d.targets, plans: d.plans };
   }
@@ -575,6 +606,12 @@ ${renderMarkdownScript}
   function loadSources() {
     return api('GET', '/context/sources').then(function (data) { sources = data.sources || []; canSaveKeys = !!data.canSaveKeys; });
   }
+  function loadRecipes() {
+    return api('GET', '/context/recipes').then(function (data) {
+      mcpApps = data.connectedApps || [];
+      recipeList = data.recipes || [];
+    }).catch(function () { mcpApps = []; recipeList = []; });
+  }
   var EVERY = { '1h': 'Every hour', '6h': 'Every 6 hours', '12h': 'Every 12 hours', '1d': 'Daily' };
   // A notes source's last note; a metrics source's count of numbers kept, and them when they're few.
   function lastRunText(s) {
@@ -596,11 +633,14 @@ ${renderMarkdownScript}
       ? (s.lastRun.ok ? '<p class="cx-last">' + esc(ago(s.lastRun.at)) + ': ' + lastRunText(s) + '</p>' : '<p class="cx-last bad">' + esc(ago(s.lastRun.at)) + ': ' + esc(s.lastRun.error || 'failed') + '</p>')
       : '<p class="cx-last">Not run yet' + (s.nextRunAt ? '; first run ' + esc(new Date(s.nextRunAt).toLocaleString()) : '') + '.</p>';
     var status = s.lastRun ? (s.lastRun.ok ? '<span class="cx-chip ok">Working</span>' : '<span class="cx-chip bad">Failing</span>') : '';
-    var key = s.auth.type === 'none' ? '' : (s.keySaved ? '<span class="cx-chip">Key saved</span>' : '<span class="cx-chip bad">Key missing</span>');
+    var mcpChip = s.kind === 'mcp' ? '<span class="cx-chip">MCP</span>' : '';
+    var key = s.kind === 'mcp'
+      ? (s.keySaved ? '' : '<span class="cx-chip bad">Needs sign-in</span>')
+      : (s.auth.type === 'none' ? '' : (s.keySaved ? '<span class="cx-chip">Key saved</span>' : '<span class="cx-chip bad">Key missing</span>'));
     return '<article class="cx-source' + (s.enabled ? '' : ' is-off') + '">' +
-      '<div class="cx-source-head"><div><div class="cx-source-name">' + esc(s.name) + '</div><div class="cx-url">' + esc(s.url) + '</div></div>' +
+      '<div class="cx-source-head"><div><div class="cx-source-name">' + esc(s.name) + '</div><div class="cx-url">' + esc(sourceSubtitle(s)) + '</div></div>' +
       '<button type="button" class="le-switch" role="switch" aria-checked="' + (s.enabled ? 'true' : 'false') + '" aria-label="On" data-toggle="' + esc(s.id) + '"></button></div>' +
-      '<div class="cx-tags">' + feedsChip(s) + areaChip(s) + (s.mode === 'records' ? '' : '<span class="cx-chip">' + esc(when) + '</span>') + (s.mode === 'digest' ? '<span class="cx-chip">Uses a model</span>' : '') + (s.mode === 'records' ? '' : status) + key + '</div>' + lookHtml(s) +
+      '<div class="cx-tags">' + feedsChip(s) + mcpChip + areaChip(s) + (s.mode === 'records' ? '' : '<span class="cx-chip">' + esc(when) + '</span>') + (s.mode === 'digest' ? '<span class="cx-chip">Uses a model</span>' : '') + (s.mode === 'records' ? '' : status) + key + '</div>' + lookHtml(s) +
       (s.mode === 'records' ? '<p class="cx-last">' + (s.kind === 'file' ? 'Kept as uploaded: ' + fmt(s.rows || 0) + ' rows. Read live by agents and checks; replace it with Edit.' : 'Read live by agents when needed; rows are never stored here.') + (s.columns ? ' Fields shown: ' + esc(s.columns.join(', ')) + '.' : '') + '</p>' : last) +
       (confirming === s.id
         ? '<div class="cx-actions">Remove this source? Its notes stay. <button type="button" class="cx-link danger" data-sdel-yes="' + esc(s.id) + '">Remove</button><button type="button" class="cx-link" data-del-no>Keep</button></div>'
@@ -611,22 +651,23 @@ ${renderMarkdownScript}
     return s.mode === 'digest' && s.lookFor ? '<p class="cx-look"><b>Looks for:</b> ' + esc(s.lookFor) + '</p>' : '';
   }
   function keyLine(s) {
+    if (s.kind === 'mcp') return s.keySaved ? 'Uses your connected MCP app sign-in.' : 'Needs its app signed in on Apps & Abilities before approving.';
     if (s.auth.type === 'none') return 'No key needed.';
     if (s.auth.keyFrom && !s.ownKey) return 'Uses your saved setting ' + s.auth.keyFrom + (s.keySaved ? '.' : ', which is empty: add the key with Edit.');
     return s.keySaved ? 'Key saved.' : 'Needs a key: add it with Edit before approving.';
   }
   function draftHtml(s) {
     var when = EVERY[s.every] + (s.every === '1d' && s.at ? ' at ' + s.at : '');
-    var blocked = s.auth.type !== 'none' && !s.keySaved;
+    var blocked = sourceBlocked(s);
     var would = s.draft.preview
       ? '<p class="cx-would">' + (s.mode === 'digest' ? 'Sample from today&rsquo;s data: ' : 'Would keep: ') + esc(s.draft.preview) + '</p>'
       : (s.mode === 'records'
           ? '<p class="cx-would">Read live by agents and checks once approved; nothing is kept.</p>'
           : '<p class="cx-would">' + (s.mode === 'digest' ? 'Its first note appears when you approve it.' : 'Not tested yet: Edit, then Test, to see what it keeps.') + '</p>');
     return '<article class="cx-source is-draft">' +
-      '<div class="cx-source-head"><div><div class="cx-source-name">' + esc(s.name) + '</div><div class="cx-url">' + esc(s.url) + '</div></div><span class="cx-chip">Proposed</span></div>' +
+      '<div class="cx-source-head"><div><div class="cx-source-name">' + esc(s.name) + '</div><div class="cx-url">' + esc(sourceSubtitle(s)) + '</div></div><span class="cx-chip">Proposed</span></div>' +
       '<p class="cx-why">' + esc(s.draft.reason) + '</p>' + lookHtml(s) + would +
-      '<div class="cx-tags">' + feedsChip(s) + (s.mode === 'records' ? '' : '<span class="cx-chip">' + esc(when) + '</span>') + (s.mode === 'digest' ? '<span class="cx-chip">Uses a model</span>' : '') + '</div>' +
+      '<div class="cx-tags">' + feedsChip(s) + (s.kind === 'mcp' ? '<span class="cx-chip">MCP</span>' : '') + (s.mode === 'records' ? '' : '<span class="cx-chip">' + esc(when) + '</span>') + (s.mode === 'digest' ? '<span class="cx-chip">Uses a model</span>' : '') + '</div>' +
       '<p class="cx-last' + (blocked ? ' bad' : '') + '">' + esc(keyLine(s)) + '</p>' +
       '<div class="cx-draft-actions"><button type="button" class="primary" data-approve="' + esc(s.id) + '"' + (blocked ? ' disabled' : '') + '>Approve</button><button type="button" data-sedit="' + esc(s.id) + '">Edit</button><button type="button" class="cx-link danger" data-sdel-yes="' + esc(s.id) + '">Discard</button></div>' +
       '</article>';
@@ -1235,12 +1276,12 @@ ${renderMarkdownScript}
     var last = r ? (r.ok ? '<p class="cx-last">' + esc(ago(r.at)) + ': ' + esc(r.text || '') + '</p>' : '<p class="cx-last bad">' + esc(ago(r.at)) + ': ' + esc(r.error || 'failed') + '</p>') : '<p class="cx-last">Not run yet' + (c.nextRunAt ? '; first run ' + esc(new Date(c.nextRunAt).toLocaleString()) : '') + '.</p>';
     var found = r && r.ok ? (r.found ? '<span class="cx-chip warn">' + r.found + ' found' + (r.amount ? ' &middot; ' + checkMoney(c, r.amount) : '') + '</span>' : '<span class="cx-chip ok">Nothing found</span>') : '';
     if (c.draft) {
-      var srcMissingKey = !!(src && src.draft && src.auth.type !== 'none' && !src.keySaved);
+      var srcMissingKey = !!(src && src.draft && sourceBlocked(src));
       var srcReadyDraft = !!(src && src.draft && !srcMissingKey);
-      var srcNote = srcMissingKey ? ' (add key to its source first)' : (srcReadyDraft ? ' (approves its source too)' : '');
+      var srcNote = srcMissingKey ? (src && src.kind === 'mcp' ? ' (sign in to its app first)' : ' (add key to its source first)') : (srcReadyDraft ? ' (approves its source too)' : '');
       return '<article class="cx-source is-draft"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(c.name) + '</div><div class="rule cx-msrc">' + esc(CHECK_TYPES[c.type][0]) + ' in ' + esc(src ? src.name : 'a removed source') + srcNote + '</div></div><span class="cx-chip">Proposed</span></div>' +
         '<p class="cx-why">' + esc(c.draft.reason) + '</p>' + (c.draft.preview ? '<p class="cx-would">Would find today: ' + esc(c.draft.preview) + '</p>' : '') +
-        '<div class="cx-draft-actions"><button type="button" class="primary" data-capprove="' + esc(c.id) + '"' + (srcMissingKey ? ' disabled title="Add key to its source first"' : (srcReadyDraft ? ' title="Approves its source and runs this check"' : '')) + '>' + (srcReadyDraft ? 'Approve (+ source)' : 'Approve') + '</button><button type="button" data-cedit="' + esc(c.id) + '">Edit</button><button type="button" class="cx-link danger" data-cdel-yes="' + esc(c.id) + '">Discard</button></div></article>';
+        '<div class="cx-draft-actions"><button type="button" class="primary" data-capprove="' + esc(c.id) + '"' + (srcMissingKey ? ' disabled title="Connect or add key to its source first"' : (srcReadyDraft ? ' title="Approves its source and runs this check"' : '')) + '>' + (srcReadyDraft ? 'Approve (+ source)' : 'Approve') + '</button><button type="button" data-cedit="' + esc(c.id) + '">Edit</button><button type="button" class="cx-link danger" data-cdel-yes="' + esc(c.id) + '">Discard</button></div></article>';
     }
     return '<article class="cx-source' + (c.enabled ? '' : ' is-off') + '"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(c.name) + '</div><div class="rule cx-msrc">' + esc(CHECK_TYPES[c.type][0]) + ' in ' + esc(src ? src.name : 'a removed source') + '</div></div>' +
       '<button type="button" class="le-switch" role="switch" aria-checked="' + (c.enabled ? 'true' : 'false') + '" aria-label="On" data-ctoggle="' + esc(c.id) + '"></button></div>' +
@@ -1353,7 +1394,7 @@ ${renderMarkdownScript}
     if (view === 'goals') renderGoals(); else if (view === 'data') renderData(); else if (view === 'memory') renderMemory(); else renderOverview();
   }
   function reload() {
-    return Promise.all([loadNotes(), loadSources(), loadMetrics(), loadTargets(), loadChecks(), loadSavedKeys(), loadPeople(), loadPlans(), loadLibrary(), loadCoverage()]).then(function () {
+    return Promise.all([loadNotes(), loadSources(), loadRecipes(), loadMetrics(), loadTargets(), loadChecks(), loadSavedKeys(), loadPeople(), loadPlans(), loadLibrary(), loadCoverage()]).then(function () {
       render();
       if (pendingAnchor) { var a = pendingAnchor; pendingAnchor = ''; scrollToAnchor(a); }
     }).catch(function (err) {
@@ -1658,81 +1699,229 @@ ${renderMarkdownScript}
       .catch(function (err) { document.getElementById('cxTeachFoot').textContent = err.message; });
   });
 
-  // ---- Add or edit a source ----
+  // ---- Add or edit a source (Recipes & MCP bridge first; raw JSON API under Advanced) ----
   var dlg = document.getElementById('cxSource');
   var authSel = document.getElementById('cxSAuth');
   var everySel = document.getElementById('cxSEvery');
-  var RECIPES = {
-    stripe_charges: {
-      name: 'Stripe charges', mode: 'records',
-      url: 'https://api.stripe.com/v1/charges?limit=100&created[gte]={from_unix}&created[lte]={to_unix}',
-      auth: 'bearer', rowsPath: 'data',
-      page: { type: 'cursor', param: 'starting_after', from: 'id', more: 'has_more' },
-      area: 'money',
-      hint: 'Pre-filled for live Stripe charges. Paste a read-only restricted Stripe key under Key, then press Test.'
-    },
-    github_repo: {
-      name: 'GitHub repo', mode: 'fields',
-      url: 'https://api.github.com/repos/OWNER/REPO',
-      auth: 'none', every: '1d', area: 'operations',
-      hint: 'Replace OWNER/REPO with your repository. Public repos need no key; for private repos pick Bearer token.'
-    },
-    npm_downloads: {
-      name: 'npm downloads', mode: 'fields',
-      url: 'https://api.npmjs.org/downloads/point/last-day/PACKAGE',
-      auth: 'none', every: '1d', area: 'marketing',
-      hint: 'Replace PACKAGE with your npm package name. Needs no key — press Test to pick the downloads field.'
-    },
-    csv_upload: {
-      name: '', mode: 'records', url: '', auth: 'none', area: '',
-      hint: 'Choose a CSV export (bank transactions, seats, invoices, tickets) below — or drop it onto the Context page anytime.'
-    },
-    custom: {
-      hint: 'Pick a common setup to pre-fill the URL and format, or configure any JSON GET endpoint below.'
+  var mcpAppSel = document.getElementById('cxSMcpApp');
+  var mcpToolSel = document.getElementById('cxSMcpTool');
+  var apiAdv = document.getElementById('cxSApiAdv');
+
+  function renderSourcePicker() {
+    var appsBox = document.getElementById('cxSMcpApps');
+    var appsHint = document.getElementById('cxSMcpAppsHint');
+    if (mcpApps.length) {
+      appsBox.innerHTML = mcpApps.map(function (a) {
+        var dot = '<span class="cx-dot' + (a.keySet ? '' : ' warn') + '"></span>';
+        return '<button type="button" class="cx-recipe" data-mcp-app="' + esc(a.ability) + '">' + dot + esc(a.title) + (a.keySet ? '' : ' (sign in)') + '</button>';
+      }).join('');
+      appsHint.innerHTML = 'Pick a connected app to read it via MCP (read-only, reuses your OAuth sign-in). Manage apps on <a href="/config?section=apps">Apps &amp; Abilities</a>.';
+    } else {
+      appsBox.innerHTML = '';
+      appsHint.innerHTML = 'No MCP apps connected yet &mdash; <a href="/config?section=apps">connect Stripe, Linear, Notion, GitHub &amp; 70+ apps with 1-click OAuth</a>, then pick them here without API keys.';
     }
-  };
-  function markRecipe(key) {
+    var recBox = document.getElementById('cxSRecipes');
+    recBox.innerHTML = recipeList.map(function (r) {
+      var dot = r.connected ? '<span class="cx-dot' + (r.keySet ? '' : ' warn') + '" title="Connected via MCP"></span>' : '';
+      return '<button type="button" class="cx-recipe" data-recipe="' + esc(r.id) + '" title="' + esc(r.description) + '">' + dot + esc(r.title) + '</button>';
+    }).join('');
+  }
+  function markPickerSelection(recipeId, mcpAbility) {
     document.querySelectorAll('#cxSRecipes [data-recipe]').forEach(function (b) {
-      b.setAttribute('aria-pressed', b.getAttribute('data-recipe') === key ? 'true' : 'false');
+      b.setAttribute('aria-pressed', b.getAttribute('data-recipe') === recipeId ? 'true' : 'false');
+    });
+    document.querySelectorAll('#cxSMcpApps [data-mcp-app]').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-mcp-app') === mcpAbility ? 'true' : 'false');
     });
   }
-  function applyRecipe(key) {
-    var r = RECIPES[key] || RECIPES.custom;
-    markRecipe(key);
-    document.getElementById('cxSRecipeHint').textContent = r.hint;
-    if (key === 'custom') return;
-    document.getElementById('cxSName').value = r.name || '';
-    document.getElementById('cxSUrl').value = r.url || '';
-    authSel.value = r.auth || 'none';
+  function syncMcpToolDesc() {
+    var ability = mcpAppSel.value;
+    var toolName = mcpToolSel.value;
+    var list = mcpToolsByApp[ability] || [];
+    var info = list.filter(function (t) { return t.name === toolName; })[0];
+    document.getElementById('cxSMcpToolDesc').textContent = info && info.description
+      ? info.description + ' (read-only MCP tool)'
+      : 'Only read-only MCP tools are shown; Context sources never write or delete data.';
+  }
+  function pickBestTool(tools, preferNames, preferWords) {
+    if (!tools.length) return '';
+    if (preferNames && preferNames.length) {
+      for (var i = 0; i < preferNames.length; i++) {
+        var exact = tools.filter(function (t) { return t.name === preferNames[i]; })[0];
+        if (exact) return exact.name;
+      }
+    }
+    if (preferWords && preferWords.length) {
+      for (var j = 0; j < preferWords.length; j++) {
+        var w = preferWords[j].toLowerCase();
+        var hit = tools.filter(function (t) { return t.name.toLowerCase().indexOf(w) >= 0; })[0];
+        if (hit) return hit.name;
+      }
+    }
+    return tools[0].name;
+  }
+  function fillMcpAppSelect(selectedAbility) {
+    var list = mcpApps.slice();
+    if (selectedAbility && !list.some(function (a) { return a.ability === selectedAbility; })) {
+      list.push({ ability: selectedAbility, title: selectedAbility, keySet: false });
+    }
+    mcpAppSel.innerHTML = list.length
+      ? list.map(function (a) { return '<option value="' + esc(a.ability) + '">' + esc(a.title) + (a.keySet ? '' : ' (needs sign-in)') + '</option>'; }).join('')
+      : '<option value="">No connected MCP apps</option>';
+    if (selectedAbility) mcpAppSel.value = selectedAbility;
+  }
+  function loadMcpToolsFor(ability, preferTool, preferNames, preferWords, fresh) {
+    var desc = document.getElementById('cxSMcpToolDesc');
+    if (!ability) { mcpToolSel.innerHTML = '<option value="">Pick a connected app first</option>'; return; }
+    mcpToolSel.innerHTML = '<option value="">Loading read-only tools…</option>';
+    desc.textContent = 'Reading available read-only tools from ' + mcpAppTitle(ability) + '…';
+    api('GET', '/context/mcp/' + encodeURIComponent(ability) + '/tools' + (fresh ? '?fresh=1' : '')).then(function (data) {
+      var tools = data.tools || [];
+      mcpToolsByApp[ability] = tools;
+      if (mcpAppSel.value !== ability) return;
+      if (!tools.length) {
+        mcpToolSel.innerHTML = '<option value="">No read-only tools found on this app</option>';
+        desc.textContent = 'This MCP server did not advertise any read-only tools.';
+        return;
+      }
+      mcpToolSel.innerHTML = tools.map(function (t) { return '<option value="' + esc(t.name) + '">' + esc(t.name) + '</option>'; }).join('');
+      var chosen = preferTool && tools.some(function (t) { return t.name === preferTool; })
+        ? preferTool
+        : pickBestTool(tools, preferNames, preferWords);
+      mcpToolSel.value = chosen;
+      syncMcpToolDesc();
+    }).catch(function (err) {
+      if (mcpAppSel.value !== ability) return;
+      mcpToolSel.innerHTML = preferTool ? '<option value="' + esc(preferTool) + '">' + esc(preferTool) + '</option>' : '<option value="">Could not load tools</option>';
+      desc.textContent = err.message;
+    });
+  }
+  function selectMcpApp(ability, recipe) {
+    sourceKind = 'mcp';
+    activeRecipe = recipe || null;
+    markPickerSelection(recipe ? recipe.id : '', ability);
+    var app = mcpApps.filter(function (a) { return a.ability === ability; })[0];
+    fillMcpAppSelect(ability);
+    apiAdv.open = false;
+    var callout = document.getElementById('cxSRecipeCallout');
+    if (app && !app.keySet) {
+      callout.hidden = false;
+      callout.innerHTML = '<span><b>' + esc(app.title) + '</b> is connected but needs sign-in.</span> <a href="/config?section=apps">Sign in on Apps &amp; Abilities &rarr;</a>';
+    } else {
+      callout.hidden = true;
+      callout.innerHTML = '';
+    }
+    document.getElementById('cxSRecipeHint').textContent = recipe ? recipe.hint : ('Reads directly from ' + mcpAppTitle(ability) + ' via MCP — pick a read-only tool below and press Test.');
+    document.getElementById('cxSName').value = recipe ? recipe.title : (app ? app.title : ability);
+    var mode = recipe ? recipe.mode : 'records';
+    document.querySelectorAll('input[name="cxSMode"]').forEach(function (x) { x.checked = x.value === mode; });
+    document.getElementById('cxSLook').value = recipe && recipe.lookFor ? recipe.lookFor : '';
+    document.getElementById('cxSRows').value = recipe && recipe.rowsPath ? recipe.rowsPath : '';
+    document.getElementById('cxSMcpArgs').value = recipe && recipe.args ? JSON.stringify(recipe.args, null, 2) : '';
+    document.getElementById('cxSMcpArgsAdv').open = !!(recipe && recipe.args);
+    if (recipe && recipe.area) document.getElementById('cxSArea').value = recipe.area;
+    testFields = [];
+    picked = {};
+    showFields();
+    syncMode();
+    loadMcpToolsFor(ability, '', recipe && recipe.mcpTools, recipe && recipe.toolMatch, false);
+  }
+  function applyApiFallback(recipe) {
+    var apiCfg = recipe.api;
+    if (!apiCfg) return;
+    sourceKind = 'api';
+    activeRecipe = recipe;
+    markPickerSelection(recipe.id, '');
+    document.getElementById('cxSRecipeCallout').hidden = true;
+    document.getElementById('cxSRecipeHint').textContent = apiCfg.hint || recipe.hint;
+    document.getElementById('cxSName').value = recipe.title || '';
+    document.getElementById('cxSUrl').value = apiCfg.url || '';
+    authSel.value = (apiCfg.auth && apiCfg.auth.type) || 'none';
     document.getElementById('cxSKeyFrom').value = '';
-    if (r.every) everySel.value = r.every;
-    if (r.mode) document.querySelectorAll('input[name="cxSMode"]').forEach(function (x) { x.checked = x.value === r.mode; });
-    document.getElementById('cxSRows').value = r.rowsPath || '';
-    var pg = r.page || { type: 'none' };
+    if (apiCfg.every) everySel.value = apiCfg.every;
+    document.querySelectorAll('input[name="cxSMode"]').forEach(function (x) { x.checked = x.value === recipe.mode; });
+    document.getElementById('cxSLook').value = recipe.lookFor || '';
+    document.getElementById('cxSRows').value = apiCfg.rowsPath || recipe.rowsPath || '';
+    var pg = apiCfg.pagination || { type: 'none' };
     document.getElementById('cxSPage').value = pg.type;
     document.getElementById('cxSPageParam').value = pg.param || '';
     document.getElementById('cxSPageFrom').value = pg.from || '';
-    document.getElementById('cxSPageMore').value = pg.more || '';
-    if (r.area !== undefined) document.getElementById('cxSArea').value = r.area;
+    document.getElementById('cxSPageMore').value = pg.more || pg.path || '';
+    if (recipe.area) document.getElementById('cxSArea').value = recipe.area;
+    apiAdv.open = true;
     testFields = [];
     picked = {};
     showFields();
     syncAuth();
     syncEvery();
     syncMode();
-    if (key === 'csv_upload') {
+  }
+  function applyRecipe(id) {
+    var r = recipeList.filter(function (x) { return x.id === id; })[0];
+    if (!r) return;
+    activeRecipe = r;
+    if (r.fileUpload) {
+      sourceKind = 'file';
+      markPickerSelection(r.id, '');
+      document.getElementById('cxSRecipeCallout').hidden = true;
+      document.getElementById('cxSRecipeHint').textContent = r.hint;
+      document.querySelectorAll('input[name="cxSMode"]').forEach(function (x) { x.checked = x.value === 'records'; });
+      apiAdv.open = false;
+      syncMode();
       var fin = document.getElementById('cxSFile');
       if (fin && fin.scrollIntoView) fin.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
     }
+    if (r.connected && r.ability) {
+      selectMcpApp(r.ability, r);
+      return;
+    }
+    if (r.appId) {
+      markPickerSelection(r.id, '');
+      var callout = document.getElementById('cxSRecipeCallout');
+      callout.hidden = false;
+      callout.innerHTML = '<span><b>' + esc(r.title) + '</b> works best via 1-click OAuth MCP.</span> ' +
+        '<a href="/config?section=apps">Connect on Apps &amp; Abilities &rarr;</a>' +
+        (r.api ? ' <button type="button" data-use-api-fallback>Or use direct API key</button>' : '');
+      document.getElementById('cxSRecipeHint').textContent = r.description;
+      return;
+    }
+    if (r.api) applyApiFallback(r);
   }
+  document.getElementById('cxSMcpApps').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-mcp-app]');
+    if (b) selectMcpApp(b.getAttribute('data-mcp-app'), null);
+  });
   document.getElementById('cxSRecipes').addEventListener('click', function (e) {
     var b = e.target.closest('[data-recipe]');
     if (b) applyRecipe(b.getAttribute('data-recipe'));
   });
+  document.getElementById('cxSRecipeCallout').addEventListener('click', function (e) {
+    if (e.target.closest('[data-use-api-fallback]') && activeRecipe) applyApiFallback(activeRecipe);
+  });
+  mcpAppSel.addEventListener('change', function () {
+    loadMcpToolsFor(mcpAppSel.value, '', null, null, false);
+  });
+  mcpToolSel.addEventListener('change', syncMcpToolDesc);
+  document.getElementById('cxSMcpRefresh').addEventListener('click', function () {
+    loadMcpToolsFor(mcpAppSel.value, mcpToolSel.value, null, null, true);
+  });
+  apiAdv.addEventListener('toggle', function () {
+    if (apiAdv.open && !editingSource && sourceKind !== 'api') {
+      sourceKind = 'api';
+      markPickerSelection('', '');
+      document.getElementById('cxSRecipeCallout').hidden = true;
+      syncMode();
+    }
+  });
   document.getElementById('cxSFile').addEventListener('change', function () {
     var f = this.files && this.files[0];
-    if (f && !document.getElementById('cxSName').value.trim()) {
-      document.getElementById('cxSName').value = friendlyFileName(f.name, 'Uploaded CSV');
+    if (f) {
+      if (!editingSource) sourceKind = 'file';
+      if (!document.getElementById('cxSName').value.trim()) {
+        document.getElementById('cxSName').value = friendlyFileName(f.name, 'Uploaded CSV');
+      }
+      syncMode();
     }
   });
   function syncAuth() {
@@ -1761,17 +1950,20 @@ ${renderMarkdownScript}
   var DEFAULT_TAG = { fields: 'metrics', digest: 'report', records: 'records' };
   function syncMode() {
     var mode = modeNow();
-    var file = !!(editingSource && editingSource.kind === 'file');
-    document.getElementById('cxSLookWrap').hidden = mode !== 'digest';
+    var file = sourceKind === 'file' || !!(editingSource && editingSource.kind === 'file');
+    var mcp = sourceKind === 'mcp';
+    document.getElementById('cxSMcpWrap').hidden = !mcp;
+    document.getElementById('cxSLookWrap').hidden = mode !== 'digest' || file;
     document.getElementById('cxSRecWrap').hidden = mode !== 'records';
-    document.getElementById('cxSRecApi').hidden = file;
-    document.getElementById('cxSRecHint').hidden = file;
-    document.getElementById('cxSFileK').textContent = file ? 'Replace the file' : 'Or upload a CSV';
+    document.getElementById('cxSRecRowsWrap').hidden = file;
+    document.getElementById('cxSFileWrap').hidden = mcp;
+    document.getElementById('cxSFileHint').hidden = mcp;
+    document.getElementById('cxSFileK').textContent = editingSource && editingSource.kind === 'file' ? 'Replace the file' : (file ? 'Upload CSV' : 'Or upload a CSV');
     document.getElementById('cxSModeWrap').hidden = file;
-    document.getElementById('cxSUrlWrap').hidden = file;
-    document.getElementById('cxSKeyWrap').hidden = file;
+    document.getElementById('cxSApiAdvWrap').hidden = file || mcp;
+    document.getElementById('cxSRecApi').hidden = mode !== 'records' || file || mcp;
     document.getElementById('cxSTestWrap').hidden = file;
-    document.getElementById('cxSEveryWrap').hidden = mode === 'records';
+    document.getElementById('cxSEveryWrap').hidden = mode === 'records' || file;
     document.getElementById('cxSKeepK').textContent = mode === 'digest' ? 'Check the answer' : (mode === 'records' ? 'Check the rows' : 'What to keep');
     document.getElementById('cxSFields').hidden = mode !== 'fields' || !testFields.length;
     var tag = document.getElementById('cxSKind');
@@ -1825,42 +2017,64 @@ ${renderMarkdownScript}
       if (picked[g.path] !== undefined) picked[g.path] = e.target.value;
     }
   });
+  function parseMcpArgs() {
+    var raw = document.getElementById('cxSMcpArgs').value.trim();
+    if (!raw) return undefined;
+    var parsed;
+    try { parsed = JSON.parse(raw); } catch (err) { throw new Error('Tool arguments must be valid JSON.'); }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Tool arguments must be a JSON object, e.g. {"limit": 50}.');
+    return parsed;
+  }
   function sourceBody() {
     var type = authSel.value;
     var body = {
       name: document.getElementById('cxSName').value,
-      url: document.getElementById('cxSUrl').value.trim(),
-      auth: type === 'header' || type === 'query' ? { type: type, name: document.getElementById('cxSAuthName').value.trim() } : { type: type },
       every: everySel.value,
       noteKind: document.getElementById('cxSKind').value,
       about: tagsOf(document.getElementById('cxSTags').value),
       area: document.getElementById('cxSArea').value || null,
       mode: modeNow()
     };
+    if (sourceKind === 'mcp') {
+      body.kind = 'mcp';
+      body.mcp = { ability: mcpAppSel.value, tool: mcpToolSel.value };
+      var args = parseMcpArgs();
+      if (args) body.mcp.args = args;
+    } else {
+      body.kind = sourceKind === 'file' ? 'file' : 'api';
+      body.url = document.getElementById('cxSUrl').value.trim();
+      body.auth = type === 'header' || type === 'query' ? { type: type, name: document.getElementById('cxSAuthName').value.trim() } : { type: type };
+      var keyFrom = document.getElementById('cxSKeyFrom').value;
+      var key = document.getElementById('cxSKey').value;
+      if (type !== 'none' && keyFrom) body.auth.keyFrom = keyFrom;
+      else if (type !== 'none' && key) body.key = key;
+    }
     if (body.mode === 'digest') body.lookFor = document.getElementById('cxSLook').value.trim();
     else if (body.mode === 'records') {
       body.rowsPath = document.getElementById('cxSRows').value.trim();
-      body.pagination = pagination();
+      if (sourceKind === 'api') body.pagination = pagination();
       var cols = tagsOf(document.getElementById('cxSCols').value);
       body.columns = cols.length ? cols : null;
     }
     else body.fields = Object.keys(picked).map(function (p) { return { path: p, label: picked[p] }; });
     if (everySel.value === '1d') body.at = document.getElementById('cxSAt').value || '08:00';
-    var keyFrom = document.getElementById('cxSKeyFrom').value;
-    var key = document.getElementById('cxSKey').value;
-    if (type !== 'none' && keyFrom) body.auth.keyFrom = keyFrom;
-    else if (type !== 'none' && key) body.key = key;
     return body;
   }
   function openSource(s, newMode) {
     editingSource = s || null;
+    activeRecipe = null;
     picked = {};
     testFields = [];
+    sourceKind = s ? (s.kind || 'api') : 'api';
+    renderSourcePicker();
+    markPickerSelection('', '');
     document.getElementById('cxSRecipesWrap').hidden = !!s;
-    markRecipe('custom');
-    document.getElementById('cxSRecipeHint').textContent = RECIPES.custom.hint;
+    document.getElementById('cxSRecipeCallout').hidden = true;
+    document.getElementById('cxSRecipeCallout').innerHTML = '';
+    document.getElementById('cxSRecipeHint').textContent = 'Pick a connected app or recipe above, upload a CSV, or open Advanced below for any custom JSON API.';
+    apiAdv.open = !!(s && s.kind === 'api');
     document.getElementById('cxSAdv').open = !!(s && (s.area || s.about.length || ['metrics', 'report', 'records'].indexOf(s.noteKind) < 0));
-    document.getElementById('cxSourceTitle').textContent = s ? 'Edit source' : 'Add a source';
+    document.getElementById('cxSourceTitle').textContent = s ? 'Edit source' : 'Connect an app or source';
     document.getElementById('cxSName').value = s ? s.name : '';
     document.getElementById('cxSUrl').value = s ? s.url : '';
     authSel.value = s ? s.auth.type : 'none';
@@ -1889,10 +2103,16 @@ ${renderMarkdownScript}
     document.getElementById('cxSPageMore').value = pg.more || pg.path || '';
     document.getElementById('cxSCols').value = s && s.columns ? s.columns.join(', ') : '';
     document.getElementById('cxSFile').value = '';
+    fillMcpAppSelect(s && s.mcp ? s.mcp.ability : '');
+    document.getElementById('cxSMcpArgs').value = s && s.mcp && s.mcp.args ? JSON.stringify(s.mcp.args, null, 2) : '';
+    document.getElementById('cxSMcpArgsAdv').open = !!(s && s.mcp && s.mcp.args);
+    if (s && s.kind === 'mcp' && s.mcp) {
+      loadMcpToolsFor(s.mcp.ability, s.mcp.tool, null, null, false);
+    }
     var out = document.getElementById('cxSTestOut');
     out.className = 'cx-test hint';
     if (s && s.mode === 'records') {
-      out.textContent = 'Test fetches the first page, to check where the rows are and what fields they have.';
+      out.textContent = 'Test fetches a sample, to check where the rows are and what fields they have.';
     } else if (s && s.mode === 'digest') {
       out.textContent = 'Test fetches it once, so you can check the answer holds what to look for.';
     } else if (s) {
@@ -1900,7 +2120,7 @@ ${renderMarkdownScript}
       testFields = s.fields.map(function (f) { return { path: f.path, sample: 'run Test to see its value', type: '' }; });
       out.textContent = 'Kept now: ' + s.fields.map(function (f) { return f.label; }).join(', ') + '. Test to see the answer and change them.';
     } else {
-      out.textContent = 'Test fetches it once, then you tick the fields that go into each note.';
+      out.textContent = 'Test fetches it once, then you tick the fields to keep.';
     }
     showFields();
     syncAuth();
@@ -1910,21 +2130,35 @@ ${renderMarkdownScript}
   }
   document.getElementById('cxSTest').addEventListener('click', function () {
     var out = document.getElementById('cxSTestOut');
-    var body = sourceBody();
-    var probe = { url: body.url, auth: body.auth, mode: body.mode };
+    var body;
+    try { body = sourceBody(); } catch (err) { out.className = 'cx-test bad'; out.textContent = err.message; return; }
+    var probe = body.kind === 'mcp'
+      ? { kind: 'mcp', mcp: body.mcp, mode: body.mode }
+      : { kind: 'api', url: body.url, auth: body.auth, mode: body.mode };
     if (body.mode === 'records' && body.rowsPath) probe.rowsPath = body.rowsPath;
     if (body.key) probe.key = body.key;
     if (editingSource) probe.id = editingSource.id;
     out.className = 'cx-test hint';
     out.textContent = 'Fetching…';
     api('POST', '/context/sources/test', probe).then(function (r) {
-      if (!r.ok) { out.className = 'cx-test bad'; out.textContent = 'It answered ' + (r.status || 'nothing') + ': ' + r.error; testFields = []; showFields(); return; }
+      if (!r.ok) { out.className = 'cx-test bad'; out.textContent = (r.status ? 'It answered ' + r.status + ': ' : '') + r.error; testFields = []; showFields(); return; }
       out.className = 'cx-test ok';
       if (modeNow() === 'records') {
         var rec = r.records || { rows: 0, fields: [] };
-        if (rec.error || !rec.rows) { out.className = 'cx-test bad'; out.textContent = 'It answered, but ' + (rec.error || 'the list there is empty') + '. Fill in where the rows are.'; return; }
+        if (rec.error || !rec.rows) { out.className = 'cx-test bad'; out.textContent = 'It answered, but ' + (rec.error || 'the list there is empty') + '.'; return; }
         if (!document.getElementById('cxSRows').value.trim()) document.getElementById('cxSRows').value = rec.rowsPath;
-        out.textContent = 'Found ' + rec.rows + ' rows on the first page' + (rec.rowsPath ? ' at ' + rec.rowsPath : '') + ', with fields: ' + rec.fields.slice(0, 12).map(function (f) { return f.field; }).join(', ') + (rec.fields.length > 12 ? '…' : '') + '.';
+        out.textContent = 'Found ' + rec.rows + ' rows' + (rec.rowsPath ? ' at ' + rec.rowsPath : '') + ', with fields: ' + rec.fields.slice(0, 12).map(function (f) { return f.field; }).join(', ') + (rec.fields.length > 12 ? '…' : '') + '.';
+        return;
+      }
+      if (r.textPreview && !r.fields.length) {
+        if (modeNow() === 'digest') {
+          out.textContent = 'It answered with text (for ' + r.day + '): "' + r.textPreview.slice(0, 120) + (r.textPreview.length > 120 ? '…' : '') + '". A model summarises it each run.';
+        } else {
+          out.className = 'cx-test bad';
+          out.textContent = 'This MCP tool returned plain text rather than JSON numbers — switch "What it brings in" to Notes.';
+        }
+        testFields = [];
+        showFields();
         return;
       }
       out.textContent = modeNow() === 'digest'
@@ -1940,9 +2174,11 @@ ${renderMarkdownScript}
   document.getElementById('cxSourceForm').addEventListener('submit', function (e) {
     e.preventDefault();
     var foot = document.getElementById('cxSourceFoot');
-    var body = sourceBody();
+    foot.textContent = '';
+    var body;
+    try { body = sourceBody(); } catch (err) { foot.textContent = err.message; return; }
     var fileIn = document.getElementById('cxSFile');
-    var file = body.mode === 'records' && fileIn.files && fileIn.files[0];
+    var file = body.mode === 'records' && sourceKind !== 'mcp' && fileIn.files && fileIn.files[0];
     var save;
     if (file) {
       if (file.size > 5000000) { foot.textContent = 'The file is over 5 MB.'; return; }
