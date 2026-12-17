@@ -1983,10 +1983,18 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ov-action-ghost { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 12.5px; font-weight: 500; display: inline-flex; align-items: center; text-decoration: none; }
   .ov-action-ghost:hover { background: var(--surface); }
   /* Promoted Policies & Guards tab card */
-  .pol-guards-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 14px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); margin: 0 0 22px; }
+  .pol-guards-card, .pol-context-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 14px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); margin: 0 0 16px; }
   .pol-guards-main { display: grid; gap: 4px; min-width: 0; flex: 1; }
   .pol-guards-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
   .pol-sim-link { height: 32px; padding: 0 14px; border-radius: 8px; font-size: 12.5px; display: inline-flex; align-items: center; text-decoration: none; white-space: nowrap; }
+  .pol-context-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pol-tiers { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); }
+  .pol-tiers button { height: 30px; padding: 0 10px; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--ink-muted); font-size: 12.5px; font-weight: 500; cursor: pointer; }
+  .pol-tiers button:last-child { border-right: 0; }
+  .pol-tiers button:hover { background: var(--surface); color: var(--ink); }
+  .pol-tiers button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent, #fff); font-weight: 600; }
+  .pol-ctx-reset { background: none; border: 0; padding: 0 4px; color: var(--ink-muted); font-size: 12.5px; cursor: pointer; text-decoration: underline; }
+  .pol-ctx-reset:hover { color: var(--ink); }
   /* Agent Runs tab */
   .ov-recent { margin-top: 22px; display: grid; gap: 10px; }
   .ov-recent-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

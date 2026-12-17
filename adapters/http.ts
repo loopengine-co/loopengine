@@ -2234,11 +2234,14 @@ async function reportWorkflowRun(run: WorkflowRun): Promise<void> {
   // A Self-Improve version that got worse is reported at once.
   if (run.workflow_id && (run.status === 'done' || run.status === 'error')) void checkImprovementWatch(run.agent, run.workflow_id).catch(() => {})
   if (run.status === 'done') void startChainedRuns(run)
-  // A task's run (not a conversation's) leaves a note in the shared context.
-  if ((run.status === 'done' || run.status === 'error') && run.source !== 'message') noteRunFinished({ agent: run.agent, name: run.workflow_id || 'job', ok: run.status === 'done', result: run.result, error: run.error })
+  // A task's run (not a conversation's) leaves a note in the shared context,
+  // inheriting sensitivity from the agent (skipped when Context is Off).
+  const entry = getEntry(run.agent)
+  if ((run.status === 'done' || run.status === 'error') && run.source !== 'message') {
+    noteRunFinished({ agent: run.agent, name: run.workflow_id || 'job', ok: run.status === 'done', result: run.result, error: run.error, codeContext: entry?.config.context })
+  }
   // For a host's run observer (core/run-events.ts); a failed run isn't reported.
   if (run.status !== 'error') reportRun({ agent: run.agent, source: 'workflow', id: run.run_id, via: run.source, usedTool: true })
-  const entry = getEntry(run.agent)
   if ((run.result_to_chat ?? run.notify) && entry && event !== 'run.awaiting_approval') {
     const text = run.status === 'done' ? `Workflow ${run.workflow_id} for ${run.agent} ran:\n${run.result ?? ''}` : `Workflow ${run.workflow_id} for ${run.agent} failed: ${run.error ?? 'unknown error'}`
     // A finished result asks how it did: links in each app's message, and
@@ -3180,7 +3183,7 @@ function fireScheduledTask(task: ScheduledTask, rawSessionId: string): ReturnTyp
 // workflow's run already left one, from reportWorkflowRun).
 function noteScheduledRun(task: ScheduledTask, run: ScheduledTaskRun): void {
   if (task.workflow_id) return
-  noteRunFinished({ agent: task.agent, name: task.task_name || 'scheduled task', ok: run.status === 'ok', result: run.result, error: run.error })
+  noteRunFinished({ agent: task.agent, name: task.task_name || 'scheduled task', ok: run.status === 'ok', result: run.result, error: run.error, codeContext: getEntry(task.agent)?.config.context })
 }
 
 // A task with `notify` on reports each run through its agent's notifier.

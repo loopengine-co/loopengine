@@ -1,60 +1,29 @@
-// Three-tier Agent Access control over the workspace's Context layer:
+// Simple Context Access control for everyday work & life:
 //
-// - off:       Agent has no workspace Context tools (isolated).
-// - shared:    Policies, facts, releases, public Library docs and general
-//              digests (safe default for customer-facing or narrow agents).
-// - internal:  Shared + Metrics, Targets, Plans, Team, Live Records and
-//              Cost Checks — while blocking sensitive tags (sensitive, hr,
-//              payroll, legal, confidential).
-// - sensitive: Full workspace Context access, including sensitive/HR/legal
-//              items (for Chief of Staff, finance, and leadership agents).
+// - off:      Isolated — agent has no workspace Context tools.
+// - standard: Default — reads normal workspace context (everything except
+//             items marked Sensitive). Works out of the box on Day 1.
+// - full:     Full (+ Sensitive) — also reads items marked Sensitive
+//             (payroll, HR, legal, private, or anything with the Sensitive
+//             checkbox ticked).
 //
 // Overrides live in <schedulerDir>/context/access.json (written atomically),
-// so changing an agent's tier on the Context page takes effect on its very
-// next run without editing agent TypeScript files or restarting the server.
-// Agents without an explicit override keep their code-defined AgentConfig.context.
+// so changing an agent's level in the console takes effect on its next run
+// without editing agent.ts or restarting the server. Each agent view reports
+// whether the active level comes from `default`, `code` (agent.ts), or
+// `override` (set in console), along with what Reset will revert to.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { AgentConfig } from '../agent-config.js'
 import { schedulerDir } from '../audit-store.js'
-import { ContextError, readNotes, scopeKinds } from './notes.js'
-import { readSources } from './sources.js'
-import { readLibrary } from './library.js'
+import { ContextError, SENSITIVE_TAGS, isSensitiveItem, isSensitiveTag, scopeKinds } from './notes.js'
 
-export type AccessTier = 'off' | 'shared' | 'internal' | 'sensitive'
-export type ItemVisibility = 'shared' | 'internal' | 'sensitive'
+export { SENSITIVE_TAGS, isSensitiveItem, isSensitiveTag }
 
-export const ACCESS_TIERS: readonly AccessTier[] = ['off', 'shared', 'internal', 'sensitive']
+export type AccessTier = 'off' | 'standard' | 'full'
+export type AccessSource = 'default' | 'code' | 'override'
 
-/** Tags restricted to agents granted the `sensitive` tier (or explicit code scope). */
-export const SENSITIVE_TAGS = new Set(['sensitive', 'payroll', 'hr', 'legal', 'confidential'])
-
-/** Tags readable by the `shared` tier (safe for customer-facing / general agents). */
-export const SHARED_TAGS = new Set(['fact', 'policy', 'library', 'release', 'posted', 'product', 'decision', 'report', 'run', 'docs'])
-
-/** Additional operational tags readable by the `internal` tier. */
-export const INTERNAL_TAGS = new Set([
-  ...SHARED_TAGS,
-  'metrics',
-  'targets',
-  'plans',
-  'people',
-  'about',
-  'records',
-  'data',
-  'check',
-  'review',
-  'feedback',
-  'customers',
-  'sales',
-  'support',
-  'operations',
-  'marketing',
-  'team',
-  'internal',
-])
-
-const SHARED_WRITE_TAGS = ['fact', 'report', 'posted', 'release', 'feedback', 'run']
+export const ACCESS_TIERS: readonly AccessTier[] = ['off', 'standard', 'full']
 
 export interface TierMeta {
   id: AccessTier
@@ -63,14 +32,23 @@ export interface TierMeta {
 }
 
 export const TIER_META: readonly TierMeta[] = [
-  { id: 'off', label: 'Off', description: 'No access to workspace Context.' },
-  { id: 'shared', label: 'Shared', description: 'Policies, facts, releases, general docs & digests.' },
-  { id: 'internal', label: 'Internal', description: 'Shared + metrics, targets, plans, team, live records & checks (blocks sensitive/HR/legal).' },
-  { id: 'sensitive', label: 'Sensitive', description: 'Full access, including sensitive, payroll, HR and legal items.' },
+  { id: 'off', label: 'Off', description: 'Isolated: no access to workspace Context.' },
+  { id: 'standard', label: 'Standard', description: 'Normal workspace context (hides Sensitive items).' },
+  { id: 'full', label: 'Full (+ Sensitive)', description: 'Full access, including Sensitive items (payroll, HR, legal, private).' },
 ]
 
 function accessFile(): string {
   return path.join(schedulerDir(), 'context', 'access.json')
+}
+
+function normalizeStoredTier(raw: unknown): AccessTier | undefined {
+  if (typeof raw !== 'string') return undefined
+  const t = raw.trim().toLowerCase()
+  if (t === 'off' || t === 'standard' || t === 'full') return t
+  // Seamless migration from earlier 4-tier names if present on disk.
+  if (t === 'shared' || t === 'internal') return 'standard'
+  if (t === 'sensitive') return 'full'
+  return undefined
 }
 
 export function readAccessOverrides(): Record<string, AccessTier> {
@@ -81,7 +59,8 @@ export function readAccessOverrides(): Record<string, AccessTier> {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
     const out: Record<string, AccessTier> = {}
     for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-      if (typeof v === 'string' && ACCESS_TIERS.includes(v as AccessTier)) out[k] = v as AccessTier
+      const norm = normalizeStoredTier(v)
+      if (norm) out[k] = norm
     }
     return out
   } catch {
@@ -100,7 +79,7 @@ export function getAgentAccessOverride(agentName: string): AccessTier | undefine
   return readAccessOverrides()[agentName]
 }
 
-/** Saves (or with null, clears) an agent's Context access tier override. */
+/** Saves (or with null/empty, clears) an agent's Context access override. */
 export function setAgentAccessTier(agentName: string, tier: unknown): AccessTier | undefined {
   const name = String(agentName ?? '').trim()
   if (!name || name.length > 100) throw new ContextError('agent name is required')
@@ -111,78 +90,77 @@ export function setAgentAccessTier(agentName: string, tier: unknown): AccessTier
     return undefined
   }
   const t = String(tier).trim().toLowerCase() as AccessTier
-  if (!ACCESS_TIERS.includes(t)) throw new ContextError('tier must be off, shared, internal or sensitive')
+  if (!ACCESS_TIERS.includes(t)) throw new ContextError('tier must be off, standard or full')
   map[name] = t
   writeAccessOverrides(map)
   return t
 }
 
-/** Classifies a source's noteKind or library document's tag into one of the 3 tiers. */
-export function tagVisibility(tag: string | undefined): ItemVisibility {
-  const k = String(tag ?? '').trim().toLowerCase()
-  if (!k) return 'shared'
-  if (SENSITIVE_TAGS.has(k)) return 'sensitive'
-  if (SHARED_TAGS.has(k)) return 'shared'
-  return 'internal'
-}
-
-function workspaceNonSensitiveTags(): string[] {
-  const extra = new Set<string>()
-  for (const s of readSources()) {
-    const k = s.noteKind.trim().toLowerCase()
-    if (k && !SENSITIVE_TAGS.has(k)) extra.add(k)
-  }
-  for (const d of readLibrary()) {
-    const k = d.tag.trim().toLowerCase()
-    if (k && !SENSITIVE_TAGS.has(k)) extra.add(k)
-  }
-  for (const n of readNotes()) {
-    const k = n.kind.trim().toLowerCase()
-    if (k && !SENSITIVE_TAGS.has(k)) extra.add(k)
-  }
-  return [...extra]
-}
-
-/** Converts a 3-tier access setting into an AgentConfig['context'] scope. */
-export function tierToContextScope(tier: AccessTier, extraNonSensitive: string[] = []): AgentConfig['context'] {
+/** Converts an access tier into an AgentConfig['context'] scope. */
+export function tierToContextScope(tier: AccessTier): AgentConfig['context'] {
   if (tier === 'off') return false
-  if (tier === 'sensitive') return undefined
-  if (tier === 'shared') return { read: [...SHARED_TAGS], write: [...SHARED_WRITE_TAGS] }
-  const read = new Set<string>(INTERNAL_TAGS)
-  for (const k of extraNonSensitive) {
-    const norm = k.trim().toLowerCase()
-    if (norm && !SENSITIVE_TAGS.has(norm)) read.add(norm)
-  }
-  return { read: [...read], write: ['*'] }
+  if (tier === 'full') return { sensitive: true }
+  return { sensitive: false }
 }
 
-/** Effective context scope for an agent run: UI override (access.json) wins
- * over code-defined config.context; when no override is set, code config stays. */
+/** Effective context scope for an agent run:
+ * 1. Console override in context/access.json (if set),
+ * 2. Code-defined AgentConfig.context in agent.ts (if set),
+ * 3. Default: Standard ({ sensitive: false }) — hides Sensitive items by default. */
 export function effectiveContextScope(agentName: string, codeScope: AgentConfig['context']): AgentConfig['context'] {
   const override = getAgentAccessOverride(agentName)
-  if (!override) return codeScope
-  return tierToContextScope(override, override === 'internal' ? workspaceNonSensitiveTags() : [])
+  if (override) return tierToContextScope(override)
+  if (codeScope !== undefined) return codeScope
+  return { sensitive: false }
 }
 
-/** Infers the closest display tier for a code-defined AgentConfig.context. */
-export function inferTierFromScope(scope: AgentConfig['context']): { tier: AccessTier | 'custom'; summary: string } {
-  if (scope === false) return { tier: 'off', summary: 'Context is off' }
-  if (!scope || !scope.read || scope.read.includes('*')) return { tier: 'sensitive', summary: 'Full access (all tags)' }
-  const set = scopeKinds(scope.read)
-  const hasSensitive = [...SENSITIVE_TAGS].some((t) => set.has(t))
-  if (hasSensitive) return { tier: 'custom', summary: `Custom (${scope.read.join(', ')})` }
-  const hasInternal = ['metrics', 'records', 'plans', 'targets', 'people', 'check'].some((t) => set.has(t))
-  if (hasInternal && set.has('metrics') && set.has('records')) return { tier: 'internal', summary: 'Internal (metrics, records, plans, docs)' }
-  if (!hasInternal && [...set].every((t) => SHARED_TAGS.has(t))) return { tier: 'shared', summary: `Shared (${scope.read.join(', ')})` }
-  return { tier: 'custom', summary: `Custom (${scope.read.join(', ')})` }
+/** Whether a resolved context scope permits reading Sensitive items. */
+export function scopeAllowsSensitive(scope: AgentConfig['context']): boolean {
+  if (scope === false) return false
+  if (!scope) return true
+  if (scope.sensitive === false) return false
+  if (scope.sensitive === true) return true
+  if (!scope.read || scope.read.includes('*')) return true
+  return [...scopeKinds(scope.read)].some((t) => SENSITIVE_TAGS.has(t))
+}
+
+/** Infers the display tier and origin for a code-defined (or omitted) AgentConfig.context. */
+export function inferTierFromScope(scope: AgentConfig['context']): {
+  tier: AccessTier | 'custom'
+  source: 'default' | 'code'
+  summary: string
+} {
+  if (scope === undefined) {
+    return { tier: 'standard', source: 'default', summary: 'Normal workspace context (hides Sensitive items)' }
+  }
+  if (scope === false) {
+    return { tier: 'off', source: 'code', summary: 'Context is off' }
+  }
+  const hasCustomRead = Boolean(scope.read && !scope.read.includes('*'))
+  const hasCustomWrite = Boolean(scope.write && !scope.write.includes('*'))
+  if (!hasCustomRead && !hasCustomWrite) {
+    if (scope.sensitive === false) {
+      return { tier: 'standard', source: 'code', summary: 'Normal workspace context (hides Sensitive items)' }
+    }
+    return { tier: 'full', source: 'code', summary: 'Full access (including Sensitive items)' }
+  }
+  const parts: string[] = []
+  if (hasCustomRead) parts.push(`read: ${scope.read!.join(', ') || 'none'}`)
+  if (hasCustomWrite) parts.push(`write: ${scope.write!.join(', ') || 'none'}`)
+  return { tier: 'custom', source: 'code', summary: `Custom (${parts.join('; ')})` }
 }
 
 export interface AgentAccessView {
   name: string
   displayName?: string
   tier: AccessTier | 'custom'
+  source: AccessSource
   overridden: boolean
   summary: string
+  /** What this agent falls back to when Reset is clicked. */
+  baseSource: 'default' | 'code'
+  baseTier: AccessTier | 'custom'
+  baseSummary: string
 }
 
 export function describeAgentAccess(
@@ -190,13 +168,33 @@ export function describeAgentAccess(
 ): { agents: AgentAccessView[]; tiers: readonly TierMeta[]; sensitiveTags: string[] } {
   const overrides = readAccessOverrides()
   const list: AgentAccessView[] = agents.map((a) => {
+    const base = inferTierFromScope(a.context)
     const ov = overrides[a.name]
     if (ov) {
       const meta = TIER_META.find((m) => m.id === ov)!
-      return { name: a.name, ...(a.displayName ? { displayName: a.displayName } : {}), tier: ov, overridden: true, summary: meta.description }
+      return {
+        name: a.name,
+        ...(a.displayName ? { displayName: a.displayName } : {}),
+        tier: ov,
+        source: 'override',
+        overridden: true,
+        summary: meta.description,
+        baseSource: base.source,
+        baseTier: base.tier,
+        baseSummary: base.summary,
+      }
     }
-    const inferred = inferTierFromScope(a.context)
-    return { name: a.name, ...(a.displayName ? { displayName: a.displayName } : {}), tier: inferred.tier, overridden: false, summary: inferred.summary }
+    return {
+      name: a.name,
+      ...(a.displayName ? { displayName: a.displayName } : {}),
+      tier: base.tier,
+      source: base.source,
+      overridden: false,
+      summary: base.summary,
+      baseSource: base.source,
+      baseTier: base.tier,
+      baseSummary: base.summary,
+    }
   })
   return { agents: list, tiers: TIER_META, sensitiveTags: [...SENSITIVE_TAGS] }
 }

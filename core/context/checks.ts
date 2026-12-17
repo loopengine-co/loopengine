@@ -21,7 +21,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { schedulerDir } from '../audit-store.js'
-import { addNote, ContextError, readNotes, updateNote, type ContextNote } from './notes.js'
+import { addNote, ContextError, isSensitiveItem, readNotes, updateNote, type ContextNote } from './notes.js'
 import { addPoints } from './metrics.js'
 import { asNumber, matches, pick, valueAtPath, type Row, type Where } from './records.js'
 import { nextTimeOfDay, parseTimeOfDay, workspaceTimeZone } from '../time-zone.js'
@@ -411,10 +411,15 @@ export async function runCheck(id: string, rowsFor: CheckRows, now = new Date())
     const text = checkText(check, findings, rows.length) + (truncated ? ` (Read only part: ${truncated}.)` : '')
     const about = [`check:${check.id}`]
     const existing = noteFor(check, day)
-    const note = existing ? updateNote(existing.id, { text, about })! : addNote({ kind: 'check', text, about, date: day }, check.name)
+    const src = getSource(check.sourceId)
+    const sens = src ? isSensitiveItem(src.sensitive, src.noteKind) : false
+    const sensField = sens ? { sensitive: true } : {}
+    const note = existing
+      ? updateNote(existing.id, { text, about, ...sensField })!
+      : addNote({ kind: 'check', text, about, date: day, ...sensField }, check.name)
     addPoints([
-      { metric: `${check.name} · found`, day, value: findings.length, kind: 'check', source: check.name, at: now.toISOString() },
-      { metric: `${check.name} · amount`, day, value: amount, kind: 'check', source: check.name, at: now.toISOString() },
+      { metric: `${check.name} · found`, day, value: findings.length, kind: 'check', ...sensField, source: check.name, at: now.toISOString() },
+      { metric: `${check.name} · amount`, day, value: amount, kind: 'check', ...sensField, source: check.name, at: now.toISOString() },
     ])
     run = { at: now.toISOString(), ok: true, found: findings.length, amount, noteId: note.id, text, findings: findings.slice(0, 20) }
   } catch (err) {

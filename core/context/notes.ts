@@ -33,11 +33,29 @@ export interface ContextNote {
   /** Who wrote it: an agent's name, or "system". */
   source: string
   link?: string
+  /** Explicit sensitivity override: true hides this note from Standard agents
+   * (only Full + Sensitive agents read it); false overrides a sensitive tag.
+   * When omitted, falls back to isSensitiveTag(kind). */
+  sensitive?: boolean
   /** When a person or a source last changed it (ISO). */
   edited?: string
 }
 
 export class ContextError extends Error {}
+
+/** Tags treated as Sensitive by default unless explicitly unmarked. */
+export const SENSITIVE_TAGS = new Set(['sensitive', 'private', 'payroll', 'hr', 'legal', 'confidential'])
+
+export function isSensitiveTag(tag: string | undefined): boolean {
+  const k = String(tag ?? '').trim().toLowerCase()
+  return Boolean(k && SENSITIVE_TAGS.has(k))
+}
+
+export function isSensitiveItem(sensitive: boolean | undefined, tag: string | undefined): boolean {
+  if (sensitive === true) return true
+  if (sensitive === false) return false
+  return isSensitiveTag(tag)
+}
 
 const KIND = /^[a-z][a-z0-9-]{0,39}$/
 const DAY = /^\d{4}-\d{2}-\d{2}$/
@@ -86,7 +104,7 @@ export function checkKind(kind: unknown): string {
   return k
 }
 
-type NoteInput = { kind: unknown; text: unknown; about?: unknown; date?: unknown; link?: unknown }
+type NoteInput = { kind: unknown; text: unknown; about?: unknown; date?: unknown; link?: unknown; sensitive?: unknown }
 
 /** Adds a note, checked; `source` is set by the caller, never the model. */
 export function addNote(input: NoteInput, source: string): ContextNote {
@@ -96,7 +114,7 @@ export function addNote(input: NoteInput, source: string): ContextNote {
   return note
 }
 
-function checkNote(input: NoteInput): Pick<ContextNote, 'date' | 'kind' | 'text' | 'about' | 'link'> {
+function checkNote(input: NoteInput): Pick<ContextNote, 'date' | 'kind' | 'text' | 'about' | 'link' | 'sensitive'> {
   const kind = checkKind(normalizeKind(input.kind))
   const text = String(input.text ?? '').trim()
   if (!text) throw new ContextError('text is required')
@@ -112,7 +130,13 @@ function checkNote(input: NoteInput): Pick<ContextNote, 'date' | 'kind' | 'text'
     link = String(input.link)
     if (!/^https?:\/\//.test(link) || link.length > 500) throw new ContextError('link must be an http(s) URL under 500 characters')
   }
-  return { date, kind, text, about: tags, ...(link ? { link } : {}) }
+  const sensitive =
+    input.sensitive === true
+      ? true
+      : input.sensitive === false && isSensitiveTag(kind)
+        ? false
+        : undefined
+  return { date, kind, text, about: tags, ...(link ? { link } : {}), ...(sensitive !== undefined ? { sensitive } : {}) }
 }
 
 function writeAll(notes: ContextNote[]): void {
@@ -133,7 +157,7 @@ export function updateNote(id: string, patch: Partial<NoteInput>): ContextNote |
   const i = notes.findIndex((n) => n.id === id)
   if (i < 0) return undefined
   const old = notes[i]!
-  const next: ContextNote = { id: old.id, at: old.at, source: old.source, ...checkNote({ kind: old.kind, text: old.text, about: old.about, date: old.date, link: old.link, ...patch }), edited: new Date().toISOString() }
+  const next: ContextNote = { id: old.id, at: old.at, source: old.source, ...checkNote({ kind: old.kind, text: old.text, about: old.about, date: old.date, link: old.link, sensitive: old.sensitive, ...patch }), edited: new Date().toISOString() }
   notes[i] = next
   writeAll(notes)
   return next
@@ -175,8 +199,9 @@ export interface NoteQuery {
   limit?: number
 }
 
-/** Newest first. `readable`: the kinds the reader may see (undefined = all). */
-export function searchNotes(q: NoteQuery, readable?: Set<string>): ContextNote[] {
+/** Newest first. `readable`: the kinds the reader may see (undefined = all).
+ * When `allowSensitive` is false, notes marked Sensitive (or with a sensitive tag) are hidden. */
+export function searchNotes(q: NoteQuery, readable?: Set<string>, allowSensitive = true): ContextNote[] {
   const words = (q.query ?? '').toLowerCase().split(/\s+/).filter(Boolean)
   const kind = q.kind === undefined ? undefined : normalizeKind(q.kind)
   const about = q.about?.trim().toLowerCase()
@@ -186,6 +211,7 @@ export function searchNotes(q: NoteQuery, readable?: Set<string>): ContextNote[]
   const order = new Map<ContextNote, number>()
   return readNotes()
     .map((n, i) => (order.set(n, i), n))
+    .filter((n) => allowSensitive || !isSensitiveItem(n.sensitive, n.kind))
     .filter((n) => !readable || readable.has(n.kind))
     .filter((n) => !kind || n.kind === kind)
     .filter((n) => !q.source || n.source === q.source)

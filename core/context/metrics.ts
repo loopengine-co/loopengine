@@ -24,6 +24,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { schedulerDir } from '../audit-store.js'
+import { isSensitiveItem } from './notes.js'
 
 export interface MetricPoint {
   metric: string
@@ -33,6 +34,8 @@ export interface MetricPoint {
   part?: string
   /** The note kind of the source that wrote it (who may read it). */
   kind: string
+  /** True when the metric came from a Sensitive source or check. */
+  sensitive?: boolean
   /** The source's name. */
   source: string
   /** When it was written (ISO). */
@@ -139,12 +142,13 @@ export function pointsFromValue(metric: string, value: unknown, day: string): Om
 }
 
 /** Records what a metrics source read: each picked field's points. */
-export function recordSourcePoints(source: { name: string; noteKind: string; fields: { path: string; label: string }[] }, values: unknown[], day: string, now = new Date()): number {
+export function recordSourcePoints(source: { name: string; noteKind: string; sensitive?: boolean; fields: { path: string; label: string }[] }, values: unknown[], day: string, now = new Date()): number {
   const at = now.toISOString()
+  const sens = isSensitiveItem(source.sensitive, source.noteKind)
   const points = source.fields
     .flatMap((f, i) => pointsFromValue(`${source.name} · ${f.label}`, values[i], day))
     .slice(0, MAX_POINTS_PER_RUN)
-    .map((p) => ({ ...p, kind: source.noteKind, source: source.name, at }))
+    .map((p) => ({ ...p, kind: source.noteKind, ...(sens ? { sensitive: true } : {}), source: source.name, at }))
   addPoints(points)
   return points.length
 }
@@ -167,7 +171,8 @@ export interface MetricSummary {
   change?: SeriesStats['change']
 }
 
-const readableBy = (readable?: Set<string>) => (p: MetricPoint) => !readable || readable.has(p.kind)
+const readableBy = (readable?: Set<string>, allowSensitive = true) => (p: MetricPoint) =>
+  (allowSensitive || !isSensitiveItem(p.sensitive, p.kind)) && (!readable || readable.has(p.kind))
 
 /** A metric's daily values: its own (no part), or else the sum of its parts each day. */
 export function dailyTotals(points: MetricPoint[]): { day: string; value: number }[] {
@@ -178,9 +183,9 @@ export function dailyTotals(points: MetricPoint[]): { day: string; value: number
   return [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, value]) => ({ day, value }))
 }
 
-export function listMetrics(readable?: Set<string>, recentDays?: number): MetricSummary[] {
+export function listMetrics(readable?: Set<string>, recentDays?: number, allowSensitive = true): MetricSummary[] {
   const groups = new Map<string, MetricPoint[]>()
-  for (const p of readPoints().filter(readableBy(readable))) {
+  for (const p of readPoints().filter(readableBy(readable, allowSensitive))) {
     if (!groups.has(p.metric)) groups.set(p.metric, [])
     groups.get(p.metric)!.push(p)
   }
@@ -235,8 +240,8 @@ const round = (n: number) => Math.round(n * 100) / 100
 
 /** A metric's values over a range, with totals and a period comparison;
  * or, with part "*", each part's total over the range, largest first. */
-export function querySeries(q: SeriesQuery, readable?: Set<string>, compareDays = 7): { metric: string; points: { day: string; value: number }[]; stats?: SeriesStats; parts?: { part: string; total: number }[] } | undefined {
-  const all = readPoints().filter((p) => p.metric === q.metric).filter(readableBy(readable))
+export function querySeries(q: SeriesQuery, readable?: Set<string>, compareDays = 7, allowSensitive = true): { metric: string; points: { day: string; value: number }[]; stats?: SeriesStats; parts?: { part: string; total: number }[] } | undefined {
+  const all = readPoints().filter((p) => p.metric === q.metric).filter(readableBy(readable, allowSensitive))
   if (!all.length) return undefined
   const inRange = all.filter((p) => (!q.from || p.day >= q.from) && (!q.to || p.day <= q.to))
   if (q.part === '*') {

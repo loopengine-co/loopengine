@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { schedulerDir } from '../audit-store.js'
-import { ContextError } from './notes.js'
+import { ContextError, isSensitiveItem } from './notes.js'
 import { forecastSeries, querySeries, readPoints } from './metrics.js'
 
 export type TargetPeriod = 'day' | 'week' | 'month'
@@ -204,9 +204,9 @@ export function describeRule(t: Pick<Target, 'direction' | 'value' | 'unit' | 'p
 }
 
 /** A target with its status, as of `today` (default: the metric's latest day). */
-export function targetView(t: Target, readable?: Set<string>, today?: string): TargetView {
+export function targetView(t: Target, readable?: Set<string>, today?: string, allowSensitive = true): TargetView {
   const rule = describeRule(t)
-  const series = querySeries({ metric: t.metric, ...(t.part ? { part: t.part } : {}) }, readable)
+  const series = querySeries({ metric: t.metric, ...(t.part ? { part: t.part } : {}) }, readable, 7, allowSensitive)
   const points = series?.points ?? []
   if (!points.length) return { ...t, rule, status: 'no_data' }
   const asOf = today ?? points[points.length - 1]!.day
@@ -262,14 +262,22 @@ export function targetView(t: Target, readable?: Set<string>, today?: string): T
 /** Every target with its status, worst first. With `readable`, a target
  * on a metric of another kind is left out (one with no points yet stays).
  * Proposed ones are left out unless `withDrafts` (the Context page). */
-export function targetViews(readable?: Set<string>, today?: string, withDrafts = false): TargetView[] {
+export function targetViews(readable?: Set<string>, today?: string, withDrafts = false, allowSensitive = true): TargetView[] {
   const order: Record<TargetStatus, number> = { off_track: 0, at_risk: 1, on_track: 2, no_data: 3 }
-  const kindOf = new Map<string, string>()
-  if (readable) for (const p of readPoints()) kindOf.set(p.metric, p.kind)
+  const kindOf = new Map<string, { kind: string; sensitive?: boolean }>()
+  if (readable || !allowSensitive) {
+    for (const p of readPoints()) kindOf.set(p.metric, { kind: p.kind, sensitive: p.sensitive })
+  }
   return readTargets()
     .filter((t) => withDrafts || !t.draft)
-    .filter((t) => !readable || !kindOf.has(t.metric) || readable.has(kindOf.get(t.metric)!))
-    .map((t) => targetView(t, readable, today))
+    .filter((t) => {
+      const meta = kindOf.get(t.metric)
+      if (!meta) return true
+      if (!allowSensitive && isSensitiveItem(meta.sensitive, meta.kind)) return false
+      if (readable && !readable.has(meta.kind)) return false
+      return true
+    })
+    .map((t) => targetView(t, readable, today, allowSensitive))
     .sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name))
 }
 

@@ -722,11 +722,11 @@ export interface AgentConfig {
    * false leaves them out of this agent's tools entirely. */
   selfScheduling?: boolean
   /** What this agent may read and write in the workspace's shared context
-   * (core/context/notes.ts, through system_context_search and
-   * system_context_note): lists of note kinds ("metrics", "release"…),
-   * "*" or left out for every kind. Default: every kind, both ways.
-   * false leaves the two tools out. */
-  context?: false | { read?: string[]; write?: string[] }
+   * (core/context/notes.ts, through system_context_* tools): lists of tags
+   * ("metrics", "release"…), "*" or omitted for every tag, and `sensitive`
+   * (default false when omitted by unconfigured agents, blocking Sensitive
+   * items). `false` disables all workspace context tools. */
+  context?: false | { read?: string[]; write?: string[]; sensitive?: boolean }
   /** Fires once, fire-and-forget, at the start of every `runAgent()`/
    * `resumeAgent()` call on the `http` channel (or no channel at all —
    * see below) — the "someone triggered this agent" signal, for

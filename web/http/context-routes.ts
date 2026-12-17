@@ -117,7 +117,7 @@ function describeSource(s: ContextSource) {
 }
 
 function sourceInput(body: Record<string, unknown>): SourceInput {
-  const pick = ['name', 'kind', 'mcp', 'mode', 'lookFor', 'rowsPath', 'pagination', 'columns', 'url', 'auth', 'fields', 'noteKind', 'area', 'about', 'every', 'at', 'enabled'] as const
+  const pick = ['name', 'kind', 'mcp', 'mode', 'lookFor', 'rowsPath', 'pagination', 'columns', 'url', 'auth', 'fields', 'noteKind', 'sensitive', 'area', 'about', 'every', 'at', 'enabled'] as const
   const out: Record<string, unknown> = {}
   for (const k of pick) if (body[k] !== undefined) out[k] = body[k]
   return out as SourceInput
@@ -153,7 +153,7 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
       if (noteMatch && req.method === 'PUT') {
         const body = await deps.readJsonBody(req)
         const patch: Record<string, unknown> = {}
-        for (const k of ['kind', 'text', 'about', 'date', 'link']) if (body[k] !== undefined) patch[k] = body[k]
+        for (const k of ['kind', 'text', 'about', 'date', 'link', 'sensitive']) if (body[k] !== undefined) patch[k] = body[k]
         const note = updateNote(noteMatch[1]!, patch)
         if (!note) sendJson(res, 404, { error: 'no such note' }, noStore)
         else sendJson(res, 200, { note }, noStore)
@@ -499,7 +499,15 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
         // A CSV up to 5 MB, as JSON text.
         const body = await deps.readJsonBody(req, 7_000_000)
         if (typeof body.csv !== 'string') throw new ContextError('csv is required: the file as text')
-        const source = createSource({ name: body.name as string, kind: 'file', mode: 'records', noteKind: body.noteKind as string | undefined, columns: body.columns as string[] | undefined, rows: 0 })
+        const source = createSource({
+          name: body.name as string,
+          kind: 'file',
+          mode: 'records',
+          noteKind: body.noteKind as string | undefined,
+          ...(typeof body.sensitive === 'boolean' ? { sensitive: body.sensitive } : {}),
+          columns: body.columns as string[] | undefined,
+          rows: 0,
+        })
         try {
           const rows = saveUpload(source.id, body.csv)
           updateSourceRows(source.id, rows)

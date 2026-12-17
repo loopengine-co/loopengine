@@ -227,8 +227,8 @@ A workspace's context, whether the workspace is a business, a team or one person
 
 | Tab | Holds | Comes from |
 | --- | --- | --- |
-| Overview | What **needs you** (drafts to approve, targets off track, deadlines overdue or due soon, decisions to check, what checks found) and **Daily Oversight** cards (Morning Brief, Cost Watch, Daily & Weekly Report, Workflow Suggestions) | The other tabs |
-| Goals & Plans | Workspace profile, optional **Team & Owners** (names, roles, owned items, approval rules — skip when working solo), **Targets**, **Plans & Decisions**, and **Agent Access** tiers (`Off` / `Shared` / `Internal` / `Sensitive`) | People, Context Builder, Library dates, `system_context_propose_plan` |
+| Overview | What **needs you** (drafts to approve, targets off track, deadlines overdue or due soon, decisions to check, what checks found), **Daily Oversight** cards (Morning Brief, Cost Watch, Daily & Weekly Report, Workflow Suggestions), and **Agent Access** (`Off` / `Standard` / `Full (+ Sensitive)`, also editable on each agent's **Policies & Guards** tab) | The other tabs |
+| Goals & Plans | Workspace profile, optional **Team & Owners** (names, roles, owned items, approval rules — skip when working solo), **Targets**, and **Plans & Decisions** | People, Context Builder, Library dates, `system_context_propose_plan` |
 | Metrics | Numbers over time, with each one's chart and forecast | Its metrics sources, checks |
 | Notes | Dated facts in words: facts, decisions, reports, reviews, finished runs | People (+ Teach), agents, finished tasks, checks, its notes sources |
 | Records | An app's rows (payments, seats, tickets), read live and never kept, except an uploaded CSV; and the checks over them | Its records sources |

@@ -243,8 +243,8 @@ ${toolsSkillsScript}
   var TAB_PANELS = { abilities: ['abilities', 'env'], settings: ['advanced'] };
   // Older tabs, and parts of one: opened in the tab that has them now, at
   // that part (actauth/permissions map to the promoted Policies & Guards tab).
-  var TAB_ALIASES = { channels: 'messaging', tools: 'settings', skills: 'settings', apps: 'abilities', env: 'abilities', keys: 'abilities', actauth: 'policies', permissions: 'policies', guards: 'policies', activity: 'overview', runs: 'overview', advanced: 'settings' };
-  var TAB_PARTS = { tools: '#advanced-tools', skills: '#advanced-skills', env: '[data-tab-panel="env"]', keys: '[data-tab-panel="env"]', actauth: '#advanced-rules', permissions: '#advanced-rules' };
+  var TAB_ALIASES = { channels: 'messaging', tools: 'settings', skills: 'settings', apps: 'abilities', env: 'abilities', keys: 'abilities', actauth: 'policies', permissions: 'policies', guards: 'policies', context: 'policies', activity: 'overview', runs: 'overview', advanced: 'settings' };
+  var TAB_PARTS = { tools: '#advanced-tools', skills: '#advanced-skills', env: '[data-tab-panel="env"]', keys: '[data-tab-panel="env"]', actauth: '#advanced-rules', permissions: '#advanced-rules', context: '#agentContextAccessCard' };
 
   function resolveTab(tab) {
     // A task's page is ?tab=tasks; the older ?tab=workflows opens it too.
@@ -289,7 +289,10 @@ ${toolsSkillsScript}
       loadActauthTab(currentName);
     }
     if (tab === 'messaging') loadApprovalsSection(currentName);
-    if (has('policies')) refreshPendingCount(currentName);
+    if (has('policies')) {
+      refreshPendingCount(currentName);
+      loadAgentContextAccess(currentName);
+    }
     if (has('env') && envLoadedFor !== currentName) {
       loadEnvTab(currentName);
     }
@@ -412,6 +415,88 @@ ${toolsSkillsScript}
     '</div>';
   }
 
+  function renderAgentContextAccess(host, name, entry, errorMsg) {
+    if (!host) return;
+    if (errorMsg) {
+      host.innerHTML = '<div class="pol-guards-main"><div class="pol-guards-head"><strong>Workspace Context access</strong></div><p class="hint" style="margin:0">' + escapeHtml(errorMsg) + '</p></div>';
+      return;
+    }
+    if (!entry) {
+      host.innerHTML = '<div class="pol-guards-main"><div class="pol-guards-head"><strong>Workspace Context access</strong></div><p class="hint" style="margin:0">Manage which workspace context this agent can read on <a href="/context?view=access">Context &rarr; Overview</a>.</p></div>';
+      return;
+    }
+    var tiers = [['off', 'Off'], ['standard', 'Standard'], ['full', 'Full (+ Sensitive)']];
+    var tierLabels = { off: 'Off', standard: 'Standard', full: 'Full (+ Sensitive)', custom: 'Custom' };
+    var pillCls = entry.tier === 'off' ? 'neutral' : (entry.tier === 'full' ? 'warn' : 'good');
+    var pill = '<span class="le-pill ' + pillCls + '">' + escapeHtml(tierLabels[entry.tier] || entry.tier) + '</span>';
+    var srcPill = entry.source === 'override'
+      ? '<span class="le-pill warn">Set here</span>'
+      : (entry.source === 'code' ? '<span class="le-pill neutral">Set in code</span>' : '<span class="le-pill neutral">Default</span>');
+    var pills = '<span class="pol-tiers" role="group" aria-label="Workspace Context access for ' + escapeHtml(name) + '">' +
+      tiers.map(function (pair) {
+        return '<button type="button" data-ctx-tier="' + pair[0] + '" aria-pressed="' + (entry.tier === pair[0] ? 'true' : 'false') + '">' + pair[1] + '</button>';
+      }).join('') + '</span>';
+    var resetLabel = entry.baseSource === 'code' ? 'Reset to code' : 'Reset to default';
+    var reset = entry.overridden ? '<button type="button" class="pol-ctx-reset" data-ctx-tier-reset>' + resetLabel + '</button>' : '';
+    var summary = (entry.summary || 'Choose how much workspace context this agent can read on its next run.') +
+      (entry.overridden ? ' Overrides ' + (entry.baseSource === 'code' ? 'code' : 'default') + ': ' + (entry.baseSummary || '') + '.' : '');
+    host.innerHTML =
+      '<div class="pol-guards-main">' +
+        '<div class="pol-guards-head"><strong>Workspace Context access</strong>' + pill + srcPill +
+          '<a class="hint" style="margin-left:4px" href="/context?view=access">All agents &rarr;</a></div>' +
+        '<p class="hint" style="margin:0">' + escapeHtml(summary) + ' Changes apply on the next run.</p>' +
+      '</div>' +
+      '<div class="pol-context-actions">' + pills + reset + '</div>';
+    host.querySelectorAll('[data-ctx-tier]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        saveAgentContextTier(host, name, btn.getAttribute('data-ctx-tier'));
+      });
+    });
+    var resetBtn = host.querySelector('[data-ctx-tier-reset]');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', function () {
+        saveAgentContextTier(host, name, null);
+      });
+    }
+  }
+
+  function loadAgentContextAccess(name) {
+    var host = detail.querySelector('#agentContextAccessCard');
+    if (!host || !name) return;
+    fetch('/context/access', { headers: { accept: 'application/json' }, cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (currentName !== name) return;
+        var list = (data && data.agents) || [];
+        var entry = list.filter(function (a) { return a.name === name; })[0] || null;
+        renderAgentContextAccess(host, name, entry, '');
+      })
+      .catch(function () {
+        if (currentName !== name) return;
+        renderAgentContextAccess(host, name, null, '');
+      });
+  }
+
+  function saveAgentContextTier(host, name, tier) {
+    host.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+    fetch('/context/access/' + encodeURIComponent(name), {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ tier: tier }),
+    })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Could not save'); return j; }); })
+      .then(function (data) {
+        if (currentName !== name) return;
+        var list = (data && data.agents) || [];
+        var entry = list.filter(function (a) { return a.name === name; })[0] || null;
+        renderAgentContextAccess(host, name, entry, '');
+      })
+      .catch(function (err) {
+        if (currentName !== name) return;
+        renderAgentContextAccess(host, name, null, err.message || 'Could not update context access.');
+      });
+  }
+
   // Overview's Recent activity: its latest task runs and conversations
   // (chat and API) together, newest first, with where to see them all.
   function loadRecentActivity(name) {
@@ -479,8 +564,9 @@ ${toolsSkillsScript}
         '<section id="workflowsSection"><div id="workflowsContent"><p class="hint">Loading&hellip;</p></div></section>' +
       '</div>' +
       '<div class="tab-panel" data-tab-panel="policies">' +
-        '<p class="muted pm-intro">Deterministic guardrails for this agent: code hooks (<code>hooks/</code>) and conditional permission rules (<code>actauth.yml</code>) enforced on every tool call — whether from Chat, API, or Tasks.</p>' +
+        '<p class="muted pm-intro">Deterministic guardrails for this agent: code hooks (<code>hooks/</code>), workspace context access, and conditional permission rules (<code>actauth.yml</code>) enforced on every tool call — whether from Chat, API, or Tasks.</p>' +
         renderAgentGuardsCard(cfg) +
+        '<div class="pol-context-card" id="agentContextAccessCard"><div class="pol-guards-main"><div class="pol-guards-head"><strong>Workspace Context access</strong></div><p class="hint" style="margin:0">Loading&hellip;</p></div></div>' +
         '<h2 class="advanced-part" id="advanced-rules">Permission rules</h2>' +
         renderActauthTabPlaceholder() +
         '<div id="advancedRulesContent"><p class="hint">Loading&hellip;</p></div>' +

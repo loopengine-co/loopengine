@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { checkArea, type AreaId } from './areas.js'
-import { checkKind, ContextError } from './notes.js'
+import { checkKind, ContextError, isSensitiveItem, isSensitiveTag } from './notes.js'
 import { contextFile, dayOf, readList, textOf, workspaceToday, writeList } from './lists.js'
 import { createPlan, readPlans, type PlanItem } from './plans.js'
 import type { ModelCall } from '../run-agent.js'
@@ -49,6 +49,8 @@ export interface LibraryDoc {
   area?: AreaId
   /** Who reads it: agents whose context scope lists this tag. */
   tag: string
+  /** Explicit sensitivity override: true hides from Standard agents; false overrides a sensitive tag. */
+  sensitive?: boolean
   link?: string
   /** Characters of text kept. */
   chars: number
@@ -57,7 +59,7 @@ export interface LibraryDoc {
   updatedAt: string
 }
 
-export type DocInput = Partial<Pick<LibraryDoc, 'title' | 'type' | 'area' | 'tag' | 'link'>> & { text?: unknown }
+export type DocInput = Partial<Pick<LibraryDoc, 'title' | 'type' | 'area' | 'tag' | 'link' | 'sensitive'>> & { text?: unknown }
 
 const FILE = 'library.json'
 const MAX_DOCS = 300
@@ -84,7 +86,7 @@ function checkText(v: unknown): string {
   return text
 }
 
-function check(input: DocInput, old?: LibraryDoc): Pick<LibraryDoc, 'title' | 'type' | 'area' | 'tag' | 'link'> {
+function check(input: DocInput, old?: LibraryDoc): Pick<LibraryDoc, 'title' | 'type' | 'area' | 'tag' | 'link' | 'sensitive'> {
   const pick = <K extends keyof DocInput>(k: K) => (input[k] === undefined ? old?.[k as keyof LibraryDoc] : input[k]) as DocInput[K]
   const title = textOf(pick('title'), 120)
   if (!title) throw new ContextError('title is required (up to 120 characters)')
@@ -93,7 +95,15 @@ function check(input: DocInput, old?: LibraryDoc): Pick<LibraryDoc, 'title' | 't
   const link = textOf(pick('link'), 500)
   if (link && !/^https?:\/\//.test(link)) throw new ContextError('link must be an http(s) address')
   const area = checkArea(pick('area'))
-  return { title, type, ...(area ? { area } : {}), tag: checkKind(pick('tag') || 'library'), ...(link ? { link } : {}) }
+  const tag = checkKind(pick('tag') || 'library')
+  const rawSens = pick('sensitive')
+  const sensitive =
+    rawSens === true
+      ? true
+      : rawSens === false && isSensitiveTag(tag)
+        ? false
+        : undefined
+  return { title, type, ...(area ? { area } : {}), tag, ...(sensitive !== undefined ? { sensitive } : {}), ...(link ? { link } : {}) }
 }
 
 export function createDoc(input: DocInput, now = new Date()): LibraryDoc {
@@ -150,11 +160,12 @@ export interface DocHit {
 
 /** Documents holding every word of `query` (any case), with the passages
  * around the first word's places. `readable`: the tags allowed. */
-export function searchLibrary(query: string, readable?: Set<string>, limit = 10): DocHit[] {
+export function searchLibrary(query: string, readable?: Set<string>, limit = 10, allowSensitive = true): DocHit[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return []
   const hits: DocHit[] = []
   for (const doc of readLibrary()) {
+    if (!allowSensitive && isSensitiveItem(doc.sensitive, doc.tag)) continue
     if (readable && !readable.has(doc.tag)) continue
     const text = readDocText(doc.id)
     const lower = text.toLowerCase()

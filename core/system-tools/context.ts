@@ -9,9 +9,10 @@
 // the calling agent: its notes carry its name as their source, and it
 // reads and writes only the kinds its config allows (AgentConfig.context).
 import type { AgentConfig, ToolDefinition } from '../agent-config.js'
-import { addNote, ContextError, normalizeKind, scopeKinds, searchNotes } from '../context/notes.js'
+import { addNote, ContextError, isSensitiveItem, isSensitiveTag, normalizeKind, scopeKinds, searchNotes } from '../context/notes.js'
+import { scopeAllowsSensitive } from '../context/access.js'
 import { forecastSeries, listMetrics, querySeries } from '../context/metrics.js'
-import { periodOf, readProfile, readTargets, targetViews } from '../context/targets.js'
+import { periodOf, readProfile, targetViews } from '../context/targets.js'
 import { readSources, sourceRows } from '../context/sources.js'
 import { defaultRange, describeRows, pick, queryRows, type RecordQuery } from '../context/records.js'
 import { AREAS } from '../context/areas.js'
@@ -43,6 +44,7 @@ function kinds(list: string[] | undefined): Set<string> | undefined {
 export function createContextTools(agentName: string, scope: Scope = {}, options: ContextToolsOptions = {}): ToolDefinition[] {
   const readable = kinds(scope.read)
   const writable = kinds(scope.write)
+  const allowSensitive = scopeAllowsSensitive(scope)
   const listed = (s: Set<string> | undefined) => (s ? [...s].join(', ') : 'any')
   const ok = (value: unknown) => JSON.stringify(value)
   const fail = (err: unknown) => {
@@ -71,8 +73,12 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
       },
       execute: async (input) => {
         try {
-          const kind = normalizeKind((input as { kind?: unknown }).kind)
+          const raw = input as { kind?: unknown; sensitive?: unknown }
+          const kind = normalizeKind(raw.kind)
           if (writable && !writable.has(kind)) throw new ContextError(`this agent may write only these kinds: ${listed(writable)}`)
+          if (!allowSensitive && (raw.sensitive === true || isSensitiveTag(kind))) {
+            throw new ContextError('this agent has Standard access and may not write Sensitive notes')
+          }
           return ok({ added: addNote(input as Record<string, unknown> as never, agentName) })
         } catch (err) {
           return fail(err)
@@ -100,7 +106,7 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
       execute: async (input) => {
         const q = input as Record<string, unknown>
         const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
-        const notes = searchNotes({ query: str(q.query), kind: str(q.kind), about: str(q.about), from: str(q.from), to: str(q.to), limit: Number(q.limit) || undefined }, readable)
+        const notes = searchNotes({ query: str(q.query), kind: str(q.kind), about: str(q.about), from: str(q.from), to: str(q.to), limit: Number(q.limit) || undefined }, readable, allowSensitive)
         return ok({ count: notes.length, notes })
       },
     },
@@ -127,11 +133,11 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
         const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
         const metric = str(q.metric)
         if (!metric) {
-          const list = listMetrics(readable)
+          const list = listMetrics(readable, undefined, allowSensitive)
           return ok(list.length ? { metrics: list } : { metrics: [], hint: 'No metrics yet: metrics sources on the Context page keep them.' })
         }
         const compareDays = Math.min(Math.max(Math.floor(Number(q.compare_days) || 7), 1), 90)
-        const series = querySeries({ metric, from: str(q.from), to: str(q.to), part: str(q.part) }, readable, compareDays)
+        const series = querySeries({ metric, from: str(q.from), to: str(q.to), part: str(q.part) }, readable, compareDays, allowSensitive)
         if (!series) return ok({ error: `no metric named "${metric}" that you can read; call system_context_metrics without a metric for the list` })
         const group = q.group === 'week' || q.group === 'month' ? q.group : undefined
         const totals = group
@@ -167,7 +173,7 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
         const q = input as Record<string, unknown>
         const metric = String(q.metric ?? '').trim()
         const part = typeof q.part === 'string' && q.part.trim() && q.part !== '*' ? q.part.trim() : undefined
-        const series = querySeries({ metric, ...(part ? { part } : {}) }, readable)
+        const series = querySeries({ metric, ...(part ? { part } : {}) }, readable, 7, allowSensitive)
         if (!series) return ok({ error: `no metric named "${metric}" that you can read` })
         const days = Math.min(Math.max(Math.floor(Number(q.days) || 30), 1), 90)
         const forecast = forecastSeries(metric, series.points, days)
@@ -210,7 +216,9 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
       },
       execute: async (input) => {
         const q = input as Record<string, unknown>
-        const sources = readSources().filter((x) => x.mode === 'records' && x.enabled && !x.draft && (!readable || readable.has(x.noteKind)))
+        const sources = readSources().filter(
+          (x) => x.mode === 'records' && x.enabled && !x.draft && (allowSensitive || !isSensitiveItem(x.sensitive, x.noteKind)) && (!readable || readable.has(x.noteKind)),
+        )
         const name = typeof q.source === 'string' ? q.source.trim() : ''
         if (!name) {
           return ok(sources.length
@@ -242,7 +250,7 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
       input_schema: { type: 'object', properties: {} },
       execute: async () => {
         const profile = readProfile()
-        const targets = targetViews(readable)
+        const targets = targetViews(readable, undefined, false, allowSensitive)
         return ok({
           profile: profile.about ? profile : { about: '', hint: 'No profile yet: a person writes it on the Context page, Goals & Plans.' },
           targets: targets.length ? targets : [],
@@ -339,14 +347,14 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
       },
       execute: async (input) => {
         const q = input as { query?: unknown; id?: unknown; at?: unknown }
-        const docs = readLibrary().filter((d) => !readable || readable.has(d.tag))
+        const docs = readLibrary().filter((d) => (allowSensitive || !isSensitiveItem(d.sensitive, d.tag)) && (!readable || readable.has(d.tag)))
         if (typeof q.id === 'string' && q.id) {
           const doc = docs.find((d) => d.id === q.id)
           if (!doc) return ok({ error: `no document ${q.id} that you can read; call system_context_library without arguments for the list` })
           return ok({ id: doc.id, title: doc.title, ...readDoc(doc.id, Number(q.at) || 0) })
         }
         if (typeof q.query === 'string' && q.query.trim()) {
-          const hits = searchLibrary(q.query, readable ? new Set(docs.map((d) => d.tag)) : undefined)
+          const hits = searchLibrary(q.query, readable ? new Set(docs.map((d) => d.tag)) : undefined, 10, allowSensitive)
           return ok(hits.length ? { hits } : { hits: [], hint: 'No document holds all those words; try fewer.' })
         }
         const list = docs.map(({ createdAt: _c, tag: _t, ...d }) => d)
@@ -368,16 +376,16 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
         (Boolean(options.namedText) && new RegExp(`(^|[^A-Za-z0-9_])${name}([^A-Za-z0-9_]|$)`).test(options.namedText!)),
     )
 
-  const metrics = canReadAny ? listMetrics(readable) : []
+  const metrics = canReadAny ? listMetrics(readable, undefined, allowSensitive) : []
   const sources = readSources().filter((s) => !s.draft)
   const activeRecords = canReadAny
-    ? sources.filter((x) => x.mode === 'records' && x.enabled && (!readable || readable.has(x.noteKind)))
+    ? sources.filter((x) => x.mode === 'records' && x.enabled && (allowSensitive || !isSensitiveItem(x.sensitive, x.noteKind)) && (!readable || readable.has(x.noteKind)))
     : []
   const profile = canReadAny ? readProfile() : { about: '' }
-  const targets = canReadAny ? readTargets().filter((t) => !t.draft) : []
+  const targets = canReadAny ? targetViews(readable, undefined, false, allowSensitive) : []
   const people = canReadPeople ? readPeople() : []
   const plans = canReadPlans ? readPlans().filter((p) => !p.draft) : []
-  const docs = canReadAny ? readLibrary().filter((d) => !readable || readable.has(d.tag)) : []
+  const docs = canReadAny ? readLibrary().filter((d) => (allowSensitive || !isSensitiveItem(d.sensitive, d.tag)) && (!readable || readable.has(d.tag))) : []
   const hasAnyContext =
     Boolean(profile.about) ||
     targets.length > 0 ||
