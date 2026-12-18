@@ -11,7 +11,6 @@ import { closeMcpConnections } from '#core/mcp-abilities.js'
 import { clearMcpBridgeCache, fetchMcpSource, listConnectedContextApps, listReadOnlyMcpTools } from '#core/context/mcp-bridge.js'
 import { describeRecipes } from '#core/context/recipes.js'
 import { createSource, getSource, runSource, sourceRows } from '#core/context/sources.js'
-import { createCheck, readChecks, runCheck, sourceCheckRows } from '#core/context/checks.js'
 import { querySeries } from '#core/context/metrics.js'
 import { readNotes } from '#core/context/notes.js'
 import { WORKSPACE_ABILITIES_DIR_ENV } from '#core/workspace-abilities.js'
@@ -177,7 +176,7 @@ describe('Context MCP bridge', () => {
     expect(seenCalls).toHaveLength(0)
   })
 
-  it('feeds Metrics, plain-text Notes digests, and Live Records + Cost Checks through kind="mcp"', async () => {
+  it('feeds Metrics, plain-text Notes digests, and Live Records through kind="mcp"', async () => {
     const now = new Date('2026-12-16T09:00:00Z')
 
     // 1. Metrics (fields mode)
@@ -211,7 +210,7 @@ describe('Context MCP bridge', () => {
     expect(seenDigestInput).toEqual({ text: expect.stringContaining('Launch moved to Friday') })
     expect(readNotes()).toEqual([expect.objectContaining({ source: 'Workspace Updates', text: 'Launch moved to Friday; enterprise renewal needs review.' })])
 
-    // 3. Live Records + duplicate payment Check (with numeric placeholder coercion for {from_unix})
+    // 3. Live Records (with numeric placeholder coercion for {from_unix})
     const recSrc = createSource({
       name: 'Stripe Charges',
       kind: 'mcp',
@@ -224,21 +223,9 @@ describe('Context MCP bridge', () => {
     const chargeCall = seenCalls.find((c) => c.tool === 'list_charges')
     expect(typeof chargeCall?.args.since).toBe('number')
     expect(chargeCall?.args.limit).toBe(50)
-
-    const dupCheck = createCheck({
-      name: 'Duplicate Stripe Charges',
-      type: 'duplicates',
-      sourceId: recSrc.id,
-      keyFields: ['vendor', 'amount'],
-      amountField: 'amount',
-      dateField: 'date',
-      unit: '$',
-    })
-    const cRun = await runCheck(dupCheck.id, sourceCheckRows, now)
-    expect(cRun).toMatchObject({ ok: true, found: 1, amount: 1200 })
   })
 
-  it('exposes /context/recipes, /context/mcp/:ability/tools, MCP /context/sources/test, and MCP draft check approval', async () => {
+  it('exposes /context/recipes, /context/mcp/:ability/tools, MCP /context/sources/test, and MCP draft source approval', async () => {
     const routes = createContextRoutes({
       readJsonBody: async (req) => {
         const chunks: Buffer[] = []
@@ -281,29 +268,21 @@ describe('Context MCP bridge', () => {
       expect(testText.ok).toBe(true)
       expect(testText.textPreview).toContain('Launch moved to Friday')
 
-      // Draft MCP source + draft check: blocked when app sign-in is missing, auto-approved when present.
+      // Draft MCP source: blocked when app sign-in is missing, approved when present.
       const draftSrc = createSource(
         { name: 'Stripe Charges Draft', kind: 'mcp', mcp: { ability: 'mcp-stripe', tool: 'list_charges' }, mode: 'records', rowsPath: 'data' },
         new Date('2026-12-16T09:00:00Z'),
         { by: 'Context Builder', reason: 'Payments' },
       )
-      const draftCheck = createCheck(
-        { name: 'MCP Dupes', type: 'duplicates', sourceId: draftSrc.id, keyFields: ['vendor', 'amount'], amountField: 'amount', dateField: 'date' },
-        new Date('2026-12-16T09:00:00Z'),
-        { by: 'Context Builder', reason: 'Catch doubles' },
-      )
       delete process.env.TEST_STRIPE_MCP_KEY
-      const blocked = await fetch(`${apiBase}/context/checks/${draftCheck.id}/approve`, { method: 'POST' })
+      const blocked = await fetch(`${apiBase}/context/sources/${draftSrc.id}/approve`, { method: 'POST' })
       expect(blocked.status).toBe(400)
       expect((await blocked.json() as { error: string }).error).toContain('signed in')
 
       process.env.TEST_STRIPE_MCP_KEY = 'stripe-mcp-tok'
-      const approved = await fetch(`${apiBase}/context/checks/${draftCheck.id}/approve`, { method: 'POST' })
+      const approved = await fetch(`${apiBase}/context/sources/${draftSrc.id}/approve`, { method: 'POST' })
       expect(approved.status).toBe(200)
-      const payload = await approved.json() as { run: { ok: boolean; found: number } }
-      expect(payload.run).toMatchObject({ ok: true, found: 1 })
       expect(getSource(draftSrc.id)?.draft).toBeUndefined()
-      expect(readChecks().find((c) => c.id === draftCheck.id)?.draft).toBeUndefined()
     } finally {
       await new Promise<void>((r) => apiServer.close(() => r()))
     }

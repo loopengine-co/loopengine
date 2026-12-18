@@ -204,11 +204,11 @@ describe('the Context page', () => {
   })
 
   it('add forms share one layout: choice cards, quick dates, required fields and a two-step source picker', () => {
-    for (const id of ['data-choices="cxLType"', 'data-choices="cxDType"', 'data-choices="cxCType"', 'data-date-for="cxLDue"', 'id="cxSSetup"', 'id="cxSPickFile"', 'id="cxDDrop"', 'id="cxDTerms"', 'id="cxGPreview"']) {
+    for (const id of ['data-choices="cxLType"', 'data-choices="cxDType"', 'data-date-for="cxLDue"', 'id="cxSSetup"', 'id="cxSPickFile"', 'id="cxDDrop"', 'id="cxDTerms"', 'id="cxGPreview"']) {
       expect(contextPageHtml).toContain(id)
     }
     // Every dialog saves from its footer, and names what's missing before it asks the server.
-    expect(contextPageHtml.match(/class="cx-dlg-foot"/g)).toHaveLength(7)
+    expect(contextPageHtml.match(/class="cx-dlg-foot"/g)).toHaveLength(6)
     for (const id of ['cxTText', 'cxSName', 'cxEName', 'cxLName', 'cxDName', 'cxGValue']) expect(contextPageHtml).toMatch(new RegExp(`id="${id}"[^>]*data-required`))
   })
 })

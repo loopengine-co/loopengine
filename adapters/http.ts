@@ -168,7 +168,6 @@ import { listQuestions, answerQuestion, findQuestion, createAskUserTool, createS
 import { noteRunFinished } from '#core/context/run-notes.js'
 import { nextSourceWakeAt, tickSources } from '#core/context/sources.js'
 import { effectiveContextScope } from '#core/context/access.js'
-import { nextCheckWakeAt, sourceCheckRows, tickChecks } from '#core/context/checks.js'
 import { writeDigest, type Digester } from '#core/context/digest.js'
 import { modelTermsReader } from '#core/context/library.js'
 import { setProfileProject } from '#core/context/targets.js'
@@ -4372,7 +4371,7 @@ async function handleActivityGet(res: ServerResponse): Promise<void> {
       scheduledRuns: scheduler.running,
       // When the next scheduled task is due — wake this server by then
       // (POST /internal/scheduler/tick) if it's been stopped while idle.
-      nextWakeAt: [await nextScheduledWakeAt(), nextSourceWakeAt(), nextCheckWakeAt()].filter(Boolean).sort()[0] ?? null,
+      nextWakeAt: [await nextScheduledWakeAt(), nextSourceWakeAt()].filter(Boolean).sort()[0] ?? null,
       openStreams,
       lastRequestAt: new Date(lastRequestAt).toISOString(),
       idleSeconds: Math.floor((Date.now() - lastRequestAt) / 1000),
@@ -5381,7 +5380,6 @@ const server = createServer(async (req, res) => {
       if (req.method === 'POST' && internalPath === '/internal/scheduler/tick') {
         const fired = await scheduler.tick()
         await tickSources(sourceKey, new Date(), digestSource)
-        await tickChecks(sourceCheckRows)
         return json(200, { fired })
       }
       return json(404, { error: 'not found' })
@@ -6293,8 +6291,6 @@ server.listen(port, () => {
       await scheduler.start()
       // Context sources due to run (core/context/sources.ts), checked each minute.
       setInterval(() => void tickSources(sourceKey, new Date(), digestSource).catch((err) => console.error('[loopengine] context sources failed:', err)), 60_000).unref()
-      // Checks due to run (core/context/checks.ts), the same way.
-      setInterval(() => void tickChecks(sourceCheckRows).catch((err) => console.error('[loopengine] checks failed:', err)), 60_000).unref()
     }
   }
   void startScheduling().catch((err) => console.error('[loopengine] scheduler failed to start:', err))

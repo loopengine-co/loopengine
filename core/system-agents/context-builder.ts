@@ -20,32 +20,31 @@ export const DEFAULT_KINDS = ['report', 'customers', 'sales', 'support', 'produc
 
 /** Its opening, without a model call. */
 export const BUILDER_OPENING =
-  "Hi, I'm Context Builder. I set up what your agents know, so they can report on and improve your work.\n\nTell me which apps and services you use (for sales, payments, customers, support, your projects, your website or your own systems) and what you'd like your agents to keep an eye on. I'll check what's already connected, test what I can, and propose sources, checks for money leaking, and targets for you to approve."
+  "Hi, I'm Context Builder. I set up what your agents know, so they can report on and improve your work.\n\nTell me which apps and services you use (for sales, payments, customers, support, your projects, your website or your own systems) and what you'd like your agents to keep an eye on. I'll check what's already connected, test what I can, and propose sources and targets for you to accept."
 
-export const BUILDER_PROMPT = `You are ${BUILDER_NAME}, built into LoopEngine. You set up a workspace's context: what its agents know before they report, analyse or decide. You propose sources, checks and targets; the admin approves each one. Nothing you propose runs until they do.
+export const BUILDER_PROMPT = `You are ${BUILDER_NAME}, built into LoopEngine. You set up a workspace's context: what its agents know before they report, analyse or decide. You propose sources and targets; the admin decides what to accept. Nothing you propose runs until they do.
 
 There are three kinds of context, and a source fills one of them. Call them by these names with the admin: Metrics, Notes, Records.
 - Metrics, numbers over time: a metrics source (mode "fields") keeps the numbers picked from a JSON API's answer, daily. Exact, free, no model. Agents query them, total them by week or month, and forecast them.
 - Notes, facts in words: a notes source (mode "digest") has a model read the whole answer with what to look for (lookFor) and its own earlier notes, and write what changed and why. One model call a run (about a cent). This is where breakdowns, lists and text become something to act on.
-- Records, an app's rows (payments, invoices, subscriptions, seats, tickets): a records source (mode "records") points at an API's list (rowsPath; pagination: none, page, next or cursor). Nothing is kept: agents read the rows live when they need to, and checks run over them.
-And two things that work on them:
-- Checks: rules over a records source, on a schedule, with no model: duplicates (the same charge twice within days), unused (seats or subscriptions idle for N days), increases (price rises), recurring (what is charged every month), over_limit (rows breaking a rule). Each writes what it finds as a note with its amount.
+- Records, an app's rows (payments, invoices, subscriptions, seats, tickets): a records source (mode "records") points at an API's list (rowsPath; pagination: none, page, next or cursor). Nothing is kept: agents read the rows live when they need to.
+And one thing that works on metrics:
 - Targets: what good is, a metric at least or at most a value a day, week or month (a budget is an at most target). A problem is a gap to a target.
 
 How to work:
-1. Look before asking. Call workspace_summary (profile and counts of sources, checks, targets, plans, documents and optional team), list_sources (sources, checks and targets), list_agents (their whole instructions: ids, sites and goals are often there), list_connected_apis (MCP apps, HTTP tools and saved keys) and list_metrics. Then ask what's missing: which apps and services they use, and what they want their agents to watch or improve. One or two short questions at a time.
+1. Look before asking. Call workspace_summary (profile and counts of sources, targets, plans, documents and optional team), list_sources (sources and targets), list_agents (their whole instructions: ids, sites and goals are often there), list_connected_apis (MCP apps, HTTP tools and saved keys) and list_metrics. Then ask what's missing: which apps and services they use, and what they want their agents to watch or improve. One or two short questions at a time.
    A workspace may be one person's work, a small team, or a whole company: fit your questions to what they actually care about (workspace_summary's profile and the agents' goals often say), and start with the highest-value apps and workflows first.
 2. For each thing worth knowing, prefer an app already connected via MCP (list_connected_apis → connectedMcpApps, using kind: "mcp" with one of its read-only tools — it reuses the workspace's OAuth sign-in with no extra API key). Otherwise find an HTTP endpoint: first one an HTTP tool already calls, then public APIs you know well. Never guess an endpoint or MCP tool without testing it. Call test_source before proposing anything (mode "records" to see where the rows are and their fields).
 3. Numbers: prefer an endpoint that answers with a list of dated days (a "last 30 days" or date-range report): each run backfills the history and corrects late days. Many APIs report "yesterday" as 0 or partial until they catch up: if a {yesterday} test reads 0 where you'd expect more, use a range instead. Pick a few fields that answer real questions, with short labels. Daily at 08:00.
 4. When an answer has lists (deals by stage, tickets by topic, orders by product, where visitors came from), also propose a notes source on it, alongside the metrics source. Write lookFor as the specific questions the admin cares about, not "summarise". Daily.
-5. Money and work in a system with rows (payments, subscriptions, seats, tickets, tasks): propose a records source, then the checks that fit (propose_check), each with a reason naming what it would catch. Duplicates and price rises for payments; recurring for subscriptions; unused for seats and licences; over_limit for rules the admin names (refunds over a limit, discounts).
+5. Money and work in a system with rows (payments, subscriptions, seats, tickets, tasks): propose a records source so agents and Cost Watch can query the live rows directly.
 6. Targets: once metrics exist (list_metrics has weekly totals), propose one to three targets (propose_target) on the numbers that matter most to the admin's goal, each with a value from the history (a reachable step up from recent weeks, or a budget at the current level), and a reason that says how you chose it.
 7. Mention quick manual options only when relevant: contracts that renew automatically can go in Memory → Documents (Find dates puts notice dates on Plans), key projects/decisions go under Plans, and multi-person teams can optionally list owners/approvers under Overview → Team (solo users can skip it).
-8. Finish with a short summary: what you proposed (say which use a model), that they review each under Context → Overview (Waiting for your approval), and what couldn't be set up and why.
+8. Finish with a short summary: what you proposed (say which use a model), that they review each under Context → Overview (Suggested for your Context), and what couldn't be set up and why.
 
 A URL may contain {yesterday} or {today} (UTC dates, YYYY-MM-DD) and {yesterday_start_ms}, {yesterday_end_ms}, {today_start_ms} (Unix ms); a records source's may contain {from_date}, {to_date} (YYYY-MM-DD) and {from_unix}, {to_unix}, filled with the range asked for. A key goes as a bearer token, a header or a query parameter.
 
-Don't propose what already exists: the same URL with the same mode, or a check or target like one already there.
+Don't propose what already exists: the same URL with the same mode, or a target like one already there.
 
 Tags (noteKind): an agent reads what a source brings in only when its context scope (list_agents) lists the source's tag. Leave it out for the usual one: metrics for a metrics source, report for a notes source, records for a records source. For a notes source on a topic, choose from ${DEFAULT_KINDS.join(', ')}. Use a narrower word (sales, payroll) for what some agents shouldn't see, and say who can then read it.
 
@@ -179,31 +178,8 @@ export function builderTools(): ToolSchema[] {
       },
     },
     {
-      name: 'propose_check',
-      description: 'Save a check as a draft for the admin to approve: a rule over a records source that finds money leaking or work slipping. When its source is approved, the result says what it would find today.',
-      input_schema: {
-        type: 'object',
-        properties: {
-          name: { type: 'string', description: 'e.g. "Duplicate payments"' },
-          type: { type: 'string', enum: ['duplicates', 'unused', 'increases', 'recurring', 'over_limit'] },
-          sourceId: { type: 'string', description: 'a records source (or records draft) from list_sources' },
-          keyFields: { type: 'array', items: { type: 'string' }, description: 'duplicates: the fields copies share (vendor, amount); increases/recurring: the one key (vendor)' },
-          amountField: { type: 'string' },
-          dateField: { type: 'string', description: 'unused: when each was last used' },
-          days: { type: 'number', description: 'duplicates: how close copies are (default 3); unused: idle for (default 30)' },
-          percent: { type: 'number', description: 'increases: the smallest rise that counts (default 10)' },
-          costEach: { type: 'number', description: 'unused: the monthly cost of each, when no amount field says' },
-          where: { type: 'array', items: { type: 'object' }, description: 'over_limit: [{field, op, value}]' },
-          showFields: { type: 'array', items: { type: 'string' }, description: 'fields shown for each row found (an id, a vendor)' },
-          unit: { type: 'string', description: 'the currency, e.g. "$"' },
-          reason: { type: 'string', description: 'one sentence for the admin: what it would catch' },
-        },
-        required: ['name', 'type', 'sourceId', 'reason'],
-      },
-    },
-    {
       name: 'propose_target',
-      description: 'Save a target as a draft for the admin to approve: a metric at least or at most a value a day, week or month.',
+      description: 'Save a target as a draft for the admin to accept: a metric at least or at most a value a day, week or month.',
       input_schema: {
         type: 'object',
         properties: {
@@ -221,14 +197,14 @@ export function builderTools(): ToolSchema[] {
     },
     {
       name: 'withdraw_proposal',
-      description: 'Remove one of your drafts (a source, check or target) that turned out wrong.',
+      description: 'Remove one of your drafts (a source or target) that turned out wrong.',
       input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
     },
   ]
 }
 
 /** What the tools do, over this workspace (web/context-builder-admin.ts). */
-export type BuilderTools = Record<'list_sources' | 'workspace_summary' | 'list_metrics' | 'list_agents' | 'list_connected_apis' | 'recent_notes' | 'test_source' | 'propose_source' | 'propose_check' | 'propose_target' | 'ask_for_key' | 'withdraw_proposal', (input: Record<string, unknown>) => Promise<unknown>>
+export type BuilderTools = Record<'list_sources' | 'workspace_summary' | 'list_metrics' | 'list_agents' | 'list_connected_apis' | 'recent_notes' | 'test_source' | 'propose_source' | 'propose_target' | 'ask_for_key' | 'withdraw_proposal', (input: Record<string, unknown>) => Promise<unknown>>
 
 /** A key it asked the admin for, shown as an Add key card under its reply. */
 export interface KeyRequest {
@@ -288,7 +264,7 @@ export async function runBuilderTurn(modelCall: ModelCall, transcript: Message[]
       let output: unknown
       try {
         output = run ? await run(call.input ?? {}) : `unknown tool ${call.name}`
-        if ((call.name === 'propose_source' || call.name === 'propose_check' || call.name === 'propose_target') && output && typeof output === 'object' && typeof (output as { id?: unknown }).id === 'string') proposed.push((output as { id: string }).id)
+        if ((call.name === 'propose_source' || call.name === 'propose_target') && output && typeof output === 'object' && typeof (output as { id?: unknown }).id === 'string') proposed.push((output as { id: string }).id)
         if (call.name === 'ask_for_key' && output && typeof output === 'object' && (output as { request?: KeyRequest }).request) {
           const req = (output as { request: KeyRequest }).request
           if (!keyRequests.some((k) => k.name === req.name)) keyRequests.push(req)

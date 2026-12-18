@@ -47,12 +47,6 @@
 //   DELETE /context/library/:id
 //   POST   /context/library/:id/terms   have the model read its terms; proposes its dates as plans
 //
-//   GET    /context/checks           every check, with its last run
-//   POST   /context/checks           { name, type, sourceId, keyFields?, amountField?, dateField?, … }
-//   PUT    /context/checks/:id       any of those
-//   DELETE /context/checks/:id
-//   POST   /context/checks/:id/run   run now: its findings, and its note
-//   POST   /context/checks/:id/approve   turn a proposed check on, and run it once
 //   POST   /context/targets/:id/approve  turn a proposed target on
 //
 //   GET    /context/builder          Context Builder's conversation (and whether it's ready)
@@ -67,7 +61,6 @@ import { ContextError, deleteNote, searchNotes, updateNote, addNote } from '#cor
 import type { Digester } from '#core/context/digest.js'
 import { deleteMetric, forecastSeries, listMetrics, querySeries } from '#core/context/metrics.js'
 import { defaultRange, describeRows, fillRange, findRowsPath, readUpload, saveUpload, valueAtPath } from '#core/context/records.js'
-import { approveCheck, createCheck, deleteCheck, readChecks, runCheck, sourceCheckRows, updateCheck } from '#core/context/checks.js'
 import { approveTarget, createTarget, deleteTarget, readProfile, targetView, targetViews, updateTarget } from '#core/context/targets.js'
 import { approveSource, sourceKeyOf, sourceRows, updateSourceRows, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, pickableFields, readSources, runSource, secretEnvName, updateSource, type ContextSource, type SourceInput } from '#core/context/sources.js'
 import type { AgentConfig } from '#core/agent-config.js'
@@ -193,58 +186,6 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
           const forecast = forecastSeries(metric!, series.points, days)
           if (!forecast) sendJson(res, 422, { error: `${series.points.length} days of history; a forecast needs 7` }, noStore)
           else sendJson(res, 200, forecast, noStore)
-          return true
-        }
-        return false
-      }
-      if (pathname === '/context/checks' || pathname.startsWith('/context/checks/')) {
-        if (req.method === 'GET' && pathname === '/context/checks') {
-          sendJson(res, 200, { checks: readChecks() }, noStore)
-          return true
-        }
-        if (req.method === 'POST' && pathname === '/context/checks') {
-          sendJson(res, 201, { check: createCheck(await deps.readJsonBody(req)) }, noStore)
-          return true
-        }
-        const approveC = pathname.match(/^\/context\/checks\/(ck_[a-f0-9]+)\/approve$/)
-        if (approveC && req.method === 'POST') {
-          const pendingCheck = readChecks().find((x) => x.id === approveC[1] && x.draft)
-          if (!pendingCheck) {
-            sendJson(res, 404, { error: 'no such proposal' }, noStore)
-            return true
-          }
-          // If its records source is also a ready draft, approve it first so approving the check works in one click.
-          const parent = getSource(pendingCheck.sourceId)
-          if (parent?.draft) {
-            if (parent.kind === 'mcp' && !mcpSourceReady(parent.mcp)) {
-              throw new ContextError(`"${parent.name}" needs its app signed in on Apps & Abilities before this check can run`)
-            }
-            if (parent.kind !== 'mcp' && parent.auth.type !== 'none' && !sourceKey(parent.id)) {
-              throw new ContextError(`"${parent.name}" needs its key before this check can run; add its key with Edit first`)
-            }
-            approveSource(parent.id)
-          }
-          const c = approveCheck(pendingCheck.id)!
-          // Run once at once, so it shows what it finds.
-          sendJson(res, 200, { check: c, run: await runCheck(c.id, sourceCheckRows) }, noStore)
-          return true
-        }
-        const run = pathname.match(/^\/context\/checks\/(ck_[a-f0-9]+)\/run$/)
-        if (run && req.method === 'POST') {
-          if (!readChecks().some((c) => c.id === run[1])) sendJson(res, 404, { error: 'no such check' }, noStore)
-          else sendJson(res, 200, { run: await runCheck(run[1]!, sourceCheckRows) }, noStore)
-          return true
-        }
-        const one = pathname.match(/^\/context\/checks\/(ck_[a-f0-9]+)$/)
-        if (one && req.method === 'PUT') {
-          const check = updateCheck(one[1]!, await deps.readJsonBody(req))
-          if (!check) sendJson(res, 404, { error: 'no such check' }, noStore)
-          else sendJson(res, 200, { check }, noStore)
-          return true
-        }
-        if (one && req.method === 'DELETE') {
-          if (!deleteCheck(one[1]!)) sendJson(res, 404, { error: 'no such check' }, noStore)
-          else sendJson(res, 200, { deleted: true }, noStore)
           return true
         }
         return false
@@ -559,9 +500,16 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
       }
       const approveMatch = pathname.match(/^\/context\/sources\/(src_[a-f0-9]+)\/approve$/)
       if (approveMatch && req.method === 'POST') {
-        const approved = approveSource(approveMatch[1]!)
-        if (!approved) sendJson(res, 404, { error: 'no such proposal' }, noStore)
-        else if (approved.mode === 'records') sendJson(res, 200, { source: describeSource(approved) }, noStore)
+        const pending = getSource(approveMatch[1]!)
+        if (!pending?.draft) {
+          sendJson(res, 404, { error: 'no such proposal' }, noStore)
+          return true
+        }
+        if (pending.kind === 'mcp' && !mcpSourceReady(pending.mcp)) {
+          throw new ContextError(`"${pending.name}" needs its app signed in on Apps & Abilities before accepting`)
+        }
+        const approved = approveSource(pending.id)!
+        if (approved.mode === 'records') sendJson(res, 200, { source: describeSource(approved) }, noStore)
         else sendJson(res, 200, { run: await runSource(approved.id, sourceKey, new Date(), deps.digest), source: describeSource(getSource(approved.id)!) }, noStore)
         return true
       }

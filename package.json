@@ -46,8 +46,6 @@
     "dist/core/context/targets.d.ts",
     "dist/core/context/records.js",
     "dist/core/context/records.d.ts",
-    "dist/core/context/checks.js",
-    "dist/core/context/checks.d.ts",
     "dist/core/workspace-keys.js",
     "dist/core/workspace-keys.d.ts",
     "dist/core/context/areas.js",

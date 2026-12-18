@@ -229,7 +229,10 @@ export { readPoints, addPoints, deleteMetric, pointsFromValue, recordSourcePoint
 export { readTargets, createTarget, updateTarget, deleteTarget, targetView, targetViews, periodOf, describeRule, readProfile, setProfileProject, type Target, type TargetView, type TargetStatus, type TargetInput, type WorkspaceProfile } from './core/context/targets.js'
 export { fetchApiRows, parseCsv, saveUpload, readUpload, deleteUpload, queryRows, describeRows, findRowsPath, fillRange, defaultRange, type Row, type RecordQuery, type QueryResult, type Pagination, type FetchedRows } from './core/context/records.js'
 export { sourceRows, sourceKeyOf } from './core/context/sources.js'
-export { readChecks, getCheck, createCheck, updateCheck, deleteCheck, runCheck, tickChecks, findIssues, checkText, nextCheckWakeAt, sourceCheckRows, CHECK_TYPES, type Check, type CheckType, type CheckRun, type CheckFinding, type CheckInput, type CheckRows } from './core/context/checks.js'
+/** @deprecated Checks were removed; kept as no-ops so older project templates upgrading loopengine start cleanly. */
+export function nextCheckWakeAt(): string | undefined { return undefined }
+export async function sourceCheckRows(): Promise<{ rows: Record<string, unknown>[] }> { return { rows: [] } }
+export async function tickChecks(_rowsFor?: unknown, _now?: Date): Promise<string[]> { return [] }
 export { readKeyInfo, getKeyInfo, saveKeyInfo, deleteKeyInfo, checkKeyName, checkSites, siteMatches, keyAllowsHost, assertKeyAllowed, type WorkspaceKeyInfo } from './core/workspace-keys.js'
 export { createKeysRoutes, listKeys, type KeysRoutesDeps, type KeyView, type KeyUse } from './web/http/keys-routes.js'
 export { keysPageHtml } from './web/keys-page.js'

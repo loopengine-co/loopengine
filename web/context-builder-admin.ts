@@ -27,11 +27,9 @@ import { checkMcp, fetchMcpSource, listConnectedContextApps, listReadOnlyMcpTool
 import { BUILDER_NAME, BUILDER_OPENING, runBuilderTurn, type BuilderTools, type KeyRequest } from '../core/system-agents/context-builder.js'
 import { checkKeyName, checkSites, keyAllowsHost, readKeyInfo } from '../core/workspace-keys.js'
 import { compactData, type Digester } from '../core/context/digest.js'
-import { checkCheck, checkText, createCheck, deleteCheck, findIssues, getCheck, readChecks, type CheckInput } from '../core/context/checks.js'
 import { checkTarget, createTarget, deleteTarget, periodOf, readTargets, targetViews, type TargetInput } from '../core/context/targets.js'
 import { listMetrics, querySeries } from '../core/context/metrics.js'
 import { defaultRange, describeRows, fillRange, findRowsPath, valueAtPath, type Row } from '../core/context/records.js'
-import { sourceRows } from '../core/context/sources.js'
 import { listEditableHttpToolNames, readHttpToolSpec } from './http-tool-admin.js'
 
 export class BuilderError extends Error {}
@@ -271,10 +269,9 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
   return {
     async list_sources() {
       const sources = readSources()
-      const checks = readChecks().map((c) => ({ id: c.id, name: c.name, type: c.type, sourceId: c.sourceId, status: c.draft ? 'draft, waiting for approval' : c.enabled ? 'on' : 'off', ...(c.lastRun?.ok ? { last: c.lastRun.text } : {}) }))
       const targets = targetViews(undefined, undefined, true).map((t) => ({ id: t.id, name: t.name, metric: t.metric, rule: t.rule, status: t.draft ? 'draft, waiting for approval' : t.status }))
-      if (!sources.length && !checks.length && !targets.length) return 'No sources, checks or targets yet.'
-      return { checks, targets, sources: sources.map((s) => ({
+      if (!sources.length && !targets.length) return 'No sources or targets yet.'
+      return { targets, sources: sources.map((s) => ({
         id: s.id,
         name: s.name,
         kind: s.kind,
@@ -297,7 +294,6 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
         profile: readProfile(),
         counts: {
           sources: readSources().filter((s) => !s.draft).length,
-          checks: readChecks().filter((c) => !c.draft).length,
           targets: readTargets().filter((t) => !t.draft).length,
           plans: readPlans().filter((p) => !p.draft && p.status === 'open').length,
           documents: readLibrary().length,
@@ -450,11 +446,6 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
     async withdraw_proposal(input) {
       const id = String(input.id ?? '')
       const own = (d?: { by: string }) => d?.by === BUILDER_NAME
-      if (id.startsWith('ck_')) {
-        if (!own(getCheck(id)?.draft)) throw new BuilderError('Only your own drafts that are still waiting can be withdrawn')
-        deleteCheck(id)
-        return 'withdrawn'
-      }
       if (id.startsWith('tg_')) {
         if (!own(readTargets().find((t) => t.id === id)?.draft)) throw new BuilderError('Only your own drafts that are still waiting can be withdrawn')
         deleteTarget(id)
@@ -464,31 +455,6 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
       if (!s || !s.draft || s.draft.by !== BUILDER_NAME) throw new BuilderError('Only your own drafts that are still waiting can be withdrawn')
       deleteSource(s.id)
       return 'withdrawn'
-    },
-    async propose_check(input) {
-      const reason = String(input.reason ?? '').trim()
-      if (!reason) throw new BuilderError('reason is required: what it would catch, and roughly what it is worth')
-      const source = getSource(String(input.sourceId ?? ''))
-      if (!source || source.mode !== 'records') throw new BuilderError('sourceId must be a records source (or a records draft) from list_sources')
-      const { reason: _r, ...rest } = input
-      const checkInputs = rest as CheckInput
-      checkCheck(checkInputs)
-      if (readChecks().filter((c) => c.draft).length >= MAX_DRAFTS) throw new BuilderError(`There are already ${MAX_DRAFTS} checks waiting; let the admin review them first`)
-      // What it would find today, when its source can be read (nothing is saved).
-      let preview: string | undefined
-      if (!source.draft) {
-        try {
-          const lookback = Math.min(Number(checkInputs.lookbackDays) || 90, 400)
-          const range = { from: new Date(Date.now() - (lookback - 1) * 86_400_000).toISOString().slice(0, 10), to: new Date().toISOString().slice(0, 10) }
-          const { rows } = await sourceRows(source, range)
-          const probe = { ...checkInputs, id: 'ck_preview', every: checkInputs.every ?? '7d', at: checkInputs.at ?? '07:00', enabled: true, createdAt: '', updatedAt: '' } as never
-          preview = checkText(probe, findIssues(probe, rows), rows.length)
-        } catch (err) {
-          preview = `couldn't read its rows yet: ${err instanceof Error ? err.message : String(err)}`
-        }
-      }
-      const check = createCheck(checkInputs, new Date(), { by: BUILDER_NAME, reason, ...(preview ? { preview } : {}) })
-      return { id: check.id, status: 'draft, waiting for the admin', preview: preview ?? 'none: its records source is still a draft' }
     },
     async propose_target(input) {
       const reason = String(input.reason ?? '').trim()

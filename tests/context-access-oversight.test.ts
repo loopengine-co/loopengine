@@ -10,7 +10,6 @@ import { addNote, searchNotes } from '#core/context/notes.js'
 import { noteRunFinished } from '#core/context/run-notes.js'
 import { createSource } from '#core/context/sources.js'
 import { saveUpload } from '#core/context/records.js'
-import { createCheck } from '#core/context/checks.js'
 import { createPlan } from '#core/context/plans.js'
 import { createContextTools } from '#core/system-tools/context.js'
 import { runAgent, type ModelCall } from '#core/run-agent.js'
@@ -147,8 +146,8 @@ describe('Simple Off / Standard / Full (+ Sensitive) Context Access', () => {
   })
 })
 
-describe('Daily Oversight cards and on-demand runs', () => {
-  it('summarizes live status, links matching workflows, and runs deterministic Cost Watch with 0 model calls', async () => {
+describe('Quick Actions cards and on-demand runs', () => {
+  it('summarizes live status, links matching workflows, and runs Cost Watch over renewals and records', async () => {
     const src = createSource({ name: 'Bank CSV', kind: 'file', mode: 'records' })
     saveUpload(
       src.id,
@@ -159,7 +158,6 @@ describe('Daily Oversight cards and on-demand runs', () => {
         '2026-12-12,Vercel,20',
       ].join('\n'),
     )
-    createCheck({ name: 'Duplicate charges', type: 'duplicates', sourceId: src.id, keyFields: ['vendor', 'amount'], amountField: 'amount', dateField: 'date', unit: '$' })
     const doc = createDoc({ title: 'Office Lease', type: 'contract', text: 'Renews automatically unless 60 days notice.' })
     createPlan({ type: 'deadline', name: 'Office Lease renewal', due: '2026-12-20', amount: 2400, unit: '$', docId: doc.id })
 
@@ -170,13 +168,21 @@ describe('Daily Oversight cards and on-demand runs', () => {
     })
     expect(view.cards.map((c) => c.id)).toEqual(['morning-brief', 'cost-watch', 'daily-report', 'workflow-suggestions'])
     expect(view.cards[0]).toMatchObject({ status: 'active', statusLabel: 'Scheduled', scheduleLabel: 'Open workflow' })
-    expect(view.cards[1]).toMatchObject({ id: 'cost-watch', needsModel: false, canRun: true })
+    expect(view.cards[1]).toMatchObject({ id: 'cost-watch', status: 'ready', canRun: true })
 
-    // Cost Watch runs deterministically without passing any modelCall!
-    const cost = await runOversight('cost-watch', undefined, new Date('2026-12-15T09:00:00Z'))
-    expect(cost.markdown).toContain('Duplicate charges')
-    expect(cost.markdown).toContain('$45')
-    expect(cost.markdown).toContain('Office Lease renewal')
+    // Without a model, Cost Watch still lists contract renewals deterministically.
+    const renewalsOnly = await runOversight('cost-watch', undefined, new Date('2026-12-15T09:00:00Z'))
+    expect(renewalsOnly.markdown).toContain('Office Lease renewal')
+
+    // With a model, Cost Watch scans live Records rows alongside renewals.
+    const seenPayloads: string[] = []
+    const costModel: ModelCall = async (msgs) => {
+      seenPayloads.push(String(msgs[0]?.content ?? ''))
+      return { content: [{ type: 'text', text: '**Potential leaks**\n- Duplicate Figma $45 charge\n- Office Lease renewal ($2,400)' }], stopReason: 'end_turn' }
+    }
+    const cost = await runOversight('cost-watch', costModel, new Date('2026-12-15T09:00:00Z'))
+    expect(seenPayloads[0]).toContain('Figma')
+    expect(cost.markdown).toContain('Duplicate Figma $45')
   })
 
   it('generates Morning Brief and structured 1-click Workflow Suggestions using the workspace model', async () => {
@@ -226,9 +232,12 @@ describe('Daily Oversight cards and on-demand runs', () => {
     expect((await runOversight('cost-watch', undefined, new Date('2026-12-15T09:00:00Z'))).sensitive).toBe(true)
   })
 
-  it('saves an oversight report as a Sensitive note when it is Sensitive', () => {
-    expect(contextPageHtml).toContain("sensitive: !!oversightOut.sensitive")
-    expect(contextPageHtml).toContain('Save as Sensitive note')
+  it('renders Quick Actions without Save as Note or Checks UI', () => {
+    expect(contextPageHtml).toContain('Quick Actions')
+    expect(contextPageHtml).not.toContain('Daily Oversight')
+    expect(contextPageHtml).not.toContain('data-os-save')
+    expect(contextPageHtml).not.toContain('id="cxCheck"')
+    expect(contextPageHtml).not.toContain('cx-sec-checks')
   })
 
   it('exposes /context/access, /context/oversight, and sensitive item fields over HTTP', async () => {
@@ -315,7 +324,6 @@ describe('Daily Oversight cards and on-demand runs', () => {
       'Reset to code',
       'Full (+ Sensitive)',
       'data-os-run',
-      'data-os-save',
       '/context/access',
       '/context/oversight',
       "access: 'overview'",

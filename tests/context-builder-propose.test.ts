@@ -4,7 +4,6 @@ import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { approveSource, createSource, readSources } from '#core/context/sources.js'
-import { approveCheck, createCheck, readChecks, runCheck, sourceCheckRows, tickChecks } from '#core/context/checks.js'
 import { approveTarget, readTargets, targetViews } from '#core/context/targets.js'
 import { addPoints } from '#core/context/metrics.js'
 import { builderToolsFor, type BuilderDeps } from '#web/context-builder-admin.js'
@@ -65,24 +64,6 @@ describe('Context Builder proposes', () => {
     expect(readSources()[0]).toMatchObject({ id: made.id, mode: 'records', rowsPath: 'data', enabled: false })
   })
 
-  it('checks: a preview of what they’d find once the source is approved, and they never run as drafts', async () => {
-    const t = tools()
-    const source = createSource({ name: 'Charges', url: `${base}/charges`, mode: 'records', rowsPath: 'data' }, new Date(), { by: 'Context Builder', reason: 'r' })
-    const check = { name: 'Duplicate payments', type: 'duplicates', sourceId: source.id, keyFields: ['vendor', 'amount'], amountField: 'amount', dateField: 'date', unit: '$', reason: 'double charges' }
-    const early = (await t.propose_check(check)) as { id: string; preview: string }
-    expect(early.preview).toContain('still a draft')
-    // Approving a check whose source waits: its run says so.
-    approveCheck(early.id)
-    expect((await runCheck(early.id, sourceCheckRows)).error).toContain('waiting for approval')
-    approveSource(source.id)
-    const later = (await t.propose_check({ ...check, name: 'Duplicate payments 2' })) as { id: string; preview: string }
-    expect(later.preview).toBe('Duplicate payments 2: 1 duplicated, about $61.20, in 3 rows. Fly · 61.2: 2 times ($61.20).')
-    expect(readChecks().find((c) => c.id === later.id)).toMatchObject({ enabled: false, draft: { by: 'Context Builder', reason: 'double charges' } })
-    expect(await tickChecks(sourceCheckRows, new Date(Date.now() + 30 * 86_400_000))).not.toContain(later.id)
-    await expect(t.propose_check({ ...check, sourceId: 'src_nope' })).rejects.toThrow('records source')
-    await expect(t.propose_check({ ...check, type: 'over_limit', reason: 'x' })).rejects.toThrow('where')
-  })
-
   it('targets from the history, hidden from agents until approved', async () => {
     const t0 = Date.parse('2026-11-02T00:00:00Z')
     addPoints(Array.from({ length: 28 }, (_, i) => ({ metric: 'npm · downloads', day: new Date(t0 + i * 86_400_000).toISOString().slice(0, 10), value: 1000, kind: 'metrics', source: 'npm', at: '' })))
@@ -101,9 +82,9 @@ describe('Context Builder proposes', () => {
 
   it('withdraws only its own waiting drafts, of every kind', async () => {
     const t = tools()
-    const source = createSource({ name: 'Charges', url: `${base}/charges`, mode: 'records', rowsPath: 'data' })
-    const mine = (await t.propose_check({ name: 'Dupes', type: 'duplicates', sourceId: source.id, keyFields: ['vendor'], reason: 'r' })) as { id: string }
-    const theirs = createCheck({ name: 'By hand', type: 'duplicates', sourceId: source.id, keyFields: ['vendor'] })
+    await t.test_source({ url: `${base}/charges`, mode: 'records' })
+    const mine = (await t.propose_source({ name: 'Charges draft', url: `${base}/charges`, mode: 'records', rowsPath: 'data', noteKind: 'records', every: '1d', reason: 'r' })) as { id: string }
+    const theirs = createSource({ name: 'By hand', url: `${base}/stats`, mode: 'fields', fields: [{ path: 'downloads', label: 'd' }] })
     await expect(t.withdraw_proposal({ id: theirs.id })).rejects.toThrow('Only your own')
     expect(await t.withdraw_proposal({ id: mine.id })).toBe('withdrawn')
     const target = (await t.propose_target({ name: 'T', metric: 'm', period: 'week', aggregate: 'sum', direction: 'at_least', value: 1, reason: 'r' })) as { id: string }
@@ -113,8 +94,8 @@ describe('Context Builder proposes', () => {
 })
 
 describe('what it is told', () => {
-  it('knows records, checks, targets and the yesterday trap', () => {
-    for (const word of ['records source', 'Metrics, Notes, Records', 'propose_check', 'propose_target', 'catch up', 'list_metrics']) expect(BUILDER_PROMPT).toContain(word)
+  it('knows records, targets and the yesterday trap', () => {
+    for (const word of ['records source', 'Metrics, Notes, Records', 'propose_target', 'catch up', 'list_metrics']) expect(BUILDER_PROMPT).toContain(word)
   })
 
   it('names no one app: it sets up any business', () => {
@@ -122,9 +103,9 @@ describe('what it is told', () => {
     for (const app of ['npm', 'github', 'stripe', 'umami', 'plausible']) expect(told.toLowerCase()).not.toContain(app)
   })
 
-  it('the page approves proposed checks and targets', () => {
+  it('the page accepts proposed sources and targets', () => {
     for (const s of [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
-    expect(contextPageHtml).toContain('data-capprove')
+    expect(contextPageHtml).toContain('data-approve=')
     expect(contextPageHtml).toContain('data-tapprove')
   })
 })
