@@ -19,6 +19,7 @@ import { getEntry, listAgents, projectDir } from '#core/agent-registry.js'
 import { editAgentFile } from '#web/agent-file-admin.js'
 import { contextPageHtml } from '#web/context-page.js'
 import { agentsConfigPageHtml } from '#web/agents-config-page.js'
+import { agentsListPageHtml } from '#web/agents-list-page.js'
 import { createContextRoutes } from '#web/http/context-routes.js'
 
 const contextDir = () => join(process.env.LOOPENGINE_SCHEDULER_DIR!, 'context')
@@ -311,6 +312,19 @@ describe('Pre-built Daily Ops agent and retired Quick Actions runner', () => {
       'Full (+ Sensitive)',
     ]) {
       expect(agentsConfigPageHtml).toContain(snippet)
+    }
+
+    for (const s of [...agentsListPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) {
+      expect(() => new Function(s)).not.toThrow()
+    }
+    for (const snippet of [
+      'id="hireBuiltIn"',
+      '<h3>Built-in<span class="ph-count">1 agent</span></h3>',
+      'Daily Ops',
+      'Already installed as ',
+      "preset: 'daily-ops'",
+    ]) {
+      expect(agentsListPageHtml).toContain(snippet)
     }
   })
 })

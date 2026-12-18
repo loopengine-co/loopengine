@@ -769,7 +769,7 @@ ${renderMarkdownScript}
   }
   var NOTE_KIND_LABEL = {
     report: 'From source',
-    run: 'From agent run',
+    run: 'From workflow run',
     fact: 'From you'
   };
   function noteKindLabel(k, note) {
@@ -780,7 +780,10 @@ ${renderMarkdownScript}
   }
   function noteHtml(n) {
     // A source tags its notes with its id (source:src_…); its name already shows as the author.
-    var shownTags = n.about.filter(function (t) { return t.indexOf('source:src_') !== 0; });
+    // Older workflow run notes saved before the task -> workflow rename carry task:…; show workflow:….
+    var shownTags = n.about
+      .filter(function (t) { return t.indexOf('source:src_') !== 0; })
+      .map(function (t) { return n.kind === 'run' && t.indexOf('task:') === 0 ? 'workflow:' + t.slice(5) : t; });
     var tags = shownTags.length ? '<div class="cx-tags">' + shownTags.map(function (t) { return '<span class="cx-chip tag">' + esc(t) + '</span>'; }).join('') + '</div>' : '';
     var linkHref = n.link ? window.leShell.safeWebUrl(n.link) : '';
     var link = linkHref ? ' <a class="cx-link" href="' + esc(linkHref) + '"' + (linkHref.charAt(0) === '/' ? '' : ' target="_blank" rel="noopener"') + '>' + (n.kind === 'run' ? 'View run' : 'Open link') + '</a>' : '';

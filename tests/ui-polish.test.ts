@@ -38,7 +38,7 @@ describe('Batch 3 workspace UI polish', () => {
     expect(playgroundHtml).toContain('function safeUrl(')
   })
 
-  it('pages first (Home, Inbox, All workflows, Schedules, Goals), then the agents (scrolling), Hire an agent first, with Govern and Configure folded below', () => {
+  it('pages first (Home, Inbox, Workflows, Schedules, Goals), then the agents (scrolling), Hire an agent first, with Govern and Configure folded below', () => {
     const at = (needle: string) => consoleSidebarHtml.indexOf(needle)
     const scroll = at('<div class="le-rail-scroll">')
     const bottom = at('<div class="le-rail-bottom"')
@@ -66,7 +66,7 @@ describe('Batch 3 workspace UI polish', () => {
     expect(at('<span class="le-rail-group">Configure</span>')).toBeGreaterThan(at('<span class="le-rail-group">Govern</span>'))
     inPart(bottom, consoleSidebarHtml.length, ['policies', 'audit', 'models', 'apps', 'channels', 'settings'])
     expect(consoleSidebarHtml).toContain('<span class="le-label">Agents</span>')
-    expect(consoleSidebarHtml).toContain('<span class="le-label">All workflows</span>')
+    expect(consoleSidebarHtml).toContain('<span class="le-label">Workflows</span>')
     expect(consoleShellScript).toContain('+ New workflow')
     const scripts = [...consoleShellScript.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])
     expect(scripts.length).toBe(1)
