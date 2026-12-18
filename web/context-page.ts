@@ -179,6 +179,8 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-add-menu button:hover { background: var(--surface); }
   .cx-add-menu button small { font-size: 12px; color: var(--ink-muted); }
   .cx-hero { display: grid; gap: 12px; padding: 20px 22px; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line)); background: color-mix(in srgb, var(--accent) 6%, var(--bg)); }
+  .cx-hero.is-compact { gap: 8px; padding: 13px 16px; border-radius: 13px; }
+  .cx-hero-label { font-size: 14px; font-weight: 600; }
   .cx-hero h2 { margin: 0; font-size: 18px; font-weight: 600; }
   .cx-hero p { margin: 0; font-size: 13.5px; color: var(--ink-muted); max-width: 680px; }
   .cx-hero-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: stretch; }
@@ -815,6 +817,19 @@ ${renderMarkdownScript}
       }
     });
   }
+  var NOTE_KIND_LABEL = {
+    report: 'From source',
+    run: 'From agent run',
+    check: 'From check',
+    review: 'From oversight',
+    fact: 'From you'
+  };
+  function noteKindLabel(k, note) {
+    if (k === 'report' && note && !(note.about || []).some(function (t) { return t.indexOf('source:src_') === 0; })) {
+      return note.source === 'person' ? 'From you' : 'From agent';
+    }
+    return NOTE_KIND_LABEL[k] || k;
+  }
   function noteHtml(n) {
     // A source tags its notes with its id (source:src_…); its name already shows as the author.
     var shownTags = n.about.filter(function (t) { return t.indexOf('source:src_') !== 0; });
@@ -834,7 +849,7 @@ ${renderMarkdownScript}
     var actions = confirming === n.id
       ? '<span class="cx-actions">Remove this note? <button type="button" class="cx-link danger" data-del-yes="' + esc(n.id) + '">Remove</button><button type="button" class="cx-link" data-del-no>Keep</button></span>'
       : '<span class="cx-actions"><button type="button" class="cx-link" data-edit="' + esc(n.id) + '">Edit</button><button type="button" class="cx-link danger" data-del="' + esc(n.id) + '">Remove</button></span>';
-    var kindChip = n.kind && n.kind !== 'fact' ? '<span class="cx-chip kind">' + esc(n.kind) + '</span>' : '';
+    var kindChip = n.kind ? '<span class="cx-chip kind">' + esc(noteKindLabel(n.kind, n)) + '</span>' : '';
     return '<article class="cx-note"><div class="cx-note-top">' + kindChip + visChip(n, n.kind) + '<span class="cx-meta">' + meta + link + '</span></div>' + body + (editing === n.id ? '' : actions) + '</article>';
   }
   function notesSectionHtml() {
@@ -847,8 +862,8 @@ ${renderMarkdownScript}
     }
     var kinds = allNoteKinds.slice();
     if (kindFilter && kinds.indexOf(kindFilter) < 0) kinds.push(kindFilter);
-    var bar = kinds.length ? '<div class="cx-bar" aria-label="Tags"><button type="button" class="cx-kind" data-kind="" aria-pressed="' + (kindFilter ? 'false' : 'true') + '">All</button>' +
-      kinds.map(function (k) { return '<button type="button" class="cx-kind" data-kind="' + esc(k) + '" aria-pressed="' + (kindFilter === k ? 'true' : 'false') + '">' + esc(k) + '</button>'; }).join('') + '</div>' : '';
+    var bar = kinds.length ? '<div class="cx-bar" aria-label="Filter notes by source"><button type="button" class="cx-kind" data-kind="" aria-pressed="' + (kindFilter ? 'false' : 'true') + '">All</button>' +
+      kinds.map(function (k) { return '<button type="button" class="cx-kind" data-kind="' + esc(k) + '" aria-pressed="' + (kindFilter === k ? 'true' : 'false') + '">' + esc(noteKindLabel(k)) + '</button>'; }).join('') + '</div>' : '';
     var html = '';
     var day = '';
     notes.forEach(function (n) {
@@ -907,11 +922,15 @@ ${renderMarkdownScript}
   function lookHtml(s) {
     return s.mode === 'digest' && s.lookFor ? '<p class="cx-look"><b>Looks for:</b> ' + esc(s.lookFor) + '</p>' : '';
   }
+  function draftBadgeHtml(kindLabel, draft) {
+    var by = draft && draft.by ? ' &middot; by ' + esc(draft.by) : '';
+    return '<span class="cx-chip kind">' + esc(kindLabel) + by + '</span>';
+  }
   function keyLine(s) {
-    if (s.kind === 'mcp') return s.keySaved ? 'Uses your connected MCP app sign-in.' : 'Needs its app signed in on Apps & Abilities before approving.';
+    if (s.kind === 'mcp') return s.keySaved ? 'Uses your connected MCP app sign-in.' : 'Needs its app signed in on Apps & Abilities before accepting.';
     if (s.auth.type === 'none') return 'No key needed.';
     if (s.auth.keyFrom && !s.ownKey) return 'Uses your saved setting ' + s.auth.keyFrom + (s.keySaved ? '.' : ', which is empty: add the key with Edit.');
-    return s.keySaved ? 'Key saved.' : 'Needs a key: add it with Edit before approving.';
+    return s.keySaved ? 'Key saved.' : 'Needs a key: add it with Edit before accepting.';
   }
   function draftHtml(s) {
     var when = EVERY[s.every] + (s.every === '1d' && s.at ? ' at ' + s.at : '');
@@ -919,14 +938,14 @@ ${renderMarkdownScript}
     var would = s.draft.preview
       ? '<p class="cx-would">' + (s.mode === 'digest' ? 'Sample from today&rsquo;s data: ' : 'Would keep: ') + esc(s.draft.preview) + '</p>'
       : (s.mode === 'records'
-          ? '<p class="cx-would">Read live by agents and checks once approved; nothing is kept.</p>'
-          : '<p class="cx-would">' + (s.mode === 'digest' ? 'Its first note appears when you approve it.' : 'Not tested yet: Edit, then Test, to see what it keeps.') + '</p>');
+          ? '<p class="cx-would">Read live by agents and checks once accepted; nothing is kept.</p>'
+          : '<p class="cx-would">' + (s.mode === 'digest' ? 'Its first note appears when you accept it.' : 'Not tested yet: Edit, then Test, to see what it keeps.') + '</p>');
     return '<article class="cx-source is-draft">' +
-      '<div class="cx-source-head"><div><div class="cx-source-name">' + esc(s.name) + '</div><div class="cx-url">' + esc(sourceSubtitle(s)) + '</div></div><span class="cx-chip">Proposed</span></div>' +
+      '<div class="cx-source-head"><div><div class="cx-source-name">' + esc(s.name) + '</div><div class="cx-url">' + esc(sourceSubtitle(s)) + '</div></div>' + draftBadgeHtml('Source', s.draft) + '</div>' +
       '<p class="cx-why">' + esc(s.draft.reason) + '</p>' + lookHtml(s) + would +
       '<div class="cx-tags">' + feedsChip(s) + (s.kind === 'mcp' ? '<span class="cx-chip">MCP</span>' : '') + visChip(s, s.noteKind) + (s.mode === 'records' ? '' : '<span class="cx-chip">' + esc(when) + '</span>') + (s.mode === 'digest' ? '<span class="cx-chip">Uses a model</span>' : '') + '</div>' +
       '<p class="cx-last' + (blocked ? ' bad' : '') + '">' + esc(keyLine(s)) + '</p>' +
-      '<div class="cx-draft-actions"><button type="button" class="primary" data-approve="' + esc(s.id) + '"' + (blocked ? ' disabled' : '') + '>Approve</button><button type="button" data-sedit="' + esc(s.id) + '">Edit</button><button type="button" class="cx-link danger" data-sdel-yes="' + esc(s.id) + '">Discard</button></div>' +
+      '<div class="cx-draft-actions"><button type="button" class="primary" data-approve="' + esc(s.id) + '"' + (blocked ? ' disabled' : '') + '>Accept</button><button type="button" data-sedit="' + esc(s.id) + '">Edit</button><button type="button" class="cx-link danger" data-sdel-yes="' + esc(s.id) + '">Discard</button></div>' +
       '</article>';
   }
   // The sources that fill a section: open when there are none yet, folded once they run.
@@ -937,7 +956,7 @@ ${renderMarkdownScript}
     if (!mine.length && !waiting) return '';
     var add = '<button type="button" data-sadd="' + mode + '">' + ADD_LABEL[mode] + '</button>';
     var head = (mine.length ? 'Sources (' + mine.length + ')' : 'No sources yet') +
-      (waiting ? ' &middot; ' + waiting + ' waiting on Overview' : '');
+      (waiting ? ' &middot; ' + waiting + ' suggested on Overview' : '');
     var open = srcOpen[mode] === undefined ? !mine.length : srcOpen[mode];
     return '<details class="cx-srcs" data-srcs="' + mode + '"' + (open ? ' open' : '') + '><summary>' + head + '</summary>' +
       (mine.length ? '<div class="cx-sources">' + mine.map(sourceHtml).join('') + '</div>' : '') +
@@ -956,7 +975,7 @@ ${renderMarkdownScript}
     var waiting = sources.filter(function (x) { return x.mode === 'records' && x.draft; }).length;
     var head = '<div class="cx-block-head"><h2>Records</h2><span class="le-topbar-gap"></span><button type="button" data-sadd="records">+ Add records</button></div>';
     var lead = '<p class="cx-lead">Rows from your apps, like payments and seats. Read live, not copied.</p>' +
-      (waiting ? '<p class="hint">' + waiting + ' waiting on <button type="button" class="cx-link" data-go="overview">Overview</button>.</p>' : '');
+      (waiting ? '<p class="hint">' + waiting + ' suggested on <button type="button" class="cx-link" data-go="overview">Overview</button>.</p>' : '');
     var list = mine.length ? '<div class="cx-sources">' + mine.map(sourceHtml).join('') + '</div>' : '<div class="cx-empty"><strong>No records yet.</strong><span>Connect an app, or drop a CSV export on this page.</span></div>';
     return '<section class="cx-block" id="cx-sec-records">' + head + lead + list + '</section>';
   }
@@ -1075,9 +1094,9 @@ ${renderMarkdownScript}
   function periodWord(t) { return t.period === 'day' ? 'Today' : (t.period === 'week' ? 'This week' : 'This month'); }
   function targetHtml(t) {
     if (t.draft) {
-      return '<article class="cx-target is-draft"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(t.name) + '</div><div class="rule">' + esc(t.metric) + ': ' + esc(t.rule) + '</div></div><span class="cx-chip">Proposed</span></div>' +
+      return '<article class="cx-target is-draft"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(t.name) + '</div><div class="rule">' + esc(t.metric) + ': ' + esc(t.rule) + '</div></div>' + draftBadgeHtml('Target', t.draft) + '</div>' +
         '<p class="cx-why">' + esc(t.draft.reason) + '</p>' + (t.current ? '<p class="cx-last">' + periodWord(t) + ' so far: ' + amount(t, t.current.toDate) + ', heading for about ' + amount(t, t.current.projected) + '.</p>' : '') +
-        '<div class="cx-draft-actions"><button type="button" class="primary" data-tapprove="' + esc(t.id) + '">Approve</button><button type="button" data-tedit="' + esc(t.id) + '">Edit</button><button type="button" class="cx-link danger" data-tdel-yes="' + esc(t.id) + '">Discard</button></div></article>';
+        '<div class="cx-draft-actions"><button type="button" class="primary" data-tapprove="' + esc(t.id) + '">Accept</button><button type="button" data-tedit="' + esc(t.id) + '">Edit</button><button type="button" class="cx-link danger" data-tdel-yes="' + esc(t.id) + '">Discard</button></div></article>';
     }
     var st = STATUS[t.status] || STATUS.no_data;
     var goal = t.goalId ? goals.filter(function (g) { return g.id === t.goalId; })[0] : null;
@@ -1189,8 +1208,8 @@ ${renderMarkdownScript}
       (p.outcome ? '<p class="cx-look"><b>Result:</b> ' + RESULT[p.outcome.result] + (p.outcome.note ? '. ' + esc(p.outcome.note) : '') + '</p>' : '') +
       (p.note ? '<p class="cx-last">' + esc(p.note) + '</p>' : '');
     if (p.draft) {
-      return '<article class="cx-source is-draft"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(p.name) + '</div>' + meta + '</div><span class="cx-chip">Proposed</span></div><p class="cx-why">' + esc(p.draft.reason) + '</p>' + lines +
-        '<div class="cx-draft-actions"><button type="button" class="primary" data-pl-approve="' + esc(p.id) + '">Keep</button><button type="button" data-pl-edit="' + esc(p.id) + '">Edit</button><button type="button" class="cx-link danger" data-pl-del-yes="' + esc(p.id) + '">Discard</button></div></article>';
+      return '<article class="cx-source is-draft"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(p.name) + '</div>' + meta + '</div>' + draftBadgeHtml(PLAN_TYPE[p.type] || 'Plan', p.draft) + '</div><p class="cx-why">' + esc(p.draft.reason) + '</p>' + lines +
+        '<div class="cx-draft-actions"><button type="button" class="primary" data-pl-approve="' + esc(p.id) + '">Accept</button><button type="button" data-pl-edit="' + esc(p.id) + '">Edit</button><button type="button" class="cx-link danger" data-pl-del-yes="' + esc(p.id) + '">Discard</button></div></article>';
     }
     var act = p.status !== 'open' ? '' : (p.type === 'decision'
       ? '<button type="button" class="cx-link" data-pl-edit="' + esc(p.id) + '">Record the result</button>'
@@ -1218,7 +1237,7 @@ ${renderMarkdownScript}
   }
   function plansSectionHtml() {
     var waiting = plans.filter(function (p) { return p.draft; }).length + targets.filter(function (t) { return t.draft; }).length;
-    var html = '<div id="cx-sec-plans">' + (waiting ? '<p class="hint">' + waiting + ' proposed, waiting on <button type="button" class="cx-link" data-go="overview">Overview</button>.</p>' : '') + targetsSectionHtml();
+    var html = '<div id="cx-sec-plans">' + (waiting ? '<p class="hint">' + waiting + ' suggested on <button type="button" class="cx-link" data-go="overview">Overview</button>.</p>' : '') + targetsSectionHtml();
     PLAN_KINDS.forEach(function (k) {
       var mine = plans.filter(function (p) { return !p.draft && p.type === k[0]; });
       var body = mine.length ? '<div class="cx-sources">' + mine.map(planHtml).join('') + '</div>' : '<div class="cx-empty"><span>' + k[3] + '</span></div>';
@@ -1436,7 +1455,7 @@ ${renderMarkdownScript}
       return api('POST', '/context/library/' + r.document.id + '/terms').then(function (t) {
         var n = (t.proposed || []).length;
         banner = n
-          ? { kind: 'info', title: 'Found ' + n + (n === 1 ? ' date' : ' dates') + ' in ' + r.document.title, detail: 'Approve below to put them on Plans.' }
+          ? { kind: 'info', title: 'Found ' + n + (n === 1 ? ' date' : ' dates') + ' in ' + r.document.title, detail: 'Accept below to add them to Plans.' }
           : { kind: 'info', title: 'Saved ' + r.document.title, detail: 'No renewal or notice dates found.' };
         return reload().then(function () { goTo(n ? 'overview' : 'memory', n ? '' : 'cx-sec-library'); });
       }, function (err) {
@@ -1499,19 +1518,28 @@ ${renderMarkdownScript}
   function attentionRow(title, chip, line, go, label) {
     return '<div class="cx-cover-row"><div><b>' + title + '</b> ' + chip + '<div class="cx-url">' + line + '</div></div><div class="cx-actions"><button type="button" class="cx-link" data-go="' + go + '">' + label + '</button></div></div>';
   }
-  function heroHtml() {
-    var form = builder.enabled
-      ? (builder.ready
-          ? '<form class="cx-hero-form" id="cxHeroForm"><input id="cxHeroInput" maxlength="2000" placeholder="e.g. We sell online with Shopify and Stripe. Watch refunds and costs."><button type="submit" class="primary">Start</button></form>'
-          : '<p class="hint">Context Builder needs a model key. <a href="/config?section=models">Add one under Models</a>.</p>')
-      : '';
-    return '<section class="cx-hero"><h2>Teach your agents about your work</h2>' +
-      '<p>Say what you do and which tools you use. Context Builder suggests what to connect; you approve.</p>' +
-      form +
-      '<div class="cx-hero-quick"><span>Or:</span>' +
-      '<button type="button" data-hero-action="source">Connect a source</button>' +
-      '<button type="button" data-hero-action="doc">Add a document</button>' +
-      '<button type="button" data-hero-action="teach">Teach a fact</button></div></section>';
+  function heroHtml(empty) {
+    if (empty) {
+      var form = builder.enabled
+        ? (builder.ready
+            ? '<form class="cx-hero-form" id="cxHeroForm"><input id="cxHeroInput" maxlength="2000" placeholder="e.g. We sell online with Shopify and Stripe. Watch refunds and costs."><button type="submit" class="primary">Start</button></form>'
+            : '<p class="hint">Context Builder needs a model key. <a href="/config?section=models">Add one under Models</a>.</p>')
+        : '';
+      return '<section class="cx-hero"><h2>Teach your agents about your work</h2>' +
+        '<p>Say what you do and which tools you use. Context Builder suggests what to connect; you decide what to add.</p>' +
+        form +
+        '<div class="cx-hero-quick"><span>Or:</span>' +
+        '<button type="button" data-hero-action="source">Connect a source</button>' +
+        '<button type="button" data-hero-action="doc">Add a document</button>' +
+        '<button type="button" data-hero-action="teach">Teach a fact</button></div></section>';
+    }
+    if (!builder.enabled) return '';
+    var compactForm = builder.ready
+      ? '<form class="cx-hero-form" id="cxHeroForm"><input id="cxHeroInput" maxlength="2000" placeholder="e.g. Track daily Stripe revenue, or pull open issues every morning"><button type="submit" class="primary">Ask</button></form>'
+      : '<p class="hint">Context Builder needs a model key. <a href="/config?section=models">Add one under Models</a>.</p>';
+    return '<section class="cx-hero is-compact"><div class="cx-row"><strong class="cx-hero-label">Context Builder</strong><span class="cx-msrc">Ask it to connect a tool, track a metric, or suggest checks.</span><span class="le-topbar-gap"></span>' +
+      (builder.display.length ? '<button type="button" class="cx-link" data-open-builder>Continue chat</button>' : '') +
+      '</div>' + compactForm + '</section>';
   }
   function renderOverview() {
     var drafts = allDrafts();
@@ -1533,10 +1561,11 @@ ${renderMarkdownScript}
     });
     var empty = !sources.length && !people.length && !targets.length && !docs.length && !plans.length && !profile.about;
     var lead = '';
-    var start = empty ? heroHtml() : '';
+    var start = heroHtml(empty);
     var approvals = nDrafts
-      ? '<div class="cx-row" style="margin-top:4px"><h3 class="cx-section" style="margin:0">To approve (' + nDrafts + ')</h3><span class="le-topbar-gap"></span>' +
-        (nReady ? '<button type="button" class="primary" data-approve-all>Approve all (' + nReady + ')</button>' : '') + '</div>' +
+      ? '<div class="cx-row" style="margin-top:4px"><h3 class="cx-section" style="margin:0">Suggested for your Context (' + nDrafts + ')</h3><span class="le-topbar-gap"></span>' +
+        (nReady ? '<button type="button" class="primary" data-approve-all>Accept all (' + nReady + ')</button>' : '') + '</div>' +
+        '<p class="hint" style="margin:-6px 0 2px">Drafts suggested by Context Builder, your agents, or uploaded contracts. Nothing runs or saves until you accept it.</p>' +
         '<div class="cx-sources">' + drafts.sources.map(draftHtml).join('') + drafts.checks.map(checkHtml).join('') + drafts.targets.map(targetHtml).join('') + drafts.plans.map(planHtml).join('') + '</div>'
       : '';
     var needs = rows.length
@@ -1553,7 +1582,7 @@ ${renderMarkdownScript}
     ready.plans.forEach(function (p) { steps.push({ name: p.name, url: '/context/plans/' + p.id + '/approve' }); });
     if (!steps.length) return;
     btn.disabled = true;
-    btn.textContent = 'Approving ' + steps.length + '…';
+    btn.textContent = 'Accepting ' + steps.length + '…';
     var ok = 0;
     var errs = [];
     steps.reduce(function (p, item) {
@@ -1562,8 +1591,8 @@ ${renderMarkdownScript}
       });
     }, Promise.resolve()).then(function () {
       banner = errs.length
-        ? { kind: 'error', title: 'Approved ' + ok + ' of ' + steps.length, detail: errs.slice(0, 2).join('; ') }
-        : { kind: 'info', title: 'Approved ' + ok + (ok === 1 ? ' item' : ' items'), detail: 'Everything ready is now live.' };
+        ? { kind: 'error', title: 'Accepted ' + ok + ' of ' + steps.length, detail: errs.slice(0, 2).join('; ') }
+        : { kind: 'info', title: 'Accepted ' + ok + (ok === 1 ? ' suggestion' : ' suggestions'), detail: 'Everything ready is now live in your Context.' };
       return reload();
     });
   }
@@ -1659,10 +1688,10 @@ ${renderMarkdownScript}
     if (c.draft) {
       var srcMissingKey = !!(src && src.draft && sourceBlocked(src));
       var srcReadyDraft = !!(src && src.draft && !srcMissingKey);
-      var srcNote = srcMissingKey ? (src && src.kind === 'mcp' ? ' (sign in to its app first)' : ' (add key to its source first)') : (srcReadyDraft ? ' (approves its source too)' : '');
-      return '<article class="cx-source is-draft"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(c.name) + '</div><div class="rule cx-msrc">' + esc(CHECK_TYPES[c.type][0]) + ' in ' + esc(src ? src.name : 'a removed source') + srcNote + '</div></div><span class="cx-chip">Proposed</span></div>' +
+      var srcNote = srcMissingKey ? (src && src.kind === 'mcp' ? ' (sign in to its app first)' : ' (add key to its source first)') : (srcReadyDraft ? ' (accepts its source too)' : '');
+      return '<article class="cx-source is-draft"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(c.name) + '</div><div class="rule cx-msrc">' + esc(CHECK_TYPES[c.type][0]) + ' in ' + esc(src ? src.name : 'a removed source') + srcNote + '</div></div>' + draftBadgeHtml('Check', c.draft) + '</div>' +
         '<p class="cx-why">' + esc(c.draft.reason) + '</p>' + (c.draft.preview ? '<p class="cx-would">Would find today: ' + esc(c.draft.preview) + '</p>' : '') +
-        '<div class="cx-draft-actions"><button type="button" class="primary" data-capprove="' + esc(c.id) + '"' + (srcMissingKey ? ' disabled title="Connect or add key to its source first"' : (srcReadyDraft ? ' title="Approves its source and runs this check"' : '')) + '>' + (srcReadyDraft ? 'Approve (+ source)' : 'Approve') + '</button><button type="button" data-cedit="' + esc(c.id) + '">Edit</button><button type="button" class="cx-link danger" data-cdel-yes="' + esc(c.id) + '">Discard</button></div></article>';
+        '<div class="cx-draft-actions"><button type="button" class="primary" data-capprove="' + esc(c.id) + '"' + (srcMissingKey ? ' disabled title="Connect or add key to its source first"' : (srcReadyDraft ? ' title="Accepts its source and runs this check"' : '')) + '>' + (srcReadyDraft ? 'Accept (+ source)' : 'Accept') + '</button><button type="button" data-cedit="' + esc(c.id) + '">Edit</button><button type="button" class="cx-link danger" data-cdel-yes="' + esc(c.id) + '">Discard</button></div></article>';
     }
     return '<article class="cx-source' + (c.enabled ? '' : ' is-off') + '"><div class="cx-source-head"><div><div class="cx-source-name">' + esc(c.name) + '</div><div class="rule cx-msrc">' + esc(CHECK_TYPES[c.type][0]) + ' in ' + esc(src ? src.name : 'a removed source') + '</div></div>' +
       '<button type="button" class="le-switch" role="switch" aria-checked="' + (c.enabled ? 'true' : 'false') + '" aria-label="On" data-ctoggle="' + esc(c.id) + '"></button></div>' +
@@ -1678,8 +1707,8 @@ ${renderMarkdownScript}
     var live = checks.filter(function (c) { return !c.draft; });
     var waiting = checks.length - live.length;
     var body = !live.length
-      ? (waiting ? '<p class="hint">' + waiting + ' proposed, waiting on <button type="button" class="cx-link" data-go="overview">Overview</button>.</p>' : '') + '<div class="cx-empty"><span>' + (recordSources.length ? 'No checks yet, like duplicate payments or unused seats.' : 'Checks need records. Add some first.') + '</span></div>'
-      : (waiting ? '<p class="hint">' + waiting + ' more waiting on <button type="button" class="cx-link" data-go="overview">Overview</button>.</p>' : '') + '<div class="cx-sources">' + live.map(checkHtml).join('') + '</div>';
+      ? (waiting ? '<p class="hint">' + waiting + ' suggested on <button type="button" class="cx-link" data-go="overview">Overview</button>.</p>' : '') + '<div class="cx-empty"><span>' + (recordSources.length ? 'No checks yet, like duplicate payments or unused seats.' : 'Checks need records. Add some first.') + '</span></div>'
+      : (waiting ? '<p class="hint">' + waiting + ' more suggested on <button type="button" class="cx-link" data-go="overview">Overview</button>.</p>' : '') + '<div class="cx-sources">' + live.map(checkHtml).join('') + '</div>';
     return '<section class="cx-block" id="cx-sec-checks">' + head + body + '</section>';
   }
   var cdlg = document.getElementById('cxCheck');
@@ -1793,6 +1822,7 @@ ${renderMarkdownScript}
       var inp = document.getElementById('cxHeroInput');
       var text = inp ? inp.value.trim() : '';
       if (!text) return;
+      inp.value = '';
       openBuilder();
       sendToBuilder(text);
     }
@@ -1802,6 +1832,7 @@ ${renderMarkdownScript}
     if (row) { showMetric(row.getAttribute('data-metric')); return; }
     var t = e.target.closest('button');
     if (!t) return;
+    if (t.hasAttribute('data-open-builder')) { openBuilder(); return; }
     if (t.hasAttribute('data-go')) { goTo(t.getAttribute('data-go')); return; }
     var id;
     if ((id = t.getAttribute('data-jump'))) { scrollToAnchor(id); return; }
