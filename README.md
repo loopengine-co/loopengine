@@ -11,7 +11,7 @@ Run AI agents over your daily work with shared context, repeatable workflows, hu
 ## What LoopEngine Does
 
 - **Shared Workspace Context** — Give your agents one organized place to understand your work: **Memory** (notes & documents), **Data** (metrics & live app records), and **Plans** (targets, deadlines & decisions), with per-agent privacy (`Off` / `Standard` / `Full + Sensitive`).
-- **Day-1 Quick Actions** — Run **Morning Brief**, **Cost Watch**, **Daily & Weekly Report**, and **Workflow Suggestions** directly from your context — manually anytime, or scheduled as recurring workflows.
+- **Pre-Built Daily Ops Agent** — Every new workspace starts with **Daily Ops** and four ready-to-run workflows over your context: **Morning Brief**, **Cost Watch**, **Daily & Weekly Report**, and **Workflow Suggestions** — run manually, chat anytime, or put on a schedule.
 - **Repeatable Workflows & 24/7 Schedules** — Launch ready-made agents from Packs or describe recurring and event-driven workflows in plain English.
 - **Human Approvals & Hard Safety Guards** — Risky actions pause for one-click approval (with edit-before-approve) in Console Inbox, Slack, Telegram, Lark, Email, or Webhooks — backed by deterministic code guards, global **Safe Mode**, and a tamper-evident audit trail.
 - **Closed-Loop Self-Improvement** — Your edits and feedback turn into evaluated workflow improvements, tested against past runs before going live.

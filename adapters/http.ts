@@ -163,6 +163,7 @@ import { listEditableHttpToolNames } from '#web/http-tool-admin.js'
 import { readActauthConfig } from '#web/actauth-admin.js'
 import { callCost, describeModelProviders, readModelsFile, listProviderModels, requireReview } from '#web/global-config.js'
 import { scaffoldAgent, AgentNameError, AgentExistsError, AgentModelError, type AgentTemplateOptions } from '#bin/cli.js'
+import { scaffoldDailyOpsAgent } from '#core/daily-ops.js'
 import { createTrackedApprover, listApprovals, decideApproval, findApproval, type TrackedPendingApproval } from '#web/web-approver.js'
 import { listQuestions, answerQuestion, findQuestion, createAskUserTool, createScheduleTools, createContextTools, type PendingQuestion } from '#core/system-tools/index.js'
 import { noteRunFinished } from '#core/context/run-notes.js'
@@ -1881,7 +1882,8 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
 
 async function handleCreateAgent(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const body = await readJsonBody(req)
-  if (typeof body.name !== 'string' || !body.name) {
+  const isDailyOpsPreset = body.preset === 'daily-ops'
+  if (!isDailyOpsPreset && (typeof body.name !== 'string' || !body.name)) {
     res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'name is required' }))
     return
   }
@@ -1892,8 +1894,16 @@ async function handleCreateAgent(req: IncomingMessage, res: ServerResponse): Pro
   }
 
   let indexPath: string
+  let workflows: string[] | undefined
   try {
-    indexPath = await scaffoldAgent(projectDir(), body.name, parsedOptions.value)
+    if (isDailyOpsPreset) {
+      const model = parsedOptions.value.model ?? (pickAgentModel(interviewAgents()) as AgentTemplateOptions['model'] | undefined)
+      const created = scaffoldDailyOpsAgent(projectDir(), model ? { model } : {})
+      indexPath = created.indexPath
+      workflows = created.workflows
+    } else {
+      indexPath = await scaffoldAgent(projectDir(), body.name as string, parsedOptions.value)
+    }
   } catch (err) {
     const status = err instanceof AgentNameError || err instanceof AgentModelError ? 400 : err instanceof AgentExistsError ? 409 : 500
     res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
@@ -1906,11 +1916,11 @@ async function handleCreateAgent(req: IncomingMessage, res: ServerResponse): Pro
   } catch (err) {
     res
       .writeHead(200, { 'content-type': 'application/json' })
-      .end(JSON.stringify({ path: indexPath, registered: false, error: err instanceof Error ? err.message : String(err) }))
+      .end(JSON.stringify({ path: indexPath, registered: false, error: err instanceof Error ? err.message : String(err), ...(workflows ? { workflows } : {}) }))
     return
   }
 
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ path: indexPath, registered: true }))
+  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ path: indexPath, registered: true, ...(workflows ? { workflows } : {}) }))
 }
 
 // Backs the Overview tab's Identity / Model / Limits & budgets edit
@@ -5166,14 +5176,6 @@ const contextRoutes = createContextRoutes({
     const entry = getEntry(name)
     return entry ? [{ name, ...(entry.config.displayName ? { displayName: entry.config.displayName } : {}), context: entry.config.context }] : []
   }),
-  workflows: () => listAgents().flatMap((agent) => {
-    try {
-      return readWorkflows(agentDir(agent)).map((w) => ({ id: w.id, title: w.title, agent, live: true }))
-    } catch {
-      return []
-    }
-  }),
-  oversightModel: () => (pickWorkspaceModel() ? roomyModelCall(6000) : undefined),
   builder: () => {
     const ready = Boolean(pickWorkspaceModel())
     return {

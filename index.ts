@@ -462,6 +462,19 @@ export { createTrackedApprover, listApprovals, decideApproval, findApproval, typ
 
 export { scaffoldAgent, scaffoldSubagent, AgentNameError, AgentExistsError, AgentNotFoundError, AgentModelError } from './bin/cli.js'
 export type { AgentTemplateOptions } from './bin/cli.js'
+export {
+  DAILY_OPS_AGENT_NAME,
+  DAILY_OPS_DISPLAY_NAME,
+  DAILY_OPS_DEFAULT_MODEL,
+  DAILY_OPS_SYSTEM_PROMPT,
+  DAILY_OPS_ACTAUTH_YML,
+  DAILY_OPS_WORKFLOWS,
+  dailyOpsIndexTemplate,
+  scaffoldDailyOpsAgent,
+  type DailyOpsWorkflow,
+  type DailyOpsScaffoldOptions,
+  type DailyOpsScaffoldResult,
+} from './core/daily-ops.js'
 
 // Goals (web/goals-admin.ts, web/goals-page.ts) and the goal planner's
 // playbook, kept current on Cloud by core/playbook-sync.ts: a project's

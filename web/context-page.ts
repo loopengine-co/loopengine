@@ -3,8 +3,8 @@
 // human-first tabs over the context stores in core/context/:
 //
 // - Overview: About this work and the team (Profile, People), Context Builder,
-//   Suggested for your Context drafts, Quick Actions cards, Needs you
-//   (off-track targets, deadlines due) and Agent Access.
+//   Suggested for your Context drafts, Needs you (off-track targets, deadlines
+//   due) and Agent Access.
 // - Memory: Notes (dated facts, digests, run logs, server-backed search) and
 //   Documents (contracts/policies + Find dates).
 // - Data: Metrics (charts, forecasts, delete, sources) and Records (live
@@ -219,24 +219,8 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-adv-body .cx-field { padding: 8px 0; border-bottom: 1px solid var(--line); }
   .cx-adv-body .cx-field:last-child { border-bottom: 0; padding-bottom: 0; }
   .cx-chip.sens { background: color-mix(in srgb, var(--bad) 11%, var(--bg)); border-color: color-mix(in srgb, var(--bad) 30%, var(--line)); color: var(--bad); }
-  .cx-oversight { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  .cx-os-card { display: grid; gap: 8px; padding: 15px 17px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg); align-content: start; }
-  .cx-os-card-head { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
-  .cx-os-card-head h4 { margin: 0; font-size: 14.5px; font-weight: 600; }
-  .cx-os-sub { margin: 0; font-size: 12.5px; color: var(--ink-muted); line-height: 1.4; }
-  .cx-os-sum { margin: 0; font-size: 13px; color: var(--ink); line-height: 1.4; }
-  .cx-os-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 2px; }
-  .cx-os-actions button, .cx-btn-link { height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; display: inline-flex; align-items: center; text-decoration: none; }
-  .cx-btn-link { border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-weight: 500; }
+  .cx-btn-link { height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; display: inline-flex; align-items: center; text-decoration: none; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-weight: 500; }
   .cx-btn-link:hover { background: var(--surface); border-color: var(--accent); }
-  .cx-os-out { display: grid; gap: 10px; padding: 16px 18px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line)); background: color-mix(in srgb, var(--accent) 4%, var(--bg)); }
-  .cx-os-out-body { font-size: 13.5px; line-height: 1.55; }
-  .cx-os-out-body h3, .cx-os-out-body h4 { margin: 8px 0 4px; font-size: 14px; }
-  .cx-os-out-body p { margin: 0 0 8px; }
-  .cx-os-out-body ul { margin: 4px 0 8px; padding-left: 20px; }
-  .cx-sug-list { display: grid; gap: 8px; }
-  .cx-sug { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); }
-  .cx-sug > div { flex: 1 1 260px; font-size: 13px; }
   .cx-access-list { display: grid; gap: 8px; }
   .cx-access-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
   .cx-access-info { flex: 1 1 220px; min-width: 0; }
@@ -301,7 +285,7 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-dialog [hidden] { display: none !important; }
   .cx-invalid { border-color: var(--bad) !important; }
   #cxSSetup .cx-field:first-child { padding-top: 16px; }
-  @media (max-width: 760px) { .cx-cover-row { grid-template-columns: minmax(0, 1fr); } .cx-oversight, .cx-targets, .cx-sources, .cx-modes { grid-template-columns: minmax(0, 1fr); } .cx-pick { grid-template-columns: 20px minmax(0, 1fr); } .cx-pick .sample, .cx-pick input[type="text"] { grid-column: 2; } }
+  @media (max-width: 760px) { .cx-cover-row { grid-template-columns: minmax(0, 1fr); } .cx-targets, .cx-sources, .cx-modes { grid-template-columns: minmax(0, 1fr); } .cx-pick { grid-template-columns: 20px minmax(0, 1fr); } .cx-pick .sample, .cx-pick input[type="text"] { grid-column: 2; } }
 </style>
 </head>
 <body data-le-page="context">
@@ -561,9 +545,6 @@ ${renderMarkdownScript}
   var builderBusy = false;
   var banner = null;
   var accessData = { agents: [], tiers: [], sensitiveTags: ['sensitive', 'payroll', 'hr', 'legal', 'confidential'] };
-  var oversightData = { cards: [], canGenerate: false };
-  var oversightOut = null;
-  var oversightBusy = '';
   var SENS_WORDS = ['payroll', 'salary', 'salaries', 'confidential', 'private', 'nda', 'tax return', 'legal', 'hr'];
   function isSensitiveTagClient(tag) {
     var k = String(tag || '').trim().toLowerCase();
@@ -732,7 +713,10 @@ ${renderMarkdownScript}
     if (!banner) return '';
     var act = '';
     if (banner.kind === 'csv' && banner.sourceId) {
-      act = '<button type="button" class="primary" data-os-run="cost-watch">Run Cost Watch</button>';
+      var hasDailyOps = (accessData.agents || []).some(function (a) { return a.name === 'daily-ops'; });
+      act = hasDailyOps
+        ? '<a class="cx-btn-link" href="/workflows/daily-ops/cost-watch">Open Cost Watch &rarr;</a>'
+        : '<a class="cx-btn-link" href="/workflows">Open Workflows &rarr;</a>';
     } else if (banner.kind === 'doc' && banner.docId && canReadTerms) {
       act = '<button type="button" class="primary" data-doc-terms="' + esc(banner.docId) + '">Find renewal &amp; notice dates</button>';
     }
@@ -1429,56 +1413,7 @@ ${renderMarkdownScript}
     }).catch(function (err) { formError('cxDocFoot', err.message); });
   });
 
-  // ---- Quick Actions & Overview ----
-  function loadOversight() {
-    return api('GET', '/context/oversight').then(function (data) {
-      if (data && data.cards) oversightData = data;
-    }).catch(function () {});
-  }
-  function oversightOutHtml() {
-    if (!oversightOut) return '';
-    var sugs = (oversightOut.suggestions || []).length
-      ? '<div class="cx-sug-list">' + oversightOut.suggestions.map(function (s) {
-          return '<div class="cx-sug"><div><b>' + esc(s.title) + '</b><div class="hint">' + esc(s.why) + '</div></div>' +
-            '<a class="cx-btn-link" href="' + esc(s.href) + '">Create this workflow &rarr;</a></div>';
-        }).join('') + '</div>'
-      : '';
-    return '<div class="cx-os-out"><div class="cx-row"><h4 style="margin:0;font-size:15px">' + esc(oversightOut.title) + '</h4>' + visChip(oversightOut, '') + '<span class="cx-msrc">' + esc(ago(oversightOut.at)) + '</span><span class="le-topbar-gap"></span>' +
-      '<button type="button" class="cx-link" data-os-close>Close</button></div>' +
-      '<div class="cx-os-out-body">' + renderMarkdownPreview(oversightOut.markdown || '') + '</div>' + sugs + '</div>';
-  }
-  function oversightHtml() {
-    var cards = oversightData.cards || [];
-    if (!cards.length) return '';
-    var items = cards.map(function (c) {
-      var chipCls = c.status === 'active' ? 'ok' : (c.status === 'ready' ? 'kind' : '');
-      var busy = oversightBusy === c.id;
-      var runBtn = c.canRun
-        ? '<button type="button" class="primary" data-os-run="' + esc(c.id) + '"' + (oversightBusy ? ' disabled' : '') + '>' + (busy ? 'Running…' : esc(c.runLabel)) + '</button>'
-        : (c.needsModel && !oversightData.canGenerate
-            ? '<a class="cx-btn-link" href="/config?section=models">Add model key</a>'
-            : (c.id === 'cost-watch' ? '<button type="button" data-quick-file>Upload CSV</button>' : ''));
-      return '<article class="cx-os-card"><div class="cx-os-card-head"><h4>' + esc(c.title) + '</h4><span class="cx-chip ' + chipCls + '">' + esc(c.statusLabel) + '</span></div>' +
-        '<p class="cx-os-sub">' + esc(c.subtitle) + '</p>' +
-        '<p class="cx-os-sum">' + esc(c.summary) + '</p>' +
-        '<div class="cx-os-actions">' + runBtn + '<a class="cx-btn-link" href="' + esc(c.scheduleHref) + '">' + esc(c.scheduleLabel) + '</a></div></article>';
-    }).join('');
-    return '<h3 class="cx-section" style="margin-bottom:2px">Quick Actions</h3><p class="hint" style="margin:-6px 0 2px">Built-in reports that read your Context &mdash; run manually anytime, or schedule as a recurring workflow.</p><div class="cx-oversight" id="cxOversight">' + items + '</div>' + oversightOutHtml();
-  }
-  function runOversightCard(kind) {
-    if (oversightBusy) return;
-    oversightBusy = kind;
-    render();
-    api('POST', '/context/oversight/' + encodeURIComponent(kind)).then(function (r) {
-      oversightOut = r;
-      oversightBusy = '';
-      render();
-    }).catch(function (err) {
-      oversightBusy = '';
-      banner = { kind: 'error', title: 'Could not run ' + kind, detail: err.message };
-      render();
-    });
-  }
+  // ---- Overview ----
   function attentionRow(title, chip, line, go, label) {
     return '<div class="cx-cover-row"><div><b>' + title + '</b> ' + chip + '<div class="cx-url">' + line + '</div></div><div class="cx-actions"><button type="button" class="cx-link" data-go="' + go + '">' + label + '</button></div></div>';
   }
@@ -1531,7 +1466,7 @@ ${renderMarkdownScript}
     var needs = rows.length
       ? '<h3 class="cx-section">Needs you</h3><div class="cx-cover">' + rows.join('') + '</div>'
       : (!empty && !nDrafts ? '<h3 class="cx-section">Needs you</h3><p class="hint">Nothing needs you right now.</p>' : '');
-    page.innerHTML = bannerHtml() + lead + profileSectionHtml() + start + approvals + oversightHtml() + needs + accessSectionHtml();
+    page.innerHTML = bannerHtml() + lead + profileSectionHtml() + start + approvals + needs + accessSectionHtml();
   }
   function approveAllReady(btn) {
     var ready = readyDrafts(allDrafts());
@@ -1635,7 +1570,7 @@ ${renderMarkdownScript}
     if (view === 'plans') renderPlans(); else if (view === 'data') renderData(); else if (view === 'memory') renderMemory(); else renderOverview();
   }
   function reload() {
-    return Promise.all([loadNotes(), loadSources(), loadRecipes(), loadAccess(), loadOversight(), loadMetrics(), loadTargets(), loadSavedKeys(), loadPeople(), loadPlans(), loadLibrary()]).then(function () {
+    return Promise.all([loadNotes(), loadSources(), loadRecipes(), loadAccess(), loadMetrics(), loadTargets(), loadSavedKeys(), loadPeople(), loadPlans(), loadLibrary()]).then(function () {
       render();
       if (pendingAnchor) { var a = pendingAnchor; pendingAnchor = ''; scrollToAnchor(a); }
     }).catch(function (err) {
@@ -1676,8 +1611,6 @@ ${renderMarkdownScript}
       return;
     }
     if (t.hasAttribute('data-approve-all')) { approveAllReady(t); return; }
-    if ((id = t.getAttribute('data-os-run'))) { runOversightCard(id); return; }
-    if (t.hasAttribute('data-os-close')) { oversightOut = null; render(); return; }
     if ((id = t.getAttribute('data-agent-tier'))) {
       var nextTier = t.getAttribute('data-tier');
       t.disabled = true;

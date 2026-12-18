@@ -1,0 +1,6 @@
+# Daily Ops reads your workspace Context via built-in system_context_* tools
+# (governed by Context Access: Off / Standard / Full + Sensitive). Any external
+# app or side-effecting tool you connect asks for approval before running.
+default_decision: ask
+
+rules: []

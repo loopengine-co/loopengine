@@ -1,18 +1,22 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { AgentExistsError } from '#bin/cli.js'
 import { describeAgentAccess, effectiveContextScope, isSensitiveItem, setAgentAccessTier } from '#core/context/access.js'
-import { describeOversight, runOversight } from '#core/context/oversight.js'
+import { DAILY_OPS_AGENT_NAME, DAILY_OPS_DISPLAY_NAME, DAILY_OPS_WORKFLOWS, scaffoldDailyOpsAgent } from '#core/daily-ops.js'
 import { createDoc } from '#core/context/library.js'
 import { addNote, searchNotes } from '#core/context/notes.js'
 import { noteRunFinished } from '#core/context/run-notes.js'
 import { createSource } from '#core/context/sources.js'
 import { saveUpload } from '#core/context/records.js'
-import { createPlan } from '#core/context/plans.js'
 import { createContextTools } from '#core/system-tools/context.js'
+import { readWorkflows } from '#core/workflows.js'
 import { runAgent, type ModelCall } from '#core/run-agent.js'
+import { getEntry, listAgents, projectDir } from '#core/agent-registry.js'
+import { editAgentFile } from '#web/agent-file-admin.js'
 import { contextPageHtml } from '#web/context-page.js'
 import { agentsConfigPageHtml } from '#web/agents-config-page.js'
 import { createContextRoutes } from '#web/http/context-routes.js'
@@ -146,102 +150,65 @@ describe('Simple Off / Standard / Full (+ Sensitive) Context Access', () => {
   })
 })
 
-describe('Quick Actions cards and on-demand runs', () => {
-  it('summarizes live status, links matching workflows, and runs Cost Watch over renewals and records', async () => {
-    const src = createSource({ name: 'Bank CSV', kind: 'file', mode: 'records' })
-    saveUpload(
-      src.id,
-      [
-        'date,vendor,amount',
-        '2026-12-10,Figma,45',
-        '2026-12-11,Figma,45',
-        '2026-12-12,Vercel,20',
-      ].join('\n'),
-    )
-    const doc = createDoc({ title: 'Office Lease', type: 'contract', text: 'Renews automatically unless 60 days notice.' })
-    createPlan({ type: 'deadline', name: 'Office Lease renewal', due: '2026-12-20', amount: 2400, unit: '$', docId: doc.id })
+describe('Pre-built Daily Ops agent and retired Quick Actions runner', () => {
+  it('scaffolds Daily Ops with 4 preset workflows, stays editable via editAgentFile, and exposes its named context tools', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'loopengine-daily-ops-'))
+    try {
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'my-workspace' }))
+      const created = scaffoldDailyOpsAgent(dir)
+      expect(created.workflows).toEqual(['morning-brief', 'cost-watch', 'daily-report', 'workflow-suggestions'])
+      expect(readFileSync(created.indexPath, 'utf8')).toContain("import type { AgentConfig } from 'loopengine'")
+      expect(readFileSync(created.indexPath, 'utf8')).toContain(`displayName: '${DAILY_OPS_DISPLAY_NAME}'`)
 
-    const view = describeOversight({
-      canGenerate: false,
-      workflows: [{ id: 'morning-brief', title: 'Morning Brief', agent: 'chief', live: true }],
-      now: new Date('2026-12-15T09:00:00Z'),
-    })
-    expect(view.cards.map((c) => c.id)).toEqual(['morning-brief', 'cost-watch', 'daily-report', 'workflow-suggestions'])
-    expect(view.cards[0]).toMatchObject({ status: 'active', statusLabel: 'Scheduled', scheduleLabel: 'Open workflow' })
-    expect(view.cards[1]).toMatchObject({ id: 'cost-watch', status: 'ready', canRun: true })
+      // Refuses accidental overwrite unless explicitly requested
+      expect(() => scaffoldDailyOpsAgent(dir)).toThrow(AgentExistsError)
 
-    // Without a model, Cost Watch still lists contract renewals deterministically.
-    const renewalsOnly = await runOversight('cost-watch', undefined, new Date('2026-12-15T09:00:00Z'))
-    expect(renewalsOnly.markdown).toContain('Office Lease renewal')
+      // All 4 skills load cleanly as real LoopEngine workflows
+      const workflows = readWorkflows(created.dir)
+      expect(workflows.map((w) => w.id).sort()).toEqual([...DAILY_OPS_WORKFLOWS.map((w) => w.id)].sort())
+      expect(workflows.find((w) => w.id === 'morning-brief')?.title).toBe('Morning Brief')
+      expect(workflows.find((w) => w.id === 'cost-watch')?.title).toBe('Cost Watch')
+      expect(workflows.find((w) => w.id === 'daily-report')?.title).toBe('Daily & Weekly Report')
+      expect(workflows.find((w) => w.id === 'workflow-suggestions')?.title).toBe('Workflow Suggestions')
 
-    // With a model, Cost Watch scans live Records rows alongside renewals.
-    const seenPayloads: string[] = []
-    const costModel: ModelCall = async (msgs) => {
-      seenPayloads.push(String(msgs[0]?.content ?? ''))
-      return { content: [{ type: 'text', text: '**Potential leaks**\n- Duplicate Figma $45 charge\n- Office Lease renewal ($2,400)' }], stopReason: 'end_turn' }
+      // Even on an empty workspace, each workflow's named system_context_* tools are offered under activeOnly: true
+      const scope = effectiveContextScope(DAILY_OPS_AGENT_NAME, undefined)
+      expect(scope).not.toBe(false)
+      const costWatch = workflows.find((w) => w.id === 'cost-watch')!
+      const costTools = createContextTools(DAILY_OPS_AGENT_NAME, scope as Exclude<typeof scope, false>, {
+        activeOnly: true,
+        namedText: costWatch.instructions,
+      }).map((t) => t.name)
+      expect(costTools).toContain('system_context_records')
+      expect(costTools).toContain('system_context_plans')
+      expect(costTools).toContain('system_context_documents')
+
+      // Console AST editor (editAgentFile) can edit Daily Ops's model and displayName cleanly
+      const prevCwd = process.cwd()
+      process.chdir(dir)
+      try {
+        const edited = editAgentFile(DAILY_OPS_AGENT_NAME, {
+          displayName: 'Ops Chief',
+          model: { provider: 'anthropic', model: 'claude-sonnet-5-5' },
+        })
+        expect(edited.displayName).toBe('Ops Chief')
+        expect(edited.model).toEqual({ provider: 'anthropic', model: 'claude-sonnet-5-5' })
+      } finally {
+        process.chdir(prevCwd)
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
     }
-    const cost = await runOversight('cost-watch', costModel, new Date('2026-12-15T09:00:00Z'))
-    expect(seenPayloads[0]).toContain('Figma')
-    expect(cost.markdown).toContain('Duplicate Figma $45')
   })
 
-  it('generates Morning Brief and structured 1-click Workflow Suggestions using the workspace model', async () => {
-    addNote({ kind: 'fact', text: 'Refunds over $200 need Maria approval.' }, 'person')
-
-    const briefModel: ModelCall = async () => ({
-      content: [{ type: 'text', text: '**Top priorities today**\n- Follow up on refund approvals.' }],
-      stopReason: 'end_turn',
-    })
-    const brief = await runOversight('morning-brief', briefModel)
-    expect(brief.markdown).toContain('Top priorities today')
-
-    const suggestModel: ModelCall = async () => ({
-      content: [
-        {
-          type: 'text',
-          text: JSON.stringify({
-            summary: 'Three quick automations from your workspace context.',
-            suggestions: [
-              { title: 'Refund Approval Triage', why: 'Automates Maria approval checks over $200.', prompt: 'Every 15 minutes, check refund requests over $200 and route to Maria for approval.' },
-            ],
-          }),
-        },
-      ],
-      stopReason: 'end_turn',
-    })
-    const sug = await runOversight('workflow-suggestions', suggestModel)
-    expect(sug.suggestions).toHaveLength(1)
-    expect(sug.suggestions![0]).toMatchObject({
-      title: 'Refund Approval Triage',
-      href: expect.stringContaining('/workflows?new=1&description='),
-    })
+  it('registers Daily Ops with its 4 preset workflows in this repository', () => {
+    expect(listAgents()).toContain(DAILY_OPS_AGENT_NAME)
+    expect(getEntry(DAILY_OPS_AGENT_NAME)?.config.displayName).toBe(DAILY_OPS_DISPLAY_NAME)
+    const workflows = readWorkflows(join(projectDir(), 'agents', DAILY_OPS_AGENT_NAME))
+    expect(workflows.map((w) => w.id).sort()).toEqual(['cost-watch', 'daily-report', 'morning-brief', 'workflow-suggestions'])
   })
 
-  it('marks a report Sensitive when it drew on anything Sensitive, so saving it keeps it from Standard agents', async () => {
-    const model: ModelCall = async () => ({ content: [{ type: 'text', text: 'Brief.' }], stopReason: 'end_turn' })
-    addNote({ kind: 'fact', text: 'Office opens at 9.' }, 'person')
-    expect((await runOversight('morning-brief', model)).sensitive).toBeUndefined()
-    expect((await runOversight('cost-watch', undefined, new Date('2026-12-15T09:00:00Z'))).sensitive).toBeUndefined()
-
-    // A Sensitive plan with a contract behind it: in the brief, the report and Cost Watch's renewals.
-    const doc = createDoc({ title: 'Payroll provider', type: 'contract', text: 'Renews 2027-01-31.', sensitive: true })
-    createPlan({ type: 'deadline', name: 'Payroll provider renews', due: '2027-01-31', docId: doc.id, sensitive: true })
-    for (const kind of ['morning-brief', 'daily-report', 'workflow-suggestions'] as const) {
-      expect((await runOversight(kind, model)).sensitive).toBe(true)
-    }
-    expect((await runOversight('cost-watch', undefined, new Date('2026-12-15T09:00:00Z'))).sensitive).toBe(true)
-  })
-
-  it('renders Quick Actions without Save as Note or Checks UI', () => {
-    expect(contextPageHtml).toContain('Quick Actions')
-    expect(contextPageHtml).not.toContain('Daily Oversight')
-    expect(contextPageHtml).not.toContain('data-os-save')
-    expect(contextPageHtml).not.toContain('id="cxCheck"')
-    expect(contextPageHtml).not.toContain('cx-sec-checks')
-  })
-
-  it('exposes /context/access, /context/oversight, and sensitive item fields over HTTP', async () => {
-    const mockModel: ModelCall = async () => ({ content: [{ type: 'text', text: 'Daily report ready.' }], stopReason: 'end_turn' })
+  it('retires /context/oversight endpoints while keeping /context/access and sensitive item fields working over HTTP', async () => {
     const routes = createContextRoutes({
       readJsonBody: async (req) => {
         const chunks: Buffer[] = []
@@ -251,8 +218,7 @@ describe('Quick Actions cards and on-demand runs', () => {
       secretsProtected: false,
       setSecret: async () => {},
       unsetSecret: async () => {},
-      agents: () => [{ name: 'support', displayName: 'Support', context: undefined }],
-      oversightModel: () => mockModel,
+      agents: () => [{ name: 'daily-ops', displayName: 'Daily Ops', context: undefined }],
     })
     const apiServer = createServer(async (req, res) => {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1')
@@ -262,7 +228,7 @@ describe('Quick Actions cards and on-demand runs', () => {
     const base = `http://127.0.0.1:${(apiServer.address() as AddressInfo).port}`
 
     try {
-      const putTier = await fetch(`${base}/context/access/support`, {
+      const putTier = await fetch(`${base}/context/access/daily-ops`, {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ tier: 'full' }),
@@ -272,7 +238,7 @@ describe('Quick Actions cards and on-demand runs', () => {
       expect(tierPayload.tier).toBe('full')
       expect(tierPayload.agents[0]).toMatchObject({ tier: 'full', source: 'override' })
 
-      const resetTier = await fetch(`${base}/context/access/support`, {
+      const resetTier = await fetch(`${base}/context/access/daily-ops`, {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ tier: null }),
@@ -297,23 +263,22 @@ describe('Quick Actions cards and on-demand runs', () => {
       })
       expect(unknownAgent.status).toBe(404)
 
-      const osGet = (await (await fetch(`${base}/context/oversight`)).json()) as { cards: { id: string }[]; canGenerate: boolean }
-      expect(osGet.canGenerate).toBe(true)
-      expect(osGet.cards).toHaveLength(4)
-
-      const osRun = (await (await fetch(`${base}/context/oversight/daily-report`, { method: 'POST' })).json()) as { markdown: string }
-      expect(osRun.markdown).toBe('Daily report ready.')
+      // Hardcoded Quick Actions runner endpoints are retired
+      expect((await fetch(`${base}/context/oversight`)).status).toBe(404)
+      expect((await fetch(`${base}/context/oversight/daily-report`, { method: 'POST' })).status).toBe(404)
     } finally {
       await new Promise<void>((r) => apiServer.close(() => r()))
     }
   })
 
-  it('wires Sensitive toggles, item chips, and Agent Access origin labels into both pages and scripts parse', () => {
+  it('removes Quick Actions runner UI from Context page while keeping Sensitive toggles, Agent Access, and valid scripts', () => {
     for (const s of [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) {
       expect(() => new Function(s)).not.toThrow()
     }
+    for (const removed of ['Quick Actions', 'Daily Oversight', 'id="cxOversight"', 'data-os-run', '/context/oversight', 'data-os-save', 'id="cxCheck"', 'cx-sec-checks']) {
+      expect(contextPageHtml).not.toContain(removed)
+    }
     for (const snippet of [
-      'id="cxOversight"',
       'id="cx-sec-access"',
       'id="cxTSens"',
       'id="cxSSens"',
@@ -323,11 +288,10 @@ describe('Quick Actions cards and on-demand runs', () => {
       'Set here',
       'Reset to code',
       'Full (+ Sensitive)',
-      'data-os-run',
       '/context/access',
-      '/context/oversight',
+      '/workflows/daily-ops/cost-watch',
       "access: 'overview'",
-      'oversightHtml() + needs + accessSectionHtml()',
+      'approvals + needs + accessSectionHtml()',
     ]) {
       expect(contextPageHtml).toContain(snippet)
     }
