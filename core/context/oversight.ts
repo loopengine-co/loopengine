@@ -262,7 +262,7 @@ function workspaceSnapshot(now: Date): Record<string, unknown> {
       .filter((c) => !c.draft)
       .map((c) => ({ name: c.name, type: c.type, enabled: c.enabled, unit: c.unit, lastRun: c.lastRun })),
     documents: readLibrary().map((d) => ({ title: d.title, type: d.type, area: d.area, terms: d.terms })),
-    recentNotes: searchNotes({ limit: 20 }).map((n) => ({ date: n.date, kind: n.kind, source: n.source, text: n.text.slice(0, 220) })),
+    recentNotes: searchNotes({ limit: 20 }).map((n) => ({ date: n.date, kind: n.kind, source: n.source, text: n.text.slice(0, 600) })),
     connectedApps: listConnectedContextApps().map((a) => ({ title: a.title, category: a.category, keySet: a.keySet })),
   }
 }

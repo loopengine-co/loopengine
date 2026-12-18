@@ -59,7 +59,7 @@ export function isSensitiveItem(sensitive: boolean | undefined, tag: string | un
 
 const KIND = /^[a-z][a-z0-9-]{0,39}$/
 const DAY = /^\d{4}-\d{2}-\d{2}$/
-const MAX_TEXT = 1000
+export const MAX_TEXT = 1000
 const MAX_TAGS = 10
 const MAX_TAG = 80
 export const MAX_SEARCH = 100
@@ -130,7 +130,7 @@ function checkNote(input: NoteInput): Pick<ContextNote, 'date' | 'kind' | 'text'
   let link: string | undefined
   if (input.link !== undefined && input.link !== null && input.link !== '') {
     link = String(input.link)
-    if (!/^https?:\/\//.test(link) || link.length > 500) throw new ContextError('link must be an http(s) URL under 500 characters')
+    if (!/^(?:https?:\/\/|\/(?!\/))/.test(link) || link.length > 500) throw new ContextError('link must be an http(s) URL or local path under 500 characters')
   }
   const sensitive =
     input.sensitive === true

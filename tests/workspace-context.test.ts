@@ -88,6 +88,7 @@ describe('context store', () => {
     expect(() => addNote({ kind: 'metrics', text: 'x'.repeat(1001) }, 'a')).toThrow(/under 1000/)
     expect(() => addNote({ kind: 'metrics', text: 'x', date: '2026-13-40' }, 'a')).toThrow('YYYY-MM-DD')
     expect(() => addNote({ kind: 'metrics', text: 'x', link: 'javascript:alert(1)' }, 'a')).toThrow('http')
+    expect(() => addNote({ kind: 'metrics', text: 'x', link: '//evil.com/path' }, 'a')).toThrow('http')
     expect(() => addNote({ kind: 'metrics', text: 'x', about: 'not-a-list' }, 'a')).toThrow('list')
     expect(readNotes()).toHaveLength(0)
   })
@@ -202,13 +203,28 @@ describe('context tools', () => {
 })
 
 describe('run notes', () => {
-  it("note each finished workflow's outcome and first line, and never throw", () => {
-    noteRunFinished({ agent: 'growth', name: "Growth: save yesterday's numbers", ok: true, result: '\nVisits 420, sign-ups 2.\nMore lines' })
+  it("save each finished workflow's multi-line output (up to 1000 chars), run link, and never throw", () => {
+    noteRunFinished({
+      agent: 'growth',
+      name: 'daily-hacker-news-ai-agent-digest',
+      ok: true,
+      result: '\n## AI-agent stories\n\n\n1. Story A — 320 pts\n2. Story B — 180 pts\n',
+      link: '/workflows/growth/daily-hacker-news-ai-agent-digest?wtab=activity&run=run_1',
+    })
     noteRunFinished({ agent: 'growth', name: 'weekly', ok: false, error: 'Umami returned 401' })
-    const [failed, done] = searchNotes({ kind: 'run' })
-    expect(done!.text).toBe("Growth: save yesterday's numbers: done — Visits 420, sign-ups 2.")
-    expect(done!.about).toEqual(['agent:growth', "workflow:growth: save yesterday's numbers"])
+    noteRunFinished({ agent: 'growth', name: 'long-digest', ok: true, result: Array.from({ length: 40 }, (_, i) => `- Story ${i + 1}: detailed summary of item number ${i + 1}`).join('\n') })
+    const [longNote, failed, done] = searchNotes({ kind: 'run' })
+    expect(done!.text).toBe('daily-hacker-news-ai-agent-digest: done\n## AI-agent stories\n\n1. Story A — 320 pts\n2. Story B — 180 pts')
+    expect(done!.link).toBe('/workflows/growth/daily-hacker-news-ai-agent-digest?wtab=activity&run=run_1')
+    expect(done!.about).toEqual(['agent:growth', 'workflow:daily-hacker-news-ai-agent-digest'])
     expect(failed!.text).toBe('weekly: failed — Umami returned 401')
-    expect(() => noteRunFinished({ agent: 'x', name: 'y'.repeat(2000), ok: true, result: 'z' })).not.toThrow()
+    expect(longNote!.text.length).toBeLessThanOrEqual(1000)
+    expect(longNote!.text.endsWith('…')).toBe(true)
+    expect(longNote!.text).toContain('- Story 1:')
+    expect(longNote!.text).toContain('- Story 10:')
+    expect(() => noteRunFinished({ agent: 'x', name: 'y'.repeat(2000), ok: true, result: 'z', link: 'javascript:alert(1)' })).not.toThrow()
+    const [huge] = searchNotes({ source: 'x' })
+    expect(huge!.text.length).toBeLessThanOrEqual(1000)
+    expect(huge!.link).toBeUndefined()
   })
 })

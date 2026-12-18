@@ -1,6 +1,7 @@
 // A note in the shared context each time a scheduled task or a workflow
 // run finishes (core/context/notes.ts), so every workspace has context
-// without anyone writing it: what ran, whether it worked, its first line.
+// without anyone writing it: what ran, whether it worked, and its output
+// (up to MAX_TEXT characters, with a link to the full run when available).
 //
 // Run notes inherit sensitivity 1-to-1 from the agent that ran the workflow:
 // - Off agent:                no run note written (isolated from Context)
@@ -8,11 +9,29 @@
 // - Full (+ Sensitive) agent: Sensitive run note (never leaks down to Standard)
 import type { AgentConfig } from '../agent-config.js'
 import { effectiveContextScope, scopeAllowsSensitive } from './access.js'
-import { addNote } from './notes.js'
+import { addNote, MAX_TEXT } from './notes.js'
 
-function firstLine(text: string | null | undefined, max = 240): string {
-  const line = (text ?? '').split('\n').map((l) => l.trim()).find(Boolean) ?? ''
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line
+const MAX_NAME = 120
+
+function cleanText(text: string | null | undefined): string {
+  return (text ?? '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((l) => l.trimEnd())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+function clipText(text: string, max: number): string {
+  if (max <= 0) return ''
+  if (text.length <= max) return text
+  if (max === 1) return '…'
+  const slice = text.slice(0, max - 1)
+  const floor = Math.floor((max - 1) * 0.7)
+  const breakAt = Math.max(slice.lastIndexOf('\n'), slice.lastIndexOf(' '))
+  const trimmed = (breakAt >= floor ? slice.slice(0, breakAt) : slice).trimEnd()
+  return `${trimmed || slice.trimEnd()}…`
 }
 
 export function noteRunFinished(run: {
@@ -21,6 +40,8 @@ export function noteRunFinished(run: {
   ok: boolean
   result?: string | null
   error?: string | null
+  /** Optional link to the full run (http(s) URL or local path). */
+  link?: string | null
   /** Code-defined AgentConfig.context for the agent (optional). */
   codeContext?: AgentConfig['context']
 }): void {
@@ -28,13 +49,24 @@ export function noteRunFinished(run: {
   if (scope === false) return
   const sensitive = scopeAllowsSensitive(scope)
   const outcome = run.ok ? 'done' : 'failed'
-  const detail = firstLine(run.ok ? run.result : run.error)
+  const label = run.name.trim().slice(0, MAX_NAME) || 'run'
+  const header = `${label}: ${outcome}`
+  const body = cleanText(run.ok ? run.result : run.error)
+  let text = header
+  if (body) {
+    const multiline = body.includes('\n')
+    const sep = multiline ? '\n' : ' — '
+    const clipped = clipText(body, MAX_TEXT - header.length - sep.length)
+    if (clipped) text = `${header}${sep}${clipped}`
+  }
+  const link = typeof run.link === 'string' && /^(?:https?:\/\/|\/(?!\/))/.test(run.link) && run.link.length <= 500 ? run.link : undefined
   try {
     addNote(
       {
         kind: 'run',
-        text: `${run.name}: ${outcome}${detail ? ` — ${detail}` : ''}`,
-        about: [`agent:${run.agent}`, `workflow:${run.name}`.slice(0, 80)],
+        text,
+        about: [`agent:${run.agent}`.slice(0, 80), `workflow:${label}`.slice(0, 80)],
+        ...(link ? { link } : {}),
         ...(sensitive ? { sensitive: true } : {}),
       },
       run.agent,
