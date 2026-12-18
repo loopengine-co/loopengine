@@ -7,8 +7,8 @@ import { setAgentDir } from '#core/agent-env.js'
 import { listEvents, openAuditDb, setAuditDb } from '#core/audit-store.js'
 import { runAgent, type Message, type ModelCall, type ModelResponse } from '#core/run-agent.js'
 import { toolsRun } from '#core/run-events.js'
-import { FileRunStore, WorkflowRunner, listRuns, setRunStore } from '#core/task-runs.js'
-import { taskForToolsUsed } from '#core/tasks.js'
+import { FileRunStore, WorkflowRunner, listRuns, setRunStore } from '#core/workflow-runs.js'
+import { workflowForToolsUsed } from '#core/workflows.js'
 import { eventAction, eventText } from '#web/audit-admin.js'
 
 let dir: string
@@ -24,25 +24,25 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-const tasks = [
+const workflows = [
   { id: 'ad-images', instructions: 'Call `read_ad_source`, then `generate_ad_images`; zip with zip_ad_images.' },
   { id: 'ad-copy', instructions: 'Find it with search_products and get_product, then save_ad_draft.' },
   { id: 'brief', instructions: 'Use search_products to pick products.', allowedTools: ['get_product'] },
 ]
 
-describe('which task a conversation followed', () => {
-  it('is the task its tools point at, by tools only that task names', () => {
-    expect(taskForToolsUsed(tasks, ['read_ad_source', 'generate_ad_images'])).toBe('ad-images')
-    expect(taskForToolsUsed(tasks, ['save_ad_draft', 'search_products'])).toBe('ad-copy')
+describe('which workflow a conversation followed', () => {
+  it('is the workflow its tools point at, by tools only that workflow names', () => {
+    expect(workflowForToolsUsed(workflows, ['read_ad_source', 'generate_ad_images'])).toBe('ad-images')
+    expect(workflowForToolsUsed(workflows, ['save_ad_draft', 'search_products'])).toBe('ad-copy')
   })
 
   it('is none when the tools are shared, unknown, tied or absent', () => {
-    expect(taskForToolsUsed(tasks, ['search_products', 'get_product'])).toBeUndefined()
-    expect(taskForToolsUsed(tasks, ['weather'])).toBeUndefined()
-    expect(taskForToolsUsed(tasks, ['zip_ad_images', 'save_ad_draft'])).toBeUndefined()
-    expect(taskForToolsUsed(tasks, [])).toBeUndefined()
+    expect(workflowForToolsUsed(workflows, ['search_products', 'get_product'])).toBeUndefined()
+    expect(workflowForToolsUsed(workflows, ['weather'])).toBeUndefined()
+    expect(workflowForToolsUsed(workflows, ['zip_ad_images', 'save_ad_draft'])).toBeUndefined()
+    expect(workflowForToolsUsed(workflows, [])).toBeUndefined()
     // A name inside another word isn't a mention.
-    expect(taskForToolsUsed([{ id: 'a', instructions: 'use my_read_ad_source_v2' }], ['read_ad_source'])).toBeUndefined()
+    expect(workflowForToolsUsed([{ id: 'a', instructions: 'use my_read_ad_source_v2' }], ['read_ad_source'])).toBeUndefined()
   })
 })
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AuditEvent, TraceSpan } from '#core/audit-store.js'
 import type { UsageRow } from '#core/usage.js'
-import type { WorkflowRun } from '#core/task-runs.js'
+import type { WorkflowRun } from '#core/workflow-runs.js'
 import { buildRunTrace } from '#web/run-trace.js'
 
 const run: WorkflowRun = {

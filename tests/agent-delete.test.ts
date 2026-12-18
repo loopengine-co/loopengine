@@ -3,10 +3,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { FileSchedulerStore, createScheduledTask, listScheduledTasks, setSchedulerStore } from '#core/scheduler.js'
-import { FileTriggerStore, createTrigger, listTriggers, setTriggerStore } from '#core/task-triggers.js'
-import type { Workflow } from '#core/tasks.js'
+import { FileTriggerStore, createTrigger, listTriggers, setTriggerStore } from '#core/workflow-triggers.js'
+import type { Workflow } from '#core/workflows.js'
 import { getEntry, registerAgent, unregisterAgent } from '#core/agent-registry.js'
-import { WorkflowError, forgetAgent } from '#web/task-admin.js'
+import { WorkflowError, forgetAgent } from '#web/workflow-admin.js'
 
 let dir: string
 beforeEach(() => {

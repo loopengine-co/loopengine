@@ -22,9 +22,9 @@ export interface AbilityToolDetails {
 export interface AbilitySkillDetails {
   name: string
   description: string
-  /** A task (SKILL.md marked `task: true`, or `workflow: true` from before). */
-  task?: true
-  /** A task's title, when it has one. */
+  /** A workflow (SKILL.md marked `workflow: true`, or legacy `task: true`). */
+  workflow?: true
+  /** A workflow's title, when it has one. */
   title?: string
 }
 
@@ -34,10 +34,10 @@ export interface AbilityPackFeatureDetails {
   description?: string
   defaultEnabled: boolean
   tools: string[]
-  /** Skill folders that aren't tasks. */
+  /** Skill folders that aren't workflows. */
   skills: string[]
-  /** Skill folders that are tasks (the manifest's `tasks`, or a skill marked as one). */
-  tasks: Array<{ dir: string; title: string }>
+  /** Skill folders that are workflows (the manifest's `workflows` / legacy `tasks`, or a skill marked as one). */
+  workflows: Array<{ dir: string; title: string }>
   hooks: string[]
   actauthRules: string[]
   env: string[]
@@ -130,6 +130,7 @@ interface RawPackFeature {
   defaultEnabled?: unknown
   tools?: unknown
   skills?: unknown
+  workflows?: unknown
   tasks?: unknown
   hooks?: unknown
   actauthRules?: unknown
@@ -151,6 +152,7 @@ interface AbilityManifest {
   hooks?: unknown
   mcp?: unknown
   skills?: unknown
+  workflows?: unknown
   tasks?: unknown
   actauth?: unknown
   env?: unknown
@@ -177,7 +179,7 @@ export function readAbilityDetails(dir: string): AbilityDetails {
 
   const toolFiles = [...new Set([...strings(manifest.tools), ...(pack?.features.flatMap((f) => f.tools) ?? [])])]
   const hookFiles = [...new Set([...strings(manifest.hooks), ...(pack?.features.flatMap((f) => f.hooks) ?? [])])]
-  const skillDirs = [...new Set([...strings(manifest.skills), ...strings(manifest.tasks), ...(pack?.features.flatMap((f) => f.skills) ?? [])])]
+  const skillDirs = [...new Set([...strings(manifest.skills), ...strings(manifest.workflows), ...strings(manifest.tasks), ...(pack?.features.flatMap((f) => f.skills) ?? [])])]
 
   const decisions = readShippedDecisions(dir, manifest.actauth)
   const tools = toolFiles.flatMap((file) => {
@@ -199,12 +201,12 @@ export function readAbilityDetails(dir: string): AbilityDetails {
   }
 
   const skills = skillDirs.map((skillDir) => readSkill(join(dir, skillDir), skillDir))
-  // A pack feature lists its tasks apart from its other skills.
+  // A pack feature lists its workflows apart from its other skills.
   const bySkillDir = new Map(skillDirs.map((skillDir, i) => [skillDir, skills[i]!]))
   for (const feature of pack?.features ?? []) {
     const all = feature.skills
-    feature.skills = all.filter((d) => !bySkillDir.get(d)?.task)
-    feature.tasks = all.filter((d) => bySkillDir.get(d)?.task).map((d) => ({ dir: d, title: bySkillDir.get(d)!.title || bySkillDir.get(d)!.name }))
+    feature.skills = all.filter((d) => !bySkillDir.get(d)?.workflow)
+    feature.workflows = all.filter((d) => bySkillDir.get(d)?.workflow).map((d) => ({ dir: d, title: bySkillDir.get(d)!.title || bySkillDir.get(d)!.name }))
   }
   const hooks = hookFiles.map((file) => basename(file).replace(/\.[cm]?[jt]s$/, ''))
   return {
@@ -264,9 +266,9 @@ function readPackDetails(raw: RawPackManifest | undefined): AbilityPackDetails |
       ...(typeof item.description === 'string' ? { description: item.description } : {}),
       defaultEnabled: item.defaultEnabled !== false,
       tools: strings(item.tools),
-      // `tasks` is read as skills; each is sorted into tasks by its SKILL.md.
-      skills: [...new Set([...strings(item.skills), ...strings(item.tasks)])],
-      tasks: [],
+      // `workflows` (and legacy `tasks`) are read as skills; each is sorted into workflows by its SKILL.md.
+      skills: [...new Set([...strings(item.skills), ...strings(item.workflows), ...strings(item.tasks)])],
+      workflows: [],
       hooks: strings(item.hooks),
       actauthRules: strings(item.actauthRules),
       env: strings(item.env),
@@ -363,13 +365,13 @@ function readSkill(dir: string, skillDir: string): AbilitySkillDetails {
   const match = readFileSync(path, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/)
   if (!match) return fallback
   try {
-    const front = parseYaml(match[1]) as { name?: unknown; description?: unknown; title?: unknown; task?: unknown; workflow?: unknown } | null
-    const task = front?.task === true || front?.workflow === true
+    const front = parseYaml(match[1]) as { name?: unknown; description?: unknown; title?: unknown; workflow?: unknown; task?: unknown } | null
+    const workflow = front?.workflow === true || front?.task === true
     return {
       name: typeof front?.name === 'string' ? front.name : fallback.name,
       description: typeof front?.description === 'string' ? front.description : '',
-      ...(task ? { task: true as const } : {}),
-      ...(task && typeof front?.title === 'string' && front.title ? { title: front.title } : {}),
+      ...(workflow ? { workflow: true as const } : {}),
+      ...(workflow && typeof front?.title === 'string' && front.title ? { title: front.title } : {}),
     }
   } catch {
     return fallback

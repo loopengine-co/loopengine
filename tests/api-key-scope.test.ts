@@ -40,9 +40,9 @@ describe('API key scopes', () => {
   })
 
   it('says what the key may do', () => {
-    expect(describeScopes(['run'], ['shop'])).toBe('This API key may only send messages and run tasks for shop.')
+    expect(describeScopes(['run'], ['shop'])).toBe('This API key may only send messages and run workflows for shop.')
     expect(describeScopes([])).toMatch(/^This API key has no access/)
-    expect(describeScopes(['run', 'decide'])).toBe('This API key may only send messages and run tasks and answer approvals and questions.')
+    expect(describeScopes(['run', 'decide'])).toBe('This API key may only send messages and run workflows and answer approvals and questions.')
   })
 })
 

@@ -103,7 +103,7 @@ export function createFeedbackToken(agent: string, runId: string, source: string
 }
 
 /** A signed link to roll a workflow back from a version that got worse
- * (web/task-health.ts) to the one before: who has it can restore it,
+ * (web/workflow-health.ts) to the one before: who has it can restore it,
  * no sign-in, for 7 days, and only while `from` is the published version. */
 const ROLLBACK_LINK_TTL_MS = 7 * 24 * 3_600_000
 

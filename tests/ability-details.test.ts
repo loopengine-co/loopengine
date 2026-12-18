@@ -111,15 +111,15 @@ describe("what an ability can do", () => {
     expect(details.pack?.features[0]?.configFields[0]?.key).toBe('refundAutoLimit')
   })
 
-  it("lists a pack feature's tasks apart from its skills: from `tasks`, or a skill marked `task: true` or `workflow: true`", () => {
-    write('skills/refund-check/SKILL.md', '---\nname: refund-check\ndescription: Check a refund\ntask: true\ntitle: Refund check\n---\nBody\n')
-    write('skills/old-check/SKILL.md', '---\nname: old-check\ndescription: An older one\nworkflow: true\n---\nBody\n')
+  it("lists a pack feature's workflows apart from its skills: from `workflows` (or legacy `tasks`), or a skill marked `workflow: true` or `task: true`", () => {
+    write('skills/refund-check/SKILL.md', '---\nname: refund-check\ndescription: Check a refund\nworkflow: true\ntitle: Refund check\n---\nBody\n')
+    write('skills/old-check/SKILL.md', '---\nname: old-check\ndescription: A legacy one\ntask: true\n---\nBody\n')
     write(
       'loopengine.ability.json',
       JSON.stringify({
         pack: {
           features: [
-            { id: 'refunds', title: 'Refunds', tasks: ['skills/refund-check'], skills: ['skills/demo-skill', 'skills/old-check'] },
+            { id: 'refunds', title: 'Refunds', workflows: ['skills/refund-check'], skills: ['skills/demo-skill', 'skills/old-check'] },
           ],
         },
       }),
@@ -127,13 +127,13 @@ describe("what an ability can do", () => {
     const details = readAbilityDetails(dir)
     const feature = details.pack!.features[0]!
     expect(feature.skills).toEqual(['skills/demo-skill'])
-    expect(feature.tasks).toEqual([
+    expect(feature.workflows).toEqual([
       { dir: 'skills/old-check', title: 'old-check' },
       { dir: 'skills/refund-check', title: 'Refund check' },
     ])
     const refund = details.skills.find((s) => s.name === 'refund-check')
-    expect(refund).toMatchObject({ task: true, title: 'Refund check' })
-    expect(details.skills.find((s) => s.name === 'demo-skill')?.task).toBeUndefined()
+    expect(refund).toMatchObject({ workflow: true, title: 'Refund check' })
+    expect(details.skills.find((s) => s.name === 'demo-skill')?.workflow).toBeUndefined()
   })
 
   it('reads a local folder in place, and fetches anything else once, cleaning up after itself', async () => {

@@ -1,5 +1,5 @@
 // A workflow's input schema: each input's type and limits, beside its
-// description and whether it's required (core/tasks.ts's parameters).
+// description and whether it's required (core/workflows.ts's parameters).
 // A run's values are checked against it before anything runs, and kept as
 // text, the same as before: a number as "20", yes/no as "true", a list or
 // an object as its JSON. An input with no type is text, as every input

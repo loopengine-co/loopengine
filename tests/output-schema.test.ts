@@ -3,12 +3,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { OutputSchemaError, checkOutput, checkOutputSchema, jsonInReply, outputSchemaInstructions } from '#core/output-schema.js'
-import { FileRunStore, WorkflowRunner, getRun, setRunStore, type ExecuteRun } from '#core/task-runs.js'
+import { FileRunStore, WorkflowRunner, getRun, setRunStore, type ExecuteRun } from '#core/workflow-runs.js'
 import { resultField } from '#web/goals-admin.js'
-import { judgeAgainstInstructions } from '#web/task-evidence.js'
+import { judgeAgainstInstructions } from '#web/workflow-evidence.js'
 import { workflowContent, workflowFromContent } from '#core/audit-store.js'
-import { readWorkflow, workflowRunMessage } from '#core/tasks.js'
-import { WorkflowError, updateWorkflow } from '#web/task-admin.js'
+import { readWorkflow, workflowRunMessage } from '#core/workflows.js'
+import { WorkflowError, updateWorkflow } from '#web/workflow-admin.js'
 
 const schema = checkOutputSchema({
   type: 'object',

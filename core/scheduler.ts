@@ -49,7 +49,7 @@ export interface ScheduledTask {
    * sends its workflow's start message instead. */
   message: string
   /** Set on a workflow task: each run starts this workflow of the
-   * agent's (core/tasks.ts) as it is at run time, so editing the
+   * agent's (core/workflows.ts) as it is at run time, so editing the
    * workflow changes what the next run does. */
   workflow_id?: string
   /** The workflow's parameters for every run of this task. */

@@ -29,13 +29,13 @@ import { devUiCss, themeHeadHtml } from './dev-ui-styles.js'
 import { renderMarkdownScript } from './markdown-script.js'
 import { consoleShellScript, consoleSidebarHtml } from './console-shell.js'
 import { MASCOT_CSS, PAGE_ART_CSS, mascotSvg, workflowArtSvg } from './mascot.js'
-import { newWorkflowDialogCss, newWorkflowDialogHtml, newWorkflowDialogScript } from './new-task-dialog.js'
+import { newWorkflowDialogCss, newWorkflowDialogHtml, newWorkflowDialogScript } from './new-workflow-dialog.js'
 import { REASONING_PROVIDERS } from './agent-file-admin.js'
 import { agentsConfigCss } from './agents-config/styles.js'
 import { PACK_POPUP_CSS } from './pack-popup.js'
-import { workflowsCoreScript } from './agents-config/tasks-core-script.js'
-import { workflowsEditorScript } from './agents-config/tasks-editor-script.js'
-import { workflowsTabsScript } from './agents-config/tasks-tabs-script.js'
+import { workflowsCoreScript } from './agents-config/workflows-core-script.js'
+import { workflowsEditorScript } from './agents-config/workflows-editor-script.js'
+import { workflowsTabsScript } from './agents-config/workflows-tabs-script.js'
 import { overviewScript } from './agents-config/overview-script.js'
 import { messagingSchedulesScript } from './agents-config/messaging-schedules-script.js'
 import { abilitiesEnvScript } from './agents-config/abilities-env-script.js'
@@ -82,11 +82,11 @@ ${newWorkflowDialogScript}
     var agent = q.get('agent');
     if (!agent) return;
     var base = '/agents/' + encodeURIComponent(agent);
-    var urls = [base + '/config', base + '/notifier', base + '/pending', base + '/tasks'];
-    // ?tab=tasks&task=… (and the older ?tab=workflows&workflow=…).
-    var wf = (q.get('tab') === 'tasks' || q.get('tab') === 'workflows') && (q.get('task') || q.get('workflow'));
+    var urls = [base + '/config', base + '/notifier', base + '/pending', base + '/workflows'];
+    // ?tab=workflows&workflow=… (and legacy ?tab=tasks&task=…).
+    var wf = (q.get('tab') === 'workflows' || q.get('tab') === 'tasks') && (q.get('workflow') || q.get('task'));
     if (wf) {
-      var b = base + '/tasks/' + encodeURIComponent(wf);
+      var b = base + '/workflows/' + encodeURIComponent(wf);
       urls.push(b + '/versions', b + '/health?days=30', b + '/evals/candidates', b + '/runs?days=30&offset=0');
     }
     urls.forEach(function (u) { early[u] = plainFetch(u, { headers: { accept: 'application/json' } }); });
@@ -110,7 +110,7 @@ ${newWorkflowDialogScript}
   var currentName = null;
   var currentTab = 'overview';
   // Build a workflow opens the New workflow dialog with this agent
-  // chosen (web/new-task-dialog.ts); one built there joins the list.
+  // chosen (web/new-workflow-dialog.ts); one built there joins the list.
   document.addEventListener('click', function (ev) {
     var b = ev.target.closest && ev.target.closest('[data-new-workflow]');
     if (!b || ev.metaKey || ev.ctrlKey || !window.leNewWorkflow) return;
@@ -247,7 +247,7 @@ ${toolsSkillsScript}
   var TAB_PARTS = { tools: '#advanced-tools', skills: '#advanced-skills', env: '[data-tab-panel="env"]', keys: '[data-tab-panel="env"]', actauth: '#advanced-rules', permissions: '#advanced-rules', context: '#agentContextAccessCard' };
 
   function resolveTab(tab) {
-    // A task's page is ?tab=tasks; the older ?tab=workflows opens it too.
+    // A workflow's page is ?tab=workflows; legacy ?tab=tasks opens it too.
     if (tab === 'tasks') tab = 'workflows';
     tab = TAB_ALIASES[tab] || tab;
     return CONFIG_TABS.indexOf(tab) === -1 ? 'overview' : tab;
@@ -260,8 +260,8 @@ ${toolsSkillsScript}
     // Same URL a fresh load of this tab would have, so reload, back/forward
     // and a copied link all land here — without a navigation per click.
     var url = new URL(location.href);
-    if (tab === 'overview') url.searchParams.delete('tab'); else url.searchParams.set('tab', tab === 'workflows' ? 'tasks' : tab);
-    // A task's own page keeps its address.
+    if (tab === 'overview') url.searchParams.delete('tab'); else url.searchParams.set('tab', tab);
+    // A workflow's own page keeps its address.
     if (!workflowPageId) history.replaceState(null, '', url.pathname + url.search);
     var shown = TAB_PANELS[tab] || [tab];
     var panels = detail.querySelectorAll('.tab-panel');
@@ -497,7 +497,7 @@ ${toolsSkillsScript}
       });
   }
 
-  // Overview's Recent activity: its latest task runs and conversations
+  // Overview's Recent activity: its latest workflow runs and conversations
   // (chat and API) together, newest first, with where to see them all.
   function loadRecentActivity(name) {
     var host = detail.querySelector('#ovRecent');
@@ -515,8 +515,8 @@ ${toolsSkillsScript}
         var st = it.waiting && it.waiting.length
           ? ['warn', it.waiting.indexOf('approval') !== -1 ? 'Approval needed' : 'Question for you']
           : (STATES[it.state] || ['neutral', it.state || 'Run']);
-        return { at: it.waitingSince || it.lastActivity || '', href: '/inbox?item=' + encodeURIComponent(it.id), title: it.title || it.workflowTitle || 'Task run',
-          sub: [it.workflowTitle ? 'Task' : 'Chat / API', it.summary || ''].filter(Boolean).join(DOT), pill: st };
+        return { at: it.waitingSince || it.lastActivity || '', href: '/inbox?item=' + encodeURIComponent(it.id), title: it.title || it.workflowTitle || 'Workflow run',
+          sub: [it.workflowTitle ? 'Workflow' : 'Chat / API', it.summary || ''].filter(Boolean).join(DOT), pill: st };
       });
       var chats = ((pair[1] && pair[1].conversations) || []).map(function (c) {
         return { at: c.lastAt, href: '/playground?agent=' + encodeURIComponent(name) + '&session=' + encodeURIComponent(c.sessionId), title: 'Conversation',
@@ -533,7 +533,7 @@ ${toolsSkillsScript}
                 '<span class="ag-run-side"><span class="le-pill ' + r.pill[0] + '">' + escapeHtml(r.pill[1]) + '</span>' +
                 (r.at ? '<span class="hint">' + escapeHtml(leShell.ago(r.at)) + '</span>' : '') + '</span></a>';
             }).join('') + '</div>'
-          : '<p class="hint" style="margin:0">Nothing yet. Chat with it, or give it a task.</p>');
+          : '<p class="hint" style="margin:0">Nothing yet. Chat with it, or give it a workflow.</p>');
     });
   }
 
@@ -550,21 +550,21 @@ ${toolsSkillsScript}
         prompt: cfg.systemPrompt,
         chips: headChips,
         tab: currentTab,
-        // On a task's own page: its name in the breadcrumb (its id until
-        // the task is loaded), and no agent tabs.
-        task: workflowPageId && cfg.name === pageParams.get('agent') ? workflowPageId : undefined,
+        // On a workflow's own page: its name in the breadcrumb (its id until
+        // the workflow is loaded), and no agent tabs.
+        workflow: workflowPageId && cfg.name === pageParams.get('agent') ? workflowPageId : undefined,
         counts: { tools: cfg.tools.length, skills: cfg.skills.length, abilities: cfg.abilityCount, policies: policyCount, workflows: cfg.skills.filter(function (s) { return s.workflow; }).length },
       }) +
       '<div class="le-scroll"><div class="le-page" style="display:block">' +
       '<div class="tab-panel" data-tab-panel="overview">' + renderOverviewHtml(cfg) + '</div>' +
       // Workflows: the jobs this agent does, each with what starts it.
       '<div class="tab-panel" data-tab-panel="workflows">' +
-        '<div class="wf-tab-head"><p class="muted">What this agent does on its own, as tasks: what each does, the ways to run it (a schedule, a webhook, Run now or an app&#39;s API call) and how its runs went. In Chat it can do them too, when you ask.</p>' +
-          '<a class="wf-new-btn" data-new-workflow="' + escapeHtml(cfg.name) + '" href="/tasks?new=1&agent=' + encodeURIComponent(cfg.name) + '">Build a task</a></div>' +
+        '<div class="wf-tab-head"><p class="muted">What this agent does on its own, as workflows: what each does, the ways to run it (a schedule, a webhook, Run now or an app&#39;s API call) and how its runs went. In Chat it can do them too, when you ask.</p>' +
+          '<a class="wf-new-btn" data-new-workflow="' + escapeHtml(cfg.name) + '" href="/workflows?new=1&agent=' + encodeURIComponent(cfg.name) + '">Build a workflow</a></div>' +
         '<section id="workflowsSection"><div id="workflowsContent"><p class="hint">Loading&hellip;</p></div></section>' +
       '</div>' +
       '<div class="tab-panel" data-tab-panel="policies">' +
-        '<p class="muted pm-intro">Deterministic guardrails for this agent: code hooks (<code>hooks/</code>), workspace context access, and conditional permission rules (<code>actauth.yml</code>) enforced on every tool call — whether from Chat, API, or Tasks.</p>' +
+        '<p class="muted pm-intro">Deterministic guardrails for this agent: code hooks (<code>hooks/</code>), workspace context access, and conditional permission rules (<code>actauth.yml</code>) enforced on every tool call — whether from Chat, API, or Workflows.</p>' +
         renderAgentGuardsCard(cfg) +
         '<div class="pol-context-card" id="agentContextAccessCard"><div class="pol-guards-main"><div class="pol-guards-head"><strong>Workspace Context access</strong></div><p class="hint" style="margin:0">Loading&hellip;</p></div></div>' +
         '<h2 class="advanced-part" id="advanced-rules">Permission rules</h2>' +
@@ -675,7 +675,7 @@ ${toolsSkillsScript}
   detail.addEventListener('click', function (ev) {
     var link = ev.target.closest('a[data-tab]');
     if (!link || link.dataset.tab === 'chat' || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
-    // From one task's page, clicking any agent tab navigates cleanly out of wf-page-mode.
+    // From one workflow's page, clicking any agent tab navigates cleanly out of wf-page-mode.
     if (workflowPageId) return;
     ev.preventDefault();
     switchTab(link.dataset.tab);

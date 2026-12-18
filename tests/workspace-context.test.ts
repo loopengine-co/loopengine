@@ -202,12 +202,12 @@ describe('context tools', () => {
 })
 
 describe('run notes', () => {
-  it("note each finished task's outcome and first line, and never throw", () => {
+  it("note each finished workflow's outcome and first line, and never throw", () => {
     noteRunFinished({ agent: 'growth', name: "Growth: save yesterday's numbers", ok: true, result: '\nVisits 420, sign-ups 2.\nMore lines' })
     noteRunFinished({ agent: 'growth', name: 'weekly', ok: false, error: 'Umami returned 401' })
     const [failed, done] = searchNotes({ kind: 'run' })
     expect(done!.text).toBe("Growth: save yesterday's numbers: done — Visits 420, sign-ups 2.")
-    expect(done!.about).toEqual(['agent:growth', "task:growth: save yesterday's numbers"])
+    expect(done!.about).toEqual(['agent:growth', "workflow:growth: save yesterday's numbers"])
     expect(failed!.text).toBe('weekly: failed — Umami returned 401')
     expect(() => noteRunFinished({ agent: 'x', name: 'y'.repeat(2000), ok: true, result: 'z' })).not.toThrow()
   })

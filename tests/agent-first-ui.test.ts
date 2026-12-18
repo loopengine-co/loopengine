@@ -3,9 +3,9 @@ import { agentsConfigPageHtml } from '#web/agents-config-page.js'
 import { consoleShellScript } from '#web/console-shell.js'
 import { homePageHtml } from '#web/home-page.js'
 
-describe('Agent-first UI shell, tabs, and Task inheritance', () => {
-  it('promotes Tasks and Policies & Guards to first-class agent tabs, and folds Runs into Overview', () => {
-    expect(consoleShellScript).toContain("['workflows', 'Tasks']")
+describe('Agent-first UI shell, tabs, and Workflow inheritance', () => {
+  it('promotes Workflows and Policies & Guards to first-class agent tabs, and folds Runs into Overview', () => {
+    expect(consoleShellScript).toContain("['workflows', 'Workflows']")
     expect(consoleShellScript).not.toContain("['runs', 'Runs']")
     expect(consoleShellScript).toContain("['policies', 'Policies & Guards']")
     for (const s of [...consoleShellScript.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])) {
@@ -13,13 +13,13 @@ describe('Agent-first UI shell, tabs, and Task inheritance', () => {
     }
   })
 
-  it('keeps the Agent header visible around Task pages, with its breadcrumb the only one', () => {
+  it('keeps the Agent header visible around Workflow pages, with its breadcrumb the only one', () => {
     expect(agentsConfigPageHtml).not.toContain('.wf-page-mode > .le-head')
-    // The breadcrumb is the way back: no "All tasks" row; Edit task on the title's line.
+    // The breadcrumb is the way back: no "All workflows" row; Edit workflow on the title's line.
     expect(agentsConfigPageHtml).not.toContain('wf-page-back')
     expect(agentsConfigPageHtml).toContain('<header class="wf-page-head wf-page-ovstyle le-tiles">')
     expect(agentsConfigPageHtml).not.toContain('<div class="le-crumb"><a href="/agents">Agents</a>')
-    expect(agentsConfigPageHtml).not.toContain('<div class="le-crumb"><a href="/tasks">Tasks</a>')
+    expect(agentsConfigPageHtml).not.toContain('<div class="le-crumb"><a href="/workflows">Workflows</a>')
   })
 
   it('renders promoted Policies & Guards, and Overview with its summary bar and recent activity', () => {
@@ -36,12 +36,12 @@ describe('Agent-first UI shell, tabs, and Task inheritance', () => {
     expect(agentsConfigPageHtml).toContain('class="ov-bar"')
   })
 
-  it("opens a task on its own page, /tasks/<agent>/<task>, with older links shown there", () => {
+  it("opens a workflow on its own page, /workflows/<agent>/<workflow>, with older links shown there", () => {
     expect(agentsConfigPageHtml).toContain('window.leQuery = leQuery')
-    expect(agentsConfigPageHtml).toContain("return '/tasks/' + encodeURIComponent(agent) + '/' + encodeURIComponent(id) + (tab ? '?wtab=' + encodeURIComponent(tab) : '');")
-    // The breadcrumb names the task, and its page has no agent tabs.
-    expect(agentsConfigPageHtml).toContain('data-le-head-task')
-    expect(agentsConfigPageHtml).toContain("(opts.task ? '' : '<nav class=\"le-tabs\"")
+    expect(agentsConfigPageHtml).toContain("return '/workflows/' + encodeURIComponent(agent) + '/' + encodeURIComponent(id) + (tab ? '?wtab=' + encodeURIComponent(tab) : '');")
+    // The breadcrumb names the workflow, and its page has no agent tabs.
+    expect(agentsConfigPageHtml).toContain('data-le-head-workflow')
+    expect(agentsConfigPageHtml).toContain("(opts.workflow ? '' : '<nav class=\"le-tabs\"")
     expect(agentsConfigPageHtml).not.toContain("'&tab=tasks&task='")
   })
 

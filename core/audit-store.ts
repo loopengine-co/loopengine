@@ -2,7 +2,7 @@
 // under: one SQLite file, `<LOOPENGINE_SCHEDULER_DIR or .scheduler>/loopengine.db`,
 // beside the scheduler's own files. It holds
 //
-// - runs: every workflow run (core/task-runs.ts's SqliteRunStore),
+// - runs: every workflow run (core/workflow-runs.ts's SqliteRunStore),
 //   kept for LOOPENGINE_RETENTION_DAYS (400 by default) rather than the
 //   latest 500 per agent the console lists;
 // - events: what people did in or about a run (an approval decided, with

@@ -3,7 +3,7 @@
 // to answer it in, with the mascot perched on its edge. Two ways to send
 // it: Suggest workflows (the default) starts a goal (web/goals-page.ts,
 // which suggests the workflows it takes), One workflow plans a single one
-// for the agent chosen (web/task-page.ts). Under the box, a link to
+// for the agent chosen (web/workflow-page.ts). Under the box, a link to
 // connect apps, three ideas to start from, then what's waiting for you
 // and the latest runs, from the Inbox's data (/inbox/items), each opening
 // its conversation. Every workflow, as a table, is at /workflows.
@@ -16,7 +16,7 @@
 import { devUiCss, themeHeadHtml } from './dev-ui-styles.js'
 import { consoleShellScript, consoleSidebarHtml } from './console-shell.js'
 import { MASCOT_CSS, mascotSvg } from './mascot.js'
-import { newWorkflowDialogCss, newWorkflowDialogHtml, newWorkflowDialogScript } from './new-task-dialog.js'
+import { newWorkflowDialogCss, newWorkflowDialogHtml, newWorkflowDialogScript } from './new-workflow-dialog.js'
 
 const IDEA_ICONS = {
   mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>',
@@ -194,7 +194,7 @@ ${consoleSidebarHtml}
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Home</h1>
     <span class="le-topbar-gap"></span>
-    <a class="hm-topbar-ghost" href="/tasks?new=1" id="hmNew">+ New task</a>
+    <a class="hm-topbar-ghost" href="/workflows?new=1" id="hmNew">+ New workflow</a>
     <a class="le-btn-dark" href="/agents?view=hire" id="hmNewAgent">Hire an agent</a>
   </header>
   <div class="le-scroll"><div class="le-page hm-page">
@@ -213,15 +213,15 @@ ${consoleSidebarHtml}
           <a class="hm-btn-ghost" href="/agents?new=1">+ Custom agent</a>
           <a class="hm-btn-ghost" href="/policies">Policies &amp; Guards</a>
         </div>
-        <p class="hm-or-flow">Have a specific task in mind? Describe it below:</p>
+        <p class="hm-or-flow">Have a specific workflow in mind? Describe it below:</p>
         <span class="hm-mascot">${mascotSvg(76)}</span>
         <div class="hm-composer">
           <form class="hm-box" id="hmForm">
-            <textarea id="hmText" rows="2" maxlength="500" aria-label="Describe a task" placeholder="Describe what you want your agents to handle, in your own words"></textarea>
+            <textarea id="hmText" rows="2" maxlength="500" aria-label="Describe a workflow" placeholder="Describe what you want your agents to handle, in your own words"></textarea>
             <div class="hm-box-foot">
               <span class="le-seg" role="group" aria-label="What to make">
-                <button type="button" data-mode="goal" aria-pressed="true" title="Your agents suggest the tasks it takes">Suggest tasks</button>
-                <button type="button" data-mode="one" aria-pressed="false" title="Plan a single task for one agent">One task</button>
+                <button type="button" data-mode="goal" aria-pressed="true" title="Your agents suggest the workflows it takes">Suggest workflows</button>
+                <button type="button" data-mode="one" aria-pressed="false" title="Plan a single workflow for one agent">One workflow</button>
               </span>
               <select class="hm-agent" id="hmAgent" aria-label="Agent" hidden><option value="">Any agent</option></select>
               <button type="submit" class="hm-send" id="hmSend" aria-label="Send" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg></button>
@@ -231,7 +231,7 @@ ${consoleSidebarHtml}
         </div>
         <div class="hm-keycard" id="hmKeyCard" hidden>
           <span class="hm-keycard-title">First, add an AI model key</span>
-          <p class="hint" style="margin:0">Paste an API key from your preferred provider to run agents and tasks. Kept in your workspace settings.</p>
+          <p class="hint" style="margin:0">Paste an API key from your preferred provider to run agents and workflows. Kept in your workspace settings.</p>
           <div class="hm-keycard-row">
             <select id="hmKeyProvider" aria-label="Model provider"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="gemini">Google Gemini</option><option value="deepseek">DeepSeek</option><option value="xai">xAI</option><option value="kimi">Kimi</option><option value="glm">GLM</option><option value="meta">Meta</option></select>
             <input type="password" id="hmKeyValue" autocomplete="off" placeholder="API key" aria-label="API key">
@@ -241,9 +241,9 @@ ${consoleSidebarHtml}
         </div>
       </section>
       <div class="le-grid le-tile-grid hm-ideas" id="hmIdeas">
-        <button type="button" class="hm-idea" data-mode="goal" title="An outcome: your agents suggest the tasks it takes"><span class="hm-idea-icon">${IDEA_ICONS.mail}</span><span>Handle customer refunds under $50 automatically and ask me before approving anything higher</span></button>
-        <button type="button" class="hm-idea" data-mode="one" title="One task: a trigger and its steps"><span class="hm-idea-icon">${IDEA_ICONS.chart}</span><span>Every Monday at 9:00, summarise last week's Stripe sales and send it to me</span></button>
-        <button type="button" class="hm-idea" data-mode="one" title="One task: a trigger and its steps"><span class="hm-idea-icon">${IDEA_ICONS.invoice}</span><span>Every week, find unpaid invoices and draft a reminder for each, asking me before sending</span></button>
+        <button type="button" class="hm-idea" data-mode="goal" title="An outcome: your agents suggest the workflows it takes"><span class="hm-idea-icon">${IDEA_ICONS.mail}</span><span>Handle customer refunds under $50 automatically and ask me before approving anything higher</span></button>
+        <button type="button" class="hm-idea" data-mode="one" title="One workflow: a trigger and its steps"><span class="hm-idea-icon">${IDEA_ICONS.chart}</span><span>Every Monday at 9:00, summarise last week's Stripe sales and send it to me</span></button>
+        <button type="button" class="hm-idea" data-mode="one" title="One workflow: a trigger and its steps"><span class="hm-idea-icon">${IDEA_ICONS.invoice}</span><span>Every week, find unpaid invoices and draft a reminder for each, asking me before sending</span></button>
       </div>
       </div>
       <section class="hm-section" id="hmPacks" hidden></section>
@@ -288,7 +288,7 @@ ${newWorkflowDialogScript}
   function go() {
     var said = text.value.trim();
     if (mode === 'one' && window.leNewWorkflow) return window.leNewWorkflow.open({ description: said, agent: agentPick.value || undefined, go: Boolean(agentPick.value) });
-    if (mode === 'one') location.href = '/tasks?new=1&description=' + encodeURIComponent(said) + (agentPick.value ? '&agent=' + encodeURIComponent(agentPick.value) : '');
+    if (mode === 'one') location.href = '/workflows?new=1&description=' + encodeURIComponent(said) + (agentPick.value ? '&agent=' + encodeURIComponent(agentPick.value) : '');
     else location.href = '/goals?new=1&go=1&text=' + encodeURIComponent(said);
   }
   // What to type, said for each mode.
@@ -346,7 +346,7 @@ ${newWorkflowDialogScript}
     var improve = i.waiting && i.waiting.indexOf('improve') !== -1;
     var st = improve ? (i.nudgeKind === 'regressed' ? ['bad', 'Got worse'] : ['good', 'Ready to improve']) : i.waiting && i.waiting.length ? ['warn', i.waiting.indexOf('approval') !== -1 ? 'Approval needed' : 'Question for you'] : (STATES[i.state] || ['', i.state]);
     // A workflow ready to improve opens its Feedback tab.
-    var href = improve ? '/tasks/' + encodeURIComponent(i.agent) + '/' + encodeURIComponent(i.workflowId) + '?wtab=' + encodeURIComponent(i.openTab || 'feedback') : '/inbox?item=' + encodeURIComponent(i.id);
+    var href = improve ? '/workflows/' + encodeURIComponent(i.agent) + '/' + encodeURIComponent(i.workflowId) + '?wtab=' + encodeURIComponent(i.openTab || 'feedback') : '/inbox?item=' + encodeURIComponent(i.id);
     return '<a class="hm-row" href="' + esc(href) + '">' +
       '<span class="hm-row-main"><span class="hm-row-title">' + esc(i.title) + '</span>' +
         '<span class="hm-row-sub">' + esc(i.agentLabel || i.agent) + DOT + esc(i.workflowTitle) + (i.summary ? DOT + esc(i.summary) : '') + '</span></span>' +
@@ -445,7 +445,7 @@ ${newWorkflowDialogScript}
     return '<a class="hm-stat' + (tone && n ? ' is-' + tone : '') + '" href="' + href + '"><b>' + n + '</b><span>' + label + '</span></a>';
   }
   function flowRowHtml(w) {
-    var href = '/tasks/' + encodeURIComponent(w.agent) + '/' + encodeURIComponent(w.id);
+    var href = '/workflows/' + encodeURIComponent(w.agent) + '/' + encodeURIComponent(w.id);
     var last = w.lastRun ? (w.lastRun.status === 'error' ? ['bad', 'Last run failed'] : w.lastRun.status === 'running' ? ['run', 'Running'] : w.lastRun.status === 'awaiting_approval' ? ['warn', 'Waiting'] : ['good', 'Last run ' + ago(w.lastRun.at).toLowerCase()]) : ['', 'No runs yet'];
     var next = w.nextRunAt ? 'Next ' + when(w.nextRunAt) : (w.starts || []).join(', ');
     return '<div class="hm-row"><span class="hm-row-main"><span class="hm-row-title"><a href="' + esc(href) + '">' + esc(w.title) + '</a></span>' +
@@ -481,7 +481,7 @@ ${newWorkflowDialogScript}
     box.innerHTML = safety + '<div class="le-grid le-tile-grid hm-pulse">' +
       kpiHtml('Waiting for approval', String(w.count), waitSub, '/inbox?view=needs', w.highImpact ? 'bad' : w.count ? 'warn' : '') +
       kpiHtml('Ran on their own, ' + c.days + ' days', pct(a.own, a.total), ownSub, '/policies', '') +
-      kpiHtml('Runs that went fine', pct(q.succeeded, q.finished), qSub, q.attention ? '/inbox?view=failed' : '/tasks', q.attention ? 'warn' : '') +
+      kpiHtml('Runs that went fine', pct(q.succeeded, q.finished), qSub, q.attention ? '/inbox?view=failed' : '/workflows', q.attention ? 'warn' : '') +
       kpiHtml('Model spend, ' + c.days + ' days', (sp.usd || !sp.unpriced ? '' : '~') + money(sp.usd), spSub, '/config?section=models', '') +
       '</div>';
     var btn = document.getElementById('hmSafeBtn');
@@ -511,7 +511,7 @@ ${newWorkflowDialogScript}
     var waiting = needsByAgent[a.name] || 0;
     var kits = (a.kit || []).slice(0, 3).map(function (k) { return k.title; }).join(', ');
     var subParts = [];
-    subParts.push(list.length ? list.length + (list.length === 1 ? ' task' : ' tasks') + (live ? ' (' + live + ' live)' : '') : 'No tasks yet');
+    subParts.push(list.length ? list.length + (list.length === 1 ? ' workflow' : ' workflows') + (live ? ' (' + live + ' live)' : '') : 'No workflows yet');
     subParts.push(a.guards ? a.guards + (a.guards === 1 ? ' guard active' : ' guards active') : 'No code guards');
     if (kits) subParts.push(kits);
     if (a.toSet) subParts.push(a.toSet + (a.toSet === 1 ? ' setting to set' : ' settings to set'));
@@ -525,7 +525,7 @@ ${newWorkflowDialogScript}
   function load() {
     return Promise.all([
       fetch('/inbox/items?view=all', { headers: { accept: 'application/json' }, cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }),
-      fetch('/tasks/overview', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
+      fetch('/workflows/overview', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
       fetch('/home/control', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
       fetch('/packs', { cache: 'no-store', headers: { accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
       fetch('/agents', { cache: 'no-store', headers: { accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
@@ -548,7 +548,7 @@ ${newWorkflowDialogScript}
             workspacePacks.slice(0, 3).map(function (p) {
               var da = p.defaultAgent;
               var title = p.role || (da && da.displayName) || packCardTitle(p.name);
-              var sub = p.summary || p.description || 'Its tasks, tools, guards and rules, ready to configure.';
+              var sub = p.summary || p.description || 'Its workflows, tools, guards and rules, ready to configure.';
               return '<div class="hm-guide-step">' +
                 '<span class="hm-pack-badges"><span class="hm-pack-badge strong">Ready-made agent</span>' + (p.sandbox ? '<span class="hm-pack-badge">Starts in sandbox mode</span>' : '') + '</span>' +
                 '<b>' + esc(title) + '</b>' +
@@ -568,7 +568,7 @@ ${newWorkflowDialogScript}
       }
       // The week's numbers are in the control strip above (renderControl).
       document.getElementById('hmPulse').hidden = true;
-      // Your agents: first-class operators ahead of their tasks on active Home.
+      // Your agents: first-class operators ahead of their workflows on active Home.
       var agentsBox = document.getElementById('hmAgents');
       agentsBox.hidden = !active || !agentsList.length;
       if (active && agentsList.length) {
@@ -588,7 +588,7 @@ ${newWorkflowDialogScript}
         flows.forEach(function (w) { (w.paused || []).forEach(function (p) { paused.push({ w: w, p: p }); }); });
         var shown = flows.slice().sort(function (a, b) { return (b.live - a.live) || String((b.lastRun && b.lastRun.at) || '').localeCompare(String((a.lastRun && a.lastRun.at) || '')); }).slice(0, 6);
         var live = flows.filter(function (w) { return w.live; }).length;
-        box.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Your tasks ' + String.fromCharCode(183) + ' ' + live + ' of ' + flows.length + ' live</p><a href="/tasks">All tasks' + ARROW + '</a></div>' +
+        box.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Your workflows ' + String.fromCharCode(183) + ' ' + live + ' of ' + flows.length + ' live</p><a href="/workflows">All workflows' + ARROW + '</a></div>' +
           (paused.length ? '<div class="le-grid le-tile-grid hm-list">' + paused.slice(0, 3).map(function (x) {
             return '<div class="hm-callout"><span><b>' + esc(x.w.title) + '</b>: its schedule, ' + esc(x.p.describe) + ', is paused. Turn it on once it works.</span><span class="hm-acts"><button type="button" class="go" data-resume="' + esc(x.p.taskId) + '">Turn on</button></span></div>';
           }).join('') + '</div>' : '') +
@@ -603,10 +603,10 @@ ${newWorkflowDialogScript}
       } else {
         recent.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Get started</p><a href="/agents?view=hire">Hire an agent' + ARROW + '</a></div>' +
           '<div class="le-grid le-tile-grid hm-guide">' +
-            '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Hire a ready-made agent</b><span>Start with one that comes with its tasks, tools, deterministic code guards and approval rules, or create a custom agent from scratch.</span><a class="go" href="/agents?view=hire">Hire an agent' + ARROW + '</a></div>' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Hire a ready-made agent</b><span>Start with one that comes with its workflows, tools, deterministic code guards and approval rules, or create a custom agent from scratch.</span><a class="go" href="/agents?view=hire">Hire an agent' + ARROW + '</a></div>' +
             '<div class="hm-guide-step"><span class="hm-guide-n">2</span><b>Connect apps or your own API</b><span>Connect Slack, Gmail, Stripe, or call agents from Rails, Next.js, or Python over HTTP with signed callbacks and multi-channel approvals.</span><span class="hm-guide-links"><a class="go" href="/config?section=apps">Connect an app' + ARROW + '</a><a class="go" href="/channels">Channels &amp; API' + ARROW + '</a></span></div>' +
-            '<div class="hm-guide-step"><span class="hm-guide-n">3</span><b>Add a task or policy rule</b><span>Have a repeatable process in mind? Describe a task, set auto-approve limits, or dry-run rules in the Policy Simulator first.</span><button type="button" class="go" data-hm-focus>Describe a task' + ARROW + '</button></div>' +
-            '<div class="hm-guide-foot"><span>Quick links:</span><a href="/agents?view=hire">Hire an agent</a><a href="/config?section=apps">Apps &amp; abilities</a><a href="/policies">Policies &amp; Simulator</a><a href="/tasks?view=examples">Task examples</a></div>' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">3</span><b>Add a workflow or policy rule</b><span>Have a repeatable process in mind? Describe a workflow, set auto-approve limits, or dry-run rules in the Policy Simulator first.</span><button type="button" class="go" data-hm-focus>Describe a workflow' + ARROW + '</button></div>' +
+            '<div class="hm-guide-foot"><span>Quick links:</span><a href="/agents?view=hire">Hire an agent</a><a href="/config?section=apps">Apps &amp; abilities</a><a href="/policies">Policies &amp; Simulator</a><a href="/workflows?view=examples">Workflow examples</a></div>' +
           '</div>';
         var focusBtn = recent.querySelector('[data-hm-focus]');
         if (focusBtn) focusBtn.addEventListener('click', function () { text.focus(); text.scrollIntoView({ block: 'center' }); });
@@ -650,7 +650,7 @@ ${newWorkflowDialogScript}
     } else if (t.hasAttribute('data-resume')) {
       post('/schedules/' + encodeURIComponent(t.getAttribute('data-resume')) + '/resume').then(load).catch(fail);
     } else {
-      post('/agents/' + encodeURIComponent(t.getAttribute('data-run-agent')) + '/tasks/' + encodeURIComponent(t.getAttribute('data-run-id')) + '/run', { source: 'console' })
+      post('/agents/' + encodeURIComponent(t.getAttribute('data-run-agent')) + '/workflows/' + encodeURIComponent(t.getAttribute('data-run-id')) + '/run', { source: 'console' })
         .then(function () { t.textContent = 'Started'; if (msg) msg.textContent = ''; setTimeout(load, 1500); }).catch(fail);
     }
   });

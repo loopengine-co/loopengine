@@ -23,8 +23,8 @@ import {
 } from '#core/scheduler.js'
 import { substituteParameters } from '#core/skillgarden/index.js'
 import { workspaceTimeZone } from '#core/time-zone.js'
-import { readWorkflow, readWorkflows, validateParams } from '#core/tasks.js'
-import { migrateAgentWorkflows, postWorkflowResults } from '../task-admin.js'
+import { readWorkflow, readWorkflows, validateParams } from '#core/workflows.js'
+import { migrateAgentWorkflows, postWorkflowResults } from '../workflow-admin.js'
 import { requireAgent, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
 
 export interface SchedulesRoutesDeps {
@@ -68,7 +68,7 @@ export function createSchedulesRoutes(deps: SchedulesRoutesDeps) {
     if (workflowId) {
       const workflow = readWorkflow(agentDir(agentName), workflowId)
       if (!workflow) {
-        sendJson(res, 400, { error: `${agentName} has no task "${workflowId}"` })
+        sendJson(res, 400, { error: `${agentName} has no workflow "${workflowId}"` })
         return
       }
       try {
@@ -106,7 +106,7 @@ export function createSchedulesRoutes(deps: SchedulesRoutesDeps) {
     if (body.params !== undefined && task.workflow_id) {
       const workflow = deps.getEntry(task.agent) ? readWorkflow(agentDir(task.agent), task.workflow_id) : undefined
       if (!workflow) {
-        sendJson(res, 400, { error: `${task.agent} has no task "${task.workflow_id}"` })
+        sendJson(res, 400, { error: `${task.agent} has no workflow "${task.workflow_id}"` })
         return
       }
       try {

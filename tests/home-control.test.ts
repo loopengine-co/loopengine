@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { homeControl } from '#web/home-control.js'
 import { decidedBy } from '#core/trace.js'
 import { homePageHtml } from '#web/home-page.js'
-import type { WorkflowRun } from '#core/task-runs.js'
+import type { WorkflowRun } from '#core/workflow-runs.js'
 
 const now = Date.parse('2026-12-07T12:00:00Z')
 const day = (d: number) => new Date(now - d * 24 * 60 * 60 * 1000).toISOString()

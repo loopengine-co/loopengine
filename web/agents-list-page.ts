@@ -47,8 +47,8 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PACK_HIRE_CSS}${PACK_POPUP_CSS}
   #agentUl.ag-agent-grid > .ag-card:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); box-shadow: 0 6px 18px rgba(0, 0, 0, .07); }
   #agentUl.ag-agent-grid > .ag-empty { border: 0; }
   #agentUl[hidden], #agentTiles[hidden] { display: none; }
-  /* Its tasks: a shade deeper than the card's tint, no edge, quiet text,
-     the icon in the main colour (as how a task starts, on Tasks). */
+  /* Its workflows: a shade deeper than the card's tint, no edge, quiet text,
+     the icon in the main colour (as how a workflow starts, on Workflows). */
   #agentUl .ag-chip.ag-wf { gap: 6px; background: color-mix(in srgb, var(--accent) 11%, var(--bg)); border-color: transparent; color: var(--ink-muted); font-weight: 500; }
   #agentUl .ag-chip.ag-wf .le-glyph { color: var(--accent); }
   #agentUl a.ag-chip.ag-wf:hover { background: color-mix(in srgb, var(--accent) 18%, var(--bg)); border-color: transparent; color: var(--ink); }
@@ -146,17 +146,17 @@ ${consoleSidebarHtml}
   </header>
   <div class="le-scroll"><div class="le-page">
   <div class="ag ag-view le-tiles" id="agYours">
-    <div class="ag-hero"><div><h2 class="le-display">Your agents</h2><p class="le-display-sub" id="agSub">Each has its own instructions, tools and permissions. Open one to chat with it, give it tasks, or change how it works.</p></div>${mascotSvg(92)}</div>
+    <div class="ag-hero"><div><h2 class="le-display">Your agents</h2><p class="le-display-sub" id="agSub">Each has its own instructions, tools and permissions. Open one to chat with it, give it workflows, or change how it works.</p></div>${mascotSvg(92)}</div>
     <div class="le-grid le-tile-grid ag-cols2 ag-agent-grid" id="agentUl"><p class="ag-empty">Loading&hellip;</p></div>
     <div class="le-grid le-tile-grid ag-cols2" id="agentTiles"></div>
     <p class="hint" id="newAgentResult" style="display:none"></p>
   </div>
   <div class="ag ag-view le-tiles ag-hire" id="agHire" hidden>
-    <div class="ag-hero"><div><h2 class="le-display">Hire an agent</h2><p class="le-display-sub">Pick a ready-made agent for your business. Each one already knows the job: it comes with its tasks, tools and guards, and asks you before anything you haven't allowed.</p></div>${mascotSvg(92)}</div>
+    <div class="ag-hero"><div><h2 class="le-display">Hire an agent</h2><p class="le-display-sub">Pick a ready-made agent for your business. Each one already knows the job: it comes with its workflows, tools and guards, and asks you before anything you haven't allowed.</p></div>${mascotSvg(92)}</div>
     <div id="hirePacks"></div>
     <section class="ag-sec"><div class="ag-sec-head"><h3>Or build your own</h3></div>
       <div class="le-grid le-tile-grid ag-cols2">
-        <div class="ag-tile"><b>Start from scratch</b><span>A blank agent: you write its instructions and give it tools and tasks.</span><button type="button" id="newAgentBtn" class="ag-tile-btn">+ Custom agent</button></div>
+        <div class="ag-tile"><b>Start from scratch</b><span>A blank agent: you write its instructions and give it tools and workflows.</span><button type="button" id="newAgentBtn" class="ag-tile-btn">+ Custom agent</button></div>
         <a class="ag-tile" href="/interview"><b>Not sure what to hire?</b><span>Find an agent for your work: a short interview suggests one that fits, and creates it.</span></a>
       </div></section>
     <div id="hireAdd"></div>
@@ -170,7 +170,7 @@ ${consoleSidebarHtml}
     <div class="ag-dlg-body">
       <div class="ag-dlg-col">
         <div class="ag-field"><label for="agId">ID</label><input type="text" id="agId" name="name" placeholder="support-agent" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="40" required autocapitalize="off" spellcheck="false"><p class="hint">Lowercase letters, numbers and hyphens. Its folder agents/&lt;id&gt;/ and API address use it, so it can't be changed later; give it a display name any time on its Overview.</p></div>
-        <div class="ag-field"><label for="agPrompt">Instructions</label><textarea id="agPrompt" name="systemPrompt" placeholder="You are ..."></textarea><p class="hint">Who it is and the rules it always follows. Its tasks say what to do.</p></div>
+        <div class="ag-field"><label for="agPrompt">Instructions</label><textarea id="agPrompt" name="systemPrompt" placeholder="You are ..."></textarea><p class="hint">Who it is and the rules it always follows. Its workflows say what to do.</p></div>
       </div>
       <div class="ag-dlg-col">
         <div class="ag-field"><label for="agProvider">Model provider</label>
@@ -186,7 +186,7 @@ ${consoleSidebarHtml}
           </select></div>
         <div class="ag-field" id="modelNameLabel"><label>Model name
           <input type="text" name="modelName" value="gpt-6-luna" placeholder="model name"></label><p class="hint">Choose Other&hellip; to type a model that isn't listed.</p></div>
-        <div class="ag-field"><span class="ag-field-k">Not sure what to build?</span><p class="hint"><a href="/interview">Find your first agent</a>: a short interview suggests one that fits your work and creates it. Then give it tasks, in your own words or from an example.</p></div>
+        <div class="ag-field"><span class="ag-field-k">Not sure what to build?</span><p class="hint"><a href="/interview">Find your first agent</a>: a short interview suggests one that fits your work and creates it. Then give it workflows, in your own words or from an example.</p></div>
       </div>
     </div>
     <div class="ag-dlg-foot"><p class="error" id="newAgentError" style="display:none;margin:0"></p></div>
@@ -236,12 +236,12 @@ ${consoleShellScript}
         (k.icon ? '<img src="' + escapeHtml(k.icon) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : '') + '</span>' + escapeHtml(k.title) + '</span>';
     }).join('');
     // Adding one: an action, grey and dashed, unlike a workflow's own chip.
-    var addWorkflow = '<a class="ag-add-wf" href="/tasks?new=1&' + qs.slice(1) + '">+ Add a task</a>';
+    var addWorkflow = '<a class="ag-add-wf" href="/workflows?new=1&' + qs.slice(1) + '">+ Add a workflow</a>';
     var chips = list === null ? '<span class="ag-chip">' + String.fromCharCode(8230) + '</span>'
       : list.length
         // Its workflows themselves (their chips are the count), and how many are live.
         ? (live ? '<span class="ag-chip good">' + live + ' running</span>' : '') +
-          list.slice(0, 3).map(function (w) { return '<a class="ag-chip ag-wf" href="/tasks/' + encodeURIComponent(agent.name) + '/' + encodeURIComponent(w.id) + '" title="' + escapeHtml(w.title) + '">' + GLYPH_FLOW + escapeHtml(w.title) + '</a>'; }).join('') +
+          list.slice(0, 3).map(function (w) { return '<a class="ag-chip ag-wf" href="/workflows/' + encodeURIComponent(agent.name) + '/' + encodeURIComponent(w.id) + '" title="' + escapeHtml(w.title) + '">' + GLYPH_FLOW + escapeHtml(w.title) + '</a>'; }).join('') +
           (list.length > 3 ? '<span class="hint">+' + (list.length - 3) + ' more</span>' : '') + addWorkflow
         // None yet: an action, not something that looks like a workflow.
         : addWorkflow;
@@ -259,7 +259,7 @@ ${consoleShellScript}
     var q = (search.value || '').trim().toLowerCase();
     var shown = agents.filter(function (a) { return !q || [a.name, a.displayName || '', a.systemPrompt || ''].join(' ').toLowerCase().indexOf(q) !== -1; });
     var total = workflowsBy ? Object.keys(workflowsBy).reduce(function (n, k) { return n + workflowsBy[k].length; }, 0) : 0;
-    if (agents.length) document.getElementById('agSub').textContent = agents.length + (agents.length === 1 ? ' agent' : ' agents') + (total ? ', ' + total + (total === 1 ? ' task' : ' tasks') : '') + '. Open one to chat with it, give it tasks, or change how it works.';
+    if (agents.length) document.getElementById('agSub').textContent = agents.length + (agents.length === 1 ? ' agent' : ' agents') + (total ? ', ' + total + (total === 1 ? ' workflow' : ' workflows') : '') + '. Open one to chat with it, give it workflows, or change how it works.';
     var tiles = q ? [] : ['<a class="ag-tile" href="/agents?view=hire" data-to-view="hire"><b>+ Hire an agent</b><span>A ready-made agent that already knows the job, or one from scratch.</span></a>',
       '<a class="ag-tile" href="/interview"><b>Not sure what to hire?</b><span>A short interview suggests an agent that fits your work, and creates it.</span></a>'];
     // As Hire an agent: the agents, each its own box, then Hire and Not
@@ -273,7 +273,7 @@ ${consoleShellScript}
 
   // What each agent does, from its workflows.
   function fillWorkflows() {
-    return fetch('/tasks/overview', { headers: { accept: 'application/json' } })
+    return fetch('/workflows/overview', { headers: { accept: 'application/json' } })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
         workflowsBy = {};
@@ -391,7 +391,7 @@ ${consoleShellScript}
           // agent it was first planned for, now in this one.
           var workflow = new URLSearchParams(location.search).get('workflow');
           location.href = workflow !== null
-            ? '/tasks?new=1&agent=' + encodeURIComponent(body.name) + '&description=' + encodeURIComponent(workflow)
+            ? '/workflows?new=1&agent=' + encodeURIComponent(body.name) + '&description=' + encodeURIComponent(workflow)
             : '/agents/config?agent=' + encodeURIComponent(body.name);
         } else {
           newAgentResult.textContent =

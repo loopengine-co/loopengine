@@ -111,9 +111,9 @@ export function skillsForResult(tool: string, toolSkills: ToolSkills, seen: Set<
   return { text: parts.length ? `\n\n${parts.join('\n\n')}` : '', attached }
 }
 
-/** The same, without the skills `drop` names: a task's run attaches no
- * task's steps to a tool's result (its own are its first message; another
- * task's aren't its job), only guides. */
+/** The same, without the skills `drop` names: a workflow's run attaches no
+ * workflow's steps to a tool's result (its own are its first message; another
+ * workflow's aren't its job), only guides. */
 export function withoutSkills(toolSkills: ToolSkills, drop: (skill: string) => boolean): ToolSkills {
   const keep = (map: Map<string, string[]>) =>
     new Map([...map].map(([tool, skills]) => [tool, skills.filter((s) => !drop(s))] as [string, string[]]).filter(([, skills]) => skills.length))

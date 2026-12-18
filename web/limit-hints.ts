@@ -6,7 +6,7 @@
 // it's set: the Pack's Configure panel when a Pack's setting made the
 // rule, else the agent's permission rules.
 import type { Rule } from 'actauth'
-import type { WorkflowRun } from '#core/task-runs.js'
+import type { WorkflowRun } from '#core/workflow-runs.js'
 
 export const HINT_MIN_STREAK = 10
 export const HINT_DAYS = 14

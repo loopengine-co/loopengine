@@ -173,17 +173,16 @@ export function loopengineOpenApiSpec(options: OpenApiOptions = {}): Record<stri
       '/approvals/{id}/deny': {
         post: { summary: 'Deny a live pending approval', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Turn finished after denial' } } },
       },
-      // Tasks (called workflows before): the older /agents/{agent}/workflows…
-      // addresses still work the same.
-      '/agents/{agent}/tasks': {
-        get: { summary: 'List the tasks configured on an agent', parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Tasks' } } },
+      // Workflows: legacy /agents/{agent}/tasks… addresses also work.
+      '/agents/{agent}/workflows': {
+        get: { summary: 'List the workflows configured on an agent', parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Workflows' } } },
       },
-      '/agents/{agent}/tasks/{taskId}/run': {
+      '/agents/{agent}/workflows/{workflowId}/run': {
         post: {
-          summary: 'Start a task run (supports signed callback_url notifications and decisions routing)',
+          summary: 'Start a workflow run (supports signed callback_url notifications and decisions routing)',
           parameters: [
             { name: 'agent', in: 'path', required: true, schema: { type: 'string' } },
-            { name: 'taskId', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'workflowId', in: 'path', required: true, schema: { type: 'string' } },
           ],
           requestBody: { content: { 'application/json': { schema: { $ref: '#/components/schemas/WorkflowRunRequest' } } } },
           responses: { '202': { description: 'Run started asynchronously' }, '200': { description: 'Run finished synchronously (wait: true)' } },
@@ -233,7 +232,7 @@ export function loopengineOpenApiSpec(options: OpenApiOptions = {}): Record<stri
       },
       '/customers/{customerId}/activity': {
         get: {
-          summary: 'One customer\'s history: the tool calls that ran for them, their task runs, and the audit events about them',
+          summary: 'One customer\'s history: the tool calls that ran for them, their workflow runs, and the audit events about them',
           parameters: [
             { name: 'customerId', in: 'path', required: true, schema: { type: 'string' } },
             { name: 'days', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 365, default: 90 } },

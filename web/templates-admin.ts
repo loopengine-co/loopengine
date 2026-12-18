@@ -16,7 +16,7 @@ import { setAgentEnvVar } from './env-admin.js'
 import { freeAgentName } from './interview-admin.js'
 import { writeSkill } from './skills-admin.js'
 import { agentDir } from '../core/agent-env.js'
-import { setWorkflowFields } from '../core/tasks.js'
+import { setWorkflowFields } from '../core/workflows.js'
 
 
 /** What a template's schedule runs (its workflow, when it comes from one,
@@ -202,7 +202,7 @@ export function templateChecklist(template: StarterTemplate, name: string, deps:
     })
   }
   for (const skill of webhookWorkflows) {
-    items.push({ label: `Add a webhook to the "${skill.workflow!.title}" task with "Message me the result when it finishes" on, then paste its URL into the app that sends the alerts`, href: tab('workflows') })
+    items.push({ label: `Add a webhook to the "${skill.workflow!.title}" workflow with "Message me the result when it finishes" on, then paste its URL into the app that sends the alerts`, href: tab('workflows') })
   }
   for (const note of template.setup.notes ?? []) {
     const skill = /into its ([a-z0-9-]+) skill/.exec(note)?.[1]
@@ -222,7 +222,7 @@ export async function createFromTemplate(id: string, deps: TemplateCreateDeps | 
 }
 
 /** createFromTemplate for a template that isn't one of the built-in ones:
- * a workflow planned from a description (web/task-admin.ts). */
+ * a workflow planned from a description (web/workflow-admin.ts). */
 export async function createFromTemplateObject(template: StarterTemplate, deps: TemplateCreateDeps): Promise<CreatedTemplateAgent> {
   const { candidate, setup } = template
   const name = freeAgentName(candidate.agent.name, deps.agentExists)

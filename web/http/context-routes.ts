@@ -97,9 +97,9 @@ export interface ContextRoutesDeps {
   terms?: TermsReader
   /** Workspace agents, for the 3-tier Agent Access panel (GET/PUT /context/access). */
   agents?: () => { name: string; displayName?: string; context: AgentConfig['context'] }[]
-  /** Workspace workflows, to link Daily Oversight cards to already-scheduled tasks. */
+  /** Workspace workflows, to link Daily Oversight cards to already-scheduled workflows. */
   workflows?: () => OversightWorkflowRef[]
-  /** Workspace model for on-demand Morning Brief, Daily Report and Task Suggestions. */
+  /** Workspace model for on-demand Morning Brief, Daily Report and Workflow Suggestions. */
   oversightModel?: () => ModelCall | undefined
   /** Context Builder's model and view of the workspace; without it, its routes answer 404. */
   builder?: () => BuilderDeps

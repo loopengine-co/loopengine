@@ -4,7 +4,7 @@
 // viewer rather than full access). A key with role "api" has full access.
 // A scoped one reaches only these routes, for the agents it lists (all
 // agents when it lists none):
-//   run     send messages, run tasks, and read those runs and
+//   run     send messages, run workflows, and read those runs and
 //           conversations (an app talking to agents for its customers)
 //   decide  approve, deny or answer what those agents ask (an app showing
 //           its own approval screens)
@@ -26,7 +26,7 @@ export type DecisionRef = { kind: 'durable-approval' | 'durable-question' | 'liv
 /** Where a request goes, for a scoped key: 'open' (no agent involved), an
  * agent's route, a decision to look up, or undefined when its scopes
  * don't reach it. Paths are the workspace's own (/agents/:name/workflows…,
- * after /tasks addresses are rewritten). */
+ * after legacy /tasks addresses are rewritten). */
 export function scopedRoute(method: string | undefined, path: string, scopes: readonly ApiKeyScope[]): 'open' | { agent: string } | { decision: DecisionRef } | undefined {
   const m = (method ?? 'GET').toUpperCase()
   if (m === 'GET' && (path === '/healthz' || path === '/openapi.json')) return 'open'
@@ -59,7 +59,7 @@ export function scopedRoute(method: string | undefined, path: string, scopes: re
 
 /** What a key with these scopes may do, for a refusal. */
 export function describeScopes(scopes: readonly ApiKeyScope[], agents?: readonly string[]): string {
-  const can = [scopes.includes('run') ? 'send messages and run tasks' : '', scopes.includes('decide') ? 'answer approvals and questions' : ''].filter(Boolean).join(' and ')
+  const can = [scopes.includes('run') ? 'send messages and run workflows' : '', scopes.includes('decide') ? 'answer approvals and questions' : ''].filter(Boolean).join(' and ')
   if (!can) return 'This API key has no access: it was made with scopes this workspace does not know. Update the workspace, or make a new key.'
   return `This API key may only ${can}${agents?.length ? ` for ${agents.join(', ')}` : ''}.`
 }

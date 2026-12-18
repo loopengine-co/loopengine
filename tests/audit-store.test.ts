@@ -5,7 +5,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { workflowContent, workflowFromContent, withoutRetired, withoutTriggers, getVersion, listVersions, noteVersion, openAuditDb, runEvents, setAuditDb } from '#core/audit-store.js'
 import { inputSchemaOf } from '#core/input-schema.js'
-import { SqliteRunStore, WorkflowRunner, getRun, listRuns, setRunStore, type WorkflowRun } from '#core/task-runs.js'
+import { SqliteRunStore, WorkflowRunner, getRun, listRuns, setRunStore, type WorkflowRun } from '#core/workflow-runs.js'
 
 let dir: string
 let db: DatabaseSync

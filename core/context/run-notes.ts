@@ -2,7 +2,7 @@
 // run finishes (core/context/notes.ts), so every workspace has context
 // without anyone writing it: what ran, whether it worked, its first line.
 //
-// Run notes inherit sensitivity 1-to-1 from the agent that ran the task:
+// Run notes inherit sensitivity 1-to-1 from the agent that ran the workflow:
 // - Off agent:                no run note written (isolated from Context)
 // - Standard agent:           Standard run note
 // - Full (+ Sensitive) agent: Sensitive run note (never leaks down to Standard)
@@ -34,7 +34,7 @@ export function noteRunFinished(run: {
       {
         kind: 'run',
         text: `${run.name}: ${outcome}${detail ? ` — ${detail}` : ''}`,
-        about: [`agent:${run.agent}`, `task:${run.name}`.slice(0, 80)],
+        about: [`agent:${run.agent}`, `workflow:${run.name}`.slice(0, 80)],
         ...(sensitive ? { sensitive: true } : {}),
       },
       run.agent,

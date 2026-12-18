@@ -1,5 +1,5 @@
 // CSS for the Agent Config page (web/agents-config-page.ts).
-import { WORKFLOW_SECTIONS_CSS } from '../task-sections.js'
+import { WORKFLOW_SECTIONS_CSS } from '../workflow-sections.js'
 
 export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column inside the shell's scrolling
      main area (see web/console-shell.ts); everything below styles the
@@ -31,12 +31,12 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
      actions), then rows that open: its message, instructions, run options
      and recent runs. */
   .le-tab .le-pending { margin-left: 4px; font-size: 11px; padding: 0 6px; border-radius: 999px; background: var(--warn-soft); color: var(--warn); }
-  /* A task's own page stays inside its agent's header and tab shell; only
-     the task-list intro gives way to the single-task view. */
+  /* A workflow's own page stays inside its agent's header and tab shell; only
+     the workflow-list intro gives way to the single-workflow view. */
   .wf-page-mode .wf-tab-head { display: none; }
   .wf-page { display: grid; gap: 20px; }
-  /* Compact sub-bar inside the agent's Tasks tab: back link, Agents / Agent /
-     Tasks / Task crumb, and Edit task; then the task hero card below. */
+  /* Compact sub-bar inside the agent's Workflows tab: back link, Agents / Agent /
+     Workflows / Workflow crumb, and Edit workflow; then the workflow hero card below. */
   .wf-page-head { display: grid; gap: 14px; }
   .wf-page-title-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
   .wf-page-title-row .wf-row-actions { flex: none; }
@@ -191,7 +191,7 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .wf-page-meta-item a:hover { text-decoration: underline; }
   @media (max-width: 860px) { .wf-page-hero { padding: 22px; } .wf-page-hero h1 { font-size: 28px; } }
   .wf-page .wf-page-body { padding: 0; gap: 16px; }
-  /* Trial: a task's header in the agent Overview's style. */
+  /* Trial: a workflow's header in the agent Overview's style. */
   .wf-page-head.wf-page-ovstyle { gap: 0; max-width: 1076px; }
   .wf-page-ovstyle .ov-hero { padding: 30px 22px 24px; }
   .wf-page-ovstyle .ov-hero-text { gap: 8px; }
@@ -254,7 +254,7 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
      "+2 more schedules") at the same size as its schedule lines. */
   .wf-row-starts .hint, .wf-row-last .hint { font-size: 12.5px; }
   .wf-row-actions { display: flex; gap: 6px; }
-  /* An agent's tasks, as on Tasks: each its own box, lightly tinted with
+  /* An agent's workflows, as on Workflows: each its own box, lightly tinted with
      the main colour, two to a row on white with room between them. In a
      box: its icon, name and buttons, then how it starts, then its last run. */
   .wf-list-box.le-tile-list:not(.wf-page-box) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 16px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; box-shadow: none; overflow: visible; }
@@ -268,7 +268,7 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .wf-list-box.le-tile-list:not(.wf-page-box) .wf-row-head:hover .wf-row-link { text-decoration: none; }
   .wf-list-box.le-tile-list:not(.wf-page-box) .wf-row-head .wf-row-link:hover { text-decoration: underline; text-underline-offset: 3px; }
   .wf-list-box.le-tile-list:not(.wf-page-box) .wf-row-chips { grid-area: chips; padding-top: 4px; }
-  /* Its chips, as on the Tasks page: how it starts (a shade deeper than
+  /* Its chips, as on the Workflows page: how it starts (a shade deeper than
      the card, its icon in the main colour), then its last run. */
   .wf-row-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
   .wf-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line); font-size: 12px; color: var(--ink-muted); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
@@ -1444,7 +1444,7 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .tab-panel.tab-part::before { display: block; margin: 0 0 12px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
   /* Overview's workflows: part of one column with its intro. */
   .tab-panel.tab-part[data-tab-panel="workflows"] { margin-top: 0; padding: 20px 22px 22px; border: 1px solid var(--line); border-top: 0; }
-  .tab-panel.tab-part[data-tab-panel="workflows"]::before { content: "Tasks"; font-size: 15px; margin-bottom: 8px; }
+  .tab-panel.tab-part[data-tab-panel="workflows"]::before { content: "Workflows"; font-size: 15px; margin-bottom: 8px; }
   .tab-panel.tab-part[data-tab-panel="workflows"] #workflowsSection { margin-bottom: 0; }
   .tab-panel.tab-part[data-tab-panel="env"]::before { content: "Keys"; }
   .tab-panel.tab-part[data-tab-panel="advanced"]::before { content: "Advanced"; }

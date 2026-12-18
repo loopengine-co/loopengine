@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runAgent, type ModelCall, type ModelResponse } from '#core/run-agent.js'
 import type { AgentConfig, ToolDefinition } from '#core/agent-config.js'
 import { FileSchedulerStore, setSchedulerStore } from '#core/scheduler.js'
-import { FileTriggerStore, setTriggerStore } from '#core/task-triggers.js'
+import { FileTriggerStore, setTriggerStore } from '#core/workflow-triggers.js'
 import { addActauthRule, readActauthConfig, updateActauthRule } from '#web/actauth-admin.js'
 import { composeHooks } from '#core/tool-guards.js'
 

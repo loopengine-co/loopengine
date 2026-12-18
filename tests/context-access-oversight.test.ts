@@ -169,7 +169,7 @@ describe('Daily Oversight cards and on-demand runs', () => {
       now: new Date('2026-12-15T09:00:00Z'),
     })
     expect(view.cards.map((c) => c.id)).toEqual(['morning-brief', 'cost-watch', 'daily-report', 'workflow-suggestions'])
-    expect(view.cards[0]).toMatchObject({ status: 'active', statusLabel: 'Scheduled', scheduleLabel: 'Open task' })
+    expect(view.cards[0]).toMatchObject({ status: 'active', statusLabel: 'Scheduled', scheduleLabel: 'Open workflow' })
     expect(view.cards[1]).toMatchObject({ id: 'cost-watch', needsModel: false, canRun: true })
 
     // Cost Watch runs deterministically without passing any modelCall!
@@ -179,7 +179,7 @@ describe('Daily Oversight cards and on-demand runs', () => {
     expect(cost.markdown).toContain('Office Lease renewal')
   })
 
-  it('generates Morning Brief and structured 1-click Task Suggestions using the workspace model', async () => {
+  it('generates Morning Brief and structured 1-click Workflow Suggestions using the workspace model', async () => {
     addNote({ kind: 'fact', text: 'Refunds over $200 need Maria approval.' }, 'person')
 
     const briefModel: ModelCall = async () => ({
@@ -207,8 +207,28 @@ describe('Daily Oversight cards and on-demand runs', () => {
     expect(sug.suggestions).toHaveLength(1)
     expect(sug.suggestions![0]).toMatchObject({
       title: 'Refund Approval Triage',
-      href: expect.stringContaining('/tasks?new=1&description='),
+      href: expect.stringContaining('/workflows?new=1&description='),
     })
+  })
+
+  it('marks a report Sensitive when it drew on anything Sensitive, so saving it keeps it from Standard agents', async () => {
+    const model: ModelCall = async () => ({ content: [{ type: 'text', text: 'Brief.' }], stopReason: 'end_turn' })
+    addNote({ kind: 'fact', text: 'Office opens at 9.' }, 'person')
+    expect((await runOversight('morning-brief', model)).sensitive).toBeUndefined()
+    expect((await runOversight('cost-watch', undefined, new Date('2026-12-15T09:00:00Z'))).sensitive).toBeUndefined()
+
+    // A Sensitive plan with a contract behind it: in the brief, the report and Cost Watch's renewals.
+    const doc = createDoc({ title: 'Payroll provider', type: 'contract', text: 'Renews 2027-01-31.', sensitive: true })
+    createPlan({ type: 'deadline', name: 'Payroll provider renews', due: '2027-01-31', docId: doc.id, sensitive: true })
+    for (const kind of ['morning-brief', 'daily-report', 'workflow-suggestions'] as const) {
+      expect((await runOversight(kind, model)).sensitive).toBe(true)
+    }
+    expect((await runOversight('cost-watch', undefined, new Date('2026-12-15T09:00:00Z'))).sensitive).toBe(true)
+  })
+
+  it('saves an oversight report as a Sensitive note when it is Sensitive', () => {
+    expect(contextPageHtml).toContain("sensitive: !!oversightOut.sensitive")
+    expect(contextPageHtml).toContain('Save as Sensitive note')
   })
 
   it('exposes /context/access, /context/oversight, and sensitive item fields over HTTP', async () => {

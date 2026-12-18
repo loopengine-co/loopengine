@@ -10,8 +10,8 @@ import { getMcpServer, registryTitle, searchMcpServers, MCP_REGISTRY_URL_ENV, MC
 import { closeMcpConnections, loadMcpAbilityTools } from '../core/mcp-abilities.js'
 import { installAbility } from '../bin/ability-manager.js'
 import { createAgentEnv } from '../core/agent-env.js'
-import { prepareMcpAbilities, resolveMcpServers, type WorkflowMcpCreateDeps } from '../web/task-admin.js'
-import { validateWorkflowPlan, type WorkflowPlan } from '../core/system-agents/task-planner.js'
+import { prepareMcpAbilities, resolveMcpServers, type WorkflowMcpCreateDeps } from '../web/workflow-admin.js'
+import { validateWorkflowPlan, type WorkflowPlan } from '../core/system-agents/workflow-planner.js'
 import type { ModelCall } from '../core/run-agent.js'
 // @ts-expect-error — a plain .mjs test fixture, no type declarations
 import { createFakeMcpServer } from './fixtures/fake-mcp-server.mjs'

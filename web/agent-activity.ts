@@ -1,7 +1,7 @@
 // An agent's week at a glance (GET /agents/:name/activity): what its tool
 // calls did (ran on their own, waited for a person, or were stopped by a
 // rule or a guard), and its conversations (chat and API), apart from its
-// task runs, which the Inbox lists. Counted from tool calls traced with
+// workflow runs, which the Inbox lists. Counted from tool calls traced with
 // their agent, so a call from before that isn't counted.
 
 export interface AgentActivity {

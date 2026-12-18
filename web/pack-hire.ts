@@ -5,7 +5,7 @@
 // role ("Shopify Support Agent"), with Hire, Details and, for one in
 // the workspace, Remove. Hire opens the configurator inside the card:
 // hire it as a new agent (POST /packs/launch) or add it to one you have
-// (POST /agents/:name/abilities), with its features (and the tasks each
+// (POST /agents/:name/abilities), with its features (and the workflows each
 // brings) and its settings. One not in the workspace yet is copied in
 // first (POST /abilities/workspace). Below them, a box adds a preset or
 // an agent by name (POST /packs/add); a preset the workspace added has
@@ -375,7 +375,7 @@ export const PACK_HIRE_SCRIPT = `
     return '<label class="pp-field"><span class="pp-label">' + esc(f.label) + req + '</span><input type="text" data-cfg-key="' + esc(f.key) + '" data-cfg-type="string" value="' + esc(f.default !== undefined ? String(f.default) : '') + '"' + (f.required ? ' required' : '') + '>' + help + '</label>';
   }
   function tagsHtml(f) {
-    var tags = (f.tasks || []).map(function (t) { return '<span class="pp-tag">Task <b>' + esc(t.title) + '</b></span>'; });
+    var tags = (f.workflows || []).map(function (t) { return '<span class="pp-tag">Workflow <b>' + esc(t.title) + '</b></span>'; });
     var count = function (n, one) { return n ? '<span class="pp-tag">' + n + ' ' + one + (n === 1 ? '' : 's') + '</span>' : ''; };
     tags.push(count((f.tools || []).length, 'tool'), count((f.hooks || []).length, 'guard'), count((f.skills || []).length, 'guide'));
     var html = tags.join('');
@@ -546,17 +546,17 @@ export const PACK_HIRE_SCRIPT = `
             document.dispatchEvent(new CustomEvent('le-agent-hired', { detail: { agent: res.body.agent || agentName } }));
             var target = res.body.agent || agentName;
             var name = res.body.displayName || target;
-            var tasks = 0;
-            (pack.features || []).forEach(function (f) { if (features.indexOf(f.id) !== -1) tasks += (f.tasks || []).length; });
+            var workflows = 0;
+            (pack.features || []).forEach(function (f) { if (features.indexOf(f.id) !== -1) workflows += (f.workflows || []).length; });
             dialog.querySelector('.pp-head h3').textContent = name + ' is hired';
             form.innerHTML = '<div class="pp-body"><div class="pp-done">' +
                 '<div class="pp-done-h"><span>' + String.fromCharCode(10003) + '</span>' + esc(name) + ' (<code>' + esc(target) + '</code>) is ready</div>' +
-                '<p class="pp-hint">' + features.length + ' of ' + (pack.features || []).length + ' jobs on' + DOT + tasks + (tasks === 1 ? ' task' : ' tasks') + (state.inSandbox ? DOT + 'in sandbox mode' : '') + '</p>' +
+                '<p class="pp-hint">' + features.length + ' of ' + (pack.features || []).length + ' jobs on' + DOT + workflows + (workflows === 1 ? ' workflow' : ' workflows') + (state.inSandbox ? DOT + 'in sandbox mode' : '') + '</p>' +
                 appsAfterHire(res.body.apps || [], target) +
                 '<ul class="pp-next">' +
                   (keys.length && !state.inSandbox ? '<li class="needs"><span>Set its ' + keys.length + (keys.length === 1 ? ' key' : ' keys') + ' so its tools can reach your services</span><a href="/agents/config?agent=' + encodeURIComponent(target) + '&tab=overview&keys=1">Set keys ' + ARROW + '</a></li>' : '') +
                   '<li><span>Try it: ask it something in chat</span><a href="/playground?agent=' + encodeURIComponent(target) + '">Chat with it ' + ARROW + '</a></li>' +
-                  '<li><span>See its tasks, and run or schedule them</span><a href="/agents/config?agent=' + encodeURIComponent(target) + '&tab=tasks">Its tasks ' + ARROW + '</a></li>' +
+                  '<li><span>See its workflows, and run or schedule them</span><a href="/agents/config?agent=' + encodeURIComponent(target) + '&tab=workflows">Its workflows ' + ARROW + '</a></li>' +
                 '</ul></div></div>' +
               '<div class="pp-foot"><a class="pp-btn primary" href="/agents/config?agent=' + encodeURIComponent(target) + '&tab=overview">Open ' + esc(name) + '</a><button type="button" data-pl-done>Done</button></div>';
             form.querySelector('[data-pl-done]').addEventListener('click', close);

@@ -18,11 +18,11 @@ import { readAbilityDetails } from '#core/ability-details.js'
 import type { AgentConfig, ToolPreview } from '#core/agent-config.js'
 import { loadDefaultHooks, loadDefaultTools, loadRules, resolveAgentHooks, runAgent, type ModelResponse } from '#core/run-agent.js'
 import { composeHooks } from '#core/tool-guards.js'
-import { readWorkflows } from '#core/tasks.js'
+import { readWorkflows } from '#core/workflows.js'
 import { addWorkspaceAbility, WORKSPACE_ABILITIES_DIR_ENV } from '#core/workspace-abilities.js'
 import { readActauthConfig } from '#web/actauth-admin.js'
 import { createAbilitiesRoutes } from '#web/http/abilities-routes.js'
-import { readEvals } from '#web/task-evidence.js'
+import { readEvals } from '#web/workflow-evidence.js'
 
 process.env.LOOPENGINE_ALLOW_UNOFFICIAL_ABILITIES = '1'
 
@@ -89,10 +89,10 @@ describe('Pack detection, details & manifest validation', () => {
       'handle-return',
     ])
     expect(details.pack?.features.map((f) => f.id)).toEqual(['order-support', 'refunds', 'returns-exchanges'])
-    // Its jobs are tasks; the store policy stays a skill.
-    expect(details.pack?.features.map((f) => f.tasks.map((t) => t.dir))).toEqual([['skills/order-status-inquiry'], ['skills/process-refund'], ['skills/handle-return']])
+    // Its jobs are workflows; the store policy stays a skill.
+    expect(details.pack?.features.map((f) => f.workflows.map((t) => t.dir))).toEqual([['skills/order-status-inquiry'], ['skills/process-refund'], ['skills/handle-return']])
     expect(details.pack?.features.every((f) => f.skills.length === 0)).toBe(true)
-    expect(details.skills.filter((s) => s.task).length).toBe(3)
+    expect(details.skills.filter((s) => s.workflow).length).toBe(3)
   })
 
   it('rejects secret configFields, unknown packConfig keys, invalid config types, and invalid when conditions', async () => {

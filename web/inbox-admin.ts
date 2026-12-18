@@ -4,7 +4,7 @@
 // last said in a line; and one in full: what it was given, what the agent
 // did, what it asks now, and who decided what.
 //
-// Built from what's already kept: workflow runs (core/task-runs.ts),
+// Built from what's already kept: workflow runs (core/workflow-runs.ts),
 // open approvals and questions (the checkpoint store, as
 // listAgentPending lists them) and each run's session history. A decision
 // waiting outside a workflow run (in a chat, a plain scheduled message) is
@@ -12,7 +12,7 @@
 import type { ToolPreview } from '../core/agent-config.js'
 import type { Message } from '../core/run-agent.js'
 import type { UsageRow } from '../core/usage.js'
-import type { WorkflowRun } from '../core/task-runs.js'
+import type { WorkflowRun } from '../core/workflow-runs.js'
 
 /** An open approval or question, as listAgentPending gives it. */
 export interface InboxPending {
@@ -41,7 +41,7 @@ export interface InboxDeps {
   /** The cases put away (web/inbox-archive.ts), by id. */
   archived?(): Record<string, InboxArchived>
   /** Workflows with enough feedback to improve, still waiting on a
-   * person (web/task-nudge.ts). */
+   * person (web/workflow-nudge.ts). */
   nudges?(): InboxNudge[]
 }
 
@@ -162,7 +162,7 @@ const VIA_NAMES: Record<string, string> = { telegram: 'Telegram', slack: 'Slack'
 
 function titleOf(run: WorkflowRun, workflowTitle: string): string {
   if (run.chat_notice) return short(run.chat_notice, 120)
-  // A conversation: what was asked, after the task it followed, if one.
+  // A conversation: what was asked, after the workflow it followed, if one.
   if (run.source === 'message') return short(run.workflow_id ? `${workflowTitle}: ${plain(run.message)}` : plain(run.message) || 'A conversation', 120)
   const first = run.params ? Object.values(run.params)[0] : undefined
   return first ? `${workflowTitle}: ${short(first, 60)}` : workflowTitle

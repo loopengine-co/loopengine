@@ -15,7 +15,7 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
     holder.innerHTML = editDialogHtml('<h3>Model</h3>', '<p>What each run of ' + escapeHtml(w.title) + ' thinks with. Saved into the draft, and live once you publish it.</p>',
       '<form class="wf-model-form">' +
         '<label class="wf-model-opt"><input type="radio" name="which" value="agent"' + (own ? '' : ' checked') + '><span><b>The agent' + RSQ + 's model</b>' + (agentModel ? '<span class="hint">' + escapeHtml(agentModel) + '</span>' : '') + '</span></label>' +
-        '<label class="wf-model-opt"><input type="radio" name="which" value="own"' + (own ? ' checked' : '') + '><span><b>One for this task only</b><span class="hint">e.g. a cheaper model for a simple job</span></span></label>' +
+        '<label class="wf-model-opt"><input type="radio" name="which" value="own"' + (own ? ' checked' : '') + '><span><b>One for this workflow only</b><span class="hint">e.g. a cheaper model for a simple job</span></span></label>' +
         '<div class="wf-model-pick"' + (own ? '' : ' hidden') + '>' +
           '<label>Provider<select name="provider">' + ['openai', 'anthropic', 'gemini', 'deepseek', 'kimi', 'glm', 'xai', 'meta'].map(function (p) {
             return '<option value="' + p + '"' + ((cur && cur.provider ? cur.provider : (agentModel.split(' ')[0] || 'openai')) === p ? ' selected' : '') + '>' + escapeHtml(providerName(p)) + '</option>';
@@ -63,7 +63,7 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
       var btn = form.querySelector('button[type="submit"]');
       btn.disabled = true;
       btn.textContent = 'Saving' + String.fromCharCode(8230);
-      var base = '/agents/' + encodeURIComponent(name) + '/tasks/' + encodeURIComponent(w.id);
+      var base = '/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(w.id);
       fetchJsonRetryOnce(base + '/draft', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: mine ? { provider: form.provider.value, model: model } : null }) }).then(function (r) {
         if (!r.ok) { btn.disabled = false; btn.textContent = 'Save to draft'; err.textContent = r.body.error || 'Could not save'; return; }
         dialog.close();
@@ -185,20 +185,20 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
         '<div class="ed-actions"><button type="button" data-dialog-cancel>Cancel</button><button type="submit" class="primary">Save</button></div>' +
       '</form>');
     var mascotTpl = document.getElementById('ovMascot');
-    var taskCount = (cfg.skills || []).filter(function (s) { return s.workflow; }).length;
+    var workflowCount = (cfg.skills || []).filter(function (s) { return s.workflow; }).length;
     var toolCount = (cfg.tools || []).length;
     var ruleCount = (cfg.permissions && cfg.permissions.rules ? cfg.permissions.rules.length : 0);
     var guardCount = cfg.guards && cfg.guards.state === 'active' ? cfg.guards.count : 0;
     var summaryBar =
       '<div class="ov-bar">' +
         '<div class="ov-bar-stats">' +
-          '<a class="ov-pill" data-tab="workflows" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=tasks">' + taskCount + (taskCount === 1 ? ' task' : ' tasks') + '</a>' +
+          '<a class="ov-pill" data-tab="workflows" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=workflows">' + workflowCount + (workflowCount === 1 ? ' workflow' : ' workflows') + '</a>' +
           '<a class="ov-pill" data-tab="abilities" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=abilities">' + toolCount + (toolCount === 1 ? ' tool' : ' tools') + '</a>' +
           '<a class="ov-pill' + (guardCount ? ' good' : '') + '" data-tab="policies" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=policies">' + ruleCount + (ruleCount === 1 ? ' rule' : ' rules') + (guardCount ? ' ' + String.fromCharCode(183) + ' ' + guardCount + (guardCount === 1 ? ' guard' : ' guards') : '') + '</a>' +
         '</div>' +
         '<div class="ov-bar-actions">' +
           // Chat is in the header, Runs is a tab: here, only what's new.
-          '<a class="le-btn-dark" data-new-workflow="' + escapeHtml(cfg.name) + '" href="/tasks?new=1&agent=' + encodeURIComponent(cfg.name) + '">+ New task</a>' +
+          '<a class="le-btn-dark" data-new-workflow="' + escapeHtml(cfg.name) + '" href="/workflows?new=1&agent=' + encodeURIComponent(cfg.name) + '">+ New workflow</a>' +
         '</div>' +
       '</div>';
     return '<div class="ov-block"><div class="ov-hero"><div class="ov-hero-text"><div class="ov-hero-title"><h2 class="le-display">' + escapeHtml(cfg.displayName || cfg.name) + '</h2>' +
@@ -221,7 +221,7 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
         '</dl>' +
         editDialogHtml('<h3>Edit limits</h3>', '<p>How long a run may go on, and how much of its conversation it keeps.</p>',
         '<form class="add-source" id="limitsForm" style="display:none">' +
-          '<label>Model turns per run <span class="hint">(the most model calls in one chat turn or task run; then it stops)</span>' +
+          '<label>Model turns per run <span class="hint">(the most model calls in one chat turn or workflow run; then it stops)</span>' +
             '<input type="number" name="maxTurns" min="1" step="1" value="' + escapeHtml(cfg.maxTurns) + '">' +
           '</label>' +
           '<label>Conversation size <span class="hint">(tokens; beyond this, older steps are summarised)</span>' +
@@ -251,7 +251,7 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
   // Advanced > Delete this agent: typing its name enables the button.
   function renderDeleteAgentHtml(cfg) {
     return '<div class="agent-delete">' +
-      '<p class="muted" style="margin:0">Deletes <strong>' + escapeHtml(cfg.displayName || cfg.name) + '</strong> and everything in its folder: its instructions, tasks, skills, tools, apps, permission rules, messaging and keys. Its schedules and webhooks stop. Past runs and chats are kept. This can&#39;t be undone.</p>' +
+      '<p class="muted" style="margin:0">Deletes <strong>' + escapeHtml(cfg.displayName || cfg.name) + '</strong> and everything in its folder: its instructions, workflows, skills, tools, apps, permission rules, messaging and keys. Its schedules and webhooks stop. Past runs and chats are kept. This can&#39;t be undone.</p>' +
       '<div class="agent-delete-row"><label for="deleteAgentName">Type <code>' + escapeHtml(cfg.name) + '</code> to confirm</label>' +
         '<input id="deleteAgentName" type="text" autocomplete="off" spellcheck="false">' +
         '<button type="button" class="delete-btn" id="deleteAgentBtn" disabled>Delete agent</button></div>' +

@@ -221,7 +221,7 @@ export const devUiCss: string = `
   .le-rail-top + .le-rail-group { margin-top: 6px; }
   .le-rail-sep { display: none; }
   .le-rail-gap { flex: 1; min-height: 12px; }
-  /* Home and Inbox on top; the agents (and their tasks) take the room
+  /* Home and Inbox on top; the agents (and their workflows) take the room
      between and scroll on their own; Govern and Configure stay at the
      bottom, always in view. */
   .le-rail-scroll { flex: 1 1 auto; min-height: 120px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 1px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
@@ -275,7 +275,7 @@ export const devUiCss: string = `
   .le-sub-link:hover { background: var(--surface-2); }
   .le-sub-link[aria-current="page"] { background: var(--accent-soft); font-weight: 600; }
   /* List items read smaller than their section's head. */
-  /* The agent tree: each agent, a chevron to open it, its tasks under it. */
+  /* The agent tree: each agent, a chevron to open it, its workflows under it. */
   .le-agents-tree { margin-left: 8px; padding-left: 0; border-left: 0; }
   .le-agents-tree .le-agent-list { max-height: none; overflow: visible; }
   .le-agent-row { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: center; }
@@ -288,20 +288,20 @@ export const devUiCss: string = `
   .le-avatar { display: grid; place-items: center; width: 16px; height: 16px; color: var(--ink-muted); }
   .le-agent-item[aria-current="page"] .le-avatar { color: var(--accent-ink); }
   .le-avatar-robot { width: 15px; height: 15px; }
-  .le-task-list { display: none; list-style: none; margin: 1px 0 4px 26px; padding: 0 0 0 6px; border-left: 1px solid var(--line); gap: 1px; }
-  .le-agent-node.is-open > .le-task-list { display: grid; }
-  .le-task-item { grid-template-columns: 14px minmax(0, 1fr) auto; gap: 8px; padding: 6px 8px; font-size: 12.5px; }
-  .le-task-item .le-avatar, .le-task-item .le-avatar-robot { width: 14px; height: 14px; }
-  /* A long task title wraps to a second line, then ends in an ellipsis
+  .le-workflow-list { display: none; list-style: none; margin: 1px 0 4px 26px; padding: 0 0 0 6px; border-left: 1px solid var(--line); gap: 1px; }
+  .le-agent-node.is-open > .le-workflow-list { display: grid; }
+  .le-workflow-item { grid-template-columns: 14px minmax(0, 1fr) auto; gap: 8px; padding: 6px 8px; font-size: 12.5px; }
+  .le-workflow-item .le-avatar, .le-workflow-item .le-avatar-robot { width: 14px; height: 14px; }
+  /* A long workflow title wraps to a second line, then ends in an ellipsis
      (its whole title is on pointing): its icon and dot stay by line one. */
-  .le-task-list .le-task-item { align-items: start; }
-  .le-task-item .le-avatar { margin-top: 2px; }
-  .le-task-item .le-dot { margin-top: 5px; }
-  .le-task-list .le-task-item .le-name { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.35; overflow-wrap: anywhere; }
-  .le-task-more { display: block; padding: 5px 8px; font-size: 12px; font-weight: 500; color: var(--accent-ink); text-decoration: none; border-radius: 8px; }
-  .le-task-more:hover { background: var(--surface-2); }
-  .le-task-new { display: block; padding: 5px 8px; font-size: 12px; font-weight: 500; color: var(--ink-faint); text-decoration: none; border-radius: 8px; }
-  .le-task-new:hover { color: var(--accent-ink); background: var(--surface-2); }
+  .le-workflow-list .le-workflow-item { align-items: start; }
+  .le-workflow-item .le-avatar { margin-top: 2px; }
+  .le-workflow-item .le-dot { margin-top: 5px; }
+  .le-workflow-list .le-workflow-item .le-name { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.35; overflow-wrap: anywhere; }
+  .le-workflow-more { display: block; padding: 5px 8px; font-size: 12px; font-weight: 500; color: var(--accent-ink); text-decoration: none; border-radius: 8px; }
+  .le-workflow-more:hover { background: var(--surface-2); }
+  .le-workflow-new { display: block; padding: 5px 8px; font-size: 12px; font-weight: 500; color: var(--ink-faint); text-decoration: none; border-radius: 8px; }
+  .le-workflow-new:hover { color: var(--accent-ink); background: var(--surface-2); }
   .le-agent-item { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; color: var(--ink); text-decoration: none; font-size: 13px; }
   .le-agent-item:hover { background: var(--surface-2); }
   .le-agent-item[aria-current="page"] { background: var(--bg); box-shadow: 0 1px 2px rgba(0, 0, 0, .06); }
@@ -311,9 +311,9 @@ export const devUiCss: string = `
   .le-dot.warn { background: var(--warn); }
   .le-dot.tint { background: var(--accent); }
   .le-dot.pending { background: #E8B06A; }
-  /* A task that runs when started: a ring, nothing to worry about. */
+  /* A workflow that runs when started: a ring, nothing to worry about. */
   .le-dot.ring { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-faint); }
-  /* A task running now. */
+  /* A workflow running now. */
   .le-dot.run { background: var(--accent); animation: le-dot-pulse 1.6s ease-in-out infinite; }
   @keyframes le-dot-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
   @media (prefers-reduced-motion: reduce) { .le-dot.run { animation: none; } }

@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { InputSpecError, checkInputSpec, checkInputValue, inputSchemaOf } from '#core/input-schema.js'
-import { readWorkflow, validateParams, workflowRunMessage, type Workflow } from '#core/tasks.js'
-import { WorkflowError, updateWorkflow } from '#web/task-admin.js'
+import { readWorkflow, validateParams, workflowRunMessage, type Workflow } from '#core/workflows.js'
+import { WorkflowError, updateWorkflow } from '#web/workflow-admin.js'
 import { workflowContent, workflowFromContent } from '#core/audit-store.js'
 
 const workflow = (parameters: Workflow['parameters']): Workflow => ({ id: 'refund', title: 'Refund', description: '', startMessage: '', trigger: 'When asked', parameters, steps: 'Refund it.', instructions: 'Refund it.' })

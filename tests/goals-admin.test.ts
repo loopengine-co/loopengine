@@ -107,7 +107,7 @@ describe('a goal and its workflows', () => {
     const built = await prepareBuild(deps, id, listings!.id)
     expect(created).toEqual([{ name: 'listings-agent', instructions: 'Finds directories.' }])
     expect(built.createdAgent).toBe(true)
-    expect(built.url).toContain('/tasks?new=1&agent=listings-agent&description=')
+    expect(built.url).toContain('/workflows?new=1&agent=listings-agent&description=')
     expect(built.url).toContain(`goal=${id}`)
     // A workflow for an agent that now exists doesn't make it again.
     expect(posts!.agent).toMatchObject({ name: 'growth-agent', isNew: true })
@@ -304,7 +304,7 @@ describe('workflows and groups under a goal', () => {
 
     const built = await prepareBuild(deps, id, job.id, { step: draft!.id })
     expect(created.map((c) => c.name)).toEqual(['sales-agent'])
-    expect(built.url).toContain('/tasks?new=1&agent=sales-agent&description=Draft+a+first+email')
+    expect(built.url).toContain('/workflows?new=1&agent=sales-agent&description=Draft+a+first+email')
     expect(built.url).toContain(`goalStep=${draft!.id}`)
     await expect(prepareBuild(deps, id, job.id, { step: 's-nope' })).rejects.toThrow(/isn’t in this group/)
 
@@ -377,8 +377,8 @@ describe("a recurring job's workflows and chain", () => {
     const { deps, id, jobId } = await activeJob()
     const goal = editJob(deps, id, jobId, { action: 'link', agent: 'sales-agent', workflowId: 'outreach-draft' })
     expect(goal.jobs[0]!.doers.map((d) => d.type === 'workflow' && d.workflowId)).toEqual(['lead-scan', 'outreach-draft'])
-    expect(() => editJob(deps, id, jobId, { action: 'link', agent: 'sales-agent', workflowId: 'nope' })).toThrow(/has no task/)
-    await expect(prepareBuild(deps, id, jobId)).rejects.toThrow(/add another task/)
+    expect(() => editJob(deps, id, jobId, { action: 'link', agent: 'sales-agent', workflowId: 'nope' })).toThrow(/has no workflow/)
+    await expect(prepareBuild(deps, id, jobId)).rejects.toThrow(/add another workflow/)
     expect((await prepareBuild(deps, id, jobId, { another: true })).url).toContain('description=&')
     expect(readLeverEvents(deps).filter((e) => e.type === 'built')).toHaveLength(1)
   })

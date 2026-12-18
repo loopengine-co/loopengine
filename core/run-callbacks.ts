@@ -1,6 +1,6 @@
 // Callbacks for workflow runs started over the API: a run started with
 // "callback_url" has its record posted there when it finishes, fails, or
-// stops for an approval or a question (core/task-runs.ts calls
+// stops for an approval or a question (core/workflow-runs.ts calls
 // deliverRunCallback for each of those). A run.awaiting_approval carries
 // what it waits on: each approval's tool, arguments and reason, or the
 // question, with where to send the answer.
@@ -34,7 +34,7 @@ export class CallbackUrlError extends Error {}
 
 /** A run's events, and a workflow's own: workflow.ready_to_improve, when
  * there's enough feedback since its version to improve it
- * (web/task-nudge.ts), sent to the addresses its runs used. */
+ * (web/workflow-nudge.ts), sent to the addresses its runs used. */
 export type RunCallbackEvent = 'run.started' | 'run.done' | 'run.failed' | 'run.awaiting_approval' | 'workflow.ready_to_improve'
 
 /** Where a run's approvals and questions go besides the Inbox: "callback",

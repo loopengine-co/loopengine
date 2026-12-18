@@ -31,7 +31,7 @@ Model writes a reply to the customer
   └─► Audit Trail (each rewrite or block, as a guard's decision)
 ```
 
-Outside text (a customer's message, a webhook's payload, an email or page an app returned) is screened for instructions aimed at the agent (`AgentConfig.inputScreen`: `flag` by default logs `input:flagged`; `ask` makes the rest of that turn ask before changing anything). A tool marked `untrusted: true` (every MCP app tool is) has its results wrapped in `<untrusted>` tags that the model is told to treat as data. Pass `customer_id` on a message or task run to tie it to the customer it's for: guards get `customerId` and `pastCalls(tool, days)` for per-customer limits, and `GET /customers/:id/activity` shows what was done for them.
+Outside text (a customer's message, a webhook's payload, an email or page an app returned) is screened for instructions aimed at the agent (`AgentConfig.inputScreen`: `flag` by default logs `input:flagged`; `ask` makes the rest of that turn ask before changing anything). A tool marked `untrusted: true` (every MCP app tool is) has its results wrapped in `<untrusted>` tags that the model is told to treat as data. Pass `customer_id` on a message or workflow run to tie it to the customer it's for: guards get `customerId` and `pastCalls(tool, days)` for per-customer limits, and `GET /customers/:id/activity` shows what was done for them.
 
 | Capability | Prompt-only Agents / Bots | Raw Agent SDKs (Vercel AI, LangChain) | **LoopEngine** |
 | --- | --- | --- | --- |
@@ -64,7 +64,7 @@ A **Pack** bundles everything an operational agent needs for a job: tools, deter
 Try the Shopify Support Agent ([`@loopengine-co/agent-shopify-support`](https://www.npmjs.com/package/@loopengine-co/agent-shopify-support), from the preset `@loopengine-co/preset-shopify`; its source is in `packages/`). It starts on a local practice store, so no real money moves; set its **Store connection** to `shopify` or `stripe` (with `SHOPIFY_STORE_DOMAIN` + `SHOPIFY_ADMIN_TOKEN`, or `STRIPE_SECRET_KEY`, in the agent's settings) for real order lookups and refunds. Its return labels and customer replies stay practice-only:
 
 1. Open **Hire an agent** in the sidebar (`/agents?view=hire`), or click **Hire from a Pack** on Day-1 Home. It's listed under **LoopEngine for Shopify**, which every workspace offers unless it's hidden there; add other presets or agents in the box at the bottom.
-2. Click **Hire**, choose its features (each lists the tasks it brings) and store settings (auto-approve refund threshold, hard refund cap, return window), then **Hire agent**.
+2. Click **Hire**, choose its features (each lists the workflows it brings) and store settings (auto-approve refund threshold, hard refund cap, return window), then **Hire agent**.
 3. Or call the atomic HTTP launch endpoint directly:
 
 ```bash
@@ -137,7 +137,7 @@ Run `npx loopengine dev` (or `npx loopengine serve`) and open `http://localhost:
 | --- | --- | --- |
 | **Operate** | **Home** (`/`) | Day-1 Agent-first onboarding (launch from a Pack, create an agent, or describe a workflow). Day-30 Control Strip: global **Safe Mode** toggle, 7-day KPIs (waiting approvals, autonomy rate, run health, model spend), inline approvals, and latest runs. |
 | **Operate** | **Inbox** (`/inbox`) | Triage every waiting approval and question with rich `ToolPreview` cards, impact/agent filters, keyboard shortcuts, edit-before-approve, and auto-approve limit hints. |
-| **Agents** | **Tasks & Goals** (`/tasks`, `/goals`), under each agent | Have a repeatable process in mind? Plan, draft, test (with Safe Mode on), publish versioned tasks, attach schedules/webhooks, run evals, and self-improve from human feedback. Task addresses (`/tasks`, `/agents/:name/tasks/…`, `/hooks/tasks/<token>`) replace the older `workflows` ones, which keep working. |
+| **Agents** | **Workflows & Goals** (`/workflows`, `/goals`), under each agent | Have a repeatable process in mind? Plan, draft, test (with Safe Mode on), publish versioned workflows, attach schedules/webhooks, run evals, and self-improve from human feedback. Workflow addresses (`/workflows`, `/agents/:name/workflows/…`, `/hooks/workflows/<token>`) are primary; legacy `/tasks` addresses keep working. |
 | **Govern** | **Policies & Guards** (`/policies`) | Workspace-wide Safe Mode, visual **Only when** conditional rule builder, live disk-loaded hook guard status, threshold bands, and the **Policy Simulator** to dry-run any tool call before going live. |
 | **Govern** | **Audit Trail** (`/audit`) | Cryptographically hash-chained log of every tool call, guard block, approval decision, and config change — with one-click chain verification, outcome filters, and JSON/CSV export. |
 | **Agents** | **Agents** (`/agents`, `/agents/config`) | **Your agents** and **Hire an agent** (`/agents?view=hire`): hire a ready-made agent in one click, from presets (LoopEngine for Shopify, or your own) and the workspace's own agents; add a preset or agent by name; or start from scratch. Manage every agent's instructions, model, tools, skills, permissions, schedules, workflows, apps/packs, messaging, and per-agent secrets. Chat live in **Playground** (`/playground`). |
@@ -227,10 +227,10 @@ A workspace's context, whether the workspace is a business, a team or one person
 
 | Where | Holds | Comes from |
 | --- | --- | --- |
-| Overview | **About this work** (the profile and its kind of work) and the optional **Team** (names, roles, owned items, what each approves — skip when working solo); what **needs you** (drafts to approve, targets off track, deadlines overdue or due soon, decisions to check, what checks found), **Daily Oversight** cards (Morning Brief, Cost Watch, Daily & Weekly Report, Task Suggestions), and **Agent Access** (`Off` / `Standard` / `Full (+ Sensitive)`, also editable on each agent's **Policies & Guards** tab) | The other tabs |
+| Overview | **About this work** (the profile and its kind of work) and the optional **Team** (names, roles, owned items, what each approves — skip when working solo); what **needs you** (drafts to approve, targets off track, deadlines overdue or due soon, decisions to check, what checks found), **Daily Oversight** cards (Morning Brief, Cost Watch, Daily & Weekly Report, Workflow Suggestions), and **Agent Access** (`Off` / `Standard` / `Full (+ Sensitive)`, also editable on each agent's **Policies & Guards** tab) | The other tabs |
 | Plans | **Targets**, **Projects**, **Deadlines**, **Commitments** and **Decisions**, each its own section | People, Context Builder, document dates, `system_context_propose_plan` |
 | Data → Metrics | Numbers over time, with each one's chart and forecast | Its metrics sources, checks |
-| Memory → Notes | Dated facts in words: facts, decisions, reports, reviews, finished runs | People (+ Teach), agents, finished tasks, checks, its notes sources |
+| Memory → Notes | Dated facts in words: facts, decisions, reports, reviews, finished runs | People (+ Teach), agents, finished workflows, checks, its notes sources |
 | Data → Records | An app's rows (payments, seats, tickets), read live and never kept, except an uploaded CSV; and the checks over them | Its records sources |
 | Memory → Documents | Contracts, policies, price lists and briefs, as text (pasted, or a .txt or .md file, up to 300,000 characters), each with a tag that decides which agents read it. **Find dates** has the model read a contract's terms once and proposes its end and its last notice date as deadlines on Plans | People |
 

@@ -88,9 +88,9 @@ const SLIDERS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" s
 const SETTINGS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>'
 
 // One column: the pages first, always in the same place (Inbox, All
-// tasks, Schedules; Home and Goals are hidden for now, Home still a
+// workflows, Schedules; Home and Goals are hidden for now, Home still a
 // click on the brand), then your agents, Hire an agent first, each
-// with its tasks (one agent open at a time), then Govern and Configure,
+// with its workflows (one agent open at a time), then Govern and Configure,
 // folded into one row so the agents have the room.
 // Collapsed (remembered in the browser), it's icons only, each name
 // shown on pointing.
@@ -102,7 +102,7 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
     </div>
     <a class="le-rail-item" href="/" data-le-nav-head="home" data-le-section="home" hidden>${HOME_ICON}<span class="le-label">Home</span></a>
     <a class="le-rail-item" href="/inbox" data-le-nav-head="inbox" data-le-section="inbox">${INBOX_ICON}<span class="le-label">Inbox</span><span class="le-pill warn le-inbox-count" id="leInboxCount" hidden></span></a>
-    <div class="le-rail-row" data-le-row="workflows"><a class="le-rail-item" href="/tasks" data-le-nav-head="workflows" data-le-section="workflows">${WORKFLOWS_ICON}<span class="le-label">All tasks</span></a><a class="le-rail-new" href="/tasks?new=1" title="New task" aria-label="New task">+</a></div>
+    <div class="le-rail-row" data-le-row="workflows"><a class="le-rail-item" href="/workflows" data-le-nav-head="workflows" data-le-section="workflows">${WORKFLOWS_ICON}<span class="le-label">All workflows</span></a><a class="le-rail-new" href="/workflows?new=1" title="New workflow" aria-label="New workflow">+</a></div>
     <a class="le-rail-item" href="/schedules" data-le-nav-head="schedules" data-le-section="schedules">${SCHEDULES_ICON}<span class="le-label">Schedules</span></a>
     <a class="le-rail-item" href="/context" data-le-nav-head="context" data-le-section="context">${CONTEXT_ICON}<span class="le-label">Context</span></a>
     <div class="le-rail-row" data-le-row="goals" hidden><a class="le-rail-item" href="/goals" data-le-nav-head="goals" data-le-section="goals">${GOALS_ICON}<span class="le-label">Goals</span></a><a class="le-rail-new" href="/goals?new=1" data-le-goal-new title="New goal" aria-label="New goal">+</a></div>
@@ -141,23 +141,24 @@ export const consoleShellScript: string = `<script>
     return '<p class="hint le-admin-note">Only your workspace admin can change this. ' + tech + '</p>';
   }
   var page = document.body.getAttribute('data-le-page') || '';
-  // A task's own page is /tasks/<agent>/<task>: read as the agent page's
-  // ?agent=…&tab=tasks&task=… it stands for (its ?wtab= and ?run= kept).
-  // A link from before (/agents/config?…&task=…) shows the new address.
+  // A workflow's own page is /workflows/<agent>/<workflow> (legacy /tasks/…
+  // still opens too): read as the agent page's ?agent=…&tab=workflows&workflow=…
+  // it stands for (its ?wtab= and ?run= kept).
+  // A link from before (/agents/config?…&workflow=…) shows the new address.
   function leQuery() {
     var q = new URLSearchParams(location.search);
-    var m = location.pathname.match(/^[/]tasks[/]([^/]+)[/]([^/]+)[/]?$/);
-    if (m) { q.set('agent', decodeURIComponent(m[1])); q.set('tab', 'tasks'); q.set('task', decodeURIComponent(m[2])); }
+    var m = location.pathname.match(/^[/](?:workflows|tasks)[/]([^/]+)[/]([^/]+)[/]?$/);
+    if (m) { q.set('agent', decodeURIComponent(m[1])); q.set('tab', 'workflows'); q.set('workflow', decodeURIComponent(m[2])); }
     return q;
   }
   window.leQuery = leQuery;
   if (page === 'agent-config' && location.pathname === '/agents/config') {
     var oldQ = new URLSearchParams(location.search);
-    var oldTask = (oldQ.get('tab') === 'tasks' || oldQ.get('tab') === 'workflows') && (oldQ.get('task') || oldQ.get('workflow'));
-    if (oldQ.get('agent') && oldTask) {
+    var oldWorkflow = (oldQ.get('tab') === 'workflows' || oldQ.get('tab') === 'tasks') && (oldQ.get('workflow') || oldQ.get('task'));
+    if (oldQ.get('agent') && oldWorkflow) {
       ['agent', 'tab', 'task', 'workflow'].forEach(function (k) { oldQ.delete(k); });
       var rest = oldQ.toString();
-      try { history.replaceState(history.state, '', '/tasks/' + encodeURIComponent(new URLSearchParams(location.search).get('agent')) + '/' + encodeURIComponent(oldTask) + (rest ? '?' + rest : '') + location.hash); } catch (e) { /* works either way */ }
+      try { history.replaceState(history.state, '', '/workflows/' + encodeURIComponent(new URLSearchParams(location.search).get('agent')) + '/' + encodeURIComponent(oldWorkflow) + (rest ? '?' + rest : '') + location.hash); } catch (e) { /* works either way */ }
     }
   }
   var params = leQuery();
@@ -174,11 +175,11 @@ export const consoleShellScript: string = `<script>
   // Composio, subagents): what an agent can do is shown per app and
   // ability on the Apps tab (id 'abilities', so older links still work).
   // ?tab=tools and ?tab=skills still open Advanced.
-  // Agent-first tabs: identity & overview, its tasks, its unified runs/activity,
+  // Agent-first tabs: identity & overview, its workflows, its unified runs/activity,
   // live chat, connected apps/packs, promoted Policies & Guards, approval messaging,
   // and advanced settings (tools, skills, delete).
   var TABS = [
-    ['overview', 'Overview'], ['workflows', 'Tasks'],
+    ['overview', 'Overview'], ['workflows', 'Workflows'],
     ['abilities', 'Apps & Tools'], ['policies', 'Policies & Guards'], ['messaging', 'Channels'], ['settings', 'Settings']
   ];
 
@@ -251,7 +252,7 @@ export const consoleShellScript: string = `<script>
 
   function tabHref(name, tab) {
     if (tab === 'chat') return '/playground?agent=' + enc(name);
-    if (tab === 'workflows') tab = 'tasks';
+    if (tab === 'tasks') tab = 'workflows';
     return '/agents/config?agent=' + enc(name) + (tab && tab !== 'overview' ? '&tab=' + enc(tab) : '');
   }
 
@@ -265,37 +266,37 @@ export const consoleShellScript: string = `<script>
     return tabHref(name, 'overview');
   }
 
-  // Agents first: each with its tasks under it (GET /workflows/overview),
+  // Agents first: each with its workflows under it (GET /workflows/overview),
   // open for the agent you're on and any you opened (remembered in this
-  // browser), with + New task for it.
-  var tasksByAgent = null;
-  var currentTask = null;
+  // browser), with + New workflow for it.
+  var workflowsByAgent = null;
+  var currentWorkflow = null;
   // One agent open at a time: the one you're on, or the one you opened.
   var openAgent = null;
-  // An agent shows its first few tasks, those needing you first; the
-  // rest are a link away, on its Tasks tab.
-  var TASKS_SHOWN = 3;
+  // An agent shows its first few workflows, those needing you first; the
+  // rest are a link away, on its Workflows tab.
+  var WORKFLOWS_SHOWN = 3;
   var CHEVRON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
   // Each agent's icon: the outlined robot on its card on Agents.
   var ROBOT = '<svg class="le-avatar-robot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/></svg>';
-  // A task's dot: yellow when it needs you (something waits for a person,
+  // A workflow's dot: yellow when it needs you (something waits for a person,
   // or its last run failed), green pulsing while it runs, green when a
   // schedule or webhook starts it, a grey ring when it runs when started.
-  function taskState(w) {
+  function workflowState(w) {
     if (w.waiting || (w.lastRun && w.lastRun.status === 'error')) return ['warn', w.waiting ? 'Waiting for you' : 'Its last run failed'];
     if (w.running) return ['run', 'Running now'];
     if (w.auto || (w.live && w.running === undefined)) return ['tint', 'Starts on its own: a schedule or webhook'];
     return ['ring', 'Runs when you start it'];
   }
-  // Each task's icon: the linked steps on its card on Tasks. Its dot
+  // Each workflow's icon: the linked steps on its card on Workflows. Its dot
   // shows after its name only when it needs you or is running.
-  var TASK_ICON = '<svg class="le-avatar-robot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/><path d="M7 11v3a3 3 0 0 0 3 3h3"/></svg>';
-  function taskHtml(w) {
-    var on = currentTask && w.agent === currentTask.agent && w.id === currentTask.id;
-    var state = taskState(w);
+  var WORKFLOW_ICON = '<svg class="le-avatar-robot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/><path d="M7 11v3a3 3 0 0 0 3 3h3"/></svg>';
+  function workflowHtml(w) {
+    var on = currentWorkflow && w.agent === currentWorkflow.agent && w.id === currentWorkflow.id;
+    var state = workflowState(w);
     var dot = state[0] === 'warn' || state[0] === 'run' ? '<span class="le-dot ' + state[0] + '" aria-hidden="true"></span>' : '<span></span>';
-    return '<li><a class="le-agent-item le-task-item" href="/tasks/' + enc(w.agent) + '/' + enc(w.id) + '" title="' + esc(w.title) + ' ' + String.fromCharCode(183) + ' ' + state[1] + '"' + (on ? ' aria-current="page"' : '') + '>' +
-      '<span class="le-avatar" aria-hidden="true">' + TASK_ICON + '</span><span class="le-name">' + esc(w.title) + '</span>' + dot + '</a></li>';
+    return '<li><a class="le-agent-item le-workflow-item" href="/workflows/' + enc(w.agent) + '/' + enc(w.id) + '" title="' + esc(w.title) + ' ' + String.fromCharCode(183) + ' ' + state[1] + '"' + (on ? ' aria-current="page"' : '') + '>' +
+      '<span class="le-avatar" aria-hidden="true">' + WORKFLOW_ICON + '</span><span class="le-name">' + esc(w.title) + '</span>' + dot + '</a></li>';
   }
   function renderList() {
     if (!list) return;
@@ -306,37 +307,37 @@ export const consoleShellScript: string = `<script>
       list.innerHTML = '<li class="le-agent-item"><span></span><span class="le-meta">No agents yet</span><span></span></li>';
       return;
     }
-    var here = currentTask ? currentTask.agent : activeAgent;
+    var here = currentWorkflow ? currentWorkflow.agent : activeAgent;
     var opened = openAgent !== null ? openAgent : here;
     list.innerHTML = agents.map(function (a) {
       var n = toSet[a.name] || 0;
-      var tasks = tasksByAgent ? (tasksByAgent[a.name] || []) : null;
+      var workflows = workflowsByAgent ? (workflowsByAgent[a.name] || []) : null;
       var open = a.name === opened;
       // What needs you comes first, then what's running, then the rest.
-      var rank = function (w) { var st = taskState(w)[0]; return st === 'warn' ? 0 : st === 'run' ? 1 : 2; };
-      var sorted = (tasks || []).slice().sort(function (x, y) { return rank(x) - rank(y) || x.title.localeCompare(y.title); });
+      var rank = function (w) { var st = workflowState(w)[0]; return st === 'warn' ? 0 : st === 'run' ? 1 : 2; };
+      var sorted = (workflows || []).slice().sort(function (x, y) { return rank(x) - rank(y) || x.title.localeCompare(y.title); });
       var needs = sorted.filter(function (w) { return rank(w) === 0; }).length;
-      var shown = sorted.slice(0, TASKS_SHOWN);
-      // The task you're on stays in the list, even past the first few.
-      var mine = currentTask && currentTask.agent === a.name ? sorted.filter(function (w) { return w.id === currentTask.id; })[0] : null;
+      var shown = sorted.slice(0, WORKFLOWS_SHOWN);
+      // The workflow you're on stays in the list, even past the first few.
+      var mine = currentWorkflow && currentWorkflow.agent === a.name ? sorted.filter(function (w) { return w.id === currentWorkflow.id; })[0] : null;
       if (mine && shown.indexOf(mine) === -1) shown.push(mine);
       var more = sorted.length - shown.length;
-      // Its row: settings still to set, else a dot when a task needs you,
-      // else how many tasks it has.
+      // Its row: settings still to set, else a dot when a workflow needs you,
+      // else how many workflows it has.
       var meta = n ? '<span class="le-pill warn" title="Settings this agent must set before its tools work">' + n + ' to set</span>'
-        : needs ? '<span class="le-dot warn" title="' + needs + (needs === 1 ? ' task needs' : ' tasks need') + ' you"></span>'
-        : tasks && tasks.length ? '<span class="le-meta" title="Its tasks">' + tasks.length + '</span>' : '';
+        : needs ? '<span class="le-dot warn" title="' + needs + (needs === 1 ? ' workflow needs' : ' workflows need') + ' you"></span>'
+        : workflows && workflows.length ? '<span class="le-meta" title="Its workflows">' + workflows.length + '</span>' : '';
       return '<li class="le-agent-node' + (open ? ' is-open' : '') + '">' +
-        '<div class="le-agent-row"><button type="button" class="le-agent-toggle" data-le-toggle="' + esc(a.name) + '" aria-expanded="' + open + '" aria-label="' + esc(a.displayName || a.name) + String.fromCharCode(8217) + 's tasks">' + CHEVRON + '</button>' +
-        '<a class="le-agent-item" href="' + agentHref(a.name) + '" data-le-agent="' + esc(a.name) + '"' + (a.displayName ? ' title="' + esc(a.name) + '"' : '') + (a.name === activeAgent && !currentTask ? ' aria-current="page"' : '') + '>' +
+        '<div class="le-agent-row"><button type="button" class="le-agent-toggle" data-le-toggle="' + esc(a.name) + '" aria-expanded="' + open + '" aria-label="' + esc(a.displayName || a.name) + String.fromCharCode(8217) + 's workflows">' + CHEVRON + '</button>' +
+        '<a class="le-agent-item" href="' + agentHref(a.name) + '" data-le-agent="' + esc(a.name) + '"' + (a.displayName ? ' title="' + esc(a.name) + '"' : '') + (a.name === activeAgent && !currentWorkflow ? ' aria-current="page"' : '') + '>' +
         '<span class="le-avatar" aria-hidden="true">' + ROBOT + '</span>' +
         '<span class="le-name">' + esc(a.displayName || a.name) + '</span>' + meta + '</a></div>' +
-        '<ul class="le-task-list">' + shown.map(taskHtml).join('') +
-          (more > 0 ? '<li><a class="le-task-more" href="' + tabHref(a.name, 'tasks') + '">All ' + sorted.length + ' tasks ' + String.fromCharCode(8594) + '</a></li>' : '') +
-          '<li><a class="le-task-new" href="/tasks?new=1&agent=' + enc(a.name) + '">+ New task</a></li></ul>' +
+        '<ul class="le-workflow-list">' + shown.map(workflowHtml).join('') +
+          (more > 0 ? '<li><a class="le-workflow-more" href="' + tabHref(a.name, 'workflows') + '">All ' + sorted.length + ' workflows ' + String.fromCharCode(8594) + '</a></li>' : '') +
+          '<li><a class="le-workflow-new" href="/workflows?new=1&agent=' + enc(a.name) + '">+ New workflow</a></li></ul>' +
         '</li>';
     }).join('');
-    // The agent or task you're on, in view in the scrolling part.
+    // The agent or workflow you're on, in view in the scrolling part.
     var here = list.querySelector('[aria-current="page"]');
     var box = list.closest('.le-rail-scroll');
     if (here && box) {
@@ -384,7 +385,7 @@ export const consoleShellScript: string = `<script>
   // when it adds or removes one (leShell.reloadGoals); the menu has none.
   var agentsHead = document.querySelector('[data-le-nav-head="agents"]');
   if (agentsHead && page === 'agents' && params.get('view') !== 'hire') agentsHead.setAttribute('aria-current', 'page');
-  // The agents and their tasks show on every page: they're the main thing.
+  // The agents and their workflows show on every page: they're the main thing.
   var agentsTree = document.querySelector('.le-agents-tree');
   if (agentsTree) agentsTree.classList.add('is-shown');
   var goalList = document.getElementById('leGoalList');
@@ -414,20 +415,20 @@ export const consoleShellScript: string = `<script>
   // each opening on its agent's Workflows tab. A tinted dot is running (a
   // run under way, or a schedule or webhook on); yellow is pending (it
   // only runs when someone starts it).
-  // ---- Tasks, under their agents above: each opens on its agent's
-  // Tasks tab, its dot as taskState says.
+  // ---- Workflows, under their agents above: each opens on its agent's
+  // Workflows tab, its dot as workflowState says.
   function reloadWorkflows() {
     var q = leQuery();
-    var onTask = q.get('tab') === 'tasks' || q.get('tab') === 'workflows';
-    var currentAgent = page === 'agent-config' && onTask ? q.get('agent') : null;
-    var taskId = q.get('task') || q.get('workflow');
-    currentTask = currentAgent && taskId ? { agent: currentAgent, id: taskId } : null;
-    return cachedFetch('workflows', '/tasks/overview', function (data) {
+    var onWorkflow = q.get('tab') === 'workflows' || q.get('tab') === 'tasks';
+    var currentAgent = page === 'agent-config' && onWorkflow ? q.get('agent') : null;
+    var workflowId = q.get('workflow') || q.get('task');
+    currentWorkflow = currentAgent && workflowId ? { agent: currentAgent, id: workflowId } : null;
+    return cachedFetch('workflows', '/workflows/overview', function (data) {
         var next = {};
         (data.workflows || []).slice().sort(function (a, b) { return a.title.localeCompare(b.title); }).forEach(function (w) {
           (next[w.agent] = next[w.agent] || []).push(w);
         });
-        tasksByAgent = next;
+        workflowsByAgent = next;
         renderList();
       });
   }
@@ -496,24 +497,24 @@ export const consoleShellScript: string = `<script>
     return '<div class="le-head le-agent-head"><div class="le-agent-bar">' +
       '<button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>' +
       '<h1 class="le-crumb"><a href="/agents">Agents</a><span class="le-crumb-sep" aria-hidden="true">/</span>' +
-        (opts.task
-          // A task's own page: Agents / its agent / Tasks / the task.
+        (opts.workflow
+          // A workflow's own page: Agents / its agent / Workflows / the workflow.
           ? '<a href="' + tabHref(opts.name, 'overview') + '" data-le-head-name>' + esc(opts.displayName || opts.name) + '</a><span class="le-crumb-sep" aria-hidden="true">/</span>' +
-            '<a href="' + tabHref(opts.name, 'tasks') + '">Tasks</a><span class="le-crumb-sep" aria-hidden="true">/</span>' +
-            '<span class="le-crumb-here" data-le-head-task>' + esc(opts.task) + '</span></h1>'
+            '<a href="' + tabHref(opts.name, 'workflows') + '">Workflows</a><span class="le-crumb-sep" aria-hidden="true">/</span>' +
+            '<span class="le-crumb-here" data-le-head-workflow>' + esc(opts.workflow) + '</span></h1>'
           : '<span class="le-crumb-here"><span data-le-head-name>' + esc(opts.displayName || opts.name) + '</span>' +
             '<span class="le-head-id" data-le-head-id' + (opts.displayName ? '' : ' hidden') + '>' + esc(opts.name) + '</span></span></h1>') +
       // Talking to it is an action, not a tab: right beside its name.
       '<a class="le-head-chat" href="' + tabHref(opts.name, 'chat') + '"' + (opts.tab === 'chat' ? ' aria-current="page"' : '') + '><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Chat</a>' +
-      '<span class="le-topbar-gap"></span>' + (opts.task ? '' : '<div class="le-chips">' + chips + '</div>') + '</div>' +
-      // A task's page has its own tabs, not the agent's.
-      (opts.task ? '' : '<nav class="le-tabs" aria-label="Agent sections">' + tabs + '</nav>') + '</div>';
+      '<span class="le-topbar-gap"></span>' + (opts.workflow ? '' : '<div class="le-chips">' + chips + '</div>') + '</div>' +
+      // A workflow's page has its own tabs, not the agent's.
+      (opts.workflow ? '' : '<nav class="le-tabs" aria-label="Agent sections">' + tabs + '</nav>') + '</div>';
   }
 
   function setTab(tab) {
     var links = document.querySelectorAll('.le-tab');
     for (var i = 0; i < links.length; i++) links[i].setAttribute('aria-selected', String(links[i].getAttribute('data-tab') === tab));
-    if (tab === 'overview') params.delete('tab'); else params.set('tab', tab === 'workflows' ? 'tasks' : tab);
+    if (tab === 'overview') params.delete('tab'); else params.set('tab', tab);
     renderList();
   }
 
@@ -556,7 +557,7 @@ export const consoleShellScript: string = `<script>
     : page === 'interview' || page === 'workflows' || page === 'schedules' || page === 'audit' || page === 'policies' || page === 'channels' || page === 'keys' ? page : '';
   // The section this page is in, whose column shows beside the sections.
   var sidebar = document.querySelector('.le-sidebar');
-  // An agent's own pages (and its tasks) are marked in the agent tree
+  // An agent's own pages (and its workflows) are marked in the agent tree
   // itself, so the rows above it are lit only for their own pages.
   var section0 = page === 'goals' ? 'goals'
     : page === 'agents' && params.get('view') === 'hire' ? 'hire'
@@ -838,8 +839,8 @@ export const consoleShellScript: string = `<script>
       return pack.sandbox ? 'starts' : '';
     }
     var tools = d.tools || [];
-    var tasks = (d.skills || []).filter(function (s) { return s.task; });
-    var skills = (d.skills || []).filter(function (s) { return !s.task; });
+    var workflows = (d.skills || []).filter(function (s) { return s.workflow; });
+    var skills = (d.skills || []).filter(function (s) { return !s.workflow; });
     var settings = d.settings || [];
     var pack = d.pack || null;
     var packFeatures = pack ? pack.features || [] : [];
@@ -853,7 +854,7 @@ export const consoleShellScript: string = `<script>
     });
     var chips = '<span class="ad-chip strong">' + tools.length + (tools.length === 1 ? ' tool' : ' tools') + '</span>' +
       ['allow', 'ask', 'deny'].filter(function (k) { return counts[k]; }).map(function (k) { return '<span class="ad-chip ' + k + '">' + counts[k] + ' ' + DECISION_LABELS[k] + '</span>'; }).join('') +
-      (tasks.length ? '<span class="ad-chip">' + tasks.length + (tasks.length === 1 ? ' task' : ' tasks') + '</span>' : '') +
+      (workflows.length ? '<span class="ad-chip">' + workflows.length + (workflows.length === 1 ? ' workflow' : ' workflows') + '</span>' : '') +
       '<span class="ad-chip">' + skills.length + (skills.length === 1 ? ' skill' : ' skills') + '</span>' +
       (settings.length ? '<span class="ad-chip">' + settings.length + (settings.length === 1 ? ' setting' : ' settings') + '</span>' : '') +
       (pack ? '<span class="ad-chip strong">Pack</span>' + (packSandboxAtHire(pack) === 'starts' ? '<span class="ad-chip ask" title="Starts on a sandbox store: no real money moves until its settings connect a real store">Starts in sandbox mode</span>' : packSandboxAtHire(pack) === 'can' ? '<span class="ad-chip" title="A setting switches it to sandbox data for trying it out">Can start in sandbox mode</span>' : '') + '<span class="ad-chip">' + packFeatures.length + (packFeatures.length === 1 ? ' feature' : ' features') + '</span>' : '') +
@@ -875,7 +876,7 @@ export const consoleShellScript: string = `<script>
         (description ? '<p class="ad-about">' + esc(description.charAt(0).toUpperCase() + description.slice(1)) + '</p>' : '') + '</div>' +
       '<div class="ad-sec"><div class="ad-k"><span>Tools</span><span>' + (d.agent ? 'Permission in ' + esc(d.agent) : 'Permission it ships with') + '</span></div>' +
         (tools.length ? '<div class="ad-list">' + toolRows + '</div>' : '<p class="ad-none">No tools.</p>') + '</div>' +
-      (tasks.length ? '<div class="ad-sec"><div class="ad-k"><span>Tasks</span></div><div class="ad-list">' + tasks.map(function (s) { return row(s.title || s.name, s.description || ''); }).join('') + '</div></div>' : '') +
+      (workflows.length ? '<div class="ad-sec"><div class="ad-k"><span>Workflows</span></div><div class="ad-list">' + workflows.map(function (s) { return row(s.title || s.name, s.description || ''); }).join('') + '</div></div>' : '') +
       (skills.length ? '<div class="ad-sec"><div class="ad-k"><span>Skills</span></div><div class="ad-list">' + skills.map(function (s) { return row(s.name, s.description || ''); }).join('') + '</div></div>' : '') +
       (settings.length ? '<div class="ad-sec"><div class="ad-k"><span>Settings it needs</span></div><div class="ad-list">' + settings.map(function (s) { return row(s.name, s.description || ''); }).join('') + '</div></div>' : '') +
       (pack ? packDetailsHtml(pack, packFeatures, base) : '') +
@@ -894,7 +895,7 @@ export const consoleShellScript: string = `<script>
       var brings = [];
       if (f.tools && f.tools.length) brings.push(f.tools.length + (f.tools.length === 1 ? ' tool: ' : ' tools: ') + f.tools.map(base).join(', '));
       if (f.hooks && f.hooks.length) brings.push(f.hooks.length + (f.hooks.length === 1 ? ' guard: ' : ' guards: ') + f.hooks.map(base).join(', '));
-      if (f.tasks && f.tasks.length) brings.push(f.tasks.length + (f.tasks.length === 1 ? ' task: ' : ' tasks: ') + f.tasks.map(function (t) { return t.title; }).join(', '));
+      if (f.workflows && f.workflows.length) brings.push(f.workflows.length + (f.workflows.length === 1 ? ' workflow: ' : ' workflows: ') + f.workflows.map(function (t) { return t.title; }).join(', '));
       if (f.skills && f.skills.length) brings.push(f.skills.length + (f.skills.length === 1 ? ' skill: ' : ' skills: ') + f.skills.map(base).join(', '));
       return '<div class="ad-row"><div class="ad-row-head"><span class="ad-name">' + esc(f.title) + '</span><span class="ad-perm"><span class="ad-chip">' + (f.defaultEnabled ? 'On by default' : 'Off by default') + '</span></span></div>' +
         (f.description ? '<p class="ad-desc">' + esc(f.description) + '</p>' : '') +

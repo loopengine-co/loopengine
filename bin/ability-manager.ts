@@ -566,18 +566,20 @@ export interface FetchOptions {
   installedLoopengineRange?: string
 }
 
-/** A manifest's task folders (`tasks`, beside `skills`, at the top and
- * in each Pack feature) are skills marked `task: true`: read as skills
- * from here on, so installing, upgrading and removing them is the same. */
-function withTasksAsSkills<T extends { skills?: string[]; pack?: unknown }>(declared: T): T {
-  const merge = (o: { skills?: unknown; tasks?: unknown }, where: string): void => {
-    if (o.tasks === undefined) return
-    if (!Array.isArray(o.tasks) || o.tasks.some((t) => typeof t !== 'string')) throw new AbilityManifestError(`${where}'s tasks must be a list of folders.`)
-    const skills = Array.isArray(o.skills) ? (o.skills as string[]) : []
-    o.skills = [...skills, ...(o.tasks as string[]).filter((t) => !skills.includes(t))]
-    delete o.tasks
+/** A manifest's workflow folders (`workflows`, or legacy `tasks`, beside `skills`,
+ * at the top and in each Pack feature) are skills marked `workflow: true`: read
+ * as skills from here on, so installing, upgrading and removing them is the same. */
+function withWorkflowsAsSkills<T extends { skills?: string[]; pack?: unknown }>(declared: T): T {
+  const merge = (o: { skills?: unknown; workflows?: unknown; tasks?: unknown }, where: string): void => {
+    for (const key of ['workflows', 'tasks'] as const) {
+      if (o[key] === undefined) continue
+      if (!Array.isArray(o[key]) || o[key].some((w) => typeof w !== 'string')) throw new AbilityManifestError(`${where}'s ${key} must be a list of folders.`)
+      const skills = Array.isArray(o.skills) ? (o.skills as string[]) : []
+      o.skills = [...skills, ...(o[key] as string[]).filter((w) => !skills.includes(w))]
+      delete o[key]
+    }
   }
-  const out = { ...declared } as T & { tasks?: unknown }
+  const out = { ...declared } as T & { workflows?: unknown; tasks?: unknown }
   merge(out, 'The manifest')
   const pack = (out as { pack?: { features?: unknown } }).pack
   if (pack && Array.isArray(pack.features)) {
@@ -619,7 +621,7 @@ function readManifest(abilityDir: string): AbilityManifest {
   }
   const dependencies = [...Object.keys(pkgJson.dependencies ?? {}), ...Object.keys(pkgJson.optionalDependencies ?? {})]
 
-  return { ...withTasksAsSkills(declared), name: pkgJson.name, version: pkgJson.version, dependencies }
+  return { ...withWorkflowsAsSkills(declared), name: pkgJson.name, version: pkgJson.version, dependencies }
 }
 
 // The installing project's own dependencies.loopengine is itself a

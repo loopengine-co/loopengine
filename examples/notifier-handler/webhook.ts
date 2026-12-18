@@ -55,7 +55,7 @@ export interface WebhookQuestionPayload {
 export interface WebhookLifecyclePayload {
   kind: 'lifecycle'
   /** workflow_ready_to_improve: a workflow has enough feedback since its
-   * version to improve (web/task-nudge.ts), with `workflow_id`,
+   * version to improve (web/workflow-nudge.ts), with `workflow_id`,
    * `version`, `readiness`, `signals`, `review_url` and `improve_path`. */
   event: 'run_start' | 'run_finish' | 'workflow_ready_to_improve'
   sessionId?: string

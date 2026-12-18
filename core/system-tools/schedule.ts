@@ -15,7 +15,7 @@ import {
   type ScheduledTaskStatus,
 } from '../scheduler.js'
 import { formatWallTime, workspaceTimeZone } from '../time-zone.js'
-import { readWorkflows, validateParams, type Workflow } from '../tasks.js'
+import { readWorkflows, validateParams, type Workflow } from '../workflows.js'
 
 /** How many active (not done or cancelled) tasks one agent may create
  * through these tools — each run is a model call, so a runaway loop of

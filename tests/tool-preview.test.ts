@@ -19,7 +19,7 @@ import { renderDecidePage } from '#web/decide-page.js'
 import { inboxPageHtml } from '#web/inbox-page.js'
 import { homePageHtml } from '#web/home-page.js'
 import { playgroundHtml } from '#web/playground.js'
-import type { WorkflowRun } from '#core/task-runs.js'
+import type { WorkflowRun } from '#core/workflow-runs.js'
 import type { Redis } from 'ioredis'
 
 const SAMPLE_PREVIEW: ToolPreview = {

@@ -2,9 +2,9 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type { WorkflowRun } from '#core/task-runs.js'
+import type { WorkflowRun } from '#core/workflow-runs.js'
 import { inboxOnlyAllows } from '#core/workspace-roles.js'
-import { addEvalCase, evalCandidates, evalCaseDetail, type WorkflowEvals } from '#web/task-evidence.js'
+import { addEvalCase, evalCandidates, evalCaseDetail, type WorkflowEvals } from '#web/workflow-evidence.js'
 
 let n = 0
 function run(over: Partial<WorkflowRun> = {}): WorkflowRun {

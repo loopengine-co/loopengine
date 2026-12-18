@@ -7,8 +7,8 @@
 // workflow's triggers). Never a secret or a full webhook URL: a URL can
 // carry a token, so only its host is shown.
 import { readMessagingConnections, type NotifierFile } from '#core/notifier-file.js'
-import type { WorkflowTrigger } from '#core/task-triggers.js'
-import type { WorkflowRun } from '#core/task-runs.js'
+import type { WorkflowTrigger } from '#core/workflow-triggers.js'
+import type { WorkflowRun } from '#core/workflow-runs.js'
 import type { NotifierDelivery } from '#core/notifier-deliveries.js'
 
 export interface ChannelConnectionView {

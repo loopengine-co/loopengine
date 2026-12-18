@@ -516,7 +516,7 @@ ${consoleShellScript}
   // A new conversation: the agent's name and what it's for, and how to
   // talk to it. Removed like any empty hint once a message is sent.
   var MASCOT = ${JSON.stringify(mascotSvg(72))};
-  // The agent's config (its tasks and tools), for the starters; set once
+  // The agent's config (its workflows and tools), for the starters; set once
   // the header has fetched it.
   var currentConfig = null;
   function showWelcome(name) {
@@ -528,7 +528,7 @@ ${consoleShellScript}
       '<p class="chat-welcome-hint">Pick one to start, or type your own. A tool call that needs your OK shows up here to approve.</p></div>';
     fillStarters();
   }
-  // Starters: what it can do, then up to three of its tasks.
+  // Starters: what it can do, then up to three of its workflows.
   function fillStarters() {
     var box = document.getElementById('chatStarters');
     if (!box) return;
@@ -536,7 +536,7 @@ ${consoleShellScript}
     var list = ['What can you do?'];
     if (cfg) {
       (cfg.skills || []).filter(function (sk) { return sk.workflow; }).slice(0, 3).forEach(function (sk) {
-        list.push('Run the ' + String(sk.name).replace(/-/g, ' ') + ' task');
+        list.push('Run the ' + String(sk.name).replace(/-/g, ' ') + ' workflow');
       });
       if ((cfg.tools || []).length) list.push('Which tools can you use?');
     }

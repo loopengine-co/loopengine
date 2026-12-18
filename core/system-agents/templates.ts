@@ -1,16 +1,16 @@
 // Templates: what creating a workflow as a new agent is made of
 // (web/templates-admin.ts applies one): instructions, abilities, apps,
 // skills, permission rules, settings, and a paused schedule. A workflow
-// plan becomes one (workflowTemplate in ./task-planner.ts).
+// plan becomes one (workflowTemplate in ./workflow-planner.ts).
 //
 // The ready-made templates people picked from are now workflow examples
-// (./task-examples.ts); STARTER_TEMPLATES below only serves a project
+// (./workflow-examples.ts); STARTER_TEMPLATES below only serves a project
 // server from an older template.
 import type { AgentCandidate } from './interviewer.js'
-import type { WorkflowParameter } from '../tasks.js'
+import type { WorkflowParameter } from '../workflows.js'
 import { nextTimeOfDay, parseTimeOfDay, workspaceTimeZone } from '../time-zone.js'
-import { WORKFLOW_EXAMPLES } from './task-examples.js'
-import { workflowTemplate } from './task-planner.js'
+import { WORKFLOW_EXAMPLES } from './workflow-examples.js'
+import { workflowTemplate } from './workflow-planner.js'
 
 export interface TemplateRule {
   name: string
@@ -86,7 +86,7 @@ export interface StarterTemplate {
 }
 
 /** @deprecated Templates are now workflow examples
- * (./task-examples.ts). Kept for a project server from an older
+ * (./workflow-examples.ts). Kept for a project server from an older
  * template, whose Templates page still lists these: each example as the
  * template it creates as a new agent. */
 export const STARTER_TEMPLATES: readonly StarterTemplate[] = WORKFLOW_EXAMPLES.map(({ id, category, plan }) => {

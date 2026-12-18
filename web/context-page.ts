@@ -1211,7 +1211,7 @@ ${renderMarkdownScript}
   }
   function targetsSectionHtml() {
     var ordered = targets.filter(function (t) { return !t.draft; });
-    var body = ordered.length ? '<div class="cx-targets">' + ordered.map(targetHtml).join('') + '</div>' + '<p class="hint">Get a weekly review of these: <a href="/tasks?view=examples">Weekly business review</a>.</p>'
+    var body = ordered.length ? '<div class="cx-targets">' + ordered.map(targetHtml).join('') + '</div>' + '<p class="hint">Get a weekly review of these: <a href="/workflows?view=examples">Weekly business review</a>.</p>'
       : '<div class="cx-empty"><span>' + (metrics.length ? 'None yet. Pick a number and the goal for it.' : 'None yet. Targets follow metrics, so add some first.') + '</span>' + (metrics.length ? '' : '<span class="cx-actions"><button type="button" data-sadd="fields">+ Add metrics</button>' + (builder.enabled ? '<button type="button" data-ask-builder="Help me track the numbers that matter for this work, so I can set targets.">Ask Context Builder</button>' : '') + '</span>') + '</div>';
     return planBlock('cx-sec-targets', 'Targets', 'Numbers to hit, or stay under.', '<button type="button" data-tadd>+ Add target</button>', body);
   }
@@ -1456,11 +1456,11 @@ ${renderMarkdownScript}
     var sugs = (oversightOut.suggestions || []).length
       ? '<div class="cx-sug-list">' + oversightOut.suggestions.map(function (s) {
           return '<div class="cx-sug"><div><b>' + esc(s.title) + '</b><div class="hint">' + esc(s.why) + '</div></div>' +
-            '<a class="cx-btn-link" href="' + esc(s.href) + '">Create this task &rarr;</a></div>';
+            '<a class="cx-btn-link" href="' + esc(s.href) + '">Create this workflow &rarr;</a></div>';
         }).join('') + '</div>'
       : '';
-    return '<div class="cx-os-out"><div class="cx-row"><h4 style="margin:0;font-size:15px">' + esc(oversightOut.title) + '</h4><span class="cx-msrc">' + esc(ago(oversightOut.at)) + '</span><span class="le-topbar-gap"></span>' +
-      '<button type="button" class="cx-link" data-os-save>Save as Note</button><button type="button" class="cx-link" data-os-close>Close</button></div>' +
+    return '<div class="cx-os-out"><div class="cx-row"><h4 style="margin:0;font-size:15px">' + esc(oversightOut.title) + '</h4>' + visChip(oversightOut, '') + '<span class="cx-msrc">' + esc(ago(oversightOut.at)) + '</span><span class="le-topbar-gap"></span>' +
+      '<button type="button" class="cx-link" data-os-save>' + (oversightOut.sensitive ? 'Save as Sensitive note' : 'Save as Note') + '</button><button type="button" class="cx-link" data-os-close>Close</button></div>' +
       '<div class="cx-os-out-body">' + renderMarkdownPreview(oversightOut.markdown || '') + '</div>' + sugs + '</div>';
   }
   function oversightHtml() {
@@ -1822,7 +1822,8 @@ ${renderMarkdownScript}
     if (t.hasAttribute('data-os-save') && oversightOut) {
       t.disabled = true; t.textContent = 'Saving…';
       var plain = String(oversightOut.markdown || '').replace(/[*#]+/g, '').split(String.fromCharCode(96)).join('').trim().slice(0, 980);
-      api('POST', '/context/notes', { kind: 'review', text: (oversightOut.title + ': ' + plain).slice(0, 995), about: ['oversight:' + oversightOut.kind], date: today() })
+      // A report built from Sensitive items is saved Sensitive, so Standard agents can't read it.
+      api('POST', '/context/notes', { kind: 'review', text: (oversightOut.title + ': ' + plain).slice(0, 995), about: ['oversight:' + oversightOut.kind], date: today(), sensitive: !!oversightOut.sensitive })
         .then(function () {
           banner = { kind: 'info', title: 'Saved to Notes', detail: oversightOut.title + ' is now searchable by agents under Memory.' };
           return reload();

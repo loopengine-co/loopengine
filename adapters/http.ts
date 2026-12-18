@@ -75,7 +75,7 @@ import {
 } from '../web/interview-admin.js'
 import { loadGatewayToolsFromDir, readGatewayToolsFromDir } from '#core/gateway-tools.js'
 import { agentDir, agentDirFor, createAgentEnv } from '#core/agent-env.js'
-import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, improveNudgeChannels, setImproveNudges, type ImproveCadence, setWorkflowDelivery, setWorkflowTodos, namesTool, setWorkflowTools, taskForToolsUsed, workflowToolNames, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, type Workflow, type WorkflowFields } from '#core/tasks.js'
+import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, improveNudgeChannels, setImproveNudges, type ImproveCadence, setWorkflowDelivery, setWorkflowTodos, namesTool, setWorkflowTools, workflowForToolsUsed, workflowToolNames, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, type Workflow, type WorkflowFields } from '#core/workflows.js'
 import { auditDb, agentDecisionsSince, agentToolSpansSince, countEventsSince, countDecisionsSince, countCustomerCalls, customerCalls, recordCustomerCall, toolSpansSince, listTraceSpans, workflowContent, workflowFromContent, withoutRetired, type Version, type WorkflowSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
 import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-admin.js'
 import { auditPageFor } from '#web/audit-page.js'
@@ -88,7 +88,7 @@ import { agentSessionsSince, sessionUsage, usageBySession, usageSince, type Usag
 import { agentActivity } from '#web/agent-activity.js'
 import { homeControl, CONTROL_DAYS } from '#web/home-control.js'
 import { listDeliveries } from '#core/notifier-deliveries.js'
-import { taskPathToWorkflowPath } from '#core/task-paths.js'
+import { normalizeWorkflowPath } from '#core/workflow-paths.js'
 import { normalizeCustomerId } from '#core/customer-id.js'
 import { apiKeyScopes, describeScopes, scopedRoute, type ApiKeyScope, type DecisionRef } from '#core/api-key-scope.js'
 import { setSpendCheck } from '#core/spend-check.js'
@@ -96,17 +96,17 @@ import { clientKey, isLimitedRequest, rateLimiterFromEnv } from '#core/rate-limi
 import { spendCapReason } from '#web/spend-caps.js'
 import { limitHints } from '#web/limit-hints.js'
 import { safeMode } from '#core/safe-mode.js'
-import { improvementFocus, improvementOutcome, workflowHealth, type ImprovementOutcome, type ImprovementWatch, type WorkflowHealth } from '#web/task-health.js'
-import { buildWorkflowAudit, type WorkflowAudit } from '#web/task-audit.js'
-import { workflowAuditReportHtml } from '#web/task-audit-report.js'
+import { improvementFocus, improvementOutcome, workflowHealth, type ImprovementOutcome, type ImprovementWatch, type WorkflowHealth } from '#web/workflow-health.js'
+import { buildWorkflowAudit, type WorkflowAudit } from '#web/workflow-audit.js'
+import { workflowAuditReportHtml } from '#web/workflow-audit-report.js'
 import { compressResponses, serveConsoleAsset } from '#web/response-compression.js'
-import { EvidenceError, MAX_CASES, rotatableCases, type EvalRound, adoptDraftEvaluation, publishedResults, evalCaseDetail, improveFromEvaluation, pickJudge, setJudgeModel, type EvalCaseDetail, type JudgedWorkflow, type SeenCall, type StandIn, draftEvalStatus, publishCheck, feedbackSourceOf, addEvalCase, evalCandidates, readEvals, removeEvalCase, runFeedbackFrom, startEvalRound, stopEvalRound } from '#web/task-evidence.js'
-import { WorkflowRunner, getRun, getRunStore, listRuns, runsSince, searchRuns, workflowVersionOf, type WorkflowRun } from '#core/task-runs.js'
+import { EvidenceError, MAX_CASES, rotatableCases, type EvalRound, adoptDraftEvaluation, publishedResults, evalCaseDetail, improveFromEvaluation, pickJudge, setJudgeModel, type EvalCaseDetail, type JudgedWorkflow, type SeenCall, type StandIn, draftEvalStatus, publishCheck, feedbackSourceOf, addEvalCase, evalCandidates, readEvals, removeEvalCase, runFeedbackFrom, startEvalRound, stopEvalRound } from '#web/workflow-evidence.js'
+import { WorkflowRunner, getRun, getRunStore, listRuns, runsSince, searchRuns, workflowVersionOf, type WorkflowRun } from '#core/workflow-runs.js'
 import { CallbackUrlError, appGets, callbackSecret, deliverCallback, runCallbackPayload, type CallbackPending, type RunAppEvent, type RunCallbackEvent, type RunDecisionsTo } from '#core/run-callbacks.js'
 import {
   TriggerError, checkRunDelivery, createTrigger, deliveryId, fillChatNotice, findTriggerByToken, getTriggerStore, listTriggers, paramsFromPayload, parsePayload, passesFilter,
   publicTrigger, recordDelivery, resultToChat, rotateTrigger, updateTrigger, verifySenderSignature, applyTriggerSettings, checkTriggerSettings, type WorkflowTrigger,
-} from '#core/task-triggers.js'
+} from '#core/workflow-triggers.js'
 import { TRUSTED_PROXY_IDENTITY_HEADER, verifyProxyIdentity } from '#core/trusted-proxy.js'
 import { agentsFor, canDecide, inboxOnly, inboxOnlyAllows, roleLabel, workspaceRole, type WorkspaceRole } from '#core/workspace-roles.js'
 import { reportRun, toolsRun, usedTool } from '#core/run-events.js'
@@ -114,10 +114,10 @@ import { createRollbackToken, decidePath, feedbackPath, verifyDecisionToken, ver
 import { type BackgroundJob, backgroundFor, backgroundReported, backgroundResultMessage, backgroundRunning, setBackgroundFinisher } from '#core/background-work.js'
 import { agentFiles, setSharedLinkBase } from '#core/shared-files.js'
 import { handleSharedLink } from '#web/http/shared-files-route.js'
-import { SETTLE_DAYS, casesFromSuggestion, feedbackSummary, isActionable, ofVersion, suggestImprovements, suggestedToolList } from '#web/task-feedback.js'
-import { modelOptions, otherDraftChanges, withTriedModel, type SeenModels } from '#web/task-model-trial.js'
+import { SETTLE_DAYS, casesFromSuggestion, feedbackSummary, isActionable, ofVersion, suggestImprovements, suggestedToolList } from '#web/workflow-feedback.js'
+import { modelOptions, otherDraftChanges, withTriedModel, type SeenModels } from '#web/workflow-model-trial.js'
 import { rollbackPageHtml } from '#web/rollback-page.js'
-import { autoPublishable, closeNudge, isOpen, nudgeKey, nudgePayload, preparedText, shouldNudge, WEEK, type NudgeBook, type NudgeRecord, type PreparedDraft } from '#web/task-nudge.js'
+import { autoPublishable, closeNudge, isOpen, nudgeKey, nudgePayload, preparedText, shouldNudge, WEEK, type NudgeBook, type NudgeRecord, type PreparedDraft } from '#web/workflow-nudge.js'
 import { feedbackPageHtml } from '#web/feedback-page.js'
 import { renderDecideGonePage, renderDecideInvalidPage, renderDecidePage } from '#web/decide-page.js'
 import { agentApprovers, announceToChat, announceToNotifier, announceToWebhooks, clickAllowed, connectionPublicUrl, conversationsOn, describeAgentNotifier, jobAllowed, jobsOn, listAgentPending, slackClickAllowed, slackCredentialsFor, telegramCredentialsFor, hasChatApp, hasNotifier, type TwoWayApp } from '#web/notifier-admin.js'
@@ -133,17 +133,17 @@ import { idempotencyKeyFor, inputError, runAfterToolCall, runBeforeToolCall, saf
 import { createSlackConnector, openSlackAnswerModal, parseSlackEvent, parseSlackInteraction, replyInSlack, replyPrivatelyInSlack, slackArgs, slackEscape, slackOutcomeText, toSlackMrkdwn, verifySlackRequest } from '#core/messaging/connectors/slack/index.js'
 import { searchPublicAbilities } from '#web/abilities-admin.js'
 import { abilityDetails } from '#web/ability-details-admin.js'
-import { WorkflowError, checkWorkflowRequirements, createWorkflow, forgetAgent, forgetWorkflow, getPlanJob, listAgentWorkflows, migrateAgentWorkflows, moveScheduleResultsToWorkflows, noteForExistingAgent, planWorkflow, prepareWorkflowRun, startPlanJob, updateWorkflow, updateWorkflowMessages, workflowEdit, checkWorkflowMessages, type WorkflowAgentInfo, type WorkflowAppStatus, type WorkflowMcpDeps } from '#web/task-admin.js'
+import { WorkflowError, checkWorkflowRequirements, createWorkflow, forgetAgent, forgetWorkflow, getPlanJob, listAgentWorkflows, migrateAgentWorkflows, moveScheduleResultsToWorkflows, noteForExistingAgent, planWorkflow, prepareWorkflowRun, startPlanJob, updateWorkflow, updateWorkflowMessages, workflowEdit, checkWorkflowMessages, type WorkflowAgentInfo, type WorkflowAppStatus, type WorkflowMcpDeps } from '#web/workflow-admin.js'
 import { goalsPageAs } from '#web/goals-page.js'
 import { inboxPageHtml, renderInboxOnlyPage } from '#web/inbox-page.js'
-import { workflowsOverviewPageHtml } from '#web/tasks-overview-page.js'
+import { workflowsOverviewPageHtml } from '#web/workflows-overview-page.js'
 import { homePageHtml } from '#web/home-page.js'
 import { schedulesPageHtml } from '#web/schedules-page.js'
-import { homeOverview, workflowsOverview } from '#web/tasks-overview.js'
+import { homeOverview, workflowsOverview } from '#web/workflows-overview.js'
 import { INBOX_VIEWS, getInboxCase, listInbox, type InboxDeps, type InboxView } from '#web/inbox-admin.js'
 import { readArchived, setArchived } from '#web/inbox-archive.js'
 import { buildRunTrace, type RunTrace } from '#web/run-trace.js'
-import { changeDraft, discardDraft, draftChanges, draftEditInput, readDraft, withDraft, type DraftSchedule, type DraftState, type WorkflowDraft } from '#web/task-drafts.js'
+import { changeDraft, discardDraft, draftChanges, draftEditInput, readDraft, withDraft, type DraftSchedule, type DraftState, type WorkflowDraft } from '#web/workflow-drafts.js'
 import { checkOutputSchema } from '#core/output-schema.js'
 import { inputSchemaOf } from '#core/input-schema.js'
 import { activePlaybook, setPlaybookProjectDir } from '#core/system-agents/goal-playbooks.js'
@@ -152,8 +152,8 @@ import { GoalError, addJob, chainedRuns, jobsByWorkflow, editJob, goalView, migr
 import { sharesLeverStats, startLeverEventsSync } from '#web/lever-events-sync.js'
 import { createAgentNamesReporter } from '#web/agent-names-sync.js'
 import { listWorkspaceAbilities } from '#core/workspace-abilities.js'
-import { WORKFLOW_EXAMPLES } from '#core/system-agents/task-examples.js'
-import { WORKFLOW_EXAMPLE_MESSAGES } from '#core/system-agents/task-example-messages.js'
+import { WORKFLOW_EXAMPLES } from '#core/system-agents/workflow-examples.js'
+import { WORKFLOW_EXAMPLE_MESSAGES } from '#core/system-agents/workflow-example-messages.js'
 import { closeMcpConnections, isMcpAuthError, listMcpServerTools, resolveMcpManifest } from '#core/mcp-abilities.js'
 import { generateMcpAbility, mcpAbilityNames } from '#core/mcp-ability-generator.js'
 import { inSandbox, readAbilityDetails } from '#core/ability-details.js'
@@ -782,7 +782,7 @@ async function handleGoals(req: IncomingMessage, res: ServerResponse, pathname: 
   }
 }
 
-// "Describe a workflow" (web/task-admin.ts): what the planner and the
+// "Describe a workflow" (web/workflow-admin.ts): what the planner and the
 // checks know about each agent: its tools, abilities, rules and primary
 // messaging app.
 async function workflowAgentInfo(): Promise<WorkflowAgentInfo[]> {
@@ -1121,7 +1121,7 @@ async function handleWorkflows(req: IncomingMessage, res: ServerResponse, pathna
       // The planned webhook's URL, shown once on the done screen.
       if (created.webhook) {
         const { token, ...webhook } = created.webhook
-        return json(200, { ...created, webhook: { ...webhook, url: `${requestBaseUrl(req)}/hooks/tasks/${token}` } })
+        return json(200, { ...created, webhook: { ...webhook, url: `${requestBaseUrl(req)}/hooks/workflows/${token}` } })
       }
       json(200, created)
       // New tools in an agent that was already running load with a restart,
@@ -1197,7 +1197,7 @@ async function workflowsView(agentName: string): Promise<Record<string, unknown>
       tools: toolsOf(w.instructions, w.allowedTools),
       // Its inputs as one JSON Schema, for apps that start it.
       inputSchema: inputSchemaOf(w.parameters),
-      // Its draft, not live yet (web/task-drafts.ts): the editor opens
+      // Its draft, not live yet (web/workflow-drafts.ts): the editor opens
       // it, and the page offers to publish it.
       ...(readDraft(projectDir(), agentName, w.id) ? { draft: readDraft(projectDir(), agentName, w.id) } : {}),
       triggers: triggers.filter((t) => t.workflow_id === w.id).map((t) => ({
@@ -1230,7 +1230,7 @@ async function agentToolNames(agentName: string): Promise<string[]> {
   }
 }
 
-// The tools a workflow's run is offered (core/tasks.ts's
+// The tools a workflow's run is offered (core/workflows.ts's
 // workflowToolNames): its list and those its instructions name; every
 // tool for one with no list.
 async function workflowRunTools(agentName: string, workflow: Workflow | undefined): Promise<string[] | undefined> {
@@ -1387,7 +1387,7 @@ function judgeOptions(): { provider: string; models: string[] }[] {
   return describeModelProviders([], () => undefined).providers.filter((p) => p.configured).map((p) => ({ provider: p.provider, models: lists[p.provider] ?? [] }))
 }
 
-// A judge for eval results (web/task-evidence.ts's pickJudge): the
+// A judge for eval results (web/workflow-evidence.ts's pickJudge): the
 // workflow's own choice, else a model other than the one being tested
 // (models favour their own writing), another provider's when there's one.
 // `maxTokens`: room for its reply. A verdict is short; Self-Improve writes
@@ -1486,7 +1486,7 @@ async function startEvaluation(agentName: string, id: string, useDraft: boolean)
   return { round }
 }
 
-// A workflow's eval cases (web/task-evidence.ts): list them, add a
+// A workflow's eval cases (web/workflow-evidence.ts): list them, add a
 // case (from a past run, or inputs), remove one, and run every case as a
 // test run: a draft's results judged against the published version's, or
 // the published version's against its instructions.
@@ -1572,7 +1572,7 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
       const pick = pickJudge(judgeOptions(), { ...(config.model?.provider ? { provider: config.model.provider } : {}), ...(config.model?.model ? { model: config.model.model } : {}) }, chosen)
       return json(200, { judge: pick ?? null, chosen: chosen ?? null, workflowModel: modelLabelOf(config), options: judgeOptions() })
     }
-    // Trying another model (web/task-model-trial.ts): GET .../evals/models
+    // Trying another model (web/workflow-model-trial.ts): GET .../evals/models
     // the models it could run on, new ones marked, with how each did when
     // tried; POST .../evals/try { provider, model } puts one in the draft
     // and evaluates the draft against the published version.
@@ -1641,7 +1641,7 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       return json(200, { runs: shown.slice(offset, offset + 50), total: shown.length, all: inRange.length, counts })
     }
     // Its Feedback tab: what people said about its results, from anywhere,
-    // and the actions they denied or changed (web/task-feedback.ts),
+    // and the actions they denied or changed (web/workflow-feedback.ts),
     // over ?days (30 by default), with whether there's enough of it since
     // its current version to act on.
     if (id && action === 'feedback' && req.method === 'GET') {
@@ -1812,7 +1812,7 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       if (!draft) return json(400, { error: 'There is no draft to publish: change the workflow and save a draft first.', code: 'no_draft' })
       const { changes } = await draftStates(agentName, workflow, draft)
       if (!changes.length) return json(400, { error: 'The draft is the same as the published workflow: there is nothing to publish.', code: 'unchanged' })
-      // Every task publishes only a draft evaluated on every case that does
+      // Every workflow publishes only a draft evaluated on every case that does
       // worse on none; one with no eval cases has nothing to evaluate it on,
       // and isn't held up. One worse on a case, or with a case its judge
       // couldn't judge, publishes only "anyway", with a reason kept with
@@ -1963,7 +1963,7 @@ function parseEditModelExtras(
 
 // DELETE /agents/:name {confirm: "<name>"} — the Advanced tab's Delete
 // agent. The name must be sent back as `confirm`, so a stray request
-// can't delete one. See task-admin.ts's forgetAgent for what goes.
+// can't delete one. See workflow-admin.ts's forgetAgent for what goes.
 async function handleDeleteAgent(req: IncomingMessage, res: ServerResponse, agentName: string): Promise<void> {
   const json = (status: number, body: unknown): void => {
     res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
@@ -2105,7 +2105,7 @@ async function composeWorkflowMessage(_agent: string, workflow: Workflow, params
 }
 
 // One unattended agent turn: a scheduled task firing, or a workflow run
-// started by hand or by an app (core/task-runs.ts), on the workflow's
+// started by hand or by an app (core/workflow-runs.ts), on the workflow's
 // own model when it has one.
 async function executeUnattendedRun(agent: string, message: string, rawSessionId: string, options: { workflowId?: string; decisionsTo?: RunDecisionsTo; test?: boolean; customerId?: string } = {}): Promise<{ kind: 'done'; text: string } | { kind: 'pending'; pendingIds: string[] }> {
   const entry = getEntry(agent)
@@ -2234,7 +2234,7 @@ async function reportWorkflowRun(run: WorkflowRun): Promise<void> {
   // A Self-Improve version that got worse is reported at once.
   if (run.workflow_id && (run.status === 'done' || run.status === 'error')) void checkImprovementWatch(run.agent, run.workflow_id).catch(() => {})
   if (run.status === 'done') void startChainedRuns(run)
-  // A task's run (not a conversation's) leaves a note in the shared context,
+  // A workflow's run (not a conversation's) leaves a note in the shared context,
   // inheriting sensitivity from the agent (skipped when Context is Off).
   const entry = getEntry(run.agent)
   if ((run.status === 'done' || run.status === 'error') && run.source !== 'message') {
@@ -2253,12 +2253,12 @@ async function reportWorkflowRun(run: WorkflowRun): Promise<void> {
 }
 
 // Telling people when a workflow has enough feedback to improve
-// (web/task-nudge.ts): after feedback, a decision or an answer on one
+// (web/workflow-nudge.ts): after feedback, a decision or an answer on one
 // of its runs, once it's ready, a nudge to the Inbox, the messaging app and
 // the apps that run it. Each workflow's latest nudge is kept in the audit
 // database's meta, under NUDGES.
 const NUDGES = 'improve_nudges'
-// When each model with a key was first seen (web/task-model-trial.ts).
+// When each model with a key was first seen (web/workflow-model-trial.ts).
 const SEEN_MODELS = 'models_seen'
 const nudging = new Set<string>()
 
@@ -2286,7 +2286,7 @@ async function workflowFeedback(agent: string, workflowId: string, days = 30) {
 /** The Feedback tab of a workflow, as a link people can open. */
 function feedbackTabUrl(agent: string, workflowId: string, config?: AgentConfig, tab = 'feedback'): string | undefined {
   const base = publicBaseUrl(config ? (connectionPublicUrl(config, 'slack') || connectionPublicUrl(config, 'telegram')) : undefined)
-  return base ? `${base}/tasks/${encodeURIComponent(agent)}/${encodeURIComponent(workflowId)}?wtab=${tab}` : undefined
+  return base ? `${base}/workflows/${encodeURIComponent(agent)}/${encodeURIComponent(workflowId)}?wtab=${tab}` : undefined
 }
 
 async function checkImproveNudge(agent: string, workflowId: string): Promise<void> {
@@ -2355,7 +2355,7 @@ async function checkImproveNudge(agent: string, workflowId: string): Promise<voi
 }
 
 // Changes to a workflow's prompt suggested from what people said about
-// its published version's runs (web/task-feedback.ts), with the runs to
+// its published version's runs (web/workflow-feedback.ts), with the runs to
 // save as eval cases with it. Feedback on an older version's runs is left
 // out: it may be about what that version already fixes. Results marked
 // good from the last 90 days still say what to keep. Throws EvidenceError
@@ -2496,7 +2496,7 @@ function autoPublishedText(title: string, published: { version: number; previous
 const SELF_IMPROVE = 'Self-Improve'
 
 /** A tested draft, prepared once a workflow is worth improving
- * (web/task-nudge.ts's PreparedDraft); undefined while a person's
+ * (web/workflow-nudge.ts's PreparedDraft); undefined while a person's
  * draft is open, which is never replaced. */
 async function prepareImproveDraft(agentName: string, id: string): Promise<PreparedDraft | undefined> {
   const dir = agentDir(agentName)
@@ -2540,7 +2540,7 @@ async function prepareImproveDraft(agentName: string, id: string): Promise<Prepa
   }
 }
 
-// Watching a Self-Improve version (web/task-health.ts): what it was
+// Watching a Self-Improve version (web/workflow-health.ts): what it was
 // published to fix, by workflow, in the audit database's meta.
 const WATCHES = 'improve_watches'
 
@@ -2696,7 +2696,7 @@ function versionMatches(run: WorkflowRun, version: string | null): boolean {
   return version === 'none' ? v === undefined : v === Number(version)
 }
 
-// A workflow's health over the last `days` days (web/task-health.ts):
+// A workflow's health over the last `days` days (web/workflow-health.ts):
 // its runs (of one version, when asked), and each run's cost where every
 // model call has a price; and every version that ran in those days.
 async function healthOf(agent: string, workflowId: string, days = 30, version: string | null = null): Promise<WorkflowHealth & { versionsRun: (number | null)[]; improvement?: ImprovementOutcome }> {
@@ -2719,7 +2719,7 @@ function runCosts(agent: string, runs: WorkflowRun[]): Map<string, number> {
   return costs
 }
 
-// A workflow's audit for a period (web/task-audit.ts): its runs,
+// A workflow's audit for a period (web/workflow-audit.ts): its runs,
 // decisions, workflow versions, settings changes and cost, and the log's
 // hash-chain check.
 async function workflowAuditOf(agent: string, workflowId: string, since: string, until: string): Promise<WorkflowAudit | undefined> {
@@ -2751,7 +2751,7 @@ async function sendHealthAlerts(): Promise<void> {
         const last = readMeta(key)
         if (last && Date.now() - Date.parse(last) < 7 * 24 * 60 * 60 * 1000) continue
         const base = process.env.LOOPENGINE_PUBLIC_URL?.trim().replace(/\/+$/, '')
-        const page = base ? ` ${base}/tasks/${encodeURIComponent(agent)}/${encodeURIComponent(workflow.id)}?wtab=activity` : ''
+        const page = base ? ` ${base}/workflows/${encodeURIComponent(agent)}/${encodeURIComponent(workflow.id)}?wtab=activity` : ''
         if (announceToChat(entry.config, `Health alert for ${workflow.title}: ${alert.text}${page}`)) writeMeta(key, new Date().toISOString())
       }
     }
@@ -2830,7 +2830,7 @@ async function workflowTasks(agent: string, workflowId: string): Promise<Schedul
 }
 
 // The workflow as published and as its draft would make it
-// (web/task-drafts.ts), and what differs.
+// (web/workflow-drafts.ts), and what differs.
 async function draftStates(agent: string, workflow: Workflow, draft: WorkflowDraft): Promise<{ published: DraftState; drafted: DraftState; changes: FieldChange[] }> {
   const [tasks, hooks] = await Promise.all([workflowTasks(agent, workflow.id), listTriggers(agent, workflow.id).catch(() => [] as WorkflowTrigger[])])
   const live = hooks.filter((h) => !h.draft)
@@ -2893,7 +2893,7 @@ async function publishDraft(agent: string, workflow: Workflow, draft: WorkflowDr
   if (!keepSaved) discardDraft(projectDir(), agent, workflow.id)
 }
 
-// A workflow's draft, part by part (web/task-drafts.ts): the editor
+// A workflow's draft, part by part (web/workflow-drafts.ts): the editor
 // (whose name and description are saved live), where messages go,
 // schedules and webhooks. Each answers with the draft
 // as draftView tells it.
@@ -2976,7 +2976,7 @@ async function handleWorkflowDraft(req: IncomingMessage, res: ServerResponse, ag
         const { trigger, token } = await createTrigger(agentName, workflow, await readJsonBody(req))
         const marked = (await getTriggerStore().update(trigger.trigger_id, (t) => t && { ...t, draft: true }))!
         change((d) => ({ ...d, webhooks: { ...hooks(d), added: [...hooks(d).added, trigger.trigger_id] } }))
-        return json(201, { trigger: publicTrigger(marked), url: `${requestBaseUrl(req)}/hooks/tasks/${token}`, ...(await draftView(agentName, workflow)) })
+        return json(201, { trigger: publicTrigger(marked), url: `${requestBaseUrl(req)}/hooks/workflows/${token}`, ...(await draftView(agentName, workflow)) })
       }
       const existing = itemId ? await getTriggerStore().get(itemId) : undefined
       if (!existing || existing.agent !== agentName || existing.workflow_id !== workflowId) return json(404, { error: 'no such webhook' })
@@ -3478,8 +3478,8 @@ function reportMessageRun(req: IncomingMessage, agent: string, newMessages: Mess
 
 // A conversation with the agent (the console's chat, a Slack or Telegram
 // thread) is kept as a run once one of its turns runs one of the agent's
-// tools (core/task-runs.ts), counted toward the task those tools
-// point at, so it shows with the agent's runs, and the task's.
+// tools (core/workflow-runs.ts), counted toward the workflow those tools
+// point at, so it shows with the agent's runs, and the workflow's.
 // Whether a reply leaves the person something to answer: its last line
 // ends on a question.
 function endsOnQuestion(text: string | undefined): boolean {
@@ -3495,8 +3495,8 @@ function conversationIdleMs(sessionId: string, via: string): number {
 
 // A conversation with the agent (the console's chat, a Slack or Telegram
 // thread) is kept as a run once one of its turns runs one of the agent's
-// tools (core/task-runs.ts): one run per request, counted toward the
-// task those tools point at, finished when nothing waits and the reply
+// tools (core/workflow-runs.ts): one run per request, counted toward the
+// workflow those tools point at, finished when nothing waits and the reply
 // asks nothing. Returns the line asking for feedback, once per run, for a
 // thread's reply.
 async function recordConversation(agent: string, turn: { sessionId: string; tenant?: string; via: 'slack' | 'telegram' | 'lark' | 'chat'; askedBy?: string; message: string; newMessages: Message[]; text?: string; pending?: PendingSummary[]; backgroundDone?: number }): Promise<string | undefined> {
@@ -3505,9 +3505,9 @@ async function recordConversation(agent: string, turn: { sessionId: string; tena
   const tools = toolsRun(turn.newMessages)
   let workflowId: string | undefined
   try {
-    workflowId = tools.length ? taskForToolsUsed(readWorkflows(agentDirFor(entry.config)), tools) : undefined
+    workflowId = tools.length ? workflowForToolsUsed(readWorkflows(agentDirFor(entry.config)), tools) : undefined
   } catch {
-    // Tasks that can't be read: the run is kept without one.
+    // Workflows that can't be read: the run is kept without one.
   }
   const stillRunning = backgroundRunning(agent, turn.tenant ?? 'default', turn.sessionId) - (turn.backgroundDone ?? 0)
   const inThread = turn.via === 'slack' || turn.via === 'telegram'
@@ -4252,7 +4252,7 @@ async function respondAfterResolutionNow(res: ServerResponse, finalCheckpoint: T
     if (result.pending) {
       await createCheckpointFromPending(finalCheckpoint.agent, finalCheckpoint.tenant, finalCheckpoint.sessionId, result.pending, finalCheckpoint.customerId)
     }
-    // A conversation's turn after a decision (a task's run settles below).
+    // A conversation's turn after a decision (a workflow's run settles below).
     if (!resumedRun) {
       const thread = findJobThreadBySession(agentDirFor(entry.config), finalCheckpoint.sessionId)
       conversationFeedback = recordConversation(finalCheckpoint.agent, { sessionId: finalCheckpoint.sessionId, tenant: finalCheckpoint.tenant, via: threadVia(thread?.app), message: '', newMessages: result.newMessages, text: result.text, pending: pendingSummary(result.pending) })
@@ -4261,7 +4261,7 @@ async function respondAfterResolutionNow(res: ServerResponse, finalCheckpoint: T
   })
 
   // A scheduled task's paused run (core/scheduler.ts), or a workflow run's
-  // (core/task-runs.ts), settles here. For a scheduled workflow run,
+  // (core/workflow-runs.ts), settles here. For a scheduled workflow run,
   // settle the workflow run first (running any output-schema validation or
   // retry) before recording the final outcome on the schedule.
   const resumed = { text: responseBody.text, pendingIds: responseBody.pending?.map((p) => p.pendingId) }
@@ -4886,7 +4886,7 @@ setBackgroundFinisher((job) => {
 })
 
 // Conversations' runs left open that went quiet end with no reply
-// (core/task-runs.ts closeQuietConversations): a thread in a group
+// (core/workflow-runs.ts closeQuietConversations): a thread in a group
 // after a day, a direct message or the console's chat after an hour.
 setInterval(() => {
   void workflowRunner
@@ -4960,7 +4960,7 @@ async function decideFromMessaging(pendingId: string, decision: MessagingDecisio
   return { text: typeof body.text === 'string' ? body.text : undefined }
 }
 
-// ---- Webhook triggers (core/task-triggers.ts): an outside service
+// ---- Webhook triggers (core/workflow-triggers.ts): an outside service
 // posts its own events to a workflow's secret URL. Answered 202 as soon as
 // the run starts (senders retry a slow or failed answer); a retry of a
 // delivery already handled, or an event the filter skips, is answered 202
@@ -5044,7 +5044,7 @@ async function handleWorkflowTriggers(req: IncomingMessage, res: ServerResponse,
   if (!getEntry(agentName)) return json(404, { error: `unknown agent '${agentName}'` })
   const workflow = readWorkflow(agentDir(agentName), workflowId)
   if (!workflow) return json(404, { error: `no workflow ${workflowId} in ${agentName}` })
-  const urlFor = (token: string) => `${requestBaseUrl(req)}/hooks/tasks/${token}`
+  const urlFor = (token: string) => `${requestBaseUrl(req)}/hooks/workflows/${token}`
   try {
     if (!triggerId && req.method === 'GET') return json(200, { triggers: (await listTriggers(agentName, workflowId)).map(publicTrigger) })
     if (!triggerId && req.method === 'POST') {
@@ -5227,11 +5227,11 @@ setSpendCheck((agent, config) => spendCapReason(agent, config))
 let shuttingDown = false
 
 const server = createServer(async (req, res) => {
-  // The Tasks page's older address goes to its new one (the API keeps
+  // The Workflows page's legacy address goes to its canonical one (the API keeps
   // answering at both, for scripts and webhooks).
-  if (req.method === 'GET' && (req.url ?? '/').split('?')[0] === '/workflows' && String(req.headers.accept ?? '').includes('text/html')) {
+  if (req.method === 'GET' && (req.url ?? '/').split('?')[0] === '/tasks' && String(req.headers.accept ?? '').includes('text/html')) {
     const q = (req.url ?? '').indexOf('?')
-    res.writeHead(302, { location: '/tasks' + (q === -1 ? '' : (req.url ?? '').slice(q)) }).end()
+    res.writeHead(302, { location: '/workflows' + (q === -1 ? '' : (req.url ?? '').slice(q)) }).end()
     return
   }
   // Too many calls from one client (core/rate-limit.ts): 429.
@@ -5251,7 +5251,7 @@ const server = createServer(async (req, res) => {
       return
     }
   }
-  if (req.url) req.url = taskPathToWorkflowPath(req.url)
+  if (req.url) req.url = normalizeWorkflowPath(req.url)
   // Pages and JSON answers gzipped, pages kept by the browser until they
   // change, and their code served as files it keeps for good
   // (web/response-compression.ts). That code is the console's own, the
@@ -5526,8 +5526,8 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'text/html' }).end(workflowsOverviewPageHtml)
       return
     }
-    // A task's own page, /tasks/<agent>/<task> (read here as /workflows/…):
-    // the agent page, drawing just that task (web/agents-config-page.ts).
+    // A workflow's own page, /workflows/<agent>/<workflow>:
+    // the agent page, drawing just that workflow (web/agents-config-page.ts).
     if (req.method === 'GET' && /^\/workflows\/[^/]+\/[^/]+\/?$/.test(pathname) && String(req.headers.accept ?? '').includes('text/html')) {
       res.writeHead(200, { 'content-type': 'text/html' }).end(agentsConfigPageHtml)
       return
@@ -5970,13 +5970,13 @@ const server = createServer(async (req, res) => {
         generatedAt: new Date().toISOString(),
         by: changedBy(req),
         jsonHref: `${pathname}?${period}&format=json`,
-        traceHref: (runId) => `/tasks/${encodeURIComponent(agentName)}/${encodeURIComponent(audit.workflow.id)}?wtab=activity&run=${encodeURIComponent(runId)}`,
+        traceHref: (runId) => `/workflows/${encodeURIComponent(agentName)}/${encodeURIComponent(audit.workflow.id)}?wtab=activity&run=${encodeURIComponent(runId)}`,
         pageHref: `/audit?agent=${encodeURIComponent(agentName)}&workflow=${encodeURIComponent(audit.workflow.id)}`,
       })
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(html)
       return
     }
-    // A workflow's draft, part by part (web/task-drafts.ts).
+    // A workflow's draft, part by part (web/workflow-drafts.ts).
     const draftMatch = pathname.match(/^\/agents\/([^/]+)\/workflows\/([a-z0-9-]+)\/draft(?:\/(messages|schedules|webhooks))?(?:\/([A-Za-z0-9_-]+))?(?:\/(restore))?$/)
     if (draftMatch) {
       await handleWorkflowDraft(req, res, decodeURIComponent(draftMatch[1]), draftMatch[2], draftMatch[3], draftMatch[4], draftMatch[5])
@@ -5989,7 +5989,7 @@ const server = createServer(async (req, res) => {
     }
     // Templates are now workflow examples, on the Workflows page.
     if (req.method === 'GET' && pathname === '/templates') {
-      res.writeHead(302, { location: '/tasks?view=examples' }).end()
+      res.writeHead(302, { location: '/workflows?view=examples' }).end()
       return
     }
     const editAgentMatch = req.method === 'PUT' && pathname.match(/^\/agents\/([^/]+)$/)

@@ -13,7 +13,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { parseSkillFile } from '../core/skillgarden/index.js'
 import { agentDir } from '../core/agent-env.js'
-import { writeSkillFile } from '../core/tasks.js'
+import { writeSkillFile } from '../core/workflows.js'
 
 export class SkillInvalidIdError extends Error {}
 export class SkillNotFoundError extends Error {}
@@ -59,7 +59,7 @@ export function readSkill(agentName: string, skillId: string): SkillContent {
 
 /** Creates the skill if `skillId` doesn't exist yet, or replaces its
  * description and body if it does. Its other front matter is kept: a
- * workflow's start message, trigger and parameters (core/tasks.ts),
+ * workflow's start message, trigger and parameters (core/workflows.ts),
  * `paths` and anything hand-written, none of which the Skills tab edits. */
 export function writeSkill(agentName: string, skillId: string, content: { description: string; body: string }): void {
   const path = skillFilePath(agentName, skillId)
