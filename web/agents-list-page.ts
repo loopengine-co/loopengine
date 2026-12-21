@@ -358,8 +358,6 @@ ${consoleShellScript}
       .then(function (r) { return r.json(); })
       .then(function (data) {
         agents = data.agents || [];
-        // With no agents yet (and no view asked for), start on Hire an agent.
-        if (!agents.length && !params.get('view') && view !== 'hire') setView('hire');
         render();
       })
       .then(fillWorkflows)

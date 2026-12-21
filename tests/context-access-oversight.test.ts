@@ -202,11 +202,9 @@ describe('Pre-built Daily Ops agent and retired Quick Actions runner', () => {
     }
   })
 
-  it('registers Daily Ops with its 4 preset workflows in this repository', () => {
-    expect(listAgents()).toContain(DAILY_OPS_AGENT_NAME)
-    expect(getEntry(DAILY_OPS_AGENT_NAME)?.config.displayName).toBe(DAILY_OPS_DISPLAY_NAME)
-    const workflows = readWorkflows(join(projectDir(), 'agents', DAILY_OPS_AGENT_NAME))
-    expect(workflows.map((w) => w.id).sort()).toEqual(['cost-watch', 'daily-report', 'morning-brief', 'workflow-suggestions'])
+  it('does not pre-register Daily Ops by default in this repository', () => {
+    expect(listAgents()).not.toContain(DAILY_OPS_AGENT_NAME)
+    expect(getEntry(DAILY_OPS_AGENT_NAME)).toBeUndefined()
   })
 
   it('retires /context/oversight endpoints while keeping /context/access and sensitive item fields working over HTTP', async () => {
