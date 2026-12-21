@@ -207,6 +207,7 @@ ${consoleSidebarHtml}
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Inbox</h1>
     <span class="le-seg ib-tabs" role="tablist" aria-label="Show"></span>
+    <span class="le-seg" id="ibSpaceSeg" role="group" aria-label="Space filter" hidden><button type="button" data-ib-scope="space" aria-selected="true">This space</button><button type="button" data-ib-scope="all" aria-selected="false">All spaces</button></span>
     <span class="le-topbar-gap"></span>
     <select id="ibAgent" class="ib-select" aria-label="Agent"><option value="">All agents</option></select>
     <select id="ibImpact" class="ib-select" aria-label="Impact"><option value="">Any impact</option><option value="high">High impact</option><option value="medium">Medium impact</option><option value="low">Low impact</option></select>
@@ -229,7 +230,7 @@ ${renderMarkdownScript}
   // is All now. ?item= is the conversation open beside the list.
   var VIEWS = [['all', 'All'], ['needs', 'Needs attention'], ['completed', 'Completed'], ['failed', 'Failed'], ['archived', 'Archived']];
   var asked = params.get('open') === '1' ? 'needs' : params.get('view') === 'recent' ? 'all' : params.get('view') || '';
-  var state = { view: VIEWS.some(function (v) { return v[0] === asked; }) ? asked : '', q: params.get('q') || '', workflow: params.get('workflow') || '', item: params.get('item') || '', agent: params.get('agent') || '', impact: ['high', 'medium', 'low'].indexOf(params.get('impact')) >= 0 ? params.get('impact') : '' };
+  var state = { view: VIEWS.some(function (v) { return v[0] === asked; }) ? asked : '', q: params.get('q') || '', workflow: params.get('workflow') || '', item: params.get('item') || '', agent: params.get('agent') || '', impact: ['high', 'medium', 'low'].indexOf(params.get('impact')) >= 0 ? params.get('impact') : '', scope: params.get('scope') === 'all' ? 'all' : 'space' };
   var listed = null;
   var openThread = null;
   // The conversation the address opens on (?item=) is asked for now,
@@ -284,9 +285,28 @@ ${renderMarkdownScript}
     return '<span class="ib-state">' + esc(item.status) + '</span>';
   }
 
+  function activeSpace() {
+    return (window.leShell && window.leShell.space) ? window.leShell.space() : 'default';
+  }
+  function renderSpaceSeg() {
+    var seg = document.getElementById('ibSpaceSeg');
+    if (!seg || !window.leShell || !window.leShell.spaces) return;
+    var multi = window.leShell.spaces().length > 1;
+    seg.hidden = !multi;
+    if (!multi) return;
+    var bSpace = seg.querySelector('[data-ib-scope="space"]');
+    var bAll = seg.querySelector('[data-ib-scope="all"]');
+    if (bSpace) {
+      bSpace.textContent = window.leShell.spaceName();
+      bSpace.setAttribute('aria-selected', String(state.scope !== 'all'));
+    }
+    if (bAll) bAll.setAttribute('aria-selected', String(state.scope === 'all'));
+  }
+
   function listUrl() {
     var q = new URLSearchParams();
     q.set('view', state.view || 'auto');
+    if (state.scope !== 'all') q.set('space', activeSpace());
     if (state.q) q.set('q', state.q);
     if (state.workflow) q.set('workflow', state.workflow);
     if (state.agent) q.set('agent', state.agent);
@@ -349,6 +369,21 @@ ${renderMarkdownScript}
       if (!b) return;
       state.view = b.getAttribute('data-view');
       refreshList();
+    });
+    var spaceSeg = document.getElementById('ibSpaceSeg');
+    if (spaceSeg) spaceSeg.addEventListener('click', function (ev) {
+      var b = ev.target.closest('[data-ib-scope]');
+      if (!b) return;
+      state.scope = b.getAttribute('data-ib-scope') === 'all' ? 'all' : 'space';
+      state.agent = '';
+      renderSpaceSeg();
+      refreshList();
+    });
+    renderSpaceSeg();
+    if (window.leShell && window.leShell.spacesReady) window.leShell.spacesReady.then(renderSpaceSeg);
+    document.addEventListener('le-space-change', function () {
+      renderSpaceSeg();
+      if (state.scope !== 'all') { state.agent = ''; refreshList(); }
     });
     document.getElementById('ibWorkflow').addEventListener('change', function (ev) { state.workflow = ev.currentTarget.value; refreshList(); });
     document.getElementById('ibAgent').addEventListener('change', function (ev) { state.agent = ev.currentTarget.value; refreshList(); });

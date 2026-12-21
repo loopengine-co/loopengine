@@ -14,6 +14,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeF
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { schedulerDir } from '../audit-store.js'
+import { DEFAULT_SPACE_ID, matchesSpace, normalizeSpaceId } from '../spaces.js'
 import { formatWallTime, workspaceTimeZone } from '../time-zone.js'
 
 export interface ContextNote {
@@ -40,6 +41,8 @@ export interface ContextNote {
   /** Provenance trust level for agent-derived context notes (e.g. run results
    * vs. rules learned from human edits/approvals). */
   trust?: 'human_approved' | 'unreviewed'
+  /** Space this note belongs to (omitted => 'default'). */
+  space?: string
   /** When a person or a source last changed it (ISO). */
   edited?: string
 }
@@ -109,7 +112,7 @@ export function checkKind(kind: unknown): string {
   return k
 }
 
-type NoteInput = { kind: unknown; text: unknown; about?: unknown; date?: unknown; link?: unknown; sensitive?: unknown; trust?: unknown }
+type NoteInput = { kind: unknown; text: unknown; about?: unknown; date?: unknown; link?: unknown; sensitive?: unknown; trust?: unknown; space?: unknown }
 
 /** Adds a note, checked; `source` is set by the caller, never the model. */
 export function addNote(input: NoteInput, source: string): ContextNote {
@@ -119,7 +122,7 @@ export function addNote(input: NoteInput, source: string): ContextNote {
   return note
 }
 
-function checkNote(input: NoteInput): Pick<ContextNote, 'date' | 'kind' | 'text' | 'about' | 'link' | 'sensitive' | 'trust'> {
+function checkNote(input: NoteInput): Pick<ContextNote, 'date' | 'kind' | 'text' | 'about' | 'link' | 'sensitive' | 'trust' | 'space'> {
   const kind = checkKind(normalizeKind(input.kind))
   const text = String(input.text ?? '').trim()
   if (!text) throw new ContextError('text is required')
@@ -145,6 +148,8 @@ function checkNote(input: NoteInput): Pick<ContextNote, 'date' | 'kind' | 'text'
     input.trust === 'human_approved' || input.trust === 'unreviewed'
       ? input.trust
       : undefined
+  const spaceId = normalizeSpaceId(input.space)
+  const space = spaceId !== DEFAULT_SPACE_ID ? spaceId : undefined
   return {
     date,
     kind,
@@ -153,6 +158,7 @@ function checkNote(input: NoteInput): Pick<ContextNote, 'date' | 'kind' | 'text'
     ...(link ? { link } : {}),
     ...(sensitive !== undefined ? { sensitive } : {}),
     ...(trust ? { trust } : {}),
+    ...(space ? { space } : {}),
   }
 }
 
@@ -174,7 +180,7 @@ export function updateNote(id: string, patch: Partial<NoteInput>): ContextNote |
   const i = notes.findIndex((n) => n.id === id)
   if (i < 0) return undefined
   const old = notes[i]!
-  const next: ContextNote = { id: old.id, at: old.at, source: old.source, ...checkNote({ kind: old.kind, text: old.text, about: old.about, date: old.date, link: old.link, sensitive: old.sensitive, ...patch }), edited: new Date().toISOString() }
+  const next: ContextNote = { id: old.id, at: old.at, source: old.source, ...checkNote({ kind: old.kind, text: old.text, about: old.about, date: old.date, link: old.link, sensitive: old.sensitive, trust: old.trust, space: old.space, ...patch }), edited: new Date().toISOString() }
   notes[i] = next
   writeAll(notes)
   return next
@@ -213,6 +219,7 @@ export interface NoteQuery {
   source?: string
   from?: string
   to?: string
+  space?: string
   limit?: number
 }
 
@@ -228,6 +235,7 @@ export function searchNotes(q: NoteQuery, readable?: Set<string>, allowSensitive
   const order = new Map<ContextNote, number>()
   return readNotes()
     .map((n, i) => (order.set(n, i), n))
+    .filter((n) => matchesSpace(n.space, q.space))
     .filter((n) => allowSensitive || !isSensitiveItem(n.sensitive, n.kind))
     .filter((n) => !readable || readable.has(n.kind))
     .filter((n) => !kind || n.kind === kind)

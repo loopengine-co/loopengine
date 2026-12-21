@@ -176,10 +176,11 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
     // Its name and instructions, with Edit beside the name. The name is
     // what people see; the id is fixed (its folder, API address and saved
     // records all use it).
-    var agentDialog = editDialogHtml('<h3>Edit agent</h3>', '<p>Its name, and what it reads on every run: who it is and the rules it always follows.</p>',
+    var agentDialog = editDialogHtml('<h3>Edit agent</h3>', '<p>Its name, Space, and what it reads on every run: who it is and the rules it always follows.</p>',
       '<form class="add-source" id="agentForm" style="display:none">' +
         '<label>Name<input type="text" name="displayName" maxlength="60" placeholder="' + escapeHtml(cfg.name) + '" value="' + escapeHtml(cfg.displayName || '') + '"></label>' +
         '<p class="hint" style="margin:0">Leave it empty to show the id, <code>' + escapeHtml(cfg.name) + '</code>, which stays the same: its API address and saved runs use it.</p>' +
+        '<label>Space<select name="space" id="agentSpaceSelect"><option value="default">Default</option></select></label>' +
         '<label>Instructions<textarea name="systemPrompt" class="ed-tall">' + escapeHtml(cfg.systemPrompt) + '</textarea></label>' +
         '<div class="error" id="agentFormError"></div>' +
         '<div class="ed-actions"><button type="button" data-dialog-cancel>Cancel</button><button type="submit" class="primary">Save</button></div>' +
@@ -355,7 +356,21 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
     if (editAgentBtn) {
       var agentForm = overviewPanel.querySelector('#agentForm');
       var agentFormError = overviewPanel.querySelector('#agentFormError');
+      var spaceSelect = agentForm.querySelector('select[name="space"]');
+      var originalSpace = 'default';
       editAgentBtn.addEventListener('click', function () {
+        if (spaceSelect) {
+          fetch('/spaces', { headers: { accept: 'application/json' } })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (data) {
+              var list = (data && data.spaces) || [{ id: 'default', name: 'Default' }];
+              originalSpace = (data && data.agentSpaces && data.agentSpaces[name]) || 'default';
+              spaceSelect.innerHTML = list.map(function (s) {
+                return '<option value="' + escapeHtml(s.id) + '"' + (s.id === originalSpace ? ' selected' : '') + '>' + escapeHtml(s.name) + '</option>';
+              }).join('');
+            })
+            .catch(function () {});
+        }
         agentForm.style.display = '';
         openEditDialog(agentForm);
         agentForm.querySelector('input').select();
@@ -369,6 +384,7 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
         agentFormError.textContent = '';
         var submitBtn = agentForm.querySelector('button[type="submit"]');
         submitBtn.disabled = true;
+        var nextSpace = spaceSelect ? spaceSelect.value : originalSpace;
         fetch('/agents/' + encodeURIComponent(name), {
           method: 'PUT',
           headers: { 'content-type': 'application/json' },
@@ -380,6 +396,23 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
           .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
           .then(function (result) {
             if (!result.ok) throw new Error(result.body.error || 'request failed');
+            if (nextSpace && nextSpace !== originalSpace) {
+              return fetch('/agents/' + encodeURIComponent(name) + '/space', {
+                method: 'PUT',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ space: nextSpace }),
+              })
+                .then(function (r2) { return r2.json().then(function (j2) { return { ok: r2.ok, body: j2 }; }); })
+                .then(function (res2) {
+                  if (!res2.ok) throw new Error((res2.body && res2.body.error) || 'Could not move agent to space');
+                  if (leShell.setAgentSpaceLocal) leShell.setAgentSpaceLocal(name, nextSpace);
+                  if (leShell.setSpace) leShell.setSpace(nextSpace);
+                  return result;
+                });
+            }
+            return result;
+          })
+          .then(function (result) {
             currentCfg = result.body;
             paintOverview(result.body);
             fillOverviewCards(currentName);

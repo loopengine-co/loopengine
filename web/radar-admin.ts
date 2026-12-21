@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { schedulerDir } from '../core/audit-store.js'
+import { DEFAULT_SPACE_ID, matchesSpace, normalizeSpaceId } from '../core/spaces.js'
 import type { ModelCall } from '../core/run-agent.js'
 import { addNote, readNotes } from '../core/context/notes.js'
 import { createDoc, readLibrary } from '../core/context/library.js'
@@ -50,8 +51,9 @@ function radarDir(): string {
   return path.join(schedulerDir(), 'radar')
 }
 
-function stateFile(): string {
-  return path.join(radarDir(), 'state.json')
+function stateFile(spaceId?: string): string {
+  const sid = normalizeSpaceId(spaceId)
+  return sid === DEFAULT_SPACE_ID ? path.join(radarDir(), 'state.json') : path.join(radarDir(), 'spaces', sid, 'state.json')
 }
 
 function evalSeedFile(agentName: string): string {
@@ -59,8 +61,8 @@ function evalSeedFile(agentName: string): string {
   return path.join(radarDir(), 'eval-seeds', `${safe}.json`)
 }
 
-export function readRadarState(): RadarState {
-  const file = stateFile()
+export function readRadarState(spaceId?: string): RadarState {
+  const file = stateFile(spaceId)
   if (!existsSync(file)) return { candidates: [] }
   try {
     const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<RadarState>
@@ -75,33 +77,33 @@ export function readRadarState(): RadarState {
   }
 }
 
-function writeRadarState(state: RadarState): RadarState {
-  mkdirSync(radarDir(), { recursive: true })
-  const file = stateFile()
+function writeRadarState(state: RadarState, spaceId?: string): RadarState {
+  const file = stateFile(spaceId)
+  mkdirSync(path.dirname(file), { recursive: true })
   writeFileSync(`${file}.tmp`, JSON.stringify(state, null, 2))
   renameSync(`${file}.tmp`, file)
   return state
 }
 
-export function getRadarCandidate(id: string): RadarCandidate | undefined {
-  return readRadarState().candidates.find((c) => c.id === id)
+export function getRadarCandidate(id: string, spaceId?: string): RadarCandidate | undefined {
+  return readRadarState(spaceId).candidates.find((c) => c.id === id)
 }
 
-export function dismissRadarCandidate(id: string): RadarState {
-  const state = readRadarState()
+export function dismissRadarCandidate(id: string, spaceId?: string): RadarState {
+  const state = readRadarState(spaceId)
   const found = state.candidates.find((c) => c.id === id)
   if (!found) throw new RadarError('No such Radar candidate')
   found.status = 'dismissed'
-  return writeRadarState(state)
+  return writeRadarState(state, spaceId)
 }
 
-export function markRadarCandidateBuilt(id: string, agentName: string): RadarState {
-  const state = readRadarState()
+export function markRadarCandidateBuilt(id: string, agentName: string, spaceId?: string): RadarState {
+  const state = readRadarState(spaceId)
   const found = state.candidates.find((c) => c.id === id)
   if (found) {
     found.status = 'built'
     found.builtAgent = agentName
-    return writeRadarState(state)
+    return writeRadarState(state, spaceId)
   }
   return state
 }
@@ -200,19 +202,23 @@ async function sampleConnectedAppReadOnly(
   return { title: app.title, text: sections.join('\n') }
 }
 
-/** Build a compact text snapshot of existing Workspace Context (docs, learned
+/** Build a compact text snapshot of existing Space Context (docs, learned
  * rules, recent notes & agent run results) for Context-mode Radar scans. */
-function collectWorkspaceContextSignal(): string {
+function collectWorkspaceContextSignal(spaceId?: string): string {
   const parts: string[] = []
   const connected = listConnectedContextApps()
   if (connected.length) {
     parts.push(`Connected apps: ${connected.map((a) => `${a.title} (${a.category || 'App'})`).join(', ')}`)
   }
-  const docs = readLibrary().slice(0, 10)
+  const docs = readLibrary()
+    .filter((d) => matchesSpace(d.space, spaceId))
+    .slice(0, 10)
   if (docs.length) {
     parts.push('Documents:\n' + docs.map((d) => `- ${d.title} (${d.type})`).join('\n'))
   }
-  const notes = readNotes().slice(0, 40)
+  const notes = readNotes()
+    .filter((n) => matchesSpace(n.space, spaceId))
+    .slice(0, 40)
   if (notes.length) {
     parts.push('Recent notes, rules & agent runs:\n' + notes.map((n) => `- [${n.kind}${n.trust === 'human_approved' ? '/verified' : ''}] (${n.date}) ${n.text}`).join('\n'))
   }
@@ -221,6 +227,8 @@ function collectWorkspaceContextSignal(): string {
 
 export interface ScanRequest {
   mode: RadarSourceKind
+  /** Target space id (defaults to "default"). */
+  space?: string
   /** For mode="app": connected workspace ability name (e.g. "mcp-stripe"). */
   ability?: string
   /** For mode="sample": dropped CSV/txt/md or pasted real emails/messages. */
@@ -242,8 +250,9 @@ export async function runAndSaveRadarScan(
   },
   req: ScanRequest,
 ): Promise<{ state: RadarState; added: RadarCandidate[] }> {
+  const spaceId = normalizeSpaceId(req.space)
   const connected = listConnectedContextApps()
-  let sourceLabel = 'Workspace Context'
+  let sourceLabel = 'Space Context'
   let signalText = ''
 
   if (req.mode === 'app') {
@@ -261,9 +270,9 @@ export async function runAndSaveRadarScan(
     // Auto-populate Context with zero double-entry!
     try {
       if (raw.length > 900) {
-        createDoc({ title: `Radar sample: ${title}`.slice(0, 120), type: 'other', text: raw.slice(0, 100_000), tag: 'documents' })
+        createDoc({ title: `Radar sample: ${title}`.slice(0, 120), type: 'other', text: raw.slice(0, 100_000), tag: 'documents', space: spaceId })
       } else {
-        addNote({ kind: 'sample', text: `${title}: ${raw}`.slice(0, 980), about: ['radar:sample'] }, 'human')
+        addNote({ kind: 'sample', text: `${title}: ${raw}`.slice(0, 980), about: ['radar:sample'], space: spaceId }, 'human')
       }
     } catch {
       // Saving into Context is best-effort; never block the Radar scan.
@@ -282,8 +291,8 @@ export async function runAndSaveRadarScan(
       guardrails ? `What must always ask a human first: ${guardrails}` : '',
     ].filter(Boolean).join('\n')
   } else {
-    sourceLabel = 'Workspace Context'
-    signalText = collectWorkspaceContextSignal()
+    sourceLabel = 'Space Context'
+    signalText = collectWorkspaceContextSignal(spaceId)
     if (!signalText.trim()) {
       throw new RadarError('Context is empty right now — connect 1 app, drop a sample, or answer the 3 quick questions above.')
     }
@@ -307,15 +316,18 @@ export async function runAndSaveRadarScan(
     createdAt: now,
   }))
 
-  const prev = readRadarState()
+  const prev = readRadarState(spaceId)
   // Keep previously built/suggested backlog (up to 15), newest scan at the top
   const merged = [...added, ...prev.candidates.filter((c) => c.status !== 'dismissed')].slice(0, 15)
-  const state = writeRadarState({
-    lastScanAt: now,
-    lastSummary: scan.summary,
-    lastSource: sourceLabel,
-    candidates: merged,
-  })
+  const state = writeRadarState(
+    {
+      lastScanAt: now,
+      lastSummary: scan.summary,
+      lastSource: sourceLabel,
+      candidates: merged,
+    },
+    spaceId,
+  )
   return { state, added }
 }
 

@@ -17,6 +17,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { checkArea, type AreaId } from './areas.js'
+import { DEFAULT_SPACE_ID, matchesSpace, normalizeSpaceId } from '../spaces.js'
 import { checkKind, ContextError, isSensitiveItem, isSensitiveTag } from './notes.js'
 import { contextFile, dayOf, readList, textOf, workspaceToday, writeList } from './lists.js'
 import { createPlan, readPlans, type PlanItem } from './plans.js'
@@ -51,6 +52,7 @@ export interface LibraryDoc {
   tag: string
   /** Explicit sensitivity override: true hides from Standard agents; false overrides a sensitive tag. */
   sensitive?: boolean
+  space?: string
   link?: string
   /** Characters of text kept. */
   chars: number
@@ -59,7 +61,7 @@ export interface LibraryDoc {
   updatedAt: string
 }
 
-export type DocInput = Partial<Pick<LibraryDoc, 'title' | 'type' | 'area' | 'tag' | 'link' | 'sensitive'>> & { text?: unknown }
+export type DocInput = Partial<Pick<LibraryDoc, 'title' | 'type' | 'area' | 'tag' | 'link' | 'sensitive' | 'space'>> & { text?: unknown }
 
 const FILE = 'library.json'
 const MAX_DOCS = 300
@@ -87,7 +89,7 @@ function checkText(v: unknown): string {
   return text
 }
 
-function check(input: DocInput, old?: LibraryDoc): Pick<LibraryDoc, 'title' | 'type' | 'area' | 'tag' | 'link' | 'sensitive'> {
+function check(input: DocInput, old?: LibraryDoc): Pick<LibraryDoc, 'title' | 'type' | 'area' | 'tag' | 'link' | 'sensitive' | 'space'> {
   const pick = <K extends keyof DocInput>(k: K) => (input[k] === undefined ? old?.[k as keyof LibraryDoc] : input[k]) as DocInput[K]
   const title = textOf(pick('title'), 120)
   if (!title) throw new ContextError('title is required (up to 120 characters)')
@@ -104,7 +106,9 @@ function check(input: DocInput, old?: LibraryDoc): Pick<LibraryDoc, 'title' | 't
       : rawSens === false && isSensitiveTag(tag)
         ? false
         : undefined
-  return { title, type, ...(area ? { area } : {}), tag, ...(sensitive !== undefined ? { sensitive } : {}), ...(link ? { link } : {}) }
+  const spaceId = normalizeSpaceId(pick('space'))
+  const space = spaceId !== DEFAULT_SPACE_ID ? spaceId : undefined
+  return { title, type, ...(area ? { area } : {}), tag, ...(sensitive !== undefined ? { sensitive } : {}), ...(space ? { space } : {}), ...(link ? { link } : {}) }
 }
 
 export function createDoc(input: DocInput, now = new Date()): LibraryDoc {
@@ -161,11 +165,12 @@ export interface DocHit {
 
 /** Documents holding every word of `query` (any case), with the passages
  * around the first word's places. `readable`: the tags allowed. */
-export function searchLibrary(query: string, readable?: Set<string>, limit = 10, allowSensitive = true): DocHit[] {
+export function searchLibrary(query: string, readable?: Set<string>, limit = 10, allowSensitive = true, space?: string): DocHit[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return []
   const hits: DocHit[] = []
   for (const doc of readLibrary()) {
+    if (space !== undefined && !matchesSpace(doc.space, space)) continue
     if (!allowSensitive && isSensitiveItem(doc.sensitive, doc.tag)) continue
     if (readable && !readable.has(doc.tag)) continue
     const text = readDocText(doc.id)
@@ -275,7 +280,7 @@ export function termsToPlans(doc: LibraryDoc, today: string, now = new Date()): 
     if (planned.has(due) || due < today) return
     // A sensitive document's dates are sensitive too.
     const sensitive = isSensitiveItem(doc.sensitive, doc.tag)
-    out.push(createPlan({ type: 'deadline', name, due, docId: doc.id, ...(doc.area ? { area: doc.area } : {}), note, ...money, ...(sensitive ? { sensitive } : {}) }, now, by))
+    out.push(createPlan({ type: 'deadline', name, due, docId: doc.id, ...(doc.area ? { area: doc.area } : {}), ...(doc.space ? { space: doc.space } : {}), note, ...money, ...(sensitive ? { sensitive } : {}) }, now, by))
     planned.add(due)
   }
   if (t.autoRenews && t.noticeDays) add(`Decide on ${doc.title}: last day to give notice`, shift(t.ends, -t.noticeDays), `It renews by itself on ${t.ends} unless notice is given ${t.noticeDays} days before.`)

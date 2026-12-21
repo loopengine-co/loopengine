@@ -8,6 +8,7 @@
 // - Standard agent:           Standard run note
 // - Full (+ Sensitive) agent: Sensitive run note (never leaks down to Standard)
 import type { AgentConfig } from '../agent-config.js'
+import { getAgentSpace } from '../spaces.js'
 import { effectiveContextScope, scopeAllowsSensitive } from './access.js'
 import { addNote, MAX_TEXT, type ContextNote } from './notes.js'
 
@@ -77,6 +78,7 @@ export function noteRunFinished(run: {
         text,
         about: [`agent:${run.agent}`.slice(0, 80), `workflow:${label}`.slice(0, 80)],
         trust: run.approved ? 'human_approved' : 'unreviewed',
+        space: getAgentSpace(run.agent),
         ...(link ? { link } : {}),
         ...(sensitive ? { sensitive: true } : {}),
       },
@@ -94,6 +96,7 @@ export function addLearnedRule(input: {
   rule: string
   workflow?: string
   link?: string | null
+  space?: string
   codeContext?: AgentConfig['context']
 }): ContextNote | null {
   const scope = effectiveContextScope(input.agent, input.codeContext)
@@ -111,6 +114,7 @@ export function addLearnedRule(input: {
         text: clipText(text, MAX_TEXT),
         about,
         trust: 'human_approved',
+        space: input.space ?? getAgentSpace(input.agent),
         ...(link ? { link } : {}),
         ...(sensitive ? { sensitive: true } : {}),
       },

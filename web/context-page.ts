@@ -326,6 +326,7 @@ ${consoleSidebarHtml}
   <header class="le-topbar">
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Context</h1>
+    <span class="le-pill accent" id="cxSpacePill" hidden></span>
     <span class="le-seg" role="tablist" aria-label="View">
       <button type="button" role="tab" data-view="overview" aria-selected="true">Overview<span class="cx-tab-badge" id="cxDraftBadge" hidden></span></button>
       <button type="button" role="tab" data-view="memory" aria-selected="false">Memory</button>
@@ -603,10 +604,30 @@ ${renderMarkdownScript}
       : '';
   }
 
+  function activeSpace() {
+    return (window.leShell && window.leShell.space) ? window.leShell.space() : 'default';
+  }
+  function updateSpacePill() {
+    var pill = document.getElementById('cxSpacePill');
+    if (!pill || !window.leShell || !window.leShell.spaceName) return;
+    var nm = window.leShell.spaceName();
+    var multi = (window.leShell.spaces && window.leShell.spaces().length > 1) || activeSpace() !== 'default' || nm !== 'Default';
+    pill.textContent = nm;
+    pill.hidden = !multi;
+  }
   function api(method, url, body) {
+    var sp = activeSpace();
+    var target = url;
+    var payload = body;
+    if (method === 'GET' && url.indexOf('/context/') === 0 && url.indexOf('space=') === -1 && url.indexOf('/context/recipes') !== 0 && url.indexOf('/context/mcp/') !== 0 && url.indexOf('/context/metrics') !== 0) {
+      target = url + (url.indexOf('?') >= 0 ? '&' : '?') + 'space=' + encodeURIComponent(sp);
+    }
+    if ((method === 'POST' || (method === 'PUT' && url === '/context/profile')) && url.indexOf('/context/') === 0 && payload && typeof payload === 'object' && payload.space === undefined) {
+      payload = Object.assign({}, payload, { space: sp });
+    }
     var opts = { method: method, headers: { 'content-type': 'application/json' } };
-    if (body !== undefined) opts.body = JSON.stringify(body);
-    return fetch(url, opts).then(function (r) {
+    if (payload !== undefined) opts.body = JSON.stringify(payload);
+    return fetch(target, opts).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (data) {
         if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
         return data;
@@ -2748,6 +2769,15 @@ ${renderMarkdownScript}
   document.getElementById('cxCompose').addEventListener('submit', function (e) {
     e.preventDefault();
     sendToBuilder(say.value.trim());
+  });
+
+  updateSpacePill();
+  if (window.leShell && window.leShell.spacesReady) window.leShell.spacesReady.then(updateSpacePill);
+  document.addEventListener('le-space-change', function () {
+    updateSpacePill();
+    banner = null;
+    viewingDoc = '';
+    reload();
   });
 
   render();

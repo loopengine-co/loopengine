@@ -8,6 +8,7 @@
 // Kept in <scheduler dir>/context/people.json; shown under About.
 import { randomBytes } from 'node:crypto'
 import { checkAreas, type AreaId } from './areas.js'
+import { DEFAULT_SPACE_ID, normalizeSpaceId } from '../spaces.js'
 import { ContextError } from './notes.js'
 import { readList, textOf, writeList } from './lists.js'
 
@@ -22,11 +23,12 @@ export interface Person {
   /** What they approve, in words: "refunds over $200, new vendors". */
   approves?: string
   note?: string
+  space?: string
   createdAt: string
   updatedAt: string
 }
 
-export type PersonInput = Partial<Pick<Person, 'name' | 'role' | 'areas' | 'owns' | 'approves' | 'note'>>
+export type PersonInput = Partial<Pick<Person, 'name' | 'role' | 'areas' | 'owns' | 'approves' | 'note' | 'space'>>
 
 const FILE = 'people.json'
 const MAX_PEOPLE = 200
@@ -45,7 +47,8 @@ function check(input: PersonInput, old?: Person): Omit<Person, 'id' | 'createdAt
   const role = textOf(pick('role'), 80)
   const approves = textOf(pick('approves'), 300)
   const note = textOf(pick('note'), 500)
-  return { name, ...(role ? { role } : {}), areas: checkAreas(pick('areas')), owns, ...(approves ? { approves } : {}), ...(note ? { note } : {}) }
+  const spaceId = normalizeSpaceId(pick('space'))
+  return { name, ...(role ? { role } : {}), areas: checkAreas(pick('areas')), owns, ...(approves ? { approves } : {}), ...(note ? { note } : {}), ...(spaceId !== DEFAULT_SPACE_ID ? { space: spaceId } : {}) }
 }
 
 export function createPerson(input: PersonInput, now = new Date()): Person {

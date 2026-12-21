@@ -144,6 +144,7 @@ ${consoleSidebarHtml}
   <header class="le-topbar">
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title" id="agTitle">Agents</h1>
+    <span class="le-pill accent" id="agSpacePill" hidden></span>
     <span class="le-topbar-gap"></span>
     <label class="le-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="agSearch" placeholder="Search agents" aria-label="Search agents"></label>
     <a class="le-btn-dark" href="/agents?view=hire" data-to-view="hire" id="hireBtn">Hire an agent</a>
@@ -256,16 +257,33 @@ ${consoleShellScript}
     '</div>';
   }
 
+  function activeSpace() {
+    return (window.leShell && window.leShell.space) ? window.leShell.space() : 'default';
+  }
+  function updateSpacePill() {
+    var pill = document.getElementById('agSpacePill');
+    if (!pill || !window.leShell || !window.leShell.spaceName) return;
+    var nm = window.leShell.spaceName();
+    var multi = (window.leShell.spaces && window.leShell.spaces().length > 1) || activeSpace() !== 'default' || nm !== 'Default';
+    pill.textContent = nm;
+    pill.hidden = !multi;
+  }
+
   function render() {
+    updateSpacePill();
+    var sp = activeSpace();
+    var inSpace = agents.filter(function (a) { return (a.space || 'default') === sp; });
     var q = (search.value || '').trim().toLowerCase();
-    var shown = agents.filter(function (a) { return !q || [a.name, a.displayName || '', a.systemPrompt || ''].join(' ').toLowerCase().indexOf(q) !== -1; });
-    if (agents.length) document.getElementById('agSub').textContent = agents.length + (agents.length === 1 ? ' focused agent' : ' focused agents') + '. Open one to evaluate, chat with it, or adjust its tools and guards.';
+    var shown = inSpace.filter(function (a) { return !q || [a.name, a.displayName || '', a.systemPrompt || ''].join(' ').toLowerCase().indexOf(q) !== -1; });
+    var spLabel = (window.leShell && window.leShell.spaceName) ? window.leShell.spaceName() : 'Default';
+    if (inSpace.length) document.getElementById('agSub').textContent = inSpace.length + (inSpace.length === 1 ? ' focused agent' : ' focused agents') + ' in ' + spLabel + '. Open one to evaluate, chat with it, or adjust its tools and guards.';
+    else document.getElementById('agSub').textContent = 'No agents in ' + spLabel + ' yet. Build a focused agent or scan this space with Agent Radar.';
     var tiles = q ? [] : ['<a class="ag-tile" href="/agents?build=1" data-le-build-agent><b>+ Build an agent</b><span>Define a focused job, attach apps or custom HTTP/TypeScript tools, and test it safely in Evaluate.</span></a>',
       '<a class="ag-tile" href="/agents?view=hire" data-to-view="hire"><b>+ Hire an agent</b><span>A ready-made agent that already knows the job: its skills, tools and guards.</span></a>',
       '<a class="ag-tile" href="/radar"><b>Not sure what to build?</b><span>Agent Radar scans a sample, 1 connected app, or 3 quick questions to suggest your highest-ROI agent.</span></a>'];
     // As Hire an agent: the agents, each its own box, then Build, Hire and Not
     // sure in their own row below (alone, with no agents yet).
-    agentUl.hidden = !agents.length && !q;
+    agentUl.hidden = !inSpace.length && !q;
     agentUl.innerHTML = shown.length ? shown.map(cardHtml).join('') : '<p class="ag-empty">No agent matches.</p>';
     agentTiles.hidden = !tiles.length;
     agentTiles.innerHTML = tiles.join('');
@@ -300,7 +318,7 @@ ${consoleShellScript}
       fetch('/agents', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ preset: 'daily-ops' }),
+        body: JSON.stringify({ preset: 'daily-ops', space: activeSpace() }),
       })
         .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
         .then(function (res) {
@@ -319,6 +337,8 @@ ${consoleShellScript}
     });
   }
   search.addEventListener('input', render);
+  if (window.leShell && window.leShell.spacesReady) window.leShell.spacesReady.then(render);
+  document.addEventListener('le-space-change', render);
 
   // What each agent does, from its workflows.
   function fillWorkflows() {
@@ -413,7 +433,7 @@ ${consoleShellScript}
     // A blank system prompt or model name is left out of the body — see
     // adapters/http.ts's parseAgentTemplateOptions for the defaults
     // scaffoldAgent falls back to then.
-    var body = { name: data.get('name') };
+    var body = { name: data.get('name'), space: activeSpace() };
     var systemPrompt = data.get('systemPrompt');
     if (systemPrompt && systemPrompt.trim()) body.systemPrompt = systemPrompt;
     var provider = data.get('provider');

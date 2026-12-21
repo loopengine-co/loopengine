@@ -15,6 +15,7 @@
 // Kept in <scheduler dir>/context/plans.json; shown on the Plans tab.
 import { randomBytes } from 'node:crypto'
 import { checkArea, type AreaId } from './areas.js'
+import { DEFAULT_SPACE_ID, normalizeSpaceId } from '../spaces.js'
 import { ContextError } from './notes.js'
 import { dayOf, readList, textOf, workspaceToday, writeList } from './lists.js'
 import { readPeople } from './people.js'
@@ -45,6 +46,7 @@ export interface PlanItem {
   note?: string
   /** Hidden from Standard agents; only Full-access agents read it. */
   sensitive?: boolean
+  space?: string
   draft?: { by: string; reason: string }
   createdAt: string
   updatedAt: string
@@ -60,7 +62,7 @@ export interface PlanView extends PlanItem {
   daysLeft?: number
 }
 
-export type PlanInput = Partial<Pick<PlanItem, 'type' | 'name' | 'area' | 'ownerId' | 'due' | 'status' | 'amount' | 'unit' | 'expected' | 'docId' | 'note' | 'sensitive'>> & { outcome?: { result?: unknown; note?: unknown } | null }
+export type PlanInput = Partial<Pick<PlanItem, 'type' | 'name' | 'area' | 'ownerId' | 'due' | 'status' | 'amount' | 'unit' | 'expected' | 'docId' | 'note' | 'sensitive' | 'space'>> & { outcome?: { result?: unknown; note?: unknown } | null }
 
 const FILE = 'plans.json'
 const MAX_ITEMS = 500
@@ -113,6 +115,7 @@ function check(input: PlanInput, old?: PlanItem, now = new Date()): Omit<PlanIte
     ...(expected ? { expected } : {}),
     ...(outcome ? { outcome } : {}),
     ...(docId ? { docId } : {}),
+    ...(normalizeSpaceId(pick('space')) !== DEFAULT_SPACE_ID ? { space: normalizeSpaceId(pick('space')) } : {}),
     ...(note ? { note } : {}),
     ...(pick('sensitive') === true ? { sensitive: true } : {}),
   }

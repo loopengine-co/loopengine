@@ -33,6 +33,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { schedulerDir } from '../audit-store.js'
+import { DEFAULT_SPACE_ID, normalizeSpaceId } from '../spaces.js'
 import { addNote, checkKind, ContextError, isSensitiveItem, isSensitiveTag, normalizeKind, readNotes, updateNote, type ContextNote } from './notes.js'
 import { checkArea, type AreaId } from './areas.js'
 import { nextTimeOfDay, parseTimeOfDay, workspaceTimeZone } from '../time-zone.js'
@@ -110,6 +111,7 @@ export interface ContextSource {
   /** Explicit sensitivity override: true hides this source (and its notes/metrics/records)
    * from Standard agents; false overrides a sensitive tag. */
   sensitive?: boolean
+  space?: string
   /** The area of the business it covers (core/context/areas.ts). */
   area?: AreaId
   /** Tags on each of its notes, besides "source:<id>". */
@@ -298,7 +300,7 @@ export function checkSourceTarget(url: unknown, auth: unknown): Pick<ContextSour
   return { url: checkUrl(url), auth: checkAuth(auth) }
 }
 
-export type SourceInput = Partial<Pick<ContextSource, 'name' | 'kind' | 'mcp' | 'mode' | 'lookFor' | 'rowsPath' | 'pagination' | 'columns' | 'rows' | 'url' | 'auth' | 'fields' | 'noteKind' | 'sensitive' | 'about' | 'every' | 'at' | 'enabled'>> & { area?: AreaId | null }
+export type SourceInput = Partial<Pick<ContextSource, 'name' | 'kind' | 'mcp' | 'mode' | 'lookFor' | 'rowsPath' | 'pagination' | 'columns' | 'rows' | 'url' | 'auth' | 'fields' | 'noteKind' | 'sensitive' | 'space' | 'about' | 'every' | 'at' | 'enabled'>> & { area?: AreaId | null }
 
 /** Creates a source; with `draft`, a proposal that stays off until approved. */
 export function createSource(input: SourceInput, now = new Date(), draft?: SourceDraft): ContextSource {
@@ -335,6 +337,7 @@ export function checkSource(input: SourceInput, now = new Date(), draft?: Source
     ...(file && Number.isInteger(input.rows) ? { rows: input.rows } : {}),
     noteKind,
     ...(sensitive !== undefined ? { sensitive } : {}),
+    ...(normalizeSpaceId(input.space) !== DEFAULT_SPACE_ID ? { space: normalizeSpaceId(input.space) } : {}),
     ...(checkArea(input.area) ? { area: checkArea(input.area)! } : {}),
     about: checkTags(input.about),
     ...when,
@@ -363,8 +366,10 @@ export function updateSource(id: string, patch: SourceInput, now = new Date()): 
     pagination: patch.pagination ?? old.pagination,
     columns: patch.columns === undefined ? old.columns : patch.columns,
   })
-  const { mode: _m, lookFor: _l, rowsPath: _r, pagination: _p, columns: _c, area: _a, mcp: _mcp, sensitive: _s, ...rest } = old
+  const { mode: _m, lookFor: _l, rowsPath: _r, pagination: _p, columns: _c, area: _a, mcp: _mcp, sensitive: _s, space: _sp, ...rest } = old
   const nextNoteKind = patch.noteKind === undefined ? old.noteKind : checkKind(patch.noteKind)
+  const nextSpaceId = patch.space === undefined ? normalizeSpaceId(old.space) : normalizeSpaceId(patch.space)
+  const nextSpace = nextSpaceId !== DEFAULT_SPACE_ID ? nextSpaceId : undefined
   const rawSens = patch.sensitive === undefined ? old.sensitive : patch.sensitive
   const nextSensitive =
     rawSens === true
@@ -381,6 +386,7 @@ export function updateSource(id: string, patch: SourceInput, now = new Date()): 
     auth: file || mcpKind || patch.auth === undefined ? old.auth : checkAuth(patch.auth),
     noteKind: nextNoteKind,
     ...(nextSensitive !== undefined ? { sensitive: nextSensitive } : {}),
+    ...(nextSpace ? { space: nextSpace } : {}),
     ...((patch.area === undefined ? old.area : checkArea(patch.area)) ? { area: (patch.area === undefined ? old.area : checkArea(patch.area))! } : {}),
     about: patch.about === undefined ? old.about : checkTags(patch.about),
     every: when.every,
@@ -627,7 +633,7 @@ export async function runSource(id: string, keyFor: (id: string) => string | und
         const sensField = sens ? { sensitive: true } : source.sensitive === false ? { sensitive: false } : {}
         const note = existing
           ? updateNote(existing.id, { text, kind: source.noteKind, about, ...sensField })!
-          : addNote({ kind: source.noteKind, text, about, date: result.day, ...sensField }, source.name)
+          : addNote({ kind: source.noteKind, text, about, date: result.day, ...(source.space ? { space: source.space } : {}), ...sensField }, source.name)
         run = { at: now.toISOString(), ok: true, noteId: note.id, text }
       } else {
         // Numbers go to the metrics only: one place for each number.

@@ -443,6 +443,45 @@ export const devUiCss: string = `
   .le-switch:hover:not(:disabled) { background: var(--surface-2); filter: brightness(.96); }
   .le-switch[aria-checked="true"]:hover:not(:disabled) { background: var(--primary); }
   .le-mascot { display: block; }
+  /* Sidebar Space switcher (web/console-shell.ts). */
+  .le-space-bar { position: relative; margin: 0 0 8px; }
+  .le-space-btn { width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); cursor: pointer; text-align: left; transition: border-color .12s, background .12s; }
+  .le-space-btn:hover { border-color: var(--ink-faint); background: var(--surface); }
+  .le-space-dot { width: 24px; height: 24px; border-radius: 7px; background: var(--accent-soft); color: var(--accent-ink); font-size: 12px; font-weight: 700; display: grid; place-items: center; flex: none; }
+  .le-space-meta { flex: 1; min-width: 0; display: grid; gap: 1px; }
+  .le-space-k { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-faint); line-height: 1.1; }
+  .le-space-name { font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
+  .le-space-chev { flex: none; color: var(--ink-faint); }
+  .le-space-pop { margin-top: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 11px; background: var(--bg); box-shadow: 0 10px 26px rgba(0, 0, 0, .12); display: grid; gap: 6px; }
+  .le-space-pop[hidden] { display: none; }
+  .le-space-pop-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 4px 2px; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-faint); }
+  .le-space-list { display: grid; gap: 2px; max-height: 190px; overflow-y: auto; }
+  .le-space-row { display: flex; align-items: center; gap: 2px; border-radius: 8px; }
+  .le-space-row.is-active { background: var(--surface); }
+  .le-space-item { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 6px 7px; border: 0; border-radius: 8px; background: none; color: var(--ink); font-size: 13px; font-weight: 500; text-align: left; cursor: pointer; }
+  .le-space-item:hover { background: var(--surface-2); }
+  .le-space-row.is-active .le-space-item { font-weight: 600; }
+  .le-space-mini-dot { width: 19px; height: 19px; border-radius: 5px; background: var(--surface-2); color: var(--ink-muted); font-size: 10.5px; font-weight: 700; display: grid; place-items: center; flex: none; }
+  .le-space-row.is-active .le-space-mini-dot { background: var(--accent-soft); color: var(--accent-ink); }
+  .le-space-item-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .le-space-check { font-size: 12px; color: var(--accent-ink); flex: none; }
+  .le-space-del { border: 0; background: none; color: var(--ink-faint); font-size: 13px; padding: 4px 6px; border-radius: 6px; cursor: pointer; flex: none; }
+  .le-space-del:hover { background: var(--bad-soft); color: var(--bad); }
+  .le-space-del.is-confirm { background: var(--bad-soft); color: var(--bad); font-size: 11px; font-weight: 600; }
+  .le-space-add { width: 100%; border: 1px dashed var(--line); border-radius: 8px; background: none; color: var(--accent-ink); font-size: 12.5px; font-weight: 600; padding: 6px 8px; text-align: left; cursor: pointer; }
+  .le-space-add:hover { background: var(--surface); border-color: var(--accent-ink); }
+  .le-space-form { display: grid; gap: 6px; padding: 6px; border-radius: 8px; background: var(--surface); }
+  .le-space-form[hidden] { display: none; }
+  .le-space-form input { width: 100%; box-sizing: border-box; height: 30px; padding: 0 8px; font-size: 12.5px; border-radius: 7px; }
+  .le-space-form-row { display: flex; justify-content: flex-end; gap: 6px; }
+  .le-space-mini { height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 11.5px; font-weight: 500; cursor: pointer; }
+  .le-space-mini:hover { background: var(--surface-2); }
+  .le-space-mini.primary { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+  .le-space-err { margin: 0; font-size: 11.5px; color: var(--bad); padding: 0 4px; }
+  .le-space-err[hidden] { display: none; }
+  .le-sidebar.is-collapsed .le-space-btn { justify-content: center; padding: 5px; }
+  .le-sidebar.is-collapsed .le-space-pop { position: fixed; left: 68px; top: 56px; width: 224px; z-index: 40; margin-top: 0; }
+  .le-app.le-inbox-only .le-space-bar { display: none; }
   /* Unified Build Agent dialog (opened from sidebar on any page or from Radar / Agents). */
   .ba-dialog { width: min(920px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); color: var(--ink); box-shadow: 0 24px 60px rgba(0, 0, 0, .22); overflow: hidden; }
   .ba-dialog::backdrop { background: rgba(20, 24, 25, .35); backdrop-filter: blur(3px); }

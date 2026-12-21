@@ -79,6 +79,7 @@ ${consoleSidebarHtml}
   <header class="le-topbar">
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Agent Radar</h1>
+    <span class="le-pill accent" id="rdSpacePill" hidden></span>
     <span class="le-topbar-gap"></span>
     <a class="le-btn-dark" href="/agents?build=1" data-le-build-agent>+ Build custom agent</a>
   </header>
@@ -184,6 +185,18 @@ ${consoleShellScript}
 
   var pickedAbility = '';
   var currentCandidates = [];
+
+  function activeSpace() {
+    return (window.leShell && window.leShell.space) ? window.leShell.space() : 'default';
+  }
+  function updateSpacePill() {
+    var pill = document.getElementById('rdSpacePill');
+    if (!pill || !window.leShell || !window.leShell.spaceName) return;
+    var nm = window.leShell.spaceName();
+    var multi = (window.leShell.spaces && window.leShell.spaces().length > 1) || activeSpace() !== 'default' || nm !== 'Default';
+    pill.textContent = nm;
+    pill.hidden = !multi;
+  }
 
   function setStatus(msg, isErr) {
     statusEl.textContent = msg || '';
@@ -370,7 +383,8 @@ ${consoleShellScript}
   function loadState() {
     var q = new URLSearchParams(location.search);
     var autoScan = q.get('autoscan') || '';
-    fetch('/radar/state', { headers: { accept: 'application/json' } })
+    updateSpacePill();
+    fetch('/radar/state?space=' + encodeURIComponent(activeSpace()), { headers: { accept: 'application/json' } })
       .then(function (r) { return r.json(); })
       .then(function (data) {
         keyCard.hidden = Boolean(data.ready);
@@ -405,8 +419,9 @@ ${consoleShellScript}
 
   function runScan(payload, btn) {
     if (btn) btn.disabled = true;
+    var body = Object.assign({}, payload, { space: activeSpace() });
     setStatus('Scanning signal and spotting recurring jobs' + String.fromCharCode(8230));
-    fetch('/radar/scan', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) })
+    fetch('/radar/scan', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (res) {
         if (!res.ok) throw new Error((res.body && res.body.error) || 'Scan failed');
@@ -458,10 +473,20 @@ ${consoleShellScript}
     var disBtn = ev.target.closest && ev.target.closest('[data-rd-dismiss]');
     if (disBtn) {
       var did = disBtn.getAttribute('data-rd-dismiss');
-      fetch('/radar/candidates/' + encodeURIComponent(did) + '/dismiss', { method: 'POST' })
+      fetch('/radar/candidates/' + encodeURIComponent(did) + '/dismiss', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ space: activeSpace() }),
+      })
         .then(function (r) { return r.json(); })
         .then(function (d) { if (d && d.state) renderCards(d.state); });
     }
+  });
+
+  if (window.leShell && window.leShell.spacesReady) window.leShell.spacesReady.then(updateSpacePill);
+  document.addEventListener('le-space-change', function () {
+    setStatus('');
+    loadState();
   });
 
   loadState();

@@ -59,6 +59,8 @@ import { agentsListPageHtml } from '../web/agents-list-page.js'
 import { interviewPageHtml } from '../web/interview-page.js'
 import { radarPageHtml } from '../web/radar-page.js'
 import { createRadarRoutes } from '#web/http/radar-routes.js'
+import { createSpacesRoutes } from '#web/http/spaces-routes.js'
+import { DEFAULT_SPACE_ID, getAgentSpace, matchesSpace, normalizeSpaceId, setAgentSpace } from '#core/spaces.js'
 import {
   InterviewError,
   answerInterview,
@@ -1913,7 +1915,15 @@ async function handleCreateAgent(req: IncomingMessage, res: ServerResponse): Pro
   }
 
   try {
-    registerAgent(await loadAgentModule(indexPath, indexPath))
+    const mod = await loadAgentModule(indexPath, indexPath)
+    if (typeof body.space === 'string' && normalizeSpaceId(body.space) !== DEFAULT_SPACE_ID) {
+      try {
+        setAgentSpace(mod.config.name, body.space)
+      } catch {
+        // Invalid space falls back to default
+      }
+    }
+    registerAgent(mod)
     reportAgentNames()
   } catch (err) {
     res
@@ -1985,6 +1995,9 @@ async function handleDeleteAgent(req: IncomingMessage, res: ServerResponse, agen
   if (body.confirm !== agentName) return json(400, { error: `Type the agent's name, ${agentName}, to delete it.` })
   try {
     const forgotten = await forgetAgent(agentName, agentDir(agentName))
+    try {
+      setAgentSpace(agentName, DEFAULT_SPACE_ID)
+    } catch {}
     unregisterAgent(agentName)
     reportAgentNames()
     return json(200, { deleted: agentName, ...forgotten })
@@ -2808,10 +2821,11 @@ const reportAgentNames = (): void => void agentNames.report()
 
 // The Inbox as a caller sees it: an approver or viewer limited to some
 // agents (in the host's dashboard) gets only those agents' cases.
-function inboxDepsFor(req: IncomingMessage): InboxDeps {
+function inboxDepsFor(req: IncomingMessage, space?: string): InboxDeps {
   const allowed = callerOf(req).agents
-  if (!allowed) return inboxDeps
-  const sees = (agent: string) => allowed.includes(agent)
+  const spaceFilter = space && space !== 'all' ? space : undefined
+  if (!allowed && !spaceFilter) return inboxDeps
+  const sees = (agent: string) => (!allowed || allowed.includes(agent)) && (!spaceFilter || matchesSpace(getAgentSpace(agent), spaceFilter))
   return {
     ...inboxDeps,
     runs: async () => (await inboxDeps.runs()).filter((r) => sees(r.agent)),
@@ -5222,6 +5236,7 @@ const actauthRoutes = createActauthRoutes({
   connectedAppTitles: () => new Map(appsRoutes.describeApps().connected.map((c) => [c.ability, c.title])),
   readJsonBody,
 })
+const spacesRoutes = createSpacesRoutes({ readJsonBody, getEntry })
 const radarRoutes = createRadarRoutes({
   projectDir,
   radarPageHtml: () => radarPageHtml,
@@ -5803,9 +5818,19 @@ const server = createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'text/html' }).end(agentsListPageHtml)
         return
       }
-      res.writeHead(200, { 'content-type': 'application/json' }).end(
-        JSON.stringify({ agents: ((described) => listAgents().map((name) => ({ name, ...(getEntry(name)!.config.displayName ? { displayName: getEntry(name)!.config.displayName } : {}), systemPrompt: getEntry(name)!.config.systemPrompt, toSet: agentSettingsToSet(name), kit: agentKit(name, described), guards: hookFiles(name).length + (getEntry(name)!.config.hooks ? 1 : 0) })))(describeApps()) }),
-      )
+      const spaceParam = new URL(req.url ?? '/', 'http://localhost').searchParams.get('space') || undefined
+      const described = describeApps()
+      const allAgents = listAgents().map((name) => ({
+        name,
+        ...(getEntry(name)!.config.displayName ? { displayName: getEntry(name)!.config.displayName } : {}),
+        space: getAgentSpace(name),
+        systemPrompt: getEntry(name)!.config.systemPrompt,
+        toSet: agentSettingsToSet(name),
+        kit: agentKit(name, described),
+        guards: hookFiles(name).length + (getEntry(name)!.config.hooks ? 1 : 0),
+      }))
+      const agents = spaceParam && spaceParam !== 'all' ? allAgents.filter((a) => matchesSpace(a.space, spaceParam)) : allAgents
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ agents }))
       return
     }
     if (req.method === 'POST' && pathname === '/agents') {
@@ -5909,7 +5934,8 @@ const server = createServer(async (req, res) => {
       }
       const q = new URL(req.url ?? '/', 'http://localhost').searchParams
       const view = q.get('view') as InboxView | null
-      const listed = await listInbox(inboxDepsFor(req), { open: q.get('open') === '1', view: view && INBOX_VIEWS.includes(view) ? view : 'auto', q: q.get('q') ?? undefined, workflow: q.get('workflow') ?? undefined, agent: q.get('agent') ?? undefined, ...(['high', 'medium', 'low'].includes(q.get('impact') ?? '') ? { impact: q.get('impact') as 'high' | 'medium' | 'low' } : {}) })
+      const spaceParam = q.get('space') || undefined
+      const listed = await listInbox(inboxDepsFor(req, spaceParam), { open: q.get('open') === '1', view: view && INBOX_VIEWS.includes(view) ? view : 'auto', q: q.get('q') ?? undefined, workflow: q.get('workflow') ?? undefined, agent: q.get('agent') ?? undefined, ...(['high', 'medium', 'low'].includes(q.get('impact') ?? '') ? { impact: q.get('impact') as 'high' | 'medium' | 'low' } : {}) })
       if (pathname === '/inbox/count') return json(200, { open: listed.open })
       // "Raise the auto-approve limit?" for those who can change it.
       const hints = inboxOnly(callerOf(req).role)
@@ -6263,6 +6289,7 @@ const server = createServer(async (req, res) => {
     if (await notifierRoutes.handleNotifierRoute(req, res, pathname)) return
     if (await schedulesRoutes.handleSchedulesRoute(req, res, pathname)) return
     if (await contextRoutes.handleContextRoute(req, res, pathname)) return
+    if (await spacesRoutes.handle(req, res, pathname)) return
     if (await radarRoutes.handle(req, res, pathname)) return
     if (await keysRoutes.handleKeysRoute(req, res, pathname)) return
 

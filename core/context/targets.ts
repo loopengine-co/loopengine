@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { schedulerDir } from '../audit-store.js'
+import { DEFAULT_SPACE_ID, normalizeSpaceId } from '../spaces.js'
 import { ContextError, isSensitiveItem } from './notes.js'
 import { forecastSeries, querySeries, readPoints } from './metrics.js'
 
@@ -44,6 +45,7 @@ export interface Target {
   /** The goal it belongs to (goals/<id>.json). */
   goalId?: string
   note?: string
+  space?: string
   createdAt: string
   updatedAt: string
   /** Proposed by Context Builder, not yet approved: agents don't see it. */
@@ -86,7 +88,7 @@ function writeTargets(list: Target[]): void {
   renameSync(`${file}.tmp`, file)
 }
 
-export type TargetInput = Partial<Pick<Target, 'name' | 'metric' | 'part' | 'period' | 'aggregate' | 'direction' | 'value' | 'unit' | 'goalId' | 'note'>>
+export type TargetInput = Partial<Pick<Target, 'name' | 'metric' | 'part' | 'period' | 'aggregate' | 'direction' | 'value' | 'unit' | 'goalId' | 'note' | 'space'>>
 
 const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined)
 
@@ -108,8 +110,10 @@ function check(input: TargetInput, old?: Target): Omit<Target, 'id' | 'createdAt
   const unit = text(pick('unit'), 20)
   const goalId = text(pick('goalId'), 80)
   if (goalId && !/^g-[a-z0-9-]+$/.test(goalId)) throw new ContextError('goalId must be a goal id (g-…)')
+  const spaceId = normalizeSpaceId(pick('space'))
+  const space = spaceId !== DEFAULT_SPACE_ID ? spaceId : undefined
   const note = text(pick('note'), 500)
-  return { name, metric, ...(part ? { part } : {}), period: period as TargetPeriod, aggregate: aggregate as TargetAggregate, direction, value, ...(unit ? { unit } : {}), ...(goalId ? { goalId } : {}), ...(note ? { note } : {}) }
+  return { name, metric, ...(part ? { part } : {}), period: period as TargetPeriod, aggregate: aggregate as TargetAggregate, direction, value, ...(unit ? { unit } : {}), ...(goalId ? { goalId } : {}), ...(space ? { space } : {}), ...(note ? { note } : {}) }
 }
 
 /** Throws if `input` isn't a target, without saving it. */
@@ -297,11 +301,30 @@ export interface WorkspaceProfile {
   businessKind?: string
 }
 
-export function readProfile(): WorkspaceProfile {
+export function readProfile(spaceId?: string): WorkspaceProfile {
+  const sid = normalizeSpaceId(spaceId)
+  const file = sid === DEFAULT_SPACE_ID
+    ? path.join(profileDir, 'goals', 'about.json')
+    : path.join(schedulerDir(), 'context', `profile-${sid}.json`)
   try {
-    const raw = JSON.parse(readFileSync(path.join(profileDir, 'goals', 'about.json'), 'utf8')) as Record<string, unknown>
+    const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
     return { about: typeof raw.about === 'string' ? raw.about : '', ...(typeof raw.businessKind === 'string' ? { businessKind: raw.businessKind } : {}) }
   } catch {
     return { about: '' }
   }
+}
+
+export function writeSpaceProfile(spaceId: string, input: { about?: unknown; businessKind?: unknown }): WorkspaceProfile {
+  const sid = normalizeSpaceId(spaceId)
+  const file = path.join(schedulerDir(), 'context', `profile-${sid}.json`)
+  const prev = readProfile(sid)
+  const about = input.about === undefined ? prev.about : String(input.about ?? '').trim().slice(0, 2000)
+  const businessKind = input.businessKind === undefined
+    ? prev.businessKind
+    : (typeof input.businessKind === 'string' && input.businessKind.trim() ? input.businessKind.trim().slice(0, 60) : undefined)
+  const next: WorkspaceProfile = { about, ...(businessKind ? { businessKind } : {}) }
+  mkdirSync(path.dirname(file), { recursive: true })
+  writeFileSync(`${file}.tmp`, JSON.stringify(next, null, 2))
+  renameSync(`${file}.tmp`, file)
+  return next
 }

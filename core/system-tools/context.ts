@@ -9,6 +9,7 @@
 // the calling agent: its notes carry its name as their source, and it
 // reads and writes only the kinds its config allows (AgentConfig.context).
 import type { AgentConfig, ToolDefinition } from '../agent-config.js'
+import { getAgentSpace, matchesSpace } from '../spaces.js'
 import { addNote, ContextError, isSensitiveItem, isSensitiveTag, normalizeKind, scopeKinds, searchNotes } from '../context/notes.js'
 import { scopeAllowsSensitive } from '../context/access.js'
 import { forecastSeries, listMetrics, querySeries } from '../context/metrics.js'
@@ -45,6 +46,7 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
   const readable = kinds(scope.read)
   const writable = kinds(scope.write)
   const allowSensitive = scopeAllowsSensitive(scope)
+  const agentSpace = () => getAgentSpace(agentName)
   const listed = (s: Set<string> | undefined) => (s ? [...s].join(', ') : 'any')
   const ok = (value: unknown) => JSON.stringify(value)
   const fail = (err: unknown) => {
@@ -79,7 +81,7 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
           if (!allowSensitive && (raw.sensitive === true || isSensitiveTag(kind))) {
             throw new ContextError('this agent has Standard access and may not write Sensitive notes')
           }
-          return ok({ added: addNote(input as Record<string, unknown> as never, agentName) })
+          return ok({ added: addNote({ ...(input as Record<string, unknown>), space: agentSpace() } as never, agentName) })
         } catch (err) {
           return fail(err)
         }
@@ -106,7 +108,7 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
       execute: async (input) => {
         const q = input as Record<string, unknown>
         const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
-        const notes = searchNotes({ query: str(q.query), kind: str(q.kind), about: str(q.about), from: str(q.from), to: str(q.to), limit: Number(q.limit) || undefined }, readable, allowSensitive)
+        const notes = searchNotes({ query: str(q.query), kind: str(q.kind), about: str(q.about), from: str(q.from), to: str(q.to), limit: Number(q.limit) || undefined, space: agentSpace() }, readable, allowSensitive)
         return ok({ count: notes.length, notes })
       },
     },
@@ -216,8 +218,9 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
       },
       execute: async (input) => {
         const q = input as Record<string, unknown>
+        const sp = agentSpace()
         const sources = readSources().filter(
-          (x) => x.mode === 'records' && x.enabled && !x.draft && (allowSensitive || !isSensitiveItem(x.sensitive, x.noteKind)) && (!readable || readable.has(x.noteKind)),
+          (x) => matchesSpace(x.space, sp) && x.mode === 'records' && x.enabled && !x.draft && (allowSensitive || !isSensitiveItem(x.sensitive, x.noteKind)) && (!readable || readable.has(x.noteKind)),
         )
         const name = typeof q.source === 'string' ? q.source.trim() : ''
         if (!name) {
@@ -249,8 +252,9 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
         'Start any review or report here: a problem is a gap to a target.',
       input_schema: { type: 'object', properties: {} },
       execute: async () => {
-        const profile = readProfile()
-        const targets = targetViews(readable, undefined, false, allowSensitive)
+        const sp = agentSpace()
+        const profile = readProfile(sp)
+        const targets = targetViews(readable, undefined, false, allowSensitive).filter((t) => matchesSpace(t.space, sp))
         return ok({
           profile: profile.about ? profile : { about: '', hint: 'No profile yet: a person writes it on the Context page, Overview.' },
           targets: targets.length ? targets : [],
@@ -266,7 +270,10 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
       input_schema: { type: 'object', properties: {} },
       execute: async () => {
         if (readable && !readable.has('people') && !readable.has('about')) return ok({ error: 'this agent may not read the team (its context scope lists neither people nor about)' })
-        const people = readPeople().map(({ createdAt: _c, updatedAt: _u, ...p }) => p)
+        const sp = agentSpace()
+        const people = readPeople()
+          .filter((p) => matchesSpace(p.space, sp))
+          .map(({ createdAt: _c, updatedAt: _u, ...p }) => p)
         return ok(people.length ? { people } : { people: [], hint: 'No team members listed (optional — solo workspaces leave this empty).' })
       },
     },
@@ -286,8 +293,10 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
       },
       execute: async (input) => {
         if (readable && !readable.has('plans')) return ok({ error: 'this agent may not read the plans (its context scope does not list plans)' })
+        const sp = agentSpace()
         const q = input as { type?: string; area?: string; state?: string }
         const items = planViews()
+          .filter((p) => matchesSpace(p.space, sp))
           .filter((p) => allowSensitive || !p.sensitive)
           .filter((p) => (!q.type || p.type === q.type) && (!q.area || p.area === q.area) && (!q.state || p.state === q.state))
           .slice(0, 100)
@@ -321,10 +330,11 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
           const q = input as Record<string, unknown>
           const reason = String(q.reason ?? '').trim()
           if (!reason) throw new ContextError('reason is required: why, with the numbers behind it')
+          const sp = agentSpace()
           const name = String(q.name ?? '').trim().toLowerCase()
-          if (readPlans().some((p) => p.status === 'open' && p.name.toLowerCase() === name)) throw new ContextError('that is already on the plan (or waiting there): leave it, or propose something different')
-          const owner = typeof q.owner === 'string' ? readPeople().find((p) => p.name.toLowerCase() === q.owner!.toString().trim().toLowerCase()) : undefined
-          const item = createPlan({ type: q.type as never, name: q.name as string, expected: q.expected as string, due: q.due as string, area: q.area as never, amount: q.amount as number, unit: q.unit as string, ...(owner ? { ownerId: owner.id } : {}) }, new Date(), { by: agentName, reason })
+          if (readPlans().some((p) => matchesSpace(p.space, sp) && p.status === 'open' && p.name.toLowerCase() === name)) throw new ContextError('that is already on the plan (or waiting there): leave it, or propose something different')
+          const owner = typeof q.owner === 'string' ? readPeople().find((p) => matchesSpace(p.space, sp) && p.name.toLowerCase() === q.owner!.toString().trim().toLowerCase()) : undefined
+          const item = createPlan({ type: q.type as never, name: q.name as string, expected: q.expected as string, due: q.due as string, area: q.area as never, amount: q.amount as number, unit: q.unit as string, space: sp, ...(owner ? { ownerId: owner.id } : {}) }, new Date(), { by: agentName, reason })
           return ok({ proposed: item.id, status: 'waiting for a person on the Plans tab', ...(q.owner && !owner ? { note: `no one named "${q.owner}" under About; left without an owner` } : {}) })
         } catch (err) {
           return fail(err)
@@ -347,15 +357,16 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
         },
       },
       execute: async (input) => {
+        const sp = agentSpace()
         const q = input as { query?: unknown; id?: unknown; at?: unknown }
-        const docs = readLibrary().filter((d) => (allowSensitive || !isSensitiveItem(d.sensitive, d.tag)) && (!readable || readable.has(d.tag)))
+        const docs = readLibrary().filter((d) => matchesSpace(d.space, sp) && (allowSensitive || !isSensitiveItem(d.sensitive, d.tag)) && (!readable || readable.has(d.tag)))
         if (typeof q.id === 'string' && q.id) {
           const doc = docs.find((d) => d.id === q.id)
           if (!doc) return ok({ error: `no document ${q.id} that you can read; call system_context_documents without arguments for the list` })
           return ok({ id: doc.id, title: doc.title, ...readDoc(doc.id, Number(q.at) || 0) })
         }
         if (typeof q.query === 'string' && q.query.trim()) {
-          const hits = searchLibrary(q.query, readable ? new Set(docs.map((d) => d.tag)) : undefined, 10, allowSensitive)
+          const hits = searchLibrary(q.query, readable ? new Set(docs.map((d) => d.tag)) : undefined, 10, allowSensitive, sp)
           return ok(hits.length ? { hits } : { hits: [], hint: 'No document holds all those words; try fewer.' })
         }
         const list = docs.map(({ createdAt: _c, tag: _t, ...d }) => d)
@@ -377,16 +388,17 @@ export function createContextTools(agentName: string, scope: Scope = {}, options
         (Boolean(options.namedText) && new RegExp(`(^|[^A-Za-z0-9_])${name}([^A-Za-z0-9_]|$)`).test(options.namedText!)),
     )
 
+  const sp = agentSpace()
   const metrics = canReadAny ? listMetrics(readable, undefined, allowSensitive) : []
-  const sources = readSources().filter((s) => !s.draft)
+  const sources = readSources().filter((s) => !s.draft && matchesSpace(s.space, sp))
   const activeRecords = canReadAny
     ? sources.filter((x) => x.mode === 'records' && x.enabled && (allowSensitive || !isSensitiveItem(x.sensitive, x.noteKind)) && (!readable || readable.has(x.noteKind)))
     : []
-  const profile = canReadAny ? readProfile() : { about: '' }
-  const targets = canReadAny ? targetViews(readable, undefined, false, allowSensitive) : []
-  const people = canReadPeople ? readPeople() : []
-  const plans = canReadPlans ? readPlans().filter((p) => !p.draft && (allowSensitive || !p.sensitive)) : []
-  const docs = canReadAny ? readLibrary().filter((d) => (allowSensitive || !isSensitiveItem(d.sensitive, d.tag)) && (!readable || readable.has(d.tag))) : []
+  const profile = canReadAny ? readProfile(sp) : { about: '' }
+  const targets = canReadAny ? targetViews(readable, undefined, false, allowSensitive).filter((t) => matchesSpace(t.space, sp)) : []
+  const people = canReadPeople ? readPeople().filter((p) => matchesSpace(p.space, sp)) : []
+  const plans = canReadPlans ? readPlans().filter((p) => !p.draft && matchesSpace(p.space, sp) && (allowSensitive || !p.sensitive)) : []
+  const docs = canReadAny ? readLibrary().filter((d) => matchesSpace(d.space, sp) && (allowSensitive || !isSensitiveItem(d.sensitive, d.tag)) && (!readable || readable.has(d.tag))) : []
   const hasAnyContext =
     Boolean(profile.about) ||
     targets.length > 0 ||

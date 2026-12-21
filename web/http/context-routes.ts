@@ -58,10 +58,11 @@
 // one the workspace already has, named by auth.keyFrom.
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { ContextError, deleteNote, searchNotes, updateNote, addNote } from '#core/context/notes.js'
+import { DEFAULT_SPACE_ID, getAgentSpace, matchesSpace, normalizeSpaceId } from '#core/spaces.js'
 import type { Digester } from '#core/context/digest.js'
 import { deleteMetric, forecastSeries, listMetrics, querySeries } from '#core/context/metrics.js'
 import { defaultRange, describeRows, fillRange, findRowsPath, readUpload, saveUpload, valueAtPath } from '#core/context/records.js'
-import { approveTarget, createTarget, deleteTarget, readProfile, targetView, targetViews, updateTarget } from '#core/context/targets.js'
+import { approveTarget, createTarget, deleteTarget, readProfile, targetView, targetViews, updateTarget, writeSpaceProfile } from '#core/context/targets.js'
 import { approveSource, sourceKeyOf, sourceRows, updateSourceRows, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, pickableFields, readSources, runSource, secretEnvName, updateSource, type ContextSource, type SourceInput } from '#core/context/sources.js'
 import type { AgentConfig } from '#core/agent-config.js'
 import { describeAgentAccess, setAgentAccessTier } from '#core/context/access.js'
@@ -109,7 +110,7 @@ function describeSource(s: ContextSource) {
 }
 
 function sourceInput(body: Record<string, unknown>): SourceInput {
-  const pick = ['name', 'kind', 'mcp', 'mode', 'lookFor', 'rowsPath', 'pagination', 'columns', 'url', 'auth', 'fields', 'noteKind', 'sensitive', 'area', 'about', 'every', 'at', 'enabled'] as const
+  const pick = ['name', 'kind', 'mcp', 'mode', 'lookFor', 'rowsPath', 'pagination', 'columns', 'url', 'auth', 'fields', 'noteKind', 'sensitive', 'area', 'space', 'about', 'every', 'at', 'enabled'] as const
   const out: Record<string, unknown> = {}
   for (const k of pick) if (body[k] !== undefined) out[k] = body[k]
   return out as SourceInput
@@ -132,7 +133,8 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
       if (req.method === 'GET' && pathname === '/context/notes') {
         const q = queryParams(req)
         const get = (k: string) => q.get(k) || undefined
-        const notes = searchNotes({ query: get('query'), kind: get('kind'), about: get('about'), source: get('source'), from: get('from'), to: get('to'), limit: Number(get('limit')) || 50 })
+        const space = get('space')
+        const notes = searchNotes({ query: get('query'), kind: get('kind'), about: get('about'), source: get('source'), from: get('from'), to: get('to'), limit: Number(get('limit')) || 50, ...(space && space !== 'all' ? { space } : {}) })
         sendJson(res, 200, { count: notes.length, notes }, noStore)
         return true
       }
@@ -191,7 +193,10 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
       }
       if (pathname === '/context/people' || pathname.startsWith('/context/people/')) {
         if (req.method === 'GET' && pathname === '/context/people') {
-          sendJson(res, 200, { people: readPeople(), areas: AREAS }, noStore)
+          const space = queryParams(req).get('space') || undefined
+          const allPeople = readPeople()
+          const people = space && space !== 'all' ? allPeople.filter((p) => matchesSpace(p.space, space)) : allPeople
+          sendJson(res, 200, { people, areas: AREAS }, noStore)
           return true
         }
         if (req.method === 'POST' && pathname === '/context/people') {
@@ -215,7 +220,12 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
       if (pathname === '/context/plans' || pathname.startsWith('/context/plans/')) {
         const view = (id: string) => planViews(undefined, true).find((p) => p.id === id)
         if (req.method === 'GET' && pathname === '/context/plans') {
-          sendJson(res, 200, { plans: planViews(undefined, true), people: readPeople().map((p) => ({ id: p.id, name: p.name })) }, noStore)
+          const space = queryParams(req).get('space') || undefined
+          const allPlans = planViews(undefined, true)
+          const plans = space && space !== 'all' ? allPlans.filter((p) => matchesSpace(p.space, space)) : allPlans
+          const allPeople = readPeople()
+          const people = (space && space !== 'all' ? allPeople.filter((p) => matchesSpace(p.space, space)) : allPeople).map((p) => ({ id: p.id, name: p.name }))
+          sendJson(res, 200, { plans, people }, noStore)
           return true
         }
         if (req.method === 'POST' && pathname === '/context/plans') {
@@ -243,7 +253,10 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
       }
       if (pathname === '/context/library' || pathname.startsWith('/context/library/')) {
         if (req.method === 'GET' && pathname === '/context/library') {
-          sendJson(res, 200, { documents: readLibrary(), canReadTerms: Boolean(deps.terms) }, noStore)
+          const space = queryParams(req).get('space') || undefined
+          const allDocs = readLibrary()
+          const documents = space && space !== 'all' ? allDocs.filter((d) => matchesSpace(d.space, space)) : allDocs
+          sendJson(res, 200, { documents, canReadTerms: Boolean(deps.terms) }, noStore)
           return true
         }
         if (req.method === 'POST' && pathname === '/context/library') {
@@ -266,6 +279,7 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
               type: 'other',
               text: text.slice(0, 300_000),
               tag: 'documents',
+              ...(typeof body.space === 'string' ? { space: body.space } : {}),
               ...(typeof body.sensitive === 'boolean' ? { sensitive: body.sensitive } : {}),
             })
             sendJson(res, 201, { document: doc, chars: text.length, preview: text.slice(0, 600) }, noStore)
@@ -312,16 +326,26 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
       }
       if (pathname === '/context/targets' || pathname.startsWith('/context/targets/') || pathname === '/context/profile') {
         if (req.method === 'GET' && pathname === '/context/targets') {
-          sendJson(res, 200, { profile: readProfile(), targets: targetViews(undefined, undefined, true), goals: deps.goals?.() ?? [] }, noStore)
+          const space = queryParams(req).get('space') || undefined
+          const allTargets = targetViews(undefined, undefined, true)
+          const targets = space && space !== 'all' ? allTargets.filter((t) => matchesSpace(t.space, space)) : allTargets
+          sendJson(res, 200, { profile: readProfile(space && space !== 'all' ? space : undefined), targets, goals: deps.goals?.() ?? [] }, noStore)
           return true
         }
         if (req.method === 'PUT' && pathname === '/context/profile') {
+          const body = await deps.readJsonBody(req)
+          const spaceId = normalizeSpaceId(typeof body.space === 'string' ? body.space : undefined)
+          if (spaceId !== DEFAULT_SPACE_ID) {
+            const profile = writeSpaceProfile(spaceId, body)
+            sendJson(res, 200, { profile }, noStore)
+            return true
+          }
           if (!deps.writeProfile) {
             sendJson(res, 404, { error: 'not available here' }, noStore)
             return true
           }
-          deps.writeProfile(await deps.readJsonBody(req))
-          sendJson(res, 200, { profile: readProfile() }, noStore)
+          deps.writeProfile(body)
+          sendJson(res, 200, { profile: readProfile(DEFAULT_SPACE_ID) }, noStore)
           return true
         }
         if (req.method === 'POST' && pathname === '/context/targets') {
@@ -356,7 +380,10 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
       if (pathname === '/context/access' || pathname.startsWith('/context/access/')) {
         const listAgentsInfo = () => deps.agents?.() ?? []
         if (req.method === 'GET' && pathname === '/context/access') {
-          sendJson(res, 200, describeAgentAccess(listAgentsInfo()), noStore)
+          const space = queryParams(req).get('space') || undefined
+          const all = listAgentsInfo()
+          const filtered = space && space !== 'all' ? all.filter((a) => matchesSpace(getAgentSpace(a.name), space)) : all
+          sendJson(res, 200, describeAgentAccess(filtered), noStore)
           return true
         }
         const m = pathname.match(/^\/context\/access\/([^/]+)$/)
@@ -388,7 +415,10 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
         return true
       }
       if (req.method === 'GET' && pathname === '/context/sources') {
-        sendJson(res, 200, { sources: readSources().map(describeSource), canSaveKeys: deps.secretsProtected }, noStore)
+        const space = queryParams(req).get('space') || undefined
+        const allSources = readSources()
+        const sources = space && space !== 'all' ? allSources.filter((s) => matchesSpace(s.space, space)) : allSources
+        sendJson(res, 200, { sources: sources.map(describeSource), canSaveKeys: deps.secretsProtected }, noStore)
         return true
       }
       if (req.method === 'POST' && pathname === '/context/sources/test') {
@@ -446,6 +476,7 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
           kind: 'file',
           mode: 'records',
           noteKind: body.noteKind as string | undefined,
+          ...(typeof body.space === 'string' ? { space: body.space } : {}),
           ...(typeof body.sensitive === 'boolean' ? { sensitive: body.sensitive } : {}),
           columns: body.columns as string[] | undefined,
           rows: 0,

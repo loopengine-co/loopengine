@@ -107,6 +107,39 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
       <a class="le-brand" href="/" title="Home"><span class="le-brand-mark">${BRAND_MARK}</span><span class="le-brand-name">LoopEngine</span></a>
       <button type="button" class="le-collapse-btn" id="leCollapseBtn" aria-label="Collapse the menu" title="Collapse the menu">${COLLAPSE_ICON}</button>
     </div>
+    <div class="le-space-bar" id="leSpaceBar">
+      <button type="button" class="le-space-btn" id="leSpaceBtn" aria-expanded="false" aria-haspopup="true" title="Switch or rename space">
+        <span class="le-space-dot" id="leSpaceDot" aria-hidden="true">D</span>
+        <span class="le-space-meta le-label">
+          <span class="le-space-k">Space</span>
+          <span class="le-space-name" id="leSpaceName">Default</span>
+        </span>
+        <svg class="le-space-chev le-label" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+      </button>
+      <div class="le-space-pop" id="leSpacePop" hidden>
+        <div class="le-space-pop-head">
+          <span>Spaces</span>
+          <button type="button" class="le-space-mini" id="leSpaceRenameToggle" title="Rename current space">Rename</button>
+        </div>
+        <form class="le-space-form" id="leSpaceRenameForm" hidden>
+          <input type="text" id="leSpaceRenameInput" maxlength="48" placeholder="Space name" required>
+          <div class="le-space-form-row">
+            <button type="button" class="le-space-mini" id="leSpaceRenameCancel">Cancel</button>
+            <button type="submit" class="le-space-mini primary">Save</button>
+          </div>
+        </form>
+        <div class="le-space-list" id="leSpaceList"></div>
+        <button type="button" class="le-space-add" id="leSpaceNewToggle">+ New space</button>
+        <form class="le-space-form" id="leSpaceNewForm" hidden>
+          <input type="text" id="leSpaceNewInput" maxlength="48" placeholder="e.g. Ads, Customer Service" required>
+          <div class="le-space-form-row">
+            <button type="button" class="le-space-mini" id="leSpaceNewCancel">Cancel</button>
+            <button type="submit" class="le-space-mini primary">Create</button>
+          </div>
+        </form>
+        <p class="le-space-err" id="leSpaceErr" hidden></p>
+      </div>
+    </div>
     <a class="le-rail-item" href="/" data-le-nav-head="home" data-le-section="home" hidden>${HOME_ICON}<span class="le-label">Home</span></a>
     <a class="le-rail-item" href="/inbox" data-le-nav-head="inbox" data-le-section="inbox">${INBOX_ICON}<span class="le-label">Inbox</span><span class="le-pill warn le-inbox-count" id="leInboxCount" hidden></span></a>
     <a class="le-rail-item" href="/context" data-le-nav-head="context" data-le-section="context">${CONTEXT_ICON}<span class="le-label">Context</span></a>
@@ -173,6 +206,198 @@ export const consoleShellScript: string = `<script>
   var list = document.getElementById('leAgentList');
   var agents = [];
   var activeAgent = null;
+  // ---- Spaces: each functional area (Default, Ads, Customer Service, ...)
+  // scopes Context, Radar, Agents and (optionally) Inbox. The default space
+  // keeps id "default" and can be renamed anytime.
+  var SPACE_KEY = 'loopengine.space';
+  var spaces = [{ id: 'default', name: 'Default' }];
+  var activeSpace = 'default';
+  var manualSpacePick = false;
+  (function initSpace() {
+    var qsSpace = params.get('space');
+    if (qsSpace && qsSpace !== 'all') {
+      activeSpace = qsSpace.toLowerCase();
+      manualSpacePick = true;
+      try { localStorage.setItem(SPACE_KEY, activeSpace); } catch (e) {}
+      return;
+    }
+    try {
+      var saved = localStorage.getItem(SPACE_KEY);
+      if (saved) activeSpace = saved;
+    } catch (e) {}
+  })();
+  function currentSpaceObj() {
+    for (var i = 0; i < spaces.length; i++) if (spaces[i].id === activeSpace) return spaces[i];
+    return spaces[0] || { id: 'default', name: 'Default' };
+  }
+  function getSpace() { return activeSpace || 'default'; }
+  function getSpaceName() { return currentSpaceObj().name || 'Default'; }
+  function getSpaces() { return spaces.slice(); }
+  function showSpaceErr(msg) {
+    var err = document.getElementById('leSpaceErr');
+    if (!err) return;
+    err.textContent = msg || '';
+    err.hidden = !msg;
+  }
+  function renderSpaces() {
+    var cur = currentSpaceObj();
+    if (cur.id !== activeSpace) activeSpace = cur.id;
+    var nameEl = document.getElementById('leSpaceName');
+    var dotEl = document.getElementById('leSpaceDot');
+    var btnEl = document.getElementById('leSpaceBtn');
+    var listEl = document.getElementById('leSpaceList');
+    if (nameEl) nameEl.textContent = cur.name;
+    if (dotEl) dotEl.textContent = (cur.name || 'D').charAt(0).toUpperCase();
+    if (btnEl) btnEl.title = 'Space: ' + cur.name + ' (click to switch or rename)';
+    if (!listEl) return;
+    listEl.innerHTML = spaces.map(function (s) {
+      var on = s.id === activeSpace;
+      return '<div class="le-space-row' + (on ? ' is-active' : '') + '">' +
+        '<button type="button" class="le-space-item" data-le-space-pick="' + esc(s.id) + '">' +
+          '<span class="le-space-mini-dot">' + esc((s.name || '?').charAt(0).toUpperCase()) + '</span>' +
+          '<span class="le-space-item-name">' + esc(s.name) + '</span>' +
+          (on ? '<span class="le-space-check" aria-hidden="true">&#10003;</span>' : '') +
+        '</button>' +
+        (s.id !== 'default' ? '<button type="button" class="le-space-del" data-le-space-del="' + esc(s.id) + '" title="Delete space (moves its agents to Default)" aria-label="Delete ' + esc(s.name) + '">&times;</button>' : '') +
+      '</div>';
+    }).join('');
+  }
+  function setSpace(id, opts) {
+    var target = id || 'default';
+    var exists = spaces.some(function (s) { return s.id === target; });
+    if (!exists && spaces.length > 1) target = 'default';
+    activeSpace = target;
+    try { localStorage.setItem(SPACE_KEY, activeSpace); } catch (e) {}
+    renderSpaces();
+    renderList();
+    if (!opts || !opts.silent) {
+      document.dispatchEvent(new CustomEvent('le-space-change', { detail: { id: activeSpace, name: getSpaceName() } }));
+    }
+  }
+  function setAgentSpaceLocal(agentName, spaceId) {
+    var sid = spaceId || 'default';
+    agents.forEach(function (a) { if (a.name === agentName) a.space = sid; });
+    remember('agents', { agents: agents });
+    renderList();
+  }
+  function wireSpaceSwitcher() {
+    var bar = document.getElementById('leSpaceBar');
+    var btn = document.getElementById('leSpaceBtn');
+    var pop = document.getElementById('leSpacePop');
+    var listEl = document.getElementById('leSpaceList');
+    var renToggle = document.getElementById('leSpaceRenameToggle');
+    var renForm = document.getElementById('leSpaceRenameForm');
+    var renInput = document.getElementById('leSpaceRenameInput');
+    var renCancel = document.getElementById('leSpaceRenameCancel');
+    var newToggle = document.getElementById('leSpaceNewToggle');
+    var newForm = document.getElementById('leSpaceNewForm');
+    var newInput = document.getElementById('leSpaceNewInput');
+    var newCancel = document.getElementById('leSpaceNewCancel');
+    if (!bar || !btn || !pop) return;
+    function setPop(open) {
+      pop.hidden = !open;
+      btn.setAttribute('aria-expanded', String(open));
+      if (!open) {
+        if (renForm) renForm.hidden = true;
+        if (newForm) newForm.hidden = true;
+        showSpaceErr('');
+      }
+    }
+    btn.addEventListener('click', function () { setPop(pop.hidden); });
+    document.addEventListener('click', function (ev) {
+      if (!pop.hidden && !bar.contains(ev.target)) setPop(false);
+    });
+    if (renToggle) renToggle.addEventListener('click', function () {
+      showSpaceErr('');
+      if (newForm) newForm.hidden = true;
+      renForm.hidden = !renForm.hidden;
+      if (!renForm.hidden) { renInput.value = getSpaceName(); renInput.focus(); renInput.select(); }
+    });
+    if (renCancel) renCancel.addEventListener('click', function () { renForm.hidden = true; showSpaceErr(''); });
+    if (renForm) renForm.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var nm = renInput.value.trim();
+      if (!nm) return;
+      showSpaceErr('');
+      fetch('/spaces/' + enc(activeSpace), {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: nm })
+      })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+        .then(function (res) {
+          if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not rename space');
+          spaces = (res.body && res.body.spaces) || spaces;
+          remember('spaces', { spaces: spaces });
+          renForm.hidden = true;
+          renderSpaces();
+          document.dispatchEvent(new CustomEvent('le-space-change', { detail: { id: activeSpace, name: getSpaceName() } }));
+        })
+        .catch(function (err) { showSpaceErr(err.message); });
+    });
+    if (newToggle) newToggle.addEventListener('click', function () {
+      showSpaceErr('');
+      if (renForm) renForm.hidden = true;
+      newForm.hidden = !newForm.hidden;
+      if (!newForm.hidden) { newInput.value = ''; newInput.focus(); }
+    });
+    if (newCancel) newCancel.addEventListener('click', function () { newForm.hidden = true; showSpaceErr(''); });
+    if (newForm) newForm.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var nm = newInput.value.trim();
+      if (!nm) return;
+      showSpaceErr('');
+      fetch('/spaces', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: nm })
+      })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+        .then(function (res) {
+          if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not create space');
+          spaces = (res.body && res.body.spaces) || spaces;
+          remember('spaces', { spaces: spaces });
+          newForm.hidden = true;
+          manualSpacePick = true;
+          setSpace(res.body.space.id);
+          setPop(false);
+        })
+        .catch(function (err) { showSpaceErr(err.message); });
+    });
+    if (listEl) listEl.addEventListener('click', function (ev) {
+      var pick = ev.target.closest && ev.target.closest('[data-le-space-pick]');
+      if (pick) {
+        manualSpacePick = true;
+        setSpace(pick.getAttribute('data-le-space-pick'));
+        setPop(false);
+        return;
+      }
+      var del = ev.target.closest && ev.target.closest('[data-le-space-del]');
+      if (del) {
+        var did = del.getAttribute('data-le-space-del');
+        if (!del.classList.contains('is-confirm')) {
+          del.classList.add('is-confirm');
+          del.textContent = 'Delete?';
+          return;
+        }
+        showSpaceErr('');
+        fetch('/spaces/' + enc(did), { method: 'DELETE' })
+          .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+          .then(function (res) {
+            if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not delete space');
+            spaces = (res.body && res.body.spaces) || spaces;
+            remember('spaces', { spaces: spaces });
+            agents.forEach(function (a) { if (a.space === did) a.space = 'default'; });
+            remember('agents', { agents: agents });
+            if (activeSpace === did) setSpace('default');
+            else { renderSpaces(); renderList(); }
+          })
+          .catch(function (err) { showSpaceErr(err.message); });
+      }
+    });
+  }
+  renderSpaces();
+  wireSpaceSwitcher();
   // Settings an installed ability declared scope "agent" for and this
   // agent hasn't set — the only kind with no fallback, so the only kind
   // that's certainly missing (see core/agent-env.ts). Filled in per agent
@@ -287,15 +512,16 @@ export const consoleShellScript: string = `<script>
   }
   function renderList() {
     if (!list) return;
-    // Find your first agent: for a workspace with none yet.
+    var shownAgents = agents.filter(function (a) { return (a.space || 'default') === activeSpace; });
+    // Find your first agent: for a space with none yet.
     var first = document.getElementById('leFirstAgent');
-    if (first) first.hidden = agents.length > 0;
-    if (!agents.length) {
-      list.innerHTML = '<li class="le-agent-item"><span></span><span class="le-meta">No agents yet</span><span></span></li>';
+    if (first) first.hidden = shownAgents.length > 0;
+    if (!shownAgents.length) {
+      list.innerHTML = '<li class="le-agent-item"><span></span><span class="le-meta">No agents in ' + esc(getSpaceName()) + '</span><span></span></li>';
       return;
     }
     var here = currentWorkflow ? currentWorkflow.agent : activeAgent;
-    list.innerHTML = agents.map(function (a) {
+    list.innerHTML = shownAgents.map(function (a) {
       var n = toSet[a.name] || 0;
       var workflows = workflowsByAgent ? (workflowsByAgent[a.name] || []) : [];
       var needs = workflows.filter(function (w) { return workflowState(w)[0] === 'warn'; }).length;
@@ -424,6 +650,27 @@ export const consoleShellScript: string = `<script>
   setInterval(function () { if (!document.hidden) reloadInboxCount(); }, 30000);
 
   var loadError = null;
+  var spacesReady = fullAccess.then(function (full) {
+    if (!full) return spaces;
+    var seenSp = recall('spaces');
+    if (seenSp && Array.isArray(seenSp.spaces) && seenSp.spaces.length) {
+      spaces = seenSp.spaces;
+      renderSpaces();
+    }
+    return getJson('/spaces').then(function (data) {
+      if (data && Array.isArray(data.spaces) && data.spaces.length) {
+        spaces = data.spaces;
+        remember('spaces', { spaces: spaces });
+        if (!spaces.some(function (s) { return s.id === activeSpace; })) {
+          activeSpace = 'default';
+          try { localStorage.setItem(SPACE_KEY, activeSpace); } catch (e) {}
+        }
+        renderSpaces();
+        renderList();
+      }
+      return spaces;
+    });
+  });
   var ready = fullAccess.then(function (full) { return full ? loadAgents() : []; });
   function loadAgents() {
     // The last list at once (with how many settings each still needs);
@@ -441,6 +688,12 @@ export const consoleShellScript: string = `<script>
     })
     .then(function (data) {
       agents = data.agents || [];
+      if ((page === 'agent-config' || page === 'chat') && activeAgent && !manualSpacePick) {
+        var curAg = agents.filter(function (x) { return x.name === activeAgent; })[0];
+        if (curAg && (curAg.space || 'default') !== activeSpace) {
+          setSpace(curAg.space || 'default', { silent: true });
+        }
+      }
       if (!seen || JSON.stringify(seen.agents) !== JSON.stringify(agents)) renderList();
       remember('agents', { agents: agents });
       loadToSet();
@@ -503,8 +756,16 @@ export const consoleShellScript: string = `<script>
 
   function setActive(name) {
     activeAgent = name;
-    // Going to an agent opens it, folding the one opened by hand.
+    // Going to an agent opens it, folding the one opened by hand, and aligns
+    // the active space when the user opened a direct agent link.
     openAgent = null;
+    if (!manualSpacePick && agents.length) {
+      var curAg = agents.filter(function (x) { return x.name === name; })[0];
+      if (curAg && (curAg.space || 'default') !== activeSpace) {
+        setSpace(curAg.space || 'default', { silent: true });
+        return;
+      }
+    }
     renderList();
   }
 
@@ -977,7 +1238,7 @@ export const consoleShellScript: string = `<script>
     return d + 'd ago';
   }
 
-  window.leShell = { getTheme: getTheme, setTheme: setTheme, adminNote: adminNote, loadError: function () { return loadError; }, ready: ready, settings: function () { return settings; }, getJson: getJson, reloadAgents: loadAgents, reloadGoals: reloadGoals, showSafeMode: showSafeMode, reloadJobs: reloadJobs, reloadWorkflows: reloadWorkflows, reloadInboxCount: reloadInboxCount, renderHead: renderHead, setTab: setTab, setActive: setActive, setDisplayName: setDisplayName, displayNameOf: displayNameOf, esc: esc, safeWebUrl: safeWebUrl, ago: ago, tabHref: tabHref, envCountHtml: envCountHtml, setCount: setCount, wireModelPicker: wireModelPicker, loadProviderKeys: loadProviderKeys, applyProviderKeys: applyProviderKeys, abilityOriginBadge: abilityOriginBadge, toggleAbilityDetails: toggleAbilityDetails };
+  window.leShell = { getTheme: getTheme, setTheme: setTheme, space: getSpace, spaceName: getSpaceName, spaces: getSpaces, spacesReady: spacesReady, setSpace: setSpace, setAgentSpaceLocal: setAgentSpaceLocal, adminNote: adminNote, loadError: function () { return loadError; }, ready: ready, settings: function () { return settings; }, getJson: getJson, reloadAgents: loadAgents, reloadGoals: reloadGoals, showSafeMode: showSafeMode, reloadJobs: reloadJobs, reloadWorkflows: reloadWorkflows, reloadInboxCount: reloadInboxCount, renderHead: renderHead, setTab: setTab, setActive: setActive, setDisplayName: setDisplayName, displayNameOf: displayNameOf, esc: esc, safeWebUrl: safeWebUrl, ago: ago, tabHref: tabHref, envCountHtml: envCountHtml, setCount: setCount, wireModelPicker: wireModelPicker, loadProviderKeys: loadProviderKeys, applyProviderKeys: applyProviderKeys, abilityOriginBadge: abilityOriginBadge, toggleAbilityDetails: toggleAbilityDetails };
 })();
 ${buildAgentDialogBody}
 </script>`

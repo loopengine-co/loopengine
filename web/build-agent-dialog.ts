@@ -307,7 +307,9 @@ export const buildAgentDialogBody: string = `(function () {
     candidateId = prefill.candidateId || '';
     candidateSummary = prefill.summary || '';
     idTouched = Boolean(prefill.name);
-    titleEl.textContent = candidateId ? 'Build from Radar: ' + (prefill.displayName || prefill.title || 'Agent') : 'Build an agent';
+    titleEl.textContent = candidateId
+      ? 'Build from Radar: ' + (prefill.displayName || prefill.title || 'Agent')
+      : 'Build an agent' + (window.leShell && window.leShell.spaceName ? ' in ' + window.leShell.spaceName() : '');
     displayInput.value = prefill.displayName || prefill.title || '';
     idInput.value = prefill.name || slugOf(displayInput.value);
     instrInput.value = prefill.instructions || prefill.systemPrompt || '';
@@ -342,6 +344,7 @@ export const buildAgentDialogBody: string = `(function () {
     var lines = testsInput.value.split(String.fromCharCode(10)).map(function (s) { return s.trim(); }).filter(Boolean);
     var body = {
       candidateId: candidateId || undefined,
+      space: (window.leShell && window.leShell.space) ? window.leShell.space() : 'default',
       name: nameVal,
       displayName: displayInput.value.trim() || nameVal,
       summary: candidateSummary || undefined,

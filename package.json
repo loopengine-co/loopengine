@@ -27,6 +27,8 @@
     "dist/bin/ability-manager.js",
     "dist/bin/ability-manager.d.ts",
     "dist/core/run-agent.js",
+    "dist/core/spaces.js",
+    "dist/core/spaces.d.ts",
     "dist/core/version.js",
     "dist/core/version.d.ts",
     "dist/core/run-agent.d.ts",

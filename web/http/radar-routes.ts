@@ -43,7 +43,8 @@ import {
   type ScanRequest,
 } from '../radar-admin.js'
 import { slugifyAgentName } from '../../core/system-agents/radar.js'
-import { sendJson } from './respond.js'
+import { DEFAULT_SPACE_ID, getAgentSpace, matchesSpace, normalizeSpaceId, setAgentSpace, SpaceError } from '../../core/spaces.js'
+import { queryParams, sendJson } from './respond.js'
 
 export interface RadarRouteAgentEntry {
   config: AgentConfig
@@ -71,8 +72,12 @@ export interface RadarRoutes {
 }
 
 export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
+  const spaceAgents = (space?: string): RadarAgentSummary[] =>
+    deps.listAgentSummaries().filter((a) => matchesSpace(getAgentSpace(a.name), space))
+
   async function buildUnifiedAgent(body: Record<string, unknown>, candidateId?: string): Promise<Record<string, unknown>> {
-    const candidate = candidateId ? getRadarCandidate(candidateId) : undefined
+    const spaceId = normalizeSpaceId(typeof body.space === 'string' ? body.space : undefined)
+    const candidate = candidateId ? getRadarCandidate(candidateId, spaceId) : undefined
     if (candidateId && !candidate) throw new RadarError('No such Radar candidate')
 
     const rawDisplay = String(body.displayName ?? candidate?.agentDraft.displayName ?? body.name ?? '').trim()
@@ -207,6 +212,11 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
       }
     }
 
+    // Assign the new agent to its target Space before live registration
+    if (spaceId !== DEFAULT_SPACE_ID) {
+      setAgentSpace(name, spaceId)
+    }
+
     // Register live in the running server
     const registered = await deps.registerNewAgent(indexPath)
 
@@ -219,13 +229,14 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
     saveAgentEvalSeed(name, seedInputs)
 
     if (candidate) {
-      markRadarCandidateBuilt(candidate.id, name)
+      markRadarCandidateBuilt(candidate.id, name, spaceId)
     }
 
     return {
       ok: true,
       name,
       displayName: rawDisplay || name,
+      space: spaceId,
       path: indexPath,
       registered,
       ...(scheduleId ? { scheduleId } : {}),
@@ -241,12 +252,14 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
           res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(deps.radarPageHtml())
           return true
         }
-        const agents = deps.listAgentSummaries()
-        const state = readRadarState()
+        const space = queryParams(req).get('space') || undefined
+        const agents = spaceAgents(space)
+        const state = readRadarState(space)
         const connectedApps = listConnectedContextApps()
         const blips = await computeOngoingBlips(deps.projectDir(), agents)
         sendJson(res, 200, {
           ready: Boolean(deps.pickModelCall()),
+          space: normalizeSpaceId(space),
           codeToolsEnabled: codeToolsEnabled(),
           connectedApps,
           workspaceTools: listWorkspaceTools(),
@@ -259,12 +272,14 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
 
       // ---- GET /radar/state ----
       if (req.method === 'GET' && pathname === '/radar/state') {
-        const agents = deps.listAgentSummaries()
-        const state = readRadarState()
+        const space = queryParams(req).get('space') || undefined
+        const agents = spaceAgents(space)
+        const state = readRadarState(space)
         const connectedApps = listConnectedContextApps()
         const blips = await computeOngoingBlips(deps.projectDir(), agents)
         sendJson(res, 200, {
           ready: Boolean(deps.pickModelCall()),
+          space: normalizeSpaceId(space),
           codeToolsEnabled: codeToolsEnabled(),
           connectedApps,
           workspaceTools: listWorkspaceTools(),
@@ -284,11 +299,13 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
         }
         try {
           const body = await deps.readJsonBody(req)
+          const space = typeof body.space === 'string' ? body.space : queryParams(req).get('space') || undefined
           const mode = body.mode === 'app' || body.mode === 'sample' || body.mode === 'context' || body.mode === 'qa'
             ? body.mode
             : 'context'
           const scanReq: ScanRequest = {
             mode,
+            space,
             ability: typeof body.ability === 'string' ? body.ability : undefined,
             sampleText: typeof body.sampleText === 'string' ? body.sampleText : undefined,
             sampleTitle: typeof body.sampleTitle === 'string' ? body.sampleTitle : undefined,
@@ -298,10 +315,10 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
             guardrails: typeof body.guardrails === 'string' ? body.guardrails : undefined,
           }
           const result = await runAndSaveRadarScan(
-            { projectDir: deps.projectDir(), modelCall, agents: deps.listAgentSummaries() },
+            { projectDir: deps.projectDir(), modelCall, agents: spaceAgents(space) },
             scanReq,
           )
-          sendJson(res, 200, { ok: true, ...result })
+          sendJson(res, 200, { ok: true, space: normalizeSpaceId(space), ...result })
         } catch (err) {
           const status = err instanceof RadarError ? 400 : 502
           sendJson(res, status, { error: err instanceof Error ? err.message : String(err) })
@@ -361,16 +378,17 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
         const id = decodeURIComponent(candMatch[1]!)
         const action = candMatch[2]!
         try {
+          const body = (await deps.readJsonBody(req).catch(() => ({}))) as Record<string, unknown>
+          const space = typeof body.space === 'string' ? body.space : queryParams(req).get('space') || undefined
           if (action === 'dismiss') {
-            const state = dismissRadarCandidate(id)
+            const state = dismissRadarCandidate(id, space)
             sendJson(res, 200, { ok: true, state })
             return true
           }
-          const body = await deps.readJsonBody(req).catch(() => ({}))
-          const built = await buildUnifiedAgent(body, id)
+          const built = await buildUnifiedAgent({ ...body, ...(space ? { space } : {}) }, id)
           sendJson(res, 200, built)
         } catch (err) {
-          const status = err instanceof AgentExistsError ? 409 : err instanceof RadarError || err instanceof AgentNameError || err instanceof AgentModelError || err instanceof CodeToolError || err instanceof HttpToolNameError || err instanceof HttpToolExistsError ? 400 : 500
+          const status = err instanceof AgentExistsError ? 409 : err instanceof RadarError || err instanceof SpaceError || err instanceof AgentNameError || err instanceof AgentModelError || err instanceof CodeToolError || err instanceof HttpToolNameError || err instanceof HttpToolExistsError ? 400 : 500
           sendJson(res, status, { error: err instanceof Error ? err.message : String(err) })
         }
         return true
@@ -383,7 +401,7 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
           const built = await buildUnifiedAgent(body, typeof body.candidateId === 'string' && body.candidateId ? body.candidateId : undefined)
           sendJson(res, 200, built)
         } catch (err) {
-          const status = err instanceof AgentExistsError ? 409 : err instanceof RadarError || err instanceof AgentNameError || err instanceof AgentModelError || err instanceof CodeToolError || err instanceof HttpToolNameError || err instanceof HttpToolExistsError ? 400 : 500
+          const status = err instanceof AgentExistsError ? 409 : err instanceof RadarError || err instanceof SpaceError || err instanceof AgentNameError || err instanceof AgentModelError || err instanceof CodeToolError || err instanceof HttpToolNameError || err instanceof HttpToolExistsError ? 400 : 500
           sendJson(res, status, { error: err instanceof Error ? err.message : String(err) })
         }
         return true
@@ -500,7 +518,7 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
           const primaryWf = wfs[0]?.id ?? 'main'
           const evals = readEvals(agentDir(name), primaryWf)
           const schedules = await listScheduledTasks({ agent: name })
-          const nextCandidates = readRadarState().candidates.filter((c) => c.status === 'suggested').slice(0, 2)
+          const nextCandidates = readRadarState(getAgentSpace(name)).candidates.filter((c) => c.status === 'suggested').slice(0, 2)
           const agentSummary = deps.listAgentSummaries().find((a) => a.name === name)
           const blips = agentSummary ? await computeOngoingBlips(deps.projectDir(), [agentSummary]) : []
           const graduation = blips.find((b) => b.kind === 'graduation') ?? null
