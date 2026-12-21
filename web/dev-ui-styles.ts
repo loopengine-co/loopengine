@@ -224,7 +224,7 @@ export const devUiCss: string = `
   /* Home and Inbox on top; the agents (and their workflows) take the room
      between and scroll on their own; Govern and Configure stay at the
      bottom, always in view. */
-  .le-rail-scroll { flex: 1 1 auto; min-height: 120px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 1px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .le-rail-scroll { flex: 1 1 auto; min-height: 120px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 1px; }
   .le-rail-bottom { flex: none; display: flex; flex-direction: column; gap: 1px; padding-top: 6px; border-top: 1px solid var(--line); margin-top: 6px; }
   /* Govern & configure, folded into one row until opened. */
   .le-rail-more { display: flex; flex-direction: column; gap: 1px; }
@@ -278,7 +278,7 @@ export const devUiCss: string = `
   /* The agent tree: each agent, a chevron to open it, its workflows under it. */
   .le-agents-tree { margin-left: 8px; padding-left: 0; border-left: 0; }
   .le-agents-tree .le-agent-list { max-height: none; overflow: visible; }
-  .le-agent-row { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: center; }
+  .le-agent-row { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; }
   .le-agent-toggle { display: grid; place-items: center; width: 18px; height: 26px; padding: 0; border: 0; background: none; color: var(--ink-faint); cursor: pointer; border-radius: 6px; }
   .le-agent-toggle:hover { color: var(--ink); background: var(--surface-2); }
   .le-agent-toggle svg { transition: transform .12s; }
@@ -443,7 +443,49 @@ export const devUiCss: string = `
   .le-switch:hover:not(:disabled) { background: var(--surface-2); filter: brightness(.96); }
   .le-switch[aria-checked="true"]:hover:not(:disabled) { background: var(--primary); }
   .le-mascot { display: block; }
+  /* Unified Build Agent dialog (opened from sidebar on any page or from Radar / Agents). */
+  .ba-dialog { width: min(920px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); color: var(--ink); box-shadow: 0 24px 60px rgba(0, 0, 0, .22); overflow: hidden; }
+  .ba-dialog::backdrop { background: rgba(20, 24, 25, .35); backdrop-filter: blur(3px); }
+  .ba-dialog form { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; max-height: calc(100vh - 50px); margin: 0; }
+  .ba-head { display: flex; align-items: center; gap: 8px; padding: 16px 22px; border-bottom: 1px solid var(--line); }
+  .ba-head h2 { margin: 0 auto 0 0; font-size: 18px; font-weight: 500; }
+  .ba-head button { height: 34px; padding: 0 14px; border-radius: 9px; font-size: 13px; }
+  .ba-steps { list-style: none; margin: 0; padding: 10px 22px; display: flex; flex-wrap: wrap; gap: 8px 18px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: 12.5px; color: var(--ink-faint); }
+  .ba-step { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+  .ba-step-n { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg); color: var(--ink-faint); font-size: 11px; font-weight: 600; display: inline-grid; place-items: center; }
+  .ba-step.is-active { color: var(--ink); font-weight: 600; }
+  .ba-step.is-active .ba-step-n { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+  .ba-step.is-done { color: var(--ink-muted); }
+  .ba-step.is-done .ba-step-n { border-color: transparent; background: var(--good-soft); color: var(--good); }
+  .ba-body { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); overflow: auto; }
+  .ba-body.single { grid-template-columns: minmax(0, 1fr); }
+  .ba-body[hidden] { display: none; }
+  .ba-col { display: grid; align-content: start; }
+  .ba-col + .ba-col { border-left: 1px solid var(--line); background: var(--surface); }
+  .ba-field { display: grid; gap: 8px; padding: 15px 22px; border-bottom: 1px solid var(--line); }
+  .ba-field:last-child { border-bottom: 0; }
+  .ba-field > label, .ba-field-k { font-size: 13.5px; font-weight: 600; }
+  .ba-field .hint { margin: 0; line-height: 1.45; }
+  .ba-field input[type="text"], .ba-field input[type="url"], .ba-field select { height: 38px; border-radius: 9px; font-size: 13.5px; width: 100%; box-sizing: border-box; }
+  .ba-field textarea { min-height: 108px; border-radius: 9px; font-size: 13.5px; width: 100%; box-sizing: border-box; line-height: 1.5; }
+  .ba-field textarea.mono { font-family: var(--font-mono); font-size: 12.5px; min-height: 150px; }
+  .ba-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .ba-row > input, .ba-row > select { flex: 1 1 160px; }
+  .ba-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ba-app-pick { display: grid; gap: 8px; }
+  .ba-app-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 13px; cursor: pointer; }
+  .ba-app-item:hover { border-color: var(--ink-faint); }
+  .ba-app-item input { width: auto; height: auto; margin: 0; }
+  .ba-tool-card { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+  .ba-tool-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+  .ba-safe-box { display: grid; gap: 6px; padding: 14px 16px; border-radius: 12px; background: var(--good-soft); color: var(--ink); font-size: 13px; line-height: 1.45; }
+  .ba-safe-box strong { color: var(--good); }
+  .ba-foot { padding: 12px 22px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-muted); display: flex; align-items: center; gap: 10px; }
+  .ba-foot .error { margin: 0 auto 0 0; }
+  .ba-foot .ba-spacer { margin-right: auto; }
   @media (max-width: 860px) {
+    .ba-body { grid-template-columns: minmax(0, 1fr); }
+    .ba-col + .ba-col { border-left: 0; border-top: 1px solid var(--line); }
     .le-app { grid-template-columns: minmax(0, 1fr); }
     .le-sidebar { position: fixed; inset: 0 auto 0 0; z-index: 20; transform: translateX(-100%); transition: transform .2s; box-shadow: 0 0 24px rgba(0, 0, 0, .25); }
     .le-app.nav-open .le-sidebar { transform: none; }

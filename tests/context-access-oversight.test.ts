@@ -290,7 +290,7 @@ describe('Pre-built Daily Ops agent and retired Quick Actions runner', () => {
       'Reset to code',
       'Full (+ Sensitive)',
       '/context/access',
-      '/workflows/daily-ops/cost-watch',
+      '/agents/config?agent=daily-ops',
       "access: 'overview'",
       'approvals + needs + accessSectionHtml()',
     ]) {

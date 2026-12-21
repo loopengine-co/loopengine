@@ -185,20 +185,19 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
         '<div class="ed-actions"><button type="button" data-dialog-cancel>Cancel</button><button type="submit" class="primary">Save</button></div>' +
       '</form>');
     var mascotTpl = document.getElementById('ovMascot');
-    var workflowCount = (cfg.skills || []).filter(function (s) { return s.workflow; }).length;
+    var skillCount = (cfg.skills || []).length;
     var toolCount = (cfg.tools || []).length;
     var ruleCount = (cfg.permissions && cfg.permissions.rules ? cfg.permissions.rules.length : 0);
     var guardCount = cfg.guards && cfg.guards.state === 'active' ? cfg.guards.count : 0;
     var summaryBar =
       '<div class="ov-bar">' +
         '<div class="ov-bar-stats">' +
-          '<a class="ov-pill" data-tab="workflows" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=workflows">' + workflowCount + (workflowCount === 1 ? ' workflow' : ' workflows') + '</a>' +
-          '<a class="ov-pill" data-tab="abilities" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=abilities">' + toolCount + (toolCount === 1 ? ' tool' : ' tools') + '</a>' +
-          '<a class="ov-pill' + (guardCount ? ' good' : '') + '" data-tab="policies" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=policies">' + ruleCount + (ruleCount === 1 ? ' rule' : ' rules') + (guardCount ? ' ' + String.fromCharCode(183) + ' ' + guardCount + (guardCount === 1 ? ' guard' : ' guards') : '') + '</a>' +
+          '<a class="ov-pill" data-tab="skills" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=skills">' + skillCount + (skillCount === 1 ? ' skill' : ' skills') + '</a>' +
+          '<a class="ov-pill" data-tab="tools" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=tools">' + toolCount + (toolCount === 1 ? ' tool' : ' tools') + '</a>' +
+          '<a class="ov-pill' + (guardCount ? ' good' : '') + '" data-tab="guardrails" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=guardrails">' + ruleCount + (ruleCount === 1 ? ' rule' : ' rules') + (guardCount ? ' ' + String.fromCharCode(183) + ' ' + guardCount + (guardCount === 1 ? ' guard' : ' guards') : '') + '</a>' +
         '</div>' +
         '<div class="ov-bar-actions">' +
-          // Chat is in the header, Runs is a tab: here, only what's new.
-          '<a class="le-btn-dark" data-new-workflow="' + escapeHtml(cfg.name) + '" href="/workflows?new=1&agent=' + encodeURIComponent(cfg.name) + '">+ New workflow</a>' +
+          '<a class="le-btn-dark" data-tab="evaluate" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=evaluate">Evaluate &amp; test ' + String.fromCharCode(8594) + '</a>' +
         '</div>' +
       '</div>';
     return '<div class="ov-block"><div class="ov-hero"><div class="ov-hero-text"><div class="ov-hero-title"><h2 class="le-display">' + escapeHtml(cfg.displayName || cfg.name) + '</h2>' +
@@ -207,10 +206,66 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
       summaryBar +
       // Its role: the ready-made agent it was hired from (filled by setRolePacks).
       '<section class="ov-roles" id="ovRole" hidden></section>' +
-      // Its week: what its tool calls did (filled by fillAgentWeek).
-      '<div class="ov-week" id="ovWeek"><span class="hint">This week' + String.fromCharCode(8230) + '</span></div>' +
-      // Its model and limits side by side under its intro; its workflows
-      // under them, all one column.
+      // How this agent runs: always visible on Setup (Run now, Schedules, Messaging Channels & API).
+      '<section class="ov-run-card" id="ovSchedules">' +
+        '<div class="ov-run-head">' +
+          '<div><h3>How this agent runs</h3><p class="hint" style="margin:2px 0 0">Run manually, on a schedule, from a messaging channel, or via HTTP API.</p></div>' +
+          '<div class="ov-role-actions">' +
+            '<button type="button" class="primary" id="ovRunNowToggle">Run now</button>' +
+            '<button type="button" id="ovAddSchedToggle">+ Add schedule</button>' +
+            '<button type="button" id="ovAddWebhookToggle">+ Add webhook</button>' +
+          '</div>' +
+        '</div>' +
+        '<form class="ov-run-form" id="ovRunNowForm" hidden>' +
+          '<div class="ov-run-row">' +
+            '<input type="text" id="ovRunNowInput" placeholder="What should this agent run right now? (leave blank for its default job)">' +
+            '<button type="submit" class="primary" id="ovRunNowGo">Start run</button>' +
+          '</div>' +
+          '<div id="ovRunNowOut" class="ov-run-out" hidden></div>' +
+        '</form>' +
+        '<form class="ov-run-form" id="ovAddSchedForm" hidden>' +
+          '<div class="ov-run-grid">' +
+            '<label><span>Repeat</span><select id="ovSchedEvery">' +
+              '<option value="30m">Every 30 minutes</option>' +
+              '<option value="1h">Every hour</option>' +
+              '<option value="6h">Every 6 hours</option>' +
+              '<option value="1d" selected>Every day</option>' +
+              '<option value="7d">Every week</option>' +
+            '</select></label>' +
+            '<label id="ovSchedAtWrap"><span>Time (optional, 24h)</span><input type="text" id="ovSchedAt" value="09:00" placeholder="09:00"></label>' +
+            '<label><span>Label</span><input type="text" id="ovSchedName" placeholder="e.g. Morning check"></label>' +
+          '</div>' +
+          '<label class="ov-run-label"><span>What to run each time</span><input type="text" id="ovSchedMsg" placeholder="e.g. Check new orders and summarize anything needing attention"></label>' +
+          '<div class="ov-run-row">' +
+            '<label class="http-tool-inline-label"><input type="checkbox" id="ovSchedNotify" checked> Send result to connected messaging channel</label>' +
+            '<span style="flex:1"></span>' +
+            '<button type="button" id="ovAddSchedCancel">Cancel</button>' +
+            '<button type="submit" class="primary" id="ovAddSchedSave">Save schedule</button>' +
+          '</div>' +
+          '<p class="error" id="ovSchedErr" style="margin:0" hidden></p>' +
+        '</form>' +
+        '<form class="ov-run-form" id="ovAddWebhookForm" hidden>' +
+          '<div class="ov-run-grid">' +
+            '<label><span>Webhook label</span><input type="text" id="ovWhName" placeholder="e.g. Stripe or GitHub events"></label>' +
+            '<label><span>Signature check (optional)</span><select id="ovWhSender"><option value="">URL token only</option><option value="stripe">Stripe</option><option value="github">GitHub</option><option value="shopify">Shopify</option><option value="standard">Standard Webhooks (Svix)</option></select></label>' +
+            '<label id="ovWhSecretWrap" hidden><span>Signing secret</span><input type="password" id="ovWhSecret" placeholder="whsec_..."></label>' +
+          '</div>' +
+          '<div class="ov-run-row">' +
+            '<label class="http-tool-inline-label"><input type="checkbox" id="ovWhNotify" checked> Send result to connected messaging channel</label>' +
+            '<span style="flex:1"></span>' +
+            '<button type="button" id="ovAddWhCancel">Cancel</button>' +
+            '<button type="submit" class="primary" id="ovAddWhSave">Create webhook URL</button>' +
+          '</div>' +
+          '<p class="error" id="ovWhErr" style="margin:0" hidden></p>' +
+        '</form>' +
+        '<div class="ov-run-out" id="ovWebhookNew" hidden></div>' +
+        '<div id="ovSchedList"><p class="hint" style="margin:0">Loading schedules' + String.fromCharCode(8230) + '</p></div>' +
+        '<div id="ovWebhookList"></div>' +
+        '<div class="ov-run-foot" id="ovChannelsSummary">' +
+          '<span class="hint">Checking messaging channels' + String.fromCharCode(8230) + '</span>' +
+        '</div>' +
+      '</section>' +
+      // Model and limits side by side under its intro.
       '<div class="le-grid ov-settings">' +
       '<section>' + modelSection + '</section>' +
       '<section><h3>Limits <button type="button" class="edit-btn" id="editLimitsBtn">Edit</button></h3>' +
@@ -221,7 +276,7 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
         '</dl>' +
         editDialogHtml('<h3>Edit limits</h3>', '<p>How long a run may go on, and how much of its conversation it keeps.</p>',
         '<form class="add-source" id="limitsForm" style="display:none">' +
-          '<label>Model turns per run <span class="hint">(the most model calls in one chat turn or workflow run; then it stops)</span>' +
+          '<label>Model turns per run <span class="hint">(the most model calls in one chat turn or scheduled run; then it stops)</span>' +
             '<input type="number" name="maxTurns" min="1" step="1" value="' + escapeHtml(cfg.maxTurns) + '">' +
           '</label>' +
           '<label>Conversation size <span class="hint">(tokens; beyond this, older steps are summarised)</span>' +
@@ -233,9 +288,7 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
           '<div class="error" id="limitsError"></div>' +
           '<div class="ed-actions"><button type="button" id="cancelLimitsBtn" data-dialog-cancel>Cancel</button><button type="submit" class="primary">Save</button></div>' +
         '</form>') +
-      '</section></div></div>' +
-      // What it did lately: runs and conversations (filled by loadRecentActivity).
-      '<section class="ov-recent" id="ovRecent"><div class="ov-recent-head"><h3>Recent activity</h3></div><p class="hint">Loading' + String.fromCharCode(8230) + '</p></section>';
+      '</section></div></div>';
   }
 
   // Wires the Instructions / Model / Limits Edit buttons rendered by
@@ -251,7 +304,7 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
   // Advanced > Delete this agent: typing its name enables the button.
   function renderDeleteAgentHtml(cfg) {
     return '<div class="agent-delete">' +
-      '<p class="muted" style="margin:0">Deletes <strong>' + escapeHtml(cfg.displayName || cfg.name) + '</strong> and everything in its folder: its instructions, workflows, skills, tools, apps, permission rules, messaging and keys. Its schedules and webhooks stop. Past runs and chats are kept. This can&#39;t be undone.</p>' +
+      '<p class="muted" style="margin:0">Deletes <strong>' + escapeHtml(cfg.displayName || cfg.name) + '</strong> and everything in its folder: its instructions, skills, tools, apps, permission rules, messaging and keys. Its schedules and webhooks stop. Past runs and chats are kept. This can&#39;t be undone.</p>' +
       '<div class="agent-delete-row"><label for="deleteAgentName">Type <code>' + escapeHtml(cfg.name) + '</code> to confirm</label>' +
         '<input id="deleteAgentName" type="text" autocomplete="off" spellcheck="false">' +
         '<button type="button" class="delete-btn" id="deleteAgentBtn" disabled>Delete agent</button></div>' +
@@ -461,4 +514,257 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
           });
       });
     }
+  }
+
+  // How this agent runs: Run now, Add/Pause/Resume/Remove schedules, and Messaging channel summary.
+  function loadOverviewSchedules(name) {
+    var card = detail.querySelector('#ovSchedules');
+    if (!card) return;
+    var listBox = card.querySelector('#ovSchedList');
+    var chBox = card.querySelector('#ovChannelsSummary');
+
+    // Wire Run now & + Add schedule once per render
+    if (card.dataset.wired !== name) {
+      card.dataset.wired = name;
+      var runToggle = card.querySelector('#ovRunNowToggle');
+      var runForm = card.querySelector('#ovRunNowForm');
+      var runInput = card.querySelector('#ovRunNowInput');
+      var runGo = card.querySelector('#ovRunNowGo');
+      var runOut = card.querySelector('#ovRunNowOut');
+      var addToggle = card.querySelector('#ovAddSchedToggle');
+      var addForm = card.querySelector('#ovAddSchedForm');
+      var whToggle = card.querySelector('#ovAddWebhookToggle');
+      var whForm = card.querySelector('#ovAddWebhookForm');
+      var whSender = card.querySelector('#ovWhSender');
+      var whSecretWrap = card.querySelector('#ovWhSecretWrap');
+      var whSecret = card.querySelector('#ovWhSecret');
+      var whName = card.querySelector('#ovWhName');
+      var whNotify = card.querySelector('#ovWhNotify');
+      var whErr = card.querySelector('#ovWhErr');
+      var whSave = card.querySelector('#ovAddWhSave');
+      var whCancel = card.querySelector('#ovAddWhCancel');
+      var whNewBox = card.querySelector('#ovWebhookNew');
+      var everySel = card.querySelector('#ovSchedEvery');
+      var atWrap = card.querySelector('#ovSchedAtWrap');
+      var atInput = card.querySelector('#ovSchedAt');
+      var nameInput = card.querySelector('#ovSchedName');
+      var msgInput = card.querySelector('#ovSchedMsg');
+      var notifyCb = card.querySelector('#ovSchedNotify');
+      var errEl = card.querySelector('#ovSchedErr');
+      var saveBtn = card.querySelector('#ovAddSchedSave');
+      var cancelBtn = card.querySelector('#ovAddSchedCancel');
+
+      runToggle.addEventListener('click', function () {
+        runForm.hidden = !runForm.hidden;
+        if (!runForm.hidden) { addForm.hidden = true; whForm.hidden = true; runInput.focus(); }
+      });
+      addToggle.addEventListener('click', function () {
+        addForm.hidden = !addForm.hidden;
+        if (!addForm.hidden) { runForm.hidden = true; whForm.hidden = true; msgInput.focus(); }
+      });
+      whToggle.addEventListener('click', function () {
+        whForm.hidden = !whForm.hidden;
+        if (!whForm.hidden) { runForm.hidden = true; addForm.hidden = true; whName.focus(); }
+      });
+      whCancel.addEventListener('click', function () { whForm.hidden = true; whErr.hidden = true; });
+      whSender.addEventListener('change', function () { whSecretWrap.hidden = !whSender.value; });
+      cancelBtn.addEventListener('click', function () { addForm.hidden = true; errEl.hidden = true; });
+
+      whForm.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        whErr.hidden = true;
+        var payload = { name: whName.value.trim() || (name + ' webhook'), result_to_chat: whNotify.checked };
+        if (whSender.value) {
+          if (!whSecret.value.trim()) { whErr.textContent = 'Paste the signing secret for ' + whSender.value + '.'; whErr.hidden = false; return; }
+          payload.verify = { sender: whSender.value, secret: whSecret.value.trim() };
+        }
+        whSave.disabled = true;
+        whSave.textContent = 'Creating' + String.fromCharCode(8230);
+        fetch('/agents/' + encodeURIComponent(name) + '/webhooks', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+          .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+          .then(function (res) {
+            if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not create webhook');
+            var fullUrl = location.origin + res.body.hookPath;
+            whNewBox.hidden = false;
+            whNewBox.innerHTML = '<strong>Webhook URL created (shown once ' + String.fromCharCode(8212) + ' copy now):</strong>' +
+              '<div class="ov-run-row" style="margin-top:6px"><input type="text" readonly value="' + escapeHtml(fullUrl) + '" style="font-family:var(--font-mono);font-size:12px">' +
+              '<button type="button" id="ovWhCopyBtn">Copy URL</button></div>';
+            var copyBtn = whNewBox.querySelector('#ovWhCopyBtn');
+            if (copyBtn) copyBtn.addEventListener('click', function () {
+              if (navigator.clipboard) navigator.clipboard.writeText(fullUrl);
+              copyBtn.textContent = 'Copied!';
+            });
+            whForm.reset();
+            whSecretWrap.hidden = true;
+            whForm.hidden = true;
+            loadOverviewSchedules(name);
+          })
+          .catch(function (err) {
+            whErr.textContent = err.message || 'Could not create webhook';
+            whErr.hidden = false;
+          })
+          .finally(function () {
+            whSave.disabled = false;
+            whSave.textContent = 'Create webhook URL';
+          });
+      });
+      everySel.addEventListener('change', function () {
+        var days = everySel.value === '1d' || everySel.value === '7d';
+        atWrap.hidden = !days;
+      });
+
+      runForm.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var prompt = runInput.value.trim() || 'Run your main job now and report the result.';
+        runGo.disabled = true;
+        runGo.textContent = 'Running' + String.fromCharCode(8230);
+        runOut.hidden = false;
+        runOut.innerHTML = '<p class="hint" style="margin:0">Running agent' + String.fromCharCode(8230) + '</p>';
+        fetch('/agents/' + encodeURIComponent(name) + '/messages', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ message: prompt }),
+        })
+          .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+          .then(function (res) {
+            if (!res.ok) throw new Error((res.body && res.body.error) || 'Run failed');
+            var b = res.body || {};
+            var text = b.text || b.reply || '';
+            var pending = Array.isArray(b.pending) ? b.pending.length : 0;
+            runOut.innerHTML =
+              (pending ? '<p style="margin:0 0 6px"><span class="le-pill warn">Waiting for approval (' + pending + ')</span> <a href="/inbox">Open Inbox ' + String.fromCharCode(8594) + '</a></p>' : '') +
+              '<div class="markdown-body">' + renderMarkdownPreview(text || '(Run finished.)') + '</div>' +
+              '<p class="hint" style="margin:8px 0 0"><a data-tab="runs" href="/agents/config?agent=' + encodeURIComponent(name) + '&tab=runs">View in Runs ' + String.fromCharCode(8594) + '</a></p>';
+            fillOverviewCards(name);
+          })
+          .catch(function (err) {
+            runOut.innerHTML = '<p class="error" style="margin:0">' + escapeHtml(err.message || 'Run failed') + '</p>';
+          })
+          .finally(function () {
+            runGo.disabled = false;
+            runGo.textContent = 'Start run';
+          });
+      });
+
+      addForm.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        errEl.hidden = true;
+        var every = everySel.value;
+        var sched = { every: every };
+        if ((every === '1d' || every === '7d') && atInput.value.trim()) sched.at = atInput.value.trim();
+        var message = msgInput.value.trim() || 'Run your main job now.';
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Saving' + String.fromCharCode(8230);
+        fetch('/agents/' + encodeURIComponent(name) + '/schedules', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            task_name: nameInput.value.trim() || ('Scheduled (' + every + ')'),
+            message: message,
+            schedule: sched,
+            notify: notifyCb.checked,
+          }),
+        })
+          .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+          .then(function (res) {
+            if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not create schedule');
+            addForm.reset();
+            atInput.value = '09:00';
+            addForm.hidden = true;
+            loadOverviewSchedules(name);
+          })
+          .catch(function (err) {
+            errEl.textContent = err.message || 'Could not create schedule';
+            errEl.hidden = false;
+          })
+          .finally(function () {
+            saveBtn.disabled = false;
+            saveBtn.textContent = 'Save schedule';
+          });
+      });
+    }
+
+    // Load schedules
+    fetch('/agents/' + encodeURIComponent(name) + '/schedules', { headers: { accept: 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (currentName !== name || !listBox) return;
+        var tasks = ((data && data.tasks) || []).filter(function (t) { return t.status !== 'cancelled'; });
+        if (!tasks.length) {
+          listBox.innerHTML = '<p class="hint" style="margin:0">No timer set yet ' + String.fromCharCode(8212) + ' runs on demand via Chat, Run now, Messaging, or API. Click <strong>+ Add schedule</strong> to run automatically.</p>';
+          return;
+        }
+        listBox.innerHTML = tasks.map(function (t) {
+          var isPaused = t.status === 'paused';
+          var isLive = t.status === 'scheduled' || t.status === 'running';
+          var label = t.task_name || 'Scheduled run';
+          var every = (t.schedule && t.schedule.every) ? ('Every ' + t.schedule.every) : (t.schedule && t.schedule.run_at ? t.schedule.run_at : 'Scheduled');
+          var badge = isPaused ? '<span class="le-pill warn">Paused</span>' : isLive ? '<span class="le-pill allow">Active</span>' : '<span class="le-pill neutral">' + escapeHtml(t.status) + '</span>';
+          var toggleBtn = isPaused
+            ? '<button type="button" class="primary" data-ov-sched="resume" data-ov-tid="' + escapeHtml(t.task_id) + '">Turn on</button>'
+            : (isLive ? '<button type="button" data-ov-sched="pause" data-ov-tid="' + escapeHtml(t.task_id) + '">Pause</button>' : '');
+          return '<div class="ov-sched-row"><div class="ov-role-main"><span class="ov-role-k">Schedule</span><strong class="ov-role-title">' + escapeHtml(label) + '</strong><span class="ov-role-meta">' + escapeHtml(every) + '</span>' + badge + '</div>' +
+            '<div class="ov-role-actions"><button type="button" data-ov-sched="run" data-ov-tid="' + escapeHtml(t.task_id) + '">Run now</button>' + toggleBtn + '<button type="button" class="delete-btn" data-ov-sched="cancel" data-ov-tid="' + escapeHtml(t.task_id) + '">Remove</button></div></div>';
+        }).join('');
+        var btns = listBox.querySelectorAll('[data-ov-sched]');
+        for (var i = 0; i < btns.length; i++) {
+          btns[i].addEventListener('click', function () {
+            var act = this.getAttribute('data-ov-sched');
+            var tid = this.getAttribute('data-ov-tid');
+            this.disabled = true;
+            fetch('/schedules/' + encodeURIComponent(tid) + '/' + act, { method: 'POST' })
+              .then(function () { loadOverviewSchedules(name); })
+              .catch(function () { loadOverviewSchedules(name); });
+          });
+        }
+      })
+      .catch(function () {});
+
+    // Load webhooks
+    var whListBox = card.querySelector('#ovWebhookList');
+    fetch('/agents/' + encodeURIComponent(name) + '/webhooks', { headers: { accept: 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (currentName !== name || !whListBox) return;
+        var hooks = (data && data.webhooks) || [];
+        if (!hooks.length) { whListBox.innerHTML = ''; return; }
+        whListBox.innerHTML = hooks.map(function (h) {
+          var count = (h.deliveries && h.deliveries.length) || 0;
+          return '<div class="ov-sched-row"><div class="ov-role-main"><span class="ov-role-k">Webhook</span><strong class="ov-role-title">' + escapeHtml(h.name) + '</strong><span class="ov-role-meta"><code>/hooks/workflows/' + escapeHtml(h.token_hint || '') + '</code>' + (count ? ' ' + String.fromCharCode(183) + ' ' + count + ' calls' : '') + '</span><span class="le-pill allow">Active</span></div>' +
+            '<div class="ov-role-actions"><button type="button" class="delete-btn" data-ov-wh-del="' + escapeHtml(h.trigger_id) + '">Remove</button></div></div>';
+        }).join('');
+        var delBtns = whListBox.querySelectorAll('[data-ov-wh-del]');
+        for (var j = 0; j < delBtns.length; j++) {
+          delBtns[j].addEventListener('click', function () {
+            var id = this.getAttribute('data-ov-wh-del');
+            this.disabled = true;
+            fetch('/agents/' + encodeURIComponent(name) + '/webhooks/' + encodeURIComponent(id), { method: 'DELETE' })
+              .then(function () { loadOverviewSchedules(name); })
+              .catch(function () { loadOverviewSchedules(name); });
+          });
+        }
+      })
+      .catch(function () {});
+
+    // Load messaging channel summary
+    fetch('/agents/' + encodeURIComponent(name) + '/notifier', { headers: { accept: 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (n) {
+        if (currentName !== name || !chBox) return;
+        var conns = (n && Array.isArray(n.connections)) ? n.connections : [];
+        var labels = conns.map(function (c) { return (APP_NAMES && APP_NAMES[c.channel]) || c.channel || 'Channel'; });
+        var chText = labels.length
+          ? '<strong>Messaging:</strong> Connected to ' + escapeHtml(labels.join(', ')) + ' (approvals &amp; replies).'
+          : '<strong>Messaging:</strong> Inbox only (no Slack, Telegram, Lark, or Email connected for this agent yet).';
+        chBox.innerHTML =
+          '<div class="ov-run-ch">' +
+            '<span>' + chText + ' <span class="hint">API: <code>POST /agents/' + escapeHtml(name) + '/messages</code></span></span>' +
+            '<span class="ov-role-actions"><a class="ov-pill" data-tab="messaging" href="/agents/config?agent=' + encodeURIComponent(name) + '&tab=messaging">Configure channels ' + String.fromCharCode(8594) + '</a><a class="ov-pill" href="/channels">Workspace Channels</a></span>' +
+          '</div>';
+      })
+      .catch(function () {});
   }`

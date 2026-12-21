@@ -24,6 +24,7 @@
 // Same embedded-string conventions as the pages themselves: plain
 // string concatenation and no backslashes inside the script, so nothing
 // here needs double-escaping in the template literal.
+import { buildAgentDialogBody, buildAgentDialogHtml } from './build-agent-dialog.js'
 
 const BRAND_MARK =
   '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">' +
@@ -54,6 +55,12 @@ const HOME_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stro
 // A shield with a tick, for Policies & Guards.
 // Hire an agent: a plus, first in the agents.
 const HIRE_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>'
+
+// Build an agent: a wrench, above Hire an agent.
+const BUILD_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>'
+
+// Agent Radar: concentric signal sweep, for finding agents to build.
+const RADAR_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 12 17.5 6.5"/><path d="M12 7a5 5 0 1 1-5 5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>'
 
 const POLICIES_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/></svg>'
 
@@ -89,7 +96,7 @@ const SETTINGS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" 
 
 // One column: the pages first, always in the same place (Inbox, All
 // workflows, Schedules; Home and Goals are hidden for now, Home still a
-// click on the brand), then your agents, Hire an agent first, each
+// click on the brand), then your agents, Build and Hire an agent first, each
 // with its workflows (one agent open at a time), then Govern and Configure,
 // folded into one row so the agents have the room.
 // Collapsed (remembered in the browser), it's icons only, each name
@@ -102,16 +109,16 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
     </div>
     <a class="le-rail-item" href="/" data-le-nav-head="home" data-le-section="home" hidden>${HOME_ICON}<span class="le-label">Home</span></a>
     <a class="le-rail-item" href="/inbox" data-le-nav-head="inbox" data-le-section="inbox">${INBOX_ICON}<span class="le-label">Inbox</span><span class="le-pill warn le-inbox-count" id="leInboxCount" hidden></span></a>
-    <div class="le-rail-row" data-le-row="workflows"><a class="le-rail-item" href="/workflows" data-le-nav-head="workflows" data-le-section="workflows">${WORKFLOWS_ICON}<span class="le-label">Workflows</span></a><a class="le-rail-new" href="/workflows?new=1" title="New workflow" aria-label="New workflow">+</a></div>
-    <a class="le-rail-item" href="/schedules" data-le-nav-head="schedules" data-le-section="schedules">${SCHEDULES_ICON}<span class="le-label">Schedules</span></a>
     <a class="le-rail-item" href="/context" data-le-nav-head="context" data-le-section="context">${CONTEXT_ICON}<span class="le-label">Context</span></a>
+    <a class="le-rail-item" href="/radar" data-le-nav-head="radar" data-le-section="radar">${RADAR_ICON}<span class="le-label">Radar</span></a>
     <div class="le-rail-row" data-le-row="goals" hidden><a class="le-rail-item" href="/goals" data-le-nav-head="goals" data-le-section="goals">${GOALS_ICON}<span class="le-label">Goals</span></a><a class="le-rail-new" href="/goals?new=1" data-le-goal-new title="New goal" aria-label="New goal">+</a></div>
     <div class="le-rail-scroll">
-    <div class="le-rail-row le-rail-agents" data-le-row="agents"><a class="le-rail-item" href="/agents" data-le-nav-head="agents" data-le-section="agents">${AGENTS_ICON}<span class="le-label">Agents</span></a></div>
-    <a class="le-rail-item le-hire-item" href="/agents?view=hire" data-le-nav-head="hire" data-le-section="hire">${HIRE_ICON}<span class="le-label">Hire an agent</span></a>
+    <div class="le-rail-row le-rail-agents" data-le-row="agents"><a class="le-rail-item" href="/agents" data-le-nav-head="agents" data-le-section="agents">${AGENTS_ICON}<span class="le-label">Agents</span></a><a class="le-rail-new" href="/agents?build=1" data-le-build-agent title="Build an agent" aria-label="Build an agent">+</a></div>
+    <a class="le-rail-item le-hire-item" href="/agents?build=1" data-le-section="build" data-le-build-agent>${BUILD_ICON}<span class="le-label">Build an agent</span></a>
+    <a class="le-rail-item le-hire-item" href="/agents?view=hire" data-le-nav-head="hire" data-le-section="hire" hidden>${HIRE_ICON}<span class="le-label">Hire an agent</span></a>
     <div class="le-sub le-agents-tree">
       <ul class="le-agent-list" id="leAgentList"></ul>
-      <a class="le-sub-link" href="/interview" data-le-nav="interview" id="leFirstAgent" hidden>Find your first agent</a>
+      <a class="le-sub-link" href="/radar" data-le-nav="interview" id="leFirstAgent" hidden>Find your first agent</a>
     </div>
     </div>
     <div class="le-rail-bottom" id="leRailBottom">
@@ -131,7 +138,7 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
     <button type="button" class="le-rail-item le-theme-btn" id="leThemeBtn" aria-label="Theme"></button>
     <div class="le-who" id="leWho" hidden></div>
   </nav>
-</aside>`
+</aside>${buildAgentDialogHtml}`
 
 export const consoleShellScript: string = `<script>
 (function () {
@@ -179,8 +186,8 @@ export const consoleShellScript: string = `<script>
   // live chat, connected apps/packs, promoted Policies & Guards, approval messaging,
   // and advanced settings (tools, skills, delete).
   var TABS = [
-    ['overview', 'Overview'], ['workflows', 'Workflows'],
-    ['abilities', 'Apps & Tools'], ['policies', 'Policies & Guards'], ['messaging', 'Channels'], ['settings', 'Settings']
+    ['setup', 'Setup'], ['runs', 'Runs'],
+    ['guardrails', 'Guardrails'], ['evaluate', 'Evaluate']
   ];
 
   function esc(s) {
@@ -253,50 +260,30 @@ export const consoleShellScript: string = `<script>
   function tabHref(name, tab) {
     if (tab === 'chat') return '/playground?agent=' + enc(name);
     if (tab === 'tasks') tab = 'workflows';
-    return '/agents/config?agent=' + enc(name) + (tab && tab !== 'overview' ? '&tab=' + enc(tab) : '');
+    return '/agents/config?agent=' + enc(name) + (tab && tab !== 'setup' && tab !== 'overview' ? '&tab=' + enc(tab) : '');
   }
 
-  // An agent in the list opens its Overview. Switching agents keeps you
+  // An agent in the list opens its Setup tab. Switching agents keeps you
   // where you are: on a config tab you land on the same tab for the other
   // agent, and in Chat on its Chat.
   function agentHref(name) {
     // Read live: the agent page changes tabs and agents without reloading.
-    if (page === 'agent-config') return tabHref(name, leQuery().get('tab') || 'overview');
+    if (page === 'agent-config') return tabHref(name, leQuery().get('tab') || 'setup');
     if (page === 'chat') return tabHref(name, 'chat');
-    return tabHref(name, 'overview');
+    return tabHref(name, 'setup');
   }
 
-  // Agents first: each with its workflows under it (GET /workflows/overview),
-  // open for the agent you're on and any you opened (remembered in this
-  // browser), with + New workflow for it.
+  // Flat list of focused agents; status dots read from /workflows/overview quietly.
   var workflowsByAgent = null;
   var currentWorkflow = null;
-  // One agent open at a time: the one you're on, or the one you opened.
   var openAgent = null;
-  // An agent shows its first few workflows, those needing you first; the
-  // rest are a link away, on its Workflows tab.
-  var WORKFLOWS_SHOWN = 3;
-  var CHEVRON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
   // Each agent's icon: the outlined robot on its card on Agents.
   var ROBOT = '<svg class="le-avatar-robot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/></svg>';
-  // A workflow's dot: yellow when it needs you (something waits for a person,
-  // or its last run failed), green pulsing while it runs, green when a
-  // schedule or webhook starts it, a grey ring when it runs when started.
   function workflowState(w) {
     if (w.waiting || (w.lastRun && w.lastRun.status === 'error')) return ['warn', w.waiting ? 'Waiting for you' : 'Its last run failed'];
     if (w.running) return ['run', 'Running now'];
     if (w.auto || (w.live && w.running === undefined)) return ['tint', 'Starts on its own: a schedule or webhook'];
     return ['ring', 'Runs when you start it'];
-  }
-  // Each workflow's icon: the linked steps on its card on Workflows. Its dot
-  // shows after its name only when it needs you or is running.
-  var WORKFLOW_ICON = '<svg class="le-avatar-robot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/><path d="M7 11v3a3 3 0 0 0 3 3h3"/></svg>';
-  function workflowHtml(w) {
-    var on = currentWorkflow && w.agent === currentWorkflow.agent && w.id === currentWorkflow.id;
-    var state = workflowState(w);
-    var dot = state[0] === 'warn' || state[0] === 'run' ? '<span class="le-dot ' + state[0] + '" aria-hidden="true"></span>' : '<span></span>';
-    return '<li><a class="le-agent-item le-workflow-item" href="/workflows/' + enc(w.agent) + '/' + enc(w.id) + '" title="' + esc(w.title) + ' ' + String.fromCharCode(183) + ' ' + state[1] + '"' + (on ? ' aria-current="page"' : '') + '>' +
-      '<span class="le-avatar" aria-hidden="true">' + WORKFLOW_ICON + '</span><span class="le-name">' + esc(w.title) + '</span>' + dot + '</a></li>';
   }
   function renderList() {
     if (!list) return;
@@ -308,33 +295,20 @@ export const consoleShellScript: string = `<script>
       return;
     }
     var here = currentWorkflow ? currentWorkflow.agent : activeAgent;
-    var opened = openAgent !== null ? openAgent : here;
     list.innerHTML = agents.map(function (a) {
       var n = toSet[a.name] || 0;
-      var workflows = workflowsByAgent ? (workflowsByAgent[a.name] || []) : null;
-      var open = a.name === opened;
-      // What needs you comes first, then what's running, then the rest.
-      var rank = function (w) { var st = workflowState(w)[0]; return st === 'warn' ? 0 : st === 'run' ? 1 : 2; };
-      var sorted = (workflows || []).slice().sort(function (x, y) { return rank(x) - rank(y) || x.title.localeCompare(y.title); });
-      var needs = sorted.filter(function (w) { return rank(w) === 0; }).length;
-      var shown = sorted.slice(0, WORKFLOWS_SHOWN);
-      // The workflow you're on stays in the list, even past the first few.
-      var mine = currentWorkflow && currentWorkflow.agent === a.name ? sorted.filter(function (w) { return w.id === currentWorkflow.id; })[0] : null;
-      if (mine && shown.indexOf(mine) === -1) shown.push(mine);
-      var more = sorted.length - shown.length;
-      // Its row: settings still to set, else a dot when a workflow needs you,
-      // else how many workflows it has.
+      var workflows = workflowsByAgent ? (workflowsByAgent[a.name] || []) : [];
+      var needs = workflows.filter(function (w) { return workflowState(w)[0] === 'warn'; }).length;
+      var live = workflows.some(function (w) { return workflowState(w)[0] === 'run'; });
+      // Flat focused agent row: settings still to set, else needs-you dot, else live dot.
       var meta = n ? '<span class="le-pill warn" title="Settings this agent must set before its tools work">' + n + ' to set</span>'
-        : needs ? '<span class="le-dot warn" title="' + needs + (needs === 1 ? ' workflow needs' : ' workflows need') + ' you"></span>'
-        : workflows && workflows.length ? '<span class="le-meta" title="Its workflows">' + workflows.length + '</span>' : '';
-      return '<li class="le-agent-node' + (open ? ' is-open' : '') + '">' +
-        '<div class="le-agent-row"><button type="button" class="le-agent-toggle" data-le-toggle="' + esc(a.name) + '" aria-expanded="' + open + '" aria-label="' + esc(a.displayName || a.name) + String.fromCharCode(8217) + 's workflows">' + CHEVRON + '</button>' +
-        '<a class="le-agent-item" href="' + agentHref(a.name) + '" data-le-agent="' + esc(a.name) + '"' + (a.displayName ? ' title="' + esc(a.name) + '"' : '') + (a.name === activeAgent && !currentWorkflow ? ' aria-current="page"' : '') + '>' +
+        : needs ? '<span class="le-dot warn" title="' + needs + (needs === 1 ? ' item needs' : ' items need') + ' your decision"></span>'
+        : live ? '<span class="le-dot run" title="Active on a schedule or webhook"></span>' : '';
+      return '<li class="le-agent-node">' +
+        '<div class="le-agent-row">' +
+        '<a class="le-agent-item" href="' + agentHref(a.name) + '" data-le-agent="' + esc(a.name) + '"' + (a.displayName ? ' title="' + esc(a.name) + '"' : '') + (a.name === activeAgent ? ' aria-current="page"' : '') + '>' +
         '<span class="le-avatar" aria-hidden="true">' + ROBOT + '</span>' +
         '<span class="le-name">' + esc(a.displayName || a.name) + '</span>' + meta + '</a></div>' +
-        '<ul class="le-workflow-list">' + shown.map(workflowHtml).join('') +
-          (more > 0 ? '<li><a class="le-workflow-more" href="' + tabHref(a.name, 'workflows') + '">All ' + sorted.length + ' workflows ' + String.fromCharCode(8594) + '</a></li>' : '') +
-          '<li><a class="le-workflow-new" href="/workflows?new=1&agent=' + enc(a.name) + '">+ New workflow</a></li></ul>' +
         '</li>';
     }).join('');
     // The agent or workflow you're on, in view in the scrolling part.
@@ -486,9 +460,9 @@ export const consoleShellScript: string = `<script>
       return '<span class="le-chip' + (c.mono ? ' mono' : '') + '">' + esc(c.text) + '</span>';
     }).join('');
     var tabs = TABS.map(function (t) {
-      // Apps: how many, and the keys its apps and abilities still need.
+      // Setup shows missing-keys badge; Guardrails shows rules+guards count.
       var count = (counts[t[0]] != null ? '<span class="le-count">' + counts[t[0]] + '</span>' : '') +
-        (t[0] === 'abilities' ? '<span data-le-env-count="' + esc(opts.name) + '">' + envCountHtml(opts.name) + '</span>' : '');
+        (t[0] === 'setup' ? '<span data-le-env-count="' + esc(opts.name) + '">' + envCountHtml(opts.name) + '</span>' : '');
       return '<a class="le-tab" data-tab="' + t[0] + '" href="' + tabHref(opts.name, t[0]) + '" aria-selected="' + (t[0] === opts.tab) + '">' + t[1] + count + '</a>';
     }).join('');
     // A top bar like the other pages': where you are (Agents / its name)
@@ -514,7 +488,7 @@ export const consoleShellScript: string = `<script>
   function setTab(tab) {
     var links = document.querySelectorAll('.le-tab');
     for (var i = 0; i < links.length; i++) links[i].setAttribute('aria-selected', String(links[i].getAttribute('data-tab') === tab));
-    if (tab === 'overview') params.delete('tab'); else params.set('tab', tab);
+    if (tab === 'setup') params.delete('tab'); else params.set('tab', tab);
     renderList();
   }
 
@@ -560,8 +534,9 @@ export const consoleShellScript: string = `<script>
   // An agent's own pages (and its workflows) are marked in the agent tree
   // itself, so the rows above it are lit only for their own pages.
   var section0 = page === 'goals' ? 'goals'
+    : page === 'radar' || page === 'interview' ? 'radar'
     : page === 'agents' && params.get('view') === 'hire' ? 'hire'
-    : page === 'agents' || page === 'interview' ? 'agents'
+    : page === 'agents' ? 'agents'
     : page === 'agent-config' || page === 'chat' ? ''
     : page === 'workflows' || page === 'workflows-overview' ? 'workflows'
     : page === 'schedules' ? 'schedules'
@@ -1004,4 +979,5 @@ export const consoleShellScript: string = `<script>
 
   window.leShell = { getTheme: getTheme, setTheme: setTheme, adminNote: adminNote, loadError: function () { return loadError; }, ready: ready, settings: function () { return settings; }, getJson: getJson, reloadAgents: loadAgents, reloadGoals: reloadGoals, showSafeMode: showSafeMode, reloadJobs: reloadJobs, reloadWorkflows: reloadWorkflows, reloadInboxCount: reloadInboxCount, renderHead: renderHead, setTab: setTab, setActive: setActive, setDisplayName: setDisplayName, displayNameOf: displayNameOf, esc: esc, safeWebUrl: safeWebUrl, ago: ago, tabHref: tabHref, envCountHtml: envCountHtml, setCount: setCount, wireModelPicker: wireModelPicker, loadProviderKeys: loadProviderKeys, applyProviderKeys: applyProviderKeys, abilityOriginBadge: abilityOriginBadge, toggleAbilityDetails: toggleAbilityDetails };
 })();
+${buildAgentDialogBody}
 </script>`

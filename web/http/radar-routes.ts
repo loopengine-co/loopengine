@@ -1,0 +1,696 @@
+// HTTP routes for the unified Radar -> Build Agent -> Evaluate & Improve loop:
+// - GET  /radar                          HTML page or JSON state
+// - GET  /radar/state                    Full Radar state (connected apps, candidates, blips)
+// - POST /radar/scan                     Run Radar scan (app | sample | context | qa)
+// - POST /radar/candidates/:id/dismiss   Dismiss a candidate
+// - POST /radar/candidates/:id/build     Create live focused Agent + primary workflow + eval seeds
+// - POST /agents/build                   Unified Build Agent endpoint (from sidebar / Agents / Radar)
+// - GET/PUT /agents/:name/eval-seed      Read/save seeded dry-run test inputs
+// - POST /agents/:name/evaluate          Run 1 dry-run test case (zero external writes!)
+// - POST /agents/:name/evaluate/teach    Mark Good or Edit & Teach (saves Learned Rule + golden eval + refines prompt)
+// - GET/POST /agents/:name/tools/code    Read template/source or save a live TypeScript code tool
+import { randomUUID } from 'node:crypto'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { join } from 'node:path'
+import { scaffoldAgent, AgentExistsError, AgentModelError, AgentNameError, type AgentTemplateOptions } from '../../bin/cli.js'
+import { APP_CATALOG } from '../../core/mcp-apps.js'
+import { listConnectedContextApps } from '../../core/context/mcp-bridge.js'
+import { addLearnedRule } from '../../core/context/run-notes.js'
+import type { AgentConfig, ToolDefinition } from '../../core/agent-config.js'
+import { runAgent, type ModelCall } from '../../core/run-agent.js'
+import { createScheduledTask, pauseScheduledTask, listScheduledTasks, resumeScheduledTask } from '../../core/scheduler.js'
+import { createTrigger, getTriggerStore, listTriggers, publicTrigger, TriggerError } from '../../core/workflow-triggers.js'
+import { readWorkflows, writeSkillFile } from '../../core/workflows.js'
+import { agentDir } from '../../core/agent-env.js'
+import { setDefaultDecision, applyPlannedRules, readActauthConfig, updateActauthRule } from '../actauth-admin.js'
+import { extractPdfText, PdfExtractError } from '../../core/context/pdf-text.js'
+import { editAgentFile } from '../agent-file-admin.js'
+import { createHttpTool, HttpToolExistsError, HttpToolNameError, type HttpToolSpec } from '../http-tool-admin.js'
+import { CodeToolError, codeToolsEnabled, codeToolTemplate, readCodeToolSource, saveCodeTool } from '../code-tool-admin.js'
+import { attachWorkspaceToolToAgent, deleteWorkspaceTool, listWorkspaceTools, saveWorkspaceTool, WorkspaceToolError } from '../workspace-tools-admin.js'
+import { addEvalCase, readEvals, type StandIn } from '../workflow-evidence.js'
+import {
+  computeOngoingBlips,
+  dismissRadarCandidate,
+  getRadarCandidate,
+  markRadarCandidateBuilt,
+  RadarError,
+  readAgentEvalSeed,
+  readRadarState,
+  runAndSaveRadarScan,
+  saveAgentEvalSeed,
+  type RadarAgentSummary,
+  type ScanRequest,
+} from '../radar-admin.js'
+import { slugifyAgentName } from '../../core/system-agents/radar.js'
+import { sendJson } from './respond.js'
+
+export interface RadarRouteAgentEntry {
+  config: AgentConfig
+  createModelCall: () => ModelCall
+  tools?: ToolDefinition[]
+}
+
+export interface RadarRoutesDeps {
+  projectDir: () => string
+  radarPageHtml: () => string
+  readJsonBody: (req: IncomingMessage, maxBytes?: number) => Promise<Record<string, unknown>>
+  pickModelCall: () => ModelCall | undefined
+  pickDefaultModel: () => AgentTemplateOptions['model'] | undefined
+  listAgentSummaries: () => RadarAgentSummary[]
+  getEntry: (name: string) => RadarRouteAgentEntry | undefined
+  registerNewAgent: (indexPath: string) => Promise<boolean>
+  reloadAgent: (name: string) => Promise<void>
+  attachToolLive: (agentName: string, tool: ToolDefinition) => Promise<void> | void
+  installWorkspaceAppOnAgent?: (agentName: string, abilityName: string) => Promise<void>
+  updateAgentPromptLive?: (agentName: string, systemPrompt: string) => void
+}
+
+export interface RadarRoutes {
+  handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean>
+}
+
+export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
+  async function buildUnifiedAgent(body: Record<string, unknown>, candidateId?: string): Promise<Record<string, unknown>> {
+    const candidate = candidateId ? getRadarCandidate(candidateId) : undefined
+    if (candidateId && !candidate) throw new RadarError('No such Radar candidate')
+
+    const rawDisplay = String(body.displayName ?? candidate?.agentDraft.displayName ?? body.name ?? '').trim()
+    const rawName = String(body.name ?? candidate?.agentDraft.name ?? slugifyAgentName(rawDisplay)).trim()
+    const name = slugifyAgentName(rawName || rawDisplay)
+    const systemPrompt = String(body.systemPrompt ?? candidate?.agentDraft.systemPrompt ?? '').trim() || `You are ${rawDisplay || name}. Work carefully and ask a human before sending external messages or making changes.`
+    const workflowInstructions = String(body.instructions ?? body.workflowInstructions ?? candidate?.agentDraft.workflowInstructions ?? systemPrompt).trim()
+
+    // Pick model: explicit body.model -> workspace default
+    let model = deps.pickDefaultModel()
+    if (body.model && typeof body.model === 'object') {
+      const m = body.model as Record<string, unknown>
+      if (typeof m.provider === 'string' && m.provider.trim()) {
+        model = {
+          provider: m.provider.trim() as NonNullable<AgentTemplateOptions['model']>['provider'],
+          ...(typeof m.model === 'string' && m.model.trim() ? { model: m.model.trim() } : {}),
+        }
+      }
+    }
+
+    const indexPath = await scaffoldAgent(deps.projectDir(), name, {
+      ...(rawDisplay && rawDisplay !== name ? { displayName: rawDisplay } : {}),
+      systemPrompt,
+      ...(model ? { model } : {}),
+    })
+
+    // Always start safely in Shadow / Ask-me-first mode
+    setDefaultDecision(name, 'ask')
+
+    // Write the agent's primary `main` workflow/skill so 1 Agent = 1 Job works cleanly
+    // on top of existing workflow-runs / eval / feedback modules.
+    const wfTitle = rawDisplay || candidate?.title || name
+    const wfDesc = String(body.summary ?? candidate?.summary ?? `Primary job for ${wfTitle}`).trim()
+    writeSkillFile(
+      join(agentDir(name), 'skills', 'main', 'SKILL.md'),
+      {
+        name: 'main',
+        description: wfDesc,
+        workflow: true,
+        title: wfTitle,
+      },
+      workflowInstructions,
+    )
+
+    // Optional schedule (starts PAUSED until user evaluates & turns on!)
+    const trigger = (body.trigger && typeof body.trigger === 'object' ? body.trigger : candidate?.trigger) as
+      | { kind?: string; every?: string; description?: string }
+      | undefined
+    let scheduleId: string | undefined
+    if (trigger?.kind === 'schedule' && trigger.every && /^\d+[mhd]$/.test(trigger.every.trim())) {
+      try {
+        const task = await createScheduledTask({
+          task_name: `${wfTitle} (scheduled)`,
+          agent: name,
+          workflow_id: 'main',
+          schedule: { every: trigger.every.trim() },
+        })
+        await pauseScheduledTask(task.task_id)
+        scheduleId = task.task_id
+      } catch {
+        // Non-fatal: user can adjust schedule later in Setup
+      }
+    }
+
+    // Optional custom HTTP tool created inline during Build
+    if (body.httpTool && typeof body.httpTool === 'object') {
+      const ht = body.httpTool as Record<string, unknown>
+      if (typeof ht.name === 'string' && ht.name.trim() && typeof ht.url === 'string' && ht.url.trim()) {
+        const url = ht.url.trim()
+        const givenFields = Array.isArray(ht.fields) && ht.fields.length ? (ht.fields as HttpToolSpec['fields']) : []
+        const inferredFields: HttpToolSpec['fields'] = givenFields.length
+          ? givenFields
+          : [...new Set([...url.matchAll(/\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g)].map((m) => m[1]!))].map((f) => ({
+              name: f,
+              type: 'string',
+              description: f,
+              required: true,
+            }))
+        const spec: HttpToolSpec = {
+          name: ht.name.trim(),
+          description: String(ht.description ?? `HTTP tool ${ht.name}`).trim(),
+          method: (['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(String(ht.method ?? 'GET').toUpperCase())
+            ? String(ht.method ?? 'GET').toUpperCase()
+            : 'GET') as HttpToolSpec['method'],
+          url,
+          fields: inferredFields,
+          headers: Array.isArray(ht.headers) ? (ht.headers as HttpToolSpec['headers']) : [],
+          sendFieldsAsJsonBody: Boolean(ht.sendFieldsAsJsonBody),
+          safe: ht.safe !== false && String(ht.method ?? 'GET').toUpperCase() === 'GET',
+        }
+        await createHttpTool(name, spec)
+        applyPlannedRules(name, [{
+          name: `allow-${spec.name}`,
+          tool: spec.name,
+          decision: spec.safe ? 'allow' : 'ask',
+        }])
+      }
+    }
+
+    // Optional manual TypeScript code tool created inline during Build
+    if (body.codeTool && typeof body.codeTool === 'object') {
+      const ct = body.codeTool as Record<string, unknown>
+      if (typeof ct.name === 'string' && ct.name.trim() && typeof ct.code === 'string' && ct.code.trim()) {
+        await saveCodeTool(deps.projectDir(), name, { name: ct.name.trim(), code: ct.code })
+        applyPlannedRules(name, [{
+          name: `tool-${ct.name.trim()}`,
+          tool: ct.name.trim(),
+          decision: ct.safe === true ? 'allow' : 'ask',
+        }])
+      }
+    }
+
+    // Optional connected workspace apps attached during Build
+    const appAbilities = Array.isArray(body.apps) ? body.apps.map((a) => String(a).trim()).filter(Boolean) : []
+    if (deps.installWorkspaceAppOnAgent) {
+      for (const ab of appAbilities) {
+        try {
+          await deps.installWorkspaceAppOnAgent(name, ab)
+        } catch {
+          // Keep going if one app attachment warns; user can inspect in Setup
+        }
+      }
+    }
+
+    // Optional shared Workspace Custom Tools attached during Build
+    const wsToolNames = Array.isArray(body.workspaceTools) ? body.workspaceTools.map((x) => String(x).trim()).filter(Boolean) : []
+    for (const wt of wsToolNames) {
+      try {
+        await attachWorkspaceToolToAgent(deps.projectDir(), name, wt)
+      } catch {
+        // Keep going if one tool already exists or warns
+      }
+    }
+
+    // Register live in the running server
+    const registered = await deps.registerNewAgent(indexPath)
+
+    // Seed Evaluate tab with realistic dry-run test inputs
+    const seedInputs = Array.isArray(body.exampleInputs) && body.exampleInputs.length
+      ? body.exampleInputs.map((x) => String(x).trim()).filter(Boolean)
+      : candidate?.exampleInputs?.length
+        ? candidate.exampleInputs
+        : [`Test run for ${wfTitle}: show what you would do on one typical case from this week.`]
+    saveAgentEvalSeed(name, seedInputs)
+
+    if (candidate) {
+      markRadarCandidateBuilt(candidate.id, name)
+    }
+
+    return {
+      ok: true,
+      name,
+      displayName: rawDisplay || name,
+      path: indexPath,
+      registered,
+      ...(scheduleId ? { scheduleId } : {}),
+      evaluateUrl: `/agents/config?agent=${encodeURIComponent(name)}&tab=evaluate`,
+    }
+  }
+
+  return {
+    async handle(req, res, pathname): Promise<boolean> {
+      // ---- GET /radar ----
+      if (req.method === 'GET' && pathname === '/radar') {
+        if (String(req.headers.accept ?? '').includes('text/html')) {
+          res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(deps.radarPageHtml())
+          return true
+        }
+        const agents = deps.listAgentSummaries()
+        const state = readRadarState()
+        const connectedApps = listConnectedContextApps()
+        const blips = await computeOngoingBlips(deps.projectDir(), agents)
+        sendJson(res, 200, {
+          ready: Boolean(deps.pickModelCall()),
+          codeToolsEnabled: codeToolsEnabled(),
+          connectedApps,
+          workspaceTools: listWorkspaceTools(),
+          catalogApps: APP_CATALOG.slice(0, 16).map((a) => ({ id: a.id, title: a.title, category: a.category, description: a.description })),
+          state,
+          blips,
+        })
+        return true
+      }
+
+      // ---- GET /radar/state ----
+      if (req.method === 'GET' && pathname === '/radar/state') {
+        const agents = deps.listAgentSummaries()
+        const state = readRadarState()
+        const connectedApps = listConnectedContextApps()
+        const blips = await computeOngoingBlips(deps.projectDir(), agents)
+        sendJson(res, 200, {
+          ready: Boolean(deps.pickModelCall()),
+          codeToolsEnabled: codeToolsEnabled(),
+          connectedApps,
+          workspaceTools: listWorkspaceTools(),
+          catalogApps: APP_CATALOG.slice(0, 16).map((a) => ({ id: a.id, title: a.title, category: a.category, description: a.description })),
+          state,
+          blips,
+        })
+        return true
+      }
+
+      // ---- POST /radar/scan ----
+      if (req.method === 'POST' && pathname === '/radar/scan') {
+        const modelCall = deps.pickModelCall()
+        if (!modelCall) {
+          sendJson(res, 400, { error: 'Add an AI model API key first (right above, or under Models) so Radar can scan your work.' })
+          return true
+        }
+        try {
+          const body = await deps.readJsonBody(req)
+          const mode = body.mode === 'app' || body.mode === 'sample' || body.mode === 'context' || body.mode === 'qa'
+            ? body.mode
+            : 'context'
+          const scanReq: ScanRequest = {
+            mode,
+            ability: typeof body.ability === 'string' ? body.ability : undefined,
+            sampleText: typeof body.sampleText === 'string' ? body.sampleText : undefined,
+            sampleTitle: typeof body.sampleTitle === 'string' ? body.sampleTitle : undefined,
+            role: typeof body.role === 'string' ? body.role : undefined,
+            repeatTasks: typeof body.repeatTasks === 'string' ? body.repeatTasks : undefined,
+            tools: typeof body.tools === 'string' ? body.tools : undefined,
+            guardrails: typeof body.guardrails === 'string' ? body.guardrails : undefined,
+          }
+          const result = await runAndSaveRadarScan(
+            { projectDir: deps.projectDir(), modelCall, agents: deps.listAgentSummaries() },
+            scanReq,
+          )
+          sendJson(res, 200, { ok: true, ...result })
+        } catch (err) {
+          const status = err instanceof RadarError ? 400 : 502
+          sendJson(res, status, { error: err instanceof Error ? err.message : String(err) })
+        }
+        return true
+      }
+
+      // ---- POST /radar/extract-pdf ----
+      if (req.method === 'POST' && pathname === '/radar/extract-pdf') {
+        try {
+          const body = await deps.readJsonBody(req, 15_000_000)
+          const b64 = String(body.dataBase64 ?? '').replace(/^data:[^;]+;base64,/, '').trim()
+          if (!b64) {
+            sendJson(res, 400, { error: 'PDF file data is required.' })
+            return true
+          }
+          const text = extractPdfText(Buffer.from(b64, 'base64'))
+          sendJson(res, 200, { ok: true, text: text.slice(0, 120_000), chars: text.length })
+        } catch (err) {
+          const status = err instanceof PdfExtractError ? 400 : 500
+          sendJson(res, status, { error: err instanceof Error ? err.message : String(err) })
+        }
+        return true
+      }
+
+      // ---- POST /radar/blips/graduate (1-click Earned Graduation: Ask -> Allow) ----
+      if (req.method === 'POST' && pathname === '/radar/blips/graduate') {
+        try {
+          const body = await deps.readJsonBody(req)
+          const agentName = String(body.agent ?? '').trim()
+          const toolName = String(body.tool ?? '').trim()
+          if (!agentName || !deps.getEntry(agentName)) {
+            sendJson(res, 404, { error: `Agent "${agentName}" not found` })
+            return true
+          }
+          const cfg = readActauthConfig(agentName)
+          if (toolName) {
+            const matching = cfg.rules.find((r) => r.tool === toolName && r.decision === 'ask')
+            if (matching) {
+              updateActauthRule(agentName, matching.name, { scope: matching.scope || '*/*', tool: matching.tool, decision: 'allow', ...(matching.when ? { when: matching.when } : {}) })
+            } else {
+              applyPlannedRules(agentName, [{ name: `allow-${toolName}`, tool: toolName, decision: 'allow' }])
+            }
+          } else {
+            setDefaultDecision(agentName, 'allow')
+          }
+          sendJson(res, 200, { ok: true, agent: agentName, ...(toolName ? { tool: toolName } : { defaultDecision: 'allow' }) })
+        } catch (err) {
+          sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) })
+        }
+        return true
+      }
+
+      // ---- POST /radar/candidates/:id/(dismiss|build) ----
+      const candMatch = pathname.match(/^\/radar\/candidates\/([^/]+)\/(dismiss|build)$/)
+      if (req.method === 'POST' && candMatch) {
+        const id = decodeURIComponent(candMatch[1]!)
+        const action = candMatch[2]!
+        try {
+          if (action === 'dismiss') {
+            const state = dismissRadarCandidate(id)
+            sendJson(res, 200, { ok: true, state })
+            return true
+          }
+          const body = await deps.readJsonBody(req).catch(() => ({}))
+          const built = await buildUnifiedAgent(body, id)
+          sendJson(res, 200, built)
+        } catch (err) {
+          const status = err instanceof AgentExistsError ? 409 : err instanceof RadarError || err instanceof AgentNameError || err instanceof AgentModelError || err instanceof CodeToolError || err instanceof HttpToolNameError || err instanceof HttpToolExistsError ? 400 : 500
+          sendJson(res, status, { error: err instanceof Error ? err.message : String(err) })
+        }
+        return true
+      }
+
+      // ---- POST /agents/build (unified Build Agent modal) ----
+      if (req.method === 'POST' && pathname === '/agents/build') {
+        try {
+          const body = await deps.readJsonBody(req)
+          const built = await buildUnifiedAgent(body, typeof body.candidateId === 'string' && body.candidateId ? body.candidateId : undefined)
+          sendJson(res, 200, built)
+        } catch (err) {
+          const status = err instanceof AgentExistsError ? 409 : err instanceof RadarError || err instanceof AgentNameError || err instanceof AgentModelError || err instanceof CodeToolError || err instanceof HttpToolNameError || err instanceof HttpToolExistsError ? 400 : 500
+          sendJson(res, status, { error: err instanceof Error ? err.message : String(err) })
+        }
+        return true
+      }
+
+      // ---- GET / POST / DELETE /workspace-tools (Shared Workspace Custom Tools) ----
+      if (pathname === '/workspace-tools') {
+        if (req.method === 'GET') {
+          sendJson(res, 200, { tools: listWorkspaceTools(), codeToolsEnabled: codeToolsEnabled() })
+          return true
+        }
+        if (req.method === 'POST') {
+          try {
+            const body = await deps.readJsonBody(req)
+            const tool = await saveWorkspaceTool(deps.projectDir(), {
+              name: String(body.name ?? ''),
+              kind: body.kind === 'code' ? 'code' : 'http',
+              description: typeof body.description === 'string' ? body.description : undefined,
+              safe: typeof body.safe === 'boolean' ? body.safe : undefined,
+              method: typeof body.method === 'string' ? (body.method as HttpToolSpec['method']) : undefined,
+              url: typeof body.url === 'string' ? body.url : undefined,
+              fields: Array.isArray(body.fields) ? (body.fields as HttpToolSpec['fields']) : undefined,
+              headers: Array.isArray(body.headers) ? (body.headers as HttpToolSpec['headers']) : undefined,
+              sendFieldsAsJsonBody: Boolean(body.sendFieldsAsJsonBody),
+              code: typeof body.code === 'string' ? body.code : undefined,
+            })
+            sendJson(res, 201, { ok: true, tool })
+          } catch (err) {
+            const status = err instanceof WorkspaceToolError || err instanceof CodeToolError || err instanceof HttpToolNameError ? 400 : 500
+            sendJson(res, status, { error: err instanceof Error ? err.message : String(err) })
+          }
+          return true
+        }
+      }
+      const wsToolDel = req.method === 'DELETE' && pathname.match(/^\/workspace-tools\/([^/]+)$/)
+      if (wsToolDel) {
+        const deleted = deleteWorkspaceTool(decodeURIComponent(wsToolDel[1]!))
+        sendJson(res, deleted ? 200 : 404, deleted ? { ok: true, deleted: true } : { error: 'Workspace tool not found' })
+        return true
+      }
+
+      // ---- GET / POST / DELETE /agents/:name/webhooks (Agent-level Webhook Triggers) ----
+      const whMatch = pathname.match(/^\/agents\/([^/]+)\/webhooks$/)
+      if (whMatch) {
+        const name = decodeURIComponent(whMatch[1]!)
+        const entry = deps.getEntry(name)
+        if (!entry) {
+          sendJson(res, 404, { error: `Agent "${name}" not found` })
+          return true
+        }
+        if (req.method === 'GET') {
+          const all = await listTriggers(name)
+          sendJson(res, 200, { webhooks: all.map(publicTrigger) })
+          return true
+        }
+        if (req.method === 'POST') {
+          try {
+            const body = await deps.readJsonBody(req)
+            let wfs = readWorkflows(agentDir(name))
+            if (!wfs.length) {
+              const title = entry.config.displayName || name
+              writeSkillFile(
+                join(agentDir(name), 'skills', 'main', 'SKILL.md'),
+                { name: 'main', description: `Primary job for ${title}`, workflow: true, title },
+                entry.config.systemPrompt || `Handle inbound webhook events for ${title}.`,
+              )
+              wfs = readWorkflows(agentDir(name))
+            }
+            const wf = wfs[0]!
+            const { trigger, token } = await createTrigger(name, wf, {
+              name: typeof body.name === 'string' && body.name.trim() ? body.name.trim() : `${entry.config.displayName || name} webhook`,
+              ...(body.verify ? { verify: body.verify } : {}),
+              ...(body.filter ? { filter: body.filter } : {}),
+              ...(typeof body.result_to_chat === 'boolean' ? { result_to_chat: body.result_to_chat } : {}),
+            })
+            sendJson(res, 201, {
+              ok: true,
+              webhook: publicTrigger(trigger),
+              token,
+              hookPath: `/hooks/workflows/${token}`,
+            })
+          } catch (err) {
+            const status = err instanceof TriggerError ? 400 : 500
+            sendJson(res, status, { error: err instanceof Error ? err.message : String(err) })
+          }
+          return true
+        }
+      }
+      const whDelMatch = req.method === 'DELETE' && pathname.match(/^\/agents\/([^/]+)\/webhooks\/([^/]+)$/)
+      if (whDelMatch) {
+        const name = decodeURIComponent(whDelMatch[1]!)
+        const tid = decodeURIComponent(whDelMatch[2]!)
+        const existing = await getTriggerStore().get(tid)
+        if (!existing || existing.agent !== name) {
+          sendJson(res, 404, { error: 'Webhook trigger not found' })
+          return true
+        }
+        await getTriggerStore().remove(tid)
+        sendJson(res, 200, { ok: true, deleted: true })
+        return true
+      }
+
+      // ---- GET/PUT /agents/:name/eval-seed ----
+      const seedMatch = pathname.match(/^\/agents\/([^/]+)\/eval-seed$/)
+      if (seedMatch) {
+        const name = decodeURIComponent(seedMatch[1]!)
+        if (!deps.getEntry(name)) {
+          sendJson(res, 404, { error: `Agent "${name}" not found` })
+          return true
+        }
+        if (req.method === 'GET') {
+          const seed = readAgentEvalSeed(name)
+          const wfs = readWorkflows(agentDir(name))
+          const primaryWf = wfs[0]?.id ?? 'main'
+          const evals = readEvals(agentDir(name), primaryWf)
+          const schedules = await listScheduledTasks({ agent: name })
+          const nextCandidates = readRadarState().candidates.filter((c) => c.status === 'suggested').slice(0, 2)
+          const agentSummary = deps.listAgentSummaries().find((a) => a.name === name)
+          const blips = agentSummary ? await computeOngoingBlips(deps.projectDir(), [agentSummary]) : []
+          const graduation = blips.find((b) => b.kind === 'graduation') ?? null
+          sendJson(res, 200, {
+            seed,
+            primaryWorkflow: primaryWf,
+            evalCases: evals.cases.length,
+            graduation,
+            schedules: schedules.map((s) => ({
+              id: s.task_id,
+              name: s.task_name ?? s.workflow_id ?? 'Scheduled run',
+              status: s.status,
+              every: 'every' in s.schedule ? s.schedule.every : s.schedule.run_at,
+            })),
+            nextCandidates: nextCandidates.map((c) => ({ id: c.id, title: c.title, summary: c.summary, hoursPerWeek: c.hoursPerWeek })),
+          })
+          return true
+        }
+        if (req.method === 'PUT') {
+          const body = await deps.readJsonBody(req)
+          const inputs = Array.isArray(body.inputs) ? body.inputs.map((x) => String(x)) : []
+          const saved = saveAgentEvalSeed(name, inputs)
+          sendJson(res, 200, { ok: true, seed: saved })
+          return true
+        }
+      }
+
+      // ---- POST /agents/:name/evaluate (safe dry-run of 1 test input) ----
+      const evalMatch = pathname.match(/^\/agents\/([^/]+)\/evaluate$/)
+      if (req.method === 'POST' && evalMatch) {
+        const name = decodeURIComponent(evalMatch[1]!)
+        const entry = deps.getEntry(name)
+        if (!entry) {
+          sendJson(res, 404, { error: `Agent "${name}" not found` })
+          return true
+        }
+        try {
+          const body = await deps.readJsonBody(req)
+          const input = String(body.input ?? '').trim()
+          if (!input) {
+            sendJson(res, 400, { error: 'Test input is required.' })
+            return true
+          }
+          const wfs = readWorkflows(agentDir(name))
+          const primaryWf = wfs[0]?.id
+          const standIns: StandIn[] = []
+          const result = await runAgent(entry.config, entry.createModelCall(), input, [], {
+            tenant: 'default',
+            sessionId: `dryrun-${randomUUID().slice(0, 8)}`,
+            ...(primaryWf ? { runningSkill: primaryWf } : {}),
+            evalMode: { replay: [], onStandIn: (call) => standIns.push(call) },
+            approver: { requestApproval: async () => false },
+            questionHandler: { requestQuestion: async () => '(Dry-run test: no human online — show your best draft and note what you would ask.)' },
+          })
+          const toolsCalled = result.newMessages.flatMap((m) =>
+            m.role === 'assistant' && Array.isArray(m.content)
+              ? m.content.flatMap((b) => (b.type === 'tool_use' && b.name ? [b.name] : []))
+              : [],
+          )
+          sendJson(res, 200, {
+            ok: true,
+            output: result.text,
+            toolsCalled,
+            simulatedWrites: standIns.map((s) => ({ tool: s.tool, input: s.input })),
+          })
+        } catch (err) {
+          sendJson(res, 502, { error: err instanceof Error ? err.message : String(err) })
+        }
+        return true
+      }
+
+      // ---- POST /agents/:name/evaluate/teach (Good or Edit & Teach -> Learned Rule + Eval Case + Prompt Update) ----
+      const teachMatch = pathname.match(/^\/agents\/([^/]+)\/evaluate\/teach$/)
+      if (req.method === 'POST' && teachMatch) {
+        const name = decodeURIComponent(teachMatch[1]!)
+        const entry = deps.getEntry(name)
+        if (!entry) {
+          sendJson(res, 404, { error: `Agent "${name}" not found` })
+          return true
+        }
+        try {
+          const body = await deps.readJsonBody(req)
+          const input = String(body.input ?? '').trim()
+          const verdict = body.verdict === 'good' ? 'good' : 'edit'
+          const rule = String(body.rule ?? '').trim()
+          const editedOutput = String(body.editedOutput ?? '').trim()
+          const wfs = readWorkflows(agentDir(name))
+          const primaryWf = wfs[0]?.id ?? 'main'
+
+          let learnedRuleId: string | undefined
+          if (rule) {
+            const note = addLearnedRule({
+              agent: name,
+              workflow: primaryWf,
+              rule,
+              link: `/agents/config?agent=${encodeURIComponent(name)}&tab=evaluate`,
+              codeContext: entry.config.context,
+            })
+            learnedRuleId = note?.id
+          }
+
+          // Append rule / preferred guidance directly into the agent's instructions so re-running immediately reflects it!
+          let promptUpdated = false
+          if (verdict === 'edit' && (rule || editedOutput)) {
+            const addition = rule
+              ? `\n- Rule: ${rule}`
+              : `\n- Preferred response style for "${input.slice(0, 80)}": ${editedOutput.slice(0, 260)}`
+            const nextPrompt = `${(entry.config.systemPrompt || '').trim()}${addition}`
+            try {
+              editAgentFile(name, { systemPrompt: nextPrompt })
+              if (deps.updateAgentPromptLive) deps.updateAgentPromptLive(name, nextPrompt)
+              promptUpdated = true
+            } catch {
+              // If index.ts isn't AST-editable, Context Learned Rule still applies on next run!
+            }
+          }
+
+          // Save golden test input in workflow-evidence.ts
+          if (input) {
+            try {
+              addEvalCase(agentDir(name), primaryWf, { params: { input }, auto: true })
+            } catch {
+              // Ignore duplicate/cap errors on eval cases
+            }
+          }
+
+          // Optional: resume paused schedules when turning on from Evaluate!
+          let turnedOn = 0
+          if (body.turnOn === true) {
+            const paused = await listScheduledTasks({ agent: name, status: 'paused' })
+            for (const t of paused) {
+              try {
+                await resumeScheduledTask(t.task_id)
+                turnedOn++
+              } catch {}
+            }
+          }
+
+          sendJson(res, 200, { ok: true, learnedRuleId, promptUpdated, turnedOn })
+        } catch (err) {
+          sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) })
+        }
+        return true
+      }
+
+      // ---- GET / POST /agents/:name/tools/code (Manual TypeScript Code Tools) ----
+      const codeMatch = pathname.match(/^\/agents\/([^/]+)\/tools\/code$/)
+      if (codeMatch) {
+        const name = decodeURIComponent(codeMatch[1]!)
+        if (!deps.getEntry(name)) {
+          sendJson(res, 404, { error: `Agent "${name}" not found` })
+          return true
+        }
+        if (req.method === 'GET') {
+          const url = new URL(req.url ?? '/', 'http://localhost')
+          const toolName = url.searchParams.get('name')?.trim() || 'custom_tool'
+          const existing = readCodeToolSource(name, toolName)
+          sendJson(res, 200, {
+            enabled: codeToolsEnabled(),
+            name: toolName,
+            exists: Boolean(existing),
+            code: existing ?? codeToolTemplate(toolName),
+          })
+          return true
+        }
+        if (req.method === 'POST') {
+          try {
+            const body = await deps.readJsonBody(req)
+            const toolName = String(body.name ?? '').trim()
+            const code = String(body.code ?? '')
+            const saved = await saveCodeTool(deps.projectDir(), name, {
+              name: toolName,
+              code,
+              overwrite: Boolean(body.overwrite),
+            })
+            await deps.attachToolLive(name, saved.tool)
+            const decision = body.decision === 'allow' || body.decision === 'ask' || body.decision === 'deny'
+              ? body.decision
+              : (saved.tool.safe ? 'allow' : 'ask')
+            applyPlannedRules(name, [{ name: `tool-${saved.tool.name}`, tool: saved.tool.name, decision }])
+            sendJson(res, 200, { ok: true, path: saved.path, name: saved.tool.name, safe: Boolean(saved.tool.safe), decision })
+          } catch (err) {
+            const status = err instanceof HttpToolExistsError ? 409 : err instanceof CodeToolError || err instanceof HttpToolNameError ? 400 : 500
+            sendJson(res, status, { error: err instanceof Error ? err.message : String(err) })
+          }
+          return true
+        }
+      }
+
+      return false
+    },
+  }
+}

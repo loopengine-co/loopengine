@@ -194,7 +194,8 @@ ${consoleSidebarHtml}
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Home</h1>
     <span class="le-topbar-gap"></span>
-    <a class="hm-topbar-ghost" href="/workflows?new=1" id="hmNew">+ New workflow</a>
+    <a class="hm-topbar-ghost" href="/radar" id="hmRadar">Agent Radar</a>
+    <a class="hm-topbar-ghost" href="/agents?build=1" id="hmNew" data-le-build-agent>+ Build an agent</a>
     <a class="le-btn-dark" href="/agents?view=hire" id="hmNewAgent">Hire an agent</a>
   </header>
   <div class="le-scroll"><div class="le-page hm-page">
@@ -206,22 +207,22 @@ ${consoleSidebarHtml}
       </script>
       <div class="hm-top">
       <section class="hm-hero">
-        <h2 class="hm-q"><span class="soft" id="hmGreet">Hello,</span>hire an agent with hard guardrails.</h2>
-        <p class="hm-sub">Start with a ready-made agent or build your own. LoopEngine enforces code guards, conditional approval rules, human-in-the-loop previews, and a hash-chained audit trail.</p>
+        <h2 class="hm-q"><span class="soft" id="hmGreet">Hello,</span>find and run focused agents safely.</h2>
+        <p class="hm-sub">Use Agent Radar to spot your highest-ROI repetitive work, build or hire a focused agent with custom or MCP tools, dry-run it safely in Evaluate, and enforce hard guardrails on every action.</p>
         <div class="hm-start-actions">
-          <a class="le-btn-dark" href="/agents?view=hire">Hire a ready-made agent</a>
-          <a class="hm-btn-ghost" href="/agents?new=1">+ Custom agent</a>
+          <a class="le-btn-dark" href="/radar">Scan with Agent Radar</a>
+          <a class="hm-btn-ghost" href="/agents?build=1" data-le-build-agent>+ Build an agent</a>
+          <a class="hm-btn-ghost" href="/agents?view=hire">Hire a ready-made agent</a>
           <a class="hm-btn-ghost" href="/policies">Policies &amp; Guards</a>
         </div>
-        <p class="hm-or-flow">Have a specific workflow in mind? Describe it below:</p>
         <span class="hm-mascot">${mascotSvg(76)}</span>
         <div class="hm-composer">
-          <form class="hm-box" id="hmForm">
-            <textarea id="hmText" rows="2" maxlength="500" aria-label="Describe a workflow" placeholder="Describe what you want your agents to handle, in your own words"></textarea>
+          <form class="hm-box" id="hmForm" hidden>
+            <textarea id="hmText" rows="2" maxlength="500" aria-label="Describe an agent" placeholder="Describe what you want an agent to handle"></textarea>
             <div class="hm-box-foot">
               <span class="le-seg" role="group" aria-label="What to make">
-                <button type="button" data-mode="goal" aria-pressed="true" title="Your agents suggest the workflows it takes">Suggest workflows</button>
-                <button type="button" data-mode="one" aria-pressed="false" title="Plan a single workflow for one agent">One workflow</button>
+                <button type="button" data-mode="goal" aria-pressed="true">Suggest agents</button>
+                <button type="button" data-mode="one" aria-pressed="false">One agent</button>
               </span>
               <select class="hm-agent" id="hmAgent" aria-label="Agent" hidden><option value="">Any agent</option></select>
               <button type="submit" class="hm-send" id="hmSend" aria-label="Send" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg></button>
@@ -231,7 +232,7 @@ ${consoleSidebarHtml}
         </div>
         <div class="hm-keycard" id="hmKeyCard" hidden>
           <span class="hm-keycard-title">First, add an AI model key</span>
-          <p class="hint" style="margin:0">Paste an API key from your preferred provider to run agents and workflows. Kept in your workspace settings.</p>
+          <p class="hint" style="margin:0">Paste an API key from your preferred provider to run Agent Radar and your agents. Kept in your workspace settings.</p>
           <div class="hm-keycard-row">
             <select id="hmKeyProvider" aria-label="Model provider"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="gemini">Google Gemini</option><option value="deepseek">DeepSeek</option><option value="xai">xAI</option><option value="kimi">Kimi</option><option value="glm">GLM</option><option value="meta">Meta</option></select>
             <input type="password" id="hmKeyValue" autocomplete="off" placeholder="API key" aria-label="API key">
@@ -240,10 +241,10 @@ ${consoleSidebarHtml}
           <p class="hint" id="hmKeyMsg" style="margin:0"></p>
         </div>
       </section>
-      <div class="le-grid le-tile-grid hm-ideas" id="hmIdeas">
-        <button type="button" class="hm-idea" data-mode="goal" title="An outcome: your agents suggest the workflows it takes"><span class="hm-idea-icon">${IDEA_ICONS.mail}</span><span>Handle customer refunds under $50 automatically and ask me before approving anything higher</span></button>
-        <button type="button" class="hm-idea" data-mode="one" title="One workflow: a trigger and its steps"><span class="hm-idea-icon">${IDEA_ICONS.chart}</span><span>Every Monday at 9:00, summarise last week's Stripe sales and send it to me</span></button>
-        <button type="button" class="hm-idea" data-mode="one" title="One workflow: a trigger and its steps"><span class="hm-idea-icon">${IDEA_ICONS.invoice}</span><span>Every week, find unpaid invoices and draft a reminder for each, asking me before sending</span></button>
+      <div class="le-grid le-tile-grid hm-ideas" id="hmIdeas" hidden>
+        <button type="button" class="hm-idea" data-mode="goal"><span class="hm-idea-icon">${IDEA_ICONS.mail}</span><span>Handle customer refunds under $50 automatically and ask me before approving anything higher</span></button>
+        <button type="button" class="hm-idea" data-mode="one"><span class="hm-idea-icon">${IDEA_ICONS.chart}</span><span>Every Monday at 9:00, summarise last week's Stripe sales and send it to me</span></button>
+        <button type="button" class="hm-idea" data-mode="one"><span class="hm-idea-icon">${IDEA_ICONS.invoice}</span><span>Every week, find unpaid invoices and draft a reminder for each, asking me before sending</span></button>
       </div>
       </div>
       <section class="hm-section" id="hmPacks" hidden></section>
@@ -548,7 +549,7 @@ ${newWorkflowDialogScript}
             workspacePacks.slice(0, 3).map(function (p) {
               var da = p.defaultAgent;
               var title = p.role || (da && da.displayName) || packCardTitle(p.name);
-              var sub = p.summary || p.description || 'Its workflows, tools, guards and rules, ready to configure.';
+              var sub = p.summary || p.description || 'Its skills, tools, guards and rules, ready to configure.';
               return '<div class="hm-guide-step">' +
                 '<span class="hm-pack-badges"><span class="hm-pack-badge strong">Ready-made agent</span>' + (p.sandbox ? '<span class="hm-pack-badge">Starts in sandbox mode</span>' : '') + '</span>' +
                 '<b>' + esc(title) + '</b>' +
@@ -579,21 +580,9 @@ ${newWorkflowDialogScript}
         agentsBox.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Your agents ' + String.fromCharCode(183) + ' ' + agentsList.length + '</p><a href="/agents">All agents' + ARROW + '</a></div>' +
           '<div class="le-grid le-tile-grid hm-list">' + agentsList.slice(0, 6).map(function (a) { return agentRowHtml(a, flowsByAgent, needsByAgent); }).join('') + '</div>';
       }
-      // Its workflows: schedules still paused (to turn on), then each with
-      // its next run, Run now and Open.
+      // Active agents own their schedules directly; hide the legacy separate Workflows block.
       var box = document.getElementById('hmFlows');
-      box.hidden = !active || !flows.length;
-      if (active && flows.length) {
-        var paused = [];
-        flows.forEach(function (w) { (w.paused || []).forEach(function (p) { paused.push({ w: w, p: p }); }); });
-        var shown = flows.slice().sort(function (a, b) { return (b.live - a.live) || String((b.lastRun && b.lastRun.at) || '').localeCompare(String((a.lastRun && a.lastRun.at) || '')); }).slice(0, 6);
-        var live = flows.filter(function (w) { return w.live; }).length;
-        box.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Your workflows ' + String.fromCharCode(183) + ' ' + live + ' of ' + flows.length + ' live</p><a href="/workflows">All workflows' + ARROW + '</a></div>' +
-          (paused.length ? '<div class="le-grid le-tile-grid hm-list">' + paused.slice(0, 3).map(function (x) {
-            return '<div class="hm-callout"><span><b>' + esc(x.w.title) + '</b>: its schedule, ' + esc(x.p.describe) + ', is paused. Turn it on once it works.</span><span class="hm-acts"><button type="button" class="go" data-resume="' + esc(x.p.taskId) + '">Turn on</button></span></div>';
-          }).join('') + '</div>' : '') +
-          '<div class="le-grid le-tile-grid hm-list">' + shown.map(flowRowHtml).join('') + '</div><p class="hint" style="margin:0" data-flow-msg></p>';
-      }
+      box.hidden = true;
       var recent = document.getElementById('hmRecent');
       if (rest.length) {
         recent.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Latest runs</p><a href="/inbox?view=all">All runs' + ARROW + '</a></div>' +
@@ -601,15 +590,13 @@ ${newWorkflowDialogScript}
       } else if (active) {
         recent.innerHTML = '';
       } else {
-        recent.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Get started</p><a href="/agents?view=hire">Hire an agent' + ARROW + '</a></div>' +
+        recent.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Get started</p><a href="/radar">Open Agent Radar' + ARROW + '</a></div>' +
           '<div class="le-grid le-tile-grid hm-guide">' +
-            '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Hire a ready-made agent</b><span>Start with one that comes with its workflows, tools, deterministic code guards and approval rules, or create a custom agent from scratch.</span><a class="go" href="/agents?view=hire">Hire an agent' + ARROW + '</a></div>' +
-            '<div class="hm-guide-step"><span class="hm-guide-n">2</span><b>Connect apps or your own API</b><span>Connect Slack, Gmail, Stripe, or call agents from Rails, Next.js, or Python over HTTP with signed callbacks and multi-channel approvals.</span><span class="hm-guide-links"><a class="go" href="/config?section=apps">Connect an app' + ARROW + '</a><a class="go" href="/channels">Channels &amp; API' + ARROW + '</a></span></div>' +
-            '<div class="hm-guide-step"><span class="hm-guide-n">3</span><b>Add a workflow or policy rule</b><span>Have a repeatable process in mind? Describe a workflow, set auto-approve limits, or dry-run rules in the Policy Simulator first.</span><button type="button" class="go" data-hm-focus>Describe a workflow' + ARROW + '</button></div>' +
-            '<div class="hm-guide-foot"><span>Quick links:</span><a href="/agents?view=hire">Hire an agent</a><a href="/config?section=apps">Apps &amp; abilities</a><a href="/policies">Policies &amp; Simulator</a><a href="/workflows?view=examples">Workflow examples</a></div>' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Scan with Agent Radar</b><span>Drop a sample of real emails/CSV, scan 1 connected app, or answer 3 quick questions to find the highest-ROI agent to build first.</span><a class="go" href="/radar">Open Agent Radar' + ARROW + '</a></div>' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">2</span><b>Build or hire a focused agent</b><span>Each agent owns one job with MCP apps or your own HTTP/TypeScript code tools, deterministic guards, and Ask-me approvals.</span><span class="hm-guide-links"><a class="go" href="/agents?build=1" data-le-build-agent>+ Build an agent' + ARROW + '</a><a class="go" href="/agents?view=hire">Hire an agent' + ARROW + '</a></span></div>' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">3</span><b>Dry-run in Evaluate, then turn on</b><span>Test against real sample cases with zero external writes, teach Verified Learned Rules into Context, and connect Channels &amp; API.</span><span class="hm-guide-links"><a class="go" href="/policies">Policies &amp; Guards' + ARROW + '</a><a class="go" href="/channels">Channels &amp; API' + ARROW + '</a></span></div>' +
+            '<div class="hm-guide-foot"><span>Quick links:</span><a href="/radar">Agent Radar</a><a href="/agents?view=hire">Hire an agent</a><a href="/config?section=apps">Apps &amp; abilities</a><a href="/policies">Policies &amp; Simulator</a></div>' +
           '</div>';
-        var focusBtn = recent.querySelector('[data-hm-focus]');
-        if (focusBtn) focusBtn.addEventListener('click', function () { text.focus(); text.scrollIntoView({ block: 'center' }); });
       }
       // Kept fresh while something runs or waits.
       if (pollTimer) clearTimeout(pollTimer);

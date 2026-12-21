@@ -1258,6 +1258,7 @@ export const workflowsTabsScript: string = `  // The Versions tab: each version 
 
   function fillOverviewCards(name) {
     fillAgentWeek(name);
+    loadOverviewSchedules(name);
     // Its role, from its config at once; whether an update is out comes
     // with its packages, read once in the background.
     if (currentCfg && currentCfg.name === name) {

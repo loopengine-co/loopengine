@@ -37,6 +37,9 @@ export interface ContextNote {
    * (only Full + Sensitive agents read it); false overrides a sensitive tag.
    * When omitted, falls back to isSensitiveTag(kind). */
   sensitive?: boolean
+  /** Provenance trust level for agent-derived context notes (e.g. run results
+   * vs. rules learned from human edits/approvals). */
+  trust?: 'human_approved' | 'unreviewed'
   /** When a person or a source last changed it (ISO). */
   edited?: string
 }
@@ -106,7 +109,7 @@ export function checkKind(kind: unknown): string {
   return k
 }
 
-type NoteInput = { kind: unknown; text: unknown; about?: unknown; date?: unknown; link?: unknown; sensitive?: unknown }
+type NoteInput = { kind: unknown; text: unknown; about?: unknown; date?: unknown; link?: unknown; sensitive?: unknown; trust?: unknown }
 
 /** Adds a note, checked; `source` is set by the caller, never the model. */
 export function addNote(input: NoteInput, source: string): ContextNote {
@@ -116,7 +119,7 @@ export function addNote(input: NoteInput, source: string): ContextNote {
   return note
 }
 
-function checkNote(input: NoteInput): Pick<ContextNote, 'date' | 'kind' | 'text' | 'about' | 'link' | 'sensitive'> {
+function checkNote(input: NoteInput): Pick<ContextNote, 'date' | 'kind' | 'text' | 'about' | 'link' | 'sensitive' | 'trust'> {
   const kind = checkKind(normalizeKind(input.kind))
   const text = String(input.text ?? '').trim()
   if (!text) throw new ContextError('text is required')
@@ -138,7 +141,19 @@ function checkNote(input: NoteInput): Pick<ContextNote, 'date' | 'kind' | 'text'
       : input.sensitive === false && isSensitiveTag(kind)
         ? false
         : undefined
-  return { date, kind, text, about: tags, ...(link ? { link } : {}), ...(sensitive !== undefined ? { sensitive } : {}) }
+  const trust =
+    input.trust === 'human_approved' || input.trust === 'unreviewed'
+      ? input.trust
+      : undefined
+  return {
+    date,
+    kind,
+    text,
+    about: tags,
+    ...(link ? { link } : {}),
+    ...(sensitive !== undefined ? { sensitive } : {}),
+    ...(trust ? { trust } : {}),
+  }
 }
 
 function writeAll(notes: ContextNote[]): void {

@@ -57,6 +57,8 @@ import { playgroundHtml } from '../web/playground.js'
 import { agentsConfigPageHtml } from '../web/agents-config-page.js'
 import { agentsListPageHtml } from '../web/agents-list-page.js'
 import { interviewPageHtml } from '../web/interview-page.js'
+import { radarPageHtml } from '../web/radar-page.js'
+import { createRadarRoutes } from '#web/http/radar-routes.js'
 import {
   InterviewError,
   answerInterview,
@@ -5220,6 +5222,60 @@ const actauthRoutes = createActauthRoutes({
   connectedAppTitles: () => new Map(appsRoutes.describeApps().connected.map((c) => [c.ability, c.title])),
   readJsonBody,
 })
+const radarRoutes = createRadarRoutes({
+  projectDir,
+  radarPageHtml: () => radarPageHtml,
+  readJsonBody,
+  pickModelCall: () => (pickWorkspaceModel() ? roomyModelCall(16000) : undefined),
+  pickDefaultModel: () => pickAgentModel(interviewAgents()) as AgentTemplateOptions['model'] | undefined,
+  listAgentSummaries: () =>
+    listAgents().flatMap((name) => {
+      const entry = getEntry(name)
+      if (!entry) return []
+      const { rules, defaultDecision } = readActauthConfig(name)
+      return [
+        {
+          name,
+          displayName: entry.config.displayName,
+          systemPrompt: entry.config.systemPrompt,
+          defaultDecision,
+          rules: rules.map((r) => ({ tool: r.tool, decision: r.decision })),
+        },
+      ]
+    }),
+  getEntry,
+  registerNewAgent: async (indexPath) => {
+    try {
+      registerAgent(await loadAgentModule(indexPath, indexPath))
+      reportAgentNames()
+      return true
+    } catch {
+      return false
+    }
+  },
+  reloadAgent: async (name) => {
+    const indexPath = join(agentDir(name), 'index.ts')
+    if (existsSync(indexPath)) {
+      registerAgent(await loadAgentModule(indexPath, indexPath))
+      reportAgentNames()
+    }
+  },
+  attachToolLive: async (agentName, tool) => {
+    const entry = getEntry(agentName)
+    if (!entry) return
+    const currentTools = entry.config.tools ?? (await loadDefaultTools(entry.config))
+    const nextTools = [...currentTools.filter((t) => t.name !== tool.name), tool]
+    updateAgent(agentName, { config: { tools: nextTools } })
+  },
+  installWorkspaceAppOnAgent: async (agentName, abilityName) => {
+    const found = appsRoutes.describeApps().connected.find((c) => c.ability === abilityName)
+    if (!found) return
+    await installAbilityAndDependencies(agentName, found.spec, {})
+  },
+  updateAgentPromptLive: (agentName, systemPrompt) => {
+    updateAgent(agentName, { config: { systemPrompt } })
+  },
+})
 
 // Incoming calls per client (core/rate-limit.ts); undefined when off.
 const rateLimiter = rateLimiterFromEnv()
@@ -6207,6 +6263,7 @@ const server = createServer(async (req, res) => {
     if (await notifierRoutes.handleNotifierRoute(req, res, pathname)) return
     if (await schedulesRoutes.handleSchedulesRoute(req, res, pathname)) return
     if (await contextRoutes.handleContextRoute(req, res, pathname)) return
+    if (await radarRoutes.handle(req, res, pathname)) return
     if (await keysRoutes.handleKeysRoute(req, res, pathname)) return
 
     const pendingListMatch = req.method === 'GET' && pathname.match(/^\/agents\/([^/]+)\/pending$/)

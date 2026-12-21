@@ -35,6 +35,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PACK_HIRE_CSS}${PACK_POPUP_CSS}
   .ph-foot a.ph-open-btn { display: inline-flex; align-items: center; height: 32px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 13px; font-weight: 500; text-decoration: none; white-space: nowrap; }
   .ph-foot a.ph-open-btn:hover { background: var(--surface); }
   .ag-cols1 { grid-template-columns: minmax(0, 1fr); }
+  .ag-cols3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .ag-cols1[hidden] { display: none; }
   .ag-card { display: grid; gap: 14px; align-content: start; padding: 20px 22px; background: var(--bg); }
   .ag-filler { background: var(--bg); }
@@ -129,7 +130,7 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PACK_HIRE_CSS}${PACK_POPUP_CSS}
   @media (max-width: 860px) {
     .ag-hero { padding: 24px 22px 20px; }
     .ag-hero .le-mascot { display: none; }
-    .ag-cols2 { grid-template-columns: minmax(0, 1fr); }
+    .ag-cols2, .ag-cols3 { grid-template-columns: minmax(0, 1fr); }
     .ag-dlg-body { grid-template-columns: minmax(0, 1fr); }
     .ag-dlg-col + .ag-dlg-col { border-left: 0; border-top: 1px solid var(--line); }
     .le-search, .ag-topbar-link { display: none; }
@@ -149,19 +150,19 @@ ${consoleSidebarHtml}
   </header>
   <div class="le-scroll"><div class="le-page">
   <div class="ag ag-view le-tiles" id="agYours">
-    <div class="ag-hero"><div><h2 class="le-display">Your agents</h2><p class="le-display-sub" id="agSub">Each has its own instructions, tools and permissions. Open one to chat with it, give it workflows, or change how it works.</p></div>${mascotSvg(92)}</div>
+    <div class="ag-hero"><div><h2 class="le-display">Your agents</h2><p class="le-display-sub" id="agSub">Each agent owns one focused job, with its own instructions, skills, tools, triggers and guards. Open one to chat, evaluate or configure it.</p></div>${mascotSvg(92)}</div>
     <div class="le-grid le-tile-grid ag-cols2 ag-agent-grid" id="agentUl"><p class="ag-empty">Loading&hellip;</p></div>
-    <div class="le-grid le-tile-grid ag-cols2" id="agentTiles"></div>
+    <div class="le-grid le-tile-grid ag-cols3" id="agentTiles"></div>
     <p class="hint" id="newAgentResult" style="display:none"></p>
   </div>
   <div class="ag ag-view le-tiles ag-hire" id="agHire" hidden>
-    <div class="ag-hero"><div><h2 class="le-display">Hire an agent</h2><p class="le-display-sub">Pick a ready-made agent for your business. Each one already knows the job: it comes with its workflows, tools and guards, and asks you before anything you haven't allowed.</p></div>${mascotSvg(92)}</div>
+    <div class="ag-hero"><div><h2 class="le-display">Hire an agent</h2><p class="le-display-sub">Pick a ready-made agent for your business. Each one already knows the job: it comes with its skills, tools and guards, and asks you before anything you haven't allowed.</p></div>${mascotSvg(92)}</div>
     <div id="hireBuiltIn"></div>
     <div id="hirePacks"></div>
     <section class="ag-sec"><div class="ag-sec-head"><h3>Or build your own</h3></div>
       <div class="le-grid le-tile-grid ag-cols2">
-        <div class="ag-tile"><b>Start from scratch</b><span>A blank agent: you write its instructions and give it tools and workflows.</span><button type="button" id="newAgentBtn" class="ag-tile-btn">+ Custom agent</button></div>
-        <a class="ag-tile" href="/interview"><b>Not sure what to hire?</b><span>Find an agent for your work: a short interview suggests one that fits, and creates it.</span></a>
+        <div class="ag-tile"><b>Start from scratch</b><span>A focused agent: set its job, connect apps or write custom HTTP/TypeScript tools, and dry-run it safely.</span><button type="button" id="newAgentBtn" class="ag-tile-btn" data-le-build-agent>+ Build an agent</button></div>
+        <a class="ag-tile" href="/radar"><b>Not sure what to build?</b><span>Run Agent Radar on a sample, 1 connected app, or 3 quick questions to find your highest-ROI agent.</span></a>
       </div></section>
     <div id="hireAdd"></div>
   </div>
@@ -174,7 +175,7 @@ ${consoleSidebarHtml}
     <div class="ag-dlg-body">
       <div class="ag-dlg-col">
         <div class="ag-field"><label for="agId">ID</label><input type="text" id="agId" name="name" placeholder="support-agent" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="40" required autocapitalize="off" spellcheck="false"><p class="hint">Lowercase letters, numbers and hyphens. Its folder agents/&lt;id&gt;/ and API address use it, so it can't be changed later; give it a display name any time on its Overview.</p></div>
-        <div class="ag-field"><label for="agPrompt">Instructions</label><textarea id="agPrompt" name="systemPrompt" placeholder="You are ..."></textarea><p class="hint">Who it is and the rules it always follows. Its workflows say what to do.</p></div>
+        <div class="ag-field"><label for="agPrompt">Instructions</label><textarea id="agPrompt" name="systemPrompt" placeholder="You are ..."></textarea><p class="hint">Who it is, its focused job, and the rules it always follows.</p></div>
       </div>
       <div class="ag-dlg-col">
         <div class="ag-field"><label for="agProvider">Model provider</label>
@@ -190,7 +191,7 @@ ${consoleSidebarHtml}
           </select></div>
         <div class="ag-field" id="modelNameLabel"><label>Model name
           <input type="text" name="modelName" value="gpt-6-luna" placeholder="model name"></label><p class="hint">Choose Other&hellip; to type a model that isn't listed.</p></div>
-        <div class="ag-field"><span class="ag-field-k">Not sure what to build?</span><p class="hint"><a href="/interview">Find your first agent</a>: a short interview suggests one that fits your work and creates it. Then give it workflows, in your own words or from an example.</p></div>
+        <div class="ag-field"><span class="ag-field-k">Not sure what to build?</span><p class="hint"><a href="/radar">Open Agent Radar</a>: scan a work sample, 1 connected app, or 3 quick questions to find your highest-ROI agent.</p></div>
       </div>
     </div>
     <div class="ag-dlg-foot"><p class="error" id="newAgentError" style="display:none;margin:0"></p></div>
@@ -232,8 +233,7 @@ ${consoleShellScript}
     });
   }
 
-  // Each agent as a card: its name, its instructions in a line or two,
-  // what it does (its workflows, from /workflows/overview), Chat and Open.
+  // Each agent as a focused operator card: status, apps/tools, Chat, Evaluate and Open.
   function cardHtml(agent) {
     var qs = '?agent=' + encodeURIComponent(agent.name);
     var list = workflowsBy ? workflowsBy[agent.name] || [] : null;
@@ -244,21 +244,13 @@ ${consoleShellScript}
       return '<span class="ag-kit" title="' + escapeHtml(k.title + ' (' + (KIT_KIND[k.kind] || k.kind) + ')') + '"><span class="ag-kit-icon" aria-hidden="true">' + fallback +
         (k.icon ? '<img src="' + escapeHtml(k.icon) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : '') + '</span>' + escapeHtml(k.title) + '</span>';
     }).join('');
-    // Adding one: an action, grey and dashed, unlike a workflow's own chip.
-    var addWorkflow = '<a class="ag-add-wf" href="/workflows?new=1&' + qs.slice(1) + '">+ Add a workflow</a>';
-    var chips = list === null ? '<span class="ag-chip">' + String.fromCharCode(8230) + '</span>'
-      : list.length
-        // Its workflows themselves (their chips are the count), and how many are live.
-        ? (live ? '<span class="ag-chip good">' + live + ' running</span>' : '') +
-          list.slice(0, 3).map(function (w) { return '<a class="ag-chip ag-wf" href="/workflows/' + encodeURIComponent(agent.name) + '/' + encodeURIComponent(w.id) + '" title="' + escapeHtml(w.title) + '">' + GLYPH_FLOW + escapeHtml(w.title) + '</a>'; }).join('') +
-          (list.length > 3 ? '<span class="hint">+' + (list.length - 3) + ' more</span>' : '') + addWorkflow
-        // None yet: an action, not something that looks like a workflow.
-        : addWorkflow;
+    var chips = (live ? '<span class="ag-chip good">Running</span>' : '<span class="ag-chip">On demand</span>') +
+      (agent.skillCount && agent.skillCount > 1 ? '<span class="ag-chip">' + agent.skillCount + ' skills</span>' : '');
     return '<div class="ag-card">' +
       '<div class="ag-card-head"><span class="ag-icon' + (live ? ' live' : '') + '">' + ICON_AGENT + '</span>' +
         '<span class="ag-card-text"><a class="ag-card-title" href="/agents/config' + qs + '">' + escapeHtml(agent.displayName || agent.name) + (agent.displayName ? '<span class="ag-id">' + escapeHtml(agent.name) + '</span>' : '') + '</a>' +
           (agent.systemPrompt ? '<span class="ag-card-desc">' + escapeHtml(agent.systemPrompt) + '</span>' : '') + '</span>' +
-        '<span class="ag-actions"><a class="dark" href="/playground' + qs + '">Chat</a><a href="/agents/config' + qs + '">Open</a></span></div>' +
+        '<span class="ag-actions"><a class="dark" href="/playground' + qs + '">Chat</a><a href="/agents/config' + qs + '&tab=evaluate">Evaluate</a><a href="/agents/config' + qs + '">Open</a></span></div>' +
       (kit ? '<a class="ag-kits" href="/agents/config' + qs + '&tab=abilities" title="Its apps and abilities">' + kit + '</a>' : '') +
       '<div class="ag-chips">' + chips + (agent.toSet ? '<a class="ag-chip warn" href="/agents/config' + qs + '&tab=env">' + agent.toSet + (agent.toSet === 1 ? ' setting' : ' settings') + ' to set</a>' : '') + '</div>' +
     '</div>';
@@ -267,11 +259,11 @@ ${consoleShellScript}
   function render() {
     var q = (search.value || '').trim().toLowerCase();
     var shown = agents.filter(function (a) { return !q || [a.name, a.displayName || '', a.systemPrompt || ''].join(' ').toLowerCase().indexOf(q) !== -1; });
-    var total = workflowsBy ? Object.keys(workflowsBy).reduce(function (n, k) { return n + workflowsBy[k].length; }, 0) : 0;
-    if (agents.length) document.getElementById('agSub').textContent = agents.length + (agents.length === 1 ? ' agent' : ' agents') + (total ? ', ' + total + (total === 1 ? ' workflow' : ' workflows') : '') + '. Open one to chat with it, give it workflows, or change how it works.';
-    var tiles = q ? [] : ['<a class="ag-tile" href="/agents?view=hire" data-to-view="hire"><b>+ Hire an agent</b><span>A ready-made agent that already knows the job, or one from scratch.</span></a>',
-      '<a class="ag-tile" href="/interview"><b>Not sure what to hire?</b><span>A short interview suggests an agent that fits your work, and creates it.</span></a>'];
-    // As Hire an agent: the agents, each its own box, then Hire and Not
+    if (agents.length) document.getElementById('agSub').textContent = agents.length + (agents.length === 1 ? ' focused agent' : ' focused agents') + '. Open one to evaluate, chat with it, or adjust its tools and guards.';
+    var tiles = q ? [] : ['<a class="ag-tile" href="/agents?build=1" data-le-build-agent><b>+ Build an agent</b><span>Define a focused job, attach apps or custom HTTP/TypeScript tools, and test it safely in Evaluate.</span></a>',
+      '<a class="ag-tile" href="/agents?view=hire" data-to-view="hire"><b>+ Hire an agent</b><span>A ready-made agent that already knows the job: its skills, tools and guards.</span></a>',
+      '<a class="ag-tile" href="/radar"><b>Not sure what to build?</b><span>Agent Radar scans a sample, 1 connected app, or 3 quick questions to suggest your highest-ROI agent.</span></a>'];
+    // As Hire an agent: the agents, each its own box, then Build, Hire and Not
     // sure in their own row below (alone, with no agents yet).
     agentUl.hidden = !agents.length && !q;
     agentUl.innerHTML = shown.length ? shown.map(cardHtml).join('') : '<p class="ag-empty">No agent matches.</p>';
@@ -294,8 +286,8 @@ ${consoleShellScript}
       '<p class="hint">Included with LoopEngine ' + String.fromCharCode(8212) + ' ready to run over your shared workspace Context.</p></div>' +
       '<div class="le-grid le-tile-grid ph-grid"><div class="ph-card">' +
       '<div class="ph-head">' + ICON_BUILTIN + '<div class="ph-text"><span class="ph-title">Daily Ops</span>' +
-      '<span class="ph-badges"><span class="ph-chip strong">Built-in</span><span class="ph-chip">4 workflows</span></span></div></div>' +
-      '<p class="ph-desc">Chief-of-staff over your shared Context with 4 preset workflows: Morning Brief, Cost Watch, Daily &amp; Weekly Report, and Workflow Suggestions.</p>' +
+      '<span class="ph-badges"><span class="ph-chip strong">Built-in</span><span class="ph-chip">4 skills</span></span></div></div>' +
+      '<p class="ph-desc">Chief-of-staff over your shared Context with 4 built-in skills: Morning Brief, Cost Watch, Daily &amp; Weekly Report, and Agent Suggestions.</p>' +
       installedLine +
       (dailyOpsErr ? '<p class="error" style="margin:0">' + escapeHtml(dailyOpsErr) + '</p>' : '') +
       '<div class="ph-foot">' + action + '</div></div></div></section>';
@@ -505,13 +497,25 @@ ${consoleShellScript}
     var to = ev.target.closest && ev.target.closest('[data-to-view]');
     if (to && !ev.metaKey && !ev.ctrlKey) { ev.preventDefault(); setView(to.getAttribute('data-to-view')); }
   });
+  // Build an agent, in the menu or via ?build=1: delegate to the unified
+  // 3-step Build Agent dialog (window.leBuildAgent) embedded in console-shell.
+  function openBuild() {
+    if (window.leBuildAgent) { window.leBuildAgent.open(); return; }
+    newAgentBtn.click();
+  }
   // A hired agent joins Your agents.
   document.addEventListener('le-agent-hired', function () { loadAgents(); });
 
   if (params.get('view') === 'hire' || params.get('launch')) setView('hire');
   loadAgents();
-  // ?new=1 (older links): the blank agent form, on Hire an agent.
-  if (params.get('new')) { setView('hire'); newAgentBtn.click(); }
+  // ?new=1 / ?build=1: open the unified Build Agent modal.
+  if (params.get('new') || params.get('build')) {
+    var bq = new URLSearchParams(location.search);
+    bq.delete('build');
+    bq.delete('new');
+    history.replaceState(null, '', '/agents' + (bq.toString() ? '?' + bq.toString() : ''));
+    openBuild();
+  }
 })();
 </script>
 </body>

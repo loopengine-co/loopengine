@@ -285,6 +285,37 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-dialog [hidden] { display: none !important; }
   .cx-invalid { border-color: var(--bad) !important; }
   #cxSSetup .cx-field:first-child { padding-top: 16px; }
+  /* Pillar 1: Plug-in & Drop-in Context hub + folded Structured Data menu */
+  .cx-more-views { position: relative; }
+  .cx-more-views > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; height: 32px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink-muted); font-size: 13px; font-weight: 500; user-select: none; }
+  .cx-more-views > summary::-webkit-details-marker { display: none; }
+  .cx-more-views > summary:hover, .cx-more-views[open] > summary { color: var(--ink); background: var(--surface); }
+  .cx-more-views.is-active > summary { border-color: var(--accent); color: var(--accent-ink); }
+  .cx-more-menu { position: absolute; left: 0; top: calc(100% + 6px); z-index: 30; min-width: 210px; padding: 6px; border: 1px solid var(--line); border-radius: 11px; background: var(--bg); box-shadow: 0 12px 30px rgba(0, 0, 0, .14); display: grid; gap: 2px; }
+  .cx-more-menu button { text-align: left; border: 0; background: transparent; padding: 8px 10px; border-radius: 8px; font-size: 13px; color: var(--ink); cursor: pointer; }
+  .cx-more-menu button:hover, .cx-more-menu button[aria-selected="true"] { background: var(--surface); color: var(--accent-ink); font-weight: 600; }
+  .cx-intake { display: grid; gap: 14px; margin-bottom: 18px; }
+  .cx-intake-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .cx-intake-head h2 { margin: 0; font-size: 19px; font-weight: 650; }
+  .cx-intake-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .cx-intake-card { display: grid; gap: 10px; align-content: start; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+  .cx-intake-card h3 { margin: 0; font-size: 14.5px; font-weight: 650; }
+  .cx-intake-card p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink-muted); }
+  .cx-app-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .cx-app-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); font-size: 12.5px; color: var(--ink); text-decoration: none; }
+  .cx-app-chip:hover { border-color: var(--accent); color: var(--accent-ink); }
+  .cx-intake-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 2px; }
+  .cx-intake-drop { display: grid; gap: 4px; padding: 12px; border: 1.5px dashed var(--line); border-radius: 10px; text-align: center; font-size: 12.5px; color: var(--ink-muted); cursor: pointer; background: var(--surface); }
+  .cx-intake-drop:hover { border-color: var(--accent); color: var(--ink); }
+  .cx-paste-box { display: grid; gap: 8px; padding-top: 6px; }
+  .cx-paste-box[hidden] { display: none; }
+  .cx-paste-box textarea { min-height: 82px; width: 100%; box-sizing: border-box; font-size: 13px; }
+  .cx-paste-box input { width: 100%; box-sizing: border-box; font-size: 13px; }
+  .cx-mem-stats { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12.5px; }
+  .cx-mem-stat { padding: 3px 9px; border-radius: 7px; background: var(--surface); border: 1px solid var(--line); color: var(--ink); font-weight: 500; }
+  .cx-rule-mini { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 12.5px; color: var(--ink-muted); }
+  .cx-rule-mini li { padding: 6px 8px; border-radius: 7px; background: var(--surface); border-left: 2.5px solid var(--good); color: var(--ink); }
+  @media (max-width: 960px) { .cx-intake-grid { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 760px) { .cx-cover-row { grid-template-columns: minmax(0, 1fr); } .cx-targets, .cx-sources, .cx-modes { grid-template-columns: minmax(0, 1fr); } .cx-pick { grid-template-columns: 20px minmax(0, 1fr); } .cx-pick .sample, .cx-pick input[type="text"] { grid-column: 2; } }
 </style>
 </head>
@@ -298,23 +329,29 @@ ${consoleSidebarHtml}
     <span class="le-seg" role="tablist" aria-label="View">
       <button type="button" role="tab" data-view="overview" aria-selected="true">Overview<span class="cx-tab-badge" id="cxDraftBadge" hidden></span></button>
       <button type="button" role="tab" data-view="memory" aria-selected="false">Memory</button>
-      <button type="button" role="tab" data-view="data" aria-selected="false">Data</button>
-      <button type="button" role="tab" data-view="plans" aria-selected="false">Plans</button>
     </span>
+    <details class="cx-more-views" id="cxMoreViews">
+      <summary>Structured data &#9662;</summary>
+      <div class="cx-more-menu" role="tablist" aria-label="Structured data views">
+        <button type="button" role="tab" data-view="data" aria-selected="false">Data (Metrics &amp; Records)</button>
+        <button type="button" role="tab" data-view="plans" aria-selected="false">Plans &amp; Targets</button>
+      </div>
+    </details>
     <span class="le-topbar-gap"></span>
     <label class="le-search" id="cxSearchWrap" hidden><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="cxSearch" placeholder="Search notes" aria-label="Search notes"></label>
     <button type="button" id="cxBuild" hidden>Context Builder</button>
+    <a class="cx-link" href="/radar?autoscan=context" style="padding:0 8px;font-weight:600;color:var(--accent-ink)">Scan with Radar &rarr;</a>
     <div class="cx-add-wrap">
       <button type="button" class="le-btn-dark" id="cxAdd" aria-haspopup="menu" aria-expanded="false">+ Add</button>
       <div class="cx-add-menu" id="cxAddMenu" role="menu" hidden>
-        <button type="button" role="menuitem" data-quick-add="teach"><b>Teach a fact</b><small>A rule, decision or fact</small></button>
-        <button type="button" role="menuitem" data-quick-add="source"><b>Connect a source</b><small>An app, a CSV or an API</small></button>
-        <button type="button" role="menuitem" data-quick-add="doc"><b>Add a document</b><small>Contract, policy, price list</small></button>
-        <button type="button" role="menuitem" data-quick-add="plan"><b>Add a plan or target</b><small>Deadline, project, decision, number</small></button>
+        <button type="button" role="menuitem" data-quick-add="teach"><b>Teach a rule or fact</b><small>Saved into agent memory</small></button>
+        <button type="button" role="menuitem" data-quick-add="source"><b>Connect a source</b><small>An MCP app, CSV, or HTTP API</small></button>
+        <button type="button" role="menuitem" data-quick-add="doc"><b>Add a document</b><small>PDF, policy, contract, or emails</small></button>
+        <button type="button" role="menuitem" data-quick-add="plan"><b>Add a plan or target</b><small>Optional structured tracking</small></button>
         <button type="button" role="menuitem" data-quick-add="person"><b>Add a person</b><small>For teams</small></button>
       </div>
     </div>
-    <input type="file" id="cxQuickFile" accept=".csv,.txt,.md,text/csv,text/plain,text/markdown" hidden>
+    <input type="file" id="cxQuickFile" accept=".pdf,.csv,.txt,.md,.eml,application/pdf,text/csv,text/plain,text/markdown,message/rfc822" hidden>
   </header>
   <div class="le-scroll"><div class="le-page">
     <div class="cx" id="cxPage"><p class="hint">Loading&hellip;</p></div>
@@ -323,8 +360,8 @@ ${consoleSidebarHtml}
 </div>
 <div class="cx-drop" id="cxDropOverlay" hidden>
   <div class="cx-drop-box">
-    <strong>Drop to add</strong>
-    <span>.csv becomes Records &middot; .txt or .md goes to Documents</span>
+    <strong>Drop to add to Context</strong>
+    <span>.pdf, .txt, .md, or .eml goes to Documents &middot; .csv becomes Records</span>
   </div>
 </div>
 
@@ -714,11 +751,13 @@ ${renderMarkdownScript}
     var act = '';
     if (banner.kind === 'csv' && banner.sourceId) {
       var hasDailyOps = (accessData.agents || []).some(function (a) { return a.name === 'daily-ops'; });
-      act = hasDailyOps
-        ? '<a class="cx-btn-link" href="/workflows/daily-ops/cost-watch">Open Cost Watch &rarr;</a>'
-        : '<a class="cx-btn-link" href="/workflows">Open Workflows &rarr;</a>';
-    } else if (banner.kind === 'doc' && banner.docId && canReadTerms) {
-      act = '<button type="button" class="primary" data-doc-terms="' + esc(banner.docId) + '">Find renewal &amp; notice dates</button>';
+      act = '<a class="cx-btn-link primary" href="/radar?autoscan=context">Scan with Agent Radar &rarr;</a>' +
+        (hasDailyOps ? '<a class="cx-btn-link" href="/agents/config?agent=daily-ops">Open Daily Ops &rarr;</a>' : '');
+    } else if (banner.kind === 'doc') {
+      act = '<a class="cx-btn-link primary" href="/radar?autoscan=context">Scan with Agent Radar &rarr;</a>' +
+        (banner.docId && canReadTerms ? '<button type="button" data-doc-terms="' + esc(banner.docId) + '">Find dates</button>' : '');
+    } else if (banner.kind === 'radar') {
+      act = '<a class="cx-btn-link primary" href="/radar?autoscan=context">Scan with Agent Radar &rarr;</a>';
     }
     var cls = banner.kind === 'error' ? ' cx-last bad' : '';
     return '<div class="cx-banner" role="status"><div class="' + cls.trim() + '"><b>' + esc(banner.title) + '</b>' + (banner.detail ? ' &mdash; ' + esc(banner.detail) : '') + '</div>' +
@@ -769,7 +808,7 @@ ${renderMarkdownScript}
   }
   var NOTE_KIND_LABEL = {
     report: 'From source',
-    run: 'From workflow run',
+    run: 'From agent run',
     fact: 'From you'
   };
   function noteKindLabel(k, note) {
@@ -800,8 +839,9 @@ ${renderMarkdownScript}
     var actions = confirming === n.id
       ? '<span class="cx-actions">Remove this note? <button type="button" class="cx-link danger" data-del-yes="' + esc(n.id) + '">Remove</button><button type="button" class="cx-link" data-del-no>Keep</button></span>'
       : '<span class="cx-actions"><button type="button" class="cx-link" data-edit="' + esc(n.id) + '">Edit</button><button type="button" class="cx-link danger" data-del="' + esc(n.id) + '">Remove</button></span>';
-    var kindChip = n.kind ? '<span class="cx-chip kind">' + esc(noteKindLabel(n.kind, n)) + '</span>' : '';
-    return '<article class="cx-note"><div class="cx-note-top">' + kindChip + visChip(n, n.kind) + '<span class="cx-meta">' + meta + link + '</span></div>' + body + (editing === n.id ? '' : actions) + '</article>';
+    var kindChip = n.kind ? '<span class="cx-chip kind">' + esc(n.kind === 'rule' ? 'Learned rule' : noteKindLabel(n.kind, n)) + '</span>' : '';
+    var trustChip = n.trust === 'human_approved' ? '<span class="cx-chip ok">Verified</span>' : (n.kind === 'run' && n.trust === 'unreviewed' ? '<span class="cx-chip">Auto run</span>' : '');
+    return '<article class="cx-note"><div class="cx-note-top">' + kindChip + trustChip + visChip(n, n.kind) + '<span class="cx-meta">' + meta + link + '</span></div>' + body + (editing === n.id ? '' : actions) + '</article>';
   }
   function notesSectionHtml() {
     var head = '<div class="cx-block-head"><h2>Notes</h2><span class="le-topbar-gap"></span><button type="button" data-sadd="digest">+ Add daily summary</button><button type="button" data-teach-add>+ Teach a fact</button></div>';
@@ -1182,7 +1222,7 @@ ${renderMarkdownScript}
   }
   function targetsSectionHtml() {
     var ordered = targets.filter(function (t) { return !t.draft; });
-    var body = ordered.length ? '<div class="cx-targets">' + ordered.map(targetHtml).join('') + '</div>' + '<p class="hint">Get a weekly review of these: <a href="/workflows?view=examples">Weekly business review</a>.</p>'
+    var body = ordered.length ? '<div class="cx-targets">' + ordered.map(targetHtml).join('') + '</div>' + '<p class="hint">Want an agent to track these weekly? <a href="/radar">Scan with Agent Radar</a>.</p>'
       : '<div class="cx-empty"><span>' + (metrics.length ? 'None yet. Pick a number and the goal for it.' : 'None yet. Targets follow metrics, so add some first.') + '</span>' + (metrics.length ? '' : '<span class="cx-actions"><button type="button" data-sadd="fields">+ Add metrics</button>' + (builder.enabled ? '<button type="button" data-ask-builder="Help me track the numbers that matter for this work, so I can set targets.">Ask Context Builder</button>' : '') + '</span>') + '</div>';
     return planBlock('cx-sec-targets', 'Targets', 'Numbers to hit, or stay under.', '<button type="button" data-tadd>+ Add target</button>', body);
   }
@@ -1443,6 +1483,105 @@ ${renderMarkdownScript}
       (builder.display.length ? '<button type="button" class="cx-link" data-open-builder>Continue chat</button>' : '') +
       '</div>' + compactForm + '</section>';
   }
+  var wsTools = [];
+  var wsCodeToolsEnabled = true;
+  function loadWsTools() {
+    return api('GET', '/workspace-tools').then(function (data) {
+      wsTools = (data && data.tools) || [];
+      wsCodeToolsEnabled = !(data && data.codeToolsEnabled === false);
+    }).catch(function () { wsTools = []; });
+  }
+  function defaultWsCode(name) {
+    var safe = String(name || 'custom_tool').replace(/[^a-z0-9_]/g, '') || 'custom_tool';
+    var exp = safe.replace(/_([a-z0-9])/g, function (_, c) { return c.toUpperCase(); });
+    return "import type { ToolDefinition } from 'loopengine'" + String.fromCharCode(10, 10) +
+      "export const " + exp + ": ToolDefinition = {" + String.fromCharCode(10) +
+      "  name: '" + safe + "'," + String.fromCharCode(10) +
+      "  description: 'Shared workspace tool'," + String.fromCharCode(10) +
+      "  input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] }," + String.fromCharCode(10) +
+      "  safe: true," + String.fromCharCode(10) +
+      "  execute: async (input) => ({ ok: true, query: String(input.query || '') })," + String.fromCharCode(10) +
+      "}" + String.fromCharCode(10);
+  }
+  function plugInHubHtml() {
+    var readyApps = (mcpApps || []).filter(function (a) { return a.keySet; });
+    var appChips = readyApps.length
+      ? '<div class="cx-app-chips">' + readyApps.slice(0, 6).map(function (a) {
+          return '<a class="cx-app-chip" href="/radar?autoscan=app:' + encodeURIComponent(a.ability) + '" title="Scan ' + esc(a.title) + ' with Agent Radar">' +
+            '<span class="cx-dot ok" aria-hidden="true"></span><span>' + esc(a.title) + '</span><span class="cx-msrc">Scan &rarr;</span></a>';
+        }).join('') + '</div>'
+      : '<p class="hint" style="margin:0">No MCP apps connected yet. Plug in Gmail, Slack, Stripe, Linear, or any MCP server.</p>';
+
+    var wsToolChips = wsTools.length
+      ? '<div class="cx-app-chips">' + wsTools.map(function (t) {
+          return '<span class="cx-app-chip" title="' + esc(t.description) + '"><code>' + esc(t.name) + '</code><span class="cx-msrc">' + (t.kind === 'code' ? 'TS' : 'HTTP') + '</span>' +
+            '<button type="button" class="cx-link danger" data-ws-tool-del="' + esc(t.name) + '" title="Delete shared tool" style="padding:0 2px">' + String.fromCharCode(215) + '</button></span>';
+        }).join('') + '</div>'
+      : '';
+
+    var verifiedRules = (notes || []).filter(function (n) { return n.kind === 'rule' && n.trust === 'human_approved'; });
+    var rulesPreview = verifiedRules.length
+      ? '<ul class="cx-rule-mini">' + verifiedRules.slice(0, 3).map(function (r) { return '<li>' + esc(r.text.length > 110 ? r.text.slice(0, 109) + String.fromCharCode(8230) : r.text) + '</li>'; }).join('') + '</ul>'
+      : '<p class="hint" style="margin:0">Rules you teach on an agent' + String.fromCharCode(8217) + 's Evaluate tab appear here automatically as Verified memory.</p>';
+
+    return '<section class="cx-intake" id="cxIntakeHub">' +
+      '<div class="cx-intake-head">' +
+        '<div><h2>Plug in where your work lives</h2><p class="hint" style="margin:3px 0 0">Connect an app, define a shared custom tool, drop a PDF/CSV/email export, or jot a short overview &mdash; then scan with Radar to see which agent to build first.</p></div>' +
+        '<a class="cx-btn-link primary" href="/radar?autoscan=context">Scan Context with Radar &rarr;</a>' +
+      '</div>' +
+      '<div class="cx-intake-grid">' +
+        '<div class="cx-intake-card">' +
+          '<h3>1. Connected Apps &amp; Custom Tools</h3>' +
+          '<p>Click a connected MCP app to scan with Radar, or define a reusable HTTP / TypeScript tool for any agent.</p>' +
+          appChips + wsToolChips +
+          '<div class="cx-intake-acts">' +
+            '<a class="cx-btn-link" href="/config?section=apps">+ Connect MCP app</a>' +
+            '<button type="button" data-ws-tool-toggle>+ Custom HTTP / .ts tool</button>' +
+            '<button type="button" class="cx-link" data-hero-action="source">+ API / CSV feed</button>' +
+          '</div>' +
+          '<form class="cx-paste-box" id="cxWsToolForm" hidden>' +
+            '<div class="cx-intake-acts">' +
+              '<select id="cxWsToolKind"><option value="http">HTTP API tool</option>' + (wsCodeToolsEnabled ? '<option value="code">TypeScript code tool</option>' : '') + '</select>' +
+              '<input type="text" id="cxWsToolName" placeholder="tool_name (snake_case)" style="flex:1">' +
+            '</div>' +
+            '<div id="cxWsHttpWrap" style="display:grid;gap:6px">' +
+              '<div class="cx-intake-acts"><select id="cxWsToolMethod"><option value="GET">GET</option><option value="POST">POST</option><option value="PUT">PUT</option><option value="DELETE">DELETE</option></select>' +
+              '<input type="url" id="cxWsToolUrl" placeholder="https://api.example.com/orders/{orderId}" style="flex:1"></div>' +
+              '<input type="text" id="cxWsToolDesc" placeholder="What this tool returns or does">' +
+            '</div>' +
+            '<div id="cxWsCodeWrap" hidden><textarea id="cxWsToolCode" spellcheck="false" style="min-height:110px;font-family:var(--font-mono);font-size:12px"></textarea></div>' +
+            '<div class="cx-intake-acts"><button type="submit" class="primary" id="cxWsToolSave">Save shared tool</button><button type="button" data-ws-tool-toggle>Cancel</button></div>' +
+          '</form>' +
+        '</div>' +
+        '<div class="cx-intake-card">' +
+          '<h3>2. Drop Files or Paste Emails</h3>' +
+          '<p>Zero OAuth needed. Drop a PDF, CSV, Markdown doc, or paste 3 real emails you handled this week.</p>' +
+          '<button type="button" class="cx-intake-drop" data-quick-file><b>Drop or choose .pdf, .csv, .md, .txt, .eml</b><span>Extracts text automatically &amp; saves into Context</span></button>' +
+          '<div class="cx-intake-acts">' +
+            '<button type="button" data-paste-toggle>Paste 3 emails / notes</button>' +
+          '</div>' +
+          '<form class="cx-paste-box" id="cxQuickPasteForm" hidden>' +
+            '<input type="text" id="cxQuickPasteTitle" placeholder="Label (e.g. Recent support emails)">' +
+            '<textarea id="cxQuickPasteText" placeholder="Paste 3-5 recent emails, Slack requests, or SOP notes' + String.fromCharCode(8230) + '"></textarea>' +
+            '<div class="cx-intake-acts"><button type="submit" class="primary" id="cxQuickPasteSave">Save &amp; ready for Radar</button><button type="button" data-paste-toggle>Cancel</button></div>' +
+          '</form>' +
+        '</div>' +
+        '<div class="cx-intake-card">' +
+          '<h3>3. Learned Memory &amp; Docs</h3>' +
+          '<div class="cx-mem-stats">' +
+            '<span class="cx-mem-stat">' + verifiedRules.length + ' Verified ' + (verifiedRules.length === 1 ? 'rule' : 'rules') + '</span>' +
+            '<span class="cx-mem-stat">' + docs.length + ' ' + (docs.length === 1 ? 'doc' : 'docs') + '</span>' +
+            '<span class="cx-mem-stat">' + notes.length + ' ' + (notes.length === 1 ? 'note' : 'notes') + '</span>' +
+          '</div>' +
+          rulesPreview +
+          '<div class="cx-intake-acts">' +
+            '<button type="button" data-teach-add>+ Teach a rule</button>' +
+            '<button type="button" class="cx-link" data-go="memory">Browse all memory &rarr;</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</section>';
+  }
   function renderOverview() {
     var drafts = allDrafts();
     var nDrafts = drafts.sources.length + drafts.targets.length + drafts.plans.length;
@@ -1458,7 +1597,6 @@ ${renderMarkdownScript}
       rows.push(attentionRow(esc(p.name), '<span class="cx-chip ' + st[0] + '">' + st[1] + '</span>', (p.due ? dueText(p) : '') + (p.owner ? ' Owner: ' + esc(p.owner) + '.' : '') + (p.amount !== undefined ? ' ' + moneyText(p.amount, p.unit) + ' at stake.' : ''), 'plans', 'Plans'));
     });
     var empty = !sources.length && !people.length && !targets.length && !docs.length && !plans.length && !profile.about;
-    var lead = '';
     var start = heroHtml(empty);
     var approvals = nDrafts
       ? '<div class="cx-row" style="margin-top:4px"><h3 class="cx-section" style="margin:0">Suggested for your Context (' + nDrafts + ')</h3><span class="le-topbar-gap"></span>' +
@@ -1468,8 +1606,8 @@ ${renderMarkdownScript}
       : '';
     var needs = rows.length
       ? '<h3 class="cx-section">Needs you</h3><div class="cx-cover">' + rows.join('') + '</div>'
-      : (!empty && !nDrafts ? '<h3 class="cx-section">Needs you</h3><p class="hint">Nothing needs you right now.</p>' : '');
-    page.innerHTML = bannerHtml() + lead + profileSectionHtml() + start + approvals + needs + accessSectionHtml();
+      : '';
+    page.innerHTML = bannerHtml() + plugInHubHtml() + profileSectionHtml() + start + approvals + needs + accessSectionHtml();
   }
   function approveAllReady(btn) {
     var ready = readyDrafts(allDrafts());
@@ -1564,6 +1702,11 @@ ${renderMarkdownScript}
 
   function render() {
     document.querySelectorAll('[data-view]').forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-view') === view ? 'true' : 'false'); });
+    var moreViews = document.getElementById('cxMoreViews');
+    if (moreViews) {
+      moreViews.classList.toggle('is-active', view === 'data' || view === 'plans');
+      moreViews.open = false;
+    }
     var drafts = allDrafts();
     var nDrafts = drafts.sources.length + drafts.targets.length + drafts.plans.length;
     var badge = document.getElementById('cxDraftBadge');
@@ -1573,7 +1716,7 @@ ${renderMarkdownScript}
     if (view === 'plans') renderPlans(); else if (view === 'data') renderData(); else if (view === 'memory') renderMemory(); else renderOverview();
   }
   function reload() {
-    return Promise.all([loadNotes(), loadSources(), loadRecipes(), loadAccess(), loadMetrics(), loadTargets(), loadSavedKeys(), loadPeople(), loadPlans(), loadLibrary()]).then(function () {
+    return Promise.all([loadNotes(), loadSources(), loadRecipes(), loadAccess(), loadMetrics(), loadTargets(), loadSavedKeys(), loadPeople(), loadPlans(), loadLibrary(), loadWsTools()]).then(function () {
       render();
       if (pendingAnchor) { var a = pendingAnchor; pendingAnchor = ''; scrollToAnchor(a); }
     }).catch(function (err) {
@@ -1591,6 +1734,65 @@ ${renderMarkdownScript}
       inp.value = '';
       openBuilder();
       sendToBuilder(text);
+      return;
+    }
+    if (e.target && e.target.id === 'cxQuickPasteForm') {
+      e.preventDefault();
+      var tInp = document.getElementById('cxQuickPasteTitle');
+      var bInp = document.getElementById('cxQuickPasteText');
+      var saveBtn = document.getElementById('cxQuickPasteSave');
+      var bodyText = bInp ? bInp.value.trim() : '';
+      if (!bodyText) return;
+      var title = (tInp && tInp.value.trim()) || 'Pasted emails / notes';
+      if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Saving' + String.fromCharCode(8230); }
+      var req = bodyText.length > 900
+        ? api('POST', '/context/library', { title: title, type: 'other', text: bodyText, tag: 'documents' })
+        : api('POST', '/context/notes', { kind: 'sample', text: (title + ': ' + bodyText).slice(0, 980) });
+      req.then(function () {
+        banner = { kind: 'radar', title: 'Saved "' + title + '" to Context', detail: 'Ready for Agent Radar to spot your highest-ROI agent.' };
+        return reload();
+      }).catch(function (err) {
+        banner = { kind: 'error', title: 'Could not save sample', detail: err.message };
+        render();
+      });
+      return;
+    }
+    if (e.target && e.target.id === 'cxWsToolForm') {
+      e.preventDefault();
+      var kind = document.getElementById('cxWsToolKind').value;
+      var name = document.getElementById('cxWsToolName').value.trim();
+      var saveBtn2 = document.getElementById('cxWsToolSave');
+      if (!name) { banner = { kind: 'error', title: 'Tool name required', detail: 'Use lowercase snake_case, e.g. lookup_order.' }; render(); return; }
+      var payload = { name: name, kind: kind };
+      if (kind === 'code') {
+        payload.code = document.getElementById('cxWsToolCode').value;
+      } else {
+        payload.method = document.getElementById('cxWsToolMethod').value;
+        payload.url = document.getElementById('cxWsToolUrl').value.trim();
+        payload.description = document.getElementById('cxWsToolDesc').value.trim() || ('HTTP tool ' + name);
+      }
+      if (saveBtn2) { saveBtn2.disabled = true; saveBtn2.textContent = 'Saving' + String.fromCharCode(8230); }
+      api('POST', '/workspace-tools', payload).then(function () {
+        banner = { kind: 'radar', title: 'Saved shared tool "' + name + '"', detail: 'Tick it inside Build an agent to attach it to any new agent.' };
+        return reload();
+      }).catch(function (err) {
+        banner = { kind: 'error', title: 'Could not save tool', detail: err.message };
+        render();
+      });
+    }
+  });
+  page.addEventListener('change', function (e) {
+    if (e.target && e.target.id === 'cxWsToolKind') {
+      var isCode = e.target.value === 'code';
+      var hw = document.getElementById('cxWsHttpWrap');
+      var cw = document.getElementById('cxWsCodeWrap');
+      if (hw) hw.hidden = isCode;
+      if (cw) cw.hidden = !isCode;
+      if (isCode) {
+        var codeEl = document.getElementById('cxWsToolCode');
+        var nmEl = document.getElementById('cxWsToolName');
+        if (codeEl && !codeEl.value.trim()) codeEl.value = defaultWsCode((nmEl && nmEl.value.trim()) || 'custom_tool');
+      }
     }
   });
   page.addEventListener('click', function (e) {
@@ -1598,6 +1800,21 @@ ${renderMarkdownScript}
     if (row) { showMetric(row.getAttribute('data-metric')); return; }
     var t = e.target.closest('button');
     if (!t) return;
+    if (t.hasAttribute('data-ws-tool-toggle')) {
+      var wf = document.getElementById('cxWsToolForm');
+      if (wf) { wf.hidden = !wf.hidden; if (!wf.hidden) { var ni = document.getElementById('cxWsToolName'); if (ni) ni.focus(); } }
+      return;
+    }
+    var delWs = t.getAttribute('data-ws-tool-del');
+    if (delWs) {
+      api('DELETE', '/workspace-tools/' + encodeURIComponent(delWs)).then(function () { return reload(); }).catch(function () {});
+      return;
+    }
+    if (t.hasAttribute('data-paste-toggle')) {
+      var box = document.getElementById('cxQuickPasteForm');
+      if (box) { box.hidden = !box.hidden; if (!box.hidden) { var ta = document.getElementById('cxQuickPasteText'); if (ta) ta.focus(); } }
+      return;
+    }
     if (t.hasAttribute('data-open-builder')) { openBuilder(); return; }
     if (t.hasAttribute('data-go')) { goTo(t.getAttribute('data-go')); return; }
     var id;
@@ -1793,11 +2010,37 @@ ${renderMarkdownScript}
     var base = String(name || '').replace(/[.][a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').trim();
     return (base || fallback).slice(0, 60);
   }
+  function arrayBufferToBase64(buf) {
+    var bytes = new Uint8Array(buf);
+    var chunks = [];
+    for (var i = 0; i < bytes.length; i += 8192) {
+      chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)));
+    }
+    return btoa(chunks.join(''));
+  }
   function ingestFile(file) {
     if (!file) return;
     var lower = String(file.name || '').toLowerCase();
+    var isPdf = lower.slice(-4) === '.pdf' || file.type === 'application/pdf';
     var isCsv = lower.slice(-4) === '.csv' || file.type === 'text/csv';
-    var isDoc = lower.slice(-4) === '.txt' || lower.slice(-3) === '.md' || file.type === 'text/plain' || file.type === 'text/markdown';
+    var isDoc = lower.slice(-4) === '.txt' || lower.slice(-3) === '.md' || lower.slice(-4) === '.eml' || file.type === 'text/plain' || file.type === 'text/markdown' || file.type === 'message/rfc822';
+    if (isPdf) {
+      if (file.size > 10000000) { banner = { kind: 'error', title: 'PDF too large', detail: 'PDF uploads can be up to 10 MB.' }; render(); return; }
+      var pdfTitle = friendlyFileName(file.name, 'Uploaded PDF');
+      var pdfSens = looksSensitiveTitle(pdfTitle);
+      banner = { kind: 'info', title: 'Extracting text from ' + file.name + String.fromCharCode(8230), detail: '' };
+      render();
+      file.arrayBuffer().then(function (buf) {
+        return api('POST', '/context/library/upload-pdf', { filename: file.name, title: pdfTitle, dataBase64: arrayBufferToBase64(buf), sensitive: pdfSens });
+      }).then(function (r) {
+        banner = { kind: 'doc', title: 'Added ' + r.document.title, detail: fmt(r.chars || 0) + ' characters extracted from PDF and saved to Context.', docId: r.document.id };
+        return reload();
+      }).catch(function (err) {
+        banner = { kind: 'error', title: 'Could not read PDF', detail: err.message };
+        render();
+      });
+      return;
+    }
     if (isCsv) {
       if (file.size > 5000000) { banner = { kind: 'error', title: 'CSV too large', detail: 'Uploads can be up to 5 MB.' }; render(); return; }
       var name = friendlyFileName(file.name, 'Uploaded CSV');
@@ -1820,7 +2063,7 @@ ${renderMarkdownScript}
       });
       return;
     }
-    banner = { kind: 'error', title: 'Unsupported file type', detail: 'Use .csv, .txt or .md. For a PDF, paste its text into Add document.' };
+    banner = { kind: 'error', title: 'Unsupported file type', detail: 'Drop a .pdf, .csv, .txt, .md, or .eml file.' };
     render();
   }
   document.getElementById('cxQuickFile').addEventListener('change', function () {

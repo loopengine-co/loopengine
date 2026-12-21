@@ -7,6 +7,7 @@ import { consoleSidebarHtml, consoleShellScript } from '#web/console-shell.js'
 import { newWorkflowDialogHtml, newWorkflowDialogScript } from '#web/new-workflow-dialog.js'
 import { homePageHtml } from '#web/home-page.js'
 import { goalsPageHtml } from '#web/goals-page.js'
+import { radarPageHtml } from '#web/radar-page.js'
 
 describe('Batch 3 workspace UI polish', () => {
   it('renders inline code without corrupting markdown markers inside backticks and flushes unclosed code fences', () => {
@@ -38,11 +39,13 @@ describe('Batch 3 workspace UI polish', () => {
     expect(playgroundHtml).toContain('function safeUrl(')
   })
 
-  it('pages first (Home, Inbox, Workflows, Schedules, Goals), then the agents (scrolling), Hire an agent first, with Govern and Configure folded below', () => {
+  it('pages first (Home, Inbox, Radar, Context, Goals), then the agents (scrolling), Build/Hire first, with Govern and Configure folded below and Workflows/Schedules removed', () => {
     const at = (needle: string) => consoleSidebarHtml.indexOf(needle)
     const scroll = at('<div class="le-rail-scroll">')
     const bottom = at('<div class="le-rail-bottom"')
     expect(consoleSidebarHtml).not.toContain('>Operate<')
+    expect(consoleSidebarHtml).not.toContain('data-le-section="workflows"')
+    expect(consoleSidebarHtml).not.toContain('data-le-section="schedules"')
     expect(at('data-le-section="home"')).toBeLessThan(at('data-le-section="inbox"'))
     expect(at('data-le-section="inbox"')).toBeLessThan(scroll)
     expect(scroll).toBeGreaterThan(0)
@@ -53,10 +56,9 @@ describe('Batch 3 workspace UI polish', () => {
       expect(order.every((x) => x > 0)).toBe(true)
       expect(order).toEqual([...order].sort((a, b) => a - b))
     }
-    // The pages, always in the same place above; then the agents and
-    // their tree: the part that scrolls.
-    inPart(0, scroll, ['home', 'inbox', 'workflows', 'schedules', 'context', 'goals'])
-    inPart(scroll, bottom, ['agents', 'hire'])
+    // The core spine pages above; then flat agents (scrolling).
+    inPart(0, scroll, ['home', 'inbox', 'context', 'radar', 'goals'])
+    inPart(scroll, bottom, ['agents', 'build', 'hire'])
     expect(at('data-le-section="hire"')).toBeLessThan(at('id="leAgentList"'))
     expect(at('id="leAgentList"')).toBeGreaterThan(scroll)
     expect(at('id="leAgentList"')).toBeLessThan(bottom)
@@ -66,8 +68,8 @@ describe('Batch 3 workspace UI polish', () => {
     expect(at('<span class="le-rail-group">Configure</span>')).toBeGreaterThan(at('<span class="le-rail-group">Govern</span>'))
     inPart(bottom, consoleSidebarHtml.length, ['policies', 'audit', 'models', 'apps', 'channels', 'settings'])
     expect(consoleSidebarHtml).toContain('<span class="le-label">Agents</span>')
-    expect(consoleSidebarHtml).toContain('<span class="le-label">Workflows</span>')
-    expect(consoleShellScript).toContain('+ New workflow')
+    expect(consoleSidebarHtml).not.toContain('<span class="le-label">Workflows</span>')
+    expect(consoleShellScript).not.toContain('+ New workflow')
     const scripts = [...consoleShellScript.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])
     expect(scripts.length).toBe(1)
     expect(() => new Function(scripts[0])).not.toThrow()
@@ -85,6 +87,20 @@ describe('Batch 3 workspace UI polish', () => {
     expect(agentsConfigPageHtml).toContain('wf-pub-anyway-why')
     expect(agentsConfigPageHtml).not.toContain('ev-require')
     expect(agentsConfigPageHtml).toContain('class="wf-ai-title">Auto-improve ')
+    expect(agentsConfigPageHtml).toContain('id="evBench"')
+    expect(agentsConfigPageHtml).toContain('open-code-tool-form')
+  })
+
+  it('parses radarPageHtml inline scripts cleanly with all 4 input modes and Build Agent modal', () => {
+    const scripts = [...radarPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])
+    expect(scripts.length).toBeGreaterThan(0)
+    for (const s of scripts) {
+      expect(() => new Function(s)).not.toThrow()
+    }
+    expect(radarPageHtml).toContain('id="rdDrop"')
+    expect(radarPageHtml).toContain('id="rdCards"')
+    expect(radarPageHtml).toContain('id="rdBlips"')
+    expect(radarPageHtml).toContain('id="baDialog"')
   })
 
   it('parses newWorkflowDialogScript cleanly and counts placeholder brackets without false positives on markdown links or checkboxes', () => {

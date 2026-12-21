@@ -1,0 +1,383 @@
+import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { Readable } from 'node:stream'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AgentConfig, ToolDefinition } from '#core/agent-config.js'
+import type { ModelCall, ModelResponse } from '#core/run-agent.js'
+import { readNotes } from '#core/context/notes.js'
+import { FileSchedulerStore, listScheduledTasks, setSchedulerStore } from '#core/scheduler.js'
+import { FileTriggerStore, setTriggerStore } from '#core/workflow-triggers.js'
+import { readWorkflows } from '#core/workflows.js'
+import { readActauthConfig } from '#web/actauth-admin.js'
+import { readEvals } from '#web/workflow-evidence.js'
+import { CodeToolError, readCodeToolSource, saveCodeTool } from '#web/code-tool-admin.js'
+import { createRadarRoutes, type RadarRouteAgentEntry } from '#web/http/radar-routes.js'
+import { readAgentEvalSeed, readRadarState, runAndSaveRadarScan } from '#web/radar-admin.js'
+
+const AGENT_NAME = 'radar-loop-fixture-agent'
+const AGENT_DIR = join(process.cwd(), 'agents', AGENT_NAME)
+const schedDir = () => process.env.LOOPENGINE_SCHEDULER_DIR!
+
+function makeReq(method: string, url: string, body?: unknown, headers: Record<string, string> = {}): IncomingMessage {
+  const payload = body !== undefined ? JSON.stringify(body) : ''
+  const stream = Readable.from(payload ? [Buffer.from(payload)] : []) as unknown as IncomingMessage
+  stream.method = method
+  stream.url = url
+  stream.headers = { 'content-type': 'application/json', ...headers }
+  return stream
+}
+
+function makeRes(): { res: ServerResponse; status: () => number; json: () => Record<string, unknown>; text: () => string } {
+  let code = 200
+  let raw = ''
+  const res = {
+    writeHead(s: number) {
+      code = s
+      return res
+    },
+    end(chunk?: string | Buffer) {
+      if (chunk) raw += chunk.toString()
+      return res
+    },
+  } as unknown as ServerResponse
+  return {
+    res,
+    status: () => code,
+    text: () => raw,
+    json: () => JSON.parse(raw || '{}') as Record<string, unknown>,
+  }
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = []
+  for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)))
+  const raw = Buffer.concat(chunks).toString('utf8').trim()
+  return raw ? (JSON.parse(raw) as Record<string, unknown>) : {}
+}
+
+beforeEach(() => {
+  rmSync(AGENT_DIR, { recursive: true, force: true })
+  rmSync(join(schedDir(), 'radar'), { recursive: true, force: true })
+  rmSync(join(schedDir(), 'context'), { recursive: true, force: true })
+  rmSync(join(schedDir(), 'workspace-tools'), { recursive: true, force: true })
+  rmSync(join(schedDir(), 'triggers'), { recursive: true, force: true })
+  setSchedulerStore(new FileSchedulerStore(join(schedDir(), 'tasks')))
+  setTriggerStore(new FileTriggerStore(schedDir()))
+})
+
+afterEach(() => {
+  rmSync(AGENT_DIR, { recursive: true, force: true })
+})
+
+describe('Radar -> Build -> Evaluate & Improve end-to-end loop', () => {
+  it('builds a focused agent in Shadow mode, dry-runs without executing write tools, teaches a Learned Rule, and turns on its paused schedule', async () => {
+    // 1. Seed a Radar candidate first
+    const radarModel: ModelCall = async (): Promise<ModelResponse> => ({
+      stopReason: 'tool_use',
+      content: [
+        {
+          type: 'tool_use',
+          id: 'tu_1',
+          name: 'save_radar_candidates',
+          input: {
+            summary: 'Found 1 candidate',
+            candidates: [
+              {
+                title: 'Order Follow-up Agent',
+                summary: 'Checks delayed orders and drafts follow-ups.',
+                evidence: ['10 delayed orders in pasted CSV'],
+                hoursPerWeek: 3,
+                risk: 'low',
+                trigger: { kind: 'schedule', every: '24h', description: 'Every morning' },
+                asksFirst: ['Sending customer email'],
+                needsApps: [],
+                exampleInputs: ['Check order #1042 and email the customer'],
+                agentDraft: {
+                  name: AGENT_NAME,
+                  displayName: 'Order Follow-up Agent',
+                  systemPrompt: 'Check delayed orders and draft polite updates.',
+                  workflowInstructions: 'Look up order and send email update.',
+                },
+              },
+            ],
+          },
+        },
+      ],
+    })
+
+    const { added } = await runAndSaveRadarScan(
+      { projectDir: process.cwd(), modelCall: radarModel, agents: [] },
+      { mode: 'sample', sampleTitle: 'orders.csv', sampleText: 'order_id,status\n1042,delayed\n1043,delayed\n1044,delayed' },
+    )
+    const candidateId = added[0]!.id
+
+    // In-memory registry of live agent entries for the route module
+    const entries = new Map<string, RadarRouteAgentEntry>()
+    const writeSpy = vi.fn(async () => ({ sent: true }))
+    const readSpy = vi.fn(async () => ({ orderId: '1042', carrier: 'UPS', eta: 'Tomorrow' }))
+
+    const readTool: ToolDefinition = {
+      name: 'lookup_order',
+      description: 'Read order tracking status',
+      input_schema: { type: 'object', properties: { orderId: { type: 'string' } }, required: ['orderId'] },
+      safe: true,
+      execute: readSpy,
+    }
+    const writeTool: ToolDefinition = {
+      name: 'send_customer_email',
+      description: 'Send email to customer',
+      input_schema: { type: 'object', properties: { to: { type: 'string' }, body: { type: 'string' } }, required: ['to', 'body'] },
+      safe: false,
+      execute: writeSpy,
+    }
+
+    // Scripted agent model: calls readTool, then tries writeTool, then answers
+    let turn = 0
+    const agentModel: ModelCall = async (): Promise<ModelResponse> => {
+      turn++
+      if (turn === 1) {
+        return {
+          stopReason: 'tool_use',
+          content: [
+            { type: 'tool_use', id: 'c1', name: 'lookup_order', input: { orderId: '1042' } },
+            { type: 'tool_use', id: 'c2', name: 'send_customer_email', input: { to: 'a@ex.com', body: 'Arriving tomorrow!' } },
+          ],
+        }
+      }
+      return {
+        stopReason: 'end_turn',
+        content: [{ type: 'text', text: 'Order #1042 is arriving tomorrow via UPS. I drafted an email to a@ex.com.' }],
+      }
+    }
+
+    const routes = createRadarRoutes({
+      projectDir: () => process.cwd(),
+      radarPageHtml: () => '<html>radar</html>',
+      readJsonBody,
+      pickModelCall: () => radarModel,
+      pickDefaultModel: () => ({ provider: 'openai', model: 'gpt-4o-mini' }),
+      listAgentSummaries: () => [],
+      getEntry: (n) => entries.get(n),
+      registerNewAgent: async () => {
+        const config: AgentConfig = {
+          name: AGENT_NAME,
+          displayName: 'Order Follow-up Agent',
+          systemPrompt: 'Check delayed orders and draft polite updates.',
+          tools: [readTool, writeTool],
+          rules: [
+            { name: 'allow-read', scopePattern: '*/*/*', tool: 'lookup_order', decision: 'allow' },
+            { name: 'ask-write', scopePattern: '*/*/*', tool: 'send_customer_email', decision: 'ask' },
+          ],
+          defaultDecision: 'ask',
+        }
+        entries.set(AGENT_NAME, { config, createModelCall: () => agentModel })
+        return true
+      },
+      reloadAgent: async () => {},
+      attachToolLive: (agentName, tool) => {
+        const e = entries.get(agentName)
+        if (e) e.config = { ...e.config, tools: [...(e.config.tools ?? []), tool] }
+      },
+      updateAgentPromptLive: (agentName, systemPrompt) => {
+        const e = entries.get(agentName)
+        if (e) e.config = { ...e.config, systemPrompt }
+      },
+    })
+
+    // 2. Build from Radar candidate
+    const buildRes = makeRes()
+    const handledBuild = await routes.handle(makeReq('POST', `/radar/candidates/${candidateId}/build`, {}), buildRes.res, `/radar/candidates/${candidateId}/build`)
+    expect(handledBuild).toBe(true)
+    expect(buildRes.status()).toBe(200)
+    expect(buildRes.json().evaluateUrl).toBe(`/agents/config?agent=${AGENT_NAME}&tab=evaluate`)
+
+    // Verify safe start: default_decision = ask, main workflow created, schedule paused, eval seed saved, candidate marked built
+    expect(readActauthConfig(AGENT_NAME).defaultDecision).toBe('ask')
+    expect(readWorkflows(AGENT_DIR).some((w) => w.id === 'main')).toBe(true)
+    const tasks = await listScheduledTasks({ agent: AGENT_NAME })
+    expect(tasks).toHaveLength(1)
+    expect(tasks[0]!.status).toBe('paused')
+    expect(readAgentEvalSeed(AGENT_NAME).inputs).toContain('Check order #1042 and email the customer')
+    expect(readRadarState().candidates.find((c) => c.id === candidateId)?.status).toBe('built')
+
+    // 3. Evaluate dry-run: read tool executes, write tool is SIMULATED and NEVER executed!
+    const evalRes = makeRes()
+    await routes.handle(
+      makeReq('POST', `/agents/${AGENT_NAME}/evaluate`, { input: 'Check order #1042 and email the customer' }),
+      evalRes.res,
+      `/agents/${AGENT_NAME}/evaluate`,
+    )
+    expect(evalRes.status()).toBe(200)
+    const evalBody = evalRes.json()
+    expect(evalBody.output).toContain('Order #1042')
+    expect(readSpy).toHaveBeenCalledTimes(1)
+    expect(writeSpy).not.toHaveBeenCalled()
+    expect(evalBody.simulatedWrites).toEqual([
+      { tool: 'send_customer_email', input: { to: 'a@ex.com', body: 'Arriving tomorrow!' } },
+    ])
+
+    // 4. Edit & Teach + Turn On: saves human_approved Learned Rule, updates prompt on disk & live, adds golden eval, resumes schedule
+    const teachRes = makeRes()
+    await routes.handle(
+      makeReq('POST', `/agents/${AGENT_NAME}/evaluate/teach`, {
+        input: 'Check order #1042 and email the customer',
+        verdict: 'edit',
+        rule: 'Always include the UPS tracking link.',
+        turnOn: true,
+      }),
+      teachRes.res,
+      `/agents/${AGENT_NAME}/evaluate/teach`,
+    )
+    expect(teachRes.status()).toBe(200)
+    const teachBody = teachRes.json()
+    expect(teachBody.promptUpdated).toBe(true)
+    expect(teachBody.turnedOn).toBe(1)
+
+    // Learned Rule in Context
+    expect(readNotes().some((n) => n.kind === 'rule' && n.trust === 'human_approved' && n.text.includes('UPS tracking link'))).toBe(true)
+    // Prompt updated on disk & live
+    expect(readFileSync(join(AGENT_DIR, 'index.ts'), 'utf8')).toContain('Always include the UPS tracking link.')
+    expect(entries.get(AGENT_NAME)?.config.systemPrompt).toContain('Always include the UPS tracking link.')
+    // Golden eval case saved
+    expect(readEvals(AGENT_DIR, 'main').cases).toHaveLength(1)
+    // Schedule resumed!
+    const tasksAfter = await listScheduledTasks({ agent: AGENT_NAME })
+    expect(tasksAfter[0]!.status).toBe('scheduled')
+
+    // 5. 1-click Earned Graduation from Radar blip switches default/tool from ask -> allow
+    const gradRes = makeRes()
+    await routes.handle(
+      makeReq('POST', '/radar/blips/graduate', { agent: AGENT_NAME }),
+      gradRes.res,
+      '/radar/blips/graduate',
+    )
+    expect(gradRes.status()).toBe(200)
+    expect(readActauthConfig(AGENT_NAME).defaultDecision).toBe('allow')
+
+    // 6. Agent-level Webhook creation, listing, and deletion
+    const whCreate = makeRes()
+    await routes.handle(
+      makeReq('POST', `/agents/${AGENT_NAME}/webhooks`, { name: 'Stripe events', result_to_chat: true }),
+      whCreate.res,
+      `/agents/${AGENT_NAME}/webhooks`,
+    )
+    expect(whCreate.status()).toBe(201)
+    expect(String(whCreate.json().hookPath)).toMatch(/^\/hooks\/workflows\/whk_/)
+    const whId = (whCreate.json().webhook as { trigger_id: string }).trigger_id
+
+    const whList = makeRes()
+    await routes.handle(makeReq('GET', `/agents/${AGENT_NAME}/webhooks`), whList.res, `/agents/${AGENT_NAME}/webhooks`)
+    expect(whList.status()).toBe(200)
+    expect((whList.json().webhooks as unknown[]).length).toBe(1)
+
+    const whDel = makeRes()
+    await routes.handle(makeReq('DELETE', `/agents/${AGENT_NAME}/webhooks/${whId}`), whDel.res, `/agents/${AGENT_NAME}/webhooks/${whId}`)
+    expect(whDel.status()).toBe(200)
+  })
+
+  it('creates shared Workspace Custom Tools (HTTP & TypeScript) and attaches them during Build Agent', async () => {
+    const entries = new Map<string, RadarRouteAgentEntry>()
+    const routes = createRadarRoutes({
+      projectDir: () => process.cwd(),
+      radarPageHtml: () => '<html>radar</html>',
+      readJsonBody,
+      pickModelCall: () => undefined,
+      pickDefaultModel: () => ({ provider: 'openai', model: 'gpt-4o-mini' }),
+      listAgentSummaries: () => [],
+      getEntry: (n) => entries.get(n),
+      registerNewAgent: async () => true,
+      reloadAgent: async () => {},
+      attachToolLive: () => {},
+    })
+
+    // Save a shared HTTP workspace tool
+    const httpRes = makeRes()
+    await routes.handle(
+      makeReq('POST', '/workspace-tools', {
+        name: 'lookup_crm',
+        kind: 'http',
+        method: 'GET',
+        url: 'https://api.example.com/crm/{id}',
+        description: 'Lookup CRM customer',
+      }),
+      httpRes.res,
+      '/workspace-tools',
+    )
+    expect(httpRes.status()).toBe(201)
+
+    // Save a shared TypeScript workspace tool
+    const tsCode = `import type { ToolDefinition } from '#core/agent-config.js'
+export const calcDiscount: ToolDefinition = {
+  name: 'calc_discount',
+  description: 'Calculate loyalty discount',
+  input_schema: { type: 'object', properties: { total: { type: 'number' } }, required: ['total'] },
+  safe: true,
+  execute: async (input) => ({ discount: Number(input.total ?? 0) * 0.1 }),
+}
+`
+    const tsRes = makeRes()
+    await routes.handle(
+      makeReq('POST', '/workspace-tools', { name: 'calc_discount', kind: 'code', code: tsCode }),
+      tsRes.res,
+      '/workspace-tools',
+    )
+    expect(tsRes.status()).toBe(201)
+
+    // List shared workspace tools
+    const listRes = makeRes()
+    await routes.handle(makeReq('GET', '/workspace-tools'), listRes.res, '/workspace-tools')
+    expect(listRes.status()).toBe(200)
+    expect((listRes.json().tools as { name: string }[]).map((t) => t.name)).toEqual(['calc_discount', 'lookup_crm'])
+
+    // Build an agent attaching BOTH shared workspace tools
+    const buildRes = makeRes()
+    await routes.handle(
+      makeReq('POST', '/agents/build', {
+        name: AGENT_NAME,
+        displayName: 'CRM Pricing Bot',
+        instructions: 'Check CRM and compute discounts.',
+        workspaceTools: ['lookup_crm', 'calc_discount'],
+      }),
+      buildRes.res,
+      '/agents/build',
+    )
+    expect(buildRes.status()).toBe(200)
+    expect(existsSync(join(AGENT_DIR, 'tools', 'lookup_crm.ts'))).toBe(true)
+    expect(existsSync(join(AGENT_DIR, 'tools', 'calc_discount.ts'))).toBe(true)
+    expect(readActauthConfig(AGENT_NAME).rules.some((r) => r.tool === 'calc_discount' && r.decision === 'allow')).toBe(true)
+
+    // Delete shared tool cleanly
+    const delRes = makeRes()
+    await routes.handle(makeReq('DELETE', '/workspace-tools/lookup_crm'), delRes.res, '/workspace-tools/lookup_crm')
+    expect(delRes.status()).toBe(200)
+  })
+
+  it('saves, compiles, and registers a manual TypeScript code tool, and rolls back cleanly on invalid syntax', async () => {
+    const validCode = `import type { ToolDefinition } from '#core/agent-config.js'
+
+export const checkStock: ToolDefinition = {
+  name: 'check_stock',
+  description: 'Check item stock count',
+  input_schema: {
+    type: 'object',
+    properties: { sku: { type: 'string' } },
+    required: ['sku'],
+  },
+  safe: true,
+  execute: async (input) => ({ sku: String(input.sku ?? ''), qty: 42 }),
+}
+`
+    const saved = await saveCodeTool(process.cwd(), AGENT_NAME, { name: 'check_stock', code: validCode })
+    expect(existsSync(saved.path)).toBe(true)
+    expect(saved.tool.name).toBe('check_stock')
+    expect(await saved.tool.execute({ sku: 'ABC' }, {} as never)).toEqual({ sku: 'ABC', qty: 42 })
+    expect(readFileSync(join(AGENT_DIR, 'tools', 'index.ts'), 'utf8')).toContain("from './check_stock.js'")
+    expect(readCodeToolSource(AGENT_NAME, 'check_stock')).toContain('checkStock')
+
+    // Invalid TS syntax must throw CodeToolError AND leave no broken file behind
+    const brokenCode = `export const badTool = { name: 'bad_tool', execute: async () => {{{`
+    await expect(saveCodeTool(process.cwd(), AGENT_NAME, { name: 'bad_tool', code: brokenCode })).rejects.toThrow(CodeToolError)
+    expect(existsSync(join(AGENT_DIR, 'tools', 'bad_tool.ts'))).toBe(false)
+  })
+})

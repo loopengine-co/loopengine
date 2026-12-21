@@ -72,6 +72,7 @@ import { queryParams, requireSecretsProtected, sendError, sendJson, type ReadJso
 import { createPerson, deletePerson, readPeople, updatePerson } from '#core/context/people.js'
 import { approvePlan, createPlan, deletePlan, planViews, updatePlan } from '#core/context/plans.js'
 import { createDoc, deleteDoc, findTerms, readDocText, readLibrary, updateDoc, type TermsReader } from '#core/context/library.js'
+import { extractPdfText, PdfExtractError } from '#core/context/pdf-text.js'
 import { AREAS } from '#core/context/areas.js'
 
 export interface ContextRoutesDeps {
@@ -247,6 +248,31 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
         }
         if (req.method === 'POST' && pathname === '/context/library') {
           sendJson(res, 201, { document: createDoc(await deps.readJsonBody(req, 2_000_000)) }, noStore)
+          return true
+        }
+        if (req.method === 'POST' && pathname === '/context/library/upload-pdf') {
+          try {
+            const body = await deps.readJsonBody(req, 15_000_000)
+            const b64 = String(body.dataBase64 ?? '').replace(/^data:[^;]+;base64,/, '').trim()
+            if (!b64) {
+              sendJson(res, 400, { error: 'PDF file data is required.' }, noStore)
+              return true
+            }
+            const text = extractPdfText(Buffer.from(b64, 'base64'))
+            const rawName = String(body.title ?? body.filename ?? 'Uploaded PDF').replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim()
+            const title = (rawName || 'Uploaded PDF').slice(0, 120)
+            const doc = createDoc({
+              title,
+              type: 'other',
+              text: text.slice(0, 300_000),
+              tag: 'documents',
+              ...(typeof body.sensitive === 'boolean' ? { sensitive: body.sensitive } : {}),
+            })
+            sendJson(res, 201, { document: doc, chars: text.length, preview: text.slice(0, 600) }, noStore)
+          } catch (err) {
+            const status = err instanceof PdfExtractError || err instanceof ContextError ? 400 : 500
+            sendJson(res, status, { error: err instanceof Error ? err.message : String(err) }, noStore)
+          }
           return true
         }
         const terms = pathname.match(/^\/context\/library\/(doc_[a-f0-9]+)\/terms$/)

@@ -38,9 +38,9 @@ describe("an agent's week", () => {
 })
 
 describe("the agent's tabs", () => {
-  it('are Overview, Workflows, Apps & Tools, Policies & Guards, Channels and Settings, with Chat as a header button', () => {
-    expect(consoleShellScript).not.toContain("['runs', 'Runs']")
-    const order = ['Overview', 'Workflows', 'Apps & Tools', 'Policies & Guards', 'Channels', 'Settings'].map((t) => consoleShellScript.indexOf(`'${t}']`))
+  it('are the 4 flat tabs Setup, Runs, Guardrails and Evaluate, with Chat as a header button and no Workflows tab', () => {
+    expect(consoleShellScript).not.toContain("['workflows', 'Workflows']")
+    const order = ['Setup', 'Runs', 'Guardrails', 'Evaluate'].map((t) => consoleShellScript.indexOf(`'${t}']`))
     expect(order.every((i) => i > 0)).toBe(true)
     expect(order).toEqual([...order].sort((x, y) => x - y))
     expect(consoleShellScript).not.toContain("['chat', 'Chat']")

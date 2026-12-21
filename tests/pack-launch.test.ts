@@ -321,7 +321,8 @@ describe('Agent-first UI pages & scripts', () => {
     expect(agentsListPageHtml).toContain('(f.apps || []).map(appLine)')
     expect(agentsListPageHtml).toContain('appsAfterHire(res.body.apps || [], target)')
     expect(agentsListPageHtml).toContain('Add an agent set or agent from a package')
-    expect(agentsListPageHtml).toContain('href="/interview"')
+    expect(agentsListPageHtml).toContain('href="/radar"')
+    expect(agentsListPageHtml).not.toContain('+ Add a workflow')
     expect(globalConfigPageHtml).not.toContain('pack-launch-btn')
     expect(globalConfigPageHtml).not.toContain('data-cf-view="packs"')
     for (const page of [agentsListPageHtml, globalConfigPageHtml]) {

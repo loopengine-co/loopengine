@@ -14,11 +14,10 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
   function renderSkillCard(s) {
     return '<div class="source">' +
       '<div class="source-head">' +
-        '<h4>' + escapeHtml(s.name) + (s.workflow ? ' <span class="le-pill accent">Workflow</span>' : '') + '</h4>' +
+        '<h4>' + escapeHtml(s.name) + (s.workflow ? ' <span class="le-pill neutral">Runnable skill</span>' : '') + '</h4>' +
         '<span>' +
-          (s.workflow
-            ? '<button type="button" class="edit-workflow-skill-btn" data-id="' + escapeHtml(s.name) + '" title="Edit it as a workflow, on the Workflows tab">Edit</button> '
-            : '<button type="button" class="edit-skill-btn" data-id="' + escapeHtml(s.name) + '">Edit</button> ') +
+          '<button type="button" class="read-skill-btn" data-id="' + escapeHtml(s.name) + '">Read</button> ' +
+          '<button type="button" class="edit-skill-btn" data-id="' + escapeHtml(s.name) + '">Edit</button> ' +
           '<button type="button" class="delete-btn delete-skill-btn" data-id="' + escapeHtml(s.name) + '" title="Delete this skill" aria-label="Delete this skill">Delete</button>' +
         '</span>' +
       '</div>' +
@@ -190,30 +189,40 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
       });
     }
 
+    function openSkillModal(id, previewFirst) {
+      var errorEl = panel.querySelector('#skillFormError');
+      errorEl.textContent = '';
+      fetch('/agents/' + encodeURIComponent(name) + '/skills/' + encodeURIComponent(id))
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+        .then(function (result) {
+          if (!result.ok) throw new Error(result.body.error || 'request failed');
+          panel.querySelector('#skillIdInput').value = result.body.id;
+          panel.querySelector('#skillIdInput').disabled = true;
+          panel.querySelector('#skillDescInput').value = result.body.description;
+          panel.querySelector('#skillBodyInput').value = result.body.body;
+          panel.querySelector('#skillFormHeading').textContent = (previewFirst ? 'Skill: ' : 'Edit skill "') + result.body.id + (previewFirst ? '' : '"');
+          panel.querySelector('#skillSubmitBtn').textContent = 'Save';
+          panel.querySelector('#skillCancelBtn').style.display = '';
+          editingSkillId = result.body.id;
+          if (previewFirst) showBodyPreview(); else showBodyWrite();
+          openEditDialog(panel.querySelector('#skillForm'));
+        })
+        .catch(function (err) {
+          errorEl.textContent = 'Could not load skill: ' + err.message;
+        });
+    }
+
+    var readButtons = panel.querySelectorAll('.read-skill-btn');
+    for (var rb = 0; rb < readButtons.length; rb++) {
+      readButtons[rb].addEventListener('click', function (ev) {
+        openSkillModal(ev.currentTarget.getAttribute('data-id'), true);
+      });
+    }
+
     var editButtons = panel.querySelectorAll('.edit-skill-btn');
     for (var i = 0; i < editButtons.length; i++) {
       editButtons[i].addEventListener('click', function (ev) {
-        var id = ev.currentTarget.getAttribute('data-id');
-        var errorEl = panel.querySelector('#skillFormError');
-        errorEl.textContent = '';
-        fetch('/agents/' + encodeURIComponent(name) + '/skills/' + encodeURIComponent(id))
-          .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-          .then(function (result) {
-            if (!result.ok) throw new Error(result.body.error || 'request failed');
-            panel.querySelector('#skillIdInput').value = result.body.id;
-            panel.querySelector('#skillIdInput').disabled = true;
-            panel.querySelector('#skillDescInput').value = result.body.description;
-            panel.querySelector('#skillBodyInput').value = result.body.body;
-            panel.querySelector('#skillFormHeading').textContent = 'Edit skill "' + result.body.id + '"';
-            panel.querySelector('#skillSubmitBtn').textContent = 'Save';
-            panel.querySelector('#skillCancelBtn').style.display = '';
-            editingSkillId = result.body.id;
-            showBodyWrite();
-            openEditDialog(panel.querySelector('#skillForm'));
-          })
-          .catch(function (err) {
-            errorEl.textContent = 'Could not load skill: ' + err.message;
-          });
+        openSkillModal(ev.currentTarget.getAttribute('data-id'), false);
       });
     }
 
@@ -268,8 +277,12 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
     // Under Settings' own Tools heading: its tools straight away, then
     // Composio's and its subagents, which keep headings of their own.
     return '<section>' + renderLocalTools(cfg.localTools) +
-      '<div class="admin-subsection"><button type="button" class="open-http-tool-form">Create an HTTP tool</button>' +
-        editDialogHtml('<h3 id="httpToolFormHeading">Create an HTTP tool</h3>', '<p>A tool that calls a web address, with the fields the agent fills in.</p>', renderHttpToolFormHtml()) + '</div>' +
+      '<div class="admin-subsection" style="display:flex;gap:8px;flex-wrap:wrap">' +
+        '<button type="button" class="open-http-tool-form">Create an HTTP tool</button>' +
+        '<button type="button" class="open-code-tool-form">Write TypeScript code tool</button>' +
+        editDialogHtml('<h3 id="httpToolFormHeading">Create an HTTP tool</h3>', '<p>A tool that calls a web address, with the fields the agent fills in.</p>', renderHttpToolFormHtml()) +
+        editDialogHtml('<h3 id="codeToolFormHeading">Write TypeScript code tool</h3>', '<p>Saves a real <code>agents/&lt;id&gt;/tools/&lt;name&gt;.ts</code> file exporting a <code>ToolDefinition</code>, compiles and attaches it live, and governs it via <code>actauth.yml</code>.</p>', renderCodeToolFormHtml()) +
+      '</div>' +
       '</section>' +
       // Shown only for an agent that already has Composio tools
       // (gateway-tools.yml): see applyGatewaySources.
@@ -835,6 +848,95 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
   // actually wants a live re-check (e.g. after reconnecting an account),
   // not the default tab-open case, which is happy with whatever a prior
   // load in this same gateway-tools.yml's lifetime already found.
+  function renderCodeToolFormHtml() {
+    return '<form class="add-source" id="codeToolForm">' +
+      '<label>Tool name <span class="hint">(snake_case, e.g. check_inventory)</span>' +
+        '<span style="display:flex;gap:8px"><input type="text" name="name" id="codeToolNameInput" required pattern="[a-z][a-z0-9_]*" placeholder="check_inventory" style="flex:1"><button type="button" id="codeToolLoadBtn">Load template</button></span>' +
+      '</label>' +
+      '<label>TypeScript source <span class="hint">(must export camelCase ToolDefinition matching name)</span>' +
+        '<textarea name="code" id="codeToolCodeInput" class="code-tool-src" required spellcheck="false"></textarea>' +
+      '</label>' +
+      '<label>Permission' +
+        '<select name="decision" id="codeToolDecision">' +
+          '<option value="">Auto (allow if safe: true, ask otherwise)</option>' +
+          '<option value="allow">allow</option>' +
+          '<option value="ask">ask</option>' +
+          '<option value="deny">deny</option>' +
+        '</select>' +
+      '</label>' +
+      '<label class="http-tool-inline-label"><input type="checkbox" name="overwrite" id="codeToolOverwrite"> Overwrite if file already exists</label>' +
+      '<div id="codeToolError" class="error"></div>' +
+      '<div class="ed-actions"><button type="button" data-dialog-cancel>Cancel</button><button type="submit" id="codeToolSubmitBtn" class="primary">Save &amp; attach tool</button></div>' +
+    '</form>';
+  }
+
+  function wireCodeToolFormHandlers(name) {
+    var openBtn = detail.querySelector('.open-code-tool-form');
+    var form = detail.querySelector('#codeToolForm');
+    if (!openBtn || !form) return;
+    var nameInput = detail.querySelector('#codeToolNameInput');
+    var codeInput = detail.querySelector('#codeToolCodeInput');
+    var loadBtn = detail.querySelector('#codeToolLoadBtn');
+    var overwriteInput = detail.querySelector('#codeToolOverwrite');
+    var errEl = detail.querySelector('#codeToolError');
+    var submitBtn = detail.querySelector('#codeToolSubmitBtn');
+
+    function fetchTemplate(toolName) {
+      var tn = String(toolName || 'custom_tool').trim() || 'custom_tool';
+      errEl.textContent = '';
+      fetch('/agents/' + encodeURIComponent(name) + '/tools/code?name=' + encodeURIComponent(tn), { headers: { accept: 'application/json' } })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+        .then(function (res) {
+          if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not load template');
+          if (res.body.enabled === false) {
+            errEl.textContent = 'In-browser TypeScript code tools are disabled on this server (LOOPENGINE_CODE_TOOLS=off).';
+            submitBtn.disabled = true;
+            return;
+          }
+          codeInput.value = res.body.code || '';
+          overwriteInput.checked = Boolean(res.body.exists);
+        })
+        .catch(function (err) { errEl.textContent = err.message || 'Could not load template'; });
+    }
+
+    openBtn.addEventListener('click', function () {
+      errEl.textContent = '';
+      if (!nameInput.value.trim()) nameInput.value = 'custom_tool';
+      if (!codeInput.value.trim()) fetchTemplate(nameInput.value.trim());
+      openEditDialog(form);
+    });
+    loadBtn.addEventListener('click', function () { fetchTemplate(nameInput.value.trim()); });
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      errEl.textContent = '';
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Compiling & attaching' + String.fromCharCode(8230);
+      var decisionVal = detail.querySelector('#codeToolDecision').value;
+      var payload = {
+        name: nameInput.value.trim(),
+        code: codeInput.value,
+        overwrite: overwriteInput.checked,
+      };
+      if (decisionVal) payload.decision = decisionVal;
+      fetch('/agents/' + encodeURIComponent(name) + '/tools/code', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+        .then(function (res) {
+          if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not save code tool');
+          closeEditDialog(form);
+          selectAgent(name);
+        })
+        .catch(function (err) {
+          errEl.textContent = err.message || 'Could not save code tool';
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Save & attach tool';
+        });
+    });
+  }
+
   function loadGatewayTab(name, force) {
     var content = gatewayContentEl();
     if (!content) return;

@@ -210,7 +210,7 @@ ${consoleSidebarHtml}
     <span class="le-topbar-gap"></span>
     <select id="ibAgent" class="ib-select" aria-label="Agent"><option value="">All agents</option></select>
     <select id="ibImpact" class="ib-select" aria-label="Impact"><option value="">Any impact</option><option value="high">High impact</option><option value="medium">Medium impact</option><option value="low">Low impact</option></select>
-    <select id="ibWorkflow" class="ib-select" aria-label="Workflow"><option value="">All workflows</option></select>
+    <select id="ibWorkflow" class="ib-select" aria-label="Job" hidden><option value="">All jobs</option></select>
     <label class="le-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="ibSearch" type="search" placeholder="Search conversations" aria-label="Search conversations, inputs or people"></label>
   </header>
   <div class="le-scroll"><div class="le-page"><div class="ib" id="ibPage"><p class="hint">Loading&hellip;</p></div></div></div>
@@ -329,7 +329,7 @@ ${renderMarkdownScript}
   }
 
   var EMPTY = {
-    all: 'Nothing here yet. Every workflow run shows here as a conversation: what it asks you, what it did and how it ended.',
+    all: 'Nothing here yet. Every agent run shows here as a conversation: what it asks you, what it did and how it ended.',
     needs: 'Nothing needs you right now. Questions and approvals from your agents land here, however long ago they were asked.',
     completed: 'No completed runs.',
     failed: 'Nothing failed.',
@@ -447,9 +447,9 @@ ${renderMarkdownScript}
       .catch(function (err) { if (state.item === id) box.innerHTML = '<div class="ib-thread-empty"><p class="error">Could not open it: ' + esc(err.message) + '</p></div>'; });
   }
 
-  var SOURCES = { webhook: 'a webhook', schedule: 'a schedule', console: 'Run now', api: 'an app', assignment: 'an assignment', chain: 'another workflow', message: 'a message' };
+  var SOURCES = { webhook: 'a webhook', schedule: 'a schedule', console: 'Run now', api: 'an app', assignment: 'an assignment', chain: 'another agent', message: 'a message' };
   // Who a run's first message is from, by what started it.
-  var STARTERS = { webhook: 'Webhook', schedule: 'Schedule', console: 'Run now', api: 'An app', assignment: 'Assignment', chain: 'Another workflow', message: 'A message' };
+  var STARTERS = { webhook: 'Webhook', schedule: 'Schedule', console: 'Run now', api: 'An app', assignment: 'Assignment', chain: 'Another agent', message: 'A message' };
   var VIAS = { telegram: 'Telegram', slack: 'Slack', lark: 'Lark', chat: 'Chat' };
 
   var ICON_AGENT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/></svg>';
@@ -492,7 +492,7 @@ ${renderMarkdownScript}
       var from = run.source === 'schedule' ? (run.task_name || 'Schedule') : run.source === 'message' ? (run.asked_by || VIAS[run.via] || 'A message') : (STARTERS[run.source] || 'Started');
       var startedAt = new Date(run.started_at);
       out.push('<li class="ib-day" title="' + esc(when(run.started_at)) + '">' + esc(startedAt.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: startedAt.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }) + ', ' + startedAt.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })) + '</li>');
-      out.push(msgHtml('person', from, run.started_at, '<div>Run <strong>' + esc(c.workflowTitle || 'the workflow') + '</strong></div>' + params, 'request'));
+      out.push(msgHtml('person', from, run.started_at, '<div>Run <strong>' + esc(c.workflowTitle || c.agentLabel || c.agent) + '</strong></div>' + params, 'request'));
     }
     var decisions = ((run && run.decisions) || []).slice().sort(function (a, b) { return String(a.at).localeCompare(String(b.at)); });
     var answers = ((run && run.answers) || []).slice().sort(function (a, b) { return String(a.at).localeCompare(String(b.at)); });
@@ -553,10 +553,10 @@ ${renderMarkdownScript}
         '<button type="button" data-verdict="bad"' + (f && f.verdict === 'bad' ? ' aria-pressed="true"' : '') + '>' + String.fromCodePoint(128078) + ' Needs work</button></span></div>' +
       '<form class="ib-fb-form" hidden>' +
         '<textarea name="note" maxlength="1000" placeholder="What should change? (optional) e.g. give the tracking number, keep it shorter">' + esc(f && f.note ? f.note : '') + '</textarea>' +
-        '<details><summary>Fix the result yourself (optional)</summary><textarea name="final" class="ib-fb-final">' + esc(f && f.final != null ? f.final : (run.result || '')) + '</textarea><span class="hint">Change it to what you' + String.fromCharCode(8217) + 'd actually send. The workflow learns from the difference.</span></details>' +
+        '<details><summary>Fix the result yourself (optional)</summary><textarea name="final" class="ib-fb-final">' + esc(f && f.final != null ? f.final : (run.result || '')) + '</textarea><span class="hint">Change it to what you' + String.fromCharCode(8217) + 'd actually send. The agent learns from the difference.</span></details>' +
         // A rule from this one note or fix, at once: only once there's a
         // note or a changed result to make it from.
-        '<label class="ib-fb-remember"' + (f && (f.note || (f.final != null && f.final !== run.result)) ? '' : ' hidden') + '><input type="checkbox" name="remember"' + (f && f.remember ? ' checked' : '') + '><span><b>Always follow this from now on</b><span class="hint">Drafts a change to the workflow right away, instead of waiting for more feedback. It' + String.fromCharCode(8217) + 's evaluated on past runs before it goes live.</span></span></label>' +
+        '<label class="ib-fb-remember"' + (f && (f.note || (f.final != null && f.final !== run.result)) ? '' : ' hidden') + '><input type="checkbox" name="remember"' + (f && f.remember ? ' checked' : '') + '><span><b>Always follow this from now on</b><span class="hint">Drafts an improvement to this agent right away, instead of waiting for more feedback. It' + String.fromCharCode(8217) + 's evaluated on past runs before it goes live.</span></span></label>' +
         '<div class="ib-actions"><button type="submit" class="ib-btn">Send feedback</button><button type="button" class="ib-btn plain ib-fb-cancel">Cancel</button><span class="hint ib-fb-result" role="status"></span></div>' +
       '</form></li>';
   }

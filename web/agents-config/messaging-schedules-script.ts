@@ -38,16 +38,14 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
   // The Messaging tab's count, like the other tabs': the messaging apps
   // it's connected to (a notifier in its code, or the server's default,
   // counts as one when none is saved).
-  function showMessagingCount(n) {
-    if (!n) return;
-    var saved = (n.connections || []).length;
-    leShell.setCount('messaging', saved || (n.source === 'code' || n.source === 'default' ? 1 : 0));
+  function showMessagingCount(_n) {
+    // Channels now live inside Guardrails and are summarized on Setup.
   }
 
-  // How many decisions are waiting: an amber badge beside the Messaging
-  // tab's count, seen from every tab, and a line at the top of Permissions.
+  // How many decisions are waiting: an amber badge beside Guardrails,
+  // seen from every tab, and a banner at the top of Guardrails.
   function showPendingCount(n) {
-    var link = detail.querySelector('.le-tab[data-tab="messaging"]');
+    var link = detail.querySelector('.le-tab[data-tab="guardrails"]');
     var badge = link && link.querySelector('.le-pending');
     if (link && n && !badge) { badge = document.createElement('span'); badge.className = 'le-pending'; link.appendChild(badge); }
     if (badge) {
@@ -57,7 +55,7 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
     var note = detail.querySelector('#pendingNote');
     if (note) {
       note.innerHTML = n
-        ? '<div class="approvals-nudge">' + (n === 1 ? '1 request is' : n + ' requests are') + ' waiting for a decision. <a href="?agent=' + encodeURIComponent(currentName || '') + '&tab=messaging" data-tab="messaging">See Messaging</a></div>'
+        ? '<div class="approvals-nudge">' + (n === 1 ? '1 request is' : n + ' requests are') + ' waiting for a decision. <a href="?agent=' + encodeURIComponent(currentName || '') + '&tab=messaging" data-tab="messaging">Review in Channels &amp; Approvals</a></div>'
         : '';
     }
   }

@@ -9,9 +9,16 @@
 // - Full (+ Sensitive) agent: Sensitive run note (never leaks down to Standard)
 import type { AgentConfig } from '../agent-config.js'
 import { effectiveContextScope, scopeAllowsSensitive } from './access.js'
-import { addNote, MAX_TEXT } from './notes.js'
+import { addNote, MAX_TEXT, type ContextNote } from './notes.js'
 
 const MAX_NAME = 120
+const NO_OP_RESULT = /^(?:nothing\s+new(?:\s+to\s+(?:do|report|send|update|act\s+on))?|nothing\s+to\s+(?:do|report|send|update|act\s+on)|no\s+(?:new\s+)?(?:items?|updates?|changes?|emails?|tickets?|issues?|actions?|alerts?)(?:\s+(?:found|needed|required|to\s+report))?|all\s+(?:clear|caught\s+up))(?:\s+(?:today|yet|right\s+now|this\s+\w+))?[\s.!]*$/i
+
+/** Returns true when a successful run explicitly reported nothing to do,
+ * so routine no-op polls don't bury useful facts in Context. */
+export function isNoOpRunResult(text: string): boolean {
+  return Boolean(text && text.length <= 100 && NO_OP_RESULT.test(text))
+}
 
 function cleanText(text: string | null | undefined): string {
   return (text ?? '')
@@ -44,6 +51,8 @@ export function noteRunFinished(run: {
   link?: string | null
   /** Code-defined AgentConfig.context for the agent (optional). */
   codeContext?: AgentConfig['context']
+  /** True when a human explicitly approved or edited this run's outcome. */
+  approved?: boolean
 }): void {
   const scope = effectiveContextScope(run.agent, run.codeContext)
   if (scope === false) return
@@ -52,6 +61,7 @@ export function noteRunFinished(run: {
   const label = run.name.trim().slice(0, MAX_NAME) || 'run'
   const header = `${label}: ${outcome}`
   const body = cleanText(run.ok ? run.result : run.error)
+  if (run.ok && isNoOpRunResult(body)) return
   let text = header
   if (body) {
     const multiline = body.includes('\n')
@@ -66,6 +76,7 @@ export function noteRunFinished(run: {
         kind: 'run',
         text,
         about: [`agent:${run.agent}`.slice(0, 80), `workflow:${label}`.slice(0, 80)],
+        trust: run.approved ? 'human_approved' : 'unreviewed',
         ...(link ? { link } : {}),
         ...(sensitive ? { sensitive: true } : {}),
       },
@@ -73,5 +84,39 @@ export function noteRunFinished(run: {
     )
   } catch {
     // Context is a convenience: a note that can't be written never fails a run.
+  }
+}
+
+/** Captures a high-trust rule learned from a human edit or approval feedback
+ * into shared Context (kind: "rule", trust: "human_approved"). */
+export function addLearnedRule(input: {
+  agent: string
+  rule: string
+  workflow?: string
+  link?: string | null
+  codeContext?: AgentConfig['context']
+}): ContextNote | null {
+  const scope = effectiveContextScope(input.agent, input.codeContext)
+  if (scope === false) return null
+  const text = cleanText(input.rule)
+  if (!text) return null
+  const sensitive = scopeAllowsSensitive(scope)
+  const link = typeof input.link === 'string' && /^(?:https?:\/\/|\/(?!\/))/.test(input.link) && input.link.length <= 500 ? input.link : undefined
+  const about = [`agent:${input.agent}`.slice(0, 80)]
+  if (input.workflow?.trim()) about.push(`workflow:${input.workflow.trim()}`.slice(0, 80))
+  try {
+    return addNote(
+      {
+        kind: 'rule',
+        text: clipText(text, MAX_TEXT),
+        about,
+        trust: 'human_approved',
+        ...(link ? { link } : {}),
+        ...(sensitive ? { sensitive: true } : {}),
+      },
+      'human',
+    )
+  } catch {
+    return null
   }
 }

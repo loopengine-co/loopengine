@@ -40,6 +40,7 @@ import { overviewScript } from './agents-config/overview-script.js'
 import { messagingSchedulesScript } from './agents-config/messaging-schedules-script.js'
 import { abilitiesEnvScript } from './agents-config/abilities-env-script.js'
 import { toolsSkillsScript } from './agents-config/tools-skills-script.js'
+import { evaluateScript } from './agents-config/evaluate-script.js'
 
 export const agentsConfigPageHtml: string = `<!doctype html>
 <html lang="en">
@@ -108,7 +109,7 @@ ${newWorkflowDialogScript}
   var empty = document.getElementById('empty');
   var detail = document.getElementById('detail');
   var currentName = null;
-  var currentTab = 'overview';
+  var currentTab = 'setup';
   // Build a workflow opens the New workflow dialog with this agent
   // chosen (web/new-workflow-dialog.ts); one built there joins the list.
   document.addEventListener('click', function (ev) {
@@ -231,26 +232,51 @@ ${abilitiesEnvScript}
 
 ${toolsSkillsScript}
 
+${evaluateScript}
+
   // ---- Tab switching + agent selection ----
 
-  var CONFIG_TABS = ['overview', 'workflows', 'abilities', 'policies', 'messaging', 'schedules', 'settings'];
-  // A tab can show more than one panel, in this order: Apps shows its apps,
-  // packs and abilities then the keys they need; Settings holds custom tools,
-  // skills and agent deletion; Policies & Guards is its own first-class tab.
-  // Apps & Tools (id 'abilities'): its apps, packs and abilities, the keys
-  // they need, then its own tools and skills and Delete agent.
-  // Settings: its own tools and skills (not from an app or pack), and Delete agent.
-  var TAB_PANELS = { abilities: ['abilities', 'env'], settings: ['advanced'] };
-  // Older tabs, and parts of one: opened in the tab that has them now, at
-  // that part (actauth/permissions map to the promoted Policies & Guards tab).
-  var TAB_ALIASES = { channels: 'messaging', tools: 'settings', skills: 'settings', apps: 'abilities', env: 'abilities', keys: 'abilities', actauth: 'policies', permissions: 'policies', guards: 'policies', context: 'policies', activity: 'overview', runs: 'overview', advanced: 'settings' };
-  var TAB_PARTS = { tools: '#advanced-tools', skills: '#advanced-skills', env: '[data-tab-panel="env"]', keys: '[data-tab-panel="env"]', actauth: '#advanced-rules', permissions: '#advanced-rules', context: '#agentContextAccessCard' };
+  var CONFIG_TABS = ['setup', 'runs', 'guardrails', 'evaluate'];
+  // 4 flat Agent tabs:
+  //   Setup      -> Role/Instructions/Schedules/Model + Connected Apps & Keys + Skills + Custom Tools + Delete
+  //   Runs       -> 7-day summary + Recent runs & conversations
+  //   Guardrails -> Code Guards + Context Access + Permission Rules + Approval Channels
+  //   Evaluate   -> Safe Dry-Run & Teach bench
+  var TAB_PANELS = {
+    setup: ['overview', 'abilities', 'env', 'advanced'],
+    runs: ['runs'],
+    guardrails: ['policies', 'messaging'],
+    evaluate: ['evaluate'],
+  };
+  var TAB_ALIASES = {
+    overview: 'setup', abilities: 'setup', apps: 'setup', env: 'setup', keys: 'setup',
+    tools: 'setup', skills: 'setup', settings: 'setup', advanced: 'setup', schedules: 'setup',
+    activity: 'runs',
+    policies: 'guardrails', actauth: 'guardrails', permissions: 'guardrails', guards: 'guardrails', context: 'guardrails',
+    messaging: 'guardrails', channels: 'guardrails',
+    eval: 'evaluate', test: 'evaluate',
+  };
+  var TAB_PARTS = {
+    abilities: '[data-tab-panel="abilities"]',
+    apps: '[data-tab-panel="abilities"]',
+    env: '[data-tab-panel="env"]',
+    keys: '[data-tab-panel="env"]',
+    tools: '#advanced-tools',
+    skills: '#advanced-skills',
+    settings: '[data-tab-panel="advanced"]',
+    actauth: '#advanced-rules',
+    permissions: '#advanced-rules',
+    context: '#agentContextAccessCard',
+    messaging: '[data-tab-panel="messaging"]',
+    channels: '[data-tab-panel="messaging"]',
+  };
 
   function resolveTab(tab) {
-    // A workflow's page is ?tab=workflows; legacy ?tab=tasks opens it too.
-    if (tab === 'tasks') tab = 'workflows';
+    // Legacy single-workflow deep link (/workflows/<agent>/<id>): still opens its panel.
+    if ((tab === 'workflows' || tab === 'tasks') && workflowPageId) return 'workflows';
+    if (tab === 'workflows' || tab === 'tasks') return 'setup';
     tab = TAB_ALIASES[tab] || tab;
-    return CONFIG_TABS.indexOf(tab) === -1 ? 'overview' : tab;
+    return CONFIG_TABS.indexOf(tab) === -1 ? 'setup' : tab;
   }
 
   function switchTab(requested) {
@@ -260,7 +286,7 @@ ${toolsSkillsScript}
     // Same URL a fresh load of this tab would have, so reload, back/forward
     // and a copied link all land here — without a navigation per click.
     var url = new URL(location.href);
-    if (tab === 'overview') url.searchParams.delete('tab'); else url.searchParams.set('tab', tab);
+    if (tab === 'setup') url.searchParams.delete('tab'); else url.searchParams.set('tab', tab);
     // A workflow's own page keeps its address.
     if (!workflowPageId) history.replaceState(null, '', url.pathname + url.search);
     var shown = TAB_PANELS[tab] || [tab];
@@ -288,7 +314,7 @@ ${toolsSkillsScript}
     if (has('policies') && actauthLoadedFor !== currentName) {
       loadActauthTab(currentName);
     }
-    if (tab === 'messaging') loadApprovalsSection(currentName);
+    if (has('messaging')) loadApprovalsSection(currentName);
     if (has('policies')) {
       refreshPendingCount(currentName);
       loadAgentContextAccess(currentName);
@@ -298,6 +324,9 @@ ${toolsSkillsScript}
     }
     if (has('abilities') && abilitiesLoadedFor !== currentName) {
       loadAbilitiesTab(currentName);
+    }
+    if (tab === 'evaluate' && evalLoadedFor !== currentName) {
+      loadEvaluateTab(currentName);
     }
     if (tab === 'schedules') loadSchedulesTab(currentName);
   }
@@ -533,7 +562,7 @@ ${toolsSkillsScript}
                 '<span class="ag-run-side"><span class="le-pill ' + r.pill[0] + '">' + escapeHtml(r.pill[1]) + '</span>' +
                 (r.at ? '<span class="hint">' + escapeHtml(leShell.ago(r.at)) + '</span>' : '') + '</span></a>';
             }).join('') + '</div>'
-          : '<p class="hint" style="margin:0">Nothing yet. Chat with it, or give it a workflow.</p>');
+          : '<p class="hint" style="margin:0">No runs yet. Dry-run this agent on Evaluate or start a Chat.</p>');
     });
   }
 
@@ -553,41 +582,47 @@ ${toolsSkillsScript}
         // On a workflow's own page: its name in the breadcrumb (its id until
         // the workflow is loaded), and no agent tabs.
         workflow: workflowPageId && cfg.name === pageParams.get('agent') ? workflowPageId : undefined,
-        counts: { tools: cfg.tools.length, skills: cfg.skills.length, abilities: cfg.abilityCount, policies: policyCount, workflows: cfg.skills.filter(function (s) { return s.workflow; }).length },
+        counts: { tools: cfg.tools.length, skills: cfg.skills.length, abilities: cfg.abilityCount, guardrails: policyCount },
       }) +
       '<div class="le-scroll"><div class="le-page" style="display:block">' +
       '<div class="tab-panel" data-tab-panel="overview">' + renderOverviewHtml(cfg) + '</div>' +
-      // Workflows: the jobs this agent does, each with what starts it.
+      '<div class="tab-panel" data-tab-panel="runs">' +
+        '<div class="ov-week" id="ovWeek"><span class="hint">This week' + String.fromCharCode(8230) + '</span></div>' +
+        '<section class="ov-recent" id="ovRecent"><div class="ov-recent-head"><h3>Recent runs &amp; conversations</h3></div><p class="hint">Loading' + String.fromCharCode(8230) + '</p></section>' +
+      '</div>' +
+      '<div class="tab-panel" data-tab-panel="evaluate">' + renderEvaluatePlaceholder() + '</div>' +
+      // Workflows: legacy deep link panel only.
       '<div class="tab-panel" data-tab-panel="workflows">' +
         '<div class="wf-tab-head"><p class="muted">What this agent does on its own, as workflows: what each does, the ways to run it (a schedule, a webhook, Run now or an app&#39;s API call) and how its runs went. In Chat it can do them too, when you ask.</p>' +
           '<a class="wf-new-btn" data-new-workflow="' + escapeHtml(cfg.name) + '" href="/workflows?new=1&agent=' + encodeURIComponent(cfg.name) + '">Build a workflow</a></div>' +
         '<section id="workflowsSection"><div id="workflowsContent"><p class="hint">Loading&hellip;</p></div></section>' +
       '</div>' +
       '<div class="tab-panel" data-tab-panel="policies">' +
-        '<p class="muted pm-intro">Deterministic guardrails for this agent: code hooks (<code>hooks/</code>), workspace context access, and conditional permission rules (<code>actauth.yml</code>) enforced on every tool call — whether from Chat, API, or Workflows.</p>' +
+        '<p class="muted pm-intro">Deterministic guardrails for this agent: code hooks (<code>hooks/</code>), workspace context access, conditional permission rules (<code>actauth.yml</code>), and approval channels enforced on every tool call.</p>' +
         renderAgentGuardsCard(cfg) +
         '<div class="pol-context-card" id="agentContextAccessCard"><div class="pol-guards-main"><div class="pol-guards-head"><strong>Workspace Context access</strong></div><p class="hint" style="margin:0">Loading&hellip;</p></div></div>' +
         '<h2 class="advanced-part" id="advanced-rules">Permission rules</h2>' +
         renderActauthTabPlaceholder() +
         '<div id="advancedRulesContent"><p class="hint">Loading&hellip;</p></div>' +
       '</div>' +
-      // Advanced / Settings: the agent's own custom tools, skills, and delete action.
+      // Skills, custom tools, and danger zone — rendered inside Setup.
       '<div class="tab-panel" data-tab-panel="advanced">' +
-        '<p class="muted pm-intro">Custom tools and skills owned directly by this agent (not installed from an app or pack), Composio tools, subagents, and danger zone. Manage permissions under <a data-tab="policies" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=policies">Policies &amp; Guards</a>.</p>' +
-        '<nav class="le-seg adv-nav" aria-label="Settings">' +
-          [['advanced-tools', 'Tools'], ['advanced-skills', 'Skills'], ['advanced-delete', 'Delete agent']].map(function (x) {
+        '<nav class="le-seg adv-nav" aria-label="Setup sections">' +
+          [['advanced-skills', 'Skills'], ['advanced-tools', 'Custom Tools'], ['advanced-delete', 'Delete agent']].map(function (x) {
             return '<button type="button" data-adv-jump="' + x[0] + '">' + x[1] + '</button>';
           }).join('') + '</nav>' +
-        '<h2 class="advanced-part" id="advanced-tools">Tools</h2>' +
-        '<div data-tab-panel="tools">' + renderToolsTabHtml(cfg) + '</div>' +
         '<h2 class="advanced-part" id="advanced-skills">Skills</h2>' +
         '<div data-tab-panel="skills">' + renderSkillsTabHtml(cfg) + '</div>' +
+        '<h2 class="advanced-part" id="advanced-tools">Custom Tools</h2>' +
+        '<div data-tab-panel="tools">' + renderToolsTabHtml(cfg) + '</div>' +
         '<h2 class="advanced-part" id="advanced-delete">Delete this agent</h2>' +
         renderDeleteAgentHtml(cfg) +
       '</div>' +
       '<div class="tab-panel" data-tab-panel="messaging">' + renderMessagingTabPlaceholder() + '</div>' +
       '<div class="tab-panel" data-tab-panel="env">' + renderEnvTabPlaceholder() + '</div>' +
-      '<div class="tab-panel" data-tab-panel="abilities">' + renderAbilitiesTabPlaceholder() + '</div>' +
+      '<div class="tab-panel" data-tab-panel="abilities">' +
+        '<div class="custom-tools-strip"><span><strong>Need a custom API or code tool?</strong> Build an HTTP API tool or write a manual TypeScript tool (<code>agents/' + escapeHtml(cfg.name) + '/tools/*.ts</code>).</span><a data-tab="tools" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=tools">Open Custom Tools ' + String.fromCharCode(8594) + '</a></div>' +
+        renderAbilitiesTabPlaceholder() + '</div>' +
       '<div class="tab-panel" data-tab-panel="schedules">' + renderSchedulesTabPlaceholder() + '</div>' +
       '</div></div>';
 
@@ -595,6 +630,7 @@ ${toolsSkillsScript}
     wireOverviewHandlers(cfg.name);
     wireDeleteAgent(cfg.name);
     wireHttpToolFormHandlers(cfg.name);
+    wireCodeToolFormHandlers(cfg.name);
     var gatewayRefreshBtn = detail.querySelector('#gatewayToolsRefreshBtn');
     if (gatewayRefreshBtn) {
       gatewayRefreshBtn.addEventListener('click', function () { loadGatewayTab(cfg.name, true); });
@@ -605,7 +641,7 @@ ${toolsSkillsScript}
     switchTab(initialAdvancedPart || currentTab);
     initialAdvancedPart = null;
     fillOverviewCards(cfg.name);
-    loadWorkflowsSection(cfg.name);
+    if (workflowPageId) loadWorkflowsSection(cfg.name);
   }
 
   function fetchAgentConfig(name) {
@@ -621,6 +657,7 @@ ${toolsSkillsScript}
     actauthLoadedFor = null;
     envLoadedFor = null;
     abilitiesLoadedFor = null;
+    evalLoadedFor = null;
     if (workflowsRefreshTimer) { clearTimeout(workflowsRefreshTimer); workflowsRefreshTimer = null; }
     leShell.setActive(name);
     // On a first load the page's own "Loading…" stays up; only a switch
