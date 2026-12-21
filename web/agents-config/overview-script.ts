@@ -755,10 +755,15 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
             var badge = b.pending
               ? '<p style="margin:0 0 6px"><span class="le-pill warn">Waiting for approval</span> <a href="' + inboxHref + '">Review in Inbox ' + String.fromCharCode(8594) + '</a></p>'
               : (b.running ? '<p style="margin:0 0 6px"><span class="le-pill accent">Running in background</span> <a href="' + inboxHref + '">Watch in Inbox ' + String.fromCharCode(8594) + '</a></p>' : '');
+            var traceLink = b.runId ? '<button type="button" class="ag-trace-btn" id="ovRunTraceBtn">View trace</button> ' + String.fromCharCode(183) + ' ' : '';
             runOut.innerHTML =
               badge +
               (text ? '<div class="markdown-body">' + renderMarkdownPreview(text) + '</div>' : (badge ? '' : '<p class="hint" style="margin:0">Run completed.</p>')) +
-              '<p class="hint" style="margin:8px 0 0"><a href="' + inboxHref + '">Rate &amp; review in Inbox ' + String.fromCharCode(8594) + '</a> ' + String.fromCharCode(183) + ' <a data-tab="runs" href="/agents/config?agent=' + encodeURIComponent(name) + '&tab=runs">All Runs</a></p>';
+              '<p class="hint" style="margin:8px 0 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap">' + traceLink + '<a href="' + inboxHref + '">Rate &amp; review in Inbox ' + String.fromCharCode(8594) + '</a> ' + String.fromCharCode(183) + ' <a data-tab="runs" href="/agents/config?agent=' + encodeURIComponent(name) + '&tab=runs">All Runs</a></p>';
+            var trBtn = runOut.querySelector('#ovRunTraceBtn');
+            if (trBtn && b.runId) trBtn.addEventListener('click', function () {
+              if (typeof openAgentRunTrace === 'function') openAgentRunTrace(name, b.runId, primaryJobMeta.id);
+            });
             fillOverviewCards(name);
           })
           .catch(function (err) {

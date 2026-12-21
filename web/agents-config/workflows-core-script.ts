@@ -830,7 +830,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
   // per day, failures, approvals, time and cost), then its runs, each a
   // card with the workflow version it ran and View trace. A trace takes
   // the tab's place: the run's execution details, then its execution
-  // trace, step by step (see workflowTraceHtml).
+  // trace, step by step (see agentRunTraceHtml).
   function workflowActivityHtml(w, runsHtml, name) {
     if (!workflowPageId) {
       return '<section class="wf-section"><h4 class="wf-sub">Latest runs</h4>' +
@@ -1006,7 +1006,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
       .then(function (r) { return r.ok ? r.json() : r.json().then(function (b) { throw new Error(b.error || 'HTTP ' + r.status); }); })
       .then(function (t) {
         if (!openTraces[id] || openTraces[id].run !== runId) return;
-        box.innerHTML = workflowTraceHtml(name, t);
+        box.innerHTML = agentRunTraceHtml(name, t);
         wireTrace(name, card, box, t);
       })
       .catch(function (err) {
@@ -1114,7 +1114,7 @@ export const workflowsCoreScript: string = `  // ---- Overview: the agent's work
     });
   }
 
-  function workflowTraceHtml(name, t) {
+  function agentRunTraceHtml(name, t) {
     var steps = traceSteps(t);
     var start = Date.parse(t.started_at);
     var end = t.finished_at ? Date.parse(t.finished_at) : start;

@@ -221,6 +221,8 @@ describe('Agent Self-Improve sync, Duplicate Agent, and single-job UI', () => {
     expect(agentsConfigPageHtml).toContain('id="evSuggestBtn"')
     expect(agentsConfigPageHtml).toContain('id="dupAgentBtn"')
     expect(agentsConfigPageHtml).toContain('id="dupAgentForm"')
+    expect(agentsConfigPageHtml).toContain('id="agRunTraceDlg"')
+    expect(agentsConfigPageHtml).toContain('function openAgentRunTrace(')
     expect(agentsConfigPageHtml).not.toContain('Runnable skill')
     expect(agentsListPageHtml).toContain('&duplicate=1')
 

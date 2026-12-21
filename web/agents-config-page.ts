@@ -526,8 +526,96 @@ ${evaluateScript}
       });
   }
 
-  // Overview's Recent activity: its latest workflow runs and conversations
-  // (chat and API) together, newest first, with where to see them all.
+  // Agent-level Run Trace popup (reuses agentRunTraceHtml / stepDetailHtml from
+  // workflows-core-script.ts directly on the Agent's Runs tab, so users never
+  // need to detour to the legacy /workflows/... page).
+  var openedRunParam = null;
+  function setAgentRunParam(runId) {
+    if (workflowPageId) return;
+    var q = new URLSearchParams(location.search);
+    if (runId) q.set('run', runId); else q.delete('run');
+    var s = q.toString();
+    try { history.replaceState(history.state, '', location.pathname + (s ? '?' + s : '') + location.hash); } catch (e) {}
+  }
+  function openAgentRunTrace(name, runId, workflowId) {
+    var dlg = detail.querySelector('#agRunTraceDlg');
+    var box = detail.querySelector('#agRunTraceBox');
+    if (!dlg || !box || !runId) return;
+    if (!dlg.dataset.wired) {
+      dlg.dataset.wired = '1';
+      dlg.addEventListener('close', function () {
+        setAgentRunParam(null);
+        box.innerHTML = '';
+      });
+      dlg.addEventListener('click', function (ev) { if (ev.target === dlg) dlg.close(); });
+    }
+    setAgentRunParam(runId);
+    box.innerHTML = '<p class="hint" style="margin:0">Loading run trace' + String.fromCharCode(8230) + '</p>';
+    if (!dlg.open) dlg.showModal();
+    fetch('/agents/' + encodeURIComponent(name) + '/runs/' + encodeURIComponent(runId) + '/trace', { headers: { accept: 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : r.json().then(function (b) { throw new Error(b.error || 'HTTP ' + r.status); }); })
+      .then(function (t) {
+        if (!dlg.open) return;
+        box.innerHTML = agentRunTraceHtml(name, t);
+        var backBtn = box.querySelector('.wf-trace-back');
+        if (backBtn) backBtn.addEventListener('click', function () { dlg.close(); });
+        wireLongBlocks(box);
+        var steps = traceSteps(t);
+        var detailBox = box.querySelector('.wf-tl-detail');
+        var buttons = box.querySelectorAll('.wf-tl-step');
+        function selectStep(i) {
+          for (var k = 0; k < buttons.length; k++) buttons[k].setAttribute('aria-pressed', String(k === i));
+          if (detailBox && steps[i]) detailBox.innerHTML = stepDetailHtml(steps[i], t);
+        }
+        var tl = box.querySelector('.wf-tl');
+        if (tl) tl.addEventListener('click', function (ev) {
+          var b = ev.target.closest('.wf-tl-step');
+          if (b) selectStep(Number(b.getAttribute('data-step')));
+        });
+        var failedIdx = steps.map(stepFailed).indexOf(true);
+        selectStep(failedIdx >= 0 ? failedIdx : 0);
+        var verLink = box.querySelector('.wf-xd-version');
+        if (verLink) verLink.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          dlg.close();
+          switchTab('evaluate');
+        });
+        var saveBtn = box.querySelector('.wf-trace-save-case');
+        var savePanel = box.querySelector('.wf-trace-case');
+        if (saveBtn) saveBtn.addEventListener('click', function () {
+          var targetWf = t.workflow_id || workflowId || 'main';
+          saveBtn.disabled = true;
+          if (savePanel) { savePanel.hidden = false; savePanel.innerHTML = '<p class="hint" style="margin:0">Saving' + String.fromCharCode(8230) + '</p>'; }
+          fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(targetWf) + '/evals/cases', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ runId: t.execution_id }),
+          }).then(function (res) {
+            if (!res.ok) {
+              saveBtn.disabled = false;
+              if (savePanel) savePanel.innerHTML = '<p class="error">' + escapeHtml((res.body && res.body.error) || 'Could not save eval case') + '</p>';
+              return;
+            }
+            saveBtn.textContent = 'Saved as eval case';
+            evalLoadedFor = null;
+            if (savePanel) {
+              savePanel.innerHTML = '<p style="margin:0"><span class="le-pill good">Saved</span> Added to this agent' + String.fromCharCode(8217) + 's golden eval cases. <a href="#" class="wf-link ag-trace-to-eval">Open Evaluate</a></p>';
+              var toEval = savePanel.querySelector('.ag-trace-to-eval');
+              if (toEval) toEval.addEventListener('click', function (ev) { ev.preventDefault(); dlg.close(); switchTab('evaluate'); });
+            }
+          });
+        });
+      })
+      .catch(function (err) {
+        if (!dlg.open) return;
+        box.innerHTML = traceBarHtml(name, runId) + '<p class="error">Could not load the trace: ' + escapeHtml(err.message) + '</p>';
+        var backBtn = box.querySelector('.wf-trace-back');
+        if (backBtn) backBtn.addEventListener('click', function () { dlg.close(); });
+      });
+  }
+
+  // Runs tab: this agent's recent runs and conversations together, newest first,
+  // with inline View trace popup on every run.
   function loadRecentActivity(name) {
     var host = detail.querySelector('#ovRecent');
     if (!host) return;
@@ -544,25 +632,57 @@ ${evaluateScript}
         var st = it.waiting && it.waiting.length
           ? ['warn', it.waiting.indexOf('approval') !== -1 ? 'Approval needed' : 'Question for you']
           : (STATES[it.state] || ['neutral', it.state || 'Run']);
-        return { at: it.waitingSince || it.lastActivity || '', href: '/inbox?item=' + encodeURIComponent(it.id), title: it.title || it.workflowTitle || 'Workflow run',
-          sub: [it.workflowTitle ? 'Workflow' : 'Chat / API', it.summary || ''].filter(Boolean).join(DOT), pill: st };
+        return {
+          kind: 'run',
+          id: it.id,
+          workflowId: it.workflowId || 'main',
+          at: it.waitingSince || it.lastActivity || '',
+          href: '/inbox?item=' + encodeURIComponent(it.id),
+          title: it.title || it.workflowTitle || 'Agent run',
+          sub: [it.workflowTitle && it.workflowTitle !== it.title ? it.workflowTitle : 'Run', it.summary || ''].filter(Boolean).join(DOT),
+          pill: st,
+        };
       });
       var chats = ((pair[1] && pair[1].conversations) || []).map(function (c) {
-        return { at: c.lastAt, href: '/playground?agent=' + encodeURIComponent(name) + '&session=' + encodeURIComponent(c.sessionId), title: 'Conversation',
-          sub: c.sessionId + DOT + c.calls + (c.calls === 1 ? ' model call' : ' model calls'), pill: ['neutral', 'Chat'] };
+        return {
+          kind: 'chat',
+          at: c.lastAt,
+          href: '/playground?agent=' + encodeURIComponent(name) + '&session=' + encodeURIComponent(c.sessionId),
+          title: 'Conversation',
+          sub: c.sessionId + DOT + c.calls + (c.calls === 1 ? ' model call' : ' model calls'),
+          pill: ['neutral', 'Chat'],
+        };
       });
-      var all = runs.concat(chats).sort(function (x, y) { return String(y.at).localeCompare(String(x.at)); }).slice(0, 5);
+      var all = runs.concat(chats).sort(function (x, y) { return String(y.at).localeCompare(String(x.at)); }).slice(0, 25);
       var links = '<span class="ov-recent-links"><a href="/inbox?agent=' + encodeURIComponent(name) + '">All runs in the Inbox ' + String.fromCharCode(8594) + '</a>' +
         '<a href="/audit?agent=' + encodeURIComponent(name) + '">Audit trail ' + String.fromCharCode(8594) + '</a></span>';
-      host.innerHTML = '<div class="ov-recent-head"><h3>Recent activity</h3>' + links + '</div>' +
+      host.innerHTML = '<div class="ov-recent-head"><h3>Recent runs &amp; conversations</h3>' + links + '</div>' +
         (all.length
           ? '<div class="ag-runs-list">' + all.map(function (r) {
-              return '<a class="ag-run-row" href="' + r.href + '"><span class="ag-run-main"><span class="ag-run-title">' + escapeHtml(r.title) + '</span>' +
-                (r.sub ? '<span class="ag-run-sub">' + escapeHtml(r.sub) + '</span>' : '') + '</span>' +
-                '<span class="ag-run-side"><span class="le-pill ' + r.pill[0] + '">' + escapeHtml(r.pill[1]) + '</span>' +
-                (r.at ? '<span class="hint">' + escapeHtml(leShell.ago(r.at)) + '</span>' : '') + '</span></a>';
+              var traceBtn = r.kind === 'run' && r.id
+                ? '<button type="button" class="ag-trace-btn" data-ag-trace="' + escapeHtml(r.id) + '" data-ag-wf="' + escapeHtml(r.workflowId || 'main') + '">View trace</button>'
+                : '';
+              return '<div class="ag-run-row"><a class="ag-run-main" href="' + r.href + '"><span class="ag-run-title">' + escapeHtml(r.title) + '</span>' +
+                (r.sub ? '<span class="ag-run-sub">' + escapeHtml(r.sub) + '</span>' : '') + '</a>' +
+                '<span class="ag-run-side">' + traceBtn + '<span class="le-pill ' + r.pill[0] + '">' + escapeHtml(r.pill[1]) + '</span>' +
+                (r.at ? '<span class="hint">' + escapeHtml(leShell.ago(r.at)) + '</span>' : '') + '</span></div>';
             }).join('') + '</div>'
-          : '<p class="hint" style="margin:0">No runs yet. Dry-run this agent on Evaluate or start a Chat.</p>');
+          : '<p class="hint" style="margin:0">No runs yet. Dry-run this agent on Evaluate, click Run now on Setup, or start a Chat.</p>');
+      if (!host.dataset.traceWired) {
+        host.dataset.traceWired = '1';
+        host.addEventListener('click', function (ev) {
+          var btn = ev.target.closest && ev.target.closest('[data-ag-trace]');
+          if (!btn) return;
+          ev.preventDefault();
+          openAgentRunTrace(currentName, btn.getAttribute('data-ag-trace'), btn.getAttribute('data-ag-wf'));
+        });
+      }
+      var requestedRun = new URLSearchParams(location.search).get('run');
+      if (requestedRun && currentTab === 'runs' && openedRunParam !== requestedRun) {
+        openedRunParam = requestedRun;
+        var matchedRun = runs.filter(function (x) { return x.id === requestedRun; })[0];
+        openAgentRunTrace(name, requestedRun, matchedRun ? matchedRun.workflowId : 'main');
+      }
     });
   }
 
@@ -590,6 +710,7 @@ ${evaluateScript}
         '<div class="ov-week" id="ovWeek"><span class="hint">This week' + String.fromCharCode(8230) + '</span></div>' +
         '<section class="ov-recent" id="ovRecent"><div class="ov-recent-head"><h3>Recent runs &amp; conversations</h3></div><p class="hint">Loading' + String.fromCharCode(8230) + '</p></section>' +
       '</div>' +
+      '<dialog class="wf-trace-dialog" id="agRunTraceDlg" aria-label="Run trace"><div class="wf-trace" id="agRunTraceBox"></div></dialog>' +
       '<div class="tab-panel" data-tab-panel="evaluate">' + renderEvaluatePlaceholder() + '</div>' +
       // Workflows: legacy deep link panel only.
       '<div class="tab-panel" data-tab-panel="workflows">' +

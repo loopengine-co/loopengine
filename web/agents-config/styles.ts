@@ -2005,11 +2005,14 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ag-runs-list { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--bg); }
   .ag-run-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--line); color: var(--ink); text-decoration: none; }
   .ag-run-row:first-child { border-top: 0; }
-  a.ag-run-row:hover { background: var(--surface); }
-  .ag-run-main { display: grid; gap: 2px; min-width: 0; }
+  .ag-run-row:hover { background: var(--surface); }
+  .ag-run-main { display: grid; gap: 2px; min-width: 0; color: inherit; text-decoration: none; }
+  a.ag-run-main:hover .ag-run-title { text-decoration: underline; }
   .ag-run-title { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ag-run-sub { font-size: 12.5px; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ag-run-side { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .ag-trace-btn { height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 12px; font-weight: 500; cursor: pointer; }
+  .ag-trace-btn:hover { background: var(--surface-2); border-color: var(--ink-faint); }
   /* Overview as joined rounded boxes (the reference dashboard's grid):
      every box has its own small radius and shares one line with its
      neighbours (they overlap by 1px); the grey behind shows in the corners,

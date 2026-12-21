@@ -270,9 +270,9 @@ ${renderMarkdownScript}
     if (h < 48) return 'Waiting ' + h + ' h';
     return 'Waiting ' + Math.floor(h / 24) + ' days';
   }
-  // The run on its workflow's Activity tab, with its trace open.
+  // The run on its agent's Runs tab, with its trace popup open.
   function traceHref(c) {
-    return '/workflows/' + encodeURIComponent(c.agent) + '/' + encodeURIComponent(c.workflowId) + '?wtab=activity&run=' + encodeURIComponent(c.id);
+    return '/agents/config?agent=' + encodeURIComponent(c.agent) + '&tab=runs&run=' + encodeURIComponent(c.id);
   }
 
   function stateHtml(item) {
@@ -660,7 +660,7 @@ ${renderMarkdownScript}
     box.innerHTML =
       '<header class="ib-thread-head"><div class="ib-thread-top"><div class="ib-thread-tools"><button type="button" class="ib-thread-back">' + String.fromCharCode(8592) + ' Inbox</button></div><h2>' + esc(c.title) + '</h2>' +
         '<div class="ib-thread-tools">' + (canArchive ? '<button type="button" data-act="archive">' + (c.archived ? 'Unarchive' : 'Archive') + '</button>' : '') +
-          (fullAccess && run && c.workflowId ? '<a href="' + esc(traceHref(c)) + '">View trace</a>' : '') + '</div></div>' +
+          (fullAccess && run ? '<a href="' + esc(traceHref(c)) + '">View trace</a>' : '') + '</div></div>' +
         '<div class="ib-chips">' + status + (c.archived ? '<span class="ib-state">Archived</span>' : '') + '<span>' + caseLinks(c) + '</span></div></header>' +
       '<ol class="ib-msgs" data-id="' + esc(c.id) + '">' + threadMessagesHtml(c) + '</ol>';
     msgs = box.querySelector('.ib-msgs');
