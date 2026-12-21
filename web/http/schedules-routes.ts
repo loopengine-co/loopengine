@@ -24,6 +24,7 @@ import {
 import { substituteParameters } from '#core/skillgarden/index.js'
 import { workspaceTimeZone } from '#core/time-zone.js'
 import { readWorkflow, readWorkflows, validateParams } from '#core/workflows.js'
+import { ensurePrimaryJob, PRIMARY_JOB_ID } from '../agent-self-improve.js'
 import { migrateAgentWorkflows, postWorkflowResults } from '../workflow-admin.js'
 import { requireAgent, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
 
@@ -66,6 +67,10 @@ export function createSchedulesRoutes(deps: SchedulesRoutesDeps) {
     const workflowId = typeof body.workflow_id === 'string' && body.workflow_id ? body.workflow_id : undefined
     let params: Record<string, string> | undefined
     if (workflowId) {
+      if (workflowId === PRIMARY_JOB_ID && !readWorkflow(agentDir(agentName), workflowId)) {
+        const entry = deps.getEntry(agentName)
+        if (entry) ensurePrimaryJob(agentName, entry.config)
+      }
       const workflow = readWorkflow(agentDir(agentName), workflowId)
       if (!workflow) {
         sendJson(res, 400, { error: `${agentName} has no workflow "${workflowId}"` })

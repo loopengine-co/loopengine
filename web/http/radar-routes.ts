@@ -44,6 +44,8 @@ import {
 } from '../radar-admin.js'
 import { slugifyAgentName } from '../../core/system-agents/radar.js'
 import { DEFAULT_SPACE_ID, getAgentSpace, matchesSpace, normalizeSpaceId, setAgentSpace, SpaceError } from '../../core/spaces.js'
+import { DEFAULT_JOB_PARAMETERS, ensurePrimaryJob, PRIMARY_JOB_ID, syncMainJobFromAgent } from '../agent-self-improve.js'
+import { AgentDuplicateError, duplicateAgent } from '../agent-duplicate.js'
 import { queryParams, sendJson } from './respond.js'
 
 export interface RadarRouteAgentEntry {
@@ -65,6 +67,7 @@ export interface RadarRoutesDeps {
   attachToolLive: (agentName: string, tool: ToolDefinition) => Promise<void> | void
   installWorkspaceAppOnAgent?: (agentName: string, abilityName: string) => Promise<void>
   updateAgentPromptLive?: (agentName: string, systemPrompt: string) => void
+  onMainJobEdited?: (agentName: string, workflowId: string, reason: string) => Promise<void> | void
 }
 
 export interface RadarRoutes {
@@ -107,17 +110,17 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
     // Always start safely in Shadow / Ask-me-first mode
     setDefaultDecision(name, 'ask')
 
-    // Write the agent's primary `main` workflow/skill so 1 Agent = 1 Job works cleanly
-    // on top of existing workflow-runs / eval / feedback modules.
+    // Write the agent's primary `main` versioned job so 1 Agent = 1 Job = 1 Self-Improve Loop
     const wfTitle = rawDisplay || candidate?.title || name
     const wfDesc = String(body.summary ?? candidate?.summary ?? `Primary job for ${wfTitle}`).trim()
     writeSkillFile(
-      join(agentDir(name), 'skills', 'main', 'SKILL.md'),
+      join(agentDir(name), 'skills', PRIMARY_JOB_ID, 'SKILL.md'),
       {
-        name: 'main',
+        name: PRIMARY_JOB_ID,
         description: wfDesc,
         workflow: true,
         title: wfTitle,
+        parameters: DEFAULT_JOB_PARAMETERS,
       },
       workflowInstructions,
     )
@@ -443,6 +446,56 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
         return true
       }
 
+      // ---- POST /agents/:name/duplicate (1-click Duplicate Agent) ----
+      const dupMatch = req.method === 'POST' && pathname.match(/^\/agents\/([^/]+)\/duplicate$/)
+      if (dupMatch) {
+        const sourceName = decodeURIComponent(dupMatch[1]!)
+        const sourceEntry = deps.getEntry(sourceName)
+        if (!sourceEntry) {
+          sendJson(res, 404, { error: `Agent "${sourceName}" not found` })
+          return true
+        }
+        try {
+          const body = await deps.readJsonBody(req)
+          const rawDisplay = typeof body.displayName === 'string' ? body.displayName.trim() : ''
+          const rawName = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : slugifyAgentName(rawDisplay || `${sourceName}-copy`)
+          const dup = duplicateAgent(deps.projectDir(), sourceName, {
+            name: rawName,
+            ...(rawDisplay ? { displayName: rawDisplay } : {}),
+            ...(typeof body.systemPrompt === 'string' ? { systemPrompt: body.systemPrompt } : {}),
+            ...(typeof body.space === 'string' ? { space: body.space } : {}),
+          })
+          const registered = await deps.registerNewAgent(dup.path)
+          const sourceSeed = readAgentEvalSeed(sourceName)
+          const seedInputs =
+            Array.isArray(body.exampleInputs) && body.exampleInputs.length
+              ? body.exampleInputs.map((x) => String(x).trim()).filter(Boolean)
+              : sourceSeed.inputs.length
+                ? sourceSeed.inputs
+                : [`Test run for ${dup.displayName}: show how you handle one typical request.`]
+          saveAgentEvalSeed(dup.name, seedInputs)
+          sendJson(res, 201, {
+            ok: true,
+            name: dup.name,
+            displayName: dup.displayName,
+            space: dup.space,
+            path: dup.path,
+            registered,
+            setupUrl: `/agents/config?agent=${encodeURIComponent(dup.name)}`,
+            evaluateUrl: `/agents/config?agent=${encodeURIComponent(dup.name)}&tab=evaluate`,
+          })
+        } catch (err) {
+          const status =
+            err instanceof AgentExistsError
+              ? 409
+              : err instanceof AgentNameError || err instanceof AgentDuplicateError || err instanceof SpaceError
+                ? 400
+                : 500
+          sendJson(res, status, { error: err instanceof Error ? err.message : String(err) })
+        }
+        return true
+      }
+
       // ---- GET / POST / DELETE /agents/:name/webhooks (Agent-level Webhook Triggers) ----
       const whMatch = pathname.match(/^\/agents\/([^/]+)\/webhooks$/)
       if (whMatch) {
@@ -460,17 +513,7 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
         if (req.method === 'POST') {
           try {
             const body = await deps.readJsonBody(req)
-            let wfs = readWorkflows(agentDir(name))
-            if (!wfs.length) {
-              const title = entry.config.displayName || name
-              writeSkillFile(
-                join(agentDir(name), 'skills', 'main', 'SKILL.md'),
-                { name: 'main', description: `Primary job for ${title}`, workflow: true, title },
-                entry.config.systemPrompt || `Handle inbound webhook events for ${title}.`,
-              )
-              wfs = readWorkflows(agentDir(name))
-            }
-            const wf = wfs[0]!
+            const wf = ensurePrimaryJob(name, entry.config)
             const { trigger, token } = await createTrigger(name, wf, {
               name: typeof body.name === 'string' && body.name.trim() ? body.name.trim() : `${entry.config.displayName || name} webhook`,
               ...(body.verify ? { verify: body.verify } : {}),
@@ -508,14 +551,16 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
       const seedMatch = pathname.match(/^\/agents\/([^/]+)\/eval-seed$/)
       if (seedMatch) {
         const name = decodeURIComponent(seedMatch[1]!)
-        if (!deps.getEntry(name)) {
+        const entry = deps.getEntry(name)
+        if (!entry) {
           sendJson(res, 404, { error: `Agent "${name}" not found` })
           return true
         }
         if (req.method === 'GET') {
           const seed = readAgentEvalSeed(name)
+          const primary = ensurePrimaryJob(name, entry.config)
           const wfs = readWorkflows(agentDir(name))
-          const primaryWf = wfs[0]?.id ?? 'main'
+          const primaryWf = primary.id
           const evals = readEvals(agentDir(name), primaryWf)
           const schedules = await listScheduledTasks({ agent: name })
           const nextCandidates = readRadarState(getAgentSpace(name)).candidates.filter((c) => c.status === 'suggested').slice(0, 2)
@@ -525,6 +570,7 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
           sendJson(res, 200, {
             seed,
             primaryWorkflow: primaryWf,
+            jobs: wfs.map((w) => ({ id: w.id, title: w.title })),
             evalCases: evals.cases.length,
             graduation,
             schedules: schedules.map((s) => ({
@@ -562,8 +608,8 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
             sendJson(res, 400, { error: 'Test input is required.' })
             return true
           }
-          const wfs = readWorkflows(agentDir(name))
-          const primaryWf = wfs[0]?.id
+          const primary = ensurePrimaryJob(name, entry.config)
+          const primaryWf = typeof body.workflowId === 'string' && body.workflowId.trim() ? body.workflowId.trim() : primary.id
           const standIns: StandIn[] = []
           const result = await runAgent(entry.config, entry.createModelCall(), input, [], {
             tenant: 'default',
@@ -605,8 +651,8 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
           const verdict = body.verdict === 'good' ? 'good' : 'edit'
           const rule = String(body.rule ?? '').trim()
           const editedOutput = String(body.editedOutput ?? '').trim()
-          const wfs = readWorkflows(agentDir(name))
-          const primaryWf = wfs[0]?.id ?? 'main'
+          const primary = ensurePrimaryJob(name, entry.config)
+          const primaryWf = typeof body.workflowId === 'string' && body.workflowId.trim() ? body.workflowId.trim() : primary.id
 
           let learnedRuleId: string | undefined
           if (rule) {
@@ -620,7 +666,8 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
             learnedRuleId = note?.id
           }
 
-          // Append rule / preferred guidance directly into the agent's instructions so re-running immediately reflects it!
+          // Append rule / preferred guidance directly into both systemPrompt and the versioned main job
+          // so Chat, Runs, Schedules, and Auto-Improve stay 100% in sync!
           let promptUpdated = false
           if (verdict === 'edit' && (rule || editedOutput)) {
             const addition = rule
@@ -632,7 +679,11 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
               if (deps.updateAgentPromptLive) deps.updateAgentPromptLive(name, nextPrompt)
               promptUpdated = true
             } catch {
-              // If index.ts isn't AST-editable, Context Learned Rule still applies on next run!
+              // If index.ts isn't AST-editable, Context Learned Rule & SKILL.md still apply on next run!
+            }
+            if (primaryWf === PRIMARY_JOB_ID) {
+              syncMainJobFromAgent(name, { displayName: entry.config.displayName, systemPrompt: nextPrompt })
+              await deps.onMainJobEdited?.(name, primaryWf, rule ? `Taught rule: ${rule.slice(0, 120)}` : 'Edited draft in Evaluate')
             }
           }
 

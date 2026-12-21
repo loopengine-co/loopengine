@@ -251,7 +251,7 @@ ${consoleShellScript}
       '<div class="ag-card-head"><span class="ag-icon' + (live ? ' live' : '') + '">' + ICON_AGENT + '</span>' +
         '<span class="ag-card-text"><a class="ag-card-title" href="/agents/config' + qs + '">' + escapeHtml(agent.displayName || agent.name) + (agent.displayName ? '<span class="ag-id">' + escapeHtml(agent.name) + '</span>' : '') + '</a>' +
           (agent.systemPrompt ? '<span class="ag-card-desc">' + escapeHtml(agent.systemPrompt) + '</span>' : '') + '</span>' +
-        '<span class="ag-actions"><a class="dark" href="/playground' + qs + '">Chat</a><a href="/agents/config' + qs + '&tab=evaluate">Evaluate</a><a href="/agents/config' + qs + '">Open</a></span></div>' +
+        '<span class="ag-actions"><a class="dark" href="/playground' + qs + '">Chat</a><a href="/agents/config' + qs + '&tab=evaluate">Evaluate</a><a href="/agents/config' + qs + '&duplicate=1" title="Copy this agent with its apps, tools and guardrails">Duplicate</a><a href="/agents/config' + qs + '">Open</a></span></div>' +
       (kit ? '<a class="ag-kits" href="/agents/config' + qs + '&tab=abilities" title="Its apps and abilities">' + kit + '</a>' : '') +
       '<div class="ag-chips">' + chips + (agent.toSet ? '<a class="ag-chip warn" href="/agents/config' + qs + '&tab=env">' + agent.toSet + (agent.toSet === 1 ? ' setting' : ' settings') + ' to set</a>' : '') + '</div>' +
     '</div>';

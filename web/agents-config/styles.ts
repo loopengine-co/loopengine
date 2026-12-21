@@ -2133,4 +2133,26 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ev-link-btn:hover { background: var(--surface); }
   .ev-link-btn.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
   .ev-link-btn.primary:hover { opacity: .9; }
+  /* Self-Improve engine panel inside Evaluate tab */
+  .ev-auto { display: grid; gap: 14px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+  .ev-auto.is-on { border-color: color-mix(in srgb, var(--accent) 32%, var(--line)); }
+  .ev-auto-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .ev-auto-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 15.5px; font-weight: 650; }
+  .ev-auto-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .ev-auto-box { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  .ev-auto-box-text { display: grid; gap: 3px; min-width: 0; }
+  .ev-auto-box-text strong { font-size: 13.5px; }
+  .ev-auto-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--line); }
+  .ev-auto-stats { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .ev-draft { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); border-radius: 10px; background: var(--surface); }
+  .ev-draft-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .ev-draft-pre { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; max-height: 200px; overflow: auto; font-family: var(--font-mono); }
+  .ev-judge-list { display: grid; gap: 6px; }
+  .ev-judge-item { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; padding: 7px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); }
+  .ev-watch { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); }
+  .ev-watch.is-regressed { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); background: var(--bad-soft); }
+  .ev-watch.is-improved { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); background: var(--good-soft); }
+  .ev-ver-list { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--ink-muted); }
+  .ev-ver-chip { padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); }
+  @media (max-width: 760px) { .ev-auto-grid { grid-template-columns: minmax(0, 1fr); } }
 `

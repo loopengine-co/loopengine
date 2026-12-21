@@ -14,7 +14,7 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
   function renderSkillCard(s) {
     return '<div class="source">' +
       '<div class="source-head">' +
-        '<h4>' + escapeHtml(s.name) + (s.workflow ? ' <span class="le-pill neutral">Runnable skill</span>' : '') + '</h4>' +
+        '<h4>' + escapeHtml(s.name) + '</h4>' +
         '<span>' +
           '<button type="button" class="read-skill-btn" data-id="' + escapeHtml(s.name) + '">Read</button> ' +
           '<button type="button" class="edit-skill-btn" data-id="' + escapeHtml(s.name) + '">Edit</button> ' +
@@ -26,7 +26,8 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
   }
 
   function renderSkillsTabHtml(cfg) {
-    var listHtml = cfg.skills.length ? cfg.skills.map(renderSkillCard).join('') : '<p class="hint">No skills yet.</p>';
+    var visibleSkills = (cfg.skills || []).filter(function (s) { return s.name !== 'main'; });
+    var listHtml = visibleSkills.length ? visibleSkills.map(renderSkillCard).join('') : '<p class="hint">No skills yet. Add reusable playbooks (policies, tone guides, domain rules) that this agent can consult when relevant.</p>';
     // Under Settings' own Skills heading: no second one.
     return '<section><div id="skillList">' + listHtml + '</div></section>' +
       '<section><div class="skill-add-btns"><button type="button" class="open-skill-form">Add a skill</button><button type="button" class="open-skill-import">Install from GitHub</button></div>' +

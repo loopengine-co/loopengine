@@ -60,6 +60,7 @@ import { interviewPageHtml } from '../web/interview-page.js'
 import { radarPageHtml } from '../web/radar-page.js'
 import { createRadarRoutes } from '#web/http/radar-routes.js'
 import { createSpacesRoutes } from '#web/http/spaces-routes.js'
+import { ensurePrimaryJob, PRIMARY_JOB_ID, syncAgentPromptFromMainJob, syncMainJobFromAgent } from '#web/agent-self-improve.js'
 import { DEFAULT_SPACE_ID, getAgentSpace, matchesSpace, normalizeSpaceId, setAgentSpace } from '#core/spaces.js'
 import {
   InterviewError,
@@ -1500,6 +1501,7 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
   }
   if (!getEntry(agentName)) return json(404, { error: `unknown agent '${agentName}'` })
   const dir = agentDir(agentName)
+  if (id === PRIMARY_JOB_ID && !readWorkflow(dir, id)) ensurePrimaryJob(agentName, getEntry(agentName)!.config)
   const workflow = readWorkflow(dir, id)
   if (!workflow) return json(404, { error: `No workflow ${id}.` })
   try {
@@ -1625,6 +1627,7 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
   }
   if (!getEntry(agentName)) return json(404, { error: `unknown agent '${agentName}'` })
   const dir = agentDir(agentName)
+  if (id === PRIMARY_JOB_ID && !readWorkflow(dir, id)) ensurePrimaryJob(agentName, getEntry(agentName)!.config)
   try {
     if (!id && req.method === 'GET') return json(200, await workflowsView(agentName))
     // Its runs, newest first: the latest 50; or, with ?days, those in the
@@ -2081,6 +2084,13 @@ async function handleEditAgent(req: IncomingMessage, res: ServerResponse, agentN
     createModelCall = await synthesizeCreateModelCall(modelConfig)
   }
   updateAgent(agentName, { config: configPatch, createModelCall })
+  if (result.systemPrompt !== undefined || result.displayName !== undefined) {
+    const live = getEntry(agentName)?.config
+    if (live) {
+      const synced = syncMainJobFromAgent(agentName, { displayName: live.displayName, systemPrompt: live.systemPrompt })
+      if (synced) await noteWorkflowVersion(agentName, synced.id, { by: changedBy(req), reason: 'Edited agent instructions' }).catch(() => undefined)
+    }
+  }
 
   // Same "compute before writeHead" reasoning as the GET .../config
   // route above — describeAgent can throw (a broken tools/index.ts
@@ -2911,6 +2921,11 @@ async function draftView(agent: string, workflow: Workflow): Promise<{ draft: Wo
 async function publishDraft(agent: string, workflow: Workflow, draft: WorkflowDraft, keepSaved = false): Promise<void> {
   const dir = agentDir(agent)
   if (draft.fields) setWorkflowFields(dir, workflow.id, { ...draft.fields, title: workflow.title })
+  if (workflow.id === PRIMARY_JOB_ID && draft.fields?.instructions !== undefined) {
+    syncAgentPromptFromMainJob(agent, draft.fields.instructions, (systemPrompt) => {
+      updateAgent(agent, { config: { systemPrompt } })
+    })
+  }
   if (draft.messages) setWorkflowDelivery(dir, workflow.id, draft.messages.delivery)
   for (const tid of draft.webhooks?.added ?? []) await getTriggerStore().update(tid, (t) => t && (({ draft: _d, ...rest }) => rest as WorkflowTrigger)(t))
   for (const [tid, settings] of Object.entries(draft.webhooks?.update ?? {})) await applyTriggerSettings(tid, settings as Partial<WorkflowTrigger>).catch(() => undefined)
@@ -2932,6 +2947,7 @@ async function handleWorkflowDraft(req: IncomingMessage, res: ServerResponse, ag
   }
   if (!getEntry(agentName)) return json(404, { error: `unknown agent '${agentName}'` })
   const dir = agentDir(agentName)
+  if (workflowId === PRIMARY_JOB_ID && !readWorkflow(dir, workflowId)) ensurePrimaryJob(agentName, getEntry(agentName)!.config)
   const workflow = readWorkflow(dir, workflowId)
   if (!workflow) return json(404, { error: `No workflow ${workflowId}.` })
   const about = { by: changedBy(req), basedOn: await noteWorkflowVersion(agentName, workflowId) }
@@ -5289,6 +5305,9 @@ const radarRoutes = createRadarRoutes({
   },
   updateAgentPromptLive: (agentName, systemPrompt) => {
     updateAgent(agentName, { config: { systemPrompt } })
+  },
+  onMainJobEdited: async (agentName, wfId, reason) => {
+    await noteWorkflowVersion(agentName, wfId, { by: 'Evaluate', reason }).catch(() => undefined)
   },
 })
 

@@ -582,7 +582,7 @@ ${evaluateScript}
         // On a workflow's own page: its name in the breadcrumb (its id until
         // the workflow is loaded), and no agent tabs.
         workflow: workflowPageId && cfg.name === pageParams.get('agent') ? workflowPageId : undefined,
-        counts: { tools: cfg.tools.length, skills: cfg.skills.length, abilities: cfg.abilityCount, guardrails: policyCount },
+        counts: { tools: cfg.tools.length, skills: (cfg.skills || []).filter(function (s) { return s.name !== 'main'; }).length, abilities: cfg.abilityCount, guardrails: policyCount },
       }) +
       '<div class="le-scroll"><div class="le-page" style="display:block">' +
       '<div class="tab-panel" data-tab-panel="overview">' + renderOverviewHtml(cfg) + '</div>' +

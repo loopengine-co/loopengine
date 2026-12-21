@@ -185,8 +185,17 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
         '<div class="error" id="agentFormError"></div>' +
         '<div class="ed-actions"><button type="button" data-dialog-cancel>Cancel</button><button type="submit" class="primary">Save</button></div>' +
       '</form>');
+    var dupDialog = editDialogHtml('<h3>Duplicate agent</h3>', '<p>Copies connected apps, custom tools, skills, hooks and guardrails into a new focused agent with its own Evaluate &amp; Self-Improve loop.</p>',
+      '<form class="add-source" id="dupAgentForm" style="display:none">' +
+        '<label>New agent name<input type="text" name="displayName" maxlength="60" required value="' + escapeHtml((cfg.displayName || cfg.name) + ' copy') + '"></label>' +
+        '<label>ID <span class="hint">(lowercase letters, numbers and hyphens)</span><input type="text" name="name" maxlength="40" pattern="[a-z0-9]+(-[a-z0-9]+)*" required autocapitalize="off" spellcheck="false" value="' + escapeHtml(cfg.name.slice(0, 34) + '-copy') + '"></label>' +
+        '<label>Space<select name="space" id="dupSpaceSelect"><option value="default">Default</option></select></label>' +
+        '<label>System prompt <span class="hint">(customize this copy' + String.fromCharCode(8217) + 's job instructions)</span><textarea name="systemPrompt" class="ed-tall">' + escapeHtml(cfg.systemPrompt) + '</textarea></label>' +
+        '<div class="error" id="dupAgentError"></div>' +
+        '<div class="ed-actions"><button type="button" data-dialog-cancel>Cancel</button><button type="submit" class="primary">Duplicate &amp; Evaluate ' + String.fromCharCode(8594) + '</button></div>' +
+      '</form>');
     var mascotTpl = document.getElementById('ovMascot');
-    var skillCount = (cfg.skills || []).length;
+    var skillCount = (cfg.skills || []).filter(function (s) { return s.name !== 'main'; }).length;
     var toolCount = (cfg.tools || []).length;
     var ruleCount = (cfg.permissions && cfg.permissions.rules ? cfg.permissions.rules.length : 0);
     var guardCount = cfg.guards && cfg.guards.state === 'active' ? cfg.guards.count : 0;
@@ -202,8 +211,9 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
         '</div>' +
       '</div>';
     return '<div class="ov-block"><div class="ov-hero"><div class="ov-hero-text"><div class="ov-hero-title"><h2 class="le-display">' + escapeHtml(cfg.displayName || cfg.name) + '</h2>' +
-        '<button type="button" class="edit-btn" id="editAgentBtn">Edit</button></div>' +
-        (cfg.systemPrompt ? '<p class="ov-hero-sub">' + escapeHtml(cfg.systemPrompt) + '</p>' : '') + '</div>' + (mascotTpl ? mascotTpl.innerHTML : '') + agentDialog + '</div>' +
+        '<button type="button" class="edit-btn" id="editAgentBtn">Edit</button>' +
+        '<button type="button" class="edit-btn" id="dupAgentBtn" title="Copy this agent with its apps, tools and guardrails into a new agent">Duplicate</button></div>' +
+        (cfg.systemPrompt ? '<p class="ov-hero-sub">' + escapeHtml(cfg.systemPrompt) + '</p>' : '') + '</div>' + (mascotTpl ? mascotTpl.innerHTML : '') + agentDialog + dupDialog + '</div>' +
       summaryBar +
       // Its role: the ready-made agent it was hired from (filled by setRolePacks).
       '<section class="ov-roles" id="ovRole" hidden></section>' +
@@ -352,7 +362,79 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
     if (!overviewPanel) return;
 
     // Edit agent: its name and instructions, saved together.
-    var editAgentBtn = overviewPanel.querySelector('#editAgentBtn');
+      var editAgentBtn = overviewPanel.querySelector('#editAgentBtn');
+    var dupAgentBtn = overviewPanel.querySelector('#dupAgentBtn');
+    if (dupAgentBtn) {
+      var dupForm = overviewPanel.querySelector('#dupAgentForm');
+      var dupError = overviewPanel.querySelector('#dupAgentError');
+      var dupSpaceSelect = dupForm.querySelector('select[name="space"]');
+      var dupDisplay = dupForm.querySelector('input[name="displayName"]');
+      var dupId = dupForm.querySelector('input[name="name"]');
+      var dupIdTouched = false;
+      function slugDup(s) {
+        return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 38).replace(/-+$/g, '');
+      }
+      dupDisplay.addEventListener('input', function () {
+        if (!dupIdTouched) dupId.value = slugDup(dupDisplay.value);
+      });
+      dupId.addEventListener('input', function () { dupIdTouched = Boolean(dupId.value.trim()); });
+      function openDupDialog() {
+        dupError.textContent = '';
+        if (dupSpaceSelect) {
+          fetch('/spaces', { headers: { accept: 'application/json' } })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (data) {
+              var list = (data && data.spaces) || [{ id: 'default', name: 'Default' }];
+              var curSp = (data && data.agentSpaces && data.agentSpaces[name]) || 'default';
+              dupSpaceSelect.innerHTML = list.map(function (s) {
+                return '<option value="' + escapeHtml(s.id) + '"' + (s.id === curSp ? ' selected' : '') + '>' + escapeHtml(s.name) + '</option>';
+              }).join('');
+            })
+            .catch(function () {});
+        }
+        dupForm.style.display = '';
+        openEditDialog(dupForm);
+        dupDisplay.select();
+      }
+      dupAgentBtn.addEventListener('click', openDupDialog);
+      if (new URLSearchParams(location.search).get('duplicate') === '1') {
+        var cleanQ = new URLSearchParams(location.search);
+        cleanQ.delete('duplicate');
+        try { history.replaceState(null, '', location.pathname + (cleanQ.toString() ? '?' + cleanQ.toString() : '')); } catch (e) {}
+        setTimeout(openDupDialog, 30);
+      }
+      dupForm.querySelector('[data-dialog-cancel]').addEventListener('click', function () {
+        dupForm.style.display = 'none';
+        dupError.textContent = '';
+      });
+      dupForm.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        dupError.textContent = '';
+        var btn = dupForm.querySelector('button[type="submit"]');
+        btn.disabled = true;
+        btn.textContent = 'Duplicating' + String.fromCharCode(8230);
+        fetch('/agents/' + encodeURIComponent(name) + '/duplicate', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            name: dupId.value.trim(),
+            displayName: dupDisplay.value.trim(),
+            systemPrompt: dupForm.querySelector('textarea[name="systemPrompt"]').value,
+            space: dupSpaceSelect ? dupSpaceSelect.value : undefined,
+          }),
+        })
+          .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+          .then(function (res) {
+            if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not duplicate agent');
+            location.href = (res.body && res.body.evaluateUrl) || ('/agents/config?agent=' + encodeURIComponent(res.body.name) + '&tab=evaluate');
+          })
+          .catch(function (err) {
+            dupError.textContent = err.message || 'Could not duplicate agent';
+            btn.disabled = false;
+            btn.innerHTML = 'Duplicate &amp; Evaluate &rarr;';
+          });
+      });
+    }
     if (editAgentBtn) {
       var agentForm = overviewPanel.querySelector('#agentForm');
       var agentFormError = overviewPanel.querySelector('#agentFormError');
@@ -555,6 +637,7 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
     if (!card) return;
     var listBox = card.querySelector('#ovSchedList');
     var chBox = card.querySelector('#ovChannelsSummary');
+    var primaryJobMeta = card._primaryJobMeta || (card._primaryJobMeta = { id: 'main', acceptsInput: true });
 
     // Wire Run now & + Add schedule once per render
     if (card.dataset.wired !== name) {
@@ -652,26 +735,30 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
 
       runForm.addEventListener('submit', function (ev) {
         ev.preventDefault();
-        var prompt = runInput.value.trim() || 'Run your main job now and report the result.';
+        var prompt = runInput.value.trim();
         runGo.disabled = true;
         runGo.textContent = 'Running' + String.fromCharCode(8230);
         runOut.hidden = false;
         runOut.innerHTML = '<p class="hint" style="margin:0">Running agent' + String.fromCharCode(8230) + '</p>';
-        fetch('/agents/' + encodeURIComponent(name) + '/messages', {
+        var runPayload = { source: 'console', wait: true, params: (primaryJobMeta.acceptsInput && prompt) ? { input: prompt } : {} };
+        fetch('/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(primaryJobMeta.id) + '/run', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ message: prompt }),
+          body: JSON.stringify(runPayload),
         })
-          .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+          .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); })
           .then(function (res) {
             if (!res.ok) throw new Error((res.body && res.body.error) || 'Run failed');
             var b = res.body || {};
             var text = b.text || b.reply || '';
-            var pending = Array.isArray(b.pending) ? b.pending.length : 0;
+            var inboxHref = b.runId ? ('/inbox?item=' + encodeURIComponent(b.runId)) : ('/inbox?agent=' + encodeURIComponent(name));
+            var badge = b.pending
+              ? '<p style="margin:0 0 6px"><span class="le-pill warn">Waiting for approval</span> <a href="' + inboxHref + '">Review in Inbox ' + String.fromCharCode(8594) + '</a></p>'
+              : (b.running ? '<p style="margin:0 0 6px"><span class="le-pill accent">Running in background</span> <a href="' + inboxHref + '">Watch in Inbox ' + String.fromCharCode(8594) + '</a></p>' : '');
             runOut.innerHTML =
-              (pending ? '<p style="margin:0 0 6px"><span class="le-pill warn">Waiting for approval (' + pending + ')</span> <a href="/inbox">Open Inbox ' + String.fromCharCode(8594) + '</a></p>' : '') +
-              '<div class="markdown-body">' + renderMarkdownPreview(text || '(Run finished.)') + '</div>' +
-              '<p class="hint" style="margin:8px 0 0"><a data-tab="runs" href="/agents/config?agent=' + encodeURIComponent(name) + '&tab=runs">View in Runs ' + String.fromCharCode(8594) + '</a></p>';
+              badge +
+              (text ? '<div class="markdown-body">' + renderMarkdownPreview(text) + '</div>' : (badge ? '' : '<p class="hint" style="margin:0">Run completed.</p>')) +
+              '<p class="hint" style="margin:8px 0 0"><a href="' + inboxHref + '">Rate &amp; review in Inbox ' + String.fromCharCode(8594) + '</a> ' + String.fromCharCode(183) + ' <a data-tab="runs" href="/agents/config?agent=' + encodeURIComponent(name) + '&tab=runs">All Runs</a></p>';
             fillOverviewCards(name);
           })
           .catch(function (err) {
@@ -689,18 +776,20 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
         var every = everySel.value;
         var sched = { every: every };
         if ((every === '1d' || every === '7d') && atInput.value.trim()) sched.at = atInput.value.trim();
-        var message = msgInput.value.trim() || 'Run your main job now.';
+        var message = msgInput.value.trim();
         saveBtn.disabled = true;
         saveBtn.textContent = 'Saving' + String.fromCharCode(8230);
+        var schedBody = {
+          task_name: nameInput.value.trim() || ('Scheduled (' + every + ')'),
+          workflow_id: primaryJobMeta.id,
+          schedule: sched,
+          result_to_chat: notifyCb.checked,
+        };
+        if (primaryJobMeta.acceptsInput && message) schedBody.params = { input: message };
         fetch('/agents/' + encodeURIComponent(name) + '/schedules', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            task_name: nameInput.value.trim() || ('Scheduled (' + every + ')'),
-            message: message,
-            schedule: sched,
-            notify: notifyCb.checked,
-          }),
+          body: JSON.stringify(schedBody),
         })
           .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
           .then(function (res) {
@@ -726,6 +815,12 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
         if (currentName !== name || !listBox) return;
+        var wfs = (data && data.workflows) || [];
+        var mainWf = wfs.filter(function (w) { return w.id === 'main'; })[0] || wfs[0];
+        if (mainWf && typeof primaryJobMeta === 'object') {
+          primaryJobMeta.id = mainWf.id;
+          primaryJobMeta.acceptsInput = Boolean(mainWf.parameters && mainWf.parameters.input) || mainWf.id === 'main';
+        }
         var tasks = ((data && data.tasks) || []).filter(function (t) { return t.status !== 'cancelled'; });
         if (!tasks.length) {
           listBox.innerHTML = '<p class="hint" style="margin:0">No timer set yet ' + String.fromCharCode(8212) + ' runs on demand via Chat, Run now, Messaging, or API. Click <strong>+ Add schedule</strong> to run automatically.</p>';
