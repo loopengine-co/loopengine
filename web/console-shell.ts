@@ -211,9 +211,14 @@ export const consoleShellScript: string = `<script>
   // keeps id "default" and can be renamed anytime.
   var SPACE_KEY = 'loopengine.space';
   var spaces = [{ id: 'default', name: 'Default' }];
+  var spacesLoaded = false;
   var activeSpace = 'default';
   var manualSpacePick = false;
   (function initSpace() {
+    var cached = recall('spaces');
+    if (cached && Array.isArray(cached.spaces) && cached.spaces.length) {
+      spaces = cached.spaces;
+    }
     var qsSpace = params.get('space');
     if (qsSpace && qsSpace !== 'all') {
       activeSpace = qsSpace.toLowerCase();
@@ -228,6 +233,9 @@ export const consoleShellScript: string = `<script>
   })();
   function currentSpaceObj() {
     for (var i = 0; i < spaces.length; i++) if (spaces[i].id === activeSpace) return spaces[i];
+    if (!spacesLoaded && activeSpace && activeSpace !== 'default') {
+      return { id: activeSpace, name: activeSpace };
+    }
     return spaces[0] || { id: 'default', name: 'Default' };
   }
   function getSpace() { return activeSpace || 'default'; }
@@ -241,7 +249,6 @@ export const consoleShellScript: string = `<script>
   }
   function renderSpaces() {
     var cur = currentSpaceObj();
-    if (cur.id !== activeSpace) activeSpace = cur.id;
     var nameEl = document.getElementById('leSpaceName');
     var dotEl = document.getElementById('leSpaceDot');
     var btnEl = document.getElementById('leSpaceBtn');
@@ -264,8 +271,7 @@ export const consoleShellScript: string = `<script>
   }
   function setSpace(id, opts) {
     var target = id || 'default';
-    var exists = spaces.some(function (s) { return s.id === target; });
-    if (!exists && spaces.length > 1) target = 'default';
+    if (spacesLoaded && !spaces.some(function (s) { return s.id === target; })) target = 'default';
     activeSpace = target;
     try { localStorage.setItem(SPACE_KEY, activeSpace); } catch (e) {}
     renderSpaces();
@@ -660,13 +666,19 @@ export const consoleShellScript: string = `<script>
     return getJson('/spaces').then(function (data) {
       if (data && Array.isArray(data.spaces) && data.spaces.length) {
         spaces = data.spaces;
+        spacesLoaded = true;
         remember('spaces', { spaces: spaces });
+        var fellBack = false;
         if (!spaces.some(function (s) { return s.id === activeSpace; })) {
           activeSpace = 'default';
+          fellBack = true;
           try { localStorage.setItem(SPACE_KEY, activeSpace); } catch (e) {}
         }
         renderSpaces();
         renderList();
+        if (fellBack) {
+          document.dispatchEvent(new CustomEvent('le-space-change', { detail: { id: activeSpace, name: getSpaceName() } }));
+        }
       }
       return spaces;
     });

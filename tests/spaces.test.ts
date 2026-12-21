@@ -316,5 +316,8 @@ describe('Spaces: store, per-space Context & Radar isolation, routes, and consol
         expect(() => new Function(s)).not.toThrow()
       }
     }
+    // Regression guard: initial renderSpaces() before GET /spaces returns must never overwrite activeSpace back to 'default'
+    expect(consoleShellScript).toContain("var cached = recall('spaces')")
+    expect(consoleShellScript).not.toContain('if (cur.id !== activeSpace) activeSpace = cur.id')
   })
 })
