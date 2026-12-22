@@ -58,9 +58,9 @@ Open `http://localhost:8787` to launch the console, or run `docker compose up --
 ## Documentation
 
 - **Full Documentation:** [loopengine.co/docs](https://loopengine.co/docs)
-- **Human-in-the-Loop & Approvals:** [`HUMAN_IN_THE_LOOP.md`](HUMAN_IN_THE_LOOP.md)
-- **Packs, Presets & Abilities:** [`ABILITIES.md`](ABILITIES.md)
-- **Streaming Event Protocol:** [`PROTOCOL.md`](PROTOCOL.md)
+- **Human-in-the-Loop & Approvals:** [`docs/HUMAN_IN_THE_LOOP.md`](docs/HUMAN_IN_THE_LOOP.md)
+- **Packs, Presets & Abilities:** [`docs/ABILITIES.md`](docs/ABILITIES.md)
+- **Streaming Event Protocol:** [`docs/PROTOCOL.md`](docs/PROTOCOL.md)
 
 ---
 
