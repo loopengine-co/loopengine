@@ -4,7 +4,9 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  configureAbilityTools,
   installAbility,
+  listInstalledAbilities,
   removeAbility,
   AbilityAlreadyInstalledError,
   AbilityCollisionError,
@@ -450,6 +452,108 @@ describe('removeAbility', () => {
       expect(await mod.tools[0].execute()).toBe('fixture-result')
     } finally {
       rmSync(removeAgentDir, { recursive: true, force: true })
+    }
+  })
+
+  it('installAbility with tools subset installs only the chosen tools and rules with custom decisions, and configureAbilityTools updates them live', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'loopengine-multi-tool-ability-'))
+    mkdirSync(join(dir, 'tools'), { recursive: true })
+    mkdirSync(join(dir, 'actauth'), { recursive: true })
+    for (const toolName of ['alpha_read', 'beta_write', 'gamma_delete']) {
+      writeFileSync(
+        join(dir, 'tools', `${toolName}.ts`),
+        `import type { ToolDefinition } from '#core/agent-config.js'\nexport const ${toCamelCase(toolName)}: ToolDefinition = { name: '${toolName}', description: '${toolName}', input_schema: { type: 'object', properties: {} }, execute: async () => '${toolName}' }\n`,
+      )
+    }
+    writeFileSync(
+      join(dir, 'actauth', 'rules.yml'),
+      [
+        '- name: alpha-read-allowed',
+        '  scope: "*/*"',
+        '  tool: alpha_read',
+        '  decision: allow',
+        '- name: beta-write-ask',
+        '  scope: "*/*"',
+        '  tool: beta_write',
+        '  decision: ask',
+        '- name: gamma-delete-deny',
+        '  scope: "*/*"',
+        '  tool: gamma_delete',
+        '  decision: deny',
+      ].join('\n') + '\n',
+    )
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'multi-tool-ability', version: '1.0.0' }))
+    writeFileSync(
+      join(dir, 'loopengine.ability.json'),
+      JSON.stringify({
+        loopengineVersion: '*',
+        tools: ['tools/alpha_read.ts', 'tools/beta_write.ts', 'tools/gamma_delete.ts'],
+        actauth: 'actauth/rules.yml',
+      }),
+    )
+
+    try {
+      // Rejects unknown or empty tool selections
+      await expect(
+        installAbility(AGENT_NAME, 'multi-tool-ability', { fetchAbilityDir: () => dir, tools: [] }),
+      ).rejects.toBeInstanceOf(AbilityManifestError)
+      await expect(
+        installAbility(AGENT_NAME, 'multi-tool-ability', { fetchAbilityDir: () => dir, tools: ['nope_tool'] }),
+      ).rejects.toBeInstanceOf(AbilityManifestError)
+
+      // Install only alpha_read + beta_write, overriding beta_write to allow
+      await installAbility(AGENT_NAME, 'multi-tool-ability', {
+        fetchAbilityDir: () => dir,
+        tools: ['alpha_read', 'beta_write'],
+        toolDecisions: { alpha_read: 'allow', beta_write: 'allow' },
+      })
+
+      expect(existsSync(join(AGENT_DIR, 'tools', 'alpha_read.ts'))).toBe(true)
+      expect(existsSync(join(AGENT_DIR, 'tools', 'beta_write.ts'))).toBe(true)
+      expect(existsSync(join(AGENT_DIR, 'tools', 'gamma_delete.ts'))).toBe(false)
+      const rules1 = readActauthConfig(AGENT_NAME).rules
+      expect(rules1.map((r) => [r.tool, r.decision])).toEqual([
+        ['alpha_read', 'allow'],
+        ['beta_write', 'allow'],
+      ])
+      expect(listInstalledAbilities(AGENT_NAME)[0]?.selectedTools).toEqual(['alpha_read', 'beta_write'])
+
+      // Reconfigure after install: drop beta_write, add gamma_delete (as ask), keep alpha_read (as ask)
+      const cfgRes = await configureAbilityTools(AGENT_NAME, 'multi-tool-ability', {
+        fetchAbilityDir: () => dir,
+        tools: ['alpha_read', 'gamma_delete'],
+        toolDecisions: { alpha_read: 'ask', gamma_delete: 'ask' },
+      })
+      expect(cfgRes.codeChanged).toBe(true)
+      expect(cfgRes.added).toContain('tools/gamma_delete.ts')
+      expect(cfgRes.removed).toContain('tools/beta_write.ts')
+      expect(cfgRes.refused).toEqual([])
+      expect(existsSync(join(AGENT_DIR, 'tools', 'beta_write.ts'))).toBe(false)
+      expect(existsSync(join(AGENT_DIR, 'tools', 'gamma_delete.ts'))).toBe(true)
+      const rules2 = readActauthConfig(AGENT_NAME).rules
+      expect(rules2.map((r) => [r.tool, r.decision])).toEqual([
+        ['alpha_read', 'ask'],
+        ['gamma_delete', 'ask'],
+      ])
+
+      // Dirty-file protection refuses dropping a hand-edited tool unless force: true
+      writeFileSync(join(AGENT_DIR, 'tools', 'gamma_delete.ts'), '// hand edited\n')
+      const refusedRes = await configureAbilityTools(AGENT_NAME, 'multi-tool-ability', {
+        fetchAbilityDir: () => dir,
+        tools: ['alpha_read'],
+      })
+      expect(refusedRes.refused).toEqual(['tools/gamma_delete.ts'])
+      expect(existsSync(join(AGENT_DIR, 'tools', 'gamma_delete.ts'))).toBe(true)
+
+      const forcedRes = await configureAbilityTools(AGENT_NAME, 'multi-tool-ability', {
+        fetchAbilityDir: () => dir,
+        tools: ['alpha_read'],
+        force: true,
+      })
+      expect(forcedRes.refused).toEqual([])
+      expect(existsSync(join(AGENT_DIR, 'tools', 'gamma_delete.ts'))).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
     }
   })
 })

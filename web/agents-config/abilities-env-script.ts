@@ -529,7 +529,13 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
       (guards ? '<span class="sched-chip" title="Checks that run before or after its tools">' + guards + (guards === 1 ? ' guard' : ' guards') + '</span>' : '') +
       (a.origin ? '<span class="sched-chip" title="' + escapeHtml(a.origin.label || '') + '">' + (isApp ? 'App' : a.origin.kind === 'private' ? 'Private' : a.origin.kind === 'official' ? 'Official' : 'Public') + '</span>' : '') +
       (a.upToDate === false ? '<span class="sched-chip warn">Update available</span>' : '');
-    var configureHtml = isPack ? '<button type="button" class="ability-pack-configure-btn" data-name="' + escapeHtml(a.name) + '" data-spec="' + escapeHtml(spec) + '">Configure</button>' : '';
+    var configureHtml = isPack
+      ? '<button type="button" class="ability-pack-configure-btn" data-name="' + escapeHtml(a.name) + '" data-spec="' + escapeHtml(spec) + '">Configure</button>'
+      : isApp
+        ? '<button type="button" class="app-pick-open" data-ability="' + escapeHtml(a.name) + '" data-title="' + escapeHtml(abName(a.name)) + '">Choose tools</button>'
+        : (a.tools && a.tools.length)
+          ? '<button type="button" class="ability-choose-tools-btn" data-name="' + escapeHtml(a.name) + '" data-title="' + escapeHtml(abName(a.name)) + '">Choose tools</button>'
+          : '';
     // Every card here is on this agent, so none is highlighted; Add more
     // highlights the ones already added.
     return abCard(isApp ? AB_ICON_APP : AB_ICON_ABILITY, abName(a.name), a.version ? 'v' + escapeHtml(a.version) : '',
@@ -858,6 +864,9 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     });
     root.querySelectorAll('.ability-pack-configure-btn').forEach(function (btn) {
       btn.addEventListener('click', function () { configurePack(name, btn.dataset.name, btn.dataset.spec, btn); });
+    });
+    root.querySelectorAll('.ability-choose-tools-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () { openAbilityToolsDialog(name, btn.dataset.name, btn.dataset.title || abName(btn.dataset.name)); });
     });
     root.querySelectorAll('.ability-uninstall-btn').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -1349,30 +1358,39 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     if (s.btn) { s.btn.disabled = false; s.btn.textContent = s.btnLabel; }
   }
 
-  // Add: a Pack opens its panel; anything else is added in one click, as
-  // before. Its details say which.
+  // Add: a Pack opens its panel; any ability with tools opens the Choose-tools
+  // popup (just like Gateway tools); a skills/hooks-only ability installs in one click.
   function addAbility(name, spec, statusEl, btn) {
     var host = btn.closest('[data-details-host]');
     var open = host && host.querySelector('.pack-cfg');
     if (open) { open.remove(); btn.textContent = 'Add'; return; }
     btn.disabled = true;
     btn.textContent = 'Checking' + String.fromCharCode(8230);
-    fetch('/abilities/details?spec=' + encodeURIComponent(spec))
+    fetch('/abilities/details?spec=' + encodeURIComponent(spec) + '&agent=' + encodeURIComponent(name))
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (r) {
-        if (!r.ok || !r.body.pack) { btn.textContent = 'Add'; installAbilitySpec(name, spec, statusEl, btn); return; }
-        var pack = r.body.pack;
-        var s = {
-          mode: 'add', ability: r.body.name, pack: pack, btn: btn, btnLabel: 'Add',
-          features: pack.features.filter(function (f) { return f.defaultEnabled; }).map(function (f) { return f.id; }),
-          config: {},
-        };
         btn.disabled = false;
         btn.textContent = 'Add';
-        s.submit = function () { submitPack(name, spec, s, false); };
-        openPackPanel(btn, s);
+        if (!r.ok) { installAbilitySpec(name, spec, statusEl, btn); return; }
+        if (r.body.pack) {
+          var pack = r.body.pack;
+          var s = {
+            mode: 'add', ability: r.body.name, pack: pack, btn: btn, btnLabel: 'Add',
+            features: pack.features.filter(function (f) { return f.defaultEnabled; }).map(function (f) { return f.id; }),
+            config: {},
+          };
+          s.submit = function () { submitPack(name, spec, s, false); };
+          openPackPanel(btn, s);
+          return;
+        }
+        var tools = r.body.tools || [];
+        if (tools.length > 0) {
+          openAbilityInstallToolSelectDialog(name, spec, r.body, statusEl);
+          return;
+        }
+        installAbilitySpec(name, spec, statusEl, btn);
       })
-      .catch(function () { btn.textContent = 'Add'; installAbilitySpec(name, spec, statusEl, btn); });
+      .catch(function () { btn.disabled = false; btn.textContent = 'Add'; installAbilitySpec(name, spec, statusEl, btn); });
   }
 
   // Configure, on one already here: its panel, as it is now.
@@ -1542,153 +1560,409 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
       var icon = entry.icon ? '<img class="ab-app-icon" src="' + escapeHtml(entry.icon) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' + AB_ICON_APP : AB_ICON_APP;
       var n = (c.tools || []).length;
       var sub = [entry.category, n ? n + ' tool' + (n === 1 ? '' : 's') : ''].filter(Boolean).join(DOT);
-      var button = added || open
-        ? '<button type="button" class="app-pick-open" data-ability="' + escapeHtml(c.ability) + '">' + (open ? 'Close' : 'Choose tools') + '</button>'
-        : '<button type="button" class="app-add primary" data-ability="' + escapeHtml(c.ability) + '" data-title="' + escapeHtml(c.title) + '"' + (agentApps.adding === c.ability ? ' disabled' : '') + '>' + (agentApps.adding === c.ability ? 'Adding' + String.fromCharCode(8230) : 'Add') + '</button>';
+      var button = added
+        ? '<button type="button" class="app-pick-open" data-ability="' + escapeHtml(c.ability) + '" data-title="' + escapeHtml(c.title) + '">Choose tools</button>'
+        : '<button type="button" class="app-add primary" data-ability="' + escapeHtml(c.ability) + '" data-title="' + escapeHtml(c.title) + '">Add</button>';
       var card = abCard(icon, escapeHtml(c.title), escapeHtml(sub || c.ability), escapeHtml(entry.description || ''),
         added ? ADDED_CHIP : '',
         '<button type="button" class="ability-details-btn" data-spec="' + escapeHtml(c.spec) + '" data-agent="' + escapeHtml(name) + '">Details</button>' + button,
-        open ? pickerHtml(c.ability) : '');
+        '');
       return added ? card.replace('<div class="ab-card"', '<div class="ab-card is-added"') : card;
     }));
   }
 
-  function pickerHtml(ability) {
-    var p = agentApps.pickers[ability];
-    if (p.error) return '<div class="app-pick"><p class="error" style="margin:0">' + escapeHtml(p.error) + '</p></div>';
-    if (!p.tools) return '<div class="app-pick"><p class="hint" style="margin:0">Asking the app for its tools' + String.fromCharCode(8230) + '</p></div>';
-    var chosen = p.tools.filter(function (t) { return t.selected; }).length;
-    var f = (p.filter || '').toLowerCase();
-    var shown = p.tools.filter(function (t) { return !f || (t.remote + ' ' + t.description).toLowerCase().indexOf(f) !== -1; });
-    var disabled = agentApps.canChange && !p.busy ? '' : ' disabled';
-    return '<div class="app-pick">' +
-      '<p class="hint" style="margin:0">' + (p.installed ? 'The tools this agent can use' : 'All its tools are selected') + ', and what each may do on its own: Allow runs it, Ask me waits for your OK, Never blocks it. Each starts at the app' + String.fromCharCode(8217) + 's default: read-only tools run on their own, the rest ask you first. A workflow' + String.fromCharCode(8217) + 's runs are offered only the tools it uses.</p>' +
-      '<div class="app-pick-bar">' +
-        (p.tools.length > 12 ? '<input type="search" class="app-pick-filter" data-ability="' + escapeHtml(ability) + '" placeholder="Filter tools" value="' + escapeHtml(p.filter || '') + '" aria-label="Filter tools">' : '') +
-        '<button type="button" class="app-pick-all" data-ability="' + escapeHtml(ability) + '"' + disabled + '>Select all</button>' +
-        '<button type="button" class="app-pick-readonly" data-ability="' + escapeHtml(ability) + '"' + disabled + '>Select read-only tools</button>' +
-        '<button type="button" class="app-pick-none" data-ability="' + escapeHtml(ability) + '"' + disabled + '>Clear</button>' +
-        '<span class="hint">' + chosen + ' of ' + p.tools.length + ' selected' + (chosen > 20 ? '. Chat with the agent sees every one of them; its workflows, only those they use.' : '') + '</span>' +
-      '</div>' +
-      '<div class="app-pick-list">' + shown.map(function (t) {
-        return '<label class="app-pick-tool"><input type="checkbox" class="app-pick-check" data-ability="' + escapeHtml(ability) + '" data-tool="' + escapeHtml(t.remote) + '"' + (t.selected ? ' checked' : '') + disabled + '>' +
-          '<span><code>' + escapeHtml(t.name) + '</code> ' +
-            '<select class="app-pick-decision" data-ability="' + escapeHtml(ability) + '" data-tool="' + escapeHtml(t.remote) + '" aria-label="Permission for ' + escapeHtml(t.name) + '"' + disabled + '>' +
-              ['allow', 'ask', 'deny'].map(function (d) { return '<option value="' + d + '"' + (d === t.decision ? ' selected' : '') + '>' + DECISION_NAMES[d] + '</option>'; }).join('') + '</select>' +
-            (t.destructive ? ' <span class="hint">destructive</span>' : t.readOnly ? ' <span class="hint">read-only</span>' : '') +
-            (t.description ? '<span class="hint app-pick-desc">' + escapeHtml(t.description) + '</span>' : '') +
-          '</span></label>';
-      }).join('') + '</div>' +
-      '<div class="app-pick-bar"><button type="button" class="app-pick-save" data-ability="' + escapeHtml(ability) + '"' + (chosen && !p.busy && agentApps.canChange ? '' : ' disabled') + '>' + (p.installed ? 'Save' : 'Add with ' + chosen + ' tool' + (chosen === 1 ? '' : 's')) + '</button>' +
-        (agentApps.canChange ? '' : leShell.adminNote('Changing an agent' + String.fromCharCode(8217) + 's tools needs <code>LOOPENGINE_ADMIN_AUTH</code> set.')) +
-        (p.message ? '<span class="' + (p.messageBad ? 'error' : 'hint') + '">' + escapeHtml(p.message) + '</span>' : '') + '</div>' +
+  // ---- Shared Choose-tools modal popup for MCP Apps & Ability packages ----
+  // Works identically to Gateway tools' popup: filterable checklist, Select all /
+  // Select read-only / Clear, per-tool Allow / Ask me / Never selector, and
+  // explicit Add N tools / Save N tools confirmation before modifying the agent.
+  var toolSelectState = {
+    agentName: null,
+    kind: null, // 'mcp' | 'ability'
+    installed: false,
+    ability: null,
+    spec: null,
+    title: '',
+    statusEl: null,
+    tools: [],
+    filter: '',
+    busy: false,
+  };
+
+  function renderToolSelectDialogList() {
+    var listEl = detail.querySelector('#toolSelectList');
+    var countEl = detail.querySelector('#toolSelectCount');
+    var submitBtn = detail.querySelector('#toolSelectSubmitBtn');
+    var allBtn = detail.querySelector('#toolSelectAllBtn');
+    var roBtn = detail.querySelector('#toolSelectReadOnlyBtn');
+    var clrBtn = detail.querySelector('#toolSelectClearBtn');
+    if (!listEl) return;
+    var tools = toolSelectState.tools || [];
+    var q = (toolSelectState.filter || '').toLowerCase();
+    var shown = !q
+      ? tools
+      : tools.filter(function (t) {
+          return (t.name + ' ' + t.key + ' ' + (t.description || '')).toLowerCase().indexOf(q) !== -1;
+        });
+    var chosen = tools.filter(function (t) { return t.selected; }).length;
+    if (countEl) countEl.textContent = chosen + ' of ' + tools.length + ' selected';
+    var hasTools = tools.length > 0;
+    if (allBtn) allBtn.disabled = !hasTools || toolSelectState.busy;
+    if (roBtn) roBtn.disabled = !hasTools || toolSelectState.busy;
+    if (clrBtn) clrBtn.disabled = !hasTools || toolSelectState.busy;
+    if (submitBtn) {
+      submitBtn.disabled = !chosen || toolSelectState.busy;
+      if (!toolSelectState.busy) {
+        submitBtn.textContent = (toolSelectState.installed ? 'Save ' : 'Add ') + chosen + (chosen === 1 ? ' tool' : ' tools');
+      }
+    }
+    if (!shown.length) {
+      listEl.innerHTML = '<p class="hint">No matching tools.</p>';
+      return;
+    }
+    var dis = toolSelectState.busy ? ' disabled' : '';
+    listEl.innerHTML = shown.map(function (t) {
+      var tag = t.destructive ? ' <span class="hint">destructive</span>' : (t.readOnly ? ' <span class="hint">read-only</span>' : '');
+      var opts = ['allow', 'ask', 'deny'].map(function (d) {
+        return '<option value="' + d + '"' + (d === t.decision ? ' selected' : '') + '>' + DECISION_NAMES[d] + '</option>';
+      }).join('');
+      return '<div class="tool-picker-item ts-item">' +
+        '<label class="ts-item-main">' +
+          '<input type="checkbox" class="ts-check" data-ts-key="' + escapeHtml(t.key) + '"' + (t.selected ? ' checked' : '') + dis + '>' +
+          '<span class="tool-picker-label"><strong><code>' + escapeHtml(t.name) + '</code></strong>' + tag +
+            (t.description ? '<br><span class="hint">' + escapeHtml(t.description) + '</span>' : '') +
+          '</span>' +
+        '</label>' +
+        '<select class="ts-decision" data-ts-key="' + escapeHtml(t.key) + '" aria-label="Permission for ' + escapeHtml(t.name) + '"' + dis + '>' + opts + '</select>' +
       '</div>';
+    }).join('');
   }
 
-  function pickerTool(ability, remote) {
-    var tools = agentApps.pickers[ability].tools;
-    for (var i = 0; i < tools.length; i++) if (tools[i].remote === remote) return tools[i];
-    return null;
-  }
-
-  function openPicker(ability) {
-    var name = agentApps.name;
-    agentApps.pickers[ability] = { tools: null, filter: '' };
-    renderAgentApps();
-    fetch('/agents/' + encodeURIComponent(name) + '/apps/' + encodeURIComponent(ability), { cache: 'no-store' })
+  function openMcpToolSelectDialog(agentName, ability, title) {
+    var form = detail.querySelector('#toolSelectForm');
+    if (!form) return;
+    var heading = detail.querySelector('#toolSelectHeading');
+    var lead = detail.querySelector('#toolSelectLead');
+    var listEl = detail.querySelector('#toolSelectList');
+    var errEl = detail.querySelector('#toolSelectError');
+    var filterEl = detail.querySelector('#toolSelectFilter');
+    var submitBtn = detail.querySelector('#toolSelectSubmitBtn');
+    toolSelectState = {
+      agentName: agentName,
+      kind: 'mcp',
+      installed: false,
+      ability: ability,
+      spec: null,
+      title: title || ability,
+      statusEl: null,
+      tools: [],
+      filter: '',
+      busy: false,
+    };
+    if (heading) heading.textContent = 'Choose tools: ' + (title || ability);
+    if (lead) lead.textContent = 'Select which MCP tools from ' + (title || ability) + ' this agent can use, and set each tool' + String.fromCharCode(8217) + 's permission (Allow, Ask me, or Never).';
+    if (filterEl) filterEl.value = '';
+    if (errEl) errEl.textContent = '';
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Loading' + String.fromCharCode(8230); }
+    if (listEl) listEl.innerHTML = '<p class="hint">Asking the app for its tools&hellip;</p>';
+    openEditDialog(form);
+    fetch('/agents/' + encodeURIComponent(agentName) + '/apps/' + encodeURIComponent(ability), { cache: 'no-store' })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-      .then(function (r) {
-        var p = agentApps.pickers[ability];
-        if (!p || agentApps.name !== name) return;
-        if (!r.ok) p.error = r.body.error || 'Could not list its tools.';
-        else { p.tools = r.body.tools; p.installed = r.body.installed; }
-        renderAgentApps();
+      .then(function (res) {
+        if (toolSelectState.kind !== 'mcp' || toolSelectState.ability !== ability) return;
+        if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not list app tools');
+        toolSelectState.installed = Boolean(res.body.installed);
+        toolSelectState.tools = (res.body.tools || []).map(function (t) {
+          return {
+            key: t.remote,
+            name: t.name,
+            description: t.description || '',
+            decision: t.decision || t.default || 'ask',
+            defaultDecision: t.default || 'ask',
+            readOnly: Boolean(t.readOnly || t.default === 'allow'),
+            destructive: Boolean(t.destructive),
+            selected: Boolean(t.selected),
+          };
+        });
+        renderToolSelectDialogList();
       })
-      .catch(function (err) { var p = agentApps.pickers[ability]; if (p) { p.error = err.message; renderAgentApps(); } });
+      .catch(function (err) {
+        if (listEl) listEl.innerHTML = '<p class="error">Could not load tools: ' + escapeHtml(err.message) + '</p>';
+        if (submitBtn) submitBtn.disabled = true;
+      });
   }
 
-  function savePicker(ability) {
-    var name = agentApps.name;
-    var p = agentApps.pickers[ability];
-    var tools = p.tools.filter(function (t) { return t.selected; }).map(function (t) { return { remote: t.remote, decision: t.decision }; });
-    p.busy = true;
-    p.message = 'Saving' + String.fromCharCode(8230);
-    p.messageBad = false;
-    renderAgentApps();
-    fetch('/agents/' + encodeURIComponent(name) + '/apps/' + encodeURIComponent(ability), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tools: tools }) })
-      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-      .then(function (r) {
-        p.busy = false;
-        if (!r.ok) { p.message = r.body.error || 'Could not save.'; p.messageBad = true; renderAgentApps(); return; }
-        delete agentApps.pickers[ability];
-        // Its workflows that were offered every tool now keep to theirs.
-        var kept = r.body.workflowsKept || [];
-        agentApps.notice = kept.length ? (kept.length === 1 ? 'Its workflow ' + kept[0] + ' keeps' : kept.length + ' of its workflows keep') + ' the tools ' + (kept.length === 1 ? 'it' : 'they') + ' had, so the new ones aren' + String.fromCharCode(8217) + 't sent with their runs. Offer them, or narrow a workflow to what it needs, on its Workflows tab.' : '';
-        // The Installed table and the counts change too.
-        loadAbilitiesTab(name);
-      })
-      .catch(function (err) { p.busy = false; p.message = err.message; p.messageBad = true; renderAgentApps(); });
+  function openAbilityInstallToolSelectDialog(agentName, spec, details, statusEl) {
+    var form = detail.querySelector('#toolSelectForm');
+    if (!form) return;
+    var heading = detail.querySelector('#toolSelectHeading');
+    var lead = detail.querySelector('#toolSelectLead');
+    var errEl = detail.querySelector('#toolSelectError');
+    var filterEl = detail.querySelector('#toolSelectFilter');
+    var title = abName(details.name || spec);
+    toolSelectState = {
+      agentName: agentName,
+      kind: 'ability',
+      installed: false,
+      ability: details.name,
+      spec: spec,
+      title: title,
+      statusEl: statusEl,
+      tools: (details.tools || []).map(function (t) {
+        var def = t.decision || 'ask';
+        return {
+          key: t.name,
+          name: t.name,
+          description: t.description || '',
+          decision: def,
+          defaultDecision: def,
+          readOnly: def === 'allow',
+          destructive: false,
+          selected: true,
+        };
+      }),
+      filter: '',
+      busy: false,
+    };
+    if (heading) heading.textContent = 'Add ' + title + ': Choose tools';
+    if (lead) lead.textContent = 'Pick which tools from ' + title + ' to install on this agent, and set each tool' + String.fromCharCode(8217) + 's permission.';
+    if (filterEl) filterEl.value = '';
+    if (errEl) errEl.textContent = '';
+    renderToolSelectDialogList();
+    openEditDialog(form);
   }
 
-  // Adds an app with all its tools at their default permissions, in one
-  // click (PUT { all: true }).
-  function addApp(ability, title) {
-    var name = agentApps.name;
-    agentApps.adding = ability;
-    agentApps.notice = '';
-    renderAgentApps();
-    fetch('/agents/' + encodeURIComponent(name) + '/apps/' + encodeURIComponent(ability), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ all: true }) })
+  function openAbilityToolsDialog(agentName, abilityName, title) {
+    var form = detail.querySelector('#toolSelectForm');
+    if (!form) return;
+    var heading = detail.querySelector('#toolSelectHeading');
+    var lead = detail.querySelector('#toolSelectLead');
+    var listEl = detail.querySelector('#toolSelectList');
+    var errEl = detail.querySelector('#toolSelectError');
+    var filterEl = detail.querySelector('#toolSelectFilter');
+    var submitBtn = detail.querySelector('#toolSelectSubmitBtn');
+    toolSelectState = {
+      agentName: agentName,
+      kind: 'ability',
+      installed: true,
+      ability: abilityName,
+      spec: null,
+      title: title || abName(abilityName),
+      statusEl: null,
+      tools: [],
+      filter: '',
+      busy: false,
+    };
+    if (heading) heading.textContent = 'Choose tools: ' + (title || abName(abilityName));
+    if (lead) lead.textContent = 'Add or remove individual tools from ' + (title || abName(abilityName)) + ', and adjust their permissions.';
+    if (filterEl) filterEl.value = '';
+    if (errEl) errEl.textContent = '';
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Loading' + String.fromCharCode(8230); }
+    if (listEl) listEl.innerHTML = '<p class="hint">Loading ability tools&hellip;</p>';
+    openEditDialog(form);
+    fetch('/agents/' + encodeURIComponent(agentName) + '/abilities/' + encodeURIComponent(abilityName) + '/tools', { cache: 'no-store' })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-      .then(function (r) {
-        agentApps.adding = null;
-        if (!r.ok) { agentApps.notice = 'Could not add ' + (title || ability) + ': ' + (r.body.error || 'unknown error'); agentApps.noticeBad = true; renderAgentApps(); return; }
-        var n = (r.body.tools || []).filter(function (t) { return t.selected; }).length;
-        var kept = r.body.workflowsKept || [];
-        agentApps.noticeBad = false;
-        agentApps.notice = 'Added ' + (title || ability) + ' with ' + n + ' tool' + (n === 1 ? '' : 's') + ' (read-only ones run on their own, the rest ask you first). Choose tools to change them.' +
-          (kept.length ? ' ' + (kept.length === 1 ? 'Its workflow ' + kept[0] + ' keeps' : kept.length + ' of its workflows keep') + ' the tools ' + (kept.length === 1 ? 'it' : 'they') + ' had, so the new ones aren' + String.fromCharCode(8217) + 't sent with their runs.' : '');
-        loadAbilitiesTab(name);
+      .then(function (res) {
+        if (toolSelectState.kind !== 'ability' || toolSelectState.ability !== abilityName) return;
+        if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not load ability tools');
+        toolSelectState.tools = (res.body.tools || []).map(function (t) {
+          var def = t.default || 'ask';
+          return {
+            key: t.name,
+            name: t.name,
+            description: t.description || '',
+            decision: t.decision || def,
+            defaultDecision: def,
+            readOnly: def === 'allow',
+            destructive: false,
+            selected: Boolean(t.selected),
+          };
+        });
+        renderToolSelectDialogList();
       })
-      .catch(function (err) { agentApps.adding = null; agentApps.notice = err.message; agentApps.noticeBad = true; renderAgentApps(); });
+      .catch(function (err) {
+        if (listEl) listEl.innerHTML = '<p class="error">Could not load tools: ' + escapeHtml(err.message) + '</p>';
+        if (submitBtn) submitBtn.disabled = true;
+      });
+  }
+
+  function submitToolSelectDialog(force) {
+    var form = detail.querySelector('#toolSelectForm');
+    var errEl = detail.querySelector('#toolSelectError');
+    var submitBtn = detail.querySelector('#toolSelectSubmitBtn');
+    if (!form) return;
+    if (errEl) errEl.textContent = '';
+    var chosen = (toolSelectState.tools || []).filter(function (t) { return t.selected; });
+    if (!chosen.length) {
+      if (errEl) errEl.textContent = 'Pick at least one tool.';
+      return;
+    }
+    var agentName = toolSelectState.agentName;
+    toolSelectState.busy = true;
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = (toolSelectState.installed ? 'Saving' : 'Installing') + String.fromCharCode(8230);
+    }
+
+    if (toolSelectState.kind === 'mcp') {
+      var mcpTools = chosen.map(function (t) { return { remote: t.key, decision: t.decision }; });
+      fetch('/agents/' + encodeURIComponent(agentName) + '/apps/' + encodeURIComponent(toolSelectState.ability), {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ tools: mcpTools }),
+      })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+        .then(function (res) {
+          toolSelectState.busy = false;
+          if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not save app tools');
+          agentApps.noticeBad = false;
+          agentApps.notice = (toolSelectState.installed ? 'Updated ' : 'Added ') + toolSelectState.title + ' with ' + chosen.length + (chosen.length === 1 ? ' tool.' : ' tools.');
+          closeEditDialog(form);
+          loadAbilitiesTab(agentName);
+          refreshActauthDependentPanels(agentName);
+        })
+        .catch(function (err) {
+          toolSelectState.busy = false;
+          if (errEl) errEl.textContent = err.message || 'Could not save app tools';
+          renderToolSelectDialogList();
+        });
+      return;
+    }
+
+    var selectedNames = chosen.map(function (t) { return t.key; });
+    var decisions = {};
+    chosen.forEach(function (t) { decisions[t.key] = t.decision; });
+
+    if (!toolSelectState.installed) {
+      fetch('/agents/' + encodeURIComponent(agentName) + '/abilities', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ spec: toolSelectState.spec, tools: selectedNames, toolDecisions: decisions }),
+      })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+        .then(function (res) {
+          toolSelectState.busy = false;
+          if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not install ability');
+          var deps = res.body.dependencies || [];
+          abilityNotice = {
+            text: 'Installed ' + toolSelectState.title + ' with ' + selectedNames.length + (selectedNames.length === 1 ? ' tool' : ' tools') + '. Running under npx loopengine dev? It becomes active automatically; under serve, restart the server to pick it up.' +
+              (deps.length ? ' Also needs: ' + deps.join(', ') + '.' : ''),
+            bad: false,
+          };
+          closeEditDialog(form);
+          loadAbilitiesTab(agentName);
+          refreshActauthDependentPanels(agentName);
+        })
+        .catch(function (err) {
+          toolSelectState.busy = false;
+          if (errEl) errEl.textContent = err.message || 'Could not install ability';
+          renderToolSelectDialogList();
+        });
+      return;
+    }
+
+    fetch('/agents/' + encodeURIComponent(agentName) + '/abilities/' + encodeURIComponent(toolSelectState.ability) + '/tools', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ tools: selectedNames, toolDecisions: decisions, force: Boolean(force) }),
+    })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (res) {
+        toolSelectState.busy = false;
+        if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not update ability tools');
+        var refused = res.body.refused || [];
+        if (refused.length && !force) {
+          if (confirm(toolSelectState.title + ': ' + refused.length + ' file(s) were edited by hand since install and were left in place (' + refused.join(', ') + '). Remove them anyway?')) {
+            submitToolSelectDialog(true);
+            return;
+          }
+        }
+        abilityNotice = {
+          text: 'Saved ' + toolSelectState.title + ' (' + selectedNames.length + (selectedNames.length === 1 ? ' tool' : ' tools') + ').' +
+            (res.body.codeChanged ? ' Under npx loopengine dev this takes effect automatically; under serve, restart the server.' : '') +
+            (refused.length && !force ? ' Left in place (edited by hand): ' + refused.join(', ') + '.' : ''),
+          bad: Boolean(refused.length && !force),
+        };
+        closeEditDialog(form);
+        loadAbilitiesTab(agentName);
+        refreshActauthDependentPanels(agentName);
+      })
+      .catch(function (err) {
+        toolSelectState.busy = false;
+        if (errEl) errEl.textContent = err.message || 'Could not update ability tools';
+        renderToolSelectDialogList();
+      });
+  }
+
+  function wireToolSelectDialogHandlers() {
+    var form = detail.querySelector('#toolSelectForm');
+    if (!form) return;
+    var filterEl = detail.querySelector('#toolSelectFilter');
+    var listEl = detail.querySelector('#toolSelectList');
+    var allBtn = detail.querySelector('#toolSelectAllBtn');
+    var roBtn = detail.querySelector('#toolSelectReadOnlyBtn');
+    var clrBtn = detail.querySelector('#toolSelectClearBtn');
+
+    function visibleTools() {
+      var q = (toolSelectState.filter || '').toLowerCase();
+      var tools = toolSelectState.tools || [];
+      return !q ? tools : tools.filter(function (t) { return (t.name + ' ' + t.key + ' ' + (t.description || '')).toLowerCase().indexOf(q) !== -1; });
+    }
+
+    if (filterEl) {
+      filterEl.addEventListener('input', function () {
+        toolSelectState.filter = filterEl.value;
+        renderToolSelectDialogList();
+      });
+    }
+    if (allBtn) {
+      allBtn.addEventListener('click', function () {
+        visibleTools().forEach(function (t) { t.selected = true; });
+        renderToolSelectDialogList();
+      });
+    }
+    if (roBtn) {
+      roBtn.addEventListener('click', function () {
+        visibleTools().forEach(function (t) { t.selected = Boolean(t.readOnly); });
+        renderToolSelectDialogList();
+      });
+    }
+    if (clrBtn) {
+      clrBtn.addEventListener('click', function () {
+        visibleTools().forEach(function (t) { t.selected = false; });
+        renderToolSelectDialogList();
+      });
+    }
+    if (listEl) {
+      listEl.addEventListener('change', function (ev) {
+        var el = ev.target;
+        var key = el && el.getAttribute && el.getAttribute('data-ts-key');
+        if (!key) return;
+        var item = (toolSelectState.tools || []).filter(function (t) { return t.key === key; })[0];
+        if (!item) return;
+        if (el.classList.contains('ts-check')) {
+          item.selected = el.checked;
+        } else if (el.classList.contains('ts-decision')) {
+          item.decision = el.value;
+          item.selected = true;
+        }
+        renderToolSelectDialogList();
+      });
+    }
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      submitToolSelectDialog(false);
+    });
   }
 
   function onAgentAppsClick(ev) {
-    var t = ev.target;
-    if (!t.dataset || !t.dataset.ability) return;
-    var ability = t.dataset.ability;
-    if (t.classList.contains('app-add')) {
-      addApp(ability, t.dataset.title || ability);
-    } else if (t.classList.contains('app-pick-open')) {
-      if (agentApps.pickers[ability]) { delete agentApps.pickers[ability]; renderAgentApps(); }
-      else openPicker(ability);
-    } else if (t.classList.contains('app-pick-readonly') || t.classList.contains('app-pick-none') || t.classList.contains('app-pick-all')) {
-      var readOnly = t.classList.contains('app-pick-readonly');
-      var every = t.classList.contains('app-pick-all');
-      agentApps.pickers[ability].tools.forEach(function (tool) { tool.selected = every || (readOnly ? tool.default === 'allow' : false); });
-      renderAgentApps();
-    } else if (t.classList.contains('app-pick-save')) {
-      savePicker(ability);
-    }
+    var t = ev.target && ev.target.closest && ev.target.closest('.app-add, .app-pick-open');
+    if (!t || !t.dataset || !t.dataset.ability) return;
+    openMcpToolSelectDialog(agentApps.name || currentName, t.dataset.ability, t.dataset.title || t.dataset.ability);
   }
 
-  function onAgentAppsChange(ev) {
-    var t = ev.target;
-    if (!t.dataset || !t.dataset.tool || !agentApps.pickers[t.dataset.ability]) return;
-    var tool = pickerTool(t.dataset.ability, t.dataset.tool);
-    if (!tool) return;
-    if (t.classList.contains('app-pick-check')) tool.selected = t.checked;
-    if (t.classList.contains('app-pick-decision')) { tool.decision = t.value; tool.selected = true; }
-    renderAgentApps();
-  }
+  function onAgentAppsChange() {}
 
-  function onAgentAppsInput(ev) {
-    var t = ev.target;
-    if (!t.classList.contains('app-pick-filter')) return;
-    agentApps.pickers[t.dataset.ability].filter = t.value;
-    renderAgentApps();
-    var again = abilitiesContentEl().querySelector('.app-pick-filter[data-ability="' + t.dataset.ability + '"]');
-    if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
-  }
+  function onAgentAppsInput() {}
 
   // A status line's message, kept across the redraw that follows a change.
   function keptStatus(root, id) {

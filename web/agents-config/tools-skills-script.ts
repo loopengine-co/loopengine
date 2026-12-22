@@ -285,7 +285,25 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
       editDialogHtml('<h3 id="httpToolFormHeading">Create an HTTP tool</h3>', '<p>A tool that calls a web address, with the fields the agent fills in.</p>', renderHttpToolFormHtml()) +
       editDialogHtml('<h3 id="codeToolFormHeading">Write TypeScript code tool</h3>', '<p>Saves a real <code>agents/&lt;id&gt;/tools/&lt;name&gt;.ts</code> file exporting a <code>ToolDefinition</code>, compiles and attaches it live, and governs it via <code>actauth.yml</code>.</p>', renderCodeToolFormHtml()) +
       editDialogHtml('<h3 id="gatewayConnectHeading">Connect Gateway</h3>', '<p id="gatewayConnectLead">Save gateway credentials on this server so any agent can browse and attach tools &mdash; no CLI or code edits needed.</p>', renderGatewayConnectFormHtml()) +
-      editDialogHtml('<h3 id="gatewayToolFormHeading">Add a gateway tool</h3>', '<p>Pick a connected gateway and app, then select which tools to attach to this agent.</p>', renderGatewayToolFormHtml());
+      editDialogHtml('<h3 id="gatewayToolFormHeading">Add a gateway tool</h3>', '<p>Pick a connected gateway and app, then select which tools to attach to this agent.</p>', renderGatewayToolFormHtml()) +
+      editDialogHtml('<h3 id="toolSelectHeading">Choose tools</h3>', '<p id="toolSelectLead">Select which tools to attach to this agent and set each tool&#39;s permission.</p>', renderToolSelectFormHtml());
+  }
+
+  function renderToolSelectFormHtml() {
+    return '<form class="add-source" id="toolSelectForm">' +
+      '<label>Tools' +
+        '<input type="text" id="toolSelectFilter" placeholder="Filter by name or description&hellip;">' +
+        '<div class="tool-picker-controls">' +
+          '<button type="button" id="toolSelectAllBtn">Select all</button>' +
+          '<button type="button" id="toolSelectReadOnlyBtn">Select read-only</button>' +
+          '<button type="button" id="toolSelectClearBtn">Clear</button>' +
+          '<span class="hint" id="toolSelectCount"></span>' +
+        '</div>' +
+        '<div class="tool-picker-list" id="toolSelectList"><p class="hint">Loading tools&hellip;</p></div>' +
+      '</label>' +
+      '<div id="toolSelectError" class="error"></div>' +
+      '<div class="ed-actions"><button type="button" id="toolSelectCancelBtn" data-dialog-cancel>Cancel</button><button type="submit" id="toolSelectSubmitBtn" class="primary" disabled>Add</button></div>' +
+    '</form>';
   }
 
   function wireUnifiedToolsFilter(cfg) {

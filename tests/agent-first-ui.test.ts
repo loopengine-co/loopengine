@@ -76,6 +76,12 @@ describe('Agent-first UI shell, tabs, and focused agents', () => {
     expect(agentsConfigPageHtml).toContain('gateway-disconnect-btn')
     expect(agentsConfigPageHtml).toContain('function closeEditDialog(')
     expect(agentsConfigPageHtml).not.toContain('<section><h3>Add a gateway tool</h3>')
+    // Choose-tools popup for both MCP Apps and Ability packages (matching Gateway tools)
+    expect(agentsConfigPageHtml).toContain('id="toolSelectForm"')
+    expect(agentsConfigPageHtml).toContain('function openMcpToolSelectDialog(')
+    expect(agentsConfigPageHtml).toContain('function openAbilityInstallToolSelectDialog(')
+    expect(agentsConfigPageHtml).toContain('function openAbilityToolsDialog(')
+    expect(agentsConfigPageHtml).toContain('ability-choose-tools-btn')
   })
 
   it('exposes the Gateways tab on workspace Configure with all 4 providers and parses cleanly', () => {

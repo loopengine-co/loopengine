@@ -25,6 +25,7 @@ import {
   AbilityVersionError,
   backfillDependencies,
   configureAbilityPack,
+  configureAbilityTools,
   installAbility,
   isPackAbility,
   isSandboxPack,
@@ -68,6 +69,7 @@ import {
 } from '../workspace-abilities-admin.js'
 import {
   errorMessage,
+  isDecision,
   queryParams,
   requireAgent,
   requireSecretsProtected,
@@ -285,10 +287,36 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
       }
       packConfig = body.config as Record<string, unknown>
     }
+    let tools: string[] | undefined
+    if (body.tools !== undefined) {
+      if (!Array.isArray(body.tools) || body.tools.some((t) => typeof t !== 'string' || !t)) {
+        sendJson(res, 400, { error: 'tools must be an array of tool names' })
+        return
+      }
+      tools = body.tools as string[]
+    }
+    let toolDecisions: Record<string, 'allow' | 'ask' | 'deny'> | undefined
+    if (body.toolDecisions !== undefined) {
+      if (typeof body.toolDecisions !== 'object' || body.toolDecisions === null || Array.isArray(body.toolDecisions)) {
+        sendJson(res, 400, { error: 'toolDecisions must be an object' })
+        return
+      }
+      const parsedDecisions: Record<string, 'allow' | 'ask' | 'deny'> = {}
+      for (const [k, v] of Object.entries(body.toolDecisions as Record<string, unknown>)) {
+        if (!isDecision(v)) {
+          sendJson(res, 400, { error: `Invalid decision for '${k}': must be allow, ask, or deny` })
+          return
+        }
+        parsedDecisions[k] = v
+      }
+      toolDecisions = parsedDecisions
+    }
     try {
       const result = await installAbilityAndDependencies(agentName, body.spec, {
         ...(features !== undefined ? { features } : {}),
         ...(packConfig !== undefined ? { packConfig } : {}),
+        ...(tools !== undefined ? { tools } : {}),
+        ...(toolDecisions !== undefined ? { toolDecisions } : {}),
       })
       sendJson(res, 200, result)
     } catch (err) {
@@ -299,6 +327,80 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
             ? 422
             : 500
       sendError(res, status, err)
+    }
+  }
+
+  async function handleAbilityToolsGet(res: ServerResponse, agentName: string, abilityName: string): Promise<void> {
+    if (!requireAgent(res, deps.getEntry, agentName)) return
+    const record = listInstalledAbilities(agentName).find((a) => a.name === abilityName)
+    if (!record) {
+      sendJson(res, 404, { error: `Ability '${abilityName}' isn't installed for '${agentName}'.` })
+      return
+    }
+    const spec = record.spec || (record.version ? `${record.name}@${record.version}` : record.name)
+    try {
+      const details = await abilityDetails(spec, { agent: agentName })
+      const installedSet = new Set(record.tools ?? [])
+      const tools = details.tools.map((t) => {
+        const selected = installedSet.has(t.name) || [...installedSet].some((rt) => rt.endsWith(`__${t.name}`))
+        const def = t.decision ?? 'ask'
+        return {
+          name: t.name,
+          description: t.description ?? '',
+          default: def,
+          selected,
+          decision: selected ? (t.agentDecision ?? def) : def,
+        }
+      })
+      sendJson(res, 200, { ability: abilityName, title: details.name, spec, installed: true, tools }, { noStore: true })
+    } catch (err) {
+      sendError(res, 502, err)
+    }
+  }
+
+  async function handleAbilityToolsPut(req: IncomingMessage, res: ServerResponse, agentName: string, abilityName: string): Promise<boolean> {
+    if (!requireSecretsProtected(res, deps.secretsProtected, "Changing an agent's ability tools needs LOOPENGINE_ADMIN_AUTH set first.")) return false
+    if (!requireAgent(res, deps.getEntry, agentName)) return false
+    const body = await deps.readJsonBody(req)
+    if (!Array.isArray(body.tools) || body.tools.some((t) => typeof t !== 'string' || !t)) {
+      sendJson(res, 400, { error: 'tools must be an array of tool names' })
+      return false
+    }
+    let toolDecisions: Record<string, 'allow' | 'ask' | 'deny'> | undefined
+    if (body.toolDecisions !== undefined) {
+      if (typeof body.toolDecisions !== 'object' || body.toolDecisions === null || Array.isArray(body.toolDecisions)) {
+        sendJson(res, 400, { error: 'toolDecisions must be an object' })
+        return false
+      }
+      const parsed: Record<string, 'allow' | 'ask' | 'deny'> = {}
+      for (const [k, v] of Object.entries(body.toolDecisions as Record<string, unknown>)) {
+        if (!isDecision(v)) {
+          sendJson(res, 400, { error: `Invalid decision for '${k}': must be allow, ask, or deny` })
+          return false
+        }
+        parsed[k] = v
+      }
+      toolDecisions = parsed
+    }
+    try {
+      const result = await configureAbilityTools(agentName, abilityName, {
+        tools: body.tools as string[],
+        ...(toolDecisions ? { toolDecisions } : {}),
+        force: body.force === true,
+      })
+      sendJson(res, 200, result)
+      return result.codeChanged
+    } catch (err) {
+      const status =
+        err instanceof AbilityNotInstalledError
+          ? 404
+          : err instanceof AbilityCollisionError
+            ? 409
+            : err instanceof AbilityManifestError
+              ? 422
+              : 500
+      sendError(res, status, err)
+      return false
     }
   }
 
@@ -852,6 +954,17 @@ export function createAbilitiesRoutes(deps: AbilitiesRoutesDeps) {
       }
       const apps = await addPackApps(agentName, installedPackNeeds(agentName, record), workspaceConnectedApps(deps.listAgents?.() ?? [agentName]))
       sendJson(res, 200, { apps })
+      return true
+    }
+
+    const abilityToolsMatch = pathname.match(/^\/agents\/([^/]+)\/abilities\/([^/]+)\/tools$/)
+    if (abilityToolsMatch && req.method === 'GET') {
+      await handleAbilityToolsGet(res, decodeURIComponent(abilityToolsMatch[1]), decodeURIComponent(abilityToolsMatch[2]))
+      return true
+    }
+    if (abilityToolsMatch && req.method === 'PUT') {
+      const codeChanged = await handleAbilityToolsPut(req, res, decodeURIComponent(abilityToolsMatch[1]), decodeURIComponent(abilityToolsMatch[2]))
+      if (codeChanged) deps.exitIfCodeChanged(res)
       return true
     }
 

@@ -815,6 +815,7 @@ ${evaluateScript}
     wireHttpToolFormHandlers(cfg.name);
     wireCodeToolFormHandlers(cfg.name);
     wireGatewayPopupHandlers(cfg.name);
+    wireToolSelectDialogHandlers();
 
     empty.style.display = 'none';
     detail.style.display = 'flex';

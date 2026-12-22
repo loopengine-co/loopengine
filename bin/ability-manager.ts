@@ -325,6 +325,9 @@ export interface InstalledAbilityRecord {
    * has no recorded value — see oldContentSpec's own fallback. */
   spec?: string
   tools: string[]
+  /** Bare tool names explicitly chosen when only a subset of the ability's
+   * tools were installed; omitted means all tools in the ability. */
+  selectedTools?: string[]
   /** Installed hook file basenames under `agents/<agent>/hooks/` (without `.ts`). */
   hooks?: string[]
   /** An MCP ability's server and tools (core/mcp-abilities.ts loads
@@ -1214,6 +1217,14 @@ export interface McpToolChoice {
   mcpDecisions?: Record<string, 'allow' | 'ask' | 'deny'>
 }
 
+/** For a file-based ability package: which of its tools this agent gets
+ * (by bare tool name, without `.ts`), and optional per-tool permission
+ * overrides (`allow` | `ask` | `deny`). Omitting `tools` installs all tools. */
+export interface AbilityToolChoice {
+  tools?: string[]
+  toolDecisions?: Record<string, 'allow' | 'ask' | 'deny'>
+}
+
 export interface PackInstallChoice {
   /** Feature ids to enable when installing a Pack ability; omitted uses
    * every feature with `defaultEnabled !== false`. */
@@ -1225,7 +1236,7 @@ export interface PackInstallChoice {
 export async function installAbility(
   agentName: string,
   spec: string,
-  options: FetchOptions & McpToolChoice & PackInstallChoice = {},
+  options: FetchOptions & McpToolChoice & AbilityToolChoice & PackInstallChoice = {},
 ): Promise<{ installed: string[]; dependencies: string[] }> {
   // A public ability only if LoopEngine publishes it (core/official-abilities.ts).
   assertOfficialAbility(spec)
@@ -1243,10 +1254,30 @@ export async function installAbility(
     features: options.features,
     packConfig: options.packConfig,
   })
-  const toolFiles = plan.toolFiles
+  let toolFiles = plan.toolFiles
   const hookFiles = plan.hookFiles
   const skillDirs = plan.skillDirs
-  let rules = plan.rules
+  let rules = plan.rules.map((r) => ({ ...r }))
+  let selectedTools: string[] | undefined
+
+  if (options.tools !== undefined && toolFiles.length > 0) {
+    const allBare = toolFiles.map((f) => basename(f, '.ts'))
+    const requested = Array.from(new Set(options.tools))
+    if (!requested.length) {
+      throw new AbilityManifestError(`Choose at least one of ${manifest.name}'s tools.`)
+    }
+    const unknown = requested.filter((t) => !allBare.includes(t))
+    if (unknown.length) {
+      throw new AbilityManifestError(`${manifest.name} has no tool named ${unknown.join(', ')}.`)
+    }
+    const chosenSet = new Set(requested)
+    const droppedSet = new Set(allBare.filter((t) => !chosenSet.has(t)))
+    toolFiles = toolFiles.filter((f) => chosenSet.has(basename(f, '.ts')))
+    rules = rules.filter((r) => !droppedSet.has(r.tool))
+    if (toolFiles.length < allBare.length) {
+      selectedTools = toolFiles.map((f) => basename(f, '.ts'))
+    }
+  }
 
   const toolsDir = join(agentDir(agentName), 'tools')
   const hooksDir = join(agentDir(agentName), 'hooks')
@@ -1283,6 +1314,23 @@ export async function installAbility(
     toolNames.push(installedToolName)
   }
 
+  if (options.toolDecisions && toolFiles.length > 0) {
+    const bareToInstalled = new Map(toolFiles.map((f, i) => [basename(f, '.ts'), toolNames[i]!]))
+    for (const [bare, decision] of Object.entries(options.toolDecisions)) {
+      const installedTool = bareToInstalled.get(bare)
+      if (!installedTool) continue
+      const matching = rules.filter((r) => r.tool === bare || r.tool === installedTool)
+      if (matching.length) {
+        for (const r of matching) {
+          r.tool = installedTool
+          r.decision = decision
+        }
+      } else {
+        rules.push({ name: appRuleName(manifest.name, installedTool), scope: '*/*', tool: installedTool, decision })
+      }
+    }
+  }
+
   const hookNames: string[] = []
   const plannedHooks = new Set<string>()
   for (const hookFile of hookFiles) {
@@ -1307,7 +1355,13 @@ export async function installAbility(
 
   const mcp = manifest.mcp === undefined ? undefined : resolveMcp(manifest)
   if (mcp) {
-    const chosen = options.mcpTools ?? ((manifest as { generatedFrom?: unknown }).generatedFrom ? mcp.tools.filter((t) => rules.some((r) => r.tool === t.name && r.decision === 'allow')).map((t) => t.remote) : undefined)
+    const mappedToolsFromChoice =
+      options.mcpTools ??
+      (options.tools !== undefined
+        ? options.tools
+            .map((t) => mcp.tools.find((mt) => mt.remote === t || mt.name === t)?.remote ?? t)
+        : undefined)
+    const chosen = mappedToolsFromChoice ?? ((manifest as { generatedFrom?: unknown }).generatedFrom ? mcp.tools.filter((t) => rules.some((r) => r.tool === t.name && r.decision === 'allow')).map((t) => t.remote) : undefined)
     if (chosen) {
       const unknown = chosen.filter((r) => !mcp.tools.some((t) => t.remote === r))
       if (unknown.length) throw new AbilityManifestError(`${manifest.name} has no tool named ${unknown.join(', ')}.`)
@@ -1316,8 +1370,9 @@ export async function installAbility(
       if (!mcp.tools.length) throw new AbilityManifestError(`Choose at least one of ${manifest.name}'s tools.`)
       rules = rules.filter((r) => !dropped.has(r.tool))
     }
-    for (const [remote, decision] of Object.entries(options.mcpDecisions ?? {})) {
-      const tool = mcp.tools.find((t) => t.remote === remote)
+    const mergedMcpDecisions = { ...(options.toolDecisions ?? {}), ...(options.mcpDecisions ?? {}) }
+    for (const [key, decision] of Object.entries(mergedMcpDecisions)) {
+      const tool = mcp.tools.find((t) => t.remote === key || t.name === key)
       if (!tool) continue
       const rule = rules.find((r) => r.tool === tool.name)
       if (rule) rule.decision = decision
@@ -1410,6 +1465,7 @@ export async function installAbility(
     version: manifest.version,
     spec,
     tools: toolNames,
+    ...(selectedTools ? { selectedTools } : {}),
     ...(hookNames.length > 0 ? { hooks: hookNames } : {}),
     ...(mcp ? { mcp } : {}),
     skills: skillIds,
@@ -1782,9 +1838,13 @@ export async function upgradeAbility(
     results.push({ path, status: 'updated' })
   }
   // Rules the new version adds (for tools it adds) are installed, unless
-  // the agent already has a rule for that tool (for unconditional rules).
+  // the agent already has a rule for that tool (for unconditional rules)
+  // or the operator explicitly opted out of that tool via selectedTools.
   const actauthRules = record.actauthRules.filter((name) => !droppedRules.has(name))
+  const newManifestBareTools = new Set(newPlan.toolFiles.map((f) => basename(f, '.ts')))
+  const selectedToolSet = record.selectedTools ? new Set(record.selectedTools) : null
   for (const rule of newRules) {
+    if (selectedToolSet && newManifestBareTools.has(rule.tool) && !selectedToolSet.has(rule.tool)) continue
     if (record.actauthRules.some((name) => matchesInstalledRuleName(abilityName, rule.name, name))) continue
     const rules = readActauthConfig(agentName).rules
     if (!rule.when && rules.some((r) => r.tool === rule.tool && !r.when)) continue
@@ -1830,6 +1890,204 @@ export interface ConfigurePackResult {
   /** True when `.ts` tool or hook files were added/removed on disk (server
    * should reload code); false when only config/actauth/SKILL.md changed. */
   codeChanged: boolean
+}
+
+export type ConfigureAbilityToolsResult = ConfigurePackResult
+
+/** Updates which tools (and their permissions) are installed on `agentName`
+ * for an already-installed file-based ability package — mirrors MCP apps'
+ * per-tool picker so operators can add/remove individual ability tools after
+ * install without uninstalling the whole ability. */
+export async function configureAbilityTools(
+  agentName: string,
+  abilityName: string,
+  options: FetchOptions & {
+    tools: string[]
+    toolDecisions?: Record<string, 'allow' | 'ask' | 'deny'>
+    force?: boolean
+  },
+): Promise<ConfigureAbilityToolsResult> {
+  const provenance = readProvenance(agentName)
+  const record = provenance[abilityName]
+  if (!record) {
+    throw new AbilityNotInstalledError(`Ability '${abilityName}' isn't installed for '${agentName}'.`)
+  }
+  const source = resolvePackSourceDir(record, abilityName, options)
+  try {
+    const abilityDir = source.dir
+    const manifest = readManifest(abilityDir)
+    const plan = resolveAbilityPlan(
+      abilityDir,
+      manifest,
+      record.pack ? { features: record.pack.enabledFeatures, packConfig: record.pack.config, lenientFeatures: true } : {},
+    )
+    const allBare = plan.toolFiles.map((f) => basename(f, '.ts'))
+    const requested = Array.from(new Set(options.tools))
+    if (!requested.length) {
+      throw new AbilityManifestError(`Choose at least one of ${abilityName}'s tools, or remove the ability instead.`)
+    }
+    const unknown = requested.filter((t) => !allBare.includes(t))
+    if (unknown.length) {
+      throw new AbilityManifestError(`${abilityName} has no tool named ${unknown.join(', ')}.`)
+    }
+    const chosenSet = new Set(requested)
+    const agentRoot = agentDir(agentName)
+    const toolsDir = join(agentRoot, 'tools')
+    const force = options.force === true
+
+    const toolsToAdd: Array<{ file: string; bare: string; installedName: string }> = []
+    const plannedTools = new Set<string>()
+    for (const toolFile of plan.toolFiles) {
+      const bare = basename(toolFile, '.ts')
+      if (!chosenSet.has(bare)) continue
+      if (record.tools.some((n) => matchesInstalledToolName(abilityName, toolFile, n))) continue
+      const srcPath = resolveInsideAbility(abilityDir, toolFile, 'tool')
+      if (!existsSync(srcPath)) throw new AbilityManifestError(`Manifest references tool file '${toolFile}', which doesn't exist in the ability.`)
+      if (!TOOL_NAME_PATTERN.test(bare)) throw new AbilityManifestError(`Tool file '${toolFile}' doesn't name a valid tool.`)
+      const installedName = existsSync(join(toolsDir, `${bare}.ts`)) || plannedTools.has(bare) ? namespacedToolName(abilityName, bare) : bare
+      if (existsSync(join(toolsDir, `${installedName}.ts`)) || plannedTools.has(installedName)) {
+        throw new AbilityCollisionError(`agents/${agentName}/tools/${installedName}.ts already exists.`)
+      }
+      plannedTools.add(installedName)
+      toolsToAdd.push({ file: toolFile, bare, installedName })
+    }
+
+    assertToolsIndexWritable(toolsDir, toolsToAdd.length)
+
+    const added: string[] = []
+    const removed: string[] = []
+    const updated: string[] = []
+    const refused: string[] = []
+    let codeChanged = false
+    const contentHashes: Record<string, string> = { ...record.contentHashes }
+
+    const remainingTools: string[] = []
+    const droppedInstalledNames = new Set<string>()
+    const droppedBareNames = new Set<string>()
+    for (const toolName of record.tools) {
+      const matchedFile = plan.toolFiles.find((f) => matchesInstalledToolName(abilityName, f, toolName))
+      const bare = matchedFile ? basename(matchedFile, '.ts') : toolName
+      if (chosenSet.has(bare)) {
+        remainingTools.push(toolName)
+        continue
+      }
+      const relPath = `tools/${toolName}.ts`
+      const fullPath = join(agentRoot, relPath)
+      if (!force && isDirty(fullPath, contentHashes[relPath])) {
+        refused.push(relPath)
+        remainingTools.push(toolName)
+        continue
+      }
+      rmSync(fullPath, { force: true })
+      removeToolFromIndex(join(toolsDir, 'index.ts'), toolName, toCamelCase(toolName))
+      delete contentHashes[relPath]
+      removed.push(relPath)
+      droppedInstalledNames.add(toolName)
+      droppedBareNames.add(bare)
+      codeChanged = true
+    }
+
+    const bareToInstalled = new Map<string, string>()
+    for (const toolName of remainingTools) {
+      const matchedFile = plan.toolFiles.find((f) => matchesInstalledToolName(abilityName, f, toolName))
+      if (matchedFile) bareToInstalled.set(basename(matchedFile, '.ts'), toolName)
+    }
+
+    for (const item of toolsToAdd) {
+      writeToolFileAndIndex(abilityDir, toolsDir, item.file, item.installedName, contentHashes)
+      remainingTools.push(item.installedName)
+      bareToInstalled.set(item.bare, item.installedName)
+      added.push(`tools/${item.installedName}.ts`)
+      codeChanged = true
+    }
+
+    // Update actauth rules: remove rules owned by this ability for dropped tools,
+    // add rules for newly added tools, and apply per-tool decision overrides.
+    const currentActauth = readActauthConfig(agentName).rules
+    const currentByName = new Map(currentActauth.map((r) => [r.name, r]))
+    const remainingRuleNames: string[] = []
+    for (const ruleName of record.actauthRules) {
+      const cur = currentByName.get(ruleName)
+      if (cur && (droppedInstalledNames.has(cur.tool) || droppedBareNames.has(cur.tool))) {
+        removeActauthRule(agentName, ruleName)
+        removed.push(`actauth:${ruleName}`)
+        continue
+      }
+      remainingRuleNames.push(ruleName)
+    }
+
+    const takenRuleNames = new Set(readActauthConfig(agentName).rules.map((r) => r.name))
+    const decisions = options.toolDecisions ?? {}
+    for (const item of toolsToAdd) {
+      const shippedRules = plan.rules.filter((r) => r.tool === item.bare)
+      const override = decisions[item.bare]
+      if (shippedRules.length) {
+        for (const sr of shippedRules) {
+          const ruleName = takenRuleNames.has(sr.name) ? namespacedRuleName(abilityName, sr.name) : sr.name
+          if (takenRuleNames.has(ruleName)) continue
+          addActauthRule(agentName, { ...sr, name: ruleName, tool: item.installedName, ...(override ? { decision: override } : {}) })
+          takenRuleNames.add(ruleName)
+          remainingRuleNames.push(ruleName)
+          added.push(`actauth:${ruleName}`)
+        }
+      } else if (override) {
+        const baseName = appRuleName(abilityName, item.installedName)
+        const ruleName = takenRuleNames.has(baseName) ? namespacedRuleName(abilityName, baseName) : baseName
+        if (!takenRuleNames.has(ruleName)) {
+          addActauthRule(agentName, { name: ruleName, scope: '*/*', tool: item.installedName, decision: override })
+          takenRuleNames.add(ruleName)
+          remainingRuleNames.push(ruleName)
+          added.push(`actauth:${ruleName}`)
+        }
+      }
+    }
+
+    // Apply decision changes on kept tools
+    const latestRules = readActauthConfig(agentName).rules
+    for (const [bare, decision] of Object.entries(decisions)) {
+      if (toolsToAdd.some((t) => t.bare === bare)) continue
+      const installedName = bareToInstalled.get(bare)
+      if (!installedName) continue
+      const owned = latestRules.find((r) => remainingRuleNames.includes(r.name) && r.tool === installedName && !r.when)
+        ?? latestRules.find((r) => r.tool === installedName && !r.when)
+      if (owned) {
+        if (owned.decision !== decision) {
+          updateActauthRule(agentName, owned.name, {
+            scope: owned.scope,
+            tool: owned.tool,
+            decision,
+            when: owned.when ?? null,
+          })
+          updated.push(`actauth:${owned.name}`)
+        }
+      } else {
+        const baseName = appRuleName(abilityName, installedName)
+        const ruleName = takenRuleNames.has(baseName) ? namespacedRuleName(abilityName, baseName) : baseName
+        if (!takenRuleNames.has(ruleName)) {
+          addActauthRule(agentName, { name: ruleName, scope: '*/*', tool: installedName, decision })
+          takenRuleNames.add(ruleName)
+          remainingRuleNames.push(ruleName)
+          added.push(`actauth:${ruleName}`)
+        }
+      }
+    }
+
+    const finalSelected = allBare.filter((b) => bareToInstalled.has(b))
+    const nextRecord: InstalledAbilityRecord = {
+      ...record,
+      tools: remainingTools,
+      actauthRules: remainingRuleNames,
+      contentHashes,
+    }
+    if (finalSelected.length < allBare.length) nextRecord.selectedTools = finalSelected
+    else delete nextRecord.selectedTools
+    provenance[abilityName] = nextRecord
+    writeProvenance(agentName, provenance)
+
+    return { added, removed, updated, refused, codeChanged }
+  } finally {
+    source.cleanup()
+  }
 }
 
 /** The installed version's own files, to change a Pack's features or
