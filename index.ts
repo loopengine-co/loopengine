@@ -291,23 +291,6 @@ export {
 } from './web/interview-admin.js'
 export { runInterviewTurn, rankCandidates, validateCandidate, INTERVIEWER_PROMPT, type AgentCandidate, type InterviewStage } from './core/system-agents/interviewer.js'
 export {
-  TemplateError,
-  createFromTemplate,
-  createFromTemplateObject,
-  describeTemplateSchedule,
-  listTemplates,
-  previewTemplate,
-  templateChecklist,
-  type CreatedTemplateAgent,
-  type LegacyTemplateCreateDeps,
-  type TemplateChecklistItem,
-  type TemplateCreateDeps,
-  type TemplatePreview,
-  type TemplateSummary,
-} from './web/templates-admin.js'
-export {
-  STARTER_TEMPLATES,
-  starterTemplate,
   templateScheduleStart,
   type StarterTemplate,
   type TemplateRule,
@@ -316,41 +299,24 @@ export {
   type TemplateSkill,
 } from './core/system-agents/templates.js'
 export {
-  WorkflowError,
-  checkWorkflowForAgent,
-  checkWorkflowRequirements,
-  createWorkflow,
-  forgetWorkflow,
+  AgentAdminError,
+  agentEditFields,
+  checkAgentMessages,
+  contractFields,
   forgetAgent,
+  forgetAgentJob,
+  listAgentJobViews,
+  migrateAgentJobs,
+  moveScheduleResultsToAgent,
+  plainSchedule,
+  postAgentResults,
+  prepareAgentRun,
+  updateAgentJob,
+  updateAgentMessages,
+  type AgentJobView,
+  type AgentScheduleView,
   type ForgottenAgent,
-  migrateAgentWorkflows,
-  getPlanJob,
-  listAgentWorkflows,
-  noteForExistingAgent,
-  planWorkflow,
-  resolveConnections,
-  prepareWorkflowRun,
-  updateWorkflow,
-  updateWorkflowMessages,
-  startPlanJob,
-  type AgentWorkflowView,
-  type CreatedWorkflow,
-  type PlanJob,
-  type PlannedWorkflow,
-  type WorkflowAgentInfo,
-  type WorkflowAppStatus,
-  type WorkflowCheck,
-  type WorkflowPlanDeps,
-  type WorkflowRequirement,
-  type WorkflowConflict,
-  type WorkflowCreateDeps,
-  type WorkflowMcpDeps,
-  type WorkflowMcpCreateDeps,
-  resolveMcpServers,
-  prepareMcpAbilities, moveScheduleResultsToWorkflows, postWorkflowResults } from './web/workflow-admin.js'
-export { WORKFLOW_PLANNER_PROMPT, planParameters, planWorkflowWithModel, validateWorkflowPlan, workflowTemplate, type WorkflowPlan, type WorkflowPlannerTools, type WorkflowStep } from './core/system-agents/workflow-planner.js'
-export { WORKFLOW_EXAMPLES, workflowExample, type WorkflowExample } from './core/system-agents/workflow-examples.js'
-export { WORKFLOW_EXAMPLE_MESSAGES, type WorkflowExampleMessage } from './core/system-agents/workflow-example-messages.js'
+} from './web/agent-admin.js'
 export { createAgentTrigger, updateAgentTrigger, applyAgentTriggerSettings, rotateAgentTrigger, listAgentTriggers, findAgentTriggerByToken, publicAgentTrigger, checkAgentTriggerSettings, verifySenderSignature, parsePayload, valueAt, deliveryId, passesFilter, paramsFromPayload, checkRunDelivery, fillChatNotice, resultToChat, recordAgentTriggerDelivery, FileAgentTriggerStore, getAgentTriggerStore, setAgentTriggerStore, TriggerError, type AgentTrigger, type PublicAgentTrigger, type AgentTriggerSettings, type TriggerVerify, type TriggerFilter, type TriggerSender, type SignatureAlgorithm, type TriggerDelivery, type TriggerOutcome, type AgentTriggerStore } from './core/agent-triggers.js'
 export { checkCallbackUrl, callbackSecret, signCallback, deliverCallback, runCallbackPayload, isPrivateAddress, CallbackUrlError, verifyLoopEngineWebhook, type VerifyWebhookOptions, appGets, RUN_APP_EVENTS, type RunAppEvent, type RunDecisionsTo, type CallbackDelivery, type CallbackPending, type RunCallbackEvent } from './core/run-callbacks.js'
 export { auditDb, openAuditDb, setAuditDb, recordEvent, runEvents, listEvents, eventPeople, eventHash, verifyEventChain, latestEventHash, type ChainCheck, readMeta, writeMeta, type EventFilter, noteVersion, listVersions, getVersion, noteAgentVersion, listAgentVersions, getAgentVersion, agentSnapshotContent, agentSnapshotFromContent, withoutRetired, type AgentSnapshot, recordTraceSpan, recordTracePrompt, listTraceSpans, toolSpansSince, agentToolSpansSince, agentDecisionsSince, countEventsSince, countDecisionsSince, recordCustomerCall, countCustomerCalls, customerCalls, pruneTraces, type TraceSpan, retentionDays, type Version, type VersionKind, type AuditEvent, type AuditEventKind } from './core/audit-store.js'
@@ -487,7 +453,7 @@ export { startPlaybookSync, syncPlaybook, playbookSyncConfig } from './core/play
 export { workspaceRole, canDecide, inboxOnly, inboxOnlyAllows, roleLabel, agentsFor, type WorkspaceRole } from './core/workspace-roles.js'
 export { inboxPageHtml, renderInboxOnlyPage } from './web/inbox-page.js'
 export { compressResponses, serveConsoleAsset } from './web/response-compression.js'
-export { homeOverview, workflowsOverview, startsOf, type HomeOverview, type WorkflowsOverview, type WorkflowOverviewRow } from './web/workflows-overview.js'
+export { homeOverview, agentsOverview, startsOf, type HomeFlow, type HomeJob, type HomeOverview, type AgentsOverview, type AgentOverviewRow } from './web/home-overview.js'
 export { homePageHtml } from './web/home-page.js'
 export { schedulesPageHtml } from './web/schedules-page.js'
 export { agentFeedbackSummary, suggestAgentImprovements, suggestedAgentToolList, isActionableAgentFeedback, isRunOfAgentVersion, agentEvalCasesFromSuggestion, NEW_FLAGGED_CASES, BASELINE_GOOD_CASES, IMPROVE_PROMPT, FLAGGED_SHARE, MAX_FLAGGED_NEEDED, SETTLE_DAYS, SEVERE_RUNS, SEVERE_SHARE, type FeedbackItem, type FeedbackDecision, type FeedbackAnswer, type FeedbackReadiness, type FeedbackSignal, type FeedbackSummary, type AgentVersionRef, type ImproveSuggestion } from './web/agent-feedback.js'
@@ -505,7 +471,6 @@ export { checkInputSpec, checkInputValue, inputSchemaOf, INPUT_TYPES, INPUT_FORM
 export { changeAgentDraft, discardAgentDraft, agentDraftChanges, agentDraftEditInput, readAgentDraft, saveAgentDraft, withAgentDraft, isEmptyAgentDraft, agentMessagesText, type DraftSchedule, type AgentDraftState, type AgentDraft } from './web/agent-drafts.js'
 export { adoptAgentDraftEvaluation, publishedAgentResults, draftAgentEvalStatus, publishAgentCheck, compareAgentCase, improveAgentFromEvaluation, IMPROVE_FROM_EVAL_PROMPT, pickAgentJudge, setAgentJudgeModel, agentChanges, type JudgedAgent, evalCaseDetail, judgeAgentAgainstInstructions, stopAgentEvalRound, trimSeen, type DraftEvalStatus, type CaseJudgment, type CaseRun, type EvalCaseDetail, type EvalRunning, type InstructionMiss, type SeenCall } from './web/agent-evals.js'
 export { parseScheduleInput } from './core/scheduler.js'
-export { workflowEdit, checkWorkflowMessages } from './web/workflow-admin.js'
 export { MAX_TOOL_RESULT_CHARS, capToolResult, shrinkToolResults, shrinkRunToolResults } from './core/tool-result-limits.js'
 
 // Modular HTTP route handlers & response helpers backing adapters/http.ts.

@@ -26,7 +26,7 @@
 // file's call — see AgentConfig.sessionIdFor and defaultSessionIdFor below.
 import { UNATTENDED_NOTE } from '#core/unattended.js'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { basename, join } from 'node:path'
 import {
@@ -78,7 +78,7 @@ import {
   setInterviewProject,
   type InterviewAgentSource,
 } from '../web/interview-admin.js'
-import { loadGatewayToolsFromDir, readGatewayToolsFromDir } from '#core/gateway-tools.js'
+import { readGatewayToolsFromDir } from '#core/gateway-tools.js'
 import { agentDir, agentDirFor, createAgentEnv } from '#core/agent-env.js'
 import { setAgentPromptResolver } from '#core/agent-index-prompt.js'
 import { AgentParamsError, readAgentJob, readAgentJobs, readWorkspacePolicies, agentAutoImproveChannels, setAgentAutoImprove, type ImproveCadence, setAgentDelivery, setAgentTodos, namesTool, setAgentTools, agentJobForToolsUsed, agentToolNames as resolveAgentToolNames, setAgentJobFields, setAgentJobName, validateAgentParams, agentPreviewMessage, agentRunMessage, type AgentJob, type AgentJobFields } from '#core/agent-jobs.js'
@@ -136,14 +136,12 @@ import { answerTelegramClick, createTelegramConnector, editTelegramMessage, pars
 import { describeChange } from '#core/messaging/decide.js'
 import { idempotencyKeyFor, inputError, runAfterToolCall, runBeforeToolCall, safeJson } from '#core/tool-guards.js'
 import { createSlackConnector, openSlackAnswerModal, parseSlackEvent, parseSlackInteraction, replyInSlack, replyPrivatelyInSlack, slackArgs, slackEscape, slackOutcomeText, toSlackMrkdwn, verifySlackRequest } from '#core/messaging/connectors/slack/index.js'
-import { searchPublicAbilities } from '#web/abilities-admin.js'
-import { abilityDetails } from '#web/ability-details-admin.js'
-import { WorkflowError, checkWorkflowRequirements, createWorkflow, forgetAgent, forgetWorkflow, getPlanJob, listAgentWorkflows, migrateAgentWorkflows, moveScheduleResultsToWorkflows, noteForExistingAgent, planWorkflow, prepareWorkflowRun, startPlanJob, updateWorkflow, updateWorkflowMessages, workflowEdit, checkWorkflowMessages, type WorkflowAgentInfo, type WorkflowAppStatus, type WorkflowMcpDeps } from '#web/workflow-admin.js'
+import { AgentAdminError, agentEditFields, checkAgentMessages, forgetAgent, forgetAgentJob, listAgentJobViews, migrateAgentJobs, moveScheduleResultsToAgent, prepareAgentRun, updateAgentJob, updateAgentMessages } from '#web/agent-admin.js'
 import { goalsPageAs } from '#web/goals-page.js'
 import { inboxPageHtml, renderInboxOnlyPage } from '#web/inbox-page.js'
 import { homePageHtml } from '#web/home-page.js'
 import { schedulesPageHtml } from '#web/schedules-page.js'
-import { homeOverview, workflowsOverview } from '#web/workflows-overview.js'
+import { agentsOverview, homeOverview } from '#web/home-overview.js'
 import { INBOX_VIEWS, getInboxCase, listInbox, type InboxDeps, type InboxView } from '#web/inbox-admin.js'
 import { readArchived, setArchived } from '#web/inbox-archive.js'
 import { buildRunTrace, type RunTrace } from '#web/run-trace.js'
@@ -155,14 +153,10 @@ import { startPlaybookSync } from '#core/playbook-sync.js'
 import { GoalError, addJob, chainedRuns, jobsByWorkflow, editJob, goalView, migrateGoalFiles, type Goal, checkBuiltWorkflows, createGoal, deleteGoal, generateMore, getGoal, goalContextFrom, listGoals, markBuilt, prepareBuild, readGoalSettings, setWorkflowState, writeGoalSettings, type GoalsDeps } from '#web/goals-admin.js'
 import { sharesLeverStats, startLeverEventsSync } from '#web/lever-events-sync.js'
 import { createAgentNamesReporter } from '#web/agent-names-sync.js'
-import { listWorkspaceAbilities } from '#core/workspace-abilities.js'
-import { WORKFLOW_EXAMPLES } from '#core/system-agents/workflow-examples.js'
-import { WORKFLOW_EXAMPLE_MESSAGES } from '#core/system-agents/workflow-example-messages.js'
-import { closeMcpConnections, isMcpAuthError, listMcpServerTools, resolveMcpManifest } from '#core/mcp-abilities.js'
-import { generateMcpAbility, mcpAbilityNames } from '#core/mcp-ability-generator.js'
+import { closeMcpConnections } from '#core/mcp-abilities.js'
 import { inSandbox, readAbilityDetails } from '#core/ability-details.js'
-import { appServer, appToolInputs, type AgentAppTools } from '#core/mcp-apps.js'
-import { listInstalledAbilities, configureAgentMcpTools } from '#bin/ability-manager.js'
+import type { AgentAppTools } from '#core/mcp-apps.js'
+import { listInstalledAbilities } from '#bin/ability-manager.js'
 import { listEditableHttpToolNames } from '#web/http-tool-admin.js'
 import { readActauthConfig } from '#web/actauth-admin.js'
 import { callCost, describeModelProviders, readModelsFile, listProviderModels, requireReview } from '#web/global-config.js'
@@ -717,7 +711,7 @@ async function goalModelCall(): Promise<ModelCall> {
 const goalsDeps: GoalsDeps = {
   projectDir: () => projectDir(),
   modelCall: goalModelCall,
-  context: async (about) => goalContextFrom({ about, agents: await workflowAgentInfo(), apps: workflowApps() }),
+  context: async (about) => goalContextFrom({ about, agents: agentInfoForGoals(), apps: workspaceAppsForGoals() }),
   agentExists: (name) => Boolean(getEntry(name)),
   workflowActivity: async (agent, workflowId, sinceIso) => {
     if (!getEntry(agent) || !readAgentJob(agentDir(agent), workflowId)) return { exists: false, runs: 0, done: 0 }
@@ -798,71 +792,31 @@ async function handleGoals(req: IncomingMessage, res: ServerResponse, pathname: 
   }
 }
 
-// "Describe a workflow" (web/workflow-admin.ts): what the planner and the
-// checks know about each agent: its tools, abilities, rules and primary
-// messaging app.
-async function workflowAgentInfo(): Promise<WorkflowAgentInfo[]> {
-  return Promise.all(
-    listAgents().flatMap((name) => {
-      const entry = getEntry(name)
-      if (!entry) return []
-      return [(async (): Promise<WorkflowAgentInfo> => {
-        const { rules, defaultDecision } = readActauthConfig(name)
-        // Abilities by default: gateway tools (Composio and the like) are
-        // left out, so a workflow is never built on one.
-        let tools: string[] = []
-        let gateway = new Set<string>()
-        try {
-          gateway = new Set((await loadGatewayToolsFromDir(agentDir(name))).map((t) => t.name))
-          const own = entry.config.tools ?? (await loadDefaultTools(entry.config))
-          const all = [...own, ...(await loadSubagentAsTools(entry.config))]
-          tools = [...new Set(all.map((t) => t.name))].filter((t) => !gateway.has(t))
-        } catch {}
-        let abilities: string[] = []
-        let apps: NonNullable<WorkflowAgentInfo['apps']> = []
-        try {
-          const installed = listInstalledAbilities(name)
-          abilities = installed.map((a) => a.name)
-          const connected = describeApps().connected
-          apps = installed.flatMap((a) => {
-            if (!a.mcp?.server.url) return []
-            const app = connected.find((c) => c.ability === a.name)
-            // Every tool the app offers, to turn on for a workflow's step.
-            let all: { name: string; remote: string }[] | undefined
-            try {
-              if (app) all = resolveMcpManifest(app.ability, (JSON.parse(readFileSync(join(app.spec.replace(/^file:/, ''), 'loopengine.ability.json'), 'utf8')) as { mcp?: unknown }).mcp).tools
-            } catch {}
-            return [{ ...(app?.id ? { id: app.id } : {}), title: app?.title ?? a.name, url: a.mcp.server.url, tools: a.mcp.tools.map((t) => t.name), ...(all ? { all } : {}) }]
-          })
-        } catch {}
-        let messaging: string | null = null
-        try {
-          const n = describeAgentNotifier(entry.config, defaultWebhook)
-          messaging = n.source === 'none' ? null : (n.primary ?? n.channel ?? null)
-        } catch {}
-        const decided = (d: unknown): d is 'allow' | 'ask' | 'deny' => d === 'allow' || d === 'ask' || d === 'deny'
-        return {
-          name,
-          tools,
-          abilities,
-          rules: rules.flatMap((r) => (decided(r.decision) && !gateway.has(r.tool) ? [{ tool: r.tool, decision: r.decision, scope: r.scope }] : [])),
-          defaultDecision: decided(defaultDecision) ? defaultDecision : 'ask',
-          messaging,
-          apps,
-          instructions: entry.config.systemPrompt,
-          ...(entry.config.displayName ? { displayName: entry.config.displayName } : {}),
-          ...(entry.config.toolDescription ? { description: entry.config.toolDescription } : {}),
-        }
-      })()]
-    }),
-  )
+// Workspace agent & app summaries for the goal planner context.
+function agentInfoForGoals(): { name: string; description?: string; instructions?: string; abilities: string[]; messaging: string | null }[] {
+  return listAgents().flatMap((name) => {
+    const entry = getEntry(name)
+    if (!entry) return []
+    let abilities: string[] = []
+    try {
+      abilities = listInstalledAbilities(name).map((a) => a.name)
+    } catch {}
+    let messaging: string | null = null
+    try {
+      const n = describeAgentNotifier(entry.config, defaultWebhook)
+      messaging = n.source === 'none' ? null : (n.primary ?? n.channel ?? null)
+    } catch {}
+    return [{
+      name,
+      abilities,
+      messaging,
+      instructions: entry.config.systemPrompt,
+      ...(entry.config.toolDescription ? { description: entry.config.toolDescription } : {}),
+    }]
+  })
 }
 
-// Steps no ability can do can use an app's MCP server
-// (core/mcp-directory.ts), made into a private ability on Create.
-/** The apps a workflow can plan with: the Apps page's catalog, then the
- * servers the workspace has connected or saved that aren't in it. */
-function workflowApps(): { id: string; title: string; description?: string; connected: boolean }[] {
+function workspaceAppsForGoals(): { id: string; title: string; description?: string; connected: boolean }[] {
   const { apps, connected, saved } = describeApps()
   const list = apps.map((a) => ({ id: a.id, title: a.title, description: a.description, connected: a.connected }))
   const listed = new Set(list.map((a) => a.id))
@@ -877,86 +831,6 @@ function workflowApps(): { id: string; title: string; description?: string; conn
     list.push({ id: s.id, title: s.title, description: s.description, connected: false })
   }
   return list
-}
-
-const workflowMcp: WorkflowMcpDeps = {
-  getServer: appServer,
-  // The workspace ability already using the server at `url`.
-  existingFor(url) {
-    for (const found of listWorkspaceAbilities()) {
-      try {
-        const manifest = JSON.parse(readFileSync(join(found.spec.replace(/^file:/, ''), 'loopengine.ability.json'), 'utf8')) as { mcp?: { url?: string } }
-        if (found.source !== `mcp:${url}` && manifest.mcp?.url !== url) continue
-        return { spec: found.spec, tools: resolveMcpManifest(found.name, manifest.mcp).tools }
-      } catch {}
-    }
-    return undefined
-  },
-  keyValue: (name) => process.env[name],
-}
-
-/** The connected app a workspace ability was made from, by its spec or
- * name: the planner can find it among the workspace's abilities. */
-function workflowAppForSpec(spec: string): { id: string; title: string; tools: { name: string; remote: string }[] } | undefined {
-  const bare = spec.replace(/^file:/, '')
-  const app = describeApps().connected.find((c) => c.spec === spec || c.spec.replace(/^file:/, '') === bare || c.ability === spec)
-  if (!app) return undefined
-  try {
-    const manifest = JSON.parse(readFileSync(join(app.spec.replace(/^file:/, ''), 'loopengine.ability.json'), 'utf8')) as { mcp?: unknown }
-    return { id: app.id ?? app.ability, title: app.title, tools: resolveMcpManifest(app.ability, manifest.mcp).tools }
-  } catch {
-    return undefined
-  }
-}
-
-/** Where an app (a catalog id or an MCP server's) stands for an agent:
- * on it, connected to the workspace but not on it, or not connected. */
-async function workflowAppStatus(agent: string, id: string): Promise<WorkflowAppStatus> {
-  const server = await appServer(id).catch(() => undefined)
-  const app = describeApps().connected.find((c) => c.id === id || c.ability === id || (server && c.url === server.url))
-  if (!app) return { state: 'missing', ...(server?.title ? { title: server.title } : {}) }
-  let has = false
-  try {
-    has = listInstalledAbilities(agent).some((a) => a.name === app.ability)
-  } catch {}
-  return { state: has ? 'ready' : 'connected', title: app.title }
-}
-
-/** A server's tools for the planner, or why they can't be seen yet. */
-async function workflowMcpServerTools(id: string): Promise<unknown> {
-  const server = await appServer(id)
-  if (!server) return `No app ${id}.`
-  // A connected app's tools are already known (and one connected by
-  // signing in can't be listed without its sign-in).
-  const existing = workflowMcp.existingFor(server.url)
-  if (existing?.tools.length) {
-    // What each does and must be given (an account, a workspace...), so
-    // the plan includes the tool that finds it; just the names when the
-    // server can't be reached.
-    const detailed = await appToolInputs(existing.spec, (n) => process.env[n]).catch(() => undefined)
-    if (detailed?.length) return { server: server.title, connected: true, tools: detailed.slice(0, 80).map((t) => ({ name: t.remote, description: t.description.slice(0, 200), ...(t.readOnly !== undefined ? { readOnly: t.readOnly } : {}), ...(t.required.length ? { needs: t.required } : {}) })) }
-    return { server: server.title, connected: true, tools: existing.tools.slice(0, 80).map((t) => ({ name: t.remote })) }
-  }
-  const { keyEnv } = mcpAbilityNames(server)
-  const key = process.env[keyEnv]
-  try {
-    const tools = await listMcpServerTools(
-      { url: server.url, ...(server.transport === 'sse' ? { transport: 'sse' as const } : {}), auth: key ? { type: 'key', env: keyEnv, ...(server.auth ?? {}) } : { type: 'none' } },
-      { get: (n) => (n === keyEnv ? key : undefined), require: (n) => { if (n === keyEnv && key) return key; throw new Error(`${n} is not set`) } },
-    )
-    return {
-      server: server.title,
-      tools: tools.slice(0, 80).map((t) => {
-        const needs = Array.isArray(t.inputSchema?.required) ? (t.inputSchema.required as unknown[]).filter((r): r is string => typeof r === 'string') : []
-        return { name: t.name, description: t.description.split('\n')[0].slice(0, 200), ...(t.readOnly !== undefined ? { readOnly: t.readOnly } : {}), ...(needs.length ? { needs } : {}) }
-      }),
-    }
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    return isMcpAuthError(err)
-      ? `${server.title} needs a key or a sign-in before its tools can be seen. Plan its steps by what they do (leave "tool" empty); the person connects it on the Apps page, and its tools are picked on Create.`
-      : `Couldn't reach ${server.title}: ${message.slice(0, 200)}`
-  }
 }
 
 /** Each agent's tools from the app `abilityName`, with the permission
@@ -979,180 +853,7 @@ function agentAppTools(abilityName: string): AgentAppTools {
   return out
 }
 
-/** Adds more of an app's tools to an agent that has it, each at the
- * app's default permission, keeping the agent's current ones. */
-function addAgentAppTools(agent: string, spec: string, tools: string[]): void {
-  const dir = spec.replace(/^file:/, '')
-  const name = (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { name: string }).name
-  const current = agentAppTools(name)[agent] ?? []
-  const defaults = readAbilityDetails(dir).tools
-  const manifest = JSON.parse(readFileSync(join(dir, 'loopengine.ability.json'), 'utf8')) as { mcp?: unknown }
-  const all = resolveMcpManifest(name, manifest.mcp).tools
-  const choice = [...current]
-  for (const remote of tools) {
-    if (choice.some((c) => c.remote === remote)) continue
-    const installed = all.find((t) => t.remote === remote)?.name
-    const d = defaults.find((t) => t.name === installed)?.decision
-    choice.push({ remote, decision: d === 'allow' || d === 'deny' ? d : 'ask' })
-  }
-  configureAgentMcpTools(agent, name, dir, choice)
-}
-
-/** For a template or workflow: the connected app's workspace spec, or
- * undefined when it isn't connected. Its tools are chosen at install. */
-async function prepareWorkspaceApp(id: string): Promise<string | undefined> {
-  const server = await appServer(id)
-  return describeApps().connected.find((c) => c.id === id || c.ability === id || (server && c.url === server.url))?.spec
-}
-
 const describeApps = () => appsRoutes.describeApps()
-
-async function handleWorkflows(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
-  const json = (status: number, body: unknown): void => {
-    res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
-  }
-  const [action, jobId] = pathname.split('/').slice(2) // after /workflows
-  const dirOf = (name: string) => join(projectDir(), 'agents', name)
-  try {
-    // No model to plan with until an agent names one and its key is set
-    // (building the model call throws without the key).
-    let picked: ReturnType<typeof pickInterviewModel>
-    try {
-      picked = pickInterviewModel(interviewAgents())
-    } catch {
-      picked = undefined
-    }
-    if (!action && req.method === 'GET') return json(200, { ready: Boolean(picked), canInstallAbilities: secretsProtected, agents: listAgents().map((name) => ({ name, ...(getEntry(name)?.config.displayName ? { displayName: getEntry(name)!.config.displayName } : {}) })), examples: WORKFLOW_EXAMPLES.map((e) => (e.plan.notes ? { ...e, plan: { ...e.plan, notes: e.plan.notes.map(noteForExistingAgent) } } : e)), messages: WORKFLOW_EXAMPLE_MESSAGES })
-    // A planning job's progress (the page checks every few seconds).
-    if (action === 'plan' && jobId && req.method === 'GET') {
-      const job = getPlanJob(jobId)
-      return job ? json(200, job) : json(404, { error: 'This draft is no longer available (it may have expired); build it again.' })
-    }
-    if (action === 'plan' && !jobId && req.method === 'POST') {
-      if (!picked) return json(409, { error: 'No model is ready to plan with: set one on an agent (Overview → Model) and add its key under Models.' })
-      const body = await readJsonBody(req)
-      const base = interviewTools(interviewAgents())
-      // The agent's own model when its key is set, else the first ready
-      // one; with room for a whole plan in one reply (an agent's own
-      // model call stops at its maxTokens, often 4096).
-      let own: ReturnType<typeof pickInterviewModel>
-      try {
-        own = pickInterviewModel(interviewAgents().filter((a) => a.name === body.agent))
-      } catch {
-        own = undefined
-      }
-      const chosen = own ?? picked
-      let modelCall = chosen.modelCall
-      try {
-        modelCall = (await synthesizeCreateModelCall({ ...chosen.model, maxTokens: 8192 } as AgentModelConfig))()
-      } catch {}
-      if (typeof body.description !== 'string' || body.description.trim().length < 15) {
-        return json(400, { error: 'Describe the workflow in a sentence or two: what starts it, the steps, and where you want to decide.' })
-      }
-      const job = startPlanJob(() => planWorkflow(body.description, body.agent, modelCall, {
-        agentInfo: workflowAgentInfo,
-        appStatus: workflowAppStatus,
-        // A summary: an agent's first tools and its rules that aren't the
-        // default, to keep what the model reads short.
-        listAgents: async () => (await workflowAgentInfo()).map((a) => ({
-          name: a.name,
-          abilities: a.abilities,
-          messaging: a.messaging,
-          defaultDecision: a.defaultDecision,
-          toolCount: a.tools.length,
-          tools: a.tools.slice(0, 40),
-          rules: a.rules.filter((r) => r.decision !== a.defaultDecision).slice(0, 40).map((r) => `${r.tool}: ${r.decision}`),
-        })),
-        listOfficialAbilities: () => searchPublicAbilities(),
-        // Apps are planned as apps (their MCP servers), not abilities.
-        listWorkspaceAbilities: async () => {
-          const apps = new Set(describeApps().connected.map((c) => c.ability))
-          return listWorkspaceAbilities().filter((a) => !apps.has(a.name)).map((a) => ({ name: a.name, description: a.description, spec: a.spec }))
-        },
-        abilityDetails: async (spec) => {
-          const d = await abilityDetails(spec)
-          return { name: d.name, tools: d.tools.map((t) => ({ name: t.name, description: t.description.slice(0, 300), decision: t.decision ?? null })), settings: d.settings.map((x) => (x.description ? { name: x.name, description: x.description.slice(0, 200) } : { name: x.name })) }
-        },
-        listConnections: () => base.listConnections(),
-        listApps: async () => workflowApps(),
-        mcpServerTools: workflowMcpServerTools,
-        mcp: workflowMcp,
-        appForSpec: workflowAppForSpec,
-      }))
-      return json(202, job)
-    }
-    // What a plan (or a ready-made example) needs from an agent, checked
-    // again from the review screen.
-    if (action === 'check' && req.method === 'POST') {
-      const body = await readJsonBody(req)
-      return json(200, await checkWorkflowRequirements(body, { agentInfo: workflowAgentInfo, appStatus: workflowAppStatus, appForSpec: workflowAppForSpec }))
-    }
-    if (action === 'create' && req.method === 'POST') {
-      const body = await readJsonBody(req)
-      const toolsBefore = typeof body.agent === 'string' && getEntry(body.agent) ? await agentToolNames(body.agent) : undefined
-      const created = await createWorkflow(body, {
-        addAppTools: async (agent, spec, tools) => addAgentAppTools(agent, spec, tools),
-        appStatus: workflowAppStatus,
-        appForSpec: workflowAppForSpec,
-        appToolInputs: (spec) => appToolInputs(spec, (n) => process.env[n]),
-        mcp: {
-          ...workflowMcp,
-          // The planning model matches steps to the app's tools, when the
-          // plan didn't name them.
-          generate: async (request) => {
-            const generated = await generateMcpAbility({ ...request, ...(picked ? { modelCall: picked.modelCall } : {}) })
-            rmSync(generated.dir, { recursive: true, force: true })
-            return generated
-          },
-        },
-        agentDir: dirOf,
-        agentInfo: workflowAgentInfo,
-        // Skills, rules and gateway tools are read on every run, so a
-        // loaded agent already sees them; new ability code restarts the
-        // server (exitIfCodeChanged). Only an agent not loaded yet is.
-        reloadAgent: async (name) => {
-          if (getEntry(name)) return
-          const indexPath = join(dirOf(name), 'index.ts')
-          registerAgent(await loadAgentModule(indexPath, indexPath))
-          reportAgentNames()
-        },
-        // As for templates and the Apps tab: installing runs
-        // third-party code, so only behind the admin login.
-        ...(secretsProtected ? { installAbility: async (name: string, spec: string, options?: { mcpTools?: string[] }) => void (await installAbilityAndDependencies(name, spec, options ?? {})) } : {}),
-        prepareApp: prepareWorkspaceApp,
-        envValue: (name, variable) => createAgentEnv(name, dirOf(name)).get(variable),
-        messagingConfigured: (name) => {
-          const entry = getEntry(name)
-          return entry ? describeAgentNotifier(entry.config, defaultWebhook).source !== 'none' : false
-        },
-      })
-      // In the log as who created which workflow, and numbered as its
-      // first version, credited to them.
-      const by = changedBy(req)
-      await noteAgentVersionSnapshot(created.agent, created.workflowId, { by, reason: 'Created' }).catch(() => undefined)
-      // An app it added gives the agent more tools: its other workflows
-      // keep to the ones they use.
-      if (toolsBefore) await keepAgentTools(created.agent, toolsBefore).catch(() => [])
-      recordEvent({ agent: created.agent, workflow_id: created.workflowId, kind: 'change', by, data: { label: 'Created a workflow', method: 'POST', path: '/workflows/create', title: created.workflow } })
-      // The planned webhook's URL, shown once on the done screen.
-      if (created.webhook) {
-        const { token, ...webhook } = created.webhook
-        return json(200, { ...created, webhook: { ...webhook, url: `${requestBaseUrl(req)}/hooks/workflows/${token}` } })
-      }
-      json(200, created)
-      // New tools in an agent that was already running load with a restart,
-      // as after installing an ability from its tab.
-      if (created.abilities.installed.length) exitIfCodeChanged(res)
-      return
-    }
-    return json(404, { error: 'not found' })
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    if (err instanceof WorkflowError) return json(400, { error: message })
-    console.error('[loopengine] workflow failed:', err)
-    return json(502, { error: `Couldn't plan or create the workflow: ${message}` })
-  }
-}
 
 // How long POST .../workflows/:id/run with "wait": true waits for the run
 // before answering 202 with its runId (look it up later with GET
@@ -1190,7 +891,7 @@ const WORKFLOW_WAIT_MS = Number(process.env.LOOPENGINE_WORKFLOW_WAIT_MS) || 85_0
 // call any of them) with its permission, and the limits every run has.
 async function workflowsView(agentName: string): Promise<Record<string, unknown>> {
   const entry = getEntry(agentName)!
-  const workflows = await listAgentWorkflows(agentName, agentDir(agentName))
+  const workflows = await listAgentJobViews(agentName, agentDir(agentName))
   const toolsOf = await contractTools(agentName)
   const agentTools = await agentToolPermissions(agentName)
   // Its webhooks for the contract: whose events, which ones, and what
@@ -1755,12 +1456,12 @@ async function handleAgentJobAction(req: IncomingMessage, res: ServerResponse, a
       return json(200, await healthOf(agentName, id, days > 0 && days <= 400 ? Math.round(days) : 30, new URL(req.url ?? '/', 'http://localhost').searchParams.get('version')))
     }
     // The Messages tab: where every run's updates and decisions go.
-    if (id && action === 'messages' && req.method === 'PUT') return json(200, updateWorkflowMessages(dir, id, await readJsonBody(req)))
+    if (id && action === 'messages' && req.method === 'PUT') return json(200, updateAgentMessages(dir, id, await readJsonBody(req)))
     if (id && action === 'run' && req.method === 'POST') {
       const body = await readJsonBody(req)
       let delivery: ReturnType<typeof checkRunDelivery>
       try {
-        delivery = checkRunDelivery(body, (m) => new WorkflowError(m))
+        delivery = checkRunDelivery(body, (m) => new AgentAdminError(m))
       } catch (err) {
         return json(400, { error: err instanceof Error ? err.message : String(err) })
       }
@@ -1770,7 +1471,7 @@ async function handleAgentJobAction(req: IncomingMessage, res: ServerResponse, a
       } catch (err) {
         return json(400, { error: err instanceof Error ? err.message : String(err) })
       }
-      const prepared = await prepareWorkflowRun(agentName, dir, id, body.params, (w, p) => composeAgentMessage(agentName, w, p))
+      const prepared = await prepareAgentRun(agentName, dir, id, body.params, (w, p) => composeAgentMessage(agentName, w, p))
       // { test: true }: New workflow's Run once to test. Every action that
       // changes something asks first, and its decisions wait in the Inbox
       // (the page shows them), not in the messaging app or your app.
@@ -1816,7 +1517,7 @@ async function handleAgentJobAction(req: IncomingMessage, res: ServerResponse, a
     if (id && !action && req.method === 'PUT') {
       // The brief as it was, numbered first if it never was.
       await noteAgentVersionSnapshot(agentName, id)
-      updateWorkflow(dir, id, await readJsonBody(req))
+      updateAgentJob(dir, id, await readJsonBody(req))
       await noteAgentVersionSnapshot(agentName, id, { by: changedBy(req), reason: 'Edited in the console' })
       return json(200, await workflowsView(agentName))
     }
@@ -1888,13 +1589,13 @@ async function handleAgentJobAction(req: IncomingMessage, res: ServerResponse, a
       return json(200, await agentDraftView(agentName, readAgentJob(dir, id)!))
     }
     if (id && !action && req.method === 'DELETE') {
-      const { cancelled } = await forgetWorkflow(agentName, dir, id)
-      return json(200, { cancelledSchedules: cancelled, workflows: await listAgentWorkflows(agentName, dir) })
+      const { cancelled } = await forgetAgentJob(agentName, dir, id)
+      return json(200, { cancelledSchedules: cancelled, workflows: await listAgentJobViews(agentName, dir) })
     }
     return json(404, { error: 'not found' })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
-    return json(err instanceof WorkflowError || err instanceof AgentParamsError ? 400 : 500, { error: message })
+    return json(err instanceof AgentAdminError || err instanceof AgentParamsError ? 400 : 500, { error: message })
   }
 }
 
@@ -1998,7 +1699,7 @@ function parseEditModelExtras(
 
 // DELETE /agents/:name {confirm: "<name>"} — the Advanced tab's Delete
 // agent. The name must be sent back as `confirm`, so a stray request
-// can't delete one. See workflow-admin.ts's forgetAgent for what goes.
+// can't delete one. See agent-admin.ts's forgetAgent for what goes.
 async function handleDeleteAgent(req: IncomingMessage, res: ServerResponse, agentName: string): Promise<void> {
   const json = (status: number, body: unknown): void => {
     res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
@@ -2016,7 +1717,7 @@ async function handleDeleteAgent(req: IncomingMessage, res: ServerResponse, agen
     reportAgentNames()
     return json(200, { deleted: agentName, ...forgotten })
   } catch (err) {
-    return json(err instanceof WorkflowError ? 400 : 500, { error: err instanceof Error ? err.message : String(err) })
+    return json(err instanceof AgentAdminError ? 400 : 500, { error: err instanceof Error ? err.message : String(err) })
   }
 }
 
@@ -2225,7 +1926,7 @@ async function startChainedRuns(run: AgentRun): Promise<void> {
   for (const c of next) {
     try {
       if (!getEntry(c.agent)) throw new Error(`no agent ${c.agent}`)
-      const prepared = await prepareWorkflowRun(c.agent, agentDir(c.agent), c.workflowId, c.params, (w, p) => composeAgentMessage(c.agent, w, p))
+      const prepared = await prepareAgentRun(c.agent, agentDir(c.agent), c.workflowId, c.params, (w, p) => composeAgentMessage(c.agent, w, p))
       await agentRunner.start({ agent: c.agent, workflow_id: c.workflowId, params: prepared.params, source: 'chain', message: prepared.message, job: { goal: c.goal, job: c.job }, chained_from: run.run_id, chain_depth: c.depth, ...runDelivery(c.agent, c.workflowId, prepared.params) })
     } catch (err) {
       console.error(`[loopengine] chained run ${c.agent}/${c.workflowId} after ${run.agent}/${run.workflow_id} didn't start:`, err instanceof Error ? err.message : err)
@@ -2489,10 +2190,10 @@ async function rollBack(agent: string, id: string, by: string): Promise<{ versio
   const dir = agentDir(agent)
   const workflow = readAgentJob(dir, id)
   const watch = readWatches()[agentNudgeKey(agent, id)]
-  if (!workflow || !watch) throw new WorkflowError('There is no Self-Improve version to roll back.')
-  if (currentVersion(agent, id)?.number !== watch.version) throw new WorkflowError(`v${watch.version} isn't the published version any more, so there's nothing to roll back.`)
+  if (!workflow || !watch) throw new AgentAdminError('There is no Self-Improve version to roll back.')
+  if (currentVersion(agent, id)?.number !== watch.version) throw new AgentAdminError(`v${watch.version} isn't the published version any more, so there's nothing to roll back.`)
   const before = getVersion({ agent, workflowId: id, kind: 'workflow' }, watch.previousVersion)
-  if (!before) throw new WorkflowError(`No version ${watch.previousVersion} of ${id}.`)
+  if (!before) throw new AgentAdminError(`No version ${watch.previousVersion} of ${id}.`)
   const outcome = await improvementOf(agent, id)
   // A draft someone is working on stays as it is.
   await publishAgentDraft(agent, workflow, { fields: versionFields(workflow, before), restoredFrom: watch.previousVersion, savedAt: new Date().toISOString(), savedBy: by }, true)
@@ -2568,7 +2269,7 @@ async function prepareImproveDraft(agentName: string, id: string): Promise<Prepa
     const tools = toolList
     if (suggestion.instructions.trim() === workflow.instructions.trim() && !tools) return { state: 'no_change', ...base, better: 0, same: 0, worse: 0, mixed: 0, total: 0, flaggedBetter: 0, flagged: 0 }
     // Into the draft, as the editor would save it, with its tools changed too.
-    const { title: _t, description: _d, ...edited } = workflowEdit(dir, id, agentDraftEditInput(workflow, undefined, { instructions: suggestion.instructions, ...(tools ? { allowedTools: tools } : {}) }))
+    const { title: _t, description: _d, ...edited } = agentEditFields(dir, id, agentDraftEditInput(workflow, undefined, { instructions: suggestion.instructions, ...(tools ? { allowedTools: tools } : {}) }))
     changeAgentDraft(projectDir(), agentName, id, { by: SELF_IMPROVE, basedOn: await noteAgentVersionSnapshot(agentName, id) }, (d) => ({ ...d, fields: edited }))
     // The runs it learned from (and, with no cases yet, good ones) as cases.
     for (const runId of [...evalCases.flagged, ...evalCases.good]) {
@@ -2995,7 +2696,7 @@ async function handleAgentDraft(req: IncomingMessage, res: ServerResponse, agent
       const body = await readJsonBody(req)
       // What the edit leaves out stays as the draft has it.
       const before = readAgentDraft(projectDir(), agentName, workflowId)
-      const { title, description, ...edited } = workflowEdit(dir, workflowId, agentDraftEditInput(workflow, before, body))
+      const { title, description, ...edited } = agentEditFields(dir, workflowId, agentDraftEditInput(workflow, before, body))
       const rest = { ...before?.fields, ...edited }
       const renamed = Boolean(title && title !== workflow.title)
       if (renamed || (description && description !== workflow.description)) {
@@ -3008,7 +2709,7 @@ async function handleAgentDraft(req: IncomingMessage, res: ServerResponse, agent
       return view()
     }
     if (part === 'messages' && req.method === 'PUT') {
-      const delivery = checkWorkflowMessages(await readJsonBody(req))
+      const delivery = checkAgentMessages(await readJsonBody(req))
       const same = JSON.stringify(delivery ?? null) === JSON.stringify(workflow.delivery ?? null)
       change(({ messages: _m, ...d }) => (same ? d : { ...d, messages: { delivery } }))
       return view()
@@ -3082,7 +2783,7 @@ async function handleAgentDraft(req: IncomingMessage, res: ServerResponse, agent
     return json(404, { error: 'not found' })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
-    const known = err instanceof WorkflowError || err instanceof AgentParamsError || err instanceof EvidenceError || err instanceof TriggerError || err instanceof ScheduleError || err instanceof CallbackUrlError
+    const known = err instanceof AgentAdminError || err instanceof AgentParamsError || err instanceof EvidenceError || err instanceof TriggerError || err instanceof ScheduleError || err instanceof CallbackUrlError
     return json(known ? 400 : 500, { error: message })
   }
 }
@@ -5077,7 +4778,7 @@ async function handleAgentHook(req: IncomingMessage, res: ServerResponse, token:
     return json(404, { error: 'not found' })
   }
   try {
-    const prepared = await prepareWorkflowRun(trigger.agent, agentDir(trigger.agent), trigger.workflow_id, paramsFromPayload(trigger, payload), (w, p) => composeAgentMessage(trigger.agent, w, p))
+    const prepared = await prepareAgentRun(trigger.agent, agentDir(trigger.agent), trigger.workflow_id, paramsFromPayload(trigger, payload), (w, p) => composeAgentMessage(trigger.agent, w, p))
     const sends = runDelivery(trigger.agent, trigger.workflow_id, prepared.params, {
       ...(resultToChat(trigger) ? { result_to_chat: true } : {}), ...(trigger.callback_url ? { callback_url: trigger.callback_url } : {}),
       ...(trigger.callback_url && trigger.decisions_to ? { decisions_to: trigger.decisions_to } : {}),
@@ -5090,12 +4791,12 @@ async function handleAgentHook(req: IncomingMessage, res: ServerResponse, token:
     return json(202, { runId: run.run_id })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
-    if (err instanceof WorkflowError && /already running/.test(message)) {
+    if (err instanceof AgentAdminError && /already running/.test(message)) {
       await record('busy', { detail: message, ...(id ? { delivery_id: id } : {}) }, id)
       return json(202, { ignored: 'already running' })
     }
-    await record(err instanceof WorkflowError ? 'invalid' : 'error', { detail: message, ...(id ? { delivery_id: id } : {}) })
-    return json(err instanceof WorkflowError ? 422 : 500, { error: message })
+    await record(err instanceof AgentAdminError ? 'invalid' : 'error', { detail: message, ...(id ? { delivery_id: id } : {}) })
+    return json(err instanceof AgentAdminError ? 422 : 500, { error: message })
   }
 }
 
@@ -5695,12 +5396,12 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
       return
     }
-    if (req.method === 'GET' && (pathname === '/workflows/overview' || pathname === '/home/overview')) {
+    if (req.method === 'GET' && (pathname === '/home/overview' || pathname === '/workflows/overview')) {
       const agents = listAgents().filter((name) => getEntry(name))
-      const workflows = (await Promise.all(agents.map(async (agent) => (await listAgentWorkflows(agent, agentDir(agent)).catch(() => [])).map((view) => ({ agent, agentLabel: getEntry(agent)?.config.displayName ?? agent, view }))))).flat()
+      const workflows = (await Promise.all(agents.map(async (agent) => (await listAgentJobViews(agent, agentDir(agent)).catch(() => [])).map((view) => ({ agent, agentLabel: getEntry(agent)?.config.displayName ?? agent, view }))))).flat()
       const deps = inboxDepsFor(req)
       const { items } = await listInbox(deps, { open: true, limit: 1000 })
-      const overview = workflowsOverview({ workflows, runs: await getAgentRunStore().list(), waiting: items })
+      const overview = agentsOverview({ workflows, runs: await getAgentRunStore().list(), waiting: items })
       const body = pathname === '/home/overview' ? homeOverview(overview, listGoals(goalsDeps)) : overview
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
       return
@@ -6014,10 +5715,6 @@ const server = createServer(async (req, res) => {
     }
     if (pathname === '/interviews' || pathname.startsWith('/interviews/')) {
       await handleInterviews(req, res, pathname)
-      return
-    }
-    if (pathname === '/workflows' || pathname === '/workflows/plan' || pathname.startsWith('/workflows/plan/') || pathname === '/workflows/check' || pathname === '/workflows/create') {
-      await handleWorkflows(req, res, pathname)
       return
     }
     // An agent's tools from one connected app: which it has, and each
@@ -6516,9 +6213,9 @@ server.listen(port, () => {
   // Workflows from before they were skills move into their skills first,
   // so their schedules run them.
   const startScheduling = async () => {
-    for (const name of listAgents()) await migrateAgentWorkflows(name, agentDir(name)).catch((err) => console.error(`[loopengine] moving ${name}'s workflows.yml failed:`, err))
-    // A workflow schedule's old "send result" box becomes the workflow's own.
-    await moveScheduleResultsToWorkflows((name) => (getEntry(name) ? agentDir(name) : undefined))
+    for (const name of listAgents()) await migrateAgentJobs(name, agentDir(name)).catch((err) => console.error(`[loopengine] moving ${name}'s workflows.yml failed:`, err))
+    // A schedule's legacy "send result" box becomes the agent job's own.
+    await moveScheduleResultsToAgent((name) => (getEntry(name) ? agentDir(name) : undefined))
       .then((moved) => { if (moved.length) console.log(`[loopengine] workflows now posting their results to chat (moved from their schedules): ${moved.join(', ')}`) })
       .catch((err) => console.error('[loopengine] moving schedules\' result settings failed:', err))
     if (process.env.LOOPENGINE_SCHEDULER !== 'off') {

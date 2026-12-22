@@ -10,8 +10,6 @@ import { getMcpServer, registryTitle, searchMcpServers, MCP_REGISTRY_URL_ENV, MC
 import { closeMcpConnections, loadMcpAbilityTools } from '../core/mcp-abilities.js'
 import { installAbility } from '../bin/ability-manager.js'
 import { createAgentEnv } from '../core/agent-env.js'
-import { prepareMcpAbilities, resolveMcpServers, type WorkflowMcpCreateDeps } from '../web/workflow-admin.js'
-import { validateWorkflowPlan, type WorkflowPlan } from '../core/system-agents/workflow-planner.js'
 import type { ModelCall } from '../core/run-agent.js'
 // @ts-expect-error — a plain .mjs test fixture, no type declarations
 import { createFakeMcpServer } from './fixtures/fake-mcp-server.mjs'
@@ -191,88 +189,7 @@ describe('the MCP directory', () => {
   })
 })
 
-describe('MCP servers in a workflow plan', () => {
-  function plan(): WorkflowPlan {
-    return validateWorkflowPlan({
-      name: 'Things',
-      summary: 'Make a thing',
-      trigger: { kind: 'on_request', description: 'when asked' },
-      steps: [
-        { title: 'Look at the things', kind: 'tool', mcp: 'dev.fake/fake', tool: 'listThings' },
-        { title: 'Create the thing', kind: 'approval', mcp: 'dev.fake/fake', tool: 'createThing' },
-      ],
-      rules: [{ tool: 'createThing', decision: 'allow' }],
-      skill: { description: 'd', body: 'Run listThings, then createThing.' },
-      startMessage: 'go',
-    })!
-  }
-
-  it('drops rules for MCP tools: they\'re set when the ability is made', () => {
-    expect(plan().rules).toEqual([])
-    expect(plan().steps[0].mcp).toBe('dev.fake/fake')
-  })
-
-  it('lists the server with its ability name, and marks steps missing when the server is gone', async () => {
-    const p = plan()
-    await resolveMcpServers(p, { getServer: async () => server(), existingFor: () => undefined, keyValue: () => undefined })
-    expect(p.mcpServers).toEqual([expect.objectContaining({ id: 'dev.fake/fake', ability: 'mcp-fake', keyEnv: 'FAKE_MCP_KEY', keySet: false })])
-
-    const gone = plan()
-    await resolveMcpServers(gone, { getServer: async () => undefined, existingFor: () => undefined, keyValue: () => undefined })
-    expect(gone.steps[0].missing).toMatch(/couldn't be found/)
-    expect(gone.mcpServers).toBeUndefined()
-  })
-
-  it("on Create: an app that isn't connected leaves its steps missing and is reported", async () => {
-    const p = plan()
-    const deps: WorkflowMcpCreateDeps = {
-      getServer: async () => server(),
-      existingFor: () => undefined,
-      keyValue: () => undefined,
-      generate: async () => { throw new Error('should not generate') },
-    }
-    await resolveMcpServers(p, deps)
-    const result = await prepareMcpAbilities(p, deps)
-    expect(result.failed).toEqual([{ name: 'Fake', error: 'connect Fake on the Apps page first' }])
-    expect(p.steps.every((s) => s.missing === 'Fake: connect Fake on the Apps page first')).toBe(true)
-    expect(p.apps).toBeUndefined()
-  })
-
-  it('on Create: matches steps to the connected app\'s tools when the plan doesn\'t name them', async () => {
-    requiredKey = 'k-2'
-    const p = plan()
-    p.steps[1].tool = 'something_else'
-    const deps: WorkflowMcpCreateDeps = {
-      getServer: async () => server(),
-      existingFor: () => ({ spec: 'file:/ws/mcp-fake', tools: [{ name: 'fake_list_things', remote: 'listThings' }, { name: 'fake_create_thing', remote: 'createThing' }] }),
-      keyValue: () => 'k-2',
-      generate: (request) => generateMcpAbility(request),
-    }
-    await resolveMcpServers(p, deps)
-    const result = await prepareMcpAbilities(p, deps)
-    expect(result).toEqual({ failed: [] })
-    // Without a model to pick, a step keeps only a tool the server has.
-    expect(p.steps.map((s) => [s.tool, s.ability, s.missing])).toEqual([['fake_list_things', 'file:/ws/mcp-fake', undefined], [undefined, 'file:/ws/mcp-fake', 'Fake has no tool for this']])
-    expect(p.apps).toEqual([{ id: 'dev.fake/fake', title: 'Fake', tools: ['listThings'] }])
-  })
-
-  it('on Create: reuses the workspace ability already made from the server', async () => {
-    const p = plan()
-    const deps: WorkflowMcpCreateDeps = {
-      getServer: async () => server(),
-      existingFor: () => ({ spec: 'file:/ws/mcp-fake', tools: [{ name: 'fake_list_things', remote: 'listThings' }, { name: 'fake_create_thing', remote: 'createThing' }] }),
-      keyValue: () => undefined,
-      generate: async () => { throw new Error('should not generate') },
-    }
-    await resolveMcpServers(p, deps)
-    expect(p.mcpServers?.[0].existing).toBe('file:/ws/mcp-fake')
-    const result = await prepareMcpAbilities(p, deps)
-    expect(result).toEqual({ failed: [] })
-    expect(p.steps.map((s) => s.tool)).toEqual(['fake_list_things', 'fake_create_thing'])
-    expect(p.abilities).toEqual([])
-    expect(p.apps).toEqual([{ id: 'dev.fake/fake', title: 'Fake', tools: ['listThings', 'createThing'] }])
-  })
-
+describe('MCP tool naming', () => {
   it('doesn\'t repeat a prefix the tool name already has', async () => {
     const { mcpToolName } = await import('../core/mcp-abilities.js')
     expect(mcpToolName('exa', 'web_search_exa')).toBe('web_search_exa')

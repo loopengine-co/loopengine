@@ -503,7 +503,7 @@ export const consoleShellScript: string = `<script>
     return tabHref(name, 'setup');
   }
 
-  // Flat list of focused agents; status dots read from /workflows/overview quietly.
+  // Flat list of focused agents; status dots read from /home/overview quietly.
   var workflowsByAgent = null;
   var currentWorkflow = null;
   var openAgent = null;
@@ -616,19 +616,15 @@ export const consoleShellScript: string = `<script>
   // still asks to reload them does nothing.
   function reloadJobs() { return Promise.resolve(); }
 
-  // ---- Workflows, listed under the agents (GET /workflows/overview),
-  // each opening on its agent's Workflows tab. A tinted dot is running (a
-  // run under way, or a schedule or webhook on); yellow is pending (it
-  // only runs when someone starts it).
-  // ---- Workflows, under their agents above: each opens on its agent's
-  // Workflows tab, its dot as workflowState says.
+  // ---- Agent status dots (GET /home/overview): tinted when active on a
+  // schedule/webhook, running when a run is under way, warn when waiting.
   function reloadWorkflows() {
     var q = leQuery();
     var onWorkflow = q.get('tab') === 'workflows' || q.get('tab') === 'tasks';
     var currentAgent = page === 'agent-config' && onWorkflow ? q.get('agent') : null;
     var workflowId = q.get('workflow') || q.get('task');
     currentWorkflow = currentAgent && workflowId ? { agent: currentAgent, id: workflowId } : null;
-    return cachedFetch('workflows', '/workflows/overview', function (data) {
+    return cachedFetch('home-overview', '/home/overview', function (data) {
         var next = {};
         (data.workflows || []).slice().sort(function (a, b) { return a.title.localeCompare(b.title); }).forEach(function (w) {
           (next[w.agent] = next[w.agent] || []).push(w);
@@ -645,8 +641,6 @@ export const consoleShellScript: string = `<script>
   var inboxCount = document.getElementById('leInboxCount');
   var inboxHead = document.querySelector('[data-le-nav-head="inbox"]');
   if (inboxHead && page === 'inbox') inboxHead.setAttribute('aria-current', 'page');
-  var workflowsHead = document.querySelector('[data-le-nav-head="workflows"]');
-  if (workflowsHead && page === 'workflows-overview') workflowsHead.setAttribute('aria-current', 'page');
   function reloadInboxCount() {
     if (!inboxCount) return;
     cachedFetch('inbox', '/inbox/count', function (d) { inboxCount.textContent = String(d.open || 0); inboxCount.hidden = !d.open; inboxCount.title = (d.open || 0) + ' waiting for a decision'; });
@@ -810,7 +804,6 @@ export const consoleShellScript: string = `<script>
     : page === 'agents' && params.get('view') === 'hire' ? 'hire'
     : page === 'agents' ? 'agents'
     : page === 'agent-config' || page === 'chat' ? ''
-    : page === 'workflows' || page === 'workflows-overview' ? 'workflows'
     : page === 'schedules' ? 'schedules'
     : page === 'context' ? 'context'
     : page === 'config' ? (section === 'settings' ? 'settings' : section === 'abilities' || section === 'packs' || section === 'gateways' || section === 'apps' ? 'apps' : 'models')

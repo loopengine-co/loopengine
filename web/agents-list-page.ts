@@ -342,7 +342,7 @@ ${consoleShellScript}
 
   // What each agent does, from its workflows.
   function fillWorkflows() {
-    return fetch('/workflows/overview', { headers: { accept: 'application/json' } })
+    return fetch('/home/overview', { headers: { accept: 'application/json' } })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
         workflowsBy = {};

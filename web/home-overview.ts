@@ -1,16 +1,14 @@
-// The console's front page (web/workflows-overview-page.ts): every
-// workflow in the workspace, across agents, with how it starts, how it's
-// been running and what's waiting for a person. Built from what each
-// agent's Workflows tab already shows (listAgentWorkflows), every run
-// (core/workflow-runs.ts) and the Inbox's open cases (web/inbox-admin.ts).
+// Overview data for Home (/home/overview), Agents list, and sidebar status
+// dots: every agent job across the workspace with how it starts, how it's
+// been running, and what's waiting for a person in the Inbox.
 import type { AgentRun } from '../core/agent-runs.js'
 import type { InboxItem } from './inbox-admin.js'
-import type { AgentWorkflowView } from './workflow-admin.js'
+import type { AgentJobView } from './agent-admin.js'
 import type { Goal, GoalJob } from './goals-admin.js'
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 
-export interface WorkflowOverviewRow {
+export interface AgentOverviewRow {
   agent: string
   agentLabel: string
   id: string
@@ -40,8 +38,8 @@ export interface WorkflowOverviewRow {
   paused?: { taskId: string; describe: string }[]
 }
 
-export interface WorkflowsOverview {
-  workflows: WorkflowOverviewRow[]
+export interface AgentsOverview {
+  workflows: AgentOverviewRow[]
   summary: { workflows: number; runsThisWeek: number; failedThisWeek: number; waiting: number }
 }
 
@@ -49,21 +47,21 @@ function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`
 }
 
-export function startsOf(view: AgentWorkflowView): string[] {
+export function startsOf(view: AgentJobView): string[] {
   const starts = view.schedules.map((s) => (s.status === 'paused' ? `${s.describe} (paused)` : s.describe))
   if (view.webhooks) starts.push(plural(view.webhooks, 'webhook', 'webhooks'))
   if (view.webhooksWaiting) starts.push(`${plural(view.webhooksWaiting, 'webhook', 'webhooks')} waiting for a secret`)
   return starts.length ? starts : ['Run now']
 }
 
-export function workflowsOverview(input: {
-  workflows: { agent: string; agentLabel: string; view: AgentWorkflowView }[]
+export function agentsOverview(input: {
+  workflows: { agent: string; agentLabel: string; view: AgentJobView }[]
   runs: AgentRun[]
   waiting: InboxItem[]
   now?: Date
-}): WorkflowsOverview {
+}): AgentsOverview {
   const since = (input.now ?? new Date()).getTime() - WEEK_MS
-  const rows = input.workflows.map(({ agent, agentLabel, view }): WorkflowOverviewRow => {
+  const rows = input.workflows.map(({ agent, agentLabel, view }): AgentOverviewRow => {
     const own = input.runs.filter((r) => r.agent === agent && r.workflow_id === view.id)
     const week = own.filter((r) => Date.parse(r.started_at) >= since)
     const latest = [...own].sort((a, b) => b.started_at.localeCompare(a.started_at))[0]
@@ -104,15 +102,14 @@ export function workflowsOverview(input: {
   }
 }
 
-// The home page's tree: each goal, its workflows and groups of workflows
-// (a chained one right after the one that starts it); then workflows no
-// goal points to.
+// The home page's tree: each goal, its linked agent jobs and chained steps;
+// then agent jobs no goal points to.
 export interface HomeFlow {
   agent: string
   id: string
   starts: string[]
   waiting: number
-  /** Started by the workflow listed before it, when that one finishes. */
+  /** Started by the job listed before it, when that one finishes. */
   then: boolean
   /** No longer on its agent. */
   gone?: true
@@ -130,14 +127,14 @@ export interface HomeJob {
   group?: { steps: { name: string; built: boolean }[] }
 }
 
-export interface HomeOverview extends WorkflowsOverview {
+export interface HomeOverview extends AgentsOverview {
   goals: { id: string; goal: string; measure: string; jobs: HomeJob[] }[]
-  loose: WorkflowOverviewRow[]
+  loose: AgentOverviewRow[]
 }
 
 type TreeJob = Pick<GoalJob, 'id' | 'title' | 'kind' | 'measure' | 'state' | 'agent' | 'doers' | 'chain' | 'group'>
 
-export function homeOverview(overview: WorkflowsOverview, goals: (Pick<Goal, 'id' | 'goal' | 'standalone'> & { brief?: { measure?: string }; jobs: TreeJob[] })[]): HomeOverview {
+export function homeOverview(overview: AgentsOverview, goals: (Pick<Goal, 'id' | 'goal' | 'standalone'> & { brief?: { measure?: string }; jobs: TreeJob[] })[]): HomeOverview {
   const rows = new Map(overview.workflows.map((r) => [`${r.agent}|${r.id}`, r]))
   const used = new Set<string>()
   const toJob = (j: TreeJob): HomeJob => {
@@ -162,9 +159,6 @@ export function homeOverview(overview: WorkflowsOverview, goals: (Pick<Goal, 'id
       ...(j.group ? { group: { steps: j.group.steps.map((st) => ({ name: st.name, built: Boolean(st.built) })) } } : {}),
     }
   }
-  // A goal's suggestions not built yet stay on its own page; one-off jobs
-  // from before goals suggested only workflows aren't shown, and workflows
-  // built from jobs once submitted without a goal are listed apart.
   const shown = (j: TreeJob) => j.state === 'active' && j.kind !== 'once'
   const tree = goals.filter((g) => !g.standalone).map((g) => ({ id: g.id, goal: g.goal, measure: g.brief?.measure ?? '', jobs: g.jobs.filter(shown).map(toJob) }))
   return { ...overview, goals: tree, loose: overview.workflows.filter((r) => !used.has(`${r.agent}|${r.id}`)) }

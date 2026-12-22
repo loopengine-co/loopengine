@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { InputSpecError, checkInputSpec, checkInputValue, inputSchemaOf } from '#core/input-schema.js'
 import { readAgentJob, validateAgentParams, agentRunMessage, type AgentJob } from '#core/agent-jobs.js'
-import { WorkflowError, updateWorkflow } from '#web/workflow-admin.js'
+import { AgentAdminError, updateAgentJob } from '#web/agent-admin.js'
 import { agentSnapshotContent, agentSnapshotFromContent } from '#core/audit-store.js'
 
 const workflow = (parameters: AgentJob['parameters']): AgentJob => ({ id: 'refund', title: 'Refund', description: '', startMessage: '', trigger: 'When asked', parameters, steps: 'Refund it.', instructions: 'Refund it.' })
@@ -80,9 +80,9 @@ describe('typed inputs saved and versioned', () => {
     try {
       mkdirSync(join(dir, 'skills', 'refund'), { recursive: true })
       writeFileSync(join(dir, 'skills', 'refund', 'SKILL.md'), '---\nname: refund\ndescription: Refunds.\nworkflow: true\n---\nRefund it.\n')
-      updateWorkflow(dir, 'refund', { title: 'Refund', instructions: 'Refund it.', parameters: { amount: { description: 'How much', required: true, type: 'number', minimum: 0 } } })
+      updateAgentJob(dir, 'refund', { title: 'Refund', instructions: 'Refund it.', parameters: { amount: { description: 'How much', required: true, type: 'number', minimum: 0 } } })
       expect(readAgentJob(dir, 'refund')!.parameters.amount).toEqual({ description: 'How much', required: true, type: 'number', minimum: 0 })
-      expect(() => updateWorkflow(dir, 'refund', { title: 'Refund', instructions: 'Refund it.', parameters: { amount: { type: 'money' } } })).toThrow(WorkflowError)
+      expect(() => updateAgentJob(dir, 'refund', { title: 'Refund', instructions: 'Refund it.', parameters: { amount: { type: 'money' } } })).toThrow(AgentAdminError)
       writeFileSync(join(dir, 'skills', 'refund', 'SKILL.md'), '---\nname: refund\ndescription: Refunds.\nworkflow: true\nparameters:\n  amount:\n    description: How much\n    type: money\n---\nRefund it.\n')
       expect(readAgentJob(dir, 'refund')!.parameters.amount).toEqual({ description: 'How much', required: false })
     } finally {

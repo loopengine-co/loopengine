@@ -8,7 +8,7 @@ import { resultField } from '#web/goals-admin.js'
 import { judgeAgentAgainstInstructions } from '#web/agent-evals.js'
 import { agentSnapshotContent, agentSnapshotFromContent } from '#core/audit-store.js'
 import { readAgentJob, agentRunMessage } from '#core/agent-jobs.js'
-import { WorkflowError, updateWorkflow } from '#web/workflow-admin.js'
+import { AgentAdminError, updateAgentJob } from '#web/agent-admin.js'
 
 const schema = checkOutputSchema({
   type: 'object',
@@ -133,14 +133,14 @@ describe('the output elsewhere', () => {
       mkdirSync(join(dir, 'skills', 'triage'), { recursive: true })
       writeFileSync(join(dir, 'skills', 'triage', 'SKILL.md'), '---\nname: triage\ndescription: Triage tickets.\nworkflow: true\n---\nTriage it.\n')
       const base = { title: 'Triage', instructions: 'Triage it.', parameters: {} }
-      updateWorkflow(dir, 'triage', { ...base, outputSchema: JSON.stringify(schema) })
+      updateAgentJob(dir, 'triage', { ...base, outputSchema: JSON.stringify(schema) })
       const saved = readAgentJob(dir, 'triage')!
       expect(saved.outputSchema).toEqual(schema)
       expect(agentRunMessage(saved, {})).toContain('End with your result as JSON that matches this JSON Schema')
-      expect(() => updateWorkflow(dir, 'triage', { ...base, outputSchema: '{"type":"string"}' })).toThrow(WorkflowError)
-      updateWorkflow(dir, 'triage', { ...base })
+      expect(() => updateAgentJob(dir, 'triage', { ...base, outputSchema: '{"type":"string"}' })).toThrow(AgentAdminError)
+      updateAgentJob(dir, 'triage', { ...base })
       expect(readAgentJob(dir, 'triage')!.outputSchema).toEqual(schema)
-      updateWorkflow(dir, 'triage', { ...base, outputSchema: '' })
+      updateAgentJob(dir, 'triage', { ...base, outputSchema: '' })
       expect(readAgentJob(dir, 'triage')!.outputSchema).toBeUndefined()
     } finally {
       rmSync(dir, { recursive: true, force: true })

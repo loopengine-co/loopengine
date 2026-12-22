@@ -25,7 +25,7 @@ import { substituteParameters } from '#core/skillgarden/index.js'
 import { workspaceTimeZone } from '#core/time-zone.js'
 import { readAgentJob, readAgentJobs, validateAgentParams } from '#core/agent-jobs.js'
 import { ensurePrimaryJob, PRIMARY_JOB_ID } from '../agent-self-improve.js'
-import { migrateAgentWorkflows, postWorkflowResults } from '../workflow-admin.js'
+import { migrateAgentJobs, postAgentResults } from '../agent-admin.js'
 import { requireAgent, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
 
 export interface SchedulesRoutesDeps {
@@ -37,7 +37,7 @@ export interface SchedulesRoutesDeps {
 export function createSchedulesRoutes(deps: SchedulesRoutesDeps) {
   async function handleSchedulesGet(res: ServerResponse, agentName: string): Promise<void> {
     if (!requireAgent(res, deps.getEntry, agentName)) return
-    await migrateAgentWorkflows(agentName, agentDir(agentName))
+    await migrateAgentJobs(agentName, agentDir(agentName))
     const jobs = readAgentJobs(agentDir(agentName))
     const tasks = (await listScheduledTasks({ agent: agentName })).map((t) => {
       if (!t.workflow_id) return t
@@ -100,7 +100,7 @@ export function createSchedulesRoutes(deps: SchedulesRoutesDeps) {
         task_name: typeof body.task_name === 'string' ? body.task_name : undefined,
         notify: !workflowId && (body.result_to_chat ?? body.notify) === true,
       })
-      if (workflowId && (body.result_to_chat ?? body.notify) === true) postWorkflowResults(agentDir(agentName), workflowId)
+      if (workflowId && (body.result_to_chat ?? body.notify) === true) postAgentResults(agentDir(agentName), workflowId)
       sendJson(res, 201, task)
     } catch (err) {
       sendError(res, err instanceof ScheduleError ? 400 : 500, err)
@@ -183,7 +183,7 @@ export function createSchedulesRoutes(deps: SchedulesRoutesDeps) {
       try {
         const task = (await listScheduledTasks()).find((t) => t.task_id === notifyMatch[1])
         if (task?.workflow_id && deps.getEntry(task.agent)) {
-          if (on) postWorkflowResults(agentDir(task.agent), task.workflow_id)
+          if (on) postAgentResults(agentDir(task.agent), task.workflow_id)
           sendJson(res, 200, await setScheduledTaskNotify(task.task_id, false))
           return true
         }

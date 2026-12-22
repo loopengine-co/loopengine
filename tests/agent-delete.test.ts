@@ -6,7 +6,7 @@ import { FileSchedulerStore, createScheduledTask, listScheduledTasks, setSchedul
 import { FileAgentTriggerStore, createAgentTrigger, listAgentTriggers, setAgentTriggerStore } from '#core/agent-triggers.js'
 import type { AgentJob } from '#core/agent-jobs.js'
 import { getEntry, registerAgent, unregisterAgent } from '#core/agent-registry.js'
-import { WorkflowError, forgetAgent } from '#web/workflow-admin.js'
+import { AgentAdminError, forgetAgent } from '#web/agent-admin.js'
 
 let dir: string
 beforeEach(() => {
@@ -38,7 +38,7 @@ describe('deleting an agent', () => {
 
   it('refuses an agent written as a single file, touching nothing', async () => {
     await createScheduledTask({ agent: 'coded', message: 'Report.', schedule: { every: '1d' } })
-    await expect(forgetAgent('coded', join(dir, 'agents', 'coded'))).rejects.toThrow(WorkflowError)
+    await expect(forgetAgent('coded', join(dir, 'agents', 'coded'))).rejects.toThrow(AgentAdminError)
     expect(await listScheduledTasks({ agent: 'coded' })).toHaveLength(1)
   })
 

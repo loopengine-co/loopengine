@@ -37,7 +37,7 @@ export interface DraftSchedule {
 }
 
 export interface AgentDraft {
-  /** The editor's edit, checked (web/workflow-admin.ts's workflowEdit),
+  /** The editor's edit, checked (web/agent-admin.ts's agentEditFields),
    * less the name and description, which are saved straight away. */
   fields?: AgentJobFields
   /** Where messages go: its delivery, or null for the messaging app's

@@ -193,8 +193,7 @@ export function previewCandidate(id: string, index: number, deps: Pick<CreateDep
   return describeCandidate(candidateAt(getInterview(id), index), deps)
 }
 
-/** What creating `candidate` would make, under the first free name.
- * Shared with templates (web/templates-admin.ts). */
+/** What creating `candidate` would make, under the first free name. */
 export function describeCandidate(candidate: AgentCandidate, deps: Pick<CreateDeps, 'agentExists'>): CandidatePreview {
   const name = freeAgentName(candidate.agent.name, deps.agentExists)
   return {
@@ -232,8 +231,7 @@ export async function createFromCandidate(id: string, index: number, deps: Creat
 
 /** Creates `candidate` as an agent under the first free name: the agent
  * itself, its permission default switched to "ask", and a paused
- * schedule when it runs on a timer. Shared with templates
- * (web/templates-admin.ts). */
+ * schedule when it runs on a timer. */
 export async function createAgentFromCandidate(candidate: AgentCandidate, deps: CreateDeps): Promise<CreatedAgent> {
   const name = freeAgentName(candidate.agent.name, deps.agentExists)
   await deps.createAgent(name, candidate.agent.systemPrompt)

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { readAgentJob, setAgentJobFields, setAgentJobName } from '#core/agent-jobs.js'
-import { workflowEdit } from '#web/workflow-admin.js'
+import { agentEditFields } from '#web/agent-admin.js'
 import { changeAgentDraft, discardAgentDraft, agentDraftChanges, agentDraftEditInput, isEmptyAgentDraft, agentMessagesText, readAgentDraft, saveAgentDraft, withAgentDraft, type AgentDraftState } from '#web/agent-drafts.js'
 
 let dir: string
@@ -17,7 +17,7 @@ const agentDir = () => join(dir, 'agents', 'cs')
 
 describe('a workflow draft', () => {
   it('is kept apart from the workflow, which stays as published', () => {
-    const { title: _t, description: _d, ...fields } = workflowEdit(agentDir(), 'refund', { title: 'Refund', instructions: 'Check the order.\nAsk before refunding.', parameters: { order_id: { description: 'The order', required: true } } })
+    const { title: _t, description: _d, ...fields } = agentEditFields(agentDir(), 'refund', { title: 'Refund', instructions: 'Check the order.\nAsk before refunding.', parameters: { order_id: { description: 'The order', required: true } } })
     saveAgentDraft(dir, 'cs', 'refund', { fields, savedAt: '', savedBy: 'ana@shop.com', basedOn: 3 })
     expect(readAgentJob(agentDir(), 'refund')!.instructions).toBe('Check the order, then refund it.')
     expect(readAgentDraft(dir, 'cs', 'refund')).toMatchObject({ savedBy: 'ana@shop.com', basedOn: 3, fields: { instructions: 'Check the order.\nAsk before refunding.' } })
@@ -25,7 +25,7 @@ describe('a workflow draft', () => {
 
   it('keeps its inputs and instructions when an edit leaves them out, instead of dropping every input', () => {
     const workflow = readAgentJob(agentDir(), 'refund')!
-    expect(workflowEdit(agentDir(), 'refund', agentDraftEditInput(workflow, undefined, { instructions: 'Refund order $order_id.' })).parameters).toEqual({ order_id: { description: 'The order', required: true } })
+    expect(agentEditFields(agentDir(), 'refund', agentDraftEditInput(workflow, undefined, { instructions: 'Refund order $order_id.' })).parameters).toEqual({ order_id: { description: 'The order', required: true } })
     const draft = { savedAt: '', fields: { instructions: 'Refund $order_id after a look.', parameters: { order_id: { description: 'The order', required: true }, reason: { description: 'Why', required: false } } } }
     expect(agentDraftEditInput(workflow, draft, { title: 'Refund' })).toMatchObject({ instructions: 'Refund $order_id after a look.', parameters: { reason: { description: 'Why' } } })
     // Sent, they're what the edit says: none is none.
@@ -46,7 +46,7 @@ describe('a workflow draft', () => {
 
   it('says what publishing changes: the editor’s fields, messages and triggers', () => {
     const workflow = readAgentJob(agentDir(), 'refund')!
-    const { title: _t, description: _d, ...fields } = workflowEdit(agentDir(), 'refund', {
+    const { title: _t, description: _d, ...fields } = agentEditFields(agentDir(), 'refund', {
       title: 'Refund',
       instructions: 'Check the order, then refund it.\nAsk before refunding over $50.',
       parameters: { order_id: { description: 'The order', required: true }, amount: { description: 'How much', required: true, type: 'number', minimum: 0 } },
@@ -73,7 +73,7 @@ describe('a workflow draft', () => {
 
   it('when published, is the workflow; its name and description were saved already', () => {
     setAgentJobName(agentDir(), 'refund', { title: 'Refund check', description: 'Checks and refunds orders.' })
-    const { title: _t, description: _d, ...fields } = workflowEdit(agentDir(), 'refund', { title: 'Refund check', instructions: 'New.', parameters: {}, model: { provider: 'openai', model: 'gpt-6' } })
+    const { title: _t, description: _d, ...fields } = agentEditFields(agentDir(), 'refund', { title: 'Refund check', instructions: 'New.', parameters: {}, model: { provider: 'openai', model: 'gpt-6' } })
     const before = readAgentJob(agentDir(), 'refund')!
     const expected = withAgentDraft(before, fields)
     setAgentJobFields(agentDir(), 'refund', { ...fields, title: before.title })
