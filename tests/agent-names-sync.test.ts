@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createAgentNamesReporter } from '#web/agent-names-sync.js'
-import { agentsFor } from '#core/workspace-roles.js'
+import { agentsFor } from '#core/security/workspace-roles.js'
 
 const env = { LOOPENGINE_TRUSTED_PROXY_SECRET: 'secret-0123456789', LOOPENGINE_PUBLIC_URL: 'https://acme.loopengine.app', LOOPENGINE_CONTROL_PLANE_URL: 'https://cp.test' }
 

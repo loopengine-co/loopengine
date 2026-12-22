@@ -40,7 +40,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { DurableApprover, Scope } from 'actauth'
 import { sanitizeToolPreview, type DurableQuestionHandler, type SendEmail, type ToolPreview } from '../agent-config.js'
-import { decidePath, decisionLinkTtlMs } from '../approval-links.js'
+import { decidePath, decisionLinkTtlMs } from '../security/approval-links.js'
 import { publicBaseUrl } from './webhook.js'
 
 export interface EmailLinkPayload {

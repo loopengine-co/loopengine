@@ -14,10 +14,10 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import path from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { Redis } from 'ioredis'
-import type { ToolPreview } from './agent-config.js'
-import { auditDb } from './audit-store.js'
-import type { ModelContentBlock } from './run-agent.js'
-import { KeyedMutex, withRedisLock } from './sessions/session-store.js'
+import type { ToolPreview } from '../agent-config.js'
+import { auditDb } from '../audit-store.js'
+import type { ModelContentBlock } from '../run-agent.js'
+import { KeyedMutex, withRedisLock } from '../sessions/session-store.js'
 
 export interface OutstandingItem {
   /** Which kind of durable decision this is — 'approval' (a gated tool

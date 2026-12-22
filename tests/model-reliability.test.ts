@@ -6,7 +6,7 @@ import { runAgent, type ModelCall, type ModelResponse } from '#core/run-agent.js
 import type { AgentConfig } from '#core/agent-config.js'
 import type { LoopEvent } from '#core/loop-events.js'
 import { isTemporaryModelError, withModelFallbacks } from '#core/model-calls/model-fallback.js'
-import { setSpendCheck } from '#core/spend-check.js'
+import { setSpendCheck } from '#core/security/spend-check.js'
 import { openAuditDb, setAuditDb } from '#core/audit-store.js'
 import { recordUsage } from '#core/usage.js'
 import { SPEND_CAP_DAILY_ENV, SPEND_CAP_MONTHLY_ENV, effectiveSpendCaps, spendCapReason } from '#web/spend-caps.js'

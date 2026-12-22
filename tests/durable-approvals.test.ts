@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openAuditDb } from '../core/audit-store.js'
-import { FileCheckpointStore, SqliteCheckpointStore, type CheckpointStore, type CreateCheckpointInput } from '../core/durable-approvals.js'
+import { FileCheckpointStore, SqliteCheckpointStore, type CheckpointStore, type CreateCheckpointInput } from '../core/security/durable-approvals.js'
 
 const dirs: string[] = []
 function tmpDir(): string {

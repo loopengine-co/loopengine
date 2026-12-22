@@ -1,14 +1,14 @@
 // The installed loopengine version, for the console's Settings section.
-// package.json sits one level above core/ in this repo, and two above
-// dist/core/ in the published package (dist/package.json is only the
-// module-resolution stub the build writes, with no version).
+// package.json sits two levels above core/utils/ in this repo, and three
+// above dist/core/utils/ in the published package (dist/package.json is
+// only the module-resolution stub the build writes, with no version).
 import { existsSync, readFileSync } from 'node:fs'
 
 let cached: string | undefined
 
 export function loopengineVersion(): string {
   if (cached) return cached
-  for (const rel of ['../package.json', '../../package.json']) {
+  for (const rel of ['../../package.json', '../../../package.json']) {
     const url = new URL(rel, import.meta.url)
     if (!existsSync(url)) continue
     try {

@@ -2,7 +2,7 @@
 // start helper (used by time-zone arithmetic and tests).
 import type { AgentCandidate } from './interviewer.js'
 import type { AgentJobParameter } from '../agent-jobs.js'
-import { nextTimeOfDay, parseTimeOfDay, workspaceTimeZone } from '../time-zone.js'
+import { nextTimeOfDay, parseTimeOfDay, workspaceTimeZone } from '../utils/time-zone.js'
 
 export interface TemplateRule {
   name: string

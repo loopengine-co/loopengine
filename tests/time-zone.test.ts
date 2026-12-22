@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FileSchedulerStore, Scheduler, createScheduledTask, getScheduledTask, moveScheduledTasksToTimeZone, pauseScheduledTask, resumeScheduledTask, setSchedulerStore } from '#core/scheduler.js'
-import { TIME_ZONE_ENV, addCalendarDays, instantOf, nextTimeOfDay, parseTimestamp, workspaceTimeZone } from '#core/time-zone.js'
+import { TIME_ZONE_ENV, addCalendarDays, instantOf, nextTimeOfDay, parseTimestamp, workspaceTimeZone } from '#core/utils/time-zone.js'
 import { templateScheduleStart } from '#core/system-agents/templates.js'
 
 const NY = 'America/New_York'

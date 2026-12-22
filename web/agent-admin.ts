@@ -18,8 +18,8 @@ import {
   type AgentJobFields,
   type AgentJobModel,
 } from '../core/agent-jobs.js'
-import { checkOutputSchema, type JsonSchema } from '../core/output-schema.js'
-import { checkInputSpec, type InputSpec } from '../core/input-schema.js'
+import { checkOutputSchema, type JsonSchema } from '../core/utils/output-schema.js'
+import { checkInputSpec, type InputSpec } from '../core/utils/input-schema.js'
 import { agentScores, readAgentEvals, type AgentEvals, type AgentScores } from './agent-evals.js'
 import { isAgentRunUnderWay, listAgentRuns, type AgentRun } from '../core/agent-runs.js'
 import {
@@ -30,7 +30,7 @@ import {
   listScheduledTasks,
   type ScheduledTask,
 } from '../core/scheduler.js'
-import { wallTimeAt, workspaceTimeZone } from '../core/time-zone.js'
+import { wallTimeAt, workspaceTimeZone } from '../core/utils/time-zone.js'
 
 export class AgentAdminError extends Error {}
 

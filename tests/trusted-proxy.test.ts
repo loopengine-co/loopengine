@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { signProxyIdentity, verifyProxyIdentity } from '../core/trusted-proxy.js'
+import { signProxyIdentity, verifyProxyIdentity } from '../core/security/trusted-proxy.js'
 
 const SECRET = 'test-secret'
 const future = () => Math.floor(Date.now() / 1000) + 60

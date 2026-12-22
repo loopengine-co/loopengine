@@ -26,7 +26,7 @@
 // input — not the same runtime, not the same data shape, nothing real
 // to share between them.
 
-import type { Message, ModelContentBlock } from './run-agent.js'
+import type { Message, ModelContentBlock } from '../run-agent.js'
 
 const URL_PATTERN = /^https?:\/\//
 

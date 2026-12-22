@@ -14,7 +14,7 @@
 import { randomUUID } from 'node:crypto'
 import type { DurableApprover, Scope } from 'actauth'
 import { sanitizeToolPreview, type DurableQuestionHandler, type ToolPreview } from '../agent-config.js'
-import { decidePath } from '../approval-links.js'
+import { decidePath } from '../security/approval-links.js'
 import { formatArgs } from '../messaging/format-args.js'
 import { callTelegram, type InlineButton } from '../messaging/connectors/telegram/index.js'
 import { splitTelegramMarkdown, telegramAgentText, telegramEscape, toTelegramHtml } from '../messaging/connectors/telegram/format.js'

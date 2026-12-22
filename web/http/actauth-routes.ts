@@ -9,9 +9,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Condition, Decision } from 'actauth'
 import { listInstalledAbilities } from '#bin/ability-manager.js'
 import type { AgentModule } from '#core/discover-agents.js'
-import { conditionError } from '#core/tool-guards.js'
+import { conditionError } from '#core/security/tool-guards.js'
 import { loadRules, resolveAgentHooks } from '#core/run-agent.js'
-import { safeMode } from '#core/safe-mode.js'
+import { safeMode } from '#core/security/safe-mode.js'
 import { simulateToolCall } from '../policy-simulator.js'
 import {
   ActauthRuleExistsError,

@@ -1,7 +1,7 @@
 import { rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SafeRuleSet } from '#core/tool-guards.js'
+import { SafeRuleSet } from '#core/security/tool-guards.js'
 import type { AgentConfig, ToolDefinition } from '#core/agent-config.js'
 import { simulateToolCall } from '#web/policy-simulator.js'
 import { policiesPageHtml } from '#web/policies-page.js'

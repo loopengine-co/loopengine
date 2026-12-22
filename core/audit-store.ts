@@ -36,7 +36,7 @@ import { mkdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
-import { inputSchemaOf } from './input-schema.js'
+import { inputSchemaOf } from './utils/input-schema.js'
 
 export type VersionKind = 'workflow' | 'policies'
 

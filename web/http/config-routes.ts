@@ -12,15 +12,15 @@
 //   GET/PUT        /config/time-zone
 //   GET/PUT        /config/spend-caps
 //   GET            /config/gateways
-import { safeMode } from '#core/safe-mode.js'
+import { safeMode } from '#core/security/safe-mode.js'
 import { SPEND_CAP_DAILY_ENV, SPEND_CAP_MONTHLY_ENV, agentSpendSince, effectiveSpendCaps, workspaceSpendCaps } from '../spend-caps.js'
 import { setEnvVar, unsetEnvVar } from '../env-admin.js'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { getVersion, listVersions } from '#core/audit-store.js'
 import type { AgentModule } from '#core/discover-agents.js'
-import { workspaceTimeZone } from '#core/time-zone.js'
-import { TRUSTED_PROXY_IDENTITY_HEADER, verifyProxyIdentity } from '#core/trusted-proxy.js'
-import { loopengineVersion } from '#core/version.js'
+import { workspaceTimeZone } from '#core/utils/time-zone.js'
+import { TRUSTED_PROXY_IDENTITY_HEADER, verifyProxyIdentity } from '#core/security/trusted-proxy.js'
+import { loopengineVersion } from '#core/utils/version.js'
 import { readWorkspacePolicies, writeWorkspacePolicies } from '#core/agent-jobs.js'
 import {
   ModelKeyError,

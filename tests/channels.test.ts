@@ -6,7 +6,7 @@ import { writeNotifierFile } from '#core/notifiers/notifier-file.js'
 import type { AgentTrigger } from '#core/agent-triggers.js'
 import { channelsOverview } from '#web/channels-overview.js'
 import { channelsPageHtml } from '#web/channels-page.js'
-import { inboxOnlyAllows } from '#core/workspace-roles.js'
+import { inboxOnlyAllows } from '#core/security/workspace-roles.js'
 
 const dirs: string[] = []
 afterEach(() => {

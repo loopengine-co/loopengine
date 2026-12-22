@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createDecisionToken, decideLinkMaker, decidePath, verifyDecisionToken } from '#core/approval-links.js'
+import { createDecisionToken, decideLinkMaker, decidePath, verifyDecisionToken } from '#core/security/approval-links.js'
 
 afterEach(() => vi.unstubAllEnvs())
 

@@ -3,7 +3,7 @@ import type { IncomingMessage } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { RateLimiter, clientKey, isLimitedRequest, rateLimiterFromEnv } from '#core/rate-limit.js'
+import { RateLimiter, clientKey, isLimitedRequest, rateLimiterFromEnv } from '#core/security/rate-limit.js'
 import { countDecisionsSince, openAuditDb, recordEvent, setAuditDb } from '#core/audit-store.js'
 
 describe('RateLimiter', () => {

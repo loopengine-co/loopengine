@@ -22,7 +22,7 @@ import {
   type CreateScheduledTaskInput,
 } from '#core/scheduler.js'
 import { substituteParameters } from '#core/skillgarden/index.js'
-import { workspaceTimeZone } from '#core/time-zone.js'
+import { workspaceTimeZone } from '#core/utils/time-zone.js'
 import { readAgentJob, readAgentJobs, validateAgentParams } from '#core/agent-jobs.js'
 import { ensurePrimaryJob, PRIMARY_JOB_ID } from '../agent-self-improve.js'
 import { migrateAgentJobs, postAgentResults } from '../agent-admin.js'

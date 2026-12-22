@@ -8,7 +8,7 @@
 // search instead of a filesystem read or an MCP round-trip.
 import type { AgentConfig } from '#core/agent-config.js'
 import type { ModelCall } from '#core/run-agent.js'
-import { VectorIndex } from '../core/vector-index.js'
+import { VectorIndex } from '../core/utils/vector-index.js'
 
 // A tiny knowledge base — short excerpts from the sibling libraries'
 // READMEs (plus loopengine's own vendored budget/compaction/recovery

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { AgentRun } from '#core/agent-runs.js'
-import { inboxOnlyAllows } from '#core/workspace-roles.js'
+import { inboxOnlyAllows } from '#core/security/workspace-roles.js'
 import { addAgentEvalCase, agentEvalCandidates, evalCaseDetail, type AgentEvals } from '#web/agent-evals.js'
 
 let n = 0

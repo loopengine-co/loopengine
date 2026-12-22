@@ -10,7 +10,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { agentDir } from '../core/agent-env.js'
 import { agentScopedEnvVarName, envScopeOf, type EnvScope } from '../core/agent-env.js'
-import { getSecretStore } from '../core/secret-store.js'
+import { getSecretStore } from '../core/security/secret-store.js'
 import type { AbilityEnvDecl, InstalledAbilityRecord } from '../bin/ability-manager.js'
 
 export { agentScopedEnvVarName }

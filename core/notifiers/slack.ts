@@ -26,7 +26,7 @@
 import { randomUUID } from 'node:crypto'
 import type { DurableApprover, Scope } from 'actauth'
 import { sanitizeToolPreview, type DurableQuestionHandler, type ToolPreview } from '../agent-config.js'
-import { decidePath } from '../approval-links.js'
+import { decidePath } from '../security/approval-links.js'
 import { slackAgentText, slackArgs, slackEscape, toSlackMrkdwn } from '../messaging/connectors/slack/format.js'
 import { publicBaseUrl } from './webhook.js'
 

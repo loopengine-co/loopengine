@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canDecide, inboxOnly, inboxOnlyAllows, workspaceRole } from '#core/workspace-roles.js'
+import { canDecide, inboxOnly, inboxOnlyAllows, workspaceRole } from '#core/security/workspace-roles.js'
 import { getInboxCase, listInbox, timelineOf, type InboxDeps, type InboxPending } from '#web/inbox-admin.js'
 import type { AgentRun } from '#core/agent-runs.js'
 

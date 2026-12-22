@@ -52,8 +52,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, w
 import { basename, dirname, join } from 'node:path'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import { parseSkillFile } from './skillgarden/index.js'
-import { checkOutputSchema, outputSchemaInstructions, type JsonSchema } from './output-schema.js'
-import { checkInputValue, inputSpecFrom, type InputSpec } from './input-schema.js'
+import { checkOutputSchema, outputSchemaInstructions, type JsonSchema } from './utils/output-schema.js'
+import { checkInputValue, inputSpecFrom, type InputSpec } from './utils/input-schema.js'
 import { RUN_APP_EVENTS, type RunAppEvent, type RunDecisionsTo } from './run-callbacks.js'
 import { readAgentIndexMeta, writeAgentIndexPrompt } from './agent-index-prompt.js'
 

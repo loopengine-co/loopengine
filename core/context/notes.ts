@@ -15,7 +15,7 @@ import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { schedulerDir } from '../audit-store.js'
 import { DEFAULT_SPACE_ID, matchesSpace, normalizeSpaceId } from '../spaces.js'
-import { formatWallTime, workspaceTimeZone } from '../time-zone.js'
+import { formatWallTime, workspaceTimeZone } from '../utils/time-zone.js'
 
 export interface ContextNote {
   id: string

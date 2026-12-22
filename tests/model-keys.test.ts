@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { FileSecretStore, getSecretStore, setSecretStore, type SecretStore } from '#core/secret-store.js'
+import { FileSecretStore, getSecretStore, setSecretStore, type SecretStore } from '#core/security/secret-store.js'
 import { ModelKeyError, clearModelProviderKey, describeModelProviders, setModelProviderKey } from '#web/global-config.js'
 
 class MemoryStore implements SecretStore {

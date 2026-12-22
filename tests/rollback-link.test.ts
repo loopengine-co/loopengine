@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createRollbackToken, createFeedbackToken, verifyRollbackToken } from '#core/approval-links.js'
+import { createRollbackToken, createFeedbackToken, verifyRollbackToken } from '#core/security/approval-links.js'
 import { rollbackPageHtml } from '#web/rollback-page.js'
 
 describe('a rollback link', () => {

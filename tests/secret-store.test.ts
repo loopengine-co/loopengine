@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { FileSecretStore, getSecretStore, setSecretStore, type SecretStore } from '../core/secret-store.js'
+import { FileSecretStore, getSecretStore, setSecretStore, type SecretStore } from '../core/security/secret-store.js'
 import { createAgentEnv } from '../core/agent-env.js'
 import { setAgentEnvVar, setEnvVar, unsetAgentEnvVar, unsetEnvVar } from '../web/env-admin.js'
 

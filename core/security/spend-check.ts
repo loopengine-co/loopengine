@@ -3,7 +3,7 @@
 // which prices usage from models.yaml); with none set, nothing is capped.
 // A check that throws lets the call through (logged): a cap is a budget,
 // not a safety rule, and a broken price list mustn't stop every agent.
-import type { AgentConfig } from './agent-config.js'
+import type { AgentConfig } from '../agent-config.js'
 
 /** Why the agent may not make another model call now, or undefined. */
 export type SpendCheck = (agent: string, config: AgentConfig) => string | undefined

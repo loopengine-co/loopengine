@@ -14,7 +14,7 @@ import {
   type ScheduledTask,
   type ScheduledTaskStatus,
 } from '../scheduler.js'
-import { formatWallTime, workspaceTimeZone } from '../time-zone.js'
+import { formatWallTime, workspaceTimeZone } from '../utils/time-zone.js'
 import { readAgentJobs, validateAgentParams, type AgentJob } from '../agent-jobs.js'
 
 /** How many active (not done or cancelled) tasks one agent may create

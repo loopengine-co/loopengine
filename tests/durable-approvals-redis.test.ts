@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RedisCheckpointStore, type CreateCheckpointInput } from '../core/durable-approvals.js'
+import { RedisCheckpointStore, type CreateCheckpointInput } from '../core/security/durable-approvals.js'
 
 /** Just enough of ioredis's surface for RedisCheckpointStore: plain
  * GET/SET/DEL, and SET with PX/NX for the lock, plus EVAL for the

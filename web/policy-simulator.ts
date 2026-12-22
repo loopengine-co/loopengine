@@ -6,7 +6,7 @@
 // tested), so one that reads a store or an API reads it.
 import type { Rule, RuleSet, Scope } from 'actauth'
 import type { AgentConfig, AgentHooks, ToolDefinition } from '#core/agent-config.js'
-import { inputError, runBeforeToolCall } from '#core/tool-guards.js'
+import { inputError, runBeforeToolCall } from '#core/security/tool-guards.js'
 import { describeCondition } from './policies-overview.js'
 
 export type SimulatedOutcome = 'allow' | 'ask' | 'deny' | 'invalid' | 'unknown'

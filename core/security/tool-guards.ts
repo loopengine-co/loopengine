@@ -11,7 +11,7 @@
 import { createHash } from 'node:crypto'
 import { Ajv, type ValidateFunction } from 'ajv'
 import { RuleSet, scopeKey, type Condition, type Decision, type Rule, type Scope } from 'actauth'
-import type { AfterToolCallHookContext, AgentHooks, BeforeReplyHookContext, BeforeToolCallHookContext } from './agent-config.js'
+import type { AfterToolCallHookContext, AgentHooks, BeforeReplyHookContext, BeforeToolCallHookContext } from '../agent-config.js'
 
 // ---------- Rules ----------
 

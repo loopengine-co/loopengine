@@ -7,7 +7,7 @@
 // which gateway providers (Composio today) this machine's CLI session
 // is authenticated against — neither is a property of any one
 // AgentConfig.
-import { SAFE_MODE_ENV, safeMode } from '#core/safe-mode.js'
+import { SAFE_MODE_ENV, safeMode } from '#core/security/safe-mode.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -17,7 +17,7 @@ import { parse as parseYaml } from 'yaml'
 import type { AgentConfig } from '../core/agent-config.js'
 import { getComposioAuthStatus } from '../core/mcp/gateway-tools.js'
 import { moveScheduledTasksToTimeZone } from '../core/scheduler.js'
-import { TIME_ZONE_ENV, isValidTimeZone, listTimeZones, serverTimeZone, workspaceTimeZone } from '../core/time-zone.js'
+import { TIME_ZONE_ENV, isValidTimeZone, listTimeZones, serverTimeZone, workspaceTimeZone } from '../core/utils/time-zone.js'
 import { setEnvVar, unsetEnvVar } from './env-admin.js'
 
 export interface ModelProviderInfo {

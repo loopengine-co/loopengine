@@ -10,7 +10,7 @@ import { installAbility } from '../bin/ability-manager.js'
 import { closeMcpConnections, loadMcpAbilityTools } from '../core/mcp/mcp-abilities.js'
 import { generateMcpAbility, mcpAbilityNames } from '../core/mcp/mcp-ability-generator.js'
 import { McpSignInError, finishMcpSignIn, mcpOAuthEnvName, mcpSignInSupport, parseMcpOAuthState, startMcpSignIn } from '../core/mcp/mcp-oauth.js'
-import { getSecretStore, setSecretStore, type SecretStore } from '../core/secret-store.js'
+import { getSecretStore, setSecretStore, type SecretStore } from '../core/security/secret-store.js'
 import { createAgentEnv } from '../core/agent-env.js'
 import type { McpDirectoryServer } from '../core/mcp/mcp-directory.js'
 

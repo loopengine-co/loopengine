@@ -44,7 +44,7 @@ import {
   openAuditDb,
   setAuditDb,
 } from '../core/audit-store.js'
-import { scopedRoute } from '../core/api-key-scope.js'
+import { scopedRoute } from '../core/security/api-key-scope.js'
 import {
   addAgentEvalCase,
   agentScores,

@@ -22,7 +22,7 @@ import { existsSync, readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { writeJsonAtomic } from './atomic-json.js'
 import { describeChanges, type FieldChange } from './change-log.js'
-import { inputSchemaOf } from '../core/input-schema.js'
+import { inputSchemaOf } from '../core/utils/input-schema.js'
 import type { AgentJob, AgentJobDelivery, AgentJobFields } from '../core/agent-jobs.js'
 
 /** A schedule added in the draft, created when it's published. */

@@ -13,8 +13,8 @@
 // working as it did until someone sets them.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { schedulerDir } from './audit-store.js'
-import { ContextError } from './context/notes.js'
+import { schedulerDir } from '../audit-store.js'
+import { ContextError } from '../context/notes.js'
 
 export interface WorkspaceKeyInfo {
   name: string

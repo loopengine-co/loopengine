@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { runAgent, type ModelCall, type ModelResponse } from '#core/run-agent.js'
 import type { AgentConfig, BeforeReplyHookContext, ToolDefinition } from '#core/agent-config.js'
 import type { LoopEvent } from '#core/loop-events.js'
-import { REPLY_HELD, composeHooks, runBeforeReply } from '#core/tool-guards.js'
+import { REPLY_HELD, composeHooks, runBeforeReply } from '#core/security/tool-guards.js'
 import { replyGuard } from '../packages/agent-shopify-support/hooks/reply_guard.js'
 
 const text = (t: string): ModelResponse => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: t }] })

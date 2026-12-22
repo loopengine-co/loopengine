@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { toMessageParams } from '#core/model-calls/openai-model-call.js'
 import { agentAsTool } from '#core/agent-as-tool.js'
 import { reconstructChain, type SessionEntry } from '#core/sessions/sessionknit.js'
-import { FileSecretStore } from '#core/secret-store.js'
+import { FileSecretStore } from '#core/security/secret-store.js'
 import { runAgent, type ModelCall } from '#core/run-agent.js'
 
 describe('Batch 2 core reliability fixes', () => {

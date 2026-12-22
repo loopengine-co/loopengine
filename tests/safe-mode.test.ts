@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runAgent, type ModelCall, type ModelResponse } from '#core/run-agent.js'
 import type { AgentConfig, ToolDefinition } from '#core/agent-config.js'
-import { SAFE_MODE_ENV, safeMode } from '#core/safe-mode.js'
+import { SAFE_MODE_ENV, safeMode } from '#core/security/safe-mode.js'
 import { policiesPageHtml } from '#web/policies-page.js'
 import { changeOf } from '#web/change-log.js'
 

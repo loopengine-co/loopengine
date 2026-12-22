@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { schedulerDir } from '../audit-store.js'
-import { formatWallTime, workspaceTimeZone } from '../time-zone.js'
+import { formatWallTime, workspaceTimeZone } from '../utils/time-zone.js'
 import { ContextError } from './notes.js'
 
 export function contextFile(name: string): string {

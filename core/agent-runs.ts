@@ -25,7 +25,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { auditDb, recordEvent, retentionDays, schedulerDir } from './audit-store.js'
 import { JsonDirStore } from './sessions/session-store.js'
 import type { CallbackDelivery, RunAppEvent, RunDecisionsTo } from './run-callbacks.js'
-import { MAX_OUTPUT_RETRIES, checkOutput, outputRetryMessage, type JsonSchema } from './output-schema.js'
+import { MAX_OUTPUT_RETRIES, checkOutput, outputRetryMessage, type JsonSchema } from './utils/output-schema.js'
 
 export type AgentRunStatus = 'running' | 'awaiting_approval' | 'done' | 'error'
 

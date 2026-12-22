@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AbilityManifestError, configureAbilityPack, installAbility, removeAbility, upgradeAbility } from '#bin/ability-manager.js'
 import type { AgentConfig } from '#core/agent-config.js'
 import { resolveAgentHooks } from '#core/run-agent.js'
-import { composeHooks } from '#core/tool-guards.js'
+import { composeHooks } from '#core/security/tool-guards.js'
 import { readActauthConfig } from '#web/actauth-admin.js'
 
 process.env.LOOPENGINE_ALLOW_UNOFFICIAL_ABILITIES = '1'

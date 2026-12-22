@@ -4,7 +4,7 @@
 // (run-agent.ts). Dates, not the time: the system prompt is part of the
 // cached prefix, and a value that changed every minute would undo the
 // cache on every call; a date changes once a day.
-import { formatWallTime, workspaceTimeZone } from './time-zone.js'
+import { formatWallTime, workspaceTimeZone } from './utils/time-zone.js'
 
 /** LOOPENGINE_WORKSPACE_NAME, else the first label of LOOPENGINE_PUBLIC_URL's
  * host (a Cloud workspace's slug: vine.loopengine.app → vine). */

@@ -11,7 +11,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { AgentFiles } from './agent-config.js'
-import { linkSignature } from './approval-links.js'
+import { linkSignature } from './security/approval-links.js'
 
 /** How long a link works: 30 days, or LOOPENGINE_SHARED_LINK_TTL_DAYS. */
 export function sharedLinkTtlMs(): number {

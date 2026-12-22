@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { describeCondition, policiesOverview } from '#web/policies-overview.js'
 import { policiesPageHtml } from '#web/policies-page.js'
-import { inboxOnlyAllows } from '#core/workspace-roles.js'
+import { inboxOnlyAllows } from '#core/security/workspace-roles.js'
 
 const created: string[] = []
 afterEach(() => {

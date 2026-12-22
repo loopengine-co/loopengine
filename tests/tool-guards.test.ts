@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { runAgent, type ModelCall, type ModelResponse } from '#core/run-agent.js'
 import type { AgentConfig, ToolDefinition } from '#core/agent-config.js'
-import { RESULT_WITHHELD, SafeRuleSet, conditionError, inputError, runAfterToolCall, runBeforeToolCall, safeJson } from '#core/tool-guards.js'
+import { RESULT_WITHHELD, SafeRuleSet, conditionError, inputError, runAfterToolCall, runBeforeToolCall, safeJson } from '#core/security/tool-guards.js'
 
 const scope = { tenant: 'acme', environment: 'production', agent: 'shop' }
 

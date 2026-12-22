@@ -12,7 +12,7 @@
 // UI's identifier for a rule (the :ruleName URL segment), so an "update"
 // only ever touches scope/tool/decision/when; renaming is a delete +
 // re-add, same as any other keyed-by-name resource here.
-import { conditionError } from '#core/tool-guards.js'
+import { conditionError } from '#core/security/tool-guards.js'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseDocument } from 'yaml'

@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { OFFICIAL_PRESETS, PresetError, configuredPresetSpecs, presetSpecs, readPresetManifest } from '#core/presets.js'
 import { PresetSettingsError, describePresetSettings, loadPresets, savePresetSettings } from '#web/presets-admin.js'
-import { getSecretStore, setSecretStore, type SecretStore } from '#core/secret-store.js'
+import { getSecretStore, setSecretStore, type SecretStore } from '#core/security/secret-store.js'
 import { addWorkspaceAbility, WORKSPACE_ABILITIES_DIR_ENV } from '#core/abilities/workspace-abilities.js'
 import { createAbilitiesRoutes } from '#web/http/abilities-routes.js'
 

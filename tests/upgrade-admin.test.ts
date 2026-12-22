@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { UpgradeError, describeUpgrade, runUpgrade, setUpgradeRunner } from '#web/upgrade-admin.js'
-import { loopengineVersion } from '#core/version.js'
+import { loopengineVersion } from '#core/utils/version.js'
 
 let dir: string
 const calls: string[] = []

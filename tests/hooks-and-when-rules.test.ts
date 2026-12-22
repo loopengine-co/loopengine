@@ -7,7 +7,7 @@ import type { AgentConfig, ToolDefinition } from '#core/agent-config.js'
 import { FileSchedulerStore, setSchedulerStore } from '#core/scheduler.js'
 import { FileAgentTriggerStore, setAgentTriggerStore } from '#core/agent-triggers.js'
 import { addActauthRule, readActauthConfig, updateActauthRule } from '#web/actauth-admin.js'
-import { composeHooks } from '#core/tool-guards.js'
+import { composeHooks } from '#core/security/tool-guards.js'
 
 function toolUseResponse(id: string, name: string, input: Record<string, unknown>): ModelResponse {
   return { stop_reason: 'tool_use', content: [{ type: 'tool_use', id, name, input }] }

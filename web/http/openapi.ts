@@ -2,7 +2,7 @@
 // (served at GET /openapi.json on both adapters/http.ts and embedded handlers).
 // Enables any language (Rails, Python, Go, PHP, Java, C#, TypeScript) to
 // inspect endpoints or generate typed clients against one canonical schema.
-import { loopengineVersion } from '#core/version.js'
+import { loopengineVersion } from '#core/utils/version.js'
 
 export interface OpenApiOptions {
   serverUrl?: string

@@ -12,7 +12,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readSources } from '#core/context/sources.js'
 import { ContextError } from '#core/context/notes.js'
-import { checkKeyName, deleteKeyInfo, getKeyInfo, readKeyInfo, saveKeyInfo, siteMatches } from '#core/workspace-keys.js'
+import { checkKeyName, deleteKeyInfo, getKeyInfo, readKeyInfo, saveKeyInfo, siteMatches } from '#core/security/workspace-keys.js'
 import { connectedApis } from '#web/context-builder-admin.js'
 import { requireSecretsProtected, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
 

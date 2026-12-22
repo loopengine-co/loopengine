@@ -17,7 +17,7 @@ import { execFile } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import semver from 'semver'
-import { loopengineVersion } from '../core/version.js'
+import { loopengineVersion } from '../core/utils/version.js'
 
 /** Everything `create-loopengine upgrade` may rewrite. */
 const UPGRADED_FILES = ['adapters/http.ts', 'adapters/http-helpers.ts', 'adapters/cli.ts', 'agent-registry.ts', 'tsconfig.json', '.gitignore', 'package.json', 'package-lock.json', '.create-loopengine.json']

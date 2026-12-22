@@ -12,7 +12,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { schedulerDir } from '../audit-store.js'
-import { fetchWithSafeRedirects } from '../workspace-keys.js'
+import { fetchWithSafeRedirects } from '../security/workspace-keys.js'
 import { ContextError } from './notes.js'
 
 export type Row = Record<string, unknown>

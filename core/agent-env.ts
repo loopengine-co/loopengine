@@ -9,7 +9,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentConfig, AgentEnv } from '#core/agent-config.js'
-import { agentEnvFilePath, getSecretStore } from './secret-store.js'
+import { agentEnvFilePath, getSecretStore } from './security/secret-store.js'
 
 /** A top-level agent's on-disk folder (`<cwd>/agents/<name>`). */
 export function agentDir(agentName: string): string {

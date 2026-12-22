@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createFeedbackToken, verifyFeedbackToken } from '#core/approval-links.js'
+import { createFeedbackToken, verifyFeedbackToken } from '#core/security/approval-links.js'
 import { DESCRIBED_TOOLS, NAMED_TOOLS, availableToolsText, agentEvalCasesFromSuggestion, agentFeedbackSummary, isActionableAgentFeedback, isRunOfAgentVersion, shortDescription, suggestAgentImprovements, suggestedAgentToolList } from '#web/agent-feedback.js'
 import { feedbackSourceOf, runFeedbackFrom } from '#web/agent-evals.js'
 import type { AgentRun } from '#core/agent-runs.js'

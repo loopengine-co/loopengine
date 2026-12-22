@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { apiKeyScopes, describeScopes, scopedRoute } from '#core/api-key-scope.js'
-import { inboxOnly, workspaceRole } from '#core/workspace-roles.js'
+import { apiKeyScopes, describeScopes, scopedRoute } from '#core/security/api-key-scope.js'
+import { inboxOnly, workspaceRole } from '#core/security/workspace-roles.js'
 
 describe('API key scopes', () => {
   it('reads known scopes; none (or none known) is full access', () => {

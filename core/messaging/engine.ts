@@ -29,7 +29,7 @@
 // - What runs is always shown in the thread before it runs.
 // - The plan gate: LOOPENGINE_PLAN=free (set on LoopEngine Cloud) turns
 //   conversations off; unset, as when self-hosted, everything is on.
-import type { TurnCheckpoint } from '../durable-approvals.js'
+import type { TurnCheckpoint } from '../security/durable-approvals.js'
 import type { Message, ModelCall, ModelContentBlock } from '../run-agent.js'
 import { KeyedMutex } from '../sessions/session-store.js'
 import type { InboundMessage, MessagingAction, MessagingConnector, ThreadMessage } from './connector.js'

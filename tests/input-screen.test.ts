@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { runAgent, type ModelCall, type ModelResponse } from '#core/run-agent.js'
 import type { AgentConfig, ToolDefinition } from '#core/agent-config.js'
 import type { LoopEvent } from '#core/loop-events.js'
-import { UNTRUSTED_NOTE, markUntrusted, screenText } from '#core/input-screen.js'
+import { UNTRUSTED_NOTE, markUntrusted, screenText } from '#core/security/input-screen.js'
 
 const text = (t: string): ModelResponse => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: t }] })
 const toolUse = (id: string, name: string, input: Record<string, unknown>): ModelResponse => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id, name, input }] })

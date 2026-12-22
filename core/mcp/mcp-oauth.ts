@@ -16,7 +16,7 @@
 import { randomBytes } from 'node:crypto'
 import { auth, discoverOAuthServerInfo, type OAuthClientProvider, type OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js'
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
-import { getSecretStore } from '../secret-store.js'
+import { getSecretStore } from '../security/secret-store.js'
 
 export interface McpOAuthState {
   /** The console address the app sends the browser back to. */
