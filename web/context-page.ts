@@ -771,9 +771,7 @@ ${renderMarkdownScript}
     if (!banner) return '';
     var act = '';
     if (banner.kind === 'csv' && banner.sourceId) {
-      var hasDailyOps = (accessData.agents || []).some(function (a) { return a.name === 'daily-ops'; });
-      act = '<a class="cx-btn-link primary" href="/radar?autoscan=context">Scan with Agent Radar &rarr;</a>' +
-        (hasDailyOps ? '<a class="cx-btn-link" href="/agents/config?agent=daily-ops">Open Daily Ops &rarr;</a>' : '');
+      act = '<a class="cx-btn-link primary" href="/radar?autoscan=context">Scan with Agent Radar &rarr;</a>';
     } else if (banner.kind === 'doc') {
       act = '<a class="cx-btn-link primary" href="/radar?autoscan=context">Scan with Agent Radar &rarr;</a>' +
         (banner.docId && canReadTerms ? '<button type="button" data-doc-terms="' + esc(banner.docId) + '">Find dates</button>' : '');

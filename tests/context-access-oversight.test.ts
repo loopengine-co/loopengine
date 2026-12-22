@@ -1,22 +1,16 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { AgentExistsError } from '#bin/cli.js'
 import { describeAgentAccess, effectiveContextScope, isSensitiveItem, setAgentAccessTier } from '#core/context/access.js'
-import { DAILY_OPS_AGENT_NAME, DAILY_OPS_DISPLAY_NAME, DAILY_OPS_WORKFLOWS, scaffoldDailyOpsAgent } from '#core/daily-ops.js'
 import { createDoc } from '#core/context/library.js'
 import { addNote, searchNotes } from '#core/context/notes.js'
 import { noteRunFinished } from '#core/context/run-notes.js'
 import { createSource } from '#core/context/sources.js'
 import { saveUpload } from '#core/context/records.js'
 import { createContextTools } from '#core/system-tools/context.js'
-import { readAgentJobs } from '#core/agent-jobs.js'
 import { runAgent, type ModelCall } from '#core/run-agent.js'
-import { getEntry, listAgents, projectDir } from '#core/agent-registry.js'
-import { editAgentFile } from '#web/agent-file-admin.js'
 import { contextPageHtml } from '#web/context-page.js'
 import { agentsConfigPageHtml } from '#web/agents-config-page.js'
 import { agentsListPageHtml } from '#web/agents-list-page.js'
@@ -151,62 +145,7 @@ describe('Simple Off / Standard / Full (+ Sensitive) Context Access', () => {
   })
 })
 
-describe('Pre-built Daily Ops agent and retired Quick Actions runner', () => {
-  it('scaffolds Daily Ops with 4 preset workflows, stays editable via editAgentFile, and exposes its named context tools', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'loopengine-daily-ops-'))
-    try {
-      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'my-workspace' }))
-      const created = scaffoldDailyOpsAgent(dir)
-      expect(created.workflows).toEqual(['morning-brief', 'cost-watch', 'daily-report', 'workflow-suggestions'])
-      expect(readFileSync(created.indexPath, 'utf8')).toContain("import type { AgentConfig } from 'loopengine'")
-      expect(readFileSync(created.indexPath, 'utf8')).toContain(`displayName: '${DAILY_OPS_DISPLAY_NAME}'`)
-
-      // Refuses accidental overwrite unless explicitly requested
-      expect(() => scaffoldDailyOpsAgent(dir)).toThrow(AgentExistsError)
-
-      // All 4 skills load cleanly as real LoopEngine workflows
-      const workflows = readAgentJobs(created.dir)
-      expect(workflows.map((w) => w.id).sort()).toEqual([...DAILY_OPS_WORKFLOWS.map((w) => w.id)].sort())
-      expect(workflows.find((w) => w.id === 'morning-brief')?.title).toBe('Morning Brief')
-      expect(workflows.find((w) => w.id === 'cost-watch')?.title).toBe('Cost Watch')
-      expect(workflows.find((w) => w.id === 'daily-report')?.title).toBe('Daily & Weekly Report')
-      expect(workflows.find((w) => w.id === 'workflow-suggestions')?.title).toBe('Workflow Suggestions')
-
-      // Even on an empty workspace, each workflow's named system_context_* tools are offered under activeOnly: true
-      const scope = effectiveContextScope(DAILY_OPS_AGENT_NAME, undefined)
-      expect(scope).not.toBe(false)
-      const costWatch = workflows.find((w) => w.id === 'cost-watch')!
-      const costTools = createContextTools(DAILY_OPS_AGENT_NAME, scope as Exclude<typeof scope, false>, {
-        activeOnly: true,
-        namedText: costWatch.instructions,
-      }).map((t) => t.name)
-      expect(costTools).toContain('system_context_records')
-      expect(costTools).toContain('system_context_plans')
-      expect(costTools).toContain('system_context_documents')
-
-      // Console AST editor (editAgentFile) can edit Daily Ops's model and displayName cleanly
-      const prevCwd = process.cwd()
-      process.chdir(dir)
-      try {
-        const edited = editAgentFile(DAILY_OPS_AGENT_NAME, {
-          displayName: 'Ops Chief',
-          model: { provider: 'anthropic', model: 'claude-sonnet-5-5' },
-        })
-        expect(edited.displayName).toBe('Ops Chief')
-        expect(edited.model).toEqual({ provider: 'anthropic', model: 'claude-sonnet-5-5' })
-      } finally {
-        process.chdir(prevCwd)
-      }
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
-
-  it('does not pre-register Daily Ops by default in this repository', () => {
-    expect(listAgents()).not.toContain(DAILY_OPS_AGENT_NAME)
-    expect(getEntry(DAILY_OPS_AGENT_NAME)).toBeUndefined()
-  })
-
+describe('Retired Quick Actions runner and Context access HTTP routes', () => {
   it('retires /context/oversight endpoints while keeping /context/access and sensitive item fields working over HTTP', async () => {
     const routes = createContextRoutes({
       readJsonBody: async (req) => {
@@ -288,7 +227,6 @@ describe('Pre-built Daily Ops agent and retired Quick Actions runner', () => {
       'Reset to code',
       'Full (+ Sensitive)',
       '/context/access',
-      '/agents/config?agent=daily-ops',
       "access: 'overview'",
       'approvals + needs + accessSectionHtml()',
     ]) {
@@ -315,14 +253,7 @@ describe('Pre-built Daily Ops agent and retired Quick Actions runner', () => {
     for (const s of [...agentsListPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) {
       expect(() => new Function(s)).not.toThrow()
     }
-    for (const snippet of [
-      'id="hireBuiltIn"',
-      '<h3>Built-in<span class="ph-count">1 agent</span></h3>',
-      'Daily Ops',
-      'Already installed as ',
-      "preset: 'daily-ops'",
-    ]) {
-      expect(agentsListPageHtml).toContain(snippet)
-    }
+    expect(agentsListPageHtml).not.toContain('id="hireBuiltIn"')
+    expect(agentsListPageHtml).not.toContain("preset: 'daily-ops'")
   })
 })

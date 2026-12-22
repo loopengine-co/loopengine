@@ -158,7 +158,6 @@ ${consoleSidebarHtml}
   </div>
   <div class="ag ag-view le-tiles ag-hire" id="agHire" hidden>
     <div class="ag-hero"><div><h2 class="le-display">Hire an agent</h2><p class="le-display-sub">Pick a ready-made agent for your business. Each one already knows the job: it comes with its skills, tools and guards, and asks you before anything you haven't allowed.</p></div>${mascotSvg(92)}</div>
-    <div id="hireBuiltIn"></div>
     <div id="hirePacks"></div>
     <section class="ag-sec"><div class="ag-sec-head"><h3>Or build your own</h3></div>
       <div class="le-grid le-tile-grid ag-cols2">
@@ -204,7 +203,6 @@ ${consoleShellScript}
 (function () {
   var agentUl = document.getElementById('agentUl');
   var agentTiles = document.getElementById('agentTiles');
-  var hireBuiltIn = document.getElementById('hireBuiltIn');
   var newAgentBtn = document.getElementById('newAgentBtn');
   var newAgentDialog = document.getElementById('newAgentDialog');
   var newAgentForm = document.getElementById('newAgentForm');
@@ -220,13 +218,9 @@ ${consoleShellScript}
   };
   KIT_ICONS.composio = KIT_ICONS.app;
   var ICON_AGENT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/></svg>';
-  var ICON_BUILTIN = '<span class="ph-ico" aria-hidden="true"><svg viewBox="3 3 18 18" fill="currentColor"><path d="M11 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm3.5 1.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z"/><path fill-rule="evenodd" clip-rule="evenodd" d="M12 5.5a1 1 0 0 1 1 1V7h4a3 3 0 0 1 3 3v3.5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V10a3 3 0 0 1 3-3h4v-.5a1 1 0 0 1 1-1ZM7 9h10a1 1 0 0 1 1 1v3.5a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3V10a1 1 0 0 1 1-1Z"/></svg></span>';
-  var ICON_CHECK = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
 
   var agents = [];
   var workflowsBy = null;
-  var dailyOpsBusy = false;
-  var dailyOpsErr = '';
 
   function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, function (c) {
@@ -287,54 +281,6 @@ ${consoleShellScript}
     agentUl.innerHTML = shown.length ? shown.map(cardHtml).join('') : '<p class="ag-empty">No agent matches.</p>';
     agentTiles.hidden = !tiles.length;
     agentTiles.innerHTML = tiles.join('');
-    renderBuiltIn();
-  }
-  function renderBuiltIn() {
-    if (!hireBuiltIn) return;
-    var existing = agents.filter(function (a) { return a.name === 'daily-ops'; })[0];
-    var label = existing ? (existing.displayName || existing.name) : 'Daily Ops';
-    var installedLine = existing
-      ? '<p class="ph-hired">' + ICON_CHECK + '<span>Already installed as <a href="/agents/config?agent=daily-ops">' + escapeHtml(label) + '</a></span></p>'
-      : '';
-    var action = existing
-      ? '<a class="ph-open-btn" href="/agents/config?agent=daily-ops">Open ' + escapeHtml(label) + '</a>'
-      : '<button type="button" class="primary ph-hire-btn" id="hireDailyOpsBtn"' + (dailyOpsBusy ? ' disabled' : '') + '>' + (dailyOpsBusy ? 'Installing' + String.fromCharCode(8230) : 'Hire') + '</button>';
-    hireBuiltIn.innerHTML =
-      '<section class="ag-sec"><div class="ag-sec-head"><div class="ph-preset-top"><h3>Built-in<span class="ph-count">1 agent</span></h3></div>' +
-      '<p class="hint">Included with LoopEngine ' + String.fromCharCode(8212) + ' ready to run over your shared workspace Context.</p></div>' +
-      '<div class="le-grid le-tile-grid ph-grid"><div class="ph-card">' +
-      '<div class="ph-head">' + ICON_BUILTIN + '<div class="ph-text"><span class="ph-title">Daily Ops</span>' +
-      '<span class="ph-badges"><span class="ph-chip strong">Built-in</span><span class="ph-chip">4 skills</span></span></div></div>' +
-      '<p class="ph-desc">Chief-of-staff over your shared Context with 4 built-in skills: Morning Brief, Cost Watch, Daily &amp; Weekly Report, and Agent Suggestions.</p>' +
-      installedLine +
-      (dailyOpsErr ? '<p class="error" style="margin:0">' + escapeHtml(dailyOpsErr) + '</p>' : '') +
-      '<div class="ph-foot">' + action + '</div></div></div></section>';
-    var btn = document.getElementById('hireDailyOpsBtn');
-    if (btn) btn.addEventListener('click', function () {
-      if (dailyOpsBusy) return;
-      dailyOpsBusy = true;
-      dailyOpsErr = '';
-      renderBuiltIn();
-      fetch('/agents', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ preset: 'daily-ops', space: activeSpace() }),
-      })
-        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-        .then(function (res) {
-          if (!res.ok) throw new Error(res.body.error || 'Could not install Daily Ops');
-          dailyOpsBusy = false;
-          if (!res.body.registered) {
-            dailyOpsErr = 'Created ' + res.body.path + ', but it could not be loaded live. Restart the server to pick it up.';
-          }
-          loadAgents();
-        })
-        .catch(function (err) {
-          dailyOpsBusy = false;
-          dailyOpsErr = err.message;
-          renderBuiltIn();
-        });
-    });
   }
   search.addEventListener('input', render);
   if (window.leShell && window.leShell.spacesReady) window.leShell.spacesReady.then(render);
