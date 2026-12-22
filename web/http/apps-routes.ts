@@ -12,8 +12,8 @@ import {
   listInstalledAbilities,
 } from '#bin/ability-manager.js'
 import type { AgentModule } from '#core/discover-agents.js'
-import { isMcpAuthError, listMcpServerTools } from '#core/mcp-abilities.js'
-import { McpAbilityGenerationError, generateMcpAbility, mcpAbilityNames } from '#core/mcp-ability-generator.js'
+import { isMcpAuthError, listMcpServerTools } from '#core/mcp/mcp-abilities.js'
+import { McpAbilityGenerationError, generateMcpAbility, mcpAbilityNames } from '#core/mcp/mcp-ability-generator.js'
 import {
   AppToolsError,
   appCatalog,
@@ -25,7 +25,7 @@ import {
   refreshAppTools,
   setAppDefault,
   type AgentAppTools,
-} from '#core/mcp-apps.js'
+} from '#core/mcp/mcp-apps.js'
 import {
   McpServerInputError,
   ownMcpServer,
@@ -34,20 +34,20 @@ import {
   savedMcpServers,
   searchMcpServers,
   type McpDirectoryServer,
-} from '#core/mcp-directory.js'
+} from '#core/mcp/mcp-directory.js'
 import {
   McpSignInError,
   finishMcpSignIn,
   mcpOAuthEnvName,
   mcpSignInSupport,
   startMcpSignIn,
-} from '#core/mcp-oauth.js'
+} from '#core/mcp/mcp-oauth.js'
 import {
   WorkspaceAbilityError,
   addWorkspaceAbility,
   listWorkspaceAbilities,
   removeWorkspaceAbility,
-} from '#core/workspace-abilities.js'
+} from '#core/abilities/workspace-abilities.js'
 import { setEnvVar, unsetEnvVar } from '../env-admin.js'
 import { pickInterviewModel, type InterviewAgentSource } from '../interview-admin.js'
 import {

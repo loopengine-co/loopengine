@@ -6,18 +6,18 @@
 // which class backs which channel; every one of them lives under
 // ./notifiers/, one file each.
 import { type Approver, type Scope } from 'actauth'
-import { WebhookNotifier, postLifecycleWebhook } from './notifiers/webhook.js'
-import { SlackNotifier } from './notifiers/slack.js'
-import { LarkNotifier } from './notifiers/lark.js'
-import { TelegramNotifier } from './notifiers/telegram.js'
-import { EmailNotifier } from './notifiers/email.js'
-import { DatabaseApprover } from './notifiers/database.js'
-import { RedisQueueApprover } from './notifiers/redis.js'
-import type { AgentConfig, HttpNotifierConfig, QuestionHandler, ToolPreview } from './agent-config.js'
-import { agentDirFor, createAgentEnv } from './agent-env.js'
+import { WebhookNotifier, postLifecycleWebhook } from './webhook.js'
+import { SlackNotifier } from './slack.js'
+import { LarkNotifier } from './lark.js'
+import { TelegramNotifier } from './telegram.js'
+import { EmailNotifier } from './email.js'
+import { DatabaseApprover } from './database.js'
+import { RedisQueueApprover } from './redis.js'
+import type { AgentConfig, HttpNotifierConfig, QuestionHandler, ToolPreview } from '../agent-config.js'
+import { agentDirFor, createAgentEnv } from '../agent-env.js'
 import { notifierConfigFromFile, readActiveConnections, readNotifierFile, type NotifierFile, type NotifierFileChannel } from './notifier-file.js'
-import { findThreadByPending, recordThread } from './messaging/threads.js'
-import { recordTelegramMessage } from './messaging/connectors/telegram/store.js'
+import { findThreadByPending, recordThread } from '../messaging/threads.js'
+import { recordTelegramMessage } from '../messaging/connectors/telegram/store.js'
 
 interface ResolvedHttpNotifier {
   approver?: Approver

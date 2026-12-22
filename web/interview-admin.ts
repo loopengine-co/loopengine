@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from 'node:path'
 import type { Message, ModelCall } from '../core/run-agent.js'
 import { createScheduledTask, pauseScheduledTask } from '../core/scheduler.js'
-import { KeyedMutex } from '../core/session-store.js'
+import { KeyedMutex } from '../core/sessions/session-store.js'
 import {
   INTERVIEW_OPENING,
   agentNameFrom,
@@ -22,7 +22,7 @@ import {
   type InterviewTools,
 } from '../core/system-agents/interviewer.js'
 import type { AgentConfig } from '../core/agent-config.js'
-import { describeNotifier } from '../core/http-notifier.js'
+import { describeNotifier } from '../core/notifiers/http-notifier.js'
 import { listInstalledAbilities } from '../bin/ability-manager.js'
 import { searchPublicAbilities } from './abilities-admin.js'
 import { setDefaultDecision } from './actauth-admin.js'

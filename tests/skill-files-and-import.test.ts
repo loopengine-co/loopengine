@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { withoutSkills } from '#core/ability-skills.js'
+import { withoutSkills } from '#core/abilities/ability-skills.js'
 import { createReadSkillFileTool, skillExtraFiles, summarizeSkillFiles } from '#core/system-tools/read_skill_file.js'
 import { parseSkillSource } from '#web/skill-import.js'
 
@@ -75,7 +75,7 @@ describe('where a skill comes from on GitHub', () => {
 
 describe("a pack's sandbox", () => {
   it('marks an agent by its own setting, and a hiring card by the default', async () => {
-    const { inSandbox, sandboxAtHire } = await import('#core/ability-details.js')
+    const { inSandbox, sandboxAtHire } = await import('#core/abilities/ability-details.js')
     const cs = { sandbox: true, sandboxSetting: { key: 'connection', value: 'practice' }, configFields: [{ key: 'connection', default: 'everymarket' }] }
     expect(inSandbox(cs, { connection: 'practice' })).toBe(true)
     expect(inSandbox(cs, { connection: 'everymarket' })).toBe(false)
@@ -91,7 +91,7 @@ describe("a pack's sandbox", () => {
 
 describe("a pack's sandbox in its manifest", () => {
   it('reads sandbox: true, or the setting that switches it on', async () => {
-    const { readAbilityDetails } = await import('#core/ability-details.js')
+    const { readAbilityDetails } = await import('#core/abilities/ability-details.js')
     const shopify = readAbilityDetails('packages/agent-shopify-support').pack!
     expect(shopify).toMatchObject({ sandbox: true, sandboxSetting: { key: 'store', value: 'sandbox' } })
   })

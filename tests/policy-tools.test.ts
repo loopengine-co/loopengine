@@ -8,7 +8,7 @@ import { policiesPageHtml } from '#web/policies-page.js'
 import { abilitiesEnvScript } from '#web/agents-config/abilities-env-script.js'
 import { agentsConfigPageHtml } from '#web/agents-config-page.js'
 import { installAbility, listInstalledAbilities } from '#bin/ability-manager.js'
-import { readAbilityDetails } from '#core/ability-details.js'
+import { readAbilityDetails } from '#core/abilities/ability-details.js'
 import { exampleArgs } from '#web/policies-overview.js'
 
 process.env.LOOPENGINE_ALLOW_UNOFFICIAL_ABILITIES = '1'

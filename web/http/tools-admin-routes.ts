@@ -25,7 +25,7 @@ import {
   removeGatewayToolSlug,
   type GatewayToolDecision,
   type GatewayToolEntry,
-} from '#core/gateway-tools.js'
+} from '#core/mcp/gateway-tools.js'
 import { loadDefaultTools } from '#core/run-agent.js'
 import { addActauthRule } from '../actauth-admin.js'
 import { describeGateways } from '../global-config.js'

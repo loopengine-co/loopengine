@@ -12,7 +12,7 @@ import {
   sourceTokenVar,
   type AbilitySource,
   type SourceAbility,
-} from '../core/ability-sources.js'
+} from '../core/abilities/ability-sources.js'
 import { setEnvVar, unsetEnvVar } from './env-admin.js'
 
 export interface AbilitySourceView {

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { ABILITY_SOURCES_FILE_ENV, abilityOrigin } from '#core/ability-sources.js'
+import { ABILITY_SOURCES_FILE_ENV, abilityOrigin } from '#core/abilities/ability-sources.js'
 import {
   WORKSPACE_ABILITIES_DIR_ENV,
   WorkspaceAbilityError,
@@ -10,7 +10,7 @@ import {
   listWorkspaceAbilities,
   removeWorkspaceAbility,
   workspaceAbilityAt,
-} from '#core/workspace-abilities.js'
+} from '#core/abilities/workspace-abilities.js'
 import { installWorkspaceAbility } from '#web/workspace-abilities-admin.js'
 
 let dir: string

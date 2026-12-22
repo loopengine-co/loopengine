@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import ts from 'typescript'
 import { parse as parseYaml } from 'yaml'
-import { resolveMcpManifest } from './mcp-abilities.js'
+import { resolveMcpManifest } from '../mcp/mcp-abilities.js'
 
 export type Decision = 'allow' | 'ask' | 'deny'
 export type AbilityKind = 'app' | 'pack' | 'ability'

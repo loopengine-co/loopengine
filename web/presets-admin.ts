@@ -9,10 +9,10 @@ import { existsSync, rmSync } from 'node:fs'
 import { fetchAbilityDirAsync } from '../bin/ability-manager.js'
 import { BUILT_IN_PRESETS, NO_PRESETS, OFFICIAL_PRESETS, PRESETS_ENV, configuredPresetSpecs, presetSpecs, readPresetManifest, type PresetManifest } from '../core/presets.js'
 import { abilityDetails } from './ability-details-admin.js'
-import { sandboxAtHire } from '../core/ability-details.js'
+import { sandboxAtHire } from '../core/abilities/ability-details.js'
 import { setEnvVar, unsetEnvVar } from './env-admin.js'
-import { describeSource, listSourceAbilities, listSourcePresets, readAbilitySources, type AbilitySource, type SourceAbility, type SourcePreset } from '../core/ability-sources.js'
-import { addWorkspaceAbility } from '../core/workspace-abilities.js'
+import { describeSource, listSourceAbilities, listSourcePresets, readAbilitySources, type AbilitySource, type SourceAbility, type SourcePreset } from '../core/abilities/ability-sources.js'
+import { addWorkspaceAbility } from '../core/abilities/workspace-abilities.js'
 import { installWorkspaceAbility } from './workspace-abilities-admin.js'
 
 export interface PresetAgentView {

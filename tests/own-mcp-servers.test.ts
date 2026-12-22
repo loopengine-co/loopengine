@@ -6,9 +6,9 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { parse as parseYaml } from 'yaml'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-import { generateMcpAbility } from '../core/mcp-ability-generator.js'
-import { closeMcpConnections } from '../core/mcp-abilities.js'
-import { MCP_SERVERS_FILE_ENV, McpServerInputError, getMcpServer, ownMcpServer, removeSavedMcpServer, saveMcpServer, savedMcpServers } from '../core/mcp-directory.js'
+import { generateMcpAbility } from '../core/mcp/mcp-ability-generator.js'
+import { closeMcpConnections } from '../core/mcp/mcp-abilities.js'
+import { MCP_SERVERS_FILE_ENV, McpServerInputError, getMcpServer, ownMcpServer, removeSavedMcpServer, saveMcpServer, savedMcpServers } from '../core/mcp/mcp-directory.js'
 // @ts-expect-error — a plain .mjs test fixture, no type declarations
 import { createFakeMcpServer } from './fixtures/fake-mcp-server.mjs'
 

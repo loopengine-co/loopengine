@@ -18,7 +18,7 @@ import {
   GatewayToolExistsError,
   GatewayToolNotFoundError,
   type ComposioGatewayToolEntry,
-} from '../core/gateway-tools.js'
+} from '../core/mcp/gateway-tools.js'
 
 const FAKE_CLI = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'fake-composio-cli.mjs')
 

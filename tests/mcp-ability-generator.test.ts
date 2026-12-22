@@ -5,9 +5,9 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { parse as parseYaml } from 'yaml'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-import { generateMcpAbility, mcpAbilityNames, McpAbilityGenerationError } from '../core/mcp-ability-generator.js'
-import { getMcpServer, registryTitle, searchMcpServers, MCP_REGISTRY_URL_ENV, MCP_SERVERS_FILE_ENV, type McpDirectoryServer } from '../core/mcp-directory.js'
-import { closeMcpConnections, loadMcpAbilityTools } from '../core/mcp-abilities.js'
+import { generateMcpAbility, mcpAbilityNames, McpAbilityGenerationError } from '../core/mcp/mcp-ability-generator.js'
+import { getMcpServer, registryTitle, searchMcpServers, MCP_REGISTRY_URL_ENV, MCP_SERVERS_FILE_ENV, type McpDirectoryServer } from '../core/mcp/mcp-directory.js'
+import { closeMcpConnections, loadMcpAbilityTools } from '../core/mcp/mcp-abilities.js'
 import { installAbility } from '../bin/ability-manager.js'
 import { createAgentEnv } from '../core/agent-env.js'
 import type { ModelCall } from '../core/run-agent.js'
@@ -191,7 +191,7 @@ describe('the MCP directory', () => {
 
 describe('MCP tool naming', () => {
   it('doesn\'t repeat a prefix the tool name already has', async () => {
-    const { mcpToolName } = await import('../core/mcp-abilities.js')
+    const { mcpToolName } = await import('../core/mcp/mcp-abilities.js')
     expect(mcpToolName('exa', 'web_search_exa')).toBe('web_search_exa')
     expect(mcpToolName('linear', 'list_issues')).toBe('linear_list_issues')
   })

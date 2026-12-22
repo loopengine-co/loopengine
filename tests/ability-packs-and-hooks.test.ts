@@ -14,12 +14,12 @@ import {
   removeAbility,
   upgradeAbility,
 } from '#bin/ability-manager.js'
-import { readAbilityDetails } from '#core/ability-details.js'
+import { readAbilityDetails } from '#core/abilities/ability-details.js'
 import type { AgentConfig, ToolPreview } from '#core/agent-config.js'
 import { loadDefaultHooks, loadDefaultTools, loadRules, resolveAgentHooks, runAgent, type ModelResponse } from '#core/run-agent.js'
 import { composeHooks } from '#core/tool-guards.js'
 import { readAgentJobs } from '#core/agent-jobs.js'
-import { addWorkspaceAbility, WORKSPACE_ABILITIES_DIR_ENV } from '#core/workspace-abilities.js'
+import { addWorkspaceAbility, WORKSPACE_ABILITIES_DIR_ENV } from '#core/abilities/workspace-abilities.js'
 import { readActauthConfig } from '#web/actauth-admin.js'
 import { createAbilitiesRoutes } from '#web/http/abilities-routes.js'
 import { readAgentEvals } from '#web/agent-evals.js'

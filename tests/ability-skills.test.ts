@@ -6,7 +6,7 @@ import { runAgent, type Message, type ModelCall, type ModelResponse } from '#cor
 import type { AgentConfig, ToolDefinition } from '#core/agent-config.js'
 import type { LoopEvent } from '#core/loop-events.js'
 import { setAgentDir } from '#core/agent-env.js'
-import { SKILL_ATTACH_MAX_CHARS, skillsForResult, toolSkillsFor } from '#core/ability-skills.js'
+import { SKILL_ATTACH_MAX_CHARS, skillsForResult, toolSkillsFor } from '#core/abilities/ability-skills.js'
 
 /** An agent folder with abilities' records and their skills. */
 function agentFolder(records: Record<string, unknown>, skills: Record<string, string>): string {

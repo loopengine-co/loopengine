@@ -23,7 +23,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { auditDb, recordEvent, retentionDays, schedulerDir } from './audit-store.js'
-import { JsonDirStore } from './session-store.js'
+import { JsonDirStore } from './sessions/session-store.js'
 import type { CallbackDelivery, RunAppEvent, RunDecisionsTo } from './run-callbacks.js'
 import { MAX_OUTPUT_RETRIES, checkOutput, outputRetryMessage, type JsonSchema } from './output-schema.js'
 

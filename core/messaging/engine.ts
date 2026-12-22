@@ -31,7 +31,7 @@
 //   conversations off; unset, as when self-hosted, everything is on.
 import type { TurnCheckpoint } from '../durable-approvals.js'
 import type { Message, ModelCall, ModelContentBlock } from '../run-agent.js'
-import { KeyedMutex } from '../session-store.js'
+import { KeyedMutex } from '../sessions/session-store.js'
 import type { InboundMessage, MessagingAction, MessagingConnector, ThreadMessage } from './connector.js'
 import { decideReply, proposeEdit, type DecisionRequest } from './decide.js'
 import { formatArgs, formatChange } from './format-args.js'

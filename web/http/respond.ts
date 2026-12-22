@@ -5,7 +5,7 @@ import { basename } from 'node:path'
 import type { AgentConfig, ToolDefinition } from '#core/agent-config.js'
 import { agentDir } from '#core/agent-env.js'
 import type { AgentModule } from '#core/discover-agents.js'
-import { loadGatewayToolsFromDir } from '#core/gateway-tools.js'
+import { loadGatewayToolsFromDir } from '#core/mcp/gateway-tools.js'
 import { loadDefaultTools, loadSubagentAsTools } from '#core/run-agent.js'
 
 export type ReadJsonBodyFn = (req: IncomingMessage, maxBytes?: number) => Promise<Record<string, unknown>>

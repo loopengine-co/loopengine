@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { installAbility, listInstalledAbilities } from '../bin/ability-manager.js'
-import { WORKSPACE_ABILITIES_DIR_ENV, addWorkspaceAbility, listWorkspaceAbilities } from '#core/workspace-abilities.js'
+import { WORKSPACE_ABILITIES_DIR_ENV, addWorkspaceAbility, listWorkspaceAbilities } from '#core/abilities/workspace-abilities.js'
 import { createAbilitiesRoutes } from '#web/http/abilities-routes.js'
 
 // An agent's copy of a workspace ability (copied from a GitHub repo): its

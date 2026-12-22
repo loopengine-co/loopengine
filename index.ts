@@ -56,11 +56,11 @@ export { buildAgentAudit, lineDiff, type AgentAudit, type AgentAuditInput, type 
 export { agentAuditReportHtml } from '#web/agent-audit-report.js'
 export { agentHealth, agentHealthAlerts, agentImprovementFocus, agentImprovementOutcome, REGRESSION_MIN_RUNS, CONFIRM_MIN_RUNS, type ImprovementWatch, type ImprovementOutcome, type ImprovementFocus, type ImprovementStatus, type AgentHealth, type HealthNumbers, type HealthVersion, type HealthDay, type HealthAlert, type HealthMeasure } from '#web/agent-health.js'
 export { setRunObserver, reportRun, usedTool, toolsRun, type RunEvent, type RunEventSource, type RunObserver } from '#core/run-events.js'
-export { readNotifierFile, writeNotifierFile, removeNotifierFile, validateNotifierFile, notifierConfigFromFile, NotifierFileError, NOTIFIER_SECRET_VARS, type NotifierFile, type MessagingApprover } from '#core/notifier-file.js'
-export { listDeliveries, recordDelivery, type NotifierDelivery } from '#core/notifier-deliveries.js'
-export { describeNotifier } from '#core/http-notifier.js'
+export { readNotifierFile, writeNotifierFile, removeNotifierFile, validateNotifierFile, notifierConfigFromFile, NotifierFileError, NOTIFIER_SECRET_VARS, type NotifierFile, type MessagingApprover } from '#core/notifiers/notifier-file.js'
+export { listDeliveries, recordDelivery, type NotifierDelivery } from '#core/notifiers/notifier-deliveries.js'
+export { describeNotifier } from '#core/notifiers/http-notifier.js'
 export { Scheduler, ScheduleError, FileSchedulerStore, getSchedulerStore, setSchedulerStore, createScheduledTask, listScheduledTasks, getScheduledTask, cancelScheduledTask, pauseScheduledTask, resumeScheduledTask, runScheduledTaskNow, setScheduledTaskNotify, updateScheduledTask, deleteScheduledTask, nextScheduledWakeAt, moveScheduledTasksToTimeZone, importLegacyScheduledTasks, parseEvery, describeSchedule, type ScheduledTask, type ScheduledTaskRun, type ScheduledTaskStatus, type Schedule, type SchedulerStore, type FireTask, type CreateScheduledTaskInput, type UpdateScheduledTaskInput } from '#core/scheduler.js'
-export { NOTIFIER_SLACK_SIGNING_SECRET_VAR } from '#core/notifier-file.js'
+export { NOTIFIER_SLACK_SIGNING_SECRET_VAR } from '#core/notifiers/notifier-file.js'
 export { firstSighting, handleInboundMessage, handleMessagingAction, settleRequest, settleThreadChoice, isPlainApproval, outcomeText, followUpText, type MessagingDeps, type MessagingDecision, type DecisionOutcome } from '#core/messaging/engine.js'
 export { handleJobMessage, isJobMessage, settleJobThread, jobSessionId, findJobFor, type JobDeps, type JobTurn } from '#core/messaging/jobs.js'
 export { formatArgs, formatChange, labelFor } from '#core/messaging/format-args.js'
@@ -113,11 +113,11 @@ export type {
   StreamMessageCallbacks,
 } from './core/client.js'
 
-export { FileSessionStore, RedisSessionStore, SqliteSessionStore, createSessionStore } from './core/session-store.js'
-export type { SessionStore, SessionResult, RedisSessionStoreOptions } from './core/session-store.js'
+export { FileSessionStore, RedisSessionStore, SqliteSessionStore, createSessionStore } from './core/sessions/session-store.js'
+export type { SessionStore, SessionResult, RedisSessionStoreOptions } from './core/sessions/session-store.js'
 
-export { SessionKnit, FileStorage, MemoryStorage, reconstructChain } from './core/sessionknit.js'
-export type { Storage, SessionEntry, ResumeResult, SessionKnitOptions, ReconstructResult } from './core/sessionknit.js'
+export { SessionKnit, FileStorage, MemoryStorage, reconstructChain } from './core/sessions/sessionknit.js'
+export type { Storage, SessionEntry, ResumeResult, SessionKnitOptions, ReconstructResult } from './core/sessions/sessionknit.js'
 
 export {
   SkillGarden,
@@ -165,7 +165,7 @@ export { createMetaModelCall } from './core/model-calls/meta-model-call.js'
 export type { MetaModelCallOptions } from './core/model-calls/meta-model-call.js'
 
 export { discoverAgents, loadAgentModule, synthesizeCreateModelCall } from './core/discover-agents.js'
-export { abilityDependencies, installMissingAbilityDependencies, installMissingPackages } from './core/ability-dependencies.js'
+export { abilityDependencies, installMissingAbilityDependencies, installMissingPackages } from './core/abilities/ability-dependencies.js'
 export type { AgentModule } from './core/discover-agents.js'
 
 export { agentAsTool } from './core/agent-as-tool.js'
@@ -180,10 +180,10 @@ export { agentAsTool } from './core/agent-as-tool.js'
 
 export { resumeAgent, recordedCalls, type RecordedCall, type EvalModeOptions, loadRules, loadDefaultTools, loadDefaultHooks, resolveAgentHooks, loadSubagentAsTools, systemTools, systemSkillsDir } from './core/run-agent.js'
 
-export { Compactor, TruncatingSummarizer } from './core/compaction.js'
-export type { Summarizer, RecoverResult, RecoverAction } from './core/compaction.js'
-export { LLMSummarizer } from './core/llm-summarizer.js'
-export type { LLMSummarizerOptions } from './core/llm-summarizer.js'
+export { Compactor, TruncatingSummarizer } from './core/sessions/compaction.js'
+export type { Summarizer, RecoverResult, RecoverAction } from './core/sessions/compaction.js'
+export { LLMSummarizer } from './core/sessions/llm-summarizer.js'
+export type { LLMSummarizerOptions } from './core/sessions/llm-summarizer.js'
 
 export { createCheckpointStore, SqliteCheckpointStore } from './core/durable-approvals.js'
 export type { TurnCheckpoint, CheckpointStore, OutstandingItem } from './core/durable-approvals.js'
@@ -201,11 +201,11 @@ export {
   removeGatewayToolSlug,
   GatewayToolExistsError,
   GatewayToolNotFoundError,
-} from './core/gateway-tools.js'
-export type { GatewayToolEntry, GatewayToolDecision } from './core/gateway-tools.js'
+} from './core/mcp/gateway-tools.js'
+export type { GatewayToolEntry, GatewayToolDecision } from './core/mcp/gateway-tools.js'
 
-export { connectComposioSource } from './core/mcpplug.js'
-export type { ToolSource, ComposioSourceOptions } from './core/mcpplug.js'
+export { connectComposioSource } from './core/mcp/mcpplug.js'
+export type { ToolSource, ComposioSourceOptions } from './core/mcp/mcpplug.js'
 
 export { ToolLane, buildLanes, runLanes, ToolTimeoutError, ToolStoppedError } from './core/toollane.js'
 export type { ToolLaneOptions, SafetyClassifier, ToolCall, Lane, LaneResult } from './core/toollane.js'
@@ -398,7 +398,7 @@ export {
   type AppTool,
   type AppView,
   type ConnectedApp,
-} from './core/mcp-apps.js'
+} from './core/mcp/mcp-apps.js'
 export { UNATTENDED_NOTE } from './core/unattended.js'
 
 export { searchPublicAbilities, fetchLatestAbilityVersion } from './web/abilities-admin.js'
@@ -406,15 +406,15 @@ export type { PublicAbilitySearchResult } from './web/abilities-admin.js'
 
 // Private ability sources, the workspace's own abilities and each
 // ability's details: the console's Abilities page and agent Abilities tab.
-export { AbilitySourceError, abilityOrigin, readAbilitySources, saveAbilitySource, removeAbilitySource, listSourceAbilities, sourceTokenVar, type AbilitySource, type SourceAbility, type AbilityOrigin } from './core/ability-sources.js'
+export { AbilitySourceError, abilityOrigin, readAbilitySources, saveAbilitySource, removeAbilitySource, listSourceAbilities, sourceTokenVar, type AbilitySource, type SourceAbility, type AbilityOrigin } from './core/abilities/ability-sources.js'
 export { describeAbilitySources, listPrivateAbilities, saveAbilitySourceFromConsole, removeAbilitySourceFromConsole } from './web/ability-sources-admin.js'
-export { readAbilityDetails, readToolDefinitions, inSandbox, sandboxAtHire, type SandboxSetting, type AbilityDetails, type AbilityPackDetails, type AbilityPackFeatureDetails } from './core/ability-details.js'
-export { loadMcpAbilityTools, mcpAbilityLoadError, closeMcpConnections, resolveMcpManifest, listMcpServerTools, isMcpAuthError, type McpServerManifest, type McpAuth, type InstalledMcpRecord, type McpToolInfo } from './core/mcp-abilities.js'
-export { searchMcpServers, getMcpServer, savedMcpServers, ownMcpServer, saveMcpServer, removeSavedMcpServer, McpServerInputError, type McpDirectoryServer } from './core/mcp-directory.js'
-export { generateMcpAbility, mcpAbilityNames, McpAbilityGenerationError, type GeneratedMcpAbility, type McpAbilityRequest } from './core/mcp-ability-generator.js'
-export { startMcpSignIn, finishMcpSignIn, mcpSignInSupport, mcpOAuthEnvName, parseMcpOAuthState, saveMcpOAuthState, McpSignInError, type McpOAuthState } from './core/mcp-oauth.js'
+export { readAbilityDetails, readToolDefinitions, inSandbox, sandboxAtHire, type SandboxSetting, type AbilityDetails, type AbilityPackDetails, type AbilityPackFeatureDetails } from './core/abilities/ability-details.js'
+export { loadMcpAbilityTools, mcpAbilityLoadError, closeMcpConnections, resolveMcpManifest, listMcpServerTools, isMcpAuthError, type McpServerManifest, type McpAuth, type InstalledMcpRecord, type McpToolInfo } from './core/mcp/mcp-abilities.js'
+export { searchMcpServers, getMcpServer, savedMcpServers, ownMcpServer, saveMcpServer, removeSavedMcpServer, McpServerInputError, type McpDirectoryServer } from './core/mcp/mcp-directory.js'
+export { generateMcpAbility, mcpAbilityNames, McpAbilityGenerationError, type GeneratedMcpAbility, type McpAbilityRequest } from './core/mcp/mcp-ability-generator.js'
+export { startMcpSignIn, finishMcpSignIn, mcpSignInSupport, mcpOAuthEnvName, parseMcpOAuthState, saveMcpOAuthState, McpSignInError, type McpOAuthState } from './core/mcp/mcp-oauth.js'
 export { abilityDetails } from './web/ability-details-admin.js'
-export { WorkspaceAbilityError, listWorkspaceAbilities, addWorkspaceAbility, removeWorkspaceAbility, workspaceAbilitiesDir, type WorkspaceAbility } from './core/workspace-abilities.js'
+export { WorkspaceAbilityError, listWorkspaceAbilities, addWorkspaceAbility, removeWorkspaceAbility, workspaceAbilitiesDir, type WorkspaceAbility } from './core/abilities/workspace-abilities.js'
 export { installWorkspaceAbility, installUploadedAbility, MAX_UPLOAD_BYTES, type AbilityUpload } from './web/workspace-abilities-admin.js'
 export { callCost, modelPrice, describeModelProviders, describeGateways, setModelProviderKey, clearModelProviderKey, listProviderModels, readModelsFile, ModelKeyError, describeTimeZone, setWorkspaceTimeZone, TimeZoneError, requireReview, setRequireReview, setSafeMode, REQUIRE_REVIEW_ENV } from './web/global-config.js'
 export { loopengineVersion } from './core/version.js'
@@ -519,7 +519,7 @@ export { normalizeCustomerId, CustomerIdError, MAX_CUSTOMER_ID_LENGTH } from './
 export { apiKeyScopes, scopedRoute, describeScopes, API_KEY_SCOPES, type ApiKeyScope, type DecisionRef } from './core/api-key-scope.js'
 export { setSpendCheck, spendCapReached, type SpendCheck } from './core/spend-check.js'
 export { spendCapReason, effectiveSpendCaps, workspaceSpendCaps, agentSpendSince, SPEND_CAP_DAILY_ENV, SPEND_CAP_MONTHLY_ENV } from './web/spend-caps.js'
-export { withModelFallbacks, isTemporaryModelError, type ModelLabel } from './core/model-fallback.js'
+export { withModelFallbacks, isTemporaryModelError, type ModelLabel } from './core/model-calls/model-fallback.js'
 export { shopifyStore, stripeStore, commerceStoreFromEnv, currencyDigits, CommerceStoreError, type CommerceStore, type CommerceStoreKind, type CommerceOrder, type CommerceRefund } from './core/commerce.js'
 export { screenText, markUntrusted, UNTRUSTED_NOTE, type InputScreenMode } from './core/input-screen.js'
 export { RateLimiter, rateLimiterFromEnv, isLimitedRequest, clientKey, RATE_LIMIT_ENV, DEFAULT_RATE_LIMIT_PER_MINUTE } from './core/rate-limit.js'

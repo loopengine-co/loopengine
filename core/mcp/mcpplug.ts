@@ -8,7 +8,7 @@
 // moved in.
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import type { ToolDefinition } from './agent-config.js'
+import type { ToolDefinition } from '../agent-config.js'
 
 const run = promisify(execFile)
 

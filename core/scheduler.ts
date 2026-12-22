@@ -23,7 +23,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, renameSync } from 'node:fs'
 import path from 'node:path'
-import { JsonDirStore } from './session-store.js'
+import { JsonDirStore } from './sessions/session-store.js'
 import { addCalendarDays, instantOf, nextTimeOfDay, parseTimeOfDay, parseTimestamp, wallTimeAt, workspaceTimeZone } from './time-zone.js'
 
 /** `time_zone` (repeating in whole days only): the zone whose calendar

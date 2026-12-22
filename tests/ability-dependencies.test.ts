@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { abilityDependencies, installMissingPackages } from '../core/ability-dependencies.js'
+import { abilityDependencies, installMissingPackages } from '../core/abilities/ability-dependencies.js'
 
 function project(): string {
   const dir = mkdtempSync(join(tmpdir(), 'loopengine-deps-'))

@@ -15,8 +15,8 @@ import { promisify } from 'node:util'
 import { parse as parseYaml, parseDocument, stringify as stringifyYaml } from 'yaml'
 import { connectComposioSource } from './mcpplug.js'
 import type { Decision } from 'actauth'
-import type { ToolDefinition } from './agent-config.js'
-import { agentDir } from './agent-env.js'
+import type { ToolDefinition } from '../agent-config.js'
+import { agentDir } from '../agent-env.js'
 
 export { agentDir }
 

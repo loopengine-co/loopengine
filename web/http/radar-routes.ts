@@ -12,7 +12,7 @@
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { scaffoldAgent, AgentExistsError, AgentModelError, AgentNameError, type AgentTemplateOptions } from '../../bin/cli.js'
-import { APP_CATALOG } from '../../core/mcp-apps.js'
+import { APP_CATALOG } from '../../core/mcp/mcp-apps.js'
 import { listConnectedContextApps } from '../../core/context/mcp-bridge.js'
 import { addLearnedRule } from '../../core/context/run-notes.js'
 import type { AgentConfig, ToolDefinition } from '../../core/agent-config.js'

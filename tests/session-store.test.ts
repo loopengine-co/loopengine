@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
-import { FileStorage } from '#core/sessionknit.js'
+import { FileStorage } from '#core/sessions/sessionknit.js'
 import type { Message } from '#core/run-agent.js'
-import { FileSessionStore } from '../core/session-store.js'
+import { FileSessionStore } from '../core/sessions/session-store.js'
 
 const dirs: string[] = []
 function tmpDir(): string {

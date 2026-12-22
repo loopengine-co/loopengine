@@ -3,7 +3,7 @@
 import type { Rule, Decision, Scope } from 'actauth'
 import type { Redis } from 'ioredis'
 import type { SafetyClassifier } from './toollane.js'
-import type { Summarizer } from './compaction.js'
+import type { Summarizer } from './sessions/compaction.js'
 
 /** Which channel a runAgent() call is on — the value RunAgentOptions.channel
  * carries, checked against directly by AgentConfig.httpNotifier's own

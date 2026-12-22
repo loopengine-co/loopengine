@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { UnofficialAbilityError, assertOfficialAbility, publicNpmPackage } from '#core/official-abilities.js'
+import { UnofficialAbilityError, assertOfficialAbility, publicNpmPackage } from '#core/abilities/official-abilities.js'
 import { searchPublicAbilities } from '#web/abilities-admin.js'
 
 afterEach(() => {

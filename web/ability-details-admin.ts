@@ -4,7 +4,7 @@
 import { rmSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fetchAbilityDirAsync } from '../bin/ability-manager.js'
-import { readAbilityDetails, type AbilityDetails, type Decision } from '../core/ability-details.js'
+import { readAbilityDetails, type AbilityDetails, type Decision } from '../core/abilities/ability-details.js'
 import { readActauthConfig } from './actauth-admin.js'
 
 export interface AbilityDetailsView extends AbilityDetails {

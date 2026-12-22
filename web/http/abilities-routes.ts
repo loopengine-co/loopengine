@@ -42,16 +42,16 @@ import {
   scaffoldAgent,
   type AgentTemplateOptions,
 } from '#bin/cli.js'
-import { installMissingPackages } from '#core/ability-dependencies.js'
+import { installMissingPackages } from '#core/abilities/ability-dependencies.js'
 import { agentDir } from '#core/agent-env.js'
 import semver from 'semver'
-import { AbilitySourceError, abilityOrigin, forgetSourceVersion, readAbilitySources, sourceVersionOf, type AbilitySource } from '#core/ability-sources.js'
+import { AbilitySourceError, abilityOrigin, forgetSourceVersion, readAbilitySources, sourceVersionOf, type AbilitySource } from '#core/abilities/ability-sources.js'
 import type { AgentModule } from '#core/discover-agents.js'
-import { isAppAbility } from '#core/mcp-apps.js'
-import { WorkspaceAbilityError, listWorkspaceAbilities, removeWorkspaceAbility, workspaceAbilityAt } from '#core/workspace-abilities.js'
+import { isAppAbility } from '#core/mcp/mcp-apps.js'
+import { WorkspaceAbilityError, listWorkspaceAbilities, removeWorkspaceAbility, workspaceAbilityAt } from '#core/abilities/workspace-abilities.js'
 import { fetchLatestAbilityVersion, searchPublicAbilities } from '../abilities-admin.js'
 import { abilityDetails } from '../ability-details-admin.js'
-import { inSandbox, readAbilityDetails, sandboxAtHire } from '#core/ability-details.js'
+import { inSandbox, readAbilityDetails, sandboxAtHire } from '#core/abilities/ability-details.js'
 import { addPackApps, appsForFeatures, packAppsStatus, workspaceConnectedApps, type PackAppStatus } from '../pack-apps.js'
 import { PresetSettingsError, addPresetOrAgent, describePresetSettings, loadPresets, savePresetSettings, sourceOfferings } from '../presets-admin.js'
 import {

@@ -23,7 +23,7 @@
 //    of the same lifecycle a caller observes, so they belong in the one
 //    union every consumer matches against rather than a second, parallel
 //    type living only in http.ts.
-import type { CheckResult } from './budget.js'
+import type { CheckResult } from './sessions/budget.js'
 import type { Decision, PendingApproval } from 'actauth'
 import type { ToolPreview } from './agent-config.js'
 import type { PendingQuestion } from './system-tools/index.js'

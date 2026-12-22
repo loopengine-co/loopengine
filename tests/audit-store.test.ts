@@ -166,7 +166,7 @@ describe('message threads in the database', () => {
 
 describe('sessions in the database', () => {
   it('keep each turn, and copy a session from its old file when first opened', async () => {
-    const { SqliteSessionStore } = await import('#core/session-store.js')
+    const { SqliteSessionStore } = await import('#core/sessions/session-store.js')
     const old = join(dir, 'sessions')
     mkdirSync(old)
     writeFileSync(join(old, 's1.jsonl'), JSON.stringify({ id: 'a', parentId: null, message: { role: 'user', content: 'hi' } }) + '\n')

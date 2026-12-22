@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { connectComposioSource } from '#core/mcpplug.js'
+import { connectComposioSource } from '#core/mcp/mcpplug.js'
 
 const FAKE_CLI = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'fake-composio-cli.mjs')
 

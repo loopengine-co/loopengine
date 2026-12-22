@@ -9,8 +9,8 @@ import {
   packDefaultAgent,
   preparePackLaunch,
 } from '#bin/ability-manager.js'
-import { readAbilityDetails } from '#core/ability-details.js'
-import { addWorkspaceAbility, WORKSPACE_ABILITIES_DIR_ENV } from '#core/workspace-abilities.js'
+import { readAbilityDetails } from '#core/abilities/ability-details.js'
+import { addWorkspaceAbility, WORKSPACE_ABILITIES_DIR_ENV } from '#core/abilities/workspace-abilities.js'
 import { abilitiesEnvScript } from '#web/agents-config/abilities-env-script.js'
 import { agentsListPageHtml } from '#web/agents-list-page.js'
 import { consoleSidebarHtml } from '#web/console-shell.js'

@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 import { basename } from 'node:path'
-import { WorkspaceAbilityError } from '#core/workspace-abilities.js'
+import { WorkspaceAbilityError } from '#core/abilities/workspace-abilities.js'
 
 export class RequestBodyTooLargeError extends Error {}
 

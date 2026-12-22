@@ -5,7 +5,7 @@
 // header comment), while this one is exactly the "host-provided" LLM
 // call compaction.ts's own doc comment says it doesn't bundle.
 import type { Message } from './budget.js'
-import type { ModelCall } from './run-agent.js'
+import type { ModelCall } from '../run-agent.js'
 import { type Summarizer, TruncatingSummarizer } from './compaction.js'
 
 const DEFAULT_SYSTEM_PROMPT = `You are compacting an in-progress agent conversation to free up context window. You will be given a segment of older messages (the most recent messages are kept verbatim elsewhere and are not shown to you). Write a dense summary that lets the agent continue this task without having seen the original messages.

@@ -49,7 +49,7 @@
 import { createHmac, randomUUID } from 'node:crypto'
 import type { DurableApprover, Scope } from 'actauth'
 import { sanitizeToolPreview, type DurableQuestionHandler, type ToolPreview } from '../agent-config.js'
-import { recordDelivery, type NotifierDeliveryKind } from '../notifier-deliveries.js'
+import { recordDelivery, type NotifierDeliveryKind } from './notifier-deliveries.js'
 import { decidePath } from '../approval-links.js'
 
 /** Waits before each retry after the first attempt — four tries in all,

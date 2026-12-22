@@ -6,10 +6,10 @@
 // only: each is set up where it lives (an agent's Messaging tab, a
 // workflow's triggers). Never a secret or a full webhook URL: a URL can
 // carry a token, so only its host is shown.
-import { readMessagingConnections, type NotifierFile } from '#core/notifier-file.js'
+import { readMessagingConnections, type NotifierFile } from '#core/notifiers/notifier-file.js'
 import type { AgentTrigger } from '#core/agent-triggers.js'
 import type { AgentRun } from '#core/agent-runs.js'
-import type { NotifierDelivery } from '#core/notifier-deliveries.js'
+import type { NotifierDelivery } from '#core/notifiers/notifier-deliveries.js'
 
 export interface ChannelConnectionView {
   channel: string

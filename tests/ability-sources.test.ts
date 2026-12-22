@@ -15,7 +15,7 @@ import {
   sourceTokenVar,
   validateAbilitySource,
   type AbilitySource,
-} from '#core/ability-sources.js'
+} from '#core/abilities/ability-sources.js'
 
 let dir: string
 const tokenVars: string[] = []

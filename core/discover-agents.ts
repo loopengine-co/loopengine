@@ -11,12 +11,12 @@
 // silently collide in ActAuth's rules today regardless of this helper;
 // surfacing that collision loudly here, at discovery time, is a real
 // safety property this adds, not just convenience.
-import { installMissingAbilityDependencies } from './ability-dependencies.js'
+import { installMissingAbilityDependencies } from './abilities/ability-dependencies.js'
 import { existsSync, readdirSync, type Dirent } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { AgentConfig, AgentModelConfig, ModelProviderConfig } from '#core/agent-config.js'
-import { withModelFallbacks } from '#core/model-fallback.js'
+import { withModelFallbacks } from '#core/model-calls/model-fallback.js'
 import type { ModelCall } from '#core/run-agent.js'
 
 export interface AgentModule {

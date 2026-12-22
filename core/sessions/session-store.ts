@@ -31,7 +31,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, w
 import path from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { Redis } from 'ioredis'
-import { auditDb } from './audit-store.js'
+import { auditDb } from '../audit-store.js'
 import { SessionKnit, FileStorage, type Storage, type SessionEntry } from './sessionknit.js'
 import type { Message } from '#core/run-agent.js'
 

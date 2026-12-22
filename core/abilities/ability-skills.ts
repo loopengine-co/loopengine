@@ -12,7 +12,7 @@
 // A skill over SKILL_ATTACH_MAX_CHARS gets the pointer too.
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Message } from './run-agent.js'
+import type { Message } from '../run-agent.js'
 
 export const SKILL_ATTACH_MAX_CHARS = 12_000
 

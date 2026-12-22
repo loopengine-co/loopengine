@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { LLMSummarizer } from '#core/llm-summarizer.js'
+import { LLMSummarizer } from '#core/sessions/llm-summarizer.js'
 import type { ModelCall, ModelResponse } from '#core/run-agent.js'
-import type { Message } from '#core/budget.js'
+import type { Message } from '#core/sessions/budget.js'
 
 function textResponse(text: string): ModelResponse {
   return { stop_reason: 'end_turn', content: [{ type: 'text', text }] }

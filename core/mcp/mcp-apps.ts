@@ -17,11 +17,11 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import { getMcpServer, type McpDirectoryServer } from './mcp-directory.js'
-import { readAbilityDetails } from './ability-details.js'
+import { readAbilityDetails } from '../abilities/ability-details.js'
 import { appRuleName, defaultMcpDecision, mcpAbilityNames } from './mcp-ability-generator.js'
 import { listMcpServerTools, mcpToolName, type InstalledMcpRecord, type McpToolInfo } from './mcp-abilities.js'
-import type { AgentEnv } from './agent-config.js'
-import type { WorkspaceAbility } from './workspace-abilities.js'
+import type { AgentEnv } from '../agent-config.js'
+import type { WorkspaceAbility } from '../abilities/workspace-abilities.js'
 
 export interface AppCatalogEntry {
   /** Its MCP Registry name. */

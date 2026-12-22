@@ -15,7 +15,7 @@
 // `<LOOPENGINE_SCHEDULER_DIR or .scheduler>/triggers/`.
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import path from 'node:path'
-import { JsonDirStore } from './session-store.js'
+import { JsonDirStore } from './sessions/session-store.js'
 import { RUN_APP_EVENTS, checkCallbackUrl, type RunAppEvent, type RunDecisionsTo } from './run-callbacks.js'
 import type { AgentJob } from './agent-jobs.js'
 

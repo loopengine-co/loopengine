@@ -5,7 +5,7 @@
 // before it gets here. A mistake in the request itself (bad arguments,
 // a prompt too long, a rejected key) isn't retried on another model:
 // the next one would fail the same way, or it's recovery.ts's to handle.
-import type { ModelCall, ModelResponse } from './run-agent.js'
+import type { ModelCall, ModelResponse } from '../run-agent.js'
 
 export interface ModelLabel {
   provider?: string

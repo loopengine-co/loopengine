@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ConnectedApp } from '#core/mcp-apps.js'
+import type { ConnectedApp } from '#core/mcp/mcp-apps.js'
 import { addPackApps, appsForFeatures, packAppsStatus } from '#web/pack-apps.js'
 
 const pack = {

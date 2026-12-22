@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentConfig } from '#core/agent-config.js'
 import { createAgentEnv, setAgentDir } from '#core/agent-env.js'
-import { describeNotifier, resolveHttpNotifier } from '#core/http-notifier.js'
+import { describeNotifier, resolveHttpNotifier } from '#core/notifiers/http-notifier.js'
 import { TelegramNotifier } from '#core/notifiers/telegram.js'
 import { WebhookNotifier } from '#core/notifiers/webhook.js'
 import {
@@ -17,7 +17,7 @@ import {
   setPrimaryConnection,
   validateNotifierFile,
   writeNotifierFile,
-} from '#core/notifier-file.js'
+} from '#core/notifiers/notifier-file.js'
 import { describeAgentNotifier, saveAgentNotifier, setAgentApprovers, testAgentNotifier } from '#web/notifier-admin.js'
 
 let dir: string

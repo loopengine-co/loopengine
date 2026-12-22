@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { fetchAbilityDirAsync } from '../bin/ability-manager.js'
-import { WorkspaceAbilityError, addWorkspaceAbility, type WorkspaceAbility } from '../core/workspace-abilities.js'
+import { WorkspaceAbilityError, addWorkspaceAbility, type WorkspaceAbility } from '../core/abilities/workspace-abilities.js'
 
 /** Fetches `spec` like an agent install would (a private source's token
  * included) and stores it as the workspace's copy, replacing an earlier

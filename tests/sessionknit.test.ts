@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { FileStorage, MemoryStorage, reconstructChain, SessionKnit } from '#core/sessionknit.js'
-import type { SessionEntry } from '#core/sessionknit.js'
+import { FileStorage, MemoryStorage, reconstructChain, SessionKnit } from '#core/sessions/sessionknit.js'
+import type { SessionEntry } from '#core/sessions/sessionknit.js'
 
 function entry(id: string, parentId: string | null, content: string): SessionEntry<string> {
   return { id, parentId, message: content }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { readableResult } from '../core/mcp-abilities.js'
-import { toolNote } from '../core/mcp-tool-notes.js'
+import { readableResult } from '../core/mcp/mcp-abilities.js'
+import { toolNote } from '../core/mcp/mcp-tool-notes.js'
 
 describe("an MCP tool's result, as the model reads it", () => {
   it('shows JSON carrying long text as sections, not an escaped string', () => {

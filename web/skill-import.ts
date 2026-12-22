@@ -15,7 +15,7 @@ import { cpSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { promisify } from 'node:util'
-import { abilityFetchAuth } from '../core/ability-sources.js'
+import { abilityFetchAuth } from '../core/abilities/ability-sources.js'
 import { agentDir } from '../core/agent-env.js'
 import { parseSkillFile } from '../core/skillgarden/index.js'
 

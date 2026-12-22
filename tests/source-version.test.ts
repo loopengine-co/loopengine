@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { forgetSourceVersion, sourceVersionOf } from '#core/ability-sources.js'
+import { forgetSourceVersion, sourceVersionOf } from '#core/abilities/ability-sources.js'
 
 function github(version: string | null) {
   const calls: string[] = []

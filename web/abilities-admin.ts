@@ -6,7 +6,7 @@
 // gateway-tools.ts's own live-reconnect data is — same "only pay the
 // live cost when actually asked for" split, just with nothing worth
 // remembering afterward here.
-import { isOfficialScope, unofficialAbilitiesAllowed } from '../core/official-abilities.js'
+import { isOfficialScope, unofficialAbilitiesAllowed } from '../core/abilities/official-abilities.js'
 
 export interface PublicAbilitySearchResult {
   name: string

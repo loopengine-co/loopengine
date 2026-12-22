@@ -36,7 +36,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import type { AgentEnv, HttpNotifierConfig, HttpNotifierEvent } from '#core/agent-config.js'
-import { EMAIL_PROVIDERS, createProviderSendEmail, parseAddress, parseRecipients, type EmailProvider } from '#core/email-senders.js'
+import { EMAIL_PROVIDERS, createProviderSendEmail, parseAddress, parseRecipients, type EmailProvider } from '#core/notifiers/email-senders.js'
 
 export type NotifierFileChannel = 'webhook' | 'telegram' | 'slack' | 'lark' | 'email'
 

@@ -2,7 +2,7 @@
 // sources. Each recipe prefers an app already connected via MCP (reusing its
 // OAuth sign-in or saved key on Apps & Abilities) and optionally includes a
 // direct JSON GET fallback for public APIs or direct API keys.
-import { APP_CATALOG } from '../mcp-apps.js'
+import { APP_CATALOG } from '../mcp/mcp-apps.js'
 import type { AreaId } from './areas.js'
 import { listConnectedContextApps, type ConnectedContextApp } from './mcp-bridge.js'
 import type { Pagination } from './records.js'

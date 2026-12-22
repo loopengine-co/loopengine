@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentConfig } from '#core/agent-config.js'
 import { setAgentDir } from '#core/agent-env.js'
 import { TelegramNotifier, type TelegramPosted } from '#core/notifiers/telegram.js'
-import { resolveHttpNotifier } from '#core/http-notifier.js'
+import { resolveHttpNotifier } from '#core/notifiers/http-notifier.js'
 import type { InboundMessage, MessagingConnector } from '#core/messaging/connector.js'
 import { clearSightings } from '#core/messaging/engine.js'
 import { handleJobMessage, isJobMessage, jobSessionId, settleJobThread, type JobDeps, type JobTurn } from '#core/messaging/jobs.js'
@@ -25,7 +25,7 @@ import {
   toTelegramHtml,
   verifyTelegramRequest,
 } from '#core/messaging/connectors/telegram/index.js'
-import { validateNotifierFile, writeNotifierFile } from '#core/notifier-file.js'
+import { validateNotifierFile, writeNotifierFile } from '#core/notifiers/notifier-file.js'
 import { clickAllowed, conversationsOn, jobAllowed, jobsOn, setAgentApprovers } from '#web/notifier-admin.js'
 
 let dir: string

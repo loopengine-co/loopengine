@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { APP_CATALOG, appCatalog, appServer, connectedApps, pageIcons } from '../core/mcp-apps.js'
-import type { WorkspaceAbility } from '../core/workspace-abilities.js'
+import { APP_CATALOG, appCatalog, appServer, connectedApps, pageIcons } from '../core/mcp/mcp-apps.js'
+import type { WorkspaceAbility } from '../core/abilities/workspace-abilities.js'
 
 function linearAbility(): WorkspaceAbility {
   const dir = mkdtempSync(join(tmpdir(), 'loopengine-app-'))

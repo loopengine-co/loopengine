@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { abilityOrigin } from '#core/ability-sources.js'
-import { WORKSPACE_ABILITIES_DIR_ENV, listWorkspaceAbilities } from '#core/workspace-abilities.js'
+import { abilityOrigin } from '#core/abilities/ability-sources.js'
+import { WORKSPACE_ABILITIES_DIR_ENV, listWorkspaceAbilities } from '#core/abilities/workspace-abilities.js'
 import { installUploadedAbility } from '#web/workspace-abilities-admin.js'
 
 let dir: string

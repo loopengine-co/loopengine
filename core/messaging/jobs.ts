@@ -14,7 +14,7 @@
 // the thread is linked to it, so an approver can decide by replying
 // there). Once it's decided, the resumed run's answer is posted back
 // into the thread (settleJobThread).
-import { KeyedMutex } from '../session-store.js'
+import { KeyedMutex } from '../sessions/session-store.js'
 import type { InboundMessage, MessagingConnector } from './connector.js'
 import { findJobThread, findJobThreadBySession, recordJobThread, recordThread, type JobThread } from './threads.js'
 

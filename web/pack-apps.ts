@@ -7,10 +7,10 @@
 // returned to suggest connecting first, and the agent's Role keeps
 // saying so until it's added.
 import { installAbility, listInstalledAbilities } from '#bin/ability-manager.js'
-import type { AbilityPackDetails } from '#core/ability-details.js'
-import { mcpAbilityNames } from '#core/mcp-ability-generator.js'
-import { APP_CATALOG, appTools, connectedApps, type ConnectedApp } from '#core/mcp-apps.js'
-import { listWorkspaceAbilities } from '#core/workspace-abilities.js'
+import type { AbilityPackDetails } from '#core/abilities/ability-details.js'
+import { mcpAbilityNames } from '#core/mcp/mcp-ability-generator.js'
+import { APP_CATALOG, appTools, connectedApps, type ConnectedApp } from '#core/mcp/mcp-apps.js'
+import { listWorkspaceAbilities } from '#core/abilities/workspace-abilities.js'
 
 export interface PackAppStatus {
   /** Its MCP Registry name. */

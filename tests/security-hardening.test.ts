@@ -9,7 +9,7 @@ import { EnvVarNameError, setEnvVar, unsetEnvVar } from '#web/env-admin.js'
 import { HttpToolNameError, createHttpTool, readHttpToolSpec } from '#web/http-tool-admin.js'
 import { AbilityManifestError, fetchAbilityDir, fetchAbilityDirAsync } from '#bin/ability-manager.js'
 import { installUploadedAbility } from '#web/workspace-abilities-admin.js'
-import { WorkspaceAbilityError } from '#core/workspace-abilities.js'
+import { WorkspaceAbilityError } from '#core/abilities/workspace-abilities.js'
 
 describe('Batch 1 security hardening', () => {
   describe('SSRF protection on IPv4-mapped IPv6 hex form', () => {

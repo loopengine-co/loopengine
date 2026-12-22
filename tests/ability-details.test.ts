@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { readAbilityDetails, readToolDefinitions } from '#core/ability-details.js'
+import { readAbilityDetails, readToolDefinitions } from '#core/abilities/ability-details.js'
 import { abilityDetails } from '#web/ability-details-admin.js'
 
 let dir: string
