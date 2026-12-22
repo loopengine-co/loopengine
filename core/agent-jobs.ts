@@ -819,6 +819,9 @@ export interface RunMessageExtras {
    * instructions are omitted from the first user message by default to avoid
    * duplicating the prompt. Set `includeInstructions: true` to include them. */
   includeInstructions?: boolean
+  /** Optional per-trigger task instruction (e.g. a webhook's own prompt)
+   * that tells a specialist agent which related job/skill to run. */
+  taskPrompt?: string
 }
 
 /** The message a run of the workflow starts with, in this order: a line
@@ -847,13 +850,21 @@ export function agentRunMessage(workflow: AgentJob, params: Record<string, strin
       return isLong(value) ? `(the <${name}> above)` : value
     })
   const omitSteps = workflow.promptBacked === true && extras.includeInstructions !== true
-  // An older workflow begins with its own start message; one saved since
-  // with a line naming it, its instructions saying the rest.
-  const start = workflow.startMessage
-    ? fill(workflow.startMessage)
-    : omitSteps
-      ? `Run your "${workflow.title}" job.`
-      : `Run the "${workflow.title}" workflow.`
+  const customTaskPrompt = extras.taskPrompt?.trim() || ''
+  const nonEmptyParamKeys = Object.keys(params).filter((k) => params[k]?.trim())
+  const isSingleTaskPrompt = omitSteps && !customTaskPrompt && !workflow.startMessage && nonEmptyParamKeys.length === 1 && nonEmptyParamKeys[0] === 'input'
+  // An older workflow begins with its own start message; a specialist agent's
+  // prompt-backed run opens with its trigger's task prompt (if given) or a
+  // concise start line.
+  const start = customTaskPrompt
+    ? customTaskPrompt
+    : workflow.startMessage
+      ? fill(workflow.startMessage)
+      : isSingleTaskPrompt
+        ? `Task for this run:\n\n${params.input!.trim()}`
+        : omitSteps
+          ? `Run your "${workflow.title}" job.`
+          : `Run the "${workflow.title}" workflow.`
   const steps = omitSteps ? '' : fill(workflow.steps).trim()
   const order = [...new Set([...declared, ...Object.keys(params)])]
   // A list or an object reads better laid out.
@@ -866,7 +877,7 @@ export function agentRunMessage(workflow: AgentJob, params: Record<string, strin
       return params[name]!
     }
   }
-  const inputs = order.filter((name) => params[name]?.trim()).map((name) => inputLine(name, shown(name), workflow.parameters[name]?.description))
+  const inputs = isSingleTaskPrompt ? [] : order.filter((name) => params[name]?.trim()).map((name) => inputLine(name, shown(name), workflow.parameters[name]?.description))
   const policies = extras.policies?.trim()
   return [
     start,

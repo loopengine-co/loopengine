@@ -2040,12 +2040,19 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ov-run-form[hidden] { display: none; }
   .ov-run-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .ov-run-row input[type="text"] { flex: 1; min-width: 200px; }
+  .ov-run-textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 54px; font-family: inherit; font-size: 13px; line-height: 1.45; }
+  .ov-skill-chips { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .ov-skill-chips-label { font-size: 11.5px; color: var(--ink-faint); font-weight: 500; }
+  .ov-skill-chip { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink-muted); font-size: 11.5px; font-weight: 500; cursor: pointer; font-family: inherit; }
+  .ov-skill-chip:hover { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-soft); }
   .ov-run-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .ov-run-grid label, .ov-run-label { display: grid; gap: 5px; font-size: 12.5px; color: var(--ink-muted); }
   .ov-run-grid input, .ov-run-grid select, .ov-run-label input { width: 100%; box-sizing: border-box; }
   .ov-run-out { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 13px; }
   .ov-sched-row { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
   .ov-sched-row + .ov-sched-row { margin-top: 8px; }
+  .ov-sched-info { display: grid; gap: 3px; min-width: 0; flex: 1; }
+  .ov-sched-prompt { font-size: 12.5px; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 68ch; }
   .ov-run-foot { padding-top: 10px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink-muted); }
   .ov-run-ch { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
   .ov-run-ch code { font-size: 11.5px; }

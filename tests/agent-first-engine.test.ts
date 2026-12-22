@@ -26,9 +26,15 @@ import {
   createAgentTrigger,
   findAgentTriggerByToken,
   listAgentTriggers,
+  paramsFromPayload,
   publicAgentTrigger,
   setAgentTriggerStore,
+  triggerTaskPrompt,
+  updateAgentTrigger,
 } from '../core/agent-triggers.js'
+import { FileSchedulerStore, setSchedulerStore } from '../core/scheduler.js'
+import { createSchedulesRoutes } from '../web/http/schedules-routes.js'
+import { schedulesPageHtml } from '../web/schedules-page.js'
 import {
   agentSnapshotContent,
   agentSnapshotFromContent,
@@ -238,11 +244,123 @@ describe('Agent-first subsystems (Versioning, Evals, Auto-Improve, Runs, Schedul
     expect(agentsConfigPageHtml).toContain("'/agents/' + encodeURIComponent(name) + '/evals/cases'")
     expect(agentsConfigPageHtml).toContain('<code>/hooks/agents/')
 
-    // All inline scripts in agentsConfigPageHtml parse cleanly
-    const scripts = [...agentsConfigPageHtml.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]!)
-    expect(scripts.length).toBeGreaterThan(0)
-    for (const s of scripts) {
-      expect(() => new Function(s)).not.toThrow()
+    // All inline scripts in agentsConfigPageHtml and schedulesPageHtml parse cleanly
+    for (const html of [agentsConfigPageHtml, schedulesPageHtml]) {
+      const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]!)
+      expect(scripts.length).toBeGreaterThan(0)
+      for (const s of scripts) {
+        expect(() => new Function(s)).not.toThrow()
+      }
     }
+    expect(agentsConfigPageHtml).toContain('id="ovWhPrompt"')
+    expect(agentsConfigPageHtml).toContain('data-skill-target')
+    expect(agentsConfigPageHtml).toContain('data-ov-sched-edit')
+  })
+
+  it('supports Specialist Agent multi-job runs: per-trigger task prompts on schedules, webhooks, and Run now', async () => {
+    await scaffoldAgent(dir, 'support-agent', {
+      displayName: 'Customer Support',
+      systemPrompt: 'You are Customer Support. Handle refunds, shipping delays, and daily ticket digests.',
+      model: { provider: 'openai', model: 'gpt-5' },
+    })
+    const agentRoot = path.join(dir, 'agents', 'support-agent')
+    const job = readAgentJob(agentRoot, 'main')!
+    expect(job.promptBacked).toBe(true)
+
+    // 1. agentRunMessage: empty params keeps default start; single `input` becomes a clear task prompt; taskPrompt overrides
+    expect(agentRunMessage(job, {})).toBe('Run your "Customer Support" job.')
+    expect(agentRunMessage(job, { input: 'Summarize yesterday open tickets.' })).toBe(
+      'Task for this run:\n\nSummarize yesterday open tickets.',
+    )
+    expect(agentRunMessage(job, {}, { taskPrompt: 'Check SLA breaches now.' })).toBe('Check SLA breaches now.')
+
+    // 2. Per-webhook prompt: {{path}} interpolation, fenced event payload, empty payload handling, update & clear
+    const { trigger } = await createAgentTrigger('support-agent', job, {
+      name: 'Stripe disputes',
+      payload_param: 'input',
+      prompt: 'Draft evidence for Stripe dispute {{data.object.id}} using refund-policy.',
+    })
+    expect(publicAgentTrigger(trigger).prompt).toBe('Draft evidence for Stripe dispute {{data.object.id}} using refund-policy.')
+
+    const stripeParams = paramsFromPayload(trigger, { id: 'evt_1', data: { object: { id: 'dp_42', amount: 5000 } } })
+    expect(stripeParams.input).toContain('Draft evidence for Stripe dispute dp_42 using refund-policy.')
+    expect(stripeParams.input).toContain('<payload>')
+    expect(stripeParams.input).toContain('"dp_42"')
+    expect(triggerTaskPrompt(trigger, {})).toBeUndefined()
+
+    // Empty webhook body uses just the prompt without empty JSON noise
+    expect(paramsFromPayload(trigger, {})).toEqual({
+      input: 'Draft evidence for Stripe dispute  using refund-policy.',
+    })
+
+    // Custom-parameter trigger without payload_param gets prompt via triggerTaskPrompt
+    const customJob = { ...job, parameters: { dispute_id: { description: 'Dispute', required: true } } }
+    const { trigger: customTrigger } = await createAgentTrigger('support-agent', customJob, {
+      name: 'Custom dispute hook',
+      mapping: { dispute_id: 'data.object.id' },
+      prompt: 'Handle dispute {{data.object.id}}.',
+    })
+    expect(paramsFromPayload(customTrigger, { data: { object: { id: 'dp_99' } } })).toEqual({ dispute_id: 'dp_99' })
+    expect(triggerTaskPrompt(customTrigger, { data: { object: { id: 'dp_99' } } })).toBe('Handle dispute dp_99.')
+
+    // Partial update preserves prompt; null clears prompt
+    const kept = await updateAgentTrigger(trigger.trigger_id, job, { name: 'Stripe disputes v2' })
+    expect(kept.prompt).toBe('Draft evidence for Stripe dispute {{data.object.id}} using refund-policy.')
+    const cleared = await updateAgentTrigger(trigger.trigger_id, job, { prompt: null })
+    expect(cleared.prompt).toBeUndefined()
+
+    // 3. Schedules: multiple schedules on one Specialist Agent, each with its own task prompt routed through `main`
+    setSchedulerStore(new FileSchedulerStore(dir))
+    const entry = {
+      config: { name: 'support-agent', displayName: 'Customer Support', systemPrompt: job.instructions },
+      createModelCall: () => { throw new Error('unused') },
+    }
+    const invoke = async (method: string, pathname: string, body: Record<string, unknown> = {}) => {
+      let status = 0
+      let raw = ''
+      const res = {
+        writeHead(s: number) { status = s; return res },
+        end(chunk?: string) { raw = chunk ?? '' },
+      } as unknown as import('node:http').ServerResponse
+      const routes = createSchedulesRoutes({
+        getEntry: (n) => (n === 'support-agent' ? entry : undefined),
+        tickScheduler: () => {},
+        readJsonBody: async () => body,
+      })
+      await routes.handleSchedulesRoute({ method } as import('node:http').IncomingMessage, res, pathname)
+      return { status, body: JSON.parse(raw) }
+    }
+
+    const s1 = await invoke('POST', '/agents/support-agent/schedules', {
+      task_name: 'Morning ticket digest',
+      prompt: 'Summarize yesterday open tickets and highlight urgent escalations.',
+      schedule: { every: '1d', at: '09:00' },
+    })
+    expect(s1.status).toBe(201)
+    expect(s1.body.workflow_id).toBe('main')
+    expect(s1.body.params).toEqual({ input: 'Summarize yesterday open tickets and highlight urgent escalations.' })
+
+    const s2 = await invoke('POST', '/agents/support-agent/schedules', {
+      task_name: 'Weekly complaint trends',
+      message: 'Group this week refund reasons and recommend top 3 fixes.',
+      schedule: { every: '7d', at: '17:00', weekday: 'friday' },
+    })
+    expect(s2.status).toBe(201)
+    expect(s2.body.workflow_id).toBe('main')
+    expect(s2.body.params).toEqual({ input: 'Group this week refund reasons and recommend top 3 fixes.' })
+
+    const listed = await invoke('GET', '/agents/support-agent/schedules')
+    expect(listed.status).toBe(200)
+    expect(listed.body.tasks.map((t: { task_prompt?: string }) => t.task_prompt)).toEqual([
+      'Summarize yesterday open tickets and highlight urgent escalations.',
+      'Group this week refund reasons and recommend top 3 fixes.',
+    ])
+
+    const edited = await invoke('PUT', `/schedules/${s1.body.task_id}`, {
+      task_name: 'Morning ticket digest',
+      prompt: 'Summarize overnight VIP tickets only.',
+    })
+    expect(edited.status).toBe(200)
+    expect(edited.body.params).toEqual({ input: 'Summarize overnight VIP tickets only.' })
   })
 })

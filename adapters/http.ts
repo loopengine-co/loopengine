@@ -110,7 +110,7 @@ import { AgentRunner, getAgentRun, getAgentRunStore, listAgentRuns, agentRunsSin
 import { CallbackUrlError, appGets, callbackSecret, deliverCallback, runCallbackPayload, type CallbackPending, type RunAppEvent, type RunCallbackEvent, type RunDecisionsTo } from '#core/run-callbacks.js'
 import {
   TriggerError, checkRunDelivery, createAgentTrigger, deliveryId, fillChatNotice, findAgentTriggerByToken, getAgentTriggerStore, listAgentTriggers, paramsFromPayload, parsePayload, passesFilter,
-  publicAgentTrigger, recordAgentTriggerDelivery, resultToChat, rotateAgentTrigger, updateAgentTrigger, verifySenderSignature, applyAgentTriggerSettings, checkAgentTriggerSettings, type AgentTrigger,
+  publicAgentTrigger, recordAgentTriggerDelivery, resultToChat, rotateAgentTrigger, triggerTaskPrompt, updateAgentTrigger, verifySenderSignature, applyAgentTriggerSettings, checkAgentTriggerSettings, type AgentTrigger,
 } from '#core/agent-triggers.js'
 import { TRUSTED_PROXY_IDENTITY_HEADER, verifyProxyIdentity } from '#core/trusted-proxy.js'
 import { agentsFor, canDecide, inboxOnly, inboxOnlyAllows, roleLabel, workspaceRole, type WorkspaceRole } from '#core/workspace-roles.js'
@@ -1854,8 +1854,8 @@ function modelLabelOf(config: AgentConfig): string {
 
 // A workflow run's first message: its inputs, its instructions, the
 // workspace's policies and its result format.
-async function composeAgentMessage(_agent: string, workflow: AgentJob, params: Record<string, string>): Promise<string> {
-  return agentRunMessage(workflow, params, { policies: readWorkspacePolicies(process.cwd()) })
+async function composeAgentMessage(_agent: string, workflow: AgentJob, params: Record<string, string>, taskPrompt?: string): Promise<string> {
+  return agentRunMessage(workflow, params, { policies: readWorkspacePolicies(process.cwd()), ...(taskPrompt ? { taskPrompt } : {}) })
 }
 
 // One unattended agent turn: a scheduled task firing, or a workflow run
@@ -4778,7 +4778,8 @@ async function handleAgentHook(req: IncomingMessage, res: ServerResponse, token:
     return json(404, { error: 'not found' })
   }
   try {
-    const prepared = await prepareAgentRun(trigger.agent, agentDir(trigger.agent), trigger.workflow_id, paramsFromPayload(trigger, payload), (w, p) => composeAgentMessage(trigger.agent, w, p))
+    const taskPrompt = triggerTaskPrompt(trigger, payload)
+    const prepared = await prepareAgentRun(trigger.agent, agentDir(trigger.agent), trigger.workflow_id, paramsFromPayload(trigger, payload), (w, p) => composeAgentMessage(trigger.agent, w, p, taskPrompt))
     const sends = runDelivery(trigger.agent, trigger.workflow_id, prepared.params, {
       ...(resultToChat(trigger) ? { result_to_chat: true } : {}), ...(trigger.callback_url ? { callback_url: trigger.callback_url } : {}),
       ...(trigger.callback_url && trigger.decisions_to ? { decisions_to: trigger.decisions_to } : {}),

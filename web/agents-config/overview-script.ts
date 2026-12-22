@@ -119,7 +119,19 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
         '<div class="ed-actions"><button type="button" data-dialog-cancel>Cancel</button><button type="submit" class="primary">Duplicate &amp; Evaluate ' + String.fromCharCode(8594) + '</button></div>' +
       '</form>');
     var mascotTpl = document.getElementById('ovMascot');
-    var skillCount = (cfg.skills || []).filter(function (s) { return s.name !== 'main'; }).length;
+    var runnableSkills = (cfg.skills || []).filter(function (s) { return s && s.name && s.name !== 'main'; });
+    var skillCount = runnableSkills.length;
+    function skillChipsRow(targetId, mode) {
+      if (!runnableSkills.length) return '';
+      return '<div class="ov-skill-chips"><span class="ov-skill-chips-label">Use skill:</span>' +
+        runnableSkills.map(function (s) {
+          var desc = String(s.description || '').split(String.fromCharCode(10)).join(' ').trim();
+          var text = mode === 'webhook'
+            ? ('Use the "' + s.name + '" skill to handle this event.')
+            : ('Use the "' + s.name + '" skill' + (desc ? ': ' + desc : '.'));
+          return '<button type="button" class="ov-skill-chip" data-skill-target="' + targetId + '" data-skill-prompt="' + escapeHtml(text) + '" title="' + escapeHtml(desc || s.name) + '">' + escapeHtml(s.name) + '</button>';
+        }).join('') + '</div>';
+    }
     var toolCount = (cfg.tools || []).length;
     var ruleCount = (cfg.permissions && cfg.permissions.rules ? cfg.permissions.rules.length : 0);
     var guardCount = cfg.guards && cfg.guards.state === 'active' ? cfg.guards.count : 0;
@@ -141,10 +153,10 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
       summaryBar +
       // Its role: the ready-made agent it was hired from (filled by setRolePacks).
       '<section class="ov-roles" id="ovRole" hidden></section>' +
-      // How this agent runs: always visible on Setup (Run now, Schedules, Messaging Channels & API).
+      // How this agent runs: always visible on Setup (Run now, Schedules, Webhooks, Messaging Channels & API).
       '<section class="ov-run-card" id="ovSchedules">' +
         '<div class="ov-run-head">' +
-          '<div><h3>How this agent runs</h3><p class="hint" style="margin:2px 0 0">Run manually, on a schedule, from a messaging channel, or via HTTP API.</p></div>' +
+          '<div><h3>How this agent runs</h3><p class="hint" style="margin:2px 0 0">Give this agent a task on demand, schedule recurring jobs, or trigger it from webhooks, messaging, or API.</p></div>' +
           '<div class="ov-role-actions">' +
             '<button type="button" class="primary" id="ovRunNowToggle">Run now</button>' +
             '<button type="button" id="ovAddSchedToggle">+ Add schedule</button>' +
@@ -152,8 +164,13 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
           '</div>' +
         '</div>' +
         '<form class="ov-run-form" id="ovRunNowForm" hidden>' +
+          '<label class="ov-run-label"><span>Task prompt for this run</span>' +
+            '<textarea class="ov-run-textarea" id="ovRunNowInput" rows="2" placeholder="Describe the task for this run (e.g. Triage order #4821 refund, or summarize yesterday' + String.fromCharCode(39) + 's tickets). Leave blank only if this agent pulls its own work."></textarea>' +
+          '</label>' +
+          skillChipsRow('ovRunNowInput', 'run') +
           '<div class="ov-run-row">' +
-            '<input type="text" id="ovRunNowInput" placeholder="What should this agent run right now? (leave blank for its default job)">' +
+            '<span class="hint">Tip: Cmd/Ctrl + Enter to run</span>' +
+            '<span style="flex:1"></span>' +
             '<button type="submit" class="primary" id="ovRunNowGo">Start run</button>' +
           '</div>' +
           '<div id="ovRunNowOut" class="ov-run-out" hidden></div>' +
@@ -168,11 +185,12 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
               '<option value="7d">Every week</option>' +
             '</select></label>' +
             '<label id="ovSchedAtWrap"><span>Time (optional, 24h)</span><input type="text" id="ovSchedAt" value="09:00" placeholder="09:00"></label>' +
-            '<label><span>Label</span><input type="text" id="ovSchedName" placeholder="e.g. Morning check"></label>' +
+            '<label><span>Schedule label</span><input type="text" id="ovSchedName" placeholder="e.g. Morning ticket digest"></label>' +
           '</div>' +
-          '<label class="ov-run-label"><span>What to run each time</span><input type="text" id="ovSchedMsg" placeholder="e.g. Check new orders and summarize anything needing attention"></label>' +
+          '<label class="ov-run-label"><span>Task prompt for each run</span><input type="text" id="ovSchedMsg" placeholder="e.g. Summarize yesterday' + String.fromCharCode(39) + 's open tickets and highlight urgent escalations"></label>' +
+          skillChipsRow('ovSchedMsg', 'schedule') +
           '<div class="ov-run-row">' +
-            '<label class="http-tool-inline-label"><input type="checkbox" id="ovSchedNotify" checked> Send result to connected messaging channel</label>' +
+            '<label class="http-tool-inline-label" id="ovSchedNotifyWrap"><input type="checkbox" id="ovSchedNotify" checked> Send result to connected messaging channel</label>' +
             '<span style="flex:1"></span>' +
             '<button type="button" id="ovAddSchedCancel">Cancel</button>' +
             '<button type="submit" class="primary" id="ovAddSchedSave">Save schedule</button>' +
@@ -181,10 +199,12 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
         '</form>' +
         '<form class="ov-run-form" id="ovAddWebhookForm" hidden>' +
           '<div class="ov-run-grid">' +
-            '<label><span>Webhook label</span><input type="text" id="ovWhName" placeholder="e.g. Stripe or GitHub events"></label>' +
+            '<label><span>Webhook label</span><input type="text" id="ovWhName" placeholder="e.g. Stripe disputes"></label>' +
             '<label><span>Signature check (optional)</span><select id="ovWhSender"><option value="">URL token only</option><option value="stripe">Stripe</option><option value="github">GitHub</option><option value="shopify">Shopify</option><option value="standard">Standard Webhooks (Svix)</option></select></label>' +
             '<label id="ovWhSecretWrap" hidden><span>Signing secret</span><input type="password" id="ovWhSecret" placeholder="whsec_..."></label>' +
           '</div>' +
+          '<label class="ov-run-label"><span>Task prompt for incoming events (optional)</span><input type="text" id="ovWhPrompt" placeholder="e.g. Draft chargeback evidence for dispute {{data.object.id}} using our refund-policy skill"></label>' +
+          skillChipsRow('ovWhPrompt', 'webhook') +
           '<div class="ov-run-row">' +
             '<label class="http-tool-inline-label"><input type="checkbox" id="ovWhNotify" checked> Send result to connected messaging channel</label>' +
             '<span style="flex:1"></span>' +
@@ -579,6 +599,7 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
       var whSecretWrap = card.querySelector('#ovWhSecretWrap');
       var whSecret = card.querySelector('#ovWhSecret');
       var whName = card.querySelector('#ovWhName');
+      var whPrompt = card.querySelector('#ovWhPrompt');
       var whNotify = card.querySelector('#ovWhNotify');
       var whErr = card.querySelector('#ovWhErr');
       var whSave = card.querySelector('#ovAddWhSave');
@@ -590,16 +611,50 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
       var nameInput = card.querySelector('#ovSchedName');
       var msgInput = card.querySelector('#ovSchedMsg');
       var notifyCb = card.querySelector('#ovSchedNotify');
+      var notifyWrap = card.querySelector('#ovSchedNotifyWrap');
       var errEl = card.querySelector('#ovSchedErr');
       var saveBtn = card.querySelector('#ovAddSchedSave');
       var cancelBtn = card.querySelector('#ovAddSchedCancel');
+      card._editingSchedId = null;
+
+      function resetSchedForm() {
+        card._editingSchedId = null;
+        addForm.reset();
+        atInput.value = '09:00';
+        atWrap.hidden = false;
+        if (notifyWrap) notifyWrap.hidden = false;
+        saveBtn.textContent = 'Save schedule';
+        errEl.hidden = true;
+      }
+
+      card.addEventListener('click', function (ev) {
+        var chip = ev.target.closest && ev.target.closest('[data-skill-target]');
+        if (!chip) return;
+        var target = card.querySelector('#' + chip.getAttribute('data-skill-target'));
+        if (!target) return;
+        target.value = chip.getAttribute('data-skill-prompt') || '';
+        target.focus();
+        if (typeof target.setSelectionRange === 'function') {
+          var len = target.value.length;
+          target.setSelectionRange(len, len);
+        }
+      });
+
+      runInput.addEventListener('keydown', function (ev) {
+        if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') {
+          ev.preventDefault();
+          if (!runGo.disabled) runForm.requestSubmit ? runForm.requestSubmit() : runGo.click();
+        }
+      });
 
       runToggle.addEventListener('click', function () {
         runForm.hidden = !runForm.hidden;
         if (!runForm.hidden) { addForm.hidden = true; whForm.hidden = true; runInput.focus(); }
       });
       addToggle.addEventListener('click', function () {
-        addForm.hidden = !addForm.hidden;
+        var wasOpen = !addForm.hidden && !card._editingSchedId;
+        resetSchedForm();
+        addForm.hidden = wasOpen;
         if (!addForm.hidden) { runForm.hidden = true; whForm.hidden = true; msgInput.focus(); }
       });
       whToggle.addEventListener('click', function () {
@@ -608,12 +663,13 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
       });
       whCancel.addEventListener('click', function () { whForm.hidden = true; whErr.hidden = true; });
       whSender.addEventListener('change', function () { whSecretWrap.hidden = !whSender.value; });
-      cancelBtn.addEventListener('click', function () { addForm.hidden = true; errEl.hidden = true; });
+      cancelBtn.addEventListener('click', function () { addForm.hidden = true; resetSchedForm(); });
 
       whForm.addEventListener('submit', function (ev) {
         ev.preventDefault();
         whErr.hidden = true;
         var payload = { name: whName.value.trim() || (name + ' webhook'), result_to_chat: whNotify.checked };
+        if (whPrompt && whPrompt.value.trim()) payload.prompt = whPrompt.value.trim();
         if (whSender.value) {
           if (!whSecret.value.trim()) { whErr.textContent = 'Paste the signing secret for ' + whSender.value + '.'; whErr.hidden = false; return; }
           payload.verify = { sender: whSender.value, secret: whSecret.value.trim() };
@@ -709,35 +765,37 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
         var sched = { every: every };
         if ((every === '1d' || every === '7d') && atInput.value.trim()) sched.at = atInput.value.trim();
         var message = msgInput.value.trim();
+        var editingId = card._editingSchedId;
         saveBtn.disabled = true;
         saveBtn.textContent = 'Saving' + String.fromCharCode(8230);
-        var schedBody = {
-          task_name: nameInput.value.trim() || ('Scheduled (' + every + ')'),
-          schedule: sched,
-          result_to_chat: notifyCb.checked,
-        };
-        if (primaryJobMeta.id && primaryJobMeta.id !== 'main') schedBody.job_id = primaryJobMeta.id;
-        if (primaryJobMeta.acceptsInput && message) schedBody.params = { input: message };
-        fetch('/agents/' + encodeURIComponent(name) + '/schedules', {
-          method: 'POST',
+        var url = editingId
+          ? ('/schedules/' + encodeURIComponent(editingId))
+          : ('/agents/' + encodeURIComponent(name) + '/schedules');
+        var method = editingId ? 'PUT' : 'POST';
+        var schedBody = editingId
+          ? { task_name: nameInput.value.trim() || ('Scheduled (' + every + ')'), schedule: sched, prompt: message }
+          : { task_name: nameInput.value.trim() || ('Scheduled (' + every + ')'), schedule: sched, result_to_chat: notifyCb.checked };
+        if (!editingId && primaryJobMeta.id && primaryJobMeta.id !== 'main') schedBody.job_id = primaryJobMeta.id;
+        if (!editingId && message) schedBody.prompt = message;
+        fetch(url, {
+          method: method,
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(schedBody),
         })
           .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
           .then(function (res) {
-            if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not create schedule');
-            addForm.reset();
-            atInput.value = '09:00';
+            if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not save schedule');
+            resetSchedForm();
             addForm.hidden = true;
             loadOverviewSchedules(name);
           })
           .catch(function (err) {
-            errEl.textContent = err.message || 'Could not create schedule';
+            errEl.textContent = err.message || 'Could not save schedule';
             errEl.hidden = false;
           })
           .finally(function () {
             saveBtn.disabled = false;
-            saveBtn.textContent = 'Save schedule';
+            saveBtn.textContent = card._editingSchedId ? 'Save changes' : 'Save schedule';
           });
       });
     }
@@ -758,18 +816,62 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
           listBox.innerHTML = '<p class="hint" style="margin:0">No timer set yet ' + String.fromCharCode(8212) + ' runs on demand via Chat, Run now, Messaging, or API. Click <strong>+ Add schedule</strong> to run automatically.</p>';
           return;
         }
+        var tasksById = {};
         listBox.innerHTML = tasks.map(function (t) {
+          tasksById[t.task_id] = t;
           var isPaused = t.status === 'paused';
           var isLive = t.status === 'scheduled' || t.status === 'running';
           var label = t.task_name || 'Scheduled run';
           var every = (t.schedule && t.schedule.every) ? ('Every ' + t.schedule.every) : (t.schedule && t.schedule.run_at ? t.schedule.run_at : 'Scheduled');
+          var promptText = (t.task_prompt || (t.params && t.params.input) || t.message || '').trim();
           var badge = isPaused ? '<span class="le-pill warn">Paused</span>' : isLive ? '<span class="le-pill allow">Active</span>' : '<span class="le-pill neutral">' + escapeHtml(t.status) + '</span>';
           var toggleBtn = isPaused
             ? '<button type="button" class="primary" data-ov-sched="resume" data-ov-tid="' + escapeHtml(t.task_id) + '">Turn on</button>'
             : (isLive ? '<button type="button" data-ov-sched="pause" data-ov-tid="' + escapeHtml(t.task_id) + '">Pause</button>' : '');
-          return '<div class="ov-sched-row"><div class="ov-role-main"><span class="ov-role-k">Schedule</span><strong class="ov-role-title">' + escapeHtml(label) + '</strong><span class="ov-role-meta">' + escapeHtml(every) + '</span>' + badge + '</div>' +
-            '<div class="ov-role-actions"><button type="button" data-ov-sched="run" data-ov-tid="' + escapeHtml(t.task_id) + '">Run now</button>' + toggleBtn + '<button type="button" class="delete-btn" data-ov-sched="cancel" data-ov-tid="' + escapeHtml(t.task_id) + '">Remove</button></div></div>';
+          return '<div class="ov-sched-row"><div class="ov-sched-info"><div class="ov-role-main"><span class="ov-role-k">Schedule</span><strong class="ov-role-title">' + escapeHtml(label) + '</strong><span class="ov-role-meta">' + escapeHtml(every) + '</span>' + badge + '</div>' +
+            (promptText ? '<div class="ov-sched-prompt" title="' + escapeHtml(promptText) + '">' + escapeHtml(promptText) + '</div>' : '') + '</div>' +
+            '<div class="ov-role-actions"><button type="button" data-ov-sched="run" data-ov-tid="' + escapeHtml(t.task_id) + '">Run now</button><button type="button" data-ov-sched-edit="' + escapeHtml(t.task_id) + '">Edit</button>' + toggleBtn + '<button type="button" class="delete-btn" data-ov-sched="cancel" data-ov-tid="' + escapeHtml(t.task_id) + '">Remove</button></div></div>';
         }).join('');
+        var editBtns = listBox.querySelectorAll('[data-ov-sched-edit]');
+        for (var e = 0; e < editBtns.length; e++) {
+          editBtns[e].addEventListener('click', function () {
+            var tid = this.getAttribute('data-ov-sched-edit');
+            var t = tasksById[tid];
+            if (!t) return;
+            card._editingSchedId = tid;
+            var everySel2 = card.querySelector('#ovSchedEvery');
+            var atWrap2 = card.querySelector('#ovSchedAtWrap');
+            var atInput2 = card.querySelector('#ovSchedAt');
+            var nameInput2 = card.querySelector('#ovSchedName');
+            var msgInput2 = card.querySelector('#ovSchedMsg');
+            var notifyWrap2 = card.querySelector('#ovSchedNotifyWrap');
+            var saveBtn2 = card.querySelector('#ovAddSchedSave');
+            var addForm2 = card.querySelector('#ovAddSchedForm');
+            var runForm2 = card.querySelector('#ovRunNowForm');
+            var whForm2 = card.querySelector('#ovAddWebhookForm');
+            var evVal = (t.schedule && t.schedule.every) || '1d';
+            if (everySel2) {
+              var hasOpt = false;
+              for (var k = 0; k < everySel2.options.length; k++) if (everySel2.options[k].value === evVal) hasOpt = true;
+              everySel2.value = hasOpt ? evVal : '1d';
+            }
+            if (atWrap2) atWrap2.hidden = !(evVal === '1d' || evVal === '7d');
+            if (atInput2 && t.schedule && t.schedule.anchor) {
+              try {
+                var d = new Date(t.schedule.anchor);
+                var tz = (t.schedule && t.schedule.time_zone) || (data && data.time_zone) || undefined;
+                atInput2.value = d.toLocaleTimeString('en-GB', tz ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz } : { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+              } catch (err) {}
+            }
+            if (nameInput2) nameInput2.value = t.task_name || '';
+            if (msgInput2) msgInput2.value = (t.task_prompt || (t.params && t.params.input) || t.message || '');
+            if (notifyWrap2) notifyWrap2.hidden = true;
+            if (saveBtn2) saveBtn2.textContent = 'Save changes';
+            if (runForm2) runForm2.hidden = true;
+            if (whForm2) whForm2.hidden = true;
+            if (addForm2) { addForm2.hidden = false; if (msgInput2) msgInput2.focus(); }
+          });
+        }
         var btns = listBox.querySelectorAll('[data-ov-sched]');
         for (var i = 0; i < btns.length; i++) {
           btns[i].addEventListener('click', function () {
@@ -794,7 +896,9 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
         if (!hooks.length) { whListBox.innerHTML = ''; return; }
         whListBox.innerHTML = hooks.map(function (h) {
           var count = (h.deliveries && h.deliveries.length) || 0;
-          return '<div class="ov-sched-row"><div class="ov-role-main"><span class="ov-role-k">Webhook</span><strong class="ov-role-title">' + escapeHtml(h.name) + '</strong><span class="ov-role-meta"><code>/hooks/agents/' + escapeHtml(h.token_hint || '') + '</code>' + (count ? ' ' + String.fromCharCode(183) + ' ' + count + ' calls' : '') + '</span><span class="le-pill allow">Active</span></div>' +
+          var promptText = (h.prompt || '').trim();
+          return '<div class="ov-sched-row"><div class="ov-sched-info"><div class="ov-role-main"><span class="ov-role-k">Webhook</span><strong class="ov-role-title">' + escapeHtml(h.name) + '</strong><span class="ov-role-meta"><code>/hooks/agents/' + escapeHtml(h.token_hint || '') + '</code>' + (count ? ' ' + String.fromCharCode(183) + ' ' + count + ' calls' : '') + '</span><span class="le-pill allow">Active</span></div>' +
+            (promptText ? '<div class="ov-sched-prompt" title="' + escapeHtml(promptText) + '">' + escapeHtml(promptText) + '</div>' : '') + '</div>' +
             '<div class="ov-role-actions"><button type="button" class="delete-btn" data-ov-wh-del="' + escapeHtml(h.trigger_id) + '">Remove</button></div></div>';
         }).join('');
         var delBtns = whListBox.querySelectorAll('[data-ov-wh-del]');

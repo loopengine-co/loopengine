@@ -511,10 +511,15 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
           try {
             const body = await deps.readJsonBody(req)
             const job = ensurePrimaryJob(name, entry.config)
+            const hasExplicitPayloadRouting = Boolean(body.mapping) || Boolean(body.payload_param)
+            const defaultPayloadParam = !hasExplicitPayloadRouting && job.parameters.input ? 'input' : undefined
             const { trigger, token } = await createAgentTrigger(name, job, {
               name: typeof body.name === 'string' && body.name.trim() ? body.name.trim() : `${entry.config.displayName || name} webhook`,
               ...(body.verify ? { verify: body.verify } : {}),
               ...(body.filter ? { filter: body.filter } : {}),
+              ...(body.mapping ? { mapping: body.mapping } : {}),
+              ...(body.payload_param ? { payload_param: body.payload_param } : defaultPayloadParam ? { payload_param: defaultPayloadParam } : {}),
+              ...(typeof body.prompt === 'string' && body.prompt.trim() ? { prompt: body.prompt.trim() } : {}),
               ...(typeof body.result_to_chat === 'boolean' ? { result_to_chat: body.result_to_chat } : {}),
             })
             sendJson(res, 201, {

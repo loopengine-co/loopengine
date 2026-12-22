@@ -303,8 +303,10 @@ ${consoleShellScript}
     var wf = t.workflow;
     var lines = String(t.message || '').split(String.fromCharCode(10));
     var title = t.task_name || (wf && wf.title) || lines[0] || 'Schedule';
-    // A message's title is its first line, unless it has a name.
-    var desc = wf ? (wf.description && wf.description !== wf.title ? wf.description : wf.start_message) || '' : t.workflow_id ? '' : t.task_name ? t.message : lines.slice(1).join(' ').trim();
+    var taskPrompt = String(t.task_prompt || (t.params && t.params.input) || '').trim();
+    // A schedule's task prompt comes first so multiple schedules on one
+    // specialist agent each show the specific job they run.
+    var desc = taskPrompt || (wf ? (wf.description && wf.description !== wf.title ? wf.description : wf.start_message) || '' : t.workflow_id ? '' : t.task_name ? t.message : lines.slice(1).join(' ').trim());
     // What it runs shows as the card's icon: a workflow or a message.
     // A workflow's chip only when the title isn't already its name.
     var what = wf ? (title === wf.title ? '' : '<a class="sc-chip" href="' + wfHref(t.agent, t.workflow_id, 'overview') + '" title="Workflow">' + GLYPH_FLOW + esc(wf.title) + '</a>')
@@ -338,7 +340,7 @@ ${consoleShellScript}
   function matches(t, q) {
     if (!q) return true;
     var wf = t.workflow || {};
-    return [t.task_name, wf.title, wf.description, t.message, t.agentLabel, describe(t)].join(' ').toLowerCase().indexOf(q) !== -1;
+    return [t.task_name, t.task_prompt, t.params && t.params.input, wf.title, wf.description, t.message, t.agentLabel, describe(t)].join(' ').toLowerCase().indexOf(q) !== -1;
   }
 
   function listHtml() {
