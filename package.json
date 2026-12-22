@@ -130,7 +130,7 @@
     "THIRD_PARTY_NOTICES.md"
   ],
   "scripts": {
-    "build": "tsc; s=$?; chmod +x dist/bin/cli.js; rm -rf dist/core/system-skills; cp -r core/system-skills dist/core/system-skills; cp models.yaml dist/models.yaml; tsx scripts/write-dist-package-json.ts; exit $s",
+    "build": "tsc; s=$?; chmod +x dist/bin/cli.js; rm -rf dist/core/system-skills; cp -r core/system-skills dist/core/system-skills; cp models.yaml dist/models.yaml; node --input-type=module -e \"import { writeFileSync } from 'node:fs'; writeFileSync('dist/package.json', JSON.stringify({ type: 'module', imports: { '#*': './*' } }, null, 2) + String.fromCharCode(10));\"; exit $s",
     "prepublishOnly": "npm run build",
     "start": "node --env-file-if-exists=.env dist/adapters/http.js",
     "test": "vitest run"
