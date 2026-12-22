@@ -21,6 +21,8 @@ export interface Change {
 // isn't live until it's published.
 const NOT_CHANGES = [
   /^\/agents\/[^/]+\/messages(\/stream)?$/,
+  /^\/agents\/[^/]+\/draft(\/.*)?$/,
+  /^\/agents\/[^/]+\/versions\/\d+\/restore$/,
   /^\/agents\/[^/]+\/workflows\/[^/]+\/draft(\/.*)?$/,
   /^\/agents\/[^/]+\/workflows\/[^/]+\/versions\/\d+\/restore$/,
   /\/(feedback|run|preview|test|evals\/run|telegram-webhook|slack-channels|search|install-deps|refresh|simulate)$/,
@@ -29,6 +31,11 @@ const NOT_CHANGES = [
 const LABELS: [RegExp, string | ((method: string, m: RegExpMatchArray) => string)][] = [
   [/^\/agents$/, 'Added an agent'],
   [/^\/agents\/[^/]+$/, (method) => (method === 'DELETE' ? 'Removed the agent' : 'Changed the agent')],
+  [/^\/agents\/[^/]+\/publish$/, 'Published the agent'],
+  [/^\/agents\/[^/]+\/rollback$/, 'Rolled back the agent'],
+  [/^\/agents\/[^/]+\/(?:nudges|auto-improve)$/, 'Changed Auto-Improve settings'],
+  [/^\/agents\/[^/]+\/triggers/, 'Changed webhook triggers'],
+  [/^\/agents\/[^/]+\/evals/, 'Changed eval cases'],
   [/^\/agents\/[^/]+\/workflows$/, 'Created a workflow'],
   [/^\/agents\/[^/]+\/workflows\/[^/]+$/, (method) => (method === 'DELETE' ? 'Removed the workflow' : 'Edited the workflow')],
   [/^\/agents\/[^/]+\/workflows\/[^/]+\/publish$/, 'Published the workflow'],

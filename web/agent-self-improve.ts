@@ -7,7 +7,7 @@
 //   - Run now, Schedules, Webhooks, Chat, and Evaluate all read the exact same prompt
 import type { AgentConfig } from '../core/agent-config.js'
 import { agentDir } from '../core/agent-env.js'
-import { readWorkflow, readWorkflows, setWorkflowFields, setWorkflowName, type Workflow } from '../core/workflows.js'
+import { readAgentJob, readAgentJobs, setAgentJobFields, setAgentJobName, type AgentJob } from '../core/agent-jobs.js'
 import { editAgentFile } from './agent-file-admin.js'
 
 export const PRIMARY_JOB_ID = 'main'
@@ -26,12 +26,12 @@ export const DEFAULT_JOB_PARAMETERS = {
 export function ensurePrimaryJob(
   agentName: string,
   config: Pick<AgentConfig, 'displayName' | 'systemPrompt'>,
-): Workflow {
+): AgentJob {
   const dir = agentDir(agentName)
-  const all = readWorkflows(dir)
+  const all = readAgentJobs(dir)
   if (all.length > 0) return all[0]!
 
-  const existingMain = readWorkflow(dir, PRIMARY_JOB_ID)
+  const existingMain = readAgentJob(dir, PRIMARY_JOB_ID)
   if (existingMain) return existingMain
 
   const title = config.displayName?.trim() || agentName
@@ -57,29 +57,29 @@ export function ensurePrimaryJob(
 export function syncMainJobFromAgent(
   agentName: string,
   config: Pick<AgentConfig, 'displayName' | 'systemPrompt'>,
-): Workflow | undefined {
+): AgentJob | undefined {
   const dir = agentDir(agentName)
-  const all = readWorkflows(dir)
+  const all = readAgentJobs(dir)
   if (all.length > 0 && !all.some((w) => w.id === PRIMARY_JOB_ID)) return undefined
-  const job = readWorkflow(dir, PRIMARY_JOB_ID)
+  const job = readAgentJob(dir, PRIMARY_JOB_ID)
   if (!job) return undefined
 
   const nextPrompt = (config.systemPrompt || '').trim()
   const nextTitle = config.displayName?.trim() || agentName
   try {
     if (nextPrompt && nextPrompt !== job.instructions.trim()) {
-      setWorkflowFields(dir, PRIMARY_JOB_ID, {
+      setAgentJobFields(dir, PRIMARY_JOB_ID, {
         title: nextTitle || job.title,
         instructions: nextPrompt,
         parameters: Object.keys(job.parameters).length ? job.parameters : DEFAULT_JOB_PARAMETERS,
       })
     } else if (nextTitle && nextTitle !== job.title) {
-      setWorkflowName(dir, PRIMARY_JOB_ID, { title: nextTitle })
+      setAgentJobName(dir, PRIMARY_JOB_ID, { title: nextTitle })
     }
   } catch {
     // Non-literal custom index.ts files stay readable via the live registry resolver.
   }
-  return readWorkflow(dir, PRIMARY_JOB_ID)
+  return readAgentJob(dir, PRIMARY_JOB_ID)
 }
 
 /** Persists published / auto-published / rolled-back `main` job instructions

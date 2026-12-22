@@ -18,8 +18,8 @@ import { addLearnedRule } from '../../core/context/run-notes.js'
 import type { AgentConfig, ToolDefinition } from '../../core/agent-config.js'
 import { runAgent, type ModelCall } from '../../core/run-agent.js'
 import { createScheduledTask, pauseScheduledTask, listScheduledTasks, resumeScheduledTask } from '../../core/scheduler.js'
-import { createTrigger, getTriggerStore, listTriggers, publicTrigger, TriggerError } from '../../core/workflow-triggers.js'
-import { readWorkflows, setWorkflowName } from '../../core/workflows.js'
+import { createAgentTrigger, getAgentTriggerStore, listAgentTriggers, publicAgentTrigger, TriggerError } from '../../core/agent-triggers.js'
+import { readAgentJobs, setAgentJobName } from '../../core/agent-jobs.js'
 import { agentDir } from '../../core/agent-env.js'
 import { setDefaultDecision, applyPlannedRules, readActauthConfig, updateActauthRule } from '../actauth-admin.js'
 import { extractPdfText, PdfExtractError } from '../../core/context/pdf-text.js'
@@ -27,7 +27,7 @@ import { editAgentFile } from '../agent-file-admin.js'
 import { createHttpTool, HttpToolExistsError, HttpToolNameError, type HttpToolSpec } from '../http-tool-admin.js'
 import { CodeToolError, codeToolsEnabled, codeToolTemplate, readCodeToolSource, saveCodeTool } from '../code-tool-admin.js'
 import { attachWorkspaceToolToAgent, deleteWorkspaceTool, listWorkspaceTools, saveWorkspaceTool, WorkspaceToolError } from '../workspace-tools-admin.js'
-import { addEvalCase, readEvals, type StandIn } from '../workflow-evidence.js'
+import { addAgentEvalCase, readAgentEvals, type StandIn } from '../agent-evals.js'
 import {
   computeOngoingBlips,
   dismissRadarCandidate,
@@ -119,7 +119,7 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
     const wfTitle = rawDisplay || candidate?.title || name
     const explicitSummary = String(body.summary ?? candidate?.summary ?? '').trim()
     if (explicitSummary) {
-      setWorkflowName(agentDir(name), PRIMARY_JOB_ID, { description: explicitSummary })
+      setAgentJobName(agentDir(name), PRIMARY_JOB_ID, { description: explicitSummary })
     }
 
     // Optional schedule (starts PAUSED until user evaluates & turns on!)
@@ -503,15 +503,15 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
           return true
         }
         if (req.method === 'GET') {
-          const all = await listTriggers(name)
-          sendJson(res, 200, { webhooks: all.map(publicTrigger) })
+          const all = await listAgentTriggers(name)
+          sendJson(res, 200, { webhooks: all.map(publicAgentTrigger) })
           return true
         }
         if (req.method === 'POST') {
           try {
             const body = await deps.readJsonBody(req)
-            const wf = ensurePrimaryJob(name, entry.config)
-            const { trigger, token } = await createTrigger(name, wf, {
+            const job = ensurePrimaryJob(name, entry.config)
+            const { trigger, token } = await createAgentTrigger(name, job, {
               name: typeof body.name === 'string' && body.name.trim() ? body.name.trim() : `${entry.config.displayName || name} webhook`,
               ...(body.verify ? { verify: body.verify } : {}),
               ...(body.filter ? { filter: body.filter } : {}),
@@ -519,9 +519,9 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
             })
             sendJson(res, 201, {
               ok: true,
-              webhook: publicTrigger(trigger),
+              webhook: publicAgentTrigger(trigger),
               token,
-              hookPath: `/hooks/workflows/${token}`,
+              hookPath: `/hooks/agents/${token}`,
             })
           } catch (err) {
             const status = err instanceof TriggerError ? 400 : 500
@@ -534,12 +534,12 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
       if (whDelMatch) {
         const name = decodeURIComponent(whDelMatch[1]!)
         const tid = decodeURIComponent(whDelMatch[2]!)
-        const existing = await getTriggerStore().get(tid)
+        const existing = await getAgentTriggerStore().get(tid)
         if (!existing || existing.agent !== name) {
           sendJson(res, 404, { error: 'Webhook trigger not found' })
           return true
         }
-        await getTriggerStore().remove(tid)
+        await getAgentTriggerStore().remove(tid)
         sendJson(res, 200, { ok: true, deleted: true })
         return true
       }
@@ -556,9 +556,9 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
         if (req.method === 'GET') {
           const seed = readAgentEvalSeed(name)
           const primary = ensurePrimaryJob(name, entry.config)
-          const wfs = readWorkflows(agentDir(name))
+          const jobs = readAgentJobs(agentDir(name))
           const primaryWf = primary.id
-          const evals = readEvals(agentDir(name), primaryWf)
+          const evals = readAgentEvals(agentDir(name), primaryWf)
           const schedules = await listScheduledTasks({ agent: name })
           const nextCandidates = readRadarState(getAgentSpace(name)).candidates.filter((c) => c.status === 'suggested').slice(0, 2)
           const agentSummary = deps.listAgentSummaries().find((a) => a.name === name)
@@ -567,7 +567,7 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
           sendJson(res, 200, {
             seed,
             primaryWorkflow: primaryWf,
-            jobs: wfs.map((w) => ({ id: w.id, title: w.title })),
+            jobs: jobs.map((w) => ({ id: w.id, title: w.title })),
             evalCases: evals.cases.length,
             graduation,
             schedules: schedules.map((s) => ({
@@ -684,10 +684,10 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
             }
           }
 
-          // Save golden test input in workflow-evidence.ts
+          // Save golden test input in agent-evals.ts
           if (input) {
             try {
-              addEvalCase(agentDir(name), primaryWf, { params: { input }, auto: true })
+              addAgentEvalCase(agentDir(name), primaryWf, { params: { input }, auto: true })
             } catch {
               // Ignore duplicate/cap errors on eval cases
             }

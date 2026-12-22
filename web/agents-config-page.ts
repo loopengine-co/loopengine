@@ -586,7 +586,10 @@ ${evaluateScript}
           var targetWf = t.workflow_id || workflowId || 'main';
           saveBtn.disabled = true;
           if (savePanel) { savePanel.hidden = false; savePanel.innerHTML = '<p class="hint" style="margin:0">Saving' + String.fromCharCode(8230) + '</p>'; }
-          fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(targetWf) + '/evals/cases', {
+          var saveUrl = (!targetWf || targetWf === 'main')
+            ? ('/agents/' + encodeURIComponent(name) + '/evals/cases')
+            : ('/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(targetWf) + '/evals/cases');
+          fetchJsonRetryOnce(saveUrl, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ runId: t.execution_id }),

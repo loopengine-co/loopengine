@@ -81,8 +81,8 @@ import {
 import { loadGatewayToolsFromDir, readGatewayToolsFromDir } from '#core/gateway-tools.js'
 import { agentDir, agentDirFor, createAgentEnv } from '#core/agent-env.js'
 import { setAgentPromptResolver } from '#core/agent-index-prompt.js'
-import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, improveNudgeChannels, setImproveNudges, type ImproveCadence, setWorkflowDelivery, setWorkflowTodos, namesTool, setWorkflowTools, workflowForToolsUsed, workflowToolNames, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, type Workflow, type WorkflowFields } from '#core/workflows.js'
-import { auditDb, agentDecisionsSince, agentToolSpansSince, countEventsSince, countDecisionsSince, countCustomerCalls, customerCalls, recordCustomerCall, toolSpansSince, listTraceSpans, workflowContent, workflowFromContent, withoutRetired, type Version, type WorkflowSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
+import { AgentParamsError, readAgentJob, readAgentJobs, readWorkspacePolicies, agentAutoImproveChannels, setAgentAutoImprove, type ImproveCadence, setAgentDelivery, setAgentTodos, namesTool, setAgentTools, agentJobForToolsUsed, agentToolNames as resolveAgentToolNames, setAgentJobFields, setAgentJobName, validateAgentParams, agentPreviewMessage, agentRunMessage, type AgentJob, type AgentJobFields } from '#core/agent-jobs.js'
+import { auditDb, agentDecisionsSince, agentToolSpansSince, countEventsSince, countDecisionsSince, countCustomerCalls, customerCalls, recordCustomerCall, toolSpansSince, listTraceSpans, agentSnapshotContent, agentSnapshotFromContent, withoutRetired, type Version, type AgentSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
 import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-admin.js'
 import { auditPageFor } from '#web/audit-page.js'
 import { policiesPageHtml } from '#web/policies-page.js'
@@ -102,17 +102,17 @@ import { clientKey, isLimitedRequest, rateLimiterFromEnv } from '#core/rate-limi
 import { spendCapReason } from '#web/spend-caps.js'
 import { limitHints } from '#web/limit-hints.js'
 import { safeMode } from '#core/safe-mode.js'
-import { improvementFocus, improvementOutcome, workflowHealth, type ImprovementOutcome, type ImprovementWatch, type WorkflowHealth } from '#web/workflow-health.js'
-import { buildWorkflowAudit, type WorkflowAudit } from '#web/workflow-audit.js'
-import { workflowAuditReportHtml } from '#web/workflow-audit-report.js'
+import { agentImprovementFocus, agentImprovementOutcome, agentHealth, type ImprovementOutcome, type ImprovementWatch, type AgentHealth } from '#web/agent-health.js'
+import { buildAgentAudit, type AgentAudit } from '#web/agent-audit.js'
+import { agentAuditReportHtml } from '#web/agent-audit-report.js'
 import { compressResponses, serveConsoleAsset } from '#web/response-compression.js'
-import { EvidenceError, MAX_CASES, rotatableCases, type EvalRound, adoptDraftEvaluation, publishedResults, evalCaseDetail, improveFromEvaluation, pickJudge, setJudgeModel, type EvalCaseDetail, type JudgedWorkflow, type SeenCall, type StandIn, draftEvalStatus, publishCheck, feedbackSourceOf, addEvalCase, evalCandidates, readEvals, removeEvalCase, runFeedbackFrom, startEvalRound, stopEvalRound } from '#web/workflow-evidence.js'
-import { WorkflowRunner, getRun, getRunStore, listRuns, runsSince, searchRuns, workflowVersionOf, type WorkflowRun } from '#core/workflow-runs.js'
+import { EvidenceError, MAX_CASES, rotatableAgentCases, type EvalRound, adoptAgentDraftEvaluation, publishedAgentResults, evalCaseDetail, improveAgentFromEvaluation, pickAgentJudge, setAgentJudgeModel, type EvalCaseDetail, type JudgedAgent, type SeenCall, type StandIn, draftAgentEvalStatus, publishAgentCheck, feedbackSourceOf, addAgentEvalCase, agentEvalCandidates, readAgentEvals, removeAgentEvalCase, runFeedbackFrom, startAgentEvalRound, stopAgentEvalRound } from '#web/agent-evals.js'
+import { AgentRunner, getAgentRun, getAgentRunStore, listAgentRuns, agentRunsSince, searchAgentRuns, agentVersionOf, type AgentRun } from '#core/agent-runs.js'
 import { CallbackUrlError, appGets, callbackSecret, deliverCallback, runCallbackPayload, type CallbackPending, type RunAppEvent, type RunCallbackEvent, type RunDecisionsTo } from '#core/run-callbacks.js'
 import {
-  TriggerError, checkRunDelivery, createTrigger, deliveryId, fillChatNotice, findTriggerByToken, getTriggerStore, listTriggers, paramsFromPayload, parsePayload, passesFilter,
-  publicTrigger, recordDelivery, resultToChat, rotateTrigger, updateTrigger, verifySenderSignature, applyTriggerSettings, checkTriggerSettings, type WorkflowTrigger,
-} from '#core/workflow-triggers.js'
+  TriggerError, checkRunDelivery, createAgentTrigger, deliveryId, fillChatNotice, findAgentTriggerByToken, getAgentTriggerStore, listAgentTriggers, paramsFromPayload, parsePayload, passesFilter,
+  publicAgentTrigger, recordAgentTriggerDelivery, resultToChat, rotateAgentTrigger, updateAgentTrigger, verifySenderSignature, applyAgentTriggerSettings, checkAgentTriggerSettings, type AgentTrigger,
+} from '#core/agent-triggers.js'
 import { TRUSTED_PROXY_IDENTITY_HEADER, verifyProxyIdentity } from '#core/trusted-proxy.js'
 import { agentsFor, canDecide, inboxOnly, inboxOnlyAllows, roleLabel, workspaceRole, type WorkspaceRole } from '#core/workspace-roles.js'
 import { reportRun, toolsRun, usedTool } from '#core/run-events.js'
@@ -120,10 +120,10 @@ import { createRollbackToken, decidePath, feedbackPath, verifyDecisionToken, ver
 import { type BackgroundJob, backgroundFor, backgroundReported, backgroundResultMessage, backgroundRunning, setBackgroundFinisher } from '#core/background-work.js'
 import { agentFiles, setSharedLinkBase } from '#core/shared-files.js'
 import { handleSharedLink } from '#web/http/shared-files-route.js'
-import { SETTLE_DAYS, casesFromSuggestion, feedbackSummary, isActionable, ofVersion, suggestImprovements, suggestedToolList } from '#web/workflow-feedback.js'
-import { modelOptions, otherDraftChanges, withTriedModel, type SeenModels } from '#web/workflow-model-trial.js'
+import { SETTLE_DAYS, agentEvalCasesFromSuggestion, agentFeedbackSummary, isActionableAgentFeedback, isRunOfAgentVersion, suggestAgentImprovements, suggestedAgentToolList } from '#web/agent-feedback.js'
+import { agentModelOptions, otherAgentDraftChanges, withTriedAgentModel, type SeenModels } from '#web/agent-model-trial.js'
 import { rollbackPageHtml } from '#web/rollback-page.js'
-import { autoPublishable, closeNudge, isOpen, nudgeKey, nudgePayload, preparedText, shouldNudge, WEEK, type NudgeBook, type NudgeRecord, type PreparedDraft } from '#web/workflow-nudge.js'
+import { autoPublishableAgentDraft, closeAgentNudge, isAgentNudgeOpen, agentNudgeKey, agentNudgePayload, preparedAgentDraftText, shouldNudgeAgent, WEEK, type AgentNudgeBook, type AgentNudgeRecord, type PreparedAgentDraft } from '#web/agent-nudge.js'
 import { feedbackPageHtml } from '#web/feedback-page.js'
 import { renderDecideGonePage, renderDecideInvalidPage, renderDecidePage } from '#web/decide-page.js'
 import { agentApprovers, announceToChat, announceToNotifier, announceToWebhooks, clickAllowed, connectionPublicUrl, conversationsOn, describeAgentNotifier, jobAllowed, jobsOn, listAgentPending, slackClickAllowed, slackCredentialsFor, telegramCredentialsFor, hasChatApp, hasNotifier, type TwoWayApp } from '#web/notifier-admin.js'
@@ -149,7 +149,7 @@ import { homeOverview, workflowsOverview } from '#web/workflows-overview.js'
 import { INBOX_VIEWS, getInboxCase, listInbox, type InboxDeps, type InboxView } from '#web/inbox-admin.js'
 import { readArchived, setArchived } from '#web/inbox-archive.js'
 import { buildRunTrace, type RunTrace } from '#web/run-trace.js'
-import { changeDraft, discardDraft, draftChanges, draftEditInput, readDraft, withDraft, type DraftSchedule, type DraftState, type WorkflowDraft } from '#web/workflow-drafts.js'
+import { changeAgentDraft, discardAgentDraft, agentDraftChanges, agentDraftEditInput, readAgentDraft, withAgentDraft, type DraftSchedule, type AgentDraftState, type AgentDraft } from '#web/agent-drafts.js'
 import { checkOutputSchema } from '#core/output-schema.js'
 import { inputSchemaOf } from '#core/input-schema.js'
 import { activePlaybook, setPlaybookProjectDir } from '#core/system-agents/goal-playbooks.js'
@@ -482,7 +482,7 @@ async function describeAgent(entry: RegistryEntry): Promise<Record<string, unkno
     },
     // A skill that's a workflow is edited as one, on the Workflows tab.
     skills: (() => {
-      const workflowIds = new Set(readWorkflows(agentDirFor(config)).map((w) => w.id))
+      const workflowIds = new Set(readAgentJobs(agentDirFor(config)).map((w) => w.id))
       return skillIndex.map((s) => ({ name: s.name, description: s.description, ...(workflowIds.has(s.name) ? { workflow: true } : {}) }))
     })(),
     systemSkills: systemSkillIndex.map((s) => ({ name: s.name, description: s.description })),
@@ -722,8 +722,8 @@ const goalsDeps: GoalsDeps = {
   context: async (about) => goalContextFrom({ about, agents: await workflowAgentInfo(), apps: workflowApps() }),
   agentExists: (name) => Boolean(getEntry(name)),
   workflowActivity: async (agent, workflowId, sinceIso) => {
-    if (!getEntry(agent) || !readWorkflow(agentDir(agent), workflowId)) return { exists: false, runs: 0, done: 0 }
-    const runs = (await listRuns(agent, { workflowId, limit: 500 })).filter((r) => r.started_at >= sinceIso)
+    if (!getEntry(agent) || !readAgentJob(agentDir(agent), workflowId)) return { exists: false, runs: 0, done: 0 }
+    const runs = (await listAgentRuns(agent, { workflowId, limit: 500 })).filter((r) => r.started_at >= sinceIso)
     return { exists: true, runs: runs.length, done: runs.filter((r) => r.status === 'done').length }
   },
   createAgent: async (name, instructions) => {
@@ -740,7 +740,7 @@ const goalsDeps: GoalsDeps = {
     reportAgentNames()
   },
   workflowInfo: (agent, workflowId) => {
-    const w = getEntry(agent) ? readWorkflow(agentDir(agent), workflowId) : undefined
+    const w = getEntry(agent) ? readAgentJob(agentDir(agent), workflowId) : undefined
     return w && { title: w.title, parameters: w.parameters, ...(w.outputSchema ? { outputSchema: w.outputSchema } : {}) }
   },
 }
@@ -1131,10 +1131,10 @@ async function handleWorkflows(req: IncomingMessage, res: ServerResponse, pathna
       // In the log as who created which workflow, and numbered as its
       // first version, credited to them.
       const by = changedBy(req)
-      await noteWorkflowVersion(created.agent, created.workflowId, { by, reason: 'Created' }).catch(() => undefined)
+      await noteAgentVersionSnapshot(created.agent, created.workflowId, { by, reason: 'Created' }).catch(() => undefined)
       // An app it added gives the agent more tools: its other workflows
       // keep to the ones they use.
-      if (toolsBefore) await keepWorkflowTools(created.agent, toolsBefore).catch(() => [])
+      if (toolsBefore) await keepAgentTools(created.agent, toolsBefore).catch(() => [])
       recordEvent({ agent: created.agent, workflow_id: created.workflowId, kind: 'change', by, data: { label: 'Created a workflow', method: 'POST', path: '/workflows/create', title: created.workflow } })
       // The planned webhook's URL, shown once on the done screen.
       if (created.webhook) {
@@ -1197,7 +1197,7 @@ async function workflowsView(agentName: string): Promise<Record<string, unknown>
   const agentTools = await agentToolPermissions(agentName)
   // Its webhooks for the contract: whose events, which ones, and what
   // fills each input.
-  const triggers = await listTriggers(agentName).catch(() => [])
+  const triggers = await listAgentTriggers(agentName).catch(() => [])
   let messaging: string | null = null
   try {
     const n = describeAgentNotifier(entry.config, defaultWebhook)
@@ -1217,7 +1217,7 @@ async function workflowsView(agentName: string): Promise<Record<string, unknown>
       inputSchema: inputSchemaOf(w.parameters),
       // Its draft, not live yet (web/workflow-drafts.ts): the editor opens
       // it, and the page offers to publish it.
-      ...(readDraft(projectDir(), agentName, w.id) ? { draft: readDraft(projectDir(), agentName, w.id) } : {}),
+      ...(readAgentDraft(projectDir(), agentName, w.id) ? { draft: readAgentDraft(projectDir(), agentName, w.id) } : {}),
       triggers: triggers.filter((t) => t.workflow_id === w.id).map((t) => ({
         trigger_id: t.trigger_id, name: t.name, sender: t.verify?.sender ?? 'custom', enabled: t.enabled, waiting: !t.enabled && !!t.verify && !t.verify.secret,
         ...(t.filter ? { filter: t.filter } : {}), ...(t.mapping ? { mapping: t.mapping } : {}), ...(resultToChat(t) ? { result_to_chat: true } : {}), ...(t.callback_url ? { callback: true } : {}), ...(t.decisions_to ? { decisions_to: t.decisions_to } : {}), ...(t.chat_notice ? { chat_notice: true } : {}),
@@ -1249,27 +1249,27 @@ async function agentToolNames(agentName: string): Promise<string[]> {
 }
 
 // The tools a workflow's run is offered (core/workflows.ts's
-// workflowToolNames): its list and those its instructions name; every
+// agentToolNames): its list and those its instructions name; every
 // tool for one with no list.
-async function workflowRunTools(agentName: string, workflow: Workflow | undefined): Promise<string[] | undefined> {
+async function agentRunTools(agentName: string, workflow: AgentJob | undefined): Promise<string[] | undefined> {
   if (!workflow?.allowedTools) return undefined
-  return workflowToolNames(workflow, await agentToolNames(agentName))
+  return resolveAgentToolNames(workflow, await agentToolNames(agentName))
 }
 
 // When an agent gets more tools (an app added, or more of its tools): each
 // of its workflows with no list (offered every tool) keeps the tools the
 // agent had before, so the new ones aren't sent with its runs and nothing
 // it may use, however rarely, is taken away. Narrowing further is "Use
-// only the tools it needs" on its Workflow tab. Returns those given a list.
-async function keepWorkflowTools(agentName: string, before: string[]): Promise<string[]> {
+// only the tools it needs" on its AgentJob tab. Returns those given a list.
+async function keepAgentTools(agentName: string, before: string[]): Promise<string[]> {
   const added = (await agentToolNames(agentName)).filter((t) => !before.includes(t))
   if (!added.length) return []
   const dir = agentDir(agentName)
   const pinned: string[] = []
-  for (const workflow of readWorkflows(dir)) {
+  for (const workflow of readAgentJobs(dir)) {
     if (workflow.allowedTools) continue
-    setWorkflowTools(dir, workflow.id, before)
-    await noteWorkflowVersion(agentName, workflow.id, { reason: `Tools: the ${before.length} it had, not the ${added.length} the agent just got` }).catch(() => undefined)
+    setAgentTools(dir, workflow.id, before)
+    await noteAgentVersionSnapshot(agentName, workflow.id, { reason: `Tools: the ${before.length} it had, not the ${added.length} the agent just got` }).catch(() => undefined)
     pinned.push(workflow.id)
   }
   if (pinned.length) console.log(`[loopengine] ${agentName}: ${added.length} new tool(s); ${pinned.join(', ')} keep the tools they had`)
@@ -1405,7 +1405,7 @@ function judgeOptions(): { provider: string; models: string[] }[] {
   return describeModelProviders([], () => undefined).providers.filter((p) => p.configured).map((p) => ({ provider: p.provider, models: lists[p.provider] ?? [] }))
 }
 
-// A judge for eval results (web/workflow-evidence.ts's pickJudge): the
+// A judge for eval results (web/workflow-evidence.ts's pickAgentJudge): the
 // workflow's own choice, else a model other than the one being tested
 // (models favour their own writing), another provider's when there's one.
 // `maxTokens`: room for its reply. A verdict is short; Self-Improve writes
@@ -1414,7 +1414,7 @@ function judgeOptions(): { provider: string; models: string[] }[] {
 const JUDGE_MAX_TOKENS = 4000
 const IMPROVE_MAX_TOKENS = 16000
 async function evalJudge(tested: AgentConfig, chosen?: { provider: string; model: string }, maxTokens = JUDGE_MAX_TOKENS): Promise<{ call: ModelCall; label: string }> {
-  const pick = pickJudge(judgeOptions(), { ...(tested.model?.provider ? { provider: tested.model.provider } : {}), ...(tested.model?.model ? { model: tested.model.model } : {}) }, chosen)
+  const pick = pickAgentJudge(judgeOptions(), { ...(tested.model?.provider ? { provider: tested.model.provider } : {}), ...(tested.model?.model ? { model: tested.model.model } : {}) }, chosen)
   if (!pick) throw new EvidenceError("No judge model is ready: add a key for another provider under Models, or choose this workflow's judge on its Evaluation tab.")
   try {
     return { call: (await synthesizeCreateModelCall({ provider: pick.provider, model: pick.model, maxTokens } as AgentModelConfig))(), label: `${pick.provider} ${pick.model}` }
@@ -1424,7 +1424,7 @@ async function evalJudge(tested: AgentConfig, chosen?: { provider: string; model
 }
 
 // A workflow version as the judge reads it: what shapes a run's result.
-function judgedWorkflow(w: Workflow, config: AgentConfig): JudgedWorkflow {
+function judgedAgent(w: AgentJob, config: AgentConfig): JudgedAgent {
   return { instructions: w.instructions, parameters: w.parameters, ...(w.output ? { output: w.output } : {}), ...(w.outputSchema ? { outputSchema: w.outputSchema } : {}), model: modelLabelOf(config), ...(w.allowedTools ? { allowedTools: w.allowedTools } : {}) }
 }
 
@@ -1434,25 +1434,25 @@ function judgedWorkflow(w: Workflow, config: AgentConfig): JudgedWorkflow {
 // which settles when it's done.
 async function startEvaluation(agentName: string, id: string, useDraft: boolean): Promise<{ round: Promise<EvalRound> }> {
   const dir = agentDir(agentName)
-  const workflow = readWorkflow(dir, id)
+  const workflow = readAgentJob(dir, id)
   if (!workflow) throw new EvidenceError(`No workflow ${id}.`)
-  const draft = useDraft ? readDraft(projectDir(), agentName, id) : undefined
+  const draft = useDraft ? readAgentDraft(projectDir(), agentName, id) : undefined
   if (useDraft && !draft) throw new EvidenceError('There is no draft to evaluate.')
-  const testedWorkflow = (): Workflow => (draft ? withDraft(readWorkflow(dir, id) ?? workflow, draft.fields) : readWorkflow(dir, id) ?? workflow)
+  const testedWorkflow = (): AgentJob => (draft ? withAgentDraft(readAgentJob(dir, id) ?? workflow, draft.fields) : readAgentJob(dir, id) ?? workflow)
   const first = testedWorkflow()
   const tested = await runModel(agentName, id, draft ? first : undefined)
-  const judge = await evalJudge(tested.config, readEvals(dir, id).judge)
+  const judge = await evalJudge(tested.config, readAgentEvals(dir, id).judge)
   // The published version: the one tested, or the one a draft is compared with.
-  const workflowVersion = await noteWorkflowVersion(agentName, id)
+  const workflowVersion = await noteAgentVersionSnapshot(agentName, id)
   // One test run of a case, of the draft or of the published version.
   const caseRunner = (useDraft: boolean) => async (c: { params: Record<string, string>; fromRun?: string }) => {
-    const current = useDraft && draft ? withDraft(readWorkflow(dir, id) ?? workflow, draft.fields) : readWorkflow(dir, id) ?? workflow
-    const message = await composeWorkflowMessage(agentName, current, c.params)
+    const current = useDraft && draft ? withAgentDraft(readAgentJob(dir, id) ?? workflow, draft.fields) : readAgentJob(dir, id) ?? workflow
+    const message = await composeAgentMessage(agentName, current, c.params)
     const { config, modelCall } = await runModel(agentName, id, useDraft ? current : undefined)
-    const onlyTools = await workflowRunTools(agentName, current)
+    const onlyTools = await agentRunTools(agentName, current)
     // The case's own run's calls, replayed for the calls a test
     // doesn't make.
-    const source = c.fromRun ? await getRun(agentName, c.fromRun) : undefined
+    const source = c.fromRun ? await getAgentRun(agentName, c.fromRun) : undefined
     const replay = source ? recordedCalls(await sessions.getHistory(storageSessionKey(agentName, source.session_id)).catch(() => [])) : []
     const standIns: StandIn[] = []
     const result = await runAgent(config, modelCall, message, [], {
@@ -1482,16 +1482,16 @@ async function startEvaluation(agentName: string, id: string, useDraft: boolean)
   }
   // A draft is judged against the published version case by case: its
   // results from the same version's last round are used again, not run again.
-  const reuse = draft ? publishedResults(readEvals(dir, id), workflowVersion) : {}
-  const published = readWorkflow(dir, id) ?? workflow
+  const reuse = draft ? publishedAgentResults(readAgentEvals(dir, id), workflowVersion) : {}
+  const published = readAgentJob(dir, id) ?? workflow
   const live = draft ? await runModel(agentName, id) : tested
-  const round = startEvalRound({
+  const round = startAgentEvalRound({
     agentDir: dir,
     workflowId: id,
     ...(draft ? { draft: { savedAt: draft.savedAt } } : {}),
     ...(workflowVersion ? { workflowVersion } : {}),
-    workflow: judgedWorkflow(first, tested.config),
-    ...(draft ? { baseline: { workflow: judgedWorkflow(published, live.config), reuse, runCase: caseRunner(false) } } : {}),
+    workflow: judgedAgent(first, tested.config),
+    ...(draft ? { baseline: { workflow: judgedAgent(published, live.config), reuse, runCase: caseRunner(false) } } : {}),
     model: modelLabelOf(tested.config),
     judgeLabel: judge.label,
     judge: judge.call,
@@ -1499,7 +1499,7 @@ async function startEvaluation(agentName: string, id: string, useDraft: boolean)
   })
   void round.catch((err) => {
     console.error(`[loopengine] eval round for ${agentName}/${id} failed:`, err)
-    stopEvalRound(dir, id)
+    stopAgentEvalRound(dir, id)
   })
   return { round }
 }
@@ -1508,36 +1508,36 @@ async function startEvaluation(agentName: string, id: string, useDraft: boolean)
 // case (from a past run, or inputs), remove one, and run every case as a
 // test run: a draft's results judged against the published version's, or
 // the published version's against its instructions.
-async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, agentName: string, id: string, part: string | undefined, caseId: string | undefined): Promise<void> {
+async function handleAgentEvals(req: IncomingMessage, res: ServerResponse, agentName: string, id: string, part: string | undefined, caseId: string | undefined): Promise<void> {
   const json = (status: number, body: unknown): void => {
     res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
   }
   if (!getEntry(agentName)) return json(404, { error: `unknown agent '${agentName}'` })
   const dir = agentDir(agentName)
-  if (id === PRIMARY_JOB_ID && !readWorkflow(dir, id)) ensurePrimaryJob(agentName, getEntry(agentName)!.config)
-  const workflow = readWorkflow(dir, id)
+  if (id === PRIMARY_JOB_ID && !readAgentJob(dir, id)) ensurePrimaryJob(agentName, getEntry(agentName)!.config)
+  const workflow = readAgentJob(dir, id)
   if (!workflow) return json(404, { error: `No workflow ${id}.` })
   try {
-    if (!part && req.method === 'GET') return json(200, readEvals(dir, id))
+    if (!part && req.method === 'GET') return json(200, readAgentEvals(dir, id))
     if (part === 'cases' && !caseId && req.method === 'POST') {
       const body = await readJsonBody(req)
-      const run = typeof body.runId === 'string' ? await getRun(agentName, body.runId) : undefined
+      const run = typeof body.runId === 'string' ? await getAgentRun(agentName, body.runId) : undefined
       if (typeof body.runId === 'string' && (!run || run.workflow_id !== id)) return json(404, { error: 'No such run of this workflow.' })
-      const params = body.params && typeof body.params === 'object' ? validateParams(workflow, body.params) : undefined
+      const params = body.params && typeof body.params === 'object' ? validateAgentParams(workflow, body.params) : undefined
       // { auto: true }: Self-Improve's runs (the panel's checkbox), which can make room for themselves.
-      const added = addEvalCase(dir, id, { ...(run ? { run } : {}), ...(params ? { params } : {}), ...(body.auto === true ? { auto: true } : {}) })
-      return json(201, { ...readEvals(dir, id), added })
+      const added = addAgentEvalCase(dir, id, { ...(run ? { run } : {}), ...(params ? { params } : {}), ...(body.auto === true ? { auto: true } : {}) })
+      return json(201, { ...readAgentEvals(dir, id), added })
     }
     // Runs worth saving as cases, from the last 30 days.
     if (part === 'candidates' && req.method === 'GET') {
       const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
-      return json(200, { candidates: evalCandidates(await runsSince(agentName, id, since), readEvals(dir, id)) })
+      return json(200, { candidates: agentEvalCandidates(await agentRunsSince(agentName, id, since), readAgentEvals(dir, id)) })
     }
     // What each case is: the run it came from and the replies a test replays.
     if (part === 'cases' && caseId === 'details' && req.method === 'GET') {
       const details: Record<string, EvalCaseDetail> = {}
-      for (const c of readEvals(dir, id).cases) {
-        const run = c.fromRun ? await getRun(agentName, c.fromRun) : undefined
+      for (const c of readAgentEvals(dir, id).cases) {
+        const run = c.fromRun ? await getAgentRun(agentName, c.fromRun) : undefined
         if (!run) continue
         const history = await sessions.getHistory(storageSessionKey(agentName, run.session_id)).catch(() => [])
         details[c.id] = evalCaseDetail(run, recordedCalls(history))
@@ -1545,8 +1545,8 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
       return json(200, { details })
     }
     if (part === 'cases' && caseId && req.method === 'DELETE') {
-      removeEvalCase(dir, id, caseId)
-      return json(200, readEvals(dir, id))
+      removeAgentEvalCase(dir, id, caseId)
+      return json(200, readAgentEvals(dir, id))
     }
     // { judge }: the model that judges it, or null to choose one
     // automatically. (A passing evaluation is always needed to publish:
@@ -1556,27 +1556,27 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
       if (body.judge !== undefined) {
         const j = body.judge as { provider?: unknown; model?: unknown } | null
         if (j && !judgeOptions().some((o) => o.provider === j.provider)) return json(400, { error: `No key for ${String(j.provider)}: add one under Models first.` })
-        setJudgeModel(dir, id, j)
+        setAgentJudgeModel(dir, id, j)
       }
-      return json(200, readEvals(dir, id))
+      return json(200, readAgentEvals(dir, id))
     }
     // Improve the draft from its evaluation: changes to its instructions
     // that fix what got worse or is missed, keeping what got better, from
     // its latest test against the published version. Nothing is saved here.
     if (part === 'improve' && !caseId && req.method === 'POST') {
-      const draft = readDraft(projectDir(), agentName, id)
+      const draft = readAgentDraft(projectDir(), agentName, id)
       if (!draft) return json(400, { error: 'There is no draft to improve.' })
-      const evals = readEvals(dir, id)
+      const evals = readAgentEvals(dir, id)
       const round = evals.rounds.find((r) => r.mode === 'compare' && r.draft?.savedAt === draft.savedAt)
       if (!round) return json(400, { error: 'Evaluate the draft first: its suggestions come from how it did.' })
-      const published = readWorkflow(dir, id) ?? workflow
-      const drafted = withDraft(published, draft.fields)
+      const published = readAgentJob(dir, id) ?? workflow
+      const drafted = withAgentDraft(published, draft.fields)
       const [live, tested] = await Promise.all([runModel(agentName, id), runModel(agentName, id, drafted)])
       const model = await evalJudge(tested.config, undefined, IMPROVE_MAX_TOKENS)
       const byId = new Map(evals.cases.map((c) => [c.id, c]))
-      const suggestion = await improveFromEvaluation(model.call, {
-        published: judgedWorkflow(published, live.config),
-        draft: judgedWorkflow(drafted, tested.config),
+      const suggestion = await improveAgentFromEvaluation(model.call, {
+        published: judgedAgent(published, live.config),
+        draft: judgedAgent(drafted, tested.config),
         cases: round.cases.flatMap((r) => (byId.has(r.caseId) ? [{ params: byId.get(r.caseId)!.params, result: r }] : [])),
       })
       return json(200, { ...suggestion, model: model.label, from: { instructions: drafted.instructions } })
@@ -1585,10 +1585,10 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
     // why) and the models it could use.
     if (part === 'judge' && !caseId && req.method === 'GET') {
       // With a draft, the judge of the draft's evaluation: picked against the model it tests.
-      const draft = readDraft(projectDir(), agentName, id)
-      const { config } = await runModel(agentName, id, draft ? withDraft(workflow, draft.fields) : undefined)
-      const chosen = readEvals(dir, id).judge
-      const pick = pickJudge(judgeOptions(), { ...(config.model?.provider ? { provider: config.model.provider } : {}), ...(config.model?.model ? { model: config.model.model } : {}) }, chosen)
+      const draft = readAgentDraft(projectDir(), agentName, id)
+      const { config } = await runModel(agentName, id, draft ? withAgentDraft(workflow, draft.fields) : undefined)
+      const chosen = readAgentEvals(dir, id).judge
+      const pick = pickAgentJudge(judgeOptions(), { ...(config.model?.provider ? { provider: config.model.provider } : {}), ...(config.model?.model ? { model: config.model.model } : {}) }, chosen)
       return json(200, { judge: pick ?? null, chosen: chosen ?? null, workflowModel: modelLabelOf(config), options: judgeOptions() })
     }
     // Trying another model (web/workflow-model-trial.ts): GET .../evals/models
@@ -1598,10 +1598,10 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
     if (part === 'models' && !caseId && req.method === 'GET') {
       const { config } = await runModel(agentName, id)
       const saved = readMeta(SEEN_MODELS)
-      const { options, seen } = modelOptions({ available: judgeOptions(), current: modelLabelOf(config), rounds: readEvals(dir, id).rounds, ...(saved ? { seen: JSON.parse(saved) as SeenModels } : {}) })
+      const { options, seen } = agentModelOptions({ available: judgeOptions(), current: modelLabelOf(config), rounds: readAgentEvals(dir, id).rounds, ...(saved ? { seen: JSON.parse(saved) as SeenModels } : {}) })
       if (JSON.stringify(seen) !== saved) writeMeta(SEEN_MODELS, JSON.stringify(seen))
-      const draft = readDraft(projectDir(), agentName, id)
-      return json(200, { current: modelLabelOf(config), options, otherChanges: otherDraftChanges(workflow, draft), cases: readEvals(dir, id).cases.length })
+      const draft = readAgentDraft(projectDir(), agentName, id)
+      return json(200, { current: modelLabelOf(config), options, otherChanges: otherAgentDraftChanges(workflow, draft), cases: readAgentEvals(dir, id).cases.length })
     }
     let trying = false
     if (part === 'try' && !caseId && req.method === 'POST') {
@@ -1609,38 +1609,38 @@ async function handleWorkflowEvals(req: IncomingMessage, res: ServerResponse, ag
       const provider = typeof body.provider === 'string' ? body.provider.trim() : ''
       const model = typeof body.model === 'string' ? body.model.trim() : ''
       if (!judgeOptions().some((o) => o.provider === provider && o.models.includes(model))) return json(400, { error: `${provider} ${model} isn't one of the models with a key: add it under Models first.`.trim() })
-      if (!readEvals(dir, id).cases.length) return json(400, { error: 'Add an eval case first: a model is tried on the cases.' })
-      const before = readDraft(projectDir(), agentName, id)
-      const other = otherDraftChanges(workflow, before)
+      if (!readAgentEvals(dir, id).cases.length) return json(400, { error: 'Add an eval case first: a model is tried on the cases.' })
+      const before = readAgentDraft(projectDir(), agentName, id)
+      const other = otherAgentDraftChanges(workflow, before)
       if (other.length) return json(409, { error: `The draft also changes its ${other.join(', ')}: publish or discard those first, so the eval shows what the model alone does.` })
       const live = await runModel(agentName, id)
       if (modelLabelOf(live.config) === `${provider} ${model}`) return json(400, { error: `It already runs on ${provider} ${model}.` })
-      const about = { by: changedBy(req), basedOn: await noteWorkflowVersion(agentName, id) }
-      changeDraft(projectDir(), agentName, id, about, (d) => ({ ...d, fields: withTriedModel(workflow, before, { provider, model }, getEntry(agentName)?.config.model) }))
+      const about = { by: changedBy(req), basedOn: await noteAgentVersionSnapshot(agentName, id) }
+      changeAgentDraft(projectDir(), agentName, id, about, (d) => ({ ...d, fields: withTriedAgentModel(workflow, before, { provider, model }, getEntry(agentName)?.config.model) }))
       trying = true
     }
     // { draft: true } tests the draft (its instructions, inputs and model)
     // against the published version, before it's published.
     if ((part === 'run' || trying) && req.method === 'POST') {
       const body = trying ? { draft: true } : await readJsonBody(req)
-      if (body.draft === true && !readDraft(projectDir(), agentName, id)) return json(400, { error: 'There is no draft to evaluate.' })
+      if (body.draft === true && !readAgentDraft(projectDir(), agentName, id)) return json(400, { error: 'There is no draft to evaluate.' })
       await startEvaluation(agentName, id, body.draft === true)
-      return json(202, readEvals(dir, id))
+      return json(202, readAgentEvals(dir, id))
     }
     return json(404, { error: 'not found' })
   } catch (err) {
-    const known = err instanceof EvidenceError || err instanceof WorkflowParamsError
+    const known = err instanceof EvidenceError || err instanceof AgentParamsError
     return json(known ? 400 : 500, { error: err instanceof Error ? err.message : String(err) })
   }
 }
 
-async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, agentName: string, id: string | undefined, action: string | undefined, restoreNumber?: number): Promise<void> {
+async function handleAgentJobAction(req: IncomingMessage, res: ServerResponse, agentName: string, id: string | undefined, action: string | undefined, restoreNumber?: number): Promise<void> {
   const json = (status: number, body: unknown): void => {
     res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
   }
   if (!getEntry(agentName)) return json(404, { error: `unknown agent '${agentName}'` })
   const dir = agentDir(agentName)
-  if (id === PRIMARY_JOB_ID && !readWorkflow(dir, id)) ensurePrimaryJob(agentName, getEntry(agentName)!.config)
+  if (id === PRIMARY_JOB_ID && !readAgentJob(dir, id)) ensurePrimaryJob(agentName, getEntry(agentName)!.config)
   try {
     if (!id && req.method === 'GET') return json(200, await workflowsView(agentName))
     // Its runs, newest first: the latest 50; or, with ?days, those in the
@@ -1650,9 +1650,9 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
     if (id && action === 'runs' && req.method === 'GET') {
       const q = new URL(req.url ?? '/', 'http://localhost').searchParams
       const days = Number(q.get('days'))
-      if (!(days > 0)) return json(200, { runs: await listRuns(agentName, { workflowId: id, limit: 50 }) })
+      if (!(days > 0)) return json(200, { runs: await listAgentRuns(agentName, { workflowId: id, limit: 50 }) })
       const span = Math.min(Math.round(days), 400)
-      const inRange = (await runsSince(agentName, id, new Date(Date.now() - span * 86_400_000).toISOString())).filter((r) => versionMatches(r, q.get('version'))).reverse()
+      const inRange = (await agentRunsSince(agentName, id, new Date(Date.now() - span * 86_400_000).toISOString())).filter((r) => versionMatches(r, q.get('version'))).reverse()
       const counts: Record<string, number> = {}
       for (const r of inRange) counts[r.status] = (counts[r.status] ?? 0) + 1
       const offset = Math.max(0, Math.floor(Number(q.get('offset')) || 0))
@@ -1665,13 +1665,13 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
     // over ?days (30 by default), with whether there's enough of it since
     // its current version to act on.
     if (id && action === 'feedback' && req.method === 'GET') {
-      if (!readWorkflow(dir, id)) return json(404, { error: `No workflow ${id}.` })
+      if (!readAgentJob(dir, id)) return json(404, { error: `No workflow ${id}.` })
       const days = Number(new URL(req.url ?? '/', 'http://localhost').searchParams.get('days'))
       const span = days > 0 && days <= 400 ? Math.round(days) : 30
-      const { current, summary } = await workflowFeedback(agentName, id, span)
-      const nudge = readNudges()[nudgeKey(agentName, id)]
+      const { current, summary } = await agentFeedbackOf(agentName, id, span)
+      const nudge = readNudges()[agentNudgeKey(agentName, id)]
       const improvement = await improvementOf(agentName, id)
-      return json(200, { ...summary, ...(current ? { version: current.number } : {}), ...(isOpen(nudge, current?.number) ? { nudge } : {}), ...(improvement ? { improvement } : {}) })
+      return json(200, { ...summary, ...(current ? { version: current.number } : {}), ...(isAgentNudgeOpen(nudge, current?.number) ? { nudge } : {}), ...(improvement ? { improvement } : {}) })
     }
     // Rolling a Self-Improve version back to the one before, live at once (POST /rollback).
     if (id && action === 'rollback' && req.method === 'POST') {
@@ -1679,7 +1679,7 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
     }
     // Dismissing the verdict on a Self-Improve version (DELETE /improvement).
     if (id && action === 'improvement' && req.method === 'DELETE') {
-      const watch = readWatches()[nudgeKey(agentName, id)]
+      const watch = readWatches()[agentNudgeKey(agentName, id)]
       if (watch) saveWatch(agentName, id, { ...watch, dismissed: true })
       return json(200, { dismissed: true })
     }
@@ -1688,49 +1688,49 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
     // chat, app }; one left out stays as it is. DELETE /nudge: not now,
     // for the one open.
     if (id && action === 'nudges' && req.method === 'PUT') {
-      const workflow = readWorkflow(dir, id)
+      const workflow = readAgentJob(dir, id)
       if (!workflow) return json(404, { error: `No workflow ${id}.` })
       const body = await readJsonBody(req)
-      const was = improveNudgeChannels(workflow)
+      const was = agentAutoImproveChannels(workflow)
       const flag = (v: unknown, now: boolean) => (typeof v === 'boolean' ? v : now)
       if (body.cadence !== undefined && body.cadence !== 'weekly' && body.cadence !== 'continuous') return json(400, { error: 'cadence must be "weekly" or "continuous".' })
-      setImproveNudges(dir, id, { inbox: true, chat: flag(body.chat, was.chat), app: flag(body.app, was.app), autoPublish: flag(body.autoPublish, was.autoPublish), autoImprove: flag(body.autoImprove, was.autoImprove), cadence: (body.cadence as ImproveCadence | undefined) ?? was.cadence })
-      return json(200, readWorkflow(dir, id))
+      setAgentAutoImprove(dir, id, { inbox: true, chat: flag(body.chat, was.chat), app: flag(body.app, was.app), autoPublish: flag(body.autoPublish, was.autoPublish), autoImprove: flag(body.autoImprove, was.autoImprove), cadence: (body.cadence as ImproveCadence | undefined) ?? was.cadence })
+      return json(200, readAgentJob(dir, id))
     }
     // The agent's tools its runs are offered: PUT { tools: [names] }, or
     // { tools: null } for every tool the agent has.
     if (id && action === 'tools' && req.method === 'PUT') {
-      if (!readWorkflow(dir, id)) return json(404, { error: `No workflow ${id}.` })
+      if (!readAgentJob(dir, id)) return json(404, { error: `No workflow ${id}.` })
       const body = await readJsonBody(req)
       if (body.tools !== null && !(Array.isArray(body.tools) && body.tools.every((t: unknown) => typeof t === 'string'))) return json(400, { error: 'tools must be a list of tool names, or null for every tool.' })
-      const was = readWorkflow(dir, id)!.allowedTools
+      const was = readAgentJob(dir, id)!.allowedTools
       const now = body.tools as string[] | null
-      setWorkflowTools(dir, id, now)
+      setAgentTools(dir, id, now)
       // A new version, saying what changed.
       const added = (now ?? []).filter((t) => !(was ?? []).includes(t))
       const removed = (was ?? []).filter((t) => !(now ?? []).includes(t))
       const reason = now === null ? 'Tools: every tool the agent has' : !was ? `Tools: only ${now.length ? now.join(', ') : 'those its instructions name'}` : `Tools: ${[added.length ? `added ${added.join(', ')}` : '', removed.length ? `removed ${removed.join(', ')}` : ''].filter(Boolean).join('; ') || 'unchanged'}`
-      await noteWorkflowVersion(agentName, id, { by: changedBy(req), reason }).catch(() => undefined)
-      return json(200, readWorkflow(dir, id))
+      await noteAgentVersionSnapshot(agentName, id, { by: changedBy(req), reason }).catch(() => undefined)
+      return json(200, readAgentJob(dir, id))
     }
     // A step it was created without a tool for, marked done: DELETE
     // /todos { step }.
     if (id && action === 'todos' && req.method === 'DELETE') {
-      const workflow = readWorkflow(dir, id)
+      const workflow = readAgentJob(dir, id)
       if (!workflow) return json(404, { error: `No workflow ${id}.` })
       const body = await readJsonBody(req).catch(() => ({} as Record<string, unknown>))
-      setWorkflowTodos(dir, id, (workflow.todos ?? []).filter((t) => t.step !== body.step))
-      return json(200, readWorkflow(dir, id))
+      setAgentTodos(dir, id, (workflow.todos ?? []).filter((t) => t.step !== body.step))
+      return json(200, readAgentJob(dir, id))
     }
     if (id && action === 'nudge' && req.method === 'DELETE') {
-      if (!readWorkflow(dir, id)) return json(404, { error: `No workflow ${id}.` })
-      await closeImproveNudge(agentName, id)
+      if (!readAgentJob(dir, id)) return json(404, { error: `No workflow ${id}.` })
+      await closeAgentImproveNudge(agentName, id)
       return json(200, { closed: true })
     }
     // Self-Improve: changes to its prompt a model suggests from that feedback, for a person to review and add to the
     // draft. Nothing is saved here.
     if (id && action === 'improve' && req.method === 'POST') {
-      if (!readWorkflow(dir, id)) return json(404, { error: `No workflow ${id}.` })
+      if (!readAgentJob(dir, id)) return json(404, { error: `No workflow ${id}.` })
       // { answers: [{ question, answer }] }: a person's answers to the
       // questions a suggestion asked, written into the prompt this time.
       const body = await readJsonBody(req).catch(() => ({} as Record<string, unknown>))
@@ -1743,7 +1743,7 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       try {
         const { suggestion, evalCases, model, current, draft, toolList } = await suggestFromFeedback(agentName, id, answers)
         // Someone is looking at it: the nudge to improve it is done.
-        await closeImproveNudge(agentName, id)
+        await closeAgentImproveNudge(agentName, id)
         // Its tool list with the suggested tool changes made (toolList).
         return json(200, { ...suggestion, evalCases, model, ...(toolList ? { toolList } : {}), from: { instructions: current.instructions, drafted: Boolean(draft?.fields?.instructions !== undefined), ...(current.allowedTools ? { allowedTools: current.allowedTools } : {}) } })
       } catch (err) {
@@ -1752,7 +1752,7 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       }
     }
     if (id && action === 'health' && req.method === 'GET') {
-      if (!readWorkflow(dir, id)) return json(404, { error: `No workflow ${id}.` })
+      if (!readAgentJob(dir, id)) return json(404, { error: `No workflow ${id}.` })
       const days = Number(new URL(req.url ?? '/', 'http://localhost').searchParams.get('days'))
       return json(200, await healthOf(agentName, id, days > 0 && days <= 400 ? Math.round(days) : 30, new URL(req.url ?? '/', 'http://localhost').searchParams.get('version')))
     }
@@ -1772,20 +1772,20 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       } catch (err) {
         return json(400, { error: err instanceof Error ? err.message : String(err) })
       }
-      const prepared = await prepareWorkflowRun(agentName, dir, id, body.params, (w, p) => composeWorkflowMessage(agentName, w, p))
+      const prepared = await prepareWorkflowRun(agentName, dir, id, body.params, (w, p) => composeAgentMessage(agentName, w, p))
       // { test: true }: New workflow's Run once to test. Every action that
       // changes something asks first, and its decisions wait in the Inbox
       // (the page shows them), not in the messaging app or your app.
       const test = body.test === true
       const sends = test ? { decisions_to: 'inbox' as const } : runDelivery(agentName, id, prepared.params, { ...delivery, ...(delivery.chat_notice ? { chat_notice: fillChatNotice(delivery.chat_notice, prepared.params) } : {}) })
-      const run = await workflowRunner.start({
+      const run = await agentRunner.start({
         agent: agentName, workflow_id: id, params: prepared.params, source: body.source === 'console' ? 'console' : 'api', message: prepared.message, ...sends, ...(test ? { test: true } : {}), ...(customerId ? { customer_id: customerId } : {}),
       })
       const extra = sends.warnings ? { warnings: sends.warnings } : {}
       if (body.wait !== true) return json(202, { runId: run.run_id, ...extra })
       const deadline = Date.now() + WORKFLOW_WAIT_MS
       for (;;) {
-        const current = await getRun(agentName, run.run_id)
+        const current = await getAgentRun(agentName, run.run_id)
         if (current?.status === 'awaiting_approval') return json(202, { runId: run.run_id, pending: true, ...extra })
         if (current?.status === 'done') return json(200, { runId: run.run_id, text: current.result ?? '', ...extra })
         if (current?.status === 'error') return json(502, { runId: run.run_id, error: current.error ?? 'The run failed.', ...extra })
@@ -1796,7 +1796,7 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
     // The editor's Preview: the first message a run would get from the
     // unsaved edits, with sample values. Nothing is saved.
     if (id && action === 'preview' && req.method === 'POST') {
-      const saved = readWorkflow(dir, id)
+      const saved = readAgentJob(dir, id)
       if (!saved) return json(404, { error: `No workflow ${id}.` })
       const body = await readJsonBody(req)
       const instructions = typeof body.instructions === 'string' ? body.instructions.trim() : saved.instructions
@@ -1813,24 +1813,24 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
           outputSchema = body.outputSchema.trim() ? checkOutputSchema(body.outputSchema) : undefined
         } catch {}
       }
-      return json(200, { message: workflowPreviewMessage({ ...saved, title, startMessage: '', steps: instructions, instructions, parameters, ...(output ? { output } : { output: undefined }), outputSchema }, readWorkspacePolicies(process.cwd())) })
+      return json(200, { message: agentPreviewMessage({ ...saved, title, startMessage: '', steps: instructions, instructions, parameters, ...(output ? { output } : { output: undefined }), outputSchema }, readWorkspacePolicies(process.cwd())) })
     }
     if (id && !action && req.method === 'PUT') {
       // The brief as it was, numbered first if it never was.
-      await noteWorkflowVersion(agentName, id)
+      await noteAgentVersionSnapshot(agentName, id)
       updateWorkflow(dir, id, await readJsonBody(req))
-      await noteWorkflowVersion(agentName, id, { by: changedBy(req), reason: 'Edited in the console' })
+      await noteAgentVersionSnapshot(agentName, id, { by: changedBy(req), reason: 'Edited in the console' })
       return json(200, await workflowsView(agentName))
     }
     // Publishing: everything in the draft goes live at once, as the
     // workflow's next version with the person's note as its reason, and the
     // draft is gone.
     if (id && action === 'publish' && req.method === 'POST') {
-      const workflow = readWorkflow(dir, id)
+      const workflow = readAgentJob(dir, id)
       if (!workflow) return json(404, { error: `No workflow ${id}.` })
-      const draft = readDraft(projectDir(), agentName, id)
+      const draft = readAgentDraft(projectDir(), agentName, id)
       if (!draft) return json(400, { error: 'There is no draft to publish: change the workflow and save a draft first.', code: 'no_draft' })
-      const { changes } = await draftStates(agentName, workflow, draft)
+      const { changes } = await agentDraftStates(agentName, workflow, draft)
       if (!changes.length) return json(400, { error: 'The draft is the same as the published workflow: there is nothing to publish.', code: 'unchanged' })
       // Every workflow publishes only a draft evaluated on every case that does
       // worse on none; one with no eval cases has nothing to evaluate it on,
@@ -1838,20 +1838,20 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
       // couldn't judge, publishes only "anyway", with a reason kept with
       // the version.
       const body = await readJsonBody(req)
-      const evaluation = draftEvalStatus(readEvals(dir, id), draft.savedAt)
-      const check = publishCheck(evaluation, body.anyway)
+      const evaluation = draftAgentEvalStatus(readAgentEvals(dir, id), draft.savedAt)
+      const check = publishAgentCheck(evaluation, body.anyway)
       if (!check.ok) return json(409, { error: check.error, code: 'evaluation_required', evaluation })
       const given = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : ''
       const note = check.anyway ? `Published anyway: ${check.anyway}${given ? `. ${given}` : ''}` : given
-      const previous = await noteWorkflowVersion(agentName, id)
+      const previous = await noteAgentVersionSnapshot(agentName, id)
       // A Self-Improve draft: what people flagged on the version it
       // replaces, to watch whether it's fixed.
       const selfImproved = draft.savedBy === SELF_IMPROVE || note.startsWith('Self-Improve')
-      const focus = selfImproved ? improvementFocus((await workflowFeedback(agentName, id)).summary.readiness.signals) : undefined
-      await publishDraft(agentName, workflow, draft)
-      const version = await noteWorkflowVersion(agentName, id, { by: changedBy(req), reason: note || (draft.restoredFrom ? `Restored version ${draft.restoredFrom}` : 'Published') })
+      const focus = selfImproved ? agentImprovementFocus((await agentFeedbackOf(agentName, id)).summary.readiness.signals) : undefined
+      await publishAgentDraft(agentName, workflow, draft)
+      const version = await noteAgentVersionSnapshot(agentName, id, { by: changedBy(req), reason: note || (draft.restoredFrom ? `Restored version ${draft.restoredFrom}` : 'Published') })
       // Published as it was tested: that test is the new version's evaluation.
-      if (version) adoptDraftEvaluation(dir, id, draft.savedAt, version)
+      if (version) adoptAgentDraftEvaluation(dir, id, draft.savedAt, version)
       if (focus && version && previous && version !== previous) {
         saveWatch(agentName, id, { version, previousVersion: previous, publishedAt: new Date().toISOString(), summary: note || 'Self-Improve', focus })
       }
@@ -1865,29 +1865,29 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
     // when only the brief was numbered restores just the instructions and
     // result format.
     if (id && action === 'versions' && req.method === 'GET') {
-      if (!readWorkflow(dir, id)) return json(404, { error: `No workflow ${id}.` })
-      const current = await noteWorkflowVersion(agentName, id)
-      return json(200, { current: current ?? null, versions: listVersions({ agent: agentName, workflowId: id, kind: 'workflow' }).map(workflowVersionView) })
+      if (!readAgentJob(dir, id)) return json(404, { error: `No workflow ${id}.` })
+      const current = await noteAgentVersionSnapshot(agentName, id)
+      return json(200, { current: current ?? null, versions: listVersions({ agent: agentName, workflowId: id, kind: 'workflow' }).map(agentVersionView) })
     }
     if (id && action === 'versions' && restoreNumber !== undefined && req.method === 'POST') {
-      const workflow = readWorkflow(dir, id)
+      const workflow = readAgentJob(dir, id)
       if (!workflow) return json(404, { error: `No workflow ${id}.` })
       const version = getVersion({ agent: agentName, workflowId: id, kind: 'workflow' }, restoreNumber)
       if (!version) return json(404, { error: `No version ${restoreNumber} of ${id}.` })
-      const basedOn = await noteWorkflowVersion(agentName, id)
+      const basedOn = await noteAgentVersionSnapshot(agentName, id)
       const fields = versionFields(workflow, version)
-      const fieldsSame = !draftChanges({ workflow, delivery: undefined, triggers: [] }, { workflow: withDraft(workflow, fields), delivery: undefined, triggers: [] }).length
+      const fieldsSame = !agentDraftChanges({ workflow, delivery: undefined, triggers: [] }, { workflow: withAgentDraft(workflow, fields), delivery: undefined, triggers: [] }).length
       // The same as the published workflow: nothing to restore, and a
       // draft someone has open stays as it is (it isn't emptied).
-      if (fieldsSame) return json(200, { ...(await draftView(agentName, workflow)), changes: [] })
+      if (fieldsSame) return json(200, { ...(await agentDraftView(agentName, workflow)), changes: [] })
       // Its tools' permissions (the agent's, shared by its other
       // workflows) and its triggers (live webhooks and schedules) stay as
       // they are.
-      changeDraft(projectDir(), agentName, id, { by: changedBy(req), ...(basedOn ? { basedOn } : {}) }, ({ fields: _f, restoredFrom: _r, ...d }) => ({
+      changeAgentDraft(projectDir(), agentName, id, { by: changedBy(req), ...(basedOn ? { basedOn } : {}) }, ({ fields: _f, restoredFrom: _r, ...d }) => ({
         ...d,
         ...(fieldsSame ? {} : { fields, restoredFrom: restoreNumber }),
       }))
-      return json(200, await draftView(agentName, readWorkflow(dir, id)!))
+      return json(200, await agentDraftView(agentName, readAgentJob(dir, id)!))
     }
     if (id && !action && req.method === 'DELETE') {
       const { cancelled } = await forgetWorkflow(agentName, dir, id)
@@ -1896,7 +1896,7 @@ async function handleAgentWorkflows(req: IncomingMessage, res: ServerResponse, a
     return json(404, { error: 'not found' })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
-    return json(err instanceof WorkflowError || err instanceof WorkflowParamsError ? 400 : 500, { error: message })
+    return json(err instanceof WorkflowError || err instanceof AgentParamsError ? 400 : 500, { error: message })
   }
 }
 
@@ -2101,7 +2101,7 @@ async function handleEditAgent(req: IncomingMessage, res: ServerResponse, agentN
     const live = getEntry(agentName)?.config
     if (live) {
       const synced = syncMainJobFromAgent(agentName, { displayName: live.displayName, systemPrompt: live.systemPrompt })
-      if (synced) await noteWorkflowVersion(agentName, synced.id, { by: changedBy(req), reason: 'Edited agent instructions' }).catch(() => undefined)
+      if (synced) await noteAgentVersionSnapshot(agentName, synced.id, { by: changedBy(req), reason: 'Edited agent instructions' }).catch(() => undefined)
     }
   }
 
@@ -2132,11 +2132,11 @@ const NO_HUMAN_ANSWER = 'No human is available to answer — this is an unattend
 // For an `index.ts`-backed primary job (`main`), also apply its resolved
 // instructions as `config.systemPrompt` so unpublished Self-Improve drafts
 // and on-disk `index.ts` edits run with the exact prompt under test.
-async function runModel(agent: string, workflowId?: string, workflow?: Workflow): Promise<{ config: AgentConfig; modelCall: ModelCall }> {
+async function runModel(agent: string, workflowId?: string, workflow?: AgentJob): Promise<{ config: AgentConfig; modelCall: ModelCall }> {
   const entry = getEntry(agent)
   if (!entry) throw new Error(`no agent named "${agent}" in this project`)
   // `workflow`: one as given (a draft's), instead of the saved one.
-  const resolved = workflow ?? (workflowId ? readWorkflow(agentDir(agent), workflowId) : undefined)
+  const resolved = workflow ?? (workflowId ? readAgentJob(agentDir(agent), workflowId) : undefined)
   const baseConfig: AgentConfig =
     resolved?.promptBacked && resolved.instructions.trim() && resolved.instructions.trim() !== entry.config.systemPrompt.trim()
       ? { ...entry.config, systemPrompt: resolved.instructions }
@@ -2155,8 +2155,8 @@ function modelLabelOf(config: AgentConfig): string {
 
 // A workflow run's first message: its inputs, its instructions, the
 // workspace's policies and its result format.
-async function composeWorkflowMessage(_agent: string, workflow: Workflow, params: Record<string, string>): Promise<string> {
-  return workflowRunMessage(workflow, params, { policies: readWorkspacePolicies(process.cwd()) })
+async function composeAgentMessage(_agent: string, workflow: AgentJob, params: Record<string, string>): Promise<string> {
+  return agentRunMessage(workflow, params, { policies: readWorkspacePolicies(process.cwd()) })
 }
 
 // One unattended agent turn: a scheduled task firing, or a workflow run
@@ -2166,7 +2166,7 @@ async function executeUnattendedRun(agent: string, message: string, rawSessionId
   const entry = getEntry(agent)
   if (!entry) throw new Error(`no agent named "${agent}" in this project`)
   const { config, modelCall } = await runModel(agent, options.workflowId)
-  const onlyTools = options.workflowId ? await workflowRunTools(agent, readWorkflow(agentDir(agent), options.workflowId)) : undefined
+  const onlyTools = options.workflowId ? await agentRunTools(agent, readAgentJob(agentDir(agent), options.workflowId)) : undefined
   const tenant = 'default'
   const environment = process.env.LOOPENGINE_ENV ?? 'production'
   const outcome = await sessions.withSession(`${tenant}:${environment}:${agent}:${rawSessionId}`, async (history) => {
@@ -2216,7 +2216,7 @@ async function executeUnattendedRun(agent: string, message: string, rawSessionId
 // the runs its jobs' chains say follow it, each on its own agent with its
 // inputs filled in. One that can't start (a missing input, the same run
 // already under way) is logged and skipped.
-async function startChainedRuns(run: WorkflowRun): Promise<void> {
+async function startChainedRuns(run: AgentRun): Promise<void> {
   let next: ReturnType<typeof chainedRuns> = []
   try {
     next = chainedRuns(goalsDeps, run)
@@ -2227,8 +2227,8 @@ async function startChainedRuns(run: WorkflowRun): Promise<void> {
   for (const c of next) {
     try {
       if (!getEntry(c.agent)) throw new Error(`no agent ${c.agent}`)
-      const prepared = await prepareWorkflowRun(c.agent, agentDir(c.agent), c.workflowId, c.params, (w, p) => composeWorkflowMessage(c.agent, w, p))
-      await workflowRunner.start({ agent: c.agent, workflow_id: c.workflowId, params: prepared.params, source: 'chain', message: prepared.message, job: { goal: c.goal, job: c.job }, chained_from: run.run_id, chain_depth: c.depth, ...runDelivery(c.agent, c.workflowId, prepared.params) })
+      const prepared = await prepareWorkflowRun(c.agent, agentDir(c.agent), c.workflowId, c.params, (w, p) => composeAgentMessage(c.agent, w, p))
+      await agentRunner.start({ agent: c.agent, workflow_id: c.workflowId, params: prepared.params, source: 'chain', message: prepared.message, job: { goal: c.goal, job: c.job }, chained_from: run.run_id, chain_depth: c.depth, ...runDelivery(c.agent, c.workflowId, prepared.params) })
     } catch (err) {
       console.error(`[loopengine] chained run ${c.agent}/${c.workflowId} after ${run.agent}/${run.workflow_id} didn't start:`, err instanceof Error ? err.message : err)
     }
@@ -2237,7 +2237,7 @@ async function startChainedRuns(run: WorkflowRun): Promise<void> {
 
 // A run's feedback link for where it's sent (slack, email, webhook...),
 // against the workspace's public address, or undefined with none known.
-function feedbackLinkFor(run: WorkflowRun, source: string, config?: AgentConfig): string | undefined {
+function feedbackLinkFor(run: AgentRun, source: string, config?: AgentConfig): string | undefined {
   const saved = config ? (connectionPublicUrl(config, 'slack') || connectionPublicUrl(config, 'telegram')) : undefined
   const base = publicBaseUrl(saved)
   return base ? `${base}${feedbackPath(run.agent, run.run_id, source)}` : undefined
@@ -2250,9 +2250,9 @@ async function handleFeedbackLink(req: IncomingMessage, res: ServerResponse, tok
   const json = (status: number, body: unknown): void => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body)) }
   const wantsJson = req.method === 'POST' && String(req.headers['content-type'] ?? '').includes('application/json')
   const link = verifyFeedbackToken(token)
-  const run = link && getEntry(link.agent) ? await getRun(link.agent, link.runId) : undefined
+  const run = link && getEntry(link.agent) ? await getAgentRun(link.agent, link.runId) : undefined
   if (!link || !run) return wantsJson ? json(404, { error: 'This feedback link has expired or is not valid.' }) : html(404, feedbackPageHtml({ state: 'invalid' }))
-  const title = readWorkflow(agentDir(run.agent), run.workflow_id)?.title ?? run.workflow_id
+  const title = readAgentJob(agentDir(run.agent), run.workflow_id)?.title ?? run.workflow_id
   if (req.method === 'GET') {
     const v = new URL(req.url ?? '/', 'http://localhost').searchParams.get('v')
     return html(200, feedbackPageHtml({ state: 'ask', title, result: run.result ?? '', verdict: v === 'good' || v === 'bad' ? v : undefined, given: run.feedback }))
@@ -2268,8 +2268,8 @@ async function handleFeedbackLink(req: IncomingMessage, res: ServerResponse, tok
   const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 80) : undefined
   try {
     const feedback = runFeedbackFrom(run, body, { source, by: name ? `${name} (via ${source} link)` : `someone with the ${source} link` })
-    await getRunStore().update(run.run_id, (r) => r && { ...r, feedback })
-    workflowRunner.recordFeedback(run, feedback)
+    await getAgentRunStore().update(run.run_id, (r) => r && { ...r, feedback })
+    agentRunner.recordFeedback(run, feedback)
     return wantsJson ? json(200, { feedback }) : html(200, feedbackPageHtml({ state: 'thanks', title }))
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
@@ -2277,7 +2277,7 @@ async function handleFeedbackLink(req: IncomingMessage, res: ServerResponse, tok
   }
 }
 
-async function reportWorkflowRun(run: WorkflowRun): Promise<void> {
+async function reportAgentRun(run: AgentRun): Promise<void> {
   if (run.status === 'running') {
     const entry = getEntry(run.agent)
     if (run.chat_notice && entry) announceToChat(entry.config, run.chat_notice)
@@ -2287,7 +2287,7 @@ async function reportWorkflowRun(run: WorkflowRun): Promise<void> {
   const event: RunCallbackEvent | undefined = run.status === 'done' ? 'run.done' : run.status === 'error' ? 'run.failed' : run.status === 'awaiting_approval' ? 'run.awaiting_approval' : undefined
   if (!event) return
   // A Self-Improve version that got worse is reported at once.
-  if (run.workflow_id && (run.status === 'done' || run.status === 'error')) void checkImprovementWatch(run.agent, run.workflow_id).catch(() => {})
+  if (run.workflow_id && (run.status === 'done' || run.status === 'error')) void checkAgentImprovementWatch(run.agent, run.workflow_id).catch(() => {})
   if (run.status === 'done') void startChainedRuns(run)
   // A workflow's run (not a conversation's) leaves a note in the shared context,
   // inheriting sensitivity from the agent (skipped when Context is Off).
@@ -2302,7 +2302,7 @@ async function reportWorkflowRun(run: WorkflowRun): Promise<void> {
   // For a host's run observer (core/run-events.ts); a failed run isn't reported.
   if (run.status !== 'error') reportRun({ agent: run.agent, source: 'workflow', id: run.run_id, via: run.source, usedTool: true })
   if ((run.result_to_chat ?? run.notify) && entry && event !== 'run.awaiting_approval') {
-    const text = run.status === 'done' ? `Workflow ${run.workflow_id} for ${run.agent} ran:\n${run.result ?? ''}` : `Workflow ${run.workflow_id} for ${run.agent} failed: ${run.error ?? 'unknown error'}`
+    const text = run.status === 'done' ? `AgentJob ${run.workflow_id} for ${run.agent} ran:\n${run.result ?? ''}` : `AgentJob ${run.workflow_id} for ${run.agent} failed: ${run.error ?? 'unknown error'}`
     // A finished result asks how it did: links in each app's message, and
     // the link in a webhook's payload.
     const feedback = run.status === 'done' ? (channel: string) => feedbackLinkFor(run, channel, entry.config) : undefined
@@ -2321,25 +2321,25 @@ const NUDGES = 'improve_nudges'
 const SEEN_MODELS = 'models_seen'
 const nudging = new Set<string>()
 
-function readNudges(): NudgeBook {
+function readNudges(): AgentNudgeBook {
   try {
-    return JSON.parse(readMeta(NUDGES) ?? '{}') as NudgeBook
+    return JSON.parse(readMeta(NUDGES) ?? '{}') as AgentNudgeBook
   } catch {
     return {}
   }
 }
 
-function saveNudge(agent: string, workflowId: string, record: NudgeRecord): void {
-  writeMeta(NUDGES, JSON.stringify({ ...readNudges(), [nudgeKey(agent, workflowId)]: record }))
+function saveNudge(agent: string, workflowId: string, record: AgentNudgeRecord): void {
+  writeMeta(NUDGES, JSON.stringify({ ...readNudges(), [agentNudgeKey(agent, workflowId)]: record }))
 }
 
 const currentVersion = (agent: string, workflowId: string) => listVersions({ agent, workflowId, kind: 'workflow' })[0]
 
 /** A workflow's feedback over the last 30 days, and its readiness since its current version. */
-async function workflowFeedback(agent: string, workflowId: string, days = 30) {
+async function agentFeedbackOf(agent: string, workflowId: string, days = 30) {
   const current = currentVersion(agent, workflowId)
-  const runs = await runsSince(agent, workflowId, new Date(Date.now() - days * 86_400_000).toISOString())
-  return { current, runs, summary: feedbackSummary(runs, days, current ? { at: current.at, number: current.number } : undefined) }
+  const runs = await agentRunsSince(agent, workflowId, new Date(Date.now() - days * 86_400_000).toISOString())
+  return { current, runs, summary: agentFeedbackSummary(runs, days, current ? { at: current.at, number: current.number } : undefined) }
 }
 
 /** The Feedback tab of a workflow, as a link people can open. */
@@ -2348,23 +2348,23 @@ function feedbackTabUrl(agent: string, workflowId: string, config?: AgentConfig,
   return base ? `${base}/workflows/${encodeURIComponent(agent)}/${encodeURIComponent(workflowId)}?wtab=${tab}` : undefined
 }
 
-async function checkImproveNudge(agent: string, workflowId: string): Promise<void> {
-  const key = nudgeKey(agent, workflowId)
+async function checkAgentImproveNudge(agent: string, workflowId: string): Promise<void> {
+  const key = agentNudgeKey(agent, workflowId)
   const entry = getEntry(agent)
-  const workflow = entry && workflowId ? readWorkflow(agentDir(agent), workflowId) : undefined
+  const workflow = entry && workflowId ? readAgentJob(agentDir(agent), workflowId) : undefined
   // Without the audit database there are no versions, and nowhere to
   // remember a nudge was sent.
   if (!entry || !workflow || !auditDb() || nudging.has(key)) return
-  const channels = improveNudgeChannels(workflow)
+  const channels = agentAutoImproveChannels(workflow)
   // Auto-improve off: nothing is drafted on its own (Suggest improvements
   // still works). Nobody to tell and nothing to publish: nothing to do.
   if (!channels.autoImprove) return
   if (!channels.inbox && !channels.chat && !channels.app && !channels.autoPublish) return
   nudging.add(key)
   try {
-    const { current, runs, summary } = await workflowFeedback(agent, workflowId)
+    const { current, runs, summary } = await agentFeedbackOf(agent, workflowId)
     const readiness = summary.readiness
-    if (!shouldNudge(readiness, readNudges()[key], current?.number, Date.now(), channels.cadence === 'weekly' ? WEEK : undefined)) return
+    if (!shouldNudgeAgent(readiness, readNudges()[key], current?.number, Date.now(), channels.cadence === 'weekly' ? WEEK : undefined)) return
     // Worth improving: prepare a tested draft, and tell people how it did.
     // A person's draft open: try again on later feedback, once it's gone.
     const prepared = await prepareImproveDraft(agent, workflowId)
@@ -2384,7 +2384,7 @@ async function checkImproveNudge(agent: string, workflowId: string): Promise<voi
         const text = autoPublishedText(workflow.title, published, prepared)
         if (channels.chat) announceToChat(entry.config, `${text}${url ? `\n[Review](${url})` : ''}`)
         if (channels.app) {
-          const payload = { ...nudgePayload({ agent, workflowId, title: workflow.title, version: current?.number, readiness, reviewUrl: url }), draft: prepared, published: published.version }
+          const payload = { ...agentNudgePayload({ agent, workflowId, title: workflow.title, version: current?.number, readiness, reviewUrl: url }), draft: prepared, published: published.version }
           void Promise.all([...new Set(workflow.delivery?.callback_url ? [workflow.delivery.callback_url] : [])].map((u) => deliverCallback(u, 'workflow.ready_to_improve', payload).catch(() => {})))
           announceToWebhooks(entry.config, 'workflow_ready_to_improve', payload, defaultWebhook)
         }
@@ -2395,12 +2395,12 @@ async function checkImproveNudge(agent: string, workflowId: string): Promise<voi
     }
     const tested = prepared.state === 'passed' || prepared.state === 'failed'
     const reviewUrl = feedbackTabUrl(agent, workflowId, entry.config, tested ? 'evaluation' : 'feedback')
-    const message = preparedText({ title: workflow.title, version: current?.number, prepared, reviewUrl })
-    const sentTo: NudgeRecord['sentTo'] = []
+    const message = preparedAgentDraftText({ title: workflow.title, version: current?.number, prepared, reviewUrl })
+    const sentTo: AgentNudgeRecord['sentTo'] = []
     if (channels.inbox) sentTo.push('inbox')
     if (channels.chat && announceToChat(entry.config, message.text)) sentTo.push('chat')
     if (channels.app) {
-      const payload = { ...nudgePayload({ agent, workflowId, title: workflow.title, version: current?.number, readiness, reviewUrl }), draft: prepared }
+      const payload = { ...agentNudgePayload({ agent, workflowId, title: workflow.title, version: current?.number, readiness, reviewUrl }), draft: prepared }
       // The addresses its runs since the version sent their updates to, and the workflow's own.
       const urls = new Set([...runs.filter((r) => r.callback_url && (!current || r.started_at > current.at)).map((r) => r.callback_url!), ...(workflow.delivery?.callback_url ? [workflow.delivery.callback_url] : [])])
       for (const url of urls) void deliverCallback(url, 'workflow.ready_to_improve', payload).catch(() => {})
@@ -2424,17 +2424,17 @@ async function checkImproveNudge(agent: string, workflowId: string): Promise<voi
 // one, told apart from the published prompt the feedback is about.
 async function suggestFromFeedback(agentName: string, id: string, answers: { question: string; answer: string }[] = [], fromPublished = false) {
   const dir = agentDir(agentName)
-  const workflow = readWorkflow(dir, id)
+  const workflow = readAgentJob(dir, id)
   if (!workflow) throw new EvidenceError(`No workflow ${id}.`)
-  const draft = fromPublished ? undefined : readDraft(projectDir(), agentName, id)
-  const current = withDraft(workflow, draft?.fields)
+  const draft = fromPublished ? undefined : readAgentDraft(projectDir(), agentName, id)
+  const current = withAgentDraft(workflow, draft?.fields)
   const published = currentVersion(agentName, id)
   const version = published ? { at: published.at, number: published.number } : undefined
-  const runs = await runsSince(agentName, id, new Date(Date.now() - 90 * 86_400_000).toISOString())
-  const summary = feedbackSummary(runs, 90, version)
-  const ofCurrent = new Set(runs.filter((r) => ofVersion(r, version)).map((r) => r.run_id))
+  const runs = await agentRunsSince(agentName, id, new Date(Date.now() - 90 * 86_400_000).toISOString())
+  const summary = agentFeedbackSummary(runs, 90, version)
+  const ofCurrent = new Set(runs.filter((r) => isRunOfAgentVersion(r, version)).map((r) => r.run_id))
   const learn = summary.items.filter((i) => ofCurrent.has(i.runId))
-  if (!learn.some(isActionable) && summary.items.some(isActionable)) {
+  if (!learn.some(isActionableAgentFeedback) && summary.items.some(isActionableAgentFeedback)) {
     const whose = published ? `v${published.number}'s` : "this version's"
     throw new EvidenceError(`There's no feedback on ${whose} runs to learn from yet. Feedback on older versions isn't used, as this version may already fix it.`)
   }
@@ -2445,8 +2445,8 @@ async function suggestFromFeedback(agentName: string, id: string, answers: { que
   // instructions name), each with what it does.
   const catalog = await agentToolPermissions(agentName)
   const names = catalog.map((t) => t.name)
-  const offered = workflowToolNames(current, names) ?? names
-  const suggestion = await suggestImprovements(model.call, {
+  const offered = resolveAgentToolNames(current, names) ?? names
+  const suggestion = await suggestAgentImprovements(model.call, {
     title: current.title,
     instructions: current.instructions,
     ...(current.output ? { output: current.output } : {}),
@@ -2462,17 +2462,17 @@ async function suggestFromFeedback(agentName: string, id: string, answers: { que
     ...(current.instructions !== workflow.instructions ? { published: workflow.instructions } : {}),
   })
   // Room for its runs: free places, and Self-Improve's cases that can make room.
-  const evals = readEvals(dir, id)
-  return { suggestion, evalCases: casesFromSuggestion(suggestion, evals.cases, MAX_CASES + rotatableCases(evals).length), model: model.label, current, draft, workflow, version: published?.number, toolList: suggestedToolList(current.allowedTools, suggestion, names) }
+  const evals = readAgentEvals(dir, id)
+  return { suggestion, evalCases: agentEvalCasesFromSuggestion(suggestion, evals.cases, MAX_CASES + rotatableAgentCases(evals).length), model: model.label, current, draft, workflow, version: published?.number, toolList: suggestedAgentToolList(current.allowedTools, suggestion, names) }
 }
 
 // A saved version as the editor's fields: its inputs, model, instructions,
 // result format and output schema (from when those were recorded).
-function versionFields(workflow: Workflow, version: Version): WorkflowFields {
-  const saved = workflowFromContent(version.content)
+function versionFields(workflow: AgentJob, version: Version): AgentJobFields {
+  const saved = agentSnapshotFromContent(version.content)
   return {
     instructions: saved.instructions,
-    parameters: (saved.parameters as Workflow['parameters'] | undefined) ?? workflow.parameters,
+    parameters: (saved.parameters as AgentJob['parameters'] | undefined) ?? workflow.parameters,
     output: saved.output ?? null,
     ...(saved.title !== undefined ? { model: saved.model ?? null } : {}),
     // A version from before output schemas were recorded leaves it be.
@@ -2489,16 +2489,16 @@ function versionFields(workflow: Workflow, version: Version): WorkflowFields {
  * while the watched version is still the published one. */
 async function rollBack(agent: string, id: string, by: string): Promise<{ version?: number; to: number }> {
   const dir = agentDir(agent)
-  const workflow = readWorkflow(dir, id)
-  const watch = readWatches()[nudgeKey(agent, id)]
+  const workflow = readAgentJob(dir, id)
+  const watch = readWatches()[agentNudgeKey(agent, id)]
   if (!workflow || !watch) throw new WorkflowError('There is no Self-Improve version to roll back.')
   if (currentVersion(agent, id)?.number !== watch.version) throw new WorkflowError(`v${watch.version} isn't the published version any more, so there's nothing to roll back.`)
   const before = getVersion({ agent, workflowId: id, kind: 'workflow' }, watch.previousVersion)
   if (!before) throw new WorkflowError(`No version ${watch.previousVersion} of ${id}.`)
   const outcome = await improvementOf(agent, id)
   // A draft someone is working on stays as it is.
-  await publishDraft(agent, workflow, { fields: versionFields(workflow, before), restoredFrom: watch.previousVersion, savedAt: new Date().toISOString(), savedBy: by }, true)
-  const version = await noteWorkflowVersion(agent, id, { by, reason: `Restored version ${watch.previousVersion}${outcome?.status === 'regressed' ? `: ${outcome.text}` : ''}` })
+  await publishAgentDraft(agent, workflow, { fields: versionFields(workflow, before), restoredFrom: watch.previousVersion, savedAt: new Date().toISOString(), savedBy: by }, true)
+  const version = await noteAgentVersionSnapshot(agent, id, { by, reason: `Restored version ${watch.previousVersion}${outcome?.status === 'regressed' ? `: ${outcome.text}` : ''}` })
   saveWatch(agent, id, { ...watch, dismissed: true })
   return { ...(version ? { version } : {}), to: watch.previousVersion }
 }
@@ -2507,7 +2507,7 @@ async function rollBack(agent: string, id: string, by: string): Promise<{ versio
 async function handleRollbackLink(req: IncomingMessage, res: ServerResponse, token: string): Promise<void> {
   const html = (status: number, body: string): void => { res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(body) }
   const link = verifyRollbackToken(token)
-  const workflow = link && getEntry(link.agent) ? readWorkflow(agentDir(link.agent), link.workflowId) : undefined
+  const workflow = link && getEntry(link.agent) ? readAgentJob(agentDir(link.agent), link.workflowId) : undefined
   if (!link || !workflow) return html(404, rollbackPageHtml({ state: 'invalid' }))
   if (currentVersion(link.agent, link.workflowId)?.number !== link.from) return html(409, rollbackPageHtml({ state: 'gone', title: workflow.title, message: `v${link.from} isn't the published version any more, so there's nothing to roll back.` }))
   if (req.method === 'POST') {
@@ -2522,30 +2522,30 @@ async function handleRollbackLink(req: IncomingMessage, res: ServerResponse, tok
   return html(200, rollbackPageHtml({ state: 'ask', title: workflow.title, from: link.from, to: link.to, ...(outcome?.status === 'regressed' ? { why: outcome.text } : {}) }))
 }
 
-/** Publishes the prepared draft without a person, when autoPublishable;
+/** Publishes the prepared draft without a person, when autoPublishableAgentDraft;
  * watched as a Self-Improve version that rolls back on its own if it gets
  * worse. Undefined when it isn't published (then a person reviews it). */
-async function autoPublish(agent: string, id: string, prepared: PreparedDraft): Promise<{ version: number; previous: number } | undefined> {
+async function autoPublish(agent: string, id: string, prepared: PreparedAgentDraft): Promise<{ version: number; previous: number } | undefined> {
   const dir = agentDir(agent)
-  const workflow = readWorkflow(dir, id)
-  const draft = readDraft(projectDir(), agent, id)
+  const workflow = readAgentJob(dir, id)
+  const draft = readAgentDraft(projectDir(), agent, id)
   if (!workflow || !draft || draft.savedBy !== SELF_IMPROVE || draft.messages || draft.schedules || draft.webhooks) return undefined
-  const { changes } = await draftStates(agent, workflow, draft)
-  const why = autoPublishable(prepared, changes.map((c) => c.field))
+  const { changes } = await agentDraftStates(agent, workflow, draft)
+  const why = autoPublishableAgentDraft(prepared, changes.map((c) => c.field))
   if (why) { console.log(`[loopengine] ${agent}/${id}: not published on its own, as ${why}`); return undefined }
-  const evaluation = draftEvalStatus(readEvals(dir, id), draft.savedAt)
+  const evaluation = draftAgentEvalStatus(readAgentEvals(dir, id), draft.savedAt)
   if (evaluation.state !== 'passed') return undefined
-  const previous = await noteWorkflowVersion(agent, id)
-  const focus = improvementFocus((await workflowFeedback(agent, id)).summary.readiness.signals)
-  await publishDraft(agent, workflow, draft)
-  const version = await noteWorkflowVersion(agent, id, { by: SELF_IMPROVE, reason: `Self-Improve, auto-published: ${prepared.changes.join('; ') || 'changes from feedback'}` })
+  const previous = await noteAgentVersionSnapshot(agent, id)
+  const focus = agentImprovementFocus((await agentFeedbackOf(agent, id)).summary.readiness.signals)
+  await publishAgentDraft(agent, workflow, draft)
+  const version = await noteAgentVersionSnapshot(agent, id, { by: SELF_IMPROVE, reason: `Self-Improve, auto-published: ${prepared.changes.join('; ') || 'changes from feedback'}` })
   if (!version || !previous || version === previous) return undefined
-  adoptDraftEvaluation(dir, id, draft.savedAt, version)
+  adoptAgentDraftEvaluation(dir, id, draft.savedAt, version)
   saveWatch(agent, id, { version, previousVersion: previous, publishedAt: new Date().toISOString(), summary: 'Self-Improve, auto-published', focus, auto: true })
   return { version, previous }
 }
 
-function autoPublishedText(title: string, published: { version: number; previous: number }, p: PreparedDraft): string {
+function autoPublishedText(title: string, published: { version: number; previous: number }, p: PreparedAgentDraft): string {
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
   return `*${title}* improved itself to v${published.version}: better on ${p.flaggedBetter} of ${plural(p.flagged, 'flagged run')}, worse on none of ${plural(p.total, 'eval case')}. ${p.changes.length ? `It ${p.changes.length === 1 ? 'changes one thing' : `makes ${p.changes.length} changes`}: ${p.changes.slice(0, 2).join('; ')}. ` : ''}If it gets worse, v${published.previous} comes back on its own.`
 }
@@ -2555,11 +2555,11 @@ function autoPublishedText(title: string, published: { version: number; previous
 const SELF_IMPROVE = 'Self-Improve'
 
 /** A tested draft, prepared once a workflow is worth improving
- * (web/workflow-nudge.ts's PreparedDraft); undefined while a person's
+ * (web/workflow-nudge.ts's PreparedAgentDraft); undefined while a person's
  * draft is open, which is never replaced. */
-async function prepareImproveDraft(agentName: string, id: string): Promise<PreparedDraft | undefined> {
+async function prepareImproveDraft(agentName: string, id: string): Promise<PreparedAgentDraft | undefined> {
   const dir = agentDir(agentName)
-  const before = readDraft(projectDir(), agentName, id)
+  const before = readAgentDraft(projectDir(), agentName, id)
   if (before && before.savedBy !== SELF_IMPROVE) return undefined
   const none = { changes: [], open: [], better: 0, same: 0, worse: 0, mixed: 0, total: 0, flaggedBetter: 0, flagged: 0 }
   try {
@@ -2570,14 +2570,14 @@ async function prepareImproveDraft(agentName: string, id: string): Promise<Prepa
     const tools = toolList
     if (suggestion.instructions.trim() === workflow.instructions.trim() && !tools) return { state: 'no_change', ...base, better: 0, same: 0, worse: 0, mixed: 0, total: 0, flaggedBetter: 0, flagged: 0 }
     // Into the draft, as the editor would save it, with its tools changed too.
-    const { title: _t, description: _d, ...edited } = workflowEdit(dir, id, draftEditInput(workflow, undefined, { instructions: suggestion.instructions, ...(tools ? { allowedTools: tools } : {}) }))
-    changeDraft(projectDir(), agentName, id, { by: SELF_IMPROVE, basedOn: await noteWorkflowVersion(agentName, id) }, (d) => ({ ...d, fields: edited }))
+    const { title: _t, description: _d, ...edited } = workflowEdit(dir, id, agentDraftEditInput(workflow, undefined, { instructions: suggestion.instructions, ...(tools ? { allowedTools: tools } : {}) }))
+    changeAgentDraft(projectDir(), agentName, id, { by: SELF_IMPROVE, basedOn: await noteAgentVersionSnapshot(agentName, id) }, (d) => ({ ...d, fields: edited }))
     // The runs it learned from (and, with no cases yet, good ones) as cases.
     for (const runId of [...evalCases.flagged, ...evalCases.good]) {
-      const run = await getRun(agentName, runId)
-      if (run) try { addEvalCase(dir, id, { run, auto: true }) } catch {}
+      const run = await getAgentRun(agentName, runId)
+      if (run) try { addAgentEvalCase(dir, id, { run, auto: true }) } catch {}
     }
-    const cases = readEvals(dir, id).cases
+    const cases = readAgentEvals(dir, id).cases
     const none = { better: 0, same: 0, worse: 0, mixed: 0, total: cases.length, flaggedBetter: 0, flagged: 0 }
     if (!cases.length) return { state: 'untested', ...base, ...none }
     const done = await (await startEvaluation(agentName, id, true)).round
@@ -2612,30 +2612,30 @@ function readWatches(): Record<string, ImprovementWatch> {
 }
 
 function saveWatch(agent: string, workflowId: string, watch: ImprovementWatch): void {
-  writeMeta(WATCHES, JSON.stringify({ ...readWatches(), [nudgeKey(agent, workflowId)]: watch }))
+  writeMeta(WATCHES, JSON.stringify({ ...readWatches(), [agentNudgeKey(agent, workflowId)]: watch }))
 }
 
 /** How the published Self-Improve version is doing, while it's the
  * published one and its verdict isn't dismissed. */
 async function improvementOf(agent: string, workflowId: string): Promise<ImprovementOutcome | undefined> {
-  const watch = readWatches()[nudgeKey(agent, workflowId)]
+  const watch = readWatches()[agentNudgeKey(agent, workflowId)]
   if (!watch || watch.dismissed || watch.version !== currentVersion(agent, workflowId)?.number) return undefined
-  const runs = await runsSince(agent, workflowId, new Date(Date.now() - 60 * 86_400_000).toISOString())
-  return improvementOutcome(runs, watch, Date.now(), SETTLE_DAYS)
+  const runs = await agentRunsSince(agent, workflowId, new Date(Date.now() - 60 * 86_400_000).toISOString())
+  return agentImprovementOutcome(runs, watch, Date.now(), SETTLE_DAYS)
 }
 
 // After a run ends or gets feedback: a Self-Improve version that got
 // worse is reported at once, once, to the Inbox and the messaging app,
 // with the version to restore.
-async function checkImprovementWatch(agent: string, workflowId: string): Promise<void> {
-  const watch = readWatches()[nudgeKey(agent, workflowId)]
+async function checkAgentImprovementWatch(agent: string, workflowId: string): Promise<void> {
+  const watch = readWatches()[agentNudgeKey(agent, workflowId)]
   const entry = getEntry(agent)
   if (!watch || watch.alerted || !entry || !auditDb()) return
   const outcome = await improvementOf(agent, workflowId)
   if (outcome?.status !== 'regressed') return
   saveWatch(agent, workflowId, { ...watch, alerted: true })
-  const workflow = readWorkflow(agentDir(agent), workflowId)
-  const channels = workflow ? improveNudgeChannels(workflow) : { inbox: true, chat: true, app: false, autoPublish: false, autoImprove: true, cadence: 'weekly' as const }
+  const workflow = readAgentJob(agentDir(agent), workflowId)
+  const channels = workflow ? agentAutoImproveChannels(workflow) : { inbox: true, chat: true, app: false, autoPublish: false, autoImprove: true, cadence: 'weekly' as const }
   // Published without a person: rolled back without one, then said.
   if (watch.auto) {
     try {
@@ -2649,7 +2649,7 @@ async function checkImprovementWatch(agent: string, workflowId: string): Promise
     }
   }
   const url = feedbackTabUrl(agent, workflowId, entry.config, 'activity')
-  const sentTo: NudgeRecord['sentTo'] = []
+  const sentTo: AgentNudgeRecord['sentTo'] = []
   if (channels.inbox) sentTo.push('inbox')
   // One click to put the version before back live: a signed link (no sign-in) to a page with the button.
   const base = publicBaseUrl(connectionPublicUrl(entry.config, 'slack') || connectionPublicUrl(entry.config, 'telegram'))
@@ -2661,25 +2661,25 @@ async function checkImprovementWatch(agent: string, workflowId: string): Promise
 
 /** Closes a workflow's open nudge: someone said not now, or asked for
  * suggestions. */
-async function closeImproveNudge(agent: string, workflowId: string): Promise<void> {
-  const record = readNudges()[nudgeKey(agent, workflowId)]
+async function closeAgentImproveNudge(agent: string, workflowId: string): Promise<void> {
+  const record = readNudges()[agentNudgeKey(agent, workflowId)]
   if (!record?.open) return
-  const { summary } = await workflowFeedback(agent, workflowId)
-  saveNudge(agent, workflowId, closeNudge(record, summary.readiness.strong + summary.readiness.weak))
+  const { summary } = await agentFeedbackOf(agent, workflowId)
+  saveNudge(agent, workflowId, closeAgentNudge(record, summary.readiness.strong + summary.readiness.weak))
 }
 
 /** Workflows ready to improve, still waiting on a person, for the Inbox. */
 function openNudges(): { agent: string; workflowId: string; sentAt: string; summary: string; tab?: string; kind?: 'regressed' }[] {
   return Object.entries(readNudges()).flatMap(([key, record]) => {
     const [agent, workflowId] = key.split('/')
-    if (!agent || !workflowId || !getEntry(agent) || !readWorkflow(agentDir(agent), workflowId)) return []
+    if (!agent || !workflowId || !getEntry(agent) || !readAgentJob(agentDir(agent), workflowId)) return []
     const tested = record.prepared && (record.prepared.state === 'passed' || record.prepared.state === 'failed')
     const tab = record.kind === 'regressed' ? 'activity' : tested ? 'evaluation' : undefined
-    return isOpen(record, currentVersion(agent, workflowId)?.number) ? [{ agent, workflowId, sentAt: record.sentAt, summary: record.summary, ...(tab ? { tab } : {}), ...(record.kind ? { kind: record.kind } : {}) }] : []
+    return isAgentNudgeOpen(record, currentVersion(agent, workflowId)?.number) ? [{ agent, workflowId, sentAt: record.sentAt, summary: record.summary, ...(tab ? { tab } : {}), ...(record.kind ? { kind: record.kind } : {}) }] : []
   })
 }
 
-async function deliverRunCallback(run: WorkflowRun, event: RunCallbackEvent): Promise<void> {
+async function deliverRunCallback(run: AgentRun, event: RunCallbackEvent): Promise<void> {
   if (!run.callback_url) return
   const pending = event === 'run.awaiting_approval' ? await runPending(run) : undefined
   const payload = runCallbackPayload(event, run, pending)
@@ -2687,12 +2687,12 @@ async function deliverRunCallback(run: WorkflowRun, event: RunCallbackEvent): Pr
   // signed link the app can POST { verdict, note, final } to, with no key.
   const feedbackUrl = event === 'run.done' ? feedbackLinkFor(run, 'webhook', getEntry(run.agent)?.config) : undefined
   const delivery = await deliverCallback(run.callback_url, event, feedbackUrl ? { ...payload, feedback_url: feedbackUrl } : payload)
-  await getRunStore().update(run.run_id, (r) => r && { ...r, callbacks: [...(r.callbacks ?? []), delivery].slice(-10) })
+  await getAgentRunStore().update(run.run_id, (r) => r && { ...r, callbacks: [...(r.callbacks ?? []), delivery].slice(-10) })
 }
 
 // What a run waits on, for its callback: each open approval or question
 // in its session.
-async function runPending(run: WorkflowRun): Promise<CallbackPending[]> {
+async function runPending(run: AgentRun): Promise<CallbackPending[]> {
   const open = (await listAgentPending(checkpoints, run.agent)).filter((p) => p.sessionId === run.session_id && (!run.pending_ids || run.pending_ids.includes(p.pendingId)))
   return open.map((p) => {
     const question = p.kind === 'question' && typeof p.args.question === 'string' ? p.args.question : undefined
@@ -2712,7 +2712,7 @@ async function runPending(run: WorkflowRun): Promise<CallbackPending[]> {
 // notice filled from the run's inputs.
 type RunDelivery = { result_to_chat?: true; callback_url?: string; decisions_to?: RunDecisionsTo; app_events?: RunAppEvent[]; chat_notice?: string; warnings?: string[] }
 function runDelivery(agent: string, workflowId: string, params: Record<string, string>, own: Omit<RunDelivery, 'warnings'> = {}): RunDelivery {
-  const contract = workflowId ? readWorkflow(agentDir(agent), workflowId)?.delivery : undefined
+  const contract = workflowId ? readAgentJob(agentDir(agent), workflowId)?.delivery : undefined
   const from = own.callback_url ? own : contract
   // A run's own address comes with its own settings; else the workflow's.
   const callback = from?.callback_url ? { callback_url: from.callback_url, ...(from.decisions_to === 'callback' ? { decisions_to: 'callback' as const } : {}), ...(from.app_events ? { app_events: from.app_events } : {}) } : {}
@@ -2736,11 +2736,11 @@ function chatWarnings(agent: string, asked: { result_to_chat?: boolean; chat_not
 
 // What the Inbox reads: every agent's runs, open decisions and histories.
 const inboxDeps: InboxDeps = {
-  runs: () => getRunStore().list(),
+  runs: () => getAgentRunStore().list(),
   pending: async () => (await Promise.all(listAgents().map(async (agent) => (await listAgentPending(checkpoints, agent)).map((p) => ({ ...p, agent }))))).flat(),
   history: (run) => sessions.getHistory(storageSessionKey(run.agent, run.session_id)),
-  workflowTitle: (agent, workflowId) => (workflowId && getEntry(agent) ? readWorkflow(agentDir(agent), workflowId)?.title : undefined),
-  run: (runId) => (/^[A-Za-z0-9_-]+$/.test(runId) ? getRunStore().get(runId) : Promise.resolve(undefined)),
+  workflowTitle: (agent, workflowId) => (workflowId && getEntry(agent) ? readAgentJob(agentDir(agent), workflowId)?.title : undefined),
+  run: (runId) => (/^[A-Za-z0-9_-]+$/.test(runId) ? getAgentRunStore().get(runId) : Promise.resolve(undefined)),
   usage: (run) => pricedUsage(sessionUsage(run.agent, run.session_id)),
   agentLabel: (agent) => getEntry(agent)?.config.displayName ?? agent,
   archived: () => readArchived(projectDir()),
@@ -2749,26 +2749,26 @@ const inboxDeps: InboxDeps = {
 
 // A run's workflow version against ?version: a number, "none" for a run
 // from before versions, or empty for any.
-function versionMatches(run: WorkflowRun, version: string | null): boolean {
+function versionMatches(run: AgentRun, version: string | null): boolean {
   if (!version) return true
-  const v = workflowVersionOf(run)
+  const v = agentVersionOf(run)
   return version === 'none' ? v === undefined : v === Number(version)
 }
 
 // A workflow's health over the last `days` days (web/workflow-health.ts):
 // its runs (of one version, when asked), and each run's cost where every
 // model call has a price; and every version that ran in those days.
-async function healthOf(agent: string, workflowId: string, days = 30, version: string | null = null): Promise<WorkflowHealth & { versionsRun: (number | null)[]; improvement?: ImprovementOutcome }> {
+async function healthOf(agent: string, workflowId: string, days = 30, version: string | null = null): Promise<AgentHealth & { versionsRun: (number | null)[]; improvement?: ImprovementOutcome }> {
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
-  const all = await runsSince(agent, workflowId, since)
-  const versionsRun = [...new Set(all.map((r) => workflowVersionOf(r) ?? null))].sort((a, b) => (b ?? 0) - (a ?? 0))
+  const all = await agentRunsSince(agent, workflowId, since)
+  const versionsRun = [...new Set(all.map((r) => agentVersionOf(r) ?? null))].sort((a, b) => (b ?? 0) - (a ?? 0))
   const runs = all.filter((r) => versionMatches(r, version))
   const improvement = await improvementOf(agent, workflowId)
-  return { ...workflowHealth(runs, runCosts(agent, runs), { days }), versionsRun, ...(improvement ? { improvement } : {}) }
+  return { ...agentHealth(runs, runCosts(agent, runs), { days }), versionsRun, ...(improvement ? { improvement } : {}) }
 }
 
 // Each run's cost in US dollars, where every model call has a price.
-function runCosts(agent: string, runs: WorkflowRun[]): Map<string, number> {
+function runCosts(agent: string, runs: AgentRun[]): Map<string, number> {
   const calls = usageBySession(agent, runs.map((r) => r.session_id))
   const costs = new Map<string, number>()
   for (const run of runs) {
@@ -2781,11 +2781,11 @@ function runCosts(agent: string, runs: WorkflowRun[]): Map<string, number> {
 // A workflow's audit for a period (web/workflow-audit.ts): its runs,
 // decisions, workflow versions, settings changes and cost, and the log's
 // hash-chain check.
-async function workflowAuditOf(agent: string, workflowId: string, since: string, until: string): Promise<WorkflowAudit | undefined> {
-  const workflow = readWorkflow(agentDir(agent), workflowId)
+async function agentAuditOf(agent: string, workflowId: string, since: string, until: string): Promise<AgentAudit | undefined> {
+  const workflow = readAgentJob(agentDir(agent), workflowId)
   if (!workflow) return undefined
-  const runs = (await runsSince(agent, workflowId, since)).filter((r) => r.started_at <= until)
-  return buildWorkflowAudit({
+  const runs = (await agentRunsSince(agent, workflowId, since)).filter((r) => r.started_at <= until)
+  return buildAgentAudit({
     workflow: { agent, agentLabel: getEntry(agent)?.config.displayName ?? agent, id: workflowId, title: workflow.title },
     since,
     until,
@@ -2803,7 +2803,7 @@ async function sendHealthAlerts(): Promise<void> {
   for (const agent of listAgents()) {
     const entry = getEntry(agent)
     if (!entry) continue
-    for (const workflow of readWorkflows(agentDir(agent))) {
+    for (const workflow of readAgentJobs(agentDir(agent))) {
       const { alerts } = await healthOf(agent, workflow.id)
       for (const alert of alerts) {
         const key = `health_alert:${agent}:${workflow.id}:${alert.measure}`
@@ -2869,8 +2869,8 @@ function inboxDepsFor(req: IncomingMessage, space?: string): InboxDeps {
   }
 }
 
-// Workflow runs, whatever starts them, each recorded apart from schedules.
-const workflowRunner = new WorkflowRunner({ execute: executeUnattendedRun, onChange: reportWorkflowRun, versionsFor: async (agent, workflowId) => ({ workflow: await noteWorkflowVersion(agent, workflowId), policies: notePolicies() }), outputSchemaFor: (agent, workflowId) => (getEntry(agent) ? readWorkflow(agentDir(agent), workflowId)?.outputSchema : undefined), onFeedback: async (run) => { await checkImprovementWatch(run.agent, run.workflow_id); await checkImproveNudge(run.agent, run.workflow_id) } })
+// AgentJob runs, whatever starts them, each recorded apart from schedules.
+const agentRunner = new AgentRunner({ execute: executeUnattendedRun, onChange: reportAgentRun, versionsFor: async (agent, workflowId) => ({ workflow: await noteAgentVersionSnapshot(agent, workflowId), policies: notePolicies() }), outputSchemaFor: (agent, workflowId) => (getEntry(agent) ? readAgentJob(agentDir(agent), workflowId)?.outputSchema : undefined), onFeedback: async (run) => { await checkAgentImprovementWatch(run.agent, run.workflow_id); await checkAgentImproveNudge(run.agent, run.workflow_id) } })
 
 // A schedule or a webhook in a line, as a workflow version and its draft
 // show them.
@@ -2878,28 +2878,28 @@ function scheduleLine(t: { task_name?: string; schedule: Schedule; status: strin
   const inputs = t.params && Object.keys(t.params).length ? `, inputs ${Object.entries(t.params).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(' ')}` : ''
   return `Schedule${t.task_name ? ` "${t.task_name}"` : ''}: ${describeSchedule(t.schedule)}${'anchor' in t.schedule && t.schedule.anchor ? ` from ${t.schedule.anchor}` : ''}${'time_zone' in t.schedule && t.schedule.time_zone ? ` (${t.schedule.time_zone})` : ''}, ${t.status}${inputs}`
 }
-function hookLine(h: Pick<WorkflowTrigger, 'name' | 'verify' | 'enabled' | 'filter' | 'mapping' | 'payload_param'>): string {
+function hookLine(h: Pick<AgentTrigger, 'name' | 'verify' | 'enabled' | 'filter' | 'mapping' | 'payload_param'>): string {
   return `Webhook "${h.name}": from ${h.verify?.sender ?? 'any sender'}, ${h.enabled ? 'on' : 'off'}` +
     `${h.filter ? `, only when ${h.filter.path} is ${h.filter.values.join(' or ')}` : ''}` +
     `${h.mapping && Object.keys(h.mapping).length ? `, inputs ${Object.entries(h.mapping).map(([k, v]) => `${k}←${v}`).join(' ')}` : ''}` +
     `${h.payload_param ? `, payload into ${h.payload_param}` : ''}`
 }
 // A workflow's live schedules (not cancelled or done).
-async function workflowTasks(agent: string, workflowId: string): Promise<ScheduledTask[]> {
+async function agentTasks(agent: string, workflowId: string): Promise<ScheduledTask[]> {
   return (await listScheduledTasks({ agent }).catch(() => [] as ScheduledTask[])).filter((t) => t.workflow_id === workflowId && t.status !== 'cancelled' && t.status !== 'done')
 }
 
 // The workflow as published and as its draft would make it
 // (web/workflow-drafts.ts), and what differs.
-async function draftStates(agent: string, workflow: Workflow, draft: WorkflowDraft): Promise<{ published: DraftState; drafted: DraftState; changes: FieldChange[] }> {
-  const [tasks, hooks] = await Promise.all([workflowTasks(agent, workflow.id), listTriggers(agent, workflow.id).catch(() => [] as WorkflowTrigger[])])
+async function agentDraftStates(agent: string, workflow: AgentJob, draft: AgentDraft): Promise<{ published: AgentDraftState; drafted: AgentDraftState; changes: FieldChange[] }> {
+  const [tasks, hooks] = await Promise.all([agentTasks(agent, workflow.id), listAgentTriggers(agent, workflow.id).catch(() => [] as AgentTrigger[])])
   const live = hooks.filter((h) => !h.draft)
   const removedTasks = new Set(draft.schedules?.remove ?? [])
   const removedHooks = new Set(draft.webhooks?.remove ?? [])
   const added = new Set(draft.webhooks?.added ?? [])
-  const published: DraftState = { workflow, delivery: workflow.delivery, triggers: [...tasks.map(scheduleLine), ...live.map(hookLine)] }
-  const drafted: DraftState = {
-    workflow: withDraft(workflow, draft.fields),
+  const published: AgentDraftState = { workflow, delivery: workflow.delivery, triggers: [...tasks.map(scheduleLine), ...live.map(hookLine)] }
+  const drafted: AgentDraftState = {
+    workflow: withAgentDraft(workflow, draft.fields),
     delivery: draft.messages ? draft.messages.delivery : workflow.delivery,
     triggers: [
       ...tasks.filter((t) => !removedTasks.has(t.task_id)).map(scheduleLine),
@@ -2910,24 +2910,24 @@ async function draftStates(agent: string, workflow: Workflow, draft: WorkflowDra
           return []
         }
       }),
-      ...live.filter((h) => !removedHooks.has(h.trigger_id)).map((h) => hookLine({ ...h, ...((draft.webhooks?.update ?? {})[h.trigger_id] ?? {}) } as WorkflowTrigger)),
+      ...live.filter((h) => !removedHooks.has(h.trigger_id)).map((h) => hookLine({ ...h, ...((draft.webhooks?.update ?? {})[h.trigger_id] ?? {}) } as AgentTrigger)),
       ...hooks.filter((h) => h.draft && added.has(h.trigger_id)).map(hookLine),
     ],
   }
-  return { published, drafted, changes: draftChanges(published, drafted) }
+  return { published, drafted, changes: agentDraftChanges(published, drafted) }
 }
 
 // A workflow's draft for the console: the draft, what publishing it
 // changes against the published workflow, the version in use and the one
 // publishing makes, and whether the published workflow changed since the
 // draft began (someone else published, or the file was edited).
-async function draftView(agent: string, workflow: Workflow): Promise<{ draft: WorkflowDraft | null; changes: FieldChange[]; current: number | null; next: number | null; stale: boolean; evaluation?: ReturnType<typeof draftEvalStatus> }> {
-  const draft = readDraft(projectDir(), agent, workflow.id)
-  const current = (await noteWorkflowVersion(agent, workflow.id)) ?? null
+async function agentDraftView(agent: string, workflow: AgentJob): Promise<{ draft: AgentDraft | null; changes: FieldChange[]; current: number | null; next: number | null; stale: boolean; evaluation?: ReturnType<typeof draftAgentEvalStatus> }> {
+  const draft = readAgentDraft(projectDir(), agent, workflow.id)
+  const current = (await noteAgentVersionSnapshot(agent, workflow.id)) ?? null
   if (!draft) return { draft: null, changes: [], current, next: null, stale: false }
-  const { changes } = await draftStates(agent, workflow, draft)
+  const { changes } = await agentDraftStates(agent, workflow, draft)
   // How the draft did on its eval cases, for Review and publish.
-  const evaluation = draftEvalStatus(readEvals(agentDir(agent), workflow.id), draft.savedAt)
+  const evaluation = draftAgentEvalStatus(readAgentEvals(agentDir(agent), workflow.id), draft.savedAt)
   return { draft, changes, current, next: current !== null && changes.length ? current + 1 : null, stale: Boolean(draft.basedOn && current && draft.basedOn !== current), evaluation }
 }
 
@@ -2939,9 +2939,9 @@ async function draftView(agent: string, workflow: Workflow): Promise<{ draft: Wo
 // `keepSaved`: the draft given isn't the one saved (a rollback publishes
 // an earlier version's fields), so the saved one, someone's work in
 // progress, stays.
-async function publishDraft(agent: string, workflow: Workflow, draft: WorkflowDraft, keepSaved = false): Promise<void> {
+async function publishAgentDraft(agent: string, workflow: AgentJob, draft: AgentDraft, keepSaved = false): Promise<void> {
   const dir = agentDir(agent)
-  if (draft.fields) setWorkflowFields(dir, workflow.id, { ...draft.fields, title: workflow.title })
+  if (draft.fields) setAgentJobFields(dir, workflow.id, { ...draft.fields, title: workflow.title })
   if (workflow.id === PRIMARY_JOB_ID && draft.fields?.instructions !== undefined) {
     const nextPrompt = draft.fields.instructions.trim()
     if (nextPrompt) {
@@ -2954,39 +2954,39 @@ async function publishDraft(agent: string, workflow: Workflow, draft: WorkflowDr
       }
     }
   }
-  if (draft.messages) setWorkflowDelivery(dir, workflow.id, draft.messages.delivery)
-  for (const tid of draft.webhooks?.added ?? []) await getTriggerStore().update(tid, (t) => t && (({ draft: _d, ...rest }) => rest as WorkflowTrigger)(t))
-  for (const [tid, settings] of Object.entries(draft.webhooks?.update ?? {})) await applyTriggerSettings(tid, settings as Partial<WorkflowTrigger>).catch(() => undefined)
-  for (const tid of draft.webhooks?.remove ?? []) await getTriggerStore().remove(tid)
+  if (draft.messages) setAgentDelivery(dir, workflow.id, draft.messages.delivery)
+  for (const tid of draft.webhooks?.added ?? []) await getAgentTriggerStore().update(tid, (t) => t && (({ draft: _d, ...rest }) => rest as AgentTrigger)(t))
+  for (const [tid, settings] of Object.entries(draft.webhooks?.update ?? {})) await applyAgentTriggerSettings(tid, settings as Partial<AgentTrigger>).catch(() => undefined)
+  for (const tid of draft.webhooks?.remove ?? []) await getAgentTriggerStore().remove(tid)
   for (const d of draft.schedules?.add ?? []) {
     await createScheduledTask({ agent, workflow_id: workflow.id, schedule: d.schedule as CreateScheduledTaskInput['schedule'], ...(d.params ? { params: d.params } : {}), ...(d.task_name ? { task_name: d.task_name } : {}), ...(d.notify ? { notify: true } : {}) })
   }
   for (const taskId of draft.schedules?.remove ?? []) await cancelScheduledTask(taskId).catch(() => undefined)
-  if (!keepSaved) discardDraft(projectDir(), agent, workflow.id)
+  if (!keepSaved) discardAgentDraft(projectDir(), agent, workflow.id)
 }
 
 // A workflow's draft, part by part (web/workflow-drafts.ts): the editor
 // (whose name and description are saved live), where messages go,
 // schedules and webhooks. Each answers with the draft
-// as draftView tells it.
-async function handleWorkflowDraft(req: IncomingMessage, res: ServerResponse, agentName: string, workflowId: string, part: string | undefined, itemId: string | undefined, action: string | undefined): Promise<void> {
+// as agentDraftView tells it.
+async function handleAgentDraft(req: IncomingMessage, res: ServerResponse, agentName: string, workflowId: string, part: string | undefined, itemId: string | undefined, action: string | undefined): Promise<void> {
   const json = (status: number, body: unknown): void => {
     res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
   }
   if (!getEntry(agentName)) return json(404, { error: `unknown agent '${agentName}'` })
   const dir = agentDir(agentName)
-  if (workflowId === PRIMARY_JOB_ID && !readWorkflow(dir, workflowId)) ensurePrimaryJob(agentName, getEntry(agentName)!.config)
-  const workflow = readWorkflow(dir, workflowId)
+  if (workflowId === PRIMARY_JOB_ID && !readAgentJob(dir, workflowId)) ensurePrimaryJob(agentName, getEntry(agentName)!.config)
+  const workflow = readAgentJob(dir, workflowId)
   if (!workflow) return json(404, { error: `No workflow ${workflowId}.` })
-  const about = { by: changedBy(req), basedOn: await noteWorkflowVersion(agentName, workflowId) }
-  const change = (fn: (d: WorkflowDraft) => WorkflowDraft) => changeDraft(projectDir(), agentName, workflowId, about, fn)
-  const view = async () => json(200, await draftView(agentName, readWorkflow(dir, workflowId)!))
+  const about = { by: changedBy(req), basedOn: await noteAgentVersionSnapshot(agentName, workflowId) }
+  const change = (fn: (d: AgentDraft) => AgentDraft) => changeAgentDraft(projectDir(), agentName, workflowId, about, fn)
+  const view = async () => json(200, await agentDraftView(agentName, readAgentJob(dir, workflowId)!))
   try {
     if (!part && req.method === 'GET') return view()
     if (!part && req.method === 'DELETE') {
       // Webhooks made in the draft go with it.
-      for (const tid of readDraft(projectDir(), agentName, workflowId)?.webhooks?.added ?? []) await getTriggerStore().remove(tid)
-      discardDraft(projectDir(), agentName, workflowId)
+      for (const tid of readAgentDraft(projectDir(), agentName, workflowId)?.webhooks?.added ?? []) await getAgentTriggerStore().remove(tid)
+      discardAgentDraft(projectDir(), agentName, workflowId)
       return json(200, { draft: null })
     }
     if (!part && req.method === 'PUT') {
@@ -2996,16 +2996,16 @@ async function handleWorkflowDraft(req: IncomingMessage, res: ServerResponse, ag
       // Save and publish sends, if any).
       const body = await readJsonBody(req)
       // What the edit leaves out stays as the draft has it.
-      const before = readDraft(projectDir(), agentName, workflowId)
-      const { title, description, ...edited } = workflowEdit(dir, workflowId, draftEditInput(workflow, before, body))
+      const before = readAgentDraft(projectDir(), agentName, workflowId)
+      const { title, description, ...edited } = workflowEdit(dir, workflowId, agentDraftEditInput(workflow, before, body))
       const rest = { ...before?.fields, ...edited }
       const renamed = Boolean(title && title !== workflow.title)
       if (renamed || (description && description !== workflow.description)) {
-        setWorkflowName(dir, workflowId, { ...(title ? { title } : {}), ...(description ? { description } : {}) })
+        setAgentJobName(dir, workflowId, { ...(title ? { title } : {}), ...(description ? { description } : {}) })
         const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : ''
-        await noteWorkflowVersion(agentName, workflowId, { by: about.by, reason: note || (renamed ? 'Renamed' : 'Changed its description') })
+        await noteAgentVersionSnapshot(agentName, workflowId, { by: about.by, reason: note || (renamed ? 'Renamed' : 'Changed its description') })
       }
-      const same = !draftChanges({ workflow, delivery: undefined, triggers: [] }, { workflow: withDraft(workflow, rest), delivery: undefined, triggers: [] }).length
+      const same = !agentDraftChanges({ workflow, delivery: undefined, triggers: [] }, { workflow: withAgentDraft(workflow, rest), delivery: undefined, triggers: [] }).length
       change(({ fields: _f, ...d }) => (same ? d : { ...d, fields: rest }))
       return view()
     }
@@ -3016,11 +3016,11 @@ async function handleWorkflowDraft(req: IncomingMessage, res: ServerResponse, ag
       return view()
     }
     if (part === 'schedules') {
-      const schedules = (d: WorkflowDraft) => d.schedules ?? { add: [], remove: [] }
+      const schedules = (d: AgentDraft) => d.schedules ?? { add: [], remove: [] }
       if (!itemId && req.method === 'POST') {
         const body = await readJsonBody(req)
         parseScheduleInput(body.schedule as CreateScheduledTaskInput['schedule'])
-        const params = validateParams(workflow, body.params)
+        const params = validateAgentParams(workflow, body.params)
         const added: DraftSchedule = {
           id: `d-${randomUUID().slice(0, 8)}`,
           schedule: body.schedule as Record<string, unknown>,
@@ -3032,7 +3032,7 @@ async function handleWorkflowDraft(req: IncomingMessage, res: ServerResponse, ag
         return view()
       }
       if (itemId && !action && req.method === 'DELETE') {
-        const live = itemId.startsWith('d-') ? undefined : (await workflowTasks(agentName, workflowId)).find((t) => t.task_id === itemId)
+        const live = itemId.startsWith('d-') ? undefined : (await agentTasks(agentName, workflowId)).find((t) => t.task_id === itemId)
         if (!itemId.startsWith('d-') && !live) return json(404, { error: 'No such schedule for this workflow.' })
         change((d) => ({ ...d, schedules: itemId.startsWith('d-') ? { ...schedules(d), add: schedules(d).add.filter((x) => x.id !== itemId) } : { ...schedules(d), remove: [...new Set([...schedules(d).remove, itemId])] } }))
         return view()
@@ -3043,27 +3043,27 @@ async function handleWorkflowDraft(req: IncomingMessage, res: ServerResponse, ag
       }
     }
     if (part === 'webhooks') {
-      const hooks = (d: WorkflowDraft) => d.webhooks ?? { added: [], update: {}, remove: [] }
+      const hooks = (d: AgentDraft) => d.webhooks ?? { added: [], update: {}, remove: [] }
       if (!itemId && req.method === 'POST') {
         // Made now, for its URL; not live until the draft is published.
-        const { trigger, token } = await createTrigger(agentName, workflow, await readJsonBody(req))
-        const marked = (await getTriggerStore().update(trigger.trigger_id, (t) => t && { ...t, draft: true }))!
+        const { trigger, token } = await createAgentTrigger(agentName, workflow, await readJsonBody(req))
+        const marked = (await getAgentTriggerStore().update(trigger.trigger_id, (t) => t && { ...t, draft: true }))!
         change((d) => ({ ...d, webhooks: { ...hooks(d), added: [...hooks(d).added, trigger.trigger_id] } }))
-        return json(201, { trigger: publicTrigger(marked), url: `${requestBaseUrl(req)}/hooks/workflows/${token}`, ...(await draftView(agentName, workflow)) })
+        return json(201, { trigger: publicAgentTrigger(marked), url: `${requestBaseUrl(req)}/hooks/workflows/${token}`, ...(await agentDraftView(agentName, workflow)) })
       }
-      const existing = itemId ? await getTriggerStore().get(itemId) : undefined
+      const existing = itemId ? await getAgentTriggerStore().get(itemId) : undefined
       if (!existing || existing.agent !== agentName || existing.workflow_id !== workflowId) return json(404, { error: 'no such webhook' })
       if (!action && req.method === 'PUT') {
         const body = await readJsonBody(req)
         // One made in the draft isn't live: changed in place.
-        if (existing.draft) return json(200, { trigger: publicTrigger(await updateTrigger(existing.trigger_id, workflow, body)), ...(await draftView(agentName, workflow)) })
-        const settings = checkTriggerSettings(body, workflow, existing)
+        if (existing.draft) return json(200, { trigger: publicAgentTrigger(await updateAgentTrigger(existing.trigger_id, workflow, body)), ...(await agentDraftView(agentName, workflow)) })
+        const settings = checkAgentTriggerSettings(body, workflow, existing)
         change((d) => ({ ...d, webhooks: { ...hooks(d), update: { ...hooks(d).update, [existing.trigger_id]: settings as Record<string, unknown> } } }))
-        return json(200, { trigger: publicTrigger({ ...existing, ...settings } as WorkflowTrigger), ...(await draftView(agentName, workflow)) })
+        return json(200, { trigger: publicAgentTrigger({ ...existing, ...settings } as AgentTrigger), ...(await agentDraftView(agentName, workflow)) })
       }
       if (!action && req.method === 'DELETE') {
         if (existing.draft) {
-          await getTriggerStore().remove(existing.trigger_id)
+          await getAgentTriggerStore().remove(existing.trigger_id)
           change((d) => ({ ...d, webhooks: { ...hooks(d), added: hooks(d).added.filter((x) => x !== existing.trigger_id) } }))
         } else {
           change((d) => {
@@ -3084,7 +3084,7 @@ async function handleWorkflowDraft(req: IncomingMessage, res: ServerResponse, ag
     return json(404, { error: 'not found' })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
-    const known = err instanceof WorkflowError || err instanceof WorkflowParamsError || err instanceof EvidenceError || err instanceof TriggerError || err instanceof ScheduleError || err instanceof CallbackUrlError
+    const known = err instanceof WorkflowError || err instanceof AgentParamsError || err instanceof EvidenceError || err instanceof TriggerError || err instanceof ScheduleError || err instanceof CallbackUrlError
     return json(known ? 400 : 500, { error: message })
   }
 }
@@ -3095,8 +3095,8 @@ async function handleWorkflowDraft(req: IncomingMessage, res: ServerResponse, ag
 // compare (a part an older version didn't record is left out).
 // `recordsOutputSchema`: whether the version held one at all (older ones
 // didn't), so it's compared only between versions that did.
-function workflowVersionView(v: Version): Version & { inputSchema: Record<string, unknown> | null; outputSchema: Record<string, unknown> | null; recordsOutputSchema: boolean; fields: Omit<ReturnType<typeof workflowFromContent>, 'agent' | 'workflowId' | 'inputSchema'> } {
-  const { agent: _a, workflowId: _w, inputSchema, ...fields } = workflowFromContent(v.content)
+function agentVersionView(v: Version): Version & { inputSchema: Record<string, unknown> | null; outputSchema: Record<string, unknown> | null; recordsOutputSchema: boolean; fields: Omit<ReturnType<typeof agentSnapshotFromContent>, 'agent' | 'workflowId' | 'inputSchema'> } {
+  const { agent: _a, workflowId: _w, inputSchema, ...fields } = agentSnapshotFromContent(v.content)
   return { ...v, inputSchema: inputSchema ?? null, outputSchema: fields.outputSchema ?? null, recordsOutputSchema: v.content.includes('\n## Output schema\n'), fields }
 }
 
@@ -3104,7 +3104,7 @@ function workflowVersionView(v: Version): Version & { inputSchema: Record<string
 // (the case's own copy leaves its session out), its steps, priced model
 // calls and feedback.
 async function traceOfRun(agent: string, runId: string): Promise<RunTrace | undefined> {
-  const run = await getRun(agent, runId)
+  const run = await getAgentRun(agent, runId)
   if (!run) return undefined
   return buildRunTrace({
     run,
@@ -3117,17 +3117,17 @@ async function traceOfRun(agent: string, runId: string): Promise<RunTrace | unde
 // The workflow and policies versions as they are now (core/audit-store.ts):
 // the latest when unchanged, else a new one, so an edit made anywhere,
 // the console or the file, is numbered before a run uses it.
-async function noteWorkflowVersion(agent: string, workflowId: string, about: { by?: string; reason?: string } = {}): Promise<number | undefined> {
-  const snapshot = await workflowSnapshot(agent, workflowId)
+async function noteAgentVersionSnapshot(agent: string, workflowId: string, about: { by?: string; reason?: string } = {}): Promise<number | undefined> {
+  const snapshot = await buildAgentSnapshot(agent, workflowId)
   if (!snapshot) return undefined
-  const content = workflowContent(snapshot)
+  const content = agentSnapshotContent(snapshot)
   const latest = listVersions({ agent, workflowId, kind: 'workflow' })[0]
   // The latest, but for the schedules, webhooks and success criteria
   // versions once held: the same version still.
   if (latest && latest.content !== content && withoutRetired(latest.content) === content) return latest.number
   // A version from before tools were part of it: the next one says so,
   // rather than "changed outside the console".
-  const older = !about.reason && latest && !latest.content.includes('\n## Workflow\n')
+  const older = !about.reason && latest && !latest.content.includes('\n## AgentJob\n')
   // One from before tool lists were part of it, for a workflow with one.
   const listed = !about.reason && latest && !older && content.includes('\n## Tool list\n') && !latest.content.includes('\n## Tool list\n') && withoutRetired(latest.content) === content.replace(/\n\n## Tool list\n\n[\s\S]*?(?=\n\n## )/, '')
   return noteVersion({ agent, workflowId, kind: 'workflow' }, content, older ? { ...about, reason: 'Now also records its tools' } : listed ? { ...about, reason: 'Now also records its tool list' } : about)
@@ -3137,9 +3137,9 @@ async function noteWorkflowVersion(agent: string, workflowId: string, about: { b
 // workflow itself, and its contract tools and their permissions. Not its
 // schedules or webhooks: those change straight
 // away, recorded in the change log.
-async function workflowSnapshot(agent: string, workflowId: string): Promise<WorkflowSnapshot | undefined> {
+async function buildAgentSnapshot(agent: string, workflowId: string): Promise<AgentSnapshot | undefined> {
   const dir = getEntry(agent) ? agentDir(agent) : undefined
-  const workflow = dir ? readWorkflow(dir, workflowId) : undefined
+  const workflow = dir ? readAgentJob(dir, workflowId) : undefined
   if (!dir || !workflow) return undefined
   const toolsOf = await contractTools(agent)
   return {
@@ -3147,7 +3147,7 @@ async function workflowSnapshot(agent: string, workflowId: string): Promise<Work
     workflowId,
     title: workflow.title,
     description: workflow.description,
-    parameters: { ...workflow.parameters } as WorkflowSnapshot['parameters'],
+    parameters: { ...workflow.parameters } as AgentSnapshot['parameters'],
     ...(workflow.model ? { model: workflow.model } : {}),
     tools: toolsOf(workflow.instructions, workflow.allowedTools).map((t) => ({ name: t.name, permission: t.decision })),
     ...(workflow.allowedTools ? { allowedTools: [...workflow.allowedTools].sort() } : {}),
@@ -3165,7 +3165,7 @@ function notePolicies(about: { by?: string; reason?: string } = {}): number | un
 function auditNames(): EventNames {
   return {
     agentLabel: (agent) => getEntry(agent)?.config.displayName ?? agent,
-    workflowTitle: (agent, workflowId) => (getEntry(agent) ? readWorkflow(agentDir(agent), workflowId)?.title : undefined),
+    workflowTitle: (agent, workflowId) => (getEntry(agent) ? readAgentJob(agentDir(agent), workflowId)?.title : undefined),
   }
 }
 
@@ -3173,7 +3173,7 @@ function auditFilters(): { agents: { name: string; label: string }[]; workflows:
   const agents = listAgents().filter((name) => getEntry(name))
   return {
     agents: agents.map((name) => ({ name, label: getEntry(name)?.config.displayName ?? name })),
-    workflows: agents.flatMap((agent) => readWorkflows(agentDir(agent)).map((w) => ({ agent, id: w.id, title: w.title }))),
+    workflows: agents.flatMap((agent) => readAgentJobs(agentDir(agent)).map((w) => ({ agent, id: w.id, title: w.title }))),
     people: eventPeople(),
   }
 }
@@ -3186,11 +3186,11 @@ function auditFilters(): { agents: { name: string; label: string }[]; workflows:
 function settingsSnapshot(agent: string | undefined, workflowId: string | undefined, path: string): Record<string, unknown> | undefined {
   if (path.startsWith('/config/policies')) return { 'shared policies': readWorkspacePolicies(process.cwd()) }
   if (!agent || !workflowId || !getEntry(agent)) return undefined
-  const w = readWorkflow(agentDir(agent), workflowId)
+  const w = readAgentJob(agentDir(agent), workflowId)
   if (!w) return undefined
   let cases = 0
   try {
-    cases = readEvals(agentDir(agent), workflowId).cases.length
+    cases = readAgentEvals(agentDir(agent), workflowId).cases.length
   } catch {}
   return {
     title: w.title,
@@ -3240,7 +3240,7 @@ function fireScheduledTask(task: ScheduledTask, rawSessionId: string): ReturnTyp
       return outcome
     })
   }
-  return workflowRunner.runForSchedule({
+  return agentRunner.runForSchedule({
     ...runDelivery(task.agent, task.workflow_id, task.params ?? {}),
     agent: task.agent,
     workflow_id: task.workflow_id,
@@ -3253,7 +3253,7 @@ function fireScheduledTask(task: ScheduledTask, rawSessionId: string): ReturnTyp
 }
 
 // A scheduled message's run leaves a note in the shared context (a
-// workflow's run already left one, from reportWorkflowRun).
+// workflow's run already left one, from reportAgentRun).
 function noteScheduledRun(task: ScheduledTask, run: ScheduledTaskRun): void {
   if (task.workflow_id) return
   noteRunFinished({ agent: task.agent, name: task.task_name || 'scheduled task', ok: run.status === 'ok', result: run.result, error: run.error, codeContext: getEntry(task.agent)?.config.context })
@@ -3263,7 +3263,7 @@ function noteScheduledRun(task: ScheduledTask, run: ScheduledTaskRun): void {
 function announceScheduledRun(task: ScheduledTask, run: ScheduledTaskRun): void {
   if (!task.notify) return
   // A workflow that posts every run's result already posted this one.
-  if (task.workflow_id && readWorkflow(agentDir(task.agent), task.workflow_id)?.delivery?.result_to_chat) return
+  if (task.workflow_id && readAgentJob(agentDir(task.agent), task.workflow_id)?.delivery?.result_to_chat) return
   const entry = getEntry(task.agent)
   if (!entry) return
   const label = task.task_name ? `"${task.task_name}"` : `(${describeSchedule(task.schedule)})`
@@ -3277,8 +3277,8 @@ function announceScheduledRun(task: ScheduledTask, run: ScheduledTaskRun): void 
 const scheduler = new Scheduler({
   fire: fireScheduledTask,
   resolveWorkflowMessage: (agent, workflowId, params) => {
-    const workflow = getEntry(agent) ? readWorkflow(agentDir(agent), workflowId) : undefined
-    return workflow && composeWorkflowMessage(agent, workflow, validateParams(workflow, params))
+    const workflow = getEntry(agent) ? readAgentJob(agentDir(agent), workflowId) : undefined
+    return workflow && composeAgentMessage(agent, workflow, validateAgentParams(workflow, params))
   },
   onSettled: (task, run) => {
     noteScheduledRun(task, run)
@@ -3578,14 +3578,14 @@ async function recordConversation(agent: string, turn: { sessionId: string; tena
   const tools = toolsRun(turn.newMessages)
   let workflowId: string | undefined
   try {
-    workflowId = tools.length ? workflowForToolsUsed(readWorkflows(agentDirFor(entry.config)), tools) : undefined
+    workflowId = tools.length ? agentJobForToolsUsed(readAgentJobs(agentDirFor(entry.config)), tools) : undefined
   } catch {
     // Workflows that can't be read: the run is kept without one.
   }
   const stillRunning = backgroundRunning(agent, turn.tenant ?? 'default', turn.sessionId) - (turn.backgroundDone ?? 0)
   const inThread = turn.via === 'slack' || turn.via === 'telegram'
   try {
-    const { run, askFeedback } = await workflowRunner.recordConversationTurn({
+    const { run, askFeedback } = await agentRunner.recordConversationTurn({
       agent,
       sessionId: turn.sessionId,
       via: turn.via,
@@ -3597,7 +3597,7 @@ async function recordConversation(agent: string, turn: { sessionId: string; tena
       ...(workflowId ? { workflowId } : {}),
       finished: !turn.pending?.length && stillRunning <= 0 && !endsOnQuestion(turn.text),
       idleMs: conversationIdleMs(turn.sessionId, turn.via),
-      canAskFeedback: inThread && Boolean(feedbackLinkFor({ agent, run_id: 'x' } as WorkflowRun, turn.via, entry.config)),
+      canAskFeedback: inThread && Boolean(feedbackLinkFor({ agent, run_id: 'x' } as AgentRun, turn.via, entry.config)),
     })
     const url = run && askFeedback ? feedbackLinkFor(run, turn.via, entry.config) : undefined
     return url ? `How did it do? [Good](${url}?v=good) · [Needs work](${url}?v=bad)` : undefined
@@ -4151,7 +4151,7 @@ async function resolvePendingApproval(res: ServerResponse, pendingId: string, bo
         )
         .catch((err) => console.error(`[loopengine] hooks.onApprovalResolved failed for '${outcome.checkpoint.agent}':`, err))
     }
-    void workflowRunner.recordDecision(decided.sessionId, {
+    void agentRunner.recordDecision(decided.sessionId, {
       tool: decided.tool,
       approved: decision === 'approve',
       ...(by ? { by } : {}),
@@ -4226,7 +4226,7 @@ async function answerPendingQuestion(res: ServerResponse, pendingId: string, bod
   })
 
   const by = typeof body.by === 'string' && body.by.trim() ? body.by.trim().slice(0, 120) : undefined
-  if (outcome.kind === 'resolved' && answered) void workflowRunner.recordAnswer(answered.sessionId, { question: answered.question, answer, ...(by ? { by } : {}) })
+  if (outcome.kind === 'resolved' && answered) void agentRunner.recordAnswer(answered.sessionId, { question: answered.question, answer, ...(by ? { by } : {}) })
   if (outcome.kind === 'unknown') {
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ alreadyResolved: true }))
     return
@@ -4292,9 +4292,9 @@ async function respondAfterResolutionNow(res: ServerResponse, finalCheckpoint: T
     // safety net createTrackedApprover(sessionId) (no onPending) already
     // gives a resumed approval just above.
     // A workflow run resumes on the model it started on.
-    const resumedRun = await workflowRunner.forSession(finalCheckpoint.sessionId)
+    const resumedRun = await agentRunner.forSession(finalCheckpoint.sessionId)
     const resumed = await runModel(finalCheckpoint.agent, resumedRun?.workflow_id)
-    const resumedTools = resumedRun?.workflow_id ? await workflowRunTools(finalCheckpoint.agent, readWorkflow(agentDir(finalCheckpoint.agent), resumedRun.workflow_id)) : undefined
+    const resumedTools = resumedRun?.workflow_id ? await agentRunTools(finalCheckpoint.agent, readAgentJob(agentDir(finalCheckpoint.agent), resumedRun.workflow_id)) : undefined
     const result = await resumeAgent(resumed.config, resumed.modelCall, history, finalCheckpoint.resultsSoFar, {
       ...(finalCheckpoint.customerId ? { customerId: finalCheckpoint.customerId } : {}),
       tenant: finalCheckpoint.tenant,
@@ -4339,10 +4339,10 @@ async function respondAfterResolutionNow(res: ServerResponse, finalCheckpoint: T
   // retry) before recording the final outcome on the schedule.
   const resumed = { text: responseBody.text, pendingIds: responseBody.pending?.map((p) => p.pendingId) }
   void (async () => {
-    const run = await workflowRunner.forSession(finalCheckpoint.sessionId)
+    const run = await agentRunner.forSession(finalCheckpoint.sessionId)
     if (run) {
-      await workflowRunner.settleFromResume(finalCheckpoint.sessionId, resumed)
-      const settled = await getRun(run.agent, run.run_id)
+      await agentRunner.settleFromResume(finalCheckpoint.sessionId, resumed)
+      const settled = await getAgentRun(run.agent, run.run_id)
       const schedOutcome = settled
         ? {
             text: settled.result ?? responseBody.text,
@@ -4437,7 +4437,7 @@ async function tracked<T>(fn: () => Promise<T>): Promise<T> {
 async function handleActivityGet(res: ServerResponse): Promise<void> {
   res.writeHead(200, { 'content-type': 'application/json' }).end(
     JSON.stringify({
-      inFlightTurns: sessionTurns.size + scheduler.running + workflowRunner.running + backgroundWork,
+      inFlightTurns: sessionTurns.size + scheduler.running + agentRunner.running + backgroundWork,
       scheduledRuns: scheduler.running,
       // When the next scheduled task is due — wake this server by then
       // (POST /internal/scheduler/tick) if it's been stopped while idle.
@@ -4962,7 +4962,7 @@ setBackgroundFinisher((job) => {
 // (core/workflow-runs.ts closeQuietConversations): a thread in a group
 // after a day, a direct message or the console's chat after an hour.
 setInterval(() => {
-  void workflowRunner
+  void agentRunner
     .closeQuietConversations((sessionId) => conversationIdleMs(sessionId, /^(telegram|slack|lark)-/.exec(sessionId)?.[1] ?? 'chat'))
     .catch((err) => console.error('[loopengine] closing quiet conversations failed:', err))
 }, 10 * 60_000).unref()
@@ -5041,18 +5041,18 @@ async function decideFromMessaging(pendingId: string, decision: MessagingDecisio
 
 const WEBHOOK_MAX_BYTES = 1024 * 1024
 
-async function handleWorkflowHook(req: IncomingMessage, res: ServerResponse, token: string): Promise<void> {
+async function handleAgentHook(req: IncomingMessage, res: ServerResponse, token: string): Promise<void> {
   const json = (status: number, body: unknown): void => {
     res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
   }
   const raw = await readLimitedRawBuffer(req, WEBHOOK_MAX_BYTES)
   if (!raw) return json(413, { error: 'The payload is larger than 1 MB.' })
   // Unknown and turned-off triggers read the same, so a URL can't be probed.
-  const trigger = await findTriggerByToken(token)
+  const trigger = await findAgentTriggerByToken(token)
   if (!trigger || !trigger.enabled) return json(404, { error: 'not found' })
   const at = new Date().toISOString()
-  const record = (outcome: Parameters<typeof recordDelivery>[1]['outcome'], extra: { delivery_id?: string; run_id?: string; detail?: string } = {}, seen?: string) =>
-    recordDelivery(trigger.trigger_id, { at, outcome, ...extra }, seen)
+  const record = (outcome: Parameters<typeof recordAgentTriggerDelivery>[1]['outcome'], extra: { delivery_id?: string; run_id?: string; detail?: string } = {}, seen?: string) =>
+    recordAgentTriggerDelivery(trigger.trigger_id, { at, outcome, ...extra }, seen)
 
   if (trigger.verify && !verifySenderSignature(trigger.verify, req.headers, raw)) {
     await record('rejected', { detail: `The ${trigger.verify.sender} signature didn't match.` })
@@ -5079,13 +5079,13 @@ async function handleWorkflowHook(req: IncomingMessage, res: ServerResponse, tok
     return json(404, { error: 'not found' })
   }
   try {
-    const prepared = await prepareWorkflowRun(trigger.agent, agentDir(trigger.agent), trigger.workflow_id, paramsFromPayload(trigger, payload), (w, p) => composeWorkflowMessage(trigger.agent, w, p))
+    const prepared = await prepareWorkflowRun(trigger.agent, agentDir(trigger.agent), trigger.workflow_id, paramsFromPayload(trigger, payload), (w, p) => composeAgentMessage(trigger.agent, w, p))
     const sends = runDelivery(trigger.agent, trigger.workflow_id, prepared.params, {
       ...(resultToChat(trigger) ? { result_to_chat: true } : {}), ...(trigger.callback_url ? { callback_url: trigger.callback_url } : {}),
       ...(trigger.callback_url && trigger.decisions_to ? { decisions_to: trigger.decisions_to } : {}),
       ...(trigger.chat_notice ? { chat_notice: fillChatNotice(trigger.chat_notice, payload) } : {}),
     })
-    const run = await workflowRunner.start({
+    const run = await agentRunner.start({
       agent: trigger.agent, workflow_id: trigger.workflow_id, params: prepared.params, source: 'webhook', trigger_id: trigger.trigger_id, message: prepared.message, ...sends,
     })
     await record('started', { run_id: run.run_id, ...(id ? { delivery_id: id } : {}) }, id)
@@ -5110,29 +5110,31 @@ function requestBaseUrl(req: IncomingMessage): string {
 
 // A workflow's webhook triggers, for the console: list, make (its URL is
 // shown once), change, rotate (a new URL), delete.
-async function handleWorkflowTriggers(req: IncomingMessage, res: ServerResponse, agentName: string, workflowId: string, triggerId: string | undefined, action: string | undefined): Promise<void> {
+async function handleAgentTriggers(req: IncomingMessage, res: ServerResponse, agentName: string, workflowId: string, triggerId: string | undefined, action: string | undefined): Promise<void> {
   const json = (status: number, body: unknown): void => {
     res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
   }
   if (!getEntry(agentName)) return json(404, { error: `unknown agent '${agentName}'` })
-  const workflow = readWorkflow(agentDir(agentName), workflowId)
-  if (!workflow) return json(404, { error: `no workflow ${workflowId} in ${agentName}` })
-  const urlFor = (token: string) => `${requestBaseUrl(req)}/hooks/workflows/${token}`
+  if (workflowId === PRIMARY_JOB_ID && !readAgentJob(agentDir(agentName), workflowId)) ensurePrimaryJob(agentName, getEntry(agentName)!.config)
+  const workflow = readAgentJob(agentDir(agentName), workflowId)
+  if (!workflow) return json(404, { error: `no agent job ${workflowId} in ${agentName}` })
+  const hookPrefix = (req.url ?? '').includes('/workflows/') ? '/hooks/workflows/' : '/hooks/agents/'
+  const urlFor = (token: string) => `${requestBaseUrl(req)}${hookPrefix}${token}`
   try {
-    if (!triggerId && req.method === 'GET') return json(200, { triggers: (await listTriggers(agentName, workflowId)).map(publicTrigger) })
+    if (!triggerId && req.method === 'GET') return json(200, { triggers: (await listAgentTriggers(agentName, workflowId)).map(publicAgentTrigger) })
     if (!triggerId && req.method === 'POST') {
-      const { trigger, token } = await createTrigger(agentName, workflow, await readJsonBody(req))
-      return json(201, { trigger: publicTrigger(trigger), url: urlFor(token) })
+      const { trigger, token } = await createAgentTrigger(agentName, workflow, await readJsonBody(req))
+      return json(201, { trigger: publicAgentTrigger(trigger), url: urlFor(token) })
     }
-    const existing = triggerId ? await getTriggerStore().get(triggerId) : undefined
+    const existing = triggerId ? await getAgentTriggerStore().get(triggerId) : undefined
     if (!existing || existing.agent !== agentName || existing.workflow_id !== workflowId) return json(404, { error: 'no such trigger' })
     if (action === 'rotate' && req.method === 'POST') {
-      const { trigger, token } = await rotateTrigger(existing.trigger_id)
-      return json(200, { trigger: publicTrigger(trigger), url: urlFor(token) })
+      const { trigger, token } = await rotateAgentTrigger(existing.trigger_id)
+      return json(200, { trigger: publicAgentTrigger(trigger), url: urlFor(token) })
     }
-    if (!action && req.method === 'PUT') return json(200, { trigger: publicTrigger(await updateTrigger(existing.trigger_id, workflow, await readJsonBody(req))) })
+    if (!action && req.method === 'PUT') return json(200, { trigger: publicAgentTrigger(await updateAgentTrigger(existing.trigger_id, workflow, await readJsonBody(req))) })
     if (!action && req.method === 'DELETE') {
-      await getTriggerStore().remove(existing.trigger_id)
+      await getAgentTriggerStore().remove(existing.trigger_id)
       return json(200, { removed: true })
     }
     return json(404, { error: 'not found' })
@@ -5148,7 +5150,7 @@ const appsRoutes = createAppsRoutes({
   interviewAgents,
   agentAppTools,
   agentToolNames,
-  keepWorkflowTools,
+  keepWorkflowTools: keepAgentTools,
   requestBaseUrl,
   secretsProtected,
   readJsonBody,
@@ -5163,7 +5165,7 @@ const configRoutes = createConfigRoutes({
   exitIfCodeChanged,
   callerRole: (req) => callerOf(req).role,
   changedBy,
-  isBusy: () => sessionTurns.size + scheduler.running + workflowRunner.running > 0,
+  isBusy: () => sessionTurns.size + scheduler.running + agentRunner.running > 0,
   notePolicies,
   readJsonBody,
 })
@@ -5335,7 +5337,7 @@ const radarRoutes = createRadarRoutes({
     updateAgent(agentName, { config: { systemPrompt } })
   },
   onMainJobEdited: async (agentName, wfId, reason) => {
-    await noteWorkflowVersion(agentName, wfId, { by: 'Evaluate', reason }).catch(() => undefined)
+    await noteAgentVersionSnapshot(agentName, wfId, { by: 'Evaluate', reason }).catch(() => undefined)
   },
 })
 
@@ -5427,11 +5429,11 @@ const server = createServer(async (req, res) => {
   }
 
   // A workflow's webhook trigger: its token is the credential (no login).
-  const workflowHookMatch = req.method === 'POST' && (req.url ?? '/').split('?')[0].match(/^\/hooks\/workflows\/([A-Za-z0-9_-]+)$/)
+  const workflowHookMatch = req.method === 'POST' && (req.url ?? '/').split('?')[0].match(/^\/hooks\/(?:agents|workflows)\/([A-Za-z0-9_-]+)$/)
   if (workflowHookMatch) {
     try {
       lastRequestAt = Date.now()
-      await tracked(() => handleWorkflowHook(req, res, workflowHookMatch[1]))
+      await tracked(() => handleAgentHook(req, res, workflowHookMatch[1]))
     } catch (err) {
       console.error('[loopengine] workflow webhook failed:', err)
       if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Something went wrong.' }))
@@ -5558,17 +5560,17 @@ const server = createServer(async (req, res) => {
     // The versions it touches: its workflow's, or for a change to the
     // agent (its tools' permissions, its schedules), each of the agent's
     // workflows. Numbered before, so the change is credited to who made it.
-    const touched = change.agent && getEntry(change.agent) ? (change.workflowId ? [change.workflowId] : readWorkflows(agentDir(change.agent)).map((w) => w.id)) : []
-    const versionBefore = change.workflowId ? await noteWorkflowVersion(change.agent!, change.workflowId).catch(() => undefined) : undefined
-    if (!change.workflowId) for (const id of touched) await noteWorkflowVersion(change.agent!, id).catch(() => undefined)
+    const touched = change.agent && getEntry(change.agent) ? (change.workflowId ? [change.workflowId] : readAgentJobs(agentDir(change.agent)).map((w) => w.id)) : []
+    const versionBefore = change.workflowId ? await noteAgentVersionSnapshot(change.agent!, change.workflowId).catch(() => undefined) : undefined
+    if (!change.workflowId) for (const id of touched) await noteAgentVersionSnapshot(change.agent!, id).catch(() => undefined)
     res.once('finish', () => void (async () => {
       if (res.statusCode < 200 || res.statusCode >= 300) return
       const body = keptBody(path, getReadBody(req))
       const after = before ? snapshot() : undefined
       const changes = before && after ? describeChanges(before, after) : []
       const about = { by: changedBy(req), reason: change.label }
-      const versionAfter = change.workflowId ? await noteWorkflowVersion(change.agent!, change.workflowId, about) : undefined
-      if (!change.workflowId) for (const id of touched) await noteWorkflowVersion(change.agent!, id, about)
+      const versionAfter = change.workflowId ? await noteAgentVersionSnapshot(change.agent!, change.workflowId, about) : undefined
+      if (!change.workflowId) for (const id of touched) await noteAgentVersionSnapshot(change.agent!, id, about)
       recordEvent({
         agent: change.agent ?? '',
         ...(change.workflowId ? { workflow_id: change.workflowId } : {}),
@@ -5677,7 +5679,7 @@ const server = createServer(async (req, res) => {
       const body = homeControl({
         safety: { safeMode: safeMode(), requireReview: requireReview(), canChange: secretsProtected },
         items,
-        runs: (await getRunStore().list()).filter((r) => r.started_at >= since),
+        runs: (await getAgentRunStore().list()).filter((r) => r.started_at >= since),
         toolCalls: toolSpansSince(since),
         // People's decisions only: a guard's block is already a stopped call.
         decisions: countDecisionsSince(since).people,
@@ -5692,7 +5694,7 @@ const server = createServer(async (req, res) => {
       const workflows = (await Promise.all(agents.map(async (agent) => (await listAgentWorkflows(agent, agentDir(agent)).catch(() => [])).map((view) => ({ agent, agentLabel: getEntry(agent)?.config.displayName ?? agent, view }))))).flat()
       const deps = inboxDepsFor(req)
       const { items } = await listInbox(deps, { open: true, limit: 1000 })
-      const overview = workflowsOverview({ workflows, runs: await getRunStore().list(), waiting: items })
+      const overview = workflowsOverview({ workflows, runs: await getAgentRunStore().list(), waiting: items })
       const body = pathname === '/home/overview' ? homeOverview(overview, listGoals(goalsDeps)) : overview
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
       return
@@ -5918,8 +5920,8 @@ const server = createServer(async (req, res) => {
       if (!run) return void json(404, { error: 'No such run: it may have been removed.' })
       try {
         const feedback = runFeedbackFrom(run, await readJsonBody(req), { source: 'inbox', by: changedBy(req) })
-        await getRunStore().update(run.run_id, (r) => r && { ...r, feedback })
-        workflowRunner.recordFeedback(run, feedback)
+        await getAgentRunStore().update(run.run_id, (r) => r && { ...r, feedback })
+        agentRunner.recordFeedback(run, feedback)
         return void json(200, { feedback })
       } catch (err) {
         return void json(err instanceof EvidenceError ? 400 : 500, { error: err instanceof Error ? err.message : String(err) })
@@ -5947,7 +5949,7 @@ const server = createServer(async (req, res) => {
         const found = await getInboxCase(inboxDepsFor(req), decodeURIComponent(exportMatch[1]))
         if (!found) return json(404, { error: 'No such run: it may have been removed.' })
         const run = found.run
-        const workflowVersion = run ? workflowVersionOf(run) : undefined
+        const workflowVersion = run ? agentVersionOf(run) : undefined
         const workflow = run && workflowVersion ? getVersion({ agent: run.agent, workflowId: run.workflow_id, kind: 'workflow' }, workflowVersion) : undefined
         const policies = run?.versions?.policies ? getVersion({ agent: '', workflowId: '', kind: 'policies' }, run.versions.policies) : undefined
         const trace = run && !inboxOnly(callerOf(req).role) ? await traceOfRun(run.agent, run.run_id) : undefined
@@ -5957,7 +5959,7 @@ const server = createServer(async (req, res) => {
           case: found,
           events: run ? runEvents(run.run_id) : [],
           ...(trace ? { trace } : {}),
-          ...(workflow ? { workflow: { version: workflow.number, savedAt: workflow.at, ...(workflow.by ? { savedBy: workflow.by } : {}), ...workflowFromContent(workflow.content) } } : {}),
+          ...(workflow ? { workflow: { version: workflow.number, savedAt: workflow.at, ...(workflow.by ? { savedBy: workflow.by } : {}), ...agentSnapshotFromContent(workflow.content) } } : {}),
           ...(policies ? { policies: { version: policies.number, savedAt: policies.at, text: policies.content } } : {}),
         }
         const name = `case-${(run?.workflow_id || 'chat').replace(/[^a-z0-9-]/gi, '')}-${found.id.slice(0, 8)}.json`
@@ -5988,7 +5990,7 @@ const server = createServer(async (req, res) => {
       const hints = inboxOnly(callerOf(req).role)
         ? []
         : limitHints({
-            runs: await getRunStore().list(),
+            runs: await getAgentRunStore().list(),
             rulesFor: (agent) => (getEntry(agent) ? loadRules(getEntry(agent)!.config).rules : []),
             packOf: (agent, rule) => listInstalledAbilities(agent).find((a) => a.pack && a.actauthRules.includes(rule))?.name,
             labelOf: (agent) => getEntry(agent)?.config.displayName ?? agent,
@@ -6039,7 +6041,7 @@ const server = createServer(async (req, res) => {
     const agentRunMatch = req.method === 'GET' && pathname.match(/^\/agents\/([^/]+)\/runs\/([A-Za-z0-9_-]+)$/)
     if (agentRunMatch) {
       const agentName = decodeURIComponent(agentRunMatch[1])
-      const run = getEntry(agentName) ? await getRun(agentName, agentRunMatch[2]) : undefined
+      const run = getEntry(agentName) ? await getAgentRun(agentName, agentRunMatch[2]) : undefined
       res.writeHead(run ? 200 : 404, { 'content-type': 'application/json', 'cache-control': 'no-store' })
         .end(JSON.stringify(run ?? { error: `no run ${agentRunMatch[2]} for ${agentName}` }))
       return
@@ -6049,7 +6051,7 @@ const server = createServer(async (req, res) => {
     const runFeedbackMatch = req.method === 'POST' && pathname.match(/^\/agents\/([^/]+)\/runs\/([A-Za-z0-9_-]+)\/feedback$/)
     if (runFeedbackMatch) {
       const agentName = decodeURIComponent(runFeedbackMatch[1])
-      const run = getEntry(agentName) ? await getRun(agentName, runFeedbackMatch[2]) : undefined
+      const run = getEntry(agentName) ? await getAgentRun(agentName, runFeedbackMatch[2]) : undefined
       const reply = (status: number, body: unknown) => res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
       if (!run) return void reply(404, { error: `no run ${runFeedbackMatch[2]} for ${agentName}` })
       try {
@@ -6059,21 +6061,115 @@ const server = createServer(async (req, res) => {
         const fromApp = callerOf(req).role === 'api'
         const by = fromApp && typeof body.by === 'string' && body.by.trim() ? `${body.by.trim()} (${changedBy(req)})` : changedBy(req)
         const feedback = runFeedbackFrom(run, body, { source: feedbackSourceOf(body.source) ?? (fromApp ? 'api' : 'console'), by })
-        const updated = await getRunStore().update(run.run_id, (r) => r && { ...r, feedback })
-        workflowRunner.recordFeedback(run, feedback)
+        const updated = await getAgentRunStore().update(run.run_id, (r) => r && { ...r, feedback })
+        agentRunner.recordFeedback(run, feedback)
         return void reply(200, updated)
       } catch (err) {
         return void reply(err instanceof EvidenceError ? 400 : 500, { error: err instanceof Error ? err.message : String(err) })
       }
     }
+    // ---- First-class Agent-native routes (Versioning & Rollback, Evals & LLM Judge,
+    // Auto-Improve & Auto-Rollback, Run History & Traces, Webhooks & Triggers) ----
+    // GET /agents/:name/runs — list this agent's runs (optional ?job=<id>&limit=<n>)
+    const agentRunsListMatch = req.method === 'GET' && pathname.match(/^\/agents\/([^/]+)\/runs$/)
+    if (agentRunsListMatch) {
+      const agentName = decodeURIComponent(agentRunsListMatch[1])
+      if (!getEntry(agentName)) {
+        res.writeHead(404, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
+        return
+      }
+      const q = new URL(req.url ?? '/', 'http://localhost').searchParams
+      const jobFilter = q.get('job') || q.get('workflow') || undefined
+      const limit = Math.min(Math.max(Number(q.get('limit')) || 50, 1), 200)
+      const runs = await listAgentRuns(agentName, { ...(jobFilter ? { workflowId: jobFilter } : {}), limit })
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ runs }))
+      return
+    }
+    // GET /agents/:name/job — primary job metadata & Auto-Improve settings for this agent
+    const agentPrimaryJobMatch = req.method === 'GET' && pathname.match(/^\/agents\/([^/]+)\/job$/)
+    if (agentPrimaryJobMatch) {
+      const agentName = decodeURIComponent(agentPrimaryJobMatch[1])
+      const entry = getEntry(agentName)
+      if (!entry) {
+        res.writeHead(404, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ error: `unknown agent '${agentName}'` }))
+        return
+      }
+      const job = ensurePrimaryJob(agentName, entry.config)
+      const version = await noteAgentVersionSnapshot(agentName, job.id)
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({
+        agent: agentName,
+        job,
+        version: version ?? null,
+        autoImprove: agentAutoImproveChannels(job),
+      }))
+      return
+    }
+    // Evals & LLM Judge directly on an agent: /agents/:name/evals(/*)
+    const agentEvalsMatch = pathname.match(/^\/agents\/([^/]+)\/evals(?:\/(run|cases|candidates|settings|judge|improve|models|try))?(?:\/([a-z0-9]+))?$/)
+    if (agentEvalsMatch) {
+      await handleAgentEvals(req, res, decodeURIComponent(agentEvalsMatch[1]), PRIMARY_JOB_ID, agentEvalsMatch[2], agentEvalsMatch[3])
+      return
+    }
+    // Webhooks / triggers directly on an agent: /agents/:name/triggers(/*)
+    const agentTriggersMatch = pathname.match(/^\/agents\/([^/]+)\/triggers(?:\/([A-Za-z0-9_-]+))?(?:\/(rotate))?$/)
+    if (agentTriggersMatch) {
+      await handleAgentTriggers(req, res, decodeURIComponent(agentTriggersMatch[1]), PRIMARY_JOB_ID, agentTriggersMatch[2], agentTriggersMatch[3])
+      return
+    }
+    // Audit & printable report directly on an agent: GET /agents/:name/audit(/report)
+    const agentAuditMatch = req.method === 'GET' && pathname.match(/^\/agents\/([^/]+)\/audit(\/report)?$/)
+    if (agentAuditMatch) {
+      const agentName = decodeURIComponent(agentAuditMatch[1])
+      const q = new URL(req.url ?? '/', 'http://localhost').searchParams
+      const iso = (v: string | null) => (v && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : undefined)
+      const until = iso(q.get('until')) ?? new Date().toISOString()
+      const since = iso(q.get('since')) ?? new Date(Date.parse(until) - 30 * 24 * 60 * 60 * 1000).toISOString()
+      const audit = getEntry(agentName) ? await agentAuditOf(agentName, PRIMARY_JOB_ID, since, until) : undefined
+      if (!audit) {
+        res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `No agent ${agentName}.` }))
+        return
+      }
+      const report = agentAuditMatch[2] === '/report'
+      if (!report || q.get('format') === 'json') {
+        const generated = { generatedAt: new Date().toISOString(), generatedBy: changedBy(req), ...audit }
+        const name = `audit-${agentName}-${since.slice(0, 10)}-to-${until.slice(0, 10)}.json`
+        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', ...(report ? { 'content-disposition': `attachment; filename="${name}"` } : {}) }).end(JSON.stringify(report ? generated : audit, null, report ? 2 : 0))
+        return
+      }
+      const period = `since=${encodeURIComponent(since)}&until=${encodeURIComponent(until)}`
+      const html = agentAuditReportHtml(audit, {
+        generatedAt: new Date().toISOString(),
+        by: changedBy(req),
+        jsonHref: `${pathname}?${period}&format=json`,
+        traceHref: (runId) => `/agents/config?agent=${encodeURIComponent(agentName)}&tab=runs&run=${encodeURIComponent(runId)}`,
+        pageHref: `/audit?agent=${encodeURIComponent(agentName)}`,
+      })
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(html)
+      return
+    }
+    // Drafts directly on an agent: /agents/:name/draft(/*)
+    const agentDraftMatch = pathname.match(/^\/agents\/([^/]+)\/draft(?:\/(messages|schedules|webhooks))?(?:\/([A-Za-z0-9_-]+))?(?:\/(restore))?$/)
+    if (agentDraftMatch) {
+      await handleAgentDraft(req, res, decodeURIComponent(agentDraftMatch[1]), PRIMARY_JOB_ID, agentDraftMatch[2], agentDraftMatch[3], agentDraftMatch[4])
+      return
+    }
+    // Versioning, Rollback, Run, Health, Feedback, Auto-Improve, Publish directly on an agent:
+    // /agents/:name/(run|preview|versions|health|publish|feedback|improve|nudges|auto-improve|nudge|improvement|rollback|todos)
+    const agentActionMatch = pathname.match(/^\/agents\/([^/]+)\/(run|preview|versions|health|publish|feedback|improve|nudges|auto-improve|nudge|improvement|rollback|todos)(?:\/([1-9][0-9]*)\/restore)?$/)
+    if (agentActionMatch && (!agentActionMatch[3] || agentActionMatch[2] === 'versions')) {
+      const normalizedAction = agentActionMatch[2] === 'auto-improve' ? 'nudges' : agentActionMatch[2]
+      await handleAgentJobAction(req, res, decodeURIComponent(agentActionMatch[1]), PRIMARY_JOB_ID, normalizedAction, agentActionMatch[3] ? Number(agentActionMatch[3]) : undefined)
+      return
+    }
+
     const evalsMatch = pathname.match(/^\/agents\/([^/]+)\/workflows\/([a-z0-9-]+)\/evals(?:\/(run|cases|candidates|settings|judge|improve|models|try))?(?:\/([a-z0-9]+))?$/)
     if (evalsMatch) {
-      await handleWorkflowEvals(req, res, decodeURIComponent(evalsMatch[1]), evalsMatch[2], evalsMatch[3], evalsMatch[4])
+      await handleAgentEvals(req, res, decodeURIComponent(evalsMatch[1]), evalsMatch[2], evalsMatch[3], evalsMatch[4])
       return
     }
     const triggersMatch = pathname.match(/^\/agents\/([^/]+)\/workflows\/([a-z0-9-]+)\/triggers(?:\/([A-Za-z0-9_-]+))?(?:\/(rotate))?$/)
     if (triggersMatch) {
-      await handleWorkflowTriggers(req, res, decodeURIComponent(triggersMatch[1]), triggersMatch[2], triggersMatch[3], triggersMatch[4])
+      await handleAgentTriggers(req, res, decodeURIComponent(triggersMatch[1]), triggersMatch[2], triggersMatch[3], triggersMatch[4])
       return
     }
     // A workflow's audit for a period (?since, ?until; the last 30 days
@@ -6086,7 +6182,7 @@ const server = createServer(async (req, res) => {
       const iso = (v: string | null) => (v && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : undefined)
       const until = iso(q.get('until')) ?? new Date().toISOString()
       const since = iso(q.get('since')) ?? new Date(Date.parse(until) - 30 * 24 * 60 * 60 * 1000).toISOString()
-      const audit = getEntry(agentName) ? await workflowAuditOf(agentName, workflowAuditMatch[2], since, until) : undefined
+      const audit = getEntry(agentName) ? await agentAuditOf(agentName, workflowAuditMatch[2], since, until) : undefined
       if (!audit) {
         res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `No workflow ${workflowAuditMatch[2]} on ${agentName}.` }))
         return
@@ -6099,7 +6195,7 @@ const server = createServer(async (req, res) => {
         return
       }
       const period = `since=${encodeURIComponent(since)}&until=${encodeURIComponent(until)}`
-      const html = workflowAuditReportHtml(audit, {
+      const html = agentAuditReportHtml(audit, {
         generatedAt: new Date().toISOString(),
         by: changedBy(req),
         jsonHref: `${pathname}?${period}&format=json`,
@@ -6112,12 +6208,12 @@ const server = createServer(async (req, res) => {
     // A workflow's draft, part by part (web/workflow-drafts.ts).
     const draftMatch = pathname.match(/^\/agents\/([^/]+)\/workflows\/([a-z0-9-]+)\/draft(?:\/(messages|schedules|webhooks))?(?:\/([A-Za-z0-9_-]+))?(?:\/(restore))?$/)
     if (draftMatch) {
-      await handleWorkflowDraft(req, res, decodeURIComponent(draftMatch[1]), draftMatch[2], draftMatch[3], draftMatch[4], draftMatch[5])
+      await handleAgentDraft(req, res, decodeURIComponent(draftMatch[1]), draftMatch[2], draftMatch[3], draftMatch[4], draftMatch[5])
       return
     }
     const agentWorkflowsMatch = pathname.match(/^\/agents\/([^/]+)\/workflows(?:\/([a-z0-9-]+))?(?:\/(run|runs|preview|messages|versions|health|publish|feedback|improve|nudges|nudge|improvement|rollback|todos|tools))?(?:\/([1-9][0-9]*)\/restore)?$/)
     if (agentWorkflowsMatch && (!agentWorkflowsMatch[4] || agentWorkflowsMatch[3] === 'versions')) {
-      await handleAgentWorkflows(req, res, decodeURIComponent(agentWorkflowsMatch[1]), agentWorkflowsMatch[2], agentWorkflowsMatch[3], agentWorkflowsMatch[4] ? Number(agentWorkflowsMatch[4]) : undefined)
+      await handleAgentJobAction(req, res, decodeURIComponent(agentWorkflowsMatch[1]), agentWorkflowsMatch[2], agentWorkflowsMatch[3], agentWorkflowsMatch[4] ? Number(agentWorkflowsMatch[4]) : undefined)
       return
     }
     // Templates are now workflow examples, on the Workflows page.
@@ -6179,13 +6275,13 @@ const server = createServer(async (req, res) => {
         const entry = getEntry(name)
         return entry ? [{ name, label: entry.config.displayName ?? name, dir: agentDirFor(entry.config) }] : []
       })
-      const triggers = (await Promise.all(agents.map((a) => listTriggers(a.name).catch(() => [])))).flat()
-      const workflows = agents.flatMap((a) => readWorkflows(a.dir).map((w) => ({ agent: a.name, id: w.id, title: w.title })))
+      const triggers = (await Promise.all(agents.map((a) => listAgentTriggers(a.name).catch(() => [])))).flat()
+      const workflows = agents.flatMap((a) => readAgentJobs(a.dir).map((w) => ({ agent: a.name, id: w.id, title: w.title })))
       const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()
-      const runs = (await getRunStore().list()).filter((r) => r.started_at >= since && r.callbacks?.length)
+      const runs = (await getAgentRunStore().list()).filter((r) => r.started_at >= since && r.callbacks?.length)
       const body = channelsOverview({
         agents, triggers, workflows, runs,
-        workflowTitle: (agent, id) => readWorkflow(agentDir(agent), id)?.title,
+        workflowTitle: (agent, id) => readAgentJob(agentDir(agent), id)?.title,
         notifierDeliveries: agents.flatMap((a) => listDeliveries(a.name)),
         callbackHost: (run) => { try { return run.callback_url ? new URL(run.callback_url).host : undefined } catch { return undefined } },
       })
@@ -6209,7 +6305,7 @@ const server = createServer(async (req, res) => {
       }
       const days = Math.min(Math.max(Number(new URL(req.url ?? '/', 'http://localhost').searchParams.get('days')) || 90, 1), 365)
       const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
-      const runs = (await getRunStore().list()).filter((r) => r.customer_id === customerId && r.started_at >= since)
+      const runs = (await getAgentRunStore().list()).filter((r) => r.customer_id === customerId && r.started_at >= since)
       const body = {
         customer: customerId,
         days,
@@ -6257,7 +6353,7 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && pathname === '/audit/cases') {
       const q = new URL(req.url ?? '/', 'http://localhost').searchParams
       const status = q.get('status')
-      const runs = await searchRuns({
+      const runs = await searchAgentRuns({
         ...(q.get('q') ? { q: q.get('q')! } : {}),
         ...(q.get('agent') ? { agent: q.get('agent')! } : {}),
         ...(q.get('workflow') ? { workflowId: q.get('workflow')! } : {}),
@@ -6271,12 +6367,12 @@ const server = createServer(async (req, res) => {
       })
       // Which are eval cases already: each workflow's cases, read once.
       const saved = new Map<string, Set<string>>()
-      const isCase = (r: WorkflowRun): boolean => {
+      const isCase = (r: AgentRun): boolean => {
         const key = `${r.agent}/${r.workflow_id}`
         if (!saved.has(key)) {
           let ids = new Set<string>()
           try {
-            if (r.workflow_id && getEntry(r.agent)) ids = new Set(readEvals(agentDir(r.agent), r.workflow_id).cases.map((c) => c.fromRun).filter((x): x is string => Boolean(x)))
+            if (r.workflow_id && getEntry(r.agent)) ids = new Set(readAgentEvals(agentDir(r.agent), r.workflow_id).cases.map((c) => c.fromRun).filter((x): x is string => Boolean(x)))
           } catch {}
           saved.set(key, ids)
         }
@@ -6420,7 +6516,7 @@ server.listen(port, () => {
       .then((moved) => { if (moved.length) console.log(`[loopengine] workflows now posting their results to chat (moved from their schedules): ${moved.join(', ')}`) })
       .catch((err) => console.error('[loopengine] moving schedules\' result settings failed:', err))
     if (process.env.LOOPENGINE_SCHEDULER !== 'off') {
-      await workflowRunner.recover()
+      await agentRunner.recover()
       await scheduler.start()
       // Context sources due to run (core/context/sources.ts), checked each minute.
       setInterval(() => void tickSources(sourceKey, new Date(), digestSource).catch((err) => console.error('[loopengine] context sources failed:', err)), 60_000).unref()

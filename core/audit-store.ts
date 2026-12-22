@@ -698,13 +698,33 @@ export function getVersion(key: { agent: string; workflowId: string; kind: Versi
   return listVersions(key, database).find((v) => v.number === number)
 }
 
-/** What a workflow version holds, as text people can read and compare
- * line by line: which workflow it is, its name and description, its input
- * schema, model, the tools it uses with each one's permission, its output
- * schema, its instructions and its result format.
+/** Agent-first versioning helpers: versions an agent's behavior snapshot
+ * (prompt, model, tools & permissions, schemas) in the shared audit DB. */
+export function noteAgentVersion(
+  agent: string,
+  content: string,
+  about: { by?: string; reason?: string } = {},
+  jobId = 'main',
+  database = auditDb(),
+): number | undefined {
+  return noteVersion({ agent, workflowId: jobId, kind: 'workflow' }, content, about, database)
+}
+
+export function listAgentVersions(agent: string, jobId = 'main', database = auditDb()): Version[] {
+  return listVersions({ agent, workflowId: jobId, kind: 'workflow' }, database)
+}
+
+export function getAgentVersion(agent: string, number: number, jobId = 'main', database = auditDb()): Version | undefined {
+  return getVersion({ agent, workflowId: jobId, kind: 'workflow' }, number, database)
+}
+
+/** What an agent version holds, as text people can read and compare line by
+ * line: which agent it is, its name and description, its input schema, model,
+ * the tools it uses with each one's permission, its output schema, its
+ * instructions (`systemPrompt`) and its result format.
  * What starts it (schedules, webhooks) and where its messages go aren't
  * part of it: they change straight away, recorded in the change log. */
-export interface WorkflowSnapshot {
+export interface AgentSnapshot {
   agent: string
   workflowId: string
   title: string
@@ -714,7 +734,7 @@ export interface WorkflowSnapshot {
   parameters: Record<string, { description: string; required: boolean; [limit: string]: unknown }>
   model?: { provider: string; model: string }
   /** The agent's tools its instructions name, each with its permission
-   * (allow, ask or deny): the workflow's contract. */
+   * (allow, ask or deny): the agent's contract. */
   tools: { name: string; permission: string }[]
   /** Its own list of the agent's tools its runs are offered (besides
    * those its instructions name); not set: every tool. */
@@ -728,10 +748,13 @@ export interface WorkflowSnapshot {
   inputSchema?: Record<string, unknown>
 }
 
+/** Legacy alias for AgentSnapshot. */
+export type WorkflowSnapshot = AgentSnapshot
+
 const INSTRUCTIONS_HEADING = '\n## Instructions\n\n'
 const RESULT_HEADING = '\n\n## Result format\n\n'
 
-export function workflowContent(w: WorkflowSnapshot): string {
+export function agentSnapshotContent(w: AgentSnapshot): string {
   const line = (text: string) => text.replace(/\s+/g, ' ').trim()
   const list = (items: string[]) => (items.length ? items.join('\n') : 'None')
   const json = (schema: unknown) => `\`\`\`json\n${JSON.stringify(schema, null, 2)}\n\`\`\``
@@ -741,11 +764,14 @@ export function workflowContent(w: WorkflowSnapshot): string {
     `\n\n## Input schema\n\n${json(inputSchemaOf(w.parameters as Parameters<typeof inputSchemaOf>[0]))}` +
     `\n\n## Model\n\n${w.model ? `${w.model.provider}/${w.model.model}` : "The agent's"}` +
     `\n\n## Tools\n\n${list(w.tools.map((t) => `- ${t.name}: ${t.permission}`))}` +
-    // Only for a workflow with its own list, so one without reads as before.
+    // Only for a snapshot with its own tool list, so one without reads as before.
     (w.allowedTools ? `\n\n## Tool list\n\n${list(w.allowedTools.map((t) => `- ${t}`))}` : '') +
     `\n\n## Output schema\n\n${w.outputSchema ? json(w.outputSchema) : 'None'}\n`
   return head + INSTRUCTIONS_HEADING + w.instructions + (w.output?.trim() ? RESULT_HEADING + w.output.trim() : '')
 }
+
+/** Legacy alias for agentSnapshotContent. */
+export const workflowContent = agentSnapshotContent
 
 /** A version's text without what versions no longer hold: the schedules
  * and webhooks that started the workflow (now settings that change
@@ -787,7 +813,7 @@ function parametersFromSchema(schema: Record<string, unknown>): WorkflowSnapshot
  * one from before tools were part of it has no such section, and none
  * comes back. The schedules, webhooks and success criteria older
  * versions held are left out. */
-export function workflowFromContent(content: string): Partial<WorkflowSnapshot> & { instructions: string } {
+export function agentSnapshotFromContent(content: string): Partial<AgentSnapshot> & { instructions: string } {
   const split = (body: string) => {
     const at = body.lastIndexOf(RESULT_HEADING)
     return at < 0 ? { instructions: body } : { instructions: body.slice(0, at), output: body.slice(at + RESULT_HEADING.length) }
@@ -815,3 +841,6 @@ export function workflowFromContent(content: string): Partial<WorkflowSnapshot> 
     ...split(content.slice(at + INSTRUCTIONS_HEADING.length)),
   }
 }
+
+/** Legacy alias for agentSnapshotFromContent. */
+export const workflowFromContent = agentSnapshotFromContent

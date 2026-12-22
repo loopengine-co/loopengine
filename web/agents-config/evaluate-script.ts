@@ -5,7 +5,7 @@
 //    and recording a golden eval case).
 // 2) Self-Improve Engine: wires the agent directly into LoopEngine's
 //    Auto-Improve, LLM-as-Judge, Auto-Publish, and Auto-Rollback engine
-//    (reusing /agents/:name/workflows/:wf/* with 1 Agent = 1 Job = main).
+//    via Agent-native /agents/:name/* routes (with legacy multi-job fallback).
 // Inline script convention: plain string concatenation, ZERO backslashes.
 export const evaluateScript: string = `  // ---- Evaluate & Self-Improve tab ----
   var evalLoadedFor = null;
@@ -36,26 +36,39 @@ export const evaluateScript: string = `  // ---- Evaluate & Self-Improve tab ---
     if (evalPollTimer) { clearTimeout(evalPollTimer); evalPollTimer = null; }
   }
 
-  function fetchAutoImproveData(name, wfId) {
-    var base = '/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(wfId);
+  function agentJobBase(name, jobId) {
+    if (!jobId || jobId === 'main') return '/agents/' + encodeURIComponent(name);
+    return '/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(jobId);
+  }
+
+  function fetchAgentAutoImproveData(name, jobId) {
+    var base = agentJobBase(name, jobId);
+    var jobUrl = (!jobId || jobId === 'main')
+      ? ('/agents/' + encodeURIComponent(name) + '/job')
+      : ('/agents/' + encodeURIComponent(name) + '/workflows');
     return Promise.all([
-      fetch('/agents/' + encodeURIComponent(name) + '/workflows', { headers: { accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
+      fetch(jobUrl, { headers: { accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
       fetch(base + '/feedback', { headers: { accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
       fetch(base + '/draft', { headers: { accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
       fetch(base + '/evals', { headers: { accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
       fetch(base + '/versions', { headers: { accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
     ]).then(function (all) {
-      var wfList = (all[0] && all[0].workflows) || [];
-      var wf = wfList.filter(function (w) { return w.id === wfId; })[0] || null;
-      var rawN = wf && wf.improveNudges;
+      var job = null;
+      if (all[0] && all[0].job) {
+        job = all[0].job;
+      } else {
+        var wfList = (all[0] && all[0].workflows) || [];
+        job = wfList.filter(function (w) { return w.id === jobId; })[0] || null;
+      }
+      var rawN = (all[0] && all[0].autoImprove) || (job && job.improveNudges);
       var nudges = {
         autoImprove: rawN && rawN.autoImprove !== undefined ? Boolean(rawN.autoImprove) : true,
         cadence: rawN && rawN.cadence === 'continuous' ? 'continuous' : 'weekly',
         autoPublish: Boolean(rawN && rawN.autoPublish),
       };
       return {
-        wfId: wfId,
-        workflow: wf,
+        wfId: jobId,
+        workflow: job,
         nudges: nudges,
         feedback: all[1] || null,
         draftView: all[2] || null,
@@ -67,7 +80,7 @@ export const evaluateScript: string = `  // ---- Evaluate & Self-Improve tab ---
 
   function refreshAutoImprove(name) {
     var wfId = evalState.primaryWorkflow || 'main';
-    return fetchAutoImproveData(name, wfId).then(function (autoData) {
+    return fetchAgentAutoImproveData(name, wfId).then(function (autoData) {
       if (currentName !== name) return;
       evalState.auto = autoData;
       if (autoData.evals && Array.isArray(autoData.evals.cases)) {
@@ -414,7 +427,7 @@ export const evaluateScript: string = `  // ---- Evaluate & Self-Improve tab ---
 
     // Wire Self-Improve controls
     var wfId = evalState.primaryWorkflow || 'main';
-    var wfBase = '/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(wfId);
+    var wfBase = agentJobBase(name, wfId);
     var jobSel = root.querySelector('#evJobSelect');
     if (jobSel) jobSel.addEventListener('change', function () {
       evalState.primaryWorkflow = jobSel.value;
@@ -434,7 +447,7 @@ export const evaluateScript: string = `  // ---- Evaluate & Self-Improve tab ---
       };
       evalState.autoErr = '';
       evalState.autoStatus = 'Saving' + String.fromCharCode(8230);
-      fetch(wfBase + '/nudges', {
+      fetch(wfBase + ((!wfId || wfId === 'main') ? '/auto-improve' : '/nudges'), {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),

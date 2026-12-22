@@ -23,7 +23,7 @@ import {
 } from '#core/scheduler.js'
 import { substituteParameters } from '#core/skillgarden/index.js'
 import { workspaceTimeZone } from '#core/time-zone.js'
-import { readWorkflow, readWorkflows, validateParams } from '#core/workflows.js'
+import { readAgentJob, readAgentJobs, validateAgentParams } from '#core/agent-jobs.js'
 import { ensurePrimaryJob, PRIMARY_JOB_ID } from '../agent-self-improve.js'
 import { migrateAgentWorkflows, postWorkflowResults } from '../workflow-admin.js'
 import { requireAgent, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
@@ -38,19 +38,19 @@ export function createSchedulesRoutes(deps: SchedulesRoutesDeps) {
   async function handleSchedulesGet(res: ServerResponse, agentName: string): Promise<void> {
     if (!requireAgent(res, deps.getEntry, agentName)) return
     await migrateAgentWorkflows(agentName, agentDir(agentName))
-    const workflows = readWorkflows(agentDir(agentName))
+    const jobs = readAgentJobs(agentDir(agentName))
     const tasks = (await listScheduledTasks({ agent: agentName })).map((t) => {
       if (!t.workflow_id) return t
-      const workflow = workflows.find((w) => w.id === t.workflow_id)
-      const lead = workflow && (workflow.startMessage || workflow.instructions.split('\n').find((line) => line.trim()) || '')
-      const startMessage = workflow && substituteParameters(lead!, t.params ?? {}, { declared: Object.keys(workflow.parameters) })
-      return workflow
-        ? { ...t, workflow: { id: workflow.id, title: workflow.title, description: workflow.description, start_message: startMessage } }
+      const job = jobs.find((w) => w.id === t.workflow_id)
+      const lead = job && (job.startMessage || job.instructions.split('\n').find((line) => line.trim()) || '')
+      const startMessage = job && substituteParameters(lead!, t.params ?? {}, { declared: Object.keys(job.parameters) })
+      return job
+        ? { ...t, workflow: { id: job.id, title: job.title, description: job.description, start_message: startMessage } }
         : { ...t, workflow_missing: true }
     })
     sendJson(res, 200, {
       tasks,
-      workflows: workflows.map((w) => ({
+      workflows: jobs.map((w) => ({
         id: w.id,
         title: w.title,
         description: w.description,
@@ -64,20 +64,27 @@ export function createSchedulesRoutes(deps: SchedulesRoutesDeps) {
   async function handleSchedulesPost(req: IncomingMessage, res: ServerResponse, agentName: string): Promise<void> {
     if (!requireAgent(res, deps.getEntry, agentName)) return
     const body = await deps.readJsonBody(req)
-    const workflowId = typeof body.workflow_id === 'string' && body.workflow_id ? body.workflow_id : undefined
+    const requestedJobId =
+      typeof body.job_id === 'string' && body.job_id
+        ? body.job_id
+        : typeof body.workflow_id === 'string' && body.workflow_id
+          ? body.workflow_id
+          : undefined
+    // If no explicit freeform message is provided, default to running the agent's primary job (`main`).
+    const workflowId = requestedJobId ?? (!body.message ? PRIMARY_JOB_ID : undefined)
     let params: Record<string, string> | undefined
     if (workflowId) {
-      if (workflowId === PRIMARY_JOB_ID && !readWorkflow(agentDir(agentName), workflowId)) {
+      if (workflowId === PRIMARY_JOB_ID && !readAgentJob(agentDir(agentName), workflowId)) {
         const entry = deps.getEntry(agentName)
         if (entry) ensurePrimaryJob(agentName, entry.config)
       }
-      const workflow = readWorkflow(agentDir(agentName), workflowId)
-      if (!workflow) {
-        sendJson(res, 400, { error: `${agentName} has no workflow "${workflowId}"` })
+      const job = readAgentJob(agentDir(agentName), workflowId)
+      if (!job) {
+        sendJson(res, 400, { error: `${agentName} has no job "${workflowId}"` })
         return
       }
       try {
-        params = validateParams(workflow, body.params)
+        params = validateAgentParams(job, body.params)
       } catch (err) {
         sendError(res, 400, err)
         return
@@ -109,13 +116,13 @@ export function createSchedulesRoutes(deps: SchedulesRoutesDeps) {
     const body = await deps.readJsonBody(req)
     let params: Record<string, string> | undefined
     if (body.params !== undefined && task.workflow_id) {
-      const workflow = deps.getEntry(task.agent) ? readWorkflow(agentDir(task.agent), task.workflow_id) : undefined
-      if (!workflow) {
-        sendJson(res, 400, { error: `${task.agent} has no workflow "${task.workflow_id}"` })
+      const job = deps.getEntry(task.agent) ? readAgentJob(agentDir(task.agent), task.workflow_id) : undefined
+      if (!job) {
+        sendJson(res, 400, { error: `${task.agent} has no job "${task.workflow_id}"` })
         return
       }
       try {
-        params = validateParams(workflow, body.params)
+        params = validateAgentParams(job, body.params)
       } catch (err) {
         sendError(res, 400, err)
         return

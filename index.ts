@@ -570,3 +570,19 @@ export { limitHints, HINT_MIN_STREAK, HINT_DAYS, type LimitHint } from './web/li
 export { homeControl, CONTROL_DAYS, type HomeControl, type HomeControlInput } from './web/home-control.js'
 export { agentActivity, type AgentActivity } from './web/agent-activity.js'
 export { policiesOverview, describeCondition, exampleArgs, guardsStateOf, hookFiles, type GuardsState, type PolicyToolView, type PoliciesOverview, type AgentPoliciesView, type PolicyRuleView, type PolicyGuardView } from './web/policies-overview.js'
+
+// First-class Agent-named APIs for Versioning & Rollback, Evals & LLM Judge,
+// Auto-Improve & Auto-Rollback, Run History & Traces, Schedules & Webhooks.
+export { readAgentIndexMeta, writeAgentIndexPrompt, setAgentPromptResolver, type AgentIndexMeta, type AgentPromptResolution } from './core/agent-index-prompt.js'
+export { readAgentJobs, readAgentJob, setAgentJobFields, setAgentJobName, setAgentDelivery, setAgentAutoImprove, agentAutoImproveChannels, setAgentTodos, setAgentTools, agentToolNames, agentJobForToolsUsed, clearAgentJobFields, validateAgentParams, agentRunMessage, agentPreviewMessage, AgentParamsError, type AgentJob, type AgentJobFields, type AgentJobParameter, type AgentJobTodo, type AgentJobModel, type AgentJobDelivery } from './core/agent-jobs.js'
+export { AgentRunner, FileAgentRunStore, SqliteAgentRunStore, getAgentRunStore, setAgentRunStore, listAgentRuns, agentRunsSince, searchAgentRuns, getAgentRun, isAgentRunUnderWay, agentVersionOf, type AgentRun, type AgentRunStatus, type AgentRunStore, type AgentRunSearch, type StartAgentRunInput } from './core/agent-runs.js'
+export { createAgentTrigger, updateAgentTrigger, applyAgentTriggerSettings, rotateAgentTrigger, listAgentTriggers, findAgentTriggerByToken, publicAgentTrigger, checkAgentTriggerSettings, recordAgentTriggerDelivery, FileAgentTriggerStore, getAgentTriggerStore, setAgentTriggerStore, type AgentTrigger, type PublicAgentTrigger, type AgentTriggerSettings, type AgentTriggerStore } from './core/agent-triggers.js'
+export { noteAgentVersion, listAgentVersions, getAgentVersion, agentSnapshotContent, agentSnapshotFromContent, type AgentSnapshot } from './core/audit-store.js'
+export { readAgentEvals, addAgentEvalCase, removeAgentEvalCase, rotatableAgentCases, startAgentEvalRound, stopAgentEvalRound, adoptAgentDraftEvaluation, publishedAgentResults, draftAgentEvalStatus, publishAgentCheck, compareAgentCase, judgeAgentAgainstInstructions, improveAgentFromEvaluation, setAgentJudgeModel, pickAgentJudge, setAgentRequirePass, agentScores, agentChanges, agentEvalCandidates, type AgentEvals, type AgentScores, type JudgedAgent } from './web/agent-evals.js'
+export { readAgentDraft, isEmptyAgentDraft, changeAgentDraft, saveAgentDraft, discardAgentDraft, withAgentDraft, agentDraftEditInput, agentMessagesText, agentDraftChanges, type AgentDraft, type AgentDraftState } from './web/agent-drafts.js'
+export { agentFeedbackSummary, suggestAgentImprovements, agentEvalCasesFromSuggestion, suggestedAgentToolList, isRunOfAgentVersion, isActionableAgentFeedback, type AgentVersionRef } from './web/agent-feedback.js'
+export { shouldNudgeAgent, isAgentNudgeOpen, closeAgentNudge, autoPublishableAgentDraft, agentNudgeKey, agentNudgeText, preparedAgentDraftText, agentNudgePayload, type AgentNudgeChannels, type PreparedAgentDraft, type AgentNudgeRecord, type AgentNudgeBook } from './web/agent-nudge.js'
+export { agentHealth, agentHealthAlerts, agentImprovementFocus, agentImprovementOutcome, type AgentHealth } from './web/agent-health.js'
+export { buildAgentAudit, type AgentAudit, type AgentAuditInput } from './web/agent-audit.js'
+export { agentAuditReportHtml } from './web/agent-audit-report.js'
+export { agentModelOptions, otherAgentDraftChanges, withTriedAgentModel } from './web/agent-model-trial.js'

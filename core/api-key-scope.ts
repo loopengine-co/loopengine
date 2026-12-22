@@ -36,8 +36,8 @@ export function scopedRoute(method: string | undefined, path: string, scopes: re
   }
   if (scopes.includes('run')) {
     const hit =
-      (m === 'POST' && (agent(/^\/agents\/([^/]+)\/messages(?:\/stream)?$/) ?? agent(/^\/agents\/([^/]+)\/workflows\/[a-z0-9-]+\/run$/) ?? agent(/^\/agents\/([^/]+)\/runs\/[A-Za-z0-9_-]+\/feedback$/))) ||
-      (m === 'GET' && (agent(/^\/agents\/([^/]+)\/workflows$/) ?? agent(/^\/agents\/([^/]+)\/runs\/[A-Za-z0-9_-]+$/) ?? agent(/^\/agents\/([^/]+)\/sessions\/[^/]+(?:\/approvals|\/questions)?$/)))
+      (m === 'POST' && (agent(/^\/agents\/([^/]+)\/messages(?:\/stream)?$/) ?? agent(/^\/agents\/([^/]+)\/run$/) ?? agent(/^\/agents\/([^/]+)\/workflows\/[a-z0-9-]+\/run$/) ?? agent(/^\/agents\/([^/]+)\/runs\/[A-Za-z0-9_-]+\/feedback$/))) ||
+      (m === 'GET' && (agent(/^\/agents\/([^/]+)\/runs$/) ?? agent(/^\/agents\/([^/]+)\/workflows$/) ?? agent(/^\/agents\/([^/]+)\/runs\/[A-Za-z0-9_-]+$/) ?? agent(/^\/agents\/([^/]+)\/sessions\/[^/]+(?:\/approvals|\/questions)?$/)))
     if (hit) return hit
   }
   if (scopes.includes('decide') && m === 'POST') {

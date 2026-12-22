@@ -741,7 +741,10 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
         runOut.hidden = false;
         runOut.innerHTML = '<p class="hint" style="margin:0">Running agent' + String.fromCharCode(8230) + '</p>';
         var runPayload = { source: 'console', wait: true, params: (primaryJobMeta.acceptsInput && prompt) ? { input: prompt } : {} };
-        fetch('/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(primaryJobMeta.id) + '/run', {
+        var runUrl = (!primaryJobMeta.id || primaryJobMeta.id === 'main')
+          ? ('/agents/' + encodeURIComponent(name) + '/run')
+          : ('/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(primaryJobMeta.id) + '/run');
+        fetch(runUrl, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(runPayload),
@@ -786,10 +789,10 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
         saveBtn.textContent = 'Saving' + String.fromCharCode(8230);
         var schedBody = {
           task_name: nameInput.value.trim() || ('Scheduled (' + every + ')'),
-          workflow_id: primaryJobMeta.id,
           schedule: sched,
           result_to_chat: notifyCb.checked,
         };
+        if (primaryJobMeta.id && primaryJobMeta.id !== 'main') schedBody.job_id = primaryJobMeta.id;
         if (primaryJobMeta.acceptsInput && message) schedBody.params = { input: message };
         fetch('/agents/' + encodeURIComponent(name) + '/schedules', {
           method: 'POST',
@@ -867,7 +870,7 @@ export const overviewScript: string = `  // Overview's Model › Change: just th
         if (!hooks.length) { whListBox.innerHTML = ''; return; }
         whListBox.innerHTML = hooks.map(function (h) {
           var count = (h.deliveries && h.deliveries.length) || 0;
-          return '<div class="ov-sched-row"><div class="ov-role-main"><span class="ov-role-k">Webhook</span><strong class="ov-role-title">' + escapeHtml(h.name) + '</strong><span class="ov-role-meta"><code>/hooks/workflows/' + escapeHtml(h.token_hint || '') + '</code>' + (count ? ' ' + String.fromCharCode(183) + ' ' + count + ' calls' : '') + '</span><span class="le-pill allow">Active</span></div>' +
+          return '<div class="ov-sched-row"><div class="ov-role-main"><span class="ov-role-k">Webhook</span><strong class="ov-role-title">' + escapeHtml(h.name) + '</strong><span class="ov-role-meta"><code>/hooks/agents/' + escapeHtml(h.token_hint || '') + '</code>' + (count ? ' ' + String.fromCharCode(183) + ' ' + count + ' calls' : '') + '</span><span class="le-pill allow">Active</span></div>' +
             '<div class="ov-role-actions"><button type="button" class="delete-btn" data-ov-wh-del="' + escapeHtml(h.trigger_id) + '">Remove</button></div></div>';
         }).join('');
         var delBtns = whListBox.querySelectorAll('[data-ov-wh-del]');

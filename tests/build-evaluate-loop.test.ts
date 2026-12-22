@@ -263,7 +263,7 @@ describe('Radar -> Build -> Evaluate & Improve end-to-end loop', () => {
       `/agents/${AGENT_NAME}/webhooks`,
     )
     expect(whCreate.status()).toBe(201)
-    expect(String(whCreate.json().hookPath)).toMatch(/^\/hooks\/workflows\/whk_/)
+    expect(String(whCreate.json().hookPath)).toMatch(/^\/hooks\/agents\/whk_/)
     const whId = (whCreate.json().webhook as { trigger_id: string }).trigger_id
 
     const whList = makeRes()
