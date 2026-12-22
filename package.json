@@ -211,8 +211,6 @@
     "dist/core/tool-guards.d.ts",
     "dist/core/safe-mode.js",
     "dist/core/safe-mode.d.ts",
-    "dist/core/workflow-paths.js",
-    "dist/core/workflow-paths.d.ts",
     "dist/core/rate-limit.js",
     "dist/core/rate-limit.d.ts",
     "dist/core/input-screen.js",

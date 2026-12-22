@@ -94,7 +94,6 @@ import { agentSessionsSince, sessionUsage, usageBySession, usageSince, type Usag
 import { agentActivity } from '#web/agent-activity.js'
 import { homeControl, CONTROL_DAYS } from '#web/home-control.js'
 import { listDeliveries } from '#core/notifier-deliveries.js'
-import { normalizeWorkflowPath } from '#core/workflow-paths.js'
 import { normalizeCustomerId } from '#core/customer-id.js'
 import { apiKeyScopes, describeScopes, scopedRoute, type ApiKeyScope, type DecisionRef } from '#core/api-key-scope.js'
 import { setSpendCheck } from '#core/spend-check.js'
@@ -5376,7 +5375,6 @@ const server = createServer(async (req, res) => {
       return
     }
   }
-  if (req.url) req.url = normalizeWorkflowPath(req.url)
   // Pages and JSON answers gzipped, pages kept by the browser until they
   // change, and their code served as files it keeps for good
   // (web/response-compression.ts). That code is the console's own, the
