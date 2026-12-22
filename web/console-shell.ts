@@ -414,7 +414,7 @@ export const consoleShellScript: string = `<script>
   // live chat, connected apps/packs, promoted Policies & Guards, approval messaging,
   // and advanced settings (tools, skills, delete).
   var TABS = [
-    ['setup', 'Setup'], ['runs', 'Runs'],
+    ['setup', 'Setup'], ['runs', 'Runs'], ['channels', 'Channels'],
     ['guardrails', 'Guardrails'], ['evaluate', 'Evaluate']
   ];
 

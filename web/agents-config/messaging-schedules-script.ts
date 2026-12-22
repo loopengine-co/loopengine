@@ -27,25 +27,31 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
       '<section id="actauthSection"><div id="actauthContent"><p class="hint">Loading&hellip;</p></div></section>';
   }
 
-  // The Messaging tab: the decisions still waiting, where approval
-  // requests and questions go, and whether the agent answers replies
-  // there. Filled by loadApprovalsSection.
+  // The Channels tab: pending decisions, optional outbound/two-way channels
+  // (Slack, Telegram, Lark, Email, Webhook), and recent deliveries.
   function renderMessagingTabPlaceholder() {
-    return '<div id="pendingContent"></div>' +
+    return '<p class="muted pm-intro">Approvals, questions, and run updates always land in the <a href="/inbox">Inbox</a> automatically. Connect Slack, Telegram, Lark, Email, or your own app below only if you also want push notifications or two-way chat there.</p>' +
+      '<div id="pendingContent"></div>' +
       '<div id="approvalsContent"><p class="hint">Loading&hellip;</p></div>';
   }
 
-  // The Messaging tab's count, like the other tabs': the messaging apps
-  // it's connected to (a notifier in its code, or the server's default,
-  // counts as one when none is saved).
-  function showMessagingCount(_n) {
-    // Channels now live inside Guardrails and are summarized on Setup.
+  // The Channels tab's count: connected channels (omitted when 0 so optional
+  // setup doesn't look like a missing counter).
+  function showMessagingCount(n) {
+    var link = detail.querySelector('.le-tab[data-tab="channels"]');
+    if (!link) return;
+    if (n > 0) {
+      leShell.setCount('channels', n);
+    } else {
+      var badge = link.querySelector('.le-count');
+      if (badge) badge.remove();
+    }
   }
 
-  // How many decisions are waiting: an amber badge beside Guardrails,
+  // How many decisions are waiting: an amber badge beside Channels,
   // seen from every tab, and a banner at the top of Guardrails.
   function showPendingCount(n) {
-    var link = detail.querySelector('.le-tab[data-tab="guardrails"]');
+    var link = detail.querySelector('.le-tab[data-tab="channels"]');
     var badge = link && link.querySelector('.le-pending');
     if (link && n && !badge) { badge = document.createElement('span'); badge.className = 'le-pending'; link.appendChild(badge); }
     if (badge) {
@@ -55,7 +61,7 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
     var note = detail.querySelector('#pendingNote');
     if (note) {
       note.innerHTML = n
-        ? '<div class="approvals-nudge">' + (n === 1 ? '1 request is' : n + ' requests are') + ' waiting for a decision. <a href="?agent=' + encodeURIComponent(currentName || '') + '&tab=messaging" data-tab="messaging">Review in Channels &amp; Approvals</a></div>'
+        ? '<div class="approvals-nudge">' + (n === 1 ? '1 request is' : n + ' requests are') + ' waiting for a decision. <a href="?agent=' + encodeURIComponent(currentName || '') + '&tab=channels" data-tab="channels">Review in Channels</a></div>'
         : '';
     }
   }

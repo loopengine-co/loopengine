@@ -927,7 +927,7 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
         chBox.innerHTML =
           '<div class="ov-run-ch">' +
             '<span>' + chText + ' <span class="hint">API: <code>POST /agents/' + escapeHtml(name) + '/messages</code></span></span>' +
-            '<span class="ov-role-actions"><a class="ov-pill" data-tab="messaging" href="/agents/config?agent=' + encodeURIComponent(name) + '&tab=messaging">Configure channels ' + String.fromCharCode(8594) + '</a><a class="ov-pill" href="/channels">Workspace Channels</a></span>' +
+            '<span class="ov-role-actions"><a class="ov-pill" data-tab="channels" href="/agents/config?agent=' + encodeURIComponent(name) + '&tab=channels">Configure channels ' + String.fromCharCode(8594) + '</a><a class="ov-pill" href="/channels">Workspace Channels</a></span>' +
           '</div>';
       })
       .catch(function () {});

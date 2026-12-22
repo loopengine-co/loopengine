@@ -210,24 +210,26 @@ ${evaluateScript}
 
   // ---- Tab switching + agent selection ----
 
-  var CONFIG_TABS = ['setup', 'runs', 'guardrails', 'evaluate'];
-  // 4 flat Agent tabs:
+  var CONFIG_TABS = ['setup', 'runs', 'channels', 'guardrails', 'evaluate'];
+  // 5 flat Agent tabs:
   //   Setup      -> Role/Instructions/Schedules/Model + Connected Apps & Keys + Skills + Custom Tools + Delete
   //   Runs       -> 7-day summary + Recent runs & conversations
-  //   Guardrails -> Code Guards + Context Access + Permission Rules + Approval Channels
-  //   Evaluate   -> Safe Dry-Run & Teach bench
+  //   Channels   -> Optional Slack/Telegram/Lark/Email/Webhook channels & pending approvals
+  //   Guardrails -> Code Guards + Context Access + Permission Rules
+  //   Evaluate   -> Unified Eval Cases (dry-run & teach) + LLM Judge & Self-Improve
   var TAB_PANELS = {
     setup: ['overview', 'abilities', 'env', 'advanced'],
     runs: ['runs'],
-    guardrails: ['policies', 'messaging'],
+    channels: ['messaging'],
+    guardrails: ['policies'],
     evaluate: ['evaluate'],
   };
   var TAB_ALIASES = {
     overview: 'setup', abilities: 'setup', apps: 'setup', env: 'setup', keys: 'setup',
     tools: 'setup', skills: 'setup', settings: 'setup', advanced: 'setup', schedules: 'setup',
     activity: 'runs',
+    messaging: 'channels',
     policies: 'guardrails', actauth: 'guardrails', permissions: 'guardrails', guards: 'guardrails', context: 'guardrails',
-    messaging: 'guardrails', channels: 'guardrails',
     eval: 'evaluate', test: 'evaluate',
   };
   var TAB_PARTS = {
@@ -241,8 +243,6 @@ ${evaluateScript}
     actauth: '#advanced-rules',
     permissions: '#advanced-rules',
     context: '#agentContextAccessCard',
-    messaging: '[data-tab-panel="messaging"]',
-    channels: '[data-tab-panel="messaging"]',
   };
 
   function resolveTab(tab) {
@@ -724,7 +724,7 @@ ${evaluateScript}
       '<dialog class="wf-trace-dialog" id="agRunTraceDlg" aria-label="Run trace"><div class="wf-trace" id="agRunTraceBox"></div></dialog>' +
       '<div class="tab-panel" data-tab-panel="evaluate">' + renderEvaluatePlaceholder() + '</div>' +
       '<div class="tab-panel" data-tab-panel="policies">' +
-        '<p class="muted pm-intro">Deterministic guardrails for this agent: code hooks (<code>hooks/</code>), workspace context access, conditional permission rules (<code>actauth.yml</code>), and approval channels enforced on every tool call.</p>' +
+        '<p class="muted pm-intro">Deterministic guardrails for this agent: code hooks (<code>hooks/</code>), workspace context access, and conditional permission rules (<code>actauth.yml</code>) enforced on every tool call.</p>' +
         renderAgentGuardsCard(cfg) +
         '<div class="pol-context-card" id="agentContextAccessCard"><div class="pol-guards-main"><div class="pol-guards-head"><strong>Workspace Context access</strong></div><p class="hint" style="margin:0">Loading&hellip;</p></div></div>' +
         '<h2 class="advanced-part" id="advanced-rules">Permission rules</h2>' +

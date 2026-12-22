@@ -4,9 +4,10 @@ import { consoleShellScript } from '#web/console-shell.js'
 import { homePageHtml } from '#web/home-page.js'
 
 describe('Agent-first UI shell, tabs, and focused agents', () => {
-  it('exposes the 4 flat tabs Setup, Runs, Guardrails and Evaluate with no Workflows tab', () => {
+  it('exposes the 5 flat tabs Setup, Runs, Channels, Guardrails and Evaluate with no Workflows tab', () => {
     expect(consoleShellScript).toContain("['setup', 'Setup']")
     expect(consoleShellScript).toContain("['runs', 'Runs']")
+    expect(consoleShellScript).toContain("['channels', 'Channels']")
     expect(consoleShellScript).toContain("['guardrails', 'Guardrails']")
     expect(consoleShellScript).toContain("['evaluate', 'Evaluate']")
     expect(consoleShellScript).not.toContain("['workflows', 'Workflows']")
@@ -42,7 +43,7 @@ describe('Agent-first UI shell, tabs, and focused agents', () => {
     expect(agentsConfigPageHtml).toContain('id="ovAddWebhookToggle"')
     expect(agentsConfigPageHtml).toContain('id="evGraduateBtn"')
     expect(agentsConfigPageHtml).toContain('id="ovChannelsSummary"')
-    expect(agentsConfigPageHtml).toContain('.le-tab[data-tab="guardrails"]')
+    expect(agentsConfigPageHtml).toContain('.le-tab[data-tab="channels"]')
     expect(agentsConfigPageHtml).toContain('id="ovRecent"')
     expect(agentsConfigPageHtml).toContain('function loadRecentActivity(')
     expect(agentsConfigPageHtml).toContain('/inbox/items?view=all&agent=')
