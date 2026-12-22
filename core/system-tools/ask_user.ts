@@ -37,7 +37,7 @@ interface PendingEntry {
 const DEFAULT_TIMEOUT_MS = 5 * 60_000
 
 /** The live-side sibling of the webhook-backed `DurableQuestionHandler`
- * (`core/http-notify-triggers/webhook.ts`'s `WebhookNotifier`) — same
+ * (`core/notifiers/webhook.ts`'s `WebhookNotifier`) — same
  * relationship actauth's own `WebchatApprover` has to `WebhookApprover`:
  * this one holds the actual `Promise` open and resolves it directly, no
  * webhook, no `pendingId` handed back to a durable resolve route. Named
@@ -257,7 +257,7 @@ export function isDurableQuestionHandler(questionHandler: QuestionHandler): ques
 }
 
 // The webhook-backed DurableQuestionHandler that used to live here
-// (WebhookQuestionHandler) moved to core/http-notify-triggers/webhook.ts's
+// (WebhookQuestionHandler) moved to core/notifiers/webhook.ts's
 // WebhookNotifier — merged with the approval-sending side that used to
 // be actauth's own WebhookApprover, since sending a signed webhook POST
 // was never actually approval-specific or question-specific, just

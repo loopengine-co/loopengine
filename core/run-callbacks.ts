@@ -248,7 +248,7 @@ export function verifyLoopEngineWebhook(
     return a.length === b.length && timingSafeEqual(a, b)
   }
 
-  // Format 2: `sha256=<hex>` or bare `<hex>` (core/http-notify-triggers/webhook.ts)
+  // Format 2: `sha256=<hex>` or bare `<hex>` (core/notifiers/webhook.ts)
   const expected = createHmac('sha256', secret).update(rawBody).digest('hex')
   const provided = header.startsWith('sha256=') ? header.slice('sha256='.length) : header
   const a = Buffer.from(expected, 'utf8')

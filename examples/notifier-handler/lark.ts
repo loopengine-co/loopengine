@@ -3,7 +3,7 @@
 // routes. The *sending* side needs no example anymore:
 // `AgentConfig.httpNotifier`'s `channel: 'lark'` already builds it for
 // you (`core/http-notifier.ts` constructs
-// `core/http-notify-triggers/lark.ts`'s `LarkNotifier` — one
+// `core/notifiers/lark.ts`'s `LarkNotifier` — one
 // instance implementing both `DurableApprover` and `DurableQuestionHandler`,
 // posting an interactive card via Lark's own `im/v1/messages` call), from
 // one `{appId, appSecret, chatId}`. Import `LarkNotifier` directly
@@ -37,7 +37,7 @@
 // LarkNotifier builds against https://open.feishu.cn/document for
 // your app's configured card version before relying on this.
 import { timingSafeEqual } from 'node:crypto'
-import { LARK_ANSWER_FIELD_TAG } from '#core/http-notify-triggers/lark.js'
+import { LARK_ANSWER_FIELD_TAG } from '#core/notifiers/lark.js'
 
 /** Constant-time string compare against your app's own Verification
  * Token (Lark's "Event Subscription" / "Card Callback" config page) —

@@ -4,15 +4,15 @@
 // "webhook." Switches on `httpNotifier.channel` below to build the right
 // sender — see AgentConfig.HttpNotifierConfig's own doc comment for
 // which class backs which channel; every one of them lives under
-// ./http-notify-triggers/, one file each.
+// ./notifiers/, one file each.
 import { type Approver, type Scope } from 'actauth'
-import { WebhookNotifier, postLifecycleWebhook } from './http-notify-triggers/webhook.js'
-import { SlackNotifier } from './http-notify-triggers/slack.js'
-import { LarkNotifier } from './http-notify-triggers/lark.js'
-import { TelegramNotifier } from './http-notify-triggers/telegram.js'
-import { EmailNotifier } from './http-notify-triggers/email.js'
-import { DatabaseApprover } from './http-notify-triggers/database.js'
-import { RedisQueueApprover } from './http-notify-triggers/redis.js'
+import { WebhookNotifier, postLifecycleWebhook } from './notifiers/webhook.js'
+import { SlackNotifier } from './notifiers/slack.js'
+import { LarkNotifier } from './notifiers/lark.js'
+import { TelegramNotifier } from './notifiers/telegram.js'
+import { EmailNotifier } from './notifiers/email.js'
+import { DatabaseApprover } from './notifiers/database.js'
+import { RedisQueueApprover } from './notifiers/redis.js'
 import type { AgentConfig, HttpNotifierConfig, QuestionHandler, ToolPreview } from './agent-config.js'
 import { agentDirFor, createAgentEnv } from './agent-env.js'
 import { notifierConfigFromFile, readActiveConnections, readNotifierFile, type NotifierFile, type NotifierFileChannel } from './notifier-file.js'

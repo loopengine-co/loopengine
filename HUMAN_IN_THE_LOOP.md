@@ -105,7 +105,7 @@ every piece below.
 
 Either a deployment-wide default (env vars, `adapters/http.ts`) — one
 target covers both approvals and questions, via one shared
-`WebhookNotifier` instance (`core/http-notify-triggers/webhook.ts`):
+`WebhookNotifier` instance (`core/notifiers/webhook.ts`):
 
 ```bash
 LOOPENGINE_DEFAULT_WEBHOOK_URL=https://...
@@ -161,7 +161,7 @@ default to (`adapters/http.ts`'s plain `/messages` route always passes
 *some* `options.approver` of its own) — the agent's own explicit choice
 for that channel beats the deployment-wide default.
 
-All six channels have their own file under `core/http-notify-triggers/`,
+All six channels have their own file under `core/notifiers/`,
 one class per channel covering both approvals and questions:
 
 | `channel` | Class | Notes |
@@ -195,7 +195,7 @@ under `examples/notifier-handler/`:
 | Generic webhook | `httpNotifier`'s `channel: 'webhook'` | `examples/notifier-handler/webhook.ts`'s `verifyWebhookNotifier` |
 | Slack | `httpNotifier`'s `channel: 'slack'` | `examples/notifier-handler/slack.ts`'s `SlackNotifierHandler` |
 | Lark/Feishu | `httpNotifier`'s `channel: 'lark'` | `examples/notifier-handler/lark.ts`'s `handleLarkInteraction` |
-| Email (magic link) | `httpNotifier`'s `channel: 'email'` | `examples/notifier-handler/email.ts` — imports `verifyMagicLink` from `core/http-notify-triggers/email.ts` rather than reimplementing it, since sending and verifying have to share one exact algorithm |
+| Email (magic link) | `httpNotifier`'s `channel: 'email'` | `examples/notifier-handler/email.ts` — imports `verifyMagicLink` from `core/notifiers/email.ts` rather than reimplementing it, since sending and verifying have to share one exact algorithm |
 
 Every one of these four files is receiving-side-only: an HTTP endpoint
 you still have to deploy yourself (an example, not a library export),
@@ -562,7 +562,7 @@ decision by `pendingId`) — loopengine supplies the callback that reacts
 to a resolved decision and actually resumes the loop. That split is why
 `actauth`'s `WebhookApprover`/`WebchatApprover`/`SlackChatApprover` live
 in `actauth` itself (general-purpose, no loopengine concepts), while
-`system_ask_user`'s durable senders (`core/http-notify-triggers/`) live
+`system_ask_user`'s durable senders (`core/notifiers/`) live
 in loopengine — `system_ask_user` never goes through `actauth`'s `Gate`
 at all (see `core/system-tools/ask_user.ts`'s own header comment on why
 gating it would be circular), so `actauth` has no reason to know it
@@ -666,7 +666,7 @@ approvals do above, reusing more of it than a fresh design would suggest:
   question-side sibling of `DurableApprover`, same positional-args shape
   (`notifyPendingQuestion(question, options, agent, sessionId):
   {pendingId}`, mirroring `requestDurableApproval(tool, args, scope,
-  reason)`). `core/http-notify-triggers/webhook.ts`'s `WebhookNotifier`
+  reason)`). `core/notifiers/webhook.ts`'s `WebhookNotifier`
   implements both this and `DurableApprover` in one class — a signed
   HMAC webhook POST (header `X-Askuser-Signature` for a question,
   `X-Actauth-Signature` for an approval), fire-and-forget either way; so
@@ -766,7 +766,7 @@ approvals do above, reusing more of it than a fresh design would suggest:
   still treat `pendingId` itself as the only credential, under whatever
   `LOOPENGINE_ADMIN_AUTH` Basic Auth is configured — that part stays
   loopengine's own trust model regardless of notification channel.
-  `core/http-notify-triggers/email.ts`'s `EmailNotifier` adds a signed,
+  `core/notifiers/email.ts`'s `EmailNotifier` adds a signed,
   expiring token of its own on top, one layer in front of loopengine's
   routes, specifically because a clicked email link has no signature
   header the way a chat platform's own callback does and might sit in an
@@ -780,7 +780,7 @@ approvals do above, reusing more of it than a fresh design would suggest:
   wiring rather than a new protocol concept — no dispatcher has actually
   been built yet to test that assumption against.
 - **A Slack-backed `DurableApprover` as a real `actauth` package class**
-  (rather than loopengine's own `core/http-notify-triggers/slack.ts`) —
+  (rather than loopengine's own `core/notifiers/slack.ts`) —
   see [Notification](#notification-request--raw-resolve-only) above for
   why that split is `actauth`'s own call, not loopengine's. Neither
   `SlackNotifier` nor `LarkNotifier` has been exercised against a real

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { LarkNotifier as LarkNotifierType } from '#core/http-notify-triggers/lark.js'
+import type { LarkNotifier as LarkNotifierType } from '#core/notifiers/lark.js'
 
 function mockFetchSequence(responses: unknown[]) {
   let call = 0
@@ -17,7 +17,7 @@ describe('LarkNotifier', () => {
   // earlier test's cached token.
   beforeEach(async () => {
     vi.resetModules()
-    ;({ LarkNotifier, LARK_ANSWER_FIELD_TAG } = await import('#core/http-notify-triggers/lark.js'))
+    ;({ LarkNotifier, LARK_ANSWER_FIELD_TAG } = await import('#core/notifiers/lark.js'))
   })
 
   afterEach(() => {

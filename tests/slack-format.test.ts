@@ -47,7 +47,7 @@ describe("the agent's own writing in Slack and Lark", () => {
 
   it("keeps Lark's formatting but shows links' addresses and can't mention everyone", async () => {
     const sent: Array<{ content: string }> = []
-    const { LarkNotifier } = await import('#core/http-notify-triggers/lark.js')
+    const { LarkNotifier } = await import('#core/notifiers/lark.js')
     const original = globalThis.fetch
     globalThis.fetch = (async (url: string, init?: RequestInit) => {
       if (String(url).includes('tenant_access_token')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 't', expire: 7200 }))

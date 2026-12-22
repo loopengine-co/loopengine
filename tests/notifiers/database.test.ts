@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { DatabaseApprover, InMemoryPendingApprovalsRepository } from '#core/http-notify-triggers/database.js'
+import { DatabaseApprover, InMemoryPendingApprovalsRepository } from '#core/notifiers/database.js'
 
 describe('DatabaseApprover', () => {
   it('inserts a row and returns a pendingId immediately, before the insert settles', async () => {

@@ -47,7 +47,7 @@ export interface PendingQuestion {
  * gated), so actauth has no reason to know it exists. Positional args,
  * mirroring `DurableApprover.requestDurableApproval(tool, args, scope,
  * reason)`'s own shape. The built-in implementations are
- * `core/http-notify-triggers/webhook.ts`'s `WebhookNotifier` and its
+ * `core/notifiers/webhook.ts`'s `WebhookNotifier` and its
  * slack.ts/lark.ts/email.ts siblings. */
 export interface DurableQuestionHandler {
   notifyPendingQuestion(question: string, options: string[] | undefined, agent: string, sessionId: string | undefined): { pendingId: string }
@@ -88,7 +88,7 @@ export type HttpNotifierEvent = 'approval' | 'question' | 'run_start' | 'run_fin
 /** `channel: 'database'`/`'redis'`'s own narrower `events` — both are
  * approval-only backends (a row/queue entry, not a notification to
  * anyone), with no `DurableQuestionHandler` or lifecycle-sender
- * equivalent at all — see `core/http-notify-triggers/database.ts`'s own
+ * equivalent at all — see `core/notifiers/database.ts`'s own
  * doc comment for why. Listing `'question'`/`'run_start'`/`'run_finish'`
  * for either channel wouldn't be a type error under the plain
  * `HttpNotifierEvent[]` these two used before, just silently inert; this
@@ -96,7 +96,7 @@ export type HttpNotifierEvent = 'approval' | 'question' | 'run_start' | 'run_fin
 export type ApprovalOnlyHttpNotifierEvent = 'approval'
 
 /** A `sendEmail` function, passed in rather than a hardcoded provider —
- * see `core/http-notify-triggers/email.ts`'s own doc comment for why
+ * see `core/notifiers/email.ts`'s own doc comment for why
  * (an SMTP client/provider SDK is a dependency this package deliberately
  * doesn't carry). */
 export type SendEmail = (to: string, subject: string, html: string, meta?: SendEmailMeta) => Promise<void>
@@ -109,7 +109,7 @@ export interface SendEmailMeta {
   pendingId?: string
 }
 
-/** One row `channel: 'database'` (`core/http-notify-triggers/database.ts`)
+/** One row `channel: 'database'` (`core/notifiers/database.ts`)
  * inserts per pending approval — implement `insert()` against whatever
  * real database/ORM you already have (a single INSERT, a Prisma/Drizzle
  * create call, anything); `DatabaseApprover` needs nothing else
@@ -165,22 +165,22 @@ export interface PendingApprovalsRepository {
  *
  * Six channels ship today, `resolveHttpNotifier` (`core/http-notifier.ts`)
  * switches on which — each one's own sending-side class lives under
- * `core/http-notify-triggers/`:
+ * `core/notifiers/`:
  *   - `'webhook'` — a signed HMAC-SHA256 POST, via
- *     `http-notify-triggers/webhook.ts`'s `WebhookNotifier` (one
+ *     `notifiers/webhook.ts`'s `WebhookNotifier` (one
  *     instance for both concerns, same shape as `'slack'`/`'lark'`/
  *     `'email'` below — not actauth's own `WebhookApprover` plus a
  *     separate loopengine question class anymore; see that file's own
  *     doc comment for why they merged) — plus the lifecycle sender
  *     neither approvals nor questions needed on their own.
  *   - `'slack'` — bot-token `chat.postMessage`, via
- *     `http-notify-triggers/slack.ts`'s `SlackNotifier`.
+ *     `notifiers/slack.ts`'s `SlackNotifier`.
  *   - `'lark'` — Lark/Feishu's own card API, via
- *     `http-notify-triggers/lark.ts`'s `LarkNotifier` (lower
+ *     `notifiers/lark.ts`'s `LarkNotifier` (lower
  *     confidence on exact card-schema field names — see that file's own
  *     header comment).
  *   - `'email'` — a `sendEmail` callback, via
- *     `http-notify-triggers/email.ts`'s `EmailNotifier`. With
+ *     `notifiers/email.ts`'s `EmailNotifier`. With
  *     `resolveBaseUrl`/`answerBaseUrl`/`signingSecret`, each email carries
  *     its own signed magic links to *your* endpoints; without them, it
  *     links to this server's own decision page (`/decide/<token>`, at
@@ -189,8 +189,8 @@ export interface PendingApprovalsRepository {
  *   - `'database'`/`'redis'` — not a notification channel at all (see
  *     `ApprovalOnlyHttpNotifierEvent`'s own doc comment): a row insert or
  *     a queue push for a separate worker/dashboard to poll, via
- *     `http-notify-triggers/database.ts`'s `DatabaseApprover`/
- *     `http-notify-triggers/redis.ts`'s `RedisQueueApprover`.
+ *     `notifiers/database.ts`'s `DatabaseApprover`/
+ *     `notifiers/redis.ts`'s `RedisQueueApprover`.
  *     `'approval'` is the only event either ever does anything with.
  *
  * `'webhook'`/`'slack'`/`'lark'`/`'email'` post an interactive message

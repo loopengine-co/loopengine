@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { EmailNotifier, verifyMagicLink } from '#core/http-notify-triggers/email.js'
+import { EmailNotifier, verifyMagicLink } from '#core/notifiers/email.js'
 
 function baseOptions() {
   return { to: 'oncall@example.com', resolveBaseUrl: 'https://app.example.com/approvals', answerBaseUrl: 'https://app.example.com/questions', signingSecret: 'shh' }

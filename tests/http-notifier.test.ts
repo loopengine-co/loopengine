@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resolveHttpNotifier } from '#core/http-notifier.js'
 import { isDurableApprover } from 'actauth'
 import { isDurableQuestionHandler } from '#core/system-tools/index.js'
-import { InMemoryPendingApprovalsRepository } from '#core/http-notify-triggers/database.js'
+import { InMemoryPendingApprovalsRepository } from '#core/notifiers/database.js'
 import type { AgentConfig } from '#core/agent-config.js'
 
 function baseConfig(overrides: Partial<AgentConfig> = {}): AgentConfig {

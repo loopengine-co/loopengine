@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { WebhookNotifier, postLifecycleWebhook, sendTestWebhook } from '#core/http-notify-triggers/webhook.js'
+import { WebhookNotifier, postLifecycleWebhook, sendTestWebhook } from '#core/notifiers/webhook.js'
 import { clearDeliveries, listDeliveries } from '#core/notifier-deliveries.js'
 
 function verify(rawBody: string, signatureHeader: string, signingSecret: string): boolean {

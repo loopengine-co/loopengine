@@ -176,7 +176,7 @@ import { setEnvVar, unsetEnvVar } from '#web/env-admin.js'
 import { contextPageHtml } from '#web/context-page.js'
 import { keysPageHtml } from '#web/keys-page.js'
 import { createKeysRoutes } from '#web/http/keys-routes.js'
-import { WebhookNotifier, publicBaseUrl } from '#core/http-notify-triggers/webhook.js'
+import { WebhookNotifier, publicBaseUrl } from '#core/notifiers/webhook.js'
 import type { LoopEvent } from '#core/loop-events.js'
 import { describeTool, loadAllAgentTools, storageSessionKey } from '#web/http/respond.js'
 import { handleFilesRoute } from '#web/http/files-routes.js'
@@ -212,7 +212,7 @@ setAgentPromptResolver((dir) => {
 // per-request: unlike WebchatApprover, nothing about WebhookNotifier
 // needs to be scoped to a specific turn/connection — and, same "it's
 // channel-specific, not concern-specific" reasoning
-// core/http-notify-triggers/webhook.ts's own doc comment gives, one
+// core/notifiers/webhook.ts's own doc comment gives, one
 // instance covers both the approval and question default, not two
 // separately-configured ones (an earlier version of this file supported
 // a separate LOOPENGINE_DEFAULT_QUESTION_WEBHOOK_URL/_SECRET pair for the

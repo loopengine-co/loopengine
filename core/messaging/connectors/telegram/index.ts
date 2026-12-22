@@ -4,7 +4,7 @@
 // setup needs. Telegram can't read a chat back, so threads are kept as
 // they pass through (./store.ts); reading updates is ./updates.ts, and
 // formatting ./format.ts. Posting requests is TelegramNotifier's job
-// (core/http-notify-triggers/telegram.ts).
+// (core/notifiers/telegram.ts).
 import type { MessagingChoice, MessagingConnector } from '../../connector.js'
 import { splitTelegramMarkdown, telegramEscape, toTelegramHtml } from './format.js'
 import { readTelegramThread, recordTelegramMessage, telegramPeople } from './store.js'

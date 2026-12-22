@@ -190,7 +190,7 @@
     "dist/core/recovery.d.ts",
     "dist/core/http-notifier.js",
     "dist/core/http-notifier.d.ts",
-    "dist/core/http-notify-triggers",
+    "dist/core/notifiers",
     "dist/core/system-tools",
     "dist/core/system-agents",
     "dist/core/system-skills",

@@ -5,7 +5,7 @@
 // ./events.ts), reading the interaction payload, the "Other…" answer
 // modal, and replying in the original message.
 //
-// Same button contract SlackNotifier (core/http-notify-triggers/slack.ts)
+// Same button contract SlackNotifier (core/notifiers/slack.ts)
 // sends: action_id approve|deny with the pendingId as value,
 // answer_option_<n> with {pendingId, answer}, open_answer_modal with the
 // pendingId, and the modal's answer under ANSWER_BLOCK_ID/ANSWER_ACTION_ID.

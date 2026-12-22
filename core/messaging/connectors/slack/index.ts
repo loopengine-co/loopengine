@@ -2,7 +2,7 @@
 // thread replies (./events.ts) and their formatting (./format.ts), buttons and the signing check
 // (./interactions.ts), and the console's app setup (./setup.ts).
 // Posting requests is still SlackNotifier's job
-// (core/http-notify-triggers/slack.ts).
+// (core/notifiers/slack.ts).
 export { createSlackConnector, parseSlackEvent, type SlackEvent } from './events.js'
 export { slackAgentText, slackArgs, slackEscape, toSlackMrkdwn } from './format.js'
 export {

@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentConfig } from '#core/agent-config.js'
 import { createAgentEnv, setAgentDir } from '#core/agent-env.js'
 import { describeNotifier, resolveHttpNotifier } from '#core/http-notifier.js'
-import { TelegramNotifier } from '#core/http-notify-triggers/telegram.js'
-import { WebhookNotifier } from '#core/http-notify-triggers/webhook.js'
+import { TelegramNotifier } from '#core/notifiers/telegram.js'
+import { WebhookNotifier } from '#core/notifiers/webhook.js'
 import {
   NotifierFileError,
   notifierConfigFromFile,

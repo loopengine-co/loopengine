@@ -3,10 +3,10 @@
 // lifecycle) it actually is. The *sending* side needs no example at all
 // anymore: `AgentConfig.httpNotifier`'s `channel: 'webhook'` already
 // builds it for you (`core/http-notifier.ts` constructs
-// `core/http-notify-triggers/webhook.ts`'s `WebhookNotifier` — one
+// `core/notifiers/webhook.ts`'s `WebhookNotifier` — one
 // instance covering both approvals and questions — plus the lifecycle
 // sender). Import `WebhookNotifier`/`postLifecycleWebhook` from
-// `#core/http-notify-triggers/webhook.js` directly instead, only if you
+// `#core/notifiers/webhook.js` directly instead, only if you
 // need one as a `RunAgentOptions.approver`/`questionHandler` value (or
 // the lifecycle sender itself) rather than through `AgentConfig`.
 //

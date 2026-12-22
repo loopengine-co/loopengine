@@ -2,7 +2,7 @@
 // reads the Events API body into an InboundMessage, reads a thread back,
 // and replies in it.
 // Slack's buttons and the signing check live in ./interactions.ts, and
-// posting requests in core/http-notify-triggers/slack.ts.
+// posting requests in core/notifiers/slack.ts.
 import type { InboundMessage, MessagingChoice, MessagingConnector, ThreadMessage } from '../../connector.js'
 import { slackEscape, toSlackMrkdwn } from './format.js'
 

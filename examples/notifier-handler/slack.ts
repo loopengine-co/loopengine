@@ -8,7 +8,7 @@
 // callback and dispatching it back into loopengine's own resolve/answer
 // routes. The *sending* side needs no example anymore: `AgentConfig.httpNotifier`'s
 // `channel: 'slack'` already builds it for you (`core/http-notifier.ts`
-// constructs `core/http-notify-triggers/slack.ts`'s `SlackNotifier` — one
+// constructs `core/notifiers/slack.ts`'s `SlackNotifier` — one
 // instance implementing both `DurableApprover` and `DurableQuestionHandler`,
 // posting an interactive Approve/Deny or option-buttons-plus-"Other…"
 // message via `chat.postMessage`), from one `{botToken, channelId}`.
@@ -86,7 +86,7 @@ export class SlackNotifierHandler {
     // One dispatcher for both concerns, keyed by action_id — approval and
     // question interactions were never really a different *mechanism* on
     // Slack's side, only a different shape of answer (see
-    // core/http-notify-triggers/slack.ts's own doc comment on the sending side for the
+    // core/notifiers/slack.ts's own doc comment on the sending side for the
     // full version of this reasoning).
     // answer_option_<n>: one id per option button, which Slack requires.
     switch (action.action_id?.startsWith('answer_option') ? 'answer_option' : action.action_id) {

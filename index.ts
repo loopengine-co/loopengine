@@ -71,7 +71,7 @@ export type { InboundMessage, MessagingConnector, ThreadMessage, MessagingChoice
 export { parseSlackEvent, createSlackConnector, verifySlackRequest, parseSlackInteraction, openSlackAnswerModal, replyInSlack, replyPrivatelyInSlack, slackOutcomeText, listSlackChannels, listSlackChannelMembers, slackAppManifest, slackBotIdentity, toSlackMrkdwn, slackArgs, slackEscape, type SlackEvent, type SlackInteraction, type SlackChannel } from '#core/messaging/connectors/slack/index.js'
 export { createDecisionToken, verifyDecisionToken, decidePath, decideLinkMaker, decisionLinkTtlMs, createFeedbackToken, createRollbackToken, verifyRollbackToken, verifyFeedbackToken, feedbackPath, type DecisionKind } from '#core/approval-links.js'
 export { renderDecidePage, renderDecideGonePage, renderDecideInvalidPage, type DecidePageItem } from './web/decide-page.js'
-export { sendTestWebhook, publicBaseUrl } from '#core/http-notify-triggers/webhook.js'
+export { sendTestWebhook, publicBaseUrl } from '#core/notifiers/webhook.js'
 export { describeAgentNotifier, saveAgentNotifier, removeAgentNotifier, setAgentPrimaryNotifier, testAgentNotifier, listAgentPending, slackCredentialsFor, slackConversationsOn, slackClickAllowed, agentApprovers, setAgentApprovers, listAgentSlackMembers, listAgentSlackChannels, announceToNotifier, announceToChat, announceToWebhooks, hasChatApp, hasNotifier, type DefaultWebhook } from './web/notifier-admin.js'
 export { clickAllowed, conversationsOn, jobsOn, jobAllowed, connectionPublicUrl, telegramCredentialsFor, listAgentTelegramPeople, setupAgentTelegramWebhook, agentTelegramWebhookInfo, agentMessagingIdentities, type TwoWayApp } from './web/notifier-admin.js'
 export {
@@ -210,7 +210,7 @@ export type { ToolSource, ComposioSourceOptions } from './core/mcpplug.js'
 export { ToolLane, buildLanes, runLanes, ToolTimeoutError, ToolStoppedError } from './core/toollane.js'
 export type { ToolLaneOptions, SafetyClassifier, ToolCall, Lane, LaneResult } from './core/toollane.js'
 
-export { WebhookNotifier } from './core/http-notify-triggers/webhook.js'
+export { WebhookNotifier } from './core/notifiers/webhook.js'
 
 // answerQuestion above (core/client.ts) is the HTTP client-side helper —
 // this is the server-side function that actually resolves a pending

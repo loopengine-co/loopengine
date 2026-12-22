@@ -3,7 +3,7 @@
 // `POST /pending-questions/:id/answer` call. The *sending* side needs no
 // example anymore: `AgentConfig.httpNotifier`'s `channel: 'email'`
 // already builds it for you (`core/http-notifier.ts` constructs
-// `core/http-notify-triggers/email.ts`'s `EmailNotifier` — one
+// `core/notifiers/email.ts`'s `EmailNotifier` — one
 // instance implementing both `DurableApprover` and `DurableQuestionHandler`,
 // sending a signed, expiring magic-link token per approval/question),
 // from one `{to, sendEmail, resolveBaseUrl, answerBaseUrl, signingSecret}`.
@@ -12,7 +12,7 @@
 // through `AgentConfig`.
 //
 // This file imports `verifyMagicLink` from
-// `core/http-notify-triggers/email.ts` rather than reimplementing it —
+// `core/notifiers/email.ts` rather than reimplementing it —
 // unlike Slack/Lark (where the platform itself signs the callback, so
 // sending and receiving genuinely don't share any crypto), email's
 // magic link is signed by *our own* sending code and must be verified
@@ -25,7 +25,7 @@
 // plain browser GET request — there's no interactivity payload, no
 // signature header a chat platform would attach, nothing stopping a
 // copied or forwarded link from being replayed — see
-// core/http-notify-triggers/email.ts's own header comment for the full
+// core/notifiers/email.ts's own header comment for the full
 // reasoning behind the signed, expiring token this verifies.
 //
 // What this file is for, and the one thing that genuinely IS still yours
@@ -42,7 +42,7 @@
 // answer). Suggested options (if the model gave any) still work as
 // one-click links — each link's own signed token already carries the
 // answer, so clicking it resolves immediately with no extra page.
-import { verifyMagicLink } from '#core/http-notify-triggers/email.js'
+import { verifyMagicLink } from '#core/notifiers/email.js'
 import type { SendEmail } from '#core/agent-config.js'
 
 async function callLoopengine(
@@ -164,7 +164,7 @@ function renderPage(title: string, body: string): string {
 
 /** The actual form markup handleEmailQuestionAnswerPage renders for the
  * "type your own" case. `token` is base64url-plus-`.`-separator by
- * construction (see core/http-notify-triggers/email.ts's own
+ * construction (see core/notifiers/email.ts's own
  * signMagicLink), so it can't actually carry HTML-special characters —
  * escaped anyway, since that safety is incidental to the encoding, not a
  * guarantee this function should rely on. `postUrl` is this file's own
