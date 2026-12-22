@@ -7,7 +7,7 @@
 // (./workflow-examples.ts); STARTER_TEMPLATES below only serves a project
 // server from an older template.
 import type { AgentCandidate } from './interviewer.js'
-import type { WorkflowParameter } from '../workflows.js'
+import type { AgentJobParameter } from '../agent-jobs.js'
 import { nextTimeOfDay, parseTimeOfDay, workspaceTimeZone } from '../time-zone.js'
 import { WORKFLOW_EXAMPLES } from './workflow-examples.js'
 import { workflowTemplate } from './workflow-planner.js'
@@ -26,7 +26,7 @@ export interface TemplateSkill {
   /** Makes it a workflow, with `body` as its instructions. `webhook`: its
    * checklist says to add a webhook that sends each result (the URL and
    * the sender's signing secret are set up with the sender). */
-  workflow?: { title: string; parameters?: Record<string, WorkflowParameter>; webhook?: boolean }
+  workflow?: { title: string; parameters?: Record<string, AgentJobParameter>; webhook?: boolean }
 }
 
 export interface TemplateSchedule {

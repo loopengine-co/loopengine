@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { Version } from '#core/audit-store.js'
-import type { WorkflowRun } from '#core/workflow-runs.js'
-import { buildWorkflowAudit, lineDiff } from '#web/workflow-audit.js'
-import { workflowAuditReportHtml } from '#web/workflow-audit-report.js'
+import type { AgentRun } from '#core/agent-runs.js'
+import { buildAgentAudit, lineDiff } from '#web/agent-audit.js'
+import { agentAuditReportHtml } from '#web/agent-audit-report.js'
 
 let n = 0
-function run(at: string, brief: number, over: Partial<WorkflowRun> = {}): WorkflowRun {
+function run(at: string, brief: number, over: Partial<AgentRun> = {}): AgentRun {
   return { run_id: `r${++n}`, agent: 'cs', workflow_id: 'disputes', source: 'webhook', status: 'done', started_at: at, message: 'm', session_id: `s${n}`, versions: { brief }, ...over }
 }
 const deny = (by: string, reason: string) => ({ tool: 'submit_evidence', approved: false, at: '2026-11-10T00:00:00Z', by, reason })
@@ -26,7 +26,7 @@ describe('a workflow audit', () => {
     run('2026-11-18T00:00:00Z', 2, { decisions: [ok('ana@shop.com')] }),
     run('2026-11-20T00:00:00Z', 2, { decisions: [ok('ben@shop.com')], feedback: { edit: 'none', at: 'x' } }),
   ]
-  const audit = buildWorkflowAudit({
+  const audit = buildAgentAudit({
     workflow: { agent: 'cs', agentLabel: 'Support', id: 'disputes', title: 'Dispute evidence' },
     since: '2026-11-01T00:00:00Z', until: '2026-11-30T00:00:00Z',
     runs, costs: new Map([[runs[0].run_id, 0.02], [runs[1].run_id, 0.04]]), versions,
@@ -64,7 +64,7 @@ describe('a workflow audit', () => {
   })
 
   it('prints as a report with everything escaped', () => {
-    const html = workflowAuditReportHtml({ ...audit, workflow: { ...audit.workflow, title: '<script>x</script>' } }, { generatedAt: '2026-11-30T00:00:00Z', by: 'evany@shop.com', jsonHref: '/j', traceHref: (id) => `/agents/config?run=${id}`, pageHref: '/audit' })
+    const html = agentAuditReportHtml({ ...audit, workflow: { ...audit.workflow, title: '<script>x</script>' } }, { generatedAt: '2026-11-30T00:00:00Z', by: 'evany@shop.com', jsonHref: '/j', traceHref: (id) => `/agents/config?run=${id}`, pageHref: '/audit' })
     expect(html).toContain('Audit report: &lt;script&gt;x&lt;/script&gt;')
     expect(html).not.toContain('<script>x')
     expect(html).toContain('No delivery photo')
@@ -79,7 +79,7 @@ describe('a workflow audit with many workflow changes', () => {
       ...[1, 2, 3].map(() => run('2026-11-01T12:00:00Z', 1, { decisions: [deny('ana@shop.com', 'Not yet.')] })),
       ...[1, 2, 3].map(() => run('2026-11-04T12:00:00Z', 4, { decisions: [ok('ana@shop.com')] })),
     ]
-    const audit = buildWorkflowAudit({
+    const audit = buildAgentAudit({
       workflow: { agent: 'cs', agentLabel: 'Support', id: 'disputes', title: 'Dispute evidence' },
       since: '2026-11-01T00:00:00Z', until: '2026-11-30T00:00:00Z', runs, costs: new Map(), versions: many, changes: [],
       verification: { ok: true, events: 10 },

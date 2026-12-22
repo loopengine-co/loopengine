@@ -6,7 +6,7 @@ import { FileSchedulerStore, listScheduledTasks, setSchedulerStore } from '#core
 import { WORKFLOW_EXAMPLES, workflowExample } from '#core/system-agents/workflow-examples.js'
 import { WORKFLOW_EXAMPLE_MESSAGES } from '#core/system-agents/workflow-example-messages.js'
 import { WORKFLOW_PLANNER_PROMPT, validateWorkflowPlan, workflowTemplate, type WorkflowPlan } from '#core/system-agents/workflow-planner.js'
-import { readWorkflow, writeSkillFile } from '#core/workflows.js'
+import { readAgentJob, writeSkillFile } from '#core/agent-jobs.js'
 
 // Agents live in a scratch folder; the steps that touch the rest of the
 // project are recorded instead.
@@ -119,7 +119,7 @@ describe('workflow examples', () => {
     const created = await createWorkflow({ plan, agent: 'support' }, deps({ agentInfo: async () => [agent] }))
     expect(created).toMatchObject({ agent: 'support', workflow: 'Answer customer emails' })
     expect(scratch.steps).toEqual(expect.arrayContaining(['install support @loopengine-co/gmail', 'skill support support-policies']))
-    expect(readWorkflow(join(scratch.root, 'support'), 'answer-customer-emails')).toMatchObject({ title: 'Answer customer emails' })
+    expect(readAgentJob(join(scratch.root, 'support'), 'answer-customer-emails')).toMatchObject({ title: 'Answer customer emails' })
     const [task] = await listScheduledTasks({ agent: 'support' })
     expect([task.status, task.workflow_id]).toEqual(['paused', 'answer-customer-emails'])
   })
@@ -130,9 +130,9 @@ describe('workflow examples', () => {
     const agent = { name: 'support', tools: [], abilities: [], rules: [], defaultDecision: 'ask' as const, messaging: 'slack' }
     const created = await createWorkflow({ plan, agent: 'support' }, deps({ agentInfo: async () => [agent] }))
     expect(created.checklist[0].label).toBe('Find or add a tool for "Check the order": an app for the store')
-    expect(readWorkflow(join(scratch.root, 'support'), plan.id)!.todos).toEqual([{ step: 'Check the order', missing: 'an app for the store' }])
+    expect(readAgentJob(join(scratch.root, 'support'), plan.id)!.todos).toEqual([{ step: 'Check the order', missing: 'an app for the store' }])
     // Its runs are offered the tools its steps and rules use.
-    const offered = readWorkflow(join(scratch.root, 'support'), plan.id)!.allowedTools!
+    const offered = readAgentJob(join(scratch.root, 'support'), plan.id)!.allowedTools!
     expect(offered.length).toBeGreaterThan(0)
     for (const step of plan.steps) if (step.tool && !step.tool.startsWith('system_')) expect(offered).toContain(step.tool)
     expect(offered.some((t) => t.startsWith('system_'))).toBe(false)
@@ -151,7 +151,7 @@ describe('workflow examples', () => {
       installAbility: async (_name, spec, options) => void calls.push({ spec, options }),
     }))
     expect(calls.find((c) => c.spec === 'file:/apps/firecrawl')?.options).toEqual({ mcpTools: ['firecrawl_search', 'firecrawl_scrape', 'firecrawl_map'] })
-    const offered = readWorkflow(join(scratch.root, 'support'), plan.id)!.allowedTools!
+    const offered = readAgentJob(join(scratch.root, 'support'), plan.id)!.allowedTools!
     expect(offered).toContain('firecrawl_search')
     expect(offered).not.toContain('firecrawl_scrape')
   })
@@ -162,7 +162,7 @@ describe('workflow examples', () => {
     await expect(createWorkflow({ plan, agent: 'ops' }, deps({ agentInfo: async () => [agent], appStatus: async () => ({ state: 'missing', title: 'GitHub' }) })))
       .rejects.toThrow(/Before creating it: Connect GitHub on the Apps page; it's added to ops when you create it, with search_issues, issue_write and add_issue_comment\.?$/)
     expect(scratch.steps).toEqual([])
-    expect(readWorkflow(join(scratch.root, 'ops'), 'inbox-to-tasks')).toBeUndefined()
+    expect(readAgentJob(join(scratch.root, 'ops'), 'inbox-to-tasks')).toBeUndefined()
     await expect(createWorkflow({ plan }, deps({ agentInfo: async () => [agent] }))).rejects.toThrow(/Choose the agent/)
   })
 
@@ -205,7 +205,7 @@ describe('workflow examples', () => {
     expect(scratch.steps).not.toContain('skill support return-policy')
     expect(scratch.steps).toContain('env support REFUND_CURRENCY=EUR')
     expect(scratch.steps.some((s) => s.startsWith('env support REFUND_LIMIT'))).toBe(false)
-    expect(readWorkflow(join(scratch.root, 'support'), 'refund-approvals')).toMatchObject({ title: 'Refund approvals' })
+    expect(readAgentJob(join(scratch.root, 'support'), 'refund-approvals')).toMatchObject({ title: 'Refund approvals' })
   })
 
   it("carries its rules and facts into the workflow's own instructions on an agent you have", async () => {
@@ -213,7 +213,7 @@ describe('workflow examples', () => {
     const context = 'Tasks live in this GitHub repository: acme/ops.\n\nRules:\n- Never promise a fix.'
     const agent = { name: 'ops', tools: [], abilities: [], rules: [], defaultDecision: 'ask' as const, messaging: 'slack' }
     const created = await createWorkflow({ plan, agent: 'ops', workflowContext: context }, deps({ agentInfo: async () => [agent] }))
-    const instructions = readWorkflow(join(scratch.root, 'ops'), 'inbox-to-tasks')!.instructions
+    const instructions = readAgentJob(join(scratch.root, 'ops'), 'inbox-to-tasks')!.instructions
     // The start line, then the rules and facts, then the steps.
     expect(instructions.startsWith(`${plan.startMessage}\n\nRules and facts for this workflow:\n${context}\n\n1. `)).toBe(true)
     expect(created.checklist.map((c) => c.label)).toContain(`Edit "Who handles what" and the repository in the workflow's instructions (its Edit, on the Workflows tab)`)

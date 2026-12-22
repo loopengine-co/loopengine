@@ -748,9 +748,6 @@ export interface AgentSnapshot {
   inputSchema?: Record<string, unknown>
 }
 
-/** Legacy alias for AgentSnapshot. */
-export type WorkflowSnapshot = AgentSnapshot
-
 const INSTRUCTIONS_HEADING = '\n## Instructions\n\n'
 const RESULT_HEADING = '\n\n## Result format\n\n'
 
@@ -769,9 +766,6 @@ export function agentSnapshotContent(w: AgentSnapshot): string {
     `\n\n## Output schema\n\n${w.outputSchema ? json(w.outputSchema) : 'None'}\n`
   return head + INSTRUCTIONS_HEADING + w.instructions + (w.output?.trim() ? RESULT_HEADING + w.output.trim() : '')
 }
-
-/** Legacy alias for agentSnapshotContent. */
-export const workflowContent = agentSnapshotContent
 
 /** A version's text without what versions no longer hold: the schedules
  * and webhooks that started the workflow (now settings that change
@@ -799,7 +793,7 @@ function jsonBlock(text: string | undefined): Record<string, unknown> | undefine
 /** A workflow's inputs, from its input schema (inputSchemaOf's): each
  * property's description, whether it's required, and its type and
  * limits (a text input's "string" type left out, as it's saved). */
-function parametersFromSchema(schema: Record<string, unknown>): WorkflowSnapshot['parameters'] {
+function parametersFromSchema(schema: Record<string, unknown>): AgentSnapshot['parameters'] {
   const required = new Set(Array.isArray(schema.required) ? (schema.required as string[]) : [])
   const properties = (schema.properties && typeof schema.properties === 'object' ? schema.properties : {}) as Record<string, Record<string, unknown>>
   return Object.fromEntries(Object.entries(properties).map(([name, prop]) => {
@@ -841,6 +835,3 @@ export function agentSnapshotFromContent(content: string): Partial<AgentSnapshot
     ...split(content.slice(at + INSTRUCTIONS_HEADING.length)),
   }
 }
-
-/** Legacy alias for agentSnapshotFromContent. */
-export const workflowFromContent = agentSnapshotFromContent

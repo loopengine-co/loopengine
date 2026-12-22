@@ -15,7 +15,7 @@ import {
   type ScheduledTaskStatus,
 } from '../scheduler.js'
 import { formatWallTime, workspaceTimeZone } from '../time-zone.js'
-import { readWorkflows, validateParams, type Workflow } from '../workflows.js'
+import { readAgentJobs, validateAgentParams, type AgentJob } from '../agent-jobs.js'
 
 /** How many active (not done or cancelled) tasks one agent may create
  * through these tools — each run is a model call, so a runaway loop of
@@ -51,8 +51,8 @@ export function createScheduleTools(agentName: string, options: { agentDir?: str
   // Read once per run: the time zone and the workflows are in the tool
   // description, which should stay the same from call to call.
   const timeZone = workspaceTimeZone()
-  const workflows: Workflow[] = options.agentDir ? readWorkflows(options.agentDir) : []
-  const paramList = (w: Workflow) => {
+  const workflows: AgentJob[] = options.agentDir ? readAgentJobs(options.agentDir) : []
+  const paramList = (w: AgentJob) => {
     const names = Object.entries(w.parameters).map(([name, p]) => `${name}${p.required ? '' : '?'}`)
     return names.length ? `; params: ${names.join(', ')}` : ''
   }
@@ -109,7 +109,7 @@ export function createScheduleTools(agentName: string, options: { agentDir?: str
       let params: Record<string, string> | undefined
       if (workflow) {
         try {
-          params = validateParams(workflow, input.params)
+          params = validateAgentParams(workflow, input.params)
         } catch (err) {
           throw new Error(`system_schedule_task: ${err instanceof Error ? err.message : String(err)}`)
         }

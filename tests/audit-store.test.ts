@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { workflowContent, workflowFromContent, withoutRetired, withoutTriggers, getVersion, listVersions, noteVersion, openAuditDb, runEvents, setAuditDb } from '#core/audit-store.js'
+import { agentSnapshotContent, agentSnapshotFromContent, withoutRetired, withoutTriggers, getVersion, listVersions, noteVersion, openAuditDb, runEvents, setAuditDb } from '#core/audit-store.js'
 import { inputSchemaOf } from '#core/input-schema.js'
-import { SqliteRunStore, WorkflowRunner, getRun, listRuns, setRunStore, type WorkflowRun } from '#core/workflow-runs.js'
+import { SqliteAgentRunStore, AgentRunner, getAgentRun, listAgentRuns, setAgentRunStore, type AgentRun } from '#core/agent-runs.js'
 
 let dir: string
 let db: DatabaseSync
@@ -22,7 +22,7 @@ afterEach(() => {
 
 const input = { agent: 'cs', workflow_id: 'refund-check', source: 'api' as const, message: 'Check the refund.' }
 
-function oldRun(id: string, finishedDaysAgo: number): WorkflowRun {
+function oldRun(id: string, finishedDaysAgo: number): AgentRun {
   const at = new Date(Date.now() - finishedDaysAgo * 24 * 60 * 60 * 1000).toISOString()
   return { run_id: id, agent: 'cs', workflow_id: 'refund-check', source: 'api', status: 'done', started_at: at, finished_at: at, message: 'm', session_id: `run-${id}` }
 }
@@ -32,28 +32,28 @@ describe('the run store in the database', () => {
     mkdirSync(join(dir, 'runs'))
     writeFileSync(join(dir, 'runs', 'a1.json'), JSON.stringify(oldRun('a1', 2)))
     writeFileSync(join(dir, 'runs', 'bad.json'), '{not json')
-    const store = new SqliteRunStore(db, { importFrom: dir })
+    const store = new SqliteAgentRunStore(db, { importFrom: dir })
     expect((await store.list()).map((r) => r.run_id)).toEqual(['a1'])
     // A second open doesn't import again (a removed run stays removed).
     await store.remove('a1')
-    expect(await new SqliteRunStore(db, { importFrom: dir }).list()).toEqual([])
+    expect(await new SqliteAgentRunStore(db, { importFrom: dir }).list()).toEqual([])
   })
 
   it('lists each agent’s latest finished runs, keeping older ones until the retention period ends', async () => {
-    const store = new SqliteRunStore(db, { listed: 2 })
-    setRunStore(store)
+    const store = new SqliteAgentRunStore(db, { listed: 2 })
+    setAgentRunStore(store)
     for (const [id, days] of [['r1', 3], ['r2', 2], ['r3', 1], ['r4', 500]] as const) await store.put(oldRun(id, days))
     expect((await store.list()).map((r) => r.run_id)).toEqual(['r3', 'r2'])
-    expect(await getRun('cs', 'r1')).toMatchObject({ run_id: 'r1' })
-    expect((await listRuns('cs', { workflowId: 'refund-check', limit: 1 })).map((r) => r.run_id)).toEqual(['r3'])
+    expect(await getAgentRun('cs', 'r1')).toMatchObject({ run_id: 'r1' })
+    expect((await listAgentRuns('cs', { workflowId: 'refund-check', limit: 1 })).map((r) => r.run_id)).toEqual(['r3'])
     await store.prune()
     expect(await store.get('r4')).toBeUndefined()
     expect(await store.get('r1')).toBeDefined()
   })
 
   it('records the versions a run starts under, and each decision with what changed and why', async () => {
-    setRunStore(new SqliteRunStore(db))
-    const runner = new WorkflowRunner({
+    setAgentRunStore(new SqliteAgentRunStore(db))
+    const runner = new AgentRunner({
       execute: async () => ({ kind: 'pending', pendingIds: ['p1'] }),
       versionsFor: () => ({ brief: 3, policies: 1 }),
     })
@@ -63,7 +63,7 @@ describe('the run store in the database', () => {
     await runner.recordDecision(run.session_id, { tool: 'email', approved: false, by: 'ana@shop.com', reason: 'Wrong customer.' })
     await runner.recordAnswer(run.session_id, { question: 'Include the photo?', answer: 'Yes', by: 'ben@shop.com' })
 
-    const saved = await getRun('cs', run.run_id)
+    const saved = await getAgentRun('cs', run.run_id)
     expect(saved).toMatchObject({
       versions: { brief: 3, policies: 1 },
       decisions: [
@@ -108,26 +108,26 @@ describe('versions', () => {
       tools: [{ name: 'lookup_order', permission: 'allow' }, { name: 'issue_refund', permission: 'ask' }],
       instructions: 'Check the order.\n\n## Rules\n\n- one\n\n\n# Odd', output: 'A table.',
     }
-    const content = workflowContent(w)
+    const content = agentSnapshotContent(w)
     expect(content).toContain('## Workflow\n\ncs/refund-check')
     expect(content).toContain('## Input schema\n\n```json\n{\n  "type": "object",\n  "properties": {\n    "order_number": {\n      "type": "string",\n      "description": "The order"')
     expect(content).toContain('## Tools\n\n- lookup_order: allow\n- issue_refund: ask')
     expect(content).not.toContain('## Success criteria')
-    expect(workflowFromContent(content)).toEqual({ ...w, inputSchema: inputSchemaOf(w.parameters) })
+    expect(agentSnapshotFromContent(content)).toEqual({ ...w, inputSchema: inputSchemaOf(w.parameters) })
     const bare = { agent: 'cs', workflowId: 'bare', title: 'Bare', description: '', parameters: {}, tools: [], instructions: 'Only this.' }
-    expect(workflowFromContent(workflowContent(bare))).toEqual({ ...bare, inputSchema: { type: 'object', properties: {}, additionalProperties: false } })
+    expect(agentSnapshotFromContent(agentSnapshotContent(bare))).toEqual({ ...bare, inputSchema: { type: 'object', properties: {}, additionalProperties: false } })
     // A version from when only the brief was numbered.
-    expect(workflowFromContent('Check it.\n\n## Result format\n\nA list')).toEqual({ instructions: 'Check it.', output: 'A list' })
+    expect(agentSnapshotFromContent('Check it.\n\n## Result format\n\nA list')).toEqual({ instructions: 'Check it.', output: 'A list' })
   })
 
   it('leave out the schedules, webhooks and success criteria older versions held, so the same workflow stays the same version', () => {
     const w = { agent: 'cs', workflowId: 'refund-check', title: 'Refund check', description: '', parameters: {}, tools: [], instructions: 'Check the order.' }
-    const now = workflowContent(w)
+    const now = agentSnapshotContent(w)
     expect(now).not.toContain('## Triggers')
     const old = now.replace('\n\n## Output schema', '\n\n## Triggers\n\n- Schedule "Daily": every 1d, scheduled\n\n## Success criteria\n\n- [judge] Says the amount\n\n## Output schema')
     expect(withoutRetired(old)).toBe(now)
     expect(withoutTriggers(old)).toBe(now)
-    expect(workflowFromContent(old)).toEqual(workflowFromContent(now))
+    expect(agentSnapshotFromContent(old)).toEqual(agentSnapshotFromContent(now))
     expect(withoutRetired(now)).toBe(now)
   })
 

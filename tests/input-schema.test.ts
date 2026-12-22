@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { InputSpecError, checkInputSpec, checkInputValue, inputSchemaOf } from '#core/input-schema.js'
-import { readWorkflow, validateParams, workflowRunMessage, type Workflow } from '#core/workflows.js'
+import { readAgentJob, validateAgentParams, agentRunMessage, type AgentJob } from '#core/agent-jobs.js'
 import { WorkflowError, updateWorkflow } from '#web/workflow-admin.js'
-import { workflowContent, workflowFromContent } from '#core/audit-store.js'
+import { agentSnapshotContent, agentSnapshotFromContent } from '#core/audit-store.js'
 
-const workflow = (parameters: Workflow['parameters']): Workflow => ({ id: 'refund', title: 'Refund', description: '', startMessage: '', trigger: 'When asked', parameters, steps: 'Refund it.', instructions: 'Refund it.' })
+const workflow = (parameters: AgentJob['parameters']): AgentJob => ({ id: 'refund', title: 'Refund', description: '', startMessage: '', trigger: 'When asked', parameters, steps: 'Refund it.', instructions: 'Refund it.' })
 
 describe('an input’s type and limits', () => {
   it('are checked when saved: a known type, a format for text only, a valid default', () => {
@@ -42,15 +42,15 @@ describe('a run’s inputs', () => {
   })
 
   it('are checked against their types, with defaults filled in, and kept as text', () => {
-    expect(validateParams(w, { order_id: 'EM-1', amount: 20.5, notify: 'no', items: [{ sku: 'A' }] })).toEqual({ order_id: 'EM-1', amount: '20.5', reason: 'late', notify: 'false', items: '[{"sku":"A"}]' })
+    expect(validateAgentParams(w, { order_id: 'EM-1', amount: 20.5, notify: 'no', items: [{ sku: 'A' }] })).toEqual({ order_id: 'EM-1', amount: '20.5', reason: 'late', notify: 'false', items: '[{"sku":"A"}]' })
   })
 
   it('say everything wrong at once', () => {
-    expect(() => validateParams(w, { amount: '-3', reason: 'lost', items: 'x' })).toThrow('Refund: "amount" must be >= 0; "reason" must be one of "damaged", "late"; "items" must be a list as JSON; "order_id" is required')
+    expect(() => validateAgentParams(w, { amount: '-3', reason: 'lost', items: 'x' })).toThrow('Refund: "amount" must be >= 0; "reason" must be one of "damaged", "late"; "items" must be a list as JSON; "order_id" is required')
   })
 
   it('show a list or an object to the agent laid out', () => {
-    const message = workflowRunMessage(w, validateParams(w, { order_id: 'EM-1', amount: 1, items: [{ sku: 'A' }] }))
+    const message = agentRunMessage(w, validateAgentParams(w, { order_id: 'EM-1', amount: 1, items: [{ sku: 'A' }] }))
     expect(message).toContain('"sku": "A"')
   })
 
@@ -70,7 +70,7 @@ describe('a run’s inputs', () => {
   })
 
   it('keep working for a workflow saved before types: every input is text', () => {
-    expect(validateParams(workflow({ order_number: { description: '', required: true } }), { order_number: 123 })).toEqual({ order_number: '123' })
+    expect(validateAgentParams(workflow({ order_number: { description: '', required: true } }), { order_number: 123 })).toEqual({ order_number: '123' })
   })
 })
 
@@ -81,10 +81,10 @@ describe('typed inputs saved and versioned', () => {
       mkdirSync(join(dir, 'skills', 'refund'), { recursive: true })
       writeFileSync(join(dir, 'skills', 'refund', 'SKILL.md'), '---\nname: refund\ndescription: Refunds.\nworkflow: true\n---\nRefund it.\n')
       updateWorkflow(dir, 'refund', { title: 'Refund', instructions: 'Refund it.', parameters: { amount: { description: 'How much', required: true, type: 'number', minimum: 0 } } })
-      expect(readWorkflow(dir, 'refund')!.parameters.amount).toEqual({ description: 'How much', required: true, type: 'number', minimum: 0 })
+      expect(readAgentJob(dir, 'refund')!.parameters.amount).toEqual({ description: 'How much', required: true, type: 'number', minimum: 0 })
       expect(() => updateWorkflow(dir, 'refund', { title: 'Refund', instructions: 'Refund it.', parameters: { amount: { type: 'money' } } })).toThrow(WorkflowError)
       writeFileSync(join(dir, 'skills', 'refund', 'SKILL.md'), '---\nname: refund\ndescription: Refunds.\nworkflow: true\nparameters:\n  amount:\n    description: How much\n    type: money\n---\nRefund it.\n')
-      expect(readWorkflow(dir, 'refund')!.parameters.amount).toEqual({ description: 'How much', required: false })
+      expect(readAgentJob(dir, 'refund')!.parameters.amount).toEqual({ description: 'How much', required: false })
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -97,10 +97,10 @@ describe('typed inputs saved and versioned', () => {
       tags: { description: 'Labels', required: false, type: 'array', default: ['a'] },
     }
     const w = { agent: 'cs', workflowId: 'refund', title: 'Refund', description: '', parameters, tools: [], criteria: [], instructions: 'Refund it.' }
-    const content = workflowContent(w)
+    const content = agentSnapshotContent(w)
     // One JSON Schema, the one apps get.
-    expect(workflowFromContent(content).inputSchema).toEqual(inputSchemaOf(parameters))
+    expect(agentSnapshotFromContent(content).inputSchema).toEqual(inputSchemaOf(parameters))
     expect(content).toContain('"amount": {\n      "type": "number",\n      "minimum": 0,\n      "description": "How much: in dollars {roughly}"')
-    expect(workflowFromContent(content).parameters).toEqual(parameters)
+    expect(agentSnapshotFromContent(content).parameters).toEqual(parameters)
   })
 })

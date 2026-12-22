@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { canDecide, inboxOnly, inboxOnlyAllows, workspaceRole } from '#core/workspace-roles.js'
 import { getInboxCase, listInbox, timelineOf, type InboxDeps, type InboxPending } from '#web/inbox-admin.js'
-import type { WorkflowRun } from '#core/workflow-runs.js'
+import type { AgentRun } from '#core/agent-runs.js'
 
 describe('workspace roles', () => {
   it('reads a role, treating one it does not know as viewer and none as the owner', () => {
@@ -24,14 +24,14 @@ describe('workspace roles', () => {
   })
 })
 
-const run = (over: Partial<WorkflowRun>): WorkflowRun => ({
+const run = (over: Partial<AgentRun>): AgentRun => ({
   run_id: 'r1', agent: 'cs', workflow_id: 'handle-dispute', source: 'webhook', status: 'done', started_at: '2026-11-20T01:00:00.000Z', message: 'm', session_id: 's1', ...over,
 })
 const pending = (over: Partial<InboxPending>): InboxPending => ({
   pendingId: 'p1', kind: 'question', tool: 'system_ask_user', args: { question: 'Records?' }, reason: 'Records?', sessionId: 's2', createdAt: '2026-11-20T02:00:00.000Z', agent: 'cs', ...over,
 })
 
-function deps(runs: WorkflowRun[], open: InboxPending[]): InboxDeps {
+function deps(runs: AgentRun[], open: InboxPending[]): InboxDeps {
   return {
     runs: async () => runs,
     pending: async () => open,

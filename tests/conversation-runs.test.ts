@@ -7,15 +7,15 @@ import { setAgentDir } from '#core/agent-env.js'
 import { listEvents, openAuditDb, setAuditDb } from '#core/audit-store.js'
 import { runAgent, type Message, type ModelCall, type ModelResponse } from '#core/run-agent.js'
 import { toolsRun } from '#core/run-events.js'
-import { FileRunStore, WorkflowRunner, listRuns, setRunStore } from '#core/workflow-runs.js'
-import { workflowForToolsUsed } from '#core/workflows.js'
+import { FileAgentRunStore, AgentRunner, listAgentRuns, setAgentRunStore } from '#core/agent-runs.js'
+import { agentJobForToolsUsed } from '#core/agent-jobs.js'
 import { eventAction, eventText } from '#web/audit-admin.js'
 
 let dir: string
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'le-conversations-'))
-  setRunStore(new FileRunStore(dir))
+  setAgentRunStore(new FileAgentRunStore(dir))
   setAuditDb(openAuditDb(dir))
 })
 
@@ -32,17 +32,17 @@ const workflows = [
 
 describe('which workflow a conversation followed', () => {
   it('is the workflow its tools point at, by tools only that workflow names', () => {
-    expect(workflowForToolsUsed(workflows, ['read_ad_source', 'generate_ad_images'])).toBe('ad-images')
-    expect(workflowForToolsUsed(workflows, ['save_ad_draft', 'search_products'])).toBe('ad-copy')
+    expect(agentJobForToolsUsed(workflows, ['read_ad_source', 'generate_ad_images'])).toBe('ad-images')
+    expect(agentJobForToolsUsed(workflows, ['save_ad_draft', 'search_products'])).toBe('ad-copy')
   })
 
   it('is none when the tools are shared, unknown, tied or absent', () => {
-    expect(workflowForToolsUsed(workflows, ['search_products', 'get_product'])).toBeUndefined()
-    expect(workflowForToolsUsed(workflows, ['weather'])).toBeUndefined()
-    expect(workflowForToolsUsed(workflows, ['zip_ad_images', 'save_ad_draft'])).toBeUndefined()
-    expect(workflowForToolsUsed(workflows, [])).toBeUndefined()
+    expect(agentJobForToolsUsed(workflows, ['search_products', 'get_product'])).toBeUndefined()
+    expect(agentJobForToolsUsed(workflows, ['weather'])).toBeUndefined()
+    expect(agentJobForToolsUsed(workflows, ['zip_ad_images', 'save_ad_draft'])).toBeUndefined()
+    expect(agentJobForToolsUsed(workflows, [])).toBeUndefined()
     // A name inside another word isn't a mention.
-    expect(workflowForToolsUsed([{ id: 'a', instructions: 'use my_read_ad_source_v2' }], ['read_ad_source'])).toBeUndefined()
+    expect(agentJobForToolsUsed([{ id: 'a', instructions: 'use my_read_ad_source_v2' }], ['read_ad_source'])).toBeUndefined()
   })
 })
 
@@ -59,13 +59,13 @@ describe('the tools that ran in a turn', () => {
 })
 
 describe('a conversation kept as a run', () => {
-  const runner = new WorkflowRunner({ execute: async () => ({ kind: 'done', text: '' }) })
+  const runner = new AgentRunner({ execute: async () => ({ kind: 'done', text: '' }) })
   const base = { agent: 'ads-agent', sessionId: 'telegram--100-7', via: 'telegram' as const, askedBy: 'Evan Y', idleMs: 24 * 3_600_000, canAskFeedback: true }
   const at = (min: number) => Date.parse('2026-12-11T10:00:00Z') + min * 60_000
 
   it('starts on its first turn that runs a tool, saying what was first asked, and follows each turn', async () => {
     expect(await runner.recordConversationTurn({ ...base, message: 'make ad images', result: 'Send me the link', tools: [], now: at(0) })).toEqual({ askFeedback: false })
-    expect(await listRuns('ads-agent')).toHaveLength(0)
+    expect(await listAgentRuns('ads-agent')).toHaveLength(0)
 
     const first = await runner.recordConversationTurn({ ...base, message: 'https://x/p/1', result: 'How many, which format?', tools: ['read_ad_source'], workflowId: 'ad-images', now: at(1) })
     expect(first.askFeedback).toBe(false)
@@ -73,18 +73,18 @@ describe('a conversation kept as a run', () => {
 
     // A turn with no tool is the same run; waiting on a decision.
     await runner.recordConversationTurn({ ...base, message: '4, mobile', result: 'Needs approval', tools: ['generate_ad_images'], pendingIds: ['p1'], now: at(2) })
-    let [run] = await listRuns('ads-agent')
+    let [run] = await listAgentRuns('ads-agent')
     expect(run).toMatchObject({ run_id: first.run!.run_id, status: 'awaiting_approval', pending_ids: ['p1'], tools_used: ['read_ad_source', 'generate_ad_images'] })
 
     // Finished: feedback asked once, never again for this run.
     const done = await runner.recordConversationTurn({ ...base, message: '', result: 'Ready: https://x/shared/t', tools: [], finished: true, now: at(5) })
     expect(done.askFeedback).toBe(true)
-    ;[run] = await listRuns('ads-agent')
+    ;[run] = await listAgentRuns('ads-agent')
     expect(run).toMatchObject({ status: 'done', result: 'Ready: https://x/shared/t', feedback_asked: true })
     expect(run).not.toHaveProperty('pending_ids')
     const zip = await runner.recordConversationTurn({ ...base, message: 'zip them', result: 'Here: https://x/z', tools: ['zip_ad_images'], workflowId: 'ad-images', finished: true, now: at(6) })
     expect(zip).toMatchObject({ askFeedback: false, run: { run_id: first.run!.run_id } })
-    expect(await listRuns('ads-agent', { workflowId: 'ad-images' })).toHaveLength(1)
+    expect(await listAgentRuns('ads-agent', { workflowId: 'ad-images' })).toHaveLength(1)
   })
 
   it('starts a new run after the conversation went quiet, or when it moves to another task', async () => {
@@ -93,7 +93,7 @@ describe('a conversation kept as a run', () => {
     expect(two.run!.run_id).not.toBe(one.run!.run_id)
     const three = await runner.recordConversationTurn({ ...base, sessionId: 'telegram-dm-9', idleMs: 3_600_000, message: 'now ad copy', tools: ['save_ad_draft'], workflowId: 'ad-copy', finished: true, now: at(92) })
     expect(three.run).toMatchObject({ workflow_id: 'ad-copy', message: 'now ad copy' })
-    const runs = await listRuns('ads-agent')
+    const runs = await listAgentRuns('ads-agent')
     expect(runs.find((r) => r.run_id === one.run!.run_id)).toMatchObject({ closed: 'quiet', status: 'done' })
     // Moved on, not left unanswered.
     expect(runs.find((r) => r.run_id === two.run!.run_id)).toMatchObject({ closed: 'switched', status: 'done' })
@@ -110,7 +110,7 @@ describe('a conversation kept as a run', () => {
     await runner.recordConversationTurn({ ...base, sessionId: 'telegram--1-2', message: 'b', tools: ['generate_ad_images'], pendingIds: ['p9'], now: at(0) })
     expect(await runner.closeQuietConversations(() => 24 * 3_600_000, at(60))).toBe(0)
     expect(await runner.closeQuietConversations(() => 24 * 3_600_000, at(25 * 60))).toBe(1)
-    const runs = await listRuns('ads-agent')
+    const runs = await listAgentRuns('ads-agent')
     expect(runs.find((r) => r.session_id === 'telegram--1-1')).toMatchObject({ status: 'done', closed: 'quiet', no_reply: true })
     expect(runs.find((r) => r.session_id === 'telegram--1-2')).toMatchObject({ status: 'awaiting_approval' })
   })

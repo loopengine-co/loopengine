@@ -4,20 +4,20 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
-  FileTriggerStore, createTrigger, deliveryId, findTriggerByToken, getTriggerStore, paramsFromPayload, parsePayload, passesFilter,
-  checkRunDelivery, fillChatNotice, publicTrigger, recordDelivery, rotateTrigger, setTriggerStore, updateTrigger, valueAt, verifySenderSignature,
-} from '#core/workflow-triggers.js'
-import type { Workflow } from '#core/workflows.js'
+  FileAgentTriggerStore, createAgentTrigger, deliveryId, findAgentTriggerByToken, getAgentTriggerStore, paramsFromPayload, parsePayload, passesFilter,
+  checkRunDelivery, fillChatNotice, publicAgentTrigger, recordAgentTriggerDelivery, rotateAgentTrigger, setAgentTriggerStore, updateAgentTrigger, valueAt, verifySenderSignature,
+} from '#core/agent-triggers.js'
+import type { AgentJob } from '#core/agent-jobs.js'
 import { appGets } from '#core/run-callbacks.js'
 
 let dir: string
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'loopengine-triggers-'))
-  setTriggerStore(new FileTriggerStore(dir))
+  setAgentTriggerStore(new FileAgentTriggerStore(dir))
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
-const workflow: Workflow = {
+const workflow: AgentJob = {
   id: 'handle-dispute', title: 'Handle dispute', description: 'Answers a payment dispute', startMessage: 'Handle dispute $dispute_id.', trigger: 'When a dispute comes in',
   parameters: { dispute_id: { description: 'The dispute', required: true }, amount: { description: 'Amount in cents', required: false }, event: { description: 'The whole event', required: false } },
   steps: 'Steps.',
@@ -25,41 +25,41 @@ const workflow: Workflow = {
 
 describe('making a trigger', () => {
   it('gives a token once, keeps only its hash, and finds the trigger by it', async () => {
-    const { trigger, token } = await createTrigger('payments', workflow, { name: 'Stripe disputes', verify: { sender: 'stripe', secret: 'whsec_test' }, mapping: { dispute_id: 'data.object.id' } })
+    const { trigger, token } = await createAgentTrigger('payments', workflow, { name: 'Stripe disputes', verify: { sender: 'stripe', secret: 'whsec_test' }, mapping: { dispute_id: 'data.object.id' } })
     expect(token).toMatch(/^whk_[A-Za-z0-9_-]{32}$/)
     expect(trigger.token_hint).toBe(`${token.slice(0, 8)}…`)
     const file = readFileSync(join(dir, 'triggers', readdirSync(join(dir, 'triggers'))[0]!), 'utf8')
     expect(file).not.toContain(token)
 
-    expect((await findTriggerByToken(token))?.trigger_id).toBe(trigger.trigger_id)
-    expect(await findTriggerByToken('whk_' + 'x'.repeat(32))).toBeUndefined()
-    expect(await findTriggerByToken('not-a-token')).toBeUndefined()
+    expect((await findAgentTriggerByToken(token))?.trigger_id).toBe(trigger.trigger_id)
+    expect(await findAgentTriggerByToken('whk_' + 'x'.repeat(32))).toBeUndefined()
+    expect(await findAgentTriggerByToken('not-a-token')).toBeUndefined()
 
-    const shown = publicTrigger(trigger)
+    const shown = publicAgentTrigger(trigger)
     expect(shown.verify).toEqual({ sender: 'stripe', secret_set: true })
     expect(JSON.stringify(shown)).not.toContain('whsec_test')
     expect(shown).not.toHaveProperty('token_hash')
   })
 
   it('gets a new URL on rotation, and the old one stops working', async () => {
-    const { trigger, token } = await createTrigger('payments', workflow, {})
-    const rotated = await rotateTrigger(trigger.trigger_id)
-    expect(await findTriggerByToken(token)).toBeUndefined()
-    expect((await findTriggerByToken(rotated.token))?.trigger_id).toBe(trigger.trigger_id)
+    const { trigger, token } = await createAgentTrigger('payments', workflow, {})
+    const rotated = await rotateAgentTrigger(trigger.trigger_id)
+    expect(await findAgentTriggerByToken(token)).toBeUndefined()
+    expect((await findAgentTriggerByToken(rotated.token))?.trigger_id).toBe(trigger.trigger_id)
   })
 
   it('checks its settings against the workflow', async () => {
-    await expect(createTrigger('payments', workflow, { mapping: { order_id: 'data.id' } })).rejects.toThrow(/has no parameter "order_id"/)
-    await expect(createTrigger('payments', workflow, { filter: { path: 'type', values: [] } })).rejects.toThrow(/at least one value/)
-    await expect(createTrigger('payments', workflow, { verify: { sender: 'stripe' } })).rejects.toThrow(/signing secret/)
-    await expect(createTrigger('payments', workflow, { verify: { sender: 'paypal', secret: 'x' } })).rejects.toThrow(/stripe, github, shopify, standard, custom/)
-    await expect(createTrigger('payments', workflow, { payload_param: 'nope' })).rejects.toThrow(/no parameter "nope"/)
-    await expect(createTrigger('payments', workflow, { callback_url: 'http://example.com' })).rejects.toThrow(/https/)
+    await expect(createAgentTrigger('payments', workflow, { mapping: { order_id: 'data.id' } })).rejects.toThrow(/has no parameter "order_id"/)
+    await expect(createAgentTrigger('payments', workflow, { filter: { path: 'type', values: [] } })).rejects.toThrow(/at least one value/)
+    await expect(createAgentTrigger('payments', workflow, { verify: { sender: 'stripe' } })).rejects.toThrow(/signing secret/)
+    await expect(createAgentTrigger('payments', workflow, { verify: { sender: 'paypal', secret: 'x' } })).rejects.toThrow(/stripe, github, shopify, standard, custom/)
+    await expect(createAgentTrigger('payments', workflow, { payload_param: 'nope' })).rejects.toThrow(/no parameter "nope"/)
+    await expect(createAgentTrigger('payments', workflow, { callback_url: 'http://example.com' })).rejects.toThrow(/https/)
   })
 
   it('keeps the signing secret when a change gives the sender without it, and can be turned off', async () => {
-    const { trigger } = await createTrigger('payments', workflow, { verify: { sender: 'github', secret: 'gh-secret' } })
-    const updated = await updateTrigger(trigger.trigger_id, workflow, { verify: { sender: 'github' }, enabled: false, filter: { path: 'action', values: ['opened'] } })
+    const { trigger } = await createAgentTrigger('payments', workflow, { verify: { sender: 'github', secret: 'gh-secret' } })
+    const updated = await updateAgentTrigger(trigger.trigger_id, workflow, { verify: { sender: 'github' }, enabled: false, filter: { path: 'action', values: ['opened'] } })
     expect(updated).toMatchObject({ enabled: false, verify: { sender: 'github', secret: 'gh-secret' }, filter: { path: 'action', values: ['opened'] } })
     expect(updated.token_hash).toBe(trigger.token_hash)
   })
@@ -121,15 +121,15 @@ describe('other senders\' signatures', () => {
   })
 
   it('needs a custom sender\'s header, and keeps its secret out of what is shown', async () => {
-    await expect(createTrigger('payments', workflow, { verify: { sender: 'custom', secret: 's' } })).rejects.toThrow(/header the signature arrives in/)
-    await expect(createTrigger('payments', workflow, { verify: { sender: 'custom', secret: 's', header: 'X-Sig', algorithm: 'md5' } })).rejects.toThrow(/algorithm must be one of/)
-    await expect(createTrigger('payments', workflow, { verify: { sender: 'standard', secret: 'not base64!' } })).rejects.toThrow(/whsec_/)
+    await expect(createAgentTrigger('payments', workflow, { verify: { sender: 'custom', secret: 's' } })).rejects.toThrow(/header the signature arrives in/)
+    await expect(createAgentTrigger('payments', workflow, { verify: { sender: 'custom', secret: 's', header: 'X-Sig', algorithm: 'md5' } })).rejects.toThrow(/algorithm must be one of/)
+    await expect(createAgentTrigger('payments', workflow, { verify: { sender: 'standard', secret: 'not base64!' } })).rejects.toThrow(/whsec_/)
 
-    const { trigger } = await createTrigger('payments', workflow, { verify: { sender: 'custom', secret: 'lin-secret', header: 'Linear-Signature' } })
+    const { trigger } = await createAgentTrigger('payments', workflow, { verify: { sender: 'custom', secret: 'lin-secret', header: 'Linear-Signature' } })
     expect(trigger.verify).toEqual({ sender: 'custom', secret: 'lin-secret', header: 'linear-signature', algorithm: 'sha256', encoding: 'hex' })
-    expect(publicTrigger(trigger).verify).toEqual({ sender: 'custom', header: 'linear-signature', algorithm: 'sha256', encoding: 'hex', secret_set: true })
+    expect(publicAgentTrigger(trigger).verify).toEqual({ sender: 'custom', header: 'linear-signature', algorithm: 'sha256', encoding: 'hex', secret_set: true })
 
-    const updated = await updateTrigger(trigger.trigger_id, workflow, { verify: { sender: 'custom', header: 'Linear-Signature', encoding: 'base64' } })
+    const updated = await updateAgentTrigger(trigger.trigger_id, workflow, { verify: { sender: 'custom', header: 'Linear-Signature', encoding: 'base64' } })
     expect(updated.verify).toMatchObject({ secret: 'lin-secret', encoding: 'base64' })
   })
 })
@@ -163,9 +163,9 @@ describe('a delivery', () => {
   })
 
   it('is recorded on its trigger, newest first, with its id remembered', async () => {
-    const { trigger } = await createTrigger('payments', workflow, {})
-    for (let i = 0; i < 25; i++) await recordDelivery(trigger.trigger_id, { at: `2026-11-05T00:00:${String(i).padStart(2, '0')}Z`, outcome: 'started' }, `evt_${i}`)
-    const saved = (await getTriggerStore().get(trigger.trigger_id))!
+    const { trigger } = await createAgentTrigger('payments', workflow, {})
+    for (let i = 0; i < 25; i++) await recordAgentTriggerDelivery(trigger.trigger_id, { at: `2026-11-05T00:00:${String(i).padStart(2, '0')}Z`, outcome: 'started' }, `evt_${i}`)
+    const saved = (await getAgentTriggerStore().get(trigger.trigger_id))!
     expect(saved.deliveries).toHaveLength(20)
     expect(saved.deliveries[0]!.at).toBe('2026-11-05T00:00:24Z')
     expect(saved.seen_ids).toContain('evt_24')
@@ -174,27 +174,27 @@ describe('a delivery', () => {
 
 describe('a trigger waiting for its signing secret', () => {
   it('can be made turned off without the secret, never checks against an empty one, and turns on once it is added', async () => {
-    await expect(createTrigger('payments', workflow, { verify: { sender: 'stripe' } })).rejects.toThrow('signing secret')
-    const { trigger } = await createTrigger('payments', workflow, { name: 'Stripe disputes', enabled: false, verify: { sender: 'stripe' }, filter: { path: 'type', values: ['charge.dispute.created'] } })
-    expect(publicTrigger(trigger).verify).toEqual({ sender: 'stripe', secret_set: false })
+    await expect(createAgentTrigger('payments', workflow, { verify: { sender: 'stripe' } })).rejects.toThrow('signing secret')
+    const { trigger } = await createAgentTrigger('payments', workflow, { name: 'Stripe disputes', enabled: false, verify: { sender: 'stripe' }, filter: { path: 'type', values: ['charge.dispute.created'] } })
+    expect(publicAgentTrigger(trigger).verify).toEqual({ sender: 'stripe', secret_set: false })
     // Anyone can sign with an empty key, so nothing passes.
     const body = Buffer.from('{}')
     const t = Math.floor(Date.now() / 1000)
     expect(verifySenderSignature(trigger.verify!, { 'stripe-signature': `t=${t},v1=${createHmac('sha256', '').update(`${t}.{}`).digest('hex')}` }, body)).toBe(false)
-    await expect(updateTrigger(trigger.trigger_id, workflow, { enabled: true })).rejects.toThrow('signing secret')
-    const on = await updateTrigger(trigger.trigger_id, workflow, { verify: { sender: 'stripe', secret: 'whsec_x' }, enabled: true })
+    await expect(updateAgentTrigger(trigger.trigger_id, workflow, { enabled: true })).rejects.toThrow('signing secret')
+    const on = await updateAgentTrigger(trigger.trigger_id, workflow, { verify: { sender: 'stripe', secret: 'whsec_x' }, enabled: true })
     expect(on).toMatchObject({ enabled: true, verify: { sender: 'stripe', secret: 'whsec_x' }, filter: { path: 'type', values: ['charge.dispute.created'] } })
   })
 
   it('keeps its signature check, filter and mapping when only turned off and on', async () => {
-    const { trigger } = await createTrigger('payments', workflow, { verify: { sender: 'stripe', secret: 'whsec_x' }, filter: { path: 'type', values: ['a'] }, mapping: { dispute_id: 'data.object.id' }, notify: true })
-    await updateTrigger(trigger.trigger_id, workflow, { enabled: false })
-    const back = await updateTrigger(trigger.trigger_id, workflow, { enabled: true })
+    const { trigger } = await createAgentTrigger('payments', workflow, { verify: { sender: 'stripe', secret: 'whsec_x' }, filter: { path: 'type', values: ['a'] }, mapping: { dispute_id: 'data.object.id' }, notify: true })
+    await updateAgentTrigger(trigger.trigger_id, workflow, { enabled: false })
+    const back = await updateAgentTrigger(trigger.trigger_id, workflow, { enabled: true })
     // "notify", the old name, is kept as result_to_chat.
     expect(back).toMatchObject({ enabled: true, verify: { secret: 'whsec_x' }, filter: { values: ['a'] }, mapping: { dispute_id: 'data.object.id' }, result_to_chat: true })
     expect(back).not.toHaveProperty('notify')
     // null removes a setting.
-    expect(await updateTrigger(trigger.trigger_id, workflow, { filter: null })).not.toHaveProperty('filter')
+    expect(await updateAgentTrigger(trigger.trigger_id, workflow, { filter: null })).not.toHaveProperty('filter')
   })
 })
 
@@ -238,12 +238,12 @@ describe('where a run sends its result, decisions and notice', () => {
   })
 
   it('keeps a trigger\'s decisions and notice through a change, and drops them on null', async () => {
-    const { trigger } = await createTrigger('payments', workflow, { callback_url: 'https://ops.example.com/le', decisions: 'callback', chat_notice: 'New dispute {{data.object.id}}' })
+    const { trigger } = await createAgentTrigger('payments', workflow, { callback_url: 'https://ops.example.com/le', decisions: 'callback', chat_notice: 'New dispute {{data.object.id}}' })
     expect(trigger).toMatchObject({ decisions_to: 'callback', chat_notice: 'New dispute {{data.object.id}}' })
-    const renamed = await updateTrigger(trigger.trigger_id, workflow, { name: 'Disputes' })
+    const renamed = await updateAgentTrigger(trigger.trigger_id, workflow, { name: 'Disputes' })
     expect(renamed).toMatchObject({ decisions_to: 'callback', chat_notice: 'New dispute {{data.object.id}}' })
-    await expect(updateTrigger(trigger.trigger_id, workflow, { callback_url: null })).rejects.toThrow('needs a callback_url')
-    const cleared = await updateTrigger(trigger.trigger_id, workflow, { callback_url: null, decisions: null, chat_notice: null })
+    await expect(updateAgentTrigger(trigger.trigger_id, workflow, { callback_url: null })).rejects.toThrow('needs a callback_url')
+    const cleared = await updateAgentTrigger(trigger.trigger_id, workflow, { callback_url: null, decisions: null, chat_notice: null })
     expect(cleared).not.toHaveProperty('decisions_to')
     expect(cleared).not.toHaveProperty('chat_notice')
   })

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { AuditEvent, TraceSpan } from '#core/audit-store.js'
 import type { UsageRow } from '#core/usage.js'
-import type { WorkflowRun } from '#core/workflow-runs.js'
+import type { AgentRun } from '#core/agent-runs.js'
 import { buildRunTrace } from '#web/run-trace.js'
 
-const run: WorkflowRun = {
+const run: AgentRun = {
   run_id: 'r-1', agent: 'cs', workflow_id: 'refund-check', source: 'api', status: 'done',
   started_at: '2026-11-25T10:00:00.000Z', finished_at: '2026-11-25T10:00:09.500Z',
   message: 'Run the "Refund check" workflow. order_id: 42', session_id: 's-1', params: { order_id: '42' },

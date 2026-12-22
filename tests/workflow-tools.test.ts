@@ -4,9 +4,9 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runAgent, type ModelCall, type ModelResponse, type ToolSchema } from '#core/run-agent.js'
 import type { AgentConfig, ToolDefinition } from '#core/agent-config.js'
-import { namesTool, readWorkflow, setWorkflowFields, setWorkflowTools, workflowToolNames, type Workflow } from '#core/workflows.js'
-import { workflowContent, workflowFromContent } from '#core/audit-store.js'
-import { draftChanges, draftEditInput, withDraft } from '#web/workflow-drafts.js'
+import { namesTool, readAgentJob, setAgentJobFields, setAgentTools, agentToolNames, type AgentJob } from '#core/agent-jobs.js'
+import { agentSnapshotContent, agentSnapshotFromContent } from '#core/audit-store.js'
+import { agentDraftChanges, agentDraftEditInput, withAgentDraft } from '#web/agent-drafts.js'
 
 describe("the tools a workflow's runs are offered", () => {
   let dir = ''
@@ -20,19 +20,19 @@ describe("the tools a workflow's runs are offered", () => {
   it('are its list and the tools its instructions name; every tool without a list', () => {
     make()
     const agentTools = ['lookup_order', 'issue_refund', 'send_email', 'firecrawl_search']
-    expect(readWorkflow(dir, 'refunds')!.allowedTools).toBeUndefined()
-    expect(workflowToolNames(readWorkflow(dir, 'refunds')!, agentTools)).toBeUndefined()
-    setWorkflowTools(dir, 'refunds', ['issue_refund', 'not_a_tool'])
-    expect(workflowToolNames(readWorkflow(dir, 'refunds')!, agentTools)).toEqual(['lookup_order', 'issue_refund'])
+    expect(readAgentJob(dir, 'refunds')!.allowedTools).toBeUndefined()
+    expect(agentToolNames(readAgentJob(dir, 'refunds')!, agentTools)).toBeUndefined()
+    setAgentTools(dir, 'refunds', ['issue_refund', 'not_a_tool'])
+    expect(agentToolNames(readAgentJob(dir, 'refunds')!, agentTools)).toEqual(['lookup_order', 'issue_refund'])
     // An empty list is kept: only what its instructions name.
-    setWorkflowTools(dir, 'refunds', [])
-    expect(readWorkflow(dir, 'refunds')!.allowedTools).toEqual([])
-    expect(workflowToolNames(readWorkflow(dir, 'refunds')!, agentTools)).toEqual(['lookup_order'])
+    setAgentTools(dir, 'refunds', [])
+    expect(readAgentJob(dir, 'refunds')!.allowedTools).toEqual([])
+    expect(agentToolNames(readAgentJob(dir, 'refunds')!, agentTools)).toEqual(['lookup_order'])
     // Saving its instructions keeps the list; null removes it.
-    setWorkflowTools(dir, 'refunds', ['send_email'])
-    setWorkflowFields(dir, 'refunds', { title: 'Refunds', instructions: 'Refund it with issue_refund.' })
-    expect(workflowToolNames(readWorkflow(dir, 'refunds')!, agentTools)).toEqual(['issue_refund', 'send_email'])
-    setWorkflowTools(dir, 'refunds', null)
+    setAgentTools(dir, 'refunds', ['send_email'])
+    setAgentJobFields(dir, 'refunds', { title: 'Refunds', instructions: 'Refund it with issue_refund.' })
+    expect(agentToolNames(readAgentJob(dir, 'refunds')!, agentTools)).toEqual(['issue_refund', 'send_email'])
+    setAgentTools(dir, 'refunds', null)
     expect(readFileSync(join(dir, 'skills', 'refunds', 'SKILL.md'), 'utf8')).not.toContain('allowed_tools')
   })
 })
@@ -51,7 +51,7 @@ describe('a tool its instructions name', () => {
     expect(namesTool('Use x.search, then get-order.', 'get-order')).toBe(true)
     expect(namesTool('Use firecrawl_search_v2.', 'firecrawl_search')).toBe(false)
     // So a workflow saying "search" isn't forced to keep a tool called search.
-    expect(workflowToolNames({ allowedTools: [], instructions: text }, ['search', 'email', 'fetch', 'lookup_order'])).toEqual(['fetch', 'lookup_order'])
+    expect(agentToolNames({ allowedTools: [], instructions: text }, ['search', 'email', 'fetch', 'lookup_order'])).toEqual(['fetch', 'lookup_order'])
   })
 })
 
@@ -83,10 +83,10 @@ describe("a workflow's tool list in its versions and drafts", () => {
   const snap = { agent: 'cs', workflowId: 'refunds', title: 'Refunds', description: '', parameters: {}, tools: [{ name: 'lookup_order', permission: 'allow' }], instructions: 'Refund it.' }
 
   it('is kept in a version, and a workflow without one reads as before', () => {
-    expect(workflowContent(snap)).not.toContain('Tool list')
-    expect(workflowFromContent(workflowContent(snap)).allowedTools).toBeUndefined()
-    expect(workflowFromContent(workflowContent({ ...snap, allowedTools: ['issue_refund', 'lookup_order'] })).allowedTools).toEqual(['issue_refund', 'lookup_order'])
-    expect(workflowFromContent(workflowContent({ ...snap, allowedTools: [] })).allowedTools).toEqual([])
+    expect(agentSnapshotContent(snap)).not.toContain('Tool list')
+    expect(agentSnapshotFromContent(agentSnapshotContent(snap)).allowedTools).toBeUndefined()
+    expect(agentSnapshotFromContent(agentSnapshotContent({ ...snap, allowedTools: ['issue_refund', 'lookup_order'] })).allowedTools).toEqual(['issue_refund', 'lookup_order'])
+    expect(agentSnapshotFromContent(agentSnapshotContent({ ...snap, allowedTools: [] })).allowedTools).toEqual([])
   })
 
   it('is saved with the fields, carried by a draft, and shown among what publishing changes', () => {
@@ -94,17 +94,17 @@ describe("a workflow's tool list in its versions and drafts", () => {
     try {
       mkdirSync(join(dir, 'skills', 'refunds'), { recursive: true })
       writeFileSync(join(dir, 'skills', 'refunds', 'SKILL.md'), '---\nname: refunds\ndescription: refunds\nworkflow: true\ntitle: Refunds\nallowed_tools:\n  - lookup_order\n---\n\nRefund it.\n')
-      const w = readWorkflow(dir, 'refunds')!
-      setWorkflowFields(dir, 'refunds', { title: 'Refunds', instructions: 'Refund it.', allowedTools: ['lookup_order', 'issue_refund'] })
-      expect(readWorkflow(dir, 'refunds')!.allowedTools).toEqual(['lookup_order', 'issue_refund'])
-      setWorkflowFields(dir, 'refunds', { title: 'Refunds', instructions: 'Refund it.', allowedTools: null })
-      expect(readWorkflow(dir, 'refunds')!.allowedTools).toBeUndefined()
+      const w = readAgentJob(dir, 'refunds')!
+      setAgentJobFields(dir, 'refunds', { title: 'Refunds', instructions: 'Refund it.', allowedTools: ['lookup_order', 'issue_refund'] })
+      expect(readAgentJob(dir, 'refunds')!.allowedTools).toEqual(['lookup_order', 'issue_refund'])
+      setAgentJobFields(dir, 'refunds', { title: 'Refunds', instructions: 'Refund it.', allowedTools: null })
+      expect(readAgentJob(dir, 'refunds')!.allowedTools).toBeUndefined()
       // A draft's tools, kept by an edit that doesn't give them.
       const draft = { fields: { instructions: 'Refund it.', allowedTools: ['issue_refund'] }, savedAt: 'x' }
-      expect(withDraft(w, draft.fields).allowedTools).toEqual(['issue_refund'])
-      expect(draftEditInput(w, draft as never, { instructions: 'Refund it now.' }).allowedTools).toEqual(['issue_refund'])
-      const state = (x: Workflow) => ({ workflow: x, delivery: undefined, triggers: [] })
-      expect(draftChanges(state(w), state(withDraft(w, draft.fields))).map((c) => c.field)).toEqual(['tools'])
+      expect(withAgentDraft(w, draft.fields).allowedTools).toEqual(['issue_refund'])
+      expect(agentDraftEditInput(w, draft as never, { instructions: 'Refund it now.' }).allowedTools).toEqual(['issue_refund'])
+      const state = (x: AgentJob) => ({ workflow: x, delivery: undefined, triggers: [] })
+      expect(agentDraftChanges(state(w), state(withAgentDraft(w, draft.fields))).map((c) => c.field)).toEqual(['tools'])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

@@ -3,7 +3,7 @@
 // act. Built from data the server already keeps: the Inbox, workflow runs,
 // traced tool calls (who decided each), people's decisions in the audit
 // log, and model usage priced from models.yaml.
-import type { WorkflowRun } from '#core/workflow-runs.js'
+import type { AgentRun } from '#core/agent-runs.js'
 import type { UsageRow } from '#core/usage.js'
 
 export const CONTROL_DAYS = 7
@@ -27,7 +27,7 @@ export interface HomeControlInput {
   safety: HomeControl['safety']
   /** Open Inbox items (only those waiting count). */
   items: Array<{ state: string; waitingSince?: string; pending?: Array<{ kind: string; preview?: { impact?: string } }> }>
-  runs: WorkflowRun[]
+  runs: AgentRun[]
   toolCalls: Array<{ status?: string; decided?: 'person' | 'rules' }>
   /** People's decisions in runs (approve or deny), from the audit log. */
   decisions: number
@@ -60,8 +60,8 @@ export function homeControl(input: HomeControlInput): HomeControl {
   const runs = input.runs.filter((r) => !r.test && r.started_at >= since)
   const finished = runs.filter((r) => r.status === 'done' || r.status === 'error')
   const failed = finished.filter((r) => r.status === 'error').length
-  const overruledRun = (r: WorkflowRun) => (r.decisions ?? []).some((d) => !d.approved || d.edited)
-  const badRun = (r: WorkflowRun) => r.feedback?.verdict === 'bad'
+  const overruledRun = (r: AgentRun) => (r.decisions ?? []).some((d) => !d.approved || d.edited)
+  const badRun = (r: AgentRun) => r.feedback?.verdict === 'bad'
   const attention = runs.filter((r) => r.status === 'error' || overruledRun(r) || badRun(r)).length
 
   let usd = 0

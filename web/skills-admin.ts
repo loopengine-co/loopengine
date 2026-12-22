@@ -13,7 +13,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { parseSkillFile } from '../core/skillgarden/index.js'
 import { agentDir } from '../core/agent-env.js'
-import { writeSkillFile } from '../core/workflows.js'
+import { writeSkillFile } from '../core/agent-jobs.js'
 
 export class SkillInvalidIdError extends Error {}
 export class SkillNotFoundError extends Error {}

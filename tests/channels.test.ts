@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { writeNotifierFile } from '#core/notifier-file.js'
-import type { WorkflowTrigger } from '#core/workflow-triggers.js'
+import type { AgentTrigger } from '#core/agent-triggers.js'
 import { channelsOverview } from '#web/channels-overview.js'
 import { channelsPageHtml } from '#web/channels-page.js'
 import { inboxOnlyAllows } from '#core/workspace-roles.js'
@@ -18,7 +18,7 @@ function dir(): string {
   return d
 }
 
-const trigger = (over: Partial<WorkflowTrigger>): WorkflowTrigger => ({
+const trigger = (over: Partial<AgentTrigger>): AgentTrigger => ({
   trigger_id: 't1', agent: 'shop', workflow_id: 'refunds', name: 'Shopify refunds', token_hash: 'x', token_hint: 'whk_8f3k…', enabled: true, created_at: '2026-12-01T00:00:00Z', ...over,
 })
 

@@ -13,7 +13,7 @@ import { noteRunFinished } from '#core/context/run-notes.js'
 import { createSource } from '#core/context/sources.js'
 import { saveUpload } from '#core/context/records.js'
 import { createContextTools } from '#core/system-tools/context.js'
-import { readWorkflows } from '#core/workflows.js'
+import { readAgentJobs } from '#core/agent-jobs.js'
 import { runAgent, type ModelCall } from '#core/run-agent.js'
 import { getEntry, listAgents, projectDir } from '#core/agent-registry.js'
 import { editAgentFile } from '#web/agent-file-admin.js'
@@ -165,7 +165,7 @@ describe('Pre-built Daily Ops agent and retired Quick Actions runner', () => {
       expect(() => scaffoldDailyOpsAgent(dir)).toThrow(AgentExistsError)
 
       // All 4 skills load cleanly as real LoopEngine workflows
-      const workflows = readWorkflows(created.dir)
+      const workflows = readAgentJobs(created.dir)
       expect(workflows.map((w) => w.id).sort()).toEqual([...DAILY_OPS_WORKFLOWS.map((w) => w.id)].sort())
       expect(workflows.find((w) => w.id === 'morning-brief')?.title).toBe('Morning Brief')
       expect(workflows.find((w) => w.id === 'cost-watch')?.title).toBe('Cost Watch')

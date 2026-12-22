@@ -16,7 +16,7 @@ import { setAgentEnvVar } from './env-admin.js'
 import { freeAgentName } from './interview-admin.js'
 import { writeSkill } from './skills-admin.js'
 import { agentDir } from '../core/agent-env.js'
-import { setWorkflowFields } from '../core/workflows.js'
+import { setAgentJobFields } from '../core/agent-jobs.js'
 
 
 /** What a template's schedule runs (its workflow, when it comes from one,
@@ -283,7 +283,7 @@ export async function createFromTemplateObject(template: StarterTemplate, deps: 
   // 3. Its own skills and non-secret settings.
   for (const skill of setup.skills ?? []) {
     writeSkill(name, skill.id, { description: skill.description, body: skill.body })
-    if (skill.workflow) setWorkflowFields(agentDir(name), skill.id, { title: skill.workflow.title, instructions: skill.body, ...(skill.workflow.parameters ? { parameters: skill.workflow.parameters } : {}) })
+    if (skill.workflow) setAgentJobFields(agentDir(name), skill.id, { title: skill.workflow.title, instructions: skill.body, ...(skill.workflow.parameters ? { parameters: skill.workflow.parameters } : {}) })
   }
   for (const [variable, value] of Object.entries(setup.env ?? {})) await setAgentEnvVar(name, variable, value)
 

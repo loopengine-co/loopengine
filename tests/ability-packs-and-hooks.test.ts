@@ -18,11 +18,11 @@ import { readAbilityDetails } from '#core/ability-details.js'
 import type { AgentConfig, ToolPreview } from '#core/agent-config.js'
 import { loadDefaultHooks, loadDefaultTools, loadRules, resolveAgentHooks, runAgent, type ModelResponse } from '#core/run-agent.js'
 import { composeHooks } from '#core/tool-guards.js'
-import { readWorkflows } from '#core/workflows.js'
+import { readAgentJobs } from '#core/agent-jobs.js'
 import { addWorkspaceAbility, WORKSPACE_ABILITIES_DIR_ENV } from '#core/workspace-abilities.js'
 import { readActauthConfig } from '#web/actauth-admin.js'
 import { createAbilitiesRoutes } from '#web/http/abilities-routes.js'
-import { readEvals } from '#web/workflow-evidence.js'
+import { readAgentEvals } from '#web/agent-evals.js'
 
 process.env.LOOPENGINE_ALLOW_UNOFFICIAL_ABILITIES = '1'
 
@@ -168,8 +168,8 @@ describe('End-to-end Pack ability install -> real disk-loaded runAgent()', () =>
     // Config placeholders rendered into SKILL.md and numeric values into actauth.yml!
     expect(readFileSync(join(agentRoot, 'skills', 'store-policy', 'SKILL.md'), 'utf8')).toContain('Northwind')
     expect(readFileSync(join(agentRoot, 'skills', 'process-refund', 'SKILL.md'), 'utf8')).toContain('`50` USD')
-    expect(readWorkflows(agentRoot).map((w) => w.id).sort()).toEqual(['order-status-inquiry', 'process-refund'])
-    expect(readEvals(agentRoot, 'process-refund').cases).toHaveLength(2)
+    expect(readAgentJobs(agentRoot).map((w) => w.id).sort()).toEqual(['order-status-inquiry', 'process-refund'])
+    expect(readAgentEvals(agentRoot, 'process-refund').cases).toHaveLength(2)
 
     const actauth = readActauthConfig(agent)
     const hardCapRule = actauth.rules.find((r) => r.name === 'refund-hard-cap-deny')

@@ -2,16 +2,16 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type { WorkflowRun } from '#core/workflow-runs.js'
+import type { AgentRun } from '#core/agent-runs.js'
 import { inboxOnlyAllows } from '#core/workspace-roles.js'
-import { addEvalCase, evalCandidates, evalCaseDetail, type WorkflowEvals } from '#web/workflow-evidence.js'
+import { addAgentEvalCase, agentEvalCandidates, evalCaseDetail, type AgentEvals } from '#web/agent-evals.js'
 
 let n = 0
-function run(over: Partial<WorkflowRun> = {}): WorkflowRun {
+function run(over: Partial<AgentRun> = {}): AgentRun {
   n++
   return { run_id: `r${n}`, agent: 'cs', workflow_id: 'disputes', source: 'webhook', status: 'done', started_at: `2026-11-${String(10 + n).padStart(2, '0')}T00:00:00.000Z`, message: 'm', session_id: `s${n}`, result: 'Submitted.', params: { dispute: `dp_${n}` }, ...over }
 }
-const none: WorkflowEvals = { cases: [], rounds: [] }
+const none: AgentEvals = { cases: [], rounds: [] }
 
 describe('choosing eval cases', () => {
   it('picks runs worth testing, corrected ones first, then a few typical ones, leaving out saved ones', () => {
@@ -23,7 +23,7 @@ describe('choosing eval cases', () => {
     const failed = run({ status: 'error', error: 'Stripe timed out', result: undefined })
     const sameInputs = run({ params: typical1.params })
     const savedAlready = run({ decisions: [{ tool: 'submit_evidence', approved: false, at: 'x' }] })
-    const picked = evalCandidates([typical1, denied, changed, bad, asked, failed, sameInputs, savedAlready], { ...none, cases: [{ id: 'c1', params: {}, fromRun: savedAlready.run_id, createdAt: 'x' }] })
+    const picked = agentEvalCandidates([typical1, denied, changed, bad, asked, failed, sameInputs, savedAlready], { ...none, cases: [{ id: 'c1', params: {}, fromRun: savedAlready.run_id, createdAt: 'x' }] })
     expect(picked.map((c) => [c.runId, c.why])).toEqual([
       [denied.run_id, 'denied'], [changed.run_id, 'changed'], [bad.run_id, 'bad'], [asked.run_id, 'asked'], [failed.run_id, 'failed'],
       [sameInputs.run_id, 'typical'],
@@ -37,7 +37,7 @@ describe('choosing eval cases', () => {
     mkdirSync(join(dir, 'skills', 'disputes'), { recursive: true })
     try {
       const r = run({ result: 'Draft', feedback: { edit: 'light', final: 'Draft, fixed by Ana', at: 'x' } })
-      const c = addEvalCase(dir, 'disputes', { run: r })
+      const c = addAgentEvalCase(dir, 'disputes', { run: r })
       expect(c).toEqual({ id: c.id, params: r.params, fromRun: r.run_id, createdAt: c.createdAt })
     } finally {
       rmSync(dir, { recursive: true, force: true })

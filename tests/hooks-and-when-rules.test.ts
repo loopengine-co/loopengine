@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runAgent, type ModelCall, type ModelResponse } from '#core/run-agent.js'
 import type { AgentConfig, ToolDefinition } from '#core/agent-config.js'
 import { FileSchedulerStore, setSchedulerStore } from '#core/scheduler.js'
-import { FileTriggerStore, setTriggerStore } from '#core/workflow-triggers.js'
+import { FileAgentTriggerStore, setAgentTriggerStore } from '#core/agent-triggers.js'
 import { addActauthRule, readActauthConfig, updateActauthRule } from '#web/actauth-admin.js'
 import { composeHooks } from '#core/tool-guards.js'
 
@@ -33,7 +33,7 @@ function makeTempAgentWorkspace(agentName: string): { root: string; agentDir: st
   mkdirSync(schedDir, { recursive: true })
   process.chdir(root)
   setSchedulerStore(new FileSchedulerStore(schedDir))
-  setTriggerStore(new FileTriggerStore(schedDir))
+  setAgentTriggerStore(new FileAgentTriggerStore(schedDir))
   return { root, agentDir: dir, schedDir }
 }
 

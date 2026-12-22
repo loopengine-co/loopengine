@@ -19,9 +19,9 @@ import { agentDir } from '../core/agent-env.js'
 import type { AgentEnv } from '../core/agent-config.js'
 import { callMcpServerTool } from '../core/mcp-abilities.js'
 import { listConnectedContextApps, listReadOnlyMcpTools, resolveConnectedMcpApp } from '../core/context/mcp-bridge.js'
-import { listRuns } from '../core/workflow-runs.js'
-import { readWorkflows } from '../core/workflows.js'
-import { feedbackSummary } from './workflow-feedback.js'
+import { listAgentRuns } from '../core/agent-runs.js'
+import { readAgentJobs } from '../core/agent-jobs.js'
+import { agentFeedbackSummary } from './agent-feedback.js'
 import {
   runRadarScan,
   slugifyAgentName,
@@ -337,15 +337,15 @@ export async function runAndSaveRadarScan(
 export async function computeOngoingBlips(_projectDir: string, agents: RadarAgentSummary[]): Promise<RadarBlip[]> {
   const blips: RadarBlip[] = []
   for (const agent of agents) {
-    const runs = await listRuns(agent.name, { limit: 50 })
+    const runs = await listAgentRuns(agent.name, { limit: 50 })
     if (!runs.length) continue
-    const wfs = readWorkflows(agentDir(agent.name))
+    const wfs = readAgentJobs(agentDir(agent.name))
     const wfIds = [...new Set([...wfs.map((w) => w.id), ...runs.map((r) => r.workflow_id).filter(Boolean)])]
     const label = agent.displayName || agent.name
 
     for (const wfId of wfIds) {
       const wfRuns = runs.filter((r) => r.workflow_id === wfId && r.status === 'done')
-      const summary = feedbackSummary(wfRuns, 30)
+      const summary = agentFeedbackSummary(wfRuns, 30)
       const askTools = (agent.rules ?? []).filter((r) => r.decision === 'ask').map((r) => r.tool)
 
       // 1) Earned Graduation: >= 5 approved / good zero-edit runs in a row

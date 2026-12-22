@@ -13,15 +13,15 @@ import { setAgentEnvVar } from './env-admin.js'
 import { installFailureReason, templateChecklist, type CreatedTemplateAgent, type TemplateChecklistItem, type TemplateCreateDeps } from './templates-admin.js'
 import { templateScheduleStart } from '../core/system-agents/templates.js'
 import { planParameters, planWebhook, planWorkflowWithModel, workflowTemplate, type PlannedMcpServer, type WorkflowPlan, type WorkflowPlannerTools } from '../core/system-agents/workflow-planner.js'
-import { checkRunDelivery, createTrigger, getTriggerStore, listTriggers, publicTrigger, type PublicTrigger } from '../core/workflow-triggers.js'
+import { checkRunDelivery, createAgentTrigger, getAgentTriggerStore, listAgentTriggers, publicAgentTrigger, type PublicAgentTrigger } from '../core/agent-triggers.js'
 import { mcpAbilityNames, type GeneratedMcpAbility, type McpAbilityRequest } from '../core/mcp-ability-generator.js'
 import type { McpDirectoryServer } from '../core/mcp-directory.js'
 import { contextToolsFor, type AppToolInputs } from '../core/mcp-apps.js'
-import { clearWorkflowFields, migrateWorkflowsFile, readWorkflow, readWorkflows, setWorkflowDelivery, setWorkflowFields, setWorkflowTodos, setWorkflowTools, validateParams, workflowRunMessage, type Workflow, type WorkflowDelivery, type WorkflowFields, type WorkflowModel } from '../core/workflows.js'
+import { clearAgentJobFields, migrateWorkflowsFile, readAgentJob, readAgentJobs, setAgentDelivery, setAgentJobFields, setAgentTodos, setAgentTools, validateAgentParams, agentRunMessage, type AgentJob, type AgentJobDelivery, type AgentJobFields, type AgentJobModel } from '../core/agent-jobs.js'
 import { checkOutputSchema, type JsonSchema } from '../core/output-schema.js'
 import { checkInputSpec, type InputSpec } from '../core/input-schema.js'
-import { readEvals, workflowScores, type WorkflowEvals, type WorkflowScores } from './workflow-evidence.js'
-import { isUnderWay, listRuns, type WorkflowRun } from '../core/workflow-runs.js'
+import { readAgentEvals, agentScores, type AgentEvals, type AgentScores } from './agent-evals.js'
+import { isAgentRunUnderWay, listAgentRuns, type AgentRun } from '../core/agent-runs.js'
 import { cancelScheduledTask, createScheduledTask, deleteScheduledTask, describeSchedule, getSchedulerStore, listScheduledTasks, pauseScheduledTask, type ScheduledTask } from '../core/scheduler.js'
 import { wallTimeAt, workspaceTimeZone } from '../core/time-zone.js'
 import type { ModelCall } from '../core/run-agent.js'
@@ -555,7 +555,7 @@ export interface CreatedWorkflow {
   /** The plan's webhook, made turned off until its signing secret is
    * added. `token` makes its URL, shown once (the server turns it into
    * `url`). */
-  webhook?: { trigger: PublicTrigger; token: string; setup?: string }
+  webhook?: { trigger: PublicAgentTrigger; token: string; setup?: string }
   webhookError?: string
   loadError?: string
 }
@@ -566,12 +566,12 @@ const SENDER_NAMES: Record<string, string> = { stripe: 'Stripe', github: 'GitHub
  * the sender's signing secret comes from the sender, after the URL is
  * pasted there. */
 async function makePlannedWebhook(plan: WorkflowPlan, agent: string, agentDir: string): Promise<Pick<CreatedWorkflow, 'webhook' | 'webhookError' | 'checklist'>> {
-  const workflow = readWorkflow(agentDir, plan.id)
+  const workflow = readAgentJob(agentDir, plan.id)
   const webhook = workflow && planWebhook(plan.webhook, workflow.parameters)
   if (!plan.webhook) return { checklist: [] }
   if (!workflow || !webhook) return { webhookError: 'The webhook could not be set up from the plan; add it on the workflow’s Webhooks.', checklist: [] }
   try {
-    const { trigger, token } = await createTrigger(agent, workflow, {
+    const { trigger, token } = await createAgentTrigger(agent, workflow, {
       name: webhook.name,
       enabled: false,
       verify: { sender: webhook.sender, ...(webhook.header ? { header: webhook.header } : {}) },
@@ -580,7 +580,7 @@ async function makePlannedWebhook(plan: WorkflowPlan, agent: string, agentDir: s
       ...(plan.notify?.on && plan.trigger.kind === 'webhook' ? { result_to_chat: true } : {}),
     })
     return {
-      webhook: { trigger: publicTrigger(trigger), token, ...(webhook.setup ? { setup: webhook.setup } : {}) },
+      webhook: { trigger: publicAgentTrigger(trigger), token, ...(webhook.setup ? { setup: webhook.setup } : {}) },
       checklist: [{
         label: `Turn on the ${webhook.name} webhook: paste its URL into ${SENDER_NAMES[webhook.sender]}'s webhook settings, then add the signing secret ${webhook.sender === 'custom' ? 'your app signs with' : 'it shows'}`,
         href: `/agents/config?agent=${encodeURIComponent(agent)}&tab=workflows`,
@@ -653,7 +653,7 @@ export async function createWorkflow(input: { plan?: unknown; agent?: unknown; t
     ...(plan.model !== undefined ? { model: plan.model } : {}),
     ...(plan.output !== undefined ? { output: plan.output } : {}),
   })
-  const markWorkflow = (agentDir: string, context = '') => setWorkflowFields(agentDir, plan.id, {
+  const markWorkflow = (agentDir: string, context = '') => setAgentJobFields(agentDir, plan.id, {
     title: plan.name,
     instructions: withWorkflowContext(instructions, plan.startMessage, context),
     parameters,
@@ -791,10 +791,10 @@ export async function createWorkflow(input: { plan?: unknown; agent?: unknown; t
   markWorkflow(deps.agentDir(agent.name), typeof input.workflowContext === 'string' ? input.workflowContext.slice(0, 6000) : '')
   // Its runs are offered the tools its steps and rules use (and any its
   // instructions name), not every tool the agent has.
-  setWorkflowTools(deps.agentDir(agent.name), plan.id, [...new Set([...plan.steps.flatMap((s) => (s.tool ? [s.tool] : [])), ...plan.rules.map((r) => r.tool)])].filter((t) => !t.startsWith('system_')))
+  setAgentTools(deps.agentDir(agent.name), plan.id, [...new Set([...plan.steps.flatMap((s) => (s.tool ? [s.tool] : [])), ...plan.rules.map((r) => r.tool)])].filter((t) => !t.startsWith('system_')))
   // Steps with no tool stay on the workflow's page until marked done.
   const todos = plan.steps.flatMap((s) => (s.missing ? [{ step: s.title, missing: s.missing }] : []))
-  if (todos.length) setWorkflowTodos(deps.agentDir(agent.name), plan.id, todos)
+  if (todos.length) setAgentTodos(deps.agentDir(agent.name), plan.id, todos)
   const hook = await makePlannedWebhook(plan, agent.name, deps.agentDir(agent.name))
   return {
     agent: agent.name,
@@ -815,13 +815,13 @@ export async function createWorkflow(input: { plan?: unknown; agent?: unknown; t
 
 type WorkflowScheduleView = { taskId: string; status: string; repeating: boolean; describe: string; name?: string; notify: boolean; params?: Record<string, string>; nextRunAt?: string; lastRunAt?: string; lastStatus?: string; waiting: boolean }
 
-export interface AgentWorkflowView extends Workflow {
+export interface AgentWorkflowView extends AgentJob {
   /** Its main schedule: a repeating one if it has one. */
   schedule?: WorkflowScheduleView
   /** Every live task that runs it, repeating ones first. */
   schedules: WorkflowScheduleView[]
   /** Its latest runs started by hand or by an app, newest first. */
-  recentRuns: WorkflowRun[]
+  recentRuns: AgentRun[]
   /** Its webhook triggers that are on. */
   webhooks: number
   /** Its webhooks waiting for the sender's signing secret before they turn on. */
@@ -829,8 +829,8 @@ export interface AgentWorkflowView extends Workflow {
   /** Its webhooks turned off. */
   webhooksOff: number
   /** Its evidence: live scores from its runs, and its eval cases and rounds. */
-  scores: WorkflowScores
-  evals: WorkflowEvals
+  scores: AgentScores
+  evals: AgentEvals
 }
 
 const RECENT_RUNS = 5
@@ -902,11 +902,11 @@ export async function migrateAgentWorkflows(agentName: string, agentDir: string)
 /** An agent's workflows, each with the state of the tasks that run it. */
 export async function listAgentWorkflows(agentName: string, agentDir: string): Promise<AgentWorkflowView[]> {
   await migrateAgentWorkflows(agentName, agentDir)
-  const workflows = readWorkflows(agentDir)
+  const workflows = readAgentJobs(agentDir)
   if (!workflows.length) return []
   const tasks = await listScheduledTasks({ agent: agentName })
-  const runs = await listRuns(agentName)
-  const triggers = await listTriggers(agentName)
+  const runs = await listAgentRuns(agentName)
+  const triggers = await listAgentTriggers(agentName)
   return workflows.map((w) => {
     const schedules = workflowTasks(w.id, tasks).map(scheduleView)
     const recentRuns = runs.filter((r) => r.workflow_id === w.id).slice(0, RECENT_RUNS)
@@ -918,7 +918,7 @@ export async function listAgentWorkflows(agentName: string, agentDir: string): P
     const ownRuns = runs.filter((r) => r.workflow_id === w.id)
     return {
       ...w, schedules, recentRuns, webhooks, webhooksWaiting, webhooksOff: own.length - webhooks - webhooksWaiting, ...(schedules[0] ? { schedule: schedules[0] } : {}),
-      scores: workflowScores(ownRuns), evals: readEvals(agentDir, w.id),
+      scores: agentScores(ownRuns), evals: readAgentEvals(agentDir, w.id),
     }
   })
 }
@@ -934,22 +934,22 @@ function sameParams(a: Record<string, string> | undefined, b: Record<string, str
  * (runs with other parameters go ahead), and works out the message it
  * starts with — the workflow's start message and steps as they are now.
  * The server starts it (core/workflow-runs.ts). */
-export async function prepareWorkflowRun(agentName: string, agentDir: string, id: string, rawParams?: unknown, compose?: (workflow: Workflow, params: Record<string, string>) => Promise<string>): Promise<{ workflow: Workflow; params: Record<string, string>; message: string }> {
-  const workflow = readWorkflow(agentDir, id)
+export async function prepareWorkflowRun(agentName: string, agentDir: string, id: string, rawParams?: unknown, compose?: (workflow: AgentJob, params: Record<string, string>) => Promise<string>): Promise<{ workflow: AgentJob; params: Record<string, string>; message: string }> {
+  const workflow = readAgentJob(agentDir, id)
   if (!workflow) throw new WorkflowError(`No workflow ${id} in ${agentName}.`)
   let params: Record<string, string>
   try {
-    params = validateParams(workflow, rawParams)
+    params = validateAgentParams(workflow, rawParams)
   } catch (err) {
     throw new WorkflowError(err instanceof Error ? err.message : String(err))
   }
-  const runs = await listRuns(agentName, { workflowId: id })
-  if (runs.some((r) => isUnderWay(r) && sameParams(r.params, params))) {
+  const runs = await listAgentRuns(agentName, { workflowId: id })
+  if (runs.some((r) => isAgentRunUnderWay(r) && sameParams(r.params, params))) {
     throw new WorkflowError(`${workflow.title} is already running${Object.keys(params).length ? ' with these parameters' : ''}, or waiting for a decision.`)
   }
   // The server composes it with the workspace's policies and the
   // workflow's lookups (adapters/http.ts); without, just the workflow.
-  return { workflow, params, message: compose ? await compose(workflow, params) : workflowRunMessage(workflow, params) }
+  return { workflow, params, message: compose ? await compose(workflow, params) : agentRunMessage(workflow, params) }
 }
 
 /** Changes a workflow from the console's editor: its title, its
@@ -960,8 +960,8 @@ export async function prepareWorkflowRun(agentName: string, agentDir: string, id
 /** The contract fields an edit gives: `model` ({ provider, model }, or
  * null for the agent's) and `output` (text). Left out, each keeps what's
  * saved. */
-export function contractFields(input: Record<string, unknown>): { model?: WorkflowModel | null; output?: string | null; outputSchema?: JsonSchema | null; allowedTools?: string[] | null } {
-  const fields: { model?: WorkflowModel | null; output?: string | null; outputSchema?: JsonSchema | null; delivery?: WorkflowDelivery | null; allowedTools?: string[] | null } = {}
+export function contractFields(input: Record<string, unknown>): { model?: AgentJobModel | null; output?: string | null; outputSchema?: JsonSchema | null; allowedTools?: string[] | null } {
+  const fields: { model?: AgentJobModel | null; output?: string | null; outputSchema?: JsonSchema | null; delivery?: AgentJobDelivery | null; allowedTools?: string[] | null } = {}
   if (input.model !== undefined) {
     const m = input.model as Record<string, unknown> | null | string
     if (m === null || m === '') fields.model = null
@@ -1005,11 +1005,11 @@ export function contractFields(input: Record<string, unknown>): { model?: Workfl
 
 /** The Messaging tab's settings, checked, without saving them (for a
  * draft): its delivery, or null for the messaging app's defaults. */
-export function checkWorkflowMessages(input: Record<string, unknown>): WorkflowDelivery | null {
+export function checkWorkflowMessages(input: Record<string, unknown>): AgentJobDelivery | null {
   return deliveryOf(input)
 }
 
-function deliveryOf(input: Record<string, unknown>): WorkflowDelivery | null {
+function deliveryOf(input: Record<string, unknown>): AgentJobDelivery | null {
   const d = checkRunDelivery(input, (m) => new WorkflowError(m))
   return Object.keys(d).length ? d : null
 }
@@ -1017,22 +1017,22 @@ function deliveryOf(input: Record<string, unknown>): WorkflowDelivery | null {
 /** The Messaging tab's save: where every run's updates, approvals and
  * questions, start notice and result go. { callback_url, decisions,
  * chat_notice, result_to_chat }; empty for the messaging app's defaults. */
-export function updateWorkflowMessages(agentDir: string, id: string, input: Record<string, unknown>): Workflow {
-  if (!readWorkflow(agentDir, id)) throw new WorkflowError(`No workflow ${id}.`)
-  setWorkflowDelivery(agentDir, id, deliveryOf(input))
-  return readWorkflow(agentDir, id)!
+export function updateWorkflowMessages(agentDir: string, id: string, input: Record<string, unknown>): AgentJob {
+  if (!readAgentJob(agentDir, id)) throw new WorkflowError(`No workflow ${id}.`)
+  setAgentDelivery(agentDir, id, deliveryOf(input))
+  return readAgentJob(agentDir, id)!
 }
 
-export function updateWorkflow(agentDir: string, id: string, input: Record<string, unknown>): Workflow {
-  setWorkflowFields(agentDir, id, workflowEdit(agentDir, id, input))
-  return readWorkflow(agentDir, id)!
+export function updateWorkflow(agentDir: string, id: string, input: Record<string, unknown>): AgentJob {
+  setAgentJobFields(agentDir, id, workflowEdit(agentDir, id, input))
+  return readAgentJob(agentDir, id)!
 }
 
 /** An edit from the console's editor, checked: what saving it (or
  * publishing it, as a draft) writes. Throws WorkflowError saying what's
  * wrong. */
-export function workflowEdit(agentDir: string, id: string, input: Record<string, unknown>): WorkflowFields {
-  if (!readWorkflow(agentDir, id)) throw new WorkflowError(`No workflow ${id}.`)
+export function workflowEdit(agentDir: string, id: string, input: Record<string, unknown>): AgentJobFields {
+  if (!readAgentJob(agentDir, id)) throw new WorkflowError(`No workflow ${id}.`)
   const text = (value: unknown, field: string, max: number): string => {
     if (value !== undefined && value !== null && typeof value !== 'string') throw new WorkflowError(`${field} must be text.`)
     const trimmed = (value ?? '').toString().trim()
@@ -1070,15 +1070,15 @@ export function workflowEdit(agentDir: string, id: string, input: Record<string,
  * cancelled and its webhooks deleted (their URLs stop working). Returns
  * how many of each. */
 export async function forgetWorkflow(agentName: string, agentDir: string, id: string): Promise<{ cancelled: number; webhooks: number }> {
-  clearWorkflowFields(agentDir, id)
+  clearAgentJobFields(agentDir, id)
   let cancelled = 0
   for (const task of workflowTasks(id, await listScheduledTasks({ agent: agentName }))) {
     await cancelScheduledTask(task.task_id)
     cancelled++
   }
   let webhooks = 0
-  for (const trigger of await listTriggers(agentName, id)) {
-    await getTriggerStore().remove(trigger.trigger_id)
+  for (const trigger of await listAgentTriggers(agentName, id)) {
+    await getAgentTriggerStore().remove(trigger.trigger_id)
     webhooks++
   }
   return { cancelled, webhooks }
@@ -1106,8 +1106,8 @@ export async function forgetAgent(agentName: string, agentDir: string): Promise<
     schedules++
   }
   let webhooks = 0
-  for (const trigger of await listTriggers(agentName)) {
-    await getTriggerStore().remove(trigger.trigger_id)
+  for (const trigger of await listAgentTriggers(agentName)) {
+    await getAgentTriggerStore().remove(trigger.trigger_id)
     webhooks++
   }
   rmSync(agentDir, { recursive: true, force: true })
@@ -1124,9 +1124,9 @@ export async function moveScheduleResultsToWorkflows(agentDirOf: (agent: string)
   for (const task of await listScheduledTasks()) {
     if (!task.workflow_id || !task.notify) continue
     const dir = agentDirOf(task.agent)
-    const workflow = dir ? readWorkflow(dir, task.workflow_id) : undefined
+    const workflow = dir ? readAgentJob(dir, task.workflow_id) : undefined
     if (dir && workflow && task.status !== 'cancelled' && task.status !== 'done' && !workflow.delivery?.result_to_chat) {
-      setWorkflowDelivery(dir, task.workflow_id, { ...(workflow.delivery ?? {}), result_to_chat: true })
+      setAgentDelivery(dir, task.workflow_id, { ...(workflow.delivery ?? {}), result_to_chat: true })
       moved.push(`${task.agent}/${task.workflow_id}`)
     }
     await getSchedulerStore().update(task.task_id, (t) => t && { ...t, notify: false })
@@ -1137,6 +1137,6 @@ export async function moveScheduleResultsToWorkflows(agentDirOf: (agent: string)
 /** A new schedule for a workflow asked to post its result: that turns on
  * the workflow's own setting instead (see moveScheduleResultsToWorkflows). */
 export function postWorkflowResults(agentDir: string, workflowId: string): void {
-  const workflow = readWorkflow(agentDir, workflowId)
-  if (workflow && !workflow.delivery?.result_to_chat) setWorkflowDelivery(agentDir, workflowId, { ...(workflow.delivery ?? {}), result_to_chat: true })
+  const workflow = readAgentJob(agentDir, workflowId)
+  if (workflow && !workflow.delivery?.result_to_chat) setAgentDelivery(agentDir, workflowId, { ...(workflow.delivery ?? {}), result_to_chat: true })
 }

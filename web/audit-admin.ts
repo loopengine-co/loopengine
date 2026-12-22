@@ -3,7 +3,7 @@
 // core/audit-store.ts's events; the cases, core/workflow-runs.ts's runs.
 import type { AuditEvent } from '../core/audit-store.js'
 import { changesSummary, type FieldChange } from './change-log.js'
-import { workflowVersionOf, type WorkflowRun } from '../core/workflow-runs.js'
+import { agentVersionOf, type AgentRun } from '../core/agent-runs.js'
 
 const short = (text: string, max: number): string => {
   const flat = text.replace(/\s+/g, ' ').trim()
@@ -157,7 +157,7 @@ export interface AuditCaseRow {
   workflowTitle: string
   /** Its inputs, in a line. */
   inputs: string
-  status: WorkflowRun['status']
+  status: AgentRun['status']
   startedAt: string
   finishedAt?: string
   workflowVersion?: number
@@ -169,7 +169,7 @@ export interface AuditCaseRow {
   evalCase?: boolean
 }
 
-export function caseRow(run: WorkflowRun, workflowTitle: string | undefined, evalCase = false): AuditCaseRow {
+export function caseRow(run: AgentRun, workflowTitle: string | undefined, evalCase = false): AuditCaseRow {
   const inputs = Object.entries(run.params ?? {}).map(([k, v]) => `${k}: ${v}`).join(' · ')
   const people = [...new Set([...(run.decisions ?? []), ...(run.answers ?? [])].map((d) => d.by).filter((b): b is string => Boolean(b)))]
   return {
@@ -181,7 +181,7 @@ export function caseRow(run: WorkflowRun, workflowTitle: string | undefined, eva
     status: run.status,
     startedAt: run.started_at,
     ...(run.finished_at ? { finishedAt: run.finished_at } : {}),
-    ...(workflowVersionOf(run) ? { workflowVersion: workflowVersionOf(run) } : {}),
+    ...(agentVersionOf(run) ? { workflowVersion: agentVersionOf(run) } : {}),
     people,
     outcome: short(run.status === 'error' ? run.error ?? '' : run.result ?? '', 200),
     ...(evalCase ? { evalCase: true } : {}),

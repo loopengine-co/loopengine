@@ -9,7 +9,7 @@ import { radarPageHtml } from '#web/radar-page.js'
 import { readNotes } from '#core/context/notes.js'
 import { readLibrary } from '#core/context/library.js'
 import { addLearnedRule, isNoOpRunResult, noteRunFinished } from '#core/context/run-notes.js'
-import { getRunStore, type WorkflowRun } from '#core/workflow-runs.js'
+import { getAgentRunStore, type AgentRun } from '#core/agent-runs.js'
 import { runRadarScan, slugifyAgentName } from '#core/system-agents/radar.js'
 import {
   computeOngoingBlips,
@@ -122,12 +122,12 @@ describe('Agent Radar core & admin', () => {
   })
 
   it('computes ongoing Earned Graduation and Blind-Spot blips from live workflow runs', async () => {
-    const store = getRunStore()
+    const store = getAgentRunStore()
     const now = new Date().toISOString()
 
     // 5 straight clean good runs on agent-a -> triggers Earned Graduation blip
     for (let i = 0; i < 5; i++) {
-      const run: WorkflowRun = {
+      const run: AgentRun = {
         run_id: `run_grad_${i}`,
         agent: 'agent-a',
         workflow_id: 'main',
@@ -143,7 +143,7 @@ describe('Agent Radar core & admin', () => {
 
     // 2 runs asking the exact same human question on agent-b -> triggers Blind-Spot blip
     for (let i = 0; i < 2; i++) {
-      const run: WorkflowRun = {
+      const run: AgentRun = {
         run_id: `run_blind_${i}`,
         agent: 'agent-b',
         workflow_id: 'main',

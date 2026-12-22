@@ -19,7 +19,7 @@ import { renderDecidePage } from '#web/decide-page.js'
 import { inboxPageHtml } from '#web/inbox-page.js'
 import { homePageHtml } from '#web/home-page.js'
 import { playgroundHtml } from '#web/playground.js'
-import type { WorkflowRun } from '#core/workflow-runs.js'
+import type { AgentRun } from '#core/agent-runs.js'
 import type { Redis } from 'ioredis'
 
 const SAMPLE_PREVIEW: ToolPreview = {
@@ -263,7 +263,7 @@ describe('persistence, notifier-admin, and inbox-admin propagation', () => {
     expect(pending).toHaveLength(1)
     expect(pending[0]!.preview).toEqual(SAMPLE_PREVIEW)
 
-    const run: WorkflowRun = {
+    const run: AgentRun = {
       run_id: 'run-4821',
       agent: 'shop-ops',
       workflow_id: 'refunds',

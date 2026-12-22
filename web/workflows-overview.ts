@@ -3,7 +3,7 @@
 // been running and what's waiting for a person. Built from what each
 // agent's Workflows tab already shows (listAgentWorkflows), every run
 // (core/workflow-runs.ts) and the Inbox's open cases (web/inbox-admin.ts).
-import type { WorkflowRun } from '../core/workflow-runs.js'
+import type { AgentRun } from '../core/agent-runs.js'
 import type { InboxItem } from './inbox-admin.js'
 import type { AgentWorkflowView } from './workflow-admin.js'
 import type { Goal, GoalJob } from './goals-admin.js'
@@ -28,7 +28,7 @@ export interface WorkflowOverviewRow {
   /** Runs started in the last 7 days, and how many of them failed. */
   runsThisWeek: number
   failedThisWeek: number
-  lastRun?: { status: WorkflowRun['status']; at: string }
+  lastRun?: { status: AgentRun['status']; at: string }
   /** Its cases waiting for a person in the Inbox. */
   waiting: number
   /** Decisions on its recent runs. */
@@ -58,7 +58,7 @@ export function startsOf(view: AgentWorkflowView): string[] {
 
 export function workflowsOverview(input: {
   workflows: { agent: string; agentLabel: string; view: AgentWorkflowView }[]
-  runs: WorkflowRun[]
+  runs: AgentRun[]
   waiting: InboxItem[]
   now?: Date
 }): WorkflowsOverview {

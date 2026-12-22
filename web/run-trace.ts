@@ -10,7 +10,7 @@
 // (core/usage.ts, priced from models.yaml) and its events (feedback).
 import type { AuditEvent, TraceSpan } from '../core/audit-store.js'
 import type { UsageRow } from '../core/usage.js'
-import { workflowVersionOf, type WorkflowRun } from '../core/workflow-runs.js'
+import { agentVersionOf, type AgentRun } from '../core/agent-runs.js'
 
 export interface TraceToolCall {
   id: string
@@ -40,10 +40,10 @@ export interface RunTrace {
    * version's id, "<workflow>@v<number>". */
   workflow_version: number | null
   workflow_version_id: string | null
-  status: WorkflowRun['status']
+  status: AgentRun['status']
   /** What started it: the console, an app's API call, a schedule, a
    * webhook, an assignment or another workflow. */
-  source: WorkflowRun['source']
+  source: AgentRun['source']
   started_at: string
   finished_at: string | null
   input: { params: Record<string, string>; message: string }
@@ -66,9 +66,9 @@ export interface RunTrace {
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 
-export function buildRunTrace(input: { run: WorkflowRun; spans: TraceSpan[]; usage: UsageRow[]; events: AuditEvent[] }): RunTrace {
+export function buildRunTrace(input: { run: AgentRun; spans: TraceSpan[]; usage: UsageRow[]; events: AuditEvent[] }): RunTrace {
   const { run, spans, usage } = input
-  const version = workflowVersionOf(run) ?? null
+  const version = agentVersionOf(run) ?? null
 
   const toolCalls: TraceToolCall[] = []
   const steps: TraceStepEvent[] = spans.map((s): TraceStepEvent => {

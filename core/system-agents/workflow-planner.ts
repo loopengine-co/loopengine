@@ -15,8 +15,8 @@
 // agent is the person's click, after they've read the plan
 // (web/workflow-admin.ts).
 import type { ToolSchema } from '#core/agent-config.js'
-import type { WorkflowModel, WorkflowParameter } from '#core/workflows.js'
-import type { TriggerSender } from '#core/workflow-triggers.js'
+import type { AgentJobModel, AgentJobParameter } from '#core/agent-jobs.js'
+import type { TriggerSender } from '#core/agent-triggers.js'
 import type { Message, ModelCall, ModelContentBlock } from '#core/run-agent.js'
 import type { StarterTemplate, TemplateApp, TemplateSkill } from './templates.js'
 
@@ -98,10 +98,10 @@ export interface WorkflowPlan {
   /** What its final reply must be, when an app or person reads it. */
   output?: string
   /** A model for this workflow only, chosen on the review screen. */
-  model?: WorkflowModel | null
+  model?: AgentJobModel | null
   /** Values a run is given, filled into $name in the start message and
    * steps (core/workflows.ts). Empty when every run is the same. */
-  parameters: Record<string, WorkflowParameter>
+  parameters: Record<string, AgentJobParameter>
   /** A webhook that starts runs: set when the trigger is "webhook", and
    * also when a scheduled workflow should run on an event too. Made on
    * Create, turned off until the person adds the sender's signing secret. */
@@ -419,7 +419,7 @@ const SENDERS: TriggerSender[] = ['stripe', 'github', 'shopify', 'standard', 'cu
 /** A plan's webhook, tidied: a known sender, a filter with values, and a
  * mapping only for parameters the workflow has. Undefined without a
  * sender. Also used on a plan edited before Create. */
-export function planWebhook(raw: unknown, parameters: Record<string, WorkflowParameter>): PlannedWebhook | undefined {
+export function planWebhook(raw: unknown, parameters: Record<string, AgentJobParameter>): PlannedWebhook | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const w = raw as Record<string, unknown>
   if (!SENDERS.includes(w.sender as TriggerSender)) return undefined
@@ -450,7 +450,7 @@ export const WEBHOOK_WITHOUT_PARAMETERS = "This workflow takes no parameters, so
 
 /** What the person should know about a planned webhook: required
  * parameters nothing in the payload fills. */
-export function webhookNotes(webhook: PlannedWebhook, parameters: Record<string, WorkflowParameter>): string[] {
+export function webhookNotes(webhook: PlannedWebhook, parameters: Record<string, AgentJobParameter>): string[] {
   if (!Object.keys(parameters).length) return [WEBHOOK_WITHOUT_PARAMETERS]
   const unfilled = Object.entries(parameters).filter(([name, p]) => p.required && !webhook.mapping?.[name]).map(([name]) => name)
   return unfilled.length ? [`Nothing in the webhook's payload fills ${unfilled.join(', ')}, so those runs would fail; map ${unfilled.length > 1 ? 'them' : 'it'} on the workflow's Webhooks after it's created.`] : []
@@ -476,8 +476,8 @@ function planFit(raw: unknown): { matches: boolean; reason: string } | undefined
   return f.matches === false && reason ? { matches: false, reason } : { matches: true, reason: '' }
 }
 
-export function planParameters(raw: unknown, context: { startMessage: string; skillBody: string; scheduled: boolean }): { parameters: Record<string, WorkflowParameter>; notes: string[] } {
-  const parameters: Record<string, WorkflowParameter> = {}
+export function planParameters(raw: unknown, context: { startMessage: string; skillBody: string; scheduled: boolean }): { parameters: Record<string, AgentJobParameter>; notes: string[] } {
+  const parameters: Record<string, AgentJobParameter> = {}
   const notes: string[] = []
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
     for (const [rawName, spec] of Object.entries(raw as Record<string, unknown>)) {

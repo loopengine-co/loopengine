@@ -14,7 +14,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { AgentExistsError, AgentModelError, agentIndexTemplate, type AgentTemplateOptions } from '../bin/cli.js'
-import { writeSkillFile } from './workflows.js'
+import { writeSkillFile } from './agent-jobs.js'
 
 export const DAILY_OPS_AGENT_NAME = 'daily-ops'
 export const DAILY_OPS_DISPLAY_NAME = 'Daily Ops'

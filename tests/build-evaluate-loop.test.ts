@@ -7,10 +7,10 @@ import type { AgentConfig, ToolDefinition } from '#core/agent-config.js'
 import type { ModelCall, ModelResponse } from '#core/run-agent.js'
 import { readNotes } from '#core/context/notes.js'
 import { FileSchedulerStore, listScheduledTasks, setSchedulerStore } from '#core/scheduler.js'
-import { FileTriggerStore, setTriggerStore } from '#core/workflow-triggers.js'
-import { readWorkflows } from '#core/workflows.js'
+import { FileAgentTriggerStore, setAgentTriggerStore } from '#core/agent-triggers.js'
+import { readAgentJobs } from '#core/agent-jobs.js'
 import { readActauthConfig } from '#web/actauth-admin.js'
-import { readEvals } from '#web/workflow-evidence.js'
+import { readAgentEvals } from '#web/agent-evals.js'
 import { CodeToolError, readCodeToolSource, saveCodeTool } from '#web/code-tool-admin.js'
 import { createRadarRoutes, type RadarRouteAgentEntry } from '#web/http/radar-routes.js'
 import { readAgentEvalSeed, readRadarState, runAndSaveRadarScan } from '#web/radar-admin.js'
@@ -63,7 +63,7 @@ beforeEach(() => {
   rmSync(join(schedDir(), 'workspace-tools'), { recursive: true, force: true })
   rmSync(join(schedDir(), 'triggers'), { recursive: true, force: true })
   setSchedulerStore(new FileSchedulerStore(join(schedDir(), 'tasks')))
-  setTriggerStore(new FileTriggerStore(schedDir()))
+  setAgentTriggerStore(new FileAgentTriggerStore(schedDir()))
 })
 
 afterEach(() => {
@@ -194,7 +194,7 @@ describe('Radar -> Build -> Evaluate & Improve end-to-end loop', () => {
 
     // Verify safe start: default_decision = ask, main workflow created, schedule paused, eval seed saved, candidate marked built
     expect(readActauthConfig(AGENT_NAME).defaultDecision).toBe('ask')
-    expect(readWorkflows(AGENT_DIR).some((w) => w.id === 'main')).toBe(true)
+    expect(readAgentJobs(AGENT_DIR).some((w) => w.id === 'main')).toBe(true)
     const tasks = await listScheduledTasks({ agent: AGENT_NAME })
     expect(tasks).toHaveLength(1)
     expect(tasks[0]!.status).toBe('paused')
@@ -240,7 +240,7 @@ describe('Radar -> Build -> Evaluate & Improve end-to-end loop', () => {
     expect(readFileSync(join(AGENT_DIR, 'index.ts'), 'utf8')).toContain('Always include the UPS tracking link.')
     expect(entries.get(AGENT_NAME)?.config.systemPrompt).toContain('Always include the UPS tracking link.')
     // Golden eval case saved
-    expect(readEvals(AGENT_DIR, 'main').cases).toHaveLength(1)
+    expect(readAgentEvals(AGENT_DIR, 'main').cases).toHaveLength(1)
     // Schedule resumed!
     const tasksAfter = await listScheduledTasks({ agent: AGENT_NAME })
     expect(tasksAfter[0]!.status).toBe('scheduled')

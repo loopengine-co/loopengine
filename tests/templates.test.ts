@@ -23,9 +23,9 @@ vi.mock('#web/actauth-admin.js', () => {
 })
 vi.mock('#web/env-admin.js', () => ({ setAgentEnvVar: vi.fn(async (name: string, variable: string, value: string) => void steps.push(`env ${variable}=${value}`)) }))
 vi.mock('#web/skills-admin.js', () => ({ writeSkill: vi.fn((name: string, id: string) => void steps.push(`skill ${id}`)) }))
-vi.mock('#core/workflows.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('#core/workflows.js')>()),
-  setWorkflowFields: vi.fn((agentDir: string, id: string, fields: { title?: string; parameters?: Record<string, unknown> }) => void steps.push(`workflow ${id} "${fields.title}" (${Object.keys(fields.parameters ?? {}).join(',')})`)),
+vi.mock('#core/agent-jobs.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#core/agent-jobs.js')>()),
+  setAgentJobFields: vi.fn((agentDir: string, id: string, fields: { title?: string; parameters?: Record<string, unknown> }) => void steps.push(`workflow ${id} "${fields.title}" (${Object.keys(fields.parameters ?? {}).join(',')})`)),
 }))
 
 const admin = await import('#web/templates-admin.js')

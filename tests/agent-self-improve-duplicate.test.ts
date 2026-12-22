@@ -5,7 +5,7 @@ import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { scaffoldAgent, AgentExistsError } from '../bin/cli.js'
-import { readWorkflow, readWorkflows, setImproveNudges, setWorkflowDelivery, setWorkflowFields, workflowRunMessage } from '../core/workflows.js'
+import { readAgentJob, readAgentJobs, setAgentAutoImprove, setAgentDelivery, setAgentJobFields, agentRunMessage } from '../core/agent-jobs.js'
 import { readAgentIndexMeta, writeAgentIndexPrompt } from '../core/agent-index-prompt.js'
 import { createSpace, getAgentSpace, setAgentSpace } from '../core/spaces.js'
 import { ensurePrimaryJob, PRIMARY_JOB_ID, syncAgentPromptFromMainJob } from '../web/agent-self-improve.js'
@@ -88,10 +88,10 @@ describe('Agent Self-Improve sync, Duplicate Agent, and single-job UI', () => {
     expect(job.instructions).toBe('Answer shipping questions politely.')
     expect(job.parameters.input).toBeDefined()
     expect(existsSync(legacyMainPath)).toBe(false)
-    expect(readWorkflows(agentRoot).map((w) => w.id)).toEqual([PRIMARY_JOB_ID])
+    expect(readAgentJobs(agentRoot).map((w) => w.id)).toEqual([PRIMARY_JOB_ID])
 
     // Run message for prompt-backed main job omits duplicating systemPrompt into the first user message
-    const runMsg = workflowRunMessage(job, { input: 'Where is order #42?' })
+    const runMsg = agentRunMessage(job, { input: 'Where is order #42?' })
     expect(runMsg).toContain('Where is order #42?')
     expect(runMsg).not.toContain('Answer shipping questions politely.')
 
@@ -100,24 +100,24 @@ describe('Agent Self-Improve sync, Duplicate Agent, and single-job UI', () => {
       displayName: 'Shipping Concierge',
       systemPrompt: 'Always include tracking links in under 3 sentences.',
     })
-    const afterHandEdit = readWorkflow(agentRoot, PRIMARY_JOB_ID)
+    const afterHandEdit = readAgentJob(agentRoot, PRIMARY_JOB_ID)
     expect(afterHandEdit?.title).toBe('Shipping Concierge')
     expect(afterHandEdit?.instructions).toBe('Always include tracking links in under 3 sentences.')
     expect(existsSync(legacyMainPath)).toBe(false)
 
-    // Self-Improve publish (`setWorkflowFields`) & optional settings (`setImproveNudges`, `setWorkflowDelivery`)
+    // Self-Improve publish (`setAgentJobFields`) & optional settings (`setAgentAutoImprove`, `setAgentDelivery`)
     // write prompt straight to index.ts and optional metadata to job.json — still never creating skills/main/SKILL.md
-    setWorkflowFields(agentRoot, PRIMARY_JOB_ID, {
+    setAgentJobFields(agentRoot, PRIMARY_JOB_ID, {
       title: 'Shipping Concierge',
       instructions: 'Self-improved prompt: check carrier API before replying.',
       parameters: job.parameters,
     })
-    setImproveNudges(agentRoot, PRIMARY_JOB_ID, { autoImprove: true, cadence: 'continuous', autoPublish: true })
-    setWorkflowDelivery(agentRoot, PRIMARY_JOB_ID, { result_to_chat: true })
+    setAgentAutoImprove(agentRoot, PRIMARY_JOB_ID, { autoImprove: true, cadence: 'continuous', autoPublish: true })
+    setAgentDelivery(agentRoot, PRIMARY_JOB_ID, { result_to_chat: true })
 
     expect(existsSync(legacyMainPath)).toBe(false)
     expect(existsSync(path.join(agentRoot, 'job.json'))).toBe(true)
-    const afterPublish = readWorkflow(agentRoot, PRIMARY_JOB_ID)
+    const afterPublish = readAgentJob(agentRoot, PRIMARY_JOB_ID)
     expect(afterPublish?.instructions).toBe('Self-improved prompt: check carrier API before replying.')
     expect(afterPublish?.improveNudges?.cadence).toBe('continuous')
     expect(afterPublish?.improveNudges?.autoPublish).toBe(true)
@@ -151,14 +151,14 @@ describe('Agent Self-Improve sync, Duplicate Agent, and single-job UI', () => {
       '---\nname: main\nworkflow: true\ndescription: Carried over summary\nimprove_nudges:\n  cadence: continuous\n  auto_publish: true\n---\nStale prompt in old SKILL.md.\n',
     )
 
-    const mainJob = readWorkflow(agentRoot, PRIMARY_JOB_ID)
+    const mainJob = readAgentJob(agentRoot, PRIMARY_JOB_ID)
     expect(mainJob?.promptBacked).toBe(true)
     expect(mainJob?.instructions).toBe('Fresh prompt from index.ts.')
     expect(mainJob?.description).toBe('Carried over summary')
     expect(mainJob?.improveNudges?.cadence).toBe('continuous')
     expect(mainJob?.improveNudges?.autoPublish).toBe(true)
     // Only one `main` job returned (no duplicate)
-    expect(readWorkflows(agentRoot).map((w) => w.id)).toEqual([PRIMARY_JOB_ID])
+    expect(readAgentJobs(agentRoot).map((w) => w.id)).toEqual([PRIMARY_JOB_ID])
   })
 
   it('duplicates an agent with tools, playbooks, guardrails, and Space while stripping secrets and old runs', async () => {
@@ -198,7 +198,7 @@ describe('Agent Self-Improve sync, Duplicate Agent, and single-job UI', () => {
     expect(indexSrc).toContain("displayName: 'Refund Drafter'")
     expect(indexSrc).toContain('Check refund eligibility')
 
-    const mainJob = readWorkflow(dstDir, PRIMARY_JOB_ID)
+    const mainJob = readAgentJob(dstDir, PRIMARY_JOB_ID)
     expect(mainJob?.promptBacked).toBe(true)
     expect(mainJob?.title).toBe('Refund Drafter')
     expect(mainJob?.instructions).toContain('Check refund eligibility')
@@ -252,7 +252,7 @@ describe('Agent Self-Improve sync, Duplicate Agent, and single-job UI', () => {
     )
     expect(rTeach.status()).toBe(200)
     expect(livePrompt).toContain('Always mark VIP outages as P0')
-    expect(readWorkflow(path.join(dir, 'agents', 'triage-bot'), PRIMARY_JOB_ID)?.instructions).toContain('Always mark VIP outages as P0')
+    expect(readAgentJob(path.join(dir, 'agents', 'triage-bot'), PRIMARY_JOB_ID)?.instructions).toContain('Always mark VIP outages as P0')
     expect(existsSync(path.join(dir, 'agents', 'triage-bot', 'skills', PRIMARY_JOB_ID, 'SKILL.md'))).toBe(false)
     expect(editedReason).toContain('Always mark VIP outages as P0')
 

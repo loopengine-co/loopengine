@@ -6,7 +6,7 @@
 // it's set: the Pack's Configure panel when a Pack's setting made the
 // rule, else the agent's permission rules.
 import type { Rule } from 'actauth'
-import type { WorkflowRun } from '#core/workflow-runs.js'
+import type { AgentRun } from '#core/agent-runs.js'
 
 export const HINT_MIN_STREAK = 10
 export const HINT_DAYS = 14
@@ -31,7 +31,7 @@ export interface LimitHint {
 }
 
 export function limitHints(input: {
-  runs: WorkflowRun[]
+  runs: AgentRun[]
   rulesFor: (agent: string) => Rule[]
   packOf: (agent: string, ruleName: string) => string | undefined
   labelOf: (agent: string) => string

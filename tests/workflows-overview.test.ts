@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { startsOf, workflowsOverview } from '#web/workflows-overview.js'
 import type { AgentWorkflowView } from '#web/workflow-admin.js'
-import type { WorkflowRun } from '#core/workflow-runs.js'
+import type { AgentRun } from '#core/agent-runs.js'
 import type { InboxItem } from '#web/inbox-admin.js'
 
 const view = (over: Partial<AgentWorkflowView>): AgentWorkflowView =>
   ({ id: 'wf', title: 'Workflow', instructions: '', schedules: [], recentRuns: [], webhooks: 0, webhooksWaiting: 0, webhooksOff: 0, evals: [], scores: { runs: 0, done: 0, failed: 0, approvals: { approved: 2, refused: 1 }, feedback: { count: 0, good: 0, bad: 0, edits: { none: 0, light: 0, heavy: 0 } } }, ...over }) as unknown as AgentWorkflowView
 
-const run = (over: Partial<WorkflowRun>): WorkflowRun => ({ run_id: 'r', agent: 'cs', workflow_id: 'disputes', status: 'done', started_at: '2026-11-19T10:00:00Z', ...over }) as WorkflowRun
+const run = (over: Partial<AgentRun>): AgentRun => ({ run_id: 'r', agent: 'cs', workflow_id: 'disputes', status: 'done', started_at: '2026-11-19T10:00:00Z', ...over }) as AgentRun
 
 describe('workflows overview', () => {
   it('says how a workflow starts, or Run now when nothing else starts it', () => {

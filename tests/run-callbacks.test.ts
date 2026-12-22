@@ -4,14 +4,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { callbackSecret, checkCallbackUrl, deliverCallback, isPrivateAddress, runCallbackPayload, signCallback } from '#core/run-callbacks.js'
-import { FileRunStore, WorkflowRunner, getRun, setRunStore, type WorkflowRun } from '#core/workflow-runs.js'
+import { FileAgentRunStore, AgentRunner, getAgentRun, setAgentRunStore, type AgentRun } from '#core/agent-runs.js'
 
 let dir: string
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'loopengine-callbacks-'))
   process.env.LOOPENGINE_SCHEDULER_DIR = dir
   process.env.LOOPENGINE_CALLBACK_SECRET = 'test-secret'
-  setRunStore(new FileRunStore(dir))
+  setAgentRunStore(new FileAgentRunStore(dir))
 })
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
@@ -106,27 +106,27 @@ describe('delivering a callback', () => {
 describe('a run reporting its changes', () => {
   it('keeps result_to_chat and callback_url, and is reported when it starts, pauses and ends', async () => {
     const seen: [string, boolean | undefined, string | undefined][] = []
-    const onChange = (run: WorkflowRun) => void seen.push([run.status, run.result_to_chat, run.callback_url])
-    const runner = new WorkflowRunner({ execute: async () => ({ kind: 'pending', pendingIds: ['p1'] }), onChange })
+    const onChange = (run: AgentRun) => void seen.push([run.status, run.result_to_chat, run.callback_url])
+    const runner = new AgentRunner({ execute: async () => ({ kind: 'pending', pendingIds: ['p1'] }), onChange })
     const run = await runner.start({ agent: 'cs', workflow_id: 'refund-check', source: 'api', message: 'x', result_to_chat: true, callback_url: 'https://ops.example.com/runs' })
     await runner.idle()
     await runner.settleFromResume(run.session_id, { text: 'Refunded.' })
     await new Promise((r) => setTimeout(r, 10))
 
     expect(seen).toEqual([['running', true, 'https://ops.example.com/runs'], ['awaiting_approval', true, 'https://ops.example.com/runs'], ['done', true, 'https://ops.example.com/runs']])
-    expect(await getRun('cs', run.run_id)).toMatchObject({ result_to_chat: true, callback_url: 'https://ops.example.com/runs' })
+    expect(await getAgentRun('cs', run.run_id)).toMatchObject({ result_to_chat: true, callback_url: 'https://ops.example.com/runs' })
     expect(existsSync(join(dir, 'runs'))).toBe(true)
   })
 
   it('runs with its decisions sent to its callback, keeping the notice and warnings', async () => {
     const calls: { decisionsTo?: string }[] = []
-    const runner = new WorkflowRunner({ execute: async (_a, _m, _s, options) => (calls.push({ decisionsTo: options?.decisionsTo }), { kind: 'done', text: 'ok' }) })
+    const runner = new AgentRunner({ execute: async (_a, _m, _s, options) => (calls.push({ decisionsTo: options?.decisionsTo }), { kind: 'done', text: 'ok' }) })
     const run = await runner.start({
       agent: 'cs', workflow_id: 'dispute', source: 'webhook', message: 'x', callback_url: 'https://ops.example.com/runs',
       decisions_to: 'callback', chat_notice: 'New dispute du_1', warnings: ['no app'],
     })
     await runner.idle()
     expect(calls).toEqual([{ decisionsTo: 'callback' }])
-    expect(await getRun('cs', run.run_id)).toMatchObject({ decisions_to: 'callback', chat_notice: 'New dispute du_1', warnings: ['no app'], status: 'done' })
+    expect(await getAgentRun('cs', run.run_id)).toMatchObject({ decisions_to: 'callback', chat_notice: 'New dispute du_1', warnings: ['no app'], status: 'done' })
   })
 })

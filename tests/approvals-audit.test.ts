@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { listEvents, openAuditDb, recordEvent, setAuditDb } from '#core/audit-store.js'
 import { runAgent, type ModelCall, type ModelResponse } from '#core/run-agent.js'
 import type { AgentConfig, ToolDefinition } from '#core/agent-config.js'
-import type { WorkflowRun } from '#core/workflow-runs.js'
+import type { AgentRun } from '#core/agent-runs.js'
 import { listInbox, type InboxDeps, type InboxPending } from '#web/inbox-admin.js'
 import { limitHints } from '#web/limit-hints.js'
 import { channelsOverview } from '#web/channels-overview.js'
@@ -51,9 +51,9 @@ describe('Audit decisions', () => {
   })
 })
 
-const run = (over: Partial<WorkflowRun>): WorkflowRun => ({ run_id: 'r1', agent: 'shop', workflow_id: 'w', source: 'webhook', status: 'awaiting_approval', started_at: '2026-12-01T00:00:00.000Z', message: 'm', session_id: 's1', ...over }) as WorkflowRun
+const run = (over: Partial<AgentRun>): AgentRun => ({ run_id: 'r1', agent: 'shop', workflow_id: 'w', source: 'webhook', status: 'awaiting_approval', started_at: '2026-12-01T00:00:00.000Z', message: 'm', session_id: 's1', ...over }) as AgentRun
 const pending = (over: Partial<InboxPending>): InboxPending => ({ pendingId: 'p1', kind: 'approval', tool: 'refund', args: { amount: 80 }, reason: 'asks', sessionId: 's1', createdAt: '2026-12-01T00:00:00.000Z', agent: 'shop', ...over })
-const deps = (runs: WorkflowRun[], open: InboxPending[]): InboxDeps => ({ runs: async () => runs, pending: async () => open, history: async () => [], workflowTitle: () => 'Refunds', agentLabel: (a: string) => a } as unknown as InboxDeps)
+const deps = (runs: AgentRun[], open: InboxPending[]): InboxDeps => ({ runs: async () => runs, pending: async () => open, history: async () => [], workflowTitle: () => 'Refunds', agentLabel: (a: string) => a } as unknown as InboxDeps)
 
 describe('Inbox filters and keys', () => {
   it('filters waiting approvals by impact and agent, and lists the agents', async () => {

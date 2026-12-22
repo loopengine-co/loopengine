@@ -7,8 +7,8 @@
 // workflow's triggers). Never a secret or a full webhook URL: a URL can
 // carry a token, so only its host is shown.
 import { readMessagingConnections, type NotifierFile } from '#core/notifier-file.js'
-import type { WorkflowTrigger } from '#core/workflow-triggers.js'
-import type { WorkflowRun } from '#core/workflow-runs.js'
+import type { AgentTrigger } from '#core/agent-triggers.js'
+import type { AgentRun } from '#core/agent-runs.js'
 import type { NotifierDelivery } from '#core/notifier-deliveries.js'
 
 export interface ChannelConnectionView {
@@ -89,15 +89,15 @@ function targetOf(c: NotifierFile): string | undefined {
 
 export function channelsOverview(input: {
   agents: Array<{ name: string; label: string; dir: string }>
-  triggers: WorkflowTrigger[]
+  triggers: AgentTrigger[]
   workflowTitle: (agent: string, workflowId: string) => string | undefined
   workflows?: Array<{ agent: string; id: string; title: string }>
   /** Runs with their callback deliveries (core/run-callbacks.ts). */
-  runs?: WorkflowRun[]
+  runs?: AgentRun[]
   /** Messaging webhook deliveries since the server started. */
   notifierDeliveries?: NotifierDelivery[]
   /** Run callbacks' address hosts, by run, where known. */
-  callbackHost?: (run: WorkflowRun) => string | undefined
+  callbackHost?: (run: AgentRun) => string | undefined
 }): ChannelsOverview {
   const labelOf = new Map(input.agents.map((a) => [a.name, a.label]))
   const agents = input.agents.map(({ name, label, dir }): AgentChannelsView => {

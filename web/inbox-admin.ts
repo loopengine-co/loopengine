@@ -12,7 +12,7 @@
 import type { ToolPreview } from '../core/agent-config.js'
 import type { Message } from '../core/run-agent.js'
 import type { UsageRow } from '../core/usage.js'
-import type { WorkflowRun } from '../core/workflow-runs.js'
+import type { AgentRun } from '../core/agent-runs.js'
 
 /** An open approval or question, as listAgentPending gives it. */
 export interface InboxPending {
@@ -28,14 +28,14 @@ export interface InboxPending {
 }
 
 export interface InboxDeps {
-  runs(): Promise<WorkflowRun[]>
+  runs(): Promise<AgentRun[]>
   pending(): Promise<InboxPending[]>
-  history(run: WorkflowRun): Promise<Message[]>
+  history(run: AgentRun): Promise<Message[]>
   workflowTitle(agent: string, workflowId: string): string | undefined
   /** A run by id, including one too old for runs() (an archived case). */
-  run?(runId: string): Promise<WorkflowRun | undefined>
+  run?(runId: string): Promise<AgentRun | undefined>
   /** The run's model calls, oldest first (core/usage.ts). */
-  usage?(run: WorkflowRun): UsageRow[]
+  usage?(run: AgentRun): UsageRow[]
   /** An agent's display name. */
   agentLabel?(agent: string): string
   /** The cases put away (web/inbox-archive.ts), by id. */
@@ -75,7 +75,7 @@ export interface InboxItem {
   agent: string
   workflowId: string
   workflowTitle: string
-  status: WorkflowRun['status']
+  status: AgentRun['status']
   /** What it waits on now: "approval", "question", or both; "improve"
    * for a workflow with enough feedback to improve (its id is
    * "i-<agent>/<workflowId>", not a run's). */
@@ -138,7 +138,7 @@ function plain(text: string): string {
 }
 
 // A case's outcome in words, from its status and the last decision.
-function outcomeOf(run: WorkflowRun, waiting: boolean): string {
+function outcomeOf(run: AgentRun, waiting: boolean): string {
   if (waiting) return 'Waiting'
   if (run.status === 'error') return 'Failed'
   if (run.status === 'running') return run.source === 'message' ? 'Waiting for a reply' : 'Running'
@@ -160,7 +160,7 @@ function short(text: string, max: number): string {
 /** A case's name: its start message, else its workflow and first input. */
 const VIA_NAMES: Record<string, string> = { telegram: 'Telegram', slack: 'Slack', lark: 'Lark', chat: 'Chat' }
 
-function titleOf(run: WorkflowRun, workflowTitle: string): string {
+function titleOf(run: AgentRun, workflowTitle: string): string {
   if (run.chat_notice) return short(run.chat_notice, 120)
   // A conversation: what was asked, after the workflow it followed, if one.
   if (run.source === 'message') return short(run.workflow_id ? `${workflowTitle}: ${plain(run.message)}` : plain(run.message) || 'A conversation', 120)
@@ -372,14 +372,14 @@ export interface InboxCase {
   archived?: InboxArchived
   workflowId: string
   workflowTitle: string
-  run?: WorkflowRun
+  run?: AgentRun
   /** What it waits on now, in full. */
   pending: (InboxPending & { question?: string; options?: string[] })[]
   steps: InboxStep[]
   totals?: InboxTotals
 }
 
-export function totalsOf(run: WorkflowRun, usage: UsageRow[]): InboxTotals | undefined {
+export function totalsOf(run: AgentRun, usage: UsageRow[]): InboxTotals | undefined {
   if (!usage.length) return undefined
   const end = run.finished_at ? Date.parse(run.finished_at) : Date.now()
   return {
@@ -420,6 +420,6 @@ export async function getInboxCase(deps: InboxDeps, id: string): Promise<InboxCa
   const archived = waits.length ? undefined : deps.archived?.()[id]
   return {
     id, title: titleOf(run, wfTitle), agent: run.agent, agentLabel: deps.agentLabel?.(run.agent) ?? run.agent, ...(archived ? { archived } : {}),
-    workflowId: run.workflow_id, workflowTitle: wfTitle, run: shown as WorkflowRun, pending: waits, steps, ...(totals ? { totals } : {}),
+    workflowId: run.workflow_id, workflowTitle: wfTitle, run: shown as AgentRun, pending: waits, steps, ...(totals ? { totals } : {}),
   }
 }

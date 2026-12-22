@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { homeControl } from '#web/home-control.js'
 import { decidedBy } from '#core/trace.js'
 import { homePageHtml } from '#web/home-page.js'
-import type { WorkflowRun } from '#core/workflow-runs.js'
+import type { AgentRun } from '#core/agent-runs.js'
 
 const now = Date.parse('2026-12-07T12:00:00Z')
 const day = (d: number) => new Date(now - d * 24 * 60 * 60 * 1000).toISOString()
-const run = (over: Partial<WorkflowRun>): WorkflowRun => ({ run_id: Math.random().toString(36).slice(2), agent: 'shop', workflow_id: 'w', status: 'done', started_at: day(1), session_id: 's', ...over }) as WorkflowRun
+const run = (over: Partial<AgentRun>): AgentRun => ({ run_id: Math.random().toString(36).slice(2), agent: 'shop', workflow_id: 'w', status: 'done', started_at: day(1), session_id: 's', ...over }) as AgentRun
 
 describe('homeControl', () => {
   it('counts the week: waiting, who decided tool calls, runs that went fine, and spend', () => {
