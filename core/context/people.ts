@@ -79,8 +79,3 @@ export function deletePerson(id: string): boolean {
   writeList(FILE, kept)
   return true
 }
-
-/** The people who own an area. */
-export function ownersOf(area: AreaId, people: Person[] = readPeople()): Person[] {
-  return people.filter((p) => p.areas.includes(area))
-}

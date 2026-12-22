@@ -612,15 +612,6 @@ export function pickAgentJudge(available: { provider: string; models: string[] }
   return own && model ? { provider: own.provider, model, why: 'same_provider' } : undefined
 }
 
-/** @deprecated Publishing always needs a passing evaluation now, so there
- * is nothing to turn off: this changes nothing and returns the workflow's evals.
- * Kept because projects made from an older create-loopengine template
- * import it in their adapters/http.ts, and a missing export stops them from
- * starting. */
-export function setAgentRequirePass(agentDir: string, workflowId: string, _on?: unknown): AgentEvals {
-  return readAgentEvals(agentDir, workflowId)
-}
-
 /** Where a draft stands on its eval cases, for Review and publish:
  * - `no_cases`: nothing to test it on;
  * - `untested`: never evaluated against the published version; `stale`:

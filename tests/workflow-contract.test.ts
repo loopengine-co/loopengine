@@ -187,15 +187,6 @@ describe('a workflow evidence', () => {
     expect(asked).toContain('Broke only because of what this run chose:\n- Invents a capability')
   })
 
-  it('exports setAgentRequirePass and leaves requirePass unset', async () => {
-    const lib = await import('../index.js')
-    expect(typeof lib.setAgentRequirePass).toBe('function')
-    const dir = mkdtempSync(join(tmpdir(), 'le-require-compat-'))
-    mkdirSync(join(dir, 'skills', 'reply'), { recursive: true })
-    expect(lib.setAgentRequirePass(dir, 'reply', false)).toEqual(readAgentEvals(dir, 'reply'))
-    expect(readAgentEvals(dir, 'reply')).not.toHaveProperty('requirePass')
-  })
-
   it('always requires a passing evaluation to publish; worse or unjudged only "anyway", with a reason', () => {
     const dir = mkdtempSync(join(tmpdir(), 'le-require-'))
     mkdirSync(join(dir, 'skills', 'reply'), { recursive: true })

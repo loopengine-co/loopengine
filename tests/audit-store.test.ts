@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { agentSnapshotContent, agentSnapshotFromContent, withoutRetired, withoutTriggers, getVersion, listVersions, noteVersion, openAuditDb, runEvents, setAuditDb } from '#core/audit-store.js'
+import { agentSnapshotContent, agentSnapshotFromContent, withoutRetired, getVersion, listVersions, noteVersion, openAuditDb, runEvents, setAuditDb } from '#core/audit-store.js'
 import { inputSchemaOf } from '#core/input-schema.js'
 import { SqliteAgentRunStore, AgentRunner, getAgentRun, listAgentRuns, setAgentRunStore, type AgentRun } from '#core/agent-runs.js'
 
@@ -126,7 +126,6 @@ describe('versions', () => {
     expect(now).not.toContain('## Triggers')
     const old = now.replace('\n\n## Output schema', '\n\n## Triggers\n\n- Schedule "Daily": every 1d, scheduled\n\n## Success criteria\n\n- [judge] Says the amount\n\n## Output schema')
     expect(withoutRetired(old)).toBe(now)
-    expect(withoutTriggers(old)).toBe(now)
     expect(agentSnapshotFromContent(old)).toEqual(agentSnapshotFromContent(now))
     expect(withoutRetired(now)).toBe(now)
   })

@@ -1,5 +1,4 @@
 // CSS for the Agent Config page (web/agents-config-page.ts).
-import { WORKFLOW_SECTIONS_CSS } from '../workflow-sections.js'
 
 export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column inside the shell's scrolling
      main area (see web/console-shell.ts); everything below styles the
@@ -1276,8 +1275,6 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .hook-steps { margin: 6px 0; padding-left: 20px; display: grid; gap: 8px; font-size: 13px; }
   .hook-steps .hook-url { margin: 4px 0 0; }
   .workflow-param-rows { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
-  ${WORKFLOW_SECTIONS_CSS}
-  .workflow-editor-form .wp-sections { margin-top: -4px; }
   .wp-instructions-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
   .wp-instructions-head label { flex: 1 1 260px; }
   .wp-long-note { margin: -6px 0 0; }
@@ -1443,9 +1440,6 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .tab-panel.tab-part { margin-top: 36px; padding-top: 28px; border-top: 1px solid var(--line); }
   .tab-panel.tab-part::before { display: block; margin: 0 0 12px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
   /* Overview's workflows: part of one column with its intro. */
-  .tab-panel.tab-part[data-tab-panel="workflows"] { margin-top: 0; padding: 20px 22px 22px; border: 1px solid var(--line); border-top: 0; }
-  .tab-panel.tab-part[data-tab-panel="workflows"]::before { content: "Workflows"; font-size: 15px; margin-bottom: 8px; }
-  .tab-panel.tab-part[data-tab-panel="workflows"] #workflowsSection { margin-bottom: 0; }
   .tab-panel.tab-part[data-tab-panel="env"]::before { content: "Keys"; }
   .tab-panel.tab-part[data-tab-panel="advanced"]::before { content: "Advanced"; }
   [data-tab-panel="advanced"] .tool-list { list-style: none; margin: 10px 0 0; border: 1px solid var(--line); }
@@ -1961,8 +1955,6 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .lb-more { justify-self: start; margin: 0 14px 12px; height: 28px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; background: var(--bg); border: 1px solid var(--line); color: var(--ink); }
   .lb-more:hover:not(:disabled) { background: var(--surface-2); }
 
-  /* With no workflows yet, the empty state's Build a workflow is the one. */
-  .tab-panel[data-tab-panel="workflows"]:has(.wf-empty-state) .wf-tab-head .wf-new-btn { display: none; }
   /* Agent Overview quick-action & guardrail bar */
   /* Its week, joined under the bar: one block, then the gap. */
   .ov-week { display: flex; align-items: center; gap: 8px 22px; flex-wrap: wrap; padding: 12px 16px; border: 1px solid var(--line); border-top: 0; background: var(--bg); font-size: 13px; margin-bottom: 18px; }

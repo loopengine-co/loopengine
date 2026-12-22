@@ -330,7 +330,7 @@ ${renderMarkdownScript}
   // A workflow ready to improve opens its Feedback tab, where the
   // suggestions are made.
   function feedbackHref(i) {
-    return '/workflows/' + encodeURIComponent(i.agent) + '/' + encodeURIComponent(i.workflowId) + '?wtab=' + encodeURIComponent(i.openTab || 'feedback');
+    return '/agents/config?agent=' + encodeURIComponent(i.agent) + '&tab=evaluate';
   }
 
   function itemHtml(i) {
@@ -771,7 +771,7 @@ ${renderMarkdownScript}
   function caseLinks(c) {
     if (document.querySelector('.le-app.le-inbox-only')) return esc(c.agentLabel || c.agent) + DOT + esc(c.workflowTitle);
     var agentUrl = '/agents/config?agent=' + encodeURIComponent(c.agent);
-    var wf = c.workflowId ? '<a class="ib-link" href="/workflows/' + encodeURIComponent(c.agent) + '/' + encodeURIComponent(c.workflowId) + '">' + esc(c.workflowTitle) + '</a>' : esc(c.workflowTitle);
+    var wf = c.workflowId ? '<a class="ib-link" href="' + agentUrl + '">' + esc(c.workflowTitle) + '</a>' : esc(c.workflowTitle);
     return '<a class="ib-link" href="' + agentUrl + '">' + esc(c.agentLabel || c.agent) + '</a>' + DOT + wf;
   }
 

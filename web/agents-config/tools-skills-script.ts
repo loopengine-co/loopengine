@@ -184,9 +184,7 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
     var workflowEditButtons = panel.querySelectorAll('.edit-workflow-skill-btn');
     for (var we = 0; we < workflowEditButtons.length; we++) {
       workflowEditButtons[we].addEventListener('click', function (ev) {
-        pendingWorkflowEdit = ev.currentTarget.getAttribute('data-id');
-        switchTab('workflows');
-        openPendingWorkflowEdit();
+        openSkillModal(ev.currentTarget.getAttribute('data-id'), false);
       });
     }
 

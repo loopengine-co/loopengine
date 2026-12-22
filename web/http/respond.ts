@@ -26,10 +26,6 @@ export function sendError(res: ServerResponse, status: number, err: unknown, opt
   sendJson(res, status, { error: errorMessage(err) }, opts)
 }
 
-export function sendHtml(res: ServerResponse, status: number, html: string, extraHeaders?: Record<string, string>): void {
-  res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', ...extraHeaders }).end(html)
-}
-
 export function queryParams(req: IncomingMessage): URLSearchParams {
   return new URL(req.url ?? '/', 'http://localhost').searchParams
 }

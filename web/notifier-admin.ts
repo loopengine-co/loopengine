@@ -206,11 +206,6 @@ export function connectionPublicUrl(config: AgentConfig, app: TwoWayApp): string
   return savedConnection(config, app)?.publicUrl
 }
 
-/** The Telegram chat the agent posts requests in, if any. */
-export function telegramHomeChat(config: AgentConfig): string | undefined {
-  return config.httpNotifier?.channel === 'telegram' ? config.httpNotifier.config.chatId : savedConnection(config, 'telegram')?.chatId
-}
-
 /** People who have written to the agent's Telegram bot, newest first,
  * for picking approvers: the Bot API can't list a chat's members. */
 export function listAgentTelegramPeople(config: AgentConfig): TelegramPerson[] {

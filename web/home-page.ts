@@ -16,7 +16,6 @@
 import { devUiCss, themeHeadHtml } from './dev-ui-styles.js'
 import { consoleShellScript, consoleSidebarHtml } from './console-shell.js'
 import { MASCOT_CSS, mascotSvg } from './mascot.js'
-import { newWorkflowDialogCss, newWorkflowDialogHtml, newWorkflowDialogScript } from './new-workflow-dialog.js'
 
 const IDEA_ICONS = {
   mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>',
@@ -30,7 +29,7 @@ export const homePageHtml: string = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Home</title>
-${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${newWorkflowDialogCss}
+${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}
   .hm { width: 100%; max-width: 860px; margin: 0 auto; display: grid; gap: 44px; padding: 0 0 56px; }
   /* The hero, between two guide lines. */
   .hm-hero { position: relative; display: grid; justify-items: center; gap: 0; padding: 7vh 56px 44px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
@@ -258,9 +257,7 @@ ${consoleSidebarHtml}
   </div></div>
 </main>
 </div>
-${newWorkflowDialogHtml}
 ${consoleShellScript}
-${newWorkflowDialogScript}
 <script>
 (function () {
   var esc = window.leShell.esc;
@@ -288,9 +285,9 @@ ${newWorkflowDialogScript}
   // Suggest workflows starts a goal on its own page.
   function go() {
     var said = text.value.trim();
-    if (mode === 'one' && window.leNewWorkflow) return window.leNewWorkflow.open({ description: said, agent: agentPick.value || undefined, go: Boolean(agentPick.value) });
-    if (mode === 'one') location.href = '/workflows?new=1&description=' + encodeURIComponent(said) + (agentPick.value ? '&agent=' + encodeURIComponent(agentPick.value) : '');
-    else location.href = '/goals?new=1&go=1&text=' + encodeURIComponent(said);
+    if (mode === 'one' && window.leBuildAgent) return window.leBuildAgent.open();
+    if (mode === 'one') location.href = '/agents?build=1';
+    else location.href = '/radar';
   }
   // What to type, said for each mode.
   var PLACEHOLDER = {
@@ -346,8 +343,8 @@ ${newWorkflowDialogScript}
   function rowHtml(i) {
     var improve = i.waiting && i.waiting.indexOf('improve') !== -1;
     var st = improve ? (i.nudgeKind === 'regressed' ? ['bad', 'Got worse'] : ['good', 'Ready to improve']) : i.waiting && i.waiting.length ? ['warn', i.waiting.indexOf('approval') !== -1 ? 'Approval needed' : 'Question for you'] : (STATES[i.state] || ['', i.state]);
-    // A workflow ready to improve opens its Feedback tab.
-    var href = improve ? '/workflows/' + encodeURIComponent(i.agent) + '/' + encodeURIComponent(i.workflowId) + '?wtab=' + encodeURIComponent(i.openTab || 'feedback') : '/inbox?item=' + encodeURIComponent(i.id);
+    // An agent ready to improve opens its Evaluate tab.
+    var href = improve ? '/agents/config?agent=' + encodeURIComponent(i.agent) + '&tab=evaluate' : '/inbox?item=' + encodeURIComponent(i.id);
     return '<a class="hm-row" href="' + esc(href) + '">' +
       '<span class="hm-row-main"><span class="hm-row-title">' + esc(i.title) + '</span>' +
         '<span class="hm-row-sub">' + esc(i.agentLabel || i.agent) + DOT + esc(i.workflowTitle) + (i.summary ? DOT + esc(i.summary) : '') + '</span></span>' +
@@ -446,7 +443,7 @@ ${newWorkflowDialogScript}
     return '<a class="hm-stat' + (tone && n ? ' is-' + tone : '') + '" href="' + href + '"><b>' + n + '</b><span>' + label + '</span></a>';
   }
   function flowRowHtml(w) {
-    var href = '/workflows/' + encodeURIComponent(w.agent) + '/' + encodeURIComponent(w.id);
+    var href = '/agents/config?agent=' + encodeURIComponent(w.agent);
     var last = w.lastRun ? (w.lastRun.status === 'error' ? ['bad', 'Last run failed'] : w.lastRun.status === 'running' ? ['run', 'Running'] : w.lastRun.status === 'awaiting_approval' ? ['warn', 'Waiting'] : ['good', 'Last run ' + ago(w.lastRun.at).toLowerCase()]) : ['', 'No runs yet'];
     var next = w.nextRunAt ? 'Next ' + when(w.nextRunAt) : (w.starts || []).join(', ');
     return '<div class="hm-row"><span class="hm-row-main"><span class="hm-row-title"><a href="' + esc(href) + '">' + esc(w.title) + '</a></span>' +
@@ -482,7 +479,7 @@ ${newWorkflowDialogScript}
     box.innerHTML = safety + '<div class="le-grid le-tile-grid hm-pulse">' +
       kpiHtml('Waiting for approval', String(w.count), waitSub, '/inbox?view=needs', w.highImpact ? 'bad' : w.count ? 'warn' : '') +
       kpiHtml('Ran on their own, ' + c.days + ' days', pct(a.own, a.total), ownSub, '/policies', '') +
-      kpiHtml('Runs that went fine', pct(q.succeeded, q.finished), qSub, q.attention ? '/inbox?view=failed' : '/workflows', q.attention ? 'warn' : '') +
+      kpiHtml('Runs that went fine', pct(q.succeeded, q.finished), qSub, q.attention ? '/inbox?view=failed' : '/agents', q.attention ? 'warn' : '') +
       kpiHtml('Model spend, ' + c.days + ' days', (sp.usd || !sp.unpriced ? '' : '~') + money(sp.usd), spSub, '/config?section=models', '') +
       '</div>';
     var btn = document.getElementById('hmSafeBtn');
@@ -611,7 +608,7 @@ ${newWorkflowDialogScript}
   document.querySelector('.hm').addEventListener('click', function (ev) {
     var t = ev.target.closest('[data-decide], [data-resume], [data-run-id], [data-new-workflow]');
     if (!t) return;
-    if (t.hasAttribute('data-new-workflow')) { if (window.leNewWorkflow) { ev.preventDefault(); window.leNewWorkflow.open({}); } return; }
+    if (t.hasAttribute('data-new-workflow')) { if (window.leBuildAgent) { ev.preventDefault(); window.leBuildAgent.open(); } return; }
     var msg = document.querySelector('[data-flow-msg]');
     // Said beside the button (or under Your workflows), never in a dialog.
     var fail = function (err) {
@@ -637,7 +634,12 @@ ${newWorkflowDialogScript}
     } else if (t.hasAttribute('data-resume')) {
       post('/schedules/' + encodeURIComponent(t.getAttribute('data-resume')) + '/resume').then(load).catch(fail);
     } else {
-      post('/agents/' + encodeURIComponent(t.getAttribute('data-run-agent')) + '/workflows/' + encodeURIComponent(t.getAttribute('data-run-id')) + '/run', { source: 'console' })
+      var runId = t.getAttribute('data-run-id');
+      var runAgent = t.getAttribute('data-run-agent');
+      var runUrl = (!runId || runId === 'main')
+        ? ('/agents/' + encodeURIComponent(runAgent) + '/run')
+        : ('/agents/' + encodeURIComponent(runAgent) + '/workflows/' + encodeURIComponent(runId) + '/run');
+      post(runUrl, { source: 'console' })
         .then(function () { t.textContent = 'Started'; if (msg) msg.textContent = ''; setTimeout(load, 1500); }).catch(fail);
     }
   });

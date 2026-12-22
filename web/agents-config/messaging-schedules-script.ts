@@ -1019,7 +1019,7 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
     var menu = [];
     if (!ended) menu.push('<button type="button" class="schedule-edit" data-id="' + escapeHtml(t.task_id) + '">Edit</button>');
     if (t.status !== 'running' && t.status !== 'awaiting_approval' && !ended) menu.push('<button type="button" class="schedule-action" data-id="' + escapeHtml(t.task_id) + '" data-action="run">Run now</button>');
-    if (t.workflow) menu.push('<a href="' + escapeHtml(workflowPageHref(currentName, t.workflow.id)) + '">Open its workflow</a>');
+    if (t.workflow) menu.push('<a href="/agents/config?agent=' + encodeURIComponent(currentName) + '">Open agent</a>');
     menu.push(ended
       ? '<button type="button" class="schedule-action delete-btn" data-id="' + escapeHtml(t.task_id) + '" data-action="delete">Delete</button>'
       : '<button type="button" class="schedule-action delete-btn" data-id="' + escapeHtml(t.task_id) + '" data-action="cancel">Remove</button>');
@@ -1037,7 +1037,7 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
         (ended ? '<span></span>' : '<button type="button" class="le-switch schedule-action" role="switch" aria-checked="' + on + '" aria-label="' + (on ? 'Pause ' : 'Resume ') + escapeHtml(title) + '" data-id="' + escapeHtml(t.task_id) + '" data-action="' + (on ? 'pause' : 'resume') + '"' + (t.status === 'running' || t.status === 'awaiting_approval' ? ' disabled' : '') + '></button>') +
         '<details class="sched-menu"><summary aria-label="More">' + SCHED_ICON_DOTS + '</summary><div class="sched-menu-list">' + menu.join('') + '</div></details></div>' +
       '<div class="sched-chips"><span class="sched-chip strong">' + escapeHtml(describeSchedule(t)) + '</span>' +
-        (t.workflow ? '<a class="sched-chip" href="' + escapeHtml(workflowPageHref(currentName, t.workflow.id)) + '">Workflow: ' + escapeHtml(t.workflow.title) + '</a>' : '') +
+        (t.workflow ? '<a class="sched-chip" href="/agents/config?agent=' + encodeURIComponent(currentName) + '">' + escapeHtml(t.workflow.title) + '</a>' : '') +
         // A message's result to chat, switched here; a workflow's follows its Messaging tab.
         (!ended && !t.workflow_id ? '<label class="sched-chip"><input type="checkbox" class="schedule-notify-toggle" data-id="' + escapeHtml(t.task_id) + '"' + (t.notify ? ' checked' : '') + '> Result to chat</label>' : '') +
         state + (next ? '<span class="sched-next">' + escapeHtml(next) + '</span>' : '') + '</div>' +
@@ -1166,7 +1166,7 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
         dialog.addEventListener('close', function () {
           dialog.remove();
           loadSchedulesTab(name);
-          if (scheduleFromWorkflow) { scheduleFromWorkflow = false; loadWorkflowsSection(name); }
+          if (scheduleFromWorkflow) { scheduleFromWorkflow = false; }
         });
       }
       if (!dialog.open) dialog.showModal();

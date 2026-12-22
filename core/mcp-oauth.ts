@@ -236,9 +236,3 @@ export async function finishMcpSignIn(oauthState: string, code: string): Promise
   await saveMcpOAuthState(p.envName, p.provider.saved)
   return { appId: p.appId }
 }
-
-/** A pending sign-in's app, without using it up (for the console to say
- * which app a returned sign-in was for). */
-export function pendingSignInApp(oauthState: string): string | undefined {
-  return pending.get(oauthState)?.appId
-}

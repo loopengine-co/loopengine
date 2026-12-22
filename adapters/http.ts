@@ -82,7 +82,7 @@ import { loadGatewayToolsFromDir, readGatewayToolsFromDir } from '#core/gateway-
 import { agentDir, agentDirFor, createAgentEnv } from '#core/agent-env.js'
 import { setAgentPromptResolver } from '#core/agent-index-prompt.js'
 import { AgentParamsError, readAgentJob, readAgentJobs, readWorkspacePolicies, agentAutoImproveChannels, setAgentAutoImprove, type ImproveCadence, setAgentDelivery, setAgentTodos, namesTool, setAgentTools, agentJobForToolsUsed, agentToolNames as resolveAgentToolNames, setAgentJobFields, setAgentJobName, validateAgentParams, agentPreviewMessage, agentRunMessage, type AgentJob, type AgentJobFields } from '#core/agent-jobs.js'
-import { auditDb, agentDecisionsSince, agentToolSpansSince, countEventsSince, countDecisionsSince, countCustomerCalls, customerCalls, recordCustomerCall, toolSpansSince, listTraceSpans, agentSnapshotContent, agentSnapshotFromContent, withoutRetired, type Version, type AgentSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
+import { auditDb, agentDecisionsSince, agentToolSpansSince, countDecisionsSince, countCustomerCalls, customerCalls, recordCustomerCall, toolSpansSince, listTraceSpans, agentSnapshotContent, agentSnapshotFromContent, withoutRetired, type Version, type AgentSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
 import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-admin.js'
 import { auditPageFor } from '#web/audit-page.js'
 import { policiesPageHtml } from '#web/policies-page.js'
@@ -141,7 +141,6 @@ import { abilityDetails } from '#web/ability-details-admin.js'
 import { WorkflowError, checkWorkflowRequirements, createWorkflow, forgetAgent, forgetWorkflow, getPlanJob, listAgentWorkflows, migrateAgentWorkflows, moveScheduleResultsToWorkflows, noteForExistingAgent, planWorkflow, prepareWorkflowRun, startPlanJob, updateWorkflow, updateWorkflowMessages, workflowEdit, checkWorkflowMessages, type WorkflowAgentInfo, type WorkflowAppStatus, type WorkflowMcpDeps } from '#web/workflow-admin.js'
 import { goalsPageAs } from '#web/goals-page.js'
 import { inboxPageHtml, renderInboxOnlyPage } from '#web/inbox-page.js'
-import { workflowsOverviewPageHtml } from '#web/workflows-overview-page.js'
 import { homePageHtml } from '#web/home-page.js'
 import { schedulesPageHtml } from '#web/schedules-page.js'
 import { homeOverview, workflowsOverview } from '#web/workflows-overview.js'
@@ -5644,14 +5643,23 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'text/html' }).end(schedulesPageHtml)
       return
     }
+    // Legacy /workflows pages now redirect cleanly to the unified Agents UI.
     if (req.method === 'GET' && pathname === '/workflows' && String(req.headers.accept ?? '').includes('text/html')) {
-      res.writeHead(200, { 'content-type': 'text/html' }).end(workflowsOverviewPageHtml)
+      const q = new URL(req.url ?? '/', 'http://localhost').searchParams
+      res.writeHead(302, { location: q.has('new') ? '/agents?build=1' : '/agents' }).end()
       return
     }
-    // A workflow's own page, /workflows/<agent>/<workflow>:
-    // the agent page, drawing just that workflow (web/agents-config-page.ts).
-    if (req.method === 'GET' && /^\/workflows\/[^/]+\/[^/]+\/?$/.test(pathname) && String(req.headers.accept ?? '').includes('text/html')) {
-      res.writeHead(200, { 'content-type': 'text/html' }).end(agentsConfigPageHtml)
+    const legacyWfPageMatch = req.method === 'GET' && String(req.headers.accept ?? '').includes('text/html') && pathname.match(/^\/workflows\/([^/]+)\/([^/]+)\/?$/)
+    if (legacyWfPageMatch) {
+      const agent = decodeURIComponent(legacyWfPageMatch[1]!)
+      const q = new URL(req.url ?? '/', 'http://localhost').searchParams
+      const wtab = q.get('wtab')
+      const run = q.get('run')
+      const next = new URLSearchParams({ agent })
+      if (run || wtab === 'activity' || wtab === 'runs') next.set('tab', 'runs')
+      else if (wtab === 'feedback' || wtab === 'evals' || wtab === 'evaluation' || wtab === 'versions') next.set('tab', 'evaluate')
+      if (run) next.set('run', run)
+      res.writeHead(302, { location: `/agents/config?${next.toString()}` }).end()
       return
     }
     // Home's control-plane strip (web/home-control.ts): Safe Mode, and the
@@ -6214,9 +6222,9 @@ const server = createServer(async (req, res) => {
       await handleAgentJobAction(req, res, decodeURIComponent(agentWorkflowsMatch[1]), agentWorkflowsMatch[2], agentWorkflowsMatch[3], agentWorkflowsMatch[4] ? Number(agentWorkflowsMatch[4]) : undefined)
       return
     }
-    // Templates are now workflow examples, on the Workflows page.
+    // Legacy /templates redirects to Radar.
     if (req.method === 'GET' && pathname === '/templates') {
-      res.writeHead(302, { location: '/workflows?view=examples' }).end()
+      res.writeHead(302, { location: '/radar' }).end()
       return
     }
     const editAgentMatch = req.method === 'PUT' && pathname.match(/^\/agents\/([^/]+)$/)

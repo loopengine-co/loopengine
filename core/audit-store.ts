@@ -776,8 +776,6 @@ export function withoutRetired(content: string): string {
   if (at < 0) return content
   return content.slice(0, at).replace(/\n\n## (?:Triggers|Success criteria)\n\n[\s\S]*?(?=\n\n## )/g, '') + content.slice(at)
 }
-/** The same, by its older name. */
-export const withoutTriggers = withoutRetired
 
 /** A section's ```json block, parsed. */
 function jsonBlock(text: string | undefined): Record<string, unknown> | undefined {

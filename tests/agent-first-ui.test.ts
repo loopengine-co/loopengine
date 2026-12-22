@@ -15,13 +15,18 @@ describe('Agent-first UI shell, tabs, and focused agents', () => {
     }
   })
 
-  it('keeps the Agent header visible around Workflow pages, with its breadcrumb the only one', () => {
-    expect(agentsConfigPageHtml).not.toContain('.wf-page-mode > .le-head')
-    // The breadcrumb is the way back: no "All workflows" row; Edit workflow on the title's line.
-    expect(agentsConfigPageHtml).not.toContain('wf-page-back')
-    expect(agentsConfigPageHtml).toContain('<header class="wf-page-head wf-page-ovstyle le-tiles">')
-    expect(agentsConfigPageHtml).not.toContain('<div class="le-crumb"><a href="/agents">Agents</a>')
+  it('removes legacy workflow panels and New Workflow dialog from Agent Config while keeping inline run trace & Evaluate', () => {
+    expect(agentsConfigPageHtml).not.toContain('data-tab-panel="workflows"')
+    expect(agentsConfigPageHtml).not.toContain('id="woDialog"')
+    expect(agentsConfigPageHtml).not.toContain('Build a workflow')
     expect(agentsConfigPageHtml).not.toContain('<div class="le-crumb"><a href="/workflows">Workflows</a>')
+    expect(agentsConfigPageHtml).toContain('function agentRunTraceHtml(')
+    expect(agentsConfigPageHtml).toContain('id="agRunTraceDlg"')
+    expect(agentsConfigPageHtml).toContain('id="evAutoSec"')
+    expect(agentsConfigPageHtml).not.toMatch(/var\(--le-[a-z-]+/)
+    for (const s of [...agentsConfigPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])) {
+      expect(() => new Function(s)).not.toThrow()
+    }
   })
 
   it('renders Guardrails, Runs, Setup with readable legacy skills, and Evaluate cleanly', () => {
@@ -43,32 +48,6 @@ describe('Agent-first UI shell, tabs, and focused agents', () => {
     expect(agentsConfigPageHtml).toContain('/inbox/items?view=all&agent=')
     expect(agentsConfigPageHtml).toContain("'/audit?agent='")
     expect(agentsConfigPageHtml).toContain('class="ov-bar"')
-  })
-
-  it("opens a workflow on its own page, /workflows/<agent>/<workflow>, with older links shown there", () => {
-    expect(agentsConfigPageHtml).toContain('window.leQuery = leQuery')
-    expect(agentsConfigPageHtml).toContain("return '/workflows/' + encodeURIComponent(agent) + '/' + encodeURIComponent(id) + (tab ? '?wtab=' + encodeURIComponent(tab) : '');")
-    // The breadcrumb names the workflow, and its page has no agent tabs.
-    expect(agentsConfigPageHtml).toContain('data-le-head-workflow')
-    expect(agentsConfigPageHtml).toContain("(opts.workflow ? '' : '<nav class=\"le-tabs\"")
-    expect(agentsConfigPageHtml).not.toContain("'&tab=tasks&task='")
-  })
-
-  it('renders Task Overview with its settings as plain sections (no "Inherited from" box), Guardrails status item, and steps-first Draft & Test', () => {
-    expect(agentsConfigPageHtml).toContain("item('Guardrails', guardHtml)")
-    expect(agentsConfigPageHtml).not.toContain('<details class="wf-inherit">')
-    expect(agentsConfigPageHtml).not.toContain('Inherited from ')
-    expect(agentsConfigPageHtml).toContain('Delivery &amp; notifications')
-    // Draft & Eval is the 3-step Draft -> Evaluate -> Publish flow.
-    expect(agentsConfigPageHtml).toContain("return '<div class=\"wf-steps\">'")
-    expect(agentsConfigPageHtml).not.toContain("'</div>' + controls;")
-    // Auto-improve, how often and Auto-publish sit in Improve from feedback.
-    expect(agentsConfigPageHtml).toContain('function autoImproveHtml(n)')
-    expect(agentsConfigPageHtml).toContain('autoImproveHtml(nudges) +')
-    expect(agentsConfigPageHtml).not.toMatch(/var\(--le-[a-z-]+/)
-    for (const s of [...agentsConfigPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])) {
-      expect(() => new Function(s)).not.toThrow()
-    }
   })
 
   it('places Your agents ahead of Your tasks on active Home and parses cleanly', () => {

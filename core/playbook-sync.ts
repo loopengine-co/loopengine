@@ -17,7 +17,7 @@
 // on the network. Off outside LoopEngine Cloud (no secret), unless
 // LOOPENGINE_PLAYBOOK_URL points somewhere.
 import { createHmac } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { parsePlaybook, type Lever } from './system-agents/goal-playbooks.js'
 
@@ -131,8 +131,4 @@ export function startPlaybookSync(projectDir: string, log: (message: string) => 
   const timer = setInterval(run, DAY_MS)
   timer.unref()
   return () => clearInterval(timer)
-}
-
-export function playbookCacheExists(projectDir: string): boolean {
-  return existsSync(playbookCacheFile(projectDir))
 }

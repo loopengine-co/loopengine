@@ -169,10 +169,6 @@ function writeAll(notes: ContextNote[]): void {
   renameSync(`${file}.tmp`, file)
 }
 
-export function getNote(id: string): ContextNote | undefined {
-  return readNotes().find((n) => n.id === id)
-}
-
 /** Changes a note's kind, text, tags, date or link (checked like a new
  * one); its id, source and time stay. Undefined when there's no such note. */
 export function updateNote(id: string, patch: Partial<NoteInput>): ContextNote | undefined {

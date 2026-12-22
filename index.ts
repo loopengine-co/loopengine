@@ -73,7 +73,7 @@ export { createDecisionToken, verifyDecisionToken, decidePath, decideLinkMaker, 
 export { renderDecidePage, renderDecideGonePage, renderDecideInvalidPage, type DecidePageItem } from './web/decide-page.js'
 export { sendTestWebhook, publicBaseUrl } from '#core/http-notify-triggers/webhook.js'
 export { describeAgentNotifier, saveAgentNotifier, removeAgentNotifier, setAgentPrimaryNotifier, testAgentNotifier, listAgentPending, slackCredentialsFor, slackConversationsOn, slackClickAllowed, agentApprovers, setAgentApprovers, listAgentSlackMembers, listAgentSlackChannels, announceToNotifier, announceToChat, announceToWebhooks, hasChatApp, hasNotifier, type DefaultWebhook } from './web/notifier-admin.js'
-export { clickAllowed, conversationsOn, jobsOn, jobAllowed, connectionPublicUrl, telegramCredentialsFor, telegramHomeChat, listAgentTelegramPeople, setupAgentTelegramWebhook, agentTelegramWebhookInfo, agentMessagingIdentities, type TwoWayApp } from './web/notifier-admin.js'
+export { clickAllowed, conversationsOn, jobsOn, jobAllowed, connectionPublicUrl, telegramCredentialsFor, listAgentTelegramPeople, setupAgentTelegramWebhook, agentTelegramWebhookInfo, agentMessagingIdentities, type TwoWayApp } from './web/notifier-admin.js'
 export {
   createTelegramConnector, parseTelegramUpdate, verifyTelegramRequest, telegramCallbackData, answerTelegramClick, editTelegramMessage, telegramBotUsername,
   setTelegramWebhook, telegramWebhookInfo, callTelegram, recordTelegramMessage, readTelegramThread, telegramRootOf, telegramPeople, toTelegramHtml, telegramEscape, telegramArgs,
@@ -221,7 +221,7 @@ export { listQuestions, answerQuestion as resolvePendingQuestion, findQuestion, 
 export { addNote, readNotes, searchNotes, ContextError, type ContextNote, type NoteQuery } from './core/context/notes.js'
 export { noteRunFinished } from './core/context/run-notes.js'
 export { workspaceFacts, workspaceName } from './core/workspace-facts.js'
-export { getNote, updateNote, deleteNote } from './core/context/notes.js'
+export { updateNote, deleteNote } from './core/context/notes.js'
 export { readSources, getSource, createSource, updateSource, approveSource, checkSource, deleteSource, runSource, tickSources, nextSourceWakeAt, fetchSource, pickableFields, checkSourceTarget, checkKeyFrom, secretEnvName, type ContextSource, type SourceInput, type SourceDraft, type SourceMode } from './core/context/sources.js'
 export { createContextRoutes, sourceKey, type ContextRoutesDeps } from './web/http/context-routes.js'
 export { contextPageHtml } from './web/context-page.js'
@@ -237,7 +237,7 @@ export { readKeyInfo, getKeyInfo, saveKeyInfo, deleteKeyInfo, checkKeyName, chec
 export { createKeysRoutes, listKeys, type KeysRoutesDeps, type KeyView, type KeyUse } from './web/http/keys-routes.js'
 export { keysPageHtml } from './web/keys-page.js'
 export { AREAS, checkArea, guessArea, type AreaId } from './core/context/areas.js'
-export { readPeople, createPerson, updatePerson, deletePerson, ownersOf, type Person, type PersonInput } from './core/context/people.js'
+export { readPeople, createPerson, updatePerson, deletePerson, type Person, type PersonInput } from './core/context/people.js'
 export { readPlans, createPlan, updatePlan, approvePlan, deletePlan, planState, planViews, PLAN_TYPES, type PlanItem, type PlanView, type PlanType, type PlanState, type PlanInput } from './core/context/plans.js'
 export { effectiveContextScope, scopeAllowsSensitive, describeAgentAccess, setAgentAccessTier, ACCESS_TIERS, type AccessTier, type AgentAccessView } from './core/context/access.js'
 export { readLibrary, readDocText, createDoc, updateDoc, deleteDoc, searchLibrary, readDoc, findTerms, termsToPlans, modelTermsReader, checkTerms, DOC_TYPES, type LibraryDoc, type DocTerms, type DocType, type TermsReader } from './core/context/library.js'
@@ -290,7 +290,6 @@ export {
   type CreateDeps,
 } from './web/interview-admin.js'
 export { runInterviewTurn, rankCandidates, validateCandidate, INTERVIEWER_PROMPT, type AgentCandidate, type InterviewStage } from './core/system-agents/interviewer.js'
-export { templatesPageHtml } from './web/templates-page.js'
 export {
   TemplateError,
   createFromTemplate,
@@ -316,7 +315,6 @@ export {
   type TemplateSetup,
   type TemplateSkill,
 } from './core/system-agents/templates.js'
-export { workflowPageHtml } from './web/workflow-page.js'
 export {
   WorkflowError,
   checkWorkflowForAgent,
@@ -355,7 +353,7 @@ export { WORKFLOW_EXAMPLES, workflowExample, type WorkflowExample } from './core
 export { WORKFLOW_EXAMPLE_MESSAGES, type WorkflowExampleMessage } from './core/system-agents/workflow-example-messages.js'
 export { createAgentTrigger, updateAgentTrigger, applyAgentTriggerSettings, rotateAgentTrigger, listAgentTriggers, findAgentTriggerByToken, publicAgentTrigger, checkAgentTriggerSettings, verifySenderSignature, parsePayload, valueAt, deliveryId, passesFilter, paramsFromPayload, checkRunDelivery, fillChatNotice, resultToChat, recordAgentTriggerDelivery, FileAgentTriggerStore, getAgentTriggerStore, setAgentTriggerStore, TriggerError, type AgentTrigger, type PublicAgentTrigger, type AgentTriggerSettings, type TriggerVerify, type TriggerFilter, type TriggerSender, type SignatureAlgorithm, type TriggerDelivery, type TriggerOutcome, type AgentTriggerStore } from './core/agent-triggers.js'
 export { checkCallbackUrl, callbackSecret, signCallback, deliverCallback, runCallbackPayload, isPrivateAddress, CallbackUrlError, verifyLoopEngineWebhook, type VerifyWebhookOptions, appGets, RUN_APP_EVENTS, type RunAppEvent, type RunDecisionsTo, type CallbackDelivery, type CallbackPending, type RunCallbackEvent } from './core/run-callbacks.js'
-export { auditDb, openAuditDb, setAuditDb, recordEvent, runEvents, listEvents, eventPeople, eventHash, verifyEventChain, latestEventHash, type ChainCheck, readMeta, writeMeta, type EventFilter, noteVersion, listVersions, getVersion, noteAgentVersion, listAgentVersions, getAgentVersion, agentSnapshotContent, agentSnapshotFromContent, withoutRetired, withoutTriggers, type AgentSnapshot, recordTraceSpan, recordTracePrompt, listTraceSpans, toolSpansSince, agentToolSpansSince, agentDecisionsSince, countEventsSince, countDecisionsSince, recordCustomerCall, countCustomerCalls, customerCalls, pruneTraces, type TraceSpan, retentionDays, type Version, type VersionKind, type AuditEvent, type AuditEventKind } from './core/audit-store.js'
+export { auditDb, openAuditDb, setAuditDb, recordEvent, runEvents, listEvents, eventPeople, eventHash, verifyEventChain, latestEventHash, type ChainCheck, readMeta, writeMeta, type EventFilter, noteVersion, listVersions, getVersion, noteAgentVersion, listAgentVersions, getAgentVersion, agentSnapshotContent, agentSnapshotFromContent, withoutRetired, type AgentSnapshot, recordTraceSpan, recordTracePrompt, listTraceSpans, toolSpansSince, agentToolSpansSince, agentDecisionsSince, countEventsSince, countDecisionsSince, recordCustomerCall, countCustomerCalls, customerCalls, pruneTraces, type TraceSpan, retentionDays, type Version, type VersionKind, type AuditEvent, type AuditEventKind } from './core/audit-store.js'
 export { AgentRunner, FileAgentRunStore, SqliteAgentRunStore, getAgentRunStore, setAgentRunStore, listAgentRuns, agentRunsSince, searchAgentRuns, type AgentRunSearch, getAgentRun, isAgentRunUnderWay, RunError, type AgentRun, type AgentRunStatus, type RunVersions, agentVersionOf, FEEDBACK_SOURCES, type FeedbackSource, type RunFeedback, type RunDecision, type AgentRunStore, type ExecuteRun, type RunOutcome, type StartAgentRunInput } from './core/agent-runs.js'
 export { readAgentJobs, readAgentJob, setAgentJobFields, setAgentJobName, setAgentDelivery, setAgentAutoImprove, agentAutoImproveChannels, type ImproveCadence, setAgentTodos, setAgentTools, agentToolNames, agentJobForToolsUsed, namesTool, clearAgentJobFields, validateAgentParams, agentRunMessage, agentPreviewMessage, migrateWorkflowsFile, AgentParamsError, readWorkspacePolicies, writeWorkspacePolicies, type AgentJob, type AgentJobFields, type AgentJobParameter, type AgentJobTodo, type AgentJobModel, type AgentJobDelivery, type RunMessageExtras } from './core/agent-jobs.js'
 export { EvidenceError, agentEvalCandidates, type EvalCandidate, agentScores, runFeedbackFrom, feedbackSourceOf, readAgentEvals, addAgentEvalCase, rotatableAgentCases, ROTATE_AFTER_ROUNDS, MAX_CASES, removeAgentEvalCase, startAgentEvalRound, COMPARE_PROMPT, INSTRUCTIONS_PROMPT, type AgentScores, type EvalCase, type EvalCaseResult, type EvalRound, type AgentEvals, type EvalRunDeps, type StandIn } from './web/agent-evals.js'
@@ -489,7 +487,6 @@ export { startPlaybookSync, syncPlaybook, playbookSyncConfig } from './core/play
 export { workspaceRole, canDecide, inboxOnly, inboxOnlyAllows, roleLabel, agentsFor, type WorkspaceRole } from './core/workspace-roles.js'
 export { inboxPageHtml, renderInboxOnlyPage } from './web/inbox-page.js'
 export { compressResponses, serveConsoleAsset } from './web/response-compression.js'
-export { workflowsOverviewPageHtml } from './web/workflows-overview-page.js'
 export { homeOverview, workflowsOverview, startsOf, type HomeOverview, type WorkflowsOverview, type WorkflowOverviewRow } from './web/workflows-overview.js'
 export { homePageHtml } from './web/home-page.js'
 export { schedulesPageHtml } from './web/schedules-page.js'
@@ -506,7 +503,7 @@ export { checkOutputSchema, checkOutput, jsonInReply, outputSchemaInstructions, 
 export { checkInputSpec, checkInputValue, inputSchemaOf, INPUT_TYPES, INPUT_FORMATS, InputSpecError, type InputSpec, type InputType, type InputFormat } from './core/input-schema.js'
 // An agent's draft and publishing it (web/agent-drafts.ts), plus eval judge helpers (web/agent-evals.ts).
 export { changeAgentDraft, discardAgentDraft, agentDraftChanges, agentDraftEditInput, readAgentDraft, saveAgentDraft, withAgentDraft, isEmptyAgentDraft, agentMessagesText, type DraftSchedule, type AgentDraftState, type AgentDraft } from './web/agent-drafts.js'
-export { adoptAgentDraftEvaluation, publishedAgentResults, draftAgentEvalStatus, publishAgentCheck, setAgentRequirePass, compareAgentCase, improveAgentFromEvaluation, IMPROVE_FROM_EVAL_PROMPT, pickAgentJudge, setAgentJudgeModel, agentChanges, type JudgedAgent, evalCaseDetail, judgeAgentAgainstInstructions, stopAgentEvalRound, trimSeen, type DraftEvalStatus, type CaseJudgment, type CaseRun, type EvalCaseDetail, type EvalRunning, type InstructionMiss, type SeenCall } from './web/agent-evals.js'
+export { adoptAgentDraftEvaluation, publishedAgentResults, draftAgentEvalStatus, publishAgentCheck, compareAgentCase, improveAgentFromEvaluation, IMPROVE_FROM_EVAL_PROMPT, pickAgentJudge, setAgentJudgeModel, agentChanges, type JudgedAgent, evalCaseDetail, judgeAgentAgainstInstructions, stopAgentEvalRound, trimSeen, type DraftEvalStatus, type CaseJudgment, type CaseRun, type EvalCaseDetail, type EvalRunning, type InstructionMiss, type SeenCall } from './web/agent-evals.js'
 export { parseScheduleInput } from './core/scheduler.js'
 export { workflowEdit, checkWorkflowMessages } from './web/workflow-admin.js'
 export { MAX_TOOL_RESULT_CHARS, capToolResult, shrinkToolResults, shrinkRunToolResults } from './core/tool-result-limits.js'
@@ -522,7 +519,6 @@ export {
   requireSecretsProtected,
   sanitizeAttachmentFilename,
   sendError,
-  sendHtml,
   sendJson,
   storageSessionKey,
   type ReadJsonBodyFn,

@@ -463,11 +463,11 @@ ${consoleShellScript}
     if (!hooks.length) return '<div class="ch-box ch-steps">' +
       '<div class="ch-step"><span class="ch-step-n">1</span><div class="ch-step-body"><b>Open a workflow</b><p class="hint">The one another app should start, like a refund check when Stripe reports a dispute.</p></div></div>' +
       '<div class="ch-step"><span class="ch-step-n">2</span><div class="ch-step-body"><b>Add a webhook under its Triggers</b><p class="hint">Say who sends it (Stripe, Shopify, GitHub, or your own app) so LoopEngine checks each call is really from them.</p></div></div>' +
-      '<div class="ch-step"><span class="ch-step-n">3</span><div class="ch-step-body"><b>Paste its address into that app</b><p class="hint">Each call then starts a run, with what it sent as the workflow' + String.fromCharCode(8217) + 's inputs.</p><a class="ch-cta" href="/workflows">Choose a workflow ' + String.fromCharCode(8594) + '</a></div></div>' +
+      '<div class="ch-step"><span class="ch-step-n">3</span><div class="ch-step-body"><b>Paste its address into that app</b><p class="hint">Each call then starts a run on your agent.</p><a class="ch-cta" href="/agents">Choose an agent ' + String.fromCharCode(8594) + '</a></div></div>' +
       '</div>';
-    return '<div class="ch-box"><div class="ch-th ch-hook"><span>Workflow it starts</span><span>Webhook</span><span>Sent by</span><span>Status</span><span>Key starts</span></div>' +
+    return '<div class="ch-box"><div class="ch-th ch-hook"><span>Agent it starts</span><span>Webhook</span><span>Sent by</span><span>Status</span><span>Key starts</span></div>' +
       hooks.map(function (h) {
-        var url = '/workflows/' + encodeURIComponent(h.agent) + '/' + encodeURIComponent(h.workflowId);
+        var url = '/agents/config?agent=' + encodeURIComponent(h.agent);
         return '<div class="ch-row ch-hook"><span><a href="' + url + '">' + esc(h.workflowTitle) + '</a><br><span class="hint">' + esc(h.agentLabel) + '</span></span>' +
           '<span>' + esc(h.name) + '</span>' +
           '<span>' + (h.sender ? esc(SENDERS[h.sender] || h.sender) : '<span class="ch-none">Not signed</span>') + '</span>' +

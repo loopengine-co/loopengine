@@ -13,7 +13,7 @@
 import { execFile } from 'node:child_process'
 import { cpSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, relative, sep } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { abilityFetchAuth } from '../core/ability-sources.js'
 import { agentDir } from '../core/agent-env.js'
@@ -198,14 +198,5 @@ export async function installRepoSkills(agentName: string, input: string, ids: s
     return { installed: picked }
   } finally {
     rmSync(dir, { recursive: true, force: true })
-  }
-}
-
-/** Where an installed skill came from, if it was imported. */
-export function importedFrom(skillFile: string): { source: string; commit?: string; installedAt?: string } | undefined {
-  try {
-    return JSON.parse(readFileSync(join(dirname(skillFile), '.loopengine-skill.json'), 'utf8'))
-  } catch {
-    return undefined
   }
 }

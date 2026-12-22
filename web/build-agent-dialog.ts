@@ -398,5 +398,3 @@ export const buildAgentDialogBody: string = `(function () {
 
   window.leBuildAgent = { open: open };
 })();`
-
-export const buildAgentDialogScript: string = `<script>\n${buildAgentDialogBody}\n</script>`

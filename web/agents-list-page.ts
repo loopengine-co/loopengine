@@ -453,13 +453,7 @@ ${consoleShellScript}
         newAgentForm.reset();
         newAgentResult.style.display = 'block';
         if (result.body.registered) {
-          // Straight to the new agent, which also refreshes the sidebar's
-          // agent list; or back to planning a workflow that didn't fit the
-          // agent it was first planned for, now in this one.
-          var workflow = new URLSearchParams(location.search).get('workflow');
-          location.href = workflow !== null
-            ? '/workflows?new=1&agent=' + encodeURIComponent(body.name) + '&description=' + encodeURIComponent(workflow)
-            : '/agents/config?agent=' + encodeURIComponent(body.name);
+          location.href = '/agents/config?agent=' + encodeURIComponent(body.name);
         } else {
           newAgentResult.textContent =
             'Created ' + result.body.path + ', but it could not be loaded into this running server' +

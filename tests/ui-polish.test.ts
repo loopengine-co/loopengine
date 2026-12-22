@@ -4,7 +4,6 @@ import { agentsConfigPageHtml } from '#web/agents-config-page.js'
 import { devUiCss } from '#web/dev-ui-styles.js'
 import { playgroundHtml } from '#web/playground.js'
 import { consoleSidebarHtml, consoleShellScript } from '#web/console-shell.js'
-import { newWorkflowDialogHtml, newWorkflowDialogScript } from '#web/new-workflow-dialog.js'
 import { homePageHtml } from '#web/home-page.js'
 import { goalsPageHtml } from '#web/goals-page.js'
 import { radarPageHtml } from '#web/radar-page.js'
@@ -81,12 +80,12 @@ describe('Batch 3 workspace UI polish', () => {
     for (const s of scripts) {
       expect(() => new Function(s)).not.toThrow()
     }
-    expect(agentsConfigPageHtml).toContain('wf-ai-on')
-    expect(agentsConfigPageHtml).toContain('wf-ap-on')
+    expect(agentsConfigPageHtml).toContain('id="evAiToggle"')
+    expect(agentsConfigPageHtml).toContain('id="evApToggle"')
     expect(agentsConfigPageHtml).toContain('Auto-publish')
-    expect(agentsConfigPageHtml).toContain('wf-pub-anyway-why')
+    expect(agentsConfigPageHtml).toContain('id="evAnywayReason"')
     expect(agentsConfigPageHtml).not.toContain('ev-require')
-    expect(agentsConfigPageHtml).toContain('class="wf-ai-title">Auto-improve ')
+    expect(agentsConfigPageHtml).toContain('Self-Improve Engine')
     expect(agentsConfigPageHtml).toContain('id="evBench"')
     expect(agentsConfigPageHtml).toContain('open-code-tool-form')
   })
@@ -101,28 +100,6 @@ describe('Batch 3 workspace UI polish', () => {
     expect(radarPageHtml).toContain('id="rdCards"')
     expect(radarPageHtml).toContain('id="rdBlips"')
     expect(radarPageHtml).toContain('id="baDialog"')
-  })
-
-  it('parses newWorkflowDialogScript cleanly and counts placeholder brackets without false positives on markdown links or checkboxes', () => {
-    const scripts = [...newWorkflowDialogScript.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])
-    expect(scripts.length).toBe(1)
-    expect(() => new Function(scripts[0])).not.toThrow()
-
-    const match = scripts[0].match(/function countBrackets\(text\) \{[\s\S]*?\n  \}/)
-    expect(match).toBeTruthy()
-    const countBrackets = new Function(`${match![0]}; return countBrackets`)() as (s: string) => number
-    expect(countBrackets('Return window: [30 days]. See [our docs](https://example.com) and [ref][1].\n- [ ] pending\n- [x] done\nSupport email: [help@example.com]')).toBe(2)
-    expect(countBrackets('Return window: 30 days. See [our docs](https://example.com).\n- [X] done')).toBe(0)
-
-    expect(newWorkflowDialogHtml).toContain('id="woSteps"')
-    expect(newWorkflowDialogHtml).toContain('id="woToGoals"')
-    expect(scripts[0]).toContain('if (text.length < 15)')
-    expect(scripts[0]).toContain('function scheduleWatch(')
-    expect(scripts[0]).toContain('data-wo="sched-left"')
-    expect(scripts[0]).toContain('data-tested')
-    expect(scripts[0]).toContain('data-beat="config"')
-    expect(scripts[0]).toContain('data-beat="test"')
-    expect(scripts[0]).toContain('data-test-nudge')
   })
 
   it('parses homePageHtml and goalsPageHtml inline scripts cleanly with inline model-key onboarding', () => {

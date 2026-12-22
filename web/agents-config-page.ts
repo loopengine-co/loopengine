@@ -29,13 +29,10 @@ import { devUiCss, themeHeadHtml } from './dev-ui-styles.js'
 import { renderMarkdownScript } from './markdown-script.js'
 import { consoleShellScript, consoleSidebarHtml } from './console-shell.js'
 import { MASCOT_CSS, PAGE_ART_CSS, mascotSvg, workflowArtSvg } from './mascot.js'
-import { newWorkflowDialogCss, newWorkflowDialogHtml, newWorkflowDialogScript } from './new-workflow-dialog.js'
 import { REASONING_PROVIDERS } from './agent-file-admin.js'
 import { agentsConfigCss } from './agents-config/styles.js'
 import { PACK_POPUP_CSS } from './pack-popup.js'
-import { workflowsCoreScript } from './agents-config/workflows-core-script.js'
-import { workflowsEditorScript } from './agents-config/workflows-editor-script.js'
-import { workflowsTabsScript } from './agents-config/workflows-tabs-script.js'
+import { agentTraceScript } from './agents-config/agent-trace-script.js'
 import { overviewScript } from './agents-config/overview-script.js'
 import { messagingSchedulesScript } from './agents-config/messaging-schedules-script.js'
 import { abilitiesEnvScript } from './agents-config/abilities-env-script.js'
@@ -48,7 +45,7 @@ export const agentsConfigPageHtml: string = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LoopEngine Console</title>
-${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PAGE_ART_CSS}${newWorkflowDialogCss}
+${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PAGE_ART_CSS}
   .fb-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; } .fb-row > * { width: 100%; min-width: 0; box-sizing: border-box; }
 ${agentsConfigCss}${PACK_POPUP_CSS}
 </style>
@@ -63,9 +60,7 @@ ${consoleSidebarHtml}
   <div id="detail" style="display:none;flex-direction:column;flex:1;min-height:0"></div>
 </main>
 </div>
-${newWorkflowDialogHtml}
 ${consoleShellScript}
-${newWorkflowDialogScript}
 <script>
 (function () {
   // Every request this page's address already settles (the agent's
@@ -83,13 +78,7 @@ ${newWorkflowDialogScript}
     var agent = q.get('agent');
     if (!agent) return;
     var base = '/agents/' + encodeURIComponent(agent);
-    var urls = [base + '/config', base + '/notifier', base + '/pending', base + '/workflows'];
-    // ?tab=workflows&workflow=… (and legacy ?tab=tasks&task=…).
-    var wf = (q.get('tab') === 'workflows' || q.get('tab') === 'tasks') && (q.get('workflow') || q.get('task'));
-    if (wf) {
-      var b = base + '/workflows/' + encodeURIComponent(wf);
-      urls.push(b + '/versions', b + '/health?days=30', b + '/evals/candidates', b + '/runs?days=30&offset=0');
-    }
+    var urls = [base + '/config', base + '/notifier', base + '/pending'];
     urls.forEach(function (u) { early[u] = plainFetch(u, { headers: { accept: 'application/json' } }); });
   })();
   window.fetch = function (input, init) {
@@ -110,17 +99,6 @@ ${newWorkflowDialogScript}
   var detail = document.getElementById('detail');
   var currentName = null;
   var currentTab = 'setup';
-  // Build a workflow opens the New workflow dialog with this agent
-  // chosen (web/new-workflow-dialog.ts); one built there joins the list.
-  document.addEventListener('click', function (ev) {
-    var b = ev.target.closest && ev.target.closest('[data-new-workflow]');
-    if (!b || ev.metaKey || ev.ctrlKey || !window.leNewWorkflow) return;
-    ev.preventDefault();
-    window.leNewWorkflow.open({ agent: b.getAttribute('data-new-workflow') });
-  });
-  document.addEventListener('le-workflow-built', function (ev) {
-    if (currentName && ev.detail && ev.detail.agent === currentName) loadWorkflowsSection(currentName);
-  });
   // Which agent's Gateway tools tab has already been fetched — reset on
   // every agent switch so a stale agent's sources are never shown under
   // a new one, and re-fetched the next time that tab is opened.
@@ -218,11 +196,7 @@ ${renderMarkdownScript}
 
   var APP_NAMES = { slack: 'Slack', telegram: 'Telegram', lark: 'Lark', webhook: 'Webhook', email: 'Email', database: 'Database', redis: 'Redis' };
 
-${workflowsCoreScript}
-
-${workflowsEditorScript}
-
-${workflowsTabsScript}
+${agentTraceScript}
 
 ${overviewScript}
 
@@ -272,8 +246,6 @@ ${evaluateScript}
   };
 
   function resolveTab(tab) {
-    // Legacy single-workflow deep link (/workflows/<agent>/<id>): still opens its panel.
-    if ((tab === 'workflows' || tab === 'tasks') && workflowPageId) return 'workflows';
     if (tab === 'workflows' || tab === 'tasks') return 'setup';
     tab = TAB_ALIASES[tab] || tab;
     return CONFIG_TABS.indexOf(tab) === -1 ? 'setup' : tab;
@@ -287,8 +259,7 @@ ${evaluateScript}
     // and a copied link all land here — without a navigation per click.
     var url = new URL(location.href);
     if (tab === 'setup') url.searchParams.delete('tab'); else url.searchParams.set('tab', tab);
-    // A workflow's own page keeps its address.
-    if (!workflowPageId) history.replaceState(null, '', url.pathname + url.search);
+    history.replaceState(null, '', url.pathname + url.search);
     var shown = TAB_PANELS[tab] || [tab];
     var panels = detail.querySelectorAll('.tab-panel');
     for (var i = 0; i < panels.length; i++) {
@@ -526,12 +497,10 @@ ${evaluateScript}
       });
   }
 
-  // Agent-level Run Trace popup (reuses agentRunTraceHtml / stepDetailHtml from
-  // workflows-core-script.ts directly on the Agent's Runs tab, so users never
-  // need to detour to the legacy /workflows/... page).
+  // Agent-level Run Trace popup (powered by agentTraceScript directly on
+  // the Agent's Runs tab and Setup Run now).
   var openedRunParam = null;
   function setAgentRunParam(runId) {
-    if (workflowPageId) return;
     var q = new URLSearchParams(location.search);
     if (runId) q.set('run', runId); else q.delete('run');
     var s = q.toString();
@@ -691,7 +660,6 @@ ${evaluateScript}
 
   function renderDetail(cfg) {
     currentCfg = cfg;
-    detail.classList.toggle('wf-page-mode', Boolean(workflowPageId) && cfg.name === pageParams.get('agent'));
     var gChip = guardChip(cfg);
     var headChips = [modelChip(cfg)].concat(gChip ? [gChip] : []).concat([{ text: defaultDecisionText(cfg.permissions.defaultDecision) }]);
     var policyCount = (cfg.permissions && cfg.permissions.rules ? cfg.permissions.rules.length : 0) + (cfg.guards && cfg.guards.state === 'active' ? cfg.guards.count : 0);
@@ -702,9 +670,6 @@ ${evaluateScript}
         prompt: cfg.systemPrompt,
         chips: headChips,
         tab: currentTab,
-        // On a workflow's own page: its name in the breadcrumb (its id until
-        // the workflow is loaded), and no agent tabs.
-        workflow: workflowPageId && cfg.name === pageParams.get('agent') ? workflowPageId : undefined,
         counts: { tools: cfg.tools.length, skills: (cfg.skills || []).filter(function (s) { return s.name !== 'main'; }).length, abilities: cfg.abilityCount, guardrails: policyCount },
       }) +
       '<div class="le-scroll"><div class="le-page" style="display:block">' +
@@ -715,12 +680,6 @@ ${evaluateScript}
       '</div>' +
       '<dialog class="wf-trace-dialog" id="agRunTraceDlg" aria-label="Run trace"><div class="wf-trace" id="agRunTraceBox"></div></dialog>' +
       '<div class="tab-panel" data-tab-panel="evaluate">' + renderEvaluatePlaceholder() + '</div>' +
-      // Workflows: legacy deep link panel only.
-      '<div class="tab-panel" data-tab-panel="workflows">' +
-        '<div class="wf-tab-head"><p class="muted">What this agent does on its own, as workflows: what each does, the ways to run it (a schedule, a webhook, Run now or an app&#39;s API call) and how its runs went. In Chat it can do them too, when you ask.</p>' +
-          '<a class="wf-new-btn" data-new-workflow="' + escapeHtml(cfg.name) + '" href="/workflows?new=1&agent=' + encodeURIComponent(cfg.name) + '">Build a workflow</a></div>' +
-        '<section id="workflowsSection"><div id="workflowsContent"><p class="hint">Loading&hellip;</p></div></section>' +
-      '</div>' +
       '<div class="tab-panel" data-tab-panel="policies">' +
         '<p class="muted pm-intro">Deterministic guardrails for this agent: code hooks (<code>hooks/</code>), workspace context access, conditional permission rules (<code>actauth.yml</code>), and approval channels enforced on every tool call.</p>' +
         renderAgentGuardsCard(cfg) +
@@ -765,7 +724,6 @@ ${evaluateScript}
     switchTab(initialAdvancedPart || currentTab);
     initialAdvancedPart = null;
     fillOverviewCards(cfg.name);
-    if (workflowPageId) loadWorkflowsSection(cfg.name);
   }
 
   function fetchAgentConfig(name) {
@@ -782,7 +740,6 @@ ${evaluateScript}
     envLoadedFor = null;
     abilitiesLoadedFor = null;
     evalLoadedFor = null;
-    if (workflowsRefreshTimer) { clearTimeout(workflowsRefreshTimer); workflowsRefreshTimer = null; }
     leShell.setActive(name);
     // On a first load the page's own "Loading…" stays up; only a switch
     // from an agent already shown needs one in its place.
@@ -814,7 +771,6 @@ ${evaluateScript}
   document.addEventListener('click', function (ev) {
     var link = ev.target.closest('a[data-le-agent]');
     if (!link || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
-    if (workflowPageId) return;
     if (document.querySelector('dialog[open]')) return;
     ev.preventDefault();
     var name = link.dataset.leAgent;
@@ -836,8 +792,6 @@ ${evaluateScript}
   detail.addEventListener('click', function (ev) {
     var link = ev.target.closest('a[data-tab]');
     if (!link || link.dataset.tab === 'chat' || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
-    // From one workflow's page, clicking any agent tab navigates cleanly out of wf-page-mode.
-    if (workflowPageId) return;
     ev.preventDefault();
     switchTab(link.dataset.tab);
   });
