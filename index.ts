@@ -498,7 +498,6 @@ export { apiKeyScopes, scopedRoute, describeScopes, API_KEY_SCOPES, type ApiKeyS
 export { setSpendCheck, spendCapReached, type SpendCheck } from './core/security/spend-check.js'
 export { spendCapReason, effectiveSpendCaps, workspaceSpendCaps, agentSpendSince, SPEND_CAP_DAILY_ENV, SPEND_CAP_MONTHLY_ENV } from './web/spend-caps.js'
 export { withModelFallbacks, isTemporaryModelError, type ModelLabel } from './core/model-calls/model-fallback.js'
-export { shopifyStore, stripeStore, commerceStoreFromEnv, currencyDigits, CommerceStoreError, type CommerceStore, type CommerceStoreKind, type CommerceOrder, type CommerceRefund } from './core/commerce.js'
 export { screenText, markUntrusted, UNTRUSTED_NOTE, type InputScreenMode } from './core/security/input-screen.js'
 export { RateLimiter, rateLimiterFromEnv, isLimitedRequest, clientKey, RATE_LIMIT_ENV, DEFAULT_RATE_LIMIT_PER_MINUTE } from './core/security/rate-limit.js'
 export { limitHints, HINT_MIN_STREAK, HINT_DAYS, type LimitHint } from './web/limit-hints.js'

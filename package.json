@@ -121,8 +121,6 @@
     "dist/core/agent-triggers.d.ts",
     "dist/core/run-callbacks.js",
     "dist/core/run-callbacks.d.ts",
-    "dist/core/commerce.js",
-    "dist/core/commerce.d.ts",
     "dist/core/presets.js",
     "dist/core/presets.d.ts",
     "dist/web",
