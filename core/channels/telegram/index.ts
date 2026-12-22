@@ -1,11 +1,9 @@
-// The Telegram connector (core/messaging/connector.ts): replies in a
-// request's thread, the engine's buttons, starting jobs from a DM or a
-// mention (core/messaging/jobs.ts), and the Bot API calls the console's
-// setup needs. Telegram can't read a chat back, so threads are kept as
-// they pass through (./store.ts); reading updates is ./updates.ts, and
-// formatting ./format.ts. Posting requests is TelegramNotifier's job
-// (core/notifiers/telegram.ts).
-import type { MessagingChoice, MessagingConnector } from '../../connector.js'
+// The Telegram channel (outbound + inbound): replies in a request's thread,
+// the engine's buttons, starting jobs from a DM or a mention (../jobs.ts),
+// and the Bot API calls the console's setup needs. Telegram can't read a chat
+// back, so threads are kept as they pass through (./store.ts); reading updates
+// is ./updates.ts, formatting ./format.ts, and outbound posting ./notifier.ts.
+import type { MessagingChoice, MessagingConnector } from '../connector.js'
 import { splitTelegramMarkdown, telegramEscape, toTelegramHtml } from './format.js'
 import { readTelegramThread, recordTelegramMessage, telegramPeople } from './store.js'
 import { telegramCallbackData } from './updates.js'

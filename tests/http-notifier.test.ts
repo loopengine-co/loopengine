@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { resolveHttpNotifier } from '#core/notifiers/http-notifier.js'
+import { resolveHttpNotifier } from '#core/channels/http-notifier.js'
 import { isDurableApprover } from 'actauth'
 import { isDurableQuestionHandler } from '#core/system-tools/index.js'
-import { InMemoryPendingApprovalsRepository } from '#core/notifiers/database.js'
+import { InMemoryPendingApprovalsRepository } from '#core/channels/database.js'
 import type { AgentConfig } from '#core/agent-config.js'
 
 function baseConfig(overrides: Partial<AgentConfig> = {}): AgentConfig {

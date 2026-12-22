@@ -1,8 +1,8 @@
-// The Slack connector (core/messaging/connector.ts), one file per part:
-// thread replies (./events.ts) and their formatting (./format.ts), buttons and the signing check
-// (./interactions.ts), and the console's app setup (./setup.ts).
-// Posting requests is still SlackNotifier's job
-// (core/notifiers/slack.ts).
+// The Slack channel (outbound + inbound):
+// thread replies (./events.ts) and formatting (./format.ts), buttons and the
+// signing check (./interactions.ts), console app setup (./setup.ts), and
+// outbound request posting (./notifier.ts).
+export { SlackNotifier } from './notifier.js'
 export { createSlackConnector, parseSlackEvent, type SlackEvent } from './events.js'
 export { slackAgentText, slackArgs, slackEscape, toSlackMrkdwn } from './format.js'
 export {

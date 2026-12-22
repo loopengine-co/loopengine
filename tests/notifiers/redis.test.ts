@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { RedisQueueApprover, consumePendingApprovals } from '#core/notifiers/redis.js'
+import { RedisQueueApprover, consumePendingApprovals } from '#core/channels/redis.js'
 
 /** Just enough of ioredis's surface for RedisQueueApprover/
  * consumePendingApprovals: RPUSH to enqueue, BLPOP to drain — same

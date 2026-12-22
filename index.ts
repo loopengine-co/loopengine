@@ -56,29 +56,29 @@ export { buildAgentAudit, lineDiff, type AgentAudit, type AgentAuditInput, type 
 export { agentAuditReportHtml } from '#web/agent-audit-report.js'
 export { agentHealth, agentHealthAlerts, agentImprovementFocus, agentImprovementOutcome, REGRESSION_MIN_RUNS, CONFIRM_MIN_RUNS, type ImprovementWatch, type ImprovementOutcome, type ImprovementFocus, type ImprovementStatus, type AgentHealth, type HealthNumbers, type HealthVersion, type HealthDay, type HealthAlert, type HealthMeasure } from '#web/agent-health.js'
 export { setRunObserver, reportRun, usedTool, toolsRun, type RunEvent, type RunEventSource, type RunObserver } from '#core/run-events.js'
-export { readNotifierFile, writeNotifierFile, removeNotifierFile, validateNotifierFile, notifierConfigFromFile, NotifierFileError, NOTIFIER_SECRET_VARS, type NotifierFile, type MessagingApprover } from '#core/notifiers/notifier-file.js'
-export { listDeliveries, recordDelivery, type NotifierDelivery } from '#core/notifiers/notifier-deliveries.js'
-export { describeNotifier } from '#core/notifiers/http-notifier.js'
+export { readNotifierFile, writeNotifierFile, removeNotifierFile, validateNotifierFile, notifierConfigFromFile, NotifierFileError, NOTIFIER_SECRET_VARS, type NotifierFile, type MessagingApprover } from '#core/channels/notifier-file.js'
+export { listDeliveries, recordDelivery, type NotifierDelivery } from '#core/channels/notifier-deliveries.js'
+export { describeNotifier } from '#core/channels/http-notifier.js'
 export { Scheduler, ScheduleError, FileSchedulerStore, getSchedulerStore, setSchedulerStore, createScheduledTask, listScheduledTasks, getScheduledTask, cancelScheduledTask, pauseScheduledTask, resumeScheduledTask, runScheduledTaskNow, setScheduledTaskNotify, updateScheduledTask, deleteScheduledTask, nextScheduledWakeAt, moveScheduledTasksToTimeZone, importLegacyScheduledTasks, parseEvery, describeSchedule, type ScheduledTask, type ScheduledTaskRun, type ScheduledTaskStatus, type Schedule, type SchedulerStore, type FireTask, type CreateScheduledTaskInput, type UpdateScheduledTaskInput } from '#core/scheduler.js'
-export { NOTIFIER_SLACK_SIGNING_SECRET_VAR } from '#core/notifiers/notifier-file.js'
-export { firstSighting, handleInboundMessage, handleMessagingAction, settleRequest, settleThreadChoice, isPlainApproval, outcomeText, followUpText, type MessagingDeps, type MessagingDecision, type DecisionOutcome } from '#core/messaging/engine.js'
-export { handleJobMessage, isJobMessage, settleJobThread, jobSessionId, findJobFor, type JobDeps, type JobTurn } from '#core/messaging/jobs.js'
-export { formatArgs, formatChange, labelFor } from '#core/messaging/format-args.js'
-export { decideReply, proposeEdit, describeChange, type ReplyDecision, type DecisionRequest } from '#core/messaging/decide.js'
+export { NOTIFIER_SLACK_SIGNING_SECRET_VAR } from '#core/channels/notifier-file.js'
+export { firstSighting, handleInboundMessage, handleMessagingAction, settleRequest, settleThreadChoice, isPlainApproval, outcomeText, followUpText, type MessagingDeps, type MessagingDecision, type DecisionOutcome } from '#core/channels/engine.js'
+export { handleJobMessage, isJobMessage, settleJobThread, jobSessionId, findJobFor, type JobDeps, type JobTurn } from '#core/channels/jobs.js'
+export { formatArgs, formatChange, labelFor } from '#core/channels/format-args.js'
+export { decideReply, proposeEdit, describeChange, type ReplyDecision, type DecisionRequest } from '#core/channels/decide.js'
 export { SafeRuleSet, composeHooks, conditionError, idempotencyKeyFor, inputError, runBeforeToolCall, runAfterToolCall, safeJson, RESULT_WITHHELD, DEFAULT_HOOK_TIMEOUT_MS, type BeforeHookOutcome } from '#core/security/tool-guards.js'
-export { recordThread, findThread, findThreadByPending, recordJobThread, findJobThread, findJobThreadBySession, type ThreadLink, type JobThread } from '#core/messaging/threads.js'
-export type { InboundMessage, MessagingConnector, ThreadMessage, MessagingChoice, MessagingAction } from '#core/messaging/connector.js'
-export { parseSlackEvent, createSlackConnector, verifySlackRequest, parseSlackInteraction, openSlackAnswerModal, replyInSlack, replyPrivatelyInSlack, slackOutcomeText, listSlackChannels, listSlackChannelMembers, slackAppManifest, slackBotIdentity, toSlackMrkdwn, slackArgs, slackEscape, type SlackEvent, type SlackInteraction, type SlackChannel } from '#core/messaging/connectors/slack/index.js'
+export { recordThread, findThread, findThreadByPending, recordJobThread, findJobThread, findJobThreadBySession, type ThreadLink, type JobThread } from '#core/channels/threads.js'
+export type { InboundMessage, MessagingConnector, ThreadMessage, MessagingChoice, MessagingAction } from '#core/channels/connector.js'
+export { parseSlackEvent, createSlackConnector, verifySlackRequest, parseSlackInteraction, openSlackAnswerModal, replyInSlack, replyPrivatelyInSlack, slackOutcomeText, listSlackChannels, listSlackChannelMembers, slackAppManifest, slackBotIdentity, toSlackMrkdwn, slackArgs, slackEscape, type SlackEvent, type SlackInteraction, type SlackChannel } from '#core/channels/slack/index.js'
 export { createDecisionToken, verifyDecisionToken, decidePath, decideLinkMaker, decisionLinkTtlMs, createFeedbackToken, createRollbackToken, verifyRollbackToken, verifyFeedbackToken, feedbackPath, type DecisionKind } from '#core/security/approval-links.js'
 export { renderDecidePage, renderDecideGonePage, renderDecideInvalidPage, type DecidePageItem } from './web/decide-page.js'
-export { sendTestWebhook, publicBaseUrl } from '#core/notifiers/webhook.js'
+export { sendTestWebhook, publicBaseUrl } from '#core/channels/webhook.js'
 export { describeAgentNotifier, saveAgentNotifier, removeAgentNotifier, setAgentPrimaryNotifier, testAgentNotifier, listAgentPending, slackCredentialsFor, slackConversationsOn, slackClickAllowed, agentApprovers, setAgentApprovers, listAgentSlackMembers, listAgentSlackChannels, announceToNotifier, announceToChat, announceToWebhooks, hasChatApp, hasNotifier, type DefaultWebhook } from './web/notifier-admin.js'
 export { clickAllowed, conversationsOn, jobsOn, jobAllowed, connectionPublicUrl, telegramCredentialsFor, listAgentTelegramPeople, setupAgentTelegramWebhook, agentTelegramWebhookInfo, agentMessagingIdentities, type TwoWayApp } from './web/notifier-admin.js'
 export {
   createTelegramConnector, parseTelegramUpdate, verifyTelegramRequest, telegramCallbackData, answerTelegramClick, editTelegramMessage, telegramBotUsername,
   setTelegramWebhook, telegramWebhookInfo, callTelegram, recordTelegramMessage, readTelegramThread, telegramRootOf, telegramPeople, toTelegramHtml, telegramEscape, telegramArgs,
   type TelegramUpdate, type TelegramButton, type TelegramPerson,
-} from '#core/messaging/connectors/telegram/index.js'
+} from '#core/channels/telegram/index.js'
 
 // The full typed lifecycle a running turn can emit (see loop-events.ts's
 // own header comment) — exported directly, not just transitively via
@@ -210,7 +210,7 @@ export type { ToolSource, ComposioSourceOptions } from './core/mcp/mcpplug.js'
 export { ToolLane, buildLanes, runLanes, ToolTimeoutError, ToolStoppedError } from './core/toollane.js'
 export type { ToolLaneOptions, SafetyClassifier, ToolCall, Lane, LaneResult } from './core/toollane.js'
 
-export { WebhookNotifier } from './core/notifiers/webhook.js'
+export { WebhookNotifier } from './core/channels/webhook.js'
 
 // answerQuestion above (core/client.ts) is the HTTP client-side helper —
 // this is the server-side function that actually resolves a pending

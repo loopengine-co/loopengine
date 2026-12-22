@@ -11,7 +11,7 @@
 // request's Approve/Deny, q<n> for a question's n-th option, and the
 // engine's own thread buttons (core/messaging/engine.ts).
 import { timingSafeEqual } from 'node:crypto'
-import type { InboundMessage, MessagingAction } from '../../connector.js'
+import type { InboundMessage, MessagingAction } from '../connector.js'
 
 export function verifyTelegramRequest(header: string | undefined, secret: string): boolean {
   if (!header) return false

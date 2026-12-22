@@ -9,7 +9,7 @@
 // that root, so a reply to any message in the chain finds its thread.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { ThreadMessage } from '../../connector.js'
+import type { ThreadMessage } from '../connector.js'
 
 export interface TelegramEntry {
   chat: string

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createAskUserTool, listQuestions, answerQuestion, WebchatQuestionHandler, CliQuestionHandler, isDurableQuestionHandler } from '#core/system-tools/index.js'
-import { WebhookNotifier } from '#core/notifiers/webhook.js'
+import { WebhookNotifier } from '#core/channels/webhook.js'
 
 const CONTEXT = { agent: 'test-agent', sessionId: 'session-1' }
 

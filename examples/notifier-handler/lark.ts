@@ -37,7 +37,7 @@
 // LarkNotifier builds against https://open.feishu.cn/document for
 // your app's configured card version before relying on this.
 import { timingSafeEqual } from 'node:crypto'
-import { LARK_ANSWER_FIELD_TAG } from '#core/notifiers/lark.js'
+import { LARK_ANSWER_FIELD_TAG } from '#core/channels/lark.js'
 
 /** Constant-time string compare against your app's own Verification
  * Token (Lark's "Event Subscription" / "Card Callback" config page) —

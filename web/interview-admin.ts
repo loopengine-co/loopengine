@@ -22,7 +22,7 @@ import {
   type InterviewTools,
 } from '../core/system-agents/interviewer.js'
 import type { AgentConfig } from '../core/agent-config.js'
-import { describeNotifier } from '../core/notifiers/http-notifier.js'
+import { describeNotifier } from '../core/channels/http-notifier.js'
 import { listInstalledAbilities } from '../bin/ability-manager.js'
 import { searchPublicAbilities } from './abilities-admin.js'
 import { setDefaultDecision } from './actauth-admin.js'

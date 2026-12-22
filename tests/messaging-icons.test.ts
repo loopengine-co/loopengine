@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { MESSAGING_ICONS } from '#web/messaging-icons.js'
-import { NOTIFIER_CHANNELS } from '#core/notifiers/notifier-file.js'
+import { NOTIFIER_CHANNELS } from '#core/channels/notifier-file.js'
 
 describe('messaging icons', () => {
   it('has a decorative inline SVG for every Messaging-tab app', () => {

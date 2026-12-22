@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { slackBotIdentity } from '#core/messaging/connectors/slack/index.js'
+import { slackBotIdentity } from '#core/channels/slack/index.js'
 
 describe("a Slack bot token's identity", () => {
   afterEach(() => vi.unstubAllGlobals())

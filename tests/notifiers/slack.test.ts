@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SlackNotifier } from '#core/notifiers/slack.js'
+import { SlackNotifier } from '#core/channels/slack/notifier.js'
 
 describe('SlackNotifier', () => {
   afterEach(() => {

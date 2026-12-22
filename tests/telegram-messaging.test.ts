@@ -4,13 +4,13 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentConfig } from '#core/agent-config.js'
 import { setAgentDir } from '#core/agent-env.js'
-import { TelegramNotifier, type TelegramPosted } from '#core/notifiers/telegram.js'
-import { resolveHttpNotifier } from '#core/notifiers/http-notifier.js'
-import type { InboundMessage, MessagingConnector } from '#core/messaging/connector.js'
-import { clearSightings } from '#core/messaging/engine.js'
-import { handleJobMessage, isJobMessage, jobSessionId, settleJobThread, type JobDeps, type JobTurn } from '#core/messaging/jobs.js'
-import { findThread, findThreadByPending } from '#core/messaging/threads.js'
-import { parseSlackEvent } from '#core/messaging/connectors/slack/index.js'
+import { TelegramNotifier, type TelegramPosted } from '#core/channels/telegram/notifier.js'
+import { resolveHttpNotifier } from '#core/channels/http-notifier.js'
+import type { InboundMessage, MessagingConnector } from '#core/channels/connector.js'
+import { clearSightings } from '#core/channels/engine.js'
+import { handleJobMessage, isJobMessage, jobSessionId, settleJobThread, type JobDeps, type JobTurn } from '#core/channels/jobs.js'
+import { findThread, findThreadByPending } from '#core/channels/threads.js'
+import { parseSlackEvent } from '#core/channels/slack/index.js'
 import {
   createTelegramConnector,
   parseTelegramUpdate,
@@ -24,8 +24,8 @@ import {
   telegramAgentText,
   toTelegramHtml,
   verifyTelegramRequest,
-} from '#core/messaging/connectors/telegram/index.js'
-import { validateNotifierFile, writeNotifierFile } from '#core/notifiers/notifier-file.js'
+} from '#core/channels/telegram/index.js'
+import { validateNotifierFile, writeNotifierFile } from '#core/channels/notifier-file.js'
 import { clickAllowed, conversationsOn, jobAllowed, jobsOn, setAgentApprovers } from '#web/notifier-admin.js'
 
 let dir: string

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { toSlackMrkdwn } from '#core/messaging/connectors/slack/index.js'
+import { toSlackMrkdwn } from '#core/channels/slack/index.js'
 
 describe('toSlackMrkdwn', () => {
   it('turns Markdown bold, italic, strike, links, headings and bullets into Slack mrkdwn', () => {
@@ -18,7 +18,7 @@ describe('toSlackMrkdwn', () => {
 
 describe('formatting around escaped text in Slack', () => {
   it('pairs up across it', async () => {
-    const { slackEscape } = await import('#core/messaging/connectors/slack/index.js')
+    const { slackEscape } = await import('#core/channels/slack/index.js')
     expect(toSlackMrkdwn(`**Answered by ${slackEscape('Evan')}:** ${slackEscape('**no**')}`)).toBe('*Answered by Evan:* **no**')
     expect(toSlackMrkdwn(`~~${slackEscape('old')}~~ new`)).toBe('~old~ new')
   })
@@ -26,7 +26,7 @@ describe('formatting around escaped text in Slack', () => {
 
 describe("the agent's own writing in Slack and Lark", () => {
   it('is formatted for Slack, escaped, with tables as code and links showing their address', async () => {
-    const { slackAgentText } = await import('#core/messaging/connectors/slack/index.js')
+    const { slackAgentText } = await import('#core/channels/slack/index.js')
     const out = toSlackMrkdwn(slackAgentText([
       '## Evidence prepared',
       '**Dispute:** `du_1` — *test mode*',
@@ -47,7 +47,7 @@ describe("the agent's own writing in Slack and Lark", () => {
 
   it("keeps Lark's formatting but shows links' addresses and can't mention everyone", async () => {
     const sent: Array<{ content: string }> = []
-    const { LarkNotifier } = await import('#core/notifiers/lark.js')
+    const { LarkNotifier } = await import('#core/channels/lark.js')
     const original = globalThis.fetch
     globalThis.fetch = (async (url: string, init?: RequestInit) => {
       if (String(url).includes('tenant_access_token')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 't', expire: 7200 }))

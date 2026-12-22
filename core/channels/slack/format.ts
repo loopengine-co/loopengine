@@ -4,7 +4,7 @@
 // reply is posted; code (```blocks``` and `spans`) is left as written,
 // and so is text slackEscape marked as someone else's.
 
-import { formatArgs } from '../../format-args.js'
+import { formatArgs } from '../format-args.js'
 
 // slackEscape wraps text that isn't ours in these, so the conversion
 // below never turns it into formatting or a link; they're removed after.

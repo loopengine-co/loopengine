@@ -35,7 +35,7 @@ import { createReadSkillFileTool, skillExtraFiles, summarizeSkillFiles } from '.
 import { workspaceFacts, workspaceFactsEnabled } from './workspace-facts.js'
 import { systemTools, createAskUserTool, createScheduleTools, createContextTools, CliQuestionHandler, isDurableQuestionHandler, type PendingQuestion } from './system-tools/index.js'
 import { effectiveContextScope } from './context/access.js'
-import { resolveHttpNotifier } from './notifiers/http-notifier.js'
+import { resolveHttpNotifier } from './channels/http-notifier.js'
 import type { LoopEvent } from './loop-events.js'
 import { startTurnTrace, type TurnTrace } from './trace.js'
 import { CRASH_RECOVERY_CONTINUATION } from './sessions/session-store.js'

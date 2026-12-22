@@ -10,7 +10,7 @@
 //   POST       /agents/:name/notifier/slack-channels
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AgentModule } from '#core/discover-agents.js'
-import { NotifierFileError } from '#core/notifiers/notifier-file.js'
+import { NotifierFileError } from '#core/channels/notifier-file.js'
 import {
   agentMessagingIdentities,
   agentTelegramWebhookInfo,

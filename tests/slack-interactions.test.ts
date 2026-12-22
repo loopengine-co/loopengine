@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { listSlackChannels, parseSlackInteraction, slackAppManifest, slackOutcomeText, verifySlackRequest } from '#core/messaging/connectors/slack/index.js'
+import { listSlackChannels, parseSlackInteraction, slackAppManifest, slackOutcomeText, verifySlackRequest } from '#core/channels/slack/index.js'
 
 const form = (payload: unknown) => 'payload=' + encodeURIComponent(JSON.stringify(payload))
 

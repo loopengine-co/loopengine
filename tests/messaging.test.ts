@@ -4,11 +4,11 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TurnCheckpoint } from '#core/security/durable-approvals.js'
 import type { Message, ModelCall } from '#core/run-agent.js'
-import { SlackNotifier } from '#core/notifiers/slack.js'
-import type { InboundMessage, MessagingConnector, ThreadMessage } from '#core/messaging/connector.js'
-import { clearSightings, discussionPrompt, firstSighting, handleInboundMessage, handleMessagingAction, isPlainApproval, settleThreadChoice, threadToMessages, type MessagingDeps, settleRequest } from '#core/messaging/engine.js'
-import { findThread, findThreadByPending, recordThread } from '#core/messaging/threads.js'
-import { createSlackConnector, parseSlackEvent } from '#core/messaging/connectors/slack/index.js'
+import { SlackNotifier } from '#core/channels/slack/notifier.js'
+import type { InboundMessage, MessagingConnector, ThreadMessage } from '#core/channels/connector.js'
+import { clearSightings, discussionPrompt, firstSighting, handleInboundMessage, handleMessagingAction, isPlainApproval, settleThreadChoice, threadToMessages, type MessagingDeps, settleRequest } from '#core/channels/engine.js'
+import { findThread, findThreadByPending, recordThread } from '#core/channels/threads.js'
+import { createSlackConnector, parseSlackEvent } from '#core/channels/slack/index.js'
 
 let dir: string
 beforeEach(() => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { formatArgs, formatChange, labelFor } from '#core/messaging/format-args.js'
-import { slackArgs, slackEscape, toSlackMrkdwn } from '#core/messaging/connectors/slack/index.js'
+import { formatArgs, formatChange, labelFor } from '#core/channels/format-args.js'
+import { slackArgs, slackEscape, toSlackMrkdwn } from '#core/channels/slack/index.js'
 
 const plainEscape = (t: string) => t
 

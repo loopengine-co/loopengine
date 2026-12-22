@@ -13,13 +13,13 @@
 // from Markdown with everything the agent wrote escaped.
 import { randomUUID } from 'node:crypto'
 import type { DurableApprover, Scope } from 'actauth'
-import { sanitizeToolPreview, type DurableQuestionHandler, type ToolPreview } from '../agent-config.js'
-import { decidePath } from '../security/approval-links.js'
-import { formatArgs } from '../messaging/format-args.js'
-import { callTelegram, type InlineButton } from '../messaging/connectors/telegram/index.js'
-import { splitTelegramMarkdown, telegramAgentText, telegramEscape, toTelegramHtml } from '../messaging/connectors/telegram/format.js'
-import { telegramCallbackData } from '../messaging/connectors/telegram/updates.js'
-import { publicBaseUrl, type DeliveryResult } from './webhook.js'
+import { sanitizeToolPreview, type DurableQuestionHandler, type ToolPreview } from '../../agent-config.js'
+import { decidePath } from '../../security/approval-links.js'
+import { formatArgs } from '../format-args.js'
+import { callTelegram, type InlineButton } from './index.js'
+import { splitTelegramMarkdown, telegramAgentText, telegramEscape, toTelegramHtml } from './format.js'
+import { telegramCallbackData } from './updates.js'
+import { publicBaseUrl, type DeliveryResult } from '../webhook.js'
 
 // Telegram's limit for one message's text.
 const MAX_TEXT = 4096

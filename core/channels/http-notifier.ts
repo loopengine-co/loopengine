@@ -7,17 +7,17 @@
 // ./notifiers/, one file each.
 import { type Approver, type Scope } from 'actauth'
 import { WebhookNotifier, postLifecycleWebhook } from './webhook.js'
-import { SlackNotifier } from './slack.js'
+import { SlackNotifier } from './slack/notifier.js'
 import { LarkNotifier } from './lark.js'
-import { TelegramNotifier } from './telegram.js'
+import { TelegramNotifier } from './telegram/notifier.js'
 import { EmailNotifier } from './email.js'
 import { DatabaseApprover } from './database.js'
 import { RedisQueueApprover } from './redis.js'
 import type { AgentConfig, HttpNotifierConfig, QuestionHandler, ToolPreview } from '../agent-config.js'
 import { agentDirFor, createAgentEnv } from '../agent-env.js'
 import { notifierConfigFromFile, readActiveConnections, readNotifierFile, type NotifierFile, type NotifierFileChannel } from './notifier-file.js'
-import { findThreadByPending, recordThread } from '../messaging/threads.js'
-import { recordTelegramMessage } from '../messaging/connectors/telegram/store.js'
+import { findThreadByPending, recordThread } from './threads.js'
+import { recordTelegramMessage } from './telegram/store.js'
 
 interface ResolvedHttpNotifier {
   approver?: Approver

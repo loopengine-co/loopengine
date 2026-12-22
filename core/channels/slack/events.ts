@@ -3,7 +3,7 @@
 // and replies in it.
 // Slack's buttons and the signing check live in ./interactions.ts, and
 // posting requests in core/notifiers/slack.ts.
-import type { InboundMessage, MessagingChoice, MessagingConnector, ThreadMessage } from '../../connector.js'
+import type { InboundMessage, MessagingChoice, MessagingConnector, ThreadMessage } from '../connector.js'
 import { slackEscape, toSlackMrkdwn } from './format.js'
 
 export type SlackEvent = { type: 'url_verification'; challenge: string } | ({ type: 'message' } & InboundMessage) | { type: 'ignore' }

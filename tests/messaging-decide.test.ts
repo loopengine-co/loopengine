@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ModelCall } from '#core/run-agent.js'
-import { decideReply, decisionPrompt, describeChange, proposeEdit } from '#core/messaging/decide.js'
+import { decideReply, decisionPrompt, describeChange, proposeEdit } from '#core/channels/decide.js'
 
 const answering = (content: unknown[]): ModelCall => async () => ({ stop_reason: 'tool_use', content: content as never })
 const record = (input: Record<string, unknown>) => answering([{ type: 'tool_use', id: 't', name: 'record_decision', input }])

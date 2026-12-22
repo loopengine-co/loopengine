@@ -150,7 +150,7 @@ describe('versions', () => {
 
 describe('message threads in the database', () => {
   it('copy an agent’s old thread files once, and find the latest record', async () => {
-    const { findJobThreadBySession, findThread, findThreadByPending, recordThread } = await import('#core/messaging/threads.js')
+    const { findJobThreadBySession, findThread, findThreadByPending, recordThread } = await import('#core/channels/threads.js')
     const agentDir = join(dir, 'agents', 'cs')
     mkdirSync(join(agentDir, '.messaging'), { recursive: true })
     writeFileSync(join(agentDir, '.messaging', 'threads.jsonl'), JSON.stringify({ app: 'telegram', conversation: 'c1', ts: '10', pendingId: 'p1', kind: 'approval' }) + '\n')

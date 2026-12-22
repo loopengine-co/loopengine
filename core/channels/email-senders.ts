@@ -8,7 +8,7 @@
 // Messaging tab's deliveries list shows whether an email went out and why
 // not.
 import type { SendEmail, SendEmailMeta } from '#core/agent-config.js'
-import { recordDelivery } from '#core/notifiers/notifier-deliveries.js'
+import { recordDelivery } from '#core/channels/notifier-deliveries.js'
 
 export type EmailProvider = 'resend' | 'sendgrid' | 'postmark'
 

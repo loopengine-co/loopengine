@@ -42,7 +42,7 @@
 // answer). Suggested options (if the model gave any) still work as
 // one-click links — each link's own signed token already carries the
 // answer, so clicking it resolves immediately with no extra page.
-import { verifyMagicLink } from '#core/notifiers/email.js'
+import { verifyMagicLink } from '#core/channels/email.js'
 import type { SendEmail } from '#core/agent-config.js'
 
 async function callLoopengine(

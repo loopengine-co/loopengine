@@ -5,7 +5,7 @@
 // (telegramEscape) is escaped too but never turned into formatting or a
 // link.
 
-import { formatArgs } from '../../format-args.js'
+import { formatArgs } from '../format-args.js'
 
 const OPEN = '\u0001'
 const CLOSE = '\u0002'
