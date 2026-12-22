@@ -335,17 +335,13 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
         if (req.method === 'PUT' && pathname === '/context/profile') {
           const body = await deps.readJsonBody(req)
           const spaceId = normalizeSpaceId(typeof body.space === 'string' ? body.space : undefined)
-          if (spaceId !== DEFAULT_SPACE_ID) {
-            const profile = writeSpaceProfile(spaceId, body)
-            sendJson(res, 200, { profile }, noStore)
+          if (spaceId === DEFAULT_SPACE_ID && deps.writeProfile) {
+            deps.writeProfile(body)
+            sendJson(res, 200, { profile: readProfile(DEFAULT_SPACE_ID) }, noStore)
             return true
           }
-          if (!deps.writeProfile) {
-            sendJson(res, 404, { error: 'not available here' }, noStore)
-            return true
-          }
-          deps.writeProfile(body)
-          sendJson(res, 200, { profile: readProfile(DEFAULT_SPACE_ID) }, noStore)
+          const profile = writeSpaceProfile(spaceId, body)
+          sendJson(res, 200, { profile }, noStore)
           return true
         }
         if (req.method === 'POST' && pathname === '/context/targets') {

@@ -22,9 +22,22 @@ import { randomUUID } from 'node:crypto'
 import type { ModelCall } from '#core/run-agent.js'
 import { FEEDBACK_SOURCES, type FeedbackSource, type RunFeedback, type AgentRun } from '#core/agent-runs.js'
 import { checkOutput, type JsonSchema } from '#core/utils/output-schema.js'
-import { editAmount } from './goals-admin.js'
 import { lineDiff } from './agent-audit.js'
 import { writeJsonAtomic } from './atomic-json.js'
+
+const editWords = (text: string) => new Set(text.toLowerCase().replace(/[^a-z0-9$ ]+/g, ' ').split(/\s+/).filter((w) => w.length > 2))
+
+/** none (same words), light (mostly the same: names, tone) or heavy (a
+ * different reply), by how many words the two share. */
+export function editAmount(before: string, after: string): 'none' | 'light' | 'heavy' {
+  const a = editWords(before)
+  const b = editWords(after)
+  if (!a.size && !b.size) return 'none'
+  let shared = 0
+  for (const w of a) if (b.has(w)) shared++
+  const similarity = shared / (a.size + b.size - shared)
+  return similarity >= 0.95 ? 'none' : similarity >= 0.55 ? 'light' : 'heavy'
+}
 
 export class EvidenceError extends Error {}
 

@@ -137,21 +137,16 @@ import { describeChange } from '#core/messaging/decide.js'
 import { idempotencyKeyFor, inputError, runAfterToolCall, runBeforeToolCall, safeJson } from '#core/security/tool-guards.js'
 import { createSlackConnector, openSlackAnswerModal, parseSlackEvent, parseSlackInteraction, replyInSlack, replyPrivatelyInSlack, slackArgs, slackEscape, slackOutcomeText, toSlackMrkdwn, verifySlackRequest } from '#core/messaging/connectors/slack/index.js'
 import { AgentAdminError, agentEditFields, checkAgentMessages, forgetAgent, forgetAgentJob, listAgentJobViews, migrateAgentJobs, moveScheduleResultsToAgent, prepareAgentRun, updateAgentJob, updateAgentMessages } from '#web/agent-admin.js'
-import { goalsPageAs } from '#web/goals-page.js'
 import { inboxPageHtml, renderInboxOnlyPage } from '#web/inbox-page.js'
 import { homePageHtml } from '#web/home-page.js'
 import { schedulesPageHtml } from '#web/schedules-page.js'
-import { agentsOverview, homeOverview } from '#web/home-overview.js'
+import { agentsOverview } from '#web/home-overview.js'
 import { INBOX_VIEWS, getInboxCase, listInbox, type InboxDeps, type InboxView } from '#web/inbox-admin.js'
 import { readArchived, setArchived } from '#web/inbox-archive.js'
 import { buildRunTrace, type RunTrace } from '#web/run-trace.js'
 import { changeAgentDraft, discardAgentDraft, agentDraftChanges, agentDraftEditInput, readAgentDraft, withAgentDraft, type DraftSchedule, type AgentDraftState, type AgentDraft } from '#web/agent-drafts.js'
 import { checkOutputSchema } from '#core/utils/output-schema.js'
 import { inputSchemaOf } from '#core/utils/input-schema.js'
-import { activePlaybook, setPlaybookProjectDir } from '#core/system-agents/goal-playbooks.js'
-import { startPlaybookSync } from '#core/playbook-sync.js'
-import { GoalError, addJob, chainedRuns, jobsByWorkflow, editJob, goalView, migrateGoalFiles, type Goal, checkBuiltWorkflows, createGoal, deleteGoal, generateMore, getGoal, goalContextFrom, listGoals, markBuilt, prepareBuild, readGoalSettings, setWorkflowState, writeGoalSettings, type GoalsDeps } from '#web/goals-admin.js'
-import { sharesLeverStats, startLeverEventsSync } from '#web/lever-events-sync.js'
 import { createAgentNamesReporter } from '#web/agent-names-sync.js'
 import { closeMcpConnections } from '#core/mcp/mcp-abilities.js'
 import { inSandbox, readAbilityDetails } from '#core/abilities/ability-details.js'
@@ -159,7 +154,7 @@ import type { AgentAppTools } from '#core/mcp/mcp-apps.js'
 import { listInstalledAbilities } from '#bin/ability-manager.js'
 import { listEditableHttpToolNames } from '#web/http-tool-admin.js'
 import { readActauthConfig } from '#web/actauth-admin.js'
-import { callCost, describeModelProviders, readModelsFile, listProviderModels, requireReview } from '#web/global-config.js'
+import { callCost, describeModelProviders, readModelsFile, requireReview } from '#web/global-config.js'
 import { scaffoldAgent, AgentNameError, AgentExistsError, AgentModelError, type AgentTemplateOptions } from '#bin/cli.js'
 import { createTrackedApprover, listApprovals, decideApproval, findApproval, type TrackedPendingApproval } from '#web/web-approver.js'
 import { listQuestions, answerQuestion, findQuestion, createAskUserTool, createScheduleTools, createContextTools, type PendingQuestion } from '#core/system-tools/index.js'
@@ -168,8 +163,7 @@ import { nextSourceWakeAt, tickSources } from '#core/context/sources.js'
 import { effectiveContextScope } from '#core/context/access.js'
 import { writeDigest, type Digester } from '#core/context/digest.js'
 import { modelTermsReader } from '#core/context/library.js'
-import { setProfileProject } from '#core/context/targets.js'
-import { ContextError } from '#core/context/notes.js'
+import { setProfileProject, writeSpaceProfile } from '#core/context/targets.js'
 import { createContextRoutes, sourceKey } from '#web/http/context-routes.js'
 import { setEnvVar, unsetEnvVar } from '#web/env-admin.js'
 import { contextPageHtml } from '#web/context-page.js'
@@ -655,183 +649,6 @@ async function handleInterviews(req: IncomingMessage, res: ServerResponse, pathn
   }
 }
 
-// Goals (web/goals-admin.ts): a goal, the workflows the goal planner
-// suggests for it, saving, discarding and building them.
-// The goal planner's model: gpt-6.1-sol when an OpenAI key is set (it
-// plans best in the evals, tests/evals/), else an agent's model with its
-// key, else any provider with a key, so a workspace with no agents yet
-// can still plan.
-// First configured model across every supported provider (from models.yaml,
-// falling back to live listing when a workspace omits a provider from its
-// models.yaml), so Goals can plan and scaffold agents on any saved key.
-async function configuredProviderModels(): Promise<AgentModelConfig[]> {
-  const configured = describeModelProviders([], () => undefined).providers.filter((p) => p.configured)
-  const lists = readModelsFile().models as Record<string, string[] | undefined>
-  const out: AgentModelConfig[] = []
-  for (const p of configured) {
-    let model = lists[p.provider]?.[0]
-    if (!model && p.provider !== 'anthropic') {
-      try {
-        model = (await listProviderModels(p.provider)).models[0]
-      } catch {}
-    }
-    if (model || p.provider === 'anthropic') {
-      out.push((model ? { provider: p.provider, model } : { provider: p.provider }) as AgentModelConfig)
-    }
-  }
-  return out
-}
-
-async function goalModelCall(): Promise<ModelCall> {
-  const candidates: AgentModelConfig[] = []
-  if (process.env.OPENAI_API_KEY) candidates.push({ provider: 'openai', model: 'gpt-6.1-sol' } as AgentModelConfig)
-  try {
-    const picked = pickInterviewModel(interviewAgents())
-    if (picked) candidates.push(picked.model as AgentModelConfig)
-  } catch {}
-  if (process.env.ANTHROPIC_API_KEY) candidates.push({ provider: 'anthropic', model: 'claude-opus-5-5' } as AgentModelConfig)
-  if (process.env.DEEPSEEK_API_KEY) candidates.push({ provider: 'deepseek', model: 'deepseek-v4-pro' } as AgentModelConfig)
-  const seen = new Set(candidates.map((c) => `${c.provider}:${'model' in c ? c.model ?? '' : ''}`))
-  for (const fallback of await configuredProviderModels()) {
-    const key = `${fallback.provider}:${'model' in fallback ? fallback.model ?? '' : ''}`
-    if (!seen.has(key)) {
-      seen.add(key)
-      candidates.push(fallback)
-    }
-  }
-  for (const model of candidates) {
-    try {
-      return (await synthesizeCreateModelCall({ ...model, maxTokens: 16000 } as AgentModelConfig))()
-    } catch {}
-  }
-  throw new GoalError('No model is ready to plan with: add a key under Models (an OpenAI key plans with gpt-6.1-sol).')
-}
-
-const goalsDeps: GoalsDeps = {
-  projectDir: () => projectDir(),
-  modelCall: goalModelCall,
-  context: async (about) => goalContextFrom({ about, agents: agentInfoForGoals(), apps: workspaceAppsForGoals() }),
-  agentExists: (name) => Boolean(getEntry(name)),
-  workflowActivity: async (agent, workflowId, sinceIso) => {
-    if (!getEntry(agent) || !readAgentJob(agentDir(agent), workflowId)) return { exists: false, runs: 0, done: 0 }
-    const runs = (await listAgentRuns(agent, { workflowId, limit: 500 })).filter((r) => r.started_at >= sinceIso)
-    return { exists: true, runs: runs.length, done: runs.filter((r) => r.status === 'done').length }
-  },
-  createAgent: async (name, instructions) => {
-    let model: AgentModelConfig | undefined
-    try {
-      model = pickInterviewModel(interviewAgents())?.model as AgentModelConfig | undefined
-    } catch {}
-    if (!model && process.env.OPENAI_API_KEY) model = { provider: 'openai', model: 'gpt-6-luna' } as AgentModelConfig
-    if (!model) model = (await configuredProviderModels())[0]
-    const parsed = parseAgentTemplateOptions({ systemPrompt: instructions, ...(model ? { model } : {}) })
-    if (!parsed.ok) throw new GoalError(parsed.error)
-    const indexPath = await scaffoldAgent(projectDir(), name, parsed.value)
-    registerAgent(await loadAgentModule(indexPath, indexPath))
-    reportAgentNames()
-  },
-  workflowInfo: (agent, workflowId) => {
-    const w = getEntry(agent) ? readAgentJob(agentDir(agent), workflowId) : undefined
-    return w && { title: w.title, parameters: w.parameters, ...(w.outputSchema ? { outputSchema: w.outputSchema } : {}) }
-  },
-}
-
-
-async function handleGoals(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
-  const json = (status: number, body: unknown): void => {
-    res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
-  }
-  // /goals, /goals/about, /goals/<id>, /goals/<id>/generate,
-  // /goals/<id>/jobs/<jobId>[/build|/built|/assign|/accept]. A job was
-  // called a workflow under its goal before; /goals/<id>/workflows/<jobId>
-  // still works. A goal comes back with its once jobs' tries.
-  const [, , id, sub, wid, action] = pathname.split('/')
-  const jobs = sub === 'jobs' || sub === 'workflows'
-  const view = async (goal: Goal) => ({ goal: await goalView(goalsDeps, goal) })
-  try {
-    if (!id && req.method === 'GET') {
-      const settings = readGoalSettings(goalsDeps)
-      // The focuses in use (the playbook's and this workspace's own), for the page's Focus choice.
-      // The holder of jobs submitted without a goal isn't a goal.
-      return json(200, { goals: listGoals(goalsDeps).filter((g) => !g.standalone), about: settings.about, settings: { ...settings, shareLeverStats: sharesLeverStats(projectDir()), cloud: Boolean(process.env.LOOPENGINE_TRUSTED_PROXY_SECRET) }, focuses: activePlaybook().focuses })
-    }
-    if (!id && req.method === 'POST') return json(200, { goal: createGoal(goalsDeps, await readJsonBody(req)) })
-    if (id === 'about' && req.method === 'PUT') {
-      const settings = writeGoalSettings(goalsDeps, await readJsonBody(req))
-      return json(200, { about: settings.about, settings: { ...settings, shareLeverStats: sharesLeverStats(projectDir()) } })
-    }
-    if (id && !sub && req.method === 'GET') return json(200, await view(getGoal(goalsDeps, id)))
-    if (id && !sub && req.method === 'DELETE') {
-      deleteGoal(goalsDeps, id)
-      return json(200, { deleted: true })
-    }
-    if (id && sub === 'generate' && req.method === 'POST') return json(200, await view(generateMore(goalsDeps, id, await readJsonBody(req))))
-    if (id && jobs && wid && !action && req.method === 'PATCH') {
-      const body = await readJsonBody(req)
-      // Its workflows and chain; else what the person did with it.
-      if (body.action === 'link' || body.action === 'unlink' || body.action === 'chain') return json(200, await view(editJob(goalsDeps, id, wid, body)))
-      return json(200, await view(setWorkflowState(goalsDeps, id, wid, body.action, body.reason)))
-    }
-    // A job the person adds in their own words, shaped and judged by the planner.
-    if (id && jobs && !wid && req.method === 'POST') {
-      const added = await addJob(goalsDeps, id, await readJsonBody(req))
-      return json(200, { ...(await view(added.goal)), verdict: added.verdict, note: added.note, alternative: added.alternative, ...(added.jobId ? { jobId: added.jobId } : {}) })
-    }
-    if (id && jobs && wid && action === 'build' && req.method === 'POST') {
-      const body = await readJsonBody(req)
-      return json(200, await prepareBuild(goalsDeps, id, wid, { another: body.another === true, ...(typeof body.step === 'string' ? { step: body.step } : {}) }))
-    }
-    if (id && jobs && wid && action === 'built' && req.method === 'POST') return json(200, { goal: markBuilt(goalsDeps, id, wid, await readJsonBody(req)) })
-    return json(404, { error: 'not found' })
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    if (err instanceof GoalError || err instanceof AgentNameError || err instanceof AgentExistsError || err instanceof AgentModelError) return json(message === 'No such goal' ? 404 : 400, { error: message })
-    console.error('[loopengine] goals failed:', err)
-    return json(500, { error: message })
-  }
-}
-
-// Workspace agent & app summaries for the goal planner context.
-function agentInfoForGoals(): { name: string; description?: string; instructions?: string; abilities: string[]; messaging: string | null }[] {
-  return listAgents().flatMap((name) => {
-    const entry = getEntry(name)
-    if (!entry) return []
-    let abilities: string[] = []
-    try {
-      abilities = listInstalledAbilities(name).map((a) => a.name)
-    } catch {}
-    let messaging: string | null = null
-    try {
-      const n = describeAgentNotifier(entry.config, defaultWebhook)
-      messaging = n.source === 'none' ? null : (n.primary ?? n.channel ?? null)
-    } catch {}
-    return [{
-      name,
-      abilities,
-      messaging,
-      instructions: entry.config.systemPrompt,
-      ...(entry.config.toolDescription ? { description: entry.config.toolDescription } : {}),
-    }]
-  })
-}
-
-function workspaceAppsForGoals(): { id: string; title: string; description?: string; connected: boolean }[] {
-  const { apps, connected, saved } = describeApps()
-  const list = apps.map((a) => ({ id: a.id, title: a.title, description: a.description, connected: a.connected }))
-  const listed = new Set(list.map((a) => a.id))
-  for (const c of connected) {
-    if (!c.id || listed.has(c.id) || apps.some((a) => a.url === c.url)) continue
-    listed.add(c.id)
-    list.push({ id: c.id, title: c.title, description: '', connected: true })
-  }
-  for (const s of saved) {
-    if (listed.has(s.id)) continue
-    listed.add(s.id)
-    list.push({ id: s.id, title: s.title, description: s.description, connected: false })
-  }
-  return list
-}
-
 /** Each agent's tools from the app `abilityName`, with the permission
  * each has there (its first rule for the tool). */
 function agentAppTools(abilityName: string): AgentAppTools {
@@ -901,15 +718,9 @@ async function workflowsView(agentName: string): Promise<Record<string, unknown>
     const n = describeAgentNotifier(entry.config, defaultWebhook)
     messaging = n.source === 'none' ? null : (n.primary ?? n.channel ?? null)
   } catch {}
-  // The jobs each workflow does (a goal's or the person's own).
-  let jobsOf = new Map<string, { id: string; title: string }[]>()
-  try {
-    jobsOf = jobsByWorkflow(goalsDeps)
-  } catch {}
   return {
     workflows: workflows.map((w) => ({
       ...w,
-      ...(jobsOf.get(`${agentName}|${w.id}`)?.length ? { jobs: jobsOf.get(`${agentName}|${w.id}`) } : {}),
       tools: toolsOf(w.instructions, w.allowedTools),
       // Its inputs as one JSON Schema, for apps that start it.
       inputSchema: inputSchemaOf(w.parameters),
@@ -1901,29 +1712,6 @@ async function executeUnattendedRun(agent: string, message: string, rawSessionId
 // to the agent's messaging app, and its record to the URL. A run whose
 // decisions go to its callback also reports there when it starts, and a
 // run with a chat notice posts it to the messaging app when it starts.
-// A job's chain (web/goals-admin.ts): when a workflow run finishes, start
-// the runs its jobs' chains say follow it, each on its own agent with its
-// inputs filled in. One that can't start (a missing input, the same run
-// already under way) is logged and skipped.
-async function startChainedRuns(run: AgentRun): Promise<void> {
-  let next: ReturnType<typeof chainedRuns> = []
-  try {
-    next = chainedRuns(goalsDeps, run)
-  } catch (err) {
-    console.error('[loopengine] reading job chains failed:', err)
-    return
-  }
-  for (const c of next) {
-    try {
-      if (!getEntry(c.agent)) throw new Error(`no agent ${c.agent}`)
-      const prepared = await prepareAgentRun(c.agent, agentDir(c.agent), c.workflowId, c.params, (w, p) => composeAgentMessage(c.agent, w, p))
-      await agentRunner.start({ agent: c.agent, workflow_id: c.workflowId, params: prepared.params, source: 'chain', message: prepared.message, job: { goal: c.goal, job: c.job }, chained_from: run.run_id, chain_depth: c.depth, ...runDelivery(c.agent, c.workflowId, prepared.params) })
-    } catch (err) {
-      console.error(`[loopengine] chained run ${c.agent}/${c.workflowId} after ${run.agent}/${run.workflow_id} didn't start:`, err instanceof Error ? err.message : err)
-    }
-  }
-}
-
 // A run's feedback link for where it's sent (slack, email, webhook...),
 // against the workspace's public address, or undefined with none known.
 function feedbackLinkFor(run: AgentRun, source: string, config?: AgentConfig): string | undefined {
@@ -1977,7 +1765,6 @@ async function reportAgentRun(run: AgentRun): Promise<void> {
   if (!event) return
   // A Self-Improve version that got worse is reported at once.
   if (run.workflow_id && (run.status === 'done' || run.status === 'error')) void checkAgentImprovementWatch(run.agent, run.workflow_id).catch(() => {})
-  if (run.status === 'done') void startChainedRuns(run)
   // A workflow's run (not a conversation's) leaves a note in the shared context,
   // inheriting sensitivity from the agent (skipped when Context is Off).
   const entry = getEntry(run.agent)
@@ -4906,21 +4693,7 @@ const contextRoutes = createContextRoutes({
   secretsProtected,
   setSecret: setEnvVar,
   unsetSecret: unsetEnvVar,
-  goals: () => {
-    try {
-      return listGoals(goalsDeps).filter((g) => !g.standalone).map((g) => ({ id: g.id, goal: g.goal }))
-    } catch {
-      return []
-    }
-  },
-  writeProfile: (input) => {
-    try {
-      return writeGoalSettings(goalsDeps, input)
-    } catch (err) {
-      if (err instanceof GoalError) throw new ContextError(err.message)
-      throw err
-    }
-  },
+  writeProfile: (input) => writeSpaceProfile(DEFAULT_SPACE_ID, input),
   digest: digestSource,
   // The Library's Find dates (core/context/library.ts): one model call a document.
   terms: (doc, text) => modelTermsReader(roomyModelCall(4096))(doc, text),
@@ -5393,8 +5166,7 @@ const server = createServer(async (req, res) => {
       const deps = inboxDepsFor(req)
       const { items } = await listInbox(deps, { open: true, limit: 1000 })
       const overview = agentsOverview({ workflows, runs: await getAgentRunStore().list(), waiting: items })
-      const body = pathname === '/home/overview' ? homeOverview(overview, listGoals(goalsDeps)) : overview
-      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(overview))
       return
     }
 
@@ -5584,19 +5356,9 @@ const server = createServer(async (req, res) => {
       await handleCreateAgent(req, res)
       return
     }
-    // "Find your first agent": the page, and its routes.
-    // The Goals page (a browser asking for a page), and its API.
-    if (req.method === 'GET' && pathname === '/goals' && String(req.headers.accept ?? '').includes('text/html')) {
-      // The header as the page will show it: one goal, a new goal handed
-      // over from Home (it has the whole page), or the list (a plain new
-      // goal is a dialog over it).
-      const q = new URL(req.url ?? '/', 'http://localhost').searchParams
-      const view = q.get('goal') ? 'goal' : q.has('new') && q.get('text') ? 'new' : 'goals'
-      res.writeHead(200, { 'content-type': 'text/html' }).end(goalsPageAs(view))
-      return
-    }
-    if (pathname === '/goals' || pathname.startsWith('/goals/')) {
-      await handleGoals(req, res, pathname)
+    // Legacy /goals links redirect cleanly to Agent Radar.
+    if (req.method === 'GET' && pathname === '/goals') {
+      res.writeHead(302, { location: '/radar' }).end()
       return
     }
     // The Inbox (web/inbox-page.ts): every run as a conversation, and its
@@ -5695,9 +5457,9 @@ const server = createServer(async (req, res) => {
           })
       return json(200, { ...listed, hints })
     }
-    // Jobs are gone: a goal holds workflows and groups. Old links go to Goals.
+    // Legacy /jobs redirects to Agent Radar.
     if (req.method === 'GET' && pathname === '/jobs') {
-      res.writeHead(302, { location: '/goals' }).end()
+      res.writeHead(302, { location: '/radar' }).end()
       return
     }
     if (req.method === 'GET' && pathname === '/interview') {
@@ -6176,29 +5938,12 @@ const port = Number(process.env.PORT ?? 8787)
 server.listen(port, () => {
   console.log(`agent API listening on :${port}`)
   void warmAgentTools()
-  // The goal planner's playbook: the bundled one, plus the latest one a
-  // Cloud workspace fetches daily (core/playbook-sync.ts).
-  setPlaybookProjectDir(projectDir())
   setProfileProject(projectDir())
-  startPlaybookSync(projectDir(), (m) => console.log(m))
-  // Goals saved before jobs are rewritten as goals with jobs, once.
-  try {
-    const moved = migrateGoalFiles(goalsDeps)
-    if (moved) console.log(`[loopengine] moved ${moved} goal${moved === 1 ? '' : 's'} to jobs`)
-  } catch (err) {
-    console.error('[loopengine] moving goals to jobs failed:', err)
-  }
-  // Lever events: built goal workflows checked daily (kept, used,
-  // removed), and sent to loopengine.co while sharing is on.
-  const checkGoals = () => void checkBuiltWorkflows(goalsDeps).catch((err) => console.error('[loopengine] checking goal workflows failed:', err))
-  checkGoals()
-  setInterval(checkGoals, 24 * 60 * 60 * 1000).unref()
   const checkHealth = () => {
     void sendHealthAlerts().catch((err) => console.error('[loopengine] checking workflow health failed:', err))
     void sendWaitingReminders().catch((err) => console.error('[loopengine] reminding of waiting requests failed:', err))
   }
   setInterval(checkHealth, 60 * 60 * 1000).unref()
-  startLeverEventsSync(projectDir(), (m) => console.log(m))
   reportAgentNames()
   // LOOPENGINE_SCHEDULER=off leaves scheduling to another process.
   // Workflows from before they were skills move into their skills first,

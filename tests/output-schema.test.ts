@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { OutputSchemaError, checkOutput, checkOutputSchema, jsonInReply, outputSchemaInstructions } from '#core/utils/output-schema.js'
 import { FileAgentRunStore, AgentRunner, getAgentRun, setAgentRunStore, type ExecuteRun } from '#core/agent-runs.js'
-import { resultField } from '#web/goals-admin.js'
 import { judgeAgentAgainstInstructions } from '#web/agent-evals.js'
 import { agentSnapshotContent, agentSnapshotFromContent } from '#core/audit-store.js'
 import { readAgentJob, agentRunMessage } from '#core/agent-jobs.js'
@@ -104,15 +103,6 @@ describe('a run of a workflow with an output schema', () => {
 })
 
 describe('the output elsewhere', () => {
-  it('gives the next workflow in a chain one field of it', () => {
-    const output = { lead: { email: 'ann@acme.co', tags: ['b2b'] }, count: 3 }
-    expect(resultField(output, 'lead.email')).toBe('ann@acme.co')
-    expect(resultField(output, 'lead.tags')).toBe('["b2b"]')
-    expect(resultField(output, 'count')).toBe('3')
-    expect(resultField(output, 'lead.missing')).toBe('')
-    expect(resultField(undefined, 'lead')).toBe('')
-  })
-
   it('is checked in every eval round, in code: a result that does not match it misses that', async () => {
     const judge = async () => ({ content: [{ type: 'text', text: '{"summary": "Fine.", "misses": []}' }], stopReason: 'end_turn' }) as never
     const judged = (result: string) => judgeAgentAgainstInstructions(judge, { params: {}, workflow: { instructions: 'Triage it.', outputSchema: schema }, run: { result, tools: [] } })

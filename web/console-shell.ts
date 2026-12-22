@@ -68,7 +68,6 @@ const POLICIES_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" 
 const CHANNELS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h11l-3-3"/><path d="M17 17H6l3 3"/></svg>'
 
 // A target, for Goals.
-const GOALS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>'
 
 // A 2x2 grid, for Apps.
 const APPS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>'
@@ -143,7 +142,6 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
     <a class="le-rail-item" href="/inbox" data-le-nav-head="inbox" data-le-section="inbox">${INBOX_ICON}<span class="le-label">Inbox</span><span class="le-pill warn le-inbox-count" id="leInboxCount" hidden></span></a>
     <a class="le-rail-item" href="/context" data-le-nav-head="context" data-le-section="context">${CONTEXT_ICON}<span class="le-label">Context</span></a>
     <a class="le-rail-item" href="/radar" data-le-nav-head="radar" data-le-section="radar">${RADAR_ICON}<span class="le-label">Radar</span></a>
-    <div class="le-rail-row" data-le-row="goals" hidden><a class="le-rail-item" href="/goals" data-le-nav-head="goals" data-le-section="goals">${GOALS_ICON}<span class="le-label">Goals</span></a><a class="le-rail-new" href="/goals?new=1" data-le-goal-new title="New goal" aria-label="New goal">+</a></div>
     <div class="le-rail-scroll">
     <div class="le-rail-row le-rail-agents" data-le-row="agents"><a class="le-rail-item" href="/agents" data-le-nav-head="agents" data-le-section="agents">${AGENTS_ICON}<span class="le-label">Agents</span></a><a class="le-rail-new" href="/agents?build=1" data-le-build-agent title="Build an agent" aria-label="Build an agent">+</a></div>
     <a class="le-rail-item le-hire-item" href="/agents?build=1" data-le-section="build" data-le-build-agent>${BUILD_ICON}<span class="le-label">Build an agent</span></a>
@@ -586,35 +584,10 @@ export const consoleShellScript: string = `<script>
     });
   }
 
-  // ---- Goals: + New opens a new one. The Goals page reloads its list
-  // when it adds or removes one (leShell.reloadGoals); the menu has none.
   var agentsHead = document.querySelector('[data-le-nav-head="agents"]');
   if (agentsHead && page === 'agents' && params.get('view') !== 'hire') agentsHead.setAttribute('aria-current', 'page');
-  // The agents and their workflows show on every page: they're the main thing.
   var agentsTree = document.querySelector('.le-agents-tree');
   if (agentsTree) agentsTree.classList.add('is-shown');
-  var goalList = document.getElementById('leGoalList');
-  function reloadGoals() {
-    if (!goalList) return Promise.resolve();
-    return cachedFetch('goals', '/goals', function (data) {
-        var goals = data.goals || [];
-        var current = page === 'goals' ? new URLSearchParams(location.search).get('goal') : null;
-        var newLink = document.querySelector('[data-le-goal-new]');
-        var creating = page === 'goals' && !current && (location.pathname === '/' || new URLSearchParams(location.search).has('new'));
-        var head = document.querySelector('[data-le-nav-head="goals"]');
-        if (head) { if (page === 'goals' && !current && !creating) head.setAttribute('aria-current', 'page'); else head.removeAttribute('aria-current'); }
-        if (newLink) { if (creating) newLink.setAttribute('aria-current', 'page'); else newLink.removeAttribute('aria-current'); }
-        goalList.innerHTML = goals.length ? goals.map(function (g) {
-          return '<li><a class="le-agent-item le-goal-item" href="/goals?goal=' + enc(g.id) + '" title="' + esc(g.goal) + '"' + (g.id === current ? ' aria-current="page"' : '') + '>' +
-            '<span class="le-dot' + (g.status === 'planning' ? ' warn' : '') + '" aria-hidden="true"></span><span class="le-name">' + esc(g.goal) + '</span></a></li>';
-        }).join('') : '<li class="le-agent-item"><span></span><span class="le-meta">No goals yet</span><span></span></li>';
-      });
-  }
-  fullAccess.then(function (full) { if (full) reloadGoals(); });
-
-  // Jobs are gone: a goal holds workflows and groups. Kept so a page that
-  // still asks to reload them does nothing.
-  function reloadJobs() { return Promise.resolve(); }
 
   // ---- Agent status dots (GET /home/overview): tinted when active on a
   // schedule/webhook, running when a run is under way, warn when waiting.
@@ -799,8 +772,7 @@ export const consoleShellScript: string = `<script>
   var sidebar = document.querySelector('.le-sidebar');
   // An agent's own pages (and its workflows) are marked in the agent tree
   // itself, so the rows above it are lit only for their own pages.
-  var section0 = page === 'goals' ? 'goals'
-    : page === 'radar' || page === 'interview' ? 'radar'
+  var section0 = page === 'radar' || page === 'interview' ? 'radar'
     : page === 'agents' && params.get('view') === 'hire' ? 'hire'
     : page === 'agents' ? 'agents'
     : page === 'agent-config' || page === 'chat' ? ''
@@ -1242,7 +1214,7 @@ export const consoleShellScript: string = `<script>
     return d + 'd ago';
   }
 
-  window.leShell = { getTheme: getTheme, setTheme: setTheme, space: getSpace, spaceName: getSpaceName, spaces: getSpaces, spacesReady: spacesReady, setSpace: setSpace, setAgentSpaceLocal: setAgentSpaceLocal, adminNote: adminNote, loadError: function () { return loadError; }, ready: ready, settings: function () { return settings; }, getJson: getJson, reloadAgents: loadAgents, reloadGoals: reloadGoals, showSafeMode: showSafeMode, reloadJobs: reloadJobs, reloadWorkflows: reloadWorkflows, reloadInboxCount: reloadInboxCount, renderHead: renderHead, setTab: setTab, setActive: setActive, setDisplayName: setDisplayName, displayNameOf: displayNameOf, esc: esc, safeWebUrl: safeWebUrl, ago: ago, tabHref: tabHref, envCountHtml: envCountHtml, setCount: setCount, wireModelPicker: wireModelPicker, loadProviderKeys: loadProviderKeys, applyProviderKeys: applyProviderKeys, abilityOriginBadge: abilityOriginBadge, toggleAbilityDetails: toggleAbilityDetails };
+  window.leShell = { getTheme: getTheme, setTheme: setTheme, space: getSpace, spaceName: getSpaceName, spaces: getSpaces, spacesReady: spacesReady, setSpace: setSpace, setAgentSpaceLocal: setAgentSpaceLocal, adminNote: adminNote, loadError: function () { return loadError; }, ready: ready, settings: function () { return settings; }, getJson: getJson, reloadAgents: loadAgents, showSafeMode: showSafeMode, reloadWorkflows: reloadWorkflows, reloadInboxCount: reloadInboxCount, renderHead: renderHead, setTab: setTab, setActive: setActive, setDisplayName: setDisplayName, displayNameOf: displayNameOf, esc: esc, safeWebUrl: safeWebUrl, ago: ago, tabHref: tabHref, envCountHtml: envCountHtml, setCount: setCount, wireModelPicker: wireModelPicker, loadProviderKeys: loadProviderKeys, applyProviderKeys: applyProviderKeys, abilityOriginBadge: abilityOriginBadge, toggleAbilityDetails: toggleAbilityDetails };
 })();
 ${buildAgentDialogBody}
 </script>`

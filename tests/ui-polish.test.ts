@@ -5,7 +5,6 @@ import { devUiCss } from '#web/dev-ui-styles.js'
 import { playgroundHtml } from '#web/playground.js'
 import { consoleSidebarHtml, consoleShellScript } from '#web/console-shell.js'
 import { homePageHtml } from '#web/home-page.js'
-import { goalsPageHtml } from '#web/goals-page.js'
 import { radarPageHtml } from '#web/radar-page.js'
 
 describe('Batch 3 workspace UI polish', () => {
@@ -56,7 +55,8 @@ describe('Batch 3 workspace UI polish', () => {
       expect(order).toEqual([...order].sort((a, b) => a - b))
     }
     // The core spine pages above; then flat agents (scrolling).
-    inPart(0, scroll, ['home', 'inbox', 'context', 'radar', 'goals'])
+    inPart(0, scroll, ['home', 'inbox', 'context', 'radar'])
+    expect(consoleSidebarHtml).not.toContain('data-le-section="goals"')
     inPart(scroll, bottom, ['agents', 'build', 'hire'])
     expect(at('data-le-section="hire"')).toBeLessThan(at('id="leAgentList"'))
     expect(at('id="leAgentList"')).toBeGreaterThan(scroll)
@@ -102,18 +102,13 @@ describe('Batch 3 workspace UI polish', () => {
     expect(radarPageHtml).toContain('id="baDialog"')
   })
 
-  it('parses homePageHtml and goalsPageHtml inline scripts cleanly with inline model-key onboarding', () => {
-    for (const html of [homePageHtml, goalsPageHtml]) {
-      const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])
-      expect(scripts.length).toBeGreaterThan(0)
-      for (const s of scripts) {
-        expect(() => new Function(s)).not.toThrow()
-      }
+  it('parses homePageHtml inline scripts cleanly with inline model-key onboarding', () => {
+    const scripts = [...homePageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])
+    expect(scripts.length).toBeGreaterThan(0)
+    for (const s of scripts) {
+      expect(() => new Function(s)).not.toThrow()
     }
     expect(homePageHtml).toContain('id="hmKeyCard"')
     expect(homePageHtml).toContain('hm-guide-step')
-    expect(goalsPageHtml).toContain('function keyCardHtml(')
-    expect(goalsPageHtml).toContain('function wireKeyCard(')
-    expect(goalsPageHtml).toContain('pendingAuto')
   })
 })

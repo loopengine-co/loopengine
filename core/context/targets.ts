@@ -303,15 +303,16 @@ export interface WorkspaceProfile {
 
 export function readProfile(spaceId?: string): WorkspaceProfile {
   const sid = normalizeSpaceId(spaceId)
-  const file = sid === DEFAULT_SPACE_ID
-    ? path.join(profileDir, 'goals', 'about.json')
-    : path.join(schedulerDir(), 'context', `profile-${sid}.json`)
-  try {
-    const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
-    return { about: typeof raw.about === 'string' ? raw.about : '', ...(typeof raw.businessKind === 'string' ? { businessKind: raw.businessKind } : {}) }
-  } catch {
-    return { about: '' }
+  const primary = path.join(schedulerDir(), 'context', `profile-${sid}.json`)
+  const files = sid === DEFAULT_SPACE_ID ? [primary, path.join(profileDir, 'goals', 'about.json')] : [primary]
+  for (const file of files) {
+    if (!existsSync(file)) continue
+    try {
+      const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
+      return { about: typeof raw.about === 'string' ? raw.about : '', ...(typeof raw.businessKind === 'string' ? { businessKind: raw.businessKind } : {}) }
+    } catch {}
   }
+  return { about: '' }
 }
 
 export function writeSpaceProfile(spaceId: string, input: { about?: unknown; businessKind?: unknown }): WorkspaceProfile {

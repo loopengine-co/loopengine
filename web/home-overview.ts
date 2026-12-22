@@ -4,7 +4,6 @@
 import type { AgentRun } from '../core/agent-runs.js'
 import type { InboxItem } from './inbox-admin.js'
 import type { AgentJobView } from './agent-admin.js'
-import type { Goal, GoalJob } from './goals-admin.js'
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -100,66 +99,4 @@ export function agentsOverview(input: {
       waiting: input.waiting.filter((i) => i.waiting.length).length,
     },
   }
-}
-
-// The home page's tree: each goal, its linked agent jobs and chained steps;
-// then agent jobs no goal points to.
-export interface HomeFlow {
-  agent: string
-  id: string
-  starts: string[]
-  waiting: number
-  /** Started by the job listed before it, when that one finishes. */
-  then: boolean
-  /** No longer on its agent. */
-  gone?: true
-}
-
-export interface HomeJob {
-  id: string
-  title: string
-  kind: 'recurring' | 'once'
-  measure: string
-  state: string
-  agent: string
-  flows: HomeFlow[]
-  /** A group's steps in order, each with whether it's built yet. */
-  group?: { steps: { name: string; built: boolean }[] }
-}
-
-export interface HomeOverview extends AgentsOverview {
-  goals: { id: string; goal: string; measure: string; jobs: HomeJob[] }[]
-  loose: AgentOverviewRow[]
-}
-
-type TreeJob = Pick<GoalJob, 'id' | 'title' | 'kind' | 'measure' | 'state' | 'agent' | 'doers' | 'chain' | 'group'>
-
-export function homeOverview(overview: AgentsOverview, goals: (Pick<Goal, 'id' | 'goal' | 'standalone'> & { brief?: { measure?: string }; jobs: TreeJob[] })[]): HomeOverview {
-  const rows = new Map(overview.workflows.map((r) => [`${r.agent}|${r.id}`, r]))
-  const used = new Set<string>()
-  const toJob = (j: TreeJob): HomeJob => {
-    const flows = j.doers.flatMap((d) => (d.type === 'workflow' ? [`${d.agent}|${d.workflowId}`] : []))
-    const after = new Map((j.chain ?? []).map((st) => [`${st.run.agent}|${st.run.workflowId}`, `${st.after.agent}|${st.after.workflowId}`]))
-    const ordered = flows.filter((k) => !after.has(k) || !flows.includes(after.get(k)!))
-    for (let i = 0; i < ordered.length; i++) for (const k of flows) if (after.get(k) === ordered[i] && !ordered.includes(k)) ordered.splice(i + 1, 0, k)
-    for (const k of flows) if (!ordered.includes(k)) ordered.push(k)
-    return {
-      id: j.id,
-      title: j.title,
-      kind: j.kind,
-      measure: j.measure,
-      state: j.state,
-      agent: j.agent.name,
-      flows: ordered.map((k, i) => {
-        used.add(k)
-        const [agent, id] = k.split('|') as [string, string]
-        const row = rows.get(k)
-        return { agent, id, starts: row?.starts ?? [], waiting: row?.waiting ?? 0, then: i > 0 && after.get(k) === ordered[i - 1], ...(row ? {} : { gone: true as const }) }
-      }),
-      ...(j.group ? { group: { steps: j.group.steps.map((st) => ({ name: st.name, built: Boolean(st.built) })) } } : {}),
-    }
-  }
-  const shown = (j: TreeJob) => j.state === 'active' && j.kind !== 'once'
-  const tree = goals.filter((g) => !g.standalone).map((g) => ({ id: g.id, goal: g.goal, measure: g.brief?.measure ?? '', jobs: g.jobs.filter(shown).map(toJob) }))
-  return { ...overview, goals: tree, loose: overview.workflows.filter((r) => !used.has(`${r.agent}|${r.id}`)) }
 }

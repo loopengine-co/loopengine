@@ -509,7 +509,6 @@ ${consoleSidebarHtml}
         <div class="cx-field"><label for="cxGName">Name <small class="hint">(optional)</small></label><input id="cxGName" maxlength="80" placeholder="e.g. Weekly orders"></div>
         <div class="cx-field"><details class="cx-adv" id="cxGAdv"><summary>More options</summary><div class="cx-adv-body">
           <div class="cx-stack"><label class="cx-f"><span>Count it as</span><select id="cxGAgg"><option value="sum">Total of the days</option><option value="average">Daily average</option><option value="last">Latest value</option></select></label><label class="cx-f"><span>One part only</span><input id="cxGPart" maxlength="80" placeholder="optional"></label></div>
-          <label class="cx-f"><span>For goal</span><select id="cxGGoal"></select></label>
           <label class="cx-f"><span>Note</span><input id="cxGNote" maxlength="500" placeholder="Why this number"></label>
         </div></details></div>
       </div>
@@ -1092,7 +1091,7 @@ ${renderMarkdownScript}
 
   // ---- Targets ----
   function loadTargets() {
-    return api('GET', '/context/targets').then(function (data) { targets = data.targets || []; profile = data.profile || { about: '' }; goals = data.goals || []; });
+    return api('GET', '/context/targets').then(function (data) { targets = data.targets || []; profile = data.profile || { about: '' }; });
   }
   var STATUS = { on_track: ['ok', 'On track'], at_risk: ['warn', 'At risk'], off_track: ['bad', 'Off track'], no_data: ['', 'No data yet'] };
   var KINDS = [['ecommerce', 'Online store'], ['saas', 'Software or app'], ['agency', 'Agency or services'], ['local', 'Local business'], ['creator', 'Creator or media'], ['nonprofit', 'Nonprofit'], ['team', 'A team in a company'], ['individual', 'My own work'], ['other', 'Something else']];
@@ -1664,7 +1663,6 @@ ${renderMarkdownScript}
     document.getElementById('cxGSave').hidden = none;
     msel.innerHTML = names.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('');
     msel.value = t ? t.metric : (names[0] || '');
-    document.getElementById('cxGGoal').innerHTML = '<option value="">None</option>' + goals.map(function (g) { return '<option value="' + esc(g.id) + '">' + esc(g.goal.length > 80 ? g.goal.slice(0, 79) + '…' : g.goal) + '</option>'; }).join('');
     document.getElementById('cxGName').value = t ? t.name : '';
     document.getElementById('cxGPart').value = t && t.part ? t.part : '';
     document.getElementById('cxGDir').value = t ? t.direction : 'at_least';
@@ -1672,9 +1670,8 @@ ${renderMarkdownScript}
     document.getElementById('cxGUnit').value = t && t.unit ? t.unit : '';
     document.getElementById('cxGPeriod').value = t ? t.period : 'week';
     document.getElementById('cxGAgg').value = t ? t.aggregate : 'sum';
-    document.getElementById('cxGGoal').value = t && t.goalId ? t.goalId : '';
     document.getElementById('cxGNote').value = t && t.note ? t.note : '';
-    document.getElementById('cxGAdv').open = !!(t && (t.part || t.goalId || t.note || (t.aggregate && t.aggregate !== 'sum')));
+    document.getElementById('cxGAdv').open = !!(t && (t.part || t.note || (t.aggregate && t.aggregate !== 'sum')));
     document.getElementById('cxTargetFoot').textContent = '';
     syncTarget();
     show(tdlg);
@@ -1707,8 +1704,8 @@ ${renderMarkdownScript}
     e.preventDefault();
     var val = function (id) { return document.getElementById(id).value.trim(); };
     var body = { name: val('cxGName') || document.getElementById('cxGName').placeholder, metric: val('cxGMetric'), direction: val('cxGDir'), value: val('cxGValue') === '' ? null : Number(val('cxGValue')), period: val('cxGPeriod'), aggregate: val('cxGAgg') };
-    ['part', 'unit', 'goalId', 'note'].forEach(function (k) {
-      var v = val({ part: 'cxGPart', unit: 'cxGUnit', goalId: 'cxGGoal', note: 'cxGNote' }[k]);
+    ['part', 'unit', 'note'].forEach(function (k) {
+      var v = val({ part: 'cxGPart', unit: 'cxGUnit', note: 'cxGNote' }[k]);
       if (v) body[k] = v; else if (editingTarget) body[k] = null;
     });
     var save = editingTarget ? api('PUT', '/context/targets/' + editingTarget.id, body) : api('POST', '/context/targets', body);

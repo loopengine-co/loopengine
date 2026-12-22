@@ -226,7 +226,7 @@ export { readSources, getSource, createSource, updateSource, approveSource, chec
 export { createContextRoutes, sourceKey, type ContextRoutesDeps } from './web/http/context-routes.js'
 export { contextPageHtml } from './web/context-page.js'
 export { readPoints, addPoints, deleteMetric, pointsFromValue, recordSourcePoints, listMetrics, querySeries, dailyTotals, forecastSeries, type MetricPoint, type MetricSummary, type SeriesQuery, type SeriesStats, type Forecast } from './core/context/metrics.js'
-export { readTargets, createTarget, updateTarget, deleteTarget, targetView, targetViews, periodOf, describeRule, readProfile, setProfileProject, type Target, type TargetView, type TargetStatus, type TargetInput, type WorkspaceProfile } from './core/context/targets.js'
+export { readTargets, createTarget, updateTarget, deleteTarget, targetView, targetViews, periodOf, describeRule, readProfile, setProfileProject, writeSpaceProfile, type Target, type TargetView, type TargetStatus, type TargetInput, type WorkspaceProfile } from './core/context/targets.js'
 export { fetchApiRows, parseCsv, saveUpload, readUpload, deleteUpload, queryRows, describeRows, findRowsPath, fillRange, defaultRange, type Row, type RecordQuery, type QueryResult, type Pagination, type FetchedRows } from './core/context/records.js'
 export { sourceRows, sourceKeyOf } from './core/context/sources.js'
 /** @deprecated Checks were removed; kept as no-ops so older project templates upgrading loopengine start cleanly. */
@@ -322,7 +322,7 @@ export { checkCallbackUrl, callbackSecret, signCallback, deliverCallback, runCal
 export { auditDb, openAuditDb, setAuditDb, recordEvent, runEvents, listEvents, eventPeople, eventHash, verifyEventChain, latestEventHash, type ChainCheck, readMeta, writeMeta, type EventFilter, noteVersion, listVersions, getVersion, noteAgentVersion, listAgentVersions, getAgentVersion, agentSnapshotContent, agentSnapshotFromContent, withoutRetired, type AgentSnapshot, recordTraceSpan, recordTracePrompt, listTraceSpans, toolSpansSince, agentToolSpansSince, agentDecisionsSince, countEventsSince, countDecisionsSince, recordCustomerCall, countCustomerCalls, customerCalls, pruneTraces, type TraceSpan, retentionDays, type Version, type VersionKind, type AuditEvent, type AuditEventKind } from './core/audit-store.js'
 export { AgentRunner, FileAgentRunStore, SqliteAgentRunStore, getAgentRunStore, setAgentRunStore, listAgentRuns, agentRunsSince, searchAgentRuns, type AgentRunSearch, getAgentRun, isAgentRunUnderWay, RunError, type AgentRun, type AgentRunStatus, type RunVersions, agentVersionOf, FEEDBACK_SOURCES, type FeedbackSource, type RunFeedback, type RunDecision, type AgentRunStore, type ExecuteRun, type RunOutcome, type StartAgentRunInput } from './core/agent-runs.js'
 export { readAgentJobs, readAgentJob, setAgentJobFields, setAgentJobName, setAgentDelivery, setAgentAutoImprove, agentAutoImproveChannels, type ImproveCadence, setAgentTodos, setAgentTools, agentToolNames, agentJobForToolsUsed, namesTool, clearAgentJobFields, validateAgentParams, agentRunMessage, agentPreviewMessage, migrateWorkflowsFile, AgentParamsError, readWorkspacePolicies, writeWorkspacePolicies, type AgentJob, type AgentJobFields, type AgentJobParameter, type AgentJobTodo, type AgentJobModel, type AgentJobDelivery, type RunMessageExtras } from './core/agent-jobs.js'
-export { EvidenceError, agentEvalCandidates, type EvalCandidate, agentScores, runFeedbackFrom, feedbackSourceOf, readAgentEvals, addAgentEvalCase, rotatableAgentCases, ROTATE_AFTER_ROUNDS, MAX_CASES, removeAgentEvalCase, startAgentEvalRound, COMPARE_PROMPT, INSTRUCTIONS_PROMPT, type AgentScores, type EvalCase, type EvalCaseResult, type EvalRound, type AgentEvals, type EvalRunDeps, type StandIn } from './web/agent-evals.js'
+export { EvidenceError, editAmount, agentEvalCandidates, type EvalCandidate, agentScores, runFeedbackFrom, feedbackSourceOf, readAgentEvals, addAgentEvalCase, rotatableAgentCases, ROTATE_AFTER_ROUNDS, MAX_CASES, removeAgentEvalCase, startAgentEvalRound, COMPARE_PROMPT, INSTRUCTIONS_PROMPT, type AgentScores, type EvalCase, type EvalCaseResult, type EvalRound, type AgentEvals, type EvalRunDeps, type StandIn } from './web/agent-evals.js'
 export { globalConfigPageHtml } from './web/global-config-page.js'
 export { playgroundHtml } from './web/playground.js'
 
@@ -427,20 +427,11 @@ export { createTrackedApprover, listApprovals, decideApproval, findApproval, typ
 export { scaffoldAgent, scaffoldSubagent, AgentNameError, AgentExistsError, AgentNotFoundError, AgentModelError } from './bin/cli.js'
 export type { AgentTemplateOptions } from './bin/cli.js'
 
-// Goals (web/goals-admin.ts, web/goals-page.ts) and the goal planner's
-// playbook, kept current on Cloud by core/playbook-sync.ts: a project's
-// own adapters/http.ts imports these.
-export { goalsPageHtml, goalsPageAs, type GoalsPageView } from './web/goals-page.js'
-export { GoalError, addJob, chainedRuns, jobsByWorkflow, chainConditionMet, checkChain, editJob, MAX_CHAIN_DEPTH, type ChainStep, goalView, checkBuiltWorkflows, createGoal, deleteGoal, editAmount, generateMore, getGoal, goalContextFrom, listGoals, markBuilt, prepareBuild, readAbout, readGoalSettings, readLeverEvents, setWorkflowState, writeAbout, writeGoalSettings, type Goal, type GoalJob, type GoalJobState, type JobDoer, type GoalWorkflow, type GoalsDeps, type LeverEvent, migrateGoal, migrateGoalFiles } from './web/goals-admin.js'
-export { sendLeverEvents, sharesLeverStats, startLeverEventsSync } from './web/lever-events-sync.js'
 export { createAgentNamesReporter, type AgentNamesReporter } from './web/agent-names-sync.js'
-export { runGoalPipeline, shapeJob, type GoalPlan, type GoalContext, type ShapedJob } from './core/system-agents/goal-planner.js'
-export { LEVERS, PLAYBOOK_VERSION, activePlaybook, setPlaybookProjectDir, type Lever } from './core/system-agents/goal-playbooks.js'
-export { startPlaybookSync, syncPlaybook, playbookSyncConfig } from './core/playbook-sync.js'
 export { workspaceRole, canDecide, inboxOnly, inboxOnlyAllows, roleLabel, agentsFor, type WorkspaceRole } from './core/security/workspace-roles.js'
 export { inboxPageHtml, renderInboxOnlyPage } from './web/inbox-page.js'
 export { compressResponses, serveConsoleAsset } from './web/response-compression.js'
-export { homeOverview, agentsOverview, startsOf, type HomeFlow, type HomeJob, type HomeOverview, type AgentsOverview, type AgentOverviewRow } from './web/home-overview.js'
+export { agentsOverview, startsOf, type AgentsOverview, type AgentOverviewRow } from './web/home-overview.js'
 export { homePageHtml } from './web/home-page.js'
 export { schedulesPageHtml } from './web/schedules-page.js'
 export { agentFeedbackSummary, suggestAgentImprovements, suggestedAgentToolList, isActionableAgentFeedback, isRunOfAgentVersion, agentEvalCasesFromSuggestion, NEW_FLAGGED_CASES, BASELINE_GOOD_CASES, IMPROVE_PROMPT, FLAGGED_SHARE, MAX_FLAGGED_NEEDED, SETTLE_DAYS, SEVERE_RUNS, SEVERE_SHARE, type FeedbackItem, type FeedbackDecision, type FeedbackAnswer, type FeedbackReadiness, type FeedbackSignal, type FeedbackSummary, type AgentVersionRef, type ImproveSuggestion } from './web/agent-feedback.js'
