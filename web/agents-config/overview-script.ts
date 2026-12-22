@@ -30,6 +30,11 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
     if (!dialog.open) dialog.showModal();
   }
 
+  function closeEditDialog(form) {
+    var dialog = form && form.closest('dialog.edit-dialog');
+    if (dialog && dialog.open) dialog.close();
+  }
+
   // Overview: its intro, its model and limits; its workflows under them.
   function paintOverview(cfg) {
     var o = detail.querySelector('[data-tab-panel="overview"]');

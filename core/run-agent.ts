@@ -28,7 +28,7 @@ import { UNTRUSTED_NOTE, markUntrusted, screenText, type InputScreenMode } from 
 import { SafeRuleSet, composeHooks, idempotencyKeyFor, inputError, runAfterToolCall, runBeforeReply, runBeforeToolCall, safeJson } from './security/tool-guards.js'
 import { loadAgentModule } from './discover-agents.js'
 import { agentAsTool } from './agent-as-tool.js'
-import { loadGatewayToolsFromDir } from './mcp/gateway-tools.js'
+import { loadGatewayToolsFromDir } from './gateways/index.js'
 import { loadMcpAbilityTools } from './mcp/mcp-abilities.js'
 import { skillsForResult, skillsInHistory, toolSkillsFor, withoutSkills, type ToolSkills } from './abilities/ability-skills.js'
 import { createReadSkillFileTool, skillExtraFiles, summarizeSkillFiles } from './system-tools/read_skill_file.js'

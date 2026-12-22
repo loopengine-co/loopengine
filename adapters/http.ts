@@ -78,7 +78,7 @@ import {
   setInterviewProject,
   type InterviewAgentSource,
 } from '../web/interview-admin.js'
-import { readGatewayToolsFromDir } from '#core/mcp/gateway-tools.js'
+import { GATEWAY_PROVIDER_IDS, readGatewayToolsFromDir } from '#core/gateways/index.js'
 import { agentDir, agentDirFor, createAgentEnv } from '#core/agent-env.js'
 import { setAgentPromptResolver } from '#core/agent-index-prompt.js'
 import { AgentParamsError, readAgentJob, readAgentJobs, readWorkspacePolicies, agentAutoImproveChannels, setAgentAutoImprove, type ImproveCadence, setAgentDelivery, setAgentTodos, namesTool, setAgentTools, agentJobForToolsUsed, agentToolNames as resolveAgentToolNames, setAgentJobFields, setAgentJobName, validateAgentParams, agentPreviewMessage, agentRunMessage, type AgentJob, type AgentJobFields } from '#core/agent-jobs.js'
@@ -434,6 +434,41 @@ async function describeAgent(entry: RegistryEntry): Promise<Record<string, unkno
   }
   const guardNames = [...new Set([...installedHookNames, ...(config.hooks ? ['inline'] : [])])]
 
+  const mcpToolSource = new Map<string, string>()
+  const abilityToolSource = new Map<string, string>()
+  for (const a of installedAbilities) {
+    for (const mt of a.mcp?.tools ?? []) mcpToolSource.set(mt.name, a.name)
+    for (const t of a.tools ?? []) abilityToolSource.set(t, a.name)
+  }
+  const toolsDirPath = join(agentDirFor(config), 'tools')
+  const classifyLocalTool = (t: ToolDefinition) => {
+    const base = describeTool(t)
+    const httpEditable = editableHttpToolNames.has(t.name)
+    if (mcpToolSource.has(t.name)) {
+      return { ...base, toolType: 'mcp' as const, toolSource: mcpToolSource.get(t.name)!, httpToolEditable: false }
+    }
+    if (abilityToolSource.has(t.name)) {
+      return { ...base, toolType: 'ability' as const, toolSource: abilityToolSource.get(t.name)!, httpToolEditable: false }
+    }
+    if (httpEditable) {
+      return { ...base, toolType: 'http' as const, httpToolEditable: true }
+    }
+    const codeEditable = /^[a-z][a-z0-9_]*$/.test(t.name) && existsSync(join(toolsDirPath, `${t.name}.ts`))
+    return { ...base, toolType: 'code' as const, httpToolEditable: false, ...(codeEditable ? { codeToolEditable: true } : {}) }
+  }
+  const describedLocal = localTools.map(classifyLocalTool)
+  const describedAgents = agentAsTools.map((t) => ({ ...describeTool(t), toolType: 'agent' as const }))
+  const describedGateway = gatewayTools.map((t) => {
+    const matchedProvider = GATEWAY_PROVIDER_IDS.find((p) => t.name.startsWith(`${p}_`))
+    return {
+      ...describeTool(t),
+      toolType: 'gateway' as const,
+      ...(matchedProvider ? { toolSource: matchedProvider } : {}),
+    }
+  })
+  const describedTools = [...describedLocal, ...describedAgents, ...describedGateway]
+  void tools
+
   return {
     name: config.name,
     ...(config.displayName ? { displayName: config.displayName } : {}),
@@ -472,14 +507,14 @@ async function describeAgent(entry: RegistryEntry): Promise<Record<string, unkno
       return skillIndex.map((s) => ({ name: s.name, description: s.description, ...(workflowIds.has(s.name) ? { workflow: true } : {}) }))
     })(),
     systemSkills: systemSkillIndex.map((s) => ({ name: s.name, description: s.description })),
-    tools: tools.map(describeTool),
+    tools: describedTools,
     // createAskUserTool() with no onPending, purely to describe its
     // schema here — never executed, so the console-prompt fallback its
     // own doc comment mentions never applies to this call.
     systemTools: [...systemTools, createAskUserTool({ agent: config.name }), ...(config.selfScheduling === false ? [] : createScheduleTools(config.name, { agentDir: agentDirFor(config) })), ...((() => { const s = effectiveContextScope(config.name, config.context); return s === false ? [] : createContextTools(config.name, s) })())].map(describeTool),
-    localTools: localTools.map((t) => ({ ...describeTool(t), httpToolEditable: editableHttpToolNames.has(t.name) })),
-    agentAsTools: agentAsTools.map(describeTool),
-    gatewayTools: gatewayTools.map(describeTool),
+    localTools: describedLocal,
+    agentAsTools: describedAgents,
+    gatewayTools: describedGateway,
     permissions: {
       source: rulesSource,
       defaultDecision: rules.defaultDecision,

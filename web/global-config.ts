@@ -15,7 +15,35 @@ import Anthropic from '@anthropic-ai/sdk'
 import OpenAI from 'openai'
 import { parse as parseYaml } from 'yaml'
 import type { AgentConfig } from '../core/agent-config.js'
-import { getComposioAuthStatus } from '../core/mcp/gateway-tools.js'
+import {
+  ARCADE_API_KEY_ENV,
+  ARCADE_API_URL_ENV,
+  ARCADE_USER_ID_ENV,
+  COMPOSIO_API_KEY_ENV,
+  COMPOSIO_USER_ID_ENV,
+  DEFAULT_ARCADE_API_URL,
+  DEFAULT_NANGO_HOST,
+  NANGO_CONNECTION_ID_ENV,
+  NANGO_HOST_ENV,
+  NANGO_SECRET_KEY_ENV,
+  SCALEKIT_CLIENT_ID_ENV,
+  SCALEKIT_CLIENT_SECRET_ENV,
+  SCALEKIT_ENV_URL_ENV,
+  SCALEKIT_IDENTIFIER_ENV,
+  clearScalekitTokenCache,
+  disconnectComposioAccount,
+  getArcadeAuthStatus,
+  getComposioAuthStatus,
+  getNangoAuthStatus,
+  getScalekitAuthStatus,
+  normalizeGatewayUrl,
+  verifyArcadeCredentials,
+  verifyComposioApiKey,
+  verifyNangoCredentials,
+  verifyScalekitCredentials,
+  type GatewayConnectInput,
+  type GatewayProviderId,
+} from '../core/gateways/index.js'
 import { moveScheduledTasksToTimeZone } from '../core/scheduler.js'
 import { TIME_ZONE_ENV, isValidTimeZone, listTimeZones, serverTimeZone, workspaceTimeZone } from '../core/utils/time-zone.js'
 import { setEnvVar, unsetEnvVar } from './env-admin.js'
@@ -98,9 +126,12 @@ export function describeModelProviders(agentNames: string[], getConfig: (name: s
 }
 
 export interface GatewayProviderInfo {
-  provider: string
+  provider: GatewayProviderId
   supported: boolean
   connected: boolean
+  mode?: 'api_key' | 'oauth' | 'cli'
+  userId?: string
+  baseUrl?: string
   email?: string
   org?: string
 }
@@ -109,24 +140,204 @@ export interface GatewaysView {
   gateways: GatewayProviderInfo[]
 }
 
-/** The provider-level counterpart to gateway-tools.ts's own registry
- * (which is scoped to one agent's chosen tools within an already-
- * connected provider) — this is "is Composio itself usable from this
- * machine at all", not "what has agent X registered". Nango/Arcade/
- * Scalekit are listed as not-yet-supported placeholders, matching
- * gateway-tools.ts's own header comment about them slotting in later as
- * thin mcpplug ToolSource adapters once this mechanism is proven —
- * shown so the Gateways panel isn't silently missing them, not because
- * there's anything to check for them yet. */
+export class GatewayKeyError extends Error {}
+
+function formatGatewayInfo(provider: GatewayProviderId, status: { connected: boolean; mode?: 'api_key' | 'oauth' | 'cli'; userId?: string; baseUrl?: string; email?: string; org?: string }): GatewayProviderInfo {
+  return {
+    provider,
+    supported: true,
+    connected: status.connected,
+    ...(status.mode ? { mode: status.mode } : {}),
+    ...(status.userId ? { userId: status.userId } : {}),
+    ...(status.baseUrl ? { baseUrl: status.baseUrl } : {}),
+    ...(status.email !== undefined ? { email: status.email } : {}),
+    ...(status.org !== undefined ? { org: status.org } : {}),
+  }
+}
+
 export async function describeGateways(cliCommand = 'composio'): Promise<GatewaysView> {
-  const composio = await getComposioAuthStatus(cliCommand)
+  const [composio, scalekit, nango, arcade] = await Promise.all([
+    getComposioAuthStatus(cliCommand),
+    getScalekitAuthStatus(),
+    getNangoAuthStatus(),
+    getArcadeAuthStatus(),
+  ])
   return {
     gateways: [
-      { provider: 'composio', supported: true, connected: composio.connected, email: composio.email, org: composio.org },
-      { provider: 'scalekit', supported: false, connected: false },
-      { provider: 'nango', supported: false, connected: false },
-      { provider: 'arcade', supported: false, connected: false },
+      {
+        provider: 'composio',
+        supported: true,
+        connected: composio.connected,
+        ...(composio.mode ? { mode: composio.mode } : {}),
+        ...(composio.userId ? { userId: composio.userId } : {}),
+        email: composio.email,
+        org: composio.org,
+      },
+      formatGatewayInfo('scalekit', scalekit),
+      formatGatewayInfo('nango', nango),
+      formatGatewayInfo('arcade', arcade),
     ],
+  }
+}
+
+function assertGatewayToken(raw: unknown, label: string, minLen = 8): string {
+  const value = typeof raw === 'string' ? raw.trim() : ''
+  if (value.length < minLen || value.length > 500 || /\s/.test(value)) {
+    throw new GatewayKeyError(`That doesn't look like a ${label}: paste the whole value with no spaces or line breaks.`)
+  }
+  return value
+}
+
+function assertOptionalIdentifier(raw: unknown, label: string): string {
+  const value = typeof raw === 'string' ? raw.trim() : ''
+  if (!value) return ''
+  if (value.length > 160 || /\s/.test(value)) {
+    throw new GatewayKeyError(`${label} must be a single token with no spaces.`)
+  }
+  return value
+}
+
+function assertGatewayUrl(raw: unknown, fallback: string, label: string, required = false): string {
+  const s = typeof raw === 'string' ? raw.trim() : ''
+  if (!s) {
+    if (required) throw new GatewayKeyError(`${label} is required.`)
+    return fallback
+  }
+  try {
+    return normalizeGatewayUrl(s, fallback, label)
+  } catch (err) {
+    throw new GatewayKeyError(err instanceof Error ? err.message : String(err))
+  }
+}
+
+/** Connects Composio from the Web UI by validating and saving its API key
+ * (and optional user_id) into the workspace .env — no CLI or code edits needed. */
+export async function connectComposioGateway(apiKey: unknown, userId?: unknown): Promise<void> {
+  const value = assertGatewayToken(apiKey, 'Composio API key')
+  const uid = assertOptionalIdentifier(userId, 'User ID')
+  await verifyComposioApiKey(value)
+  await setEnvVar(COMPOSIO_API_KEY_ENV, value)
+  if (uid) {
+    await setEnvVar(COMPOSIO_USER_ID_ENV, uid)
+  } else if (process.env[COMPOSIO_USER_ID_ENV]) {
+    await unsetEnvVar(COMPOSIO_USER_ID_ENV)
+  }
+}
+
+/** Disconnects Composio: removes saved API key from .env and best-effort
+ * logs out the local CLI if present. */
+export async function disconnectComposioGateway(): Promise<void> {
+  const hadKey = Boolean(process.env[COMPOSIO_API_KEY_ENV]?.trim())
+  if (hadKey) await unsetEnvVar(COMPOSIO_API_KEY_ENV)
+  if (process.env[COMPOSIO_USER_ID_ENV]?.trim()) await unsetEnvVar(COMPOSIO_USER_ID_ENV)
+  try {
+    await disconnectComposioAccount()
+  } catch (err) {
+    if (!hadKey) throw err
+  }
+}
+
+/** Connects Scalekit from the Web UI by verifying client_credentials against
+ * the Environment URL and saving credentials to workspace .env. */
+export async function connectScalekitGateway(input: GatewayConnectInput): Promise<void> {
+  const envUrl = assertGatewayUrl(input.envUrl ?? input.baseUrl, 'https://your-env.scalekit.dev', 'Scalekit Environment URL', true)
+  const clientId = assertGatewayToken(input.clientId, 'Scalekit Client ID', 4)
+  const clientSecret = assertGatewayToken(input.clientSecret, 'Scalekit Client Secret', 8)
+  const identifier = assertOptionalIdentifier(input.identifier ?? input.userId, 'User Identifier')
+  const normalizedUrl = await verifyScalekitCredentials(envUrl, clientId, clientSecret)
+  await setEnvVar(SCALEKIT_ENV_URL_ENV, normalizedUrl)
+  await setEnvVar(SCALEKIT_CLIENT_ID_ENV, clientId)
+  await setEnvVar(SCALEKIT_CLIENT_SECRET_ENV, clientSecret)
+  if (identifier) {
+    await setEnvVar(SCALEKIT_IDENTIFIER_ENV, identifier)
+  } else if (process.env[SCALEKIT_IDENTIFIER_ENV]) {
+    await unsetEnvVar(SCALEKIT_IDENTIFIER_ENV)
+  }
+  clearScalekitTokenCache()
+}
+
+export async function disconnectScalekitGateway(): Promise<void> {
+  for (const name of [SCALEKIT_ENV_URL_ENV, SCALEKIT_CLIENT_ID_ENV, SCALEKIT_CLIENT_SECRET_ENV, SCALEKIT_IDENTIFIER_ENV]) {
+    if (process.env[name]?.trim()) await unsetEnvVar(name)
+  }
+  clearScalekitTokenCache()
+}
+
+/** Connects Nango from the Web UI by verifying the secret key via GET /connections
+ * and saving NANGO_SECRET_KEY (and optional host / connection ID) to workspace .env. */
+export async function connectNangoGateway(input: GatewayConnectInput): Promise<void> {
+  const secretKey = assertGatewayToken(input.secretKey ?? input.apiKey, 'Nango Secret Key')
+  const host = assertGatewayUrl(input.host, DEFAULT_NANGO_HOST, 'Nango Host URL', false)
+  const connId = assertOptionalIdentifier(input.connectionId ?? input.userId, 'Connection ID')
+  const normalizedHost = await verifyNangoCredentials(secretKey, host)
+  await setEnvVar(NANGO_SECRET_KEY_ENV, secretKey)
+  if (normalizedHost !== DEFAULT_NANGO_HOST) {
+    await setEnvVar(NANGO_HOST_ENV, normalizedHost)
+  } else if (process.env[NANGO_HOST_ENV]) {
+    await unsetEnvVar(NANGO_HOST_ENV)
+  }
+  if (connId) {
+    await setEnvVar(NANGO_CONNECTION_ID_ENV, connId)
+  } else if (process.env[NANGO_CONNECTION_ID_ENV]) {
+    await unsetEnvVar(NANGO_CONNECTION_ID_ENV)
+  }
+}
+
+export async function disconnectNangoGateway(): Promise<void> {
+  for (const name of [NANGO_SECRET_KEY_ENV, NANGO_HOST_ENV, NANGO_CONNECTION_ID_ENV]) {
+    if (process.env[name]?.trim()) await unsetEnvVar(name)
+  }
+}
+
+/** Connects Arcade from the Web UI by verifying ARCADE_API_KEY via GET /v1/tools?limit=1
+ * and saving credentials to workspace .env. */
+export async function connectArcadeGateway(input: GatewayConnectInput): Promise<void> {
+  const apiKey = assertGatewayToken(input.apiKey, 'Arcade API key')
+  const apiUrl = assertGatewayUrl(input.apiUrl, DEFAULT_ARCADE_API_URL, 'Arcade API URL', false)
+  const userId = assertOptionalIdentifier(input.userId, 'User ID')
+  const normalizedUrl = await verifyArcadeCredentials(apiKey, apiUrl)
+  await setEnvVar(ARCADE_API_KEY_ENV, apiKey)
+  if (normalizedUrl !== DEFAULT_ARCADE_API_URL) {
+    await setEnvVar(ARCADE_API_URL_ENV, normalizedUrl)
+  } else if (process.env[ARCADE_API_URL_ENV]) {
+    await unsetEnvVar(ARCADE_API_URL_ENV)
+  }
+  if (userId) {
+    await setEnvVar(ARCADE_USER_ID_ENV, userId)
+  } else if (process.env[ARCADE_USER_ID_ENV]) {
+    await unsetEnvVar(ARCADE_USER_ID_ENV)
+  }
+}
+
+export async function disconnectArcadeGateway(): Promise<void> {
+  for (const name of [ARCADE_API_KEY_ENV, ARCADE_API_URL_ENV, ARCADE_USER_ID_ENV]) {
+    if (process.env[name]?.trim()) await unsetEnvVar(name)
+  }
+}
+
+export async function connectGateway(provider: GatewayProviderId, input: GatewayConnectInput): Promise<void> {
+  switch (provider) {
+    case 'composio':
+      return connectComposioGateway(input.apiKey, input.userId)
+    case 'scalekit':
+      return connectScalekitGateway(input)
+    case 'nango':
+      return connectNangoGateway(input)
+    case 'arcade':
+      return connectArcadeGateway(input)
+  }
+}
+
+export async function disconnectGateway(provider: GatewayProviderId): Promise<void> {
+  switch (provider) {
+    case 'composio':
+      return disconnectComposioGateway()
+    case 'scalekit':
+      return disconnectScalekitGateway()
+    case 'nango':
+      return disconnectNangoGateway()
+    case 'arcade':
+      return disconnectArcadeGateway()
   }
 }
 

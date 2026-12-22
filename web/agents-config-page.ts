@@ -160,38 +160,72 @@ ${renderMarkdownScript}
     return '<span class="le-pill neutral" title="' + escapeHtml(decisions.map(word).join(' / ')) + ', depending on who, where or the call' + String.fromCharCode(8217) + 's values">Depends</span>';
   }
 
+  var TOOL_TYPE_META = {
+    mcp: ['MCP', 'tt-mcp'],
+    ability: ['Ability', 'tt-ability'],
+    http: ['HTTP', 'tt-http'],
+    code: ['Code', 'tt-code'],
+    gateway: ['Gateway', 'tt-gateway'],
+    agent: ['Agent', 'tt-agent'],
+  };
+
+  function toolTypeBadge(t) {
+    var kind = (t && t.toolType) || 'code';
+    var meta = TOOL_TYPE_META[kind] || ['Tool', 'tt-code'];
+    var src = t && t.toolSource ? '<span class="tt-src">' + escapeHtml(String(t.toolSource).replace(/^@loopengine-co[/]/, '')) + '</span>' : '';
+    return '<span class="tt-wrap"><span class="tt-pill ' + meta[1] + '">' + meta[0] + '</span>' + src + '</span>';
+  }
+
   function renderTools(tools) {
     if (!tools.length) return '<p class="muted">None.</p>';
     var rows = tools.map(function (t) {
       return '<tr><td><code>' + escapeHtml(t.name) + '</code></td>' +
+        '<td>' + toolTypeBadge(t) + '</td>' +
         '<td>' + escapeHtml(t.description) + '</td>' +
         '<td>' + runsPill(t.name) + '</td>' +
         '<td>' + (t.safe ? 'Yes' : 'No') + '</td></tr>';
     }).join('');
-    return '<table><thead><tr><th>Name</th><th>What it does</th><th>Permission</th><th>Only reads</th></tr></thead><tbody>' + rows + '</tbody></table>';
+    return '<table><thead><tr><th>Name</th><th>Type</th><th>What it does</th><th>Permission</th><th>Only reads</th></tr></thead><tbody>' + rows + '</tbody></table>';
   }
 
-  // Local tools' own table, unlike renderTools above (shared by Agent as
-  // Tools, which has nothing editable through this UI) — adds an Actions
-  // column with an Edit button, but only for tools describeAgent flagged
-  // httpToolEditable: those created through this same Tools tab's HTTP
-  // tool builder (web/http-tool-admin.ts's own sidecar spec file is what
-  // that flag is actually derived from). A hand-written tools/<name>.ts
-  // has no spec to repopulate an edit form from, so it just gets a blank
-  // cell — not a button that would 404 the moment it's clicked.
-  function renderLocalTools(tools) {
-    if (!tools.length) return '<p class="muted">No tools yet. Install an ability, or add one below.</p>';
-    var rows = tools.map(function (t) {
+  // Unified tool list for this agent: every tool (MCP, Ability, HTTP, Code,
+  // Gateway, Agent/Subagent) in one table with its Type pill and quick Edit
+  // actions for HTTP and TypeScript code tools.
+  function renderUnifiedToolsTable(tools, activeType) {
+    var list = tools || [];
+    if (!list.length) return '<p class="muted">No tools attached yet. Add MCP apps, abilities, custom HTTP/Code tools, gateway tools, or subagents below.</p>';
+    var counts = { all: list.length, mcp: 0, ability: 0, http: 0, code: 0, gateway: 0, agent: 0 };
+    list.forEach(function (t) {
+      var k = (t && t.toolType) || 'code';
+      if (counts[k] !== undefined) counts[k]++;
+    });
+    var order = [['all', 'All'], ['mcp', 'MCP'], ['ability', 'Ability'], ['http', 'HTTP'], ['code', 'Code'], ['gateway', 'Gateway'], ['agent', 'Agent']];
+    var filterBar = '<div class="tt-filters" role="tablist" aria-label="Filter tools by type">' +
+      order.filter(function (o) { return o[0] === 'all' || counts[o[0]] > 0; }).map(function (o) {
+        var sel = (activeType || 'all') === o[0];
+        return '<button type="button" class="tt-filter-btn' + (sel ? ' is-active' : '') + '" data-tool-filter="' + o[0] + '" aria-pressed="' + sel + '">' +
+          o[1] + ' <span class="tt-filter-n">' + counts[o[0]] + '</span></button>';
+      }).join('') + '</div>';
+    var filtered = (!activeType || activeType === 'all') ? list : list.filter(function (t) { return ((t && t.toolType) || 'code') === activeType; });
+    var rows = filtered.map(function (t) {
       var actions = t.httpToolEditable
         ? '<button type="button" class="edit-http-tool-btn" data-name="' + escapeHtml(t.name) + '">Edit</button>'
-        : '';
-      return '<tr><td><code>' + escapeHtml(t.name) + '</code></td>' +
+        : (t.codeToolEditable
+            ? '<button type="button" class="edit-code-tool-btn" data-name="' + escapeHtml(t.name) + '">Edit</button>'
+            : '');
+      return '<tr data-tool-type="' + escapeHtml((t && t.toolType) || 'code') + '">' +
+        '<td><code>' + escapeHtml(t.name) + '</code></td>' +
+        '<td>' + toolTypeBadge(t) + '</td>' +
         '<td>' + escapeHtml(t.description) + '</td>' +
         '<td>' + runsPill(t.name) + '</td>' +
         '<td>' + (t.safe ? 'Yes' : 'No') + '</td>' +
         '<td>' + actions + '</td></tr>';
     }).join('');
-    return '<table><thead><tr><th>Name</th><th>What it does</th><th>Permission</th><th>Only reads</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>';
+    return filterBar + '<table><thead><tr><th>Name</th><th>Type</th><th>What it does</th><th>Permission</th><th>Only reads</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>';
+  }
+
+  function renderLocalTools(tools) {
+    return renderUnifiedToolsTable(tools, 'all');
   }
 
   var APP_NAMES = { slack: 'Slack', telegram: 'Telegram', lark: 'Lark', webhook: 'Webhook', email: 'Email', database: 'Database', redis: 'Redis' };
@@ -212,13 +246,13 @@ ${evaluateScript}
 
   var CONFIG_TABS = ['setup', 'runs', 'channels', 'guardrails', 'evaluate'];
   // 5 flat Agent tabs:
-  //   Setup      -> Role/Instructions/Schedules/Model + Connected Apps & Keys + Skills + Custom Tools + Delete
+  //   Setup      -> Overview (Identity, Triggers, Model) + Skills + unified Tools (Apps, Custom, Abilities, Keys) + Delete
   //   Runs       -> 7-day summary + Recent runs & conversations
   //   Channels   -> Optional Slack/Telegram/Lark/Email/Webhook channels & pending approvals
   //   Guardrails -> Code Guards + Context Access + Permission Rules
   //   Evaluate   -> Unified Eval Cases (dry-run & teach) + LLM Judge & Self-Improve
   var TAB_PANELS = {
-    setup: ['overview', 'abilities', 'env', 'advanced'],
+    setup: ['overview', 'setup-skills', 'setup-tools', 'setup-danger'],
     runs: ['runs'],
     channels: ['messaging'],
     guardrails: ['policies'],
@@ -233,13 +267,13 @@ ${evaluateScript}
     eval: 'evaluate', test: 'evaluate',
   };
   var TAB_PARTS = {
-    abilities: '[data-tab-panel="abilities"]',
-    apps: '[data-tab-panel="abilities"]',
-    env: '[data-tab-panel="env"]',
-    keys: '[data-tab-panel="env"]',
-    tools: '#advanced-tools',
-    skills: '#advanced-skills',
-    settings: '[data-tab-panel="advanced"]',
+    skills: '#setup-skills',
+    tools: '#setup-tools',
+    abilities: '#setup-tools',
+    apps: '#setup-tools',
+    env: '#setup-keys',
+    keys: '#setup-keys',
+    settings: '#setup-danger',
     actauth: '#advanced-rules',
     permissions: '#advanced-rules',
     context: '#agentContextAccessCard',
@@ -273,12 +307,13 @@ ${evaluateScript}
       if (k > 0) { var prev = detail.querySelector('.tab-panel[data-tab-panel="' + shown[k - 1] + '"]'); if (prev && prev.nextSibling !== el) prev.parentNode.insertBefore(el, prev.nextSibling); }
     });
     var has = function (id) { return shown.indexOf(id) !== -1; };
-    if (has('advanced') && gatewayLoadedFor !== currentName) {
+    if (has('setup-tools') && gatewayLoadedFor !== currentName) {
       loadGatewayTab(currentName);
     }
     // Opened through an older tab's link: scroll to that part.
     if (TAB_PARTS[requested]) {
       var part = detail.querySelector(TAB_PARTS[requested]);
+      if ((requested === 'env' || requested === 'keys') && part && part.tagName === 'DETAILS') part.open = true;
       // Again once what's above it has loaded and moved it down.
       if (part) [50, 700, 1600].forEach(function (ms) { setTimeout(function () { if (currentTab === tab) part.scrollIntoView({ block: 'start' }); }, ms); });
     }
@@ -290,10 +325,10 @@ ${evaluateScript}
       refreshPendingCount(currentName);
       loadAgentContextAccess(currentName);
     }
-    if (has('env') && envLoadedFor !== currentName) {
+    if (has('setup-tools') && envLoadedFor !== currentName) {
       loadEnvTab(currentName);
     }
-    if (has('abilities') && abilitiesLoadedFor !== currentName) {
+    if (has('setup-tools') && abilitiesLoadedFor !== currentName) {
       loadAbilitiesTab(currentName);
     }
     if (tab === 'evaluate' && evalLoadedFor !== currentName) {
@@ -324,6 +359,15 @@ ${evaluateScript}
           fillOverviewCards(currentName);
           wireOverviewHandlers(name);
         }
+        var toolsListHost = detail.querySelector('#unifiedToolsList');
+        if (toolsListHost) {
+          toolsListHost.innerHTML = renderUnifiedToolsTable(cfg.tools || [], activeToolTypeFilter);
+        }
+        var toolsHeading = detail.querySelector('.tools-active-sec h3');
+        if (toolsHeading) {
+          toolsHeading.textContent = 'Active tools on this agent (' + (cfg.tools || []).length + ')';
+        }
+        leShell.setCount('tools', (cfg.tools || []).length);
       })
       .catch(function () {
         // Best-effort — the tab that triggered this already reflects the
@@ -368,6 +412,15 @@ ${evaluateScript}
           fillOverviewCards(currentName);
           wireOverviewHandlers(name);
         }
+        var toolsListHost = detail.querySelector('#unifiedToolsList');
+        if (toolsListHost) {
+          toolsListHost.innerHTML = renderUnifiedToolsTable(cfg.tools || [], activeToolTypeFilter);
+        }
+        var toolsHeading = detail.querySelector('.tools-active-sec h3');
+        if (toolsHeading) {
+          toolsHeading.textContent = 'Active tools on this agent (' + (cfg.tools || []).length + ')';
+        }
+        leShell.setCount('tools', (cfg.tools || []).length);
         if (skillsPanel) {
           skillsPanel.innerHTML = renderSkillsTabHtml(cfg);
           wireSkillsHandlers(name);
@@ -731,36 +784,37 @@ ${evaluateScript}
         renderActauthTabPlaceholder() +
         '<div id="advancedRulesContent"><p class="hint">Loading&hellip;</p></div>' +
       '</div>' +
-      // Skills, custom tools, and danger zone — rendered inside Setup.
-      '<div class="tab-panel" data-tab-panel="advanced">' +
-        '<nav class="le-seg adv-nav" aria-label="Setup sections">' +
-          [['advanced-skills', 'Skills'], ['advanced-tools', 'Custom Tools'], ['advanced-delete', 'Delete agent']].map(function (x) {
-            return '<button type="button" data-adv-jump="' + x[0] + '">' + x[1] + '</button>';
-          }).join('') + '</nav>' +
-        '<h2 class="advanced-part" id="advanced-skills">Skills</h2>' +
+      // Setup -> Skills section (first-class, right after Overview & Model)
+      '<div class="tab-panel" data-tab-panel="setup-skills">' +
+        '<div class="setup-sec-head" id="setup-skills"><h2>Skills</h2><p class="hint">Job-specific playbooks and SOPs loaded on demand when needed, and refined by Self-Improve.</p></div>' +
         '<div data-tab-panel="skills">' + renderSkillsTabHtml(cfg) + '</div>' +
-        '<h2 class="advanced-part" id="advanced-tools">Custom Tools</h2>' +
+      '</div>' +
+      // Setup -> Unified Tools section (All tools typed + 6-source Add/Manage + Tool Keys)
+      '<div class="tab-panel" data-tab-panel="setup-tools">' +
+        '<div class="setup-sec-head" id="setup-tools"><h2>Tools</h2><p class="hint">All tools on this agent ' + String.fromCharCode(8212) + ' MCP apps, ability packages, custom HTTP &amp; TypeScript code tools, gateway tools, and subagents (agent as tool).</p></div>' +
         '<div data-tab-panel="tools">' + renderToolsTabHtml(cfg) + '</div>' +
-        '<h2 class="advanced-part" id="advanced-delete">Delete this agent</h2>' +
+        renderAbilitiesTabPlaceholder() +
+        '<details class="setup-keys" id="setup-keys">' +
+          '<summary class="setup-keys-sum"><span>API Keys &amp; Environment</span><span id="setupKeysBadge" class="le-pill neutral">Checking' + String.fromCharCode(8230) + '</span></summary>' +
+          '<div class="setup-keys-body">' + renderEnvTabPlaceholder() + '</div>' +
+        '</details>' +
+      '</div>' +
+      // Setup -> Danger zone
+      '<div class="tab-panel" data-tab-panel="setup-danger">' +
+        '<div class="setup-sec-head" id="setup-danger"><h2 id="advanced-delete">Delete this agent</h2></div>' +
         renderDeleteAgentHtml(cfg) +
       '</div>' +
       '<div class="tab-panel" data-tab-panel="messaging">' + renderMessagingTabPlaceholder() + '</div>' +
-      '<div class="tab-panel" data-tab-panel="env">' + renderEnvTabPlaceholder() + '</div>' +
-      '<div class="tab-panel" data-tab-panel="abilities">' +
-        '<div class="custom-tools-strip"><span><strong>Need a custom API or code tool?</strong> Build an HTTP API tool or write a manual TypeScript tool (<code>agents/' + escapeHtml(cfg.name) + '/tools/*.ts</code>).</span><a data-tab="tools" href="/agents/config?agent=' + encodeURIComponent(cfg.name) + '&tab=tools">Open Custom Tools ' + String.fromCharCode(8594) + '</a></div>' +
-        renderAbilitiesTabPlaceholder() + '</div>' +
       '<div class="tab-panel" data-tab-panel="schedules">' + renderSchedulesTabPlaceholder() + '</div>' +
       '</div></div>';
 
     wireSkillsHandlers(cfg.name);
     wireOverviewHandlers(cfg.name);
     wireDeleteAgent(cfg.name);
+    wireUnifiedToolsFilter(cfg);
     wireHttpToolFormHandlers(cfg.name);
     wireCodeToolFormHandlers(cfg.name);
-    var gatewayRefreshBtn = detail.querySelector('#gatewayToolsRefreshBtn');
-    if (gatewayRefreshBtn) {
-      gatewayRefreshBtn.addEventListener('click', function () { loadGatewayTab(cfg.name, true); });
-    }
+    wireGatewayPopupHandlers(cfg.name);
 
     empty.style.display = 'none';
     detail.style.display = 'flex';
@@ -779,6 +833,9 @@ ${evaluateScript}
   function selectAgent(name, prefetched) {
     currentName = name;
     gatewayLoadedFor = null;
+    lastGatewaySources = null;
+    lastGatewayStatus = null;
+    activeToolTypeFilter = 'all';
     actauthLoadedFor = null;
     envLoadedFor = null;
     abilitiesLoadedFor = null;

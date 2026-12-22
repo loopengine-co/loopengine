@@ -95,6 +95,7 @@
     "dist/core/scheduler.js",
     "dist/core/scheduler.d.ts",
     "dist/core/abilities",
+    "dist/core/gateways",
     "dist/core/mcp",
     "dist/core/sessions",
     "dist/core/security",

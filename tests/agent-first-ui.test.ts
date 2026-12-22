@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { agentsConfigPageHtml } from '#web/agents-config-page.js'
 import { consoleShellScript } from '#web/console-shell.js'
+import { globalConfigPageHtml } from '#web/global-config-page.js'
 import { homePageHtml } from '#web/home-page.js'
 
 describe('Agent-first UI shell, tabs, and focused agents', () => {
@@ -49,6 +50,46 @@ describe('Agent-first UI shell, tabs, and focused agents', () => {
     expect(agentsConfigPageHtml).toContain('/inbox/items?view=all&agent=')
     expect(agentsConfigPageHtml).toContain("'/audit?agent='")
     expect(agentsConfigPageHtml).toContain('class="ov-bar"')
+    // Setup has clean Skills & unified typed Tools sections (all 6 tool types + source tabs)
+    expect(agentsConfigPageHtml).toContain('id="setup-skills"')
+    expect(agentsConfigPageHtml).toContain('id="setup-tools"')
+    expect(agentsConfigPageHtml).toContain('id="setup-keys"')
+    expect(agentsConfigPageHtml).toContain('function renderUnifiedToolsTable(')
+    expect(agentsConfigPageHtml).toContain('TOOL_TYPE_META')
+    expect(agentsConfigPageHtml).toContain("pane('apps', 'MCP')")
+    expect(agentsConfigPageHtml).toContain("pane('abilities', 'Abilities')")
+    expect(agentsConfigPageHtml).toContain("pane('http', 'HTTP')")
+    expect(agentsConfigPageHtml).toContain("pane('code', 'Code')")
+    expect(agentsConfigPageHtml).toContain("pane('gateway', 'Gateway')")
+    expect(agentsConfigPageHtml).toContain("pane('subagents', 'Subagents')")
+    expect(agentsConfigPageHtml).not.toContain('custom-tools-strip')
+    // Gateway connect + Add a gateway tool popups on Setup -> Tools -> Gateway (all 4 providers)
+    expect(agentsConfigPageHtml).toContain('id="gatewayStatusCard"')
+    expect(agentsConfigPageHtml).toContain('id="gatewayConnectForm"')
+    expect(agentsConfigPageHtml).toContain('id="gatewayProviderSelect"')
+    expect(agentsConfigPageHtml).toContain('value="scalekit"')
+    expect(agentsConfigPageHtml).toContain('value="nango"')
+    expect(agentsConfigPageHtml).toContain('value="arcade"')
+    expect(agentsConfigPageHtml).toContain('/gateways/')
+    expect(agentsConfigPageHtml).toContain('open-gateway-tool-form')
+    expect(agentsConfigPageHtml).toContain('open-gateway-connect-form')
+    expect(agentsConfigPageHtml).toContain('gateway-disconnect-btn')
+    expect(agentsConfigPageHtml).toContain('function closeEditDialog(')
+    expect(agentsConfigPageHtml).not.toContain('<section><h3>Add a gateway tool</h3>')
+  })
+
+  it('exposes the Gateways tab on workspace Configure with all 4 providers and parses cleanly', () => {
+    expect(globalConfigPageHtml).toContain('data-cf-view="gateways"')
+    expect(globalConfigPageHtml).toContain('id="gatewaysContent"')
+    expect(globalConfigPageHtml).toContain('GATEWAY_META')
+    expect(globalConfigPageHtml).toContain('SCALEKIT_ENV_URL')
+    expect(globalConfigPageHtml).toContain('NANGO_SECRET_KEY')
+    expect(globalConfigPageHtml).toContain('ARCADE_API_KEY')
+    expect(globalConfigPageHtml).toContain('/config/gateways/')
+    expect(globalConfigPageHtml).toContain('data-gw-form=')
+    for (const s of [...globalConfigPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])) {
+      expect(() => new Function(s)).not.toThrow()
+    }
   })
 
   it('places Your agents ahead of Your tasks on active Home and parses cleanly', () => {

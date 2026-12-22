@@ -5,7 +5,7 @@ sources:
       - GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER
     resolved:
       GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER:
-        name: github_GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER
+        name: composio_GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER
         description: github list repositories for the authenticated user
         input_schema:
           type: object

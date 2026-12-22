@@ -421,6 +421,26 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     content.innerHTML = renderEnvConfigHtml(vars);
     wireEnvHandlers(name);
     envLoadedFor = name;
+    var badge = detail.querySelector('#setupKeysBadge');
+    var det = detail.querySelector('#setup-keys');
+    var packKeys = packNamesOf();
+    var missing = (vars || []).filter(function (v) { return v.slot === 'agent' && v.scope === 'agent' && !v.set && !(v.abilityNames || []).every(function (n) { return packKeys[n]; }); }).length;
+    var uniqueNames = {};
+    (vars || []).forEach(function (v) { uniqueNames[v.name] = true; });
+    var totalVars = Object.keys(uniqueNames).length;
+    if (badge) {
+      if (missing > 0) {
+        badge.className = 'le-pill warn';
+        badge.textContent = missing + ' missing';
+      } else if (totalVars > 0) {
+        badge.className = 'le-pill good';
+        badge.textContent = totalVars + ' configured';
+      } else {
+        badge.className = 'le-pill neutral';
+        badge.textContent = 'None needed';
+      }
+    }
+    if (det && missing > 0) det.open = true;
   }
 
   function loadEnvTab(name) {
@@ -541,31 +561,64 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
   function renderAbilitiesConfigHtml(data) {
     // The ready-made agent it was hired from is its Role, on Overview.
     var installed = (data.abilities || []).filter(function (a) { return a.kind !== 'pack'; });
-    var installedHtml = installed.length
-      ? abGrid(installed.map(renderInstalledAbilityRow))
-      : '<div class="ab-empty">Nothing yet. Add an app or ability from the list below, and its tools become this agent' + String.fromCharCode(8217) + 's.</div>';
+    var installedApps = installed.filter(function (a) { return a.origin && a.origin.kind === 'app'; });
+    var installedPkgs = installed.filter(function (a) { return !(a.origin && a.origin.kind === 'app'); });
+    var cfg = currentCfg || {};
+    var httpList = (cfg.tools || []).filter(function (t) { return t.toolType === 'http'; });
+    var codeList = (cfg.tools || []).filter(function (t) { return t.toolType === 'code'; });
+    var subList = cfg.agentAsTools || [];
     var pane = function (id, label) {
       return '<button type="button" role="tab" data-ab-pane="' + id + '" aria-selected="' + (abilitiesPane === id) + '">' + label + '</button>';
     };
-    // What this agent has first; then what it could add: the workspace's
-    // connected apps, official abilities and private ones, one at a time.
-    return '<p class="muted ab-intro">Apps and abilities give this agent its tools. An <b>app</b> connects a workspace service (Gmail, Slack' + String.fromCharCode(8230) + ') and lets you pick which of its tools the agent gets; an <b>ability</b> installs a focused set of tools, with their permissions and skills. What the agent was hired as is its Role, on <a data-tab="overview" href="/agents/config?agent=' + encodeURIComponent(currentName) + '">Overview</a>.</p>' +
-      '<h3>On this agent' + (installed.length ? ' (' + installed.length + ')' : '') + '</h3>' +
-      installedHtml +
-      '<p id="abilityUpgradeStatus" class="' + (abilityNotice && abilityNotice.bad ? 'error' : 'hint') + '">' + (abilityNotice ? escapeHtml(abilityNotice.text) : '') + '</p>' +
-      // Installing by name or spec is on the console's Abilities page.
+    return '<p id="abilityUpgradeStatus" class="' + (abilityNotice && abilityNotice.bad ? 'error' : 'hint') + '">' + (abilityNotice ? escapeHtml(abilityNotice.text) : '') + '</p>' +
       '<p id="abilityInstallStatus" class="hint"></p>' +
-      '<div class="ab-add-head"><h3>Add more</h3><div class="le-seg" role="tablist" aria-label="Add more">' +
-        pane('apps', 'Apps') + pane('official', 'Official abilities') + pane('private', 'Private abilities') + '</div></div>' +
+      '<div class="ab-add-head"><h3>Add &amp; manage tools</h3><div class="le-seg" role="tablist" aria-label="Tool sources">' +
+        pane('apps', 'MCP') +
+        pane('abilities', 'Abilities') +
+        pane('http', 'HTTP') +
+        pane('code', 'Code') +
+        pane('gateway', 'Gateway') +
+        pane('subagents', 'Subagents') +
+      '</div></div>' +
+      // 1) MCP tools
       '<div class="ab-pane" data-pane="apps"' + (abilitiesPane === 'apps' ? '' : ' hidden') + '>' +
-        '<p class="hint ab-pane-hint">Apps connected in this workspace. Add one and choose which of its tools this agent gets. <a href="/config?section=apps">Connect another app</a></p>' +
+        (installedApps.length ? '<h4 class="setup-ab-subhead">Connected MCP apps on this agent (' + installedApps.length + ')</h4>' + abGrid(installedApps.map(renderInstalledAbilityRow)) : '') +
+        '<p class="hint ab-pane-hint">Workspace MCP apps. Attach one and pick which tools this agent gets. <a href="/config?section=apps">Connect another app ' + String.fromCharCode(8594) + '</a></p>' +
         '<div id="agentApps"><p class="hint">Loading&hellip;</p></div></div>' +
-      '<div class="ab-pane" data-pane="official"' + (abilitiesPane === 'official' ? '' : ' hidden') + '>' +
-        '<form id="abilitySearchForm" class="ab-search"><label class="le-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" name="q" placeholder="Search abilities, e.g. gmail" aria-label="Search official abilities"></label><button type="submit">Search</button></form>' +
-        '<div id="abilitySearchResults"></div></div>' +
-      '<div class="ab-pane" data-pane="private"' + (abilitiesPane === 'private' ? '' : ' hidden') + '>' +
-        '<p class="hint ab-pane-hint">Your own abilities, installed in this workspace. <a href="/config?section=abilities#private-abilities">Install more</a></p>' +
-        '<div id="abilityPrivateResults"><p class="hint">Loading&hellip;</p></div></div>';
+      // 2) Ability tools (Official + Private)
+      '<div class="ab-pane" data-pane="abilities"' + (abilitiesPane === 'abilities' ? '' : ' hidden') + '>' +
+        (installedPkgs.length ? '<h4 class="setup-ab-subhead">Installed ability packages (' + installedPkgs.length + ')</h4>' + abGrid(installedPkgs.map(renderInstalledAbilityRow)) : '') +
+        '<p class="hint ab-pane-hint">Reusable ability packages (tools + default permissions + guides). Search official packages or add private workspace abilities below.</p>' +
+        '<form id="abilitySearchForm" class="ab-search"><label class="le-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" name="q" placeholder="Search official abilities, e.g. gmail" aria-label="Search official abilities"></label><button type="submit">Search</button></form>' +
+        '<div id="abilitySearchResults"></div>' +
+        '<h4 class="setup-ab-subhead">Private workspace abilities <a href="/config?section=abilities#private-abilities" class="hint" style="font-weight:500">Install more ' + String.fromCharCode(8594) + '</a></h4>' +
+        '<div id="abilityPrivateResults"><p class="hint">Loading&hellip;</p></div></div>' +
+      // 3) Custom HTTP tools
+      '<div class="ab-pane" data-pane="http"' + (abilitiesPane === 'http' ? '' : ' hidden') + '>' +
+        '<div class="setup-custom-card"><div><strong>Custom HTTP API tool</strong><p class="hint">Call any REST endpoint with typed fields, headers, and <code>{{ENV_VAR}}</code> secrets. Saved in <code>agents/' + escapeHtml(currentName || '') + '/tools/</code>.</p></div>' +
+          '<button type="button" class="primary open-http-tool-form">+ Create HTTP tool</button></div>' +
+        (httpList.length ? '<h4 class="setup-ab-subhead">HTTP tools on this agent (' + httpList.length + ')</h4>' + renderUnifiedToolsTable(httpList, 'all') : '') +
+      '</div>' +
+      // 4) Custom TypeScript Code tools
+      '<div class="ab-pane" data-pane="code"' + (abilitiesPane === 'code' ? '' : ' hidden') + '>' +
+        '<div class="setup-custom-card"><div><strong>Custom TypeScript code tool</strong><p class="hint">Write a <code>ToolDefinition</code> in <code>agents/' + escapeHtml(currentName || '') + '/tools/&lt;name&gt;.ts</code>, compiled and attached live with full <code>actauth.yml</code> governance.</p></div>' +
+          '<button type="button" class="primary open-code-tool-form">+ Write TypeScript code tool</button></div>' +
+        (codeList.length ? '<h4 class="setup-ab-subhead">Code tools on this agent (' + codeList.length + ')</h4>' + renderUnifiedToolsTable(codeList, 'all') : '') +
+      '</div>' +
+      // 5) Gateway tools (Composio / gateway-tools.yml)
+      '<div class="ab-pane" data-pane="gateway"' + (abilitiesPane === 'gateway' ? '' : ' hidden') + '>' +
+        '<div id="gatewayStatusCard" class="gw-status-card"><p class="hint" style="margin:0">Checking gateway connection&hellip;</p></div>' +
+        '<div class="setup-ab-subhead"><span>Registered gateway tools on this agent</span><button type="button" id="gatewayToolsRefreshBtn" class="hint-btn">Refresh</button></div>' +
+        '<div id="gatewayToolsSection"><div id="gatewayToolsContent"><p class="hint">Loading&hellip;</p></div></div>' +
+      '</div>' +
+      // 6) Subagents (Agent as tool)
+      '<div class="ab-pane" data-pane="subagents"' + (abilitiesPane === 'subagents' ? '' : ' hidden') + '>' +
+        '<div class="setup-custom-card"><div><strong>Subagents (Agent as tool)</strong>' +
+          '<p class="hint">Delegate specialized work to child agents wrapped as tools via <code>agentAsTool</code>. Drop a child agent at <code>agents/' + escapeHtml(currentName || '') + '/subagents/&lt;child&gt;/index.ts</code> and it auto-loads here with its own prompt, skills, tools, and guardrails.</p>' +
+        '</div></div>' +
+        '<h4 class="setup-ab-subhead">Subagents on this agent (' + subList.length + ')</h4>' +
+        (subList.length ? renderTools(subList) : '<p class="hint">No subagents yet for this agent.</p>') +
+      '</div>';
   }
 
   function abilitiesContentEl() {
@@ -1454,8 +1507,8 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
         agentApps.catalog = d.apps || [];
         agentApps.canChange = Boolean(d.canConnect);
         if (!agentApps.connected.length && !abilitiesPanePicked && abilitiesPane === 'apps') {
-          var official = content.querySelector('[data-ab-pane="official"]');
-          if (official) { official.click(); abilitiesPanePicked = false; }
+          var httpPaneBtn = content.querySelector('[data-ab-pane="http"]');
+          if (httpPaneBtn) { httpPaneBtn.click(); abilitiesPanePicked = false; }
         }
         renderAgentApps();
       })
@@ -1665,6 +1718,18 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     setRolePacks(name, (data.abilities || []).filter(function (a) { return a.kind === 'pack'; }));
     restoreStatus(detail.querySelector('#ovRole'), 'roleStatus', roleKept);
     wireAbilitiesHandlers(name, installedNames);
+    var gwRefresh = content.querySelector('#gatewayToolsRefreshBtn');
+    if (gwRefresh) gwRefresh.addEventListener('click', function () { loadGatewayStatus(name); loadGatewayTab(name, true); });
+    if (lastGatewayStatus !== null) {
+      applyGatewayStatus(lastGatewayStatus);
+    } else {
+      loadGatewayStatus(name);
+    }
+    if (lastGatewaySources !== null) {
+      applyGatewaySources(name, lastGatewaySources);
+    } else {
+      loadGatewayTab(name);
+    }
     abilitiesLoadedFor = name;
   }
 

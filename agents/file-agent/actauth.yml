@@ -27,5 +27,5 @@ rules:
   # reasoning: nothing this call does needs a human in the loop.
   - name: github-list-repos-allowed
     scope: default/production
-    tool: github_GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER
+    tool: composio_GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER
     decision: allow

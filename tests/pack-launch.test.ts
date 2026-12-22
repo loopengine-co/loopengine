@@ -348,9 +348,9 @@ describe('Agent-first UI pages & scripts', () => {
     }
   })
 
-  it("agent Apps tab is apps and abilities; the ready-made agent it was hired from is its Role on Overview", () => {
+  it("agent Tools section combines all 6 tool types; the ready-made agent it was hired from is its Role on Overview", () => {
     expect(abilitiesEnvScript).not.toContain('an <b>ability</b> is a pack of tools')
-    expect(abilitiesEnvScript).toContain('Apps and abilities give this agent its tools')
+    expect(abilitiesEnvScript).toContain("pane('apps', 'MCP')")
     expect(abilitiesEnvScript).toContain("var installed = (data.abilities || []).filter(function (a) { return a.kind !== 'pack'; });")
     expect(abilitiesEnvScript).toContain("pkg.kind !== 'pack' && pkg.pack !== true")
     // Hired from <its package> is the headline; no ROLE label over it.

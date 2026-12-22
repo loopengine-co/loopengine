@@ -34,7 +34,7 @@ sources:
       - FIRECRAWL_TOKEN_USAGE_GET_HISTORICAL
     resolved:
       FIRECRAWL_AGENT_CANCEL:
-        name: firecrawl_FIRECRAWL_AGENT_CANCEL
+        name: composio_FIRECRAWL_AGENT_CANCEL
         description: Tool to cancel an in-progress agent job by its ID. Use when you
           need to terminate an active agent operation. The API returns a success
           boolean upon cancellation.
@@ -52,7 +52,7 @@ sources:
               description: The unique identifier (UUID) of the agent job to cancel.
           description: Request schema for canceling an agent job.
       FIRECRAWL_BATCH_SCRAPE:
-        name: firecrawl_FIRECRAWL_BATCH_SCRAPE
+        name: composio_FIRECRAWL_BATCH_SCRAPE
         description: Tool to scrape multiple URLs in batch with concurrent processing.
           Use when you need to scrape multiple web pages efficiently with
           customizable formats and content filtering.
@@ -352,7 +352,7 @@ sources:
             concurrently with customizable formats, content filtering, and
             webhook notifications.
       FIRECRAWL_BATCH_SCRAPE_CANCEL:
-        name: firecrawl_FIRECRAWL_BATCH_SCRAPE_CANCEL
+        name: composio_FIRECRAWL_BATCH_SCRAPE_CANCEL
         description: Tool to cancel a running batch scrape job using its unique
           identifier. Use when you need to terminate an in-progress batch scrape
           operation.
@@ -370,7 +370,7 @@ sources:
               description: The unique identifier (UUID) of the batch scrape job to cancel.
           description: Request parameters for canceling a batch scrape job.
       FIRECRAWL_BATCH_SCRAPE_GET:
-        name: firecrawl_FIRECRAWL_BATCH_SCRAPE_GET
+        name: composio_FIRECRAWL_BATCH_SCRAPE_GET
         description: Retrieves the current status and results of a batch scrape job
           using the job ID. Use this to check batch scrape progress and retrieve
           scraped data.
@@ -389,7 +389,7 @@ sources:
                 obtained when the batch scrape was initiated.
           description: Input for retrieving the status of a batch scrape job.
       FIRECRAWL_BATCH_SCRAPE_GET_ERRORS:
-        name: firecrawl_FIRECRAWL_BATCH_SCRAPE_GET_ERRORS
+        name: composio_FIRECRAWL_BATCH_SCRAPE_GET_ERRORS
         description: Tool to retrieve error details from a batch scrape job, including
           failed URLs and URLs blocked by robots.txt. Use when you need to debug
           or understand why certain pages failed to scrape in a batch operation.
@@ -407,7 +407,7 @@ sources:
               description: Unique identifier (UUID) of the batch scrape job.
           description: Input for retrieving errors from a batch scrape job.
       FIRECRAWL_CRAWL:
-        name: firecrawl_FIRECRAWL_CRAWL
+        name: composio_FIRECRAWL_CRAWL
         description: Initiates a Firecrawl web crawl from a given URL, applying various
           filtering and content extraction rules, and polls until the job is
           complete; ensure the URL is accessible and any regex patterns for
@@ -811,7 +811,7 @@ sources:
             depth, path inclusion/exclusion (regex), content extraction formats,
             and more, starting from a base URL.
       FIRECRAWL_CRAWL_CANCEL:
-        name: firecrawl_FIRECRAWL_CRAWL_CANCEL
+        name: composio_FIRECRAWL_CRAWL_CANCEL
         description: Cancels an active or queued web crawl job using its ID; attempting
           to cancel completed, failed, or previously canceled jobs will not
           change their state.
@@ -829,7 +829,7 @@ sources:
               description: The unique identifier (UUID) of the crawl job to be canceled.
           description: Request schema for `CrawlCancel`
       FIRECRAWL_CRAWL_DELETE:
-        name: firecrawl_FIRECRAWL_CRAWL_DELETE
+        name: composio_FIRECRAWL_CRAWL_DELETE
         description: Tool to cancel a running crawl job by its ID. Use when you need to
           stop an active crawl operation. The API returns a status of
           'cancelled' upon successful cancellation.
@@ -847,7 +847,7 @@ sources:
               description: The unique identifier (UUID) of the crawl job to cancel.
           description: Request schema for canceling a crawl job.
       FIRECRAWL_CRAWL_GET:
-        name: firecrawl_FIRECRAWL_CRAWL_GET
+        name: composio_FIRECRAWL_CRAWL_GET
         description: Tool to retrieve the status and results of a Firecrawl crawl job.
           Use when you need to check the progress or get data from an ongoing or
           completed crawl operation. Returns crawl status, progress metrics,
@@ -867,7 +867,7 @@ sources:
                 returned when the crawl was initiated.
           description: Parameters for retrieving the status of a crawl job.
       FIRECRAWL_CRAWL_GET_ERRORS:
-        name: firecrawl_FIRECRAWL_CRAWL_GET_ERRORS
+        name: composio_FIRECRAWL_CRAWL_GET_ERRORS
         description: Tool to retrieve errors from a Firecrawl crawl job. Use when you
           need to understand why certain pages failed to scrape or which URLs
           were blocked by robots.txt during a crawl operation.
@@ -886,7 +886,7 @@ sources:
                 from.
           description: Request schema for getting errors from a crawl job.
       FIRECRAWL_CRAWL_LIST_ACTIVE:
-        name: firecrawl_FIRECRAWL_CRAWL_LIST_ACTIVE
+        name: composio_FIRECRAWL_CRAWL_LIST_ACTIVE
         description: Tool to retrieve all active crawl jobs for the authenticated team.
           Use when you need to see which crawl operations are currently running.
         input_schema:
@@ -896,7 +896,7 @@ sources:
           description: Request schema for getting all active crawl jobs. No parameters
             required.
       FIRECRAWL_CRAWL_PARAMS_PREVIEW:
-        name: firecrawl_FIRECRAWL_CRAWL_PARAMS_PREVIEW
+        name: composio_FIRECRAWL_CRAWL_PARAMS_PREVIEW
         description: Preview crawl parameters before starting a crawl by generating
           optimal configuration from natural language instructions. Use this
           tool to understand what crawl settings will be applied based on your
@@ -932,7 +932,7 @@ sources:
           description: Request parameters for previewing crawl configuration based on
             natural language instructions.
       FIRECRAWL_CRAWL_V2:
-        name: firecrawl_FIRECRAWL_CRAWL_V2
+        name: composio_FIRECRAWL_CRAWL_V2
         description: "[NEW v2 API] Initiates a Firecrawl v2 web crawl with enhanced
           features over v1: natural language prompts for automatic crawler
           configuration, crawlEntireDomain for sibling/parent page discovery,
@@ -1371,7 +1371,7 @@ sources:
             natural language prompts, and granular control over crawl scope and
             content extraction.
       FIRECRAWL_CREDIT_USAGE_GET:
-        name: firecrawl_FIRECRAWL_CREDIT_USAGE_GET
+        name: composio_FIRECRAWL_CREDIT_USAGE_GET
         description: Tool to get current team credit usage information. Use when you
           need to check remaining credits or billing period details.
         input_schema:
@@ -1380,7 +1380,7 @@ sources:
           properties: {}
           description: Request schema for getting team credit usage. No parameters required.
       FIRECRAWL_CREDIT_USAGE_GET_HISTORICAL:
-        name: firecrawl_FIRECRAWL_CREDIT_USAGE_GET_HISTORICAL
+        name: composio_FIRECRAWL_CREDIT_USAGE_GET_HISTORICAL
         description: Tool to retrieve historical team credit usage on a monthly basis.
           Use when you need to analyze credit consumption patterns over time,
           optionally segmented by API key.
@@ -1399,7 +1399,7 @@ sources:
                 false.
           description: Request schema for retrieving historical team credit usage.
       FIRECRAWL_DEEP_RESEARCH:
-        name: firecrawl_FIRECRAWL_DEEP_RESEARCH
+        name: composio_FIRECRAWL_DEEP_RESEARCH
         description: "Initiates an AI-powered deep research operation that autonomously
           explores the web to investigate any topic and synthesizes findings
           from multiple sources. Requires an active Firecrawl connection. The
@@ -1512,7 +1512,7 @@ sources:
                 aspects to emphasize in the final analysis.
           description: Input for initiating a deep research operation.
       FIRECRAWL_EXTRACT:
-        name: firecrawl_FIRECRAWL_EXTRACT
+        name: composio_FIRECRAWL_EXTRACT
         description: Extracts structured data from web pages by initiating an extraction
           job and polling for completion; requires a natural language `prompt`
           or a JSON `schema` (one must be provided).
@@ -1618,7 +1618,7 @@ sources:
           description: Request to extract structured data from URLs via a `prompt` or
             `schema`.
       FIRECRAWL_EXTRACT_GET:
-        name: firecrawl_FIRECRAWL_EXTRACT_GET
+        name: composio_FIRECRAWL_EXTRACT_GET
         description: Tool to retrieve the status and results of a previously submitted
           extract job. Use when you need to check the progress or get the final
           results of an extraction operation.
@@ -1637,7 +1637,7 @@ sources:
               description: The unique identifier (UUID format) of the extract job to retrieve.
           description: Request to get the status of an extract job.
       FIRECRAWL_GET_AGENT_STATUS:
-        name: firecrawl_FIRECRAWL_GET_AGENT_STATUS
+        name: composio_FIRECRAWL_GET_AGENT_STATUS
         description: Tool to get the status and results of an agent job. Use when you
           need to check if an agent job has completed and retrieve the collected
           data. Agent jobs autonomously search, navigate, and extract data from
@@ -1656,7 +1656,7 @@ sources:
               description: Unique identifier (UUID) of the agent job.
           description: Input for retrieving the status and results of an agent job.
       FIRECRAWL_GET_DEEP_RESEARCH_STATUS:
-        name: firecrawl_FIRECRAWL_GET_DEEP_RESEARCH_STATUS
+        name: composio_FIRECRAWL_GET_DEEP_RESEARCH_STATUS
         description: Retrieves the status and results of a deep research job by its ID.
           Use when you need to check the progress or retrieve the final analysis
           of a deep research operation.
@@ -1676,7 +1676,7 @@ sources:
                 valid.
           description: Input for retrieving the status of a deep research operation.
       FIRECRAWL_GET_THE_STATUS_OF_A_CRAWL_JOB:
-        name: firecrawl_FIRECRAWL_GET_THE_STATUS_OF_A_CRAWL_JOB
+        name: composio_FIRECRAWL_GET_THE_STATUS_OF_A_CRAWL_JOB
         description: Retrieves the current status, progress, and details of a web crawl
           job, using the job ID obtained when the crawl was initiated.
         input_schema:
@@ -1693,7 +1693,7 @@ sources:
               description: Unique identifier (UUID) of the crawl job.
           description: Input for retrieving the status of a specific crawl job.
       FIRECRAWL_LLMS_TXT_GENERATE:
-        name: firecrawl_FIRECRAWL_LLMS_TXT_GENERATE
+        name: composio_FIRECRAWL_LLMS_TXT_GENERATE
         description: Initiates an async job to generate an LLMs.txt file for a website,
           converting web content into LLM-friendly format. Returns a job ID to
           check status and retrieve results. Use when you need to create a
@@ -1735,7 +1735,7 @@ sources:
                 both llmstxt and llmsfulltxt. Default is false.
           description: Input for generating an LLMs.txt file for a website.
       FIRECRAWL_LLMS_TXT_GET:
-        name: firecrawl_FIRECRAWL_LLMS_TXT_GET
+        name: composio_FIRECRAWL_LLMS_TXT_GET
         description: Tool to get the status and results of an LLMs.txt generation job.
           Use when you need to check if a job has completed and retrieve the
           generated content.
@@ -1754,7 +1754,7 @@ sources:
           description: Input for retrieving the status and results of an LLMs.txt
             generation job.
       FIRECRAWL_MAP_MULTIPLE_URLS_BASED_ON_OPTIONS:
-        name: firecrawl_FIRECRAWL_MAP_MULTIPLE_URLS_BASED_ON_OPTIONS
+        name: composio_FIRECRAWL_MAP_MULTIPLE_URLS_BASED_ON_OPTIONS
         description: Maps a website by discovering URLs from a starting base URL, with
           options to customize the crawl via search query, subdomain inclusion,
           sitemap handling, and result limits; search effectiveness is
@@ -1847,7 +1847,7 @@ sources:
                 to true.
           description: Request schema for mapping URLs based on various options.
       FIRECRAWL_QUEUE_GET:
-        name: firecrawl_FIRECRAWL_QUEUE_GET
+        name: composio_FIRECRAWL_QUEUE_GET
         description: Tool to retrieve metrics about the team's scrape queue. Use when
           you need to check queue status, job counts, or concurrency limits.
         input_schema:
@@ -1856,7 +1856,7 @@ sources:
           properties: {}
           description: Request schema for getting team queue status. No parameters required.
       FIRECRAWL_SCRAPE:
-        name: firecrawl_FIRECRAWL_SCRAPE
+        name: composio_FIRECRAWL_SCRAPE
         description: Scrapes a publicly accessible URL, optionally performing pre-scrape
           browser actions or extracting structured JSON using an LLM, to
           retrieve content in specified formats.
@@ -2107,7 +2107,7 @@ sources:
             main content filtering, and optional structured data extraction
             using LLM capabilities.
       FIRECRAWL_SEARCH:
-        name: firecrawl_FIRECRAWL_SEARCH
+        name: composio_FIRECRAWL_SEARCH
         description: Performs a web search for a query, scrapes content from the top
           search results using Firecrawl, and returns details in specified
           formats.
@@ -2195,7 +2195,7 @@ sources:
               description: Maximum time in milliseconds for search and scrape operations
                 (1000-300000, default 60000).
       FIRECRAWL_START_AGENT:
-        name: firecrawl_FIRECRAWL_START_AGENT
+        name: composio_FIRECRAWL_START_AGENT
         description: Tool to start an agent job for agentic web extraction with
           multi-page navigation and interaction capabilities. Use when you need
           to autonomously gather data from the web with complex navigation
@@ -2273,7 +2273,7 @@ sources:
                 information.
           description: Request schema for starting an agent job.
       FIRECRAWL_TOKEN_USAGE_GET:
-        name: firecrawl_FIRECRAWL_TOKEN_USAGE_GET
+        name: composio_FIRECRAWL_TOKEN_USAGE_GET
         description: Tool to retrieve the current team's token usage and balance
           information for Firecrawl's Extract feature. Use when you need to
           check remaining token credits, plan allocation, or billing period
@@ -2285,7 +2285,7 @@ sources:
           description: Request model for retrieving team token usage. No parameters
             required.
       FIRECRAWL_TOKEN_USAGE_GET_HISTORICAL:
-        name: firecrawl_FIRECRAWL_TOKEN_USAGE_GET_HISTORICAL
+        name: composio_FIRECRAWL_TOKEN_USAGE_GET_HISTORICAL
         description: Tool to retrieve historical team token usage on a monthly basis.
           Use when you need to analyze token consumption patterns over time,
           optionally segmented by API key.

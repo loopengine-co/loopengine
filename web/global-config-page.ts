@@ -224,6 +224,10 @@ ${themeHeadHtml}<style>${devUiCss}
   .md-note { margin: 0; font-size: 12px; line-height: 1.45; color: var(--ink-faint); }
   .md-card .cf-foot:empty { display: none; }
   .cf-link { font-size: 12.5px; color: var(--accent-ink); font-weight: 500; }
+  .gw-form { display: grid; gap: 8px; margin-top: 2px; }
+  .gw-form label { display: grid; gap: 4px; font-size: 12px; color: var(--ink-muted); }
+  .gw-form input { height: 32px; border-radius: 8px; padding: 0 10px; box-sizing: border-box; width: 100%; }
+  .gw-form-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   @media (max-width: 1000px) { .cf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cf-filler { display: none; } }
   @media (max-width: 640px) { .cf-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>
@@ -245,8 +249,10 @@ ${consoleSidebarHtml}
         <button type="button" role="tab" data-cf-view="apps" aria-selected="true">Apps</button>
         <button type="button" role="tab" data-cf-view="official" aria-selected="false">Official abilities</button>
         <button type="button" role="tab" data-cf-view="private" aria-selected="false">Private abilities</button>
+        <button type="button" role="tab" data-cf-view="gateways" aria-selected="false">Gateways</button>
       </div>
       <div class="cf-view" data-view="apps"><div id="appsContent"><p class="hint">Loading&hellip;</p></div></div>
+      <div class="cf-view" data-view="gateways" hidden><div id="gatewaysContent"><p class="hint">Loading&hellip;</p></div></div>
       <div id="abilitiesContent"></div>
     </div></div>
   </div>
@@ -766,22 +772,247 @@ ${consoleShellScript}
     loadedSections.abilities = true;
   }
 
-  // The Apps page's three views: apps, official and private abilities.
+  // The Apps page's four views: apps, official abilities, private abilities, and gateways.
   var cfView = 'apps';
   function showCfView(view) {
     cfView = view;
-    if (view !== 'apps' && !loadedSections.abilities) loadAbilities();
+    if ((view === 'official' || view === 'private') && !loadedSections.abilities) loadAbilities();
+    if (view === 'gateways' && !loadedSections.gateways) loadGateways();
     document.querySelectorAll('[data-cf-view]').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.cfView === view)); });
     document.querySelectorAll('.cf-view').forEach(function (v) { v.hidden = v.dataset.view !== view; });
   }
   document.querySelectorAll('[data-cf-view]').forEach(function (b) {
     b.addEventListener('click', function () {
-      showCfView(b.dataset.cfView);
+      var view = b.dataset.cfView;
+      showCfView(view);
       var url = new URL(location.href);
-      url.searchParams.set('section', b.dataset.cfView === 'apps' ? 'apps' : 'abilities');
-      if (b.dataset.cfView === 'private') url.hash = 'private-abilities'; else url.hash = '';
+      if (view === 'gateways') {
+        url.searchParams.set('section', 'apps');
+        url.searchParams.set('view', 'gateways');
+        url.hash = '';
+      } else if (view === 'apps') {
+        url.searchParams.set('section', 'apps');
+        url.searchParams.delete('view');
+        url.hash = '';
+      } else {
+        url.searchParams.set('section', 'abilities');
+        url.searchParams.delete('view');
+        url.hash = view === 'private' ? 'private-abilities' : '';
+      }
       history.replaceState(null, '', url);
     });
+  });
+
+  // ---- Gateways section (Composio, Scalekit, Nango, Arcade) ----
+  var lastGateways = null;
+  var openGatewayForm = null;
+  var gatewayMsgByProvider = {};
+  var GATEWAY_META = {
+    composio: {
+      name: 'Composio',
+      subtitle: 'Managed OAuth & 1,000+ SaaS tools',
+      envHint: 'COMPOSIO_API_KEY',
+      desc: 'Connect your Composio account with an API key from <a href="https://platform.composio.dev/settings" target="_blank" rel="noopener">platform.composio.dev/settings</a> so agents can attach tools named <code>composio_&lt;SLUG&gt;</code> without CLI setup or code edits.',
+      note: 'Stored on this server as <code>COMPOSIO_API_KEY</code> in workspace <code>.env</code> and never shown again.',
+      fields: [
+        { name: 'apiKey', label: 'Composio API key', type: 'password', required: true, placeholder: 'Paste Composio API key' },
+        { name: 'userId', label: 'User / Entity ID (optional, defaults to default)', type: 'text', required: false, placeholder: 'default' },
+      ],
+    },
+    scalekit: {
+      name: 'Scalekit',
+      subtitle: 'Agent Actions & per-user Token Vault',
+      envHint: 'SCALEKIT_ENV_URL',
+      desc: 'Connect your Scalekit environment with OAuth2 client credentials from <a href="https://app.scalekit.com" target="_blank" rel="noopener">app.scalekit.com</a> so agents can discover and execute tools named <code>scalekit_&lt;SLUG&gt;</code>.',
+      note: 'Stored on this server as <code>SCALEKIT_ENV_URL</code>, <code>SCALEKIT_CLIENT_ID</code>, and <code>SCALEKIT_CLIENT_SECRET</code> in workspace <code>.env</code>.',
+      fields: [
+        { name: 'envUrl', label: 'Environment URL', type: 'url', required: true, placeholder: 'https://your-env.scalekit.dev' },
+        { name: 'clientId', label: 'Client ID', type: 'text', required: true, placeholder: 'skc_...' },
+        { name: 'clientSecret', label: 'Client Secret', type: 'password', required: true, placeholder: 'Paste Client Secret' },
+        { name: 'identifier', label: 'User Identifier (optional, defaults to default)', type: 'text', required: false, placeholder: 'default' },
+      ],
+    },
+    nango: {
+      name: 'Nango',
+      subtitle: 'Unified OAuth connections & custom actions',
+      envHint: 'NANGO_SECRET_KEY',
+      desc: 'Connect your Nango environment with a secret key from <a href="https://app.nango.dev" target="_blank" rel="noopener">app.nango.dev</a> so agents can trigger Nango actions named <code>nango_&lt;SLUG&gt;</code>.',
+      note: 'Stored on this server as <code>NANGO_SECRET_KEY</code> (and optional <code>NANGO_HOST</code>) in workspace <code>.env</code>.',
+      fields: [
+        { name: 'secretKey', label: 'Nango Secret Key', type: 'password', required: true, placeholder: 'Paste Nango environment secret key' },
+        { name: 'host', label: 'Host URL (optional, defaults to https://api.nango.dev)', type: 'url', required: false, placeholder: 'https://api.nango.dev' },
+        { name: 'connectionId', label: 'Default Connection ID (optional)', type: 'text', required: false, placeholder: 'optional connection id' },
+      ],
+    },
+    arcade: {
+      name: 'Arcade',
+      subtitle: 'Authenticated AI toolkits & execution runtime',
+      envHint: 'ARCADE_API_KEY',
+      desc: 'Connect your Arcade account with an API key from <a href="https://api.arcade.dev" target="_blank" rel="noopener">api.arcade.dev</a> so agents can call Arcade tools named <code>arcade_&lt;SLUG&gt;</code>.',
+      note: 'Stored on this server as <code>ARCADE_API_KEY</code> in workspace <code>.env</code> and never shown again.',
+      fields: [
+        { name: 'apiKey', label: 'Arcade API key', type: 'password', required: true, placeholder: 'Paste Arcade API key' },
+        { name: 'userId', label: 'User ID (optional, defaults to default)', type: 'text', required: false, placeholder: 'default' },
+        { name: 'apiUrl', label: 'API URL (optional, defaults to https://api.arcade.dev)', type: 'url', required: false, placeholder: 'https://api.arcade.dev' },
+      ],
+    },
+  };
+
+  function renderGateways(data) {
+    lastGateways = data;
+    var gateways = (data && data.gateways) || [];
+    var canConnect = !data || data.canConnect !== false;
+    var gwIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6"/><path d="M15 2v6"/><path d="M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/></svg>';
+    var cards = gateways.map(function (g) {
+      var meta = GATEWAY_META[g.provider] || { name: g.provider, subtitle: 'Tool gateway provider', envHint: '', desc: '', note: '', fields: [] };
+      var modeLabel = g.mode === 'cli' ? 'CLI' : g.mode === 'oauth' ? 'OAuth' : 'API key';
+      var chip = g.connected
+        ? '<span class="cf-chip good">Connected ' + String.fromCharCode(183) + ' ' + modeLabel + '</span>'
+        : '<span class="cf-chip">Not connected</span>';
+      var connectedDesc = g.mode === 'cli'
+        ? ([g.email, g.org].filter(Boolean).map(escapeHtml).join(' ' + String.fromCharCode(183) + ' ') || 'Connected via Composio CLI on this server.')
+        : 'Connected via workspace <code>' + escapeHtml(meta.envHint) + '</code>' +
+            (g.baseUrl ? ' (<code>' + escapeHtml(g.baseUrl) + '</code>)' : '') +
+            (g.userId && g.userId !== 'default' ? ' ' + String.fromCharCode(183) + ' user: <code>' + escapeHtml(g.userId) + '</code>' : '') +
+            '. Attach tools on any agent' + String.fromCharCode(8217) + 's Setup ' + String.fromCharCode(8594) + ' Tools ' + String.fromCharCode(8594) + ' Gateway tab.';
+      var desc = g.connected ? connectedDesc : meta.desc;
+      var isOpen = canConnect && openGatewayForm === g.provider;
+      var form = isOpen
+        ? '<form class="gw-form" data-gw-form="' + escapeHtml(g.provider) + '">' +
+            meta.fields.map(function (f) {
+              var prefill = '';
+              if ((f.name === 'envUrl' || f.name === 'host' || f.name === 'apiUrl') && g.baseUrl) prefill = g.baseUrl;
+              if ((f.name === 'userId' || f.name === 'identifier' || f.name === 'connectionId') && g.userId && g.userId !== 'default') prefill = g.userId;
+              return '<label>' + escapeHtml(f.label) +
+                '<input type="' + f.type + '" name="' + escapeHtml(f.name) + '" autocomplete="off" spellcheck="false"' +
+                (f.required ? ' required' : '') + ' placeholder="' + escapeHtml(f.placeholder) + '"' +
+                (prefill ? ' value="' + escapeHtml(prefill) + '"' : '') + '></label>';
+            }).join('') +
+            '<div class="gw-form-actions"><button type="submit" class="primary" data-gw-save>' + (g.connected ? 'Save credentials' : 'Connect') + '</button><button type="button" data-gw-close="' + escapeHtml(g.provider) + '">Cancel</button></div>' +
+            '<p class="md-note">' + meta.note + '</p>' +
+          '</form>'
+        : '';
+      var actions = !canConnect
+        ? '<span class="cf-sub">Set <code>' + escapeHtml(meta.envHint) + '</code> in <code>.env</code></span>'
+        : isOpen
+          ? ''
+          : '<button type="button" class="' + (g.connected ? '' : 'primary') + '" data-gw-open="' + escapeHtml(g.provider) + '">' + (g.connected ? 'Update credentials' : 'Connect ' + escapeHtml(meta.name)) + '</button>' +
+            (g.connected ? '<button type="button" class="delete-btn" data-gw-disconnect="' + escapeHtml(g.provider) + '">Disconnect</button>' : '');
+      var msg = gatewayMsgByProvider[g.provider];
+      var msgHtml = msg && msg.text ? '<div class="key-msg' + (msg.bad ? ' bad' : '') + '">' + escapeHtml(msg.text) + '</div>' : '';
+      return '<div class="cf-card md-card' + (g.connected ? ' is-set' : '') + '">' +
+        '<div class="cf-card-head"><span class="cf-ico">' + gwIcon + '</span>' +
+          '<div class="cf-card-text"><strong>' + escapeHtml(meta.name) + '</strong><span class="cf-sub">' + escapeHtml(meta.subtitle) + '</span></div>' + chip + '</div>' +
+        '<p class="cf-desc">' + desc + '</p>' + form +
+        '<div class="cf-foot">' + actions + '</div>' + msgHtml + '</div>';
+    });
+    var note = canConnect ? '' : leShell.adminNote('To connect a gateway here, set <code>LOOPENGINE_ADMIN_AUTH</code> first, or add credentials to the workspace <code>.env</code>.');
+    var fill = cards.length % 2 ? '<div class="cf-card cf-filler" aria-hidden="true"></div>' : '';
+    return note +
+      '<section class="cf-sec">' + cfHead('Tool Gateways', 'Connect external tool gateways once for the whole workspace, then attach specific tools to any agent on its Setup ' + String.fromCharCode(8594) + ' Tools ' + String.fromCharCode(8594) + ' Gateway tab.') +
+        '<div class="le-grid le-tile-grid cf-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">' + cards.join('') + fill + '</div></section>';
+  }
+
+  function paintGateways() {
+    var host = document.getElementById('gatewaysContent');
+    if (host && lastGateways) host.innerHTML = renderGateways(lastGateways);
+  }
+
+  function loadGateways() {
+    var host = document.getElementById('gatewaysContent');
+    if (!host) return;
+    host.innerHTML = '<p class="hint">Loading&hellip;</p>';
+    fetch('/config/gateways', { cache: 'no-store' })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (res) {
+        if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not load gateways');
+        lastGateways = res.body;
+        loadedSections.gateways = true;
+        paintGateways();
+      })
+      .catch(function (err) {
+        host.innerHTML = '<p class="error">Could not load gateways: ' + escapeHtml(err.message) + '</p>';
+      });
+  }
+
+  document.getElementById('gatewaysContent').addEventListener('click', function (ev) {
+    var openBtn = ev.target.closest && ev.target.closest('[data-gw-open]');
+    if (openBtn) {
+      var prov = openBtn.getAttribute('data-gw-open');
+      openGatewayForm = prov;
+      gatewayMsgByProvider[prov] = { text: '', bad: false };
+      paintGateways();
+      var firstField = document.querySelector('form[data-gw-form="' + prov + '"] input');
+      if (firstField) firstField.focus();
+      return;
+    }
+    var closeBtn = ev.target.closest && ev.target.closest('[data-gw-close]');
+    if (closeBtn) {
+      var cProv = closeBtn.getAttribute('data-gw-close');
+      openGatewayForm = null;
+      gatewayMsgByProvider[cProv] = { text: '', bad: false };
+      paintGateways();
+      return;
+    }
+    var discBtn = ev.target.closest && ev.target.closest('[data-gw-disconnect]');
+    if (discBtn) {
+      var dProv = discBtn.getAttribute('data-gw-disconnect');
+      var dName = (GATEWAY_META[dProv] && GATEWAY_META[dProv].name) || dProv;
+      if (discBtn.getAttribute('data-armed') !== '1') {
+        discBtn.setAttribute('data-armed', '1');
+        discBtn.textContent = 'Click again to disconnect';
+        return;
+      }
+      discBtn.disabled = true;
+      gatewayMsgByProvider[dProv] = { text: 'Disconnecting' + String.fromCharCode(8230), bad: false };
+      fetch('/config/gateways/' + encodeURIComponent(dProv) + '/disconnect', { method: 'POST' })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+        .then(function (res) {
+          if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not disconnect ' + dName);
+          lastGateways = res.body;
+          if (openGatewayForm === dProv) openGatewayForm = null;
+          gatewayMsgByProvider[dProv] = { text: dName + ' Gateway disconnected.', bad: false };
+          paintGateways();
+        })
+        .catch(function (err) {
+          gatewayMsgByProvider[dProv] = { text: err.message || 'Could not disconnect ' + dName, bad: true };
+          paintGateways();
+        });
+    }
+  });
+
+  document.getElementById('gatewaysContent').addEventListener('submit', function (ev) {
+    var form = ev.target.closest && ev.target.closest('form[data-gw-form]');
+    if (!form) return;
+    ev.preventDefault();
+    var prov = form.getAttribute('data-gw-form');
+    var pName = (GATEWAY_META[prov] && GATEWAY_META[prov].name) || prov;
+    var fd = new FormData(form);
+    var payload = {};
+    fd.forEach(function (val, key) {
+      var s = String(val || '').trim();
+      if (s) payload[key] = s;
+    });
+    form.querySelectorAll('input[type="password"]').forEach(function (inp) { inp.value = ''; });
+    var saveBtn = form.querySelector('[data-gw-save]');
+    if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Verifying' + String.fromCharCode(8230); }
+    fetch('/config/gateways/' + encodeURIComponent(prov) + '/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (res) {
+        if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not connect ' + pName);
+        lastGateways = res.body;
+        openGatewayForm = null;
+        gatewayMsgByProvider[prov] = { text: pName + ' Gateway connected.', bad: false };
+        paintGateways();
+      })
+      .catch(function (err) {
+        gatewayMsgByProvider[prov] = { text: err.message || 'Could not connect ' + pName, bad: true };
+        paintGateways();
+      });
   });
 
   // ---- Apps section ----
@@ -1714,15 +1945,16 @@ ${consoleShellScript}
   var searchParams = new URLSearchParams(location.search);
   var requestedSection = searchParams.get('section');
   var requestedView = searchParams.get('view');
-  // ?section=gateways is the old Integrations page's link.
-  if (requestedSection === 'gateways') requestedSection = 'abilities';
-  // Abilities live on the Apps & Abilities page (packs, on Hire an agent:
+  // Abilities and Gateways live on the Apps & Abilities page (packs, on Hire an agent:
   // the server redirects ?section=packs there).
-  var initialSection = requestedSection === 'abilities' || requestedSection === 'apps' || requestedSection === 'models' || requestedSection === 'settings' ? requestedSection : currentSection;
-  if (initialSection === 'abilities') {
+  var initialSection = requestedSection === 'gateways' || requestedSection === 'abilities' || requestedSection === 'apps' || requestedSection === 'models' || requestedSection === 'settings' ? requestedSection : currentSection;
+  if (initialSection === 'gateways') {
+    initialSection = 'apps';
+    showCfView('gateways');
+  } else if (initialSection === 'abilities') {
     initialSection = 'apps';
     showCfView(location.hash === '#private-abilities' ? 'private' : 'official');
-  } else if (initialSection === 'apps' && (requestedView === 'official' || requestedView === 'private' || requestedView === 'apps')) {
+  } else if (initialSection === 'apps' && (requestedView === 'official' || requestedView === 'private' || requestedView === 'apps' || requestedView === 'gateways')) {
     showCfView(requestedView);
   }
   switchSection(initialSection);

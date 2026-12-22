@@ -189,23 +189,42 @@ export { createCheckpointStore, SqliteCheckpointStore } from './core/security/du
 export type { TurnCheckpoint, CheckpointStore, OutstandingItem } from './core/security/durable-approvals.js'
 
 export {
+  GATEWAY_PROVIDER_IDS,
+  isGatewayProviderId,
+  gatewayToolName,
   addGatewayTool,
   inferAgentNameFromToolUrl,
   disconnectComposioAccount,
   describeGatewayTools,
+  listGatewayConnections,
+  listGatewayTools,
   listComposioConnections,
   listComposioTools,
+  listScalekitConnections,
+  listScalekitTools,
+  listNangoConnections,
+  listNangoTools,
+  listArcadeConnections,
+  listArcadeTools,
   loadGatewayToolsFromDir,
   readGatewayToolsFromDir,
   removeGatewayTool,
   removeGatewayToolSlug,
   GatewayToolExistsError,
   GatewayToolNotFoundError,
-} from './core/mcp/gateway-tools.js'
-export type { GatewayToolEntry, GatewayToolDecision } from './core/mcp/gateway-tools.js'
+} from './core/gateways/index.js'
+export type {
+  GatewayProviderId,
+  GatewayToolEntry,
+  GatewayToolDecision,
+  GatewayConnection,
+  GatewayToolInfo,
+  GatewayAuthStatus,
+  GatewayProviderAdapter,
+} from './core/gateways/index.js'
 
-export { connectComposioSource } from './core/mcp/mcpplug.js'
-export type { ToolSource, ComposioSourceOptions } from './core/mcp/mcpplug.js'
+export { connectComposioSource } from './core/gateways/composio.js'
+export type { ToolSource, ComposioSourceOptions } from './core/gateways/composio.js'
 
 export { ToolLane, buildLanes, runLanes, ToolTimeoutError, ToolStoppedError } from './core/toollane.js'
 export type { ToolLaneOptions, SafetyClassifier, ToolCall, Lane, LaneResult } from './core/toollane.js'

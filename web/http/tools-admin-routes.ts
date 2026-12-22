@@ -1,6 +1,7 @@
 // Gateway tools (Composio) and HTTP tool builder admin routes:
 //   GET    /composio/connections
 //   GET    /composio/tools
+//   POST   /config/gateways/composio/connect
 //   POST   /config/gateways/composio/disconnect
 //   GET    /agents/:name/gateway-tools
 //   POST   /agents/:name/gateway-tools
@@ -14,21 +15,23 @@ import type { Decision } from 'actauth'
 import type { AgentConfig, ToolDefinition } from '#core/agent-config.js'
 import type { AgentModule } from '#core/discover-agents.js'
 import {
+  GATEWAY_PROVIDER_IDS,
   GatewayToolExistsError,
   GatewayToolNotFoundError,
   addGatewayTool,
   describeGatewayTools,
-  disconnectComposioAccount,
-  listComposioConnections,
-  listComposioTools,
+  isGatewayProviderId,
+  listGatewayConnections,
+  listGatewayTools,
   removeGatewayTool,
   removeGatewayToolSlug,
+  type GatewayProviderId,
   type GatewayToolDecision,
   type GatewayToolEntry,
-} from '#core/mcp/gateway-tools.js'
+} from '#core/gateways/index.js'
 import { loadDefaultTools } from '#core/run-agent.js'
 import { addActauthRule } from '../actauth-admin.js'
-import { describeGateways } from '../global-config.js'
+import { GatewayKeyError, connectGateway, describeGateways, disconnectGateway } from '../global-config.js'
 import {
   HttpToolExistsError,
   HttpToolIndexShapeError,
@@ -62,14 +65,28 @@ export interface ToolsAdminRoutesDeps {
 export function parseGatewayToolEntry(
   body: Record<string, unknown>,
 ): { ok: true; value: GatewayToolEntry } | { ok: false; error: string } {
-  if (body.provider !== 'composio') {
-    return { ok: false, error: `unsupported provider '${String(body.provider)}' — only 'composio' today` }
+  if (!isGatewayProviderId(body.provider)) {
+    return {
+      ok: false,
+      error: `unsupported provider '${String(body.provider)}' — supported: ${GATEWAY_PROVIDER_IDS.join(', ')}`,
+    }
   }
   if (typeof body.name !== 'string' || !body.name) return { ok: false, error: 'name is required' }
   if (!Array.isArray(body.slugs) || body.slugs.length === 0 || !body.slugs.every((s) => typeof s === 'string' && s)) {
     return { ok: false, error: 'slugs must be a non-empty array of strings' }
   }
-  return { ok: true, value: { provider: 'composio', name: body.name, slugs: body.slugs as string[] } }
+  const toolkit = typeof body.toolkit === 'string' && body.toolkit.trim() ? body.toolkit.trim() : undefined
+  const connectionId = typeof body.connectionId === 'string' && body.connectionId.trim() ? body.connectionId.trim() : undefined
+  return {
+    ok: true,
+    value: {
+      provider: body.provider,
+      name: body.name,
+      slugs: body.slugs as string[],
+      ...(toolkit ? { toolkit } : {}),
+      ...(connectionId ? { connectionId } : {}),
+    },
+  }
 }
 
 export function isGatewayToolDecision(value: unknown): value is GatewayToolDecision {
@@ -259,49 +276,109 @@ export function createToolsAdminRoutes(deps: ToolsAdminRoutesDeps) {
     sendJson(res, 200, { tool: describeTool(tool) })
   }
 
-  async function handleComposioConnections(res: ServerResponse): Promise<void> {
+  async function handleGatewayConnections(res: ServerResponse, provider: GatewayProviderId): Promise<void> {
     try {
-      const connections = await listComposioConnections()
+      const connections = await listGatewayConnections(provider)
       sendJson(res, 200, { connections })
     } catch (err) {
       sendError(res, 502, err)
     }
   }
 
-  async function handleComposioTools(res: ServerResponse, toolkit: string | undefined): Promise<void> {
+  async function handleGatewayTools(res: ServerResponse, provider: GatewayProviderId, toolkit: string | undefined): Promise<void> {
     if (!toolkit) {
       sendJson(res, 400, { error: 'toolkit query parameter is required' })
       return
     }
     try {
-      const tools = await listComposioTools(toolkit)
+      const tools = await listGatewayTools(provider, toolkit)
       sendJson(res, 200, { tools })
     } catch (err) {
       sendError(res, 502, err)
     }
   }
 
-  async function handleComposioDisconnect(res: ServerResponse): Promise<void> {
+  async function handleGatewayConnect(req: IncomingMessage, res: ServerResponse, provider: GatewayProviderId): Promise<void> {
+    if (!requireSecretsProtected(res, deps.secretsProtected, 'Refusing to store gateway credentials without LOOPENGINE_ADMIN_AUTH configured: set it first, or add them in .env.')) return
+    let body: Record<string, unknown>
     try {
-      await disconnectComposioAccount()
+      body = await deps.readJsonBody(req)
+    } catch (err) {
+      sendError(res, 400, err)
+      return
+    }
+    try {
+      await connectGateway(provider, body)
+    } catch (err) {
+      const status = err instanceof GatewayKeyError ? 400 : 502
+      sendError(res, status, err)
+      return
+    }
+    sendJson(res, 200, { ...(await describeGateways()), canConnect: deps.secretsProtected }, { noStore: true })
+  }
+
+  async function handleGatewayDisconnect(res: ServerResponse, provider: GatewayProviderId): Promise<void> {
+    if (!requireSecretsProtected(res, deps.secretsProtected, 'Refusing to disconnect a gateway without LOOPENGINE_ADMIN_AUTH configured.')) return
+    try {
+      await disconnectGateway(provider)
     } catch (err) {
       sendError(res, 502, err)
       return
     }
-    sendJson(res, 200, await describeGateways())
+    sendJson(res, 200, { ...(await describeGateways()), canConnect: deps.secretsProtected }, { noStore: true })
+  }
+
+  async function handleComposioDisconnect(res: ServerResponse): Promise<void> {
+    await handleGatewayDisconnect(res, 'composio')
   }
 
   async function handleToolsAdminRoute(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
-    if (req.method === 'POST' && pathname === '/config/gateways/composio/disconnect') {
-      await handleComposioDisconnect(res)
+    const gatewayConnectMatch = req.method === 'POST' && pathname.match(/^\/config\/gateways\/([^/]+)\/connect$/)
+    if (gatewayConnectMatch) {
+      const provider = decodeURIComponent(gatewayConnectMatch[1])
+      if (!isGatewayProviderId(provider)) {
+        sendJson(res, 404, { error: `unknown gateway provider '${provider}'` })
+        return true
+      }
+      await handleGatewayConnect(req, res, provider)
+      return true
+    }
+    const gatewayDisconnectMatch = req.method === 'POST' && pathname.match(/^\/config\/gateways\/([^/]+)\/disconnect$/)
+    if (gatewayDisconnectMatch) {
+      const provider = decodeURIComponent(gatewayDisconnectMatch[1])
+      if (!isGatewayProviderId(provider)) {
+        sendJson(res, 404, { error: `unknown gateway provider '${provider}'` })
+        return true
+      }
+      await handleGatewayDisconnect(res, provider)
+      return true
+    }
+    const gatewayConnMatch = req.method === 'GET' && pathname.match(/^\/gateways\/([^/]+)\/connections$/)
+    if (gatewayConnMatch) {
+      const provider = decodeURIComponent(gatewayConnMatch[1])
+      if (!isGatewayProviderId(provider)) {
+        sendJson(res, 404, { error: `unknown gateway provider '${provider}'` })
+        return true
+      }
+      await handleGatewayConnections(res, provider)
+      return true
+    }
+    const gatewayToolsMatch = req.method === 'GET' && pathname.match(/^\/gateways\/([^/]+)\/tools$/)
+    if (gatewayToolsMatch) {
+      const provider = decodeURIComponent(gatewayToolsMatch[1])
+      if (!isGatewayProviderId(provider)) {
+        sendJson(res, 404, { error: `unknown gateway provider '${provider}'` })
+        return true
+      }
+      await handleGatewayTools(res, provider, queryParams(req).get('toolkit') ?? undefined)
       return true
     }
     if (req.method === 'GET' && pathname === '/composio/connections') {
-      await handleComposioConnections(res)
+      await handleGatewayConnections(res, 'composio')
       return true
     }
     if (req.method === 'GET' && pathname === '/composio/tools') {
-      await handleComposioTools(res, queryParams(req).get('toolkit') ?? undefined)
+      await handleGatewayTools(res, 'composio', queryParams(req).get('toolkit') ?? undefined)
       return true
     }
 

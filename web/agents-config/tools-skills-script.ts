@@ -272,24 +272,31 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
   // connecting to each registered source (see gateway-tools.ts's
   // describeGatewayTools), a real cost not worth paying up front. ----
 
+  var activeToolTypeFilter = 'all';
+  var lastGatewaySources = null;
+  var lastGatewayStatus = null;
+
   function renderToolsTabHtml(cfg) {
-    // Under Settings' own Tools heading: its tools straight away, then
-    // Composio's and its subagents, which keep headings of their own.
-    return '<section>' + renderLocalTools(cfg.localTools) +
-      '<div class="admin-subsection" style="display:flex;gap:8px;flex-wrap:wrap">' +
-        '<button type="button" class="open-http-tool-form">Create an HTTP tool</button>' +
-        '<button type="button" class="open-code-tool-form">Write TypeScript code tool</button>' +
-        editDialogHtml('<h3 id="httpToolFormHeading">Create an HTTP tool</h3>', '<p>A tool that calls a web address, with the fields the agent fills in.</p>', renderHttpToolFormHtml()) +
-        editDialogHtml('<h3 id="codeToolFormHeading">Write TypeScript code tool</h3>', '<p>Saves a real <code>agents/&lt;id&gt;/tools/&lt;name&gt;.ts</code> file exporting a <code>ToolDefinition</code>, compiles and attaches it live, and governs it via <code>actauth.yml</code>.</p>', renderCodeToolFormHtml()) +
-      '</div>' +
+    var allTools = cfg.tools || [];
+    return '<section class="tools-active-sec">' +
+        '<h3>Active tools on this agent (' + allTools.length + ')</h3>' +
+        '<div id="unifiedToolsList">' + renderUnifiedToolsTable(allTools, activeToolTypeFilter) + '</div>' +
       '</section>' +
-      // Shown only for an agent that already has Composio tools
-      // (gateway-tools.yml): see applyGatewaySources.
-      '<section id="gatewayToolsSection" style="display:none">' +
-        '<h3>From Composio <button type="button" id="gatewayToolsRefreshBtn" class="hint-btn">Refresh</button></h3>' +
-        '<div id="gatewayToolsContent"><p class="hint">Loading&hellip;</p></div>' +
-      '</section>' +
-      '<section><h3>Subagents (' + cfg.agentAsTools.length + ')</h3>' + renderTools(cfg.agentAsTools) + '</section>';
+      editDialogHtml('<h3 id="httpToolFormHeading">Create an HTTP tool</h3>', '<p>A tool that calls a web address, with the fields the agent fills in.</p>', renderHttpToolFormHtml()) +
+      editDialogHtml('<h3 id="codeToolFormHeading">Write TypeScript code tool</h3>', '<p>Saves a real <code>agents/&lt;id&gt;/tools/&lt;name&gt;.ts</code> file exporting a <code>ToolDefinition</code>, compiles and attaches it live, and governs it via <code>actauth.yml</code>.</p>', renderCodeToolFormHtml()) +
+      editDialogHtml('<h3 id="gatewayConnectHeading">Connect Gateway</h3>', '<p id="gatewayConnectLead">Save gateway credentials on this server so any agent can browse and attach tools &mdash; no CLI or code edits needed.</p>', renderGatewayConnectFormHtml()) +
+      editDialogHtml('<h3 id="gatewayToolFormHeading">Add a gateway tool</h3>', '<p>Pick a connected gateway and app, then select which tools to attach to this agent.</p>', renderGatewayToolFormHtml());
+  }
+
+  function wireUnifiedToolsFilter(cfg) {
+    var host = detail.querySelector('#unifiedToolsList');
+    if (!host) return;
+    host.addEventListener('click', function (ev) {
+      var btn = ev.target && ev.target.closest && ev.target.closest('[data-tool-filter]');
+      if (!btn) return;
+      activeToolTypeFilter = btn.getAttribute('data-tool-filter') || 'all';
+      host.innerHTML = renderUnifiedToolsTable((currentCfg && currentCfg.tools) || cfg.tools || [], activeToolTypeFilter);
+    });
   }
 
   // ---- Create an HTTP tool: generates a real agents/:name/tools/<tool>.ts
@@ -459,19 +466,17 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
     }
 
     cancelBtn.addEventListener('click', resetHttpToolForm);
-    var openHttpToolBtn = detail.querySelector('.open-http-tool-form');
-    if (openHttpToolBtn) openHttpToolBtn.addEventListener('click', function () {
-      resetHttpToolForm();
-      openEditDialog(form);
-    });
-
-    // Local tools table's own Edit buttons (renderLocalTools) — only
-    // present for tools describeAgent flagged httpToolEditable, so this
-    // GET should never actually 404 in normal use.
-    var editButtons = detail.querySelectorAll('.edit-http-tool-btn');
-    for (var k = 0; k < editButtons.length; k++) {
-      editButtons[k].addEventListener('click', function (ev) {
-        var toolName = ev.currentTarget.getAttribute('data-name');
+    var toolsHost = detail.querySelector('[data-tab-panel="setup-tools"]') || detail;
+    toolsHost.addEventListener('click', function (ev) {
+      var openHit = ev.target && ev.target.closest && ev.target.closest('.open-http-tool-form');
+      if (openHit) {
+        resetHttpToolForm();
+        openEditDialog(form);
+        return;
+      }
+      var editHit = ev.target && ev.target.closest && ev.target.closest('.edit-http-tool-btn');
+      if (editHit) {
+        var toolName = editHit.getAttribute('data-name');
         errorEl.textContent = '';
         fetch('/agents/' + encodeURIComponent(name) + '/tools/http/' + encodeURIComponent(toolName))
           .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
@@ -489,8 +494,8 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
           .catch(function (err) {
             errorEl.textContent = 'Could not load tool "' + toolName + '": ' + err.message;
           });
-      });
-    }
+      }
+    });
 
     form.addEventListener('submit', function (ev) {
       ev.preventDefault();
@@ -566,9 +571,11 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
       ? '<p class="hint">No tools registered.</p>'
       : '<ul class="tool-list">' + s.entry.slugs.map(function (slug, i) {
           var tool = s.status === 'ok' ? s.tools[i] : null;
+          var fallbackPrefix = s.entry.provider || s.entry.name;
+          var safeSlug = String(slug).replace(/[^a-zA-Z0-9_-]+/g, '_');
           var label = tool
             ? '<code>' + escapeHtml(tool.name) + '</code> &mdash; ' + escapeHtml(tool.description)
-            : '<code>' + escapeHtml(s.entry.name + '_' + slug) + '</code>';
+            : '<code>' + escapeHtml(fallbackPrefix + '_' + safeSlug) + '</code>';
           return '<li><span class="tool-picker-label">' + label + '</span>' +
             ' <button type="button" class="delete-btn" data-source="' + escapeHtml(s.entry.name) + '" data-slug="' + escapeHtml(slug) + '" title="Remove this tool" aria-label="Remove this tool">Delete</button>' +
             '</li>';
@@ -584,48 +591,192 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
       '</div>';
   }
 
+  var GW_META = {
+    composio: {
+      name: 'Composio',
+      envHint: 'COMPOSIO_API_KEY',
+      docsUrl: 'https://platform.composio.dev/settings',
+      docsLabel: 'platform.composio.dev/settings',
+      summary: '1,000+ managed SaaS & OAuth tools via API key or CLI.',
+      fields: [
+        { name: 'apiKey', label: 'Composio API key', type: 'password', required: true, placeholder: 'Paste Composio API key', hint: 'stored as COMPOSIO_API_KEY and never shown again' },
+        { name: 'userId', label: 'User / Entity ID', type: 'text', required: false, placeholder: 'default', hint: 'optional — matches your connected Composio accounts' },
+      ],
+    },
+    scalekit: {
+      name: 'Scalekit',
+      envHint: 'SCALEKIT_ENV_URL',
+      docsUrl: 'https://app.scalekit.com',
+      docsLabel: 'app.scalekit.com',
+      summary: 'Agent Actions & per-user Token Vault via OAuth2 client credentials.',
+      fields: [
+        { name: 'envUrl', label: 'Environment URL', type: 'url', required: true, placeholder: 'https://your-env.scalekit.dev', hint: 'from Scalekit dashboard Settings' },
+        { name: 'clientId', label: 'Client ID', type: 'text', required: true, placeholder: 'skc_...', hint: 'stored as SCALEKIT_CLIENT_ID' },
+        { name: 'clientSecret', label: 'Client Secret', type: 'password', required: true, placeholder: 'Paste Client Secret', hint: 'stored as SCALEKIT_CLIENT_SECRET and never shown again' },
+        { name: 'identifier', label: 'User Identifier', type: 'text', required: false, placeholder: 'default', hint: 'optional — user identifier for scoped tools' },
+      ],
+    },
+    nango: {
+      name: 'Nango',
+      envHint: 'NANGO_SECRET_KEY',
+      docsUrl: 'https://app.nango.dev',
+      docsLabel: 'app.nango.dev',
+      summary: 'Unified OAuth connections & custom TypeScript actions.',
+      fields: [
+        { name: 'secretKey', label: 'Nango Secret Key', type: 'password', required: true, placeholder: 'Paste Nango environment secret key', hint: 'stored as NANGO_SECRET_KEY and never shown again' },
+        { name: 'host', label: 'Host URL', type: 'url', required: false, placeholder: 'https://api.nango.dev', hint: 'optional — override for self-hosted Nango' },
+        { name: 'connectionId', label: 'Default Connection ID', type: 'text', required: false, placeholder: 'optional connection id', hint: 'optional — used if not set per source' },
+      ],
+    },
+    arcade: {
+      name: 'Arcade',
+      envHint: 'ARCADE_API_KEY',
+      docsUrl: 'https://api.arcade.dev',
+      docsLabel: 'api.arcade.dev',
+      summary: 'Authenticated AI toolkits & user-scoped tool execution.',
+      fields: [
+        { name: 'apiKey', label: 'Arcade API key', type: 'password', required: true, placeholder: 'Paste Arcade API key', hint: 'stored as ARCADE_API_KEY and never shown again' },
+        { name: 'userId', label: 'User ID', type: 'text', required: false, placeholder: 'default', hint: 'optional — end-user identifier for Arcade auth' },
+        { name: 'apiUrl', label: 'API URL', type: 'url', required: false, placeholder: 'https://api.arcade.dev', hint: 'optional — override for self-hosted Arcade' },
+      ],
+    },
+  };
+
+  function renderGatewayConnectFields(provider, currentInfo) {
+    var meta = GW_META[provider] || GW_META.composio;
+    return meta.fields.map(function (f) {
+      var prefill = '';
+      if (currentInfo) {
+        if ((f.name === 'envUrl' || f.name === 'host' || f.name === 'apiUrl') && currentInfo.baseUrl) prefill = currentInfo.baseUrl;
+        if ((f.name === 'userId' || f.name === 'identifier' || f.name === 'connectionId') && currentInfo.userId && currentInfo.userId !== 'default') prefill = currentInfo.userId;
+      }
+      return '<label>' + escapeHtml(f.label) + ' <span class="hint">(' + escapeHtml(f.hint) + ')</span>' +
+        '<input type="' + f.type + '" name="' + escapeHtml(f.name) + '"' + (f.required ? ' required' : '') +
+        ' autocomplete="off" spellcheck="false" placeholder="' + escapeHtml(f.placeholder) + '"' +
+        (prefill ? ' value="' + escapeHtml(prefill) + '"' : '') + '>' +
+      '</label>';
+    }).join('');
+  }
+
+  function renderGatewayConnectFormHtml() {
+    return '<form class="add-source" id="gatewayConnectForm">' +
+      '<input type="hidden" name="provider" id="gatewayConnectProviderInput" value="composio">' +
+      '<div id="gatewayConnectFields">' + renderGatewayConnectFields('composio', null) + '</div>' +
+      '<div id="gatewayConnectError" class="error"></div>' +
+      '<div class="ed-actions"><button type="button" id="gatewayConnectCancelBtn" data-dialog-cancel>Cancel</button><button type="submit" id="gatewayConnectSubmitBtn" class="primary">Connect</button></div>' +
+    '</form>';
+  }
+
+  function renderGatewayToolFormHtml() {
+    return '<form class="add-source" id="addForm">' +
+      '<label>Provider' +
+        '<select name="provider" id="gatewayProviderSelect">' +
+          '<option value="composio">Composio</option>' +
+          '<option value="scalekit">Scalekit</option>' +
+          '<option value="nango">Nango</option>' +
+          '<option value="arcade">Arcade</option>' +
+        '</select>' +
+      '</label>' +
+      '<label>App / Integration <span class="hint">(connected in your gateway account)</span>' +
+        '<select name="toolkit" id="toolkitSelect" required><option value="">Loading apps&hellip;</option></select>' +
+      '</label>' +
+      '<label>Source label <span class="hint" id="gatewayToolNameHint">(groups these tools in gateway-tools.yml, e.g. "firecrawl" &mdash; tools are named <code>composio_&lt;SLUG&gt;</code>)</span>' +
+        '<input name="name" required pattern="[a-z0-9_-]+" placeholder="firecrawl">' +
+      '</label>' +
+      '<label>Tools' +
+        '<input type="text" id="toolFilter" placeholder="Filter by name or slug&hellip;">' +
+        '<div class="tool-picker-controls">' +
+          '<button type="button" id="selectAllToolsBtn" disabled>Select all</button>' +
+          '<span class="hint" id="selectedCount"></span>' +
+        '</div>' +
+        '<div class="tool-picker-list" id="toolPickerList"><p class="hint">Pick an app above first.</p></div>' +
+      '</label>' +
+      '<label>Grant permission <span class="hint">(optional &mdash; leave blank to leave every new tool at actauth&#39;s own default, typically deny)</span>' +
+        '<select name="decision">' +
+          '<option value="">(leave unset)</option>' +
+          '<option value="auto" selected>auto &mdash; allow read-only tools, ask for the rest</option>' +
+          '<option value="allow">allow</option>' +
+          '<option value="ask">ask</option>' +
+          '<option value="deny">deny</option>' +
+        '</select>' +
+      '</label>' +
+      '<div id="addError" class="error"></div>' +
+      '<div class="ed-actions"><button type="button" id="gatewayToolCancelBtn" data-dialog-cancel>Cancel</button><button type="submit" id="addSubmitBtn" class="primary" disabled>Add</button></div>' +
+    '</form>';
+  }
+
+  function renderGatewayStatusCard(status) {
+    var gateways = (status && status.gateways) || [
+      { provider: 'composio', supported: true, connected: false },
+      { provider: 'scalekit', supported: true, connected: false },
+      { provider: 'nango', supported: true, connected: false },
+      { provider: 'arcade', supported: true, connected: false },
+    ];
+    var canConnect = !status || status.canConnect !== false;
+    var connectedCount = gateways.filter(function (g) { return g.connected; }).length;
+    var summaryPill = connectedCount
+      ? '<span class="le-pill good">' + connectedCount + ' of ' + gateways.length + ' connected</span>'
+      : '<span class="le-pill warn">None connected</span>';
+    var items = gateways.map(function (g) {
+      var meta = GW_META[g.provider] || { name: g.provider, envHint: '', summary: '' };
+      var modeLabel = g.mode === 'cli' ? 'CLI' : g.mode === 'oauth' ? 'OAuth' : 'API key';
+      var pill = g.connected
+        ? '<span class="le-pill good">Connected ' + String.fromCharCode(183) + ' ' + modeLabel + '</span>'
+        : '<span class="le-pill neutral">Not connected</span>';
+      var sub = g.connected
+        ? (g.email ? escapeHtml(g.email + (g.org ? ' ' + String.fromCharCode(183) + ' ' + g.org : ''))
+            : (g.baseUrl ? '<code>' + escapeHtml(g.baseUrl) + '</code>' : '<code>' + escapeHtml(meta.envHint) + '</code>'))
+        : escapeHtml(meta.summary);
+      var btns = canConnect
+        ? (g.connected
+            ? '<button type="button" class="open-gateway-connect-form" data-gw-provider="' + escapeHtml(g.provider) + '">Update</button>' +
+              '<button type="button" class="delete-btn gateway-disconnect-btn" data-gw-provider="' + escapeHtml(g.provider) + '">Disconnect</button>'
+            : '<button type="button" class="open-gateway-connect-form" data-gw-provider="' + escapeHtml(g.provider) + '">Connect</button>')
+        : '<span class="hint"><code>' + escapeHtml(meta.envHint) + '</code></span>';
+      return '<div class="gw-prov-item' + (g.connected ? ' is-connected' : '') + '">' +
+        '<div class="gw-prov-top"><strong>' + escapeHtml(meta.name) + '</strong>' + pill + '</div>' +
+        '<div class="gw-prov-sub hint">' + sub + '</div>' +
+        '<div class="gw-prov-actions">' + btns + '</div>' +
+      '</div>';
+    }).join('');
+    return '<div class="gw-status-head">' +
+        '<div class="gw-status-title"><strong>Tool Gateways</strong>' + summaryPill + '</div>' +
+        '<div class="gw-status-actions">' +
+          '<button type="button" class="primary open-gateway-tool-form">+ Add a gateway tool</button>' +
+          '<a class="hint" href="/config?section=apps&view=gateways">Workspace Gateways ' + String.fromCharCode(8594) + '</a>' +
+        '</div>' +
+      '</div>' +
+      '<div class="gw-prov-grid">' + items + '</div>';
+  }
+
+  function applyGatewayStatus(status) {
+    lastGatewayStatus = status;
+    var el = detail.querySelector('#gatewayStatusCard');
+    if (el) el.innerHTML = renderGatewayStatusCard(status);
+  }
+
+  function loadGatewayStatus(name) {
+    var el = detail.querySelector('#gatewayStatusCard');
+    if (el && !lastGatewayStatus) el.innerHTML = '<p class="hint" style="margin:0">Checking gateway connection&hellip;</p>';
+    fetch('/config/gateways', { cache: 'no-store' })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (res) {
+        if (currentName !== name) return;
+        if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not check gateway status');
+        applyGatewayStatus(res.body);
+      })
+      .catch(function (err) {
+        if (currentName !== name) return;
+        var card = detail.querySelector('#gatewayStatusCard');
+        if (card) card.innerHTML = '<p class="error" style="margin:0">Could not check gateway status: ' + escapeHtml(err.message) + '</p>';
+      });
+  }
+
   function renderGatewayHtml(sources) {
     var listHtml = sources.length
       ? sources.map(renderGatewaySource).join('')
-      : '<p class="hint">No gateway tools registered yet.</p>';
-
-    // App + tool picker instead of freeform slug entry — pulled from
-    // GET /composio/connections and GET /composio/tools?toolkit=X (see
-    // wireGatewayHandlers below), so adding a source means checking boxes
-    // for what's already connected and available, not needing to already
-    // know a toolkit's exact slug strings by heart.
-    return '<section><div id="sourceList">' + listHtml + '</div></section>' +
-      '<section><h3>Add a gateway tool</h3>' +
-      '<form class="add-source" id="addForm">' +
-        '<label>Provider' +
-          '<select name="provider"><option value="composio">Composio</option></select>' +
-        '</label>' +
-        '<label>App <span class="hint">(already connected via composio link)</span>' +
-          '<select name="toolkit" id="toolkitSelect" required><option value="">Loading apps&hellip;</option></select>' +
-        '</label>' +
-        '<label>Name <span class="hint">(namespaces every tool it produces, e.g. "gh")</span>' +
-          '<input name="name" required pattern="[a-z0-9_]+" placeholder="gh">' +
-        '</label>' +
-        '<label>Tools' +
-          '<input type="text" id="toolFilter" placeholder="Filter by name or slug&hellip;">' +
-          '<div class="tool-picker-controls">' +
-            '<button type="button" id="selectAllToolsBtn" disabled>Select all</button>' +
-            '<span class="hint" id="selectedCount"></span>' +
-          '</div>' +
-          '<div class="tool-picker-list" id="toolPickerList"><p class="hint">Pick an app above first.</p></div>' +
-        '</label>' +
-        '<label>Grant permission <span class="hint">(optional — leave blank to leave every new tool at actauth\\'s own default, typically deny)</span>' +
-          '<select name="decision">' +
-            '<option value="">(leave unset)</option>' +
-            '<option value="auto" selected>auto — allow read-only tools, ask for the rest</option>' +
-            '<option value="allow">allow</option>' +
-            '<option value="ask">ask</option>' +
-            '<option value="deny">deny</option>' +
-          '</select>' +
-        '</label>' +
-        '<button type="submit" id="addSubmitBtn" disabled>Add</button>' +
-        '<div id="addError" class="error"></div>' +
-      '</form></section>';
+      : '<p class="hint">No gateway tools registered on this agent yet. Click <strong>+ Add a gateway tool</strong> above to attach tools from Composio, Scalekit, Nango, or Arcade.</p>';
+    return '<section><div id="sourceList">' + listHtml + '</div></section>';
   }
 
   function gatewayContentEl() {
@@ -634,6 +785,7 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
 
   function wireGatewayHandlers(name) {
     var content = gatewayContentEl();
+    if (!content) return;
     var removeToolButtons = content.querySelectorAll('.delete-btn');
     for (var i = 0; i < removeToolButtons.length; i++) {
       removeToolButtons[i].addEventListener('click', function (ev) {
@@ -645,14 +797,7 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
           .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
           .then(function (result) {
             if (!result.ok) throw new Error(result.body.error || 'request failed');
-            // Same shortcut as the add-form's own success handler — the
-            // DELETE response already carries the freshly-resolved
-            // sources, so applying it directly skips a second,
-            // redundant live-reconnect round trip for the same data.
             applyGatewaySources(name, result.body.sources || []);
-            // Removing a tool also drops its auto-seeded actauth rule
-            // (see removeGatewayToolSlug) — keep Overview/Actauth in
-            // sync with that.
             refreshActauthDependentPanels(name);
           })
           .catch(function (err) {
@@ -661,29 +806,53 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
           });
       });
     }
+  }
 
-    var form = content.querySelector('#addForm');
-    var toolkitSelect = content.querySelector('#toolkitSelect');
-    var nameInput = form.querySelector('input[name="name"]');
-    var toolFilter = content.querySelector('#toolFilter');
-    var toolPickerList = content.querySelector('#toolPickerList');
-    var selectAllBtn = content.querySelector('#selectAllToolsBtn');
-    var selectedCountEl = content.querySelector('#selectedCount');
-    var submitBtn = content.querySelector('#addSubmitBtn');
+  function wireGatewayPopupHandlers(name) {
+    var connectForm = detail.querySelector('#gatewayConnectForm');
+    var connectHeading = detail.querySelector('#gatewayConnectHeading');
+    var connectLead = detail.querySelector('#gatewayConnectLead');
+    var connectProviderInput = detail.querySelector('#gatewayConnectProviderInput');
+    var connectFieldsHost = detail.querySelector('#gatewayConnectFields');
+    var connectError = detail.querySelector('#gatewayConnectError');
+    var connectSubmit = detail.querySelector('#gatewayConnectSubmitBtn');
+    var connectCancel = detail.querySelector('#gatewayConnectCancelBtn');
+
+    var addForm = detail.querySelector('#addForm');
+    var providerSelect = detail.querySelector('#gatewayProviderSelect');
+    var toolkitSelect = detail.querySelector('#toolkitSelect');
+    var nameInput = addForm ? addForm.querySelector('input[name="name"]') : null;
+    var nameHintEl = detail.querySelector('#gatewayToolNameHint');
+    var toolFilter = detail.querySelector('#toolFilter');
+    var toolPickerList = detail.querySelector('#toolPickerList');
+    var selectAllBtn = detail.querySelector('#selectAllToolsBtn');
+    var selectedCountEl = detail.querySelector('#selectedCount');
+    var addSubmitBtn = detail.querySelector('#addSubmitBtn');
+    var addError = detail.querySelector('#addError');
+    var addCancelBtn = detail.querySelector('#gatewayToolCancelBtn');
+
     var currentTools = [];
-    // Tracks whichever toolkit slug the Name field was last auto-filled
-    // with, so switching apps updates an untouched Name along with it —
-    // but the moment a person types their own value in, it stops
-    // clobbering that on the next app switch.
+    var currentConnections = [];
     var nameAutoFilledAs = '';
 
+    function selectedProvider() {
+      return (providerSelect && providerSelect.value) || 'composio';
+    }
+
+    function syncNameHint(provider) {
+      if (!nameHintEl) return;
+      nameHintEl.innerHTML = '(groups these tools in gateway-tools.yml, e.g. "firecrawl" &mdash; tools are named <code>' + escapeHtml(provider) + '_&lt;SLUG&gt;</code>)';
+    }
+
     function updateSelectedCount() {
+      if (!toolPickerList || !selectedCountEl) return;
       var boxes = toolPickerList.querySelectorAll('input[name="slugs"]');
       var checked = toolPickerList.querySelectorAll('input[name="slugs"]:checked').length;
       selectedCountEl.textContent = checked ? checked + ' of ' + boxes.length + ' selected' : '';
     }
 
     function renderToolPicker(tools, filterText) {
+      if (!toolPickerList) return;
       var q = (filterText || '').toLowerCase();
       var filtered = !q
         ? tools
@@ -709,30 +878,18 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
       updateSelectedCount();
     }
 
-    // Acts only on the currently-filtered/visible tools, not every tool
-    // the toolkit has — filtering to "issue" and hitting Select all is
-    // meant to select the issue-related tools shown, not silently pull
-    // in everything else the toolkit offers too. Toggles: if everything
-    // visible is already checked, this unchecks it instead.
-    selectAllBtn.addEventListener('click', function () {
-      var boxes = toolPickerList.querySelectorAll('input[name="slugs"]');
-      if (!boxes.length) return;
-      var allChecked = Array.prototype.every.call(boxes, function (b) { return b.checked; });
-      for (var i = 0; i < boxes.length; i++) boxes[i].checked = !allChecked;
-      updateSelectedCount();
-    });
-
-    function loadToolsForToolkit(toolkit) {
+    function loadToolsForToolkit(provider, toolkit) {
+      if (!toolPickerList || !addSubmitBtn || !selectAllBtn) return;
       toolPickerList.innerHTML = '<p class="hint">Loading tools&hellip;</p>';
-      submitBtn.disabled = true;
+      addSubmitBtn.disabled = true;
       selectAllBtn.disabled = true;
-      fetch('/composio/tools?toolkit=' + encodeURIComponent(toolkit))
+      fetch('/gateways/' + encodeURIComponent(provider) + '/tools?toolkit=' + encodeURIComponent(toolkit))
         .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
         .then(function (result) {
           if (!result.ok) throw new Error(result.body.error || 'request failed');
           currentTools = result.body.tools || [];
-          renderToolPicker(currentTools, toolFilter.value);
-          submitBtn.disabled = false;
+          renderToolPicker(currentTools, toolFilter ? toolFilter.value : '');
+          addSubmitBtn.disabled = false;
           selectAllBtn.disabled = false;
         })
         .catch(function (err) {
@@ -740,105 +897,253 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
         });
     }
 
-    fetch('/composio/connections')
-      .then(function (r) { return r.json(); })
-      .then(function (data) {
-        var active = (data.connections || []).filter(function (c) { return c.status === 'ACTIVE'; });
-        var toolkits = [];
-        for (var i = 0; i < active.length; i++) {
-          if (toolkits.indexOf(active[i].toolkit) === -1) toolkits.push(active[i].toolkit);
-        }
-        if (!toolkits.length) {
-          toolkitSelect.innerHTML = '<option value="">No connected apps</option>';
-          toolPickerList.innerHTML = '<p class="hint">Run "composio link &lt;toolkit&gt;" on the machine running this server, then reopen this tab.</p>';
-          return;
-        }
-        toolkitSelect.innerHTML = '<option value="">Choose an app&hellip;</option>' +
-          toolkits.map(function (t) { return '<option value="' + escapeHtml(t) + '">' + escapeHtml(t) + '</option>'; }).join('');
-      })
-      .catch(function (err) {
-        toolkitSelect.innerHTML = '<option value="">Could not load apps</option>';
-        toolPickerList.innerHTML = '<p class="error">Could not load connected apps: ' + escapeHtml(err.message) + '</p>';
-      });
-
-    toolkitSelect.addEventListener('change', function () {
-      var toolkit = toolkitSelect.value;
-      if (!toolkit) {
-        toolPickerList.innerHTML = '<p class="hint">Pick an app above first.</p>';
-        submitBtn.disabled = true;
-        selectAllBtn.disabled = true;
-        selectedCountEl.textContent = '';
-        return;
-      }
-      if (!nameInput.value || nameInput.value === nameAutoFilledAs) {
-        nameInput.value = toolkit;
-        nameAutoFilledAs = toolkit;
-      }
-      loadToolsForToolkit(toolkit);
-    });
-
-    toolFilter.addEventListener('input', function () {
-      renderToolPicker(currentTools, toolFilter.value);
-    });
-
-    form.addEventListener('submit', function (ev) {
-      ev.preventDefault();
-      var addError = content.querySelector('#addError');
-      addError.textContent = '';
-      var checked = form.querySelectorAll('input[name="slugs"]:checked');
-      var slugs = Array.prototype.map.call(checked, function (cb) { return cb.value; });
-      if (!slugs.length) {
-        addError.textContent = 'Pick at least one tool.';
-        return;
-      }
-      var data = new FormData(form);
-      var body = { provider: data.get('provider'), name: data.get('name'), slugs: slugs };
-      var decision = data.get('decision');
-      if (decision) body.decision = decision;
-
-      // Immediate feedback the instant Add is clicked — without this,
-      // the button just sits there through the whole POST (which itself
-      // does a live connect to every registered source, not a quick
-      // write — see gateway-tools.ts's describeGatewayTools), so nothing
-      // visibly happens until it's already done.
-      submitBtn.disabled = true;
-      submitBtn.textContent = 'Adding…';
-
-      fetch('/agents/' + encodeURIComponent(name) + '/gateway-tools', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-      })
+    function loadGatewayConnectionsFor(provider) {
+      if (!toolkitSelect || !toolPickerList) return;
+      var meta = GW_META[provider] || { name: provider, docsUrl: '', docsLabel: '' };
+      currentConnections = [];
+      currentTools = [];
+      if (addSubmitBtn) addSubmitBtn.disabled = true;
+      if (selectAllBtn) selectAllBtn.disabled = true;
+      if (selectedCountEl) selectedCountEl.textContent = '';
+      toolkitSelect.innerHTML = '<option value="">Loading apps&hellip;</option>';
+      toolPickerList.innerHTML = '<p class="hint">Pick an app above first.</p>';
+      fetch('/gateways/' + encodeURIComponent(provider) + '/connections', { cache: 'no-store' })
         .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-        .then(function (result) {
-          if (!result.ok) throw new Error(result.body.error || 'request failed');
-          // The POST response already carries the freshly-resolved
-          // sources (handleToolSourcesPost returns exactly what
-          // describeGatewayTools would) — applying it directly instead
-          // of calling loadGatewayTab skips a second, fully-redundant
-          // live-reconnect round trip for the exact same data.
-          applyGatewaySources(name, result.body.sources || []);
-          // A decision (if given) just seeded a new actauth rule — keep
-          // Overview/Actauth in sync with that instead of showing it
-          // only after the agent is re-selected.
-          refreshActauthDependentPanels(name);
+        .then(function (res) {
+          if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not load connected apps');
+          var active = (res.body.connections || []).filter(function (c) { return c.status === 'ACTIVE'; });
+          currentConnections = active;
+          var toolkits = [];
+          for (var i = 0; i < active.length; i++) {
+            if (toolkits.indexOf(active[i].toolkit) === -1) toolkits.push(active[i].toolkit);
+          }
+          if (!toolkits.length) {
+            toolkitSelect.innerHTML = '<option value="">No connected apps</option>';
+            toolPickerList.innerHTML = '<p class="hint">No active apps found in your ' + escapeHtml(meta.name) + ' account yet. Connect apps in your ' + escapeHtml(meta.name) + ' dashboard, then reopen this popup.</p>';
+            return;
+          }
+          toolkitSelect.innerHTML = '<option value="">Choose an app&hellip;</option>' +
+            toolkits.map(function (t) { return '<option value="' + escapeHtml(t) + '">' + escapeHtml(t) + '</option>'; }).join('');
         })
         .catch(function (err) {
-          addError.textContent = err.message;
-          submitBtn.disabled = false;
-          submitBtn.textContent = 'Add';
+          toolkitSelect.innerHTML = '<option value="">Gateway not connected</option>';
+          toolPickerList.innerHTML = '<p class="error">Could not load connected apps: ' + escapeHtml(err.message) + '</p>' +
+            '<p class="hint">Click <strong>Connect</strong> on ' + escapeHtml(meta.name) + ' first to add credentials.</p>';
         });
+    }
+
+    function resetAddForm() {
+      if (!addForm) return;
+      addForm.reset();
+      currentTools = [];
+      currentConnections = [];
+      nameAutoFilledAs = '';
+      if (addError) addError.textContent = '';
+      if (selectedCountEl) selectedCountEl.textContent = '';
+      if (selectAllBtn) selectAllBtn.disabled = true;
+      if (addSubmitBtn) {
+        addSubmitBtn.disabled = true;
+        addSubmitBtn.textContent = 'Add';
+      }
+      if (toolPickerList) toolPickerList.innerHTML = '<p class="hint">Pick an app above first.</p>';
+    }
+
+    function resetConnectForm() {
+      if (!connectForm) return;
+      connectForm.reset();
+      if (connectError) connectError.textContent = '';
+      if (connectSubmit) connectSubmit.disabled = false;
+    }
+
+    if (connectCancel) connectCancel.addEventListener('click', resetConnectForm);
+    if (addCancelBtn) addCancelBtn.addEventListener('click', resetAddForm);
+
+    if (selectAllBtn) {
+      selectAllBtn.addEventListener('click', function () {
+        var boxes = toolPickerList.querySelectorAll('input[name="slugs"]');
+        if (!boxes.length) return;
+        var allChecked = Array.prototype.every.call(boxes, function (b) { return b.checked; });
+        for (var i = 0; i < boxes.length; i++) boxes[i].checked = !allChecked;
+        updateSelectedCount();
+      });
+    }
+
+    if (providerSelect) {
+      providerSelect.addEventListener('change', function () {
+        var prov = selectedProvider();
+        syncNameHint(prov);
+        loadGatewayConnectionsFor(prov);
+      });
+    }
+
+    if (toolkitSelect) {
+      toolkitSelect.addEventListener('change', function () {
+        var toolkit = toolkitSelect.value;
+        if (!toolkit) {
+          toolPickerList.innerHTML = '<p class="hint">Pick an app above first.</p>';
+          addSubmitBtn.disabled = true;
+          selectAllBtn.disabled = true;
+          selectedCountEl.textContent = '';
+          return;
+        }
+        var cleanLabel = toolkit.toLowerCase().replace(/[^a-z0-9_-]+/g, '_');
+        if (nameInput && (!nameInput.value || nameInput.value === nameAutoFilledAs)) {
+          nameInput.value = cleanLabel;
+          nameAutoFilledAs = cleanLabel;
+        }
+        loadToolsForToolkit(selectedProvider(), toolkit);
+      });
+    }
+
+    if (toolFilter) {
+      toolFilter.addEventListener('input', function () {
+        renderToolPicker(currentTools, toolFilter.value);
+      });
+    }
+
+    if (connectForm) {
+      connectForm.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        if (connectError) connectError.textContent = '';
+        var provider = (connectProviderInput && connectProviderInput.value) || 'composio';
+        var formData = new FormData(connectForm);
+        var payload = {};
+        formData.forEach(function (val, key) {
+          if (key === 'provider') return;
+          var s = String(val || '').trim();
+          if (s) payload[key] = s;
+        });
+        connectSubmit.disabled = true;
+        connectSubmit.textContent = 'Verifying' + String.fromCharCode(8230);
+        fetch('/config/gateways/' + encodeURIComponent(provider) + '/connect', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+          .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+          .then(function (res) {
+            if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not connect gateway');
+            connectForm.querySelectorAll('input[type="password"]').forEach(function (inp) { inp.value = ''; });
+            applyGatewayStatus(res.body);
+            closeEditDialog(connectForm);
+            loadGatewayTab(name, true);
+          })
+          .catch(function (err) {
+            if (connectError) connectError.textContent = err.message || 'Could not connect gateway';
+            connectSubmit.disabled = false;
+            connectSubmit.textContent = 'Connect';
+          });
+      });
+    }
+
+    if (addForm) {
+      addForm.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        if (addError) addError.textContent = '';
+        var checked = addForm.querySelectorAll('input[name="slugs"]:checked');
+        var slugs = Array.prototype.map.call(checked, function (cb) { return cb.value; });
+        if (!slugs.length) {
+          if (addError) addError.textContent = 'Pick at least one tool.';
+          return;
+        }
+        var data = new FormData(addForm);
+        var toolkit = String(data.get('toolkit') || '');
+        var matchedConn = currentConnections.filter(function (c) { return c.toolkit === toolkit && c.wordId; })[0];
+        var body = {
+          provider: data.get('provider'),
+          name: data.get('name'),
+          slugs: slugs,
+        };
+        if (toolkit) body.toolkit = toolkit;
+        if (matchedConn && matchedConn.wordId) body.connectionId = matchedConn.wordId;
+        var decision = data.get('decision');
+        if (decision) body.decision = decision;
+
+        addSubmitBtn.disabled = true;
+        addSubmitBtn.textContent = 'Adding' + String.fromCharCode(8230);
+
+        fetch('/agents/' + encodeURIComponent(name) + '/gateway-tools', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+          .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+          .then(function (result) {
+            if (!result.ok) throw new Error(result.body.error || 'request failed');
+            closeEditDialog(addForm);
+            applyGatewaySources(name, result.body.sources || []);
+            refreshActauthDependentPanels(name);
+          })
+          .catch(function (err) {
+            if (addError) addError.textContent = err.message;
+            addSubmitBtn.disabled = false;
+            addSubmitBtn.textContent = 'Add';
+          });
+      });
+    }
+
+    var toolsHost = detail.querySelector('[data-tab-panel="setup-tools"]') || detail;
+    toolsHost.addEventListener('click', function (ev) {
+      var openTool = ev.target && ev.target.closest && ev.target.closest('.open-gateway-tool-form');
+      if (openTool && addForm) {
+        resetAddForm();
+        var gateways = (lastGatewayStatus && lastGatewayStatus.gateways) || [];
+        var firstConnected = gateways.filter(function (g) { return g.connected; })[0];
+        var initialProv = firstConnected ? firstConnected.provider : 'composio';
+        if (providerSelect) providerSelect.value = initialProv;
+        syncNameHint(initialProv);
+        loadGatewayConnectionsFor(initialProv);
+        openEditDialog(addForm);
+        return;
+      }
+      var openConnect = ev.target && ev.target.closest && ev.target.closest('.open-gateway-connect-form');
+      if (openConnect && connectForm) {
+        var prov = openConnect.getAttribute('data-gw-provider') || 'composio';
+        var meta = GW_META[prov] || GW_META.composio;
+        var gatewaysList = (lastGatewayStatus && lastGatewayStatus.gateways) || [];
+        var info = gatewaysList.filter(function (g) { return g.provider === prov; })[0];
+        var isUpdate = Boolean(info && info.connected);
+        if (connectProviderInput) connectProviderInput.value = prov;
+        if (connectFieldsHost) connectFieldsHost.innerHTML = renderGatewayConnectFields(prov, info);
+        if (connectError) connectError.textContent = '';
+        if (connectHeading) connectHeading.textContent = (isUpdate ? 'Update ' : 'Connect ') + meta.name + ' Gateway';
+        if (connectLead) connectLead.innerHTML = escapeHtml(meta.summary) + ' Credentials are stored on this server in workspace <code>.env</code>.';
+        if (connectSubmit) {
+          connectSubmit.disabled = false;
+          connectSubmit.textContent = isUpdate ? 'Save credentials' : 'Connect';
+        }
+        openEditDialog(connectForm);
+        var firstInput = connectFieldsHost && connectFieldsHost.querySelector('input');
+        if (firstInput) firstInput.focus();
+        return;
+      }
+      var disconnectBtn = ev.target && ev.target.closest && ev.target.closest('.gateway-disconnect-btn');
+      if (disconnectBtn) {
+        var dProv = disconnectBtn.getAttribute('data-gw-provider') || 'composio';
+        var dMeta = GW_META[dProv] || { name: dProv };
+        if (!confirm('Disconnect ' + dMeta.name + ' Gateway for this workspace? Agents cannot browse or execute ' + dMeta.name + ' gateway tools until reconnected.')) return;
+        disconnectBtn.disabled = true;
+        fetch('/config/gateways/' + encodeURIComponent(dProv) + '/disconnect', { method: 'POST' })
+          .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+          .then(function (res) {
+            if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not disconnect gateway');
+            applyGatewayStatus(res.body);
+            loadGatewayTab(name, true);
+          })
+          .catch(function (err) {
+            alert('Could not disconnect: ' + err.message);
+            disconnectBtn.disabled = false;
+          });
+      }
     });
   }
 
   function applyGatewaySources(name, sources) {
+    lastGatewaySources = sources || [];
     var content = gatewayContentEl();
     if (!content) return;
-    var section = detail.querySelector('#gatewayToolsSection');
-    if (section) section.style.display = sources.length ? '' : 'none';
     gatewayLoadedFor = name;
-    if (!sources.length) { content.innerHTML = ''; return; }
-    content.innerHTML = renderGatewayHtml(sources);
+    content.innerHTML = renderGatewayHtml(lastGatewaySources);
     wireGatewayHandlers(name);
   }
 
@@ -870,9 +1175,8 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
   }
 
   function wireCodeToolFormHandlers(name) {
-    var openBtn = detail.querySelector('.open-code-tool-form');
     var form = detail.querySelector('#codeToolForm');
-    if (!openBtn || !form) return;
+    if (!form) return;
     var nameInput = detail.querySelector('#codeToolNameInput');
     var codeInput = detail.querySelector('#codeToolCodeInput');
     var loadBtn = detail.querySelector('#codeToolLoadBtn');
@@ -898,11 +1202,24 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
         .catch(function (err) { errEl.textContent = err.message || 'Could not load template'; });
     }
 
-    openBtn.addEventListener('click', function () {
-      errEl.textContent = '';
-      if (!nameInput.value.trim()) nameInput.value = 'custom_tool';
-      if (!codeInput.value.trim()) fetchTemplate(nameInput.value.trim());
-      openEditDialog(form);
+    var toolsHost = detail.querySelector('[data-tab-panel="setup-tools"]') || detail;
+    toolsHost.addEventListener('click', function (ev) {
+      var openHit = ev.target && ev.target.closest && ev.target.closest('.open-code-tool-form');
+      if (openHit) {
+        errEl.textContent = '';
+        if (!nameInput.value.trim()) nameInput.value = 'custom_tool';
+        if (!codeInput.value.trim()) fetchTemplate(nameInput.value.trim());
+        openEditDialog(form);
+        return;
+      }
+      var editHit = ev.target && ev.target.closest && ev.target.closest('.edit-code-tool-btn');
+      if (editHit) {
+        var tn = editHit.getAttribute('data-name') || 'custom_tool';
+        errEl.textContent = '';
+        nameInput.value = tn;
+        fetchTemplate(tn);
+        openEditDialog(form);
+      }
     });
     loadBtn.addEventListener('click', function () { fetchTemplate(nameInput.value.trim()); });
     form.addEventListener('submit', function (ev) {

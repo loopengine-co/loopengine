@@ -264,7 +264,7 @@ export function createConfigRoutes(deps: ConfigRoutesDeps) {
     }
 
     if (req.method === 'GET' && pathname === '/config/gateways') {
-      sendJson(res, 200, await describeGateways())
+      sendJson(res, 200, { ...(await describeGateways()), canConnect: deps.secretsProtected }, { noStore: true })
       return true
     }
 
