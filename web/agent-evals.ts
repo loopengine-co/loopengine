@@ -369,7 +369,7 @@ const JUDGING_RULES = `- Judge substance, not wording: the same facts and decisi
 - A test run doesn't make calls that need approval: a result saying it would have made one counts as making it. Whether the result was delivered or sent isn't judged: the run's final reply is its result.
 - Check claims about where the content came from against what the tool calls returned. A reply ending "[…cut]" was shortened for you: don't count something as missing because it isn't in what you can see.`
 
-export const COMPARE_PROMPT = `You compare two results of an AI agent's workflow on the same inputs and the same tool replies: one made with the published workflow, one with a draft that changes it. A workflow is its instructions, its inputs, its result format, its output schema and the model it runs on; you're told which of those the draft changes, and in <change>, exactly which lines it adds and removes. The agent may choose things freely each run (a topic, an example, the wording): two results can differ there by chance, with no version better.
+export const COMPARE_PROMPT = `You compare two results of an AI agent on the same inputs and the same tool replies: one made with the published version, one with a draft that changes it. An agent version has its system instructions, its on-demand job-specific skills (<skills>, when present, loaded via the Skill tool when needed), its inputs, its result format, its output schema and the model it runs on; you're told which of those the draft changes, and in <change>, exactly which lines it adds and removes. The agent may choose things freely each run (a topic, an example, the wording): two results can differ there by chance, with no version better.
 
 Answer three things, in this order:
 1. The change: does the draft's result do what the lines it adds ask (and stop doing what the lines it removes asked)? "worked", "partly", "didnt", or "untested" when this case gives it nothing to do. Judge only those lines here.
@@ -383,15 +383,17 @@ ${JUDGING_RULES}
 
 Reply with JSON only: {"change": {"result": "worked" | "partly" | "didnt" | "untested", "why": "<one sentence>"}, "verdict": "better" | "same" | "worse" | "mixed", "summary": "<one sentence, the change first>", "better": ["<a shared rule the draft keeps and the published breaks>"], "worse": ["<a shared rule the draft breaks and the published keeps>"], "variation": ["<a difference neither workflow decides>"], "chance_breaks": ["<a shared rule the draft's result broke because of what it chose this run, and how>"], "draft_misses": [{"rule": "<what the draft's workflow asks, in a few words>", "why": "<one sentence>"}], "published_misses": [<the same, for the published result against its own workflow>]}`
 
-export const INSTRUCTIONS_PROMPT = `You check one result of an AI agent's workflow against the workflow: does it do what its instructions, inputs and result format ask?
+export const INSTRUCTIONS_PROMPT = `You check one result of an AI agent against its configuration: does it do what its instructions, any relevant on-demand <skills> (when present), inputs and result format ask?
 
 ${JUDGING_RULES}
 
 Reply with JSON only: {"summary": "<one sentence>", "misses": [{"rule": "<what the workflow asks, in a few words>", "why": "<one sentence>"}]}; "misses" is empty when it does all it asks.`
 
-/** What the judge reads of a workflow version: what shapes a run's result. */
+/** What the judge reads of an agent version: what shapes a run's result. */
 export interface JudgedAgent {
   instructions: string
+  /** On-demand job-specific skills (id -> description & body), when present. */
+  skills?: Record<string, { description: string; body: string }>
   parameters?: Record<string, { description?: string; required?: boolean }>
   output?: string
   outputSchema?: JsonSchema
@@ -403,11 +405,29 @@ export interface JudgedAgent {
 
 type Judged = { workflow: JudgedAgent; run: CaseRun | { error: string } }
 
+function skillsBlockForJudge(skills: JudgedAgent['skills']): string {
+  const entries = Object.entries(skills ?? {}).sort(([a], [b]) => a.localeCompare(b))
+  if (!entries.length) return ''
+  let budget = 16000
+  const chunks: string[] = []
+  for (const [id, sk] of entries) {
+    if (budget <= 200) break
+    const desc = (sk.description ?? '').replace(/"/g, "'").replace(/\s+/g, ' ').trim()
+    const maxBody = Math.min(6000, budget - desc.length - 64)
+    const body = sk.body.length > maxBody ? `${sk.body.slice(0, maxBody)}\n[…cut]` : sk.body
+    const chunk = `<skill id="${id}" description="${desc}">\n${body}\n</skill>`
+    chunks.push(chunk)
+    budget -= chunk.length
+  }
+  return chunks.length ? `<skills>\n${chunks.join('\n\n')}\n</skills>\n` : ''
+}
+
 /** A workflow version as the judge reads it, its inputs filled in with the case's. */
 function workflowForJudge(tag: string, w: JudgedAgent, params: Record<string, string>): string {
   const inputs = Object.entries(w.parameters ?? {}).map(([name, spec]) => `- ${name}${spec.required ? ' (required)' : ''}${spec.description ? `: ${spec.description}` : ''}`).join('\n')
   const tools = w.allowedTools ? (w.allowedTools.length ? [...w.allowedTools].sort().join(', ') : 'only those named in instructions') : 'every agent tool'
   return `<${tag}>\n<instructions>\n${withInputs(w.instructions, params).slice(0, 12000)}\n</instructions>\n` +
+    skillsBlockForJudge(w.skills) +
     `<inputs>\n${inputs || 'none'}\n</inputs>\n` +
     `<result_format>\n${w.output?.trim() || 'none'}\n</result_format>\n` +
     `<output_schema>\n${w.outputSchema ? JSON.stringify(w.outputSchema) : 'none'}\n</output_schema>\n` +
@@ -415,12 +435,21 @@ function workflowForJudge(tag: string, w: JudgedAgent, params: Record<string, st
     `<tools>${tools}</tools>\n</${tag}>\n\n`
 }
 
-/** The parts of a workflow a draft changes, of those that shape a run's result. */
+const skillCompareText = (sk: { description: string; body: string } | undefined): string =>
+  sk ? `${sk.description.trim() ? `Description: ${sk.description.trim()}\n` : ''}${sk.body.trim()}` : ''
+
+/** The parts of an agent a draft changes, of those that shape a run's result. */
 /** The lines the draft adds to and removes from what's written (its
- * instructions and result format), for the judge: what the change is,
- * exactly. Empty when neither changes. */
+ * instructions, skills and result format), for the judge: what the change is,
+ * exactly. Empty when none change. */
 export function changeBlock(before: JudgedAgent, after: JudgedAgent): string {
-  const parts = ([['instructions', before.instructions, after.instructions], ['result format', before.output ?? '', after.output ?? '']] as const).flatMap(([name, a, b]) => {
+  const skillIds = [...new Set([...Object.keys(before.skills ?? {}), ...Object.keys(after.skills ?? {})])].sort()
+  const pairs: [string, string, string][] = [
+    ['instructions', before.instructions, after.instructions],
+    ...skillIds.map((id): [string, string, string] => [`skill "${id}"`, skillCompareText(before.skills?.[id]), skillCompareText(after.skills?.[id])]),
+    ['result format', before.output ?? '', after.output ?? ''],
+  ]
+  const parts = pairs.flatMap(([name, a, b]) => {
     if (a.trim() === b.trim()) return []
     const { added, removed } = lineDiff(a.trim(), b.trim())
     if (!added.length && !removed.length) return []
@@ -444,7 +473,12 @@ export function agentChanges(before: JudgedAgent, after: JudgedAgent): string[] 
     ['model', (w) => w.model ?? ''],
     ['tools', (w) => (w.allowedTools ? [...w.allowedTools].sort() : null)],
   ]
-  return parts.filter(([, of]) => !sameJson(of(before), of(after))).map(([name]) => name)
+  const changed = parts.filter(([, of]) => !sameJson(of(before), of(after))).map(([name]) => name)
+  const skillIds = [...new Set([...Object.keys(before.skills ?? {}), ...Object.keys(after.skills ?? {})])].sort()
+  for (const id of skillIds) {
+    if (skillCompareText(before.skills?.[id]) !== skillCompareText(after.skills?.[id])) changed.push(`skill:${id}`)
+  }
+  return changed
 }
 const sameJson = (a: unknown, b: unknown): boolean => {
   const norm = (v: unknown): unknown => (Array.isArray(v) ? v.map(norm) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([x], [y]) => x.localeCompare(y)).map(([k, x]) => [k, norm(x)])) : v)
@@ -540,26 +574,29 @@ export async function judgeAgentAgainstInstructions(judge: ModelCall, input: { p
 
 // ---------- improving a draft from its evaluation ----------
 
-export const IMPROVE_FROM_EVAL_PROMPT = `You improve the draft of an AI agent's workflow from how it did on its eval cases. You get the published workflow and the draft (its instructions, inputs, result format, output schema and model), which of those the draft changes, in <change> exactly which lines it adds and removes, and for each case: the draft's result and the published one's, the judge's verdict, whether the change worked, what the draft did better, what it did worse, what it broke only because of what that run chose (its topic or example), and what it misses of its own workflow.
+export const IMPROVE_FROM_EVAL_PROMPT = `You improve the draft of an AI agent from how it did on its eval cases. You get the published agent and the draft (its system instructions, any on-demand job-specific <skills>, inputs, result format, output schema and model), which of those the draft changes, in <change> exactly which lines it adds and removes, and for each case: the draft's result and the published one's, the judge's verdict, whether the change worked, what the draft did better, what it did worse, what it broke only because of what that run chose (its topic or example), and what it misses of its own instructions or skills.
 
-Change the draft's instructions as little as it takes to fix what got worse and what it misses, while keeping what the draft does better:
-- Keep the draft's change (the lines in <change>): what it now asks that the published workflow didn't is what the person wants. Where the change didn't work or only partly did, make those lines clearer; never undo them.
-- A rule broken only because of what a run chose is a gap in the shared rules: tighten that rule where it helps, without making the workflow narrower than it is.
+Change the draft's instructions and/or related <skills> as little as it takes to fix what got worse and what it misses, while keeping what the draft does better:
+- Route each fix to the right layer when <skills> is present: keep <instructions> general (role, voice, global rules, routing) and put job-specific SOP fixes into the matching existing skill via "skill_edits". Include ONLY skills that actually change, using an existing skill id from <skills>.
+- Keep the draft's change (the lines in <change>): what it now asks that the published version didn't is what the person wants. Where the change didn't work or only partly did, make those lines clearer; never undo them.
+- A rule broken only because of what a run chose is a gap in the shared rules: tighten that rule where it helps, without making the agent narrower than it is.
 - Keep everything else word for word: its structure, its rules, its examples. Edit or add only what the cases show is needed.
-- Write each change as a plain instruction the agent can follow, in the instructions' own style and language, where it belongs.
+- Write each change as a plain instruction the agent can follow, in that prompt's or skill's own style and language, where it belongs.
 - Fix the pattern, not the one case: don't write in a case's facts (its stories, names, numbers).
-- Don't touch what isn't the instructions' to fix: a tool that returned nothing, or a result that only differs in wording.
+- Don't touch what isn't the instructions' or skills' to fix: a tool that returned nothing, or a result that only differs in wording.
 
 Reply with JSON only:
 {"summary": "<one or two sentences: what the evaluation shows needs fixing>",
- "changes": [{"what": "<the change, in a short sentence>", "why": "<the cases behind it, briefly>"}],
- "instructions": "<the draft's whole instructions, with the changes made>"}
-If nothing in the instructions would help, keep "instructions" exactly as given and leave "changes" empty.`
+ "changes": [{"what": "<the change, in a short sentence, naming the skill if a skill changed>", "why": "<the cases behind it, briefly>"}],
+ "instructions": "<the draft's whole system instructions, unchanged if only skills needed edits>",
+ "skill_edits": [{"id": "<existing skill id from skills>", "description": "<optional updated one-line description>", "body": "<the skill's whole updated body>"}]}
+Leave "skill_edits" empty when no skill should change, and always when there's no <skills>.
+If nothing in the instructions or skills would help, keep "instructions" exactly as given, leave "skill_edits" empty, and leave "changes" empty.`
 
-/** Changes to a draft's instructions, from its evaluation: what got
+/** Changes to a draft's instructions and/or skills, from its evaluation: what got
  * worse or is missed, fixed while what's better is kept. For a person
  * to review and add to the draft; nothing is saved here. */
-export async function improveAgentFromEvaluation(model: ModelCall, input: { published: JudgedAgent; draft: JudgedAgent; cases: { params: Record<string, string>; result: EvalCaseResult }[] }): Promise<{ summary: string; changes: { what: string; why: string }[]; instructions: string; basedOn: number }> {
+export async function improveAgentFromEvaluation(model: ModelCall, input: { published: JudgedAgent; draft: JudgedAgent; cases: { params: Record<string, string>; result: EvalCaseResult }[] }): Promise<{ summary: string; changes: { what: string; why: string }[]; instructions: string; skillEdits: { id: string; description?: string; body: string }[]; basedOn: number }> {
   const learn = input.cases.filter((c) => c.result.judgment && (c.result.judgment.verdict === 'worse' || c.result.judgment.verdict === 'mixed' || c.result.judgment.misses.length || c.result.judgment.chanceBreaks?.length || c.result.judgment.change?.result === 'didnt' || c.result.judgment.change?.result === 'partly'))
   if (!learn.length) throw new EvidenceError('The draft does worse on no case and misses nothing: there is nothing to fix from this evaluation.')
   const lines = (title: string, items: string[] | undefined) => (items?.length ? `${title}:\n${items.map((x) => `- ${x}`).join('\n')}\n` : '')
@@ -584,6 +621,21 @@ export async function improveAgentFromEvaluation(model: ModelCall, input: { publ
     throw new EvidenceError('The model didn’t give usable suggestions this time: try again.')
   }
   const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+  const knownSkills = input.draft.skills ?? {}
+  const seenSkills = new Set<string>()
+  const skillEdits = (Array.isArray(parsed.skill_edits) ? parsed.skill_edits as unknown[] : []).flatMap((raw) => {
+    const s = (raw ?? {}) as Record<string, unknown>
+    const id = str(s.id, 128)
+    const existing = knownSkills[id]
+    if (!id || !existing || seenSkills.has(id)) return []
+    const body = str(s.body, 30000)
+    if (!body) return []
+    const rawDesc = typeof s.description === 'string' ? s.description.replace(/\s+/g, ' ').trim().slice(0, 300) : ''
+    const description = rawDesc && rawDesc !== existing.description.trim() ? rawDesc : undefined
+    if (body === existing.body.trim() && !description) return []
+    seenSkills.add(id)
+    return [{ id, ...(description ? { description } : {}), body }]
+  }).slice(0, 10)
   return {
     summary: str(parsed.summary, 600),
     changes: (Array.isArray(parsed.changes) ? parsed.changes : []).flatMap((raw) => {
@@ -592,6 +644,7 @@ export async function improveAgentFromEvaluation(model: ModelCall, input: { publ
       return what ? [{ what, why: str(c.why, 400) }] : []
     }).slice(0, 10),
     instructions: str(parsed.instructions, 30000) || input.draft.instructions,
+    skillEdits,
     basedOn: learn.length,
   }
 }

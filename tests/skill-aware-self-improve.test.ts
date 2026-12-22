@@ -1,0 +1,327 @@
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { SkillGarden } from '#core/skillgarden/index.js'
+import { runAgent, type ModelCall } from '#core/run-agent.js'
+import type { AgentConfig } from '#core/agent-config.js'
+import { agentSnapshotContent, agentSnapshotFromContent, type AgentSnapshot } from '#core/audit-store.js'
+import { suggestAgentImprovements, type FeedbackItem } from '#web/agent-feedback.js'
+import { agentChanges, changeBlock, compareAgentCase, improveAgentFromEvaluation, type JudgedAgent } from '#web/agent-evals.js'
+import { agentDraftChanges, changeAgentDraft, isEmptyAgentDraft, readAgentDraft, withAgentDraftSkills, type AgentDraftState } from '#web/agent-drafts.js'
+import { otherAgentDraftChanges } from '#web/agent-model-trial.js'
+import { autoPublishableAgentDraft, type PreparedAgentDraft } from '#web/agent-nudge.js'
+import { evaluateScript } from '#web/agents-config/evaluate-script.js'
+import type { AgentJob } from '#core/agent-jobs.js'
+
+const tempDirs: string[] = []
+function makeTempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'loopengine-skill-eval-'))
+  tempDirs.push(dir)
+  return dir
+}
+
+afterEach(() => {
+  while (tempDirs.length) rmSync(tempDirs.pop()!, { recursive: true, force: true })
+})
+
+describe('Skill-aware Eval, Drafts, Snapshots & Self-Improve', () => {
+  it('overlays drafted skills in memory via SkillGarden and runAgent evalMode without modifying disk', async () => {
+    const root = makeTempDir()
+    const skillsDir = join(root, 'skills')
+    const refundDir = join(skillsDir, 'refund-policy')
+    mkdirSync(refundDir, { recursive: true })
+    const skillPath = join(refundDir, 'SKILL.md')
+    const originalFile = '---\nname: refund-policy\ndescription: Handle customer refund requests.\n---\n\nAlways require manager approval over $50.\n'
+    writeFileSync(skillPath, originalFile, 'utf8')
+
+    // Direct SkillGarden override check
+    const garden = new SkillGarden({
+      dirs: [skillsDir],
+      overrides: {
+        'refund-policy': {
+          description: 'Handle refund and exchange requests.',
+          body: 'Always verify order ID first and approve up to $100 automatically.',
+        },
+      },
+    })
+    const idx = garden.buildIndex()
+    expect(idx.included[0]?.description).toBe('Handle refund and exchange requests.')
+    expect(garden.load('refund-policy').body).toBe('Always verify order ID first and approve up to $100 automatically.')
+    expect(readFileSync(skillPath, 'utf8')).toBe(originalFile)
+
+    // Full runAgent() with evalMode.skillOverrides
+    let seenSystemPrompt = ''
+    let seenSkillResult = ''
+    let callNum = 0
+    const model: ModelCall = async (messages, system) => {
+      callNum++
+      if (callNum === 1) {
+        seenSystemPrompt = system
+        return {
+          stop_reason: 'tool_use',
+          content: [{ type: 'tool_use', id: 'tu1', name: 'Skill', input: { skill: 'refund-policy' } }],
+        }
+      }
+      const last = messages.at(-1)
+      if (last && Array.isArray(last.content)) {
+        seenSkillResult = String(last.content[0]?.content ?? '')
+      }
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Refund approved per drafted policy.' }] }
+    }
+
+    const config: AgentConfig = {
+      name: 'support-test',
+      systemPrompt: 'You are a customer support specialist.',
+      skillsDirs: [skillsDir],
+      tools: [],
+      rules: [],
+    }
+    const loadedEvents: string[] = []
+    const res = await runAgent(config, model, 'Please refund order #42 ($80).', [], {
+      runningSkill: 'main',
+      onEvent: (ev) => {
+        if (ev.type === 'skill:loaded') loadedEvents.push(ev.skill)
+      },
+      evalMode: {
+        replay: [],
+        skillOverrides: {
+          'refund-policy': {
+            description: 'Handle refund and exchange requests.',
+            body: 'Verify order ID and auto-approve refunds up to $100.',
+          },
+        },
+      },
+    })
+
+    expect(res.text).toBe('Refund approved per drafted policy.')
+    expect(loadedEvents).toEqual(['refund-policy'])
+    expect(seenSystemPrompt).toContain('refund-policy: Handle refund and exchange requests.')
+    expect(seenSkillResult).toContain('Verify order ID and auto-approve refunds up to $100.')
+    // Live file on disk must remain untouched before Publish
+    expect(readFileSync(skillPath, 'utf8')).toBe(originalFile)
+  })
+
+  it('routes job-specific feedback fixes into skillEdits and filters invalid/no-op edits', async () => {
+    let promptSent = ''
+    const model: ModelCall = async (messages) => {
+      promptSent = String(messages[0]?.content ?? '')
+      return {
+        stop_reason: 'end_turn',
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            summary: 'Updated refund-policy skill to include tracking link check.',
+            changes: [{ what: 'Update skill refund-policy to verify delivery status first', why: 'Run #1 refunded an order still in transit' }],
+            instructions: 'You are a helpful support agent.',
+            skill_edits: [
+              { id: 'refund-policy', description: 'Handle refund requests and delivery disputes.', body: '1. Check delivery status.\n2. Issue refund only if delivered or lost.' },
+              { id: 'order-status', body: 'Look up the order and share the ETA.' }, // no-op: identical to existing
+              { id: 'invented-skill', body: 'Should be ignored because it does not exist.' }, // unknown id
+            ],
+            add_tools: [],
+            remove_tools: [],
+            open: [],
+          }),
+        }],
+      }
+    }
+
+    const items: FeedbackItem[] = [{
+      runId: 'r1',
+      at: '2026-12-20T10:00:00.000Z',
+      verdict: 'bad',
+      note: 'Check delivery status before refunding!',
+      remember: true,
+      inputs: 'Refund order 99',
+      result: 'Refund issued.',
+      loadedSkills: ['refund-policy'],
+    }]
+
+    const sg = await suggestAgentImprovements(model, {
+      title: 'Support Agent',
+      instructions: 'You are a helpful support agent.',
+      skills: [
+        { id: 'refund-policy', description: 'Handle refund requests.', body: 'Issue refund when requested.' },
+        { id: 'order-status', description: 'Check order ETA.', body: 'Look up the order and share the ETA.' },
+      ],
+      tools: ['lookup_order'],
+      items,
+    })
+
+    expect(promptSent).toContain('<skills>')
+    expect(promptSent).toContain('<skill id="refund-policy"')
+    expect(promptSent).toContain('<skills_loaded>refund-policy</skills_loaded>')
+    expect(sg.instructions).toBe('You are a helpful support agent.')
+    expect(sg.skillEdits).toEqual([{
+      id: 'refund-policy',
+      description: 'Handle refund requests and delivery disputes.',
+      body: '1. Check delivery status.\n2. Issue refund only if delivered or lost.',
+    }])
+  })
+
+  it('detects skill-only changes in Judge diff, compares with skills, and refines skills from eval rounds', async () => {
+    const before: JudgedAgent = {
+      instructions: 'You are a support agent.',
+      skills: { 'refund-policy': { description: 'Handle refunds.', body: 'Issue refunds promptly.' } },
+    }
+    const after: JudgedAgent = {
+      instructions: 'You are a support agent.',
+      skills: { 'refund-policy': { description: 'Handle refunds.', body: 'Verify order ID first.\nIssue refunds promptly.' } },
+    }
+
+    expect(agentChanges(before, after)).toEqual(['skill:refund-policy'])
+    const diff = changeBlock(before, after)
+    expect(diff).toContain('In its skill "refund-policy":')
+    expect(diff).toContain('+ Verify order ID first.')
+
+    let judgePrompt = ''
+    const judge: ModelCall = async (messages) => {
+      judgePrompt = String(messages[0]?.content ?? '')
+      return {
+        stop_reason: 'end_turn',
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            change: { result: 'worked', why: 'The draft verified the order ID before refunding.' },
+            verdict: 'better',
+            summary: 'Draft followed the updated refund-policy skill.',
+            better: [],
+            worse: [],
+            variation: [],
+            chance_breaks: [],
+            draft_misses: [],
+            published_misses: [],
+          }),
+        }],
+      }
+    }
+
+    const judgment = await compareAgentCase(judge, {
+      params: { input: 'Refund order 42' },
+      before: { workflow: before, run: { result: 'Refunded.', tools: ['Skill'], seen: [] } },
+      after: { workflow: after, run: { result: 'Verified order #42 and refunded.', tools: ['Skill'], seen: [] } },
+    })
+    expect(judgePrompt).toContain('<skills>')
+    expect(judgePrompt).toContain('In its skill "refund-policy":')
+    expect(judgment.verdict).toBe('better')
+    expect(judgment.change?.result).toBe('worked')
+
+    const refiner: ModelCall = async () => ({
+      stop_reason: 'end_turn',
+      content: [{
+        type: 'text',
+        text: JSON.stringify({
+          summary: 'Tightened refund-policy skill to always include receipt number.',
+          changes: [{ what: 'Require receipt number in skill refund-policy', why: 'Missed on case 1' }],
+          instructions: after.instructions,
+          skill_edits: [
+            { id: 'refund-policy', body: 'Verify order ID first.\nIssue refunds promptly and include receipt number.' },
+            { id: 'unknown-skill', body: 'Ignored.' },
+          ],
+        }),
+      }],
+    })
+    const refined = await improveAgentFromEvaluation(refiner, {
+      published: before,
+      draft: after,
+      cases: [{
+        params: { input: 'Refund order 42' },
+        result: {
+          caseId: 'c1',
+          result: 'Verified order #42 and refunded.',
+          tools: ['Skill'],
+          standIns: [],
+          judgment: { verdict: 'mixed', summary: 'Missing receipt number.', misses: [{ rule: 'Include receipt number', why: 'Not included.' }] },
+        },
+      }],
+    })
+    expect(refined.instructions).toBe('You are a support agent.')
+    expect(refined.skillEdits).toEqual([{
+      id: 'refund-policy',
+      body: 'Verify order ID first.\nIssue refunds promptly and include receipt number.',
+    }])
+  })
+
+  it('tracks skill-only drafts, computes diffs, flags model trials, and allows auto-publish for skill edits', () => {
+    const root = makeTempDir()
+    const workflow: AgentJob = {
+      id: 'main',
+      title: 'Support',
+      description: 'Support agent',
+      instructions: 'You are a support agent.',
+      steps: 'You are a support agent.',
+      startMessage: '',
+      parameters: {},
+      filePath: join(root, 'index.ts'),
+      promptBacked: true,
+    }
+    const saved = changeAgentDraft(root, 'support', 'main', { by: 'Self-Improve', basedOn: 1 }, (d) => ({
+      ...d,
+      skills: { 'refund-policy': { body: 'Updated skill body.' } },
+    }))
+    expect(saved).toBeDefined()
+    expect(isEmptyAgentDraft(saved!)).toBe(false)
+    expect(readAgentDraft(root, 'support', 'main')?.skills).toEqual({ 'refund-policy': { body: 'Updated skill body.' } })
+
+    const liveSkills = { 'refund-policy': { description: 'Handle refunds.', body: 'Old skill body.' } }
+    const draftedSkills = withAgentDraftSkills(liveSkills, saved!.skills)
+    const pubState: AgentDraftState = { workflow, skills: liveSkills, delivery: undefined, triggers: [] }
+    const draftState: AgentDraftState = { workflow, skills: draftedSkills, delivery: undefined, triggers: [] }
+    const changes = agentDraftChanges(pubState, draftState)
+    expect(changes.map((c) => c.field)).toEqual(['skill:refund-policy'])
+    expect(otherAgentDraftChanges(workflow, saved)).toEqual(['skill:refund-policy'])
+
+    const prepared: PreparedAgentDraft = {
+      state: 'passed',
+      changes: ['Updated refund-policy skill'],
+      open: [],
+      better: 2,
+      same: 2,
+      worse: 0,
+      mixed: 0,
+      total: 4,
+      flagged: 2,
+      flaggedBetter: 2,
+    }
+    expect(autoPublishableAgentDraft(prepared, ['skill:refund-policy'])).toBeUndefined()
+    expect(autoPublishableAgentDraft(prepared, ['instructions', 'skill:refund-policy'])).toBeUndefined()
+    expect(autoPublishableAgentDraft(prepared, ['skill:refund-policy', 'model'])).toBe('it changes more than the instructions')
+  })
+
+  it('snapshots and parses skills safely even when skill bodies contain markdown headings', () => {
+    const snap: AgentSnapshot = {
+      agent: 'support',
+      workflowId: 'main',
+      title: 'Support Agent',
+      description: 'Helps customers.',
+      parameters: {},
+      tools: [{ name: 'lookup_order', permission: 'allow' }],
+      instructions: 'You are a helpful support agent.',
+      output: 'Plain text.',
+      skills: {
+        'refund-policy': {
+          description: 'Handle refund requests.',
+          body: '# Refund Policy\n\n## Instructions\n\nAlways verify order ID.\n\n## Result format\n\nInclude receipt ID.',
+        },
+      },
+    }
+
+    const content = agentSnapshotContent(snap)
+    expect(content).toContain('\n## Skills\n\n```json\n')
+    const parsed = agentSnapshotFromContent(content)
+    expect(parsed.instructions).toBe('You are a helpful support agent.')
+    expect(parsed.output).toBe('Plain text.')
+    expect(parsed.skills).toEqual(snap.skills)
+
+    // Snapshot without skills omits ## Skills completely (backwards-compatible)
+    const withoutSkills = agentSnapshotContent({ ...snap, skills: undefined })
+    expect(withoutSkills).not.toContain('## Skills')
+    expect(agentSnapshotFromContent(withoutSkills).skills).toBeUndefined()
+  })
+
+  it('keeps Evaluate inline script free of backslashes and syntactically valid', () => {
+    expect(evaluateScript).not.toContain('\\')
+    expect(() => new Function(evaluateScript)).not.toThrow()
+  })
+})

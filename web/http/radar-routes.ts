@@ -45,6 +45,7 @@ import { slugifyAgentName } from '../../core/system-agents/radar.js'
 import { DEFAULT_SPACE_ID, getAgentSpace, matchesSpace, normalizeSpaceId, setAgentSpace, SpaceError } from '../../core/spaces.js'
 import { ensurePrimaryJob, PRIMARY_JOB_ID } from '../agent-self-improve.js'
 import { AgentDuplicateError, duplicateAgent } from '../agent-duplicate.js'
+import { listEditableSkills, readSkill, writeSkill } from '../skills-admin.js'
 import { queryParams, sendJson } from './respond.js'
 
 export interface RadarRouteAgentEntry {
@@ -569,10 +570,12 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
           const agentSummary = deps.listAgentSummaries().find((a) => a.name === name)
           const blips = agentSummary ? await computeOngoingBlips(deps.projectDir(), [agentSummary]) : []
           const graduation = blips.find((b) => b.kind === 'graduation') ?? null
+          const editableSkills = listEditableSkills(name)
           sendJson(res, 200, {
             seed,
             primaryWorkflow: primaryWf,
             jobs: jobs.map((w) => ({ id: w.id, title: w.title })),
+            skills: editableSkills.map((s) => ({ id: s.id, description: s.description })),
             evalCases: evals.cases.length,
             graduation,
             schedules: schedules.map((s) => ({
@@ -613,10 +616,14 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
           const primary = ensurePrimaryJob(name, entry.config)
           const primaryWf = typeof body.workflowId === 'string' && body.workflowId.trim() ? body.workflowId.trim() : primary.id
           const standIns: StandIn[] = []
+          const skillsLoaded: string[] = []
           const result = await runAgent(entry.config, entry.createModelCall(), input, [], {
             tenant: 'default',
             sessionId: `dryrun-${randomUUID().slice(0, 8)}`,
             ...(primaryWf ? { runningSkill: primaryWf } : {}),
+            onEvent: (ev) => {
+              if (ev.type === 'skill:loaded' && !skillsLoaded.includes(ev.skill)) skillsLoaded.push(ev.skill)
+            },
             evalMode: { replay: [], onStandIn: (call) => standIns.push(call) },
             approver: { requestApproval: async () => false },
             questionHandler: { requestQuestion: async () => '(Dry-run test: no human online — show your best draft and note what you would ask.)' },
@@ -630,6 +637,7 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
             ok: true,
             output: result.text,
             toolsCalled,
+            skillsLoaded,
             simulatedWrites: standIns.map((s) => ({ tool: s.tool, input: s.input })),
           })
         } catch (err) {
@@ -668,24 +676,37 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
             learnedRuleId = note?.id
           }
 
-          // Append rule / preferred guidance directly into agents/<name>/index.ts
-          // (the single source of truth for Chat, Runs, Schedules, and Self-Improve!)
+          // Save rule / preferred guidance either into the chosen job-specific
+          // Skill (agents/<name>/skills/<skillId>/SKILL.md) OR into the general
+          // systemPrompt (agents/<name>/index.ts).
+          const targetSkillId = typeof body.skillId === 'string' && body.skillId.trim() ? body.skillId.trim() : ''
           let promptUpdated = false
+          let skillUpdated: string | undefined
           if (verdict === 'edit' && (rule || editedOutput)) {
             const addition = rule
               ? `\n- Rule: ${rule}`
               : `\n- Preferred response style for "${input.slice(0, 80)}": ${editedOutput.slice(0, 260)}`
-            const nextPrompt = `${(entry.config.systemPrompt || '').trim()}${addition}`
-            try {
-              editAgentFile(name, { systemPrompt: nextPrompt })
-              if (deps.updateAgentPromptLive) deps.updateAgentPromptLive(name, nextPrompt)
-              promptUpdated = true
-            } catch {
-              // If index.ts isn't AST-editable, Context Learned Rule & live memory still apply on next run!
-              if (deps.updateAgentPromptLive) deps.updateAgentPromptLive(name, nextPrompt)
-            }
-            if (primaryWf === PRIMARY_JOB_ID) {
-              await deps.onMainJobEdited?.(name, primaryWf, rule ? `Taught rule: ${rule.slice(0, 120)}` : 'Edited draft in Evaluate')
+            if (targetSkillId) {
+              const existingSkill = readSkill(name, targetSkillId)
+              const nextBody = `${existingSkill.body.trim()}${addition}`
+              writeSkill(name, targetSkillId, { description: existingSkill.description, body: nextBody })
+              skillUpdated = targetSkillId
+              if (primaryWf === PRIMARY_JOB_ID) {
+                await deps.onMainJobEdited?.(name, primaryWf, rule ? `Taught rule to skill "${targetSkillId}": ${rule.slice(0, 100)}` : `Updated skill "${targetSkillId}" in Evaluate`)
+              }
+            } else {
+              const nextPrompt = `${(entry.config.systemPrompt || '').trim()}${addition}`
+              try {
+                editAgentFile(name, { systemPrompt: nextPrompt })
+                if (deps.updateAgentPromptLive) deps.updateAgentPromptLive(name, nextPrompt)
+                promptUpdated = true
+              } catch {
+                // If index.ts isn't AST-editable, Context Learned Rule & live memory still apply on next run!
+                if (deps.updateAgentPromptLive) deps.updateAgentPromptLive(name, nextPrompt)
+              }
+              if (primaryWf === PRIMARY_JOB_ID) {
+                await deps.onMainJobEdited?.(name, primaryWf, rule ? `Taught rule: ${rule.slice(0, 120)}` : 'Edited draft in Evaluate')
+              }
             }
           }
 
@@ -710,7 +731,7 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
             }
           }
 
-          sendJson(res, 200, { ok: true, learnedRuleId, promptUpdated, turnedOn })
+          sendJson(res, 200, { ok: true, learnedRuleId, promptUpdated, ...(skillUpdated ? { skillUpdated } : {}), turnedOn })
         } catch (err) {
           sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) })
         }

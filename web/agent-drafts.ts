@@ -36,10 +36,20 @@ export interface DraftSchedule {
   notify?: boolean
 }
 
+/** Drafted changes to one of the agent's on-demand skills, written to
+ * agents/<name>/skills/<id>/SKILL.md when the draft is published. */
+export interface DraftSkillEdit {
+  description?: string
+  body: string
+}
+
 export interface AgentDraft {
   /** The editor's edit, checked (web/agent-admin.ts's agentEditFields),
    * less the name and description, which are saved straight away. */
   fields?: AgentJobFields
+  /** Drafted edits to existing on-demand skills (by skill id), applied on
+   * publish and overlaid in memory during draft evaluations. */
+  skills?: Record<string, DraftSkillEdit>
   /** Where messages go: its delivery, or null for the messaging app's
    * defaults. */
   messages?: { delivery: AgentJobDelivery | null }
@@ -71,7 +81,7 @@ export function readAgentDraft(projectDir: string, agent: string, workflowId: st
 
 /** A draft with nothing in it. */
 export function isEmptyAgentDraft(d: AgentDraft): boolean {
-  return !d.fields && !d.messages &&
+  return !d.fields && !Object.keys(d.skills ?? {}).length && !d.messages &&
     !d.schedules?.add.length && !d.schedules?.remove.length &&
     !d.webhooks?.added.length && !Object.keys(d.webhooks?.update ?? {}).length && !d.webhooks?.remove.length
 }
@@ -142,9 +152,28 @@ export function agentMessagesText(d: AgentJobDelivery | null | undefined): strin
   ].filter(Boolean).join('; ') || 'the messaging app'
 }
 
+/** Live skills overlaid with a draft's skill edits. */
+export function withAgentDraftSkills(
+  live: Record<string, { description: string; body: string }>,
+  draftSkills: Record<string, DraftSkillEdit> | undefined,
+): Record<string, { description: string; body: string }> {
+  if (!draftSkills || !Object.keys(draftSkills).length) return live
+  const merged: Record<string, { description: string; body: string }> = { ...live }
+  for (const [id, edit] of Object.entries(draftSkills)) {
+    const base = live[id]
+    merged[id] = {
+      description: edit.description !== undefined ? edit.description : (base?.description ?? ''),
+      body: edit.body,
+    }
+  }
+  return merged
+}
+
 /** Everything a draft can change, as fields to compare. */
 export interface AgentDraftState {
   workflow: AgentJob
+  /** The agent's on-demand skills (live vs. overlaid with draft edits). */
+  skills?: Record<string, { description: string; body: string }>
   delivery: AgentJobDelivery | null | undefined
   /** Each schedule and webhook that starts it, in a line. */
   triggers: string[]
@@ -152,7 +181,7 @@ export interface AgentDraftState {
 
 function comparable(s: AgentDraftState): Record<string, string> {
   const w = s.workflow
-  return {
+  const base: Record<string, string> = {
     instructions: w.instructions,
     inputs: JSON.stringify(inputSchemaOf(w.parameters), null, 2),
     'result format': w.output ?? '',
@@ -162,6 +191,11 @@ function comparable(s: AgentDraftState): Record<string, string> {
     messaging: agentMessagesText(s.delivery),
     triggers: [...s.triggers].sort().join('\n'),
   }
+  for (const id of Object.keys(s.skills ?? {}).sort()) {
+    const sk = s.skills![id]!
+    base[`skill:${id}`] = `${sk.description.trim() ? `Description: ${sk.description.trim()}\n\n` : ''}${sk.body.trim()}`
+  }
+  return base
 }
 
 /** What publishing changes: the published state against the drafted. */

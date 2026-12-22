@@ -11,7 +11,7 @@
 // only adding/editing/removing one through this UI is out of scope.
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { parseSkillFile } from '../core/skillgarden/index.js'
+import { discoverSkillFiles, parseSkillFile } from '../core/skillgarden/index.js'
 import { agentDir } from '../core/agent-env.js'
 import { writeSkillFile } from '../core/agent-jobs.js'
 
@@ -55,6 +55,29 @@ export function readSkill(agentName: string, skillId: string): SkillContent {
   }
   const { frontmatter, body } = parseSkillFile(readFileSync(path, 'utf8'), skillId)
   return { id: skillId, description: frontmatter.description ?? '', body }
+}
+
+/** All editable flat on-demand skills for an agent (excluding legacy
+ * `main` and `workflow`/`task` skill mirrors), sorted by id. */
+export function listEditableSkills(agentName: string): SkillContent[] {
+  const dir = skillsDir(agentName)
+  if (!existsSync(dir)) return []
+  const skills: SkillContent[] = []
+  for (const { namespacedName, filePath } of discoverSkillFiles(dir)) {
+    if (!SKILL_ID_PATTERN.test(namespacedName) || namespacedName === 'main') continue
+    try {
+      const { frontmatter, body } = parseSkillFile(readFileSync(filePath, 'utf8'), namespacedName)
+      if (frontmatter.workflow === true || frontmatter.task === true) continue
+      skills.push({ id: namespacedName, description: String(frontmatter.description ?? ''), body })
+    } catch {
+      // Skip malformed skill files so one broken file doesn't break eval/self-improve
+    }
+  }
+  return skills.sort((a, b) => a.id.localeCompare(b.id))
+}
+
+export function listEditableSkillsMap(agentName: string): Record<string, { description: string; body: string }> {
+  return Object.fromEntries(listEditableSkills(agentName).map((s) => [s.id, { description: s.description, body: s.body }]))
 }
 
 /** Creates the skill if `skillId` doesn't exist yet, or replaces its

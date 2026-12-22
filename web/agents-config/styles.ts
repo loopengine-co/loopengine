@@ -2125,7 +2125,7 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ev-teach { display: grid; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
   .ev-teach label { display: grid; gap: 6px; font-size: 13px; }
   .ev-teach textarea { min-height: 92px; width: 100%; box-sizing: border-box; }
-  .ev-teach input { width: 100%; box-sizing: border-box; }
+  .ev-teach input, .ev-teach select { width: 100%; box-sizing: border-box; }
   .ev-add-row { display: flex; justify-content: flex-start; }
   .ev-next { display: grid; gap: 12px; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
   .ev-next-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -2148,6 +2148,8 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ev-auto-stats { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .ev-draft { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); border-radius: 10px; background: var(--surface); }
   .ev-draft-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .ev-draft-block { display: grid; gap: 6px; }
+  .ev-draft-label { font-size: 12.5px; font-weight: 600; color: var(--fg); }
   .ev-draft-pre { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; max-height: 200px; overflow: auto; font-family: var(--font-mono); }
   .ev-judge-list { display: grid; gap: 6px; }
   .ev-judge-item { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; padding: 7px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); }

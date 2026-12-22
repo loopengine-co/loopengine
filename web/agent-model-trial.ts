@@ -58,11 +58,16 @@ function lastTry(rounds: EvalRound[], model: string): ModelOption['tried'] {
 }
 
 /** What the draft changes besides its model, by name ("instructions",
- * "inputs"…): trying a model on top of those would test them together. */
+ * "inputs", "skill:<id>"…): trying a model on top of those would test them together. */
 export function otherAgentDraftChanges(workflow: AgentJob, draft: AgentDraft | undefined): string[] {
-  if (!draft?.fields) return []
-  const drafted = withAgentDraft(workflow, { ...draft.fields, model: undefined })
-  return agentDraftChanges({ workflow, delivery: undefined, triggers: [] }, { workflow: drafted, delivery: undefined, triggers: [] }).map((c) => c.field)
+  const fieldChanges = draft?.fields
+    ? agentDraftChanges(
+        { workflow, delivery: undefined, triggers: [] },
+        { workflow: withAgentDraft(workflow, { ...draft.fields, model: undefined }), delivery: undefined, triggers: [] },
+      ).map((c) => c.field)
+    : []
+  const skillChanges = Object.keys(draft?.skills ?? {}).sort().map((id) => `skill:${id}`)
+  return [...fieldChanges, ...skillChanges]
 }
 
 /** The draft's fields with `model` set: null for the agent's own model

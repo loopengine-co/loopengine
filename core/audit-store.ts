@@ -743,6 +743,9 @@ export interface AgentSnapshot {
   output?: string
   /** The JSON Schema its result must match (core/output-schema.ts). */
   outputSchema?: Record<string, unknown>
+  /** On-demand flat skills for this agent (id -> description & body),
+   * snapshotted so version restore & auto-rollback restore skills too. */
+  skills?: Record<string, { description: string; body: string }>
   /** Its inputs as one JSON Schema, as the version holds them (read
    * back from a version; made from `parameters` when one is written). */
   inputSchema?: Record<string, unknown>
@@ -751,10 +754,18 @@ export interface AgentSnapshot {
 const INSTRUCTIONS_HEADING = '\n## Instructions\n\n'
 const RESULT_HEADING = '\n\n## Result format\n\n'
 
+function sortedSkillsObject(skills: Record<string, { description: string; body: string }> | undefined): Record<string, { description: string; body: string }> | undefined {
+  if (!skills) return undefined
+  const ids = Object.keys(skills).sort()
+  if (!ids.length) return undefined
+  return Object.fromEntries(ids.map((id) => [id, { description: skills[id]!.description, body: skills[id]!.body }]))
+}
+
 export function agentSnapshotContent(w: AgentSnapshot): string {
   const line = (text: string) => text.replace(/\s+/g, ' ').trim()
   const list = (items: string[]) => (items.length ? items.join('\n') : 'None')
   const json = (schema: unknown) => `\`\`\`json\n${JSON.stringify(schema, null, 2)}\n\`\`\``
+  const skills = sortedSkillsObject(w.skills)
   const head = `# ${line(w.title)}` +
     (line(w.description) ? `\n\n${line(w.description)}` : '') +
     `\n\n## Workflow\n\n${w.agent}/${w.workflowId}` +
@@ -763,7 +774,11 @@ export function agentSnapshotContent(w: AgentSnapshot): string {
     `\n\n## Tools\n\n${list(w.tools.map((t) => `- ${t.name}: ${t.permission}`))}` +
     // Only for a snapshot with its own tool list, so one without reads as before.
     (w.allowedTools ? `\n\n## Tool list\n\n${list(w.allowedTools.map((t) => `- ${t}`))}` : '') +
-    `\n\n## Output schema\n\n${w.outputSchema ? json(w.outputSchema) : 'None'}\n`
+    `\n\n## Output schema\n\n${w.outputSchema ? json(w.outputSchema) : 'None'}` +
+    // Only when the agent has editable skills, stored as JSON so markdown
+    // headings inside skill bodies can never collide with snapshot sections.
+    (skills ? `\n\n## Skills\n\n${json(skills)}` : '') +
+    '\n'
   return head + INSTRUCTIONS_HEADING + w.instructions + (w.output?.trim() ? RESULT_HEADING + w.output.trim() : '')
 }
 
@@ -818,6 +833,17 @@ export function agentSnapshotFromContent(content: string): Partial<AgentSnapshot
   const firstLines = head.split('\n## ')[0]!.split('\n').filter((l) => l.trim())
   const inputSchema = jsonBlock(section('Input schema'))
   const outputSchema = jsonBlock(section('Output schema'))
+  const rawSkills = jsonBlock(section('Skills'))
+  const skills = rawSkills
+    ? Object.fromEntries(
+        Object.entries(rawSkills).flatMap(([id, val]) => {
+          if (!val || typeof val !== 'object') return []
+          const v = val as Record<string, unknown>
+          if (typeof v.body !== 'string') return []
+          return [[id, { description: typeof v.description === 'string' ? v.description : '', body: v.body }]]
+        }),
+      )
+    : undefined
   const model = (section('Model') ?? '').match(/^([a-z0-9-]+)\/(.+)$/)
   const which = (section('Workflow') ?? '').match(/^([^/\s]+)\/(\S+)$/)
   return {
@@ -830,6 +856,7 @@ export function agentSnapshotFromContent(content: string): Partial<AgentSnapshot
     ...(section('Tool list') !== undefined ? { allowedTools: lines('Tool list') } : {}),
     ...(section('Tools') !== undefined ? { tools: lines('Tools').flatMap((l) => { const m = l.match(/^(.+): (\S+)$/); return m ? [{ name: m[1]!, permission: m[2]! }] : [] }) } : {}),
     ...(outputSchema ? { outputSchema } : {}),
+    ...(skills && Object.keys(skills).length ? { skills } : {}),
     ...split(content.slice(at + INSTRUCTIONS_HEADING.length)),
   }
 }

@@ -140,8 +140,9 @@ export function agentNudgeText(input: { title: string; version?: number; readine
  * (better somewhere, worse nowhere), leaves no question only a person can
  * answer, is better on the flagged runs it came from, was also tested on
  * at least AUTO_PUBLISH_OTHER_CASES other cases, and changes only the
- * instructions (never its tools, inputs, model, triggers, messages or the
- * agent's approval rules, which aren't part of a draft). */
+ * instructions and/or on-demand skills (never its tools, inputs, model,
+ * triggers, messages or the agent's approval rules, which aren't part of
+ * a draft). */
 export const AUTO_PUBLISH_OTHER_CASES = 2
 export function autoPublishableAgentDraft(prepared: PreparedAgentDraft, changes: string[]): string | undefined {
   if (prepared.state !== 'passed') return 'it did not pass its evaluation'
@@ -149,7 +150,7 @@ export function autoPublishableAgentDraft(prepared: PreparedAgentDraft, changes:
   if (!prepared.flagged || prepared.flaggedBetter * 2 < prepared.flagged) return 'it is not better on the flagged runs'
   if (prepared.total - prepared.flagged < AUTO_PUBLISH_OTHER_CASES) return `it was evaluated on fewer than ${AUTO_PUBLISH_OTHER_CASES} other cases`
   if (prepared.worse || prepared.mixed) return 'it does worse on a case'
-  if (changes.some((c) => c !== 'instructions')) return 'it changes more than the instructions'
+  if (changes.some((c) => c !== 'instructions' && !c.startsWith('skill:'))) return 'it changes more than the instructions'
   return undefined
 }
 

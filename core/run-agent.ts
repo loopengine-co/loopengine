@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parse as parseYaml } from 'yaml'
 import { Gate, RuleSet, ConsoleApprover, type Approver, type Scope, type Decision, type Condition, type Rule } from 'actauth'
-import { SkillGarden } from './skillgarden/index.js'
+import { SkillGarden, type SkillOverride } from './skillgarden/index.js'
 import { BudgetTracker, type Message as BudgetMessage } from './sessions/budget.js'
 import { Compactor } from './sessions/compaction.js'
 import { ToolLane, type ToolCall as LaneCall, type SafetyClassifier } from './toollane.js'
@@ -1071,7 +1071,12 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   // providers this repo wires up) — see its own SkillGardenOptions doc
   // comment. loopengine used to default lower (200), which left barely
   // enough room for a handful of skills before truncating the index.
-  const skillGarden = new SkillGarden({ dirs: [...skillsDirs, systemSkillsDir], indexBudgetTokens: config.skillIndexBudgetTokens ?? 2000 })
+  const skillOverrides = typeof options.evalMode === 'object' ? options.evalMode.skillOverrides : undefined
+  const skillGarden = new SkillGarden({
+    dirs: [...skillsDirs, systemSkillsDir],
+    indexBudgetTokens: config.skillIndexBudgetTokens ?? 2000,
+    ...(skillOverrides ? { overrides: skillOverrides } : {}),
+  })
   // A workflow run leaves out its own skill and every other workflow's:
   // it follows its instructions, and running another workflow from
   // inside it isn't something it should do. Also hide any leftover legacy
@@ -2361,6 +2366,9 @@ export interface EvalModeOptions {
   /** Told of each call that wasn't made, and whether its reply was
    * replayed. */
   onStandIn?: (call: { tool: string; input: Record<string, unknown>; replayed: boolean }) => void
+  /** In-memory skill overrides for testing drafted skill edits without
+   * writing live SKILL.md files before Publish. */
+  skillOverrides?: Record<string, SkillOverride>
 }
 
 // The same input, whatever order its keys are in.

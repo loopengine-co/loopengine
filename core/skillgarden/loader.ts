@@ -6,6 +6,11 @@ import { parseSkillFile } from './frontmatter.js'
 import { substituteArguments, substituteParameters } from './substitute.js'
 import type { LoadedSkill, SkillFrontmatter, SkillIndexEntry } from './types.js'
 
+export interface SkillOverride {
+  description?: string
+  body: string
+}
+
 export interface SkillGardenOptions {
   /** Roots to scan for nested `SKILL.md` files. */
   dirs: string[]
@@ -14,6 +19,9 @@ export interface SkillGardenOptions {
    * itself caps this index around 1% of the window, so ~2000 is a
    * reasonable default rather than an arbitrary round number. */
   indexBudgetTokens?: number
+  /** In-memory skill overrides (used when evaluating drafted skill edits
+   * before publishing, without mutating live SKILL.md files on disk). */
+  overrides?: Record<string, SkillOverride>
 }
 
 interface IndexedSkill {
@@ -27,11 +35,13 @@ interface IndexedSkill {
 export class SkillGarden {
   private readonly dirs: string[]
   private readonly indexBudgetTokens: number
+  private readonly overrides: Record<string, SkillOverride>
   private indexed: Map<string, IndexedSkill> = new Map()
 
   constructor(options: SkillGardenOptions) {
     this.dirs = options.dirs
     this.indexBudgetTokens = options.indexBudgetTokens ?? 2000
+    this.overrides = options.overrides ?? {}
   }
 
   buildIndex(): BudgetedIndex {
@@ -41,7 +51,11 @@ export class SkillGarden {
     for (const dir of this.dirs) {
       for (const { namespacedName, filePath } of discoverSkillFiles(dir)) {
         const raw = readFileSync(filePath, 'utf8')
-        const { frontmatter } = parseSkillFile(raw, namespacedName)
+        const parsed = parseSkillFile(raw, namespacedName)
+        const override = this.overrides[namespacedName]
+        const frontmatter = override?.description !== undefined
+          ? { ...parsed.frontmatter, description: override.description }
+          : parsed.frontmatter
         this.indexed.set(namespacedName, { filePath, frontmatter })
         entries.push({
           name: namespacedName,
@@ -69,11 +83,15 @@ export class SkillGarden {
       throw new Error(`Unknown skill '${name}' — call buildIndex() first, or it wasn't discovered`)
     }
     const raw = readFileSync(indexed.filePath, 'utf8')
-    const { frontmatter, body } = parseSkillFile(raw, name)
+    const parsed = parseSkillFile(raw, name)
+    const override = this.overrides[name]
+    const frontmatter = override?.description !== undefined
+      ? { ...parsed.frontmatter, description: override.description }
+      : parsed.frontmatter
     return {
       name,
       description: String(frontmatter.description),
-      body,
+      body: override ? override.body : parsed.body,
       frontmatter,
       filePath: indexed.filePath,
     }

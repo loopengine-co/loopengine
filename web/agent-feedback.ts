@@ -58,6 +58,8 @@ export interface FeedbackItem {
   result: string
   final?: string
   workflowVersion?: number
+  /** On-demand skills loaded by the Skill tool during this run, if any. */
+  loadedSkills?: string[]
   decisions?: FeedbackDecision[]
   answers?: FeedbackAnswer[]
 }
@@ -340,37 +342,54 @@ function patternOf(signals: FeedbackSignal[]): string | undefined {
   return undefined
 }
 
-export const IMPROVE_PROMPT = `You improve an AI workflow from what people said about its results. You get its prompt (what the agent follows on every run), its result format, its tools, and feedback on recent runs: each run's inputs, the result it gave, whether a person marked it good or bad, their note, and the text they actually used when they changed the result; the actions people denied (and why, when they said) or changed before they ran (what the agent asked for, and what ran instead); and questions runs keep asking, with a person's answer. Feedback with remember="yes" is a person asking for it to be followed from now on: make it part of the prompt as a general rule, even when it's the only one, unless it contradicts the prompt's own rules (then say so in "open").
+export const IMPROVE_PROMPT = `You improve an AI agent from what people said about its runs. You get its system prompt (<prompt>: who the agent is, its voice, global rules, and routing across jobs), its on-demand job-specific skills (<skills>, when present — each <skill id="..." description="..."> is a specific job SOP/playbook loaded via the Skill tool when handling that job), its result format, its tools, and feedback on recent runs: each run's inputs, any <skills_loaded> during that run, the result it gave, whether a person marked it good or bad, their note, and the text they actually used when they changed the result; the actions people denied (and why, when they said) or changed before they ran (what the agent asked for, and what ran instead); and questions runs keep asking, with a person's answer. Feedback with remember="yes" is a person asking for it to be followed from now on: make it part of the prompt as a general rule, even when it's the only one (or into the matching skill via "skill_edits" when it belongs to one job), unless it contradicts existing rules (then say so in "open").
 
-Find what the feedback says should change: mistakes that recur, rules the agent missed, the tone, length or format people keep fixing, facts it needed and didn't have. An action changed before it ran shows what it should have asked for; one denied with a reason is a rule it should follow; a question runs keep asking is a fact the prompt should state (use the answer people gave). Then change the prompt as little as it takes to fix them:
+Find what the feedback says should change: mistakes that recur, rules the agent missed, the tone, length or format people keep fixing, facts it needed and didn't have. An action changed before it ran shows what it should have asked for; one denied with a reason is a rule it should follow; a question runs keep asking is a fact that should be stated (use the answer people gave). Then make the smallest edits needed to fix them:
+- Route each fix to the right layer when <skills> is present:
+  * Put job-specific SOP steps, edge cases, templates, or rules into the matching existing skill via "skill_edits" — NOT by bloating <prompt>! Look at <skills_loaded> on flagged runs and each skill's description/body to find which skill owns that job.
+  * Keep <prompt> concise and general: only edit <prompt> for agent-wide rules, identity/tone, routing guidance (e.g. telling the agent when to load a skill), or when no existing skill owns that job.
+  * If the agent failed to load a relevant skill, you may also refine that skill's one-line "description" in "skill_edits" (and/or add a short routing hint in <prompt>).
+  * In "skill_edits", include ONLY skills that actually change, always referencing an existing skill "id" from <skills> (never invent new skill ids). Return the full updated "body" of each edited skill, keeping everything that works word for word.
 - Keep everything that works, word for word: its structure, its rules, its examples. Edit or add only what the feedback supports; never remove a rule because one run broke it.
-- Write each change as a plain instruction the agent can follow, in the prompt's own style and language. Put it where it belongs (a rule with the rules, an example with the examples).
-- Never invent facts, policies, prices or names that aren't in the prompt, the feedback or the person's answers. When a fix needs a fact you don't have, say so in "open" instead.
-- <clarifications> holds a person's answers to questions you asked before: they are facts. Write each into the prompt where it belongs, in its style (a limit with the rules it limits), and don't ask it again.
+- Write each change as a plain instruction the agent can follow, in that prompt's or skill's own style and language. Put it where it belongs (a rule with the rules, an example with the examples).
+- Never invent facts, policies, prices or names that aren't in the prompt, skills, feedback or the person's answers. When a fix needs a fact you don't have, say so in "open" instead.
+- <clarifications> holds a person's answers to questions you asked before: they are facts. Write each where it belongs (in the relevant skill or <prompt>), in its style (a limit with the rules it limits), and don't ask it again.
 - Ignore feedback that is about one case only, or that contradicts other feedback, unless a pattern is clear.
 - Good feedback tells you what to keep: don't change what people marked good.
 
 Its tools are what each run is offered, picked from every tool the agent has. When <available_tools> is given, the tools too can change, as little as the feedback calls for:
-- Add one of <available_tools> only when the feedback shows a run needed it: it said it couldn't do something one of them does, or a person had to do it by hand. Name it in the prompt where it's used.
+- Add one of <available_tools> only when the feedback shows a run needed it: it said it couldn't do something one of them does, or a person had to do it by hand. Name it in the prompt or relevant skill where it's used.
 - Remove one of its tools (in <removable_tools>) only when the feedback shows runs misuse it, or use it where another of its tools fits, and the job doesn't need it.
 - Never add or remove a tool for one unusual case, and never one that isn't listed.
 
 Reply with JSON only:
 {"summary": "<one or two sentences: what the feedback shows>",
- "changes": [{"what": "<the change, in a short sentence>", "why": "<the feedback behind it, briefly>"}],
- "instructions": "<the whole prompt, with the changes made>",
+ "changes": [{"what": "<the change, in a short sentence, naming the skill if a skill changed>", "why": "<the feedback behind it, briefly>"}],
+ "instructions": "<the whole system prompt, unchanged if only skills needed edits>",
+ "skill_edits": [{"id": "<existing skill id from skills>", "description": "<optional updated one-line description if trigger changed>", "body": "<the whole updated skill body>"}],
  "add_tools": [{"name": "<one of available_tools>", "why": "<the feedback behind it>"}],
  "remove_tools": [{"name": "<one of removable_tools>", "why": "<the feedback behind it>"}],
  "open": ["<a question only a person can answer, if any>"]}
+Leave "skill_edits" empty when no skill should change, and always when there's no <skills>.
 Leave "add_tools" and "remove_tools" empty when the tools should stay as they are, and always when there's no <available_tools>.
-If the feedback doesn't call for any change, keep "instructions" exactly as given, and leave "changes" empty.`
+If the feedback doesn't call for any change, keep "instructions" exactly as given, leave "skill_edits" empty, and leave "changes" empty.`
+
+/** A suggested update to one of an agent's existing on-demand skills. */
+export interface SkillEdit {
+  id: string
+  description?: string
+  body: string
+}
 
 export interface ImproveSuggestion {
   summary: string
   changes: { what: string; why: string }[]
-  /** The whole prompt with the changes made (the same as given when
-   * nothing should change). */
+  /** The whole system prompt with the changes made (the same as given when
+   * nothing should change or only skills changed). */
   instructions: string
+  /** Targeted edits to existing on-demand skills (empty when only the system
+   * prompt changed or the agent has no editable skills). */
+  skillEdits: SkillEdit[]
   /** Tools to offer its runs, and to stop offering (only for a workflow
    * with its own tool list): the agent's, never others. */
   addTools: { name: string; why: string }[]
@@ -488,12 +507,21 @@ export async function suggestAgentImprovements(model: ModelCall, input: {
   /** The published prompt, when `instructions` is a draft that changes
    * it: the feedback is on the published one's runs. */
   published?: string
+  /** The agent's on-demand job-specific skills (with any open draft edits
+   * already overlaid). When provided, Self-Improve can update related skills
+   * via `skillEdits` instead of bloating `instructions`. */
+  skills?: { id: string; description: string; body: string }[]
+  /** True when `skills` already contains drafted skill edits on top of the
+   * published skills. */
+  draftedSkills?: boolean
 }): Promise<ImproveSuggestion> {
   const learn = input.items.filter(isActionableAgentFeedback).slice(0, 14)
   const keep = (input.keep ?? input.items).filter((i) => !isActionableAgentFeedback(i) && i.verdict === 'good').slice(0, 4)
   if (!learn.length) throw new EvidenceError('There is no feedback to learn from yet: mark a result bad, change it, or add a note, from the Inbox, a messaging app or the API; or deny or change one of its actions with a reason.')
   const block = (i: FeedbackItem, n: number) =>
-    `<run n="${n}">\n<inputs>${i.inputs || 'none'}</inputs>\n<result>${i.result}</result>\n` +
+    `<run n="${n}">\n<inputs>${i.inputs || 'none'}</inputs>\n` +
+    (i.loadedSkills?.length ? `<skills_loaded>${i.loadedSkills.join(', ')}</skills_loaded>\n` : '') +
+    `<result>${i.result}</result>\n` +
     (i.verdict || i.edit || i.note ? `<feedback verdict="${i.verdict ?? 'none'}" edited="${i.edit ?? 'no'}"${i.remember ? ' remember="yes"' : ''}>${i.note ?? ''}</feedback>\n` : '') +
     (i.final ? `<used_instead>${i.final}</used_instead>\n` : '') +
     (i.decisions ?? []).map((d) => d.edited
@@ -501,15 +529,39 @@ export async function suggestAgentImprovements(model: ModelCall, input: {
       : `<action tool="${d.tool}" denied="yes">${d.reason ?? ''}</action>\n`).join('') +
     (i.answers ?? []).map((a) => `<question asked_by_runs="${a.asked}"><asked>${a.question}</asked><answer>${a.answer}</answer></question>\n`).join('') +
     '</run>'
-  const content = `The workflow: ${input.title}\n\n<prompt>\n${input.instructions.slice(0, 20000)}\n</prompt>\n\n` +
+  // Prioritize skills actually loaded in flagged runs so they never get truncated.
+  const loadedInRuns = new Set([...learn, ...keep].flatMap((i) => i.loadedSkills ?? []))
+  const formatSkills = (): string => {
+    if (!input.skills?.length) return ''
+    const ordered = [...input.skills].sort((a, b) => Number(loadedInRuns.has(b.id)) - Number(loadedInRuns.has(a.id)) || a.id.localeCompare(b.id))
+    let budget = 24000
+    const rendered: string[] = []
+    for (const s of ordered) {
+      if (budget <= 200) {
+        rendered.push(`<!-- ${ordered.length - rendered.length} more skill(s) omitted for length -->`)
+        break
+      }
+      const desc = s.description.replace(/"/g, "'").replace(/\s+/g, ' ').trim()
+      const maxBody = Math.min(8000, budget - desc.length - 64)
+      const body = s.body.length > maxBody ? `${s.body.slice(0, maxBody)}\n[…cut]` : s.body
+      const chunk = `<skill id="${s.id}" description="${desc}">\n${body}\n</skill>`
+      rendered.push(chunk)
+      budget -= chunk.length
+    }
+    return `<skills>\n${rendered.join('\n\n')}\n</skills>\n\n`
+  }
+  const hasDraft = input.published !== undefined || input.draftedSkills === true
+  const content = `The agent: ${input.title}\n\n<prompt>\n${input.instructions.slice(0, 20000)}\n</prompt>\n\n` +
+    formatSkills() +
     `<result_format>${input.output ?? 'none'}</result_format>\n\n` +
     (input.described
       ? `<tools>\n${input.tools.map((t, i) => `- ${t}${input.described![t] && i < DESCRIBED_TOOLS ? `: ${shortDescription(input.described![t]!, 100)}` : ''}`).join('\n') || '(none)'}\n</tools>\n\n`
       : `Its tools: ${input.tools.length ? input.tools.join(', ') : 'none'}\n\n`) +
     (input.available ? `<available_tools>\n${availableToolsText(input.available, input.usedApps) || "(none: it's offered every tool the agent has)"}\n</available_tools>\n\n` +
       `<removable_tools>${(input.removable ?? []).join(', ') || 'none'}</removable_tools>\n\n` : '') +
-    (input.published !== undefined
-      ? `<published_prompt>\n${input.published.slice(0, 20000)}\n</published_prompt>\n\nThe prompt above (<prompt>) is a draft, not yet published, that changes the published one. The feedback below is on runs of the published prompt: improve the draft, and don't redo what it already changes.\n\nFeedback to learn from, all on runs of the published prompt (newest first):\n`
+    (hasDraft
+      ? (input.published !== undefined ? `<published_prompt>\n${input.published.slice(0, 20000)}\n</published_prompt>\n\n` : '') +
+        `The prompt/skills above include a draft, not yet published, that changes the published one. The feedback below is on runs of the published prompt: improve the draft, and don't redo what it already changes.\n\nFeedback to learn from, all on runs of the published prompt (newest first):\n`
       : 'Feedback to learn from, all on runs of this prompt (newest first):\n') +
     `${learn.map((i, n) => block(i, n + 1)).join('\n')}\n\n` +
     (keep.length ? `Results people marked good (keep what made them good):\n${keep.map((i, n) => block(i, n + 1)).join('\n')}\n\n` : '') +
@@ -525,6 +577,22 @@ export async function suggestAgentImprovements(model: ModelCall, input: {
   }
   const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
   const instructions = str(parsed.instructions, 30000) || input.instructions
+  // Skill edits, strictly scoped to existing skills shown in <skills>, ignoring no-ops.
+  const knownSkills = new Map((input.skills ?? []).map((s) => [s.id, s]))
+  const seenSkills = new Set<string>()
+  const skillEdits: SkillEdit[] = (Array.isArray(parsed.skill_edits) ? parsed.skill_edits as unknown[] : []).flatMap((raw) => {
+    const s = (raw ?? {}) as Record<string, unknown>
+    const id = str(s.id, 128)
+    const existing = knownSkills.get(id)
+    if (!id || !existing || seenSkills.has(id)) return []
+    const body = str(s.body, 30000)
+    if (!body) return []
+    const rawDesc = typeof s.description === 'string' ? s.description.replace(/\s+/g, ' ').trim().slice(0, 300) : ''
+    const description = rawDesc && rawDesc !== existing.description.trim() ? rawDesc : undefined
+    if (body === existing.body.trim() && !description) return []
+    seenSkills.add(id)
+    return [{ id, ...(description ? { description } : {}), body }]
+  }).slice(0, 10)
   // Tool changes, only among the tools it was shown.
   const toolChanges = (key: string, allowed: string[]) => {
     const seen = new Set<string>()
@@ -546,6 +614,7 @@ export async function suggestAgentImprovements(model: ModelCall, input: {
       return what ? [{ what, why: str(c.why, 400) }] : []
     }).slice(0, 10),
     instructions,
+    skillEdits,
     addTools,
     removeTools,
     open: (Array.isArray(parsed.open) ? parsed.open : []).map((o) => str(o, 300)).filter(Boolean).slice(0, 5),

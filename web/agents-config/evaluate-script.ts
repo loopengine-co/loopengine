@@ -20,6 +20,7 @@ export const evaluateScript: string = `  // ---- Evaluate & Self-Improve tab ---
     evalCases: 0,
     primaryWorkflow: 'main',
     jobs: [],
+    skills: [],
     auto: null,
     autoBusy: false,
     autoStatus: '',
@@ -111,6 +112,7 @@ export const evaluateScript: string = `  // ---- Evaluate & Self-Improve tab ---
       evalCases: 0,
       primaryWorkflow: jobOverride || 'main',
       jobs: [],
+      skills: [],
       auto: null,
       autoBusy: false,
       autoStatus: '',
@@ -135,6 +137,7 @@ export const evaluateScript: string = `  // ---- Evaluate & Self-Improve tab ---
         evalState.evalCases = d.evalCases || 0;
         evalState.primaryWorkflow = jobOverride || d.primaryWorkflow || 'main';
         evalState.jobs = d.jobs || [];
+        evalState.skills = d.skills || [];
         evalState.loading = false;
         paintEvaluateBench(name);
         return refreshAutoImprove(name);
@@ -172,6 +175,7 @@ export const evaluateScript: string = `  // ---- Evaluate & Self-Improve tab ---
           loading: false,
           output: res.body.output || '',
           toolsCalled: res.body.toolsCalled || [],
+          skillsLoaded: res.body.skillsLoaded || [],
           simulatedWrites: res.body.simulatedWrites || [],
         };
         paintEvaluateBench(name);
@@ -224,12 +228,15 @@ export const evaluateScript: string = `  // ---- Evaluate & Self-Improve tab ---
     }
 
     var draftHtml = '';
-    if (draft && draft.fields && draft.fields.instructions !== undefined) {
+    var hasDraftInstr = Boolean(draft && draft.fields && draft.fields.instructions !== undefined);
+    var draftSkillIds = (draft && draft.skills) ? Object.keys(draft.skills).sort() : [];
+    if (draft && (hasDraftInstr || draftSkillIds.length > 0 || draftChanges.length > 0)) {
       var latestCompare = (evals.rounds || []).filter(function (r) {
         return r.mode === 'compare' && r.draft && r.draft.savedAt === draft.savedAt;
       })[0];
       var judgeHtml = '';
       var hasBad = false;
+      var canRefine = false;
       var judgePending = runningEval;
       if (judgePending) {
         judgeHtml = '<p class="hint" style="margin:0">Running LLM Judge against ' + (evals.cases || []).length + ' golden eval case' + ((evals.cases || []).length === 1 ? '' : 's') + String.fromCharCode(8230) + '</p>';
@@ -239,8 +246,11 @@ export const evaluateScript: string = `  // ---- Evaluate & Self-Improve tab ---
           var v = c.judgment && !c.judgment.judgeError ? c.judgment.verdict : 'err';
           counts[v] = (counts[v] || 0) + 1;
           if (v === 'worse' || v === 'mixed' || v === 'err') hasBad = true;
+          if (c.judgment && (v === 'worse' || v === 'mixed' || (c.judgment.misses && c.judgment.misses.length) || (c.judgment.change && (c.judgment.change.result === 'didnt' || c.judgment.change.result === 'partly')))) {
+            canRefine = true;
+          }
           var cls = v === 'better' ? 'allow' : (v === 'same' ? 'neutral' : 'deny');
-          var reason = (c.judgment && (c.judgment.reason || c.judgment.judgeError)) || '';
+          var reason = (c.judgment && (c.judgment.summary || c.judgment.reason || (c.judgment.judgeError ? 'Judge error' : ''))) || '';
           return '<div class="ev-judge-item"><span class="le-pill ' + cls + '">' + escapeHtml(v) + '</span><span>' + escapeHtml(reason || 'Judged case ' + c.caseId) + '</span></div>';
         }).join('');
         judgeHtml = '<div class="ev-auto-stats">' +
@@ -256,20 +266,41 @@ export const evaluateScript: string = `  // ---- Evaluate & Self-Improve tab ---
       }
 
       var changesSummary = draftChanges.length
-        ? '<p class="hint" style="margin:0">Changed: ' + escapeHtml(draftChanges.map(function (c) { return c.field || c.summary || 'instructions'; }).join(', ')) + '</p>'
+        ? '<p class="hint" style="margin:0">Changed: ' + escapeHtml(draftChanges.map(function (c) {
+            var f = c.field || c.summary || 'instructions';
+            return f.indexOf('skill:') === 0 ? ('Skill ' + f.slice(6)) : f;
+          }).join(', ')) + '</p>'
         : '';
+
+      var draftBlocksHtml = '';
+      if (hasDraftInstr) {
+        draftBlocksHtml += '<div class="ev-draft-block">' +
+          '<div class="ev-draft-label">System prompt</div>' +
+          '<pre class="ev-draft-pre">' + escapeHtml(draft.fields.instructions || '') + '</pre>' +
+        '</div>';
+      }
+      draftSkillIds.forEach(function (sid) {
+        var sk = draft.skills[sid] || {};
+        draftBlocksHtml += '<div class="ev-draft-block">' +
+          '<div class="ev-draft-label">Skill: <code>' + escapeHtml(sid) + '</code>' +
+            (sk.description ? ' <span class="hint">' + String.fromCharCode(8212) + ' ' + escapeHtml(sk.description) + '</span>' : '') +
+          '</div>' +
+          '<pre class="ev-draft-pre">' + escapeHtml(sk.body || '') + '</pre>' +
+        '</div>';
+      });
 
       draftHtml = '<div class="ev-draft">' +
         '<div class="ev-draft-head">' +
           '<div><strong>Candidate improvement draft</strong> <span class="hint">by ' + escapeHtml(draft.savedBy || 'Self-Improve') + '</span></div>' +
           '<div class="ev-bar-actions">' +
+            (canRefine ? '<button type="button" id="evRefineBtn"' + (judgePending || evalState.autoBusy ? ' disabled' : '') + '>Refine from Judge</button>' : '') +
             '<button type="button" id="evRejudgeBtn"' + (judgePending ? ' disabled' : '') + '>' + (judgePending ? 'Judging' + String.fromCharCode(8230) : 'Run LLM Judge') + '</button>' +
             '<button type="button" class="primary" id="evPublishBtn"' + (judgePending ? ' disabled' : '') + '>' + (hasBad ? 'Publish anyway' : 'Publish' + (ver ? ' v' + (ver + 1) : '')) + '</button>' +
             '<button type="button" class="delete-btn" id="evDiscardBtn">Discard</button>' +
           '</div>' +
         '</div>' +
         changesSummary +
-        '<pre class="ev-draft-pre">' + escapeHtml(draft.fields.instructions || '') + '</pre>' +
+        draftBlocksHtml +
         judgeHtml +
         (hasBad ? '<input type="text" id="evAnywayReason" placeholder="Optional reason if publishing despite a worse/mixed case">' : '') +
       '</div>';
@@ -285,7 +316,7 @@ export const evaluateScript: string = `  // ---- Evaluate & Self-Improve tab ---
       '<div class="ev-auto-head">' +
         '<div>' +
           '<div class="ev-auto-title">Self-Improve Engine ' + verPill + ' ' + statePill + '</div>' +
-          '<p class="hint" style="margin:3px 0 0">Learns from real run feedback in Inbox, drafts better instructions, judges them against your golden eval cases, and updates this agent' + String.fromCharCode(8217) + 's prompt safely.</p>' +
+          '<p class="hint" style="margin:3px 0 0">Learns from real run feedback in Inbox, drafts targeted updates to this agent' + String.fromCharCode(8217) + 's system prompt and related Skills, judges them against your golden eval cases, and publishes safely.</p>' +
         '</div>' +
         jobPicker +
       '</div>' +
@@ -358,6 +389,29 @@ export const evaluateScript: string = `  // ---- Evaluate & Self-Improve tab ---
         var toolsHtml = res.toolsCalled && res.toolsCalled.length
           ? '<div class="ev-tools"><span class="hint">Tools called:</span> ' + res.toolsCalled.map(function (t) { return '<code>' + escapeHtml(t) + '</code>'; }).join(' ') + '</div>'
           : '';
+        var skillsLoadedHtml = res.skillsLoaded && res.skillsLoaded.length
+          ? '<div class="ev-tools"><span class="hint">Skills loaded:</span> ' + res.skillsLoaded.map(function (s) { return '<code>' + escapeHtml(s) + '</code>'; }).join(' ') + '</div>'
+          : '';
+        var editableIds = evalState.skills.map(function (s) { return s.id; });
+        var defaultSkillTarget = '';
+        if (res.skillsLoaded && res.skillsLoaded.length) {
+          for (var sl = 0; sl < res.skillsLoaded.length; sl++) {
+            if (editableIds.indexOf(res.skillsLoaded[sl]) >= 0) {
+              defaultSkillTarget = res.skillsLoaded[sl];
+              break;
+            }
+          }
+        }
+        var targetPickerHtml = evalState.skills.length
+          ? '<label><span>Where to save this rule <span class="hint">(keep system prompt general; put job-specific SOP rules in the matching Skill)</span></span>' +
+              '<select data-ev-target="' + i + '">' +
+                '<option value=""' + (!defaultSkillTarget ? ' selected' : '') + '>Agent system prompt (general role &amp; global rules)</option>' +
+                evalState.skills.map(function (sk) {
+                  var desc = sk.description ? (' ' + String.fromCharCode(8212) + ' ' + sk.description.slice(0, 72)) : '';
+                  return '<option value="' + escapeHtml(sk.id) + '"' + (defaultSkillTarget === sk.id ? ' selected' : '') + '>Skill: ' + escapeHtml(sk.id + desc) + '</option>';
+                }).join('') +
+              '</select></label>'
+          : '';
         var simHtml = res.simulatedWrites && res.simulatedWrites.length
           ? '<div class="ev-sim"><strong>Simulated write actions (not executed):</strong><ul>' +
               res.simulatedWrites.map(function (s) {
@@ -367,14 +421,15 @@ export const evaluateScript: string = `  // ---- Evaluate & Self-Improve tab ---
         resultHtml = '<div class="ev-out">' +
           '<div class="ev-out-head"><span>Agent draft output</span>' + (isPass ? '<span class="le-pill allow">Verified</span>' : '') + '</div>' +
           '<div class="ev-md markdown-body">' + renderMarkdownPreview(res.output || '(Empty output)') + '</div>' +
-          toolsHtml + simHtml +
+          skillsLoadedHtml + toolsHtml + simHtml +
           '<div class="ev-judge-row">' +
             '<button type="button" class="ev-good-btn" data-ev-good="' + i + '">' + (isPass ? 'Passed ' + String.fromCharCode(10003) : 'Looks good') + '</button>' +
             '<button type="button" class="ev-edit-btn" data-ev-edit="' + i + '">Edit &amp; teach</button>' +
             '<span class="hint" data-ev-msg="' + i + '"></span>' +
           '</div>' +
           '<div class="ev-teach" data-ev-teach="' + i + '" hidden>' +
-            '<label><span>1-line rule to always remember <span class="hint">(saved as a Verified Learned Rule in Context &amp; added to versioned instructions)</span></span>' +
+            targetPickerHtml +
+            '<label><span>1-line rule to always remember <span class="hint">(saved as a Verified Learned Rule in Context &amp; added to the chosen Skill or system prompt)</span></span>' +
               '<input type="text" data-ev-rule="' + i + '" placeholder="e.g. Keep replies under 3 sentences and always include the tracking URL"></label>' +
             '<label><span>Preferred output <span class="hint">(optional: edit the draft to show what good looks like)</span></span>' +
               '<textarea data-ev-pref="' + i + '">' + escapeHtml(res.output || '') + '</textarea></label>' +
@@ -474,7 +529,7 @@ export const evaluateScript: string = `  // ---- Evaluate & Self-Improve tab ---
     if (suggestBtn) suggestBtn.addEventListener('click', function () {
       evalState.autoBusy = true;
       evalState.autoErr = '';
-      evalState.autoStatus = 'Analyzing real run feedback and drafting improved instructions' + String.fromCharCode(8230);
+      evalState.autoStatus = 'Analyzing real run feedback and drafting system prompt & Skill updates' + String.fromCharCode(8230);
       paintEvaluateBench(name);
       fetch(wfBase + '/improve', {
         method: 'POST',
@@ -485,32 +540,102 @@ export const evaluateScript: string = `  // ---- Evaluate & Self-Improve tab ---
         .then(function (res) {
           if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not suggest improvements');
           var nextInstr = res.body && res.body.instructions;
-          if (!nextInstr) throw new Error('No instruction changes were suggested.');
+          var fromInstr = (res.body && res.body.from && res.body.from.instructions) || '';
+          var nextSkills = (res.body && Array.isArray(res.body.skillEdits)) ? res.body.skillEdits : [];
+          var nextTools = res.body && res.body.toolList;
+          var instrChanged = Boolean(nextInstr && String(nextInstr).trim() !== String(fromInstr).trim());
+          if (!instrChanged && !nextSkills.length && !nextTools) {
+            evalState.autoBusy = false;
+            evalState.autoStatus = (res.body && res.body.summary) || 'No prompt or Skill changes were needed from current feedback.';
+            paintEvaluateBench(name);
+            return null;
+          }
           evalState.autoStatus = 'Saving candidate draft and running LLM Judge' + String.fromCharCode(8230);
+          var draftBody = {};
+          if (instrChanged) draftBody.instructions = nextInstr;
+          if (nextSkills.length) draftBody.skillEdits = nextSkills;
+          if (nextTools) draftBody.allowedTools = nextTools;
           return fetch(wfBase + '/draft', {
             method: 'PUT',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ instructions: nextInstr }),
+            body: JSON.stringify(draftBody),
           }).then(function (r2) { return r2.json().then(function (j2) { if (!r2.ok) throw new Error((j2 && j2.error) || 'Could not save draft'); return j2; }); });
         })
-        .then(function () {
+        .then(function (saved) {
+          if (!saved) return null;
           var hasCases = evalState.auto && evalState.auto.evals && evalState.auto.evals.cases && evalState.auto.evals.cases.length > 0;
-          if (!hasCases) return null;
+          if (!hasCases) return 'done';
           return fetch(wfBase + '/evals/run', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ draft: true }),
-          }).catch(function () { return null; });
+          }).then(function () { return 'done'; }).catch(function () { return 'done'; });
         })
-        .then(function () {
+        .then(function (flag) {
+          if (!flag) return;
           evalState.autoBusy = false;
-          evalState.autoStatus = 'Candidate draft ready. Review the diff and Judge scorecard below.';
+          evalState.autoStatus = 'Candidate draft ready. Review the prompt/Skill updates and Judge scorecard below.';
           return refreshAutoImprove(name);
         })
         .catch(function (err) {
           evalState.autoBusy = false;
           evalState.autoStatus = '';
           evalState.autoErr = err.message || 'Could not suggest improvements';
+          paintEvaluateBench(name);
+        });
+    });
+
+    var refineBtn = root.querySelector('#evRefineBtn');
+    if (refineBtn) refineBtn.addEventListener('click', function () {
+      evalState.autoBusy = true;
+      evalState.autoErr = '';
+      evalState.autoStatus = 'Refining candidate draft from LLM Judge findings' + String.fromCharCode(8230);
+      paintEvaluateBench(name);
+      fetch(wfBase + '/evals/improve', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+        .then(function (res) {
+          if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not refine draft from evaluation');
+          var nextInstr = res.body && res.body.instructions;
+          var fromInstr = (res.body && res.body.from && res.body.from.instructions) || '';
+          var nextSkills = (res.body && Array.isArray(res.body.skillEdits)) ? res.body.skillEdits : [];
+          var instrChanged = Boolean(nextInstr && String(nextInstr).trim() !== String(fromInstr).trim());
+          if (!instrChanged && !nextSkills.length) {
+            evalState.autoBusy = false;
+            evalState.autoStatus = (res.body && res.body.summary) || 'Judge found no further prompt or Skill edits to make.';
+            paintEvaluateBench(name);
+            return null;
+          }
+          var draftBody = {};
+          if (instrChanged) draftBody.instructions = nextInstr;
+          if (nextSkills.length) draftBody.skillEdits = nextSkills;
+          return fetch(wfBase + '/draft', {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(draftBody),
+          }).then(function (r2) { return r2.json().then(function (j2) { if (!r2.ok) throw new Error((j2 && j2.error) || 'Could not update draft'); return j2; }); });
+        })
+        .then(function (saved) {
+          if (!saved) return null;
+          return fetch(wfBase + '/evals/run', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ draft: true }),
+          }).then(function () { return 'done'; }).catch(function () { return 'done'; });
+        })
+        .then(function (flag) {
+          if (!flag) return;
+          evalState.autoBusy = false;
+          evalState.autoStatus = 'Refined draft saved and re-judging' + String.fromCharCode(8230);
+          return refreshAutoImprove(name);
+        })
+        .catch(function (err) {
+          evalState.autoBusy = false;
+          evalState.autoStatus = '';
+          evalState.autoErr = err.message || 'Could not refine draft';
           paintEvaluateBench(name);
         });
     });
@@ -553,7 +678,7 @@ export const evaluateScript: string = `  // ---- Evaluate & Self-Improve tab ---
         .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
         .then(function (res) {
           if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not publish draft');
-          evalState.autoStatus = 'Published' + (res.body && res.body.version ? ' v' + res.body.version : '') + ' and synced to this agent' + String.fromCharCode(8217) + 's live instructions.';
+          evalState.autoStatus = 'Published' + (res.body && res.body.version ? ' v' + res.body.version : '') + ' and synced to this agent' + String.fromCharCode(8217) + 's live prompt & Skills.';
           refreshOverviewPanel(name);
           return refreshAutoImprove(name);
         })
@@ -586,7 +711,7 @@ export const evaluateScript: string = `  // ---- Evaluate & Self-Improve tab ---
         .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
         .then(function (res) {
           if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not restore previous version');
-          evalState.autoStatus = 'Restored v' + res.body.to + ' and synced to this agent' + String.fromCharCode(8217) + 's live instructions.';
+          evalState.autoStatus = 'Restored v' + res.body.to + ' and synced to this agent' + String.fromCharCode(8217) + 's live prompt & Skills.';
           evalState.autoErr = '';
           refreshOverviewPanel(name);
           return refreshAutoImprove(name);
@@ -764,15 +889,19 @@ export const evaluateScript: string = `  // ---- Evaluate & Self-Improve tab ---
         var btn = this;
         var ruleEl = root.querySelector('[data-ev-rule="' + idx + '"]');
         var prefEl = root.querySelector('[data-ev-pref="' + idx + '"]');
+        var targetEl = root.querySelector('[data-ev-target="' + idx + '"]');
         var rule = ruleEl ? ruleEl.value.trim() : '';
         var editedOutput = prefEl ? prefEl.value.trim() : '';
+        var targetSkill = targetEl ? String(targetEl.value || '').trim() : '';
         if (!rule && !editedOutput) { alert('Enter a rule or edit the output first.'); return; }
         btn.disabled = true;
         btn.textContent = 'Saving & re-testing' + String.fromCharCode(8230);
+        var teachPayload = { input: evalState.inputs[idx], verdict: 'edit', rule: rule, editedOutput: editedOutput, workflowId: evalState.primaryWorkflow };
+        if (targetSkill) teachPayload.skillId = targetSkill;
         fetch('/agents/' + encodeURIComponent(name) + '/evaluate/teach', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ input: evalState.inputs[idx], verdict: 'edit', rule: rule, editedOutput: editedOutput, workflowId: evalState.primaryWorkflow }),
+          body: JSON.stringify(teachPayload),
         })
           .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
           .then(function (res) {
