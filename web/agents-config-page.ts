@@ -595,12 +595,18 @@ ${evaluateScript}
       fetch('/inbox/items?view=all&agent=' + encodeURIComponent(name), { headers: { accept: 'application/json' }, cache: 'no-store' })
         .then(function (r) { return r.ok ? r.json() : { items: [] }; }).catch(function () { return { items: [] }; }),
       fetch('/agents/' + encodeURIComponent(name) + '/activity', { headers: { accept: 'application/json' }, cache: 'no-store' })
-        .then(function (r) { return r.ok ? r.json() : { conversations: [] }; }).catch(function () { return { conversations: [] }; })
-    ]).then(function (pair) {
+        .then(function (r) { return r.ok ? r.json() : { conversations: [] }; }).catch(function () { return { conversations: [] }; }),
+      fetch('/agents/' + encodeURIComponent(name) + '/evals', { headers: { accept: 'application/json' }, cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : { cases: [] }; }).catch(function () { return { cases: [] }; }),
+    ]).then(function (triple) {
       if (currentName !== name) return;
+      var savedRunIds = {};
+      ((triple[2] && triple[2].cases) || []).forEach(function (c) {
+        if (c && c.fromRun) savedRunIds[c.fromRun] = true;
+      });
       var STATES = { needs: ['warn', 'Needs you'], running: ['accent', 'Running'], completed: ['good', 'Completed'], failed: ['bad', 'Failed'] };
       var DOT = ' ' + String.fromCharCode(183) + ' ';
-      var runs = ((pair[0] && pair[0].items) || []).map(function (it) {
+      var runs = ((triple[0] && triple[0].items) || []).map(function (it) {
         var st = it.waiting && it.waiting.length
           ? ['warn', it.waiting.indexOf('approval') !== -1 ? 'Approval needed' : 'Question for you']
           : (STATES[it.state] || ['neutral', it.state || 'Run']);
@@ -615,7 +621,7 @@ ${evaluateScript}
           pill: st,
         };
       });
-      var chats = ((pair[1] && pair[1].conversations) || []).map(function (c) {
+      var chats = ((triple[1] && triple[1].conversations) || []).map(function (c) {
         return {
           kind: 'chat',
           at: c.lastAt,
@@ -631,18 +637,55 @@ ${evaluateScript}
       host.innerHTML = '<div class="ov-recent-head"><h3>Recent runs &amp; conversations</h3>' + links + '</div>' +
         (all.length
           ? '<div class="ag-runs-list">' + all.map(function (r) {
+              var caseBtn = '';
+              if (r.kind === 'run' && r.id) {
+                caseBtn = savedRunIds[r.id]
+                  ? '<span class="le-pill allow">Eval case</span>'
+                  : '<button type="button" class="ag-trace-btn ag-case-btn" data-ag-add-case="' + escapeHtml(r.id) + '" data-ag-wf="' + escapeHtml(r.workflowId || 'main') + '">+ Eval case</button>';
+              }
               var traceBtn = r.kind === 'run' && r.id
                 ? '<button type="button" class="ag-trace-btn" data-ag-trace="' + escapeHtml(r.id) + '" data-ag-wf="' + escapeHtml(r.workflowId || 'main') + '">View trace</button>'
                 : '';
               return '<div class="ag-run-row"><a class="ag-run-main" href="' + r.href + '"><span class="ag-run-title">' + escapeHtml(r.title) + '</span>' +
                 (r.sub ? '<span class="ag-run-sub">' + escapeHtml(r.sub) + '</span>' : '') + '</a>' +
-                '<span class="ag-run-side">' + traceBtn + '<span class="le-pill ' + r.pill[0] + '">' + escapeHtml(r.pill[1]) + '</span>' +
+                '<span class="ag-run-side">' + caseBtn + traceBtn + '<span class="le-pill ' + r.pill[0] + '">' + escapeHtml(r.pill[1]) + '</span>' +
                 (r.at ? '<span class="hint">' + escapeHtml(leShell.ago(r.at)) + '</span>' : '') + '</span></div>';
             }).join('') + '</div>'
           : '<p class="hint" style="margin:0">No runs yet. Dry-run this agent on Evaluate, click Run now on Setup, or start a Chat.</p>');
       if (!host.dataset.traceWired) {
         host.dataset.traceWired = '1';
         host.addEventListener('click', function (ev) {
+          var addBtn = ev.target.closest && ev.target.closest('[data-ag-add-case]');
+          if (addBtn) {
+            ev.preventDefault();
+            var runId = addBtn.getAttribute('data-ag-add-case');
+            var wf = addBtn.getAttribute('data-ag-wf') || 'main';
+            var saveUrl = (!wf || wf === 'main')
+              ? ('/agents/' + encodeURIComponent(currentName) + '/evals/cases')
+              : ('/agents/' + encodeURIComponent(currentName) + '/workflows/' + encodeURIComponent(wf) + '/evals/cases');
+            addBtn.disabled = true;
+            addBtn.textContent = 'Saving' + String.fromCharCode(8230);
+            fetch(saveUrl, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ runId: runId }),
+            })
+              .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+              .then(function (res) {
+                if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not add eval case');
+                evalLoadedFor = null;
+                var pill = document.createElement('span');
+                pill.className = 'le-pill allow';
+                pill.textContent = 'Eval case';
+                if (addBtn.parentNode) addBtn.parentNode.replaceChild(pill, addBtn);
+              })
+              .catch(function (err) {
+                addBtn.disabled = false;
+                addBtn.textContent = '+ Eval case';
+                alert(err.message || 'Could not save eval case');
+              });
+            return;
+          }
           var btn = ev.target.closest && ev.target.closest('[data-ag-trace]');
           if (!btn) return;
           ev.preventDefault();

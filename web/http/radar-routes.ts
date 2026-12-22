@@ -16,7 +16,7 @@ import { APP_CATALOG } from '../../core/mcp/mcp-apps.js'
 import { listConnectedContextApps } from '../../core/context/mcp-bridge.js'
 import { addLearnedRule } from '../../core/context/run-notes.js'
 import type { AgentConfig, ToolDefinition } from '../../core/agent-config.js'
-import { runAgent, type ModelCall } from '../../core/run-agent.js'
+import { runAgent, type ModelCall, type RecordedCall } from '../../core/run-agent.js'
 import { createScheduledTask, pauseScheduledTask, listScheduledTasks, resumeScheduledTask } from '../../core/scheduler.js'
 import { createAgentTrigger, getAgentTriggerStore, listAgentTriggers, publicAgentTrigger, TriggerError } from '../../core/agent-triggers.js'
 import { readAgentJobs, setAgentJobName } from '../../core/agent-jobs.js'
@@ -68,6 +68,7 @@ export interface RadarRoutesDeps {
   installWorkspaceAppOnAgent?: (agentName: string, abilityName: string) => Promise<void>
   updateAgentPromptLive?: (agentName: string, systemPrompt: string) => void
   onMainJobEdited?: (agentName: string, workflowId: string, reason: string) => Promise<void> | void
+  replayForRun?: (agentName: string, runId: string) => Promise<RecordedCall[]>
 }
 
 export interface RadarRoutes {
@@ -221,13 +222,18 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
     // Register live in the running server
     const registered = await deps.registerNewAgent(indexPath)
 
-    // Seed Evaluate tab with realistic dry-run test inputs
+    // Seed Evaluate tab with realistic test inputs (both eval-seed and unified Eval Cases)
     const seedInputs = Array.isArray(body.exampleInputs) && body.exampleInputs.length
       ? body.exampleInputs.map((x) => String(x).trim()).filter(Boolean)
       : candidate?.exampleInputs?.length
         ? candidate.exampleInputs
         : [`Test run for ${wfTitle}: show what you would do on one typical case from this week.`]
     saveAgentEvalSeed(name, seedInputs)
+    for (const inp of seedInputs) {
+      try {
+        addAgentEvalCase(agentDir(name), PRIMARY_JOB_ID, { params: { input: inp } })
+      } catch {}
+    }
 
     if (candidate) {
       markRadarCandidateBuilt(candidate.id, name, spaceId)
@@ -472,6 +478,11 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
                 ? sourceSeed.inputs
                 : [`Test run for ${dup.displayName}: show how you handle one typical request.`]
           saveAgentEvalSeed(dup.name, seedInputs)
+          for (const inp of seedInputs) {
+            try {
+              addAgentEvalCase(agentDir(dup.name), PRIMARY_JOB_ID, { params: { input: inp } })
+            } catch {}
+          }
           sendJson(res, 201, {
             ok: true,
             name: dup.name,
@@ -608,13 +619,21 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
         }
         try {
           const body = await deps.readJsonBody(req)
-          const input = String(body.input ?? '').trim()
+          const fromRun = typeof body.fromRun === 'string' && body.fromRun.trim() ? body.fromRun.trim() : undefined
+          const rawParams = body.params && typeof body.params === 'object' && !Array.isArray(body.params)
+            ? Object.fromEntries(Object.entries(body.params as Record<string, unknown>).filter(([, v]) => v !== undefined && v !== null && String(v).trim()).map(([k, v]) => [k, String(v).trim()]))
+            : undefined
+          const inputFromParams = rawParams
+            ? (rawParams.input || Object.entries(rawParams).map(([k, v]) => `${k}: ${v}`).join('\n'))
+            : ''
+          const input = String(body.input ?? '').trim() || inputFromParams || (fromRun ? 'Run your main job now.' : '')
           if (!input) {
             sendJson(res, 400, { error: 'Test input is required.' })
             return true
           }
           const primary = ensurePrimaryJob(name, entry.config)
           const primaryWf = typeof body.workflowId === 'string' && body.workflowId.trim() ? body.workflowId.trim() : primary.id
+          const replay = fromRun && deps.replayForRun ? await deps.replayForRun(name, fromRun).catch(() => []) : []
           const standIns: StandIn[] = []
           const skillsLoaded: string[] = []
           const result = await runAgent(entry.config, entry.createModelCall(), input, [], {
@@ -624,7 +643,7 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
             onEvent: (ev) => {
               if (ev.type === 'skill:loaded' && !skillsLoaded.includes(ev.skill)) skillsLoaded.push(ev.skill)
             },
-            evalMode: { replay: [], onStandIn: (call) => standIns.push(call) },
+            evalMode: { replay, onStandIn: (call) => standIns.push(call) },
             approver: { requestApproval: async () => false },
             questionHandler: { requestQuestion: async () => '(Dry-run test: no human online — show your best draft and note what you would ask.)' },
           })
@@ -638,7 +657,7 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
             output: result.text,
             toolsCalled,
             skillsLoaded,
-            simulatedWrites: standIns.map((s) => ({ tool: s.tool, input: s.input })),
+            simulatedWrites: standIns.map((s) => ({ tool: s.tool, input: s.input, ...(s.replayed ? { replayed: true } : {}) })),
           })
         } catch (err) {
           sendJson(res, 502, { error: err instanceof Error ? err.message : String(err) })
@@ -710,10 +729,13 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
             }
           }
 
-          // Save golden test input in agent-evals.ts
-          if (input) {
+          // Save golden test input in agent-evals.ts if it isn't already a saved case
+          const existingCaseId = typeof body.caseId === 'string' ? body.caseId.trim() : ''
+          if (input && !existingCaseId) {
             try {
-              addAgentEvalCase(agentDir(name), primaryWf, { params: { input }, auto: true })
+              const existingEvals = readAgentEvals(agentDir(name), primaryWf)
+              const alreadySaved = existingEvals.cases.some((c) => c.params?.input?.trim() === input)
+              if (!alreadySaved) addAgentEvalCase(agentDir(name), primaryWf, { params: { input }, auto: true })
             } catch {
               // Ignore duplicate/cap errors on eval cases
             }

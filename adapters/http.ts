@@ -105,7 +105,7 @@ import { agentImprovementFocus, agentImprovementOutcome, agentHealth, type Impro
 import { buildAgentAudit, type AgentAudit } from '#web/agent-audit.js'
 import { agentAuditReportHtml } from '#web/agent-audit-report.js'
 import { compressResponses, serveConsoleAsset } from '#web/response-compression.js'
-import { EvidenceError, MAX_CASES, rotatableAgentCases, type EvalRound, adoptAgentDraftEvaluation, publishedAgentResults, evalCaseDetail, improveAgentFromEvaluation, pickAgentJudge, setAgentJudgeModel, type EvalCaseDetail, type JudgedAgent, type SeenCall, type StandIn, draftAgentEvalStatus, publishAgentCheck, feedbackSourceOf, addAgentEvalCase, agentEvalCandidates, readAgentEvals, removeAgentEvalCase, runFeedbackFrom, startAgentEvalRound, stopAgentEvalRound } from '#web/agent-evals.js'
+import { EvidenceError, MAX_CASES, rotatableAgentCases, type EvalRound, adoptAgentDraftEvaluation, publishedAgentResults, evalCaseDetail, improveAgentFromEvaluation, pickAgentJudge, setAgentJudgeModel, type EvalCaseDetail, type JudgedAgent, type SeenCall, type StandIn, draftAgentEvalStatus, publishAgentCheck, feedbackSourceOf, addAgentEvalCase, agentEvalCandidates, readAgentEvals, removeAgentEvalCase, updateAgentEvalCase, runFeedbackFrom, startAgentEvalRound, stopAgentEvalRound } from '#web/agent-evals.js'
 import { AgentRunner, getAgentRun, getAgentRunStore, listAgentRuns, agentRunsSince, searchAgentRuns, agentVersionOf, type AgentRun } from '#core/agent-runs.js'
 import { CallbackUrlError, appGets, callbackSecret, deliverCallback, runCallbackPayload, type CallbackPending, type RunAppEvent, type RunCallbackEvent, type RunDecisionsTo } from '#core/run-callbacks.js'
 import {
@@ -1118,6 +1118,12 @@ async function handleAgentEvals(req: IncomingMessage, res: ServerResponse, agent
         details[c.id] = evalCaseDetail(run, recordedCalls(history))
       }
       return json(200, { details })
+    }
+    if (part === 'cases' && caseId && req.method === 'PUT') {
+      const body = await readJsonBody(req)
+      const params = validateAgentParams(workflow, body.params)
+      const updated = updateAgentEvalCase(dir, id, caseId, params)
+      return json(200, { ...readAgentEvals(dir, id), updated })
     }
     if (part === 'cases' && caseId && req.method === 'DELETE') {
       removeAgentEvalCase(dir, id, caseId)
@@ -4947,6 +4953,12 @@ const radarRoutes = createRadarRoutes({
   },
   onMainJobEdited: async (agentName, wfId, reason) => {
     await noteAgentVersionSnapshot(agentName, wfId, { by: 'Evaluate', reason }).catch(() => undefined)
+  },
+  replayForRun: async (agentName, runId) => {
+    const run = await getAgentRun(agentName, runId)
+    if (!run?.session_id) return []
+    const history = await sessions.getHistory(storageSessionKey(agentName, run.session_id)).catch(() => [])
+    return recordedCalls(history)
   },
 })
 

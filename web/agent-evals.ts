@@ -329,6 +329,20 @@ export function removeAgentEvalCase(agentDir: string, workflowId: string, caseId
   writeEvals(agentDir, workflowId, { ...evals, cases: evals.cases.filter((c) => c.id !== caseId) })
 }
 
+/** Updates a manual eval case's input parameters in place. */
+export function updateAgentEvalCase(agentDir: string, workflowId: string, caseId: string, params: Record<string, string>): EvalCase {
+  const evals = readAgentEvals(agentDir, workflowId)
+  const idx = evals.cases.findIndex((c) => c.id === caseId)
+  if (idx < 0) throw new EvidenceError('No such eval case.')
+  const existing = evals.cases[idx]!
+  if (!existing.fromRun && !Object.keys(params).length) throw new EvidenceError('An eval case needs at least one input.')
+  const updated: EvalCase = { ...existing, params }
+  const cases = evals.cases.slice()
+  cases[idx] = updated
+  writeEvals(agentDir, workflowId, { ...evals, cases })
+  return updated
+}
+
 // ---------- judging a result ----------
 
 /** Something a result's instructions ask that it doesn't do. */

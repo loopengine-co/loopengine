@@ -7,11 +7,12 @@ import { runAgent, type ModelCall } from '#core/run-agent.js'
 import type { AgentConfig } from '#core/agent-config.js'
 import { agentSnapshotContent, agentSnapshotFromContent, type AgentSnapshot } from '#core/audit-store.js'
 import { suggestAgentImprovements, type FeedbackItem } from '#web/agent-feedback.js'
-import { agentChanges, changeBlock, compareAgentCase, improveAgentFromEvaluation, type JudgedAgent } from '#web/agent-evals.js'
+import { addAgentEvalCase, agentChanges, changeBlock, compareAgentCase, improveAgentFromEvaluation, readAgentEvals, updateAgentEvalCase, type JudgedAgent } from '#web/agent-evals.js'
 import { agentDraftChanges, changeAgentDraft, isEmptyAgentDraft, readAgentDraft, withAgentDraftSkills, type AgentDraftState } from '#web/agent-drafts.js'
 import { otherAgentDraftChanges } from '#web/agent-model-trial.js'
 import { autoPublishableAgentDraft, type PreparedAgentDraft } from '#web/agent-nudge.js'
 import { evaluateScript } from '#web/agents-config/evaluate-script.js'
+import { agentsConfigPageHtml } from '#web/agents-config-page.js'
 import type { AgentJob } from '#core/agent-jobs.js'
 
 const tempDirs: string[] = []
@@ -320,8 +321,33 @@ describe('Skill-aware Eval, Drafts, Snapshots & Self-Improve', () => {
     expect(agentSnapshotFromContent(withoutSkills).skills).toBeUndefined()
   })
 
-  it('keeps Evaluate inline script free of backslashes and syntactically valid', () => {
+  it('updates manual eval cases in place via updateAgentEvalCase', () => {
+    const dir = makeTempDir()
+    writeFileSync(join(dir, 'index.ts'), 'export const config = { name: "t", systemPrompt: "hi" }\n', 'utf8')
+    const added = addAgentEvalCase(dir, 'main', { params: { input: 'Initial prompt' } })
+    const updated = updateAgentEvalCase(dir, 'main', added.id, { input: 'Updated prompt' })
+    expect(updated.id).toBe(added.id)
+    expect(updated.params).toEqual({ input: 'Updated prompt' })
+    expect(readAgentEvals(dir, 'main').cases[0]?.params).toEqual({ input: 'Updated prompt' })
+    expect(() => updateAgentEvalCase(dir, 'main', added.id, {})).toThrow(/at least one input/)
+    expect(() => updateAgentEvalCase(dir, 'main', 'missing', { input: 'x' })).toThrow(/No such eval case/)
+  })
+
+  it('keeps unified Evaluate and Runs inline scripts free of backslashes, syntactically valid, and wired to past runs + Judge picker', () => {
     expect(evaluateScript).not.toContain('\\')
     expect(() => new Function(evaluateScript)).not.toThrow()
+    expect(evaluateScript).toContain('/evals/candidates')
+    expect(evaluateScript).toContain('/evals/judge')
+    expect(evaluateScript).toContain('/evals/settings')
+    expect(evaluateScript).toContain('evJudgeSelect')
+    expect(evaluateScript).toContain('data-ev-add-run')
+    expect(evaluateScript).toContain('data-ev-rm-case')
+    expect(evaluateScript).toContain('data-ev-case-in')
+
+    expect(agentsConfigPageHtml).toContain('data-ag-add-case')
+    expect(agentsConfigPageHtml).toContain('+ Eval case')
+    const scripts = [...agentsConfigPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)
+    expect(scripts.length).toBeGreaterThan(0)
+    for (const s of scripts) expect(() => new Function(s)).not.toThrow()
   })
 })
