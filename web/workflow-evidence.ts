@@ -206,13 +206,23 @@ export interface WorkflowEvals {
 export const MAX_CASES = 30
 const MAX_ROUNDS = 10
 
+function isPromptBackedMain(agentDir: string, workflowId: string): boolean {
+  return workflowId === 'main' && existsSync(join(agentDir, 'index.ts'))
+}
+
 function evalsFile(agentDir: string, workflowId: string): string {
+  if (isPromptBackedMain(agentDir, workflowId)) return join(agentDir, 'evals.json')
   return join(agentDir, 'skills', workflowId, 'evals.json')
 }
 
 export function readEvals(agentDir: string, workflowId: string): WorkflowEvals {
   try {
-    const raw = JSON.parse(readFileSync(evalsFile(agentDir, workflowId), 'utf8')) as Partial<WorkflowEvals>
+    let file = evalsFile(agentDir, workflowId)
+    if (!existsSync(file) && isPromptBackedMain(agentDir, workflowId)) {
+      const legacy = join(agentDir, 'skills', workflowId, 'evals.json')
+      if (existsSync(legacy)) file = legacy
+    }
+    const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<WorkflowEvals>
     // Cases as they are now (an older one's expected result is left behind),
     // and rounds judged against the instructions (older ones checked
     // success criteria, which are gone).

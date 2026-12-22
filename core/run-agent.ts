@@ -1074,8 +1074,11 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   const skillGarden = new SkillGarden({ dirs: [...skillsDirs, systemSkillsDir], indexBudgetTokens: config.skillIndexBudgetTokens ?? 2000 })
   // A workflow run leaves out its own skill and every other workflow's:
   // it follows its instructions, and running another workflow from
-  // inside it isn't something it should do.
-  const skillIndex = skillGarden.buildIndex().included.filter((s) => s.name !== options.runningSkill && !(options.runningSkill && (skillGarden.frontmatterOf(s.name)?.task === true || skillGarden.frontmatterOf(s.name)?.workflow === true)))
+  // inside it isn't something it should do. Also hide any leftover legacy
+  // `skills/main/SKILL.md` workflow mirror from Chat's skill index so the
+  // agent doesn't see its own systemPrompt offered a second time as a skill.
+  const isLegacyMainWorkflow = (name: string) => name === 'main' && (skillGarden.frontmatterOf(name)?.task === true || skillGarden.frontmatterOf(name)?.workflow === true)
+  const skillIndex = skillGarden.buildIndex().included.filter((s) => !isLegacyMainWorkflow(s.name) && s.name !== options.runningSkill && !(options.runningSkill && (skillGarden.frontmatterOf(s.name)?.task === true || skillGarden.frontmatterOf(s.name)?.workflow === true)))
   // Abilities' skills, attached to their tools' first results (see
   // ability-skills.ts).
   const skillText = (name: string): string | undefined => {

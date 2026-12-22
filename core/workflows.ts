@@ -48,13 +48,14 @@
 //
 // Agents from before kept their workflows in workflows.yml;
 // migrateWorkflowsFile moves those into their skills.
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import { parseSkillFile } from './skillgarden/index.js'
 import { checkOutputSchema, outputSchemaInstructions, type JsonSchema } from './output-schema.js'
 import { checkInputValue, inputSpecFrom, type InputSpec } from './input-schema.js'
 import { RUN_APP_EVENTS, type RunAppEvent, type RunDecisionsTo } from './run-callbacks.js'
+import { readAgentIndexMeta, writeAgentIndexPrompt } from './agent-index-prompt.js'
 
 /** One of a workflow's inputs: what it is, whether a run must give it,
  * and optionally its type and limits (core/input-schema.ts). */
@@ -110,6 +111,11 @@ export interface Workflow {
    * besides those its instructions name and the built-in ones. Not set:
    * every tool the agent has, as for a workflow from before the list. */
   allowedTools?: string[]
+  /** True when this job (`main`) reads and writes `systemPrompt` directly in
+   * `agents/<name>/index.ts` instead of a mirrored `skills/main/SKILL.md`.
+   * Runs already receive `systemPrompt` in the system message, so
+   * `workflowRunMessage` omits duplicating it in the first user message. */
+  promptBacked?: boolean
 }
 
 /** A step a workflow was created without a tool for. */
@@ -163,10 +169,129 @@ export interface WorkflowFields {
 export class WorkflowParamsError extends Error {}
 
 const PARAMETER_NAME = /^[a-z_][a-z0-9_]*$/
+const PRIMARY_AGENT_JOB_ID = 'main'
+const DEFAULT_AGENT_JOB_PARAMETERS: Record<string, WorkflowParameter> = {
+  input: {
+    description: 'Task, message, or trigger input for this run',
+    required: false,
+  },
+}
 const WORKFLOW_KEYS = ['task', 'workflow', 'title', 'start_message', 'trigger', 'parameters', 'original_request'] as const
 /** The contract's keys: kept when a save doesn't give them. `gather`
  * (lookups done before the agent, since removed) is dropped. */
 const CONTRACT_KEYS = ['model', 'output', 'output_schema', 'delivery', 'gather'] as const
+const LEGACY_MAIN_META_KEYS = [
+  'description',
+  'original_request',
+  'parameters',
+  'model',
+  'output',
+  'output_schema',
+  'delivery',
+  'improve_nudges',
+  'todos',
+  'allowed_tools',
+] as const
+
+function jobMetaPath(agentDir: string): string {
+  return join(agentDir, 'job.json')
+}
+
+function isPromptBackedMain(agentDir: string, id: string): boolean {
+  return id === PRIMARY_AGENT_JOB_ID && existsSync(join(agentDir, 'index.ts'))
+}
+
+function isDefaultMainParameters(params: Record<string, WorkflowParameter>): boolean {
+  const keys = Object.keys(params)
+  if (keys.length !== 1 || keys[0] !== 'input') return false
+  const spec = params.input!
+  return (
+    spec.required === false &&
+    spec.description === DEFAULT_AGENT_JOB_PARAMETERS.input!.description &&
+    Object.keys(spec).length === 2
+  )
+}
+
+function readJobMeta(agentDir: string): Record<string, unknown> {
+  const metaFile = jobMetaPath(agentDir)
+  if (existsSync(metaFile)) {
+    try {
+      const parsed = JSON.parse(readFileSync(metaFile, 'utf8'))
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
+    } catch {
+      return {}
+    }
+  }
+  // Backward compatibility: if an older workspace still has a legacy
+  // skills/main/SKILL.md on disk and hasn't written job.json yet, carry over
+  // its optional metadata (improve_nudges, delivery, schemas, etc.) while
+  // letting agents/<name>/index.ts remain the source of truth for systemPrompt.
+  const legacySkill = readSkillFile(skillPath(agentDir, PRIMARY_AGENT_JOB_ID), PRIMARY_AGENT_JOB_ID)
+  if (!legacySkill) return {}
+  const carried: Record<string, unknown> = {}
+  for (const k of LEGACY_MAIN_META_KEYS) {
+    if (legacySkill.frontmatter[k] !== undefined) carried[k] = legacySkill.frontmatter[k]
+  }
+  return carried
+}
+
+function writeJobMeta(agentDir: string, meta: Record<string, unknown>): void {
+  const cleaned: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(meta)) {
+    if (v === undefined) continue
+    if (k === 'parameters' && v && typeof v === 'object' && !Array.isArray(v) && isDefaultMainParameters(v as Record<string, WorkflowParameter>)) {
+      continue
+    }
+    cleaned[k] = v
+  }
+  const metaFile = jobMetaPath(agentDir)
+  const hasLegacyMainSkill = existsSync(skillPath(agentDir, PRIMARY_AGENT_JOB_ID))
+  if (Object.keys(cleaned).length === 0 && !hasLegacyMainSkill) {
+    if (existsSync(metaFile)) rmSync(metaFile, { force: true })
+    return
+  }
+  mkdirSync(agentDir, { recursive: true })
+  const temp = `${metaFile}.${process.pid}.tmp`
+  writeFileSync(temp, `${JSON.stringify(cleaned, null, 2)}\n`)
+  renameSync(temp, metaFile)
+}
+
+function readMainWorkflowFromIndex(agentDir: string): Workflow | undefined {
+  const indexMeta = readAgentIndexMeta(agentDir)
+  if (!indexMeta.hasIndex) return undefined
+  const meta = readJobMeta(agentDir)
+  const agentName = indexMeta.name || basename(agentDir)
+  const title = indexMeta.displayName?.trim() || (typeof meta.title === 'string' && meta.title.trim() ? meta.title.trim() : agentName)
+  let instructions = (indexMeta.systemPrompt ?? '').trim()
+  if (!instructions) {
+    // Fallback only if index.ts uses a non-literal expression without a live
+    // resolver and a legacy skills/main/SKILL.md is still on disk.
+    const legacy = readSkillFile(skillPath(agentDir, PRIMARY_AGENT_JOB_ID), PRIMARY_AGENT_JOB_ID)
+    instructions = legacy?.body.trim() || `You are ${title}. Complete the requested job carefully and ask a human before making external changes.`
+  }
+  const rawParams = parametersFrom(meta.parameters)
+  const parameters = Object.keys(rawParams).length ? rawParams : { ...DEFAULT_AGENT_JOB_PARAMETERS }
+  const description = typeof meta.description === 'string' && meta.description.trim() ? meta.description.trim() : `Primary job for ${title}`
+  return {
+    id: PRIMARY_AGENT_JOB_ID,
+    title,
+    description,
+    promptBacked: true,
+    ...(typeof meta.original_request === 'string' ? { originalRequest: meta.original_request } : {}),
+    startMessage: '',
+    trigger: 'When asked',
+    parameters,
+    steps: instructions,
+    instructions,
+    ...(modelFrom(meta.model) ? { model: modelFrom(meta.model) } : {}),
+    ...(typeof meta.output === 'string' && meta.output.trim() ? { output: meta.output.trim() } : {}),
+    ...(outputSchemaFrom(meta.output_schema) ? { outputSchema: outputSchemaFrom(meta.output_schema) } : {}),
+    ...(deliveryFrom(meta.delivery) ? { delivery: deliveryFrom(meta.delivery) } : {}),
+    ...(improveNudgesFrom(meta.improve_nudges) ? { improveNudges: improveNudgesFrom(meta.improve_nudges) } : {}),
+    ...(todosFrom(meta.todos).length ? { todos: todosFrom(meta.todos) } : {}),
+    ...(allowedToolsFrom(meta.allowed_tools) ? { allowedTools: allowedToolsFrom(meta.allowed_tools) } : {}),
+  }
+}
 
 // A saved output schema that still checks out; one that doesn't is
 // ignored (logged), so a bad edit to the file can't stop its runs.
@@ -220,6 +345,14 @@ function deliveryFrontmatter(delivery: WorkflowDelivery | null | undefined): Rec
  * notice and result (null: the messaging app's defaults); nothing else
  * changes. */
 export function setWorkflowDelivery(agentDir: string, id: string, delivery: WorkflowDelivery | null): void {
+  if (isPromptBackedMain(agentDir, id)) {
+    const meta = readJobMeta(agentDir)
+    const saved = deliveryFrontmatter(delivery)
+    if (saved) meta.delivery = saved
+    else delete meta.delivery
+    writeJobMeta(agentDir, meta)
+    return
+  }
   const path = skillPath(agentDir, id)
   const skill = readSkillFile(path, id)
   if (!skill || !workflowFrom(id, skill.frontmatter, skill.body)) throw new Error(`No workflow ${id}.`)
@@ -318,6 +451,13 @@ function allowedToolsFrom(value: unknown): string[] | undefined {
 /** Sets the agent's tools a workflow's runs are offered; null offers every
  * tool the agent has. */
 export function setWorkflowTools(agentDir: string, id: string, tools: string[] | null): void {
+  if (isPromptBackedMain(agentDir, id)) {
+    const meta = readJobMeta(agentDir)
+    if (tools === null) delete meta.allowed_tools
+    else meta.allowed_tools = allowedToolsFrom(tools) ?? []
+    writeJobMeta(agentDir, meta)
+    return
+  }
   const path = skillPath(agentDir, id)
   const skill = readSkillFile(path, id)
   if (!skill || !workflowFrom(id, skill.frontmatter, skill.body)) throw new Error(`No workflow ${id}.`)
@@ -356,6 +496,14 @@ function todosFrom(value: unknown): WorkflowTodo[] {
 
 /** Sets the steps a workflow still needs a tool for; none removes them. */
 export function setWorkflowTodos(agentDir: string, id: string, todos: WorkflowTodo[]): void {
+  if (isPromptBackedMain(agentDir, id)) {
+    const meta = readJobMeta(agentDir)
+    const list = todosFrom(todos)
+    if (list.length) meta.todos = list.map((t) => ({ step: t.step, ...(t.missing ? { missing: t.missing } : {}) }))
+    else delete meta.todos
+    writeJobMeta(agentDir, meta)
+    return
+  }
   const path = skillPath(agentDir, id)
   const skill = readSkillFile(path, id)
   if (!skill || !workflowFrom(id, skill.frontmatter, skill.body)) throw new Error(`No workflow ${id}.`)
@@ -400,6 +548,20 @@ export function improveNudgeChannels(workflow: Pick<Workflow, 'improveNudges' | 
 /** Sets where a workflow says it has enough feedback to improve; nothing
  * else changes. `app` is kept only where it differs from its default. */
 export function setImproveNudges(agentDir: string, id: string, channels: { inbox?: boolean; chat?: boolean; app?: boolean; autoPublish?: boolean; autoImprove?: boolean; cadence?: ImproveCadence }): void {
+  if (isPromptBackedMain(agentDir, id)) {
+    const workflow = readMainWorkflowFromIndex(agentDir)
+    if (!workflow) throw new Error(`No workflow ${id}.`)
+    const meta = readJobMeta(agentDir)
+    const off: Record<string, boolean | string> = channels.chat === false ? { chat: false } : {}
+    if (typeof channels.app === 'boolean' && channels.app !== Boolean(workflow.delivery?.callback_url)) off.app = channels.app
+    if (channels.autoImprove === false) off.auto_improve = false
+    else if (channels.autoPublish === true) off.auto_publish = true
+    if (channels.cadence === 'continuous') off.cadence = 'continuous'
+    if (Object.keys(off).length) meta.improve_nudges = off
+    else delete meta.improve_nudges
+    writeJobMeta(agentDir, meta)
+    return
+  }
   const path = skillPath(agentDir, id)
   const skill = readSkillFile(path, id)
   const workflow = skill && workflowFrom(id, skill.frontmatter, skill.body)
@@ -415,12 +577,11 @@ export function setImproveNudges(agentDir: string, id: string, channels: { inbox
   writeSkillFile(path, frontmatter, skill.body)
 }
 
-/** The agent's workflows: its skills that have a start message. */
-export function readWorkflows(agentDir: string): Workflow[] {
+function readSkillWorkflows(agentDir: string, skipMain = false): Workflow[] {
   const dir = skillsDir(agentDir)
   if (!existsSync(dir)) return []
   return readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
+    .filter((entry) => entry.isDirectory() && !(skipMain && entry.name === PRIMARY_AGENT_JOB_ID))
     .map((entry) => entry.name)
     .sort()
     .flatMap((id) => {
@@ -430,21 +591,81 @@ export function readWorkflows(agentDir: string): Workflow[] {
     })
 }
 
+/** The agent's workflows: legacy multi-workflow agents keep their explicit
+ * skill-based workflows; focused 1-job agents expose their primary `main`
+ * job backed directly by `agents/<name>/index.ts` (`systemPrompt`). */
+export function readWorkflows(agentDir: string): Workflow[] {
+  if (existsSync(join(agentDir, 'index.ts'))) {
+    const skillWorkflows = readSkillWorkflows(agentDir, true)
+    if (skillWorkflows.length > 0) return skillWorkflows
+    const main = readMainWorkflowFromIndex(agentDir)
+    return main ? [main] : []
+  }
+  return readSkillWorkflows(agentDir, false)
+}
+
 export function readWorkflow(agentDir: string, id: string): Workflow | undefined {
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)) return undefined
+  if (isPromptBackedMain(agentDir, id)) {
+    return readMainWorkflowFromIndex(agentDir)
+  }
   const skill = readSkillFile(skillPath(agentDir, id), id)
   return skill && workflowFrom(id, skill.frontmatter, skill.body)
 }
 
-/** Makes a skill a workflow, or changes how its runs start. The skill must
- * exist; its body and other front matter are kept. */
+/** Makes a skill a workflow, or changes how its runs start. For a focused
+ * agent's `main` job, writes `instructions` and `title` straight into
+ * `agents/<name>/index.ts` and optional job metadata into `job.json`. */
 export function setWorkflowFields(agentDir: string, id: string, fields: WorkflowFields): void {
-  const path = skillPath(agentDir, id)
-  const skill = readSkillFile(path, id)
-  if (!skill) throw new Error(`No skill "${id}" to make a workflow.`)
   for (const name of Object.keys(fields.parameters ?? {})) {
     if (!PARAMETER_NAME.test(name)) throw new Error(`Parameter "${name}": use lowercase letters, digits and _, starting with a letter, e.g. "order_number".`)
   }
+  if (isPromptBackedMain(agentDir, id)) {
+    if (fields.instructions === undefined && !fields.startMessage) {
+      throw new Error('A workflow needs its instructions.')
+    }
+    const nextInstructions = fields.instructions ?? fields.startMessage
+    if (nextInstructions !== undefined || fields.title) {
+      writeAgentIndexPrompt(agentDir, {
+        ...(nextInstructions !== undefined ? { systemPrompt: nextInstructions } : {}),
+        ...(fields.title ? { displayName: fields.title } : {}),
+      })
+    }
+    const meta = readJobMeta(agentDir)
+    if (fields.model !== undefined) {
+      const model = modelFrom(fields.model)
+      if (model) meta.model = model
+      else delete meta.model
+    }
+    if (fields.output !== undefined) {
+      if (fields.output?.trim()) meta.output = fields.output.trim().slice(0, 2000)
+      else delete meta.output
+    }
+    if (fields.outputSchema !== undefined) {
+      if (fields.outputSchema === null || fields.outputSchema === '') delete meta.output_schema
+      else meta.output_schema = checkOutputSchema(fields.outputSchema)
+    }
+    if (fields.delivery !== undefined) {
+      const saved = deliveryFrontmatter(fields.delivery)
+      if (saved) meta.delivery = saved
+      else delete meta.delivery
+    }
+    if (fields.allowedTools !== undefined) {
+      if (fields.allowedTools === null) delete meta.allowed_tools
+      else meta.allowed_tools = allowedToolsFrom(fields.allowedTools) ?? []
+    }
+    if (fields.description) meta.description = fields.description
+    if (fields.originalRequest) meta.original_request = fields.originalRequest
+    if (fields.parameters !== undefined) {
+      if (Object.keys(fields.parameters).length) meta.parameters = fields.parameters
+      else delete meta.parameters
+    }
+    writeJobMeta(agentDir, meta)
+    return
+  }
+  const path = skillPath(agentDir, id)
+  const skill = readSkillFile(path, id)
+  if (!skill) throw new Error(`No skill "${id}" to make a workflow.`)
   const frontmatter = { ...skill.frontmatter }
   const originalRequest = fields.originalRequest ?? (typeof frontmatter.original_request === 'string' ? frontmatter.original_request : undefined)
   for (const key of WORKFLOW_KEYS) delete frontmatter[key]
@@ -494,6 +715,17 @@ export function setWorkflowFields(agentDir: string, id: string, fields: Workflow
  * don't change what its runs do, so they're saved straight away, never
  * drafted. */
 export function setWorkflowName(agentDir: string, id: string, input: { title?: string; description?: string }): void {
+  if (isPromptBackedMain(agentDir, id)) {
+    if (input.title?.trim()) {
+      writeAgentIndexPrompt(agentDir, { displayName: input.title.trim() })
+    }
+    if (input.description?.trim()) {
+      const meta = readJobMeta(agentDir)
+      meta.description = input.description.trim().replace(/\s+/g, ' ')
+      writeJobMeta(agentDir, meta)
+    }
+    return
+  }
   const path = skillPath(agentDir, id)
   const skill = readSkillFile(path, id)
   if (!skill) throw new Error(`No workflow "${id}".`)
@@ -505,6 +737,9 @@ export function setWorkflowName(agentDir: string, id: string, input: { title?: s
 
 /** Stops a skill being a workflow. The skill itself stays. */
 export function clearWorkflowFields(agentDir: string, id: string): void {
+  if (isPromptBackedMain(agentDir, id)) {
+    if (existsSync(jobMetaPath(agentDir))) rmSync(jobMetaPath(agentDir), { force: true })
+  }
   const path = skillPath(agentDir, id)
   const skill = readSkillFile(path, id)
   if (!skill) return
@@ -580,6 +815,10 @@ function inputLine(name: string, value: string, description?: string): string {
 export interface RunMessageExtras {
   /** The workspace's shared policies (policies.md). */
   policies?: string
+  /** For `promptBacked` jobs (`index.ts` is already the system prompt),
+   * instructions are omitted from the first user message by default to avoid
+   * duplicating the prompt. Set `includeInstructions: true` to include them. */
+  includeInstructions?: boolean
 }
 
 /** The message a run of the workflow starts with, in this order: a line
@@ -607,10 +846,15 @@ export function workflowRunMessage(workflow: Workflow, params: Record<string, st
       const value = params[name]!
       return isLong(value) ? `(the <${name}> above)` : value
     })
+  const omitSteps = workflow.promptBacked === true && extras.includeInstructions !== true
   // An older workflow begins with its own start message; one saved since
   // with a line naming it, its instructions saying the rest.
-  const start = workflow.startMessage ? fill(workflow.startMessage) : `Run the "${workflow.title}" workflow.`
-  const steps = fill(workflow.steps).trim()
+  const start = workflow.startMessage
+    ? fill(workflow.startMessage)
+    : omitSteps
+      ? `Run your "${workflow.title}" job.`
+      : `Run the "${workflow.title}" workflow.`
+  const steps = omitSteps ? '' : fill(workflow.steps).trim()
   const order = [...new Set([...declared, ...Object.keys(params)])]
   // A list or an object reads better laid out.
   const shown = (name: string) => {

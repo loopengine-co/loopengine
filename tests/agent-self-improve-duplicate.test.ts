@@ -5,9 +5,10 @@ import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { scaffoldAgent, AgentExistsError } from '../bin/cli.js'
-import { readWorkflow } from '../core/workflows.js'
+import { readWorkflow, readWorkflows, setImproveNudges, setWorkflowDelivery, setWorkflowFields, workflowRunMessage } from '../core/workflows.js'
+import { readAgentIndexMeta, writeAgentIndexPrompt } from '../core/agent-index-prompt.js'
 import { createSpace, getAgentSpace, setAgentSpace } from '../core/spaces.js'
-import { ensurePrimaryJob, PRIMARY_JOB_ID, syncAgentPromptFromMainJob, syncMainJobFromAgent } from '../web/agent-self-improve.js'
+import { ensurePrimaryJob, PRIMARY_JOB_ID, syncAgentPromptFromMainJob } from '../web/agent-self-improve.js'
 import { duplicateAgent } from '../web/agent-duplicate.js'
 import { createRadarRoutes } from '../web/http/radar-routes.js'
 import { agentsConfigPageHtml } from '../web/agents-config-page.js'
@@ -69,41 +70,95 @@ describe('Agent Self-Improve sync, Duplicate Agent, and single-job UI', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
-  it('keeps systemPrompt and skills/main/SKILL.md bidirectionally synced for Self-Improve', async () => {
+  it('uses agents/<name>/index.ts as the single source of truth with zero skills/main/SKILL.md file', async () => {
     await scaffoldAgent(dir, 'order-helper', {
       displayName: 'Order Helper',
       systemPrompt: 'Answer shipping questions politely.',
     })
+    const agentRoot = path.join(dir, 'agents', 'order-helper')
+    const legacyMainPath = path.join(agentRoot, 'skills', PRIMARY_JOB_ID, 'SKILL.md')
 
-    // First ensure creates skills/main/SKILL.md with optional `input` parameter
+    // Primary `main` job is immediately readable directly from index.ts — no skills/main/SKILL.md created
     const job = ensurePrimaryJob('order-helper', {
       displayName: 'Order Helper',
       systemPrompt: 'Answer shipping questions politely.',
     })
     expect(job.id).toBe(PRIMARY_JOB_ID)
-    expect(job.instructions).toContain('Answer shipping questions politely.')
+    expect(job.promptBacked).toBe(true)
+    expect(job.instructions).toBe('Answer shipping questions politely.')
     expect(job.parameters.input).toBeDefined()
+    expect(existsSync(legacyMainPath)).toBe(false)
+    expect(readWorkflows(agentRoot).map((w) => w.id)).toEqual([PRIMARY_JOB_ID])
 
-    // Editing agent prompt syncs into main job
-    const synced = syncMainJobFromAgent('order-helper', {
+    // Run message for prompt-backed main job omits duplicating systemPrompt into the first user message
+    const runMsg = workflowRunMessage(job, { input: 'Where is order #42?' })
+    expect(runMsg).toContain('Where is order #42?')
+    expect(runMsg).not.toContain('Answer shipping questions politely.')
+
+    // Hand-editing agents/<name>/index.ts directly (e.g. in an IDE or Git) reflects immediately
+    writeAgentIndexPrompt(agentRoot, {
       displayName: 'Shipping Concierge',
       systemPrompt: 'Always include tracking links in under 3 sentences.',
     })
-    expect(synced?.title).toBe('Shipping Concierge')
-    expect(synced?.instructions).toContain('Always include tracking links')
+    const afterHandEdit = readWorkflow(agentRoot, PRIMARY_JOB_ID)
+    expect(afterHandEdit?.title).toBe('Shipping Concierge')
+    expect(afterHandEdit?.instructions).toBe('Always include tracking links in under 3 sentences.')
+    expect(existsSync(legacyMainPath)).toBe(false)
 
-    // Publishing / rolling back from Self-Improve syncs back to index.ts + live callback
+    // Self-Improve publish (`setWorkflowFields`) & optional settings (`setImproveNudges`, `setWorkflowDelivery`)
+    // write prompt straight to index.ts and optional metadata to job.json — still never creating skills/main/SKILL.md
+    setWorkflowFields(agentRoot, PRIMARY_JOB_ID, {
+      title: 'Shipping Concierge',
+      instructions: 'Self-improved prompt: check carrier API before replying.',
+      parameters: job.parameters,
+    })
+    setImproveNudges(agentRoot, PRIMARY_JOB_ID, { autoImprove: true, cadence: 'continuous', autoPublish: true })
+    setWorkflowDelivery(agentRoot, PRIMARY_JOB_ID, { result_to_chat: true })
+
+    expect(existsSync(legacyMainPath)).toBe(false)
+    expect(existsSync(path.join(agentRoot, 'job.json'))).toBe(true)
+    const afterPublish = readWorkflow(agentRoot, PRIMARY_JOB_ID)
+    expect(afterPublish?.instructions).toBe('Self-improved prompt: check carrier API before replying.')
+    expect(afterPublish?.improveNudges?.cadence).toBe('continuous')
+    expect(afterPublish?.improveNudges?.autoPublish).toBe(true)
+    expect(afterPublish?.delivery?.result_to_chat).toBe(true)
+    expect(readFileSync(path.join(agentRoot, 'index.ts'), 'utf8')).toContain(
+      'Self-improved prompt: check carrier API before replying.',
+    )
+
+    // Syncing back via syncAgentPromptFromMainJob updates live callback + index.ts
     let livePrompt = ''
     const ok = syncAgentPromptFromMainJob(
       'order-helper',
-      'Self-improved prompt: check carrier API before replying.',
+      'Rolled back prompt: verify order status first.',
       (p) => { livePrompt = p },
     )
     expect(ok).toBe(true)
-    expect(livePrompt).toBe('Self-improved prompt: check carrier API before replying.')
-    expect(readFileSync(path.join(dir, 'agents', 'order-helper', 'index.ts'), 'utf8')).toContain(
-      'Self-improved prompt: check carrier API before replying.',
+    expect(livePrompt).toBe('Rolled back prompt: verify order status first.')
+    expect(readAgentIndexMeta(agentRoot).systemPrompt).toBe('Rolled back prompt: verify order status first.')
+    expect(existsSync(legacyMainPath)).toBe(false)
+  })
+
+  it('ignores leftover legacy skills/main/SKILL.md body in favor of index.ts while carrying over legacy metadata', async () => {
+    await scaffoldAgent(dir, 'legacy-agent', {
+      displayName: 'Legacy Agent',
+      systemPrompt: 'Fresh prompt from index.ts.',
+    })
+    const agentRoot = path.join(dir, 'agents', 'legacy-agent')
+    mkdirSync(path.join(agentRoot, 'skills', 'main'), { recursive: true })
+    writeFileSync(
+      path.join(agentRoot, 'skills', 'main', 'SKILL.md'),
+      '---\nname: main\nworkflow: true\ndescription: Carried over summary\nimprove_nudges:\n  cadence: continuous\n  auto_publish: true\n---\nStale prompt in old SKILL.md.\n',
     )
+
+    const mainJob = readWorkflow(agentRoot, PRIMARY_JOB_ID)
+    expect(mainJob?.promptBacked).toBe(true)
+    expect(mainJob?.instructions).toBe('Fresh prompt from index.ts.')
+    expect(mainJob?.description).toBe('Carried over summary')
+    expect(mainJob?.improveNudges?.cadence).toBe('continuous')
+    expect(mainJob?.improveNudges?.autoPublish).toBe(true)
+    // Only one `main` job returned (no duplicate)
+    expect(readWorkflows(agentRoot).map((w) => w.id)).toEqual([PRIMARY_JOB_ID])
   })
 
   it('duplicates an agent with tools, playbooks, guardrails, and Space while stripping secrets and old runs', async () => {
@@ -144,15 +199,17 @@ describe('Agent Self-Improve sync, Duplicate Agent, and single-job UI', () => {
     expect(indexSrc).toContain('Check refund eligibility')
 
     const mainJob = readWorkflow(dstDir, PRIMARY_JOB_ID)
+    expect(mainJob?.promptBacked).toBe(true)
     expect(mainJob?.title).toBe('Refund Drafter')
     expect(mainJob?.instructions).toContain('Check refund eligibility')
     expect(mainJob?.parameters.input).toBeDefined()
+    expect(existsSync(path.join(dstDir, 'skills', PRIMARY_JOB_ID, 'SKILL.md'))).toBe(false)
 
     // Duplicate collision rejected cleanly
     expect(() => duplicateAgent(dir, 'shipping-drafter', { name: 'refund-drafter' })).toThrow(AgentExistsError)
   })
 
-  it('serves POST /agents/:name/duplicate and syncs Evaluate teach into skills/main/SKILL.md', async () => {
+  it('serves POST /agents/:name/duplicate and persists Evaluate teach straight into index.ts without skills/main/SKILL.md', async () => {
     await scaffoldAgent(dir, 'triage-bot', {
       displayName: 'Triage Bot',
       systemPrompt: 'Classify inbound tickets.',
@@ -196,6 +253,7 @@ describe('Agent Self-Improve sync, Duplicate Agent, and single-job UI', () => {
     expect(rTeach.status()).toBe(200)
     expect(livePrompt).toContain('Always mark VIP outages as P0')
     expect(readWorkflow(path.join(dir, 'agents', 'triage-bot'), PRIMARY_JOB_ID)?.instructions).toContain('Always mark VIP outages as P0')
+    expect(existsSync(path.join(dir, 'agents', 'triage-bot', 'skills', PRIMARY_JOB_ID, 'SKILL.md'))).toBe(false)
     expect(editedReason).toContain('Always mark VIP outages as P0')
 
     // Duplicate over HTTP

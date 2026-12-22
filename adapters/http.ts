@@ -28,7 +28,7 @@ import { UNATTENDED_NOTE } from '#core/unattended.js'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import {
   RequestBodyTooLargeError,
   checkCrossOriginMutation,
@@ -80,6 +80,7 @@ import {
 } from '../web/interview-admin.js'
 import { loadGatewayToolsFromDir, readGatewayToolsFromDir } from '#core/gateway-tools.js'
 import { agentDir, agentDirFor, createAgentEnv } from '#core/agent-env.js'
+import { setAgentPromptResolver } from '#core/agent-index-prompt.js'
 import { WorkflowParamsError, readWorkflow, readWorkflows, readWorkspacePolicies, improveNudgeChannels, setImproveNudges, type ImproveCadence, setWorkflowDelivery, setWorkflowTodos, namesTool, setWorkflowTools, workflowForToolsUsed, workflowToolNames, setWorkflowFields, setWorkflowName, validateParams, workflowPreviewMessage, workflowRunMessage, type Workflow, type WorkflowFields } from '#core/workflows.js'
 import { auditDb, agentDecisionsSince, agentToolSpansSince, countEventsSince, countDecisionsSince, countCustomerCalls, customerCalls, recordCustomerCall, toolSpansSince, listTraceSpans, workflowContent, workflowFromContent, withoutRetired, type Version, type WorkflowSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
 import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-admin.js'
@@ -199,6 +200,18 @@ import { createConfigRoutes } from '#web/http/config-routes.js'
 
 const sessions = createSessionStore()
 const checkpoints = createCheckpointStore()
+
+// Fallback resolver for agents whose `index.ts` computes `systemPrompt`
+// dynamically rather than using a plain string literal.
+setAgentPromptResolver((dir) => {
+  const entry = getEntry(basename(dir))
+  if (!entry) return undefined
+  return {
+    name: entry.config.name,
+    displayName: entry.config.displayName,
+    systemPrompt: entry.config.systemPrompt,
+  }
+})
 
 // The plain (non-streaming) POST /messages route's own built-in default
 // for the 'http' channel — durable when configured, since that route
@@ -2116,15 +2129,23 @@ const NO_HUMAN_ANSWER = 'No human is available to answer — this is an unattend
 
 // The agent's config and model call for a run: a workflow with its own
 // model (its contract) runs on that one, the agent's other settings kept.
+// For an `index.ts`-backed primary job (`main`), also apply its resolved
+// instructions as `config.systemPrompt` so unpublished Self-Improve drafts
+// and on-disk `index.ts` edits run with the exact prompt under test.
 async function runModel(agent: string, workflowId?: string, workflow?: Workflow): Promise<{ config: AgentConfig; modelCall: ModelCall }> {
   const entry = getEntry(agent)
   if (!entry) throw new Error(`no agent named "${agent}" in this project`)
   // `workflow`: one as given (a draft's), instead of the saved one.
-  const own = workflow ? workflow.model : workflowId ? readWorkflow(agentDir(agent), workflowId)?.model : undefined
-  if (!own || (own.provider === entry.config.model?.provider && own.model === entry.config.model?.model)) return { config: entry.config, modelCall: entry.createModelCall() }
-  const { reasoningEffort: _effort, ...base } = (entry.config.model ?? {}) as AgentModelConfig & { reasoningEffort?: unknown }
+  const resolved = workflow ?? (workflowId ? readWorkflow(agentDir(agent), workflowId) : undefined)
+  const baseConfig: AgentConfig =
+    resolved?.promptBacked && resolved.instructions.trim() && resolved.instructions.trim() !== entry.config.systemPrompt.trim()
+      ? { ...entry.config, systemPrompt: resolved.instructions }
+      : entry.config
+  const own = resolved?.model
+  if (!own || (own.provider === baseConfig.model?.provider && own.model === baseConfig.model?.model)) return { config: baseConfig, modelCall: entry.createModelCall() }
+  const { reasoningEffort: _effort, ...base } = (baseConfig.model ?? {}) as AgentModelConfig & { reasoningEffort?: unknown }
   const model = { ...base, provider: own.provider, model: own.model } as AgentModelConfig
-  return { config: { ...entry.config, model }, modelCall: (await synthesizeCreateModelCall(model))() }
+  return { config: { ...baseConfig, model }, modelCall: (await synthesizeCreateModelCall(model))() }
 }
 
 /** "provider model", for evidence. */
@@ -2922,9 +2943,16 @@ async function publishDraft(agent: string, workflow: Workflow, draft: WorkflowDr
   const dir = agentDir(agent)
   if (draft.fields) setWorkflowFields(dir, workflow.id, { ...draft.fields, title: workflow.title })
   if (workflow.id === PRIMARY_JOB_ID && draft.fields?.instructions !== undefined) {
-    syncAgentPromptFromMainJob(agent, draft.fields.instructions, (systemPrompt) => {
-      updateAgent(agent, { config: { systemPrompt } })
-    })
+    const nextPrompt = draft.fields.instructions.trim()
+    if (nextPrompt) {
+      if (workflow.promptBacked) {
+        updateAgent(agent, { config: { systemPrompt: nextPrompt } })
+      } else {
+        syncAgentPromptFromMainJob(agent, nextPrompt, (systemPrompt) => {
+          updateAgent(agent, { config: { systemPrompt } })
+        })
+      }
+    }
   }
   if (draft.messages) setWorkflowDelivery(dir, workflow.id, draft.messages.delivery)
   for (const tid of draft.webhooks?.added ?? []) await getTriggerStore().update(tid, (t) => t && (({ draft: _d, ...rest }) => rest as WorkflowTrigger)(t))

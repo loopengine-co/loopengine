@@ -197,6 +197,8 @@
     "dist/core/skillgarden",
     "dist/core/durable-approvals.js",
     "dist/core/durable-approvals.d.ts",
+    "dist/core/agent-index-prompt.js",
+    "dist/core/agent-index-prompt.d.ts",
     "dist/core/workflows.js",
     "dist/core/workflows.d.ts",
     "dist/core/workflow-runs.js",

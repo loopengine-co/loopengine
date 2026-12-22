@@ -8,11 +8,10 @@ import { join } from 'node:path'
 import type TS from 'typescript'
 import { AgentExistsError, AgentNameError } from '../bin/cli.js'
 import { DEFAULT_SPACE_ID, getAgentSpace, normalizeSpaceId, setAgentSpace } from '../core/spaces.js'
-import { writeSkillFile } from '../core/workflows.js'
-import { DEFAULT_JOB_PARAMETERS, PRIMARY_JOB_ID } from './agent-self-improve.js'
+import { PRIMARY_JOB_ID } from './agent-self-improve.js'
 
 const AGENT_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
-const SKIP_ENTRIES = new Set(['.env', 'sessions', 'runs', 'evals', 'drafts', 'files', 'node_modules', '.DS_Store'])
+const SKIP_ENTRIES = new Set(['.env', 'job.json', 'evals.json', 'sessions', 'runs', 'evals', 'drafts', 'files', 'node_modules', '.DS_Store'])
 
 export class AgentDuplicateError extends Error {}
 
@@ -188,18 +187,6 @@ export function duplicateAgent(
     const jobInstructions =
       finalPrompt ||
       `You are ${title}. Complete the requested job carefully and ask a human before making external changes.`
-
-    writeSkillFile(
-      join(dstDir, 'skills', PRIMARY_JOB_ID, 'SKILL.md'),
-      {
-        name: PRIMARY_JOB_ID,
-        description: `Primary job for ${title}`,
-        workflow: true,
-        title,
-        parameters: DEFAULT_JOB_PARAMETERS,
-      },
-      jobInstructions,
-    )
 
     const targetSpace = normalizeSpaceId(opts.space ?? getAgentSpace(sourceName))
     if (targetSpace !== DEFAULT_SPACE_ID) {

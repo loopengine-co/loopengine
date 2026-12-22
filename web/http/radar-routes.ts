@@ -11,7 +11,6 @@
 // - GET/POST /agents/:name/tools/code    Read template/source or save a live TypeScript code tool
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { join } from 'node:path'
 import { scaffoldAgent, AgentExistsError, AgentModelError, AgentNameError, type AgentTemplateOptions } from '../../bin/cli.js'
 import { APP_CATALOG } from '../../core/mcp-apps.js'
 import { listConnectedContextApps } from '../../core/context/mcp-bridge.js'
@@ -20,7 +19,7 @@ import type { AgentConfig, ToolDefinition } from '../../core/agent-config.js'
 import { runAgent, type ModelCall } from '../../core/run-agent.js'
 import { createScheduledTask, pauseScheduledTask, listScheduledTasks, resumeScheduledTask } from '../../core/scheduler.js'
 import { createTrigger, getTriggerStore, listTriggers, publicTrigger, TriggerError } from '../../core/workflow-triggers.js'
-import { readWorkflows, writeSkillFile } from '../../core/workflows.js'
+import { readWorkflows, setWorkflowName } from '../../core/workflows.js'
 import { agentDir } from '../../core/agent-env.js'
 import { setDefaultDecision, applyPlannedRules, readActauthConfig, updateActauthRule } from '../actauth-admin.js'
 import { extractPdfText, PdfExtractError } from '../../core/context/pdf-text.js'
@@ -44,7 +43,7 @@ import {
 } from '../radar-admin.js'
 import { slugifyAgentName } from '../../core/system-agents/radar.js'
 import { DEFAULT_SPACE_ID, getAgentSpace, matchesSpace, normalizeSpaceId, setAgentSpace, SpaceError } from '../../core/spaces.js'
-import { DEFAULT_JOB_PARAMETERS, ensurePrimaryJob, PRIMARY_JOB_ID, syncMainJobFromAgent } from '../agent-self-improve.js'
+import { ensurePrimaryJob, PRIMARY_JOB_ID } from '../agent-self-improve.js'
 import { AgentDuplicateError, duplicateAgent } from '../agent-duplicate.js'
 import { queryParams, sendJson } from './respond.js'
 
@@ -86,8 +85,13 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
     const rawDisplay = String(body.displayName ?? candidate?.agentDraft.displayName ?? body.name ?? '').trim()
     const rawName = String(body.name ?? candidate?.agentDraft.name ?? slugifyAgentName(rawDisplay)).trim()
     const name = slugifyAgentName(rawName || rawDisplay)
-    const systemPrompt = String(body.systemPrompt ?? candidate?.agentDraft.systemPrompt ?? '').trim() || `You are ${rawDisplay || name}. Work carefully and ask a human before sending external messages or making changes.`
-    const workflowInstructions = String(body.instructions ?? body.workflowInstructions ?? candidate?.agentDraft.workflowInstructions ?? systemPrompt).trim()
+    const basePrompt = String(body.systemPrompt ?? candidate?.agentDraft.systemPrompt ?? '').trim()
+    const extraInstructions = String(body.instructions ?? body.workflowInstructions ?? candidate?.agentDraft.workflowInstructions ?? '').trim()
+    const systemPrompt =
+      (basePrompt && extraInstructions && extraInstructions !== basePrompt && !basePrompt.includes(extraInstructions)
+        ? `${basePrompt}\n\n${extraInstructions}`
+        : basePrompt || extraInstructions) ||
+      `You are ${rawDisplay || name}. Work carefully and ask a human before sending external messages or making changes.`
 
     // Pick model: explicit body.model -> workspace default
     let model = deps.pickDefaultModel()
@@ -110,20 +114,13 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
     // Always start safely in Shadow / Ask-me-first mode
     setDefaultDecision(name, 'ask')
 
-    // Write the agent's primary `main` versioned job so 1 Agent = 1 Job = 1 Self-Improve Loop
+    // `agents/<name>/index.ts` is the single source of truth for the primary `main` job
+    // (no mirrored `skills/main/SKILL.md` file). Only persist an explicit summary description if provided.
     const wfTitle = rawDisplay || candidate?.title || name
-    const wfDesc = String(body.summary ?? candidate?.summary ?? `Primary job for ${wfTitle}`).trim()
-    writeSkillFile(
-      join(agentDir(name), 'skills', PRIMARY_JOB_ID, 'SKILL.md'),
-      {
-        name: PRIMARY_JOB_ID,
-        description: wfDesc,
-        workflow: true,
-        title: wfTitle,
-        parameters: DEFAULT_JOB_PARAMETERS,
-      },
-      workflowInstructions,
-    )
+    const explicitSummary = String(body.summary ?? candidate?.summary ?? '').trim()
+    if (explicitSummary) {
+      setWorkflowName(agentDir(name), PRIMARY_JOB_ID, { description: explicitSummary })
+    }
 
     // Optional schedule (starts PAUSED until user evaluates & turns on!)
     const trigger = (body.trigger && typeof body.trigger === 'object' ? body.trigger : candidate?.trigger) as
@@ -666,8 +663,8 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
             learnedRuleId = note?.id
           }
 
-          // Append rule / preferred guidance directly into both systemPrompt and the versioned main job
-          // so Chat, Runs, Schedules, and Auto-Improve stay 100% in sync!
+          // Append rule / preferred guidance directly into agents/<name>/index.ts
+          // (the single source of truth for Chat, Runs, Schedules, and Self-Improve!)
           let promptUpdated = false
           if (verdict === 'edit' && (rule || editedOutput)) {
             const addition = rule
@@ -679,10 +676,10 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
               if (deps.updateAgentPromptLive) deps.updateAgentPromptLive(name, nextPrompt)
               promptUpdated = true
             } catch {
-              // If index.ts isn't AST-editable, Context Learned Rule & SKILL.md still apply on next run!
+              // If index.ts isn't AST-editable, Context Learned Rule & live memory still apply on next run!
+              if (deps.updateAgentPromptLive) deps.updateAgentPromptLive(name, nextPrompt)
             }
             if (primaryWf === PRIMARY_JOB_ID) {
-              syncMainJobFromAgent(name, { displayName: entry.config.displayName, systemPrompt: nextPrompt })
               await deps.onMainJobEdited?.(name, primaryWf, rule ? `Taught rule: ${rule.slice(0, 120)}` : 'Edited draft in Evaluate')
             }
           }
