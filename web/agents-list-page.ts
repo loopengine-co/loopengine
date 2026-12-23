@@ -41,7 +41,10 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}
   #agentUl a.ag-chip.ag-wf:hover { background: color-mix(in srgb, var(--accent) 18%, var(--bg)); border-color: transparent; color: var(--ink); }
   @media (prefers-reduced-motion: reduce) { #agentUl.ag-agent-grid > .ag-card { transition: none; } }
   @media (max-width: 860px) { .le-tiles > .le-grid.le-tile-grid.ag-agent-grid { padding: 12px; gap: 12px; } }
-  .ag-card-head { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px; align-items: start; }
+  .ag-card-head { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; align-items: start; }
+  /* Its status on the left, what you can do on the right, under the name
+     so the buttons never squeeze it. */
+  .ag-card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 12px; }
   .ag-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); color: var(--accent); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
   .ag-icon svg { width: 16px; height: 16px; }
   .ag-icon.live { color: var(--good); }
@@ -68,11 +71,16 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}
   a.ag-chip.ag-wf:hover { color: var(--accent-ink); border-color: var(--accent-ink); background: var(--accent-soft); }
   .ag-add-wf { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 7px; border: 1px dashed var(--ink-faint); font-size: 12px; font-weight: 500; color: var(--ink-muted); text-decoration: none; white-space: nowrap; }
   .ag-add-wf:hover { border-style: solid; border-color: var(--ink-muted); color: var(--ink); background: var(--surface); }
-  .ag-actions { display: flex; gap: 8px; align-items: center; }
+  .ag-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
   .ag-actions a { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 9px; font-size: 13px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); color: var(--ink); background: var(--bg); }
   .ag-actions a:hover { background: var(--surface); }
   .ag-actions a.dark { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
   .ag-actions a.dark:hover { opacity: .88; }
+  /* On a phone the four share one row, equal widths, under the status. */
+  @media (max-width: 520px) {
+    .ag-actions { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+    .ag-actions a { justify-content: center; padding: 0 4px; }
+  }
   .ag-tile { display: grid; gap: 6px; align-content: start; padding: 22px; background: var(--bg); text-decoration: none; color: inherit; transition: background .15s; }
   .ag-tile:hover { background: var(--surface); }
   .ag-tile b { font-size: 15px; font-weight: 600; color: var(--ink); }
@@ -205,10 +213,10 @@ ${consoleShellScript}
     return '<div class="ag-card">' +
       '<div class="ag-card-head"><span class="ag-icon' + (live ? ' live' : '') + '">' + ICON_AGENT + '</span>' +
         '<span class="ag-card-text"><a class="ag-card-title" href="/agents/config' + qs + '">' + escapeHtml(agent.displayName || agent.name) + (agent.displayName ? '<span class="ag-id">' + escapeHtml(agent.name) + '</span>' : '') + '</a>' +
-          (agent.systemPrompt ? '<span class="ag-card-desc">' + escapeHtml(agent.systemPrompt) + '</span>' : '') + '</span>' +
-        '<span class="ag-actions"><a class="dark" href="/playground' + qs + '">Chat</a><a href="/agents/config' + qs + '&tab=evaluate">Evaluate</a><a href="/agents/config' + qs + '&duplicate=1" title="Copy this agent with its apps, tools and guardrails">Duplicate</a><a href="/agents/config' + qs + '">Open</a></span></div>' +
+          (agent.systemPrompt ? '<span class="ag-card-desc">' + escapeHtml(agent.systemPrompt) + '</span>' : '') + '</span></div>' +
       (kit ? '<a class="ag-kits" href="/agents/config' + qs + '&tab=setup" title="Its connected apps and tools">' + kit + '</a>' : '') +
-      '<div class="ag-chips">' + chips + (agent.toSet ? '<a class="ag-chip warn" href="/agents/config' + qs + '&tab=env">' + agent.toSet + (agent.toSet === 1 ? ' setting' : ' settings') + ' to set</a>' : '') + '</div>' +
+      '<div class="ag-card-foot"><div class="ag-chips">' + chips + (agent.toSet ? '<a class="ag-chip warn" href="/agents/config' + qs + '&tab=env">' + agent.toSet + (agent.toSet === 1 ? ' setting' : ' settings') + ' to set</a>' : '') + '</div>' +
+        '<span class="ag-actions"><a class="dark" href="/playground' + qs + '">Chat</a><a href="/agents/config' + qs + '&tab=evaluate">Evaluate</a><a href="/agents/config' + qs + '&duplicate=1" title="Copy this agent with its apps, tools and guardrails">Duplicate</a><a href="/agents/config' + qs + '">Open</a></span></div>' +
     '</div>';
   }
 
