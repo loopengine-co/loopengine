@@ -1511,26 +1511,6 @@ ${renderMarkdownScript}
       (builder.display.length ? '<button type="button" class="cx-link" data-open-builder>Continue chat</button>' : '') +
       '</div>' + form + '</div>';
   }
-  var wsTools = [];
-  var wsCodeToolsEnabled = true;
-  function loadWsTools() {
-    return api('GET', '/workspace-tools').then(function (data) {
-      wsTools = (data && data.tools) || [];
-      wsCodeToolsEnabled = !(data && data.codeToolsEnabled === false);
-    }).catch(function () { wsTools = []; });
-  }
-  function defaultWsCode(name) {
-    var safe = String(name || 'custom_tool').replace(/[^a-z0-9_]/g, '') || 'custom_tool';
-    var exp = safe.replace(/_([a-z0-9])/g, function (_, c) { return c.toUpperCase(); });
-    return "import type { ToolDefinition } from 'loopengine'" + String.fromCharCode(10, 10) +
-      "export const " + exp + ": ToolDefinition = {" + String.fromCharCode(10) +
-      "  name: '" + safe + "'," + String.fromCharCode(10) +
-      "  description: 'Shared workspace tool'," + String.fromCharCode(10) +
-      "  input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] }," + String.fromCharCode(10) +
-      "  safe: true," + String.fromCharCode(10) +
-      "  execute: async (input) => ({ ok: true, query: String(input.query || '') })," + String.fromCharCode(10) +
-      "}" + String.fromCharCode(10);
-  }
   function addSectionHtml(empty) {
     var readyApps = (mcpApps || []).filter(function (a) { return a.keySet; });
     var appChips = readyApps.length
@@ -1539,13 +1519,6 @@ ${renderMarkdownScript}
             '<span class="cx-dot ok" aria-hidden="true"></span><span>' + esc(a.title) + '</span><span class="cx-msrc">Scan &rarr;</span></a>';
         }).join('') + '</div>'
       : '<p class="hint" style="margin:0">No MCP apps connected yet. Plug in Gmail, Slack, Stripe, Linear, or any MCP server.</p>';
-
-    var wsToolChips = wsTools.length
-      ? '<div class="cx-app-chips">' + wsTools.map(function (t) {
-          return '<span class="cx-app-chip" title="' + esc(t.description) + '"><code>' + esc(t.name) + '</code><span class="cx-msrc">' + (t.kind === 'code' ? 'TS' : 'HTTP') + '</span>' +
-            '<button type="button" class="cx-link danger" data-ws-tool-del="' + esc(t.name) + '" title="Delete shared tool" style="padding:0 2px">' + String.fromCharCode(215) + '</button></span>';
-        }).join('') + '</div>'
-      : '';
 
     var verifiedRules = (notes || []).filter(function (n) { return n.kind === 'rule' && n.trust === 'human_approved'; });
     var rulesPreview = verifiedRules.length
@@ -1560,25 +1533,11 @@ ${renderMarkdownScript}
         '<div class="cx-intake-card">' +
           '<h3>Apps &amp; feeds</h3>' +
           '<p>Click a connected app to scan it for this space with Radar, or add an API / CSV feed that keeps this space up to date.</p>' +
-          appChips + wsToolChips +
+          appChips +
           '<div class="cx-intake-acts">' +
             '<button type="button" data-hero-action="source">+ API / CSV feed</button>' +
             '<a class="cx-btn-link" href="/config?section=apps" title="Apps are connected once for the whole workspace">+ Connect MCP app <span class="cx-msrc">all spaces</span></a>' +
-            '<button type="button" data-ws-tool-toggle title="Shared tools can be given to an agent in any space">+ Shared HTTP / .ts tool <span class="cx-msrc">all spaces</span></button>' +
           '</div>' +
-          '<form class="cx-paste-box" id="cxWsToolForm" hidden>' +
-            '<div class="cx-intake-acts">' +
-              '<select id="cxWsToolKind"><option value="http">HTTP API tool</option>' + (wsCodeToolsEnabled ? '<option value="code">TypeScript code tool</option>' : '') + '</select>' +
-              '<input type="text" id="cxWsToolName" placeholder="tool_name (snake_case)" style="flex:1">' +
-            '</div>' +
-            '<div id="cxWsHttpWrap" style="display:grid;gap:6px">' +
-              '<div class="cx-intake-acts"><select id="cxWsToolMethod"><option value="GET">GET</option><option value="POST">POST</option><option value="PUT">PUT</option><option value="DELETE">DELETE</option></select>' +
-              '<input type="url" id="cxWsToolUrl" placeholder="https://api.example.com/orders/{orderId}" style="flex:1"></div>' +
-              '<input type="text" id="cxWsToolDesc" placeholder="What this tool returns or does">' +
-            '</div>' +
-            '<div id="cxWsCodeWrap" hidden><textarea id="cxWsToolCode" spellcheck="false" style="min-height:110px;font-family:var(--font-mono);font-size:12px"></textarea></div>' +
-            '<div class="cx-intake-acts"><button type="submit" class="primary" id="cxWsToolSave">Save shared tool</button><button type="button" data-ws-tool-toggle>Cancel</button></div>' +
-          '</form>' +
         '</div>' +
         '<div class="cx-intake-card">' +
           '<h3>Files &amp; examples</h3>' +
@@ -1741,7 +1700,7 @@ ${renderMarkdownScript}
     if (view === 'plans') renderPlans(); else if (view === 'data') renderData(); else if (view === 'memory') renderMemory(); else renderOverview();
   }
   function reload() {
-    return Promise.all([loadNotes(), loadSources(), loadRecipes(), loadAccess(), loadMetrics(), loadTargets(), loadSavedKeys(), loadPeople(), loadPlans(), loadLibrary(), loadWsTools()]).then(function () {
+    return Promise.all([loadNotes(), loadSources(), loadRecipes(), loadAccess(), loadMetrics(), loadTargets(), loadSavedKeys(), loadPeople(), loadPlans(), loadLibrary()]).then(function () {
       render();
       if (pendingAnchor) { var a = pendingAnchor; pendingAnchor = ''; scrollToAnchor(a); }
     }).catch(function (err) {
@@ -1782,59 +1741,12 @@ ${renderMarkdownScript}
       });
       return;
     }
-    if (e.target && e.target.id === 'cxWsToolForm') {
-      e.preventDefault();
-      var kind = document.getElementById('cxWsToolKind').value;
-      var name = document.getElementById('cxWsToolName').value.trim();
-      var saveBtn2 = document.getElementById('cxWsToolSave');
-      if (!name) { banner = { kind: 'error', title: 'Tool name required', detail: 'Use lowercase snake_case, e.g. lookup_order.' }; render(); return; }
-      var payload = { name: name, kind: kind };
-      if (kind === 'code') {
-        payload.code = document.getElementById('cxWsToolCode').value;
-      } else {
-        payload.method = document.getElementById('cxWsToolMethod').value;
-        payload.url = document.getElementById('cxWsToolUrl').value.trim();
-        payload.description = document.getElementById('cxWsToolDesc').value.trim() || ('HTTP tool ' + name);
-      }
-      if (saveBtn2) { saveBtn2.disabled = true; saveBtn2.textContent = 'Saving' + String.fromCharCode(8230); }
-      api('POST', '/workspace-tools', payload).then(function () {
-        banner = { kind: 'radar', title: 'Saved shared tool "' + name + '"', detail: 'Tick it inside Build an agent to attach it to any new agent.' };
-        return reload();
-      }).catch(function (err) {
-        banner = { kind: 'error', title: 'Could not save tool', detail: err.message };
-        render();
-      });
-    }
-  });
-  page.addEventListener('change', function (e) {
-    if (e.target && e.target.id === 'cxWsToolKind') {
-      var isCode = e.target.value === 'code';
-      var hw = document.getElementById('cxWsHttpWrap');
-      var cw = document.getElementById('cxWsCodeWrap');
-      if (hw) hw.hidden = isCode;
-      if (cw) cw.hidden = !isCode;
-      if (isCode) {
-        var codeEl = document.getElementById('cxWsToolCode');
-        var nmEl = document.getElementById('cxWsToolName');
-        if (codeEl && !codeEl.value.trim()) codeEl.value = defaultWsCode((nmEl && nmEl.value.trim()) || 'custom_tool');
-      }
-    }
   });
   page.addEventListener('click', function (e) {
     var row = e.target.closest('tr[data-metric]');
     if (row) { showMetric(row.getAttribute('data-metric')); return; }
     var t = e.target.closest('button');
     if (!t) return;
-    if (t.hasAttribute('data-ws-tool-toggle')) {
-      var wf = document.getElementById('cxWsToolForm');
-      if (wf) { wf.hidden = !wf.hidden; if (!wf.hidden) { var ni = document.getElementById('cxWsToolName'); if (ni) ni.focus(); } }
-      return;
-    }
-    var delWs = t.getAttribute('data-ws-tool-del');
-    if (delWs) {
-      api('DELETE', '/workspace-tools/' + encodeURIComponent(delWs)).then(function () { return reload(); }).catch(function () {});
-      return;
-    }
     if (t.hasAttribute('data-paste-toggle')) {
       var box = document.getElementById('cxQuickPasteForm');
       if (box) { box.hidden = !box.hidden; if (!box.hidden) { var ta = document.getElementById('cxQuickPasteText'); if (ta) ta.focus(); } }
