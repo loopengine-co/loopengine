@@ -221,7 +221,7 @@ export const devUiCss: string = `
   /* Home and Inbox on top; the agents (and their workflows) take the room
      between and scroll on their own; Govern and Configure stay at the
      bottom, always in view. */
-  .le-rail-scroll { flex: 1 1 auto; min-height: 120px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 1px; }
+  .le-rail-scroll { flex: 1 1 auto; min-height: 120px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 1px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
   .le-rail-bottom { flex: none; display: flex; flex-direction: column; gap: 1px; padding-top: 6px; border-top: 1px solid var(--line); margin-top: 6px; }
   /* Govern & configure, folded into one row until opened. */
   .le-rail-more { display: flex; flex-direction: column; gap: 1px; }
