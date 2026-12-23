@@ -1430,7 +1430,7 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
     border-color: var(--bad);
   }
   .delete-btn:hover { background: var(--bad-soft); }
-  .agent-delete { display: grid; gap: 12px; max-width: 720px; padding: 20px 22px; border: 1px solid var(--bad-soft); background: color-mix(in srgb, var(--bad-soft) 35%, var(--bg)); }
+  .agent-delete { display: grid; gap: 12px; padding: 20px 22px; border: 1px solid var(--bad-soft); background: color-mix(in srgb, var(--bad-soft) 35%, var(--bg)); }
   .agent-delete-row input { height: 34px; border-radius: 8px; }
   .agent-delete .delete-btn { height: 34px; border-radius: 8px; padding: 0 14px; }
   /* Advanced: a jump bar to its parts; Composio's tools as a list. */
@@ -1766,7 +1766,10 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   /* Setup → Tools: the apps the agent has, then Add more (the
      workspace's connected apps), all as cards. */
   .ab-intro { margin: 0 0 24px; max-width: 760px; }
-  .ab-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; }
+  /* An agent's apps: each its own box, two to a row, so a lone app
+     doesn't sit beside an empty cell. */
+  .le-grid.le-tile-grid.ab-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; gap: 12px; padding: 0; background: none; box-shadow: none; border-radius: 0; }
+  .le-grid.le-tile-grid.ab-cards > .ab-card { margin: 0; border: 1px solid var(--line); border-radius: 10px; }
   .ab-card { display: grid; gap: 12px; align-content: start; padding: 20px 22px; background: var(--bg); min-width: 0; }
   .ab-card:has(.app-pick) { grid-column: 1 / -1; }
   .ab-card .sched-icon svg { width: 16px; height: 16px; }
@@ -1797,13 +1800,13 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ab-add-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 36px 0 14px; }
   .tab-panel .ab-add-head h3 { margin: 0; }
   .ab-pane[hidden] { display: none; }
-  .ab-pane-hint { margin: 0 0 14px; }
+  .ab-pane-hint { margin: -2px 0 12px; }
   .ab-search { display: flex; gap: 8px; margin: 0 0 14px; max-width: 520px; }
   .ab-search .le-search { flex: 1; }
   .ab-search .le-search input { width: 100%; }
   .ab-search button { height: 36px; border-radius: 9px; }
   #appsUpdateStatus:empty, #appsInstallStatus:empty { display: none; }
-  @media (max-width: 860px) { .ab-cards { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 860px) { .le-grid.le-tile-grid.ab-cards { grid-template-columns: minmax(0, 1fr); } }
   /* Permissions: counts and Anything else, then tools by where they
      come from. The switch is one rounded strip, its choice tinted. */
   .pm-intro { margin: 0 0 20px; max-width: 760px; }
@@ -2038,7 +2041,9 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .skill-import-item > span { display: grid; gap: 2px; }
   .skill-import-status { margin: 0; }
   .skill-import-status:empty { display: none; }
-  .ov-run-card { display: grid; gap: 12px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 6px; margin-top: -1px; background: var(--bg); }
+  /* A <section>, so margin is set here: the page's "section { margin-bottom }"
+     would leave a stripe of the block's line colour under it. */
+  .ov-run-card { display: grid; gap: 12px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 6px; margin: -1px 0 0; background: var(--bg); }
   .ov-run-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .ov-run-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
   .ov-run-form { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }

@@ -456,7 +456,7 @@ export const toolsEnvScript: string = `  function actauthContentEl() {
     '</div>';
   }
   function abGrid(cards) {
-    return '<div class="le-grid le-tile-grid ab-cards">' + cards.join('') + (cards.length % 2 ? '<div class="ab-card ab-filler" aria-hidden="true"></div>' : '') + '</div>';
+    return '<div class="le-grid le-tile-grid ab-cards">' + cards.join('') + '</div>';
   }
   function abName(name) {
     return escapeHtml(String(name).replace(/^mcp-/, ''));
@@ -500,7 +500,8 @@ export const toolsEnvScript: string = `  function actauthContentEl() {
       // 1) MCP Apps
       '<div class="ab-pane" data-pane="apps"' + (toolsPane === 'apps' ? '' : ' hidden') + '>' +
         (installedApps.length ? '<h4 class="setup-ab-subhead">Connected MCP apps on this agent (' + installedApps.length + ')</h4>' + abGrid(installedApps.map(renderInstalledAppRow)) : '') +
-        '<p class="hint ab-pane-hint">Workspace MCP apps. Attach one and pick which tools this agent gets. <a href="/config?section=apps">Connect another app ' + String.fromCharCode(8594) + '</a></p>' +
+        '<h4 class="setup-ab-subhead">Workspace MCP apps</h4>' +
+        '<p class="hint ab-pane-hint">Attach one and pick which tools this agent gets. <a href="/config?section=apps">Connect another app ' + String.fromCharCode(8594) + '</a></p>' +
         '<div id="agentApps"><p class="hint">Loading&hellip;</p></div></div>' +
       // 2) Custom HTTP tools
       '<div class="ab-pane" data-pane="http"' + (toolsPane === 'http' ? '' : ' hidden') + '>' +
