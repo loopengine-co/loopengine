@@ -2120,10 +2120,16 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .gw-prov-top strong { font-size: 13.5px; }
   .gw-prov-sub { font-size: 12px; line-height: 1.4; }
   .gw-prov-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
-  .ts-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-  .ts-item-main { display: flex; align-items: flex-start; gap: 8px; flex: 1; min-width: 0; margin: 0; cursor: pointer; }
+  /* Choose tools: a row per tool, its checkbox and name beside each
+     other, its permission at the right. Each row's label sits in the
+     popup's form, so the form's own field rules (".ed-body form.add-source
+     label" a bold grid, "form.add-source select" full width) would win
+     on specificity alone: these match them and override. */
+  .ts-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 6px 2px; border-bottom: 1px solid var(--line); }
+  .ts-item:last-child { border-bottom: none; }
+  .ed-body form.add-source label.ts-item-main, form.add-source label.ts-item-main { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; flex: 1; min-width: 0; margin: 0; cursor: pointer; font-size: 12.5px; font-weight: 400; }
   .ts-item-main input[type="checkbox"] { width: auto; margin-top: 3px; flex-shrink: 0; }
-  .ts-decision { height: 26px; padding: 0 8px; font-size: 12px; border-radius: 6px; width: auto; flex-shrink: 0; margin-top: 1px; }
+  .ed-body form.add-source select.ts-decision, form.add-source select.ts-decision { height: 26px; padding: 0 8px; font-size: 12px; border-radius: 6px; width: auto; flex-shrink: 0; margin-top: 1px; }
   @media (max-width: 720px) { .gw-prov-grid { grid-template-columns: minmax(0, 1fr); } }
   .setup-ab-subhead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 20px 0 8px; font-size: 14px; font-weight: 600; }
   .setup-keys { margin-top: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
