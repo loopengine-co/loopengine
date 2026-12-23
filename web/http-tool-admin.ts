@@ -232,16 +232,14 @@ ${responseHandling}  },
 // named imports, then one `export const tools: ToolDefinition[] = [...]`
 // array literal. This patches that exact shape with small string edits
 // (one new import line, one new array entry, and — only for a namespaced
-// ability install, see ability-manager.ts's namespacedToolName — one
-// `const` line between them) rather than a full TS-AST rewrite; if the
+// tool — one `const` line between them) rather than a full TS-AST rewrite; if the
 // file has been hand-edited into something this pattern doesn't
 // recognize, it refuses instead of risking corrupting it — same "refuse
 // rather than guess" discipline agent-file-admin.ts's own doc comment
 // already establishes for index.ts edits.
 //
 // `importSpecifier` and `arrayExpression` are deliberately separate
-// parameters, not always the same string: the common case (this
-// function's only caller until ability-manager.ts's own namespacing)
+// parameters, not always the same string: the common case
 // has them identical (a bare `import { X }`, then bare `X` in the
 // array), but a namespaced tool install needs an *aliased* import (two
 // abilities' own files can both export a same-named top-level `const` —
@@ -292,9 +290,9 @@ export function addToolToIndex(
 /** addToolToIndex's own undo — removes the named tool's import line,
  * wrapper `const` (if a namespaced install added one), and array entry.
  * Best-effort, not "refuse rather than guess" like addToolToIndex: this
- * only ever runs against a tool ability-manager.ts itself installed (so
- * the exact shape addToolToIndex wrote is known), and the caller
- * (removeAbility) has already deleted the tool's .ts file — leaving a
+ * only ever runs against a tool addToolToIndex itself added (so
+ * the exact shape it wrote is known), and the caller
+ * has already deleted the tool's .ts file — leaving a
  * stale entry behind, the previous behavior, means a dangling import
  * that fails the next build, which is strictly worse than a no-op here
  * if the file turns out not to match (hand-edited since). No-ops (rather

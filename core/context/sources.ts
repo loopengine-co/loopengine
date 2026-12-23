@@ -156,8 +156,16 @@ export function readSources(): ContextSource[] {
   if (!existsSync(file)) return []
   try {
     const list = JSON.parse(readFileSync(file, 'utf8')) as unknown
-    // A notes source's tag from before "report" (insight) reads as its notes do.
-    return Array.isArray(list) ? (list as ContextSource[]).map((s) => (s.mode === 'digest' ? { ...s, noteKind: normalizeKind(s.noteKind) } : s)) : []
+    // A notes source's tag from before "report" (insight) reads as its notes
+    // do, and an MCP source saved before the rename names its app `ability`.
+    return Array.isArray(list)
+      ? (list as ContextSource[]).map((s) => {
+          const legacy = s.mcp as (Partial<SourceMcp> & { ability?: string }) | undefined
+          const mcp: SourceMcp | undefined = legacy && !legacy.appName && legacy.ability ? { tool: legacy.tool ?? '', ...(legacy.args ? { args: legacy.args } : {}), appName: legacy.ability } : s.mcp
+          const out = mcp === s.mcp ? s : { ...s, mcp }
+          return out.mode === 'digest' ? { ...out, noteKind: normalizeKind(out.noteKind) } : out
+        })
+      : []
   } catch {
     return []
   }
@@ -332,7 +340,7 @@ export function checkSource(input: SourceInput, now = new Date(), draft?: Source
     kind: file ? 'file' : mcpKind ? 'mcp' : 'api',
     ...(mcp ? { mcp } : {}),
     ...modeFields,
-    url: file ? '' : mcp ? `mcp://${mcp.ability}/${mcp.tool}` : checkUrl(input.url),
+    url: file ? '' : mcp ? `mcp://${mcp.appName}/${mcp.tool}` : checkUrl(input.url),
     auth: file || mcp ? { type: 'none' } : checkAuth(input.auth),
     ...(file && Number.isInteger(input.rows) ? { rows: input.rows } : {}),
     noteKind,
@@ -382,7 +390,7 @@ export function updateSource(id: string, patch: SourceInput, now = new Date()): 
     ...mode,
     ...(mcp ? { mcp } : {}),
     name: patch.name === undefined ? old.name : checkName(patch.name),
-    url: file ? old.url : mcp ? `mcp://${mcp.ability}/${mcp.tool}` : patch.url === undefined ? old.url : checkUrl(patch.url),
+    url: file ? old.url : mcp ? `mcp://${mcp.appName}/${mcp.tool}` : patch.url === undefined ? old.url : checkUrl(patch.url),
     auth: file || mcpKind || patch.auth === undefined ? old.auth : checkAuth(patch.auth),
     noteKind: nextNoteKind,
     ...(nextSensitive !== undefined ? { sensitive: nextSensitive } : {}),

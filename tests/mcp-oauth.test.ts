@@ -6,9 +6,9 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-import { installAbility } from '../bin/ability-manager.js'
-import { closeMcpConnections, loadMcpAbilityTools } from '../core/mcp/mcp-abilities.js'
-import { generateMcpAbility, mcpAbilityNames } from '../core/mcp/mcp-ability-generator.js'
+import { installAgentMcpApp } from '../core/mcp/mcp-agent-apps.js'
+import { closeMcpConnections, loadMcpAppTools } from '../core/mcp/mcp-runtime.js'
+import { generateMcpApp, mcpAppNames } from '../core/mcp/mcp-app-generator.js'
 import { McpSignInError, finishMcpSignIn, mcpOAuthEnvName, mcpSignInSupport, parseMcpOAuthState, startMcpSignIn } from '../core/mcp/mcp-oauth.js'
 import { getSecretStore, setSecretStore, type SecretStore } from '../core/security/secret-store.js'
 import { createAgentEnv } from '../core/agent-env.js'
@@ -126,7 +126,7 @@ beforeAll(() => {
 afterAll(() => setSecretStore(original))
 
 const server: McpDirectoryServer = { id: 'test.fake/oauth', title: 'Fake OAuth', description: 'A test app', url: '', transport: 'streamable-http', source: 'saved', verified: true }
-const envName = mcpOAuthEnvName(mcpAbilityNames(server).prefix)
+const envName = mcpOAuthEnvName(mcpAppNames(server).prefix)
 
 afterEach(async () => {
   await closeMcpConnections()
@@ -174,14 +174,14 @@ describe('signing in to an app (OAuth)', () => {
 
   it('makes the app\'s ability with the sign-in, and its tools call the server with the token, refreshing it when it expires', async () => {
     await signIn()
-    const generated = await generateMcpAbility({ server: { ...server, url: `${base}/mcp` }, signedIn: true })
+    const generated = await generateMcpApp({ server: { ...server, url: `${base}/mcp` }, signedIn: true })
     expect(generated.oauthEnv).toBe(envName)
-    const manifest = JSON.parse(readFileSync(join(generated.dir, 'loopengine.ability.json'), 'utf8'))
+    const manifest = JSON.parse(readFileSync(join(generated.dir, 'loopengine.app.json'), 'utf8'))
     expect(manifest.mcp.auth).toEqual({ type: 'oauth', env: envName })
     expect(manifest.env).toEqual([])
 
-    await installAbility(AGENT_NAME, generated.name, { fetchAbilityDir: () => generated.dir })
-    const [whoami] = await loadMcpAbilityTools(AGENT_DIR, AGENT_NAME)
+    await installAgentMcpApp(AGENT_NAME, generated.dir)
+    const [whoami] = await loadMcpAppTools(AGENT_DIR, AGENT_NAME)
     const ctx = { agentName: AGENT_NAME, tenant: 'default', env: createAgentEnv(AGENT_NAME, AGENT_DIR) }
     const first = parseMcpOAuthState(process.env[envName]).tokens!.access_token
     expect(await whoami.execute({}, ctx)).toBe(first)
@@ -197,6 +197,6 @@ describe('signing in to an app (OAuth)', () => {
   })
 
   it('without a sign-in, says the app needs one', async () => {
-    await expect(generateMcpAbility({ server: { ...server, url: `${base}/mcp` } })).rejects.toMatchObject({ needsAuth: true, message: expect.stringMatching(/key or a sign-in/) })
+    await expect(generateMcpApp({ server: { ...server, url: `${base}/mcp` } })).rejects.toMatchObject({ needsAuth: true, message: expect.stringMatching(/key or a sign-in/) })
   })
 })

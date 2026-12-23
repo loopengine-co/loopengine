@@ -17,8 +17,6 @@
 //   leShell.wireModelPicker(form)  model dropdown for a provider select
 //   leShell.loadProviderKeys()     Promise of {provider: key saved?}, or null
 //   leShell.applyProviderKeys(form, keys, keep)  only providers with a key
-//   leShell.abilityOriginBadge(origin)    Official/Public/Private badge for an ability
-//   leShell.toggleAbilityDetails(btn)     an ability's tools, skills and settings
 //   leShell.adminNote(tech)  "Only your workspace admin can change this",
 //                            with the technical how-to
 // Same embedded-string conventions as the pages themselves: plain
@@ -52,11 +50,7 @@ const INBOX_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" str
 // A house, for Home.
 const HOME_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>'
 
-// A shield with a tick, for Policies & Guards.
-// Hire an agent: a plus, first in the agents.
-const HIRE_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>'
-
-// Build an agent: a wrench, above Hire an agent.
+// Build an agent: a wrench.
 const BUILD_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>'
 
 // Agent Radar: concentric signal sweep, for finding agents to build.
@@ -92,7 +86,7 @@ const SETTINGS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" 
 
 // One column: the pages first, always in the same place (Inbox, All
 // workflows, Schedules; Home and Goals are hidden for now, Home still a
-// click on the brand), then your agents, Build and Hire an agent first, each
+// click on the brand), then your agents, Build an agent first, each
 // with its workflows (one agent open at a time), then Govern and Configure,
 // folded into one row so the agents have the room.
 // Collapsed (remembered in the browser), it's icons only, each name
@@ -142,8 +136,7 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
     <a class="le-rail-item" href="/radar" data-le-nav-head="radar" data-le-section="radar">${RADAR_ICON}<span class="le-label">Radar</span></a>
     <div class="le-rail-scroll">
     <div class="le-rail-row le-rail-agents" data-le-row="agents"><a class="le-rail-item" href="/agents" data-le-nav-head="agents" data-le-section="agents">${AGENTS_ICON}<span class="le-label">Agents</span></a><a class="le-rail-new" href="/agents?build=1" data-le-build-agent title="Build an agent" aria-label="Build an agent">+</a></div>
-    <a class="le-rail-item le-hire-item" href="/agents?build=1" data-le-section="build" data-le-build-agent>${BUILD_ICON}<span class="le-label">Build an agent</span></a>
-    <a class="le-rail-item le-hire-item" href="/agents?view=hire" data-le-nav-head="hire" data-le-section="hire" hidden>${HIRE_ICON}<span class="le-label">Hire an agent</span></a>
+    <a class="le-rail-item le-build-item" href="/agents?build=1" data-le-section="build" data-le-build-agent>${BUILD_ICON}<span class="le-label">Build an agent</span></a>
     <div class="le-sub le-agents-tree">
       <ul class="le-agent-list" id="leAgentList"></ul>
       <a class="le-sub-link" href="/radar" data-le-nav="interview" id="leFirstAgent" hidden>Find your first agent</a>
@@ -157,7 +150,7 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
     <a class="le-rail-item" href="/audit" data-le-nav-head="audit" data-le-section="audit">${AUDIT_ICON}<span class="le-label">Audit</span></a>
     <span class="le-rail-group">Configure</span>
     <a class="le-rail-item" href="/config?section=models" data-le-nav-head="models" data-le-section="models">${MODELS_ICON}<span class="le-label">Models</span></a>
-    <a class="le-rail-item" href="/config?section=apps" data-le-nav-head="apps" data-le-section="apps">${APPS_ICON}<span class="le-label">Apps &amp; Abilities</span></a>
+    <a class="le-rail-item" href="/config?section=apps" data-le-nav-head="apps" data-le-section="apps">${APPS_ICON}<span class="le-label">Apps &amp; Gateways</span></a>
     <a class="le-rail-item" href="/channels" data-le-nav-head="channels" data-le-section="channels">${CHANNELS_ICON}<span class="le-label">Channels &amp; API</span></a>
     <a class="le-rail-item" href="/config?section=settings" data-le-nav-head="settings" data-le-section="settings">${SETTINGS_ICON}<span class="le-label">Settings</span></a>
     </div>
@@ -403,12 +396,11 @@ export const consoleShellScript: string = `<script>
   // that's certainly missing (see core/agent-env.ts). Filled in per agent
   // after the list loads.
   var toSet = {};
-  // Tools and Skills live under Advanced (an agent's own tools and skills,
-  // Composio, subagents): what an agent can do is shown per app and
-  // ability on the Apps tab (id 'abilities', so older links still work).
-  // ?tab=tools and ?tab=skills still open Advanced.
+  // An agent's tools (MCP apps, HTTP, code, gateways, subagents) and
+  // skills are on Setup: ?tab=tools and ?tab=skills open them there
+  // (?tab=abilities and ?tab=apps still do, for older links).
   // Agent-first tabs: identity & overview, its workflows, its unified runs/activity,
-  // live chat, connected apps/packs, promoted Policies & Guards, approval messaging,
+  // live chat, connected apps, promoted Policies & Guards, approval messaging,
   // and advanced settings (tools, skills, delete).
   var TABS = [
     ['setup', 'Setup'], ['runs', 'Runs'], ['channels', 'Channels'],
@@ -582,7 +574,7 @@ export const consoleShellScript: string = `<script>
   }
 
   var agentsHead = document.querySelector('[data-le-nav-head="agents"]');
-  if (agentsHead && page === 'agents' && params.get('view') !== 'hire') agentsHead.setAttribute('aria-current', 'page');
+  if (agentsHead && page === 'agents') agentsHead.setAttribute('aria-current', 'page');
   var agentsTree = document.querySelector('.le-agents-tree');
   if (agentsTree) agentsTree.classList.add('is-shown');
 
@@ -681,7 +673,7 @@ export const consoleShellScript: string = `<script>
     });
   }
 
-  // opts: { name, displayName, prompt, chips: [{ text, mono }], tab, counts: { tools, skills, abilities, actauth } }
+  // opts: { name, displayName, prompt, chips: [{ text, mono }], tab, counts: { <tab id>: n } }
   function renderHead(opts) {
     var counts = opts.counts || {};
     var chips = (opts.chips || []).map(function (c) {
@@ -763,19 +755,18 @@ export const consoleShellScript: string = `<script>
 
   var section = params.get('section');
   var foot = page === 'config'
-    ? (section === 'abilities' || section === 'packs' || section === 'gateways' || section === 'apps' ? 'apps' : section === 'settings' ? 'settings' : 'models')
+    ? (section === 'abilities' || section === 'gateways' || section === 'apps' ? 'apps' : section === 'settings' ? 'settings' : 'models')
     : page === 'interview' || page === 'workflows' || page === 'schedules' || page === 'audit' || page === 'policies' || page === 'channels' ? page : '';
   // The section this page is in, whose column shows beside the sections.
   var sidebar = document.querySelector('.le-sidebar');
   // An agent's own pages (and its workflows) are marked in the agent tree
   // itself, so the rows above it are lit only for their own pages.
   var section0 = page === 'radar' || page === 'interview' ? 'radar'
-    : page === 'agents' && params.get('view') === 'hire' ? 'hire'
     : page === 'agents' ? 'agents'
     : page === 'agent-config' || page === 'chat' ? ''
     : page === 'schedules' ? 'schedules'
     : page === 'context' ? 'context'
-    : page === 'config' ? (section === 'settings' ? 'settings' : section === 'abilities' || section === 'packs' || section === 'gateways' || section === 'apps' ? 'apps' : 'models')
+    : page === 'config' ? (section === 'settings' ? 'settings' : section === 'abilities' || section === 'gateways' || section === 'apps' ? 'apps' : 'models')
     : page === 'audit' ? 'audit'
     : page === 'policies' ? 'policies'
     : page === 'channels' ? 'channels'
@@ -1011,154 +1002,6 @@ export const consoleShellScript: string = `<script>
     return firstWithKey;
   }
 
-  // ---- Abilities: where one came from, and what it can do ----
-  // Used by the Abilities page and each agent's Apps tab.
-
-  var DECISION_LABELS = { allow: 'Allow', ask: 'Ask me', deny: 'Never' };
-
-  function decisionPill(decision) {
-    return decision ? '<span class="le-pill ' + decision + '">' + DECISION_LABELS[decision] + '</span>' : '<span class="hint">No rule</span>';
-  }
-
-  // Official (@loopengine-co), Public (other npm), Private or App (a
-  // connected app's MCP server), with where it came from on hover.
-  var ORIGIN_LABELS = { official: 'Official', public: 'Public', private: 'Private', app: 'App' };
-  function abilityOriginBadge(origin) {
-    if (!origin) return '';
-    return '<span class="le-pill ' + (origin.kind === 'private' || origin.kind === 'app' ? 'accent' : '') + '" title="' + esc(origin.label) + '">' +
-      (ORIGIN_LABELS[origin.kind] || 'Public') + '</span> <span class="hint">' + esc(origin.label) + '</span>';
-  }
-
-
-
-
-
-  // What an ability can do: its tools (what each one does and its
-  // permission: this agent's own when it's installed, else the one it
-  // ships with), skills and settings.
-  function renderAbilityDetails(d) {
-    // A pack's sandbox on hiring: "starts" (its default), "can" (a setting
-    // away), or nothing (core/ability-details.ts sandboxAtHire).
-    function packSandboxAtHire(pack) {
-      if (pack.sandboxSetting) {
-        var field = (pack.configFields || []).filter(function (f) { return f.key === pack.sandboxSetting.key; })[0];
-        return String(field && field.default !== undefined ? field.default : '') === pack.sandboxSetting.value ? 'starts' : 'can';
-      }
-      return pack.sandbox ? 'starts' : '';
-    }
-    var tools = d.tools || [];
-    var workflows = (d.skills || []).filter(function (s) { return s.workflow; });
-    var skills = (d.skills || []).filter(function (s) { return !s.workflow; });
-    var settings = d.settings || [];
-    var pack = d.pack || null;
-    var packFeatures = pack ? pack.features || [] : [];
-    var hooks = d.hooks || [];
-    var base = function (path) { var parts = String(path).split('/'); return parts[parts.length - 1].replace(/[.]ts$/, ''); };
-    // At the top: how many tools, by permission, skills and settings.
-    var counts = {};
-    tools.forEach(function (t) {
-      var decision = d.agent ? t.agentDecision : t.decision;
-      if (decision) counts[decision] = (counts[decision] || 0) + 1;
-    });
-    var chips = '<span class="ad-chip strong">' + tools.length + (tools.length === 1 ? ' tool' : ' tools') + '</span>' +
-      ['allow', 'ask', 'deny'].filter(function (k) { return counts[k]; }).map(function (k) { return '<span class="ad-chip ' + k + '">' + counts[k] + ' ' + DECISION_LABELS[k] + '</span>'; }).join('') +
-      (workflows.length ? '<span class="ad-chip">' + workflows.length + (workflows.length === 1 ? ' workflow' : ' workflows') + '</span>' : '') +
-      '<span class="ad-chip">' + skills.length + (skills.length === 1 ? ' skill' : ' skills') + '</span>' +
-      (settings.length ? '<span class="ad-chip">' + settings.length + (settings.length === 1 ? ' setting' : ' settings') + '</span>' : '') +
-      (pack ? '<span class="ad-chip strong">Pack</span>' + (packSandboxAtHire(pack) === 'starts' ? '<span class="ad-chip ask" title="Starts on a sandbox store: no real money moves until its settings connect a real store">Starts in sandbox mode</span>' : packSandboxAtHire(pack) === 'can' ? '<span class="ad-chip" title="A setting switches it to sandbox data for trying it out">Can start in sandbox mode</span>' : '') + '<span class="ad-chip">' + packFeatures.length + (packFeatures.length === 1 ? ' feature' : ' features') + '</span>' : '') +
-      (hooks.length ? '<span class="ad-chip">' + hooks.length + (hooks.length === 1 ? ' guard' : ' guards') + '</span>' : '');
-    var row = function (name, desc, right) {
-      return '<div class="ad-row"><div class="ad-row-head"><code class="ad-name">' + esc(name) + '</code>' + (right || '') + '</div>' +
-        (desc ? '<p class="ad-desc">' + esc(desc) + '</p>' : '') + '</div>';
-    };
-    var toolRows = tools.map(function (t) {
-      var permission = d.agent
-        ? decisionPill(t.agentDecision) + (t.decision && t.decision !== t.agentDecision ? '<span class="ad-ships">ships as ' + DECISION_LABELS[t.decision] + '</span>' : '')
-        : decisionPill(t.decision);
-      return row(t.name, t.description || '', '<span class="ad-perm">' + permission + '</span>');
-    }).join('');
-    var description = String(d.description || '').replace(/^A loopengine ability: */i, '');
-    return '<div class="ability-details">' +
-      '<div class="ad-head"><div class="ad-title">What <code>' + esc(d.name) + '</code>' + (d.version ? ' <span class="ad-ver">v' + esc(d.version) + '</span>' : '') + ' can do</div>' +
-        '<div class="ad-chips">' + chips + '</div>' +
-        (description ? '<p class="ad-about">' + esc(description.charAt(0).toUpperCase() + description.slice(1)) + '</p>' : '') + '</div>' +
-      '<div class="ad-sec"><div class="ad-k"><span>Tools</span><span>' + (d.agent ? 'Permission in ' + esc(d.agent) : 'Permission it ships with') + '</span></div>' +
-        (tools.length ? '<div class="ad-list">' + toolRows + '</div>' : '<p class="ad-none">No tools.</p>') + '</div>' +
-      (workflows.length ? '<div class="ad-sec"><div class="ad-k"><span>Workflows</span></div><div class="ad-list">' + workflows.map(function (s) { return row(s.title || s.name, s.description || ''); }).join('') + '</div></div>' : '') +
-      (skills.length ? '<div class="ad-sec"><div class="ad-k"><span>Skills</span></div><div class="ad-list">' + skills.map(function (s) { return row(s.name, s.description || ''); }).join('') + '</div></div>' : '') +
-      (settings.length ? '<div class="ad-sec"><div class="ad-k"><span>Settings it needs</span></div><div class="ad-list">' + settings.map(function (s) { return row(s.name, s.description || ''); }).join('') + '</div></div>' : '') +
-      (pack ? packDetailsHtml(pack, packFeatures, base) : '') +
-      (hooks.length ? '<div class="ad-sec"><div class="ad-k"><span>Guards</span><span>Checks run before or after its tools</span></div><div class="ad-list">' + hooks.map(function (h) { return row(base(h), ''); }).join('') + '</div></div>' : '') +
-      '</div>';
-  }
-
-  // A Pack's features (each with what it brings, and whether it starts
-  // on) and its settings (never secrets: those are env settings, above).
-  function packDetailsHtml(pack, features, base) {
-    var da = pack.defaultAgent;
-    var defaultAgentHtml = da && (da.displayName || da.name)
-      ? '<div class="ad-sec"><div class="ad-k"><span>Default agent</span><span>Used when launching a new agent from this pack</span></div><div class="ad-list"><div class="ad-row"><div class="ad-row-head"><span class="ad-name">' + esc(da.displayName || da.name) + '</span>' + (da.name ? '<span class="ad-ships"><code>' + esc(da.name) + '</code></span>' : '') + '</div>' + (da.systemPrompt ? '<p class="ad-desc">' + esc(da.systemPrompt.length > 180 ? da.systemPrompt.slice(0, 179) + String.fromCharCode(8230) : da.systemPrompt) + '</p>' : '') + '</div></div></div>'
-      : '';
-    var featureRows = features.map(function (f) {
-      var brings = [];
-      if (f.tools && f.tools.length) brings.push(f.tools.length + (f.tools.length === 1 ? ' tool: ' : ' tools: ') + f.tools.map(base).join(', '));
-      if (f.hooks && f.hooks.length) brings.push(f.hooks.length + (f.hooks.length === 1 ? ' guard: ' : ' guards: ') + f.hooks.map(base).join(', '));
-      if (f.workflows && f.workflows.length) brings.push(f.workflows.length + (f.workflows.length === 1 ? ' workflow: ' : ' workflows: ') + f.workflows.map(function (t) { return t.title; }).join(', '));
-      if (f.skills && f.skills.length) brings.push(f.skills.length + (f.skills.length === 1 ? ' skill: ' : ' skills: ') + f.skills.map(base).join(', '));
-      return '<div class="ad-row"><div class="ad-row-head"><span class="ad-name">' + esc(f.title) + '</span><span class="ad-perm"><span class="ad-chip">' + (f.defaultEnabled ? 'On by default' : 'Off by default') + '</span></span></div>' +
-        (f.description ? '<p class="ad-desc">' + esc(f.description) + '</p>' : '') +
-        (brings.length ? '<p class="ad-desc">' + esc(brings.join(' ' + String.fromCharCode(183) + ' ')) + '</p>' : '') + '</div>';
-    }).join('');
-    var fields = (pack.configFields || []).slice();
-    features.forEach(function (f) { (f.configFields || []).forEach(function (c) { if (!fields.some(function (x) { return x.key === c.key; })) fields.push(c); }); });
-    var fieldRows = fields.map(function (c) {
-      var about = [c.type === 'select' ? 'one of ' + (c.options || []).join(', ') : c.type];
-      if (c.default !== undefined) about.push('default ' + String(c.default));
-      if (c.required) about.push('required');
-      return '<div class="ad-row"><div class="ad-row-head"><span class="ad-name">' + esc(c.label) + '</span><span class="ad-ships">' + esc(about.join(', ')) + '</span></div>' +
-        (c.description ? '<p class="ad-desc">' + esc(c.description) + '</p>' : '') + '</div>';
-    }).join('');
-    return defaultAgentHtml +
-      '<div class="ad-sec"><div class="ad-k"><span>Features</span><span>Chosen when it' + String.fromCharCode(8217) + 's added; Configure changes them</span></div><div class="ad-list">' + featureRows + '</div></div>' +
-      (fields.length ? '<div class="ad-sec"><div class="ad-k"><span>Pack settings</span></div><div class="ad-list">' + fieldRows + '</div></div>' : '');
-  }
-
-  // Opens (or closes) an ability's details in a row right under its own.
-  // Under the button's table row, or at the end of its card
-  // ([data-details-host]).
-  function toggleAbilityDetails(btn) {
-    var tr = btn.closest('tr');
-    var host = tr ? null : btn.closest('[data-details-host]');
-    if (!tr && !host) return;
-    var next = tr ? tr.nextElementSibling : host.querySelector('.ability-details-row');
-    if (next && next.classList.contains('ability-details-row')) {
-      next.remove();
-      btn.textContent = 'Details';
-      btn.classList.remove('is-open');
-      return;
-    }
-    var reading = '<div class="ability-details"><p class="hint" style="margin:0">Reading what it can do' + String.fromCharCode(8230) + '</p></div>';
-    var row = document.createElement(tr ? 'tr' : 'div');
-    row.className = 'ability-details-row';
-    if (tr) {
-      row.innerHTML = '<td colspan="' + tr.children.length + '">' + reading + '</td>';
-      tr.parentNode.insertBefore(row, tr.nextSibling);
-    } else {
-      row.innerHTML = '<div>' + reading + '</div>';
-      host.appendChild(row);
-    }
-    btn.textContent = 'Hide details';
-    btn.classList.add('is-open');
-    var agent = btn.dataset.agent;
-    fetch('/abilities/details?spec=' + encodeURIComponent(btn.dataset.spec) + (agent ? '&agent=' + encodeURIComponent(agent) : ''))
-      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-      .then(function (r) {
-        row.firstChild.innerHTML = r.ok ? renderAbilityDetails(r.body) : '<div class="ability-details"><p class="error" style="margin:0">Could not read it: ' + esc(r.body.error || 'unknown error') + '</p></div>';
-      })
-      .catch(function (err) { row.firstChild.innerHTML = '<div class="ability-details"><p class="error" style="margin:0">Could not read it: ' + esc(err.message) + '</p></div>'; });
-  }
-
-
   // Theme: System (follows the computer), Light or Dark, kept in this
   // browser. The rail's button goes round the three; Settings has them too.
   var THEME_ICONS = {
@@ -1210,7 +1053,7 @@ export const consoleShellScript: string = `<script>
     return d + 'd ago';
   }
 
-  window.leShell = { getTheme: getTheme, setTheme: setTheme, space: getSpace, spaceName: getSpaceName, spaces: getSpaces, spacesReady: spacesReady, setSpace: setSpace, setAgentSpaceLocal: setAgentSpaceLocal, adminNote: adminNote, loadError: function () { return loadError; }, ready: ready, settings: function () { return settings; }, getJson: getJson, reloadAgents: loadAgents, showSafeMode: showSafeMode, reloadWorkflows: reloadWorkflows, reloadInboxCount: reloadInboxCount, renderHead: renderHead, setTab: setTab, setActive: setActive, setDisplayName: setDisplayName, displayNameOf: displayNameOf, esc: esc, safeWebUrl: safeWebUrl, ago: ago, tabHref: tabHref, envCountHtml: envCountHtml, setCount: setCount, wireModelPicker: wireModelPicker, loadProviderKeys: loadProviderKeys, applyProviderKeys: applyProviderKeys, abilityOriginBadge: abilityOriginBadge, toggleAbilityDetails: toggleAbilityDetails };
+  window.leShell = { getTheme: getTheme, setTheme: setTheme, space: getSpace, spaceName: getSpaceName, spaces: getSpaces, spacesReady: spacesReady, setSpace: setSpace, setAgentSpaceLocal: setAgentSpaceLocal, adminNote: adminNote, loadError: function () { return loadError; }, ready: ready, settings: function () { return settings; }, getJson: getJson, reloadAgents: loadAgents, showSafeMode: showSafeMode, reloadWorkflows: reloadWorkflows, reloadInboxCount: reloadInboxCount, renderHead: renderHead, setTab: setTab, setActive: setActive, setDisplayName: setDisplayName, displayNameOf: displayNameOf, esc: esc, safeWebUrl: safeWebUrl, ago: ago, tabHref: tabHref, envCountHtml: envCountHtml, setCount: setCount, wireModelPicker: wireModelPicker, loadProviderKeys: loadProviderKeys, applyProviderKeys: applyProviderKeys };
 })();
 ${buildAgentDialogBody}
 </script>`

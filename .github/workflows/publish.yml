@@ -22,27 +22,9 @@ jobs:
       # actions/setup-node's bundled npm may ship, so pin explicitly
       # rather than relying on the runner's default. A specific known-
       # good version, not "latest": npm 12.x disabled git-spec fetching
-      # by default (EALLOWGIT), which broke this repo's own
-      # ability-upgrade-git-spec.test.ts (it shells out to
-      # `npm pack git+...` as part of exercising upgradeAbility) —
-      # confirmed live when "latest" resolved to 12.1.0 here.
+      # by default (EALLOWGIT); pin a known-good version rather than
+      # risk a different future default-behavior surprise.
       - run: npm install -g npm@11.5.2
       - run: npm ci
       - run: npm test
       - run: npm publish
-      # LoopEngine's own presets and their agents (packages/), each its own
-      # npm package: published when its version isn't on npm yet. Each needs
-      # npm trusted publishing set up for this workflow once its first
-      # version is on npm; until then this step reports it and moves on.
-      - name: Publish presets and agents
-        continue-on-error: true
-        run: |
-          for dir in packages/agent-shopify-support packages/preset-shopify; do
-            name=$(node -p "require('./$dir/package.json').name")
-            version=$(node -p "require('./$dir/package.json').version")
-            if npm view "$name@$version" version >/dev/null 2>&1; then
-              echo "$name@$version is already on npm"
-            else
-              (cd "$dir" && npm publish --access public)
-            fi
-          done

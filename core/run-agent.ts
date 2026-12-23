@@ -29,8 +29,7 @@ import { SafeRuleSet, composeHooks, idempotencyKeyFor, inputError, runAfterToolC
 import { loadAgentModule } from './discover-agents.js'
 import { agentAsTool } from './agent-as-tool.js'
 import { loadGatewayToolsFromDir } from './gateways/index.js'
-import { loadMcpAbilityTools } from './mcp/mcp-abilities.js'
-import { skillsForResult, skillsInHistory, toolSkillsFor, withoutSkills, type ToolSkills } from './abilities/ability-skills.js'
+import { loadMcpAppTools } from './mcp/mcp-runtime.js'
 import { createReadSkillFileTool, skillExtraFiles, summarizeSkillFiles } from './system-tools/read_skill_file.js'
 import { workspaceFacts, workspaceFactsEnabled } from './workspace-facts.js'
 import { systemTools, createAskUserTool, createScheduleTools, createContextTools, CliQuestionHandler, isDurableQuestionHandler, type PendingQuestion } from './system-tools/index.js'
@@ -650,9 +649,9 @@ async function loadToolsFromDir(toolsDir: string): Promise<ToolDefinition[]> {
 }
 
 export async function loadDefaultTools(config: AgentConfig): Promise<ToolDefinition[]> {
-  // MCP abilities' tools (core/mcp-abilities.ts) have no files in tools/,
+  // MCP abilities' tools (core/mcp/mcp-runtime.ts) have no files in tools/,
   // but are installed ability tools all the same, so they come with it.
-  return [...(await loadToolsFromDir(resolveAgentCodeDir(config.name, 'tools', true))), ...(await loadMcpAbilityTools(agentDirFor(config), config.name))]
+  return [...(await loadToolsFromDir(resolveAgentCodeDir(config.name, 'tools', true))), ...(await loadMcpAppTools(agentDirFor(config), config.name))]
 }
 
 /** Every file under a hooks folder, with its size and change time: what
@@ -768,7 +767,7 @@ export async function loadDefaultHooks(config: AgentConfig): Promise<AgentHooks 
   return loadHooksFromDir(built)
 }
 
-/** Composes an agent's on-disk hooks (installed by Abilities/Packs) with any
+/** Composes an agent's on-disk hooks (agents/<name>/hooks/) with any
  * inline `config.hooks` so both run together on turns and durable approvals. */
 export async function resolveAgentHooks(config: AgentConfig): Promise<AgentHooks | undefined> {
   return composeHooks(await loadDefaultHooks(config), config.hooks)
@@ -806,7 +805,7 @@ export async function resolveAgentHooks(config: AgentConfig): Promise<AgentHooks
 async function resolveSubagentConfig(config: AgentConfig, dir: string): Promise<AgentConfig> {
   const resolved = { ...config }
 
-  const baseTools = resolved.tools === undefined ? [...(await loadToolsFromDir(join(dir, 'tools'))), ...(await loadMcpAbilityTools(dir, config.name))] : resolved.tools
+  const baseTools = resolved.tools === undefined ? [...(await loadToolsFromDir(join(dir, 'tools'))), ...(await loadMcpAppTools(dir, config.name))] : resolved.tools
   resolved.tools = [...baseTools, ...(await loadGatewayToolsFromDir(dir))]
 
   if (resolved.rules === undefined) {
@@ -888,10 +887,8 @@ interface TurnContext {
   sessionId: string | undefined
   skillGarden: SkillGarden
   runningSkill: string | undefined
-  toolSkills: ToolSkills
   /** A skill's files besides SKILL.md (for the Skill tool's result). */
   skillFolderFiles: (name: string) => string[]
-  skillText: (name: string) => string | undefined
   toolsByName: Map<string, ToolDefinition>
   systemToolInstances: Set<ToolDefinition>
   toolSchemas: ToolSchema[]
@@ -1084,19 +1081,6 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   // agent doesn't see its own systemPrompt offered a second time as a skill.
   const isLegacyMainWorkflow = (name: string) => name === 'main' && (skillGarden.frontmatterOf(name)?.task === true || skillGarden.frontmatterOf(name)?.workflow === true)
   const skillIndex = skillGarden.buildIndex().included.filter((s) => !isLegacyMainWorkflow(s.name) && s.name !== options.runningSkill && !(options.runningSkill && (skillGarden.frontmatterOf(s.name)?.task === true || skillGarden.frontmatterOf(s.name)?.workflow === true)))
-  // Abilities' skills, attached to their tools' first results (see
-  // ability-skills.ts).
-  const skillText = (name: string): string | undefined => {
-    try {
-      return skillGarden.load(name).body
-    } catch {
-      return undefined
-    }
-  }
-  // A workflow's run attaches guides to its tools' results, never a workflow's
-  // steps: its own are its first message, and another workflow's aren't its job.
-  const isWorkflowSkill = (name: string) => name === options.runningSkill || skillGarden.frontmatterOf(name)?.workflow === true || skillGarden.frontmatterOf(name)?.task === true
-  const toolSkills = options.runningSkill ? withoutSkills(toolSkillsFor(agentDirFor(config), skillText), isWorkflowSkill) : toolSkillsFor(agentDirFor(config), skillText)
 
   // A skill's other files (references, templates, examples), read when its
   // instructions point to them: for the skills this run is offered, and a
@@ -1324,9 +1308,7 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
     ...(options.customerId ? { customerId: options.customerId } : {}),
     skillGarden,
     runningSkill: options.runningSkill,
-    toolSkills,
     skillFolderFiles,
-    skillText,
     toolsByName,
     systemToolInstances,
     toolSchemas,
@@ -1392,7 +1374,7 @@ async function runLoop(ctx: TurnContext, messages: Message[], newMessages: Messa
 }
 
 async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Message[], newMessages: Message[], starterMessage: Message): Promise<RunAgentResult> {
-  const { modelCall, maxToolResult, signal, toolTimeoutMs, log: logEvent, scope, sessionId, skillGarden, runningSkill, toolSkills, skillFolderFiles, skillText, toolsByName, systemToolInstances, toolSchemas, systemPrompt, budgetTracker, compactor, rules, gate, wrappedApprover, setPendingPreview, hooks, toolLane, maxTurns, tailMessages, askUserTool, questionHandler, toolContext, agentDir: hookAgentDir, modelLabel, evalMode, unattended, onDemand } = ctx
+  const { modelCall, maxToolResult, signal, toolTimeoutMs, log: logEvent, scope, sessionId, skillGarden, runningSkill, skillFolderFiles, toolsByName, systemToolInstances, toolSchemas, systemPrompt, budgetTracker, compactor, rules, gate, wrappedApprover, setPendingPreview, hooks, toolLane, maxTurns, tailMessages, askUserTool, questionHandler, toolContext, agentDir: hookAgentDir, modelLabel, evalMode, unattended, onDemand } = ctx
 
   // This turn's tool calls and how each ended, for hooks.beforeReply.
   const turnToolCalls: Array<{ tool: string; args?: Record<string, unknown>; status: string }> = []
@@ -1458,9 +1440,6 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
   // toollane:result events come in below. One map for the whole run, not
   // re-derived every turn.
   const knownUrlsByBase = collectKnownUrls(messages)
-  // Skills the conversation already has, so an ability's skill is
-  // attached to its tools' first result once (ability-skills.ts).
-  const seenSkills = skillsInHistory(messages)
   // Tools the conversation already used come loaded.
   if (onDemand) {
     const used = onDemand.loadUsed(messages, toolSchemas)
@@ -1743,7 +1722,6 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         try {
           const body = skillGarden.invoke(skillName, block.input?.args as string | undefined, params)
           log({ type: 'skill:loaded', skill: skillName })
-          seenSkills.add(skillName)
           // Its other files, to read when its instructions point to them.
           const files = skillFolderFiles(skillName)
           const more = files.length
@@ -2109,8 +2087,6 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         // see known-urls.ts's own doc comment. Harmless no-op for a
         // non-JSON/error summary.
         recordKnownUrlsFromResult(asJson, knownUrlsByBase)
-        const skills = result.status === 'fulfilled' ? skillsForResult(result.name, toolSkills, seenSkills, skillText) : { text: '', attached: [] }
-        for (const skill of skills.attached) log({ type: 'skill:loaded', skill })
         // The same call failing the same way, again: say so, then stop.
         const key = `${result.name}\u0000${inputKey(meta?.args ?? {})}`
         let repeated = ''
@@ -2130,7 +2106,7 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
           tool_use_id: result.id,
           // Capped: one large page or JSON reply can't fill the context
           // on its own. The log above keeps it whole.
-          content: capToolResult(summary, maxToolResult) + skills.text + repeated,
+          content: capToolResult(summary, maxToolResult) + repeated,
           is_error: result.status === 'rejected',
           reason: meta?.reason,
         }

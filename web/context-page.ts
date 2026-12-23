@@ -798,12 +798,12 @@ ${renderMarkdownScript}
   function sourceBlocked(s) {
     return s.kind === 'mcp' ? !s.keySaved : (s.auth.type !== 'none' && !s.keySaved);
   }
-  function mcpAppTitle(ability) {
-    var a = mcpApps.filter(function (x) { return x.ability === ability; })[0];
-    return a ? a.title : ability;
+  function mcpAppTitle(appName) {
+    var a = mcpApps.filter(function (x) { return x.appName === appName; })[0];
+    return a ? a.title : appName;
   }
   function sourceSubtitle(s) {
-    if (s.kind === 'mcp' && s.mcp) return 'MCP · ' + mcpAppTitle(s.mcp.ability) + ' → ' + s.mcp.tool;
+    if (s.kind === 'mcp' && s.mcp) return 'MCP · ' + mcpAppTitle(s.mcp.appName) + ' → ' + s.mcp.tool;
     return s.url;
   }
   function readyDrafts(d) {
@@ -943,7 +943,7 @@ ${renderMarkdownScript}
     return '<span class="cx-chip kind">' + esc(kindLabel) + by + '</span>';
   }
   function keyLine(s) {
-    if (s.kind === 'mcp') return s.keySaved ? 'Uses your connected MCP app sign-in.' : 'Needs its app signed in on Apps & Abilities before accepting.';
+    if (s.kind === 'mcp') return s.keySaved ? 'Uses your connected MCP app sign-in.' : 'Needs its app signed in on Apps & Gateways before accepting.';
     if (s.auth.type === 'none') return 'No key needed.';
     if (s.auth.keyFrom && !s.ownKey) return 'Uses your saved setting ' + s.auth.keyFrom + (s.keySaved ? '.' : ', which is empty: add the key with Edit.');
     return s.keySaved ? 'Key saved.' : 'Needs a key: add it with Edit before accepting.';
@@ -1532,7 +1532,7 @@ ${renderMarkdownScript}
     var readyApps = (mcpApps || []).filter(function (a) { return a.keySet; });
     var appChips = readyApps.length
       ? '<div class="cx-app-chips">' + readyApps.slice(0, 6).map(function (a) {
-          return '<a class="cx-app-chip" href="/radar?autoscan=app:' + encodeURIComponent(a.ability) + '" title="Scan ' + esc(a.title) + ' with Agent Radar">' +
+          return '<a class="cx-app-chip" href="/radar?autoscan=app:' + encodeURIComponent(a.appName) + '" title="Scan ' + esc(a.title) + ' with Agent Radar">' +
             '<span class="cx-dot ok" aria-hidden="true"></span><span>' + esc(a.title) + '</span><span class="cx-msrc">Scan &rarr;</span></a>';
         }).join('') + '</div>'
       : '<p class="hint" style="margin:0">No MCP apps connected yet. Plug in Gmail, Slack, Stripe, Linear, or any MCP server.</p>';
@@ -2173,10 +2173,10 @@ ${renderMarkdownScript}
     var appsHint = document.getElementById('cxSMcpAppsHint');
     document.getElementById('cxSMcpAppsWrap').hidden = !mcpApps.length;
     appsBox.innerHTML = mcpApps.map(function (a) {
-      return '<button type="button" class="cx-tile" data-mcp-app="' + esc(a.ability) + '">' + esc(a.title) + '<small>' + (a.keySet ? 'Connected' : 'Needs sign-in') + '</small><span class="cx-dot' + (a.keySet ? '' : ' warn') + '"></span></button>';
+      return '<button type="button" class="cx-tile" data-mcp-app="' + esc(a.appName) + '">' + esc(a.title) + '<small>' + (a.keySet ? 'Connected' : 'Needs sign-in') + '</small><span class="cx-dot' + (a.keySet ? '' : ' warn') + '"></span></button>';
     }).join('');
     appsHint.innerHTML = mcpApps.length
-      ? 'Manage apps on <a href="/config?section=apps">Apps &amp; Abilities</a>.'
+      ? 'Manage apps on <a href="/config?section=apps">Apps &amp; Gateways</a>.'
       : 'Tip: <a href="/config?section=apps">connect your apps</a> once, then pick them here with no keys to copy.';
     var recipes = recipeList.filter(function (r) { return !r.fileUpload && (!lockedMode || r.mode === lockedMode); });
     document.getElementById('cxSRecipes').parentNode.hidden = !recipes.length;
@@ -2224,18 +2224,18 @@ ${renderMarkdownScript}
     document.getElementById('cxSRecipeCallout').hidden = true;
     sourceStep('pick');
   });
-  function markPickerSelection(recipeId, mcpAbility) {
+  function markPickerSelection(recipeId, mcpApp) {
     document.querySelectorAll('#cxSRecipes [data-recipe]').forEach(function (b) {
       b.setAttribute('aria-pressed', b.getAttribute('data-recipe') === recipeId ? 'true' : 'false');
     });
     document.querySelectorAll('#cxSMcpApps [data-mcp-app]').forEach(function (b) {
-      b.setAttribute('aria-pressed', b.getAttribute('data-mcp-app') === mcpAbility ? 'true' : 'false');
+      b.setAttribute('aria-pressed', b.getAttribute('data-mcp-app') === mcpApp ? 'true' : 'false');
     });
   }
   function syncMcpToolDesc() {
-    var ability = mcpAppSel.value;
+    var appName = mcpAppSel.value;
     var toolName = mcpToolSel.value;
-    var list = mcpToolsByApp[ability] || [];
+    var list = mcpToolsByApp[appName] || [];
     var info = list.filter(function (t) { return t.name === toolName; })[0];
     document.getElementById('cxSMcpToolDesc').textContent = info && info.description
       ? info.description
@@ -2258,25 +2258,25 @@ ${renderMarkdownScript}
     }
     return tools[0].name;
   }
-  function fillMcpAppSelect(selectedAbility) {
+  function fillMcpAppSelect(selectedApp) {
     var list = mcpApps.slice();
-    if (selectedAbility && !list.some(function (a) { return a.ability === selectedAbility; })) {
-      list.push({ ability: selectedAbility, title: selectedAbility, keySet: false });
+    if (selectedApp && !list.some(function (a) { return a.appName === selectedApp; })) {
+      list.push({ appName: selectedApp, title: selectedApp, keySet: false });
     }
     mcpAppSel.innerHTML = list.length
-      ? list.map(function (a) { return '<option value="' + esc(a.ability) + '">' + esc(a.title) + (a.keySet ? '' : ' (needs sign-in)') + '</option>'; }).join('')
+      ? list.map(function (a) { return '<option value="' + esc(a.appName) + '">' + esc(a.title) + (a.keySet ? '' : ' (needs sign-in)') + '</option>'; }).join('')
       : '<option value="">No connected MCP apps</option>';
-    if (selectedAbility) mcpAppSel.value = selectedAbility;
+    if (selectedApp) mcpAppSel.value = selectedApp;
   }
-  function loadMcpToolsFor(ability, preferTool, preferNames, preferWords, fresh) {
+  function loadMcpToolsFor(appName, preferTool, preferNames, preferWords, fresh) {
     var desc = document.getElementById('cxSMcpToolDesc');
-    if (!ability) { mcpToolSel.innerHTML = '<option value="">Pick a connected app first</option>'; return; }
+    if (!appName) { mcpToolSel.innerHTML = '<option value="">Pick a connected app first</option>'; return; }
     mcpToolSel.innerHTML = '<option value="">Loading read-only tools…</option>';
-    desc.textContent = 'Reading available read-only tools from ' + mcpAppTitle(ability) + '…';
-    api('GET', '/context/mcp/' + encodeURIComponent(ability) + '/tools' + (fresh ? '?fresh=1' : '')).then(function (data) {
+    desc.textContent = 'Reading available read-only tools from ' + mcpAppTitle(appName) + '…';
+    api('GET', '/context/mcp/' + encodeURIComponent(appName) + '/tools' + (fresh ? '?fresh=1' : '')).then(function (data) {
       var tools = data.tools || [];
-      mcpToolsByApp[ability] = tools;
-      if (mcpAppSel.value !== ability) return;
+      mcpToolsByApp[appName] = tools;
+      if (mcpAppSel.value !== appName) return;
       if (!tools.length) {
         mcpToolSel.innerHTML = '<option value="">No read-only tools found on this app</option>';
         desc.textContent = 'This MCP server did not advertise any read-only tools.';
@@ -2289,23 +2289,23 @@ ${renderMarkdownScript}
       mcpToolSel.value = chosen;
       syncMcpToolDesc();
     }).catch(function (err) {
-      if (mcpAppSel.value !== ability) return;
+      if (mcpAppSel.value !== appName) return;
       mcpToolSel.innerHTML = preferTool ? '<option value="' + esc(preferTool) + '">' + esc(preferTool) + '</option>' : '<option value="">Could not load tools</option>';
       desc.textContent = err.message;
     });
   }
-  function selectMcpApp(ability, recipe) {
+  function selectMcpApp(appName, recipe) {
     sourceKind = 'mcp';
     activeRecipe = recipe || null;
-    markPickerSelection(recipe ? recipe.id : '', ability);
-    var app = mcpApps.filter(function (a) { return a.ability === ability; })[0];
-    fillMcpAppSelect(ability);
+    markPickerSelection(recipe ? recipe.id : '', appName);
+    var app = mcpApps.filter(function (a) { return a.appName === appName; })[0];
+    fillMcpAppSelect(appName);
     document.getElementById('cxSRecipeCallout').hidden = true;
     var hint = document.getElementById('cxSRecipeHint');
-    if (app && !app.keySet) hint.innerHTML = '<b>' + esc(app.title) + '</b> needs sign-in first: <a href="/config?section=apps">sign in on Apps &amp; Abilities</a>.';
+    if (app && !app.keySet) hint.innerHTML = '<b>' + esc(app.title) + '</b> needs sign-in first: <a href="/config?section=apps">sign in on Apps &amp; Gateways</a>.';
     else hint.textContent = recipe ? recipe.hint : 'Pick what to read, then press Test.';
-    sourceStep('setup', '<b>' + esc(recipe ? recipe.title : mcpAppTitle(ability)) + '</b>' + (recipe ? ' &middot; ' + esc(mcpAppTitle(ability)) : ''));
-    document.getElementById('cxSName').value = recipe ? recipe.title : (app ? app.title : ability);
+    sourceStep('setup', '<b>' + esc(recipe ? recipe.title : mcpAppTitle(appName)) + '</b>' + (recipe ? ' &middot; ' + esc(mcpAppTitle(appName)) : ''));
+    document.getElementById('cxSName').value = recipe ? recipe.title : (app ? app.title : appName);
     var mode = lockedMode || (recipe ? recipe.mode : 'records');
     document.querySelectorAll('input[name="cxSMode"]').forEach(function (x) { x.checked = x.value === mode; });
     document.getElementById('cxSLook').value = recipe && recipe.lookFor ? recipe.lookFor : '';
@@ -2317,7 +2317,7 @@ ${renderMarkdownScript}
     picked = {};
     showFields();
     syncMode();
-    loadMcpToolsFor(ability, '', recipe && recipe.mcpTools, recipe && recipe.toolMatch, false);
+    loadMcpToolsFor(appName, '', recipe && recipe.mcpTools, recipe && recipe.toolMatch, false);
   }
   function applyApiFallback(recipe) {
     var apiCfg = recipe.api;
@@ -2354,8 +2354,8 @@ ${renderMarkdownScript}
     if (!r) return;
     activeRecipe = r;
     if (r.fileUpload) { chooseFile(); return; }
-    if (r.connected && r.ability) {
-      selectMcpApp(r.ability, r);
+    if (r.connected && r.appName) {
+      selectMcpApp(r.appName, r);
       return;
     }
     if (r.appId) {
@@ -2363,7 +2363,7 @@ ${renderMarkdownScript}
       var callout = document.getElementById('cxSRecipeCallout');
       callout.hidden = false;
       callout.innerHTML = '<span><b>' + esc(r.title) + ':</b> connect it once, then pick it here.</span> ' +
-        '<a href="/config?section=apps">Connect on Apps &amp; Abilities &rarr;</a>' +
+        '<a href="/config?section=apps">Connect on Apps &amp; Gateways &rarr;</a>' +
         (r.api ? ' <button type="button" data-use-api-fallback>Use an API key instead</button>' : '');
       return;
     }
@@ -2634,7 +2634,7 @@ ${renderMarkdownScript}
     };
     if (sourceKind === 'mcp') {
       body.kind = 'mcp';
-      body.mcp = { ability: mcpAppSel.value, tool: mcpToolSel.value };
+      body.mcp = { appName: mcpAppSel.value, tool: mcpToolSel.value };
       var args = parseMcpArgs();
       if (args) body.mcp.args = args;
     } else {
@@ -2703,11 +2703,11 @@ ${renderMarkdownScript}
     document.getElementById('cxSCols').value = s && s.columns ? s.columns.join(', ') : '';
     document.getElementById('cxSFile').value = '';
     document.getElementById('cxSFileName').textContent = 'or drop it here';
-    fillMcpAppSelect(s && s.mcp ? s.mcp.ability : '');
+    fillMcpAppSelect(s && s.mcp ? s.mcp.appName : '');
     document.getElementById('cxSMcpArgs').value = s && s.mcp && s.mcp.args ? JSON.stringify(s.mcp.args, null, 2) : '';
     document.getElementById('cxSMcpArgsAdv').open = !!(s && s.mcp && s.mcp.args);
     if (s && s.kind === 'mcp' && s.mcp) {
-      loadMcpToolsFor(s.mcp.ability, s.mcp.tool, null, null, false);
+      loadMcpToolsFor(s.mcp.appName, s.mcp.tool, null, null, false);
     }
     var out = document.getElementById('cxSTestOut');
     out.className = 'cx-test hint';

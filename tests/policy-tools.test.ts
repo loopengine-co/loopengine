@@ -1,17 +1,11 @@
-import { rmSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { SafeRuleSet } from '#core/security/tool-guards.js'
 import type { AgentConfig, ToolDefinition } from '#core/agent-config.js'
 import { simulateToolCall } from '#web/policy-simulator.js'
 import { policiesPageHtml } from '#web/policies-page.js'
-import { abilitiesEnvScript } from '#web/agents-config/abilities-env-script.js'
+import { toolsEnvScript } from '#web/agents-config/tools-env-script.js'
 import { agentsConfigPageHtml } from '#web/agents-config-page.js'
-import { installAbility, listInstalledAbilities } from '#bin/ability-manager.js'
-import { readAbilityDetails } from '#core/abilities/ability-details.js'
 import { exampleArgs } from '#web/policies-overview.js'
-
-process.env.LOOPENGINE_ALLOW_UNOFFICIAL_ABILITIES = '1'
 
 const scope = { tenant: 'default', environment: 'production', agent: 'shop' }
 const refund: ToolDefinition = {
@@ -90,7 +84,7 @@ describe('threshold bands', () => {
 
 describe('the Only when builder', () => {
   it('types values as written, and the agent page still parses', () => {
-    const src = abilitiesEnvScript.match(/\n    function typedValue\([\s\S]*?\n    }\n/)![0]
+    const src = toolsEnvScript.match(/\n    function typedValue\([\s\S]*?\n    }\n/)![0]
     const typedValue = new Function(`${src}return typedValue;`)() as (raw: string) => unknown
     expect(typedValue('500')).toBe(500)
     expect(typedValue('true')).toBe(true)
@@ -98,21 +92,5 @@ describe('the Only when builder', () => {
     for (const s of [...agentsConfigPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])) expect(() => new Function(s)).not.toThrow()
     expect(agentsConfigPageHtml).toContain('id="ruleWhenAdd"')
     expect(agentsConfigPageHtml).toContain('function whenFromForm(')
-  })
-})
-
-describe('Sandbox Packs', () => {
-  const created: string[] = []
-  afterEach(() => {
-    while (created.length) rmSync(join(process.cwd(), 'agents', created.pop()!), { recursive: true, force: true })
-  })
-
-  it('marks the example Pack a sandbox in its details and on the agent', async () => {
-    const dir = resolve(process.cwd(), 'packages', 'agent-shopify-support')
-    expect((await readAbilityDetails(dir)).pack?.sandbox).toBe(true)
-    const agent = `sandbox-${Date.now()}`
-    created.push(agent)
-    await installAbility(agent, `file:${dir}`, { fetchAbilityDir: () => dir, features: ['order-support'] })
-    expect(listInstalledAbilities(agent)[0].pack?.sandbox).toBe(true)
   })
 })

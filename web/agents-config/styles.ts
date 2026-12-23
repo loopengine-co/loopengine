@@ -1768,7 +1768,7 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ab-intro { margin: 0 0 24px; max-width: 760px; }
   .ab-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; }
   .ab-card { display: grid; gap: 12px; align-content: start; padding: 20px 22px; background: var(--bg); min-width: 0; }
-  .ab-card:has(.ability-details-row), .ab-card:has(.app-pick) { grid-column: 1 / -1; }
+  .ab-card:has(.app-pick) { grid-column: 1 / -1; }
   .ab-card .sched-icon svg { width: 16px; height: 16px; }
   .ab-card .sched-icon { position: relative; overflow: hidden; }
   .ab-card .sched-icon .ab-app-icon { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 3px; box-sizing: border-box; background: var(--bg); }
@@ -1781,7 +1781,6 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ab-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: auto; }
   .ab-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
   .ab-actions button { height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; white-space: nowrap; }
-  .ab-card .ability-details-row > div { margin-top: 4px; }
   .ab-actions .delete-btn { background: var(--bg); border-color: var(--line); color: var(--bad); }
   .ab-actions .delete-btn:hover:not(:disabled) { background: var(--bad-soft); border-color: var(--bad-soft); }
   .ab-card .app-pick { margin-top: 4px; }
@@ -1794,21 +1793,6 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .rule-when-row input, .rule-when-row select { font: inherit; font-size: 13px; padding: 5px 7px; min-width: 0; }
   .rule-when-remove { padding: 2px 8px; font-size: 15px; line-height: 1; }
   .rule-when-add { justify-self: start; font-size: 12.5px; }
-  .sched-chip.pack-chip { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
-  .pack-features { display: grid; gap: 2px; }
-  .pack-feature { display: flex; gap: 8px; align-items: flex-start; padding: 6px; border-radius: 6px; font-size: 13px; cursor: pointer; }
-  .pack-feature:hover { background: var(--bg); }
-  .pack-feature input { margin-top: 3px; }
-  .pack-feature b { font-weight: 600; }
-  .pack-desc, .pack-includes { display: block; }
-  .pack-includes { font-size: 11.5px; overflow-wrap: anywhere; }
-  .pack-k { font-size: 11.5px; font-weight: 600; color: var(--ink-muted); text-transform: uppercase; letter-spacing: .04em; }
-  .pack-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 14px; }
-  .pack-field { display: grid; gap: 4px; font-size: 12.5px; align-content: start; }
-  .pack-field input[type=text], .pack-field input[type=number], .pack-field select { font: inherit; font-size: 13px; padding: 5px 7px; }
-  .pack-field-label { font-weight: 500; }
-  .pack-field-bool { display: flex; gap: 8px; align-items: flex-start; }
-  .pack-field-bool input { margin-top: 2px; }
   .ab-empty { padding: 22px; border: 1px dashed var(--line); font-size: 13px; color: var(--ink-muted); }
   .ab-add-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 36px 0 14px; }
   .tab-panel .ab-add-head h3 { margin: 0; }
@@ -1818,7 +1802,7 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ab-search .le-search { flex: 1; }
   .ab-search .le-search input { width: 100%; }
   .ab-search button { height: 36px; border-radius: 9px; }
-  #abilityUpgradeStatus:empty, #abilityInstallStatus:empty { display: none; }
+  #appsUpdateStatus:empty, #appsInstallStatus:empty { display: none; }
   @media (max-width: 860px) { .ab-cards { grid-template-columns: minmax(0, 1fr); } }
   /* Permissions: counts and Anything else, then tools by where they
      come from. The switch is one rounded strip, its choice tinted. */
@@ -2054,9 +2038,6 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .skill-import-item > span { display: grid; gap: 2px; }
   .skill-import-status { margin: 0; }
   .skill-import-status:empty { display: none; }
-  /* Its role: the ready-made agent it was hired from. */
-  .ov-roles { background: var(--surface); }
-  .ov-roles[hidden] { display: none; }
   .ov-run-card { display: grid; gap: 12px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 6px; margin-top: -1px; background: var(--bg); }
   .ov-run-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .ov-run-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
@@ -2097,7 +2078,6 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ov-role-app a { font-weight: 600; color: inherit; }
   .ov-role-app button { padding: 3px 10px; font-size: 12px; }
   .ov-role-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-  .ov-role .pack-cfg, .ov-role .ability-details-row { flex-basis: 100%; }
   .ov-role-status:empty { display: none; }
   .ov-role-status { margin: 0; padding: 0 16px 10px; }
   [data-tab-panel="overview"] .ov-block > .ov-settings { gap: 0; border: 0; margin-top: -1px; background: none; }
@@ -2159,7 +2139,6 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .tt-wrap { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .tt-pill { display: inline-flex; align-items: center; height: 21px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600; letter-spacing: .01em; border: 1px solid transparent; white-space: nowrap; }
   .tt-mcp { background: var(--accent-soft); color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent) 28%, transparent); }
-  .tt-ability { background: var(--good-soft); color: var(--good); border-color: color-mix(in srgb, var(--good) 28%, transparent); }
   .tt-http { background: var(--warn-soft); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
   .tt-code { background: var(--surface-2); color: var(--ink); border-color: var(--line); }
   .tt-gateway { background: color-mix(in srgb, #7c3aed 12%, transparent); color: #7c3aed; border-color: color-mix(in srgb, #7c3aed 26%, transparent); }

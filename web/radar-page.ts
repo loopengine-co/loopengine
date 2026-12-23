@@ -183,7 +183,7 @@ ${consoleShellScript}
   var sampleTitle = document.getElementById('rdSampleTitle');
   var sampleText = document.getElementById('rdSampleText');
 
-  var pickedAbility = '';
+  var pickedApp = '';
   var currentCandidates = [];
 
   function activeSpace() {
@@ -363,18 +363,18 @@ ${consoleShellScript}
       scanAppBtn.disabled = true;
       return;
     }
-    if (!pickedAbility) pickedAbility = apps[0].ability;
+    if (!pickedApp) pickedApp = apps[0].appName;
     scanAppBtn.disabled = false;
     connectedBox.innerHTML = apps.map(function (a) {
-      var on = a.ability === pickedAbility;
-      return '<button type="button" class="rd-app-btn' + (on ? ' is-picked' : '') + '" data-rd-app="' + esc(a.ability) + '">' + esc(a.title) + (a.category ? ' <span class="hint">(' + esc(a.category) + ')</span>' : '') + '</button>';
+      var on = a.appName === pickedApp;
+      return '<button type="button" class="rd-app-btn' + (on ? ' is-picked' : '') + '" data-rd-app="' + esc(a.appName) + '">' + esc(a.title) + (a.category ? ' <span class="hint">(' + esc(a.category) + ')</span>' : '') + '</button>';
     }).join('');
   }
 
   connectedBox.addEventListener('click', function (ev) {
     var b = ev.target.closest && ev.target.closest('[data-rd-app]');
     if (!b) return;
-    pickedAbility = b.getAttribute('data-rd-app');
+    pickedApp = b.getAttribute('data-rd-app');
     var all = connectedBox.querySelectorAll('[data-rd-app]');
     for (var i = 0; i < all.length; i++) all[i].classList.toggle('is-picked', all[i] === b);
     scanAppBtn.disabled = false;
@@ -402,10 +402,10 @@ ${consoleShellScript}
           }
           if (autoScan.indexOf('app:') === 0) {
             var targetAb = autoScan.slice(4);
-            pickedAbility = targetAb;
+            pickedApp = targetAb;
             renderApps(data.connectedApps || []);
             setMode('app');
-            if (data.ready) runScan({ mode: 'app', ability: targetAb }, scanAppBtn);
+            if (data.ready) runScan({ mode: 'app', appName: targetAb }, scanAppBtn);
             return;
           }
         }
@@ -436,7 +436,7 @@ ${consoleShellScript}
     runScan({ mode: 'sample', sampleTitle: sampleTitle.value, sampleText: sampleText.value }, this);
   });
   scanAppBtn.addEventListener('click', function () {
-    runScan({ mode: 'app', ability: pickedAbility }, this);
+    runScan({ mode: 'app', appName: pickedApp }, this);
   });
   document.getElementById('rdScanQa').addEventListener('click', function () {
     runScan({

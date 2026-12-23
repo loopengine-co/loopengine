@@ -283,10 +283,6 @@ export const agentTraceScript: string = `  var DOT = ' ' + String.fromCharCode(1
   function fillOverviewCards(name) {
     fillAgentWeek(name);
     loadOverviewSchedules(name);
-    if (currentCfg && currentCfg.name === name) {
-      setRolePacks(name, currentCfg.packs || []);
-      if ((currentCfg.packs || []).length && abilitiesLoadedFor !== name) loadAbilitiesTab(name);
-    }
     loadRecentActivity(name);
     Promise.all([
       fetchJsonRetryOnce('/agents/' + encodeURIComponent(name) + '/notifier'),

@@ -33,7 +33,7 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
       '<section><div class="skill-add-btns"><button type="button" class="open-skill-form">Add a skill</button><button type="button" class="open-skill-import">Install from GitHub</button></div>' +
       // Skills shared on GitHub: find what a repo holds, pick, install.
       '<div class="skill-import" hidden>' +
-        '<form class="skill-import-find"><label>GitHub repo or folder <span class="hint">(owner/repo, or a github.com link to the repo or one skill' + String.fromCharCode(8217) + 's folder; a private one needs its owner under Settings ' + String.fromCharCode(8594) + ' Private sources)</span>' +
+        '<form class="skill-import-find"><label>GitHub repo or folder <span class="hint">(owner/repo, or a github.com link to the repo or one skill' + String.fromCharCode(8217) + 's folder; private repos use <code>GITHUB_TOKEN</code> from <code>.env</code>)</span>' +
           '<span class="skill-import-row"><input name="source" required placeholder="anthropics/skills" autocapitalize="off" spellcheck="false"><button type="submit">Find skills</button></span></label></form>' +
         '<div class="skill-import-found"></div><p class="hint skill-import-status"></p>' +
       '</div>' +

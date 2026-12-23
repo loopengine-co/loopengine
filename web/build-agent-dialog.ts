@@ -283,7 +283,7 @@ export const buildAgentDialogBody: string = `(function () {
           return;
         }
         appsList.innerHTML = apps.map(function (a) {
-          return '<label class="ba-app-item"><input type="checkbox" name="apps" value="' + window.leShell.esc(a.ability) + '"><span><strong>' + window.leShell.esc(a.title) + '</strong>' + (a.category ? ' <span class="hint">(' + window.leShell.esc(a.category) + ')</span>' : '') + '</span></label>';
+          return '<label class="ba-app-item"><input type="checkbox" name="apps" value="' + window.leShell.esc(a.appName) + '"><span><strong>' + window.leShell.esc(a.title) + '</strong>' + (a.category ? ' <span class="hint">(' + window.leShell.esc(a.category) + ')</span>' : '') + '</span></label>';
         }).join('');
       })
       .catch(function () {

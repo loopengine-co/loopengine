@@ -433,7 +433,7 @@ describe('runAgent', () => {
       skill('weekly-digest', 'workflow: true\n')
       skill('shop', '')
       skill('style', '')
-      writeFileSync(join(dir, '.loopengine-abilities.json'), JSON.stringify({ shop: { tools: ['shop_find', 'shop_list'], skills: ['shop'] } }))
+      writeFileSync(join(dir, '.loopengine-apps.json'), JSON.stringify({ shop: { tools: ['shop_find', 'shop_list'], skills: ['shop'] } }))
       const promptFor = async (options: { runningSkill?: string }) => {
         const config = baseConfig({ skillsDirs: [join(dir, 'skills')] })
         setAgentDir(config, dir)

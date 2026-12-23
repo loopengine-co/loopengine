@@ -1,4 +1,4 @@
-// A tiny MCP server for tests/mcp-abilities.test.ts. Runs over stdio when
+// A tiny MCP server for tests/mcp-runtime.test.ts. Runs over stdio when
 // started directly; createFakeMcpServer is also used in-process behind an
 // HTTP transport.
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'

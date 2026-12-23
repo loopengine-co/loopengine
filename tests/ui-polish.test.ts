@@ -37,7 +37,7 @@ describe('Batch 3 workspace UI polish', () => {
     expect(playgroundHtml).toContain('function safeUrl(')
   })
 
-  it('pages first (Home, Inbox, Radar, Context, Goals), then the agents (scrolling), Build/Hire first, with Govern and Configure folded below and Workflows/Schedules removed', () => {
+  it('pages first (Home, Inbox, Radar, Context, Goals), then the agents (scrolling), Build first, with Govern and Configure folded below and Workflows/Schedules removed', () => {
     const at = (needle: string) => consoleSidebarHtml.indexOf(needle)
     const scroll = at('<div class="le-rail-scroll">')
     const bottom = at('<div class="le-rail-bottom"')
@@ -57,8 +57,9 @@ describe('Batch 3 workspace UI polish', () => {
     // The core spine pages above; then flat agents (scrolling).
     inPart(0, scroll, ['home', 'inbox', 'context', 'radar'])
     expect(consoleSidebarHtml).not.toContain('data-le-section="goals"')
-    inPart(scroll, bottom, ['agents', 'build', 'hire'])
-    expect(at('data-le-section="hire"')).toBeLessThan(at('id="leAgentList"'))
+    inPart(scroll, bottom, ['agents', 'build'])
+    expect(consoleSidebarHtml).not.toContain('data-le-section="hire"')
+    expect(at('data-le-section="build"')).toBeLessThan(at('id="leAgentList"'))
     expect(at('id="leAgentList"')).toBeGreaterThan(scroll)
     expect(at('id="leAgentList"')).toBeLessThan(bottom)
     // Govern then Configure at the bottom, folded into one row.

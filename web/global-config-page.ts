@@ -30,9 +30,6 @@ export const globalConfigPageHtml: string = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LoopEngine Settings</title>
 ${themeHeadHtml}<style>${devUiCss}
-  .ability-name { display: grid; gap: 1px; }
-  .ability-name .hint { white-space: nowrap; }
-  .ability-name .hint code { font-size: 11px; }
   .policy-versions { margin-top: 12px; max-width: 720px; font-size: 13px; }
   .policy-versions summary { cursor: pointer; font-weight: 600; color: var(--accent-ink); }
   .policy-versions ol { list-style: none; margin: 10px 0 0; padding: 0 0 0 12px; border-left: 2px solid var(--line); display: grid; gap: 10px; }
@@ -129,7 +126,7 @@ ${themeHeadHtml}<style>${devUiCss}
   .cf-sec-head .hint { margin: 0; font-size: 12.5px; }
   .cf-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: dense; max-width: 1100px; }
   .cf-card { display: grid; gap: 10px; align-content: start; padding: 18px 20px; background: var(--bg); min-width: 0; }
-  .cf-card:has(.ability-details-row), .cf-card:has(.app-tools), .cf-card:has(.app-form) { grid-column: 1 / -1; }
+  .cf-card:has(.app-tools), .cf-card:has(.app-form) { grid-column: 1 / -1; }
   .cf-card-head { display: flex; gap: 12px; align-items: center; min-width: 0; }
   .cf-ico { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); color: var(--ink-muted); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
   .cf-ico svg { width: 16px; height: 16px; }
@@ -168,7 +165,7 @@ ${themeHeadHtml}<style>${devUiCss}
   .cf-inline-start { flex-wrap: wrap; }
   .cf-or { font-size: 12.5px; color: var(--ink-muted); }
   .cf-own-form { margin-top: 12px; }
-  #abilityInstallStatus:empty { display: none; }
+  #appsInstallStatus:empty { display: none; }
   /* General: settings in groups, each a row with its name and what it
      does on the left, and the setting itself on the right. */
   .gn-group { margin: 0 0 36px; max-width: 1000px; }
@@ -243,17 +240,14 @@ ${consoleSidebarHtml}
   </div>
   <div class="section-panel" data-section-panel="apps" style="display:none">
     <div class="le-head plain"><div class="le-title"><button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
-      <div><h1>Apps &amp; Abilities</h1><p>Connect workspace apps and manage the abilities your agents can use. Ready-made agents are on <a href="/agents?view=hire">Hire an agent</a>.</p></div></div></div>
+      <div><h1>Apps &amp; Gateways</h1><p>Connect remote MCP apps and SaaS tool gateways (Composio, Scalekit, Nango, Arcade) once at the workspace level, then pick specific tools per agent on its Setup tab.</p></div></div></div>
     <div class="le-scroll"><div class="le-page" style="display:block">
-      <div class="le-seg cf-views" role="tablist" aria-label="Apps and abilities">
+      <div class="le-seg cf-views" role="tablist" aria-label="Apps and gateways">
         <button type="button" role="tab" data-cf-view="apps" aria-selected="true">Apps</button>
-        <button type="button" role="tab" data-cf-view="official" aria-selected="false">Official abilities</button>
-        <button type="button" role="tab" data-cf-view="private" aria-selected="false">Private abilities</button>
         <button type="button" role="tab" data-cf-view="gateways" aria-selected="false">Gateways</button>
       </div>
       <div class="cf-view" data-view="apps"><div id="appsContent"><p class="hint">Loading&hellip;</p></div></div>
       <div class="cf-view" data-view="gateways" hidden><div id="gatewaysContent"><p class="hint">Loading&hellip;</p></div></div>
-      <div id="abilitiesContent"></div>
     </div></div>
   </div>
   <div class="section-panel" data-section-panel="settings" style="display:none">
@@ -458,30 +452,11 @@ ${consoleShellScript}
       .catch(function (err) { msg.textContent = err.message; });
   });
 
-  // ---- Abilities section ----
-  // How agents reach outside apps. Official abilities (npm) are browsed
-  // here and installed from an agent's own Apps tab. A private one
-  // (from the sources in Settings) is installed here into the workspace
-  // (core/workspace-abilities.ts), then added to any agent from its tab.
-
-  // An ability's details (tools with their permissions, skills, settings)
-  // come from the console shell, shared with each agent's Apps tab.
-  var toggleAbilityDetails = leShell.toggleAbilityDetails;
-
-  function detailsButton(spec) {
-    return '<button type="button" class="ability-details-btn" data-spec="' + escapeHtml(spec) + '">Details</button>';
-  }
-
-  var lastSearch = { q: null, results: [] };
-  var lastPrivate = null;
-  var workspaceAbilities = null;
-
-  var AB_ICON = '<span class="cf-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="m3 7 9 5 9-5"/><path d="M12 12v10"/></svg></span>';
-
+  // ---- Shared card grid helpers ----
   // A card in the page's grids: icon, name and a line under it, what it
-  // does, then its buttons. Details and forms open inside it.
+  // does, then its buttons. Forms and tool pickers open inside it.
   function cfCard(icon, title, sub, desc, foot, extra) {
-    return '<div class="cf-card" data-details-host><div class="cf-card-head">' + icon +
+    return '<div class="cf-card"><div class="cf-card-head">' + icon +
       '<div class="cf-card-text"><strong>' + title + '</strong>' + (sub ? '<span class="cf-sub">' + sub + '</span>' : '') + '</div></div>' +
       (desc ? '<p class="cf-desc">' + desc + '</p>' : '') + (extra || '') +
       '<div class="cf-foot">' + foot + '</div></div>';
@@ -494,311 +469,23 @@ ${consoleShellScript}
     return '<div class="cf-sec-head"><h3>' + title + '</h3>' + (hint ? '<p class="hint">' + hint + '</p>' : '') + '</div>';
   }
 
-  function renderAbilities() {
-    var content = document.getElementById('abilitiesContent');
-    content.innerHTML =
-      '<div class="cf-view" data-view="official"' + (cfView === 'official' ? '' : ' hidden') + '>' +
-        '<section class="cf-sec">' + cfHead('Official abilities', 'Published by LoopEngine. Add one to an agent from its Apps & Tools tab.') +
-        '<form id="abilitySearchForm" class="cf-search"><label class="le-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>' +
-          '<input type="search" name="q" placeholder="Search abilities, e.g. gmail" aria-label="Search official abilities"></label><button type="submit">Search</button></form>' +
-        '<div id="abilitySearchResults"><p class="hint">Loading&hellip;</p></div></section></div>' +
-      '<div class="cf-view" data-view="private"' + (cfView === 'private' ? '' : ' hidden') + '>' +
-        '<p id="abilityInstallStatus" class="hint"></p>' +
-        '<section class="cf-sec" id="private-abilities">' + cfHead('In this workspace', 'Your own abilities, ready to add to agents from their Apps & Tools tab.') +
-          '<div id="workspaceAbilities"></div></section>' +
-        '<section class="cf-sec">' + cfHead('From your sources', 'Private GitHub orgs or npm registries, set in <a href="/config?section=settings">Settings → General</a>.') +
-          '<div id="privateAbilities"><p class="hint">Loading&hellip;</p></div></section>' +
-        '<section class="cf-sec">' + cfHead('Install one yourself', '') +
-          '<div class="cf-box">' +
-            '<form id="abilitySpecForm" class="cf-inline"><input name="spec" placeholder="By name or spec: @company/lp-x, github:org/repo" aria-label="Ability name or spec"><button type="submit">Install</button></form>' +
-            '<div class="cf-or">or upload it from your computer: a .zip or .tgz, or its folder (up to 25 MB)</div>' +
-            '<input type="file" id="abilityUploadFile" accept=".zip,.tgz,.gz" hidden>' +
-            '<input type="file" id="abilityUploadFolder" webkitdirectory hidden>' +
-            '<div class="cf-inline cf-inline-start"><button type="button" id="abilityUploadFileBtn">Choose a file' + String.fromCharCode(8230) + '</button>' +
-            '<button type="button" id="abilityUploadFolderBtn">Choose a folder' + String.fromCharCode(8230) + '</button></div>' +
-          '</div></section></div>';
-    var form = document.getElementById('abilitySearchForm');
-    form.addEventListener('submit', function (ev) { ev.preventDefault(); searchAbilities(form.q.value.trim()); });
-    var specForm = document.getElementById('abilitySpecForm');
-    specForm.addEventListener('submit', function (ev) {
-      ev.preventDefault();
-      var spec = specForm.spec.value.trim();
-      if (spec) installIntoWorkspace(spec, specForm.querySelector('button'));
-    });
-    wireAbilityUpload();
-    searchAbilities('');
-    loadWorkspaceAbilities();
-    loadPrivateAbilities();
-  }
-
-  // ---- Uploading an ability from your computer ----
-
-  // A file's contents as base64 (the part after a data: URL's comma).
-  function readBase64(file) {
-    return new Promise(function (resolve, reject) {
-      var reader = new FileReader();
-      reader.onload = function () { resolve(String(reader.result).split(',')[1] || ''); };
-      reader.onerror = function () { reject(reader.error || new Error('Could not read ' + file.name)); };
-      reader.readAsDataURL(file);
-    });
-  }
-
-  function uploadAbility(body, label, buttons) {
-    var status = document.getElementById('abilityInstallStatus');
-    buttons.forEach(function (b) { b.disabled = true; });
-    status.className = 'hint';
-    status.textContent = 'Uploading ' + label + String.fromCharCode(8230);
-    return fetch('/abilities/workspace/upload', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-      .then(function (r) {
-        if (!r.ok) throw new Error(r.body.error || 'upload failed');
-        status.textContent = 'Uploaded ' + label + ' into the workspace. Add it to an agent from the agent' + String.fromCharCode(8217) + 's Apps & Tools tab.';
-        workspaceAbilities = r.body.abilities || [];
-        renderWorkspaceAbilities();
-        renderPrivateAbilities();
-      })
-      .catch(function (err) {
-        status.className = 'error';
-        status.textContent = 'Could not upload ' + label + ': ' + err.message;
-      })
-      .then(function () { buttons.forEach(function (b) { b.disabled = false; }); });
-  }
-
-  function wireAbilityUpload() {
-    var fileInput = document.getElementById('abilityUploadFile');
-    var folderInput = document.getElementById('abilityUploadFolder');
-    var fileBtn = document.getElementById('abilityUploadFileBtn');
-    var folderBtn = document.getElementById('abilityUploadFolderBtn');
-    var buttons = [fileBtn, folderBtn];
-    var MAX = 25 * 1024 * 1024;
-    fileBtn.addEventListener('click', function () { fileInput.value = ''; fileInput.click(); });
-    folderBtn.addEventListener('click', function () { folderInput.value = ''; folderInput.click(); });
-    fileInput.addEventListener('change', function () {
-      var file = fileInput.files[0];
-      if (!file) return;
-      if (file.size > MAX) { document.getElementById('abilityInstallStatus').textContent = file.name + ' is larger than 25 MB.'; return; }
-      readBase64(file).then(function (data) { return uploadAbility({ kind: 'archive', fileName: file.name, data: data }, file.name, buttons); });
-    });
-    folderInput.addEventListener('change', function () {
-      // Leaves out what an ability never needs: installed packages, git
-      // data and hidden files.
-      var files = Array.prototype.filter.call(folderInput.files, function (f) {
-        return !f.webkitRelativePath.split('/').some(function (part) { return part === 'node_modules' || part.charAt(0) === '.'; });
-      });
-      if (!files.length) return;
-      var folderName = files[0].webkitRelativePath.split('/')[0];
-      var total = files.reduce(function (sum, f) { return sum + f.size; }, 0);
-      if (total > MAX) { document.getElementById('abilityInstallStatus').textContent = folderName + ' is larger than 25 MB.'; return; }
-      Promise.all(files.map(function (f) { return readBase64(f).then(function (data) { return { path: f.webkitRelativePath, data: data }; }); }))
-        .then(function (list) { return uploadAbility({ kind: 'files', folderName: folderName, files: list }, folderName, buttons); });
-    });
-  }
-
-  // Details, Install and Remove buttons anywhere in the section.
-  document.getElementById('abilitiesContent').addEventListener('click', function (ev) {
-    var btn = ev.target.closest && ev.target.closest('button');
-    if (!btn) return;
-    if (btn.classList.contains('ability-details-btn')) toggleAbilityDetails(btn);
-    else if (btn.classList.contains('workspace-install-btn')) installIntoWorkspace(btn.dataset.spec, btn);
-    else if (btn.classList.contains('workspace-remove-btn')) removeFromWorkspace(btn);
-  });
-
-  // An ability as people read it: its name (Gmail, from @loopengine-co/gmail)
-  // with its package and version under it.
-  function abilityTitle(name) {
-    var base = String(name).replace(/^@[^/]+[/]/, '').replace(/^loopengine-ability-/, '');
-    return escapeHtml(base.split('-').map(function (w) { return w ? w.charAt(0).toUpperCase() + w.slice(1) : w; }).join(' '));
-  }
-  // Its description without the "A loopengine ability:" every one begins with.
-  function abilityAbout(text) {
-    return escapeHtml(String(text || '').replace(/^an? loopengine ability: */i, '').replace(/^./, function (c) { return c.toUpperCase(); }));
-  }
-
-  function renderSearchResults() {
-    var resultsEl = document.getElementById('abilitySearchResults');
-    var results = lastSearch.results;
-    resultsEl.innerHTML = results.length
-      ? cfGrid(results.map(function (pkg) {
-          return cfCard(AB_ICON, abilityTitle(pkg.name), escapeHtml(pkg.name) + (pkg.version ? ' ' + escapeHtml(pkg.version) : ''), abilityAbout(pkg.description), detailsButton(pkg.name + '@' + pkg.version));
-        }))
-      : '<div class="cf-empty">No published abilities match.</div>';
-  }
-
-  function workspaceCopy(name) {
-    return (workspaceAbilities || []).filter(function (a) { return a.name === name; })[0];
-  }
-
-  // What's already in the workspace, ready to add to agents.
-  function renderWorkspaceAbilities() {
-    var el = document.getElementById('workspaceAbilities');
-    if (!el || !workspaceAbilities) return;
-    // Abilities made from a connected app are listed under Apps.
-    var fromApps = workspaceAbilities.filter(function (a) { return a.app || a.source.indexOf('mcp:') === 0; }).length;
-    // Packs are on Hire an agent.
-    var packs = workspaceAbilities.filter(function (a) { return a.kind === 'pack'; }).length;
-    var own = workspaceAbilities.filter(function (a) { return !a.app && a.source.indexOf('mcp:') !== 0 && a.kind !== 'pack'; });
-    el.innerHTML = own.length
-      ? cfGrid(own.map(function (a) {
-          return cfCard(AB_ICON, abilityTitle(a.name), escapeHtml(a.name) + (a.version ? ' ' + escapeHtml(a.version) : ''),
-            escapeHtml(a.source.indexOf('upload:') === 0 ? 'Uploaded ' + a.source.slice(7) : 'From ' + a.source),
-            detailsButton(a.spec) + '<button type="button" class="delete-btn workspace-remove-btn" data-name="' + escapeHtml(a.name) + '">Remove</button>');
-        }))
-      : '<div class="cf-empty">None yet. Install one from your sources below, by name, or by uploading it.' + (fromApps ? ' (Connected apps are under Apps.)' : '') + '</div>';
-    if (packs) el.insertAdjacentHTML('beforeend', '<p class="hint" style="margin:10px 0 0">' + packs + (packs === 1 ? ' ready-made agent is' : ' ready-made agents are') + ' in this workspace too: hire an agent from ' + (packs === 1 ? 'it' : 'them') + ' on <a href="/agents?view=hire">Hire an agent</a>.</p>');
-  }
-
-
-  // Each source's abilities: Install puts one into the workspace; one
-  // already there shows so, with Update when the source has another version.
-  function renderPrivateAbilities() {
-    var el = document.getElementById('privateAbilities');
-    if (!el || !lastPrivate) return;
-    var sources = lastPrivate.sources || [];
-    if (lastPrivate.error) { el.innerHTML = '<p class="error">' + escapeHtml(lastPrivate.error) + '</p>'; return; }
-    if (!sources.length) {
-      el.innerHTML = '<div class="cf-empty">No private sources yet. <a href="/config?section=settings">Add one in Settings</a>: a GitHub org or user, or a private npm registry.</div>';
-      return;
-    }
-    el.innerHTML = sources.map(function (s) {
-      var body = s.error
-        ? '<p class="error" style="margin:0">' + escapeHtml(s.error) + '</p>'
-        : s.abilities.length
-          ? cfGrid(s.abilities.map(function (a) {
-              var copy = workspaceCopy(a.name);
-              var action = !copy
-                ? '<button type="button" class="primary workspace-install-btn" data-spec="' + escapeHtml(a.spec) + '">Install</button>'
-                : copy.version && a.version && copy.version !== a.version
-                  ? '<span class="cf-chip">In workspace (' + escapeHtml(copy.version) + ')</span><button type="button" class="workspace-install-btn" data-spec="' + escapeHtml(a.spec) + '">Update to ' + escapeHtml(a.version) + '</button>'
-                  : '<span class="cf-chip strong">In workspace</span>';
-              return cfCard(AB_ICON, abilityTitle(a.name), escapeHtml(a.name) + (a.version ? ' ' + escapeHtml(a.version) : ''), abilityAbout(a.description), detailsButton(a.spec) + action);
-            }))
-          : '<div class="cf-empty">No abilities found here.</div>';
-      return '<div class="cf-source"><p class="cf-source-k">' + escapeHtml(s.label) + '</p>' + body + '</div>';
-    }).join('');
-  }
-
-  // Linked from an agent's Apps tab (/config?section=abilities#private-abilities):
-  // once every list has loaded, so the official results don't push it down.
-  var scrolledToPrivate = false;
-  function scrollToPrivateIfLinked() {
-    if (scrolledToPrivate || location.hash !== '#private-abilities' || !lastPrivate || !workspaceAbilities || lastSearch.q === null) return;
-    var heading = document.getElementById('private-abilities');
-    if (!heading) return;
-    scrolledToPrivate = true;
-    heading.scrollIntoView({ block: 'start' });
-  }
-
-  function loadWorkspaceAbilities() {
-    return fetch('/abilities/workspace')
-      .then(function (r) { return r.json(); })
-      .then(function (d) {
-        workspaceAbilities = d.abilities || [];
-        renderWorkspaceAbilities();
-        renderPrivateAbilities();
-        scrollToPrivateIfLinked();
-      })
-      .catch(function (err) {
-        var el = document.getElementById('workspaceAbilities');
-        if (el) el.innerHTML = '<p class="error">Could not list the workspace' + String.fromCharCode(8217) + 's abilities: ' + escapeHtml(err.message) + '</p>';
-      });
-  }
-
-  function loadPrivateAbilities() {
-    fetch('/abilities/private')
-      .then(function (r) { return r.json(); })
-      .then(function (d) {
-        lastPrivate = d;
-        renderPrivateAbilities();
-        scrollToPrivateIfLinked();
-      })
-      .catch(function (err) {
-        var el = document.getElementById('privateAbilities');
-        if (el) el.innerHTML = '<p class="error">Could not list private abilities: ' + escapeHtml(err.message) + '</p>';
-      });
-  }
-
-  function searchAbilities(q) {
-    var resultsEl = document.getElementById('abilitySearchResults');
-    if (lastSearch.q === q) { renderSearchResults(); return; }
-    resultsEl.innerHTML = '<p class="hint">Loading&hellip;</p>';
-    fetch('/abilities/search' + (q ? '?q=' + encodeURIComponent(q) : ''))
-      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-      .then(function (r) {
-        if (!r.ok) throw new Error(r.body.error || 'search failed');
-        lastSearch = { q: q, results: r.body.results || [] };
-        renderSearchResults();
-        scrollToPrivateIfLinked();
-      })
-      .catch(function (err) { resultsEl.innerHTML = '<p class="error">Could not search abilities: ' + escapeHtml(err.message) + '</p>'; });
-  }
-
-  function installIntoWorkspace(spec, btn) {
-    var status = document.getElementById('abilityInstallStatus');
-    btn.disabled = true;
-    status.className = 'hint';
-    status.textContent = 'Installing ' + spec + ' into the workspace' + String.fromCharCode(8230);
-    fetch('/abilities/workspace', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ spec: spec }) })
-      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-      .then(function (r) {
-        if (!r.ok) throw new Error(r.body.error || 'request failed');
-        status.textContent = 'Installed ' + spec + ' into the workspace. Add it to an agent from the agent' + String.fromCharCode(8217) + 's Apps & Tools tab.';
-        workspaceAbilities = r.body.abilities || [];
-        renderWorkspaceAbilities();
-        renderPrivateAbilities();
-        btn.disabled = false;
-      })
-      .catch(function (err) {
-        btn.disabled = false;
-        status.className = 'error';
-        status.textContent = 'Could not install: ' + err.message;
-      });
-  }
-
-  // A second click confirms. Agents that added it keep their own copies.
-  function removeFromWorkspace(btn) {
-    if (btn.dataset.confirming !== '1') { btn.dataset.confirming = '1'; btn.textContent = 'Click again to remove'; return; }
-    btn.disabled = true;
-    fetch('/abilities/workspace?name=' + encodeURIComponent(btn.dataset.name), { method: 'DELETE' })
-      .then(function (r) { return r.json(); })
-      .then(function (d) {
-        workspaceAbilities = d.abilities || [];
-        renderWorkspaceAbilities();
-        renderPrivateAbilities();
-      });
-  }
-
-  function loadAbilities() {
-    renderAbilities();
-    loadedSections.abilities = true;
-  }
-
-  // The Apps page's four views: apps, official abilities, private abilities, and gateways.
+  // The Apps & Gateways page's two views: apps (MCP) and gateways.
   var cfView = 'apps';
   function showCfView(view) {
-    cfView = view;
-    if ((view === 'official' || view === 'private') && !loadedSections.abilities) loadAbilities();
-    if (view === 'gateways' && !loadedSections.gateways) loadGateways();
-    document.querySelectorAll('[data-cf-view]').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.cfView === view)); });
-    document.querySelectorAll('.cf-view').forEach(function (v) { v.hidden = v.dataset.view !== view; });
+    cfView = view === 'gateways' ? 'gateways' : 'apps';
+    if (cfView === 'gateways' && !loadedSections.gateways) loadGateways();
+    document.querySelectorAll('[data-cf-view]').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.cfView === cfView)); });
+    document.querySelectorAll('.cf-view').forEach(function (v) { v.hidden = v.dataset.view !== cfView; });
   }
   document.querySelectorAll('[data-cf-view]').forEach(function (b) {
     b.addEventListener('click', function () {
       var view = b.dataset.cfView;
       showCfView(view);
       var url = new URL(location.href);
-      if (view === 'gateways') {
-        url.searchParams.set('section', 'apps');
-        url.searchParams.set('view', 'gateways');
-        url.hash = '';
-      } else if (view === 'apps') {
-        url.searchParams.set('section', 'apps');
-        url.searchParams.delete('view');
-        url.hash = '';
-      } else {
-        url.searchParams.set('section', 'abilities');
-        url.searchParams.delete('view');
-        url.hash = view === 'private' ? 'private-abilities' : '';
-      }
+      url.searchParams.set('section', 'apps');
+      if (view === 'gateways') url.searchParams.set('view', 'gateways');
+      else url.searchParams.delete('view');
+      url.hash = '';
       history.replaceState(null, '', url);
     });
   });
@@ -1097,7 +784,7 @@ ${consoleShellScript}
         if (!r.ok) throw new Error(r.body.error || 'request failed');
         if (r.body.signIn) { location.href = r.body.signIn; return; }
         apps = r.body;
-        if (r.body.connectedAbility) loadTools(r.body.connectedAbility, false);
+        if (r.body.connectedAppName) loadTools(r.body.connectedAppName, false);
         else renderApps();
       })
       .catch(function (err) {
@@ -1159,8 +846,8 @@ ${consoleShellScript}
             var problem = (c.keyEnv && !c.keySet ? '<p class="error cf-problem">Its key, ' + escapeHtml(c.keyEnv) + ', isn' + String.fromCharCode(8217) + 't set.</p>' : '') +
               (c.oauthEnv && !c.keySet ? '<p class="error cf-problem">Its sign-in is gone. Disconnect it and connect it again to sign in.</p>' : '');
             return cfCard(appIcon(findApp(c) || c), escapeHtml(c.title), c.tools.length + ' tool' + (c.tools.length === 1 ? '' : 's') + (c.oauthEnv ? ' &middot; signed in' : ''), used,
-              '<button type="button" class="app-tools-btn" data-ability="' + escapeHtml(c.ability) + '">' + (openTools[c.ability] ? 'Hide tools' : 'Tools') + '</button><button type="button" class="delete-btn app-disconnect" data-ability="' + escapeHtml(c.ability) + '">Disconnect</button>',
-              problem + (openTools[c.ability] ? toolsPanel(c.ability) : ''));
+              '<button type="button" class="app-tools-btn" data-app-name="' + escapeHtml(c.appName) + '">' + (openTools[c.appName] ? 'Hide tools' : 'Tools') + '</button><button type="button" class="delete-btn app-disconnect" data-app-name="' + escapeHtml(c.appName) + '">Disconnect</button>',
+              problem + (openTools[c.appName] ? toolsPanel(c.appName) : ''));
           }))
         : '<div class="cf-empty">No apps connected yet. Pick one below: its tools become available to your agents.</div>') + '</section>' +
       '<section class="cf-sec">' + cfHead('Popular apps', 'Each connects through the app' + String.fromCharCode(8217) + 's own MCP server: by signing in, or with an API key.') +
@@ -1181,8 +868,8 @@ ${consoleShellScript}
 
   var DECISION_LABEL = { allow: 'Allow', ask: 'Ask me', deny: 'Never' };
 
-  function toolsPanel(ability) {
-    var panel = openTools[ability];
+  function toolsPanel(appName) {
+    var panel = openTools[appName];
     if (panel.error) return '<div class="app-tools"><p class="error" style="margin:0">' + escapeHtml(panel.error) + '</p></div>';
     if (!panel.tools) return '<div class="app-tools"><p class="hint" style="margin:0">Asking the app for its tools' + String.fromCharCode(8230) + '</p></div>';
     var used = panel.tools.filter(function (t) { return t.usedBy.length; }).length;
@@ -1190,15 +877,15 @@ ${consoleShellScript}
     var shown = panel.tools.filter(function (t) { return !f || (t.remote + ' ' + t.description).toLowerCase().indexOf(f) !== -1; });
     return '<div class="app-tools">' +
       '<p class="hint" style="margin:0">All ' + panel.tools.length + ' tools are available to this workspace; ' + used + ' are used by an agent. Agents choose their own tools and permissions when you add the app to them (their Apps & Tools tab). The permission here is the default an agent starts from: Allow runs it, Ask me waits for your OK, Never blocks it.</p>' +
-      '<div class="app-foot">' + (panel.tools.length > 12 ? '<input type="search" class="app-tools-filter" data-ability="' + escapeHtml(ability) + '" placeholder="Filter tools" value="' + escapeHtml(panel.filter || '') + '" aria-label="Filter tools">' : '') +
-        '<button type="button" class="app-refresh" data-ability="' + escapeHtml(ability) + '"' + (apps.canConnect && !panel.busy ? '' : ' disabled') + '>Check for new tools</button></div>' +
+      '<div class="app-foot">' + (panel.tools.length > 12 ? '<input type="search" class="app-tools-filter" data-app-name="' + escapeHtml(appName) + '" placeholder="Filter tools" value="' + escapeHtml(panel.filter || '') + '" aria-label="Filter tools">' : '') +
+        '<button type="button" class="app-refresh" data-app-name="' + escapeHtml(appName) + '"' + (apps.canConnect && !panel.busy ? '' : ' disabled') + '>Check for new tools</button></div>' +
       (panel.message ? '<p class="' + (panel.messageBad ? 'error' : 'hint') + '" style="margin:0">' + escapeHtml(panel.message) + '</p>' : '') +
       '<div class="app-tool-list">' + shown.map(function (t) {
         var who = t.usedBy.length
           ? 'Used by ' + t.usedBy.map(function (u) { return escapeHtml(u.agent) + ' (' + escapeHtml(DECISION_LABEL[u.decision]) + ')'; }).join(', ')
           : 'Not used by an agent';
         return '<div class="app-tool"><span><code>' + escapeHtml(t.name) + '</code> ' +
-          '<select class="app-decision" data-tool="' + escapeHtml(t.remote) + '" data-ability="' + escapeHtml(ability) + '" aria-label="Default permission for ' + escapeHtml(t.name) + '"' + (apps.canConnect && !panel.busy ? '' : ' disabled') + '>' +
+          '<select class="app-decision" data-tool="' + escapeHtml(t.remote) + '" data-app-name="' + escapeHtml(appName) + '" aria-label="Default permission for ' + escapeHtml(t.name) + '"' + (apps.canConnect && !panel.busy ? '' : ' disabled') + '>' +
             ['allow', 'ask', 'deny'].map(function (d) { return '<option value="' + d + '"' + (d === t.decision ? ' selected' : '') + '>' + DECISION_LABEL[d] + '</option>'; }).join('') + '</select>' +
           (t.destructive ? ' <span class="hint">destructive</span>' : t.readOnly ? ' <span class="hint">read-only</span>' : '') +
           (t.description ? '<span class="hint app-tool-desc">' + escapeHtml(t.description) + '</span>' : '') +
@@ -1206,30 +893,30 @@ ${consoleShellScript}
       }).join('') + '</div></div>';
   }
 
-  function loadTools(ability, fresh) {
-    openTools[ability] = { tools: null, filter: openTools[ability] ? openTools[ability].filter : '' };
+  function loadTools(appName, fresh) {
+    openTools[appName] = { tools: null, filter: openTools[appName] ? openTools[appName].filter : '' };
     renderApps();
-    fetch('/config/apps/tools?ability=' + encodeURIComponent(ability) + (fresh ? '&fresh=1' : ''), { cache: 'no-store' })
+    fetch('/config/apps/tools?appName=' + encodeURIComponent(appName) + (fresh ? '&fresh=1' : ''), { cache: 'no-store' })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (r) {
-        if (!openTools[ability]) return;
-        if (!r.ok) openTools[ability].error = r.body.error || 'Could not list its tools.';
-        else openTools[ability].tools = r.body.tools;
+        if (!openTools[appName]) return;
+        if (!r.ok) openTools[appName].error = r.body.error || 'Could not list its tools.';
+        else openTools[appName].tools = r.body.tools;
         renderApps();
       })
-      .catch(function (err) { if (openTools[ability]) { openTools[ability].error = err.message; renderApps(); } });
+      .catch(function (err) { if (openTools[appName]) { openTools[appName].error = err.message; renderApps(); } });
   }
 
   // Sets a tool's default permission, or (tool null) checks the server
   // for tools it added since.
-  function setDefault(ability, tool, decision) {
-    var panel = openTools[ability];
+  function setDefault(appName, tool, decision) {
+    var panel = openTools[appName];
     panel.busy = true;
     panel.message = (tool ? 'Setting ' + tool + String.fromCharCode(8217) + 's default to ' + DECISION_LABEL[decision] : 'Checking the app for new tools') + String.fromCharCode(8230);
     panel.messageBad = false;
     renderApps();
     var path = tool ? '/config/apps/tools' : '/config/apps/refresh';
-    fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ability: ability, tool: tool, decision: decision }) })
+    fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ appName: appName, tool: tool, decision: decision }) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (r) {
         panel.busy = false;
@@ -1271,8 +958,7 @@ ${consoleShellScript}
       .catch(function (err) { document.getElementById('appsContent').innerHTML = '<p class="error">Could not load apps: ' + escapeHtml(err.message) + '</p>'; });
   }
 
-  // ?connect=<app id> (from Hire an agent or an agent's Role, for an app
-  // a ready-made agent needs): opens that app's Connect.
+  // ?connect=<app id>: opens that app's Connect.
   function openRequestedConnect() {
     var params = new URLSearchParams(location.search);
     var id = params.get('connect');
@@ -1320,7 +1006,7 @@ ${consoleShellScript}
           return;
         }
         signInNote = { text: 'Connected ' + title + '. Choose what agents may do with it below, then add it to an agent from its Apps & Tools tab.' };
-        if (r.body.connectedAbility) loadTools(r.body.connectedAbility, false);
+        if (r.body.connectedAppName) loadTools(r.body.connectedAppName, false);
         else renderApps();
       })
       .catch(function (err) { tell({ type: 'le-app-signin-error', id: id, error: err.message }); signInNote = { text: 'Signed in, but ' + title + ' didn' + String.fromCharCode(8217) + 't connect: ' + err.message, bad: true }; renderApps(); });
@@ -1329,10 +1015,10 @@ ${consoleShellScript}
   document.getElementById('appsContent').addEventListener('click', function (ev) {
     var t = ev.target;
     if (t.dataset && t.dataset.appCat) { appCategory = t.dataset.appCat; renderApps(); return; }
-    if (t.classList.contains('app-refresh')) { setDefault(t.dataset.ability, null, null); return; }
+    if (t.classList.contains('app-refresh')) { setDefault(t.dataset.appName, null, null); return; }
     if (t.classList.contains('app-tools-btn')) {
-      if (openTools[t.dataset.ability]) { delete openTools[t.dataset.ability]; renderApps(); }
-      else loadTools(t.dataset.ability, false);
+      if (openTools[t.dataset.appName]) { delete openTools[t.dataset.appName]; renderApps(); }
+      else loadTools(t.dataset.appName, false);
       return;
     }
     if (t.classList.contains('app-connect')) {
@@ -1389,7 +1075,7 @@ ${consoleShellScript}
     if (t.classList.contains('app-disconnect')) {
       if (t.dataset.confirming !== '1') { t.dataset.confirming = '1'; t.textContent = 'Click again to disconnect'; return; }
       t.disabled = true;
-      fetch('/config/apps/connect?ability=' + encodeURIComponent(t.dataset.ability), { method: 'DELETE' })
+      fetch('/config/apps/connect?appName=' + encodeURIComponent(t.dataset.appName), { method: 'DELETE' })
         .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
         .then(function (r) {
           if (!r.ok) throw new Error(r.body.error || 'request failed');
@@ -1414,14 +1100,14 @@ ${consoleShellScript}
       if (keyInput) keyInput.focus();
       return;
     }
-    if (t.classList.contains('app-decision')) setDefault(t.dataset.ability, t.dataset.tool, t.value);
+    if (t.classList.contains('app-decision')) setDefault(t.dataset.appName, t.dataset.tool, t.value);
   });
   document.getElementById('appsContent').addEventListener('input', function (ev) {
     var t = ev.target;
     if (!t.classList.contains('app-tools-filter')) return;
-    openTools[t.dataset.ability].filter = t.value;
+    openTools[t.dataset.appName].filter = t.value;
     renderApps();
-    var again = document.querySelector('.app-tools-filter[data-ability="' + t.dataset.ability + '"]');
+    var again = document.querySelector('.app-tools-filter[data-app-name="' + t.dataset.appName + '"]');
     if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
   });
 
@@ -1455,7 +1141,7 @@ ${consoleShellScript}
           if (r.body.signIn) { ownMsg.textContent = 'Taking you to the server' + String.fromCharCode(8217) + 's sign-in' + String.fromCharCode(8230); location.href = r.body.signIn; return; }
           apps = r.body;
           ownForm.open = false;
-          if (r.body.connectedAbility) loadTools(r.body.connectedAbility, false);
+          if (r.body.connectedAppName) loadTools(r.body.connectedAppName, false);
           else renderApps();
         })
         .catch(function (err) {
@@ -1481,7 +1167,7 @@ ${consoleShellScript}
         if (r.body.signIn) { msg.textContent = 'Taking you to the app to sign in' + String.fromCharCode(8230); location.href = r.body.signIn; return; }
         apps = r.body;
         // Straight to its tools, to choose what agents may use.
-        if (r.body.connectedAbility) loadTools(r.body.connectedAbility, false);
+        if (r.body.connectedAppName) loadTools(r.body.connectedAppName, false);
         else renderApps();
       })
       .catch(function (err) {
@@ -1534,111 +1220,12 @@ ${consoleShellScript}
           '<div class="le-seg" role="radiogroup" aria-label="Theme" id="themeSeg">' +
             ['system', 'light', 'dark'].map(function (t) { return '<button type="button" role="radio" data-theme-pick="' + t + '" aria-checked="' + (leShell.getTheme() === t) + '">' + { system: 'System', light: 'Light', dark: 'Dark' }[t] + '</button>'; }).join('') + '</div>') +
         (d.timeZone ? row('Time zone', 'For times of day in schedules and templates: &ldquo;daily at 09:00&rdquo; runs at 9:00 here, through clock changes.', '<div id="timeZoneBox">' + loading + '</div>') : '')) +
-      group('Every workflow',
-        row('Shared policies', 'Rules every workflow follows, written once: your refund window, delivery promises, tone, who signs messages. A workflow' + String.fromCharCode(8217) + 's own instructions win where they say more.', '<div id="policiesBox">' + loading + '</div>')) +
-      group('Your own abilities, agents and presets',
-        row('<span id="private-sources">Private sources</span>', 'Where your own abilities, ready-made agents and presets come from: a GitHub org or user, or a private npm registry. Add presets and agents from them on <a href="/agents?view=hire">Agents &rarr; Hire an agent</a>; abilities are listed under <a href="/config?section=abilities#private-abilities">Apps &rarr; Private abilities</a>.', '<div id="abilitySourcesBox">' + loading + '</div>')) +
+      group('Every agent',
+        row('Shared policies', 'Rules every agent follows, written once: your refund window, delivery promises, tone, who signs messages. An agent' + String.fromCharCode(8217) + 's own instructions win where they say more.', '<div id="policiesBox">' + loading + '</div>')) +
       group('This server',
         '<dl class="gn-info">' + rows.filter(Boolean).map(function (r) { return '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>'; }).join('') + '</dl>' +
         row('Updates', 'Newer versions of LoopEngine and this project' + String.fromCharCode(8217) + 's template.', '<div id="upgradeBox"><p class="hint">Checking for a newer LoopEngine' + String.fromCharCode(8230) + '</p></div>'));
   }
-
-  // ---- Private ability sources (Settings) ----
-  // Where this project's own abilities come from, next to the official ones
-  // on npm: a GitHub org or user, or a private npm registry
-  // (core/ability-sources.ts). There's no folder kind here: this server
-  // may run in the cloud, so local files are uploaded on the Abilities
-  // page instead. A token is write-only, like a model key.
-
-  var SOURCE_TYPES = [
-    ['github', 'GitHub org or user', 'Each ability is a repo with loopengine.ability.json at its root.'],
-    ['npm', 'Private npm registry', 'Packages in one scope, tagged loopengine-ability.']
-  ];
-
-  function renderAbilitySources(d) {
-    var box = document.getElementById('abilitySourcesBox');
-    if (!box) return;
-    var rows = (d.sources || []).map(function (s) {
-      var token = s.tokenVar
-        ? (s.tokenSet ? '<span class="le-pill good">Token saved</span>' : '<span class="le-pill warn">No token</span>') + ' <span class="hint">' + escapeHtml(s.tokenVar) + '</span>'
-        : '<span class="hint">No token needed</span>';
-      return '<tr><td>' + escapeHtml(s.label) + '</td><td>' + token + '</td>' +
-        '<td><button type="button" class="delete-btn source-remove" data-id="' + escapeHtml(s.source.id) + '"' + (d.canSave ? '' : ' disabled') + '>Remove</button></td></tr>';
-    }).join('');
-    box.innerHTML =
-      (d.error ? '<p class="error">' + escapeHtml(d.error) + '</p>' : '') +
-      (rows
-        ? '<table><thead><tr><th>Source</th><th>Token</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>'
-        : '<p class="hint" style="margin-top:0">No private sources yet. Abilities from npm are always listed; add a source to also list your own.</p>') +
-      (d.canSave
-        ? '<form id="sourceForm" class="source-form">' +
-            '<label>Kind<select name="type" id="sourceType">' + SOURCE_TYPES.map(function (t) { return '<option value="' + t[0] + '">' + t[1] + '</option>'; }).join('') + '</select></label>' +
-            '<p class="hint" id="sourceTypeHint" style="margin:0"></p>' +
-            '<label data-source-field="github">Org or user<input name="owner" placeholder="loopengine-co"></label>' +
-            '<label data-source-field="npm">Registry URL<input name="registry" placeholder="https://npm.pkg.github.com"></label>' +
-            '<label data-source-field="npm">Scope<input name="scope" placeholder="@your-company"></label>' +
-            '<label data-source-field="github npm">Token <span class="hint" id="sourceTokenHint"></span><input type="password" name="token" autocomplete="off" spellcheck="false"></label>' +
-            '<button type="submit">Add source</button>' +
-            '<div class="error" id="sourceError"></div>' +
-          '</form>'
-        : leShell.adminNote('Adding a source needs <code>LOOPENGINE_ADMIN_AUTH</code> set, because it stores a token. Or edit <code>ability-sources.yml</code> and <code>.env</code>.'));
-    var form = document.getElementById('sourceForm');
-    if (!form) return;
-    var TOKEN_HINTS = {
-      github: '(needed for private repos: a token that can read their contents)',
-      npm: '(the registry' + String.fromCharCode(8217) + 's auth token, if it needs one)'
-    };
-    function showFields() {
-      var type = form.type.value;
-      var fields = form.querySelectorAll('[data-source-field]');
-      for (var i = 0; i < fields.length; i++) fields[i].style.display = fields[i].dataset.sourceField.split(' ').indexOf(type) !== -1 ? '' : 'none';
-      SOURCE_TYPES.forEach(function (t) { if (t[0] === type) document.getElementById('sourceTypeHint').textContent = t[2]; });
-      document.getElementById('sourceTokenHint').textContent = TOKEN_HINTS[type] || '';
-    }
-    form.type.addEventListener('change', showFields);
-    showFields();
-    form.addEventListener('submit', function (ev) {
-      ev.preventDefault();
-      var type = form.type.value;
-      var body = { type: type };
-      if (type === 'github') body.owner = form.owner.value;
-      if (type === 'npm') { body.registry = form.registry.value; body.scope = form.scope.value; }
-      if (form.token.value) body.token = form.token.value;
-      sendAbilitySources('PUT', '/config/ability-sources', body, document.getElementById('sourceError'));
-    });
-  }
-
-  function sendAbilitySources(method, url, body, errorEl) {
-    if (errorEl) errorEl.textContent = '';
-    return fetch(url, { method: method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
-      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-      .then(function (r) {
-        if (!r.ok) throw new Error(r.body.error || 'request failed');
-        renderAbilitySources(r.body);
-        // The Abilities page lists what the sources offer; reload it next time.
-        loadedSections.abilities = false;
-      })
-      .catch(function (err) { if (errorEl) errorEl.textContent = err.message; });
-  }
-
-  function loadAbilitySources() {
-    fetch('/config/ability-sources')
-      .then(function (r) { return r.json(); })
-      .then(renderAbilitySources)
-      .catch(function (err) {
-        var box = document.getElementById('abilitySourcesBox');
-        if (box) box.innerHTML = '<p class="error">Could not load the sources: ' + escapeHtml(err.message) + '</p>';
-      });
-  }
-
-  // Remove a source: a second click confirms. Installed abilities stay.
-  document.getElementById('settingsContent').addEventListener('click', function (ev) {
-    var btn = ev.target.closest && ev.target.closest('.source-remove');
-    if (!btn) return;
-    if (btn.dataset.confirming !== '1') { btn.dataset.confirming = '1'; btn.textContent = 'Click again to remove'; return; }
-    btn.disabled = true;
-    sendAbilitySources('DELETE', '/config/ability-sources/' + encodeURIComponent(btn.dataset.id), null, null);
-  });
 
   // ---- Time zone ----
 
@@ -1787,7 +1374,7 @@ ${consoleShellScript}
   // ---- Upgrade ----
 
   var UPGRADE_NOTE = 'Updates this server' + String.fromCharCode(8217) + 's LoopEngine code and restarts it, which takes a minute or two. ' +
-    'Your agents, abilities, conversations, approvals, schedules and settings are kept. ' +
+    'Your agents, connected apps, conversations, approvals, schedules and settings are kept. ' +
     'A template file you edited (such as adapters/http.ts) is left exactly as it is.';
 
   function upgradeBox() { return document.getElementById('upgradeBox'); }
@@ -1917,7 +1504,6 @@ ${consoleShellScript}
         wireThemeSeg();
         loadTimeZone();
         loadPolicies();
-        loadAbilitySources();
         loadUpgrade();
       })
       .catch(function (err) {
@@ -1945,16 +1531,14 @@ ${consoleShellScript}
   var searchParams = new URLSearchParams(location.search);
   var requestedSection = searchParams.get('section');
   var requestedView = searchParams.get('view');
-  // Abilities and Gateways live on the Apps & Abilities page (packs, on Hire an agent:
-  // the server redirects ?section=packs there).
   var initialSection = requestedSection === 'gateways' || requestedSection === 'abilities' || requestedSection === 'apps' || requestedSection === 'models' || requestedSection === 'settings' ? requestedSection : currentSection;
   if (initialSection === 'gateways') {
     initialSection = 'apps';
     showCfView('gateways');
   } else if (initialSection === 'abilities') {
     initialSection = 'apps';
-    showCfView(location.hash === '#private-abilities' ? 'private' : 'official');
-  } else if (initialSection === 'apps' && (requestedView === 'official' || requestedView === 'private' || requestedView === 'apps' || requestedView === 'gateways')) {
+    showCfView('apps');
+  } else if (initialSection === 'apps' && (requestedView === 'apps' || requestedView === 'gateways')) {
     showCfView(requestedView);
   }
   switchSection(initialSection);

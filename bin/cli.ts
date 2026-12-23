@@ -13,7 +13,6 @@ import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { installAbility, upgradeAbility, removeAbility } from './ability-manager.js'
 
 const NAME_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/
 
@@ -261,24 +260,6 @@ async function requireAdapterFile(relPath: string): Promise<boolean> {
   return false
 }
 
-// Shared by add-ability/upgrade-ability/remove-ability below — pulls a
-// `--flag value` pair out of argv, same inline style `run`'s own
-// `--input` handling already uses, factored out only because three
-// commands need the identical `--agent <name>` extraction (a single use
-// isn't worth a helper; three is).
-function extractFlagValue(args: string[], flag: string): { value: string | undefined; rest: string[] } {
-  const index = args.indexOf(flag)
-  if (index === -1) return { value: undefined, rest: args }
-  const value = args[index + 1]
-  return { value, rest: [...args.slice(0, index), ...args.slice(index + 2)] }
-}
-
-function extractFlagPresence(args: string[], flag: string): { present: boolean; rest: string[] } {
-  const index = args.indexOf(flag)
-  if (index === -1) return { present: false, rest: args }
-  return { present: true, rest: [...args.slice(0, index), ...args.slice(index + 1)] }
-}
-
 async function main(): Promise<void> {
   const [, , command, ...rest] = process.argv
 
@@ -333,87 +314,6 @@ async function main(): Promise<void> {
     console.log(`Fill in toolDescription: it's what '${parent}'s model reads to decide when to call '${name}'.`)
     console.log()
     console.log(`Run the top-level agent: npx tsx adapters/cli.ts --agent ${parent.split('/')[0]} "hello"`)
-    return
-  }
-
-  // Installs a loopengine ability (see ABILITIES.md) — a bundle of tool
-  // files, skill directories, and actauth rules published as an ordinary
-  // npm package (public, private-registry, git, or a local file: path),
-  // copied into the target agent's own tree rather than added as a
-  // node_modules import (see ability-manager.ts's own header comment for
-  // why). <spec> is whatever `npm pack` itself accepts.
-  if (command === 'add-ability') {
-    const { value: agent, rest: withoutAgent } = extractFlagValue(rest, '--agent')
-    const [spec] = withoutAgent
-    if (!spec || !agent) {
-      console.error('Usage: loopengine add-ability <spec> --agent <name>')
-      process.exitCode = 1
-      return
-    }
-
-    try {
-      const { installed } = await installAbility(agent, spec)
-      console.log(`Installed into agents/${agent}/:`)
-      for (const p of installed) console.log(`  ${p}`)
-      console.log()
-      console.log('Already running under `npx loopengine dev`? The new tool becomes active automatically.')
-      console.log('Running under `serve` (or nothing yet)? Restart the server to pick it up.')
-    } catch (err) {
-      console.error(err instanceof Error ? err.message : String(err))
-      process.exitCode = 1
-    }
-    return
-  }
-
-  // Pulls in whatever <abilityName> (or --spec, if the ability moved)
-  // currently resolves to, three-way-merging each tool/skill file it
-  // manages against what changed upstream since install — a hand-edit
-  // survives a clean merge; a real conflict leaves <<<<<<< markers to
-  // resolve by hand, same as create-loopengine upgrade already does for
-  // template files.
-  if (command === 'upgrade-ability') {
-    const { value: agent, rest: withoutAgent } = extractFlagValue(rest, '--agent')
-    const { value: spec, rest: withoutSpec } = extractFlagValue(withoutAgent, '--spec')
-    const [abilityName] = withoutSpec
-    if (!abilityName || !agent) {
-      console.error('Usage: loopengine upgrade-ability <abilityName> --agent <name> [--spec <spec>]')
-      process.exitCode = 1
-      return
-    }
-
-    try {
-      const { files } = await upgradeAbility(agent, abilityName, spec ? { spec } : {})
-      for (const f of files) console.log(`  ${f.status.padEnd(9)}${f.path}`)
-      const conflicts = files.filter((f) => f.status === 'conflict')
-      console.log(conflicts.length > 0 ? `${conflicts.length} file(s)/rule(s) need resolving by hand.` : 'No conflicts.')
-    } catch (err) {
-      console.error(err instanceof Error ? err.message : String(err))
-      process.exitCode = 1
-    }
-    return
-  }
-
-  // Removes an ability's tool/skill files and actauth rules — refuses a
-  // file whose content no longer matches what was recorded at
-  // install/last-upgrade (a hand-edit since) unless --force is given.
-  if (command === 'remove-ability') {
-    const { value: agent, rest: withoutAgent } = extractFlagValue(rest, '--agent')
-    const { present: force, rest: withoutForce } = extractFlagPresence(withoutAgent, '--force')
-    const [abilityName] = withoutForce
-    if (!abilityName || !agent) {
-      console.error('Usage: loopengine remove-ability <abilityName> --agent <name> [--force]')
-      process.exitCode = 1
-      return
-    }
-
-    try {
-      const { removed, refused } = removeAbility(agent, abilityName, force)
-      for (const p of removed) console.log(`  removed  ${p}`)
-      for (const p of refused) console.log(`  refused  ${p}  (hand-modified since install — pass --force to remove anyway)`)
-    } catch (err) {
-      console.error(err instanceof Error ? err.message : String(err))
-      process.exitCode = 1
-    }
     return
   }
 
@@ -499,9 +399,6 @@ async function main(): Promise<void> {
 
   console.error('Usage: loopengine add-agent <name>')
   console.error('       loopengine add-subagent <parent> <name>')
-  console.error('       loopengine add-ability <spec> --agent <name>')
-  console.error('       loopengine upgrade-ability <abilityName> --agent <name> [--spec <spec>]')
-  console.error('       loopengine remove-ability <abilityName> --agent <name> [--force]')
   console.error('       loopengine run <agent> [--session <id>] "<message>"')
   console.error('       loopengine serve')
   console.error('       loopengine dev')

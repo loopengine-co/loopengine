@@ -10,13 +10,14 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentConfig, AgentEnv } from '#core/agent-config.js'
 import { agentEnvFilePath, getSecretStore } from './security/secret-store.js'
+import { appRecordsPath } from './mcp/app-files.js'
 
 /** A top-level agent's on-disk folder (`<cwd>/agents/<name>`). */
 export function agentDir(agentName: string): string {
   return join(process.cwd(), 'agents', agentName)
 }
 
-/** How a declared ability env var (AbilityEnvDecl.scope) is shared
+/** How a declared ability env var (AppEnvDecl.scope) is shared
  * across the agents that install the ability:
  * - `shared`: one project-wide value, from the project .env only.
  * - `overridable`: an agent may set its own value; falls back to the
@@ -48,7 +49,7 @@ export function agentScopedEnvVarName(agentName: string, varName: string): strin
  * `scope: 'agent'` — the ones createAgentEnv must never fall back to the
  * project-wide value for. */
 function agentOnlyVarNames(dir: string): Set<string> {
-  const path = join(dir, '.loopengine-abilities.json')
+  const path = appRecordsPath(dir)
   const names = new Set<string>()
   if (!existsSync(path)) return names
   const provenance = JSON.parse(readFileSync(path, 'utf8')) as Record<string, { env?: { name: string; scope?: EnvScope; perAgent?: boolean }[] }>

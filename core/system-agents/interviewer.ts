@@ -5,7 +5,7 @@
 //
 // It isn't an agent under agents/: it has no permission rules, sessions
 // or notifier, just a small loop of its own around the workspace's model.
-// Its tools only read (which abilities exist, what's connected) or record
+// Its tools only read (which apps exist, what's connected) or record
 // what it found (stage, candidates). It can't read the person's email,
 // files or systems, and it can't create, install or run anything:
 // creating an agent is the person's click (web/interview-admin.ts).
@@ -16,9 +16,9 @@ export const INTERVIEW_STAGES = ['work', 'tools', 'tasks', 'details', 'done'] as
 export type InterviewStage = (typeof INTERVIEW_STAGES)[number]
 
 export interface CandidateNeed {
-  /** ability: a LoopEngine ability (name = its package). api: a system to
+  /** app: a LoopEngine MCP app. api: a system to
    * connect. key: a secret to add. messaging: an app for approvals. */
-  kind: 'ability' | 'app' | 'api' | 'key' | 'messaging' | 'other'
+  kind: 'app' | 'api' | 'key' | 'messaging' | 'other'
   name?: string
   description: string
 }
@@ -54,10 +54,10 @@ export interface AgentCandidate {
 }
 
 export interface InterviewTools {
-  /** Abilities installed for any agent in the workspace. */
-  listInstalledAbilities(): Promise<{ agent: string; name: string }[]>
-  /** Public LoopEngine abilities on npm matching the query. */
-  searchPublicAbilities(query: string): Promise<{ name: string; description?: string }[]>
+  /** MCP apps attached to any agent in the workspace. */
+  listInstalledApps(): Promise<{ agent: string; name: string }[]>
+  /** Available MCP apps (connected workspace apps and catalog entries) matching the query. */
+  searchApps(query: string): Promise<{ name: string; description?: string }[]>
   /** What's set up: model providers with a key, the Messaging apps in use, gateway tools. */
   listConnections(): Promise<Record<string, unknown>>
 }
@@ -87,7 +87,7 @@ How to judge a candidate:
 - fit, 0 to 2 each: a clear trigger; the information is in a system, not only in their head; the rule could be explained to a new hire; the output is text or a standard action. "Needs my judgement" is fine: the agent drafts and asks. Information that exists only in their head is not.
 - risk: what happens if the agent gets it wrong. It decides what it asks first, never whether it's listed.
 - asksFirst: everything that sends, pays, changes or deletes.
-- needs: check list_installed_abilities and search_public_abilities for a matching ability before saying a system must be connected by hand.
+- needs: check list_installed_apps and search_apps for a matching app before saying a system must be connected by hand.
 - agent.systemPrompt: clear instructions for the agent, written to it ("You handle..."), including that it drafts and asks before sending or changing anything.
 
 Rules:
@@ -103,13 +103,13 @@ export function interviewerTools(): ToolSchema[] {
       input_schema: { type: 'object', properties: { stage: { type: 'string', enum: [...INTERVIEW_STAGES] } }, required: ['stage'] },
     },
     {
-      name: 'list_installed_abilities',
-      description: 'Abilities already installed in this workspace, per agent.',
+      name: 'list_installed_apps',
+      description: 'MCP apps already attached to agents in this workspace.',
       input_schema: { type: 'object', properties: {} },
     },
     {
-      name: 'search_public_abilities',
-      description: 'Search public LoopEngine abilities (npm packages that add tools, skills and rules), e.g. "helpdesk", "shopify", "web search".',
+      name: 'search_apps',
+      description: 'Search available LoopEngine MCP apps (connected workspace apps and built-in catalog), e.g. "slack", "notion", "stripe".',
       input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
     },
     {
@@ -148,7 +148,7 @@ export function interviewerTools(): ToolSchema[] {
                   type: 'array',
                   items: {
                     type: 'object',
-                    properties: { kind: { type: 'string', enum: ['ability', 'api', 'key', 'messaging', 'other'] }, name: { type: 'string' }, description: { type: 'string' } },
+                    properties: { kind: { type: 'string', enum: ['app', 'api', 'key', 'messaging', 'other'] }, name: { type: 'string' }, description: { type: 'string' } },
                     required: ['kind', 'description'],
                   },
                 },
@@ -206,7 +206,8 @@ export function validateCandidate(raw: unknown): AgentCandidate | undefined {
   const needs = Array.isArray(c.needs)
     ? c.needs.flatMap((n): CandidateNeed[] => {
         const need = (n ?? {}) as Record<string, unknown>
-        const needKind = ['ability', 'app', 'api', 'key', 'messaging', 'other'].includes(need.kind as string) ? (need.kind as CandidateNeed['kind']) : 'other'
+        const rawKind = need.kind === 'ability' ? 'app' : need.kind
+        const needKind = ['app', 'api', 'key', 'messaging', 'other'].includes(rawKind as string) ? (rawKind as CandidateNeed['kind']) : 'other'
         const description = str(need.description, 300)
         return description ? [{ kind: needKind, ...(str(need.name, 120) ? { name: str(need.name, 120) } : {}), description }] : []
       })
@@ -279,11 +280,11 @@ export async function runInterviewTurn(modelCall: ModelCall, transcript: Message
             if (INTERVIEW_STAGES.includes(input.stage as InterviewStage)) stage = input.stage as InterviewStage
             output = 'ok'
             break
-          case 'list_installed_abilities':
-            output = await tools.listInstalledAbilities()
+          case 'list_installed_apps':
+            output = await tools.listInstalledApps()
             break
-          case 'search_public_abilities':
-            output = await tools.searchPublicAbilities(String(input.query ?? ''))
+          case 'search_apps':
+            output = await tools.searchApps(String(input.query ?? ''))
             break
           case 'list_connections':
             output = await tools.listConnections()

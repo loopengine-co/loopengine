@@ -31,11 +31,10 @@ import { consoleShellScript, consoleSidebarHtml } from './console-shell.js'
 import { MASCOT_CSS, PAGE_ART_CSS, mascotSvg, workflowArtSvg } from './mascot.js'
 import { REASONING_PROVIDERS } from './agent-file-admin.js'
 import { agentsConfigCss } from './agents-config/styles.js'
-import { PACK_POPUP_CSS } from './pack-popup.js'
 import { agentTraceScript } from './agents-config/agent-trace-script.js'
 import { overviewScript } from './agents-config/overview-script.js'
 import { messagingSchedulesScript } from './agents-config/messaging-schedules-script.js'
-import { abilitiesEnvScript } from './agents-config/abilities-env-script.js'
+import { toolsEnvScript } from './agents-config/tools-env-script.js'
 import { toolsSkillsScript } from './agents-config/tools-skills-script.js'
 import { evaluateScript } from './agents-config/evaluate-script.js'
 
@@ -47,7 +46,7 @@ export const agentsConfigPageHtml: string = `<!doctype html>
 <title>LoopEngine Console</title>
 ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PAGE_ART_CSS}
   .fb-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; } .fb-row > * { width: 100%; min-width: 0; box-sizing: border-box; }
-${agentsConfigCss}${PACK_POPUP_CSS}
+${agentsConfigCss}
 </style>
 </head>
 <body data-le-page="agent-config">
@@ -108,8 +107,8 @@ ${consoleShellScript}
   var actauthLoadedFor = null;
   // Same idea again, for the Environment tab's own GET .../env.
   var envLoadedFor = null;
-  // Same idea again, for the Apps tab's own GET .../abilities.
-  var abilitiesLoadedFor = null;
+  // Same idea again, for the Apps & Tools tab's own GET .../apps.
+  var toolsLoadedFor = null;
   // The full /agents/:name/config response the currently-open agent was
   // last rendered from — kept around so refreshActauthDependentPanels/
   // refreshSkillsDependentPanels below can re-fetch and re-render just
@@ -162,7 +161,6 @@ ${renderMarkdownScript}
 
   var TOOL_TYPE_META = {
     mcp: ['MCP', 'tt-mcp'],
-    ability: ['Ability', 'tt-ability'],
     http: ['HTTP', 'tt-http'],
     code: ['Code', 'tt-code'],
     gateway: ['Gateway', 'tt-gateway'],
@@ -188,18 +186,18 @@ ${renderMarkdownScript}
     return '<table><thead><tr><th>Name</th><th>Type</th><th>What it does</th><th>Permission</th><th>Only reads</th></tr></thead><tbody>' + rows + '</tbody></table>';
   }
 
-  // Unified tool list for this agent: every tool (MCP, Ability, HTTP, Code,
+  // Unified tool list for this agent: every tool (MCP, HTTP, Code,
   // Gateway, Agent/Subagent) in one table with its Type pill and quick Edit
   // actions for HTTP and TypeScript code tools.
   function renderUnifiedToolsTable(tools, activeType) {
     var list = tools || [];
-    if (!list.length) return '<p class="muted">No tools attached yet. Add MCP apps, abilities, custom HTTP/Code tools, gateway tools, or subagents below.</p>';
-    var counts = { all: list.length, mcp: 0, ability: 0, http: 0, code: 0, gateway: 0, agent: 0 };
+    if (!list.length) return '<p class="muted">No tools attached yet. Add MCP apps, custom HTTP/Code tools, gateway tools, or subagents below.</p>';
+    var counts = { all: list.length, mcp: 0, http: 0, code: 0, gateway: 0, agent: 0 };
     list.forEach(function (t) {
       var k = (t && t.toolType) || 'code';
       if (counts[k] !== undefined) counts[k]++;
     });
-    var order = [['all', 'All'], ['mcp', 'MCP'], ['ability', 'Ability'], ['http', 'HTTP'], ['code', 'Code'], ['gateway', 'Gateway'], ['agent', 'Agent']];
+    var order = [['all', 'All'], ['mcp', 'MCP'], ['http', 'HTTP'], ['code', 'Code'], ['gateway', 'Gateway'], ['agent', 'Agent']];
     var filterBar = '<div class="tt-filters" role="tablist" aria-label="Filter tools by type">' +
       order.filter(function (o) { return o[0] === 'all' || counts[o[0]] > 0; }).map(function (o) {
         var sel = (activeType || 'all') === o[0];
@@ -236,7 +234,7 @@ ${overviewScript}
 
 ${messagingSchedulesScript}
 
-${abilitiesEnvScript}
+${toolsEnvScript}
 
 ${toolsSkillsScript}
 
@@ -328,8 +326,8 @@ ${evaluateScript}
     if (has('setup-tools') && envLoadedFor !== currentName) {
       loadEnvTab(currentName);
     }
-    if (has('setup-tools') && abilitiesLoadedFor !== currentName) {
-      loadAbilitiesTab(currentName);
+    if (has('setup-tools') && toolsLoadedFor !== currentName) {
+      loadToolsTab(currentName);
     }
     if (tab === 'evaluate' && evalLoadedFor !== currentName) {
       loadEvaluateTab(currentName);
@@ -367,7 +365,6 @@ ${evaluateScript}
         if (toolsHeading) {
           toolsHeading.textContent = 'Active tools on this agent (' + (cfg.tools || []).length + ')';
         }
-        leShell.setCount('tools', (cfg.tools || []).length);
       })
       .catch(function () {
         // Best-effort — the tab that triggered this already reflects the
@@ -420,7 +417,6 @@ ${evaluateScript}
         if (toolsHeading) {
           toolsHeading.textContent = 'Active tools on this agent (' + (cfg.tools || []).length + ')';
         }
-        leShell.setCount('tools', (cfg.tools || []).length);
         if (skillsPanel) {
           skillsPanel.innerHTML = renderSkillsTabHtml(cfg);
           wireSkillsHandlers(name);
@@ -460,7 +456,7 @@ ${evaluateScript}
           ? 'Deterministic hooks run before and after tool calls: ' + g.names.map(function (n) { return '<code>' + escapeHtml(n) + '</code>'; }).join(', ') + '.'
           : 'Deterministic code hooks are active on this agent.')
       : g.state === 'none'
-        ? 'No code hooks yet. Install a Pack or add files under <code>agents/' + escapeHtml(cfg.name) + '/hooks/</code> for deterministic pre/post-tool checks.'
+        ? 'No code hooks yet. Add TypeScript hook files under <code>agents/' + escapeHtml(cfg.name) + '/hooks/</code> for deterministic pre/post-tool checks.'
         : escapeHtml(g.message || 'Guard hooks need attention before mutating calls can run.');
     return '<div class="pol-guards-card">' +
       '<div class="pol-guards-main"><div class="pol-guards-head"><strong>Code guards (hooks/)</strong>' + pill + '</div><p class="hint" style="margin:0">' + body + '</p></div>' +
@@ -766,7 +762,7 @@ ${evaluateScript}
         prompt: cfg.systemPrompt,
         chips: headChips,
         tab: currentTab,
-        counts: { tools: cfg.tools.length, skills: (cfg.skills || []).filter(function (s) { return s.name !== 'main'; }).length, abilities: cfg.abilityCount, guardrails: policyCount },
+        counts: { guardrails: policyCount },
       }) +
       '<div class="le-scroll"><div class="le-page" style="display:block">' +
       '<div class="tab-panel" data-tab-panel="overview">' + renderOverviewHtml(cfg) + '</div>' +
@@ -789,11 +785,11 @@ ${evaluateScript}
         '<div class="setup-sec-head" id="setup-skills"><h2>Skills</h2><p class="hint">Job-specific playbooks and SOPs loaded on demand when needed, and refined by Self-Improve.</p></div>' +
         '<div data-tab-panel="skills">' + renderSkillsTabHtml(cfg) + '</div>' +
       '</div>' +
-      // Setup -> Unified Tools section (All tools typed + 6-source Add/Manage + Tool Keys)
+      // Setup -> Unified Tools section (All tools typed + 5-source Add/Manage + Tool Keys)
       '<div class="tab-panel" data-tab-panel="setup-tools">' +
-        '<div class="setup-sec-head" id="setup-tools"><h2>Tools</h2><p class="hint">All tools on this agent ' + String.fromCharCode(8212) + ' MCP apps, ability packages, custom HTTP &amp; TypeScript code tools, gateway tools, and subagents (agent as tool).</p></div>' +
+        '<div class="setup-sec-head" id="setup-tools"><h2>Tools</h2><p class="hint">All tools on this agent ' + String.fromCharCode(8212) + ' MCP apps, custom HTTP &amp; TypeScript code tools, gateway tools, and subagents (agent as tool).</p></div>' +
         '<div data-tab-panel="tools">' + renderToolsTabHtml(cfg) + '</div>' +
-        renderAbilitiesTabPlaceholder() +
+        renderToolsTabPlaceholder() +
         '<details class="setup-keys" id="setup-keys">' +
           '<summary class="setup-keys-sum"><span>API Keys &amp; Environment</span><span id="setupKeysBadge" class="le-pill neutral">Checking' + String.fromCharCode(8230) + '</span></summary>' +
           '<div class="setup-keys-body">' + renderEnvTabPlaceholder() + '</div>' +
@@ -839,7 +835,7 @@ ${evaluateScript}
     activeToolTypeFilter = 'all';
     actauthLoadedFor = null;
     envLoadedFor = null;
-    abilitiesLoadedFor = null;
+    toolsLoadedFor = null;
     evalLoadedFor = null;
     leShell.setActive(name);
     // On a first load the page's own "Loading…" stays up; only a switch
@@ -909,7 +905,7 @@ ${evaluateScript}
     if (!agents.length) {
       empty.innerHTML = leShell.loadError()
         ? 'Could not load agents: ' + escapeHtml(leShell.loadError()) + '. Reload the page to try again.'
-        : 'No agents yet. <a href="/agents?view=hire">Hire one</a> or add a folder under agents/.';
+        : 'No agents yet. <a href="/agents?build=1">Build an agent</a> or add a folder under agents/.';
       return;
     }
     var found = agents.some(function (a) { return a.name === requestedAgent; });

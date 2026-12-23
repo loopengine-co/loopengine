@@ -27,14 +27,14 @@ const raw = (over: Record<string, unknown> = {}) => ({
   fit: 7,
   risk: 'medium',
   asksFirst: ['sending a reply', 'refunds'],
-  needs: [{ kind: 'ability', name: 'lp-em-freescout', description: 'FreeScout' }, { kind: 'messaging', name: 'Slack', description: 'Slack' }],
+  needs: [{ kind: 'app', name: 'FreeScout', description: 'FreeScout' }, { kind: 'messaging', name: 'Slack', description: 'Slack' }],
   agent: { name: 'Support Replies!', systemPrompt: 'You handle support tickets. Draft, then ask before sending.', exampleMessage: 'A customer was charged twice.' },
   ...over,
 })
 
 const tools: InterviewTools = {
-  listInstalledAbilities: async () => [{ agent: 'example-agent', name: 'lp-em-freescout' }],
-  searchPublicAbilities: async (q) => [{ name: `lp-${q}` }],
+  listInstalledApps: async () => [{ agent: 'example-agent', name: 'mcp-freescout' }],
+  searchApps: async (q) => [{ name: `mcp-${q}` }],
   listConnections: async () => ({ modelProvidersWithKey: ['openai'] }),
 }
 
@@ -73,9 +73,9 @@ describe('the interviewer', () => {
     expect(agentNameFrom('***')).toBe('my-agent')
   })
 
-  it('runs a turn through its tools: stage, ability search, candidates, then a reply', async () => {
+  it('runs a turn through its tools: stage, app search, candidates, then a reply', async () => {
     const { call, seen } = scripted([
-      [{ type: 'tool_use', id: 't1', name: 'set_stage', input: { stage: 'details' } }, { type: 'tool_use', id: 't2', name: 'search_public_abilities', input: { query: 'freescout' } }],
+      [{ type: 'tool_use', id: 't1', name: 'set_stage', input: { stage: 'details' } }, { type: 'tool_use', id: 't2', name: 'search_apps', input: { query: 'freescout' } }],
       [{ type: 'tool_use', id: 't3', name: 'save_candidates', input: { candidates: [raw(), raw({ title: 'Daily report', hoursPerWeek: 1, fit: 8, trigger: { kind: 'schedule', description: 'every morning', every: '24h' } }), { title: 'broken' }] } }],
       [{ type: 'text', text: 'Here are two agents worth building.' }],
     ])
@@ -84,9 +84,9 @@ describe('the interviewer', () => {
     expect(turn.stage).toBe('details')
     expect(turn.candidates?.map((c) => c.title)).toEqual(['Support replies with refunds', 'Daily report'])
     expect(seen[0].system).toBe(INTERVIEWER_PROMPT)
-    expect(seen[0].tools).toEqual(['set_stage', 'list_installed_abilities', 'search_public_abilities', 'list_connections', 'save_candidates'])
+    expect(seen[0].tools).toEqual(['set_stage', 'list_installed_apps', 'search_apps', 'list_connections', 'save_candidates'])
     // The tool results went back to the model.
-    expect(JSON.stringify(seen[1].messages.at(-1))).toContain('lp-freescout')
+    expect(JSON.stringify(seen[1].messages.at(-1))).toContain('mcp-freescout')
     expect(turn.newMessages[0]).toEqual({ role: 'user', content: 'That is all, thanks.' })
   })
 
@@ -136,7 +136,7 @@ describe('Create this agent', () => {
     expect(preview.name).toBe('support-replies-2')
     expect(preview.permissions).toMatch(/asks you first.*sending a reply, refunds/)
     expect(preview.checklist).toEqual([
-      { label: 'Install the lp-em-freescout ability', href: '/agents/config?agent=support-replies-2&tab=abilities' },
+      { label: "Connect FreeScout on the Apps & Gateways page, then add it from the agent's Setup tab", href: '/config?section=apps' },
       { label: 'Connect Slack so it can ask you before acting', href: '/agents/config?agent=support-replies-2&tab=messaging' },
     ])
   })

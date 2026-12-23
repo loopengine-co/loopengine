@@ -43,9 +43,6 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}
   .hm-or-flow { margin: 0 0 10px; font-size: 12.5px; color: var(--ink-faint); text-align: center; }
   .hm-topbar-ghost { height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 12.5px; font-weight: 500; display: inline-flex; align-items: center; text-decoration: none; }
   .hm-topbar-ghost:hover { background: var(--surface); }
-  .hm-pack-badges { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-  .hm-pack-badge { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--surface); color: var(--ink-muted); border: 1px solid var(--line); }
-  .hm-pack-badge.strong { background: var(--accent-soft); color: var(--accent-ink); border-color: transparent; }
   .hm-mascot { margin: 0 0 -16px; position: relative; z-index: 1; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, .12)); }
   .hm-composer { width: 100%; max-width: 620px; border-radius: 18px; background: var(--surface); padding: 0 0 2px; }
   .hm-box { display: grid; gap: 12px; padding: 16px 16px 14px; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); box-shadow: 0 3px 14px rgba(0, 0, 0, .06); transition: border-color .15s, box-shadow .15s; }
@@ -194,8 +191,7 @@ ${consoleSidebarHtml}
     <h1 class="le-topbar-title">Home</h1>
     <span class="le-topbar-gap"></span>
     <a class="hm-topbar-ghost" href="/radar" id="hmRadar">Agent Radar</a>
-    <a class="hm-topbar-ghost" href="/agents?build=1" id="hmNew" data-le-build-agent>+ Build an agent</a>
-    <a class="le-btn-dark" href="/agents?view=hire" id="hmNewAgent">Hire an agent</a>
+    <a class="le-btn-dark" href="/agents?build=1" id="hmNew" data-le-build-agent>+ Build an agent</a>
   </header>
   <div class="le-scroll"><div class="le-page hm-page">
     <div class="hm">
@@ -207,11 +203,10 @@ ${consoleSidebarHtml}
       <div class="hm-top">
       <section class="hm-hero">
         <h2 class="hm-q"><span class="soft" id="hmGreet">Hello,</span>find and run focused agents safely.</h2>
-        <p class="hm-sub">Use Agent Radar to spot your highest-ROI repetitive work, build or hire a focused agent with custom or MCP tools, dry-run it safely in Evaluate, and enforce hard guardrails on every action.</p>
+        <p class="hm-sub">Use Agent Radar to spot your highest-ROI repetitive work, build a focused agent with skills, MCP apps, gateways, or custom HTTP/Code tools, dry-run it safely in Evaluate, and enforce hard guardrails on every action.</p>
         <div class="hm-start-actions">
           <a class="le-btn-dark" href="/radar">Scan with Agent Radar</a>
           <a class="hm-btn-ghost" href="/agents?build=1" data-le-build-agent>+ Build an agent</a>
-          <a class="hm-btn-ghost" href="/agents?view=hire">Hire a ready-made agent</a>
           <a class="hm-btn-ghost" href="/policies">Policies &amp; Guards</a>
         </div>
         <span class="hm-mascot">${mascotSvg(76)}</span>
@@ -246,7 +241,6 @@ ${consoleSidebarHtml}
         <button type="button" class="hm-idea" data-mode="one"><span class="hm-idea-icon">${IDEA_ICONS.invoice}</span><span>Every week, find unpaid invoices and draft a reminder for each, asking me before sending</span></button>
       </div>
       </div>
-      <section class="hm-section" id="hmPacks" hidden></section>
       <section class="hm-section hm-control le-tiles" id="hmControl"></section>
       <section class="hm-section" id="hmWaiting" hidden></section>
       <section class="hm-section" id="hmPulse" hidden></section>
@@ -497,11 +491,6 @@ ${consoleShellScript}
     });
   }
 
-  function packCardTitle(name) {
-    var base = String(name || '').replace(/^@[^/]+[/]/, '').replace(/^loopengine-ability-/, '');
-    return base.split('-').map(function (w) { return w ? w.charAt(0).toUpperCase() + w.slice(1) : w; }).join(' ');
-  }
-
   function agentRowHtml(a, flowsByAgent, needsByAgent) {
     var qs = '?agent=' + encodeURIComponent(a.name);
     var list = flowsByAgent[a.name] || [];
@@ -525,37 +514,16 @@ ${consoleShellScript}
       fetch('/inbox/items?view=all', { headers: { accept: 'application/json' }, cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }),
       fetch('/home/overview', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
       fetch('/home/control', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
-      fetch('/packs', { cache: 'no-store', headers: { accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
       fetch('/agents', { cache: 'no-store', headers: { accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
     ]).then(function (got) {
       var items = got[0].items || [];
       var ov = got[1];
       if (got[2]) renderControl(got[2]);
-      // Its ready-made agents: each preset's (core/presets.ts), then any in no preset.
-      var workspacePacks = ((got[3] && got[3].presets) || []).reduce(function (all, p) { return all.concat(p.agents.filter(function (a) { return !a.error; })); }, []).concat((got[3] && got[3].others) || []);
-      var agentsList = (got[4] && got[4].agents) || [];
+      var agentsList = (got[3] && got[3].agents) || [];
       var flows = (ov && ov.workflows) || [];
       var active = flows.length > 0 || items.length > 0;
       hm.classList.toggle('hm-active', active);
       try { if (active) localStorage.setItem('loopengine.home-active', '1'); else localStorage.removeItem('loopengine.home-active'); } catch (e) {}
-      var packsEl = document.getElementById('hmPacks');
-      packsEl.hidden = active || !workspacePacks.length;
-      if (!active && workspacePacks.length) {
-        packsEl.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Hire a ready-made agent</p><a href="/agents?view=hire">Hire an agent' + ARROW + '</a></div>' +
-          '<div class="le-grid le-tile-grid hm-guide">' +
-            workspacePacks.slice(0, 3).map(function (p) {
-              var da = p.defaultAgent;
-              var title = p.role || (da && da.displayName) || packCardTitle(p.name);
-              var sub = p.summary || p.description || 'Its skills, tools, guards and rules, ready to configure.';
-              return '<div class="hm-guide-step">' +
-                '<span class="hm-pack-badges"><span class="hm-pack-badge strong">Ready-made agent</span>' + (p.sandbox ? '<span class="hm-pack-badge">Starts in sandbox mode</span>' : '') + '</span>' +
-                '<b>' + esc(title) + '</b>' +
-                '<span>' + esc(sub) + '</span>' +
-                '<a class="go" href="/agents?view=hire&launch=' + encodeURIComponent(p.name) + '">Hire' + ARROW + '</a>' +
-              '</div>';
-            }).join('') +
-          '</div>';
-      }
       var needs = items.filter(function (i) { return i.state === 'needs'; });
       var rest = items.filter(function (i) { return i.state !== 'needs'; }).slice(0, 6);
       var waiting = document.getElementById('hmWaiting');
@@ -590,9 +558,9 @@ ${consoleShellScript}
         recent.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Get started</p><a href="/radar">Open Agent Radar' + ARROW + '</a></div>' +
           '<div class="le-grid le-tile-grid hm-guide">' +
             '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Scan with Agent Radar</b><span>Drop a sample of real emails/CSV, scan 1 connected app, or answer 3 quick questions to find the highest-ROI agent to build first.</span><a class="go" href="/radar">Open Agent Radar' + ARROW + '</a></div>' +
-            '<div class="hm-guide-step"><span class="hm-guide-n">2</span><b>Build or hire a focused agent</b><span>Each agent owns one job with MCP apps or your own HTTP/TypeScript code tools, deterministic guards, and Ask-me approvals.</span><span class="hm-guide-links"><a class="go" href="/agents?build=1" data-le-build-agent>+ Build an agent' + ARROW + '</a><a class="go" href="/agents?view=hire">Hire an agent' + ARROW + '</a></span></div>' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">2</span><b>Build a focused agent</b><span>Each agent owns a domain with skills, MCP apps, gateways, HTTP/Code tools, subagents, deterministic guards, and Ask-me approvals.</span><span class="hm-guide-links"><a class="go" href="/agents?build=1" data-le-build-agent>+ Build an agent' + ARROW + '</a></span></div>' +
             '<div class="hm-guide-step"><span class="hm-guide-n">3</span><b>Dry-run in Evaluate, then turn on</b><span>Test against real sample cases with zero external writes, teach Verified Learned Rules into Context, and connect Channels &amp; API.</span><span class="hm-guide-links"><a class="go" href="/policies">Policies &amp; Guards' + ARROW + '</a><a class="go" href="/channels">Channels &amp; API' + ARROW + '</a></span></div>' +
-            '<div class="hm-guide-foot"><span>Quick links:</span><a href="/radar">Agent Radar</a><a href="/agents?view=hire">Hire an agent</a><a href="/config?section=apps">Apps &amp; abilities</a><a href="/policies">Policies &amp; Simulator</a></div>' +
+            '<div class="hm-guide-foot"><span>Quick links:</span><a href="/radar">Agent Radar</a><a href="/agents">Your agents</a><a href="/config?section=apps">Apps &amp; Gateways</a><a href="/policies">Policies &amp; Simulator</a></div>' +
           '</div>';
       }
       // Kept fresh while something runs or waits.

@@ -424,7 +424,7 @@ ${renderMarkdownScript}
     var top = box.scrollTop;
     // Suggestions first: a limit people keep approving past.
     var hints = (data.hints || []).map(function (h) {
-      return '<div class="ib-hint"><b>Suggestion</b><span>' + esc(h.text) + '</span><a href="' + esc(h.href) + '">' + (h.pack ? 'Open ' + esc(String(h.pack).replace(/^@loopengine-co[/]/, '')) + String.fromCharCode(8217) + 's settings' : 'Open its permission rules') + '</a></div>';
+      return '<div class="ib-hint"><b>Suggestion</b><span>' + esc(h.text) + '</span><a href="' + esc(h.href) + '">' + 'Open its permission rules' + '</a></div>';
     }).join('');
     box.innerHTML = hints + (items.length ? items.map(itemHtml).join('') : '<p class="ib-empty">' + esc(EMPTY[state.view] || EMPTY.all) + '</p>');
     box.scrollTop = top;

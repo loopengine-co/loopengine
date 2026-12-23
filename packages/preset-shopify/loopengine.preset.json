@@ -1,9 +1,0 @@
-{
-  "title": "LoopEngine for Shopify",
-  "tagline": "Ready-made agents for a Shopify store, each under your rules: they ask before anything you haven't allowed, and every action is recorded.",
-  "agents": [
-    {
-      "spec": "@loopengine-co/agent-shopify-support"
-    }
-  ]
-}

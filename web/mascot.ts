@@ -14,9 +14,9 @@ export const MASCOT_CSS = `
 `
 
 /** The mascot at `size` pixels wide. */
-// Each robot's gradients get their own ids: two on one page (Your agents
-// and Hire an agent) would otherwise share them, and the browser takes the
-// first, which may sit in a hidden view, leaving the other robot unpainted.
+// Each robot's gradients get their own ids: two on one page would
+// otherwise share them, and the browser takes the first, which may sit
+// in a hidden view, leaving the other robot unpainted.
 let mascotCount = 0
 export function mascotSvg(size: number): string {
   const n = ++mascotCount

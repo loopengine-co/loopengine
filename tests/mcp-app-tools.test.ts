@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-import { generateMcpAbility } from '../core/mcp/mcp-ability-generator.js'
-import { addWorkspaceAbility, WORKSPACE_ABILITIES_DIR_ENV } from '../core/abilities/workspace-abilities.js'
+import { generateMcpApp } from '../core/mcp/mcp-app-generator.js'
+import { addWorkspaceMcpApp, WORKSPACE_ABILITIES_DIR_ENV } from '../core/mcp/mcp-store.js'
 import { appTools, refreshAppTools, setAppDefault, AppToolsError } from '../core/mcp/mcp-apps.js'
-import { closeMcpConnections, loadMcpAbilityTools } from '../core/mcp/mcp-abilities.js'
+import { closeMcpConnections, loadMcpAppTools } from '../core/mcp/mcp-runtime.js'
 import { addActauthRule, applyPlannedRules, readActauthConfig } from '../web/actauth-admin.js'
-import { AbilityManifestError, configureAgentMcpTools, installAbility, listInstalledAbilities } from '../bin/ability-manager.js'
+import { McpAppManifestError, configureAgentMcpTools, installAgentMcpApp, listAgentMcpApps } from '../core/mcp/mcp-agent-apps.js'
 // @ts-expect-error — a plain .mjs test fixture, no type declarations
 import { createFakeMcpServer } from './fixtures/fake-mcp-server.mjs'
 
@@ -50,12 +50,12 @@ afterEach(async () => {
 
 /** The fake app, connected to the workspace (every tool, default permissions). */
 async function connect(): Promise<string> {
-  const generated = await generateMcpAbility({ server: { id: 'dev.fake/fake', title: 'Fake', description: '', url, transport: 'streamable-http', source: 'saved', verified: true } })
-  return addWorkspaceAbility(generated.dir, `mcp:${url}`).spec
+  const generated = await generateMcpApp({ server: { id: 'dev.fake/fake', title: 'Fake', description: '', url, transport: 'streamable-http', source: 'saved', verified: true } })
+  return addWorkspaceMcpApp(generated.dir, `mcp:${url}`).spec
 }
 
-const install = (spec: string, options: Parameters<typeof installAbility>[2] = {}) => installAbility(AGENT_NAME, 'mcp-fake', { fetchAbilityDir: () => spec.replace(/^file:/, ''), ...options })
-const loaded = async () => (await loadMcpAbilityTools(AGENT_DIR, AGENT_NAME)).map((t) => t.name).sort()
+const install = (spec: string, options: Parameters<typeof installAgentMcpApp>[2] = {}) => installAgentMcpApp(AGENT_NAME, spec.replace(/^file:/, ''), options)
+const loaded = async () => (await loadMcpAppTools(AGENT_DIR, AGENT_NAME)).map((t) => t.name).sort()
 
 describe('a connected app', () => {
   it('has every server tool, each at its default permission', async () => {
@@ -85,7 +85,7 @@ describe('a connected app', () => {
 
   it('checking for new tools adds them at their default', async () => {
     const spec = await connect()
-    const manifestPath = join(spec.replace(/^file:/, ''), 'loopengine.ability.json')
+    const manifestPath = join(spec.replace(/^file:/, ''), 'loopengine.app.json')
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
     manifest.mcp.tools = manifest.mcp.tools.filter((t: string) => t !== 'createThing').concat(['gone_tool'])
     writeFileSync(manifestPath, JSON.stringify(manifest))
@@ -98,7 +98,7 @@ describe('adding an app to an agent', () => {
   it('can add every tool its server offers now, once the app is brought up to date with them', async () => {
     const spec = await connect()
     // Connected before the server had createThing: its list lacks it.
-    const manifestPath = join(spec.replace(/^file:/, ''), 'loopengine.ability.json')
+    const manifestPath = join(spec.replace(/^file:/, ''), 'loopengine.app.json')
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
     manifest.mcp.tools = manifest.mcp.tools.filter((t: string) => t !== 'createThing')
     writeFileSync(manifestPath, JSON.stringify(manifest))
@@ -127,7 +127,7 @@ describe('adding an app to an agent', () => {
     const ruled = applyPlannedRules(AGENT_NAME, [{ tool: 'fake_get_thing', decision: 'allow' }, { tool: 'fake_create_thing', decision: 'ask' }])
     expect(ruled).toEqual({ added: [], unchanged: ['fake_get_thing', 'fake_create_thing'], kept: [] })
     expect(await loaded()).toEqual(['fake_create_thing', 'fake_get_thing'])
-    const app = listInstalledAbilities(AGENT_NAME).find((a) => a.name === 'mcp-fake')!
+    const app = listAgentMcpApps(AGENT_NAME).find((a) => a.name === 'mcp-fake')!
     expect(app.mcp?.tools.map((t) => t.name).sort()).toEqual(['fake_create_thing', 'fake_get_thing'])
     // Every rule is the app's.
     const rules = readActauthConfig(AGENT_NAME).rules
@@ -140,7 +140,7 @@ describe('adding an app to an agent', () => {
     await install(spec, { mcpTools: ['getThing'] })
     configureAgentMcpTools(AGENT_NAME, 'mcp-fake', spec.replace(/^file:/, ''), [{ remote: 'getThing', decision: 'allow' }, { remote: 'createThing', decision: 'ask' }])
     expect(applyPlannedRules(AGENT_NAME, [{ tool: 'fake_create_thing', decision: 'ask' }]).added).toEqual([])
-    const app = listInstalledAbilities(AGENT_NAME).find((a) => a.name === 'mcp-fake')!
+    const app = listAgentMcpApps(AGENT_NAME).find((a) => a.name === 'mcp-fake')!
     const rule = readActauthConfig(AGENT_NAME).rules.find((r) => r.tool === 'fake_create_thing')!
     expect(app.actauthRules).toContain(rule.name)
   })
@@ -156,7 +156,7 @@ describe('adding an app to an agent', () => {
 
   it('refuses an unknown tool, or none', async () => {
     const spec = await connect()
-    await expect(install(spec, { mcpTools: ['nope'] })).rejects.toThrow(AbilityManifestError)
+    await expect(install(spec, { mcpTools: ['nope'] })).rejects.toThrow(McpAppManifestError)
     await expect(install(spec, { mcpTools: [] })).rejects.toThrow(/at least one/)
   })
 })

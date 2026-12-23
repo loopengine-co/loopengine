@@ -3,7 +3,6 @@ import { runAgent, type ModelCall, type ModelResponse } from '#core/run-agent.js
 import type { AgentConfig, BeforeReplyHookContext, ToolDefinition } from '#core/agent-config.js'
 import type { LoopEvent } from '#core/loop-events.js'
 import { REPLY_HELD, composeHooks, runBeforeReply } from '#core/security/tool-guards.js'
-import { replyGuard } from '../packages/agent-shopify-support/hooks/reply_guard.js'
 
 const text = (t: string): ModelResponse => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: t }] })
 const toolUse = (id: string, name: string, input: Record<string, unknown>, said = ''): ModelResponse => ({
@@ -89,26 +88,5 @@ describe('runBeforeReply and composeHooks', () => {
     )
     expect(await runBeforeReply(hooks, ctx)).toEqual({ action: 'block', text: 'held', reason: 'saw it' })
     expect(third).not.toHaveBeenCalled()
-  })
-})
-
-describe("the e-commerce pack's reply guard", () => {
-  const check = (t: string, toolCalls: BeforeReplyHookContext['toolCalls'] = []) =>
-    replyGuard.beforeReply!({ agent: 'a', tenant: 't', text: t, final: true, toolCalls })
-
-  it('holds back a refund promise no refund backs up, and lets one through once issue_refund ran', () => {
-    const held = check("Good news, I've issued a full refund for order #4821.") as { action: string; text: string }
-    expect(held.action).toBe('block')
-    expect(held.text).toContain('passed your refund request')
-    const waiting = check('Your refund has been processed.', [{ tool: 'issue_refund', status: 'Denied.' }]) as { text: string }
-    expect(waiting.text).toContain('final check')
-    expect(check("I've issued a full refund for order #4821.", [{ tool: 'issue_refund', status: 'Approved.' }])).toBeUndefined()
-    expect(check('I can look into a refund for you; can you confirm the order number?')).toBeUndefined()
-  })
-
-  it('removes card numbers (Luhn-valid only) and live payment secrets, and keeps order numbers', () => {
-    expect(check('Card 4242-4242-4242-4242 was charged.')).toEqual({ action: 'rewrite', text: 'Card [card number removed] was charged.', reason: 'Removed a card number or payment secret from the reply' })
-    expect(check('Your order 1234567890123 shipped.')).toBeUndefined()
-    expect((check('key sk_live_9xYz') as { text: string }).text).toBe('key [removed]')
   })
 })

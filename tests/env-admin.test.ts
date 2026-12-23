@@ -6,7 +6,7 @@ import { createAgentEnv } from '../core/agent-env.js'
 
 // Same fixture-agent-under-the-real-agents-dir approach as
 // tests/actauth-admin.test.ts — env-admin.ts has no live-registry
-// mutation to worry about (unlike ability-manager.ts's own tests), so a
+// mutation to worry about, so a
 // single shared constant name is fine here.
 const AGENT_NAME = 'env-admin-fixture-agent'
 const AGENT_DIR = join(process.cwd(), 'agents', AGENT_NAME)
@@ -37,10 +37,10 @@ afterEach(() => {
 
 function writeProvenance(record: unknown): void {
   mkdirSync(AGENT_DIR, { recursive: true })
-  writeFileSync(join(AGENT_DIR, '.loopengine-abilities.json'), JSON.stringify(record, null, 2))
+  writeFileSync(join(AGENT_DIR, '.loopengine-apps.json'), JSON.stringify(record, null, 2))
 }
 
-function abilityWithEnv(env: unknown[]): unknown {
+function appWithEnv(env: unknown[]): unknown {
   return { 'ability-a': { version: '1.0.0', tools: [], skills: [], actauthRules: [], contentHashes: {}, env } }
 }
 
@@ -61,8 +61,8 @@ describe('listDeclaredEnvVars', () => {
 
     expect(vars).toEqual(
       expect.arrayContaining([
-        { name: 'LOOPENGINE_TEST_FIXTURE_VAR_A', description: 'from a', slot: 'shared', scope: 'shared', secret: true, abilityNames: ['ability-a'], set: false },
-        { name: 'LOOPENGINE_TEST_FIXTURE_VAR_B', description: 'from b', slot: 'shared', scope: 'shared', secret: false, abilityNames: ['ability-b'], set: true, value: 'already-set' },
+        { name: 'LOOPENGINE_TEST_FIXTURE_VAR_A', description: 'from a', slot: 'shared', scope: 'shared', secret: true, appNames: ['ability-a'], set: false },
+        { name: 'LOOPENGINE_TEST_FIXTURE_VAR_B', description: 'from b', slot: 'shared', scope: 'shared', secret: false, appNames: ['ability-b'], set: true, value: 'already-set' },
       ]),
     )
   })
@@ -86,7 +86,7 @@ describe('listDeclaredEnvVars', () => {
 
     const vars = listDeclaredEnvVars(AGENT_NAME)
     expect(vars).toHaveLength(1)
-    expect(vars[0].abilityNames).toEqual(['ability-a', 'ability-b'])
+    expect(vars[0].appNames).toEqual(['ability-a', 'ability-b'])
     expect(vars[0].description).toBe('from a')
   })
 
@@ -105,20 +105,20 @@ describe('listDeclaredEnvVars', () => {
 
   it('gives an overridable var a shared row plus an agent row read from the agent\'s own .env', async () => {
     process.env.LOOPENGINE_TEST_FIXTURE_CHAT = 'shared-chat'
-    writeProvenance(abilityWithEnv([{ name: 'LOOPENGINE_TEST_FIXTURE_CHAT', description: 'chat id', scope: 'overridable' }]))
+    writeProvenance(appWithEnv([{ name: 'LOOPENGINE_TEST_FIXTURE_CHAT', description: 'chat id', scope: 'overridable' }]))
     writeFileSync(join(AGENT_DIR, '.env'), 'LOOPENGINE_TEST_FIXTURE_CHAT=agent-chat\n')
 
     const vars = listDeclaredEnvVars(AGENT_NAME)
     expect(vars).toHaveLength(2)
     expect(vars.find((v) => v.slot === 'shared')).toMatchObject({ name: 'LOOPENGINE_TEST_FIXTURE_CHAT', scope: 'overridable', set: true, value: 'shared-chat', description: 'chat id' })
     const agentRow = vars.find((v) => v.slot === 'agent')
-    expect(agentRow).toMatchObject({ name: 'LOOPENGINE_TEST_FIXTURE_CHAT', scope: 'overridable', set: true, value: 'agent-chat', source: 'agent', abilityNames: ['ability-a'] })
+    expect(agentRow).toMatchObject({ name: 'LOOPENGINE_TEST_FIXTURE_CHAT', scope: 'overridable', set: true, value: 'agent-chat', source: 'agent', appNames: ['ability-a'] })
     expect(agentRow?.description).toBe('chat id')
   })
 
   it('treats the legacy perAgent: true as overridable, and reports a value still held in the old prefixed var', async () => {
     process.env[agentScopedEnvVarName(AGENT_NAME, 'LOOPENGINE_TEST_FIXTURE_PERAGENT')] = 'override-value'
-    writeProvenance(abilityWithEnv([{ name: 'LOOPENGINE_TEST_FIXTURE_PERAGENT', perAgent: true }]))
+    writeProvenance(appWithEnv([{ name: 'LOOPENGINE_TEST_FIXTURE_PERAGENT', perAgent: true }]))
 
     const agentRow = listDeclaredEnvVars(AGENT_NAME).find((v) => v.slot === 'agent')
     expect(agentRow).toMatchObject({
@@ -132,7 +132,7 @@ describe('listDeclaredEnvVars', () => {
 
   it('gives an agent-scoped var only an agent row, never a shared one', async () => {
     process.env.LOOPENGINE_TEST_FIXTURE_TOKEN = 'project-token'
-    writeProvenance(abilityWithEnv([{ name: 'LOOPENGINE_TEST_FIXTURE_TOKEN', secret: true, scope: 'agent' }]))
+    writeProvenance(appWithEnv([{ name: 'LOOPENGINE_TEST_FIXTURE_TOKEN', secret: true, scope: 'agent' }]))
 
     const vars = listDeclaredEnvVars(AGENT_NAME)
     expect(vars).toHaveLength(1)
@@ -147,11 +147,11 @@ describe('listDeclaredEnvVars', () => {
 
     const vars = listDeclaredEnvVars(AGENT_NAME)
     expect(vars).toHaveLength(1)
-    expect(vars[0]).toMatchObject({ slot: 'agent', scope: 'agent', abilityNames: ['ability-a', 'ability-b'] })
+    expect(vars[0]).toMatchObject({ slot: 'agent', scope: 'agent', appNames: ['ability-a', 'ability-b'] })
   })
 
   it('does not add an agent row for a shared var', async () => {
-    writeProvenance(abilityWithEnv([{ name: 'LOOPENGINE_TEST_FIXTURE_NOT_PERAGENT' }]))
+    writeProvenance(appWithEnv([{ name: 'LOOPENGINE_TEST_FIXTURE_NOT_PERAGENT' }]))
 
     const vars = listDeclaredEnvVars(AGENT_NAME)
     expect(vars).toHaveLength(1)
@@ -213,7 +213,7 @@ describe('createAgentEnv', () => {
 
   it('never falls back to the shared value for an agent-scoped var, and require() names the agent', async () => {
     process.env.LOOPENGINE_TEST_FIXTURE_BOT = 'someone-elses-token'
-    writeProvenance(abilityWithEnv([{ name: 'LOOPENGINE_TEST_FIXTURE_BOT', scope: 'agent' }]))
+    writeProvenance(appWithEnv([{ name: 'LOOPENGINE_TEST_FIXTURE_BOT', scope: 'agent' }]))
     const env = createAgentEnv(AGENT_NAME, AGENT_DIR)
 
     expect(env.get('LOOPENGINE_TEST_FIXTURE_BOT')).toBeUndefined()

@@ -1,7 +1,7 @@
 // Makes an app's ability from its MCP server: connects (with the key the
 // person gave, if any), lists every tool the server offers, gives each a
 // default permission, and lays it all out as an ability package (the
-// `mcp` block of core/mcp-abilities.ts and actauth rules). The caller
+// `mcp` block of core/mcp/mcp-runtime.ts and actauth rules). The caller
 // stores it as a workspace ability: the app, as the Apps page shows it.
 //
 // No skill: each tool's own description says what it does, and a guide
@@ -24,13 +24,14 @@ import { stringify as stringifyYaml } from 'yaml'
 import type { AgentEnv, ToolSchema } from '../agent-config.js'
 import type { ModelCall } from '../run-agent.js'
 import { isReadOnlyToolName } from '../gateways/index.js'
-import { isMcpAuthError, listMcpServerTools, mcpToolName, type InstalledMcpRecord, type McpToolInfo } from './mcp-abilities.js'
+import { isMcpAuthError, listMcpServerTools, mcpToolName, type InstalledMcpRecord, type McpToolInfo } from './mcp-runtime.js'
 import type { McpDirectoryServer } from './mcp-directory.js'
 import { mcpOAuthEnvName } from './mcp-oauth.js'
+import { writeAppManifest } from './app-files.js'
 
 export type Decision = 'allow' | 'ask'
 
-export interface McpAbilityStep {
+export interface McpAppStep {
   /** The step's place in the workflow (0-based). */
   index: number
   title: string
@@ -40,7 +41,7 @@ export interface McpAbilityStep {
   tool?: string
 }
 
-export interface McpAbilityRequest {
+export interface McpAppRequest {
   server: McpDirectoryServer
   key?: string
   /** Use the sign-in saved for the app (core/mcp-oauth.ts) instead of a
@@ -48,13 +49,13 @@ export interface McpAbilityRequest {
   signedIn?: boolean
   /** Steps the app is used for, to work out each one's tool (workflow
    * builder); none when it's connected from the Apps page. */
-  workflow?: { name: string; summary: string; steps: McpAbilityStep[] }
+  workflow?: { name: string; summary: string; steps: McpAppStep[] }
   /** Matches steps to tools; without one, steps match only by the tool
    * the planner named. */
   modelCall?: ModelCall
 }
 
-export interface GeneratedMcpAbility {
+export interface GeneratedMcpApp {
   /** A temporary folder holding the ability package. */
   dir: string
   /** Its package name, e.g. mcp-linear. */
@@ -69,7 +70,7 @@ export interface GeneratedMcpAbility {
   stepTools: Record<number, string>
 }
 
-export class McpAbilityGenerationError extends Error {
+export class McpAppGenerationError extends Error {
   /** The server turned the connection down for want of credentials. */
   needsAuth: boolean
 
@@ -86,7 +87,7 @@ function slug(value: string): string {
 const snake = (value: string): string => value.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').toLowerCase()
 
 /** Names for a server's ability: mcp-<slug>, tools <prefix>_<tool>, key <PREFIX>_MCP_KEY. */
-export function mcpAbilityNames(server: Pick<McpDirectoryServer, 'id' | 'title'>): { name: string; prefix: string; keyEnv: string } {
+export function mcpAppNames(server: Pick<McpDirectoryServer, 'id' | 'title'>): { name: string; prefix: string; keyEnv: string } {
   const base = slug(server.title || server.id.split('/').pop() || server.id)
   const prefix = snake(base)
   return { name: `mcp-${base}`, prefix, keyEnv: `${prefix.toUpperCase()}_MCP_KEY` }
@@ -108,19 +109,19 @@ function envWith(name: string | undefined, value: string | undefined): AgentEnv 
     get,
     require(n) {
       const v = get(n)
-      if (v === undefined) throw new McpAbilityGenerationError(`${n} is needed`)
+      if (v === undefined) throw new McpAppGenerationError(`${n} is needed`)
       return v
     },
   }
 }
 
 /** Builds the app's ability package from `request.server`. Throws
- * McpAbilityGenerationError when the server can't be reached or used. */
-export async function generateMcpAbility(request: McpAbilityRequest): Promise<GeneratedMcpAbility> {
+ * McpAppGenerationError when the server can't be reached or used. */
+export async function generateMcpApp(request: McpAppRequest): Promise<GeneratedMcpApp> {
   const { server } = request
   const steps = request.workflow?.steps ?? []
   const key = request.key?.trim() || undefined
-  const names = mcpAbilityNames(server)
+  const names = mcpAppNames(server)
   const keyEnv = key ? names.keyEnv : undefined
   const oauthEnv = !key && request.signedIn ? mcpOAuthEnvName(names.prefix) : undefined
   const serverBlock: InstalledMcpRecord['server'] = {
@@ -136,15 +137,15 @@ export async function generateMcpAbility(request: McpAbilityRequest): Promise<Ge
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     if (isMcpAuthError(err)) {
-      throw new McpAbilityGenerationError(key
+      throw new McpAppGenerationError(key
         ? `${server.title} turned down the key.`
         : oauthEnv
           ? `${server.title} turned down the sign-in.`
           : `${server.title} needs a key or a sign-in to connect.`, { needsAuth: true })
     }
-    throw new McpAbilityGenerationError(`Couldn't connect to ${server.title} (${server.url}): ${message}`)
+    throw new McpAppGenerationError(`Couldn't connect to ${server.title} (${server.url}): ${message}`)
   }
-  if (!available.length) throw new McpAbilityGenerationError(`${server.title} offers no tools.`)
+  if (!available.length) throw new McpAppGenerationError(`${server.title} offers no tools.`)
   // Two server tools that would get the same installed name: keep the first.
   const seen = new Set<string>()
   available = available.filter((t) => {
@@ -172,24 +173,24 @@ export async function generateMcpAbility(request: McpAbilityRequest): Promise<Ge
     version: '1.0.0',
     description: `${server.title}${server.description ? `: ${server.description}` : ''} (made from its MCP server)`.slice(0, 300),
     private: true,
-    keywords: ['loopengine-ability', 'mcp'],
+    keywords: ['loopengine-app', 'mcp'],
   }, null, 2) + '\n')
-  writeFileSync(join(dir, 'loopengine.ability.json'), JSON.stringify({
+  writeAppManifest(dir, {
     loopengineVersion: '>=0.1.99',
     mcp: { ...serverBlock, tools: tools.map((t) => t.remote), prefix: names.prefix },
     skills: [],
     actauth: 'actauth/rules.yml',
     env: keyEnv ? [{ name: keyEnv, description: `API key for ${server.title}'s MCP server`, secret: true, scope: 'overridable' }] : [],
     generatedFrom: { server: server.id, url: server.url, source: server.source },
-  }, null, 2) + '\n')
+  })
   writeFileSync(join(dir, 'actauth', 'rules.yml'), stringifyYaml(tools.map((t) => ({ name: appRuleName(names.name, t.name), scope: '*/*', tool: t.name, decision: t.decision }))))
 
   return { dir, name: names.name, ...(keyEnv ? { keyEnv } : {}), ...(oauthEnv ? { oauthEnv } : {}), tools, stepTools }
 }
 
 /** The name of an app ability's rule for one of its tools. */
-export function appRuleName(abilityName: string, toolName: string): string {
-  return `${abilityName}-${toolName.replace(/_/g, '-')}`.slice(0, 80)
+export function appRuleName(appName: string, toolName: string): string {
+  return `${appName}-${toolName.replace(/_/g, '-')}`.slice(0, 80)
 }
 
 // ---- Matching steps with the model ----
@@ -200,11 +201,11 @@ interface ModelChoice {
 
 const CHOOSER_PROMPT = `You set up an app's MCP server for LoopEngine agents.
 
-You get the app, every tool its server offers (with its hints: readOnly, destructive), and the workflow steps that use it. Call save_ability once with:
+You get the app, every tool its server offers (with its hints: readOnly, destructive), and the workflow steps that use it. Call save_app once with:
 - steps: for each step listed, the one server tool that does it (its exact name).`
 
 const CHOOSER_TOOL: ToolSchema = {
-  name: 'save_ability',
+  name: 'save_app',
   description: 'Save the tool for each step. Call once.',
   input_schema: {
     type: 'object',
@@ -215,7 +216,7 @@ const CHOOSER_TOOL: ToolSchema = {
   },
 }
 
-async function chooseWithModel(modelCall: ModelCall, server: McpDirectoryServer, workflow: McpAbilityRequest['workflow'], available: McpToolInfo[]): Promise<ModelChoice | undefined> {
+async function chooseWithModel(modelCall: ModelCall, server: McpDirectoryServer, workflow: McpAppRequest['workflow'], available: McpToolInfo[]): Promise<ModelChoice | undefined> {
   const toolList = available.slice(0, 200).map((t) => ({
     name: t.name,
     description: t.description.split('\n')[0].slice(0, 240),
@@ -230,8 +231,8 @@ async function chooseWithModel(modelCall: ModelCall, server: McpDirectoryServer,
     `Its tools:\n${JSON.stringify(toolList)}`,
   ].join('\n\n')
   for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await modelCall([{ role: 'user', content: attempt ? `${content}\n\nCall save_ability now.` : content }], CHOOSER_PROMPT, [CHOOSER_TOOL])
-    const call = response.content.find((b) => b.type === 'tool_use' && b.name === 'save_ability')
+    const response = await modelCall([{ role: 'user', content: attempt ? `${content}\n\nCall save_app now.` : content }], CHOOSER_PROMPT, [CHOOSER_TOOL])
+    const call = response.content.find((b) => b.type === 'tool_use' && b.name === 'save_app')
     if (!call) continue
     const input = (call.input ?? {}) as Record<string, unknown>
     const steps: Record<number, string> = {}

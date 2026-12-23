@@ -7,7 +7,7 @@
 //   DELETE /agents/:name/actauth/rules/:ruleName
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Condition, Decision } from 'actauth'
-import { listInstalledAbilities } from '#bin/ability-manager.js'
+import { listAgentMcpApps } from '#core/mcp/mcp-agent-apps.js'
 import type { AgentModule } from '#core/discover-agents.js'
 import { conditionError } from '#core/security/tool-guards.js'
 import { loadRules, resolveAgentHooks } from '#core/run-agent.js'
@@ -58,23 +58,23 @@ export function parseActauthRuleBody(
 }
 
 export function createActauthRoutes(deps: ActauthRoutesDeps) {
-  async function actauthConfigWithAbilities(agentName: string) {
+  async function actauthConfigWithApps(agentName: string) {
     const config = readActauthConfig(agentName)
     let installed: Array<{ name: string; tools: string[]; actauthRules: string[]; mcp?: { tools: { name: string }[] } }> = []
     try {
-      installed = listInstalledAbilities(agentName)
+      installed = listAgentMcpApps(agentName)
     } catch {}
-    const abilityFor = (tool: string, ruleName?: string) =>
+    const appNameFor = (tool: string, ruleName?: string) =>
       (installed.find((a) => ruleName && a.actauthRules.includes(ruleName)) ??
         installed.find((a) => a.tools.includes(tool) || a.mcp?.tools.some((t) => t.name === tool)))?.name ?? null
     let appTitles = new Map<string, string>()
     try {
       appTitles = deps.connectedAppTitles()
     } catch {}
-    const appFor = (ability: string | null) => (ability ? appTitles.get(ability) ?? null : null)
+    const appFor = (appName: string | null) => (appName ? appTitles.get(appName) ?? null : null)
     const rules = config.rules.map((rule) => {
-      const ability = abilityFor(rule.tool, rule.name)
-      return { ...rule, ability, app: appFor(ability) }
+      const appName = appNameFor(rule.tool, rule.name)
+      return { ...rule, appName, app: appFor(appName) }
     })
 
     const entry = deps.getEntry(agentName)
@@ -103,8 +103,8 @@ export function createActauthRoutes(deps: ActauthRoutesDeps) {
             : null
       return {
         tool,
-        ability: rule?.ability ?? abilityFor(tool),
-        app: rule ? rule.app : appFor(abilityFor(tool)),
+        appName: rule?.appName ?? appNameFor(tool),
+        app: rule ? rule.app : appFor(appNameFor(tool)),
         decision: rule?.decision ?? config.defaultDecision,
         isDefault: !rule,
         editable: !rule || Boolean(rule.name),
@@ -141,12 +141,12 @@ export function createActauthRoutes(deps: ActauthRoutesDeps) {
       sendError(res, 500, err)
       return
     }
-    sendJson(res, 200, await actauthConfigWithAbilities(agentName))
+    sendJson(res, 200, await actauthConfigWithApps(agentName))
   }
 
   async function handleActauthGet(res: ServerResponse, agentName: string): Promise<void> {
     if (!requireAgent(res, deps.getEntry, agentName)) return
-    sendJson(res, 200, await actauthConfigWithAbilities(agentName))
+    sendJson(res, 200, await actauthConfigWithApps(agentName))
   }
 
   async function handleActauthRulePost(req: IncomingMessage, res: ServerResponse, agentName: string): Promise<void> {
@@ -163,7 +163,7 @@ export function createActauthRoutes(deps: ActauthRoutesDeps) {
       sendError(res, err instanceof ActauthRuleExistsError ? 409 : 500, err)
       return
     }
-    sendJson(res, 200, await actauthConfigWithAbilities(agentName))
+    sendJson(res, 200, await actauthConfigWithApps(agentName))
   }
 
   async function handleActauthRulePut(req: IncomingMessage, res: ServerResponse, agentName: string, ruleName: string): Promise<void> {
@@ -180,7 +180,7 @@ export function createActauthRoutes(deps: ActauthRoutesDeps) {
       sendError(res, err instanceof ActauthRuleNotFoundError ? 404 : 500, err)
       return
     }
-    sendJson(res, 200, await actauthConfigWithAbilities(agentName))
+    sendJson(res, 200, await actauthConfigWithApps(agentName))
   }
 
   async function handleActauthRuleDelete(res: ServerResponse, agentName: string, ruleName: string): Promise<void> {
@@ -191,7 +191,7 @@ export function createActauthRoutes(deps: ActauthRoutesDeps) {
       sendError(res, err instanceof ActauthRuleNotFoundError ? 404 : 500, err)
       return
     }
-    sendJson(res, 200, await actauthConfigWithAbilities(agentName))
+    sendJson(res, 200, await actauthConfigWithApps(agentName))
   }
 
   async function handleActauthDefaultDecisionPut(req: IncomingMessage, res: ServerResponse, agentName: string): Promise<void> {
@@ -202,7 +202,7 @@ export function createActauthRoutes(deps: ActauthRoutesDeps) {
       return
     }
     setDefaultDecision(agentName, body.decision)
-    sendJson(res, 200, await actauthConfigWithAbilities(agentName))
+    sendJson(res, 200, await actauthConfigWithApps(agentName))
   }
 
   // Test a tool call: what would happen, without running the tool
@@ -274,5 +274,5 @@ export function createActauthRoutes(deps: ActauthRoutesDeps) {
     return false
   }
 
-  return { actauthConfigWithAbilities, handleActauthRoute }
+  return { actauthConfigWithApps, handleActauthRoute }
 }

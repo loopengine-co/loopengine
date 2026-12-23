@@ -6,7 +6,7 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Condition, Decision } from 'actauth'
-import { listInstalledAbilities } from '#bin/ability-manager.js'
+import { listAgentMcpApps } from '#core/mcp/mcp-agent-apps.js'
 import { agentDir } from '#core/agent-env.js'
 import type { AgentHooks } from '#core/agent-config.js'
 import { readActauthConfig } from './actauth-admin.js'
@@ -22,13 +22,13 @@ export interface PolicyRuleView {
   /** Its scope, when it's narrower than every tenant and environment. */
   scope?: string
   /** The ability that installed it; none when it was written by hand. */
-  ability?: string
+  appName?: string
 }
 
 export interface PolicyGuardView {
   name: string
   /** The ability that installed it; none when it's the agent's own. */
-  ability?: string
+  appName?: string
 }
 
 /** Whether the agent's guards are the ones running: 'active', or why runs
@@ -112,19 +112,19 @@ export function policiesOverview(agents: Array<{ name: string; label: string; ho
   const totals = { rules: 0, allow: 0, ask: 0, deny: 0, conditional: 0, guards: 0 }
   const views = agents.map(({ name, label, hooks, guardsState = { state: 'none' }, tools = [] }): AgentPoliciesView => {
     const codeHooks = hooks ? (['beforeToolCall', 'afterToolCall', 'beforeReply'] as const).filter((k) => typeof hooks[k] === 'function') : []
-    let installed: ReturnType<typeof listInstalledAbilities> = []
+    let installed: ReturnType<typeof listAgentMcpApps> = []
     try {
-      installed = listInstalledAbilities(name)
+      installed = listAgentMcpApps(name)
     } catch {}
     const ruleOwner = (rule: string) => installed.find((a) => a.actauthRules.includes(rule))?.name
     const hookOwner = (hook: string) => installed.find((a) => (a.hooks ?? []).includes(hook))?.name
-    const guards = hookFiles(name).map((h) => ({ name: h, ...(hookOwner(h) ? { ability: hookOwner(h) } : {}) }))
+    const guards = hookFiles(name).map((h) => ({ name: h, ...(hookOwner(h) ? { appName: hookOwner(h) } : {}) }))
     try {
       const config = readActauthConfig(name)
       const rules = config.rules.map((r): PolicyRuleView => {
         const scope = r.scope && r.scope !== '*/*' && r.scope !== `*/*/${name}` ? r.scope : undefined
-        const ability = ruleOwner(r.name)
-        return { name: r.name, tool: r.tool, decision: r.decision, ...(r.when ? { when: describeCondition(r.when), condition: r.when } : {}), ...(scope ? { scope } : {}), ...(ability ? { ability } : {}) }
+        const appName = ruleOwner(r.name)
+        return { name: r.name, tool: r.tool, decision: r.decision, ...(r.when ? { when: describeCondition(r.when), condition: r.when } : {}), ...(scope ? { scope } : {}), ...(appName ? { appName } : {}) }
       })
       for (const r of rules) {
         totals.rules++

@@ -193,7 +193,7 @@ ${consoleShellScript}
   }
   function pill(d) { return '<span class="pg-pill ' + esc(d) + '">' + esc(DECISIONS[d] || d) + '</span>'; }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
-  function abilityName(name) { return String(name).replace(/^@loopengine-co[/]/, ''); }
+  function appName(name) { return String(name).replace(/^@loopengine-co[/]/, ''); }
 
   function totalsHtml(t) {
     return '<span class="pg-chip strong">' + plural(t.rules, 'rule', 'rules') + '</span>' +
@@ -203,15 +203,15 @@ ${consoleShellScript}
   }
 
   function agentHtml(a, q) {
-    var rules = a.rules.filter(function (r) { return !q || (a.label + ' ' + a.agent + ' ' + r.tool + ' ' + (r.ability || '')).toLowerCase().indexOf(q) !== -1; });
+    var rules = a.rules.filter(function (r) { return !q || (a.label + ' ' + a.agent + ' ' + r.tool + ' ' + (r.appName || '')).toLowerCase().indexOf(q) !== -1; });
     var editUrl = '/agents/config?agent=' + encodeURIComponent(a.agent) + '&tab=policies';
     var rows = rules.map(function (r) {
       return '<div class="pg-row"><code title="' + esc(r.name) + '">' + esc(r.tool) + '</code>' + pill(r.decision) +
         '<span class="pg-cond' + (r.when ? '' : ' none') + '">' + (r.when ? 'when ' + esc(r.when) : 'always') + (r.scope ? ' <span class="hint">(' + esc(r.scope) + ')</span>' : '') + '</span>' +
-        '<span class="pg-from">' + (r.ability ? esc(abilityName(r.ability)) : 'Written by hand') + '</span></div>';
+        '<span class="pg-from">' + (r.appName ? esc(appName(r.appName)) : 'Written by hand') + '</span></div>';
     }).join('');
     var guards = a.guards.map(function (g) {
-      return '<span class="pg-guard"><code>' + esc(g.name) + '</code>' + (g.ability ? '<span class="hint">' + esc(abilityName(g.ability)) + '</span>' : '<span class="hint">its own</span>') + '</span>';
+      return '<span class="pg-guard"><code>' + esc(g.name) + '</code>' + (g.appName ? '<span class="hint">' + esc(appName(g.appName)) + '</span>' : '<span class="hint">its own</span>') + '</span>';
     }).concat(a.codeHooks.map(function (h) { return '<span class="pg-guard"><code>' + esc(h) + '</code><span class="hint">in its code</span></span>'; })).join('');
     var gs = a.guardsState || { state: 'none' };
     return '<section class="pg-agent">' +
@@ -238,7 +238,7 @@ ${consoleShellScript}
     document.getElementById('pgTotals').innerHTML = totalsHtml(data.totals);
     var agents = data.agents.filter(function (a) {
       if (!q) return true;
-      var text = (a.label + ' ' + a.agent + ' ' + a.rules.map(function (r) { return r.tool + ' ' + (r.ability || ''); }).join(' ') + ' ' + a.guards.map(function (g) { return g.name; }).join(' ')).toLowerCase();
+      var text = (a.label + ' ' + a.agent + ' ' + a.rules.map(function (r) { return r.tool + ' ' + (r.appName || ''); }).join(' ') + ' ' + a.guards.map(function (g) { return g.name; }).join(' ')).toLowerCase();
       return text.indexOf(q) !== -1;
     });
     list.innerHTML = agents.length

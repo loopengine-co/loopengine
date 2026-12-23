@@ -1,7 +1,7 @@
 // The workspace's Apps (the console's Apps page): popular apps that
 // publish their own remote MCP server, and the ones this workspace has
 // connected. Connecting one makes a private ability from its server
-// (core/mcp-ability-generator.ts, with no workflow to fit, so it picks
+// (core/mcp/mcp-app-generator.ts, with no workflow to fit, so it picks
 // the tools most useful day to day) and stores it as a workspace ability
 // with source `mcp:<url>`; agents then add it from their Apps tab.
 //
@@ -17,11 +17,11 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import { getMcpServer, type McpDirectoryServer } from './mcp-directory.js'
-import { readAbilityDetails } from '../abilities/ability-details.js'
-import { appRuleName, defaultMcpDecision, mcpAbilityNames } from './mcp-ability-generator.js'
-import { listMcpServerTools, mcpToolName, type InstalledMcpRecord, type McpToolInfo } from './mcp-abilities.js'
+import { appRuleName, defaultMcpDecision, mcpAppNames } from './mcp-app-generator.js'
+import { listMcpServerTools, mcpToolName, type InstalledMcpRecord, type McpToolInfo } from './mcp-runtime.js'
 import type { AgentEnv } from '../agent-config.js'
-import type { WorkspaceAbility } from '../abilities/workspace-abilities.js'
+import type { WorkspaceMcpApp } from './mcp-store.js'
+import { appManifestPath, hasAppManifest, writeAppManifest } from './app-files.js'
 
 export interface AppCatalogEntry {
   /** Its MCP Registry name. */
@@ -210,7 +210,7 @@ export interface ConnectedApp {
   title: string
   url: string
   /** The workspace ability it is (e.g. mcp-linear) and its spec. */
-  ability: string
+  appName: string
   spec: string
   /** Its tools, with the permission each was set up with. */
   tools: { name: string; decision?: 'allow' | 'ask' | 'deny' }[]
@@ -230,22 +230,20 @@ export interface AppView extends AppCatalogEntry {
   connected: boolean
 }
 
-/** Whether a workspace ability takes its tools from an MCP server (a
- * connected app). */
-export function isAppAbility(a: Pick<WorkspaceAbility, 'spec'>): boolean {
+/** Whether a stored workspace app takes its tools from an MCP server. */
+export function isConnectedApp(a: Pick<WorkspaceMcpApp, 'spec'>): boolean {
   return Boolean(readManifestAt(a.spec.replace(/^file:/, '')).mcp?.url)
 }
 
 function readManifestAt(dir: string): { mcp?: { url?: string; auth?: { type?: string; env?: string } }; generatedFrom?: { server?: string } } {
   try {
-    if (existsSync(join(dir, 'loopengine.ability.json'))) return JSON.parse(readFileSync(join(dir, 'loopengine.ability.json'), 'utf8'))
+    if (hasAppManifest(dir)) return JSON.parse(readFileSync(appManifestPath(dir), 'utf8'))
   } catch {}
   return {}
 }
 
-/** The workspace abilities that take their tools from an MCP server, as
- * connected apps. */
-export function connectedApps(workspace: WorkspaceAbility[], agentAbilities: Record<string, string[]>, envValue: (name: string) => string | undefined): ConnectedApp[] {
+/** The workspace MCP apps, with their default tools, key status, and agents using them. */
+export function connectedApps(workspace: WorkspaceMcpApp[], agentApps: Record<string, string[]>, envValue: (name: string) => string | undefined): ConnectedApp[] {
   return workspace.flatMap((a): ConnectedApp[] => {
     const dir = a.spec.replace(/^file:/, '')
     const manifest = readManifestAt(dir)
@@ -253,7 +251,13 @@ export function connectedApps(workspace: WorkspaceAbility[], agentAbilities: Rec
     if (!url) return []
     let tools: ConnectedApp['tools'] = []
     try {
-      tools = readAbilityDetails(dir).tools.map((t) => ({ name: t.name, ...(t.decision ? { decision: t.decision } : {}) }))
+      const app = readApp(dir)
+      const prefix = prefixOf(app.name, app.manifest)
+      tools = app.manifest.mcp.tools.map((remote) => {
+        const name = mcpToolName(prefix, remote)
+        const decision = app.rules.find((r) => r.tool === name)?.decision
+        return { name, ...(decision ? { decision } : {}) }
+      })
     } catch {}
     const entry = APP_CATALOG.find((e) => e.url === url || e.id === manifest.generatedFrom?.server)
     const keyEnv = manifest.mcp?.auth?.type === 'key' ? manifest.mcp.auth.env : undefined
@@ -262,13 +266,13 @@ export function connectedApps(workspace: WorkspaceAbility[], agentAbilities: Rec
       ...(manifest.generatedFrom?.server ?? entry?.id ? { id: manifest.generatedFrom?.server ?? entry!.id } : {}),
       title: entry?.title || a.description.split(':')[0].replace(/ \(made from its MCP server\)$/, '') || a.name,
       url,
-      ability: a.name,
+      appName: a.name,
       spec: a.spec,
       tools,
       ...(keyEnv ? { keyEnv } : {}),
       ...(oauthEnv ? { oauthEnv } : {}),
       keySet: keyEnv || oauthEnv ? envValue((keyEnv || oauthEnv)!) !== undefined : true,
-      agents: Object.entries(agentAbilities).filter(([, names]) => names.includes(a.name)).map(([agent]) => agent),
+      agents: Object.entries(agentApps).filter(([, names]) => names.includes(a.name)).map(([agent]) => agent),
       connectedAt: a.installedAt,
     }]
   })
@@ -282,7 +286,7 @@ export function appCatalog(connected: ConnectedApp[]): AppView[] {
     return {
       ...entry,
       ...(icon ? { icon } : {}),
-      connected: connected.some((c) => c.url === entry.url || c.id === entry.id || c.ability === mcpAbilityNames(entry).name),
+      connected: connected.some((c) => c.url === entry.url || c.id === entry.id || c.appName === mcpAppNames(entry).name),
     }
   })
 }
@@ -322,10 +326,10 @@ interface RuleEntry {
 }
 
 function readApp(dir: string): { name: string; manifest: AppManifest; rules: RuleEntry[]; rulesPath: string } {
-  const manifestPath = join(dir, 'loopengine.ability.json')
+  const manifestPath = appManifestPath(dir)
   if (!existsSync(manifestPath)) throw new AppToolsError('That app isn\'t in the workspace any more.')
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as AppManifest
-  if (!manifest.mcp || !Array.isArray(manifest.mcp.tools)) throw new AppToolsError('That ability doesn\'t come from an MCP server.')
+  if (!manifest.mcp || !Array.isArray(manifest.mcp.tools)) throw new AppToolsError('That app doesn\'t come from an MCP server.')
   const name = (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { name: string }).name
   const rulesPath = join(dir, manifest.actauth ?? 'actauth/rules.yml')
   const rules = existsSync(rulesPath) ? ((parseYaml(readFileSync(rulesPath, 'utf8')) as RuleEntry[] | null) ?? []) : []
@@ -473,7 +477,7 @@ export async function refreshAppTools(spec: string, envValue: (name: string) => 
   }
   const gone = new Set(removed.map((r) => mcpToolName(prefix, r)))
   manifest.mcp.tools = offered.map((t) => t.name)
-  writeFileSync(join(dir, 'loopengine.ability.json'), JSON.stringify(manifest, null, 2) + '\n')
+  writeAppManifest(dir, manifest)
   writeFileSync(rulesPath, stringifyYaml(rules.filter((r) => !gone.has(r.tool))))
   return { added: added.map((t) => t.name), removed }
 }

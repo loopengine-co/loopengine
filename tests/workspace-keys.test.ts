@@ -246,7 +246,7 @@ describe('inline HTTP tool keys and agent env surfacing', () => {
     const row = declared.find((v) => v.name === 'STRIPE_INLINE_TEST_KEY')
     expect(row).toMatchObject({ name: 'STRIPE_INLINE_TEST_KEY', slot: 'shared', scope: 'shared', secret: true, set: true })
     expect(row?.value).toBeUndefined()
-    expect(row?.abilityNames).toContain('HTTP tool: fetch_charges')
+    expect(row?.appNames).toContain('HTTP tool: fetch_charges')
   })
 })
 

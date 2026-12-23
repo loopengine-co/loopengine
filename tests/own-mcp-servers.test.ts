@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { parse as parseYaml } from 'yaml'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-import { generateMcpAbility } from '../core/mcp/mcp-ability-generator.js'
-import { closeMcpConnections } from '../core/mcp/mcp-abilities.js'
+import { generateMcpApp } from '../core/mcp/mcp-app-generator.js'
+import { closeMcpConnections } from '../core/mcp/mcp-runtime.js'
 import { MCP_SERVERS_FILE_ENV, McpServerInputError, getMcpServer, ownMcpServer, removeSavedMcpServer, saveMcpServer, savedMcpServers } from '../core/mcp/mcp-directory.js'
 // @ts-expect-error — a plain .mjs test fixture, no type declarations
 import { createFakeMcpServer } from './fixtures/fake-mcp-server.mjs'
@@ -106,15 +106,15 @@ describe('connecting your own server', () => {
   it('sends the key in the header it names, and says so when the key is wrong', async () => {
     const server = ownMcpServer({ title: 'Acme CRM', url: `${base}/mcp`, header: 'X-Api-Key' })
     const workflow = { name: 'Acme CRM for this workspace', summary: 'Everyday work with Acme CRM', steps: [] }
-    const generated = await generateMcpAbility({ server, key: 'secret-123', workflow })
+    const generated = await generateMcpApp({ server, key: 'secret-123', workflow })
     try {
-      const manifest = JSON.parse(readFileSync(join(generated.dir, 'loopengine.ability.json'), 'utf8'))
+      const manifest = JSON.parse(readFileSync(join(generated.dir, 'loopengine.app.json'), 'utf8'))
       expect(manifest.mcp.url).toBe(`${base}/mcp`)
       expect(manifest.mcp.auth).toMatchObject({ type: 'key', header: 'X-Api-Key' })
       expect(manifest.mcp.tools.length).toBeGreaterThan(0)
     } finally {
       rmSync(generated.dir, { recursive: true, force: true })
     }
-    await expect(generateMcpAbility({ server, key: 'wrong', workflow })).rejects.toThrow(/Acme CRM turned down the key/)
+    await expect(generateMcpApp({ server, key: 'wrong', workflow })).rejects.toThrow(/Acme CRM turned down the key/)
   })
 })

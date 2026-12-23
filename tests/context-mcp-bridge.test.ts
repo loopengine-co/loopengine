@@ -7,13 +7,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
-import { closeMcpConnections } from '#core/mcp/mcp-abilities.js'
+import { closeMcpConnections } from '#core/mcp/mcp-runtime.js'
 import { clearMcpBridgeCache, fetchMcpSource, listConnectedContextApps, listReadOnlyMcpTools } from '#core/context/mcp-bridge.js'
 import { describeRecipes } from '#core/context/recipes.js'
 import { createSource, getSource, runSource, sourceRows } from '#core/context/sources.js'
 import { querySeries } from '#core/context/metrics.js'
 import { readNotes } from '#core/context/notes.js'
-import { WORKSPACE_ABILITIES_DIR_ENV } from '#core/abilities/workspace-abilities.js'
+import { WORKSPACE_ABILITIES_DIR_ENV } from '#core/mcp/mcp-store.js'
 import { contextPageHtml } from '#web/context-page.js'
 import { createContextRoutes } from '#web/http/context-routes.js'
 import { builderToolsFor } from '#web/context-builder-admin.js'
@@ -22,8 +22,8 @@ const contextDir = () => join(process.env.LOOPENGINE_SCHEDULER_DIR!, 'context')
 
 let mcpHttp: HttpServer
 let mcpUrl = ''
-let abilitiesDir = ''
-let prevAbilitiesEnv: string | undefined
+let appsDir = ''
+let prevToolsEnv: string | undefined
 const seenCalls: { tool: string; args: Record<string, unknown>; auth?: string }[] = []
 
 function createBridgeTestServer(): Server {
@@ -103,7 +103,7 @@ function installWorkspaceMcpApp(dir: string, name: string, serverUrl: string, ke
   mkdirSync(pkgDir, { recursive: true })
   writeFileSync(join(pkgDir, 'package.json'), JSON.stringify({ name, version: '1.0.0', description: 'Stripe: Payments and charges (made from its MCP server)' }))
   writeFileSync(
-    join(pkgDir, 'loopengine.ability.json'),
+    join(pkgDir, 'loopengine.app.json'),
     JSON.stringify({
       loopengineVersion: '*',
       generatedFrom: { server: 'com.stripe/mcp' },
@@ -134,18 +134,18 @@ beforeAll(async () => {
   })
   await new Promise<void>((r) => mcpHttp.listen(0, '127.0.0.1', r))
   mcpUrl = `http://127.0.0.1:${(mcpHttp.address() as AddressInfo).port}/mcp`
-  abilitiesDir = mkdtempSync(join(tmpdir(), 'loopengine-ctx-mcp-'))
-  installWorkspaceMcpApp(abilitiesDir, 'mcp-stripe', mcpUrl, 'TEST_STRIPE_MCP_KEY')
-  prevAbilitiesEnv = process.env[WORKSPACE_ABILITIES_DIR_ENV]
-  process.env[WORKSPACE_ABILITIES_DIR_ENV] = abilitiesDir
+  appsDir = mkdtempSync(join(tmpdir(), 'loopengine-ctx-mcp-'))
+  installWorkspaceMcpApp(appsDir, 'mcp-stripe', mcpUrl, 'TEST_STRIPE_MCP_KEY')
+  prevToolsEnv = process.env[WORKSPACE_ABILITIES_DIR_ENV]
+  process.env[WORKSPACE_ABILITIES_DIR_ENV] = appsDir
 })
 
 afterAll(async () => {
   await closeMcpConnections()
   await new Promise<void>((r) => mcpHttp.close(() => r()))
-  if (prevAbilitiesEnv === undefined) delete process.env[WORKSPACE_ABILITIES_DIR_ENV]
-  else process.env[WORKSPACE_ABILITIES_DIR_ENV] = prevAbilitiesEnv
-  rmSync(abilitiesDir, { recursive: true, force: true })
+  if (prevToolsEnv === undefined) delete process.env[WORKSPACE_ABILITIES_DIR_ENV]
+  else process.env[WORKSPACE_ABILITIES_DIR_ENV] = prevToolsEnv
+  rmSync(appsDir, { recursive: true, force: true })
 })
 
 beforeEach(() => {
@@ -163,15 +163,15 @@ afterEach(async () => {
 describe('Context MCP bridge', () => {
   it('lists only read-only tools and refuses write or destructive tools', async () => {
     const apps = listConnectedContextApps()
-    expect(apps).toEqual([expect.objectContaining({ ability: 'mcp-stripe', id: 'com.stripe/mcp', title: 'Stripe', keySet: true })])
+    expect(apps).toEqual([expect.objectContaining({ appName: 'mcp-stripe', id: 'com.stripe/mcp', title: 'Stripe', keySet: true })])
 
     const tools = await listReadOnlyMcpTools('mcp-stripe')
     expect(tools.map((t) => t.name)).toEqual(['list_charges', 'get_stats', 'search_notes'])
 
-    const destructive = await fetchMcpSource({ ability: 'mcp-stripe', tool: 'refund_charge' })
+    const destructive = await fetchMcpSource({ appName: 'mcp-stripe', tool: 'refund_charge' })
     expect(destructive.error).toContain('read-only')
 
-    const write = await fetchMcpSource({ ability: 'mcp-stripe', tool: 'create_invoice' })
+    const write = await fetchMcpSource({ appName: 'mcp-stripe', tool: 'create_invoice' })
     expect(write.error).toContain('read-only')
     expect(seenCalls).toHaveLength(0)
   })
@@ -183,7 +183,7 @@ describe('Context MCP bridge', () => {
     const metricSrc = createSource({
       name: 'Stripe MRR',
       kind: 'mcp',
-      mcp: { ability: 'mcp-stripe', tool: 'get_stats', args: { day: '{yesterday}' } },
+      mcp: { appName: 'mcp-stripe', tool: 'get_stats', args: { day: '{yesterday}' } },
       mode: 'fields',
       fields: [{ path: 'mrr', label: 'MRR' }],
     })
@@ -197,7 +197,7 @@ describe('Context MCP bridge', () => {
     const noteSrc = createSource({
       name: 'Workspace Updates',
       kind: 'mcp',
-      mcp: { ability: 'mcp-stripe', tool: 'search_notes' },
+      mcp: { appName: 'mcp-stripe', tool: 'search_notes' },
       mode: 'digest',
       lookFor: 'Summarize launch schedule and renewal risks',
     })
@@ -214,7 +214,7 @@ describe('Context MCP bridge', () => {
     const recSrc = createSource({
       name: 'Stripe Charges',
       kind: 'mcp',
-      mcp: { ability: 'mcp-stripe', tool: 'list_charges', args: { since: '{from_unix}', limit: 50 } },
+      mcp: { appName: 'mcp-stripe', tool: 'list_charges', args: { since: '{from_unix}', limit: 50 } },
       mode: 'records',
       rowsPath: 'data',
     })
@@ -225,7 +225,7 @@ describe('Context MCP bridge', () => {
     expect(chargeCall?.args.limit).toBe(50)
   })
 
-  it('exposes /context/recipes, /context/mcp/:ability/tools, MCP /context/sources/test, and MCP draft source approval', async () => {
+  it('exposes /context/recipes, /context/mcp/:appName/tools, MCP /context/sources/test, and MCP draft source approval', async () => {
     const routes = createContextRoutes({
       readJsonBody: async (req) => {
         const chunks: Buffer[] = []
@@ -247,7 +247,7 @@ describe('Context MCP bridge', () => {
       const recipesRes = await (await fetch(`${apiBase}/context/recipes`)).json() as ReturnType<typeof describeRecipes>
       expect(recipesRes.connectedApps).toHaveLength(1)
       const stripe = recipesRes.recipes.find((r) => r.id === 'stripe_charges')
-      expect(stripe).toMatchObject({ connected: true, ability: 'mcp-stripe', keySet: true })
+      expect(stripe).toMatchObject({ connected: true, appName: 'mcp-stripe', keySet: true })
 
       const toolsRes = await (await fetch(`${apiBase}/context/mcp/mcp-stripe/tools`)).json() as { tools: { name: string }[] }
       expect(toolsRes.tools.map((t) => t.name)).toEqual(['list_charges', 'get_stats', 'search_notes'])
@@ -255,7 +255,7 @@ describe('Context MCP bridge', () => {
       const testRec = await (await fetch(`${apiBase}/context/sources/test`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ kind: 'mcp', mode: 'records', mcp: { ability: 'mcp-stripe', tool: 'list_charges' } }),
+        body: JSON.stringify({ kind: 'mcp', mode: 'records', mcp: { appName: 'mcp-stripe', tool: 'list_charges' } }),
       })).json() as { ok: boolean; records: { rowsPath: string; rows: number } }
       expect(testRec.ok).toBe(true)
       expect(testRec.records).toMatchObject({ rowsPath: 'data', rows: 3 })
@@ -263,14 +263,14 @@ describe('Context MCP bridge', () => {
       const testText = await (await fetch(`${apiBase}/context/sources/test`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ kind: 'mcp', mode: 'digest', mcp: { ability: 'mcp-stripe', tool: 'search_notes' } }),
+        body: JSON.stringify({ kind: 'mcp', mode: 'digest', mcp: { appName: 'mcp-stripe', tool: 'search_notes' } }),
       })).json() as { ok: boolean; textPreview?: string }
       expect(testText.ok).toBe(true)
       expect(testText.textPreview).toContain('Launch moved to Friday')
 
       // Draft MCP source: blocked when app sign-in is missing, approved when present.
       const draftSrc = createSource(
-        { name: 'Stripe Charges Draft', kind: 'mcp', mcp: { ability: 'mcp-stripe', tool: 'list_charges' }, mode: 'records', rowsPath: 'data' },
+        { name: 'Stripe Charges Draft', kind: 'mcp', mcp: { appName: 'mcp-stripe', tool: 'list_charges' }, mode: 'records', rowsPath: 'data' },
         new Date('2026-12-16T09:00:00Z'),
         { by: 'Context Builder', reason: 'Payments' },
       )
@@ -290,18 +290,18 @@ describe('Context MCP bridge', () => {
 
   it('lets Context Builder discover, test and propose kind="mcp" sources from connected apps', async () => {
     const tools = builderToolsFor({ agents: () => [] })
-    const connected = await tools.list_connected_apis({}) as { connectedMcpApps: { ability: string; readOnlyTools: { name: string }[] }[] }
-    expect(connected.connectedMcpApps[0]?.ability).toBe('mcp-stripe')
+    const connected = await tools.list_connected_apis({}) as { connectedMcpApps: { appName: string; readOnlyTools: { name: string }[] }[] }
+    expect(connected.connectedMcpApps[0]?.appName).toBe('mcp-stripe')
     expect(connected.connectedMcpApps[0]?.readOnlyTools.map((t) => t.name)).toEqual(['list_charges', 'get_stats', 'search_notes'])
 
-    const probed = await tools.test_source({ kind: 'mcp', mode: 'fields', mcp: { ability: 'mcp-stripe', tool: 'get_stats' } }) as { ok: boolean; fields: { path: string }[] }
+    const probed = await tools.test_source({ kind: 'mcp', mode: 'fields', mcp: { appName: 'mcp-stripe', tool: 'get_stats' } }) as { ok: boolean; fields: { path: string }[] }
     expect(probed.ok).toBe(true)
     expect(probed.fields.map((f) => f.path)).toContain('mrr')
 
     const proposed = await tools.propose_source({
       name: 'Stripe MRR',
       kind: 'mcp',
-      mcp: { ability: 'mcp-stripe', tool: 'get_stats' },
+      mcp: { appName: 'mcp-stripe', tool: 'get_stats' },
       mode: 'fields',
       fields: [{ path: 'mrr', label: 'MRR' }],
       every: '1d',
@@ -309,7 +309,7 @@ describe('Context MCP bridge', () => {
     }) as { id: string; preview: string }
     expect(proposed.id).toMatch(/^src_/)
     expect(proposed.preview).toContain('MRR 12400')
-    expect(getSource(proposed.id)).toMatchObject({ kind: 'mcp', mcp: { ability: 'mcp-stripe', tool: 'get_stats' } })
+    expect(getSource(proposed.id)).toMatchObject({ kind: 'mcp', mcp: { appName: 'mcp-stripe', tool: 'get_stats' } })
   })
 
   it('renders Recipes & MCP bridge first with raw JSON API under Advanced, and parses cleanly', () => {

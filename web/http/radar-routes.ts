@@ -65,7 +65,7 @@ export interface RadarRoutesDeps {
   registerNewAgent: (indexPath: string) => Promise<boolean>
   reloadAgent: (name: string) => Promise<void>
   attachToolLive: (agentName: string, tool: ToolDefinition) => Promise<void> | void
-  installWorkspaceAppOnAgent?: (agentName: string, abilityName: string) => Promise<void>
+  installWorkspaceAppOnAgent?: (agentName: string, appName: string) => Promise<void>
   updateAgentPromptLive?: (agentName: string, systemPrompt: string) => void
   onMainJobEdited?: (agentName: string, workflowId: string, reason: string) => Promise<void> | void
   replayForRun?: (agentName: string, runId: string) => Promise<RecordedCall[]>
@@ -193,9 +193,9 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
     }
 
     // Optional connected workspace apps attached during Build
-    const appAbilities = Array.isArray(body.apps) ? body.apps.map((a) => String(a).trim()).filter(Boolean) : []
+    const requestedApps = Array.isArray(body.apps) ? body.apps.map((a) => String(a).trim()).filter(Boolean) : []
     if (deps.installWorkspaceAppOnAgent) {
-      for (const ab of appAbilities) {
+      for (const ab of requestedApps) {
         try {
           await deps.installWorkspaceAppOnAgent(name, ab)
         } catch {
@@ -313,7 +313,7 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
           const scanReq: ScanRequest = {
             mode,
             space,
-            ability: typeof body.ability === 'string' ? body.ability : undefined,
+            appName: typeof body.appName === 'string' ? body.appName : undefined,
             sampleText: typeof body.sampleText === 'string' ? body.sampleText : undefined,
             sampleTitle: typeof body.sampleTitle === 'string' ? body.sampleTitle : undefined,
             role: typeof body.role === 'string' ? body.role : undefined,

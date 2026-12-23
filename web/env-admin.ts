@@ -1,6 +1,5 @@
-// Backs the Admin UI's "Environment" section — every env var an ability
-// (see ABILITIES.md, bin/ability-manager.ts) declared as required,
-// across every ability installed for an agent, with set/not-set status
+// Backs the Admin UI's "Environment" section — every env var an MCP app
+// declared as required, across every app attached to an agent, with set/not-set status
 // and, for a non-secret var, its live value (so an operator can actually
 // tell what's configured, not just that something is). A value marked
 // `secret` is never echoed back once set — same never-echo-a-secret rule
@@ -11,8 +10,9 @@ import { join } from 'node:path'
 import { agentDir } from '../core/agent-env.js'
 import { agentScopedEnvVarName, envScopeOf, type EnvScope } from '../core/agent-env.js'
 import { getSecretStore } from '../core/security/secret-store.js'
-import type { AbilityEnvDecl, InstalledAbilityRecord } from '../bin/ability-manager.js'
+import type { McpEnvDecl, InstalledMcpAppRecord } from '../core/mcp/mcp-agent-apps.js'
 import { listHttpToolEnvVars } from './http-tool-admin.js'
+import { appRecordsPath } from '../core/mcp/app-files.js'
 
 export { agentScopedEnvVarName }
 
@@ -42,18 +42,18 @@ export interface DeclaredEnvVar {
   /** Every ability that declares this name, in install order — usually
    * one, but see listDeclaredEnvVars's own doc comment for why this is
    * an array, not a single name. */
-  abilityNames: string[]
+  appNames: string[]
   set: boolean
   /** The live value, but only when `secret` is false — a secret is never
    * echoed back once set, same rule this file's own top comment and
    * web/http-tool-admin.ts's `{{ENV_VAR}}` header handling already
    * follow. Undefined whenever `secret` is true or `set` is false. */
   value?: string
-  /** A closed set of valid values (see AbilityEnvDecl.options) — present
+  /** A closed set of valid values (see AppEnvDecl.options) — present
    * only when the declaring ability actually named one; the Admin UI
    * renders a dropdown instead of a free-text field when this is set. */
   options?: string[]
-  /** True for a naturally multi-line value (see AbilityEnvDecl.multiline)
+  /** True for a naturally multi-line value (see AppEnvDecl.multiline)
    * — the Admin UI renders a <textarea> instead of a single-line
    * <input>, which strips embedded line breaks entirely per the HTML
    * spec's own value sanitization. */
@@ -61,7 +61,7 @@ export interface DeclaredEnvVar {
 }
 
 function provenancePath(agentName: string): string {
-  return join(agentDir(agentName), '.loopengine-abilities.json')
+  return appRecordsPath(agentDir(agentName))
 }
 
 const SCOPE_STRICTNESS: Record<EnvScope, number> = { shared: 0, overridable: 1, agent: 2 }
@@ -73,13 +73,11 @@ const SCOPE_STRICTNESS: Record<EnvScope, number> = { shared: 0, overridable: 1, 
  * one shared .env per *project*, not per ability, so this can't actually resolve a genuine cross-ability
  * name collision (two abilities declaring, say, "API_KEY" for two
  * unrelated services still both read whichever single value ends up
- * set — there is no per-ability slot to give them) — unlike a tool or
- * skill name collision (see ability-manager.ts's namespacedToolName/
- * namespacedSkillId), an env var name is a literal `process.env.X`
- * reference baked into the ability's own code, not a label loopengine's
- * own generated glue controls, so there's nothing here to safely rename.
+ * set — there is no per-app slot to give them) — an env var name is a
+ * literal `process.env.X` reference baked into the app's own config, not
+ * a label loopengine controls, so there's nothing here to safely rename.
  * What this *can* do, and used to not: surface every ability that
- * declares a given name (`abilityNames`, plural) instead of silently
+ * declares a given name (`appNames`, plural) instead of silently
  * keeping only the first one seen and hiding the rest — turns a
  * collision from invisible into something a human looking at the
  * Environment tab can actually notice and judge (a real conflict
@@ -93,8 +91,8 @@ const SCOPE_STRICTNESS: Record<EnvScope, number> = { shared: 0, overridable: 1, 
  * agent row), not cached. */
 export function listDeclaredEnvVars(agentName: string): DeclaredEnvVar[] {
   const path = provenancePath(agentName)
-  const provenance: Record<string, InstalledAbilityRecord> = existsSync(path)
-    ? (JSON.parse(readFileSync(path, 'utf8')) as Record<string, InstalledAbilityRecord>)
+  const provenance: Record<string, InstalledMcpAppRecord> = existsSync(path)
+    ? (JSON.parse(readFileSync(path, 'utf8')) as Record<string, InstalledMcpAppRecord>)
     : {}
   const httpToolVars = listHttpToolEnvVars(agentName)
   if (Object.keys(provenance).length === 0 && httpToolVars.length === 0) return []
@@ -102,12 +100,12 @@ export function listDeclaredEnvVars(agentName: string): DeclaredEnvVar[] {
   const agentValues = getSecretStore().readAgentValues(agentName, agentDir(agentName))
   const rows = new Map<string, DeclaredEnvVar>()
 
-  function upsert(slot: 'shared' | 'agent', abilityName: string, decl: AbilityEnvDecl, description: string | undefined): void {
+  function upsert(slot: 'shared' | 'agent', appName: string, decl: McpEnvDecl, description: string | undefined): void {
     const scope = envScopeOf(decl)
     const key = `${slot}:${decl.name}`
     const existing = rows.get(key)
     if (existing) {
-      existing.abilityNames.push(abilityName)
+      existing.appNames.push(appName)
       existing.secret = existing.secret || decl.secret === true
       if (existing.secret) existing.value = undefined
       if (SCOPE_STRICTNESS[scope] > SCOPE_STRICTNESS[existing.scope]) existing.scope = scope
@@ -139,7 +137,7 @@ export function listDeclaredEnvVars(agentName: string): DeclaredEnvVar[] {
       source,
       legacyName,
       secret: decl.secret === true,
-      abilityNames: [abilityName],
+      appNames: [appName],
       set: rawValue !== undefined,
       value: decl.secret === true ? undefined : rawValue,
       options: decl.options,
@@ -147,13 +145,13 @@ export function listDeclaredEnvVars(agentName: string): DeclaredEnvVar[] {
     })
   }
 
-  for (const [abilityName, record] of Object.entries(provenance)) {
+  for (const [appName, record] of Object.entries(provenance)) {
     for (const decl of record.env) {
       const scope = envScopeOf(decl)
-      if (scope !== 'agent') upsert('shared', abilityName, decl, decl.description)
+      if (scope !== 'agent') upsert('shared', appName, decl, decl.description)
       // `slot` and `scope` already say whose value a row is and whether
       // it falls back, so the agent row keeps the ability's own words.
-      if (scope !== 'shared') upsert('agent', abilityName, decl, decl.description)
+      if (scope !== 'shared') upsert('agent', appName, decl, decl.description)
     }
   }
 

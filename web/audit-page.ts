@@ -210,7 +210,7 @@ ${consoleShellScript}
     else if (r.agent && !/deleted$/.test(e.action || '')) href = '/agents/config?agent=' + encodeURIComponent(r.agent);
     else if (r.type === 'Workspace') {
       var path = String(d.path || '');
-      href = path.indexOf('/config/models') === 0 ? '/config?section=models' : path.indexOf('/config/apps') === 0 ? '/config?section=apps' : path.indexOf('/abilities') === 0 ? '/config?section=abilities' : '/config?section=settings';
+      href = path.indexOf('/config/models') === 0 ? '/config?section=models' : path.indexOf('/config/apps') === 0 || path.indexOf('/abilities') === 0 ? '/config?section=apps' : '/config?section=settings';
     }
     var name = esc(r.name) + (r.type === 'Run' && r.runId ? ' <span class="hint">run ' + esc(String(r.runId).slice(0, 8)) + '</span>' : '');
     var where = r.agent && r.type !== 'Agent' && r.type !== 'Workspace' ? '<span class="hint">' + esc(agentLabel(r.agent)) + '</span>' : '';

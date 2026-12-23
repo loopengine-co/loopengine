@@ -18,7 +18,7 @@ function agent(rules: string, hooks: string[] = [], provenance: Record<string, u
   writeFileSync(join(dir, 'actauth.yml'), rules)
   for (const h of hooks) writeFileSync(join(dir, 'hooks', `${h}.ts`), 'export const x = {}\n')
   writeFileSync(join(dir, 'hooks', 'index.ts'), 'export const hooks = []\n')
-  writeFileSync(join(dir, '.loopengine-abilities.json'), JSON.stringify(provenance))
+  writeFileSync(join(dir, '.loopengine-apps.json'), JSON.stringify(provenance))
   return name
 }
 
@@ -29,16 +29,16 @@ describe('policiesOverview', () => {
         '  - name: refund-cap\n    scope: "*/*"\n    tool: issue_refund\n    decision: deny\n    when:\n      field: amount\n      op: gt\n      value: 500\n' +
         '  - name: my-rule\n    scope: "acme/production"\n    tool: lookup_order\n    decision: allow\n',
       ['refund_guard', 'my_check'],
-      { '@loopengine-co/agent-shopify-support': { version: '1.0.0', tools: [], skills: [], actauthRules: ['refund-cap'], hooks: ['refund_guard'], contentHashes: {} } },
+      { 'mcp-shopify': { version: '1.0.0', tools: [], skills: [], actauthRules: ['refund-cap'], contentHashes: {}, mcp: { server: { url: 'https://shop.example/mcp' }, tools: [{ name: 'issue_refund', remote: 'issueRefund' }] } } },
     )
     const view = policiesOverview([{ name, label: 'Shop', hooks: { beforeToolCall: () => undefined } }])
     const a = view.agents[0]
     expect(a.defaultDecision).toBe('ask')
     expect(a.rules).toEqual([
-      { name: 'refund-cap', tool: 'issue_refund', decision: 'deny', when: 'amount > 500', condition: { field: 'amount', op: 'gt', value: 500 }, ability: '@loopengine-co/agent-shopify-support' },
+      { name: 'refund-cap', tool: 'issue_refund', decision: 'deny', when: 'amount > 500', condition: { field: 'amount', op: 'gt', value: 500 }, appName: 'mcp-shopify' },
       { name: 'my-rule', tool: 'lookup_order', decision: 'allow', scope: 'acme/production' },
     ])
-    expect(a.guards).toEqual([{ name: 'my_check' }, { name: 'refund_guard', ability: '@loopengine-co/agent-shopify-support' }])
+    expect(a.guards).toEqual([{ name: 'my_check' }, { name: 'refund_guard' }])
     expect(a.codeHooks).toEqual(['beforeToolCall'])
     expect(view.totals).toEqual({ rules: 2, allow: 1, ask: 0, deny: 1, conditional: 1, guards: 2 })
   })

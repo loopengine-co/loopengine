@@ -1,6 +1,6 @@
 // Curated Context recipes: one-click starting points for common daily-ops
 // sources. Each recipe prefers an app already connected via MCP (reusing its
-// OAuth sign-in or saved key on Apps & Abilities) and optionally includes a
+// OAuth sign-in or saved key on Apps & Gateways) and optionally includes a
 // direct JSON GET fallback for public APIs or direct API keys.
 import { APP_CATALOG } from '../mcp/mcp-apps.js'
 import type { AreaId } from './areas.js'
@@ -42,7 +42,7 @@ export interface ContextRecipe {
 
 export interface RecipeView extends ContextRecipe {
   connected: boolean
-  ability?: string
+  appName?: string
   keySet?: boolean
 }
 
@@ -198,7 +198,7 @@ export function describeRecipes(): { connectedApps: ConnectedContextApp[]; recip
     return {
       ...r,
       connected: Boolean(match),
-      ...(match ? { ability: match.ability, keySet: match.keySet } : {}),
+      ...(match ? { appName: match.appName, keySet: match.keySet } : {}),
     }
   })
   return { connectedApps: connected, recipes }

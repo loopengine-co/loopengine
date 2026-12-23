@@ -17,7 +17,7 @@ import { addNote, readNotes } from '../core/context/notes.js'
 import { createDoc, readLibrary } from '../core/context/library.js'
 import { agentDir } from '../core/agent-env.js'
 import type { AgentEnv } from '../core/agent-config.js'
-import { callMcpServerTool } from '../core/mcp/mcp-abilities.js'
+import { callMcpServerTool } from '../core/mcp/mcp-runtime.js'
 import { listConnectedContextApps, listReadOnlyMcpTools, resolveConnectedMcpApp } from '../core/context/mcp-bridge.js'
 import { listAgentRuns } from '../core/agent-runs.js'
 import { readAgentJobs } from '../core/agent-jobs.js'
@@ -149,14 +149,14 @@ function envOf(raw: Record<string, string | undefined>): AgentEnv {
 /** Pick up to 2 safe list/recent read-only MCP tools from an app to sample
  * recent activity without requiring parameters. */
 async function sampleConnectedAppReadOnly(
-  abilityName: string,
+  appName: string,
   env: Record<string, string | undefined> = process.env,
 ): Promise<{ title: string; text: string }> {
   const connected = listConnectedContextApps()
-  const app = connected.find((a) => a.ability === abilityName || a.id === abilityName)
-  if (!app) throw new RadarError(`Connected app "${abilityName}" was not found. Connect it first.`)
+  const app = connected.find((a) => a.appName === appName || a.id === appName)
+  if (!app) throw new RadarError(`Connected app "${appName}" was not found. Connect it first.`)
 
-  const tools = await listReadOnlyMcpTools(app.ability)
+  const tools = await listReadOnlyMcpTools(app.appName)
   if (!tools.length) {
     throw new RadarError(`${app.title} exposed no read-only tools that Radar can safely inspect.`)
   }
@@ -174,7 +174,7 @@ async function sampleConnectedAppReadOnly(
     })
     .slice(0, 2)
 
-  const resolved = resolveConnectedMcpApp(app.ability)
+  const resolved = resolveConnectedMcpApp(app.appName)
   if (!resolved?.server) {
     return {
       title: app.title,
@@ -230,7 +230,7 @@ export interface ScanRequest {
   /** Target space id (defaults to "default"). */
   space?: string
   /** For mode="app": connected workspace ability name (e.g. "mcp-stripe"). */
-  ability?: string
+  appName?: string
   /** For mode="sample": dropped CSV/txt/md or pasted real emails/messages. */
   sampleText?: string
   sampleTitle?: string
@@ -256,9 +256,9 @@ export async function runAndSaveRadarScan(
   let signalText = ''
 
   if (req.mode === 'app') {
-    const ability = String(req.ability ?? '').trim()
-    if (!ability) throw new RadarError('Pick a connected app to scan.')
-    const sampled = await sampleConnectedAppReadOnly(ability, deps.env)
+    const appName = String(req.appName ?? '').trim()
+    if (!appName) throw new RadarError('Pick a connected app to scan.')
+    const sampled = await sampleConnectedAppReadOnly(appName, deps.env)
     sourceLabel = sampled.title
     signalText = sampled.text
   } else if (req.mode === 'sample') {
@@ -302,7 +302,7 @@ export async function runAndSaveRadarScan(
     mode: req.mode,
     sourceLabel,
     signalText,
-    connectedApps: connected.map((a) => ({ id: a.id, ability: a.ability, title: a.title, category: a.category })),
+    connectedApps: connected.map((a) => ({ id: a.id, appName: a.appName, title: a.title, category: a.category })),
     existingAgents: deps.agents.map((a) => ({ name: a.name, displayName: a.displayName, summary: a.systemPrompt?.slice(0, 160) })),
   })
 

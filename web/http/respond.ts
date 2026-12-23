@@ -9,7 +9,6 @@ import { loadGatewayToolsFromDir } from '#core/gateways/index.js'
 import { loadDefaultTools, loadSubagentAsTools } from '#core/run-agent.js'
 
 export type ReadJsonBodyFn = (req: IncomingMessage, maxBytes?: number) => Promise<Record<string, unknown>>
-export type ReadLimitedJsonBodyFn = (req: IncomingMessage, maxBytes: number) => Promise<Record<string, unknown>>
 
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err)

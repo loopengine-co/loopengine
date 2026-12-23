@@ -44,7 +44,6 @@ export interface TemplateApp {
 }
 
 export interface TemplateSetup {
-  abilities: string[]
   apps?: TemplateApp[]
   keys: (string | string[])[]
   env?: Record<string, string>

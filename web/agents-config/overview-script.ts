@@ -39,7 +39,6 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
   function paintOverview(cfg) {
     var o = detail.querySelector('[data-tab-panel="overview"]');
     if (o) o.innerHTML = renderOverviewHtml(cfg);
-    if (currentCfg && currentCfg.name === cfg.name) currentCfg.packs = cfg.packs;
   }
 
   function renderOverviewHtml(cfg) {
@@ -156,8 +155,6 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
         '<button type="button" class="edit-btn" id="dupAgentBtn" title="Copy this agent with its apps, tools and guardrails into a new agent">Duplicate</button></div>' +
         (cfg.systemPrompt ? '<p class="ov-hero-sub">' + escapeHtml(cfg.systemPrompt) + '</p>' : '') + '</div>' + (mascotTpl ? mascotTpl.innerHTML : '') + agentDialog + dupDialog + '</div>' +
       summaryBar +
-      // Its role: the ready-made agent it was hired from (filled by setRolePacks).
-      '<section class="ov-roles" id="ovRole" hidden></section>' +
       // How this agent runs: always visible on Setup (Run now, Schedules, Webhooks, Messaging Channels & API).
       '<section class="ov-run-card" id="ovSchedules">' +
         '<div class="ov-run-head">' +

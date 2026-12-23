@@ -1,5 +1,4 @@
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -7,9 +6,6 @@ import { checkCallbackUrl, isPrivateAddress } from '#core/run-callbacks.js'
 import { FileCheckpointStore } from '#core/security/durable-approvals.js'
 import { EnvVarNameError, setEnvVar, unsetEnvVar } from '#web/env-admin.js'
 import { HttpToolNameError, createHttpTool, readHttpToolSpec } from '#web/http-tool-admin.js'
-import { AbilityManifestError, fetchAbilityDir, fetchAbilityDirAsync } from '#bin/ability-manager.js'
-import { installUploadedAbility } from '#web/workspace-abilities-admin.js'
-import { WorkspaceAbilityError } from '#core/abilities/workspace-abilities.js'
 
 describe('Batch 1 security hardening', () => {
   describe('SSRF protection on IPv4-mapped IPv6 hex form', () => {
@@ -80,31 +76,6 @@ describe('Batch 1 security hardening', () => {
           sendFieldsAsJsonBody: false,
         }),
       ).rejects.toThrow(HttpToolNameError)
-    })
-  })
-
-  describe('Ability manager spec validation', () => {
-    it('rejects specs starting with a dash (npm flag injection)', async () => {
-      expect(() => fetchAbilityDir('--registry=https://evil.example')).toThrow(AbilityManifestError)
-      await expect(fetchAbilityDirAsync('--userconfig=/tmp/evil')).rejects.toThrow(AbilityManifestError)
-    })
-  })
-
-  describe('Ability upload archive hardening', () => {
-    it('refuses tar.gz archives containing symlinks before extraction', async () => {
-      const dir = mkdtempSync(join(tmpdir(), 'loopengine-tar-sec-'))
-      try {
-        const src = join(dir, 'pkg')
-        mkdirSync(src)
-        writeFileSync(join(src, 'loopengine.ability.json'), JSON.stringify({ name: 'evil', version: '1.0.0' }))
-        symlinkSync('/etc/passwd', join(src, 'escape'))
-        const tgz = join(dir, 'evil.tgz')
-        execFileSync('tar', ['-czf', tgz, '-C', dir, 'pkg'])
-        const data = readFileSync(tgz).toString('base64')
-        await expect(installUploadedAbility({ kind: 'archive', fileName: 'evil.tgz', data })).rejects.toThrow(WorkspaceAbilityError)
-      } finally {
-        rmSync(dir, { recursive: true, force: true })
-      }
     })
   })
 })

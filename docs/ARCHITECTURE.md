@@ -30,21 +30,19 @@ loopengine/
 │   ├── context/           # Shared Workspace Context (notes, docs, sources, metrics, records, plans, access)
 │   ├── channels/          # Unified inbound & outbound messaging (Slack, Telegram, Lark, Email, Webhook)
 │   ├── gateways/          # External tool gateways (Composio, Scalekit, Nango, Arcade)
-│   ├── mcp/               # MCP app catalog, OAuth, dynamic MCP abilities
-│   ├── abilities/         # Official & private ability packages, details, dependencies
+│   ├── mcp/               # MCP app catalog, OAuth, workspace app store & per-agent tool selection
 │   ├── model-calls/       # LLM provider adapters (OpenAI, Anthropic, Gemini, DeepSeek, Kimi, GLM, xAI, Meta)
 │   ├── security/          # Code guards (hooks), Safe Mode, spend caps, approval links, secret store, roles
 │   ├── sessions/          # Session storage (File / SQLite / Redis), context compaction, crash recovery
 │   ├── skillgarden/       # On-demand SKILL.md discovery, indexing, and token-budget loading
 │   ├── system-tools/      # Built-in tools (ask_user, context tools, schedule tools, read_file)
-│   ├── system-agents/     # Built-in helper agents (Radar, Self-Improve)
+│   ├── system-agents/     # Built-in helper agents (Radar, Interviewer, Self-Improve)
 │   └── utils/             # Schema helpers, time zones, vector search
 ├── web/                   # Browser Console pages, admin services & HTTP route modules (`web/http/`)
 ├── adapters/              # HTTP + SSE server (`adapters/http.ts`) and CLI entrypoints
-├── bin/                   # `loopengine` CLI & `ability-manager.ts`
+├── bin/                   # `loopengine` CLI (`add-agent`, `add-subagent`, `run`, `serve`, `dev`)
 ├── agents/                # Agent folders on disk (`agents/<id>/index.ts`, `skills/`, `tools/`, `actauth.yml`, …)
-├── packages/              # Source for published official `@loopengine-co/*` Packs & Presets
-└── docs/                  # Architecture & specification docs (`ARCHITECTURE.md`, `ABILITIES.md`, `HUMAN_IN_THE_LOOP.md`, `PROTOCOL.md`)
+└── docs/                  # Architecture & specification docs (`ARCHITECTURE.md`, `HUMAN_IN_THE_LOOP.md`, `PROTOCOL.md`)
 ```
 
 ---
@@ -130,11 +128,10 @@ Each agent lives in its own folder (`agents/<id>/`) and is managed through **5 f
 
 ### 5.1 How to Set Up an Agent (`Setup` tab)
 
-You can create an agent in four ways:
-1. **From Radar**: Click **Build in Shadow Mode** on any Radar card.
+You can create an agent in three ways:
+1. **From Radar**: Click **Build in Shadow Mode** on any Radar card (or create from the deeper `/interview`).
 2. **Build custom agent**: Click **`+`** / **Build an agent** in the sidebar to scaffold a new agent with a name, Space, model, instructions, and starter tools.
-3. **Hire from a Pack**: Launch a turnkey pre-built agent from a Pack (e.g. `@loopengine-co/agent-shopify-support`) with configurable features and sandbox mode.
-4. **Duplicate an existing agent**: Click **Duplicate** on any agent's Setup header to clone its connected apps, custom tools, skills, hooks, and guardrails into a new focused agent with its own system prompt and Evaluate loop.
+3. **Duplicate an existing agent**: Click **Duplicate** on any agent's Setup header to clone its connected apps, custom tools, skills, hooks, and guardrails into a new focused agent with its own system prompt and Evaluate loop.
 
 On the **Setup** tab you configure:
 - **Identity & System Prompt (`Edit`)**: Display name, **Space** assignment, and the base **System Prompt** (`agents/<id>/index.ts`) — describing who the agent is and the rules it always follows.
@@ -149,41 +146,38 @@ On the **Setup** tab you configure:
 
 ---
 
-### 5.2 Skills, Tools (6 Sources), and Rules / Guardrails
+### 5.2 Skills, Tools (5 Sources), and Rules / Guardrails
 
 #### Skills (`Setup → Skills`)
 
 While the System Prompt describes *who* the agent is overall, **Skills** hold **job-specific playbooks, SOPs, tone guides, and domain rules** stored as Markdown files (`agents/<id>/skills/<skill-id>/SKILL.md`). Powered by **SkillGarden** (`core/skillgarden/`), only skill names and short descriptions are injected into the prompt index; the full body is loaded on demand when a run matches it.
 
 - **Add a skill manually**: Click **Add a skill** to open the skill editor modal (`id`, trigger `description`, and Markdown `body` with live **Write / Preview** toggle).
-- **Install from GitHub**: Click **Install from GitHub**, enter `owner/repo` (or a direct GitHub URL to a repo or skill folder), click **Find skills**, tick the skills you want, and click **Install**. Works with both public repos and private repos configured under **Configure → Settings → Private sources**.
+- **Install from GitHub**: Click **Install from GitHub**, enter `owner/repo` (or a direct GitHub URL to a repo or skill folder), click **Find skills**, tick the skills you want, and click **Install** (private repos use `GITHUB_TOKEN` from `.env`).
 - **Read / Edit / Delete**: Every skill card supports previewing, editing, or deleting directly in the browser. Self-Improve also targets and refines individual skills automatically.
 
-#### Tools (`Setup → Tools` — All 6 Tool Sources)
+#### Tools (`Setup → Tools` — All 5 Tool Sources)
 
-At the top of **Setup → Tools**, the **Active tools on this agent** table lists every tool attached to the agent in one unified view, with **type filter pills** (`All · MCP · Ability · HTTP · Code · Gateway · Agent`), type/source badges, effective permission pill (`Runs on its own` / `Asks you first` / `Never runs` / `Depends`), read-only indicator, and quick inline **Edit** buttons for HTTP & Code tools.
+At the top of **Setup → Tools**, the **Active tools on this agent** table lists every tool attached to the agent in one unified view, with **type filter pills** (`All · MCP · HTTP · Code · Gateway · Agent`), type/source badges, effective permission pill (`Runs on its own` / `Asks you first` / `Never runs` / `Depends`), read-only indicator, and quick inline **Edit** buttons for HTTP & Code tools.
 
-Below it, **Add & manage tools** organizes all **6 tool sources** into dedicated tabs:
+Below it, **Add & manage tools** organizes all **5 tool sources** into dedicated tabs:
 
 1. **MCP (`MCP` tab)**
-   - Workspace-connected MCP servers (from **Configure → Apps & Abilities → Apps**).
-   - Clicking **Add** (or **Choose tools** on an installed app) opens a filterable **Choose tools** popup where you select the exact MCP tools to attach (`Select all` / `Select read-only` / `Clear`) and set each tool's permission (`Allow` / `Ask me` / `Never`).
-2. **Abilities (`Abilities` tab)**
-   - Reusable official (`@loopengine-co/*`) and private workspace packages bundling tools, skills, hooks, and default rules.
-   - Clicking **Add** on any ability with tools opens the same **Choose tools** popup before installing so only the selected `.ts` tools and rules are written into `agents/<id>/tools/`. Installed abilities also show a **Choose tools** button to add/remove individual tools later (with hand-edit protection), plus **Update**, **Install deps**, and **Remove**.
-3. **HTTP (`HTTP` tab — Custom HTTP API Tools)**
+   - Workspace-connected MCP servers (from **Configure → Apps & Gateways → Apps**).
+   - Clicking **Add** (or **Choose tools** on an attached app) opens a filterable **Choose tools** popup where you select the exact MCP tools to attach (`Select all` / `Select read-only` / `Clear`) and set each tool's permission (`Allow` / `Ask me` / `Never`). Detaching an app removes it from the agent while keeping the workspace connection intact.
+2. **HTTP (`HTTP` tab — Custom HTTP API Tools)**
    - Click **+ Create HTTP tool** to open a modal builder that generates a real typed `agents/<id>/tools/<name>.ts` file without writing code: define snake_case name, typed input fields (`string`/`number`/`boolean`), HTTP method & URL with `{field}` interpolation, headers with `{{ENV_VAR}}` secret references (referencing `{{ENV_VAR}}` automatically reveals inline write-only key inputs right inside the modal and auto-pins the key to the tool's host), optional JSON body, `safe` (read-only) flag, response JSON path, and initial permission.
-4. **Code (`Code` tab — Custom TypeScript Code Tools)**
+3. **Code (`Code` tab — Custom TypeScript Code Tools)**
    - Click **+ Write TypeScript code tool** to write or edit a full `ToolDefinition` in `agents/<id>/tools/<name>.ts` directly in the browser (with a starter template loader). Compiled, attached live, and governed by `actauth.yml`.
-5. **Gateway (`Gateway` tab — External Tool Gateways)**
+4. **Gateway (`Gateway` tab — External Tool Gateways)**
    - Backed by `core/gateways/`, supporting **4 providers**: **Composio**, **Scalekit**, **Nango**, and **Arcade**.
    - **Browser-first connection**: The top **Tool Gateways** status card shows all 4 providers with live connection status (`Connected · API key / OAuth / CLI` or `Not connected`) and **Connect / Update / Disconnect** popups — storing credentials safely in workspace `.env` with zero code edits or CLI required.
    - **Add a gateway tool popup**: Click **+ Add a gateway tool**, pick a connected provider and app/integration, filter and check the exact tools you want, and choose permission (`auto` allows read-only tools and asks on mutating ones).
    - **Consistent naming**: Every gateway tool is automatically namespaced by provider as `<provider>_<SLUG>` (e.g. `composio_FIRECRAWL_AGENT_CANCEL`, `scalekit_slack_send_message`, `nango_create-contact`, `arcade_GoogleCalendar_CreateEvent`).
-6. **Subagents (`Subagents` tab — Agent as Tool)**
+5. **Subagents (`Subagents` tab — Agent as Tool)**
    - Child agents located under `agents/<parent>/subagents/<child>/index.ts` are automatically wrapped via `agentAsTool` and exposed as tools with type **`Agent`**, each keeping its own isolated prompt, skills, tools, and guardrails.
 
-At the bottom of **Setup → Tools**, the collapsible **API Keys & Environment** drawer (`#setup-keys`) shows every env var declared by the agent's abilities or referenced via `{{ENV_VAR}}` in its Custom HTTP tools, split side by side into **Project-wide** (`.env`) and **This agent** (`agents/<id>/.env`) overrides. Secrets are write-only and never echoed back.
+At the bottom of **Setup → Tools**, the collapsible **API Keys & Environment** drawer (`#setup-keys`) shows every env var needed by the agent's connected MCP apps or referenced via `{{ENV_VAR}}` in its Custom HTTP tools, split side by side into **Project-wide** (`.env`) and **This agent** (`agents/<id>/.env`) overrides. Secrets are write-only and never echoed back.
 
 #### Rules & Guardrails (`Guardrails` tab)
 
@@ -280,7 +274,7 @@ LoopEngine closes the reliability loop on every agent's **Evaluate** tab (`evalu
   - **Agents**: Each agent belongs to a Space (changeable anytime via **Setup → Edit** or when duplicating/building).
   - **Inbox**: Defaults to **This space**, with a one-click **`All spaces`** toggle to see every pending item across the workspace.
 - **What Is Workspace-Global (Shared Across Spaces)**:
-  - **Models & API keys**, **Connected MCP Apps**, **Official & Private Abilities**, **Tool Gateways** (Composio, Scalekit, Nango, Arcade), **Channels & API**, **Policies / Safe Mode**, **Audit Log**, and **Settings**.
+  - **Models & API keys**, **Connected MCP Apps**, **Tool Gateways** (Composio, Scalekit, Nango, Arcade), **Channels & API**, **Policies / Safe Mode**, **Audit Log**, and **Settings**.
 
 ---
 
@@ -298,16 +292,13 @@ Found at the bottom of the left sidebar under **Govern & configure**:
 ### Configure
 - **Models (`/config?section=models`)**:
   - Manage write-only API keys for all 8 supported model providers (**OpenAI**, **Anthropic**, **Gemini**, **Meta**, **xAI**, **DeepSeek**, **Kimi**, **GLM**), see which agents use each provider, and configure rolling **daily and 30-day Spend Caps**.
-- **Apps & Abilities (`/config?section=apps`)** — 4 sub-tabs:
+- **Apps & Gateways (`/config?section=apps`)** — 2 sub-tabs:
   1. **Apps**: Connect popular remote MCP servers (OAuth sign-in or API key) or register your own custom MCP server URL.
-  2. **Official abilities**: Browse and install official `@loopengine-co/*` abilities into the workspace.
-  3. **Private abilities**: Install from private GitHub/npm sources or upload a local ability folder / `.tgz` archive (up to 25 MB).
-  4. **Gateways** (`/config?section=gateways` or `?section=apps&view=gateways`): Connect, update, or disconnect **Composio**, **Scalekit**, **Nango**, and **Arcade** workspace-wide from the browser.
+  2. **Gateways** (`/config?section=gateways` or `?section=apps&view=gateways`): Connect, update, or disconnect **Composio**, **Scalekit**, **Nango**, and **Arcade** workspace-wide from the browser.
 - **Channels & API (`/channels`)**:
   - Centralized view of connected messaging channels, webhooks, and the HTTP/SSE API surface (`GET /openapi.json`).
 - **Settings (`/config?section=settings`)**:
   - **Appearance**: `System`, `Light`, or `Dark` theme.
   - **Time zone**: Workspace time zone for schedules and templates (can automatically shift existing daily/weekly schedules to keep the same wall-clock time).
   - **Shared policies (`policies.md`)**: Workspace-wide rules injected across agent runs (with version history and rollback).
-  - **Private sources**: Register private GitHub orgs/users or private npm registries (with write-only auth tokens) for private abilities, skills, packs, and presets.
   - **Server & Updates**: Shows Admin sign-in mode (`LOOPENGINE_ADMIN_AUTH` / LoopEngine Cloud), version, `LOOPENGINE_ENV`, `LOOPENGINE_PUBLIC_URL`, scheduler status, and version update checks.

@@ -9,16 +9,17 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentEnv } from '../agent-config.js'
-import { callMcpServerTool, listMcpServerTools, type InstalledMcpRecord, type McpToolInfo } from '../mcp/mcp-abilities.js'
-import { defaultMcpDecision } from '../mcp/mcp-ability-generator.js'
+import { callMcpServerTool, listMcpServerTools, type InstalledMcpRecord, type McpToolInfo } from '../mcp/mcp-runtime.js'
+import { defaultMcpDecision } from '../mcp/mcp-app-generator.js'
 import { APP_CATALOG } from '../mcp/mcp-apps.js'
-import { listWorkspaceAbilities } from '../abilities/workspace-abilities.js'
+import { listWorkspaceMcpApps } from '../mcp/mcp-store.js'
 import { ContextError } from './notes.js'
 import { defaultRange, type RecordRange } from './records.js'
+import { appManifestPath } from '../mcp/app-files.js'
 
 export interface SourceMcp {
   /** Workspace ability name (e.g. "mcp-stripe", "mcp-linear"). */
-  ability: string
+  appName: string
   /** Remote MCP tool name on that server (must be read-only). */
   tool: string
   /** Optional arguments passed to the tool; string values support date placeholders. */
@@ -26,7 +27,7 @@ export interface SourceMcp {
 }
 
 export interface ConnectedContextApp {
-  ability: string
+  appName: string
   id?: string
   title: string
   url: string
@@ -65,7 +66,7 @@ export function clearMcpBridgeCache(): void {
 
 function readManifest(dir: string): RawManifest {
   try {
-    const file = join(dir, 'loopengine.ability.json')
+    const file = appManifestPath(dir)
     if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8')) as RawManifest
   } catch {}
   return {}
@@ -76,13 +77,13 @@ function workspaceEnv(): AgentEnv {
     get: (name) => process.env[name],
     require(name) {
       const v = process.env[name]
-      if (v === undefined || v === '') throw new Error(`${name} isn't set; sign in or add its key on Apps & Abilities`)
+      if (v === undefined || v === '') throw new Error(`${name} isn't set; sign in or add its key on Apps & Gateways`)
       return v
     },
   }
 }
 
-function resolveAppFromAbility(a: { name: string; description: string; spec: string }): ResolvedMcpApp | undefined {
+function resolveConnectedApp(a: { name: string; description: string; spec: string }): ResolvedMcpApp | undefined {
   const dir = a.spec.replace(/^file:/, '')
   const manifest = readManifest(dir)
   if (!manifest.mcp || (!manifest.mcp.url && !manifest.mcp.command)) return undefined
@@ -94,7 +95,7 @@ function resolveAppFromAbility(a: { name: string; description: string; spec: str
   const envName = keyEnv || oauthEnv
   const keySet = envName ? Boolean(process.env[envName]) : true
   return {
-    ability: a.name,
+    appName: a.name,
     ...(manifest.generatedFrom?.server ?? entry?.id ? { id: manifest.generatedFrom?.server ?? entry!.id } : {}),
     title: entry?.title || a.description.split(':')[0].replace(/ \(made from its MCP server\)$/, '') || a.name,
     url,
@@ -110,11 +111,12 @@ function resolveAppFromAbility(a: { name: string; description: string; spec: str
 /** Validates the `mcp` block of a ContextSource. */
 export function checkMcp(value: unknown): SourceMcp {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new ContextError('mcp must be an object with ability and tool')
+    throw new ContextError('mcp must be an object with appName and tool')
   }
   const m = value as Record<string, unknown>
-  const ability = String(m.ability ?? '').trim()
-  if (!/^[a-z0-9@/_.-]{1,80}$/i.test(ability)) throw new ContextError('mcp.ability must be a connected app name')
+  // `ability` is the older name, in sources saved before the rename.
+  const appName = String(m.appName ?? m.ability ?? '').trim()
+  if (!/^[a-z0-9@/_.-]{1,80}$/i.test(appName)) throw new ContextError('mcp.appName must be a connected app name')
   const tool = String(m.tool ?? '').trim()
   if (!/^[A-Za-z0-9_.:/-]{1,120}$/.test(tool)) throw new ContextError('mcp.tool must be a valid tool name')
   let args: Record<string, unknown> | undefined
@@ -124,13 +126,13 @@ export function checkMcp(value: unknown): SourceMcp {
     if (serialized.length > MAX_ARGS_BYTES) throw new ContextError('mcp.args is too large')
     args = JSON.parse(serialized) as Record<string, unknown>
   }
-  return { ability, tool, ...(args && Object.keys(args).length ? { args } : {}) }
+  return { appName, tool, ...(args && Object.keys(args).length ? { args } : {}) }
 }
 
 /** All MCP apps currently connected in this workspace (OAuth or key). */
 export function listConnectedContextApps(): ConnectedContextApp[] {
-  return listWorkspaceAbilities().flatMap((a) => {
-    const resolved = resolveAppFromAbility(a)
+  return listWorkspaceMcpApps().flatMap((a) => {
+    const resolved = resolveConnectedApp(a)
     if (!resolved) return []
     const { dir: _d, server: _s, ...summary } = resolved
     return [summary]
@@ -138,15 +140,15 @@ export function listConnectedContextApps(): ConnectedContextApp[] {
 }
 
 /** Finds one connected workspace MCP app by ability name. */
-export function resolveConnectedMcpApp(abilityName: string): ResolvedMcpApp | undefined {
-  const match = listWorkspaceAbilities().find((a) => a.name === abilityName)
-  return match ? resolveAppFromAbility(match) : undefined
+export function resolveConnectedMcpApp(appName: string): ResolvedMcpApp | undefined {
+  const match = listWorkspaceMcpApps().find((a) => a.name === appName)
+  return match ? resolveConnectedApp(match) : undefined
 }
 
 /** Whether an MCP source's connected app exists and has its sign-in or key set. */
 export function mcpSourceReady(mcp: SourceMcp | undefined): boolean {
   if (!mcp) return false
-  const app = resolveConnectedMcpApp(mcp.ability)
+  const app = resolveConnectedMcpApp(mcp.appName)
   return Boolean(app?.keySet)
 }
 
@@ -156,7 +158,7 @@ export function isContextSafeMcpTool(tool: McpToolInfo): boolean {
 }
 
 async function allToolsForApp(app: ResolvedMcpApp, fresh = false): Promise<McpToolInfo[]> {
-  const key = `${app.ability}\0${app.dir}\0${app.url}`
+  const key = `${app.appName}\0${app.dir}\0${app.url}`
   const hit = toolCache.get(key)
   if (!fresh && hit && Date.now() - hit.at < TOOL_CACHE_MS) return hit.tools
   const tools = await listMcpServerTools(app.server, workspaceEnv())
@@ -165,10 +167,10 @@ async function allToolsForApp(app: ResolvedMcpApp, fresh = false): Promise<McpTo
 }
 
 /** Strictly read-only tools offered by a connected workspace MCP app. */
-export async function listReadOnlyMcpTools(abilityName: string, fresh = false): Promise<ContextMcpTool[]> {
-  const app = resolveConnectedMcpApp(abilityName)
-  if (!app) throw new ContextError(`connected app "${abilityName}" wasn't found under Apps & Abilities`)
-  if (!app.keySet) throw new ContextError(`"${app.title}" needs its sign-in or key on Apps & Abilities first`)
+export async function listReadOnlyMcpTools(appName: string, fresh = false): Promise<ContextMcpTool[]> {
+  const app = resolveConnectedMcpApp(appName)
+  if (!app) throw new ContextError(`connected app "${appName}" wasn't found under Apps & Gateways`)
+  if (!app.keySet) throw new ContextError(`"${app.title}" needs its sign-in or key on Apps & Gateways first`)
   const tools = await allToolsForApp(app, fresh)
   return tools
     .filter(isContextSafeMcpTool)
@@ -251,9 +253,9 @@ export async function fetchMcpSource(
   const now = options.now ?? new Date()
   const range = options.range ?? defaultRange(now)
   const { vars, day: defaultDay } = placeholderMap(now, range)
-  const app = resolveConnectedMcpApp(mcp.ability)
-  if (!app) return { day: defaultDay, error: `connected app "${mcp.ability}" isn't installed on Apps & Abilities` }
-  if (!app.keySet) return { day: defaultDay, error: `"${app.title}" needs its sign-in or key on Apps & Abilities` }
+  const app = resolveConnectedMcpApp(mcp.appName)
+  if (!app) return { day: defaultDay, error: `connected app "${mcp.appName}" isn't installed on Apps & Gateways` }
+  if (!app.keySet) return { day: defaultDay, error: `"${app.title}" needs its sign-in or key on Apps & Gateways` }
   try {
     const tools = await allToolsForApp(app)
     const info = tools.find((t) => t.name === mcp.tool)
@@ -263,7 +265,7 @@ export async function fetchMcpSource(
     }
     const { filled, usesYesterday } = fillMcpArgs(mcp.args, vars, info.inputSchema)
     const day = usesYesterday ? vars.yesterday! : defaultDay
-    const res = await callMcpServerTool(app.server, workspaceEnv(), mcp.tool, filled, { cacheKey: app.ability })
+    const res = await callMcpServerTool(app.server, workspaceEnv(), mcp.tool, filled, { cacheKey: app.appName })
     if (res.text.length > MAX_MCP_TEXT_BYTES) {
       return { day, error: `the response is over ${MAX_MCP_TEXT_BYTES / 1_000_000} MB` }
     }

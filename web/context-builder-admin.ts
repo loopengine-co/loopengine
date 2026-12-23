@@ -328,17 +328,17 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
       const savedKeys = readKeyInfo().map((k) => ({ name: k.name, sites: k.sites, set: Boolean(process.env[k.name]) }))
       const connectedMcpApps = await Promise.all(
         listConnectedContextApps().map(async (app) => {
-          if (!app.keySet) return { ability: app.ability, title: app.title, keySet: false, readOnlyTools: [] as { name: string; description: string }[] }
+          if (!app.keySet) return { appName: app.appName, title: app.title, keySet: false, readOnlyTools: [] as { name: string; description: string }[] }
           try {
-            const tools = (await listReadOnlyMcpTools(app.ability)).slice(0, 20).map((t) => ({ name: t.name, description: t.description }))
-            return { ability: app.ability, title: app.title, keySet: true, readOnlyTools: tools }
+            const tools = (await listReadOnlyMcpTools(app.appName)).slice(0, 20).map((t) => ({ name: t.name, description: t.description }))
+            return { appName: app.appName, title: app.title, keySet: true, readOnlyTools: tools }
           } catch (err) {
-            return { ability: app.ability, title: app.title, keySet: true, toolsError: err instanceof Error ? err.message : String(err) }
+            return { appName: app.appName, title: app.title, keySet: true, toolsError: err instanceof Error ? err.message : String(err) }
           }
         }),
       )
       return {
-        connectedMcpApps: connectedMcpApps.length ? connectedMcpApps : 'No MCP apps connected yet on Apps & Abilities.',
+        connectedMcpApps: connectedMcpApps.length ? connectedMcpApps : 'No MCP apps connected yet on Apps & Gateways.',
         httpTools: list.length ? list : 'No agent here has HTTP tools.',
         savedKeys,
       }
@@ -363,7 +363,7 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
       let result: { status: number; day: string; json?: unknown; text?: string; error?: string }
       if (input.kind === 'mcp' || (input.mcp && !input.url)) {
         const mcp = checkMcp(input.mcp)
-        cacheUrl = `mcp://${mcp.ability}/${mcp.tool}`
+        cacheUrl = `mcp://${mcp.appName}/${mcp.tool}`
         const res = await fetchMcpSource(mcp, { range: defaultRange() })
         result = { status: res.error ? 0 : 200, day: res.day, ...(res.json !== undefined ? { json: res.json } : {}), ...(res.text !== undefined ? { text: res.text } : {}), ...(res.error ? { error: res.error } : {}) }
       } else {
@@ -394,7 +394,7 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
     async propose_source(input) {
       const isMcp = input.kind === 'mcp' || Boolean(input.mcp && !input.url)
       const mcp = isMcp ? checkMcp(input.mcp) : undefined
-      const target = isMcp ? { url: `mcp://${mcp!.ability}/${mcp!.tool}`, auth: { type: 'none' as const } } : checkBuilderTarget(input.url, input.auth, keyHosts(apis()), allowHost)
+      const target = isMcp ? { url: `mcp://${mcp!.appName}/${mcp!.tool}`, auth: { type: 'none' as const } } : checkBuilderTarget(input.url, input.auth, keyHosts(apis()), allowHost)
       const all = readSources()
       const mode = input.mode === 'digest' || input.mode === 'records' ? input.mode : 'fields'
       if (all.some((s) => s.url === target.url && (s.mode ?? 'fields') === mode)) throw new BuilderError(`A ${mode === 'fields' ? 'metrics' : mode === 'digest' ? 'notes' : 'data'} source (or draft) with this ${isMcp ? 'MCP tool' : 'URL'} already exists`)

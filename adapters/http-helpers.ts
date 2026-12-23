@@ -1,6 +1,5 @@
 import type { IncomingMessage } from 'node:http'
 import { basename } from 'node:path'
-import { WorkspaceAbilityError } from '#core/abilities/workspace-abilities.js'
 
 export class RequestBodyTooLargeError extends Error {}
 
@@ -53,32 +52,6 @@ export function readLimitedRawBuffer(req: IncomingMessage, maxBytes: number): Pr
     })
     req.on('end', () => { if (!over) resolve(Buffer.concat(chunks)) })
     req.on('error', (err) => { if (!over) reject(err) })
-  })
-}
-
-/** readJsonBody with a size cap, for uploads: a body past `maxBytes` is
- * refused before it's all read. */
-export function readLimitedJsonBody(req: IncomingMessage, maxBytes: number): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = []
-    let size = 0
-    req.on('data', (chunk: Buffer) => {
-      size += chunk.length
-      if (size > maxBytes) {
-        reject(new WorkspaceAbilityError('The upload is larger than 25 MB'))
-        req.destroy()
-        return
-      }
-      chunks.push(chunk)
-    })
-    req.on('end', () => {
-      try {
-        resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {})
-      } catch (err) {
-        reject(err)
-      }
-    })
-    req.on('error', reject)
   })
 }
 

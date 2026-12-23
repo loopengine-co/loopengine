@@ -3,7 +3,7 @@
 // server, how to authenticate, and an allowlist of its tools); its
 // actauth rules and skills stay ordinary files, installed the usual way.
 // add-ability records the block in the agent's .loopengine-abilities.json;
-// at run time loadMcpAbilityTools turns each allowlisted server tool into
+// at run time loadMcpAppTools turns each allowlisted server tool into
 // a plain ToolDefinition, so permissions, the planner and the console
 // treat it like any other ability tool.
 //
@@ -21,6 +21,7 @@ import type { AgentEnv, ToolDefinition } from '../agent-config.js'
 import { createAgentEnv } from '../agent-env.js'
 import { runtimeOAuthProvider } from './mcp-oauth.js'
 import { toolNote } from './mcp-tool-notes.js'
+import { appRecordsPath } from './app-files.js'
 
 /** How the adapter authenticates to a remote server. `key` sends an
  * agent setting as a header (`Authorization: Bearer <value>` by
@@ -73,7 +74,7 @@ export class McpManifestError extends Error {}
 /** Checks an ability's `mcp` block and works out its installed tool
  * names. Throws McpManifestError on anything unusable, so a bad
  * manifest fails at add-ability, not on the agent's first run. */
-export function resolveMcpManifest(abilityName: string, mcp: unknown): InstalledMcpRecord {
+export function resolveMcpManifest(appName: string, mcp: unknown): InstalledMcpRecord {
   if (!mcp || typeof mcp !== 'object') throw new McpManifestError(`'mcp' must be an object.`)
   const m = mcp as McpServerManifest
   if (!!m.url === !!m.command) throw new McpManifestError(`'mcp' needs exactly one of 'url' (a remote server) or 'command' (a local one).`)
@@ -103,7 +104,7 @@ export function resolveMcpManifest(abilityName: string, mcp: unknown): Installed
   if (!Array.isArray(m.tools) || m.tools.length === 0 || !m.tools.every((t) => typeof t === 'string' && t)) {
     throw new McpManifestError(`'mcp.tools' must list the server tools to expose.`)
   }
-  const prefix = m.prefix ?? abilityName.replace(/^@[^/]+\//, '').replace(/^lp-/, '')
+  const prefix = m.prefix ?? appName.replace(/^@[^/]+\//, '').replace(/^lp-/, '')
   const tools = m.tools.map((remote) => ({ name: mcpToolName(prefix, remote), remote }))
   const seen = new Set<string>()
   for (const tool of tools) {
@@ -180,11 +181,11 @@ function resolveServer(server: InstalledMcpRecord['server'], env: AgentEnv): Res
 // changed key gets a fresh connection instead of reusing the old one.
 const clients = new Map<string, Promise<Client>>()
 
-function clientKey(dir: string, abilityName: string, server: ResolvedServer): string {
+function clientKey(dir: string, appName: string, server: ResolvedServer): string {
   // A sign-in's tokens change as they're refreshed; the connection's
   // own provider keeps up with that, so only the setting's name counts.
   const keyed = server.oauth ? { ...server, oauth: server.oauth.env } : server
-  return `${dir}\0${abilityName}\0${createHash('sha256').update(JSON.stringify(keyed)).digest('hex')}`
+  return `${dir}\0${appName}\0${createHash('sha256').update(JSON.stringify(keyed)).digest('hex')}`
 }
 
 async function connect(server: ResolvedServer): Promise<Client> {
@@ -207,8 +208,8 @@ async function connect(server: ResolvedServer): Promise<Client> {
   return client
 }
 
-function getClient(dir: string, abilityName: string, server: ResolvedServer): Promise<Client> {
-  const key = clientKey(dir, abilityName, server)
+function getClient(dir: string, appName: string, server: ResolvedServer): Promise<Client> {
+  const key = clientKey(dir, appName, server)
   let client = clients.get(key)
   if (!client) {
     client = connect(server)
@@ -219,8 +220,8 @@ function getClient(dir: string, abilityName: string, server: ResolvedServer): Pr
   return client
 }
 
-function dropClient(dir: string, abilityName: string, server: ResolvedServer): void {
-  const key = clientKey(dir, abilityName, server)
+function dropClient(dir: string, appName: string, server: ResolvedServer): void {
+  const key = clientKey(dir, appName, server)
   const client = clients.get(key)
   clients.delete(key)
   client?.then((c) => c.close()).catch(() => {})
@@ -391,11 +392,11 @@ function writeCache(dir: string, cache: SchemaCache): void {
 
 /** Drops an ability's cached schemas — add-ability and upgrade-ability
  * call this so a new version's tools are fetched fresh. */
-export function clearMcpSchemaCache(dir: string, abilityName: string): void {
+export function clearMcpSchemaCache(dir: string, appName: string): void {
   if (!existsSync(cachePath(dir))) return
   const cache = readCache(dir)
-  if (!(abilityName in cache)) return
-  delete cache[abilityName]
+  if (!(appName in cache)) return
+  delete cache[appName]
   writeCache(dir, cache)
 }
 
@@ -411,17 +412,17 @@ interface ProvenanceEntry {
  * load. */
 const loadErrors = new Map<string, string>()
 
-export function mcpAbilityLoadError(dir: string, abilityName: string): string | undefined {
-  return loadErrors.get(`${dir}\0${abilityName}`)
+export function mcpAppLoadError(dir: string, appName: string): string | undefined {
+  return loadErrors.get(`${dir}\0${appName}`)
 }
 
 /** Every tool of every MCP ability installed in `dir` (an agent's
  * folder). An ability whose schemas aren't cached yet is connected to
  * once to fetch them; if that fails (no key yet, server down) its tools
- * are left out and the reason is kept for mcpAbilityLoadError, rather
+ * are left out and the reason is kept for mcpAppLoadError, rather
  * than failing the whole agent. */
-export async function loadMcpAbilityTools(dir: string, agentName: string): Promise<ToolDefinition[]> {
-  const provenancePath = join(dir, '.loopengine-abilities.json')
+export async function loadMcpAppTools(dir: string, agentName: string): Promise<ToolDefinition[]> {
+  const provenancePath = appRecordsPath(dir)
   if (!existsSync(provenancePath)) return []
   let provenance: Record<string, ProvenanceEntry>
   try {
@@ -435,16 +436,16 @@ export async function loadMcpAbilityTools(dir: string, agentName: string): Promi
   const cache = readCache(dir)
   let cacheChanged = false
   const tools: ToolDefinition[] = []
-  for (const [abilityName, record] of entries) {
-    const errorKey = `${dir}\0${abilityName}`
-    let cached = cache[abilityName]?.version === record.version ? cache[abilityName].tools : undefined
+  for (const [appName, record] of entries) {
+    const errorKey = `${dir}\0${appName}`
+    let cached = cache[appName]?.version === record.version ? cache[appName].tools : undefined
     // Cached before the server's hints were kept: worth one more fetch,
     // but what's cached still serves if the server can't be reached.
     const unhinted = cached && record.mcp.tools.every((t) => cached![t.remote]) && record.mcp.tools.some((t) => !cached![t.remote].hinted)
     if (!cached || unhinted || record.mcp.tools.some((t) => !cached![t.remote])) {
       try {
-        cached = await fetchSchemas(dir, abilityName, record.mcp, createAgentEnv(agentName, dir))
-        cache[abilityName] = { version: record.version, tools: cached }
+        cached = await fetchSchemas(dir, appName, record.mcp, createAgentEnv(agentName, dir))
+        cache[appName] = { version: record.version, tools: cached }
         cacheChanged = true
       } catch (err) {
         if (!unhinted) {
@@ -457,16 +458,16 @@ export async function loadMcpAbilityTools(dir: string, agentName: string): Promi
     const env = createAgentEnv(agentName, dir)
     for (const tool of record.mcp.tools) {
       const schema = cached?.[tool.remote]
-      if (schema) tools.push(toolDefinition(dir, abilityName, record.mcp, tool, schema, env))
+      if (schema) tools.push(toolDefinition(dir, appName, record.mcp, tool, schema, env))
     }
   }
   if (cacheChanged) writeCache(dir, cache)
   return tools
 }
 
-async function fetchSchemas(dir: string, abilityName: string, mcp: InstalledMcpRecord, env: AgentEnv): Promise<Record<string, CachedTool>> {
+async function fetchSchemas(dir: string, appName: string, mcp: InstalledMcpRecord, env: AgentEnv): Promise<Record<string, CachedTool>> {
   const server = resolveServer(mcp.server, env)
-  const client = await getClient(dir, abilityName, server)
+  const client = await getClient(dir, appName, server)
   const wanted = new Set(mcp.tools.map((t) => t.remote))
   const found: Record<string, CachedTool> = {}
   let cursor: string | undefined
@@ -480,8 +481,8 @@ async function fetchSchemas(dir: string, abilityName: string, mcp: InstalledMcpR
     cursor = page.nextCursor
   } while (cursor)
   const missing = mcp.tools.filter((t) => !found[t.remote]).map((t) => t.remote)
-  if (missing.length === mcp.tools.length) throw new Error(`The ${abilityName} server has none of the listed tools (${missing.join(', ')}).`)
-  if (missing.length) console.warn(`[loopengine] ${abilityName}: the server has no tool named ${missing.join(', ')} — left out.`)
+  if (missing.length === mcp.tools.length) throw new Error(`The ${appName} server has none of the listed tools (${missing.join(', ')}).`)
+  if (missing.length) console.warn(`[loopengine] ${appName}: the server has no tool named ${missing.join(', ')} — left out.`)
   return found
 }
 
@@ -520,7 +521,7 @@ function withDefaults(schema: Record<string, unknown>, values: Record<string, st
   return { ...schema, properties: props, ...(required !== undefined ? { required } : {}) }
 }
 
-function toolDefinition(dir: string, abilityName: string, mcp: InstalledMcpRecord, tool: { name: string; remote: string }, schema: CachedTool, env?: AgentEnv): ToolDefinition {
+function toolDefinition(dir: string, appName: string, mcp: InstalledMcpRecord, tool: { name: string; remote: string }, schema: CachedTool, env?: AgentEnv): ToolDefinition {
   const maxChars = mcp.server.maxOutputChars ?? DEFAULT_MAX_OUTPUT_CHARS
   const properties = (schema.input_schema.properties ?? {}) as Record<string, unknown>
   const note = toolNote(mcp.server.url, tool.remote)
@@ -538,7 +539,7 @@ function toolDefinition(dir: string, abilityName: string, mcp: InstalledMcpRecor
         if (name in properties && (args[name] === undefined || args[name] === '')) args[name] = value
       }
       // The call's signal (a timeout, or the run stopped) cancels the request.
-      const call = async () => (await getClient(dir, abilityName, server)).callTool({ name: tool.remote, arguments: args }, undefined, ctx.signal ? { signal: ctx.signal } : undefined)
+      const call = async () => (await getClient(dir, appName, server)).callTool({ name: tool.remote, arguments: args }, undefined, ctx.signal ? { signal: ctx.signal } : undefined)
       let result: Awaited<ReturnType<typeof call>>
       try {
         result = await call()
@@ -546,7 +547,7 @@ function toolDefinition(dir: string, abilityName: string, mcp: InstalledMcpRecor
         // A dropped connection (a restarted server, an expired session)
         // gets one fresh retry; anything else is the tool's own error.
         if (!isConnectionError(err)) throw err
-        dropClient(dir, abilityName, server)
+        dropClient(dir, appName, server)
         result = await call()
       }
       const text = resultText(result)

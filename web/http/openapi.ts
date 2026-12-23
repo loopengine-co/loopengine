@@ -261,91 +261,61 @@ export function loopengineOpenApiSpec(options: OpenApiOptions = {}): Record<stri
           responses: { '200': { description: '{ customer, days, calls, runs, events }' } },
         },
       },
-      '/packs': {
+      '/agents/{agent}/apps': {
         get: {
-          summary: "The packs an agent can be hired from: the workspace's (packs), then the Starter Packs LoopEngine ships that the workspace doesn't have yet (starters, each installable by its spec)",
-          responses: { '200': { description: '{ packs, starters }' } },
+          summary: 'List MCP apps attached to an agent',
+          parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { '200': { description: '{ apps }' } },
         },
       },
-      '/packs/launch': {
-        post: {
-          summary: 'Launch a new agent pre-configured from a Pack ability (scaffolds agent, installs Pack tools/hooks/skills/policies, and registers live)',
-          requestBody: {
-            required: true,
-            content: {
-              'application/json': {
-                schema: {
-                  type: 'object',
-                  required: ['spec'],
-                  properties: {
-                    spec: { type: 'string', description: 'Pack spec (e.g. file:/path/to/pack or @scope/pack-name)' },
-                    agentName: { type: 'string', description: 'Optional lowercase hyphen-separated agent ID; defaults to pack.defaultAgent.name' },
-                    displayName: { type: 'string', description: 'Optional human-readable display name; defaults to pack.defaultAgent.displayName' },
-                    systemPrompt: { type: 'string', description: 'Optional system prompt override' },
-                    features: { type: 'array', items: { type: 'string' }, description: 'Pack feature IDs to enable' },
-                    config: { type: 'object', additionalProperties: true, description: 'Non-secret Pack configuration values' },
-                  },
-                },
-              },
-            },
-          },
-          responses: {
-            '200': { description: 'New agent scaffolded, Pack installed, and registered' },
-            '409': { description: 'An agent with this name already exists' },
-            '422': { description: 'Spec is not a valid Pack or config/features failed validation' },
-          },
-        },
-      },
-      '/agents/{agent}/abilities': {
+      '/agents/{agent}/apps/{app}': {
         get: {
-          summary: 'List installed abilities, apps, and packs on an agent (with kind: ability | app | pack)',
-          parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }],
-          responses: { '200': { description: 'Installed abilities' } },
-        },
-        post: {
-          summary: 'Install an ability, app, or pack onto an agent (supports pack features and non-secret config)',
-          parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }],
-          requestBody: {
-            required: true,
-            content: {
-              'application/json': {
-                schema: {
-                  type: 'object',
-                  required: ['spec'],
-                  properties: {
-                    spec: { type: 'string' },
-                    features: { type: 'array', items: { type: 'string' } },
-                    config: { type: 'object', additionalProperties: true },
-                  },
-                },
-              },
-            },
-          },
-          responses: { '200': { description: 'Installed files, hooks, skills, and rules' } },
-        },
-      },
-      '/agents/{agent}/abilities/{ability}/pack': {
-        patch: {
-          summary: 'Toggle features or update non-secret configuration on an installed Pack ability',
+          summary: 'List tools and permissions for a workspace MCP app on an agent',
           parameters: [
             { name: 'agent', in: 'path', required: true, schema: { type: 'string' } },
-            { name: 'ability', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'app', in: 'path', required: true, schema: { type: 'string' } },
+          ],
+          responses: { '200': { description: 'MCP app tools and current agent selections' } },
+        },
+        put: {
+          summary: 'Attach an MCP app or update selected tools and per-tool permissions on an agent',
+          parameters: [
+            { name: 'agent', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'app', in: 'path', required: true, schema: { type: 'string' } },
           ],
           requestBody: {
+            required: true,
             content: {
               'application/json': {
                 schema: {
                   type: 'object',
                   properties: {
-                    features: { type: 'array', items: { type: 'string' } },
-                    config: { type: 'object', additionalProperties: true },
-                    force: { type: 'boolean' },
+                    all: { type: 'boolean' },
+                    tools: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        required: ['remote', 'decision'],
+                        properties: {
+                          remote: { type: 'string' },
+                          decision: { type: 'string', enum: ['allow', 'ask', 'deny'] },
+                        },
+                      },
+                    },
                   },
                 },
               },
             },
           },
-          responses: { '200': { description: 'Updated pack installation diff' } },
+          responses: { '200': { description: 'Updated MCP app tool selections' } },
+        },
+        delete: {
+          summary: 'Detach an MCP app from an agent',
+          parameters: [
+            { name: 'agent', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'app', in: 'path', required: true, schema: { type: 'string' } },
+          ],
+          responses: { '200': { description: 'MCP app detached' } },
         },
       },
       '/audit/events': {

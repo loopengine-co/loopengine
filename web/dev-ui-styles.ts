@@ -139,10 +139,8 @@ export const devUiCss: string = `
   .le-pill.allow, .le-pill.good { background: var(--good-soft); color: var(--good); }
   .le-pill.ask, .le-pill.warn { background: var(--warn-soft); color: var(--warn); }
   .le-pill.deny, .le-pill.bad { background: var(--bad-soft); color: var(--bad); }
-  /* An ability's details (leShell.toggleAbilityDetails), on Settings → Apps
+  /* An ability's details (leShell.toggleAppDetails), on Settings → Apps
      and each agent's Apps & Tools tab. */
-  .ability-details-row > td { padding: 0 10px 14px; border-top: 0; background: transparent; }
-  .ability-details { border: 1px solid var(--line); border-radius: 12px; background: var(--bg); overflow: hidden; }
   .ad-head { display: grid; gap: 10px; padding: 16px 18px; background: var(--surface); border-bottom: 1px solid var(--line); }
   .ad-title { font-size: 14px; font-weight: 600; }
   .ad-title code { font-size: 13px; background: none; padding: 0; }
@@ -169,7 +167,6 @@ export const devUiCss: string = `
   .ad-ships { font-size: 11.5px; color: var(--ink-faint); }
   .ad-desc { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-muted); max-width: 760px; }
   .ad-none { margin: 0; font-size: 13px; color: var(--ink-muted); }
-  .ability-details-btn.is-open { background: var(--surface); }
   .le-pill.neutral { background: var(--surface-2); color: var(--ink-muted); }
   .le-pill.accent { background: var(--accent-soft); color: var(--accent-ink); }
 
@@ -199,11 +196,11 @@ export const devUiCss: string = `
   /* A section with things to make: + beside it, shown on pointing (always on the current one). */
   /* The row is the pill (its hover and current look), with + inside it at the right. */
   .le-rail-row { display: flex; align-items: center; border-radius: 9px; }
-  /* Hire an agent, first in the agents: an action, in the main colour,
+  /* Build an agent, first in the agents: an action, in the main colour,
      lined up with the agents' names below it. */
-  .le-sidebar:not(.is-collapsed) .le-hire-item { height: 32px; margin-left: 18px; padding: 0 8px; gap: 8px; font-size: 13px; color: var(--accent-ink); }
-  .le-sidebar:not(.is-collapsed) .le-hire-item .le-nav-icon { width: 16px; height: 16px; }
-  .le-sidebar:not(.is-collapsed) .le-hire-item:hover { background: var(--surface-2); color: var(--accent-ink); }
+  .le-sidebar:not(.is-collapsed) .le-build-item { height: 32px; margin-left: 18px; padding: 0 8px; gap: 8px; font-size: 13px; color: var(--accent-ink); }
+  .le-sidebar:not(.is-collapsed) .le-build-item .le-nav-icon { width: 16px; height: 16px; }
+  .le-sidebar:not(.is-collapsed) .le-build-item:hover { background: var(--surface-2); color: var(--accent-ink); }
   /* A menu item hidden for now (Home, Goals): gone in either width. */
   .le-rail .le-rail-item[hidden], .le-rail .le-rail-row[hidden] { display: none !important; }
   .le-rail-row:hover { background: var(--surface-2); }

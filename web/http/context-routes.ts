@@ -399,15 +399,15 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
       }
       const mcpToolsMatch = pathname.match(/^\/context\/mcp\/([^/]+)\/tools$/)
       if (mcpToolsMatch && req.method === 'GET') {
-        const ability = decodeURIComponent(mcpToolsMatch[1]!)
-        const app = resolveConnectedMcpApp(ability)
+        const appName = decodeURIComponent(mcpToolsMatch[1]!)
+        const app = resolveConnectedMcpApp(appName)
         if (!app) {
-          sendJson(res, 404, { error: `connected app "${ability}" not found` }, noStore)
+          sendJson(res, 404, { error: `connected app "${appName}" not found` }, noStore)
           return true
         }
         const fresh = queryParams(req).get('fresh') === '1'
-        const tools = await listReadOnlyMcpTools(ability, fresh)
-        sendJson(res, 200, { ability: app.ability, title: app.title, keySet: app.keySet, tools }, noStore)
+        const tools = await listReadOnlyMcpTools(appName, fresh)
+        sendJson(res, 200, { appName: app.appName, title: app.title, keySet: app.keySet, tools }, noStore)
         return true
       }
       if (req.method === 'GET' && pathname === '/context/sources') {
@@ -534,7 +534,7 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
           return true
         }
         if (pending.kind === 'mcp' && !mcpSourceReady(pending.mcp)) {
-          throw new ContextError(`"${pending.name}" needs its app signed in on Apps & Abilities before accepting`)
+          throw new ContextError(`"${pending.name}" needs its app signed in on Apps & Gateways before accepting`)
         }
         const approved = approveSource(pending.id)!
         if (approved.mode === 'records') sendJson(res, 200, { source: describeSource(approved) }, noStore)

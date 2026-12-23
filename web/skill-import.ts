@@ -15,7 +15,6 @@ import { cpSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { promisify } from 'node:util'
-import { abilityFetchAuth } from '../core/abilities/ability-sources.js'
 import { agentDir } from '../core/agent-env.js'
 import { parseSkillFile } from '../core/skillgarden/index.js'
 
@@ -66,23 +65,32 @@ export function describeSkillSource(s: SkillSource): string {
   return `github:${s.owner}/${s.repo}${s.path ? `/${s.path}` : ''}${s.ref ? `#${s.ref}` : ''}`
 }
 
+function githubGitEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+  const token = process.env.GITHUB_TOKEN?.trim()
+  if (token) {
+    const start = Number(process.env.GIT_CONFIG_COUNT) || 0
+    env[`GIT_CONFIG_KEY_${start}`] = `url.https://x-access-token:${token}@github.com/.insteadOf`
+    env[`GIT_CONFIG_VALUE_${start}`] = 'https://github.com/'
+    env.GIT_CONFIG_COUNT = String(start + 1)
+  }
+  return env
+}
+
 /** A shallow clone in a temporary folder; the caller removes it. */
 async function cloneRepo(s: SkillSource): Promise<{ dir: string; commit?: string }> {
   const dir = mkdtempSync(join(tmpdir(), 'le-skills-'))
-  const auth = abilityFetchAuth()
   try {
     await promisify(execFile)('git', ['clone', '--depth', '1', ...(s.ref ? ['--branch', s.ref] : []), `https://github.com/${s.owner}/${s.repo}.git`, join(dir, 'repo')], {
-      env: { ...auth.env, GIT_TERMINAL_PROMPT: '0' },
+      env: githubGitEnv(),
       timeout: 120_000,
     })
   } catch (err) {
     rmSync(dir, { recursive: true, force: true })
     const why = err instanceof Error && /not found|could not read|Authentication|403|404/i.test(err.message)
-      ? "it wasn't found, or it's private and no source in Settings → Private sources can read it"
+      ? "it wasn't found, or it's private (set GITHUB_TOKEN in .env to read private GitHub repos)"
       : err instanceof Error ? err.message.split('\n').find((l) => l.startsWith('fatal:')) ?? 'git failed' : String(err)
     throw new SkillImportError(`Couldn't get github.com/${s.owner}/${s.repo}: ${why}`)
-  } finally {
-    auth.cleanup()
   }
   let commit: string | undefined
   try {

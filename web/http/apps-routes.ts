@@ -1,26 +1,30 @@
 // Workspace Apps (MCP directory, OAuth sign-in, per-agent tool selection):
 //   GET/POST/DELETE /config/apps*
-//   GET/PUT         /agents/:name/apps/:ability
+//   GET             /agents/:name/apps
+//   GET/PUT/DELETE  /agents/:name/apps/:app
 import { readFileSync, rmSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import {
-  AbilityCollisionError,
-  AbilityManifestError,
+  McpAppCollisionError,
+  McpAppManifestError,
+  McpAppNotInstalledError,
   configureAgentMcpTools,
-  installAbility,
-  listInstalledAbilities,
-} from '#bin/ability-manager.js'
+  installAgentMcpApp,
+  listAgentMcpApps,
+  removeAgentMcpApp,
+} from '#core/mcp/mcp-agent-apps.js'
 import type { AgentModule } from '#core/discover-agents.js'
-import { isMcpAuthError, listMcpServerTools } from '#core/mcp/mcp-abilities.js'
-import { McpAbilityGenerationError, generateMcpAbility, mcpAbilityNames } from '#core/mcp/mcp-ability-generator.js'
+import { agentDir } from '#core/agent-env.js'
+import { isMcpAuthError, listMcpServerTools, mcpAppLoadError } from '#core/mcp/mcp-runtime.js'
+import { McpAppGenerationError, generateMcpApp, mcpAppNames } from '#core/mcp/mcp-app-generator.js'
 import {
   AppToolsError,
   appCatalog,
   appServer,
   appTools,
   connectedApps,
-  isAppAbility,
+  isConnectedApp,
   loadAppIcons,
   refreshAppTools,
   setAppDefault,
@@ -43,11 +47,11 @@ import {
   startMcpSignIn,
 } from '#core/mcp/mcp-oauth.js'
 import {
-  WorkspaceAbilityError,
-  addWorkspaceAbility,
-  listWorkspaceAbilities,
-  removeWorkspaceAbility,
-} from '#core/abilities/workspace-abilities.js'
+  WorkspaceMcpAppError,
+  addWorkspaceMcpApp,
+  listWorkspaceMcpApps,
+  removeWorkspaceMcpApp,
+} from '#core/mcp/mcp-store.js'
 import { setEnvVar, unsetEnvVar } from '../env-admin.js'
 import { pickInterviewModel, type InterviewAgentSource } from '../interview-admin.js'
 import {
@@ -59,6 +63,7 @@ import {
   sendJson,
   type ReadJsonBodyFn,
 } from './respond.js'
+import { appManifestPath } from '#core/mcp/app-files.js'
 
 export type SavedServerView = { id: string; title: string; description: string; url: string; header?: string }
 
@@ -66,7 +71,7 @@ export interface AppsRoutesDeps {
   listAgents: () => string[]
   getEntry: (name: string) => AgentModule | undefined
   interviewAgents: () => InterviewAgentSource[]
-  agentAppTools: (ability: string) => AgentAppTools
+  agentAppTools: (appName: string) => AgentAppTools
   agentToolNames: (agent: string) => Promise<string[]>
   keepWorkflowTools: (agent: string, before: string[]) => Promise<string[]>
   requestBaseUrl: (req: IncomingMessage) => string
@@ -81,13 +86,13 @@ export function createAppsRoutes(deps: AppsRoutesDeps) {
     saved: SavedServerView[]
     canConnect: boolean
   } {
-    const agentAbilities: Record<string, string[]> = {}
+    const agentApps: Record<string, string[]> = {}
     for (const name of deps.listAgents()) {
       try {
-        agentAbilities[name] = listInstalledAbilities(name).map((a) => a.name)
+        agentApps[name] = listAgentMcpApps(name).map((a) => a.name)
       } catch {}
     }
-    const connected = connectedApps(listWorkspaceAbilities(), agentAbilities, (name) => process.env[name])
+    const connected = connectedApps(listWorkspaceMcpApps(), agentApps, (name) => process.env[name])
     const saved = savedMcpServers().map((s) => ({
       id: s.id,
       title: s.title,
@@ -101,7 +106,7 @@ export function createAppsRoutes(deps: AppsRoutesDeps) {
   async function appSignInUrl(server: McpDirectoryServer, oauthEnv: string, consoleBase: string): Promise<string> {
     const support = await mcpSignInSupport(server.url)
     if (!support.ok) {
-      throw new McpAbilityGenerationError(
+      throw new McpAppGenerationError(
         support.reason === 'no-registration'
           ? `${server.title} needs an API key: its sign-in only works for apps registered with ${server.title} by hand.`
           : `${server.title} doesn't offer a sign-in. Connect it with an API key.`,
@@ -123,8 +128,8 @@ export function createAppsRoutes(deps: AppsRoutesDeps) {
     key: string,
     consoleBase?: string,
     method?: 'signin',
-  ): Promise<{ connectedAbility: string } | { signIn: string }> {
-    const oauthEnv = mcpOAuthEnvName(mcpAbilityNames(server).prefix)
+  ): Promise<{ connectedAppName: string } | { signIn: string }> {
+    const oauthEnv = mcpOAuthEnvName(mcpAppNames(server).prefix)
     if (method === 'signin') {
       if (!consoleBase) throw new McpSignInError("Signing in needs the console's address.")
       if (process.env[oauthEnv] !== undefined) await unsetEnvVar(oauthEnv)
@@ -137,26 +142,26 @@ export function createAppsRoutes(deps: AppsRoutesDeps) {
       picked = undefined
     }
     const signedIn = !key && process.env[oauthEnv] !== undefined
-    let generated: Awaited<ReturnType<typeof generateMcpAbility>>
+    let generated: Awaited<ReturnType<typeof generateMcpApp>>
     try {
-      generated = await generateMcpAbility({
+      generated = await generateMcpApp({
         server,
         ...(key ? { key } : { signedIn }),
         workflow: { name: `${server.title} for this workspace`, summary: `Everyday work with ${server.title}`, steps: [] },
         ...(picked ? { modelCall: picked.modelCall } : {}),
       })
     } catch (err) {
-      if (key || !consoleBase || !(err instanceof McpAbilityGenerationError) || !err.needsAuth) throw err
+      if (key || !consoleBase || !(err instanceof McpAppGenerationError) || !err.needsAuth) throw err
       if (signedIn) await unsetEnvVar(oauthEnv)
       return { signIn: await appSignInUrl(server, oauthEnv, consoleBase) }
     }
     try {
-      addWorkspaceAbility(generated.dir, `mcp:${server.url}`)
+      addWorkspaceMcpApp(generated.dir, `mcp:${server.url}`)
     } finally {
       rmSync(generated.dir, { recursive: true, force: true })
     }
     if (key && generated.keyEnv) await setEnvVar(generated.keyEnv, key)
-    return { connectedAbility: generated.name }
+    return { connectedAppName: generated.name }
   }
 
   async function appConnectOptions(server: McpDirectoryServer): Promise<{ signIn: boolean; open: boolean }> {
@@ -184,19 +189,39 @@ export function createAppsRoutes(deps: AppsRoutesDeps) {
     return (process.env.LOOPENGINE_PUBLIC_URL?.trim() || deps.requestBaseUrl(req)).replace(/\/+$/, '')
   }
 
-  async function handleAgentApp(req: IncomingMessage, res: ServerResponse, agent: string, ability: string): Promise<void> {
+  function handleAgentAppsList(res: ServerResponse, agent: string): void {
+    if (!requireAgent(res, deps.getEntry, agent, { noStore: true })) return
+    const dir = agentDir(agent)
+    const apps = listAgentMcpApps(agent).map((a) => {
+      const mcpError = mcpAppLoadError(dir, a.name)
+      return {
+        name: a.name,
+        version: a.version,
+        tools: a.mcp?.tools.map((t) => t.name) ?? [],
+        ...(mcpError ? { mcpError } : {}),
+      }
+    })
+    sendJson(res, 200, { apps }, { noStore: true })
+  }
+
+  async function handleAgentApp(req: IncomingMessage, res: ServerResponse, agent: string, appName: string): Promise<void> {
     const json = (status: number, body: unknown) => sendJson(res, status, body, { noStore: true })
     try {
       if (!requireAgent(res, deps.getEntry, agent, { noStore: true })) return
-      const app = describeApps().connected.find((c) => c.ability === ability)
+      if (req.method === 'DELETE') {
+        if (!requireSecretsProtected(res, deps.secretsProtected, "Changing an agent's tools needs LOOPENGINE_ADMIN_AUTH set first.", { noStore: true })) return
+        removeAgentMcpApp(agent, appName)
+        return json(200, { ok: true, removed: appName })
+      }
+      const app = describeApps().connected.find((c) => c.appName === appName)
       if (!app) return json(400, { error: "That app isn't connected." })
       const dir = app.spec.replace(/^file:/, '')
       const envValue = (name: string) => process.env[name]
       const view = async () => {
-        const mine = deps.agentAppTools(ability)[agent]
+        const mine = deps.agentAppTools(appName)[agent]
         const all = await appTools(app.spec, envValue, {})
         return {
-          app: { title: app.title, ability },
+          app: { title: app.title, appName },
           installed: Boolean(mine),
           tools: all.map((t) => {
             const chosen = mine?.find((m) => m.remote === t.remote)
@@ -227,7 +252,7 @@ export function createAppsRoutes(deps: AppsRoutesDeps) {
       if (!choice.length) return json(400, { error: 'Choose at least one tool, or remove the app from the agent instead.' })
       const saved = (): string[] => {
         try {
-          return (JSON.parse(readFileSync(join(dir, 'loopengine.ability.json'), 'utf8')) as { mcp?: { tools?: string[] } }).mcp?.tools ?? []
+          return (JSON.parse(readFileSync(appManifestPath(dir), 'utf8')) as { mcp?: { tools?: string[] } }).mcp?.tools ?? []
         } catch {
           return []
         }
@@ -239,9 +264,9 @@ export function createAppsRoutes(deps: AppsRoutesDeps) {
         return json(400, { error: `${app.title}'s tools couldn't be read from its server just now: try again, or Check for new tools on the Apps page.` })
       }
       const before = await deps.agentToolNames(agent)
-      if (deps.agentAppTools(ability)[agent]) configureAgentMcpTools(agent, ability, dir, usable)
+      if (deps.agentAppTools(appName)[agent]) configureAgentMcpTools(agent, appName, dir, usable)
       else {
-        await installAbility(agent, app.spec, {
+        await installAgentMcpApp(agent, app.spec, {
           mcpTools: usable.map((c) => c.remote),
           mcpDecisions: Object.fromEntries(usable.map((c) => [c.remote, c.decision])),
         })
@@ -250,7 +275,8 @@ export function createAppsRoutes(deps: AppsRoutesDeps) {
       return json(200, { ...(await view()), ...(kept.length ? { workflowsKept: kept } : {}) })
     } catch (err) {
       const message = errorMessage(err)
-      if (err instanceof AbilityManifestError || err instanceof AbilityCollisionError || err instanceof AppToolsError) return json(400, { error: message })
+      if (err instanceof McpAppNotInstalledError) return json(404, { error: message })
+      if (err instanceof McpAppManifestError || err instanceof McpAppCollisionError || err instanceof AppToolsError) return json(400, { error: message })
       console.error('[loopengine] agent app failed:', err)
       return json(502, { error: message })
     }
@@ -324,8 +350,9 @@ export function createAppsRoutes(deps: AppsRoutesDeps) {
       if (pathname === '/config/apps/tools' || pathname === '/config/apps/refresh') {
         const params = queryParams(req)
         const body = req.method === 'POST' ? await deps.readJsonBody(req) : {}
-        const ability = String(req.method === 'POST' ? body.ability ?? '' : params.get('ability') ?? '')
-        const app = listWorkspaceAbilities().find((a) => a.name === ability && isAppAbility(a))
+        // `ability` is the older name, from pages loaded before the rename.
+        const appName = String(req.method === 'POST' ? body.appName ?? body.ability ?? '' : params.get('appName') ?? params.get('ability') ?? '')
+        const app = listWorkspaceMcpApps().find((a) => a.name === appName && isConnectedApp(a))
         if (!app) return json(400, { error: "That app isn't connected." })
         const envValue = (name: string) => process.env[name]
         const list = async (fresh = false) => appTools(app.spec, envValue, deps.agentAppTools(app.name), { fresh })
@@ -344,11 +371,11 @@ export function createAppsRoutes(deps: AppsRoutesDeps) {
       }
       if (pathname === '/config/apps/connect' && req.method === 'DELETE') {
         if (!requireSecretsProtected(res, deps.secretsProtected, 'Disconnecting an app needs LOOPENGINE_ADMIN_AUTH set first.', { noStore: true })) return
-        const ability = queryParams(req).get('ability') ?? ''
-        const found = listWorkspaceAbilities().find((a) => a.name === ability && isAppAbility(a))
+        const appName = queryParams(req).get('appName') ?? queryParams(req).get('ability') ?? ''
+        const found = listWorkspaceMcpApps().find((a) => a.name === appName && isConnectedApp(a))
         if (!found) return json(400, { error: "That app isn't connected." })
-        const oauthEnv = describeApps().connected.find((c) => c.ability === found.name)?.oauthEnv
-        removeWorkspaceAbility(found.name)
+        const oauthEnv = describeApps().connected.find((c) => c.appName === found.name)?.oauthEnv
+        removeWorkspaceMcpApp(found.name)
         if (oauthEnv) await unsetEnvVar(oauthEnv)
         return json(200, describeApps())
       }
@@ -356,8 +383,8 @@ export function createAppsRoutes(deps: AppsRoutesDeps) {
     } catch (err) {
       const message = errorMessage(err)
       if (
-        err instanceof McpAbilityGenerationError ||
-        err instanceof WorkspaceAbilityError ||
+        err instanceof McpAppGenerationError ||
+        err instanceof WorkspaceMcpAppError ||
         err instanceof AppToolsError ||
         err instanceof McpServerInputError ||
         err instanceof McpSignInError
@@ -370,5 +397,5 @@ export function createAppsRoutes(deps: AppsRoutesDeps) {
     }
   }
 
-  return { describeApps, connectAppServer, appSignInUrl, appConnectOptions, consoleBaseUrl, handleAgentApp, handleApps }
+  return { describeApps, connectAppServer, appSignInUrl, appConnectOptions, consoleBaseUrl, handleAgentAppsList, handleAgentApp, handleApps }
 }

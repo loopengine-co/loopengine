@@ -35,11 +35,13 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
       '<div id="approvalsContent"><p class="hint">Loading&hellip;</p></div>';
   }
 
-  // The Channels tab's count: connected channels (omitted when 0 so optional
-  // setup doesn't look like a missing counter).
-  function showMessagingCount(n) {
+  // The Channels tab's count: connected channels, from the agent's
+  // notifier (omitted when 0 so optional setup doesn't look like a
+  // missing counter).
+  function showMessagingCount(notifier) {
     var link = detail.querySelector('.le-tab[data-tab="channels"]');
     if (!link) return;
+    var n = notifier ? ((notifier.connections || []).length || (notifier.source === 'code' || notifier.source === 'default' ? 1 : 0)) : 0;
     if (n > 0) {
       leShell.setCount('channels', n);
     } else {
@@ -88,8 +90,8 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
   // The App/Ability column: an app by its name (Stripe), an ability by
   // its package name.
   function abilityCellHtml(x) {
-    if (x.app) return '<span title="' + escapeHtml(x.ability || '') + '">' + escapeHtml(x.app) + '</span>';
-    return x.ability ? '<code>' + escapeHtml(x.ability) + '</code>' : '<span class="hint">The agent' + String.fromCharCode(8217) + 's own</span>';
+    if (x.app) return '<span title="' + escapeHtml(x.appName || '') + '">' + escapeHtml(x.app) + '</span>';
+    return x.appName ? '<code>' + escapeHtml(x.appName) + '</code>' : '<span class="hint">The agent' + String.fromCharCode(8217) + 's own</span>';
   }
 
   // The Permissions tab: how many tool calls run on their own, ask first
@@ -102,7 +104,7 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
     var groups = [];
     var byFrom = {};
     tools.forEach(function (t) {
-      var key = t.app || t.ability || '';
+      var key = t.app || t.appName || '';
       if (!byFrom[key]) { byFrom[key] = { label: abilityCellHtml(t), tools: [] }; groups.push(key); }
       byFrom[key].tools.push(t);
     });
@@ -147,7 +149,7 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
             return '<section class="pm-group"><div class="pm-group-k">' + g.label + '<span class="pm-group-n">' + g.tools.length + '</span></div>' +
               '<div class="pm-list le-tile-list">' + g.tools.map(row).join('') + '</div></section>';
           }).join('') + '<p class="pm-none" id="pmNone" hidden>No tool matches.</p>'
-        : '<div class="ab-empty">This agent has no tools yet. Add an app or ability on its <a href="?tab=abilities" data-tab="abilities">Apps</a> tab.</div>') +
+        : '<div class="ab-empty">This agent has no tools yet. Add an app or tool on its <a href="?tab=tools" data-tab="tools">Setup &rarr; Tools</a>.</div>') +
       '<p class="error" id="toolsDecisionError" style="margin:6px 0 0"></p>';
   }
 
@@ -1367,7 +1369,6 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
       schedulesTasks = tasks;
       content.innerHTML = renderSchedulesHtml(tasks);
       wireSchedulesHandlers(name);
-      leShell.setCount('schedules', tasks.filter(function (t) { return t.status !== 'cancelled' && t.status !== 'done'; }).length);
       if (tasks.some(function (t) { return t.status === 'running'; }) && currentTab === 'schedules') {
         schedulesRefreshTimer = setTimeout(function () { loadSchedulesTab(name); }, 3000);
       }

@@ -4,7 +4,7 @@
 
 Run AI agents over your daily work with shared context, repeatable workflows, human-in-the-loop approvals, and self-improvement. Self-host free under the **MIT License**, or run managed workspaces on **[LoopEngine Cloud](https://loopengine.co)**.
 
-[Website](https://loopengine.co) · [Docs](https://loopengine.co/docs) · [Ready-made Agents](https://loopengine.co/agents) · [Apps](https://loopengine.co/apps) · [Developer Tour](https://loopengine.co/developers)
+[Website](https://loopengine.co) · [Docs](https://loopengine.co/docs) · [Apps](https://loopengine.co/apps) · [Developer Tour](https://loopengine.co/developers)
 
 ---
 
@@ -12,7 +12,7 @@ Run AI agents over your daily work with shared context, repeatable workflows, hu
 
 - **Shared Workspace Context** — Give your agents one organized place to understand your work: **Memory** (notes & documents), **Data** (metrics & live app records), and **Plans** (targets, deadlines & decisions), with per-agent privacy (`Off` / `Standard` / `Full + Sensitive`).
 - **Agent Radar & Focused Agents** — Scan a connected app, dropped file, or 3 quick answers to spot your highest-ROI work, build focused `1 Agent = 1 Job` agents in safe Shadow mode, organize them into **Spaces**, and duplicate agents in one click.
-- **Repeatable Workflows & 24/7 Schedules** — Launch ready-made agents from Packs or describe recurring and event-driven workflows in plain English.
+- **Skills, 5 Tool Sources & 24/7 Schedules** — Give agents on-demand Markdown Skills (written manually or imported from GitHub), tools from MCP Apps, Gateways (Composio, Scalekit, Nango, Arcade), Custom HTTP, TypeScript Code, or Subagents, plus recurring schedules and signed webhooks.
 - **Human Approvals & Hard Safety Guards** — Risky actions pause for one-click approval (with edit-before-approve) in Console Inbox, Slack, Telegram, Lark, Email, or Webhooks — backed by deterministic code guards, global **Safe Mode**, and a tamper-evident audit trail.
 - **Closed-Loop Self-Improvement** — Your edits and feedback turn into evaluated workflow improvements, tested against past runs before going live.
 
@@ -60,7 +60,6 @@ Open `http://localhost:8787` to launch the console, or run `docker compose up --
 - **Full Documentation:** [loopengine.co/docs](https://loopengine.co/docs)
 - **Architecture & Platform Guide:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - **Human-in-the-Loop & Approvals:** [`docs/HUMAN_IN_THE_LOOP.md`](docs/HUMAN_IN_THE_LOOP.md)
-- **Packs, Presets & Abilities:** [`docs/ABILITIES.md`](docs/ABILITIES.md)
 - **Streaming Event Protocol:** [`docs/PROTOCOL.md`](docs/PROTOCOL.md)
 
 ---

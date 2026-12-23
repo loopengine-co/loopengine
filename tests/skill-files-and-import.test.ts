@@ -2,7 +2,6 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { withoutSkills } from '#core/abilities/ability-skills.js'
 import { createReadSkillFileTool, skillExtraFiles, summarizeSkillFiles } from '#core/system-tools/read_skill_file.js'
 import { parseSkillSource } from '#web/skill-import.js'
 
@@ -48,15 +47,6 @@ describe("reading a skill's files", () => {
   })
 })
 
-describe("a task run's skills on tool results", () => {
-  it('keeps guides and drops tasks', () => {
-    const toolSkills = { attach: new Map([['search_products', ['ads-guide', 'campaign-brief']], ['read_ad_source', ['ad-images']]]), point: new Map([['save_ad_draft', ['ad-copy']]]) }
-    const kept = withoutSkills(toolSkills, (s) => s !== 'ads-guide')
-    expect([...kept.attach]).toEqual([['search_products', ['ads-guide']]])
-    expect([...kept.point]).toEqual([])
-  })
-})
-
 describe('where a skill comes from on GitHub', () => {
   it('reads owner/repo, a folder in it, and github.com links', () => {
     expect(parseSkillSource('anthropics/skills')).toEqual({ owner: 'anthropics', repo: 'skills' })
@@ -70,29 +60,5 @@ describe('where a skill comes from on GitHub', () => {
     expect(() => parseSkillSource('just words')).toThrow(/GitHub repo/)
     expect(() => parseSkillSource('a/b/../../etc')).toThrow(/not valid/)
     expect(() => parseSkillSource('https://example.com/a/b')).toThrow(/GitHub repo/)
-  })
-})
-
-describe("a pack's sandbox", () => {
-  it('marks an agent by its own setting, and a hiring card by the default', async () => {
-    const { inSandbox, sandboxAtHire } = await import('#core/abilities/ability-details.js')
-    const cs = { sandbox: true, sandboxSetting: { key: 'connection', value: 'practice' }, configFields: [{ key: 'connection', default: 'everymarket' }] }
-    expect(inSandbox(cs, { connection: 'practice' })).toBe(true)
-    expect(inSandbox(cs, { connection: 'everymarket' })).toBe(false)
-    expect(inSandbox(cs, {})).toBe(false)
-    expect(sandboxAtHire(cs)).toBe('can')
-    expect(sandboxAtHire({ ...cs, configFields: [{ key: 'connection', default: 'practice' }] })).toBe('starts')
-    // An older pack that only says sandbox: always, and starts in it.
-    expect(inSandbox({ sandbox: true }, { anything: 'x' })).toBe(true)
-    expect(sandboxAtHire({ sandbox: true })).toBe('starts')
-    expect(sandboxAtHire({})).toBeUndefined()
-  })
-})
-
-describe("a pack's sandbox in its manifest", () => {
-  it('reads sandbox: true, or the setting that switches it on', async () => {
-    const { readAbilityDetails } = await import('#core/abilities/ability-details.js')
-    const shopify = readAbilityDetails('packages/agent-shopify-support').pack!
-    expect(shopify).toMatchObject({ sandbox: true, sandboxSetting: { key: 'store', value: 'sandbox' } })
   })
 })

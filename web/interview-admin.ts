@@ -23,8 +23,9 @@ import {
 } from '../core/system-agents/interviewer.js'
 import type { AgentConfig } from '../core/agent-config.js'
 import { describeNotifier } from '../core/channels/http-notifier.js'
-import { listInstalledAbilities } from '../bin/ability-manager.js'
-import { searchPublicAbilities } from './abilities-admin.js'
+import { listAgentMcpApps } from '../core/mcp/mcp-agent-apps.js'
+import { APP_CATALOG } from '../core/mcp/mcp-apps.js'
+import { listWorkspaceMcpApps } from '../core/mcp/mcp-store.js'
 import { setDefaultDecision } from './actauth-admin.js'
 import { modelKeyEnvVar } from './global-config.js'
 
@@ -171,10 +172,8 @@ export function setupChecklist(candidate: AgentCandidate, agentName: string): Ch
   const tab = (t: string) => `/agents/config?agent=${encodeURIComponent(agentName)}&tab=${t}`
   const items: ChecklistItem[] = candidate.needs.map((need) => {
     switch (need.kind) {
-      case 'ability':
-        return { label: `Install the ${need.name ?? need.description} ability`, href: tab('abilities') }
       case 'app':
-        return { label: `Connect ${need.name ?? need.description} on the Apps page, then add it from the agent's Apps & Tools tab`, href: '/config?section=apps' }
+        return { label: `Connect ${need.name ?? need.description} on the Apps & Gateways page, then add it from the agent's Setup tab`, href: '/config?section=apps' }
       case 'api':
         return { label: `Connect ${need.description} (an HTTP tool, or an MCP server)`, href: tab('advanced') }
       case 'key':
@@ -297,18 +296,30 @@ function pickModelAgent(agents: InterviewAgentSource[]): { agent: InterviewAgent
 /** The interviewer's read-only tools over this workspace. */
 export function interviewTools(agents: InterviewAgentSource[]): InterviewTools {
   return {
-    async listInstalledAbilities() {
+    async listInstalledApps() {
       return agents.flatMap((a) => {
         try {
-          return listInstalledAbilities(a.name).map((ability) => ({ agent: a.name, name: ability.name }))
+          return listAgentMcpApps(a.name).map((app) => ({ agent: a.name, name: app.name }))
         } catch {
           return []
         }
       })
     },
-    async searchPublicAbilities(query) {
-      const results = await searchPublicAbilities(query)
-      return results.slice(0, 10).map((r) => ({ name: r.name, ...(r.description ? { description: r.description } : {}) }))
+    async searchApps(query) {
+      const q = query.trim().toLowerCase()
+      const ws = listWorkspaceMcpApps().map((a) => ({ name: a.name, description: a.description }))
+      const catalog = APP_CATALOG.map((c) => ({ name: c.title, description: c.description }))
+      const seen = new Set<string>()
+      const combined = [...ws, ...catalog].filter((entry) => {
+        const key = entry.name.toLowerCase()
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+      const matches = q
+        ? combined.filter((entry) => entry.name.toLowerCase().includes(q) || (entry.description ?? '').toLowerCase().includes(q))
+        : combined
+      return matches.slice(0, 10).map((r) => ({ name: r.name, ...(r.description ? { description: r.description } : {}) }))
     },
     async listConnections() {
       const providers = ['openai', 'anthropic', 'gemini', 'meta', 'xai', 'deepseek', 'kimi', 'glm'].filter((p) => {

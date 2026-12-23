@@ -76,11 +76,11 @@ describe('Raise the auto-approve limit?', () => {
   const rules = [{ name: 'auto', scopePattern: '*/*/*', tool: 'refund', decision: 'allow' as const, when: { field: 'amount', op: 'lte' as const, value: 50 } }]
   const now = Date.parse('2026-12-07T00:00:00.000Z')
   const decisions = (amounts: number[], extra: object = {}) => amounts.map((amount, i) => ({ tool: 'refund', approved: true, at: new Date(now - (amounts.length - i) * 3600_000).toISOString(), args: { amount }, ...extra }))
-  const hintsFor = (ds: object[], pack?: string) => limitHints({ runs: [run({ decisions: ds as never })], rulesFor: () => rules, packOf: () => pack, labelOf: (a) => a, now })
+  const hintsFor = (ds: object[]) => limitHints({ runs: [run({ decisions: ds as never })], rulesFor: () => rules, labelOf: (a) => a, now })
 
-  it('suggests raising it after 10 approvals in a narrow range above it, linking to the Pack', () => {
-    const [h] = hintsFor(decisions([60, 75, 80, 90, 62, 70, 88, 95, 72, 81]), '@loopengine-co/agent-shopify-support')
-    expect(h).toMatchObject({ tool: 'refund', field: 'amount', limit: 50, suggested: 95, approvals: 10, href: '/agents/config?agent=shop&tab=abilities' })
+  it('suggests raising it after 10 approvals in a narrow range above it, linking to its rules', () => {
+    const [h] = hintsFor(decisions([60, 75, 80, 90, 62, 70, 88, 95, 72, 81]))
+    expect(h).toMatchObject({ tool: 'refund', field: 'amount', limit: 50, suggested: 95, approvals: 10, href: '/agents/config?agent=shop&tab=settings' })
   })
 
   it("doesn't suggest it on too few, a denial or change in the streak, or a wide range", () => {

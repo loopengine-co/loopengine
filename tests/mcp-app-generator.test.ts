@@ -5,10 +5,10 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { parse as parseYaml } from 'yaml'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-import { generateMcpAbility, mcpAbilityNames, McpAbilityGenerationError } from '../core/mcp/mcp-ability-generator.js'
+import { generateMcpApp, mcpAppNames, McpAppGenerationError } from '../core/mcp/mcp-app-generator.js'
 import { getMcpServer, registryTitle, searchMcpServers, MCP_REGISTRY_URL_ENV, MCP_SERVERS_FILE_ENV, type McpDirectoryServer } from '../core/mcp/mcp-directory.js'
-import { closeMcpConnections, loadMcpAbilityTools } from '../core/mcp/mcp-abilities.js'
-import { installAbility } from '../bin/ability-manager.js'
+import { closeMcpConnections, loadMcpAppTools } from '../core/mcp/mcp-runtime.js'
+import { installAgentMcpApp } from '../core/mcp/mcp-agent-apps.js'
 import { createAgentEnv } from '../core/agent-env.js'
 import type { ModelCall } from '../core/run-agent.js'
 // @ts-expect-error — a plain .mjs test fixture, no type declarations
@@ -71,9 +71,9 @@ function readRules(dir: string): Array<{ tool: string; decision: string }> {
   return parseYaml(readFileSync(join(dir, 'actauth', 'rules.yml'), 'utf8'))
 }
 
-describe('generateMcpAbility', () => {
+describe('generateMcpApp', () => {
   it('without a model: the steps\' tools plus read-only ones, strict permissions, and an installable package', async () => {
-    const generated = await generateMcpAbility({ server: server(), workflow })
+    const generated = await generateMcpApp({ server: server(), workflow })
 
     expect(generated.name).toBe('mcp-fake')
     expect(generated.stepTools).toEqual({ 0: 'listThings', 2: 'createThing' })
@@ -84,15 +84,15 @@ describe('generateMcpAbility', () => {
     expect(decisions.fake_create_thing).toBe('ask')
     expect(decisions.fake_fail).toBe('ask')
     expect(readRules(generated.dir).find((r) => r.tool === 'fake_create_thing')?.decision).toBe('ask')
-    const manifest = JSON.parse(readFileSync(join(generated.dir, 'loopengine.ability.json'), 'utf8'))
+    const manifest = JSON.parse(readFileSync(join(generated.dir, 'loopengine.app.json'), 'utf8'))
     expect(manifest.mcp).toMatchObject({ url: `${base}/mcp`, auth: { type: 'none' }, prefix: 'fake' })
     expect(manifest.mcp.tools).toHaveLength(generated.tools.length)
     // No skill: each tool's own description says what it does.
     expect(manifest.skills).toEqual([])
     expect(existsSync(join(generated.dir, 'skills'))).toBe(false)
 
-    await installAbility(AGENT_NAME, 'mcp-fake', { fetchAbilityDir: () => generated.dir, mcpTools: ['listThings', 'createThing'] })
-    const tools = await loadMcpAbilityTools(AGENT_DIR, AGENT_NAME)
+    await installAgentMcpApp(AGENT_NAME, generated.dir, { mcpTools: ['listThings', 'createThing'] })
+    const tools = await loadMcpAppTools(AGENT_DIR, AGENT_NAME)
     const create = tools.find((t) => t.name === 'fake_create_thing')!
     expect(await create.execute({ title: 'x' }, { agentName: AGENT_NAME, tenant: 'default', env: createAgentEnv(AGENT_NAME, AGENT_DIR) })).toBe('created x')
   })
@@ -103,13 +103,13 @@ describe('generateMcpAbility', () => {
       content: [{
         type: 'tool_use',
         id: 'c1',
-        name: 'save_ability',
+        name: 'save_app',
         input: {
           steps: [{ step: 0, tool: 'listThings' }, { step: 2, tool: 'createThing' }],
         },
       }],
     })
-    const generated = await generateMcpAbility({ server: server(), workflow: { ...workflow, steps: workflow.steps.map(({ tool: _t, ...s }) => s) }, modelCall })
+    const generated = await generateMcpApp({ server: server(), workflow: { ...workflow, steps: workflow.steps.map(({ tool: _t, ...s }) => s) }, modelCall })
 
     expect(generated.stepTools).toEqual({ 0: 'listThings', 2: 'createThing' })
     expect(existsSync(join(generated.dir, 'skills'))).toBe(false)
@@ -117,17 +117,17 @@ describe('generateMcpAbility', () => {
 
   it('sends a key, and records the setting it is read from', async () => {
     requiredKey = 'k-1'
-    const generated = await generateMcpAbility({ server: server(), key: 'k-1', workflow })
+    const generated = await generateMcpApp({ server: server(), key: 'k-1', workflow })
     expect(generated.keyEnv).toBe('FAKE_MCP_KEY')
-    const manifest = JSON.parse(readFileSync(join(generated.dir, 'loopengine.ability.json'), 'utf8'))
+    const manifest = JSON.parse(readFileSync(join(generated.dir, 'loopengine.app.json'), 'utf8'))
     expect(manifest.mcp.auth).toEqual({ type: 'key', env: 'FAKE_MCP_KEY' })
     expect(manifest.env[0]).toMatchObject({ name: 'FAKE_MCP_KEY', secret: true })
   })
 
   it('says a key is needed when the server turns it away without one', async () => {
     requiredKey = 'k-1'
-    await expect(generateMcpAbility({ server: server(), workflow })).rejects.toThrow(McpAbilityGenerationError)
-    await expect(generateMcpAbility({ server: server(), workflow })).rejects.toThrow(/needs a key/)
+    await expect(generateMcpApp({ server: server(), workflow })).rejects.toThrow(McpAppGenerationError)
+    await expect(generateMcpApp({ server: server(), workflow })).rejects.toThrow(/needs a key/)
   })
 })
 
@@ -160,7 +160,7 @@ describe('the MCP directory', () => {
     registryBody = { servers: [{ server: { name: 'com.stripe/mcp', description: 'Stripe', remotes: [{ type: 'streamable-http', url: 'https://mcp.stripe.com' }] } }] }
     const [stripe] = await searchMcpServers('stripe')
     expect(stripe.title).toBe('Stripe')
-    expect(mcpAbilityNames(stripe)).toMatchObject({ name: 'mcp-stripe', keyEnv: 'STRIPE_MCP_KEY' })
+    expect(mcpAppNames(stripe)).toMatchObject({ name: 'mcp-stripe', keyEnv: 'STRIPE_MCP_KEY' })
   })
 
   it('treats a server published under a GitHub organisation as the app\'s own when its URL is on a domain named like it', async () => {
@@ -191,12 +191,12 @@ describe('the MCP directory', () => {
 
 describe('MCP tool naming', () => {
   it('doesn\'t repeat a prefix the tool name already has', async () => {
-    const { mcpToolName } = await import('../core/mcp/mcp-abilities.js')
+    const { mcpToolName } = await import('../core/mcp/mcp-runtime.js')
     expect(mcpToolName('exa', 'web_search_exa')).toBe('web_search_exa')
     expect(mcpToolName('linear', 'list_issues')).toBe('linear_list_issues')
   })
 
   it('names abilities after the server', () => {
-    expect(mcpAbilityNames({ id: 'app.linear/linear', title: 'Linear' })).toEqual({ name: 'mcp-linear', prefix: 'linear', keyEnv: 'LINEAR_MCP_KEY' })
+    expect(mcpAppNames({ id: 'app.linear/linear', title: 'Linear' })).toEqual({ name: 'mcp-linear', prefix: 'linear', keyEnv: 'LINEAR_MCP_KEY' })
   })
 })

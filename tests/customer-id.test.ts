@@ -6,7 +6,6 @@ import { runAgent, type ModelCall, type ModelResponse } from '#core/run-agent.js
 import type { AgentConfig, BeforeToolCallHookContext, ToolDefinition } from '#core/agent-config.js'
 import { countCustomerCalls, customerCalls, listEvents, openAuditDb, recordCustomerCall, recordEvent, setAuditDb } from '#core/audit-store.js'
 import { CustomerIdError, normalizeCustomerId } from '#core/utils/customer-id.js'
-import { refundGuard } from '../packages/agent-shopify-support/hooks/refund_guard.js'
 
 let dir: string
 beforeEach(() => {
@@ -67,26 +66,5 @@ describe('a run for a customer', () => {
     recordEvent({ agent: 'shop', kind: 'decision', by: 'pat', data: { tool: 'issue_refund', approved: true, customer_id: 'cus_1' } })
     recordEvent({ agent: 'shop', kind: 'decision', by: 'pat', data: { tool: 'issue_refund', approved: true, customer_id: 'cus_2' } })
     expect(listEvents({ customer: 'cus_1' }).map((e) => e.data?.customer_id)).toEqual(['cus_1'])
-  })
-})
-
-describe("the e-commerce pack's refund limit per customer", () => {
-  it('asks once a customer has had their refunds for the month, whatever the amount', async () => {
-    const agentDir = mkdtempSync(join(tmpdir(), 'le-pack-agent-'))
-    try {
-      writeFileSync(join(agentDir, '.loopengine-abilities.json'), JSON.stringify({ '@loopengine-co/agent-shopify-support': { pack: { config: { refundAutoLimit: 50, refundsPerCustomer: 2, currency: 'USD' } } } }))
-      const ctx = (customerId?: string): BeforeToolCallHookContext => ({
-        agent: 'shop', agentDir, tenant: 't', tool: 'issue_refund', args: { orderId: '4821', amount: 5 }, toolUseId: 'x',
-        ...(customerId ? { customerId, pastCalls: () => countCustomerCalls({ agent: 'shop', customerId, tool: 'issue_refund', since: '2000-01-01T00:00:00Z' }) } : {}),
-      })
-      expect(await refundGuard.beforeToolCall!(ctx('cus_1'))).toBeUndefined()
-      recordCustomerCall({ agent: 'shop', customerId: 'cus_1', tool: 'issue_refund' })
-      recordCustomerCall({ agent: 'shop', customerId: 'cus_1', tool: 'issue_refund' })
-      expect(await refundGuard.beforeToolCall!(ctx('cus_1'))).toEqual({ action: 'ask', reason: 'This customer already got 2 refunds in the last 30 days (the limit is 2).' })
-      // Without a customer there's nothing to count: the amount limit alone decides.
-      expect(await refundGuard.beforeToolCall!(ctx())).toBeUndefined()
-    } finally {
-      rmSync(agentDir, { recursive: true, force: true })
-    }
   })
 })

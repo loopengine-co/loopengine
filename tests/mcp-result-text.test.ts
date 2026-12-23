@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readableResult } from '../core/mcp/mcp-abilities.js'
+import { readableResult } from '../core/mcp/mcp-runtime.js'
 import { toolNote } from '../core/mcp/mcp-tool-notes.js'
 
 describe("an MCP tool's result, as the model reads it", () => {

@@ -165,7 +165,6 @@ export { createMetaModelCall } from './core/model-calls/meta-model-call.js'
 export type { MetaModelCallOptions } from './core/model-calls/meta-model-call.js'
 
 export { discoverAgents, loadAgentModule, synthesizeCreateModelCall } from './core/discover-agents.js'
-export { abilityDependencies, installMissingAbilityDependencies, installMissingPackages } from './core/abilities/ability-dependencies.js'
 export type { AgentModule } from './core/discover-agents.js'
 
 export { agentAsTool } from './core/agent-as-tool.js'
@@ -362,42 +361,29 @@ export {
 export type { ActauthRuleInput, ActauthConfigView } from './web/actauth-admin.js'
 
 export {
-  installAbility,
-  upgradeAbility,
-  removeAbility,
-  listInstalledAbilities,
-  backfillDependencies,
+  installAgentMcpApp,
+  removeAgentMcpApp,
+  listAgentMcpApps,
   configureAgentMcpTools,
-  configureAbilityPack,
-  preparePackLaunch,
-  isPackAbility,
-  isSandboxPack,
-  packDefaultAgent,
-  abilityKindOfManifest,
-  readInstalledPackConfig,
-  AbilityManifestError,
-  AbilityVersionError,
-  AbilityCollisionError,
-  AbilityAlreadyInstalledError,
-  AbilityNotInstalledError,
-} from './bin/ability-manager.js'
+  McpAppManifestError,
+  McpAppCollisionError,
+  McpAppNotInstalledError,
+} from './core/mcp/mcp-agent-apps.js'
 export type {
-  AbilityKind,
-  AbilityPackConfigFieldType,
-  AbilityPackConfigField,
-  AbilityPackDefaultAgent,
-  AbilityPackFeature,
-  AbilityPackManifest,
-  InstalledPackRecord,
-  PackInstallChoice,
-  PreparePackLaunchOptions,
-  PreparedPackLaunch,
-  ConfigurePackResult,
-  InstalledAbilityRecord,
-  AbilityEnvDecl,
-  UpgradeFileResult,
+  InstalledMcpAppRecord,
+  McpEnvDecl,
   McpToolChoice,
-} from './bin/ability-manager.js'
+} from './core/mcp/mcp-agent-apps.js'
+export {
+  WorkspaceMcpAppError,
+  WORKSPACE_MCP_APPS_DIR_ENV,
+  WORKSPACE_ABILITIES_DIR_ENV,
+  listWorkspaceMcpApps,
+  addWorkspaceMcpApp,
+  removeWorkspaceMcpApp,
+  workspaceMcpAppsDir,
+  type WorkspaceMcpApp,
+} from './core/mcp/mcp-store.js'
 export {
   APP_CATALOG,
   AppToolsError,
@@ -407,7 +393,7 @@ export {
   appTools,
   catalogServer,
   connectedApps,
-  isAppAbility,
+  isConnectedApp,
   loadAppIcons,
   refreshAppTools,
   setAppDefault,
@@ -419,21 +405,25 @@ export {
 } from './core/mcp/mcp-apps.js'
 export { UNATTENDED_NOTE } from './core/unattended.js'
 
-export { searchPublicAbilities, fetchLatestAbilityVersion } from './web/abilities-admin.js'
-export type { PublicAbilitySearchResult } from './web/abilities-admin.js'
-
-// Private ability sources, the workspace's own abilities and each
-// ability's details: the console's Abilities page and agent Abilities tab.
-export { AbilitySourceError, abilityOrigin, readAbilitySources, saveAbilitySource, removeAbilitySource, listSourceAbilities, sourceTokenVar, type AbilitySource, type SourceAbility, type AbilityOrigin } from './core/abilities/ability-sources.js'
-export { describeAbilitySources, listPrivateAbilities, saveAbilitySourceFromConsole, removeAbilitySourceFromConsole } from './web/ability-sources-admin.js'
-export { readAbilityDetails, readToolDefinitions, inSandbox, sandboxAtHire, type SandboxSetting, type AbilityDetails, type AbilityPackDetails, type AbilityPackFeatureDetails } from './core/abilities/ability-details.js'
-export { loadMcpAbilityTools, mcpAbilityLoadError, closeMcpConnections, resolveMcpManifest, listMcpServerTools, isMcpAuthError, type McpServerManifest, type McpAuth, type InstalledMcpRecord, type McpToolInfo } from './core/mcp/mcp-abilities.js'
+export { loadMcpAppTools, mcpAppLoadError, closeMcpConnections, resolveMcpManifest, listMcpServerTools, isMcpAuthError, type McpServerManifest, type McpAuth, type InstalledMcpRecord, type McpToolInfo } from './core/mcp/mcp-runtime.js'
 export { searchMcpServers, getMcpServer, savedMcpServers, ownMcpServer, saveMcpServer, removeSavedMcpServer, McpServerInputError, type McpDirectoryServer } from './core/mcp/mcp-directory.js'
-export { generateMcpAbility, mcpAbilityNames, McpAbilityGenerationError, type GeneratedMcpAbility, type McpAbilityRequest } from './core/mcp/mcp-ability-generator.js'
+export { generateMcpApp, mcpAppNames, McpAppGenerationError, type GeneratedMcpApp, type McpAppRequest } from './core/mcp/mcp-app-generator.js'
+/** @deprecated Old names from when connected apps were "abilities"; use the names above. */
+export {
+  loadMcpAppTools as loadMcpAbilityTools,
+  mcpAppLoadError as mcpAbilityLoadError,
+} from './core/mcp/mcp-runtime.js'
+/** @deprecated Old names from when connected apps were "abilities"; use the names above. */
+export {
+  generateMcpApp as generateMcpAbility,
+  mcpAppNames as mcpAbilityNames,
+  McpAppGenerationError as McpAbilityGenerationError,
+  type GeneratedMcpApp as GeneratedMcpAbility,
+  type McpAppRequest as McpAbilityRequest,
+} from './core/mcp/mcp-app-generator.js'
+/** @deprecated Old name; use isConnectedApp. */
+export { isConnectedApp as isAppAbility } from './core/mcp/mcp-apps.js'
 export { startMcpSignIn, finishMcpSignIn, mcpSignInSupport, mcpOAuthEnvName, parseMcpOAuthState, saveMcpOAuthState, McpSignInError, type McpOAuthState } from './core/mcp/mcp-oauth.js'
-export { abilityDetails } from './web/ability-details-admin.js'
-export { WorkspaceAbilityError, listWorkspaceAbilities, addWorkspaceAbility, removeWorkspaceAbility, workspaceAbilitiesDir, type WorkspaceAbility } from './core/abilities/workspace-abilities.js'
-export { installWorkspaceAbility, installUploadedAbility, MAX_UPLOAD_BYTES, type AbilityUpload } from './web/workspace-abilities-admin.js'
 export { callCost, modelPrice, describeModelProviders, describeGateways, setModelProviderKey, clearModelProviderKey, listProviderModels, readModelsFile, ModelKeyError, describeTimeZone, setWorkspaceTimeZone, TimeZoneError, requireReview, setRequireReview, setSafeMode, REQUIRE_REVIEW_ENV } from './web/global-config.js'
 export { loopengineVersion } from './core/utils/version.js'
 export { describeUpgrade, runUpgrade, UpgradeError } from './web/upgrade-admin.js'
@@ -483,7 +473,6 @@ export {
   sendJson,
   storageSessionKey,
   type ReadJsonBodyFn,
-  type ReadLimitedJsonBodyFn,
 } from './web/http/respond.js'
 export { LOCAL_FILE_CONTENT_TYPES, handleFilesRoute, handleLocalFile, handleStorageRedirect } from './web/http/files-routes.js'
 export { createActauthRoutes, parseActauthRuleBody, type ActauthRoutesDeps } from './web/http/actauth-routes.js'
@@ -496,13 +485,6 @@ export {
 } from './web/http/tools-admin-routes.js'
 export { agentSettingsToSet, createSkillsEnvRoutes, type SkillsEnvRoutesDeps } from './web/http/skills-env-routes.js'
 export { createNotifierRoutes, type NotifierRoutesDeps } from './web/http/notifier-routes.js'
-export {
-  createAbilitiesRoutes,
-  hasNodeModule,
-  installAbilityAndDependencies,
-  installMissingDependencies,
-  type AbilitiesRoutesDeps,
-} from './web/http/abilities-routes.js'
 export { createSchedulesRoutes, type SchedulesRoutesDeps } from './web/http/schedules-routes.js'
 export { createAppsRoutes, type AppsRoutesDeps, type SavedServerView } from './web/http/apps-routes.js'
 export { createConfigRoutes, type ConfigRoutesDeps } from './web/http/config-routes.js'

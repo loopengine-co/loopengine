@@ -69,7 +69,7 @@ export interface RadarScanInput {
   /** Text payload from the connected app sample, dropped CSV/messages,
    * workspace context digest, or 3-question answers. */
   signalText: string
-  connectedApps: { id?: string; ability: string; title: string; category?: string }[]
+  connectedApps: { id?: string; appName: string; title: string; category?: string }[]
   existingAgents: { name: string; displayName?: string; summary?: string }[]
 }
 

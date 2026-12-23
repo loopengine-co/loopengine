@@ -1679,7 +1679,7 @@ ${consoleShellScript}
     var name = agentSelect.value;
     if (!name) {
       head.innerHTML = '<div class="le-head plain"><div class="le-title"><button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>' +
-        '<div><h1>Chat</h1><p>No agents yet. <a href="/agents?view=hire">Hire one</a> or add a folder under agents/.</p></div></div></div>';
+        '<div><h1>Chat</h1><p>No agents yet. <a href="/agents?build=1">Build an agent</a> or add a folder under agents/.</p></div></div></div>';
       return;
     }
     leShell.setActive(name);
@@ -1692,7 +1692,6 @@ ${consoleShellScript}
         fillStarters();
         chips.push(typeof cfg.model === 'string' ? { text: cfg.model, mono: true } : { text: (PROVIDER_NAMES[cfg.model.provider] || cfg.model.provider) + ' \u00b7 ' + (cfg.model.model || 'default model') });
         if (cfg.permissions) chips.push({ text: 'Other tool calls ' + (OTHER_CALLS[cfg.permissions.defaultDecision] || cfg.permissions.defaultDecision) });
-        counts = { tools: cfg.tools.length, skills: cfg.skills.length, abilities: cfg.abilityCount, workflows: cfg.skills.filter(function (s) { return s.workflow; }).length };
       }
       head.innerHTML = leShell.renderHead({ name: name, displayName: agent.displayName, prompt: agent.systemPrompt, chips: chips, tab: 'chat', counts: counts });
     }
@@ -1702,12 +1701,10 @@ ${consoleShellScript}
       .then(function (cfg) {
         if (!cfg || agentSelect.value !== name) return;
         draw(cfg);
-        // Messaging Apps and Schedules, counted as their tabs count them.
+        // Connected channels, counted as the Channels tab counts them.
         fetch('/agents/' + encodeURIComponent(name) + '/notifier').then(function (r) { return r.ok ? r.json() : null; }).then(function (n) {
-          if (n && agentSelect.value === name) leShell.setCount('messaging', (n.connections || []).length || (n.source === 'code' || n.source === 'default' ? 1 : 0));
-        }).catch(function () {});
-        fetch('/agents/' + encodeURIComponent(name) + '/schedules').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
-          if (d && agentSelect.value === name) leShell.setCount('schedules', (d.tasks || []).filter(function (t) { return t.status !== 'cancelled' && t.status !== 'done'; }).length);
+          var count = n ? ((n.connections || []).length || (n.source === 'code' || n.source === 'default' ? 1 : 0)) : 0;
+          if (count && agentSelect.value === name) leShell.setCount('channels', count);
         }).catch(function () {});
       })
       .catch(function () {});
