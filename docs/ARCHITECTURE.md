@@ -124,8 +124,6 @@ Every recurring piece of work lives as a **Job** (`jobs.ts`) with its own page (
 - **Schedules (`/schedules`, `web/schedules-page.ts`)**: Promoted right under Context in the sidebar, opening on a **Month** calendar view with a **Week** toggle beside it (in your workspace time zone). Defaults to **This space**, with a one-click **All spaces** toggle when you have multiple spaces.
 - **Find your first agent (`/interview`, `core/system-agents/interviewer.ts`)**: Shown in the sidebar while a space has no agents and linked from `/context` and `/agents`. Works even in a **0-agent workspace** using any configured model key under **Configure → Models**. It asks a short back-and-forth about your work, tools and recurring tasks, ranks up to 3 candidate agents, previews their setup, and creates one with safe defaults (`ask` on mutations).
 
-Agent Radar, which scanned apps, files and Context to suggest agents, was retired; old `/radar` and `/goals` links redirect to `/context`.
-
 ---
 
 ## 5. Agents (`/agents` & `/agents/config?agent=<name>`)
