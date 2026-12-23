@@ -2197,8 +2197,6 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ev-judge-select { height: 32px; min-width: 220px; max-width: 340px; font-size: 12.5px; }
   .ev-next { display: grid; gap: 12px; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
   .ev-next-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-  .ev-next-list { display: grid; gap: 8px; }
-  .ev-next-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); }
   .ev-link-btn { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 13px; font-weight: 500; text-decoration: none; white-space: nowrap; }
   .ev-link-btn:hover { background: var(--surface); }
   .ev-link-btn.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }

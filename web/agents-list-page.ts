@@ -163,7 +163,7 @@ ${consoleSidebarHtml}
           </select></div>
         <div class="ag-field" id="modelNameLabel"><label>Model name
           <input type="text" name="modelName" value="gpt-6-luna" placeholder="model name"></label><p class="hint">Choose Other&hellip; to type a model that isn't listed.</p></div>
-        <div class="ag-field"><span class="ag-field-k">Not sure what to build?</span><p class="hint"><a href="/radar">Open Agent Radar</a>: scan a work sample, 1 connected app, or 3 quick questions to find your highest-ROI agent.</p></div>
+        <div class="ag-field"><span class="ag-field-k">Not sure what to build?</span><p class="hint"><a href="/interview">Find your first agent</a>: answer a few questions about your work and get a suggestion.</p></div>
       </div>
     </div>
     <div class="ag-dlg-foot"><p class="error" id="newAgentError" style="display:none;margin:0"></p></div>
@@ -240,9 +240,9 @@ ${consoleShellScript}
     var shown = inSpace.filter(function (a) { return !q || [a.name, a.displayName || '', a.systemPrompt || ''].join(' ').toLowerCase().indexOf(q) !== -1; });
     var spLabel = (window.leShell && window.leShell.spaceName) ? window.leShell.spaceName() : 'Default';
     if (inSpace.length) document.getElementById('agSub').textContent = inSpace.length + (inSpace.length === 1 ? ' focused agent' : ' focused agents') + ' in ' + spLabel + '. Open one to evaluate, chat with it, or adjust its tools and guards.';
-    else document.getElementById('agSub').textContent = 'No agents in ' + spLabel + ' yet. Build a focused agent or scan this space with Agent Radar.';
+    else document.getElementById('agSub').textContent = 'No agents in ' + spLabel + ' yet. Build a focused agent, or answer a few questions to find one.';
     var tiles = q ? [] : ['<a class="ag-tile" href="/agents?build=1" data-le-build-agent><b>+ Build an agent</b><span>Define a domain, add skills, attach MCP apps, gateways, HTTP/Code tools, or subagents, and test safely in Evaluate.</span></a>',
-      '<a class="ag-tile" href="/radar"><b>Not sure what to build?</b><span>Agent Radar scans a sample, 1 connected app, or 3 quick questions to suggest your highest-ROI agent.</span></a>'];
+      '<a class="ag-tile" href="/interview"><b>Not sure what to build?</b><span>Answer a few questions about your work, and get a suggestion for the agent to build first.</span></a>'];
     agentUl.hidden = !inSpace.length && !q;
     agentUl.innerHTML = shown.length ? shown.map(cardHtml).join('') : '<p class="ag-empty">No agent matches.</p>';
     agentTiles.hidden = !tiles.length;

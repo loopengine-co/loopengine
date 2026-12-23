@@ -5,7 +5,6 @@ import { devUiCss } from '#web/dev-ui-styles.js'
 import { playgroundHtml } from '#web/playground.js'
 import { consoleSidebarHtml, consoleShellScript } from '#web/console-shell.js'
 import { homePageHtml } from '#web/home-page.js'
-import { radarPageHtml } from '#web/radar-page.js'
 
 describe('Batch 3 workspace UI polish', () => {
   it('renders inline code without corrupting markdown markers inside backticks and flushes unclosed code fences', () => {
@@ -37,7 +36,7 @@ describe('Batch 3 workspace UI polish', () => {
     expect(playgroundHtml).toContain('function safeUrl(')
   })
 
-  it('pages first (Home, Inbox, Radar, Context, Goals), then the agents (scrolling), Build first, with Govern and Configure folded below and Workflows/Schedules removed', () => {
+  it('pages first (Home, Inbox, Context), then the agents (scrolling), Build first, with Govern and Configure folded below and Workflows/Schedules removed', () => {
     const at = (needle: string) => consoleSidebarHtml.indexOf(needle)
     const scroll = at('<div class="le-rail-scroll">')
     const bottom = at('<div class="le-rail-bottom"')
@@ -55,7 +54,9 @@ describe('Batch 3 workspace UI polish', () => {
       expect(order).toEqual([...order].sort((a, b) => a - b))
     }
     // The core spine pages above; then flat agents (scrolling).
-    inPart(0, scroll, ['home', 'inbox', 'context', 'radar'])
+    inPart(0, scroll, ['home', 'inbox', 'context'])
+    expect(consoleSidebarHtml).not.toContain('data-le-section="radar"')
+    expect(consoleSidebarHtml).toContain('href="/interview" data-le-nav="interview" id="leFirstAgent"')
     expect(consoleSidebarHtml).not.toContain('data-le-section="goals"')
     inPart(scroll, bottom, ['agents', 'build'])
     expect(consoleSidebarHtml).not.toContain('data-le-section="hire"')
@@ -89,18 +90,6 @@ describe('Batch 3 workspace UI polish', () => {
     expect(agentsConfigPageHtml).toContain('Self-Improve Engine')
     expect(agentsConfigPageHtml).toContain('id="evBench"')
     expect(agentsConfigPageHtml).toContain('open-code-tool-form')
-  })
-
-  it('parses radarPageHtml inline scripts cleanly with all 4 input modes and Build Agent modal', () => {
-    const scripts = [...radarPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])
-    expect(scripts.length).toBeGreaterThan(0)
-    for (const s of scripts) {
-      expect(() => new Function(s)).not.toThrow()
-    }
-    expect(radarPageHtml).toContain('id="rdDrop"')
-    expect(radarPageHtml).toContain('id="rdCards"')
-    expect(radarPageHtml).toContain('id="rdBlips"')
-    expect(radarPageHtml).toContain('id="baDialog"')
   })
 
   it('parses homePageHtml inline scripts cleanly with inline model-key onboarding', () => {

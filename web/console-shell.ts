@@ -53,8 +53,6 @@ const HOME_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stro
 // Build an agent: a wrench.
 const BUILD_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>'
 
-// Agent Radar: concentric signal sweep, for finding agents to build.
-const RADAR_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 12 17.5 6.5"/><path d="M12 7a5 5 0 1 1-5 5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>'
 
 const POLICIES_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/></svg>'
 
@@ -133,13 +131,12 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
     <a class="le-rail-item" href="/" data-le-nav-head="home" data-le-section="home" hidden>${HOME_ICON}<span class="le-label">Home</span></a>
     <a class="le-rail-item" href="/inbox" data-le-nav-head="inbox" data-le-section="inbox">${INBOX_ICON}<span class="le-label">Inbox</span><span class="le-pill warn le-inbox-count" id="leInboxCount" hidden></span></a>
     <a class="le-rail-item" href="/context" data-le-nav-head="context" data-le-section="context">${CONTEXT_ICON}<span class="le-label">Context</span></a>
-    <a class="le-rail-item" href="/radar" data-le-nav-head="radar" data-le-section="radar">${RADAR_ICON}<span class="le-label">Radar</span></a>
     <div class="le-rail-scroll">
     <div class="le-rail-row le-rail-agents" data-le-row="agents"><a class="le-rail-item" href="/agents" data-le-nav-head="agents" data-le-section="agents">${AGENTS_ICON}<span class="le-label">Agents</span></a><a class="le-rail-new" href="/agents?build=1" data-le-build-agent title="Build an agent" aria-label="Build an agent">+</a></div>
     <a class="le-rail-item le-build-item" href="/agents?build=1" data-le-section="build" data-le-build-agent>${BUILD_ICON}<span class="le-label">Build an agent</span></a>
     <div class="le-sub le-agents-tree">
       <ul class="le-agent-list" id="leAgentList"></ul>
-      <a class="le-sub-link" href="/radar" data-le-nav="interview" id="leFirstAgent" hidden>Find your first agent</a>
+      <a class="le-sub-link" href="/interview" data-le-nav="interview" id="leFirstAgent" hidden>Find your first agent</a>
     </div>
     </div>
     <div class="le-rail-bottom" id="leRailBottom">
@@ -194,7 +191,7 @@ export const consoleShellScript: string = `<script>
   var agents = [];
   var activeAgent = null;
   // ---- Spaces: each functional area (Default, Ads, Customer Service, ...)
-  // scopes Context, Radar, Agents and (optionally) Inbox. The default space
+  // scopes Context, Agents and (optionally) Inbox. The default space
   // keeps id "default" and can be renamed anytime.
   var SPACE_KEY = 'loopengine.space';
   var spaces = [{ id: 'default', name: 'Default' }];
@@ -761,8 +758,7 @@ export const consoleShellScript: string = `<script>
   var sidebar = document.querySelector('.le-sidebar');
   // An agent's own pages (and its workflows) are marked in the agent tree
   // itself, so the rows above it are lit only for their own pages.
-  var section0 = page === 'radar' || page === 'interview' ? 'radar'
-    : page === 'agents' ? 'agents'
+  var section0 = page === 'agents' || page === 'interview' ? 'agents'
     : page === 'agent-config' || page === 'chat' ? ''
     : page === 'schedules' ? 'schedules'
     : page === 'context' ? 'context'

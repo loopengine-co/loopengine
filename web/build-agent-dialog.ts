@@ -1,14 +1,14 @@
 // Unified Build Agent dialog (window.leBuildAgent.open(prefill)):
 // Shared across every console page via web/console-shell.ts, and opened
-// pre-filled from Agent Radar cards ("Build in Shadow Mode") or blank from
-// the sidebar's "Build an agent" / "+" action.
+// blank from the sidebar's "Build an agent" / "+" action, or pre-filled by
+// a caller that passes a prefill.
 //
 // 3 steps:
 //   1. Role & Trigger (name, auto-slug id, trigger, system prompt, model)
 //   2. Apps & Custom Tools (workspace MCP apps + inline HTTP tool + inline TS code tool)
 //   3. Safe Start & Test Cases (Shadow / Ask-me default + seeded dry-run test inputs)
 //
-// Submits POST /agents/build (or POST /radar/candidates/:id/build) and opens
+// Submits POST /agents/build and opens
 // /agents/config?agent=<id>&tab=evaluate straight into the Evaluate bench.
 // Inline script uses plain string concatenation and zero backslashes.
 
@@ -167,8 +167,7 @@ export const buildAgentDialogBody: string = `(function () {
 
   var step = 1;
   var idTouched = false;
-  var candidateId = '';
-  var candidateSummary = '';
+  var prefillSummary = '';
   var providerKeys = null;
   var appsLoaded = false;
 
@@ -265,7 +264,7 @@ export const buildAgentDialogBody: string = `(function () {
   function loadApps() {
     if (appsLoaded) return;
     appsLoaded = true;
-    fetch('/radar/state', { headers: { accept: 'application/json' } })
+    fetch('/agents/build/options', { headers: { accept: 'application/json' } })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
         var apps = (data && data.connectedApps) || [];
@@ -304,12 +303,9 @@ export const buildAgentDialogBody: string = `(function () {
     delete codeSrc.dataset.edited;
     httpBox.hidden = true;
     codeBox.hidden = true;
-    candidateId = prefill.candidateId || '';
-    candidateSummary = prefill.summary || '';
+    prefillSummary = prefill.summary || '';
     idTouched = Boolean(prefill.name);
-    titleEl.textContent = candidateId
-      ? 'Build from Radar: ' + (prefill.displayName || prefill.title || 'Agent')
-      : 'Build an agent' + (window.leShell && window.leShell.spaceName ? ' in ' + window.leShell.spaceName() : '');
+    titleEl.textContent = 'Build an agent' + (window.leShell && window.leShell.spaceName ? ' in ' + window.leShell.spaceName() : '');
     displayInput.value = prefill.displayName || prefill.title || '';
     idInput.value = prefill.name || slugOf(displayInput.value);
     instrInput.value = prefill.instructions || prefill.systemPrompt || '';
@@ -343,11 +339,10 @@ export const buildAgentDialogBody: string = `(function () {
     var workspaceTools = Array.prototype.map.call(form.querySelectorAll('input[name="workspaceTools"]:checked'), function (el) { return el.value; });
     var lines = testsInput.value.split(String.fromCharCode(10)).map(function (s) { return s.trim(); }).filter(Boolean);
     var body = {
-      candidateId: candidateId || undefined,
       space: (window.leShell && window.leShell.space) ? window.leShell.space() : 'default',
       name: nameVal,
       displayName: displayInput.value.trim() || nameVal,
-      summary: candidateSummary || undefined,
+      summary: prefillSummary || undefined,
       systemPrompt: instrInput.value.trim() || undefined,
       instructions: instrInput.value.trim() || undefined,
       trigger: { kind: triggerKind.value, every: triggerKind.value === 'schedule' ? everyInput.value.trim() : undefined },
@@ -371,7 +366,7 @@ export const buildAgentDialogBody: string = `(function () {
       body.codeTool = { name: codeName.value.trim(), code: codeSrc.value };
     }
 
-    var endpoint = candidateId ? '/radar/candidates/' + encodeURIComponent(candidateId) + '/build' : '/agents/build';
+    var endpoint = '/agents/build';
     fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (res) {

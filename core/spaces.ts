@@ -4,9 +4,9 @@
 // Global (workspace-wide): Models, API keys, OAuth / MCP App connections,
 // Channels, Audit, and Settings.
 // Per-Space: Agents, Context (notes, docs, learned rules, sources, plans),
-// Radar backlog & blips, and space-filtered Inbox (with an All-spaces toggle).
+// and space-filtered Inbox (with an All-spaces toggle).
 //
-// Backwards compatibility: existing agents, Context items, and Radar state
+// Backwards compatibility: existing agents and Context items
 // without an explicit `space` field automatically belong to the `default`
 // space — and the `default` space's display name can be freely renamed.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'

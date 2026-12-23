@@ -27,6 +27,8 @@
     "dist/core/run-agent.js",
     "dist/core/spaces.js",
     "dist/core/spaces.d.ts",
+    "dist/core/agent-names.js",
+    "dist/core/agent-names.d.ts",
     "dist/core/run-agent.d.ts",
     "dist/core/context/notes.js",
     "dist/core/context/notes.d.ts",

@@ -344,7 +344,6 @@ ${consoleSidebarHtml}
     <span class="le-topbar-gap"></span>
     <label class="le-search" id="cxSearchWrap" hidden><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="cxSearch" placeholder="Search notes" aria-label="Search notes"></label>
     <button type="button" id="cxBuild" hidden>Context Builder</button>
-    <a class="cx-link" href="/radar?autoscan=context" style="padding:0 8px;font-weight:600;color:var(--accent-ink)">Scan with Radar &rarr;</a>
     <div class="cx-add-wrap">
       <button type="button" class="le-btn-dark" id="cxAdd" aria-haspopup="menu" aria-expanded="false">+ Add</button>
       <div class="cx-add-menu" id="cxAddMenu" role="menu" hidden>
@@ -783,13 +782,8 @@ ${renderMarkdownScript}
   function bannerHtml() {
     if (!banner) return '';
     var act = '';
-    if (banner.kind === 'csv' && banner.sourceId) {
-      act = '<a class="cx-btn-link primary" href="/radar?autoscan=context">Scan with Agent Radar &rarr;</a>';
-    } else if (banner.kind === 'doc') {
-      act = '<a class="cx-btn-link primary" href="/radar?autoscan=context">Scan with Agent Radar &rarr;</a>' +
-        (banner.docId && canReadTerms ? '<button type="button" data-doc-terms="' + esc(banner.docId) + '">Find dates</button>' : '');
-    } else if (banner.kind === 'radar') {
-      act = '<a class="cx-btn-link primary" href="/radar?autoscan=context">Scan with Agent Radar &rarr;</a>';
+    if (banner.kind === 'doc' && banner.docId && canReadTerms) {
+      act = '<button type="button" data-doc-terms="' + esc(banner.docId) + '">Find dates</button>';
     }
     var cls = banner.kind === 'error' ? ' cx-last bad' : '';
     return '<div class="cx-banner" role="status"><div class="' + cls.trim() + '"><b>' + esc(banner.title) + '</b>' + (banner.detail ? ' &mdash; ' + esc(banner.detail) : '') + '</div>' +
@@ -1257,7 +1251,7 @@ ${renderMarkdownScript}
   }
   function targetsSectionHtml() {
     var ordered = targets.filter(function (t) { return !t.draft; });
-    var body = ordered.length ? '<div class="cx-targets">' + ordered.map(targetHtml).join('') + '</div>' + '<p class="hint">Want an agent to track these weekly? <a href="/radar">Scan with Agent Radar</a>.</p>'
+    var body = ordered.length ? '<div class="cx-targets">' + ordered.map(targetHtml).join('') + '</div>'
       : '<div class="cx-empty"><span>' + (metrics.length ? 'None yet. Pick a number and the goal for it.' : 'None yet. Targets follow metrics, so add some first.') + '</span>' + (metrics.length ? '' : '<span class="cx-actions"><button type="button" data-sadd="fields">+ Add metrics</button>' + (builder.enabled ? '<button type="button" data-ask-builder="Help me track the numbers that matter for this work, so I can set targets.">Ask Context Builder</button>' : '') + '</span>') + '</div>';
     return planBlock('cx-sec-targets', 'Targets', 'Numbers to hit, or stay under.', '<button type="button" data-tadd>+ Add target</button>', body);
   }
@@ -1515,8 +1509,8 @@ ${renderMarkdownScript}
     var readyApps = (mcpApps || []).filter(function (a) { return a.keySet; });
     var appChips = readyApps.length
       ? '<div class="cx-app-chips">' + readyApps.slice(0, 6).map(function (a) {
-          return '<a class="cx-app-chip" href="/radar?autoscan=app:' + encodeURIComponent(a.appName) + '" title="Scan ' + esc(a.title) + ' with Agent Radar">' +
-            '<span class="cx-dot ok" aria-hidden="true"></span><span>' + esc(a.title) + '</span><span class="cx-msrc">Scan &rarr;</span></a>';
+          return '<span class="cx-app-chip" title="' + esc(a.title) + ' is connected">' +
+            '<span class="cx-dot ok" aria-hidden="true"></span><span>' + esc(a.title) + '</span></span>';
         }).join('') + '</div>'
       : '<p class="hint" style="margin:0">No MCP apps connected yet. Plug in Gmail, Slack, Stripe, Linear, or any MCP server.</p>';
 
@@ -1532,7 +1526,7 @@ ${renderMarkdownScript}
       '<div class="cx-intake-grid">' +
         '<div class="cx-intake-card">' +
           '<h3>Apps &amp; feeds</h3>' +
-          '<p>Click a connected app to scan it for this space with Radar, or add an API / CSV feed that keeps this space up to date.</p>' +
+          '<p>Apps the agents here can use, and API / CSV feeds that keep this space up to date.</p>' +
           appChips +
           '<div class="cx-intake-acts">' +
             '<button type="button" data-hero-action="source">+ API / CSV feed</button>' +
@@ -1549,7 +1543,7 @@ ${renderMarkdownScript}
           '<form class="cx-paste-box" id="cxQuickPasteForm" hidden>' +
             '<input type="text" id="cxQuickPasteTitle" placeholder="Label (e.g. Recent support emails)">' +
             '<textarea id="cxQuickPasteText" placeholder="Paste 3-5 recent emails, Slack requests, or SOP notes' + String.fromCharCode(8230) + '"></textarea>' +
-            '<div class="cx-intake-acts"><button type="submit" class="primary" id="cxQuickPasteSave">Save &amp; ready for Radar</button><button type="button" data-paste-toggle>Cancel</button></div>' +
+            '<div class="cx-intake-acts"><button type="submit" class="primary" id="cxQuickPasteSave">Save to this space</button><button type="button" data-paste-toggle>Cancel</button></div>' +
           '</form>' +
         '</div>' +
         '<div class="cx-intake-card">' +
@@ -1566,7 +1560,7 @@ ${renderMarkdownScript}
           '</div>' +
         '</div>' +
       '</div>' +
-      '<div class="cx-next"><span>Added what you have? See which agent this space needs first.</span><a class="cx-btn-link" href="/radar?autoscan=context">Scan with Radar &rarr;</a></div>' +
+      '<div class="cx-next"><span>Added what you have? Build an agent that works with it.</span><a class="cx-btn-link" href="/agents?build=1" data-le-build-agent>Build an agent &rarr;</a></div>' +
     '</section>';
   }
   function renderOverview() {
@@ -1733,7 +1727,7 @@ ${renderMarkdownScript}
         ? api('POST', '/context/library', { title: title, type: 'other', text: bodyText, tag: 'documents' })
         : api('POST', '/context/notes', { kind: 'sample', text: (title + ': ' + bodyText).slice(0, 980) });
       req.then(function () {
-        banner = { kind: 'radar', title: 'Saved "' + title + '" to Context', detail: 'Ready for Agent Radar to spot your highest-ROI agent.' };
+        banner = { kind: 'info', title: 'Saved "' + title + '" to Context', detail: 'Agents in this space can read it now.' };
         return reload();
       }).catch(function (err) {
         banner = { kind: 'error', title: 'Could not save sample', detail: err.message };

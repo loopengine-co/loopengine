@@ -11,7 +11,7 @@ Run AI agents over your daily work with shared context, repeatable workflows, hu
 ## What LoopEngine Does
 
 - **Shared Workspace Context** — Give your agents one organized place to understand your work: **Memory** (notes & documents), **Data** (metrics & live app records), and **Plans** (targets, deadlines & decisions), with per-agent privacy (`Off` / `Standard` / `Full + Sensitive`).
-- **Agent Radar & Focused Agents** — Scan a connected app, dropped file, or 3 quick answers to spot your highest-ROI work, build focused `1 Agent = 1 Job` agents in safe Shadow mode, organize them into **Spaces**, and duplicate agents in one click.
+- **Focused Agents** — Build focused `1 Agent = 1 Job` agents in safe Shadow mode (or answer a few questions to find your first one), organize them into **Spaces**, and duplicate agents in one click.
 - **Skills, 5 Tool Sources & 24/7 Schedules** — Give agents on-demand Markdown Skills (written manually or imported from GitHub), tools from MCP Apps, Gateways (Composio, Scalekit, Nango, Arcade), Custom HTTP, TypeScript Code, or Subagents, plus recurring schedules and signed webhooks.
 - **Human Approvals & Hard Safety Guards** — Risky actions pause for one-click approval (with edit-before-approve) in Console Inbox, Slack, Telegram, Lark, Email, or Webhooks — backed by deterministic code guards, global **Safe Mode**, and a tamper-evident audit trail.
 - **Closed-Loop Self-Improvement** — Your edits and feedback turn into evaluated workflow improvements, tested against past runs before going live.

@@ -3,9 +3,9 @@
 LoopEngine is an **AI Agent Operations & Control Platform**. It organizes daily work around a continuous loop:
 
 ```text
-  Workspace Context  ──▶  Agent Radar  ──▶  Focused Agents  ──▶  Inbox & Channels
-  (what you know)        (what to build)    (Setup · Tools ·     (approvals, answers,
-                                             Skills · Guards)     results & traces)
+  Workspace Context  ──▶  Focused Agents  ──▶  Inbox & Channels
+  (what you know)        (Setup · Tools ·     (approvals, answers,
+                          Skills · Guards)     results & traces)
          ▲                                          │
          └──────────  Evaluate & Self-Improve  ◀────┘
                       (dry-runs, LLM Judge, skill-aware updates & auto-rollback)
@@ -36,7 +36,7 @@ loopengine/
 │   ├── sessions/          # Session storage (File / SQLite / Redis), context compaction, crash recovery
 │   ├── skillgarden/       # On-demand SKILL.md discovery, indexing, and token-budget loading
 │   ├── system-tools/      # Built-in tools (ask_user, context tools, schedule tools, read_file)
-│   ├── system-agents/     # Built-in helper agents (Radar, Interviewer, Self-Improve)
+│   ├── system-agents/     # Built-in helper agents (Interviewer, Context Builder, Self-Improve)
 │   └── utils/             # Schema helpers, time zones, vector search
 ├── web/                   # Browser Console pages, admin services & HTTP route modules (`web/http/`)
 ├── adapters/              # HTTP + SSE server (`adapters/http.ts`) and CLI entrypoints
@@ -49,12 +49,11 @@ loopengine/
 
 ## 2. Core Parts Overview
 
-LoopEngine's primary workspace is built around **three core pillars** plus the **Inbox**:
+LoopEngine's primary workspace is built around **two core pillars** plus the **Inbox**:
 
 | Pillar | Route | Purpose |
 | :--- | :--- | :--- |
 | **Context** | `/context` | Shared knowledge base for the space — rules, facts, documents, live app/API/CSV data, metrics, people, and plans that agents read when working. |
-| **Radar** | `/radar` | Discovery engine that scans one signal from your real work and proposes proof-backed agents you can launch in safe Shadow mode in one click. |
 | **Agents** | `/agents` & `/agents/config` | The workers themselves — each configured with a prompt, on-demand Skills, typed Tools, deterministic Guardrails, Triggers, Channels, and its own Evaluate & Self-Improve loop. |
 | **Inbox** | `/inbox` | Central operations queue where every approval request, agent question, and run outcome lands automatically. |
 
@@ -94,30 +93,11 @@ Every note, document, and source can be marked **Sensitive**. Each agent has an 
 
 ---
 
-## 4. Radar (`/radar`) — Discovering Potential Agents
+## 4. Finding your first agent (`/interview`)
 
-**Agent Radar** helps you figure out *which* agents are worth building next based on evidence from your actual work—not guesswork.
+Not sure what to build? **Find your first agent** in the sidebar (shown while a space has no agents) and **Not sure what to build?** on the Agents page open a short back-and-forth interview (`/interview`, `core/system-agents/interviewer.ts`). It asks about your work, tools and recurring tasks, ranks up to 3 candidate agents, previews their setup, and creates one with safe defaults (`ask` on mutations).
 
-### How to Use Radar
-
-Give Radar **one** signal using any of the 4 input tabs on `/radar`:
-
-1. **Drop file or paste examples**
-   - Drop a `.pdf`, `.csv`, `.txt`, `.md`, `.eml`, or `.json` export (support tickets, invoices, emails, logs), or paste 3 recent repetitive messages/tasks from your week. Samples are automatically saved into your Space's Context.
-2. **Scan 1 connected app (read-only)**
-   - Pick any connected workspace MCP app. Radar runs a strictly read-only sample to spot recurring operational work without modifying anything.
-3. **Quick 3-question check**
-   - Answer 3 short questions (~60 seconds) about your role, repetitive bottlenecks, and tools.
-4. **Scan Workspace Context**
-   - Click **Scan with Radar →** directly from `/context` (`/radar?autoscan=context`) to analyze the notes, documents, and data already in your Space.
-5. **Deep Discovery Interview (`/interview`, linked from Radar)**
-   - For a deeper back-and-forth conversation (~10 minutes across your work, tools, and recurring tasks), follow **"Prefer a deeper back-and-forth interview? →"** from Radar to chat with the built-in interviewer (`core/system-agents/interviewer.ts`), rank up to 3 candidate agents, preview their setup, and create one with safe defaults.
-
-### From Discovery to Working Agent
-
-- **Evidence-backed Agent Cards**: Radar returns 1–3 concrete candidate agents showing the observed evidence, estimated ROI, recommended tools, and safety level.
-- **1-Click Build in Shadow Mode**: Clicking **Build in Shadow Mode** opens the pre-filled **Build Agent** modal with starter instructions, recommended tools, and safe defaults (`ask` on mutations), landing straight on the agent's **Evaluate** tab so you can dry-run it safely in 60 seconds.
-- **Up Next & Ongoing Blips**: Save promising ideas to your **Up Next** backlog, and monitor **Ongoing Blips** for **Earned Graduations** (shadow agents ready to go live) and **Blind Spots** (unhandled recurring patterns).
+Agent Radar, which scanned apps, files and Context to suggest agents, was retired; old `/radar` links redirect to `/context`.
 
 ---
 
@@ -129,7 +109,7 @@ Each agent lives in its own folder (`agents/<id>/`) and is managed through **5 f
 ### 5.1 How to Set Up an Agent (`Setup` tab)
 
 You can create an agent in three ways:
-1. **From Radar**: Click **Build in Shadow Mode** on any Radar card (or create from the deeper `/interview`).
+1. **Find your first agent**: Answer a few questions in `/interview` and create the suggested agent.
 2. **Build custom agent**: Click **`+`** / **Build an agent** in the sidebar to scaffold a new agent with a name, Space, model, instructions, and starter tools.
 3. **Duplicate an existing agent**: Click **Duplicate** on any agent's Setup header to clone its connected apps, custom tools, skills, hooks, and guardrails into a new focused agent with its own system prompt and Evaluate loop.
 
@@ -270,7 +250,6 @@ LoopEngine closes the reliability loop on every agent's **Evaluate** tab (`evalu
 - **Space Switcher**: Located at the top of the left sidebar. Click it to switch spaces, **Rename** any space (including the `Default` space), or click **`+ New space`** to create a new one. Your active Space stays sticky across sidebar navigation.
 - **What Is Scoped Per Space**:
   - **Context**: Notes, documents, data sources, metrics, records, people, and plans.
-  - **Radar**: Scans, discovered Agent Cards, Up Next backlog, and blips.
   - **Agents**: Each agent belongs to a Space (changeable anytime via **Setup → Edit** or when duplicating/building).
   - **Inbox**: Defaults to **This space**, with a one-click **`All spaces`** toggle to see every pending item across the workspace.
 - **What Is Workspace-Global (Shared Across Spaces)**:

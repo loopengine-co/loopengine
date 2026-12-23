@@ -10,7 +10,7 @@ import { readAgentIndexMeta, writeAgentIndexPrompt } from '../core/agent-index-p
 import { createSpace, getAgentSpace, setAgentSpace } from '../core/spaces.js'
 import { ensurePrimaryJob, PRIMARY_JOB_ID, syncAgentPromptFromMainJob } from '../web/agent-self-improve.js'
 import { duplicateAgent } from '../web/agent-duplicate.js'
-import { createRadarRoutes } from '../web/http/radar-routes.js'
+import { createAgentRoutes } from '../web/http/agent-routes.js'
 import { agentsConfigPageHtml } from '../web/agents-config-page.js'
 import { agentsListPageHtml } from '../web/agents-list-page.js'
 
@@ -218,11 +218,9 @@ describe('Agent Self-Improve sync, Duplicate Agent, and single-job UI', () => {
     let editedReason = ''
     const registeredPaths: string[] = []
 
-    const routes = createRadarRoutes({
+    const routes = createAgentRoutes({
       projectDir: () => dir,
-      radarPageHtml: () => '',
       readJsonBody: readJson,
-      pickModelCall: () => undefined,
       pickDefaultModel: () => undefined,
       listAgentSummaries: () => [],
       getEntry: (name) =>
@@ -233,7 +231,6 @@ describe('Agent Self-Improve sync, Duplicate Agent, and single-job UI', () => {
         registeredPaths.push(p)
         return true
       },
-      reloadAgent: async () => {},
       attachToolLive: () => {},
       updateAgentPromptLive: (_n, next) => { livePrompt = next },
       onMainJobEdited: (_a, _w, reason) => { editedReason = reason },

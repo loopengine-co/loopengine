@@ -56,8 +56,7 @@ import { playgroundHtml } from '../web/playground.js'
 import { agentsConfigPageHtml } from '../web/agents-config-page.js'
 import { agentsListPageHtml } from '../web/agents-list-page.js'
 import { interviewPageHtml } from '../web/interview-page.js'
-import { radarPageHtml } from '../web/radar-page.js'
-import { createRadarRoutes } from '#web/http/radar-routes.js'
+import { createAgentRoutes } from '#web/http/agent-routes.js'
 import { createSpacesRoutes } from '#web/http/spaces-routes.js'
 import { ensurePrimaryJob, PRIMARY_JOB_ID, syncAgentPromptFromMainJob, syncMainJobFromAgent } from '#web/agent-self-improve.js'
 import { DEFAULT_SPACE_ID, getAgentSpace, matchesSpace, normalizeSpaceId, setAgentSpace } from '#core/spaces.js'
@@ -4883,11 +4882,9 @@ const actauthRoutes = createActauthRoutes({
   readJsonBody,
 })
 const spacesRoutes = createSpacesRoutes({ readJsonBody, getEntry })
-const radarRoutes = createRadarRoutes({
+const agentRoutes = createAgentRoutes({
   projectDir,
-  radarPageHtml: () => radarPageHtml,
   readJsonBody,
-  pickModelCall: () => (pickWorkspaceModel() ? roomyModelCall(16000) : undefined),
   pickDefaultModel: () => pickAgentModel(interviewAgents()) as AgentTemplateOptions['model'] | undefined,
   listAgentSummaries: () =>
     listAgents().flatMap((name) => {
@@ -4912,13 +4909,6 @@ const radarRoutes = createRadarRoutes({
       return true
     } catch {
       return false
-    }
-  },
-  reloadAgent: async (name) => {
-    const indexPath = join(agentDir(name), 'index.ts')
-    if (existsSync(indexPath)) {
-      registerAgent(await loadAgentModule(indexPath, indexPath))
-      reportAgentNames()
     }
   },
   attachToolLive: async (agentName, tool) => {
@@ -5485,9 +5475,10 @@ const server = createServer(async (req, res) => {
       await handleCreateAgent(req, res)
       return
     }
-    // Legacy /goals links redirect cleanly to Agent Radar.
-    if (req.method === 'GET' && pathname === '/goals') {
-      res.writeHead(302, { location: '/radar' }).end()
+    // Agent Radar is retired, and /goals before it: their links land on
+    // Context, where a space's apps and work are described.
+    if (req.method === 'GET' && (pathname === '/radar' || pathname === '/goals')) {
+      res.writeHead(302, { location: '/context' }).end()
       return
     }
     // The Inbox (web/inbox-page.ts): every run as a conversation, and its
@@ -5585,9 +5576,9 @@ const server = createServer(async (req, res) => {
           })
       return json(200, { ...listed, hints })
     }
-    // Legacy /jobs redirects to Agent Radar.
+    // Legacy /jobs redirects to Context.
     if (req.method === 'GET' && pathname === '/jobs') {
-      res.writeHead(302, { location: '/radar' }).end()
+      res.writeHead(302, { location: '/context' }).end()
       return
     }
     if (req.method === 'GET' && pathname === '/interview') {
@@ -5804,9 +5795,9 @@ const server = createServer(async (req, res) => {
       await handleAgentJobAction(req, res, decodeURIComponent(agentWorkflowsMatch[1]), agentWorkflowsMatch[2], agentWorkflowsMatch[3], agentWorkflowsMatch[4] ? Number(agentWorkflowsMatch[4]) : undefined)
       return
     }
-    // Legacy /templates redirects to Radar.
+    // Legacy /templates redirects to Context.
     if (req.method === 'GET' && pathname === '/templates') {
-      res.writeHead(302, { location: '/radar' }).end()
+      res.writeHead(302, { location: '/context' }).end()
       return
     }
     const editAgentMatch = req.method === 'PUT' && pathname.match(/^\/agents\/([^/]+)$/)
@@ -6021,7 +6012,7 @@ const server = createServer(async (req, res) => {
     if (await schedulesRoutes.handleSchedulesRoute(req, res, pathname)) return
     if (await contextRoutes.handleContextRoute(req, res, pathname)) return
     if (await spacesRoutes.handle(req, res, pathname)) return
-    if (await radarRoutes.handle(req, res, pathname)) return
+    if (await agentRoutes.handle(req, res, pathname)) return
     if (await keysRoutes.handleKeysRoute(req, res, pathname)) return
 
     const pendingListMatch = req.method === 'GET' && pathname.match(/^\/agents\/([^/]+)\/pending$/)

@@ -1,18 +1,17 @@
-// HTTP routes for the unified Radar -> Build Agent -> Evaluate & Improve loop:
-// - GET  /radar                          HTML page or JSON state
-// - GET  /radar/state                    Full Radar state (connected apps, candidates, blips)
-// - POST /radar/scan                     Run Radar scan (app | sample | context | qa)
-// - POST /radar/candidates/:id/dismiss   Dismiss a candidate
-// - POST /radar/candidates/:id/build     Create live focused Agent + primary workflow + eval seeds
-// - POST /agents/build                   Unified Build Agent endpoint (from sidebar / Agents / Radar)
-// - GET/PUT /agents/:name/eval-seed      Read/save seeded dry-run test inputs
+// HTTP routes for building an agent and evaluating it:
+// - POST /agents/build                   Build an agent (the Build an agent dialog)
+// - GET  /agents/build/options           What the dialog can attach: connected apps, shared tools
+// - POST /agents/:name/duplicate         Copy an agent with its apps, tools and guardrails
+// - GET/POST /agents/:name/webhooks, DELETE /agents/:name/webhooks/:id
+// - GET/PUT /agents/:name/eval-seed      The Evaluate tab's starting inputs, jobs, skills and signals
 // - POST /agents/:name/evaluate          Run 1 dry-run test case (zero external writes!)
 // - POST /agents/:name/evaluate/teach    Mark Good or Edit & Teach (saves Learned Rule + golden eval + refines prompt)
+// - POST /agents/graduate                Let a tool (or the agent) run without asking
 // - GET/POST /agents/:name/tools/code    Read template/source or save a live TypeScript code tool
+// - GET/POST /workspace-tools, DELETE /workspace-tools/:name   Shared workspace tools
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { scaffoldAgent, AgentExistsError, AgentModelError, AgentNameError, type AgentTemplateOptions } from '../../bin/cli.js'
-import { APP_CATALOG } from '../../core/mcp/mcp-apps.js'
 import { listConnectedContextApps } from '../../core/context/mcp-bridge.js'
 import { addLearnedRule } from '../../core/context/run-notes.js'
 import type { AgentConfig, ToolDefinition } from '../../core/agent-config.js'
@@ -22,48 +21,34 @@ import { createAgentTrigger, getAgentTriggerStore, listAgentTriggers, publicAgen
 import { readAgentJobs, setAgentJobName } from '../../core/agent-jobs.js'
 import { agentDir } from '../../core/agent-env.js'
 import { setDefaultDecision, applyPlannedRules, readActauthConfig, updateActauthRule } from '../actauth-admin.js'
-import { extractPdfText, PdfExtractError } from '../../core/context/pdf-text.js'
 import { editAgentFile } from '../agent-file-admin.js'
 import { createHttpTool, HttpToolExistsError, HttpToolNameError, type HttpToolSpec } from '../http-tool-admin.js'
 import { CodeToolError, codeToolsEnabled, codeToolTemplate, readCodeToolSource, saveCodeTool } from '../code-tool-admin.js'
 import { attachWorkspaceToolToAgent, deleteWorkspaceTool, listWorkspaceTools, saveWorkspaceTool, WorkspaceToolError } from '../workspace-tools-admin.js'
 import { addAgentEvalCase, readAgentEvals, type StandIn } from '../agent-evals.js'
-import {
-  computeOngoingBlips,
-  dismissRadarCandidate,
-  getRadarCandidate,
-  markRadarCandidateBuilt,
-  RadarError,
-  readAgentEvalSeed,
-  readRadarState,
-  runAndSaveRadarScan,
-  saveAgentEvalSeed,
-  type RadarAgentSummary,
-  type ScanRequest,
-} from '../radar-admin.js'
-import { slugifyAgentName } from '../../core/system-agents/radar.js'
-import { DEFAULT_SPACE_ID, getAgentSpace, matchesSpace, normalizeSpaceId, setAgentSpace, SpaceError } from '../../core/spaces.js'
+import { slugifyAgentName } from '../../core/agent-names.js'
+import { readAgentEvalSeed, saveAgentEvalSeed } from '../agent-eval-seeds.js'
+import { computeAgentSignals, type AgentSummary } from '../agent-signals.js'
+import { DEFAULT_SPACE_ID, normalizeSpaceId, setAgentSpace, SpaceError } from '../../core/spaces.js'
 import { ensurePrimaryJob, PRIMARY_JOB_ID } from '../agent-self-improve.js'
 import { AgentDuplicateError, duplicateAgent } from '../agent-duplicate.js'
 import { listEditableSkills, readSkill, writeSkill } from '../skills-admin.js'
 import { queryParams, sendJson } from './respond.js'
 
-export interface RadarRouteAgentEntry {
+
+export interface AgentRouteEntry {
   config: AgentConfig
   createModelCall: () => ModelCall
   tools?: ToolDefinition[]
 }
 
-export interface RadarRoutesDeps {
+export interface AgentRoutesDeps {
   projectDir: () => string
-  radarPageHtml: () => string
   readJsonBody: (req: IncomingMessage, maxBytes?: number) => Promise<Record<string, unknown>>
-  pickModelCall: () => ModelCall | undefined
   pickDefaultModel: () => AgentTemplateOptions['model'] | undefined
-  listAgentSummaries: () => RadarAgentSummary[]
-  getEntry: (name: string) => RadarRouteAgentEntry | undefined
+  listAgentSummaries: () => AgentSummary[]
+  getEntry: (name: string) => AgentRouteEntry | undefined
   registerNewAgent: (indexPath: string) => Promise<boolean>
-  reloadAgent: (name: string) => Promise<void>
   attachToolLive: (agentName: string, tool: ToolDefinition) => Promise<void> | void
   installWorkspaceAppOnAgent?: (agentName: string, appName: string) => Promise<void>
   updateAgentPromptLive?: (agentName: string, systemPrompt: string) => void
@@ -71,24 +56,19 @@ export interface RadarRoutesDeps {
   replayForRun?: (agentName: string, runId: string) => Promise<RecordedCall[]>
 }
 
-export interface RadarRoutes {
+export interface AgentRoutes {
   handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean>
 }
 
-export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
-  const spaceAgents = (space?: string): RadarAgentSummary[] =>
-    deps.listAgentSummaries().filter((a) => matchesSpace(getAgentSpace(a.name), space))
-
-  async function buildUnifiedAgent(body: Record<string, unknown>, candidateId?: string): Promise<Record<string, unknown>> {
+export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
+  async function buildAgent(body: Record<string, unknown>): Promise<Record<string, unknown>> {
     const spaceId = normalizeSpaceId(typeof body.space === 'string' ? body.space : undefined)
-    const candidate = candidateId ? getRadarCandidate(candidateId, spaceId) : undefined
-    if (candidateId && !candidate) throw new RadarError('No such Radar candidate')
 
-    const rawDisplay = String(body.displayName ?? candidate?.agentDraft.displayName ?? body.name ?? '').trim()
-    const rawName = String(body.name ?? candidate?.agentDraft.name ?? slugifyAgentName(rawDisplay)).trim()
+    const rawDisplay = String(body.displayName ?? body.name ?? '').trim()
+    const rawName = String(body.name ?? slugifyAgentName(rawDisplay)).trim()
     const name = slugifyAgentName(rawName || rawDisplay)
-    const basePrompt = String(body.systemPrompt ?? candidate?.agentDraft.systemPrompt ?? '').trim()
-    const extraInstructions = String(body.instructions ?? body.workflowInstructions ?? candidate?.agentDraft.workflowInstructions ?? '').trim()
+    const basePrompt = String(body.systemPrompt ?? '').trim()
+    const extraInstructions = String(body.instructions ?? body.workflowInstructions ?? '').trim()
     const systemPrompt =
       (basePrompt && extraInstructions && extraInstructions !== basePrompt && !basePrompt.includes(extraInstructions)
         ? `${basePrompt}\n\n${extraInstructions}`
@@ -118,14 +98,14 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
 
     // `agents/<name>/index.ts` is the single source of truth for the primary `main` job
     // (no mirrored `skills/main/SKILL.md` file). Only persist an explicit summary description if provided.
-    const wfTitle = rawDisplay || candidate?.title || name
-    const explicitSummary = String(body.summary ?? candidate?.summary ?? '').trim()
+    const wfTitle = rawDisplay || name
+    const explicitSummary = String(body.summary ?? '').trim()
     if (explicitSummary) {
       setAgentJobName(agentDir(name), PRIMARY_JOB_ID, { description: explicitSummary })
     }
 
     // Optional schedule (starts PAUSED until user evaluates & turns on!)
-    const trigger = (body.trigger && typeof body.trigger === 'object' ? body.trigger : candidate?.trigger) as
+    const trigger = (body.trigger && typeof body.trigger === 'object' ? body.trigger : undefined) as
       | { kind?: string; every?: string; description?: string }
       | undefined
     let scheduleId: string | undefined
@@ -225,18 +205,12 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
     // Seed Evaluate tab with realistic test inputs (both eval-seed and unified Eval Cases)
     const seedInputs = Array.isArray(body.exampleInputs) && body.exampleInputs.length
       ? body.exampleInputs.map((x) => String(x).trim()).filter(Boolean)
-      : candidate?.exampleInputs?.length
-        ? candidate.exampleInputs
-        : [`Test run for ${wfTitle}: show what you would do on one typical case from this week.`]
+      : [`Test run for ${wfTitle}: show what you would do on one typical case from this week.`]
     saveAgentEvalSeed(name, seedInputs)
     for (const inp of seedInputs) {
       try {
         addAgentEvalCase(agentDir(name), PRIMARY_JOB_ID, { params: { input: inp } })
       } catch {}
-    }
-
-    if (candidate) {
-      markRadarCandidateBuilt(candidate.id, name, spaceId)
     }
 
     return {
@@ -253,151 +227,9 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
 
   return {
     async handle(req, res, pathname): Promise<boolean> {
-      // ---- GET /radar ----
-      if (req.method === 'GET' && pathname === '/radar') {
-        if (String(req.headers.accept ?? '').includes('text/html')) {
-          res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(deps.radarPageHtml())
-          return true
-        }
-        const space = queryParams(req).get('space') || undefined
-        const agents = spaceAgents(space)
-        const state = readRadarState(space)
-        const connectedApps = listConnectedContextApps()
-        const blips = await computeOngoingBlips(deps.projectDir(), agents)
-        sendJson(res, 200, {
-          ready: Boolean(deps.pickModelCall()),
-          space: normalizeSpaceId(space),
-          codeToolsEnabled: codeToolsEnabled(),
-          connectedApps,
-          workspaceTools: listWorkspaceTools(),
-          catalogApps: APP_CATALOG.slice(0, 16).map((a) => ({ id: a.id, title: a.title, category: a.category, description: a.description })),
-          state,
-          blips,
-        })
-        return true
-      }
-
-      // ---- GET /radar/state ----
-      if (req.method === 'GET' && pathname === '/radar/state') {
-        const space = queryParams(req).get('space') || undefined
-        const agents = spaceAgents(space)
-        const state = readRadarState(space)
-        const connectedApps = listConnectedContextApps()
-        const blips = await computeOngoingBlips(deps.projectDir(), agents)
-        sendJson(res, 200, {
-          ready: Boolean(deps.pickModelCall()),
-          space: normalizeSpaceId(space),
-          codeToolsEnabled: codeToolsEnabled(),
-          connectedApps,
-          workspaceTools: listWorkspaceTools(),
-          catalogApps: APP_CATALOG.slice(0, 16).map((a) => ({ id: a.id, title: a.title, category: a.category, description: a.description })),
-          state,
-          blips,
-        })
-        return true
-      }
-
-      // ---- POST /radar/scan ----
-      if (req.method === 'POST' && pathname === '/radar/scan') {
-        const modelCall = deps.pickModelCall()
-        if (!modelCall) {
-          sendJson(res, 400, { error: 'Add an AI model API key first (right above, or under Models) so Radar can scan your work.' })
-          return true
-        }
-        try {
-          const body = await deps.readJsonBody(req)
-          const space = typeof body.space === 'string' ? body.space : queryParams(req).get('space') || undefined
-          const mode = body.mode === 'app' || body.mode === 'sample' || body.mode === 'context' || body.mode === 'qa'
-            ? body.mode
-            : 'context'
-          const scanReq: ScanRequest = {
-            mode,
-            space,
-            appName: typeof body.appName === 'string' ? body.appName : undefined,
-            sampleText: typeof body.sampleText === 'string' ? body.sampleText : undefined,
-            sampleTitle: typeof body.sampleTitle === 'string' ? body.sampleTitle : undefined,
-            role: typeof body.role === 'string' ? body.role : undefined,
-            repeatTasks: typeof body.repeatTasks === 'string' ? body.repeatTasks : undefined,
-            tools: typeof body.tools === 'string' ? body.tools : undefined,
-            guardrails: typeof body.guardrails === 'string' ? body.guardrails : undefined,
-          }
-          const result = await runAndSaveRadarScan(
-            { projectDir: deps.projectDir(), modelCall, agents: spaceAgents(space) },
-            scanReq,
-          )
-          sendJson(res, 200, { ok: true, space: normalizeSpaceId(space), ...result })
-        } catch (err) {
-          const status = err instanceof RadarError ? 400 : 502
-          sendJson(res, status, { error: err instanceof Error ? err.message : String(err) })
-        }
-        return true
-      }
-
-      // ---- POST /radar/extract-pdf ----
-      if (req.method === 'POST' && pathname === '/radar/extract-pdf') {
-        try {
-          const body = await deps.readJsonBody(req, 15_000_000)
-          const b64 = String(body.dataBase64 ?? '').replace(/^data:[^;]+;base64,/, '').trim()
-          if (!b64) {
-            sendJson(res, 400, { error: 'PDF file data is required.' })
-            return true
-          }
-          const text = extractPdfText(Buffer.from(b64, 'base64'))
-          sendJson(res, 200, { ok: true, text: text.slice(0, 120_000), chars: text.length })
-        } catch (err) {
-          const status = err instanceof PdfExtractError ? 400 : 500
-          sendJson(res, status, { error: err instanceof Error ? err.message : String(err) })
-        }
-        return true
-      }
-
-      // ---- POST /radar/blips/graduate (1-click Earned Graduation: Ask -> Allow) ----
-      if (req.method === 'POST' && pathname === '/radar/blips/graduate') {
-        try {
-          const body = await deps.readJsonBody(req)
-          const agentName = String(body.agent ?? '').trim()
-          const toolName = String(body.tool ?? '').trim()
-          if (!agentName || !deps.getEntry(agentName)) {
-            sendJson(res, 404, { error: `Agent "${agentName}" not found` })
-            return true
-          }
-          const cfg = readActauthConfig(agentName)
-          if (toolName) {
-            const matching = cfg.rules.find((r) => r.tool === toolName && r.decision === 'ask')
-            if (matching) {
-              updateActauthRule(agentName, matching.name, { scope: matching.scope || '*/*', tool: matching.tool, decision: 'allow', ...(matching.when ? { when: matching.when } : {}) })
-            } else {
-              applyPlannedRules(agentName, [{ name: `allow-${toolName}`, tool: toolName, decision: 'allow' }])
-            }
-          } else {
-            setDefaultDecision(agentName, 'allow')
-          }
-          sendJson(res, 200, { ok: true, agent: agentName, ...(toolName ? { tool: toolName } : { defaultDecision: 'allow' }) })
-        } catch (err) {
-          sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) })
-        }
-        return true
-      }
-
-      // ---- POST /radar/candidates/:id/(dismiss|build) ----
-      const candMatch = pathname.match(/^\/radar\/candidates\/([^/]+)\/(dismiss|build)$/)
-      if (req.method === 'POST' && candMatch) {
-        const id = decodeURIComponent(candMatch[1]!)
-        const action = candMatch[2]!
-        try {
-          const body = (await deps.readJsonBody(req).catch(() => ({}))) as Record<string, unknown>
-          const space = typeof body.space === 'string' ? body.space : queryParams(req).get('space') || undefined
-          if (action === 'dismiss') {
-            const state = dismissRadarCandidate(id, space)
-            sendJson(res, 200, { ok: true, state })
-            return true
-          }
-          const built = await buildUnifiedAgent({ ...body, ...(space ? { space } : {}) }, id)
-          sendJson(res, 200, built)
-        } catch (err) {
-          const status = err instanceof AgentExistsError ? 409 : err instanceof RadarError || err instanceof SpaceError || err instanceof AgentNameError || err instanceof AgentModelError || err instanceof CodeToolError || err instanceof HttpToolNameError || err instanceof HttpToolExistsError ? 400 : 500
-          sendJson(res, status, { error: err instanceof Error ? err.message : String(err) })
-        }
+      // ---- GET /agents/build/options ----
+      if (req.method === 'GET' && pathname === '/agents/build/options') {
+        sendJson(res, 200, { codeToolsEnabled: codeToolsEnabled(), connectedApps: listConnectedContextApps(), workspaceTools: listWorkspaceTools() })
         return true
       }
 
@@ -405,10 +237,10 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
       if (req.method === 'POST' && pathname === '/agents/build') {
         try {
           const body = await deps.readJsonBody(req)
-          const built = await buildUnifiedAgent(body, typeof body.candidateId === 'string' && body.candidateId ? body.candidateId : undefined)
+          const built = await buildAgent(body)
           sendJson(res, 200, built)
         } catch (err) {
-          const status = err instanceof AgentExistsError ? 409 : err instanceof RadarError || err instanceof SpaceError || err instanceof AgentNameError || err instanceof AgentModelError || err instanceof CodeToolError || err instanceof HttpToolNameError || err instanceof HttpToolExistsError ? 400 : 500
+          const status = err instanceof AgentExistsError ? 409 : err instanceof SpaceError || err instanceof AgentNameError || err instanceof AgentModelError || err instanceof CodeToolError || err instanceof HttpToolNameError || err instanceof HttpToolExistsError ? 400 : 500
           sendJson(res, status, { error: err instanceof Error ? err.message : String(err) })
         }
         return true
@@ -577,9 +409,8 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
           const primaryWf = primary.id
           const evals = readAgentEvals(agentDir(name), primaryWf)
           const schedules = await listScheduledTasks({ agent: name })
-          const nextCandidates = readRadarState(getAgentSpace(name)).candidates.filter((c) => c.status === 'suggested').slice(0, 2)
           const agentSummary = deps.listAgentSummaries().find((a) => a.name === name)
-          const blips = agentSummary ? await computeOngoingBlips(deps.projectDir(), [agentSummary]) : []
+          const blips = agentSummary ? await computeAgentSignals([agentSummary]) : []
           const graduation = blips.find((b) => b.kind === 'graduation') ?? null
           const editableSkills = listEditableSkills(name)
           sendJson(res, 200, {
@@ -595,7 +426,6 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
               status: s.status,
               every: 'every' in s.schedule ? s.schedule.every : s.schedule.run_at,
             })),
-            nextCandidates: nextCandidates.map((c) => ({ id: c.id, title: c.title, summary: c.summary, hoursPerWeek: c.hoursPerWeek })),
           })
           return true
         }
@@ -802,6 +632,34 @@ export function createRadarRoutes(deps: RadarRoutesDeps): RadarRoutes {
           }
           return true
         }
+      }
+
+      // ---- POST /agents/graduate { agent, tool? } (Evaluate tab's Graduate: ask -> allow) ----
+      if (req.method === 'POST' && pathname === '/agents/graduate') {
+        try {
+          const body = await deps.readJsonBody(req)
+          const agentName = String(body.agent ?? '').trim()
+          const toolName = String(body.tool ?? '').trim()
+          if (!agentName || !deps.getEntry(agentName)) {
+            sendJson(res, 404, { error: `Agent "${agentName}" not found` })
+            return true
+          }
+          const cfg = readActauthConfig(agentName)
+          if (toolName) {
+            const matching = cfg.rules.find((r) => r.tool === toolName && r.decision === 'ask')
+            if (matching) {
+              updateActauthRule(agentName, matching.name, { scope: matching.scope || '*/*', tool: matching.tool, decision: 'allow', ...(matching.when ? { when: matching.when } : {}) })
+            } else {
+              applyPlannedRules(agentName, [{ name: `allow-${toolName}`, tool: toolName, decision: 'allow' }])
+            }
+          } else {
+            setDefaultDecision(agentName, 'allow')
+          }
+          sendJson(res, 200, { ok: true, agent: agentName, ...(toolName ? { tool: toolName } : { defaultDecision: 'allow' }) })
+        } catch (err) {
+          sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) })
+        }
+        return true
       }
 
       return false

@@ -13,7 +13,6 @@ export const evaluateScript: string = `  // ---- Unified Evaluate & Self-Improve
     results: {},
     passed: {},
     schedules: [],
-    nextCandidates: [],
     graduation: null,
     primaryWorkflow: 'main',
     jobs: [],
@@ -124,8 +123,7 @@ export const evaluateScript: string = `  // ---- Unified Evaluate & Self-Improve
       results: {},
       passed: {},
       schedules: [],
-      nextCandidates: [],
-      graduation: null,
+        graduation: null,
       primaryWorkflow: jobOverride || 'main',
       jobs: [],
       skills: [],
@@ -148,7 +146,6 @@ export const evaluateScript: string = `  // ---- Unified Evaluate & Self-Improve
         var d = res.body || {};
         evalState.seedInputs = (d.seed && Array.isArray(d.seed.inputs)) ? d.seed.inputs.filter(function (s) { return String(s || '').trim(); }) : [];
         evalState.schedules = d.schedules || [];
-        evalState.nextCandidates = d.nextCandidates || [];
         evalState.graduation = d.graduation || null;
         evalState.primaryWorkflow = jobOverride || d.primaryWorkflow || 'main';
         evalState.jobs = d.jobs || [];
@@ -597,17 +594,11 @@ export const evaluateScript: string = `  // ---- Unified Evaluate & Self-Improve
         '</div>'
       : '';
 
-    var nextCards = evalState.nextCandidates.length
-      ? '<div class="ev-next-list">' + evalState.nextCandidates.map(function (c) {
-          return '<div class="ev-next-item"><div><strong>' + escapeHtml(c.title) + '</strong><p class="hint" style="margin:2px 0 0">' + escapeHtml(c.summary) + '</p></div><a class="ev-link-btn" href="/radar">Open in Radar ' + String.fromCharCode(8594) + '</a></div>';
-        }).join('') + '</div>'
-      : '';
-
     var closureHtml = '<section class="ev-next">' +
       '<div class="ev-next-head">' +
         '<div><strong>Keep the loop going</strong><p class="hint" style="margin:2px 0 0">Every rule you teach is saved as a Verified Learned Rule in Context. Want a sibling agent with the same tools?</p></div>' +
-        '<div class="ev-bar-actions"><a class="ev-link-btn" href="/agents/config?agent=' + encodeURIComponent(name) + '&duplicate=1">Duplicate this agent</a><a class="ev-link-btn" href="/context">Learned Rules in Context</a><a class="ev-link-btn primary" href="/radar">Find another agent on Radar ' + String.fromCharCode(8594) + '</a></div>' +
-      '</div>' + nextCards +
+        '<div class="ev-bar-actions"><a class="ev-link-btn" href="/agents/config?agent=' + encodeURIComponent(name) + '&duplicate=1">Duplicate this agent</a><a class="ev-link-btn" href="/context">Learned Rules in Context</a><a class="ev-link-btn primary" href="/agents?build=1">Build another agent ' + String.fromCharCode(8594) + '</a></div>' +
+      '</div>' +
     '</section>';
 
     var gradHtml = evalState.graduation
@@ -1107,7 +1098,7 @@ export const evaluateScript: string = `  // ---- Unified Evaluate & Self-Improve
     if (gradBtn && evalState.graduation) gradBtn.addEventListener('click', function () {
       gradBtn.disabled = true;
       gradBtn.textContent = 'Graduating' + String.fromCharCode(8230);
-      fetch('/radar/blips/graduate', {
+      fetch('/agents/graduate', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ agent: name, tool: evalState.graduation.tool || undefined }),

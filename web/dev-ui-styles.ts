@@ -479,7 +479,7 @@ export const devUiCss: string = `
   .le-sidebar.is-collapsed .le-space-btn { justify-content: center; padding: 5px; }
   .le-sidebar.is-collapsed .le-space-pop { position: fixed; left: 68px; top: 56px; width: 224px; z-index: 40; margin-top: 0; }
   .le-app.le-inbox-only .le-space-bar { display: none; }
-  /* Unified Build Agent dialog (opened from sidebar on any page or from Radar / Agents). */
+  /* Unified Build Agent dialog (opened from the sidebar on any page, or from Agents). */
   .ba-dialog { width: min(920px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); color: var(--ink); box-shadow: 0 24px 60px rgba(0, 0, 0, .22); overflow: hidden; }
   .ba-dialog::backdrop { background: rgba(20, 24, 25, .35); backdrop-filter: blur(3px); }
   .ba-dialog form { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; max-height: calc(100vh - 50px); margin: 0; }

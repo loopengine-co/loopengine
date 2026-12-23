@@ -1,4 +1,4 @@
-// Zero-dependency PDF text extractor for Context & Radar file drops:
+// Zero-dependency PDF text extractor for Context file drops:
 // Decompresses FlateDecode page streams via node:zlib and extracts text from
 // standard PDF Tj / TJ / ' / " text-showing operators, plus literal & hex
 // strings. If a PDF is a scanned image with no embedded text stream, throws a

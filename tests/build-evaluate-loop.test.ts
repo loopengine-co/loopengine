@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -12,10 +12,10 @@ import { readAgentJobs } from '#core/agent-jobs.js'
 import { readActauthConfig } from '#web/actauth-admin.js'
 import { readAgentEvals } from '#web/agent-evals.js'
 import { CodeToolError, readCodeToolSource, saveCodeTool } from '#web/code-tool-admin.js'
-import { createRadarRoutes, type RadarRouteAgentEntry } from '#web/http/radar-routes.js'
-import { readAgentEvalSeed, readRadarState, runAndSaveRadarScan } from '#web/radar-admin.js'
+import { createAgentRoutes, type AgentRouteEntry } from '#web/http/agent-routes.js'
+import { readAgentEvalSeed, saveAgentEvalSeed } from '#web/agent-eval-seeds.js'
 
-const AGENT_NAME = 'radar-loop-fixture-agent'
+const AGENT_NAME = 'build-loop-fixture-agent'
 const AGENT_DIR = join(process.cwd(), 'agents', AGENT_NAME)
 const schedDir = () => process.env.LOOPENGINE_SCHEDULER_DIR!
 
@@ -59,6 +59,7 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
 beforeEach(() => {
   rmSync(AGENT_DIR, { recursive: true, force: true })
   rmSync(join(schedDir(), 'radar'), { recursive: true, force: true })
+  rmSync(join(schedDir(), 'eval-seeds'), { recursive: true, force: true })
   rmSync(join(schedDir(), 'context'), { recursive: true, force: true })
   rmSync(join(schedDir(), 'workspace-tools'), { recursive: true, force: true })
   rmSync(join(schedDir(), 'triggers'), { recursive: true, force: true })
@@ -70,50 +71,10 @@ afterEach(() => {
   rmSync(AGENT_DIR, { recursive: true, force: true })
 })
 
-describe('Radar -> Build -> Evaluate & Improve end-to-end loop', () => {
+describe('Build -> Evaluate & Improve end-to-end loop', () => {
   it('builds a focused agent in Shadow mode, dry-runs without executing write tools, teaches a Learned Rule, and turns on its paused schedule', async () => {
-    // 1. Seed a Radar candidate first
-    const radarModel: ModelCall = async (): Promise<ModelResponse> => ({
-      stopReason: 'tool_use',
-      content: [
-        {
-          type: 'tool_use',
-          id: 'tu_1',
-          name: 'save_radar_candidates',
-          input: {
-            summary: 'Found 1 candidate',
-            candidates: [
-              {
-                title: 'Order Follow-up Agent',
-                summary: 'Checks delayed orders and drafts follow-ups.',
-                evidence: ['10 delayed orders in pasted CSV'],
-                hoursPerWeek: 3,
-                risk: 'low',
-                trigger: { kind: 'schedule', every: '24h', description: 'Every morning' },
-                asksFirst: ['Sending customer email'],
-                needsApps: [],
-                exampleInputs: ['Check order #1042 and email the customer'],
-                agentDraft: {
-                  name: AGENT_NAME,
-                  displayName: 'Order Follow-up Agent',
-                  systemPrompt: 'Check delayed orders and draft polite updates.',
-                  workflowInstructions: 'Look up order and send email update.',
-                },
-              },
-            ],
-          },
-        },
-      ],
-    })
-
-    const { added } = await runAndSaveRadarScan(
-      { projectDir: process.cwd(), modelCall: radarModel, agents: [] },
-      { mode: 'sample', sampleTitle: 'orders.csv', sampleText: 'order_id,status\n1042,delayed\n1043,delayed\n1044,delayed' },
-    )
-    const candidateId = added[0]!.id
-
     // In-memory registry of live agent entries for the route module
-    const entries = new Map<string, RadarRouteAgentEntry>()
+    const entries = new Map<string, AgentRouteEntry>()
     const writeSpy = vi.fn(async () => ({ sent: true }))
     const readSpy = vi.fn(async () => ({ orderId: '1042', carrier: 'UPS', eta: 'Tomorrow' }))
 
@@ -151,11 +112,9 @@ describe('Radar -> Build -> Evaluate & Improve end-to-end loop', () => {
       }
     }
 
-    const routes = createRadarRoutes({
+    const routes = createAgentRoutes({
       projectDir: () => process.cwd(),
-      radarPageHtml: () => '<html>radar</html>',
       readJsonBody,
-      pickModelCall: () => radarModel,
       pickDefaultModel: () => ({ provider: 'openai', model: 'gpt-4o-mini' }),
       listAgentSummaries: () => [],
       getEntry: (n) => entries.get(n),
@@ -174,7 +133,6 @@ describe('Radar -> Build -> Evaluate & Improve end-to-end loop', () => {
         entries.set(AGENT_NAME, { config, createModelCall: () => agentModel })
         return true
       },
-      reloadAgent: async () => {},
       attachToolLive: (agentName, tool) => {
         const e = entries.get(agentName)
         if (e) e.config = { ...e.config, tools: [...(e.config.tools ?? []), tool] }
@@ -185,21 +143,29 @@ describe('Radar -> Build -> Evaluate & Improve end-to-end loop', () => {
       },
     })
 
-    // 2. Build from Radar candidate
+    // 1. Build it, the way the Build an agent dialog sends it
     const buildRes = makeRes()
-    const handledBuild = await routes.handle(makeReq('POST', `/radar/candidates/${candidateId}/build`, {}), buildRes.res, `/radar/candidates/${candidateId}/build`)
+    const buildBody = {
+      name: AGENT_NAME,
+      displayName: 'Order Follow-up Agent',
+      systemPrompt: 'Check delayed orders and draft polite updates.',
+      instructions: 'Check delayed orders and draft polite updates.',
+      trigger: { kind: 'schedule', every: '24h' },
+      exampleInputs: ['Check order #1042 and email the customer'],
+    }
+    const handledBuild = await routes.handle(makeReq('POST', '/agents/build', buildBody), buildRes.res, '/agents/build')
     expect(handledBuild).toBe(true)
     expect(buildRes.status()).toBe(200)
     expect(buildRes.json().evaluateUrl).toBe(`/agents/config?agent=${AGENT_NAME}&tab=evaluate`)
 
-    // Verify safe start: default_decision = ask, main workflow created, schedule paused, eval seed saved, candidate marked built
+    // Verify safe start: default_decision = ask, main workflow created, schedule paused, eval seed saved
     expect(readActauthConfig(AGENT_NAME).defaultDecision).toBe('ask')
     expect(readAgentJobs(AGENT_DIR).some((w) => w.id === 'main')).toBe(true)
     const tasks = await listScheduledTasks({ agent: AGENT_NAME })
     expect(tasks).toHaveLength(1)
     expect(tasks[0]!.status).toBe('paused')
     expect(readAgentEvalSeed(AGENT_NAME).inputs).toContain('Check order #1042 and email the customer')
-    expect(readRadarState().candidates.find((c) => c.id === candidateId)?.status).toBe('built')
+    expect(existsSync(join(schedDir(), 'eval-seeds', `${AGENT_NAME}.json`))).toBe(true)
 
     // 3. Evaluate dry-run: read tool executes, write tool is SIMULATED and NEVER executed!
     const evalRes = makeRes()
@@ -245,12 +211,12 @@ describe('Radar -> Build -> Evaluate & Improve end-to-end loop', () => {
     const tasksAfter = await listScheduledTasks({ agent: AGENT_NAME })
     expect(tasksAfter[0]!.status).toBe('scheduled')
 
-    // 5. 1-click Earned Graduation from Radar blip switches default/tool from ask -> allow
+    // 5. 1-click Graduate from the Evaluate tab switches default/tool from ask -> allow
     const gradRes = makeRes()
     await routes.handle(
-      makeReq('POST', '/radar/blips/graduate', { agent: AGENT_NAME }),
+      makeReq('POST', '/agents/graduate', { agent: AGENT_NAME }),
       gradRes.res,
-      '/radar/blips/graduate',
+      '/agents/graduate',
     )
     expect(gradRes.status()).toBe(200)
     expect(readActauthConfig(AGENT_NAME).defaultDecision).toBe('allow')
@@ -277,17 +243,14 @@ describe('Radar -> Build -> Evaluate & Improve end-to-end loop', () => {
   })
 
   it('creates shared Workspace Custom Tools (HTTP & TypeScript) and attaches them during Build Agent', async () => {
-    const entries = new Map<string, RadarRouteAgentEntry>()
-    const routes = createRadarRoutes({
+    const entries = new Map<string, AgentRouteEntry>()
+    const routes = createAgentRoutes({
       projectDir: () => process.cwd(),
-      radarPageHtml: () => '<html>radar</html>',
       readJsonBody,
-      pickModelCall: () => undefined,
       pickDefaultModel: () => ({ provider: 'openai', model: 'gpt-4o-mini' }),
       listAgentSummaries: () => [],
       getEntry: (n) => entries.get(n),
       registerNewAgent: async () => true,
-      reloadAgent: async () => {},
       attachToolLive: () => {},
     })
 
@@ -379,5 +342,33 @@ export const checkStock: ToolDefinition = {
     const brokenCode = `export const badTool = { name: 'bad_tool', execute: async () => {{{`
     await expect(saveCodeTool(process.cwd(), AGENT_NAME, { name: 'bad_tool', code: brokenCode })).rejects.toThrow(CodeToolError)
     expect(existsSync(join(AGENT_DIR, 'tools', 'bad_tool.ts'))).toBe(false)
+  })
+
+  it("lists what Build an agent can attach, and leaves Radar's old paths unhandled", async () => {
+    const routes = createAgentRoutes({
+      projectDir: () => process.cwd(),
+      readJsonBody,
+      pickDefaultModel: () => undefined,
+      listAgentSummaries: () => [],
+      getEntry: () => undefined,
+      registerNewAgent: async () => true,
+      attachToolLive: () => {},
+    })
+    const opts = makeRes()
+    expect(await routes.handle(makeReq('GET', '/agents/build/options'), opts.res, '/agents/build/options')).toBe(true)
+    expect(Object.keys(opts.json()).sort()).toEqual(['codeToolsEnabled', 'connectedApps', 'workspaceTools'])
+    for (const path of ['/radar', '/radar/state', '/radar/scan', '/radar/blips/graduate']) {
+      expect(await routes.handle(makeReq(path === '/radar' || path === '/radar/state' ? 'GET' : 'POST', path), makeRes().res, path)).toBe(false)
+    }
+  })
+
+  it("reads an agent's test inputs saved before Radar was retired, and moves them on the next save", () => {
+    const legacy = join(schedDir(), 'radar', 'eval-seeds')
+    mkdirSync(legacy, { recursive: true })
+    writeFileSync(join(legacy, `${AGENT_NAME}.json`), JSON.stringify({ inputs: ['Old input'], updatedAt: '2026-12-01T00:00:00Z' }))
+    expect(readAgentEvalSeed(AGENT_NAME).inputs).toEqual(['Old input'])
+    saveAgentEvalSeed(AGENT_NAME, ['New input'])
+    expect(readAgentEvalSeed(AGENT_NAME).inputs).toEqual(['New input'])
+    expect(existsSync(join(schedDir(), 'eval-seeds', `${AGENT_NAME}.json`))).toBe(true)
   })
 })

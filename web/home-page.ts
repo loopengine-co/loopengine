@@ -190,7 +190,7 @@ ${consoleSidebarHtml}
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Home</h1>
     <span class="le-topbar-gap"></span>
-    <a class="hm-topbar-ghost" href="/radar" id="hmRadar">Agent Radar</a>
+    <a class="hm-topbar-ghost" href="/context" id="hmContext">Context</a>
     <a class="le-btn-dark" href="/agents?build=1" id="hmNew" data-le-build-agent>+ Build an agent</a>
   </header>
   <div class="le-scroll"><div class="le-page hm-page">
@@ -203,10 +203,10 @@ ${consoleSidebarHtml}
       <div class="hm-top">
       <section class="hm-hero">
         <h2 class="hm-q"><span class="soft" id="hmGreet">Hello,</span>find and run focused agents safely.</h2>
-        <p class="hm-sub">Use Agent Radar to spot your highest-ROI repetitive work, build a focused agent with skills, MCP apps, gateways, or custom HTTP/Code tools, dry-run it safely in Evaluate, and enforce hard guardrails on every action.</p>
+        <p class="hm-sub">Describe a space's apps and work in Context, build a focused agent with skills, MCP apps, gateways, or custom HTTP/Code tools, dry-run it safely in Evaluate, and enforce hard guardrails on every action.</p>
         <div class="hm-start-actions">
-          <a class="le-btn-dark" href="/radar">Scan with Agent Radar</a>
-          <a class="hm-btn-ghost" href="/agents?build=1" data-le-build-agent>+ Build an agent</a>
+          <a class="le-btn-dark" href="/agents?build=1" data-le-build-agent>+ Build an agent</a>
+          <a class="hm-btn-ghost" href="/context">Describe your work</a>
           <a class="hm-btn-ghost" href="/policies">Policies &amp; Guards</a>
         </div>
         <span class="hm-mascot">${mascotSvg(76)}</span>
@@ -226,7 +226,7 @@ ${consoleSidebarHtml}
         </div>
         <div class="hm-keycard" id="hmKeyCard" hidden>
           <span class="hm-keycard-title">First, add an AI model key</span>
-          <p class="hint" style="margin:0">Paste an API key from your preferred provider to run Agent Radar and your agents. Kept in your workspace settings.</p>
+          <p class="hint" style="margin:0">Paste an API key from your preferred provider to run your agents. Kept in your workspace settings.</p>
           <div class="hm-keycard-row">
             <select id="hmKeyProvider" aria-label="Model provider"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="gemini">Google Gemini</option><option value="deepseek">DeepSeek</option><option value="xai">xAI</option><option value="kimi">Kimi</option><option value="glm">GLM</option><option value="meta">Meta</option></select>
             <input type="password" id="hmKeyValue" autocomplete="off" placeholder="API key" aria-label="API key">
@@ -281,7 +281,7 @@ ${consoleShellScript}
     var said = text.value.trim();
     if (mode === 'one' && window.leBuildAgent) return window.leBuildAgent.open();
     if (mode === 'one') location.href = '/agents?build=1';
-    else location.href = '/radar';
+    else location.href = '/context';
   }
   // What to type, said for each mode.
   var PLACEHOLDER = {
@@ -555,12 +555,12 @@ ${consoleShellScript}
       } else if (active) {
         recent.innerHTML = '';
       } else {
-        recent.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Get started</p><a href="/radar">Open Agent Radar' + ARROW + '</a></div>' +
+        recent.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Get started</p><a href="/context">Open Context' + ARROW + '</a></div>' +
           '<div class="le-grid le-tile-grid hm-guide">' +
-            '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Scan with Agent Radar</b><span>Drop a sample of real emails/CSV, scan 1 connected app, or answer 3 quick questions to find the highest-ROI agent to build first.</span><a class="go" href="/radar">Open Agent Radar' + ARROW + '</a></div>' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Describe your work</b><span>In Context, say what this space covers, connect its apps, and add a few real emails or files its agents should know.</span><a class="go" href="/context">Open Context' + ARROW + '</a></div>' +
             '<div class="hm-guide-step"><span class="hm-guide-n">2</span><b>Build a focused agent</b><span>Each agent owns a domain with skills, MCP apps, gateways, HTTP/Code tools, subagents, deterministic guards, and Ask-me approvals.</span><span class="hm-guide-links"><a class="go" href="/agents?build=1" data-le-build-agent>+ Build an agent' + ARROW + '</a></span></div>' +
             '<div class="hm-guide-step"><span class="hm-guide-n">3</span><b>Dry-run in Evaluate, then turn on</b><span>Test against real sample cases with zero external writes, teach Verified Learned Rules into Context, and connect Channels &amp; API.</span><span class="hm-guide-links"><a class="go" href="/policies">Policies &amp; Guards' + ARROW + '</a><a class="go" href="/channels">Channels &amp; API' + ARROW + '</a></span></div>' +
-            '<div class="hm-guide-foot"><span>Quick links:</span><a href="/radar">Agent Radar</a><a href="/agents">Your agents</a><a href="/config?section=apps">Apps &amp; Gateways</a><a href="/policies">Policies &amp; Simulator</a></div>' +
+            '<div class="hm-guide-foot"><span>Quick links:</span><a href="/context">Context</a><a href="/agents">Your agents</a><a href="/config?section=apps">Apps &amp; Gateways</a><a href="/policies">Policies &amp; Simulator</a></div>' +
           '</div>';
       }
       // Kept fresh while something runs or waits.
