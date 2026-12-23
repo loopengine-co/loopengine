@@ -4,7 +4,7 @@
 // the sidebar's "Build an agent" / "+" action.
 //
 // 3 steps:
-//   1. Role & Trigger (name, auto-slug id, trigger, instructions, model)
+//   1. Role & Trigger (name, auto-slug id, trigger, system prompt, model)
 //   2. Apps & Custom Tools (workspace MCP apps + inline HTTP tool + inline TS code tool)
 //   3. Safe Start & Test Cases (Shadow / Ask-me default + seeded dry-run test inputs)
 //
@@ -35,9 +35,9 @@ export const buildAgentDialogHtml: string = `<dialog class="ba-dialog" id="baDia
           <div class="ba-row"><span class="hint">ID:</span><input type="text" id="baId" name="name" placeholder="shipping-inquiry-drafter" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="40" required autocapitalize="off" spellcheck="false" style="height:30px;font-family:var(--font-mono);font-size:12px"></div>
         </div>
         <div class="ba-field">
-          <label for="baInstructions">What should this agent do?</label>
-          <textarea id="baInstructions" name="instructions" placeholder="When a customer asks where their order is, look up order and carrier tracking, draft a clear 3-sentence reply with the tracking link, and ask me before sending."></textarea>
-          <p class="hint">1 Agent = 1 focused job. Plain English steps work best; you can refine them by editing outputs on the Evaluate tab.</p>
+          <label for="baInstructions">System prompt</label>
+          <textarea id="baInstructions" name="instructions" placeholder="You are the shipping support agent for Acme. You answer customers who ask where their order is: look up the order and its carrier tracking, and reply in three clear sentences with the tracking link. Always ask me before sending anything to a customer."></textarea>
+          <p class="hint">Who this agent is: its role, what it handles, and the rules it follows. You can change it later on the agent&apos;s Setup tab.</p>
         </div>
       </div>
       <div class="ba-col">

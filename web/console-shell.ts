@@ -687,7 +687,7 @@ export const consoleShellScript: string = `<script>
     }).join('');
     // A top bar like the other pages': where you are (Agents / its name)
     // with Chat beside it, its model and permissions as chips at the right; then its tabs, as a segmented
-    // control. Its instructions are on Overview.
+    // control. Its system prompt is on Setup.
     return '<div class="le-head le-agent-head"><div class="le-agent-bar">' +
       '<button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>' +
       '<h1 class="le-crumb"><a href="/agents">Agents</a><span class="le-crumb-sep" aria-hidden="true">/</span>' +

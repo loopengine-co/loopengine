@@ -109,7 +109,7 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
         '<label>Name<input type="text" name="displayName" maxlength="60" placeholder="' + escapeHtml(cfg.name) + '" value="' + escapeHtml(cfg.displayName || '') + '"></label>' +
         '<p class="hint" style="margin:0">Leave it empty to show the id, <code>' + escapeHtml(cfg.name) + '</code>, which stays the same: its API address and saved runs use it.</p>' +
         '<label>Space<select name="space" id="agentSpaceSelect"><option value="default">Default</option></select></label>' +
-        '<label>Instructions<textarea name="systemPrompt" class="ed-tall">' + escapeHtml(cfg.systemPrompt) + '</textarea></label>' +
+        '<label>System prompt<textarea name="systemPrompt" class="ed-tall">' + escapeHtml(cfg.systemPrompt) + '</textarea></label>' +
         '<div class="error" id="agentFormError"></div>' +
         '<div class="ed-actions"><button type="button" data-dialog-cancel>Cancel</button><button type="submit" class="primary">Save</button></div>' +
       '</form>');
@@ -118,7 +118,7 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
         '<label>New agent name<input type="text" name="displayName" maxlength="60" required value="' + escapeHtml((cfg.displayName || cfg.name) + ' copy') + '"></label>' +
         '<label>ID <span class="hint">(lowercase letters, numbers and hyphens)</span><input type="text" name="name" maxlength="40" pattern="[a-z0-9]+(-[a-z0-9]+)*" required autocapitalize="off" spellcheck="false" value="' + escapeHtml(cfg.name.slice(0, 34) + '-copy') + '"></label>' +
         '<label>Space<select name="space" id="dupSpaceSelect"><option value="default">Default</option></select></label>' +
-        '<label>System prompt <span class="hint">(customize this copy' + String.fromCharCode(8217) + 's job instructions)</span><textarea name="systemPrompt" class="ed-tall">' + escapeHtml(cfg.systemPrompt) + '</textarea></label>' +
+        '<label>System prompt <span class="hint">(who this copy is: change it for its role)</span><textarea name="systemPrompt" class="ed-tall">' + escapeHtml(cfg.systemPrompt) + '</textarea></label>' +
         '<div class="error" id="dupAgentError"></div>' +
         '<div class="ed-actions"><button type="button" data-dialog-cancel>Cancel</button><button type="submit" class="primary">Duplicate &amp; Evaluate ' + String.fromCharCode(8594) + '</button></div>' +
       '</form>');

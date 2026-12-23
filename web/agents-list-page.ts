@@ -139,7 +139,7 @@ ${consoleSidebarHtml}
     <div class="ag-dlg-body">
       <div class="ag-dlg-col">
         <div class="ag-field"><label for="agId">ID</label><input type="text" id="agId" name="name" placeholder="support-agent" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="40" required autocapitalize="off" spellcheck="false"><p class="hint">Lowercase letters, numbers and hyphens. Its folder agents/&lt;id&gt;/ and API address use it, so it can't be changed later; give it a display name any time on its Overview.</p></div>
-        <div class="ag-field"><label for="agPrompt">Instructions</label><textarea id="agPrompt" name="systemPrompt" placeholder="You are ..."></textarea><p class="hint">Who it is, its focused job, and the rules it always follows.</p></div>
+        <div class="ag-field"><label for="agPrompt">System prompt</label><textarea id="agPrompt" name="systemPrompt" placeholder="You are ..."></textarea><p class="hint">Who it is, its focused job, and the rules it always follows.</p></div>
       </div>
       <div class="ag-dlg-col">
         <div class="ag-field"><label for="agProvider">Model provider</label>
