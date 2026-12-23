@@ -3,7 +3,7 @@
 // is saved as a suggestion that waits until someone adds it.
 import type { ModelCall } from '../run-agent.js'
 import { createJob, readJobs, type JobPer, type WorkJob } from './jobs.js'
-import { ContextError, textOf } from './lists.js'
+import { ContextError, parseModelJson, textOf } from './lists.js'
 
 export const JOB_SUGGEST_PROMPT = `You read work a person pasted (emails, chats, tickets they handled) and name the recurring jobs in it: kinds of request that come up again and are handled the same way. Answer with one JSON object only, no other words:
 {"jobs": [{"name": "Process refund requests", "summary": "one plain sentence: what comes in and what done looks like", "count": 8, "per": "day" | "week" | "month", "startsFrom": "an email to support@", "reason": "4 of the 12 emails ask for a refund", "examples": [{"input": "the request, shortened", "outcome": "what the person did, if the text shows it"}]}]}
@@ -20,9 +20,7 @@ export async function suggestJobsFromText(modelCall: ModelCall, text: unknown, s
   const cut = body.length > MAX_TEXT ? `${body.slice(0, MAX_TEXT)}\n… (the rest is cut)` : body
   const response = await modelCall([{ role: 'user', content: `Jobs already listed: ${known.length ? known.join('; ') : 'none'}\n\nPasted work:\n${cut}` }], JOB_SUGGEST_PROMPT, [])
   const reply = response.content.filter((b) => b.type === 'text' && b.text).map((b) => b.text).join('\n')
-  const json = reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1)
-  if (!json) throw new Error('the model named no jobs')
-  const raw = JSON.parse(json) as { jobs?: unknown }
+  const raw = parseModelJson<{ jobs?: unknown }>(reply, 'The model did not return a readable list of jobs. Please try again.')
   const lower = new Set(known.map((n) => n.toLowerCase()))
   const made: WorkJob[] = []
   for (const j of Array.isArray(raw.jobs) ? raw.jobs.slice(0, 5) : []) {

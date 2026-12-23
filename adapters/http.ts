@@ -158,6 +158,7 @@ import { createTrackedApprover, listApprovals, decideApproval, findApproval, typ
 import { listQuestions, answerQuestion, findQuestion, createAskUserTool, createScheduleTools, createContextTools, type PendingQuestion } from '#core/system-tools/index.js'
 import { effectiveContextScope } from '#core/context/access.js'
 import { setProfileProject, writeSpaceProfile } from '#core/context/profile.js'
+import { clearAgentFromJobs } from '#core/context/jobs.js'
 import { createContextRoutes } from '#web/http/context-routes.js'
 import { setEnvVar, unsetEnvVar } from '#web/env-admin.js'
 import { contextPageHtml } from '#web/context-page.js'
@@ -590,7 +591,7 @@ async function handleInterviews(req: IncomingMessage, res: ServerResponse, pathn
   const [id, action, index, sub] = parts
   try {
     if (!id) {
-      if (req.method === 'GET') return json(200, { interviews: listInterviews(), ready: Boolean(pickInterviewModel(interviewAgents())) })
+      if (req.method === 'GET') return json(200, { interviews: listInterviews(), ready: Boolean(pickWorkspaceModel()) })
       if (req.method === 'POST') return json(200, startInterview())
       return json(405, { error: 'method not allowed' })
     }
@@ -607,8 +608,11 @@ async function handleInterviews(req: IncomingMessage, res: ServerResponse, pathn
     if (action === 'candidates' && index !== undefined && sub === 'preview' && req.method === 'GET') {
       return json(200, previewCandidate(id, Number(index), { agentExists: exists }))
     }
-    const picked = pickInterviewModel(agents)
-    if (!picked) return json(409, { error: 'No agent here names a model yet. Set one on an agent (Overview → Model) and add its key under Models.' })
+    const picked = pickInterviewModel(agents) ?? (() => {
+      const ws = pickWorkspaceModel()
+      return ws ? { model: ws.model, modelCall: ws.modelCall ?? roomyModelCall(8192) } : undefined
+    })()
+    if (!picked) return json(409, { error: 'No model is ready yet. Add an API key under Configure → Models first.' })
     if (action === 'messages' && req.method === 'POST') {
       const body = await readJsonBody(req)
       return json(200, await answerInterview(id, body.text, picked.modelCall, interviewTools(agents)))
@@ -1604,6 +1608,9 @@ async function handleDeleteAgent(req: IncomingMessage, res: ServerResponse, agen
     const forgotten = await forgetAgent(agentName, agentDir(agentName))
     try {
       setAgentSpace(agentName, DEFAULT_SPACE_ID)
+    } catch {}
+    try {
+      clearAgentFromJobs(agentName)
     } catch {}
     unregisterAgent(agentName)
     reportAgentNames()

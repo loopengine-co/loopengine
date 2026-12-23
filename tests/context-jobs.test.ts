@@ -4,8 +4,11 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { acceptJob, addJobCorrectionRule, answerJobQuestion, automateNext, createJob, getJob, jobInstructions, jobReadiness, perWeek, readJobs, setJobAgent, settleProposedSteps, updateJob } from '../core/context/jobs.js'
+import { acceptJob, addJobCorrectionRule, answerJobQuestion, automateNext, clearAgentFromJobs, createJob, getJob, jobInstructions, jobReadiness, perWeek, readJobs, setJobAgent, settleProposedSteps, updateJob } from '../core/context/jobs.js'
 import { createDoc } from '../core/context/library.js'
+import { ContextError, parseModelJson } from '../core/context/lists.js'
+import { buildAgentDialogBody } from '../web/build-agent-dialog.js'
+import { interviewPageHtml } from '../web/interview-page.js'
 import { draftJobFromExamples } from '../core/context/job-draft.js'
 import { suggestJobsFromRuns } from '../core/context/job-runs.js'
 import { FileAgentRunStore, setAgentRunStore, getAgentRunStore, type AgentRun } from '../core/agent-runs.js'
@@ -128,6 +131,20 @@ describe('a space’s jobs', () => {
 
     // Clearing the agent clears skill too
     expect(setJobAgent(addr.id, undefined).skill).toBeUndefined()
+
+    // clearAgentFromJobs unlinks every job owned by a deleted agent
+    setJobAgent(addr.id, 'support', 'change-a-shipping-address')
+    expect(clearAgentFromJobs('support')).toBe(2)
+    expect(getJob(main.id)?.agent).toBeUndefined()
+    expect(getJob(addr.id)?.agent).toBeUndefined()
+    expect(getJob(addr.id)?.skill).toBeUndefined()
+  })
+
+  it('parses fenced or prose-wrapped model JSON and rejects malformed output with ContextError', () => {
+    expect(parseModelJson('Here {not json} you go:\n```json\n{"jobs":[{"name":"Refunds"}]}\n```', 'bad')).toEqual({ jobs: [{ name: 'Refunds' }] })
+    expect(parseModelJson('Note {x}: {"steps":["Step 1"],"questions":[]} done {y}', 'bad')).toEqual({ steps: ['Step 1'], questions: [] })
+    expect(() => parseModelJson('Sorry, I cannot help with that.', 'bad draft')).toThrow(ContextError)
+    expect(() => parseModelJson('{broken json', 'bad draft')).toThrow('bad draft')
   })
 })
 
@@ -192,12 +209,33 @@ describe('the scope and job routes', () => {
     expect((await call('DELETE', `/context/library/${doc.id}`)).status()).toBe(200)
     expect(getJob(id)?.docs).toEqual([])
 
+    // Flags deleted/missing agents on scope and supports POST /context/jobs/:id/unlink
+    setJobAgent(id, 'deleted-bot', 'refunds')
+    const flagged = (await call('GET', '/context/scope?space=shop')).json().jobs as { id: string; agentMissing?: boolean }[]
+    expect(flagged[0]?.agentMissing).toBe(true)
+    const unlinked = await call('POST', `/context/jobs/${id}/unlink`)
+    expect(unlinked.status()).toBe(200)
+    expect((unlinked.json().job as { agent?: string; skill?: string }).agent).toBeUndefined()
+    expect((unlinked.json().job as { agent?: string; skill?: string }).skill).toBeUndefined()
+
     const edited = await call('PUT', `/context/jobs/${id}`, { doneBy: 'Lisa', agent: 'sneaky', space: 'default' })
     expect(edited.json().job).toMatchObject({ doneBy: 'Lisa', space: 'shop' })
     expect((edited.json().job as { agent?: string }).agent).toBeUndefined()
 
     const suggest = await call('POST', '/context/jobs/suggest', { space: 'shop', text: 'x'.repeat(50) })
     expect(suggest.status()).toBe(400)
+
+    // Malformed LLM JSON returns 400 (ContextError) instead of crashing with HTTP 500
+    const badModelRoutes = createContextRoutes({
+      readJsonBody: readJson,
+      contextModel: () => textModel('not valid { json at all'),
+    })
+    const badSug = mockRes()
+    await badModelRoutes.handleContextRoute(mockReq('POST', '/context/jobs/suggest', { space: 'shop', text: 'x'.repeat(60) }), badSug.res, '/context/jobs/suggest')
+    expect(badSug.status()).toBe(400)
+    const badDraft = mockRes()
+    await badModelRoutes.handleContextRoute(mockReq('POST', `/context/jobs/${id}/draft`), badDraft.res, `/context/jobs/${id}/draft`)
+    expect(badDraft.status()).toBe(400)
 
     expect((await call('DELETE', `/context/jobs/${id}`)).json()).toEqual({ deleted: true })
     expect((await call('PUT', `/context/jobs/${id}`, { name: 'x' })).status()).toBe(404)
@@ -207,10 +245,16 @@ describe('the scope and job routes', () => {
 describe('the Context page', () => {
   it('parses, and shows a space’s apps, work and suggested jobs', () => {
     for (const s of [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
-    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'Apps in this space', 'Work in this space', 'Documents in this space', 'id="cx-sec-docs"', 'Suggested jobs', 'Automate next', '/context/scope', '/context/jobs/suggest', 'How you do it', 'Hand it to a person when', 'jobId: j.id', 'j.skill']) {
+    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'Apps in this space', 'Work in this space', 'Documents in this space', 'id="cx-sec-docs"', 'Suggested jobs', 'Automate next', '/context/scope', '/context/jobs/suggest', 'How you do it', 'Hand it to a person when', 'jobId: j.id', 'j.skill', 'data-unlink', 'Preview']) {
       expect(contextPageHtml).toContain(snippet)
     }
     for (const gone of ['data-view="memory"', 'data-view="data"', 'data-view="plans"', 'id="cxBuilder"', '/radar']) expect(contextPageHtml).not.toContain(gone)
+
+    // Build dialog refreshes Space apps on every open and Interview page script compiles cleanly
+    expect(() => new Function(buildAgentDialogBody)).not.toThrow()
+    expect(buildAgentDialogBody).not.toContain('appsLoadedFor === sp')
+    for (const s of [...interviewPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
+    expect(interviewPageHtml).toContain('/config?section=models')
   })
 })
 

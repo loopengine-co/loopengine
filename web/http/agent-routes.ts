@@ -335,8 +335,26 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
               addAgentEvalCase(dir, mainJob, { params: { input: e.input } })
             } catch {}
           }
+          const appsAttached: string[] = []
+          if (deps.installWorkspaceAppOnAgent && job.apps.length) {
+            for (const ab of job.apps) {
+              try {
+                await deps.installWorkspaceAppOnAgent(name, ab)
+                appsAttached.push(ab)
+              } catch {
+                // Already attached or unavailable; agent keeps its existing app configuration.
+              }
+            }
+          }
           setJobAgent(job.id, name, id)
-          sendJson(res, 201, { ok: true, agent: name, skill: id, setupUrl: `/agents/config?agent=${encodeURIComponent(name)}`, evaluateUrl: `/agents/config?agent=${encodeURIComponent(name)}&tab=evaluate` })
+          sendJson(res, 201, {
+            ok: true,
+            agent: name,
+            skill: id,
+            appsAttached,
+            setupUrl: `/agents/config?agent=${encodeURIComponent(name)}`,
+            evaluateUrl: `/agents/config?agent=${encodeURIComponent(name)}&tab=evaluate`,
+          })
         } catch (err) {
           sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) })
         }

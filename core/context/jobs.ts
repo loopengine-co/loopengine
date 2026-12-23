@@ -215,6 +215,22 @@ export function setJobAgent(id: string, agent: string | undefined, skill?: strin
   return change(id, ({ agent: _a, skill: _s, ...rest }) => (agent ? { ...rest, agent, ...(cleanSkill ? { skill: cleanSkill } : {}) } : rest))
 }
 
+/** Unlinks a deleted agent from every job that pointed to it (clearing both
+ * `agent` and `skill`). Returns how many jobs were updated. */
+export function clearAgentFromJobs(agentName: string): number {
+  const all = readAllJobs()
+  let cleared = 0
+  const now = new Date().toISOString()
+  const next = all.map((j) => {
+    if (j.agent !== agentName) return j
+    cleared++
+    const { agent: _a, skill: _s, ...rest } = j
+    return { ...rest, updatedAt: now }
+  })
+  if (cleared > 0) writeList(FILE, next)
+  return cleared
+}
+
 /** Appends a rule taught from a human correction onto the job linked to
  * `agent` (matching `skill` when provided). No-op if no linked job matches
  * or the same rule is already present on it. */

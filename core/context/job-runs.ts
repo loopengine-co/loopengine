@@ -8,7 +8,7 @@
 import type { ModelCall } from '../run-agent.js'
 import { searchAgentRuns, type AgentRun } from '../agent-runs.js'
 import { createJob, readJobs, type JobPer, type WorkJob } from './jobs.js'
-import { textOf } from './lists.js'
+import { parseModelJson, textOf } from './lists.js'
 
 export const RUN_SUGGEST_PROMPT = `Agents in one workspace space get requests they don't handle on their own: they ask a person, or a person turns down what they tried. You get those requests, grouped by agent, and the jobs the space already lists. Name the recurring kinds of request that deserve a job of their own. Answer with one JSON object only, no other words:
 {"jobs": [{"agent": "order-status", "name": "Change a shipping address before dispatch", "summary": "one plain sentence: what comes in and what done looks like", "count": 9, "per": "week", "reason": "The order-status agent handed 9 of these to a person this week.", "requests": [1, 4, 7]}]}
@@ -55,9 +55,12 @@ export async function suggestJobsFromRuns(modelCall: ModelCall, agents: RunAgent
     items.slice(0, 120).map((x, i) => `${i + 1}. [${x.agent}] ${x.request}\n   → ${x.what}`).join('\n')
   const response = await modelCall([{ role: 'user', content: message }], RUN_SUGGEST_PROMPT, [])
   const reply = response.content.filter((b) => b.type === 'text' && b.text).map((b) => b.text).join('\n')
-  const json = reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1)
-  if (!json) return []
-  const raw = JSON.parse(json) as { jobs?: unknown }
+  let raw: { jobs?: unknown }
+  try {
+    raw = parseModelJson<{ jobs?: unknown }>(reply, 'no jobs')
+  } catch {
+    return []
+  }
   const lower = new Set(known.map((n) => n.toLowerCase()))
   const names = new Set(agents.map((a) => a.name))
   const made: WorkJob[] = []

@@ -318,8 +318,9 @@ ${consoleShellScript}
   }
   function suggestionsHtml() {
     var rows = scope.suggestions.map(function (j) {
-      return '<div class="cx-rowi"><span><b>' + esc(j.name) + '</b><br><span class="cx-msrc">' + esc(j.draft.reason) + '</span></span>' +
+      return '<div class="cx-rowi"><span><button type="button" class="cx-link" style="font-size:14px;font-weight:600;color:var(--ink)" data-open-job="' + esc(j.id) + '">' + esc(j.name) + '</button><br><span class="cx-msrc">' + esc(j.draft.reason) + '</span></span>' +
         (j.draft.agent ? '<span class="cx-chip tint">From ' + esc(j.draft.agent) + String.fromCharCode(8217) + 's runs</span>' : '<span class="cx-chip tint">From pasted emails</span>') +
+        '<button type="button" class="cx-link muted" data-open-job="' + esc(j.id) + '">Preview</button>' +
         '<button type="button" class="cx-btn primary" data-accept="' + esc(j.id) + '">Add as a job</button><button type="button" class="cx-link muted" data-dismiss="' + esc(j.id) + '">Dismiss</button></div>';
     }).join('');
     var paste = pasteOpen
@@ -484,10 +485,17 @@ ${consoleShellScript}
       (j.proposal && j.proposal.questions && j.proposal.questions.length ? '<span class="no">' + plural(j.proposal.questions.length, 'question', 'questions') + ' to answer</span>' : '') +
       '<span class="' + (r.appsMissing.length ? 'no' : 'yes') + '">' + (j.apps.length ? (r.appsMissing.length ? 'Not ready: ' + esc(r.appsMissing.map(appTitle).join(', ')) : esc(j.apps.map(appTitle).join(' and ')) + ' connected') : 'No apps needed') + '</span></div>';
     if (j.agent) {
+      if (j.agentMissing) {
+        return '<aside class="cx-aside"><b>Agent removed</b>' +
+          '<p class="cx-msrc" style="margin:0">Previously linked to <b>' + esc(j.agent) + '</b>, which no longer exists. Unlink it to build a new agent or assign another one.</p>' +
+          check +
+          '<button type="button" class="cx-btn primary" style="justify-content:center" data-unlink="' + esc(j.id) + '" data-unlink-now="1">Unlink agent</button></aside>';
+      }
       var targetHref = '/agents/config?agent=' + encodeURIComponent(j.agent) + (j.skill ? '&tab=skills' : '');
       var skillNote = j.skill ? '<p class="cx-msrc" style="margin:0">Runs as skill <code style="font-size:12px">' + esc(j.skill) + '</code> on <b>' + esc(j.agent) + '</b>.</p>' : '';
       return '<aside class="cx-aside"><b>Done by an agent</b>' + skillNote + check + '<a class="cx-btn primary" style="justify-content:center" href="' + targetHref + '">Open ' + esc(j.agent) + (j.skill ? ' skills' : '') + ARROW + '</a>' +
-        '<p class="cx-msrc" style="margin:0">Changed how you do it? Update the agent' + String.fromCharCode(8217) + 's instructions on Setup or Skills, or teach it on Evaluate (taught rules sync back here).</p></aside>';
+        '<p class="cx-msrc" style="margin:0">Changed how you do it? Update the agent' + String.fromCharCode(8217) + 's instructions on Setup or Skills, or teach it on Evaluate (taught rules sync back here).</p>' +
+        '<div><button type="button" class="cx-link muted" data-unlink="' + esc(j.id) + '">Unlink agent</button></div></aside>';
     }
     if (j.draft) return '<aside class="cx-aside"><b>Suggested</b><p class="cx-msrc" style="margin:0">Add it as a job first, then write how you do it.</p></aside>';
     var c = whoOf(j);
@@ -610,7 +618,16 @@ ${consoleShellScript}
       if (!gc || !gc.agent) return;
       t.disabled = true;
       api('POST', '/agents/' + encodeURIComponent(gc.agent) + '/jobs/from-context', { jobId: id }).then(function (d) {
-        banner = { kind: 'info', text: 'Added to ' + gc.agent + ' as skill ' + (d && d.skill ? d.skill : '') + '. Its examples are now among its tests on Evaluate.' };
+        var extra = d && d.appsAttached && d.appsAttached.length ? ' Attached apps: ' + d.appsAttached.map(appTitle).join(', ') + '.' : '';
+        banner = { kind: 'info', text: 'Added to ' + gc.agent + ' as skill ' + (d && d.skill ? d.skill : '') + '.' + extra + ' Its examples are now among its tests on Evaluate.' };
+        return reload();
+      }).catch(fail);
+      return;
+    }
+    if ((id = t.getAttribute('data-unlink'))) {
+      if (!t.hasAttribute('data-unlink-now') && !t.hasAttribute('data-armed')) { t.setAttribute('data-armed', '1'); t.textContent = 'Unlink agent? Click again'; return; }
+      api('POST', '/context/jobs/' + id + '/unlink', {}).then(function () {
+        banner = { kind: 'info', text: 'Unlinked from this job. You can assign another agent or build a new one.' };
         return reload();
       }).catch(fail);
       return;

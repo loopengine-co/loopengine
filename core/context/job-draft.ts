@@ -5,7 +5,7 @@
 // picks an answer (core/context/jobs.ts settleProposedSteps, answerJobQuestion).
 import type { ModelCall } from '../run-agent.js'
 import { getJob, setJobProposal, type JobAnswer, type JobQuestion, type WorkJob } from './jobs.js'
-import { ContextError, textOf } from './lists.js'
+import { ContextError, parseModelJson, textOf } from './lists.js'
 import { readScope } from './space-scope.js'
 import { SUGGESTED_BY } from './job-suggest.js'
 
@@ -49,9 +49,7 @@ export async function draftJobFromExamples(modelCall: ModelCall, id: string, app
   ].filter(Boolean).join('\n\n')
   const response = await modelCall([{ role: 'user', content: message }], JOB_DRAFT_PROMPT, [])
   const reply = response.content.filter((b) => b.type === 'text' && b.text).map((b) => b.text).join('\n')
-  const json = reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1)
-  if (!json) throw new Error('the model drafted nothing')
-  const raw = JSON.parse(json) as { steps?: unknown; questions?: unknown }
+  const raw = parseModelJson<{ steps?: unknown; questions?: unknown }>(reply, 'The model did not return a readable draft. Please try again.')
   const steps = (Array.isArray(raw.steps) ? raw.steps : []).map((x) => textOf(x, 400)).filter((x): x is string => Boolean(x)).slice(0, 10)
   return setJobProposal(id, { steps: job.steps.length ? [] : steps, questions: cleanQuestions(raw.questions), by: SUGGESTED_BY, at: new Date().toISOString() })
 }

@@ -30,7 +30,7 @@ import type { AgentConfig } from '#core/agent-config.js'
 import type { ModelCall } from '#core/run-agent.js'
 import { DEFAULT_SPACE_ID, getAgentSpace, matchesSpace, normalizeSpaceId } from '#core/spaces.js'
 import { describeAgentAccess, isSensitiveItem, setAgentAccessTier } from '#core/context/access.js'
-import { acceptJob, answerJobQuestion, automateNext, createJob, deleteJob, getJob, jobReadiness, readAllJobs, readJobs, settleProposedSteps, updateJob, type JobInput, type WorkJob } from '#core/context/jobs.js'
+import { acceptJob, answerJobQuestion, automateNext, createJob, deleteJob, getJob, jobReadiness, readAllJobs, readJobs, setJobAgent, settleProposedSteps, updateJob, type JobInput, type WorkJob } from '#core/context/jobs.js'
 import { draftJobFromExamples } from '#core/context/job-draft.js'
 import { suggestJobsFromRuns } from '#core/context/job-runs.js'
 import { suggestJobsFromText } from '#core/context/job-suggest.js'
@@ -86,8 +86,14 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
     const connected = listConnectedContextApps()
     const readyApps = new Set(connected.filter((a) => a.keySet).map((a) => a.appName))
     const all = readJobs(space)
-    const withReadiness = (j: WorkJob) => ({ ...j, readiness: jobReadiness(j, readyApps) })
-    const agents = (deps.agents?.() ?? []).filter((a) => matchesSpace(getAgentSpace(a.name), space))
+    const allWorkspaceAgents = deps.agents?.() ?? []
+    const knownAgentNames = new Set(allWorkspaceAgents.map((a) => a.name))
+    const withReadiness = (j: WorkJob) => ({
+      ...j,
+      ...(j.agent && allWorkspaceAgents.length && !knownAgentNames.has(j.agent) ? { agentMissing: true } : {}),
+      readiness: jobReadiness(j, readyApps),
+    })
+    const agents = allWorkspaceAgents.filter((a) => matchesSpace(getAgentSpace(a.name), space))
     checkRunsWeekly(space, agents)
     return {
       space: normalizeSpaceId(space),
@@ -151,7 +157,7 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
       sendJson(res, 200, { suggested: made.length, scope: describeScope(spaceOf(body)) }, noStore)
       return true
     }
-    const m = pathname.match(/^\/context\/jobs\/(job_[a-f0-9]+)(\/accept|\/draft|\/steps\/use|\/steps\/discard|\/answer)?$/)
+    const m = pathname.match(/^\/context\/jobs\/(job_[a-f0-9]+)(\/accept|\/draft|\/steps\/use|\/steps\/discard|\/answer|\/unlink)?$/)
     if (m) {
       const id = m[1]!
       if (!getJob(id)) {
@@ -160,6 +166,10 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
       }
       if (req.method === 'POST' && m[2] === '/accept') {
         sendJson(res, 200, { job: acceptJob(id) }, noStore)
+        return true
+      }
+      if (req.method === 'POST' && m[2] === '/unlink') {
+        sendJson(res, 200, { job: setJobAgent(id, undefined) }, noStore)
         return true
       }
       if (req.method === 'POST' && m[2] === '/draft') {

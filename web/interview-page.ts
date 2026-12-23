@@ -90,7 +90,7 @@ ${consoleShellScript}
       page.innerHTML =
         '<section style="max-width:760px"><p>About 10 minutes, a few questions at a time, in any language. Nothing is created until you choose to.</p>' +
         (ready ? '<button type="button" class="primary" id="ivStart">Start the interview</button>'
-               : '<p class="error">The interviewer uses the model of one of your agents, and none has a model set yet. Set one on an agent (Overview, then Model) and add its key under Models.</p>') +
+               : '<p class="error">No model key is set yet. Add a provider key under <a href="/config?section=models">Configure &rarr; Models</a> first.</p>') +
         (message ? '<p class="error">' + esc(message) + '</p>' : '') + '</section>' +
         (list.length ? '<section><h3>Your interviews</h3><div class="iv-list">' + list.map(function (iv) {
           var made = Object.keys(iv.created || {}).length;

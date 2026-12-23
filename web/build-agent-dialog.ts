@@ -172,7 +172,7 @@ export const buildAgentDialogBody: string = `(function () {
   var prefillJobId = '';
   var prefillApps = [];
   var providerKeys = null;
-  var appsLoadedFor = null;
+  var appsLoadSeq = 0;
 
   function slugOf(s) {
     return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 36).replace(/-+$/g, '');
@@ -272,14 +272,15 @@ export const buildAgentDialogBody: string = `(function () {
       if (prefillApps.indexOf(el.value) >= 0) el.checked = true;
     });
   }
-  // The space's apps (all connected apps when it hasn't picked any).
+  // Always fetch fresh apps & workspace tools for the active space on open so
+  // Space app changes on /context take effect immediately.
   function loadApps() {
     var sp = currentSpace();
-    if (appsLoadedFor === sp) { tickPrefillApps(); return; }
-    appsLoadedFor = sp;
-    fetch('/agents/build/options?space=' + encodeURIComponent(sp), { headers: { accept: 'application/json' } })
+    var seq = ++appsLoadSeq;
+    fetch('/agents/build/options?space=' + encodeURIComponent(sp), { headers: { accept: 'application/json' }, cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
+        if (seq !== appsLoadSeq) return;
         var apps = (data && data.connectedApps) || [];
         var wsTools = (data && data.workspaceTools) || [];
         var codeToggle = document.getElementById('baToggleCode');

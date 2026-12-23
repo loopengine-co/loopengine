@@ -402,9 +402,10 @@ export const checkStock: ToolDefinition = {
     expect(opts.json().connectedApps).toEqual([])
   })
 
-  it('gives a Context job to an existing agent as a skill, keeping its main job, with the examples as tests', async () => {
+  it('gives a Context job to an existing agent as a skill, attaches missing job apps, keeping its main job, with the examples as tests', async () => {
     rmSync(join(schedDir(), 'context'), { recursive: true, force: true })
     const entries = new Map<string, AgentRouteEntry>()
+    const installedApps: string[] = []
     const routes = createAgentRoutes({
       projectDir: () => process.cwd(),
       readJsonBody,
@@ -416,13 +417,19 @@ export const checkStock: ToolDefinition = {
         return true
       },
       attachToolLive: () => {},
+      installWorkspaceAppOnAgent: async (_agentName, appName) => {
+        if (appName === 'mcp-already') throw new Error('already attached')
+        installedApps.push(appName)
+      },
     })
     await routes.handle(makeReq('POST', '/agents/build', { name: AGENT_NAME, displayName: 'Order status', instructions: 'Answer order-status emails.' }), makeRes().res, '/agents/build')
-    const job = createJob({ name: 'Change a shipping address', steps: ['Check it has not shipped', 'Update the address'], handoffs: [{ when: 'It has shipped', to: 'Marco' }], examples: [{ input: 'Typo in my street on #4512' }] })
+    const job = createJob({ name: 'Change a shipping address', apps: ['mcp-shopify', 'mcp-already'], steps: ['Check it has not shipped', 'Update the address'], handoffs: [{ when: 'It has shipped', to: 'Marco' }], examples: [{ input: 'Typo in my street on #4512' }] })
     const given = makeRes()
     await routes.handle(makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: job.id }), given.res, `/agents/${AGENT_NAME}/jobs/from-context`)
     expect(given.status()).toBe(201)
     expect(given.json().skill).toBe('change-a-shipping-address')
+    expect(given.json().appsAttached).toEqual(['mcp-shopify'])
+    expect(installedApps).toEqual(['mcp-shopify'])
     const skill = readFileSync(join(AGENT_DIR, 'skills', 'change-a-shipping-address', 'SKILL.md'), 'utf8')
     expect(skill).toContain('1. Check it has not shipped')
     expect(skill).toContain('It has shipped → Marco')
