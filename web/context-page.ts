@@ -2,9 +2,9 @@
 // A workspace may be a whole business, a team, or one person's work. Four
 // human-first tabs over the context stores in core/context/:
 //
-// - Overview: About this work and the team (Profile, People), Context Builder,
-//   Suggested for your Context drafts, Needs you (off-track targets, deadlines
-//   due) and Agent Access.
+// - Overview: Waiting for you (off-track targets, deadlines due, and drafts
+//   to accept), About this work and the team (Profile, People), Add context
+//   (Context Builder, apps & tools, files, rules) and Agent access (folded).
 // - Memory: Notes (dated facts, digests, run logs, server-backed search) and
 //   Documents (contracts/policies + Find dates).
 // - Data: Metrics (charts, forecasts, delete, sources) and Records (live
@@ -111,8 +111,7 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-from { margin: -6px 0 0; font-size: 13px; color: var(--ink-muted); }
   .cx-from b { color: var(--ink); font-weight: 600; }
   .cx-from button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-  .cx-profile { display: grid; gap: 8px; padding: 16px 18px; border-radius: 14px; border: 1px solid var(--line); }
-  .cx-profile h3 { margin: 0; font-size: 14px; }
+  .cx-profile { gap: 8px; }
   .cx-profile p { margin: 0; font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
   .cx-about-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .cx-about-text.is-open { display: block; }
@@ -166,6 +165,7 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-srcs .cx-sources { margin-bottom: 12px; }
   .le-topbar .le-seg { overflow-x: auto; max-width: 100%; }
   .cx-cover { display: grid; gap: 8px; margin: 0 0 18px; }
+  #cx-sec-review .cx-cover { margin: 0 0 6px; }
   .cx-cover-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
   .cx-checks { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13.5px; }
   .cx-checks label { display: inline-flex; gap: 6px; align-items: center; }
@@ -182,13 +182,9 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-hero { display: grid; gap: 12px; padding: 20px 22px; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line)); background: color-mix(in srgb, var(--accent) 6%, var(--bg)); }
   .cx-hero.is-compact { gap: 8px; padding: 13px 16px; border-radius: 13px; }
   .cx-hero-label { font-size: 14px; font-weight: 600; }
-  .cx-hero h2 { margin: 0; font-size: 18px; font-weight: 600; }
-  .cx-hero p { margin: 0; font-size: 13.5px; color: var(--ink-muted); max-width: 680px; }
   .cx-hero-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: stretch; }
   .cx-hero-form input { flex: 1 1 280px; height: 40px; padding: 0 12px; border-radius: 10px; font-size: 14px; }
   .cx-hero-form button { height: 40px; padding: 0 16px; border-radius: 10px; font-size: 13.5px; font-weight: 600; }
-  .cx-hero-quick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--ink-muted); }
-  .cx-hero-quick button { height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; }
   .cx-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line)); background: color-mix(in srgb, var(--accent) 9%, var(--bg)); font-size: 13.5px; }
   .cx-banner b { font-weight: 600; }
   .cx-banner .cx-banner-act { margin-left: auto; display: flex; gap: 8px; align-items: center; }
@@ -224,6 +220,11 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-btn-link { height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; display: inline-flex; align-items: center; text-decoration: none; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-weight: 500; }
   .cx-btn-link:hover { background: var(--surface); border-color: var(--accent); }
   .cx-access-list { display: grid; gap: 8px; }
+  .cx-access > summary { cursor: pointer; list-style: none; }
+  .cx-access > summary::-webkit-details-marker { display: none; }
+  .cx-access-open, .cx-access-close { font-size: 13px; color: var(--accent-ink); font-weight: 500; }
+  .cx-access[open] .cx-access-open, .cx-access:not([open]) .cx-access-close { display: none; }
+  .cx-access-body { display: grid; gap: 10px; margin-top: 12px; }
   .cx-access-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
   .cx-access-info { flex: 1 1 220px; min-width: 0; }
   .cx-access-info b { font-size: 14px; }
@@ -296,9 +297,6 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-more-menu { position: absolute; left: 0; top: calc(100% + 6px); z-index: 30; min-width: 210px; padding: 6px; border: 1px solid var(--line); border-radius: 11px; background: var(--bg); box-shadow: 0 12px 30px rgba(0, 0, 0, .14); display: grid; gap: 2px; }
   .cx-more-menu button { text-align: left; border: 0; background: transparent; padding: 8px 10px; border-radius: 8px; font-size: 13px; color: var(--ink); cursor: pointer; }
   .cx-more-menu button:hover, .cx-more-menu button[aria-selected="true"] { background: var(--surface); color: var(--accent-ink); font-weight: 600; }
-  .cx-intake { display: grid; gap: 14px; margin-bottom: 18px; }
-  .cx-intake-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-  .cx-intake-head h2 { margin: 0; font-size: 19px; font-weight: 650; }
   .cx-intake-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
   .cx-intake-card { display: grid; gap: 10px; align-content: start; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
   .cx-intake-card h3 { margin: 0; font-size: 14.5px; font-weight: 650; }
@@ -771,6 +769,8 @@ ${renderMarkdownScript}
   function scrollToAnchor(id) {
     if (!id) return;
     var el = document.getElementById(id);
+    var fold = el && el.querySelector('details.cx-access');
+    if (fold) { fold.open = true; accessOpen = true; }
     if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   function bannerHtml() {
@@ -983,6 +983,7 @@ ${renderMarkdownScript}
   page.addEventListener('toggle', function (e) {
     var d = e.target;
     if (d && d.getAttribute && d.getAttribute('data-srcs')) srcOpen[d.getAttribute('data-srcs')] = d.open;
+    if (d && d.classList && d.classList.contains('cx-access')) accessOpen = d.open;
   }, true);
 
   // ---- Records ----
@@ -1135,10 +1136,12 @@ ${renderMarkdownScript}
         ? '<div class="cx-actions">Remove this target? <button type="button" class="cx-link danger" data-tdel-yes="' + esc(t.id) + '">Remove</button><button type="button" class="cx-link" data-del-no>Keep</button></div>'
         : '<div class="cx-actions"><button type="button" class="cx-link" data-tedit="' + esc(t.id) + '">Edit</button><button type="button" class="cx-link danger" data-tdel="' + esc(t.id) + '">Remove</button></div>') + '</article>';
   }
-  // About this work, and who's on the team: a small card at the top of Overview.
+  // About this work, and who's on the team.
   function profileSectionHtml() {
+    var head = function (extra) { return '<div class="cx-block-head"><h2>About this work</h2>' + extra + '</div>'; };
     if (editingProfile) {
-      return '<section class="cx-profile" id="cx-sec-profile"><h3>About this work</h3><textarea id="cxPAbout" maxlength="2000" placeholder="What you do, for whom, and what matters most right now.">' + esc(profile.about || '') + '</textarea>' +
+      return '<section class="cx-block cx-profile" id="cx-sec-profile">' + head('') + '<p class="cx-lead">What you do, for whom, and what matters most right now. Agents read it before every review.</p>' +
+        '<textarea id="cxPAbout" maxlength="2000" placeholder="What you do, for whom, and what matters most right now.">' + esc(profile.about || '') + '</textarea>' +
         '<div class="cx-row"><select id="cxPKind" aria-label="What kind of work"><option value="">What kind of work&hellip;</option>' + KINDS.map(function (k) { return '<option value="' + k[0] + '"' + (profile.businessKind === k[0] ? ' selected' : '') + '>' + k[1] + '</option>'; }).join('') + '</select>' +
         '<button type="button" class="primary" data-psave>Save</button><button type="button" data-pcancel>Cancel</button></div></section>';
     }
@@ -1146,9 +1149,9 @@ ${renderMarkdownScript}
     var team = people.length
       ? people.map(function (x) { return '<button type="button" class="cx-link" data-ppl-edit="' + esc(x.id) + '" title="' + esc(x.role || '') + '">' + esc(x.name) + '</button>'; }).join(', ') + ' &middot; '
       : '';
-    return '<section class="cx-profile" id="cx-sec-profile"><div class="cx-row"><h3 style="margin:0">About this work</h3>' + (profile.businessKind ? '<span class="cx-chip">' + esc(kindLabel(profile.businessKind)) + '</span>' : '') +
-      '<span class="le-topbar-gap"></span><button type="button" class="cx-link" data-pedit>' + (profile.about ? 'Edit' : 'Write it') + '</button></div>' +
-      (profile.about ? '<p class="cx-about-text' + (aboutOpen ? ' is-open' : '') + '">' + esc(profile.about) + '</p>' + (long ? '<button type="button" class="cx-link" data-about-more>' + (aboutOpen ? 'Less' : 'More') + '</button>' : '') : '<p class="hint">Not written yet. Agents read it before every review.</p>') +
+    return '<section class="cx-block cx-profile" id="cx-sec-profile">' +
+      head((profile.businessKind ? '<span class="cx-chip">' + esc(kindLabel(profile.businessKind)) + '</span>' : '') + '<span class="le-topbar-gap"></span><button type="button" data-pedit>' + (profile.about ? 'Edit' : 'Write it') + '</button>') +
+      (profile.about ? '<p class="cx-about-text' + (aboutOpen ? ' is-open' : '') + '">' + esc(profile.about) + '</p>' + (long ? '<button type="button" class="cx-link" data-about-more>' + (aboutOpen ? 'Less' : 'More') + '</button>' : '') : '<p class="cx-lead">Not written yet. Say what you do and for whom; agents read it before every review.</p>') +
       '<div class="cx-team"><span class="cx-msrc">Team:</span> ' + team + '<button type="button" class="cx-link" data-ppl-add>+ Add a person</button></div></section>';
   }
   var aboutOpen = false;
@@ -1267,12 +1270,19 @@ ${renderMarkdownScript}
       if (data && data.agents) accessData = data;
     }).catch(function () {});
   }
+  // Folded to a one-line count until opened: it's a setting, rarely changed.
+  var accessOpen = false;
+  var TIER_LABEL = { off: 'Off', standard: 'Standard', full: 'Full', custom: 'Custom' };
   function accessSectionHtml() {
-    var head = '<div class="cx-block-head"><h3 class="cx-section" style="margin:0">Agent access</h3></div>';
-    var lead = '<p class="hint" style="margin:4px 0 10px">Standard hides Sensitive items. Full sees everything.</p>';
     var list = accessData.agents || [];
+    var counts = {};
+    list.forEach(function (a) { counts[a.tier] = (counts[a.tier] || 0) + 1; });
+    var tally = Object.keys(TIER_LABEL).filter(function (k) { return counts[k]; }).map(function (k) { return counts[k] + ' ' + TIER_LABEL[k]; }).join(', ');
+    var sum = '<summary class="cx-block-head"><h2>Agent access</h2><span class="cx-msrc">' + (list.length ? list.length + (list.length === 1 ? ' agent' : ' agents') + ': ' + tally : 'No agents yet') + '</span>' +
+      '<span class="le-topbar-gap"></span><span class="cx-access-open">Change</span><span class="cx-access-close">Hide</span></summary>';
+    var lead = '<p class="cx-lead">Which agents can read this Context. Standard hides items marked Sensitive; Full sees everything.</p>';
     if (!list.length) {
-      return '<section id="cx-sec-access" style="margin-top:20px">' + head + '<p class="hint">No agents yet. New agents start on Standard.</p></section>';
+      return '<section class="cx-block" id="cx-sec-access"><details class="cx-access"' + (accessOpen ? ' open' : '') + '>' + sum + '<div class="cx-access-body">' + lead + '<p class="hint">New agents start on Standard.</p></div></details></section>';
     }
     var tiers = [['off', 'Off'], ['standard', 'Standard'], ['full', 'Full (+ Sensitive)']];
     var rows = list.map(function (a) {
@@ -1291,7 +1301,7 @@ ${renderMarkdownScript}
       var sub = a.overridden ? 'Instead of ' + (a.baseSource === 'code' ? 'the code&rsquo;s' : 'the default') + ': ' + esc(a.baseSummary || '') : (a.tier === 'custom' ? esc(a.summary || '') : '');
       return '<div class="cx-access-row"><div class="cx-access-info"><b>' + label + '</b>' + srcChip + customChip + (sub ? '<div class="cx-url">' + sub + '</div>' : '') + '</div>' + pills + reset + '</div>';
     }).join('');
-    return '<section id="cx-sec-access" style="margin-top:20px">' + head + lead + '<div class="cx-access-list">' + rows + '</div></section>';
+    return '<section class="cx-block" id="cx-sec-access"><details class="cx-access"' + (accessOpen ? ' open' : '') + '>' + sum + '<div class="cx-access-body">' + lead + '<div class="cx-access-list">' + rows + '</div></div></details></section>';
   }
   function renderPlans() {
     var count = function (n) { return n ? ' <span class="cx-msrc">' + n + '</span>' : ''; };
@@ -1485,28 +1495,14 @@ ${renderMarkdownScript}
   function attentionRow(title, chip, line, go, label) {
     return '<div class="cx-cover-row"><div><b>' + title + '</b> ' + chip + '<div class="cx-url">' + line + '</div></div><div class="cx-actions"><button type="button" class="cx-link" data-go="' + go + '">' + label + '</button></div></div>';
   }
-  function heroHtml(empty) {
-    if (empty) {
-      var form = builder.enabled
-        ? (builder.ready
-            ? '<form class="cx-hero-form" id="cxHeroForm"><input id="cxHeroInput" maxlength="2000" placeholder="e.g. We sell online with Shopify and Stripe. Watch refunds and costs."><button type="submit" class="primary">Start</button></form>'
-            : '<p class="hint">Context Builder needs a model key. <a href="/config?section=models">Add one under Models</a>.</p>')
-        : '';
-      return '<section class="cx-hero"><h2>Teach your agents about your work</h2>' +
-        '<p>Say what you do and which tools you use. Context Builder suggests what to connect; you decide what to add.</p>' +
-        form +
-        '<div class="cx-hero-quick"><span>Or:</span>' +
-        '<button type="button" data-hero-action="source">Connect a source</button>' +
-        '<button type="button" data-hero-action="doc">Add a document</button>' +
-        '<button type="button" data-hero-action="teach">Teach a fact</button></div></section>';
-    }
+  function builderAskHtml(empty) {
     if (!builder.enabled) return '';
-    var compactForm = builder.ready
-      ? '<form class="cx-hero-form" id="cxHeroForm"><input id="cxHeroInput" maxlength="2000" placeholder="e.g. Track daily Stripe revenue, or pull open issues every morning"><button type="submit" class="primary">Ask</button></form>'
-      : '<p class="hint">Context Builder needs a model key. <a href="/config?section=models">Add one under Models</a>.</p>';
-    return '<section class="cx-hero is-compact"><div class="cx-row"><strong class="cx-hero-label">Context Builder</strong><span class="cx-msrc">Ask it to connect a tool, track a metric, or set a target.</span><span class="le-topbar-gap"></span>' +
+    var form = builder.ready
+      ? '<form class="cx-hero-form" id="cxHeroForm"><input id="cxHeroInput" maxlength="2000" placeholder="' + (empty ? 'e.g. We sell online with Shopify and Stripe. Watch refunds and costs.' : 'e.g. Track daily Stripe revenue, or pull open issues every morning') + '"><button type="submit" class="primary">Ask</button></form>'
+      : '<p class="hint" style="margin:0">Context Builder needs a model key. <a href="/config?section=models">Add one under Models</a>.</p>';
+    return '<div class="cx-hero is-compact"><div class="cx-row"><strong class="cx-hero-label">Ask Context Builder</strong><span class="cx-msrc">Say what you do or what to watch; it suggests what to connect, and you decide.</span><span class="le-topbar-gap"></span>' +
       (builder.display.length ? '<button type="button" class="cx-link" data-open-builder>Continue chat</button>' : '') +
-      '</div>' + compactForm + '</section>';
+      '</div>' + form + '</div>';
   }
   var wsTools = [];
   var wsCodeToolsEnabled = true;
@@ -1528,7 +1524,7 @@ ${renderMarkdownScript}
       "  execute: async (input) => ({ ok: true, query: String(input.query || '') })," + String.fromCharCode(10) +
       "}" + String.fromCharCode(10);
   }
-  function plugInHubHtml() {
+  function addSectionHtml(empty) {
     var readyApps = (mcpApps || []).filter(function (a) { return a.keySet; });
     var appChips = readyApps.length
       ? '<div class="cx-app-chips">' + readyApps.slice(0, 6).map(function (a) {
@@ -1549,15 +1545,14 @@ ${renderMarkdownScript}
       ? '<ul class="cx-rule-mini">' + verifiedRules.slice(0, 3).map(function (r) { return '<li>' + esc(r.text.length > 110 ? r.text.slice(0, 109) + String.fromCharCode(8230) : r.text) + '</li>'; }).join('') + '</ul>'
       : '<p class="hint" style="margin:0">Rules you teach on an agent' + String.fromCharCode(8217) + 's Evaluate tab appear here automatically as Verified memory.</p>';
 
-    return '<section class="cx-intake" id="cxIntakeHub">' +
-      '<div class="cx-intake-head">' +
-        '<div><h2>Plug in where your work lives</h2><p class="hint" style="margin:3px 0 0">Connect an app, define a shared custom tool, drop a PDF/CSV/email export, or jot a short overview &mdash; then scan with Radar to see which agent to build first.</p></div>' +
-        '<a class="cx-btn-link primary" href="/radar?autoscan=context">Scan Context with Radar &rarr;</a>' +
-      '</div>' +
+    return '<section class="cx-block" id="cxIntakeHub">' +
+      '<div class="cx-block-head"><h2>Add context</h2></div>' +
+      '<p class="cx-lead">Connect where your work lives, drop in files, or teach rules. Then <b>Scan with Radar</b> suggests which agent to build first.</p>' +
+      builderAskHtml(empty) +
       '<div class="cx-intake-grid">' +
         '<div class="cx-intake-card">' +
-          '<h3>1. Connected Apps &amp; Custom Tools</h3>' +
-          '<p>Click a connected MCP app to scan with Radar, or define a reusable HTTP / TypeScript tool for any agent.</p>' +
+          '<h3>Apps &amp; tools</h3>' +
+          '<p>Connected apps give agents live data; click one to scan it with Radar. Or define a shared HTTP / TypeScript tool.</p>' +
           appChips + wsToolChips +
           '<div class="cx-intake-acts">' +
             '<a class="cx-btn-link" href="/config?section=apps">+ Connect MCP app</a>' +
@@ -1579,8 +1574,8 @@ ${renderMarkdownScript}
           '</form>' +
         '</div>' +
         '<div class="cx-intake-card">' +
-          '<h3>2. Drop Files or Paste Emails</h3>' +
-          '<p>Zero OAuth needed. Drop a PDF, CSV, Markdown doc, or paste 3 real emails you handled this week.</p>' +
+          '<h3>Files &amp; examples</h3>' +
+          '<p>No sign-in needed. Drop a PDF, CSV or Markdown doc, or paste a few real emails you handled this week.</p>' +
           '<button type="button" class="cx-intake-drop" data-quick-file><b>Drop or choose .pdf, .csv, .md, .txt, .eml</b><span>Extracts text automatically &amp; saves into Context</span></button>' +
           '<div class="cx-intake-acts">' +
             '<button type="button" data-paste-toggle>Paste 3 emails / notes</button>' +
@@ -1592,7 +1587,7 @@ ${renderMarkdownScript}
           '</form>' +
         '</div>' +
         '<div class="cx-intake-card">' +
-          '<h3>3. Learned Memory &amp; Docs</h3>' +
+          '<h3>Rules &amp; memory</h3>' +
           '<div class="cx-mem-stats">' +
             '<span class="cx-mem-stat">' + verifiedRules.length + ' Verified ' + (verifiedRules.length === 1 ? 'rule' : 'rules') + '</span>' +
             '<span class="cx-mem-stat">' + docs.length + ' ' + (docs.length === 1 ? 'doc' : 'docs') + '</span>' +
@@ -1622,17 +1617,16 @@ ${renderMarkdownScript}
       rows.push(attentionRow(esc(p.name), '<span class="cx-chip ' + st[0] + '">' + st[1] + '</span>', (p.due ? dueText(p) : '') + (p.owner ? ' Owner: ' + esc(p.owner) + '.' : '') + (p.amount !== undefined ? ' ' + moneyText(p.amount, p.unit) + ' at stake.' : ''), 'plans', 'Plans'));
     });
     var empty = !sources.length && !people.length && !targets.length && !docs.length && !plans.length && !profile.about;
-    var start = heroHtml(empty);
-    var approvals = nDrafts
-      ? '<div class="cx-row" style="margin-top:4px"><h3 class="cx-section" style="margin:0">Suggested for your Context (' + nDrafts + ')</h3><span class="le-topbar-gap"></span>' +
-        (nReady ? '<button type="button" class="primary" data-approve-all>Accept all (' + nReady + ')</button>' : '') + '</div>' +
-        '<p class="hint" style="margin:-6px 0 2px">Drafts suggested by Context Builder, your agents, or uploaded contracts. Nothing runs or saves until you accept it.</p>' +
-        '<div class="cx-sources">' + drafts.sources.map(draftHtml).join('') + drafts.targets.map(targetHtml).join('') + drafts.plans.map(planHtml).join('') + '</div>'
-      : '';
-    var needs = rows.length
-      ? '<h3 class="cx-section">Needs you</h3><div class="cx-cover">' + rows.join('') + '</div>'
-      : '';
-    page.innerHTML = bannerHtml() + plugInHubHtml() + profileSectionHtml() + start + approvals + needs + accessSectionHtml();
+    var waiting = '';
+    if (nDrafts || rows.length) {
+      waiting = '<section class="cx-block" id="cx-sec-review"><div class="cx-block-head"><h2>Waiting for you</h2><span class="cx-msrc">' + (nDrafts + rows.length) + '</span><span class="le-topbar-gap"></span>' +
+        (nReady ? '<button type="button" class="primary" data-approve-all>Accept all suggestions (' + nReady + ')</button>' : '') + '</div>' +
+        (rows.length ? '<h3 class="cx-section">Off track or due</h3><div class="cx-cover">' + rows.join('') + '</div>' : '') +
+        (nDrafts ? '<h3 class="cx-section">Suggested (' + nDrafts + ')</h3><p class="hint" style="margin:-6px 0 0">From Context Builder, your agents or uploaded contracts. Nothing is saved until you accept it.</p>' +
+          '<div class="cx-sources">' + drafts.sources.map(draftHtml).join('') + drafts.targets.map(targetHtml).join('') + drafts.plans.map(planHtml).join('') + '</div>' : '') +
+        '</section>';
+    }
+    page.innerHTML = bannerHtml() + waiting + profileSectionHtml() + addSectionHtml(empty) + accessSectionHtml();
   }
   function approveAllReady(btn) {
     var ready = readyDrafts(allDrafts());

@@ -228,7 +228,7 @@ describe('Retired Quick Actions runner and Context access HTTP routes', () => {
       'Full (+ Sensitive)',
       '/context/access',
       "access: 'overview'",
-      'approvals + needs + accessSectionHtml()',
+      'addSectionHtml(empty) + accessSectionHtml()',
     ]) {
       expect(contextPageHtml).toContain(snippet)
     }
