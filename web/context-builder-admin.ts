@@ -1,7 +1,8 @@
 // Backs Context Builder on the Context page (core/system-agents/context-builder.ts):
-// its one conversation per workspace, kept in <scheduler dir>/context/builder.json
-// (what the admin sees, and the model's transcript), and its tools over
-// this workspace.
+// one conversation per space, kept in <scheduler dir>/context/builder.json
+// for the Default space and builder.<space>.json for the others (what the
+// admin sees, and the model's transcript), and its tools over that space:
+// what it reads and the drafts it saves belong to the space it was asked in.
 //
 // Its tools read (sources, agents, the APIs agents' HTTP tools call,
 // recent notes), test a URL once, and save drafts. Two limits keep it
@@ -22,6 +23,7 @@ import { readPeople } from '../core/context/people.js'
 import { readPlans } from '../core/context/plans.js'
 import { readLibrary } from '../core/context/library.js'
 import { readProfile } from '../core/context/targets.js'
+import { DEFAULT_SPACE_ID, matchesSpace, normalizeSpaceId } from '../core/spaces.js'
 import { checkKeyFrom, checkSource, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, noteText, pickableFields, readSources, valueAt, type SourceAuth } from '../core/context/sources.js'
 import { checkMcp, fetchMcpSource, listConnectedContextApps, listReadOnlyMcpTools } from '../core/context/mcp-bridge.js'
 import { BUILDER_NAME, BUILDER_OPENING, runBuilderTurn, type BuilderTools, type KeyRequest } from '../core/system-agents/context-builder.js'
@@ -54,6 +56,8 @@ export interface BuilderDeps {
   allowHost?: (host: string) => boolean
   /** Writes a digest's sample for a proposal; without it, a digest draft has none. */
   digest?: Digester
+  /** The space it's asked in: what it reads, and where its drafts go. Without it, every space. */
+  space?: string
 }
 
 export interface BuilderLine {
@@ -77,8 +81,9 @@ const MAX_TRANSCRIPT = 60
 const MAX_DISPLAY = 200
 const MAX_DRAFTS = 30
 
-function stateFile(): string {
-  return path.join(schedulerDir(), 'context', 'builder.json')
+function stateFile(space?: string): string {
+  const id = normalizeSpaceId(space)
+  return path.join(schedulerDir(), 'context', id === DEFAULT_SPACE_ID ? 'builder.json' : `builder.${id}.json`)
 }
 
 function fresh(): BuilderState {
@@ -86,8 +91,8 @@ function fresh(): BuilderState {
   return { startedAt: now, updatedAt: now, display: [{ role: 'assistant', text: BUILDER_OPENING }], transcript: [] }
 }
 
-function load(): BuilderState {
-  const file = stateFile()
+function load(space?: string): BuilderState {
+  const file = stateFile(space)
   if (!existsSync(file)) return fresh()
   try {
     return JSON.parse(readFileSync(file, 'utf8')) as BuilderState
@@ -96,8 +101,8 @@ function load(): BuilderState {
   }
 }
 
-function save(state: BuilderState): void {
-  const file = stateFile()
+function save(state: BuilderState, space?: string): void {
+  const file = stateFile(space)
   mkdirSync(path.dirname(file), { recursive: true })
   state.updatedAt = new Date().toISOString()
   writeFileSync(`${file}.tmp`, JSON.stringify(state, null, 2))
@@ -105,15 +110,15 @@ function save(state: BuilderState): void {
 }
 
 /** The conversation as the admin sees it. */
-export function readBuilder(): { startedAt: string; display: BuilderLine[] } {
-  const { startedAt, display } = load()
+export function readBuilder(space?: string): { startedAt: string; display: BuilderLine[] } {
+  const { startedAt, display } = load(space)
   return { startedAt, display }
 }
 
 /** Starts over; the drafts it proposed stay. */
-export function resetBuilder(): { startedAt: string; display: BuilderLine[] } {
+export function resetBuilder(space?: string): { startedAt: string; display: BuilderLine[] } {
   const state = fresh()
-  save(state)
+  save(state, space)
   return { startedAt: state.startedAt, display: state.display }
 }
 
@@ -134,13 +139,13 @@ export async function answerBuilder(text: unknown, deps: BuilderDeps): Promise<{
   if (text.length > 4000) throw new BuilderError('That message is too long; keep it under 4,000 characters')
   if (!deps.modelCall) throw new BuilderError('No model is ready: set one on an agent (Overview → Model) and add its key under Models.')
   const modelCall = deps.modelCall
-  return locks.run('builder', async () => {
-    const state = load()
+  return locks.run(`builder:${normalizeSpaceId(deps.space)}`, async () => {
+    const state = load(deps.space)
     const result = await runBuilderTurn(modelCall, state.transcript, text.trim(), builderToolsFor(deps))
     state.display.push({ role: 'user', text: text.trim() }, { role: 'assistant', text: result.reply, ...(result.proposed.length ? { proposed: result.proposed } : {}), ...(result.keyRequests.length ? { keyRequests: result.keyRequests } : {}) })
     state.display = state.display.slice(-MAX_DISPLAY)
     state.transcript = trimTranscript([...state.transcript, ...result.newMessages])
-    save(state)
+    save(state, deps.space)
     return { startedAt: state.startedAt, display: state.display }
   })
 }
@@ -266,10 +271,14 @@ function scopeOf(context: AgentConfig['context']): string {
 export function builderToolsFor(deps: BuilderDeps): BuilderTools {
   const apis = () => connectedApis(deps.agents().map((a) => a.name))
   const allowHost = deps.allowHost ?? ((host: string) => !isPrivateHost(host))
+  // Its space, if it was given one: it reads only that space's context, and saves drafts there.
+  const space = deps.space ? normalizeSpaceId(deps.space) : undefined
+  const mine = <T extends { space?: string }>(list: T[]): T[] => (space ? list.filter((x) => matchesSpace(x.space, space)) : list)
+  const inSpace = space ? { space } : {}
   return {
     async list_sources() {
-      const sources = readSources()
-      const targets = targetViews(undefined, undefined, true).map((t) => ({ id: t.id, name: t.name, metric: t.metric, rule: t.rule, status: t.draft ? 'draft, waiting for approval' : t.status }))
+      const sources = mine(readSources())
+      const targets = mine(targetViews(undefined, undefined, true)).map((t) => ({ id: t.id, name: t.name, metric: t.metric, rule: t.rule, status: t.draft ? 'draft, waiting for approval' : t.status }))
       if (!sources.length && !targets.length) return 'No sources or targets yet.'
       return { targets, sources: sources.map((s) => ({
         id: s.id,
@@ -289,14 +298,14 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
       })) }
     },
     async workspace_summary() {
-      const people = readPeople().length
+      const people = mine(readPeople()).length
       return {
-        profile: readProfile(),
+        profile: readProfile(space),
         counts: {
-          sources: readSources().filter((s) => !s.draft).length,
-          targets: readTargets().filter((t) => !t.draft).length,
-          plans: readPlans().filter((p) => !p.draft && p.status === 'open').length,
-          documents: readLibrary().length,
+          sources: mine(readSources()).filter((s) => !s.draft).length,
+          targets: mine(readTargets()).filter((t) => !t.draft).length,
+          plans: mine(readPlans()).filter((p) => !p.draft && p.status === 'open').length,
+          documents: mine(readLibrary()).length,
           people,
         },
         hasTeam: people > 0,
@@ -354,8 +363,8 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
     },
     async recent_notes() {
       const counts: Record<string, number> = {}
-      for (const n of readNotes()) counts[n.kind] = (counts[n.kind] ?? 0) + 1
-      const newest = searchNotes({ limit: 25 }).map((n) => ({ date: n.date, kind: n.kind, by: n.source, text: n.text.slice(0, 300) }))
+      for (const n of mine(readNotes())) counts[n.kind] = (counts[n.kind] ?? 0) + 1
+      const newest = searchNotes({ limit: 25, ...inSpace }).map((n) => ({ date: n.date, kind: n.kind, by: n.source, text: n.text.slice(0, 300) }))
       return { kinds: counts, newest }
     },
     async test_source(input) {
@@ -395,7 +404,7 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
       const isMcp = input.kind === 'mcp' || Boolean(input.mcp && !input.url)
       const mcp = isMcp ? checkMcp(input.mcp) : undefined
       const target = isMcp ? { url: `mcp://${mcp!.appName}/${mcp!.tool}`, auth: { type: 'none' as const } } : checkBuilderTarget(input.url, input.auth, keyHosts(apis()), allowHost)
-      const all = readSources()
+      const all = mine(readSources())
       const mode = input.mode === 'digest' || input.mode === 'records' ? input.mode : 'fields'
       if (all.some((s) => s.url === target.url && (s.mode ?? 'fields') === mode)) throw new BuilderError(`A ${mode === 'fields' ? 'metrics' : mode === 'digest' ? 'notes' : 'data'} source (or draft) with this ${isMcp ? 'MCP tool' : 'URL'} already exists`)
       if (all.filter((s) => s.draft).length >= MAX_DRAFTS) throw new BuilderError(`There are already ${MAX_DRAFTS} drafts waiting; let the admin review them first`)
@@ -420,8 +429,8 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
       const draftFields = fields.map((f) => ({ path: String(f?.path ?? ''), label: String(f?.label ?? '') }))
       const lookFor = digest ? String(input.lookFor ?? '') : undefined
       const base = isMcp
-        ? { name, kind: 'mcp' as const, mcp: mcp!, noteKind: input.noteKind as string | undefined, area: input.area as never, about: input.about as string[] | undefined, every: input.every as never, at: input.at as string | undefined }
-        : { name, url: target.url, auth: target.auth, noteKind: input.noteKind as string | undefined, area: input.area as never, about: input.about as string[] | undefined, every: input.every as never, at: input.at as string | undefined }
+        ? { name, kind: 'mcp' as const, mcp: mcp!, noteKind: input.noteKind as string | undefined, area: input.area as never, about: input.about as string[] | undefined, every: input.every as never, at: input.at as string | undefined, ...inSpace }
+        : { name, url: target.url, auth: target.auth, noteKind: input.noteKind as string | undefined, area: input.area as never, about: input.about as string[] | undefined, every: input.every as never, at: input.at as string | undefined, ...inSpace }
       const sourceInput = digest
         ? { ...base, mode: 'digest' as const, lookFor }
         : records
@@ -460,10 +469,10 @@ export function builderToolsFor(deps: BuilderDeps): BuilderTools {
       const reason = String(input.reason ?? '').trim()
       if (!reason) throw new BuilderError('reason is required: why this number, from the history')
       const { reason: _r, ...rest } = input
-      const t = rest as TargetInput
+      const t = { ...(rest as TargetInput), ...inSpace }
       checkTarget(t)
       const known = listMetrics().some((m) => m.metric === t.metric)
-      if (readTargets().filter((x) => x.draft).length >= MAX_DRAFTS) throw new BuilderError(`There are already ${MAX_DRAFTS} targets waiting; let the admin review them first`)
+      if (mine(readTargets()).filter((x) => x.draft).length >= MAX_DRAFTS) throw new BuilderError(`There are already ${MAX_DRAFTS} targets waiting; let the admin review them first`)
       const target = createTarget(t, new Date(), { by: BUILDER_NAME, reason })
       return { id: target.id, status: 'draft, waiting for the admin', ...(known ? {} : { note: `no metric named "${t.metric}" yet: it shows no data until a metrics source keeps it` }) }
     },

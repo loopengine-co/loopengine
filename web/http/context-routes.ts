@@ -50,7 +50,7 @@
 //   POST   /context/targets/:id/approve  turn a proposed target on
 //
 //   GET    /context/builder          Context Builder's conversation (and whether it's ready)
-//   POST   /context/builder/messages { text }   the admin's message; its reply
+//   POST   /context/builder/messages { text, space? }   the admin's message; its reply (one conversation per space)
 //   DELETE /context/builder          start over (its proposals stay)
 //
 // A source's key is a workspace setting (core/context/sources.ts's
@@ -569,17 +569,20 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
           return true
         }
         const builder = deps.builder()
+        // One conversation per space; its drafts land in that space.
+        const querySpace = queryParams(req).get('space') || undefined
         if (req.method === 'GET' && pathname === '/context/builder') {
-          sendJson(res, 200, { ...readBuilder(), ready: Boolean(builder.modelCall) }, noStore)
+          sendJson(res, 200, { ...readBuilder(querySpace), ready: Boolean(builder.modelCall) }, noStore)
           return true
         }
         if (req.method === 'DELETE' && pathname === '/context/builder') {
-          sendJson(res, 200, { ...resetBuilder(), ready: Boolean(builder.modelCall) }, noStore)
+          sendJson(res, 200, { ...resetBuilder(querySpace), ready: Boolean(builder.modelCall) }, noStore)
           return true
         }
         if (req.method === 'POST' && pathname === '/context/builder/messages') {
           const body = await deps.readJsonBody(req)
-          sendJson(res, 200, { ...(await answerBuilder(body.text, builder)), ready: true }, noStore)
+          const space = typeof body.space === 'string' ? body.space : querySpace
+          sendJson(res, 200, { ...(await answerBuilder(body.text, { ...builder, ...(space ? { space } : {}) })), ready: true }, noStore)
           return true
         }
       }

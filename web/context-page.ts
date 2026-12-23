@@ -3,8 +3,9 @@
 // human-first tabs over the context stores in core/context/:
 //
 // - Overview: Waiting for you (off-track targets, deadlines due, and drafts
-//   to accept), About this work and the team (Profile, People), Add context
-//   (Context Builder, apps & tools, files, rules) and Agent access (folded).
+//   to accept), About this space and its team (Profile, People), Add context
+//   to this space (Context Builder, apps & feeds, files, rules) and Agent
+//   access (folded).
 // - Memory: Notes (dated facts, digests, run logs, server-backed search) and
 //   Documents (contracts/policies + Find dates).
 // - Data: Metrics (charts, forecasts, delete, sources) and Records (live
@@ -305,6 +306,7 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-app-chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .cx-app-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); font-size: 12.5px; color: var(--ink); text-decoration: none; }
   .cx-app-chip:hover { border-color: var(--accent); color: var(--accent-ink); }
+  .cx-intake-acts .cx-msrc { margin-left: 5px; }
   .cx-intake-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 2px; }
   .cx-intake-drop { display: grid; gap: 4px; padding: 12px; border: 1.5px dashed var(--line); border-radius: 10px; text-align: center; font-size: 12.5px; color: var(--ink-muted); cursor: pointer; background: var(--surface); }
   .cx-intake-drop:hover { border-color: var(--accent); color: var(--ink); }
@@ -611,6 +613,10 @@ ${renderMarkdownScript}
 
   function activeSpace() {
     return (window.leShell && window.leShell.space) ? window.leShell.space() : 'default';
+  }
+  function spaceLabel() {
+    var nm = window.leShell && window.leShell.spaceName ? window.leShell.spaceName() : '';
+    return nm || 'this space';
   }
   function updateSpacePill() {
     var pill = document.getElementById('cxSpacePill');
@@ -1137,11 +1143,11 @@ ${renderMarkdownScript}
         ? '<div class="cx-actions">Remove this target? <button type="button" class="cx-link danger" data-tdel-yes="' + esc(t.id) + '">Remove</button><button type="button" class="cx-link" data-del-no>Keep</button></div>'
         : '<div class="cx-actions"><button type="button" class="cx-link" data-tedit="' + esc(t.id) + '">Edit</button><button type="button" class="cx-link danger" data-tdel="' + esc(t.id) + '">Remove</button></div>') + '</article>';
   }
-  // About this work, and who's on the team.
+  // About this space, and who's on its team.
   function profileSectionHtml() {
-    var head = function (extra) { return '<div class="cx-block-head"><h2>About this work</h2>' + extra + '</div>'; };
+    var head = function (extra) { return '<div class="cx-block-head"><h2>About this space</h2>' + extra + '</div>'; };
     if (editingProfile) {
-      return '<section class="cx-block cx-profile" id="cx-sec-profile">' + head('') + '<p class="cx-lead">What you do, for whom, and what matters most right now. Agents read it before every review.</p>' +
+      return '<section class="cx-block cx-profile" id="cx-sec-profile">' + head('') + '<p class="cx-lead">What this space is for: what you do, for whom, and what matters most right now. Its agents read it before every review.</p>' +
         '<textarea id="cxPAbout" maxlength="2000" placeholder="What you do, for whom, and what matters most right now.">' + esc(profile.about || '') + '</textarea>' +
         '<div class="cx-row"><select id="cxPKind" aria-label="What kind of work"><option value="">What kind of work&hellip;</option>' + KINDS.map(function (k) { return '<option value="' + k[0] + '"' + (profile.businessKind === k[0] ? ' selected' : '') + '>' + k[1] + '</option>'; }).join('') + '</select>' +
         '<button type="button" class="primary" data-psave>Save</button><button type="button" data-pcancel>Cancel</button></div></section>';
@@ -1152,7 +1158,7 @@ ${renderMarkdownScript}
       : '';
     return '<section class="cx-block cx-profile" id="cx-sec-profile">' +
       head((profile.businessKind ? '<span class="cx-chip">' + esc(kindLabel(profile.businessKind)) + '</span>' : '') + '<span class="le-topbar-gap"></span><button type="button" data-pedit>' + (profile.about ? 'Edit' : 'Write it') + '</button>') +
-      (profile.about ? '<p class="cx-about-text' + (aboutOpen ? ' is-open' : '') + '">' + esc(profile.about) + '</p>' + (long ? '<button type="button" class="cx-link" data-about-more>' + (aboutOpen ? 'Less' : 'More') + '</button>' : '') : '<p class="cx-lead">Not written yet. Say what you do and for whom; agents read it before every review.</p>') +
+      (profile.about ? '<p class="cx-about-text' + (aboutOpen ? ' is-open' : '') + '">' + esc(profile.about) + '</p>' + (long ? '<button type="button" class="cx-link" data-about-more>' + (aboutOpen ? 'Less' : 'More') + '</button>' : '') : '<p class="cx-lead">Not written yet. Say what this space is for; its agents read it before every review.</p>') +
       '<div class="cx-team"><span class="cx-msrc">Team:</span> ' + team + '<button type="button" class="cx-link" data-ppl-add>+ Add a person</button></div></section>';
   }
   var aboutOpen = false;
@@ -1547,18 +1553,18 @@ ${renderMarkdownScript}
       : '<p class="hint" style="margin:0">Rules you teach on an agent' + String.fromCharCode(8217) + 's Evaluate tab appear here automatically as Verified memory.</p>';
 
     return '<section class="cx-block" id="cxIntakeHub">' +
-      '<div class="cx-block-head"><h2>Add context</h2></div>' +
-      '<p class="cx-lead">Connect where your work lives, drop in files, or teach rules.</p>' +
+      '<div class="cx-block-head"><h2>Add context to ' + esc(spaceLabel()) + '</h2></div>' +
+      '<p class="cx-lead">Feeds, files and rules added here belong to this space: only its agents read them.</p>' +
       builderAskHtml(empty) +
       '<div class="cx-intake-grid">' +
         '<div class="cx-intake-card">' +
-          '<h3>Apps &amp; tools</h3>' +
-          '<p>Connected apps give agents live data; click one to scan it with Radar. Or define a shared HTTP / TypeScript tool.</p>' +
+          '<h3>Apps &amp; feeds</h3>' +
+          '<p>Click a connected app to scan it for this space with Radar, or add an API / CSV feed that keeps this space up to date.</p>' +
           appChips + wsToolChips +
           '<div class="cx-intake-acts">' +
-            '<a class="cx-btn-link" href="/config?section=apps">+ Connect MCP app</a>' +
-            '<button type="button" data-ws-tool-toggle>+ Custom HTTP / .ts tool</button>' +
-            '<button type="button" class="cx-link" data-hero-action="source">+ API / CSV feed</button>' +
+            '<button type="button" data-hero-action="source">+ API / CSV feed</button>' +
+            '<a class="cx-btn-link" href="/config?section=apps" title="Apps are connected once for the whole workspace">+ Connect MCP app <span class="cx-msrc">all spaces</span></a>' +
+            '<button type="button" data-ws-tool-toggle title="Shared tools can be given to an agent in any space">+ Shared HTTP / .ts tool <span class="cx-msrc">all spaces</span></button>' +
           '</div>' +
           '<form class="cx-paste-box" id="cxWsToolForm" hidden>' +
             '<div class="cx-intake-acts">' +
@@ -1577,7 +1583,7 @@ ${renderMarkdownScript}
         '<div class="cx-intake-card">' +
           '<h3>Files &amp; examples</h3>' +
           '<p>No sign-in needed. Drop a PDF, CSV or Markdown doc, or paste a few real emails you handled this week.</p>' +
-          '<button type="button" class="cx-intake-drop" data-quick-file><b>Drop or choose .pdf, .csv, .md, .txt, .eml</b><span>Extracts text automatically &amp; saves into Context</span></button>' +
+          '<button type="button" class="cx-intake-drop" data-quick-file><b>Drop or choose .pdf, .csv, .md, .txt, .eml</b><span>Extracts the text and saves it to this space</span></button>' +
           '<div class="cx-intake-acts">' +
             '<button type="button" data-paste-toggle>Paste 3 emails / notes</button>' +
           '</div>' +
@@ -1601,7 +1607,7 @@ ${renderMarkdownScript}
           '</div>' +
         '</div>' +
       '</div>' +
-      '<div class="cx-next"><span>Added what you have? See which agent to build first.</span><a class="cx-btn-link" href="/radar?autoscan=context">Scan with Radar &rarr;</a></div>' +
+      '<div class="cx-next"><span>Added what you have? See which agent this space needs first.</span><a class="cx-btn-link" href="/radar?autoscan=context">Scan with Radar &rarr;</a></div>' +
     '</section>';
   }
   function renderOverview() {
@@ -2828,7 +2834,7 @@ ${renderMarkdownScript}
     document.getElementById('cxSend').disabled = builderBusy || !builder.ready;
   }
   function loadBuilder() {
-    return fetch('/context/builder').then(function (r) {
+    return fetch('/context/builder?space=' + encodeURIComponent(activeSpace())).then(function (r) {
       if (r.status === 404) { builder.enabled = false; return; }
       return r.json().then(function (data) { builder = { enabled: true, ready: !!data.ready, display: data.display || [] }; });
     }).catch(function () { builder.enabled = false; }).then(render);
@@ -2842,7 +2848,7 @@ ${renderMarkdownScript}
   document.getElementById('cxBuilderClose').addEventListener('click', function () { panel.close(); });
   document.getElementById('cxBuilderReset').addEventListener('click', function () {
     if (builderBusy) return;
-    api('DELETE', '/context/builder').then(function (data) { builder.display = data.display || []; builder.ready = !!data.ready; renderChat(); });
+    api('DELETE', '/context/builder?space=' + encodeURIComponent(activeSpace())).then(function (data) { builder.display = data.display || []; builder.ready = !!data.ready; renderChat(); });
   });
   chat.addEventListener('click', function (e) {
     var saveBtn = e.target.closest('[data-key-save]');
@@ -2889,12 +2895,13 @@ ${renderMarkdownScript}
   });
 
   updateSpacePill();
-  if (window.leShell && window.leShell.spacesReady) window.leShell.spacesReady.then(updateSpacePill);
+  if (window.leShell && window.leShell.spacesReady) window.leShell.spacesReady.then(function () { updateSpacePill(); render(); });
   document.addEventListener('le-space-change', function () {
     updateSpacePill();
     banner = null;
     viewingDoc = '';
     reload();
+    loadBuilder().then(function () { if (panel.open) renderChat(); });
   });
 
   render();

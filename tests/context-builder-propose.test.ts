@@ -6,7 +6,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { approveSource, createSource, readSources } from '#core/context/sources.js'
 import { approveTarget, readTargets, targetViews } from '#core/context/targets.js'
 import { addPoints } from '#core/context/metrics.js'
-import { builderToolsFor, type BuilderDeps } from '#web/context-builder-admin.js'
+import { builderToolsFor, readBuilder, resetBuilder, type BuilderDeps } from '#web/context-builder-admin.js'
+import { existsSync } from 'node:fs'
 import { BUILDER_OPENING, BUILDER_PROMPT, builderTools } from '#core/system-agents/context-builder.js'
 import { contextPageHtml } from '#web/context-page.js'
 
@@ -90,6 +91,28 @@ describe('Context Builder proposes', () => {
     const target = (await t.propose_target({ name: 'T', metric: 'm', period: 'week', aggregate: 'sum', direction: 'at_least', value: 1, reason: 'r' })) as { id: string }
     expect(await t.withdraw_proposal({ id: target.id })).toBe('withdrawn')
     expect(readTargets()).toHaveLength(0)
+  })
+})
+
+describe('in a space', () => {
+  it('saves its drafts to the space it was asked in, and reads only that space', async () => {
+    const shop = builderToolsFor({ agents, allowHost: () => true, space: 'shop' })
+    await shop.test_source({ url: `${base}/stats` })
+    await shop.propose_source({ name: 'Downloads', url: `${base}/stats`, mode: 'fields', fields: [{ path: 'downloads', label: 'Downloads' }], every: '1d', reason: 'r' })
+    await shop.propose_target({ name: 'T', metric: 'm', period: 'week', aggregate: 'sum', direction: 'at_least', value: 1, reason: 'r' })
+    expect(readSources().map((x) => x.space)).toEqual(['shop'])
+    expect(readTargets().map((x) => x.space)).toEqual(['shop'])
+
+    const home = builderToolsFor({ agents, allowHost: () => true, space: 'default' })
+    expect(await home.list_sources()).toBe('No sources or targets yet.')
+    expect(await shop.list_sources()).not.toBe('No sources or targets yet.')
+  })
+
+  it('keeps one conversation per space', () => {
+    resetBuilder('shop')
+    expect(existsSync(join(process.env.LOOPENGINE_SCHEDULER_DIR!, 'context', 'builder.shop.json'))).toBe(true)
+    expect(existsSync(join(process.env.LOOPENGINE_SCHEDULER_DIR!, 'context', 'builder.json'))).toBe(false)
+    expect(readBuilder('shop').display).toEqual(readBuilder().display)
   })
 })
 
