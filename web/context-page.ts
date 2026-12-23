@@ -347,16 +347,13 @@ ${consoleShellScript}
       ? '<div class="cx-box">' +
           '<label>Title<input type="text" id="cxDocTitle" maxlength="120" placeholder="e.g. Refund Policy 2026"></label>' +
           '<label>Text<textarea class="cx-area" id="cxDocText" style="min-height:110px" placeholder="Paste the policy, price list, contract or SOP text here."></textarea></label>' +
-          '<label class="cx-inline" style="display:inline-flex;cursor:pointer"><input type="checkbox" id="cxDocSens"> Mark as Sensitive (Full access agents only)</label>' +
           '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="adddoc">Save document</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>' +
         '</div>'
       : '';
     var rows = docs.map(function (d) {
       var isOpen = viewingDoc && viewingDoc.id === d.id;
-      var row = '<div class="cx-rowi"><span><b>' + esc(d.title) + '</b> <span class="cx-msrc">' + esc(formatChars(d.chars)) + '</span>' +
-        (d.sensitive ? ' <span class="cx-chip warn">Sensitive</span>' : '') + '</span>' +
+      var row = '<div class="cx-rowi"><span><b>' + esc(d.title) + '</b> <span class="cx-msrc">' + esc(formatChars(d.chars)) + '</span></span>' +
         '<button type="button" class="cx-link" data-doc-view="' + esc(d.id) + '">' + (isOpen ? 'Hide' : 'View') + '</button>' +
-        '<button type="button" class="cx-link muted" data-doc-sens="' + esc(d.id) + '">' + (d.sensitive ? 'Unmark sensitive' : 'Mark sensitive') + '</button>' +
         '<button type="button" class="cx-link danger" data-space-doc-del="' + esc(d.id) + '">Remove</button></div>';
       var preview = isOpen ? '<div class="cx-doc-preview"><pre>' + esc(viewingDoc.text) + '</pre></div>' : '';
       return row + preview;
@@ -681,12 +678,6 @@ ${consoleShellScript}
       }).catch(fail);
       return;
     }
-    if ((id = t.getAttribute('data-doc-sens'))) {
-      var curDoc = scope && scope.documents ? scope.documents.filter(function (d) { return d.id === id; })[0] : null;
-      if (!curDoc) return;
-      api('PUT', '/context/library/' + encodeURIComponent(id), { sensitive: !curDoc.sensitive }).then(reload).catch(fail);
-      return;
-    }
     if ((id = t.getAttribute('data-space-doc-del'))) {
       if (!t.hasAttribute('data-armed')) { t.setAttribute('data-armed', '1'); t.textContent = 'Remove it? Click again'; return; }
       api('DELETE', '/context/library/' + encodeURIComponent(id)).then(function () {
@@ -755,9 +746,8 @@ ${consoleShellScript}
     } else if (what === 'adddoc') {
       var dTitle = val('cxDocTitle');
       var dText = document.getElementById('cxDocText') ? document.getElementById('cxDocText').value.trim() : '';
-      var dSensEl = document.getElementById('cxDocSens');
       if (!dTitle || !dText) return;
-      api('POST', '/context/library', { title: dTitle, type: 'other', tag: 'documents', text: dText, sensitive: Boolean(dSensEl && dSensEl.checked) }).then(function () { editing = ''; return reload(); }).catch(fail);
+      api('POST', '/context/library', { title: dTitle, type: 'other', tag: 'documents', text: dText }).then(function () { editing = ''; return reload(); }).catch(fail);
     } else if (j && what === 'doc') {
       var docId = val('cxDocPick');
       if (docId) saveJob(j, { docs: j.docs.concat([docId]) });

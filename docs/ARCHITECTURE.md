@@ -27,7 +27,7 @@ loopengine/
 │   ├── agent-runs.ts      # Run records, traces, replay data
 │   ├── agent-triggers.ts  # Webhook & event triggers
 │   ├── audit-store.ts     # Hash-chained tamper-evident audit log
-│   ├── context/           # Space Context (profile, space-scope, jobs, job-suggest, job-draft, job-runs, library documents, access)
+│   ├── context/           # Space Context (profile, space-scope, jobs, job-suggest, job-draft, job-runs, library documents)
 │   ├── channels/          # Unified inbound & outbound messaging (Slack, Telegram, Lark, Email, Webhook)
 │   ├── gateways/          # External tool gateways (Composio, Scalekit, Nango, Arcade)
 │   ├── mcp/               # MCP app catalog, OAuth, workspace app store & per-agent tool selection
@@ -62,30 +62,60 @@ LoopEngine's primary workspace is built around **four top-level sections** in th
 
 ## 3. Context (`/context`)
 
-Context describes a Space's scope: which apps it works with, what recurring work happens in it, and how that work is done. It is what you build agents from.
+**Context** is the shared handbook and job blueprint for one **Space** (e.g., *Customer Service*, *Growth*, *Operations*). It serves two roles:
 
-### What's on the page
+1. **Guides every agent in the Space at runtime** — its description, shared rules, app boundaries, and uploaded documents are available automatically on every run.
+2. **Turns recurring human work into agents or Skills** — write down a recurring job once (or let AI draft it from real examples), convert it into a new agent or an existing agent's Skill, and keep rules synced as you teach the agent.
 
-1. **What this space covers**: the Space's description (`profile.ts`) and **Shared rules for this space** (`space-scope.ts`). Both are injected directly into the system prompt of every agent run in that Space (unless its Context Access is `Off`).
-2. **Apps in this space** (`space-scope.ts`): which of the workspace's connected MCP apps are in scope, with what agents here may read and change with each (also injected into agent runs). Apps are connected once for the workspace (Configure → Apps); **Build an agent** in a Space offers only its picked apps, or every connected app until it picks some.
-3. **Work in this space** (`jobs.ts`): the recurring jobs. Each opens as its own page (`/context?job=<id>`) with:
-   - facts: how often, who does it today, what starts it, which apps it uses;
-   - **How you do it**: the steps, in your own words;
-   - **Rules** and **Hand it to a person when**;
-   - **Examples**: real requests and what was done;
-   - **Attached** documents (policies, price lists, SOPs).
-   With examples but no steps, the workspace model drafts the steps (**Use these steps**, **Edit** or **Write my own**) and asks up to two questions the examples don't settle; each one-click answer becomes a rule or a hand-off (`job-draft.ts`).
-   **Who should do this job?** builds a new agent, or adds the job to an existing agent as a skill (`SKILL.md`) it loads on demand — automatically attaching any missing job apps, adding the job's examples as Evaluate test cases, and recording `{ agent, skill }` on the job (`POST /agents/:name/jobs/from-context`). Teaching a correction rule on an agent's **Evaluate** tab syncs that rule back onto the linked Context Job as a verified correction (`from: 'correction'`). You can unlink an agent from a job anytime (**Unlink agent**, `POST /context/jobs/:id/unlink`), and deleting an agent automatically unlinks its jobs.
-   **Automate next** names the most ready job: described, with an example, its apps ready, and coming up most often. **Build an agent for this job** seeds the agent's instructions from the steps, rules and hand-offs, offers its apps, uses its examples as the first Evaluate tests, and records the agent on the job.
-4. **Documents in this space** (`library.ts` + `pdf-text.ts`): upload `.pdf`, `.txt`, or `.md` files (or paste text) for policies, contracts, price lists, and SOPs. View, mark **Sensitive**, or remove them directly on `/context` (deleting a document also detaches it from any jobs). When a space has readable documents, agents automatically get the untrusted `system_context_documents` tool to search and quote them on demand (zero tool overhead in spaces without documents).
-5. **Suggested jobs**: paste a few real emails or messages and the workspace model suggests the recurring jobs it sees (`job-suggest.ts`). Once a week per space it also looks at the agents' own runs for requests they asked a person about or had turned down, and suggests a job when at least 3 look alike (`job-runs.ts`), naming the agent they came from. Click a suggestion's title or **Preview** to inspect its summary and examples first; nothing is added until you click **Add as a job**, which drafts the steps straight away. **Still not sure what to build?** links to the interview (`/interview`).
+```text
+  Space Handbook (live at runtime)          Recurring Work (blueprint)
+  ────────────────────────────────          ──────────────────────────
+  • What this space covers                  • Suggested jobs (pasted emails / agent runs)
+  • Shared rules for this space                   │  Preview → Add as a job
+  • Apps & read/change boundaries                 ▼
+  • Reference documents (PDF/TXT/MD)        • Job page (/context?job=<id>)
+        │                                     (steps, rules, hand-offs, examples, docs)
+        │ injected into every run                 │
+        ▼                                         ├──▶ Build a new agent
+  Agents in this Space  ◀─────────────────────────┴──▶ Add as a Skill to an existing agent
+        │
+        └──────── Evaluate → Teach (corrections sync back to Job rules) ────────▶ Job page
+```
 
-### Privacy & Access Control (`core/context/access.ts`)
+### 3.1 The Space Handbook (Always Available to Agents Here)
 
-Any Space document can be marked **Sensitive** (or tagged `hr`, `legal`, `payroll`, `private`, `confidential`). Each agent has an explicit Context Access tier (set on the agent's **Guardrails** tab):
-- **`Off`**: Agent receives no Space Context in its system prompt and cannot access Space documents.
-- **`Standard`** (default): Agent receives Space description, rules, and app boundaries, and can search/read non-sensitive Space documents.
-- **`Full (+ Sensitive)`**: Agent can also search and read Space documents marked Sensitive.
+| Section on `/context` | What you put here | How agents use it at runtime |
+| :--- | :--- | :--- |
+| **What this space covers** (`profile.ts`) | A short plain-English description of the team/domain and what is out of scope. | Injected directly into every agent's system prompt in this Space. |
+| **Shared rules for this space** (`space-scope.ts`) | Always-on rules every agent here must follow (tone, limits, never-dos). | Injected directly into every agent's system prompt in this Space. |
+| **Apps in this space** (`space-scope.ts`) | Which workspace MCP apps belong to this Space, plus plain-English **Reads** and **Changes** boundaries. | Boundaries are injected into the system prompt; **Build an agent** offers only these apps (or all connected apps until you pick some). |
+| **Documents in this space** (`library.ts`, `pdf-text.ts`) | Uploaded `.pdf`, `.txt`, `.md` files or pasted text (policies, price lists, contracts, SOPs). View or remove inline. | Automatically exposes the untrusted `system_context_documents` search/read tool when docs exist in this Space (zero tool overhead when empty). Deleting a doc also detaches it from jobs. |
+
+### 3.2 Work in This Space: From Job to Agent or Skill
+
+Every recurring piece of work lives as a **Job** (`jobs.ts`) with its own page (`/context?job=<id>`).
+
+1. **Discover or add a job**
+   - **Add manually**: Click **+ Add a job** and name it as a verb + object (e.g., *"Process refund requests"*).
+   - **Paste real examples** (`job-suggest.ts`): Under **Suggested jobs**, paste 3–12 real emails, chats, or tickets and let the model surface the recurring jobs inside them.
+   - **Automatic weekly suggestions** (`job-runs.ts`): Once a week per Space, LoopEngine checks recent agent runs for requests that repeatedly asked a human or got turned down (≥3 similar cases) and suggests a new job.
+   - Click a suggestion's title or **Preview** to inspect its summary and examples first; nothing is added until you click **Add as a job**.
+
+2. **Describe how it's done (`/context?job=<id>`)**
+   - **Steps (*How you do it*)** are the only required field to automate a job. Everything else — facts (frequency, owner, trigger, apps), **Rules**, **Hand it to a person when**, **Examples**, and **Attached** docs — is optional.
+   - **Auto-draft from examples** (`job-draft.ts`): If a job has examples but no steps, click **Draft the steps** (this also runs automatically right after accepting a suggestion). The model drafts numbered steps (**Use these steps**, **Edit**, or **Write my own**) and asks up to **2 clarifying questions** whose one-click answers become rules or hand-offs.
+
+3. **Convert to an agent or Skill (*Who should do this job?*)**
+   - On `/context`, **Automate next** automatically highlights the highest-volume ready job (has steps, ≥1 example, all apps connected, and no agent yet).
+   - On the Job page, pick either option:
+
+| Path | What it creates | What stays linked |
+| :--- | :--- | :--- |
+| **Build a new agent** (`POST /agents/build`) | Opens the 3-step Build dialog pre-filled with the job's instructions (`summary` + `steps` + `rules` + `handoffs`), `apps`, and `examples` as Evaluate test cases. Starts safely in **Ask-me-first** mode and opens **Evaluate**. | Records `job.agent`. Taught rules on **Evaluate → Teach** sync back to the job as verified corrections (`from: 'correction'`). |
+| **Add it to an existing agent** (`POST /agents/:name/jobs/from-context`) | Writes `agents/<agent>/skills/<slug>/SKILL.md` (loaded on demand when matching requests arrive), attaches any missing `job.apps`, and adds `examples` to the agent's Evaluate tests. | Records `{ agent, skill }` on the job and links to that agent's Skills section. Rules taught to that skill sync back to the exact job. |
+
+   - Click **Unlink agent** (`POST /context/jobs/:id/unlink`) anytime to reassign or rebuild a job; deleting an agent also unlinks its jobs automatically.
+   - **Isolation via Spaces**: Every agent reads its own Space's Context. Keep separate domains (e.g., *Customer Service* vs *Finance & HR*) in separate Spaces so each agent only sees its own Space's rules and documents (code-defined agents can also opt out with `context: false`).
 
 ---
 
@@ -170,8 +200,6 @@ Deterministic safety controls enforced on every tool call before execution:
    - **Conditional Rules (`+ Add a rule`)**: Write argument-level `when` conditions (`is`, `is not`, `>`, `≥`, `<`, `≤`, `is one of`, `contains` — combinable with `all` / `any`) and tenant/environment scopes (e.g., *allow `issue_refund` under $50, ask when `amount > 50`*).
 2. **Code Guards (`agents/<id>/hooks/`)**
    - Deterministic TypeScript `beforeToolCall`, `afterToolCall`, and `beforeReply` hooks (e.g. PII redaction, refund caps, compliance checks) that run in code regardless of what the LLM decides. Includes a direct link to the **Policy Simulator (`/policies`)**.
-3. **Workspace Context Access**
-   - Inline toggle (`Off` / `Standard` / `Full (+ Sensitive)`) controlling what Workspace Context this agent may read.
 
 ---
 

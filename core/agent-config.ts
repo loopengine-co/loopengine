@@ -721,12 +721,11 @@ export interface AgentConfig {
    * checks — and list or cancel its own scheduled tasks. Default true;
    * false leaves them out of this agent's tools entirely. */
   selfScheduling?: boolean
-  /** What this agent may read from its space's Context (space profile,
-   * scope rules/apps injected into the system prompt, and uploaded documents
-   * via `system_context_documents`): lists of document tags ("documents",
-   * "legal"…), "*" or omitted for every tag, and `sensitive` (default false
-   * when omitted by unconfigured agents, hiding Sensitive documents). `false`
-   * disables all Space Context injection and tools. */
+  /** Controls Space Context for this agent (Space description, shared rules,
+   * app boundaries injected into the system prompt, and `system_context_documents`).
+   * By default every agent reads its own Space's Context (use Spaces for
+   * isolation). Set `false` to disable Space Context for this agent, or pass
+   * `{ read: ['tag'] }` to limit readable document tags in code. */
   context?: false | { read?: string[]; write?: string[]; sensitive?: boolean }
   /** Fires once, fire-and-forget, at the start of every `runAgent()`/
    * `resumeAgent()` call on the `http` channel (or no channel at all —

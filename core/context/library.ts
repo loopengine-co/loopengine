@@ -3,14 +3,11 @@
 //
 // Each document's text (pasted, or uploaded from .pdf / .txt / .md), up to
 // 300,000 characters, is kept in <scheduler dir>/context/library/<id>.txt,
-// with its metadata in context/library.json. Its tag and sensitive flag
-// control which agents can read it ("documents" by default; "legal" or "hr"
-// or `sensitive: true` for documents restricted to Full (+ Sensitive) agents).
+// with its metadata in context/library.json. Documents are isolated per Space.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { DEFAULT_SPACE_ID, matchesSpace, normalizeSpaceId } from '../spaces.js'
-import { checkKind, isSensitiveItem, isSensitiveTag } from './access.js'
 import { ContextError, contextFile, readList, textOf, writeList } from './lists.js'
 
 export const DOC_TYPES = ['contract', 'policy', 'price_list', 'other'] as const
@@ -20,10 +17,8 @@ export interface LibraryDoc {
   id: string
   title: string
   type: DocType
-  /** Who reads it: agents whose context scope lists this tag ("documents" by default). */
+  /** Tag for optional code-level filtering ("documents" by default). */
   tag: string
-  /** Explicit sensitivity override: true hides from Standard agents; false overrides a sensitive tag. */
-  sensitive?: boolean
   space?: string
   link?: string
   /** Characters of text kept. */
@@ -32,11 +27,18 @@ export interface LibraryDoc {
   updatedAt: string
 }
 
-export type DocInput = Partial<Pick<LibraryDoc, 'title' | 'type' | 'tag' | 'link' | 'sensitive' | 'space'>> & { text?: unknown }
+export type DocInput = Partial<Pick<LibraryDoc, 'title' | 'type' | 'tag' | 'link' | 'space'>> & { text?: unknown }
 
 const FILE = 'library.json'
 const MAX_DOCS = 300
+const TAG = /^[a-z][a-z0-9-]{0,39}$/
 export const MAX_DOC_CHARS = 300_000
+
+function checkTag(value: unknown): string {
+  const k = String(value ?? '').trim().toLowerCase()
+  if (!TAG.test(k)) throw new ContextError('a tag must be a short lowercase word (letters, digits, -), e.g. "documents" or "policy"')
+  return k
+}
 
 export function readLibrary(): LibraryDoc[] {
   // "library" was the default tag before it was "documents".
@@ -60,7 +62,7 @@ function checkText(v: unknown): string {
   return text
 }
 
-function check(input: DocInput, old?: LibraryDoc): Pick<LibraryDoc, 'title' | 'type' | 'tag' | 'link' | 'sensitive' | 'space'> {
+function check(input: DocInput, old?: LibraryDoc): Pick<LibraryDoc, 'title' | 'type' | 'tag' | 'link' | 'space'> {
   const pick = <K extends keyof DocInput>(k: K) => (input[k] === undefined ? old?.[k as keyof LibraryDoc] : input[k]) as DocInput[K]
   const title = textOf(pick('title'), 120)
   if (!title) throw new ContextError('title is required (up to 120 characters)')
@@ -68,17 +70,10 @@ function check(input: DocInput, old?: LibraryDoc): Pick<LibraryDoc, 'title' | 't
   if (!DOC_TYPES.includes(type)) throw new ContextError(`type must be one of ${DOC_TYPES.join(', ')}`)
   const link = textOf(pick('link'), 500)
   if (link && !/^https?:\/\//.test(link)) throw new ContextError('link must be an http(s) address')
-  const tag = checkKind(pick('tag') || 'documents')
-  const rawSens = pick('sensitive')
-  const sensitive =
-    rawSens === true
-      ? true
-      : rawSens === false && isSensitiveTag(tag)
-        ? false
-        : undefined
+  const tag = checkTag(pick('tag') || 'documents')
   const spaceId = normalizeSpaceId(pick('space'))
   const space = spaceId !== DEFAULT_SPACE_ID ? spaceId : undefined
-  return { title, type, tag, ...(sensitive !== undefined ? { sensitive } : {}), ...(space ? { space } : {}), ...(link ? { link } : {}) }
+  return { title, type, tag, ...(space ? { space } : {}), ...(link ? { link } : {}) }
 }
 
 export function createDoc(input: DocInput, now = new Date()): LibraryDoc {
@@ -132,14 +127,13 @@ export interface DocHit {
 }
 
 /** Documents holding every word of `query` (any case), with the passages
- * around the first word's places. `readable`: the tags allowed. */
-export function searchLibrary(query: string, readable?: Set<string>, limit = 10, allowSensitive = true, space?: string): DocHit[] {
+ * around the first word's places. `readable`: optional tag allowlist. */
+export function searchLibrary(query: string, readable?: Set<string>, limit = 10, space?: string): DocHit[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return []
   const hits: DocHit[] = []
   for (const doc of readLibrary()) {
     if (space !== undefined && !matchesSpace(doc.space, space)) continue
-    if (!allowSensitive && isSensitiveItem(doc.sensitive, doc.tag)) continue
     if (readable && !readable.has(doc.tag)) continue
     const text = readDocText(doc.id)
     const lower = text.toLowerCase()

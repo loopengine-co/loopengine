@@ -274,7 +274,6 @@ ${evaluateScript}
     settings: '#setup-danger',
     actauth: '#advanced-rules',
     permissions: '#advanced-rules',
-    context: '#agentContextAccessCard',
   };
 
   function resolveTab(tab) {
@@ -321,7 +320,6 @@ ${evaluateScript}
     if (has('messaging')) loadApprovalsSection(currentName);
     if (has('policies')) {
       refreshPendingCount(currentName);
-      loadAgentContextAccess(currentName);
     }
     if (has('setup-tools') && envLoadedFor !== currentName) {
       loadEnvTab(currentName);
@@ -462,87 +460,6 @@ ${evaluateScript}
       '<div class="pol-guards-main"><div class="pol-guards-head"><strong>Code guards (hooks/)</strong>' + pill + '</div><p class="hint" style="margin:0">' + body + '</p></div>' +
       '<a class="le-btn-dark pol-sim-link" href="/policies">Test in Policy Simulator ' + String.fromCharCode(8594) + '</a>' +
     '</div>';
-  }
-
-  function renderAgentContextAccess(host, name, entry, errorMsg) {
-    if (!host) return;
-    if (errorMsg) {
-      host.innerHTML = '<div class="pol-guards-main"><div class="pol-guards-head"><strong>Workspace Context access</strong></div><p class="hint" style="margin:0">' + escapeHtml(errorMsg) + '</p></div>';
-      return;
-    }
-    if (!entry) {
-      host.innerHTML = '<div class="pol-guards-main"><div class="pol-guards-head"><strong>Workspace Context access</strong></div><p class="hint" style="margin:0">Manage workspace Context and documents on <a href="/context">Context</a>.</p></div>';
-      return;
-    }
-    var tiers = [['off', 'Off'], ['standard', 'Standard'], ['full', 'Full (+ Sensitive)']];
-    var tierLabels = { off: 'Off', standard: 'Standard', full: 'Full (+ Sensitive)', custom: 'Custom' };
-    var pillCls = entry.tier === 'off' ? 'neutral' : (entry.tier === 'full' ? 'warn' : 'good');
-    var pill = '<span class="le-pill ' + pillCls + '">' + escapeHtml(tierLabels[entry.tier] || entry.tier) + '</span>';
-    var srcPill = entry.source === 'override'
-      ? '<span class="le-pill warn">Set here</span>'
-      : (entry.source === 'code' ? '<span class="le-pill neutral">Set in code</span>' : '<span class="le-pill neutral">Default</span>');
-    var pills = '<span class="pol-tiers" role="group" aria-label="Workspace Context access for ' + escapeHtml(name) + '">' +
-      tiers.map(function (pair) {
-        return '<button type="button" data-ctx-tier="' + pair[0] + '" aria-pressed="' + (entry.tier === pair[0] ? 'true' : 'false') + '">' + pair[1] + '</button>';
-      }).join('') + '</span>';
-    var resetLabel = entry.baseSource === 'code' ? 'Reset to code' : 'Reset to default';
-    var reset = entry.overridden ? '<button type="button" class="pol-ctx-reset" data-ctx-tier-reset>' + resetLabel + '</button>' : '';
-    var summary = (entry.summary || 'Choose how much workspace context this agent can read on its next run.') +
-      (entry.overridden ? ' Overrides ' + (entry.baseSource === 'code' ? 'code' : 'default') + ': ' + (entry.baseSummary || '') + '.' : '');
-    host.innerHTML =
-      '<div class="pol-guards-main">' +
-        '<div class="pol-guards-head"><strong>Workspace Context access</strong>' + pill + srcPill + '</div>' +
-        '<p class="hint" style="margin:0">' + escapeHtml(summary) + ' Changes apply on the next run.</p>' +
-      '</div>' +
-      '<div class="pol-context-actions">' + pills + reset + '</div>';
-    host.querySelectorAll('[data-ctx-tier]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        saveAgentContextTier(host, name, btn.getAttribute('data-ctx-tier'));
-      });
-    });
-    var resetBtn = host.querySelector('[data-ctx-tier-reset]');
-    if (resetBtn) {
-      resetBtn.addEventListener('click', function () {
-        saveAgentContextTier(host, name, null);
-      });
-    }
-  }
-
-  function loadAgentContextAccess(name) {
-    var host = detail.querySelector('#agentContextAccessCard');
-    if (!host || !name) return;
-    fetch('/context/access', { headers: { accept: 'application/json' }, cache: 'no-store' })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (data) {
-        if (currentName !== name) return;
-        var list = (data && data.agents) || [];
-        var entry = list.filter(function (a) { return a.name === name; })[0] || null;
-        renderAgentContextAccess(host, name, entry, '');
-      })
-      .catch(function () {
-        if (currentName !== name) return;
-        renderAgentContextAccess(host, name, null, '');
-      });
-  }
-
-  function saveAgentContextTier(host, name, tier) {
-    host.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
-    fetch('/context/access/' + encodeURIComponent(name), {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ tier: tier }),
-    })
-      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Could not save'); return j; }); })
-      .then(function (data) {
-        if (currentName !== name) return;
-        var list = (data && data.agents) || [];
-        var entry = list.filter(function (a) { return a.name === name; })[0] || null;
-        renderAgentContextAccess(host, name, entry, '');
-      })
-      .catch(function (err) {
-        if (currentName !== name) return;
-        renderAgentContextAccess(host, name, null, err.message || 'Could not update context access.');
-      });
   }
 
   // Agent-level Run Trace popup (powered by agentTraceScript directly on
@@ -772,9 +689,8 @@ ${evaluateScript}
       '<dialog class="wf-trace-dialog" id="agRunTraceDlg" aria-label="Run trace"><div class="wf-trace" id="agRunTraceBox"></div></dialog>' +
       '<div class="tab-panel" data-tab-panel="evaluate">' + renderEvaluatePlaceholder() + '</div>' +
       '<div class="tab-panel" data-tab-panel="policies">' +
-        '<p class="muted pm-intro">Deterministic guardrails for this agent: code hooks (<code>hooks/</code>), workspace context access, and conditional permission rules (<code>actauth.yml</code>) enforced on every tool call.</p>' +
+        '<p class="muted pm-intro">Deterministic guardrails for this agent: code hooks (<code>hooks/</code>) and conditional permission rules (<code>actauth.yml</code>) enforced on every tool call.</p>' +
         renderAgentGuardsCard(cfg) +
-        '<div class="pol-context-card" id="agentContextAccessCard"><div class="pol-guards-main"><div class="pol-guards-head"><strong>Workspace Context access</strong></div><p class="hint" style="margin:0">Loading&hellip;</p></div></div>' +
         '<h2 class="advanced-part" id="advanced-rules">Permission rules</h2>' +
         renderActauthTabPlaceholder() +
         '<div id="advancedRulesContent"><p class="hint">Loading&hellip;</p></div>' +

@@ -252,9 +252,9 @@ export type Digester = (input: unknown) => Promise<string>
 export async function writeDigest(_modelCall?: unknown, _input?: unknown): Promise<string> { return '' }
 export function modelTermsReader(_modelCall?: unknown): (doc: unknown, text: string) => Promise<Record<string, unknown>> { return async () => ({}) }
 export function sourceKey(_id: string): string | undefined { return undefined }
+export function effectiveContextScope<T>(_agentName: string, codeScope: T): T { return codeScope }
 export { readKeyInfo, getKeyInfo, saveKeyInfo, deleteKeyInfo, checkKeyName, checkSites, siteMatches, keyAllowsHost, assertKeyAllowed, type WorkspaceKeyInfo } from './core/security/workspace-keys.js'
 export { createKeysRoutes, listKeys, type KeysRoutesDeps, type KeyView, type KeyUse } from './web/http/keys-routes.js'
-export { effectiveContextScope, scopeAllowsSensitive, describeAgentAccess, setAgentAccessTier, ACCESS_TIERS, SENSITIVE_TAGS, isSensitiveTag, isSensitiveItem, scopeKinds, checkKind, type AccessTier, type AgentAccessView } from './core/context/access.js'
 export { readLibrary, readDocText, createDoc, updateDoc, deleteDoc, searchLibrary, readDoc, DOC_TYPES, MAX_DOC_CHARS, type LibraryDoc, type DocType, type DocInput, type DocHit } from './core/context/library.js'
 export { readJobs, readAllJobs, getJob, createJob, updateJob, acceptJob, setJobAgent, clearAgentFromJobs, addJobCorrectionRule, setJobProposal, settleProposedSteps, answerJobQuestion, deleteJob, perWeek, jobReadiness, automateNext, jobInstructions, type WorkJob, type JobInput, type JobVolume, type JobPer, type JobRule, type JobHandoff, type JobExample, type JobReadiness, type JobDraft, type JobProposal, type JobQuestion, type JobAnswer } from './core/context/jobs.js'
 export { readScope, writeScopeRules, writeScopeApps, markRunsChecked, type SpaceScope, type ScopeApp } from './core/context/space-scope.js'

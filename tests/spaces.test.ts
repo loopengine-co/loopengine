@@ -131,8 +131,8 @@ describe('Spaces: store, per-space Context isolation, routes, and console UI', (
     writeScopeRules(ads.id, ['Never raise daily ad budget more than 20% in one step'])
 
     // Store queries isolate by space
-    expect(searchLibrary('Meta', undefined, 10, true, 'default')).toEqual([])
-    expect(searchLibrary('Meta', undefined, 10, true, ads.id).map((d) => d.title)).toEqual(['Q4 Media Plan'])
+    expect(searchLibrary('Meta', undefined, 10, 'default')).toEqual([])
+    expect(searchLibrary('Meta', undefined, 10, ads.id).map((d) => d.title)).toEqual(['Q4 Media Plan'])
     expect(readProfile(ads.id).about).toContain('Paid acquisition')
     expect(readProfile('default').about).toBe('')
     expect(readJobs('default').map((j) => j.name)).toEqual(['Process refunds'])

@@ -8,6 +8,7 @@ import { acceptJob, addJobCorrectionRule, answerJobQuestion, automateNext, clear
 import { createDoc } from '../core/context/library.js'
 import { ContextError, parseModelJson } from '../core/context/lists.js'
 import { buildAgentDialogBody } from '../web/build-agent-dialog.js'
+import { agentsConfigPageHtml } from '../web/agents-config-page.js'
 import { interviewPageHtml } from '../web/interview-page.js'
 import { draftJobFromExamples } from '../core/context/job-draft.js'
 import { suggestJobsFromRuns } from '../core/context/job-runs.js'
@@ -200,7 +201,7 @@ describe('the scope and job routes', () => {
     const scope = (await call('GET', '/context/scope?space=shop')).json()
     expect(scope.rules).toEqual(['Warm and plain'])
     expect((scope.jobs as { id: string; readiness: { ready: boolean } }[]).map((j) => [j.id, j.readiness.ready])).toEqual([[id, true]])
-    expect(scope.documents).toEqual([expect.objectContaining({ id: doc.id, title: 'Refund Policy', chars: 15, sensitive: false })])
+    expect(scope.documents).toEqual([expect.objectContaining({ id: doc.id, title: 'Refund Policy', chars: 15 })])
     expect(scope.automateNext).toBe(id)
     expect(scope.canSuggest).toBe(false)
     expect((await call('GET', '/context/scope?space=default')).json().jobs).toEqual([])
@@ -239,6 +240,7 @@ describe('the scope and job routes', () => {
 
     expect((await call('DELETE', `/context/jobs/${id}`)).json()).toEqual({ deleted: true })
     expect((await call('PUT', `/context/jobs/${id}`, { name: 'x' })).status()).toBe(404)
+    expect(await routes.handleContextRoute(mockReq('GET', '/context/access'), mockRes().res, '/context/access')).toBe(false)
   })
 })
 
@@ -248,7 +250,9 @@ describe('the Context page', () => {
     for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'Apps in this space', 'Work in this space', 'Documents in this space', 'id="cx-sec-docs"', 'Suggested jobs', 'Automate next', '/context/scope', '/context/jobs/suggest', 'How you do it', 'Hand it to a person when', 'jobId: j.id', 'j.skill', 'data-unlink', 'Preview']) {
       expect(contextPageHtml).toContain(snippet)
     }
-    for (const gone of ['data-view="memory"', 'data-view="data"', 'data-view="plans"', 'id="cxBuilder"', '/radar']) expect(contextPageHtml).not.toContain(gone)
+    for (const gone of ['data-view="memory"', 'data-view="data"', 'data-view="plans"', 'id="cxBuilder"', '/radar', 'data-doc-sens', 'cxDocSens']) expect(contextPageHtml).not.toContain(gone)
+    expect(agentsConfigPageHtml).not.toContain('agentContextAccessCard')
+    expect(agentsConfigPageHtml).not.toContain('/context/access')
 
     // Build dialog refreshes Space apps on every open and Interview page script compiles cleanly
     expect(() => new Function(buildAgentDialogBody)).not.toThrow()

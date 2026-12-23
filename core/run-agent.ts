@@ -33,7 +33,6 @@ import { loadMcpAppTools } from './mcp/mcp-runtime.js'
 import { createReadSkillFileTool, skillExtraFiles, summarizeSkillFiles } from './system-tools/read_skill_file.js'
 import { workspaceFacts, workspaceFactsEnabled } from './workspace-facts.js'
 import { systemTools, createAskUserTool, createScheduleTools, createContextTools, CliQuestionHandler, isDurableQuestionHandler, type PendingQuestion } from './system-tools/index.js'
-import { effectiveContextScope } from './context/access.js'
 import { readScope } from './context/space-scope.js'
 import { readProfile } from './context/profile.js'
 import { getAgentSpace } from './spaces.js'
@@ -1051,15 +1050,15 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   // thousand tokens) on every call of every run; chat keeps them.
   const scheduleTools = config.selfScheduling === false || options.runningSkill ? [] : createScheduleTools(config.name, { agentDir: agentDirFor(config) })
 
-  // The workspace's shared context, within this agent's effective access tier
-  // (UI tier override in context/access.json wins over code AgentConfig.context;
-  // false / 'off' leaves it out). Only tools the scope allows and the workspace
-  // has data for (or the run explicitly names) are sent.
-  const contextScope = effectiveContextScope(config.name, config.context)
+  // Space Context for this agent's Space (false in AgentConfig.context leaves it out).
+  // Space description, shared rules, and app boundaries are injected into the system
+  // prompt; system_context_documents is loaded only when this space has readable docs
+  // or the run explicitly names it.
+  const contextScope = config.context
   const contextTools =
     contextScope === false
       ? []
-      : createContextTools(config.name, contextScope, { activeOnly: true, ...contextToolHints(config, history, userMessage, options.onlyTools) })
+      : createContextTools(config.name, contextScope ?? {}, { activeOnly: true, ...contextToolHints(config, history, userMessage, options.onlyTools) })
 
   const allTools = dedupeToolsByName([
     ...systemTools,

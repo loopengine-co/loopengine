@@ -17,19 +17,15 @@
 //   POST   /context/jobs/:id/answer       answer one clarifying question (adds a rule or handoff)
 //
 //   GET    /context/library?space=        list documents in a space
-//   POST   /context/library               { title, type?, tag?, link?, sensitive?, space?, text }
-//   POST   /context/library/upload-pdf    { filename?, title?, dataBase64, sensitive?, space? }
+//   POST   /context/library               { title, type?, tag?, link?, space?, text }
+//   POST   /context/library/upload-pdf    { filename?, title?, dataBase64, space? }
 //   GET    /context/library/:id           document metadata + full text
 //   PUT    /context/library/:id           update metadata or replace text
 //   DELETE /context/library/:id           delete document (and detach from jobs)
-//
-//   GET    /context/access?space=         agent Context Access tiers (Off / Standard / Full)
-//   PUT    /context/access/:agent         { tier: "off" | "standard" | "full" | null }
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AgentConfig } from '#core/agent-config.js'
 import type { ModelCall } from '#core/run-agent.js'
 import { DEFAULT_SPACE_ID, getAgentSpace, matchesSpace, normalizeSpaceId } from '#core/spaces.js'
-import { describeAgentAccess, isSensitiveItem, setAgentAccessTier } from '#core/context/access.js'
 import { acceptJob, answerJobQuestion, automateNext, createJob, deleteJob, getJob, jobReadiness, readAllJobs, readJobs, setJobAgent, settleProposedSteps, updateJob, type JobInput, type WorkJob } from '#core/context/jobs.js'
 import { draftJobFromExamples } from '#core/context/job-draft.js'
 import { suggestJobsFromRuns } from '#core/context/job-runs.js'
@@ -46,7 +42,7 @@ export interface ContextRoutesDeps {
   readJsonBody: ReadJsonBodyFn
   /** Optional legacy profile writer for the default space. */
   writeProfile?: (input: { about?: unknown; businessKind?: unknown }) => unknown
-  /** Workspace agents, for Space Context and the 3-tier Agent Access panel (GET/PUT /context/access). */
+  /** Workspace agents, for Space Context job linking and weekly run checks. */
   agents?: () => { name: string; displayName?: string; context: AgentConfig['context'] }[]
   /** Workspace model call used for job suggestions, drafting job steps from examples, and weekly run checks. */
   contextModel?: () => ModelCall | undefined
@@ -115,7 +111,6 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
           title: d.title,
           type: d.type,
           chars: d.chars,
-          sensitive: isSensitiveItem(d.sensitive, d.tag),
           updatedAt: d.updatedAt,
         })),
       canSuggest: Boolean(getContextModel()),
@@ -252,7 +247,6 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
               text: text.slice(0, 300_000),
               tag: 'documents',
               ...(typeof body.space === 'string' ? { space: body.space } : {}),
-              ...(typeof body.sensitive === 'boolean' ? { sensitive: body.sensitive } : {}),
             })
             sendJson(res, 201, { document: doc, chars: text.length, preview: text.slice(0, 600) }, noStore)
           } catch (err) {
@@ -284,31 +278,6 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
             }
             sendJson(res, 200, { deleted: true }, noStore)
           }
-          return true
-        }
-        return false
-      }
-
-      if (pathname === '/context/access' || pathname.startsWith('/context/access/')) {
-        const listAgentsInfo = () => deps.agents?.() ?? []
-        if (req.method === 'GET' && pathname === '/context/access') {
-          const space = queryParams(req).get('space') || undefined
-          const all = listAgentsInfo()
-          const filtered = space && space !== 'all' ? all.filter((a) => matchesSpace(getAgentSpace(a.name), space)) : all
-          sendJson(res, 200, describeAgentAccess(filtered), noStore)
-          return true
-        }
-        const m = pathname.match(/^\/context\/access\/([^/]+)$/)
-        if (m && req.method === 'PUT') {
-          const agentName = decodeURIComponent(m[1]!)
-          const known = listAgentsInfo()
-          if (known.length && !known.some((a) => a.name === agentName)) {
-            sendJson(res, 404, { error: `no such agent "${agentName}"` }, noStore)
-            return true
-          }
-          const body = await deps.readJsonBody(req)
-          const tier = setAgentAccessTier(agentName, body.tier)
-          sendJson(res, 200, { agent: agentName, tier: tier ?? null, ...describeAgentAccess(listAgentsInfo()) }, noStore)
           return true
         }
         return false

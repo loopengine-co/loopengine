@@ -39,15 +39,14 @@ describe('Space documents (library)', () => {
     expect((await tools({ read: ['documents'] })('system_context_documents')).documents).toHaveLength(1)
   })
 
-  it('searches and reads documents by tag and sensitivity via system_context_documents', async () => {
+  it('searches and reads documents via system_context_documents, honoring optional code-level tag scopes', async () => {
     const open = createDoc({ title: 'Refund policy', type: 'policy', text: 'Refunds within 30 days. Over $200 needs the owner.' })
     createDoc({ title: 'Salaries', type: 'other', tag: 'hr', text: 'Refunds of expenses go through payroll.' })
     const chief = tools({ read: ['library'] })
     expect((await chief('system_context_documents')).documents.map((d: { title: string }) => d.title)).toEqual(['Refund policy'])
     expect((await chief('system_context_documents', { query: 'refunds' })).hits.map((h: { id: string }) => h.id)).toEqual([open.id])
     expect((await chief('system_context_documents', { id: open.id })).text).toContain('$200')
-    expect((await tools({ sensitive: false })('system_context_documents', { query: 'refunds' })).hits).toHaveLength(1)
-    expect((await tools({ sensitive: true })('system_context_documents', { query: 'refunds' })).hits).toHaveLength(2)
+    expect((await tools()('system_context_documents', { query: 'refunds' })).hits).toHaveLength(2)
     expect(createContextTools('chief', {}).map((t) => t.name)).toEqual(['system_context_documents'])
     expect(readLibrary()).toHaveLength(2)
   })

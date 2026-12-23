@@ -156,7 +156,6 @@ import { callCost, describeModelProviders, readModelsFile, requireReview } from 
 import { scaffoldAgent, AgentNameError, AgentExistsError, AgentModelError, type AgentTemplateOptions } from '#bin/cli.js'
 import { createTrackedApprover, listApprovals, decideApproval, findApproval, type TrackedPendingApproval } from '#web/web-approver.js'
 import { listQuestions, answerQuestion, findQuestion, createAskUserTool, createScheduleTools, createContextTools, type PendingQuestion } from '#core/system-tools/index.js'
-import { effectiveContextScope } from '#core/context/access.js'
 import { setProfileProject, writeSpaceProfile } from '#core/context/profile.js'
 import { clearAgentFromJobs } from '#core/context/jobs.js'
 import { createContextRoutes } from '#web/http/context-routes.js'
@@ -463,7 +462,7 @@ async function describeAgent(entry: RegistryEntry): Promise<Record<string, unkno
     // createAskUserTool() with no onPending, purely to describe its
     // schema here — never executed, so the console-prompt fallback its
     // own doc comment mentions never applies to this call.
-    systemTools: [...systemTools, createAskUserTool({ agent: config.name }), ...(config.selfScheduling === false ? [] : createScheduleTools(config.name, { agentDir: agentDirFor(config) })), ...((() => { const s = effectiveContextScope(config.name, config.context); return s === false ? [] : createContextTools(config.name, s) })())].map(describeTool),
+    systemTools: [...systemTools, createAskUserTool({ agent: config.name }), ...(config.selfScheduling === false ? [] : createScheduleTools(config.name, { agentDir: agentDirFor(config) })), ...(config.context === false ? [] : createContextTools(config.name, config.context ?? {}))].map(describeTool),
     localTools: describedLocal,
     agentAsTools: describedAgents,
     gatewayTools: describedGateway,
