@@ -28,6 +28,7 @@ import { consoleShellScript, consoleSidebarHtml } from '../web/console-shell.js'
 import { contextPageHtml } from '../web/context-page.js'
 import { agentsListPageHtml } from '../web/agents-list-page.js'
 import { inboxPageHtml } from '../web/inbox-page.js'
+import { schedulesPageHtml } from '../web/schedules-page.js'
 import { agentsConfigPageHtml } from '../web/agents-config-page.js'
 
 function mockReq(method: string, url: string, body?: unknown): IncomingMessage {
@@ -237,11 +238,13 @@ describe('Spaces: store, per-space Context isolation, routes, and console UI', (
     expect(consoleSidebarHtml).toContain('id="leSpaceRenameForm"')
     expect(consoleSidebarHtml).toContain('id="leSpaceNewForm"')
     expect(inboxPageHtml).toContain('id="ibSpaceSeg"')
+    expect(schedulesPageHtml).toContain('id="scSpaceSeg"')
+    expect(schedulesPageHtml).toContain('le-space-change')
     expect(agentsConfigPageHtml).toContain('id="agentSpaceSelect"')
     expect(contextPageHtml).toContain('id="cxSpacePill"')
     expect(agentsListPageHtml).toContain('id="agSpacePill"')
 
-    for (const html of [consoleShellScript, contextPageHtml, agentsListPageHtml, inboxPageHtml, agentsConfigPageHtml]) {
+    for (const html of [consoleShellScript, contextPageHtml, agentsListPageHtml, inboxPageHtml, schedulesPageHtml, agentsConfigPageHtml]) {
       const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)
       expect(scripts.length).toBeGreaterThan(0)
       for (const s of scripts) {

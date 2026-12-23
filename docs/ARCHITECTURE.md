@@ -55,7 +55,7 @@ LoopEngine's primary workspace is built around **four top-level sections** in th
 | :--- | :--- | :--- |
 | **Inbox** | `/inbox` | Central operations queue where every approval request, agent question, and run outcome lands automatically. |
 | **Context** | `/context` | Shared Space scope — what the space covers, shared rules, in-scope apps & boundaries, recurring jobs (with examples & steps), and uploaded reference documents. |
-| **Schedules** | `/schedules` | Workspace-wide recurring run calendar (**Month** & **Week** views) and schedule management across agents. |
+| **Schedules** | `/schedules` | Recurring run calendar (**Month** & **Week** views) and schedule management — defaults to **This space** with an **All spaces** toggle. |
 | **Agents** | `/agents` & `/agents/config` | The workers themselves — each configured with a prompt, on-demand Skills, typed Tools, deterministic Guardrails, Triggers, Channels, and its own Evaluate & Self-Improve loop. |
 
 ---
@@ -91,7 +91,7 @@ Any Space document can be marked **Sensitive** (or tagged `hr`, `legal`, `payrol
 
 ## 4. Schedules (`/schedules`) & Finding your first agent (`/interview`)
 
-- **Schedules (`/schedules`, `web/schedules-page.ts`)**: Promoted right under Context in the sidebar, opening on a **Month** calendar view with a **Week** toggle beside it so you can see and manage recurring agent runs across the workspace in one place (in your workspace time zone).
+- **Schedules (`/schedules`, `web/schedules-page.ts`)**: Promoted right under Context in the sidebar, opening on a **Month** calendar view with a **Week** toggle beside it (in your workspace time zone). Defaults to **This space**, with a one-click **All spaces** toggle when you have multiple spaces.
 - **Find your first agent (`/interview`, `core/system-agents/interviewer.ts`)**: Shown in the sidebar while a space has no agents and linked from `/context` and `/agents`. Works even in a **0-agent workspace** using any configured model key under **Configure → Models**. It asks a short back-and-forth about your work, tools and recurring tasks, ranks up to 3 candidate agents, previews their setup, and creates one with safe defaults (`ask` on mutations).
 
 Agent Radar, which scanned apps, files and Context to suggest agents, was retired; old `/radar` and `/goals` links redirect to `/context`.
@@ -249,7 +249,7 @@ LoopEngine closes the reliability loop on every agent's **Evaluate** tab (`evalu
 - **What Is Scoped Per Space**:
   - **Context**: Space description, shared rules, in-scope apps & boundaries, recurring jobs, suggested jobs, and uploaded reference documents.
   - **Agents**: Each agent belongs to a Space (changeable anytime via **Setup → Edit** or when duplicating/building).
-  - **Inbox**: Defaults to **This space**, with a one-click **`All spaces`** toggle to see every pending item across the workspace.
+  - **Inbox** & **Schedules**: Default to **This space**, with a one-click **`All spaces`** toggle to see every pending item or scheduled run across the workspace.
 - **What Is Workspace-Global (Shared Across Spaces)**:
   - **Models & API keys**, **Connected MCP Apps**, **Tool Gateways** (Composio, Scalekit, Nango, Arcade), **Channels & API**, **Policies / Safe Mode**, **Audit Log**, and **Settings**.
 

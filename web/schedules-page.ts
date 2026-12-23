@@ -188,10 +188,11 @@ ${consoleSidebarHtml}
   <header class="le-topbar">
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Schedules</h1>
-    <span class="le-seg" role="tablist" aria-label="View">
+    <span class="le-seg" id="scViewSeg" role="tablist" aria-label="View">
       <button type="button" role="tab" data-view="calendar" aria-selected="true">Calendar</button>
       <button type="button" role="tab" data-view="list" aria-selected="false">All schedules</button>
     </span>
+    <span class="le-seg" id="scSpaceSeg" role="group" aria-label="Space filter" hidden><button type="button" data-sc-scope="space" aria-selected="true">This space</button><button type="button" data-sc-scope="all" aria-selected="false">All spaces</button></span>
     <span class="le-topbar-gap"></span>
     <label class="le-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="scSearch" placeholder="Search schedules" aria-label="Search schedules"></label>
     <button type="button" class="le-btn-dark" id="scAdd">+ Add schedule</button>
@@ -247,6 +248,8 @@ ${consoleShellScript}
   // The calendar shows a month (Monday-first rows) unless ?cal=week.
   var calMode = params.get('cal') === 'week' ? 'week' : 'month';
   var monthOffset = 0;
+  // Defaults to the active Space, with a 1-click toggle to All spaces (same as Inbox).
+  var spaceScope = params.get('scope') === 'all' ? 'all' : 'space';
   var data = { tasks: [], workflows: [], zone: '' };
   var DAY = 86400000;
   var UNIT_MS = { s: 1000, m: 60000, h: 3600000, d: DAY };
@@ -308,19 +311,43 @@ ${consoleShellScript}
   }
 
   function isLive(t) { return t.status !== 'cancelled' && t.status !== 'done'; }
+  function activeSpace() {
+    return (window.leShell && window.leShell.space) ? window.leShell.space() : 'default';
+  }
+  function inScope(item) {
+    return spaceScope === 'all' || (item.space || 'default') === activeSpace();
+  }
+  function scopedTasks() { return data.tasks.filter(inScope); }
+  function scopedWorkflows() { return data.workflows.filter(inScope); }
+  function scopedAgents() { return agentList.filter(inScope); }
+  function renderSpaceSeg() {
+    var seg = document.getElementById('scSpaceSeg');
+    if (!seg || !window.leShell || !window.leShell.spaces) return;
+    var multi = window.leShell.spaces().length > 1;
+    seg.hidden = !multi;
+    if (!multi) return;
+    var bSpace = seg.querySelector('[data-sc-scope="space"]');
+    var bAll = seg.querySelector('[data-sc-scope="all"]');
+    if (bSpace) {
+      bSpace.textContent = window.leShell.spaceName();
+      bSpace.setAttribute('aria-selected', String(spaceScope !== 'all'));
+    }
+    if (bAll) bAll.setAttribute('aria-selected', String(spaceScope === 'all'));
+  }
 
-  // Every agent's schedules, with its workflows.
+  // Every agent's schedules, with its workflows and Space assignment.
   var agentList = [];
   function load() {
     return window.leShell.ready.then(function (agents) {
-      agentList = (agents || []).map(function (a) { return { name: a.name, label: a.displayName || a.name }; });
+      agentList = (agents || []).map(function (a) { return { name: a.name, label: a.displayName || a.name, space: a.space || 'default' }; });
       return Promise.all((agents || []).map(function (a) {
         return api('GET', '/agents/' + encodeURIComponent(a.name) + '/schedules').then(function (r) {
           if (!r.ok) return null;
           var label = a.displayName || a.name;
+          var sp = a.space || 'default';
           return {
-            tasks: (r.body.tasks || []).map(function (t) { t.agentLabel = label; return t; }),
-            workflows: (r.body.workflows || []).map(function (w) { return { agent: a.name, agentLabel: label, id: w.id, title: w.title, description: w.description, parameters: w.parameters || {} }; }),
+            tasks: (r.body.tasks || []).map(function (t) { t.agentLabel = label; t.space = sp; return t; }),
+            workflows: (r.body.workflows || []).map(function (w) { return { agent: a.name, agentLabel: label, space: sp, id: w.id, title: w.title, description: w.description, parameters: w.parameters || {} }; }),
             zone: r.body.time_zone || '',
           };
         }).catch(function () { return null; });
@@ -328,6 +355,7 @@ ${consoleShellScript}
     }).then(function (all) {
       data = { tasks: [], workflows: [], zone: '' };
       all.forEach(function (x) { if (!x) return; data.tasks = data.tasks.concat(x.tasks); data.workflows = data.workflows.concat(x.workflows); data.zone = data.zone || x.zone; });
+      renderSpaceSeg();
       render();
     });
   }
@@ -379,13 +407,15 @@ ${consoleShellScript}
 
   function listHtml() {
     var q = (document.getElementById('scSearch').value || '').trim().toLowerCase();
-    var live = data.tasks.filter(isLive).filter(function (t) { return matches(t, q); })
+    var tasks = scopedTasks();
+    var workflows = scopedWorkflows();
+    var live = tasks.filter(isLive).filter(function (t) { return matches(t, q); })
       .sort(function (a, b) { return (a.status === 'paused') - (b.status === 'paused') || String(a.next_run_at || '').localeCompare(String(b.next_run_at || '')); });
     var scheduled = {};
-    data.tasks.filter(isLive).forEach(function (t) { if (t.workflow_id) scheduled[t.agent + '/' + t.workflow_id] = true; });
-    var free = data.workflows.filter(function (w) { return !scheduled[w.agent + '/' + w.id]; });
-    var count = data.tasks.filter(isLive).length;
-    var paused = data.tasks.filter(function (t) { return t.status === 'paused'; }).length;
+    tasks.filter(isLive).forEach(function (t) { if (t.workflow_id) scheduled[t.agent + '/' + t.workflow_id] = true; });
+    var free = workflows.filter(function (w) { return !scheduled[w.agent + '/' + w.id]; });
+    var count = tasks.filter(isLive).length;
+    var paused = tasks.filter(function (t) { return t.status === 'paused'; }).length;
     return '<div class="le-tiles"><div class="sc-hero"><div><h2 class="le-display">Scheduled runs</h2><p class="le-display-sub">' +
         (count ? count + (count === 1 ? ' schedule' : ' schedules') + (paused ? ', ' + paused + ' paused' : '') + '. Switch one off to pause it.' : 'Put a workflow on a timer, and your agents run it for you.') + '</p></div>' +
         mascot + '</div>' +
@@ -407,7 +437,7 @@ ${consoleShellScript}
   // and those to come (its next run, then every interval after).
   function weekEvents(from, to) {
     var out = [];
-    data.tasks.forEach(function (t) {
+    scopedTasks().forEach(function (t) {
       var wf = t.workflow;
       var title = t.task_name || (wf && wf.title) || 'Schedule';
       var href = t.workflow_id ? wfHref(t.agent, t.workflow_id, 'activity') : '/agents/config?agent=' + encodeURIComponent(t.agent) + '&tab=schedules';
@@ -505,7 +535,7 @@ ${consoleShellScript}
     page.innerHTML = view === 'calendar' ? calendarHtml() : listHtml();
   }
 
-  document.querySelector('.le-topbar .le-seg').addEventListener('click', function (ev) {
+  document.getElementById('scViewSeg').addEventListener('click', function (ev) {
     var b = ev.target.closest('[data-view]');
     if (!b) return;
     view = b.getAttribute('data-view');
@@ -514,6 +544,19 @@ ${consoleShellScript}
     history.replaceState(null, '', u);
     render();
   });
+  var spaceSeg = document.getElementById('scSpaceSeg');
+  if (spaceSeg) spaceSeg.addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-sc-scope]');
+    if (!b) return;
+    spaceScope = b.getAttribute('data-sc-scope') === 'all' ? 'all' : 'space';
+    var u = new URL(location.href);
+    if (spaceScope === 'all') u.searchParams.set('scope', 'all'); else u.searchParams.delete('scope');
+    history.replaceState(null, '', u);
+    renderSpaceSeg();
+    render();
+  });
+  document.addEventListener('le-space-change', function () { renderSpaceSeg(); render(); });
+  if (window.leShell && window.leShell.spacesReady) window.leShell.spacesReady.then(function () { renderSpaceSeg(); render(); });
   document.getElementById('scSearch').addEventListener('input', function () { if (view === 'list') render(); });
 
   page.addEventListener('click', function (ev) {
@@ -672,13 +715,15 @@ ${consoleShellScript}
   });
   function setMode(task) {
     editing = task;
-    runs = task ? (task.workflow_id ? 'workflow' : 'message') : (data.workflows.length ? 'workflow' : 'message');
+    var availAgents = task ? agentList : (scopedAgents().length ? scopedAgents() : agentList);
+    var availWorkflows = task ? data.workflows : (scopedWorkflows().length ? scopedWorkflows() : data.workflows);
+    runs = task ? (task.workflow_id ? 'workflow' : 'message') : (availWorkflows.length ? 'workflow' : 'message');
     document.getElementById('scDlgTitle').textContent = task ? 'Edit schedule' : 'Create schedule';
     // What it runs, and for whom, stays as it is.
-    document.getElementById('scRunsField').hidden = Boolean(task) || !data.workflows.length;
+    document.getElementById('scRunsField').hidden = Boolean(task) || !availWorkflows.length;
     pick.disabled = Boolean(task);
     agentPick.disabled = Boolean(task);
-    agentPick.innerHTML = agentList.map(function (a) { return '<option value="' + esc(a.name) + '">' + esc(a.label) + '</option>'; }).join('');
+    agentPick.innerHTML = availAgents.map(function (a) { return '<option value="' + esc(a.name) + '">' + esc(a.label) + '</option>'; }).join('');
     if (task) agentPick.value = task.agent;
     document.getElementById('scStartsField').hidden = Boolean(task);
     showRuns();
@@ -731,8 +776,9 @@ ${consoleShellScript}
   function openDialog(preset) {
     if (!agentList.length) { page.insertAdjacentHTML('afterbegin', '<p class="error" style="margin:0 0 12px">There are no agents yet. Make one first, from Home or Agents.</p>'); return; }
     setMode(null);
+    var availWorkflows = scopedWorkflows().length ? scopedWorkflows() : data.workflows;
     var groups = {};
-    data.workflows.forEach(function (w) { (groups[w.agentLabel] = groups[w.agentLabel] || []).push(w); });
+    availWorkflows.forEach(function (w) { (groups[w.agentLabel] = groups[w.agentLabel] || []).push(w); });
     pick.innerHTML = Object.keys(groups).sort().map(function (g) {
       return '<optgroup label="' + esc(g) + '">' + groups[g].map(function (w) { return '<option value="' + esc(w.agent + '/' + w.id) + '">' + esc(w.title) + '</option>'; }).join('') + '</optgroup>';
     }).join('');
