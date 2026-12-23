@@ -4,8 +4,8 @@
 // Overview/Skills/Tools/ActAuth tabs (served separately at
 // /agents/config, deliberately left untouched by this page). A left
 // sidebar picks between Models (which providers this deployment can
-// call, and which agents use which), Abilities (what each agent has
-// installed, and adding more) and Settings — see global-config.ts for
+// call, and which agents use which), Apps (the workspace's connected MCP
+// apps, and gateways) and Settings — see global-config.ts for
 // where most of that data comes from. "Agents" is a plain link out to
 // /agents/config, not a third client-rendered section here: that page
 // already owns the full per-agent picture, duplicating or embedding it
@@ -49,7 +49,7 @@ ${themeHeadHtml}<style>${devUiCss}
     margin-bottom: 10px;
   }
   .source.unsupported { opacity: 0.6; }
-  /* Settings → Private ability sources: one field per row, label above. */
+  /* A form with one field per row, label above (Gateways uses it). */
   .source-form { display: grid; gap: 12px; max-width: 520px; margin-top: 12px; }
   .source-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 500; }
   .source-form label .hint { font-weight: 400; }
@@ -116,7 +116,7 @@ ${themeHeadHtml}<style>${devUiCss}
   .app-cats { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; }
   .app-cats button { font-size: 12px; }
   .app-cats button.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-  /* Apps: apps, official and private abilities, as cards in hairline
+  /* Apps: popular and connected apps, as cards in hairline
      grids (the agent Apps & Tools tab's look). */
   .cf-views { margin: 0 0 26px; }
   .cf-view[hidden] { display: none; }
@@ -704,14 +704,14 @@ ${consoleShellScript}
 
   // ---- Apps section ----
   // Popular apps' own MCP servers (core/mcp-apps.ts) and the connected
-  // ones. Connecting makes a workspace ability from the server; agents
-  // add it from their Apps tab.
+  // ones. Connecting makes a workspace app from the server; agents
+  // add it from their Setup tab.
 
   var apps = null;
   // What happened to a sign-in the browser just came back from.
   var signInNote = null;
   var appCategory = 'All';
-  // Open tool panels, by ability: { tools, filter, error, busy }.
+  // Open tool panels, by app name: { tools, filter, error, busy }.
   var openTools = {};
   var appSearch = { q: '', servers: null, error: '' };
   // The "Add your own server" form: open, and what's typed in it.
@@ -1524,9 +1524,9 @@ ${consoleShellScript}
     if (section === 'settings' && !loadedSections.settings) loadSettings();
   }
 
-  // Deep-linked from the console sidebar's Models/Abilities/Settings
-  // links (/config?section=abilities, say) — preselect it if it names a
-  // real section, same "trust the query param only if it's valid"
+  // Deep-linked from the console sidebar's Models/Apps/Settings
+  // links (/config?section=apps, say; older links may say abilities or
+  // gateways) — preselect it if it names a real section, same "trust the query param only if it's valid"
   // caution playground.ts's own ?agent= handling already uses.
   var searchParams = new URLSearchParams(location.search);
   var requestedSection = searchParams.get('section');

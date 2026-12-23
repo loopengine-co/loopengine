@@ -241,7 +241,7 @@ const capitalise = (word: string) => word.charAt(0).toUpperCase() + word.slice(1
 /** A name for people when a registry entry has none: the words of its own
  * name (io.github.getsentry/sentry-mcp → "Sentry"), or, when those only
  * say "MCP server" (com.stripe/mcp), its publisher's ("Stripe"). The
- * ability made from it is named after this (mcp-stripe, not mcp-mcp). */
+ * app made from it is named after this (mcp-stripe, not mcp-mcp). */
 export function registryTitle(name: string): string {
   const [ns = '', last = ''] = name.split('/')
   const words = last.split(/[-_.\s]+/).filter((w) => w && !GENERIC_WORDS.has(w.toLowerCase()))

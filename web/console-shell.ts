@@ -391,7 +391,7 @@ export const consoleShellScript: string = `<script>
   }
   renderSpaces();
   wireSpaceSwitcher();
-  // Settings an installed ability declared scope "agent" for and this
+  // Settings one of an agent's apps declared scope "agent" for and this
   // agent hasn't set — the only kind with no fallback, so the only kind
   // that's certainly missing (see core/agent-env.ts). Filled in per agent
   // after the list loads.

@@ -1,8 +1,8 @@
 // Per-agent environment for tools (ToolContext.env — see
 // core/agent-config.ts). One project shares a single .env/process.env,
-// but several agents can install the same ability and each need their
+// but several agents can add the same app and each need their
 // own value for some of its settings (a Telegram bot token, a default
-// chat ID). Rather than every ability's tool code deriving a prefixed
+// chat ID). Rather than every app's tool code deriving a prefixed
 // name (`<AGENT>_<VAR>`) itself, the runtime resolves it here, from the
 // agent's own values (agents/<name>/.env by default — see
 // core/secret-store.ts) layered over the project's own.
@@ -17,8 +17,8 @@ export function agentDir(agentName: string): string {
   return join(process.cwd(), 'agents', agentName)
 }
 
-/** How a declared ability env var (AppEnvDecl.scope) is shared
- * across the agents that install the ability:
+/** How an env var an app declares (AppEnvDecl.scope) is shared
+ * across the agents that add the app:
  * - `shared`: one project-wide value, from the project .env only.
  * - `overridable`: an agent may set its own value; falls back to the
  *   shared one when it doesn't.
@@ -29,7 +29,7 @@ export function agentDir(agentName: string): string {
 export type EnvScope = 'shared' | 'overridable' | 'agent'
 
 /** `perAgent: true` predates `scope` and means exactly `overridable` —
- * still accepted so abilities published before `scope` existed keep
+ * still accepted so apps made before `scope` existed keep
  * working unchanged. */
 export function envScopeOf(decl: { scope?: EnvScope; perAgent?: boolean }): EnvScope {
   return decl.scope ?? (decl.perAgent ? 'overridable' : 'shared')
@@ -45,7 +45,7 @@ export function agentScopedEnvVarName(agentName: string, varName: string): strin
   return `${/^[0-9]/.test(prefix) ? '_' : ''}${prefix}_${varName}`
 }
 
-/** Every env var name an ability installed in `dir` declared as
+/** Every env var name an app added in `dir` declared as
  * `scope: 'agent'` — the ones createAgentEnv must never fall back to the
  * project-wide value for. */
 function agentOnlyVarNames(dir: string): Set<string> {
@@ -81,7 +81,7 @@ export function agentDirFor(config: AgentConfig): string {
  * 1. `name` among this agent's own values (the secret store's
  *    readAgentValues — `<dir>/.env` by default)
  * 2. the legacy prefixed project var (agentScopedEnvVarName)
- * 3. `process.env[name]` — skipped when an installed ability declared
+ * 3. `process.env[name]` — skipped when one of the agent's apps declared
  *    `name` with `scope: 'agent'`
  * An undeclared name (a hand-written tool's own var) goes through the
  * same order, so it can be overridden per agent too. */

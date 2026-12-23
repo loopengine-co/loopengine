@@ -1,8 +1,8 @@
 // What the console's Policies & Guards page (/policies) shows: for every
 // agent, its permission rules (Allow / Ask me / Never, with any condition,
-// and which ability put each there) and the guards (hooks) that check its
+// and which app put each there) and the guards (hooks) that check its
 // tools in code, each with where it came from. Read-only: a rule is changed
-// on its agent's Settings tab, a guard by the ability that installed it.
+// on its agent's Settings tab, a guard by the app that added it.
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Condition, Decision } from 'actauth'
@@ -21,13 +21,13 @@ export interface PolicyRuleView {
   condition?: Condition
   /** Its scope, when it's narrower than every tenant and environment. */
   scope?: string
-  /** The ability that installed it; none when it was written by hand. */
+  /** The app that added it; none when it was written by hand. */
   appName?: string
 }
 
 export interface PolicyGuardView {
   name: string
-  /** The ability that installed it; none when it's the agent's own. */
+  /** The app that added it; none when it's the agent's own. */
   appName?: string
 }
 

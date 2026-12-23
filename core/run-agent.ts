@@ -649,8 +649,8 @@ async function loadToolsFromDir(toolsDir: string): Promise<ToolDefinition[]> {
 }
 
 export async function loadDefaultTools(config: AgentConfig): Promise<ToolDefinition[]> {
-  // MCP abilities' tools (core/mcp/mcp-runtime.ts) have no files in tools/,
-  // but are installed ability tools all the same, so they come with it.
+  // MCP apps' tools (core/mcp/mcp-runtime.ts) have no files in tools/,
+  // but are the agent's own tools all the same, so they come with it.
   return [...(await loadToolsFromDir(resolveAgentCodeDir(config.name, 'tools', true))), ...(await loadMcpAppTools(agentDirFor(config), config.name))]
 }
 
@@ -676,7 +676,7 @@ function hooksFingerprint(hooksDir: string): Map<string, string> {
  * never be silently missed or silently kept running. Node caches a module
  * for the life of the process, so each hooks folder is loaded once per
  * version of its files, through a fresh URL for its index. That picks up
- * a hook added or removed (an ability installed or uninstalled: the index
+ * a hook added or removed (an app added or removed: the index
  * changes, the hook files are new paths or no longer imported). A hook file
  * changed in place can't be reloaded that way (its own URL is cached), so
  * then every run fails, saying to restart the server, until it is. */
@@ -687,7 +687,7 @@ const loadedHooks = new Map<string, { files: Map<string, string>; hooks: Promise
 const everLoadedHooks = new Map<string, Map<string, string>>()
 
 /** Loads deterministic lifecycle hooks from `agents/<name>/hooks/index.{ts,js}`
- * (mirroring `loadToolsFromDir` for ability-installed hooks). A missing
+ * (mirroring `loadToolsFromDir`, for hooks too). A missing
  * hooks folder is fine (returns undefined); a module that exists but
  * exports neither an `AgentHooks` object nor an array of them, or an array
  * with anything but hook objects in it, throws, so a guard is never

@@ -778,9 +778,9 @@ async function keepAgentTools(agentName: string, before: string[]): Promise<stri
 }
 
 // Each tool with what a person choosing a workflow's tools needs: what it
-// does, the app or ability it comes from, and about how many tokens its
+// does, the app it comes from, and about how many tokens its
 // definition adds to every model call it's offered on.
-// Where a tool comes from, for people: its app's or ability's name, what
+// Where a tool comes from, for people: its app's name, what
 // kind of thing that is, and a logo when there's one to show (the app
 // catalog's icon, else a favicon for the site its name suggests).
 type ToolGroup = { group: string; kind: 'app' | 'package' | 'composio' | 'own' | 'agent'; icon?: string }
@@ -795,7 +795,7 @@ function toolGroupIcon(name: string, apps: { title: string; id: string; site: st
   return site ? `https://icons.duckduckgo.com/ip3/${site}.ico` : undefined
 }
 
-// An installed ability or app as people see it: the app's own title when
+// An app the agent has, as people see it: the app's own title when
 // it's a connected app, else its short name; its logo, as toolGroupIcon.
 type AppsCatalog = { title: string; id: string; site: string; url: string; icon?: string }[]
 // A short name as it's written: GitHub, not Github.
@@ -813,7 +813,7 @@ function appGroup(appName: string, isApp: boolean, connected: Map<string, { id?:
 }
 
 /** What an agent has installed, for its card on the Agents page: each app
- * and ability (and Composio source), by name, kind and logo. */
+ * (and Composio source), by name, kind and logo. */
 function agentKit(agentName: string, described: { apps: AppsCatalog; connected: { appName: string; id?: string; url: string; title: string }[] }): { title: string; kind: ToolGroup['kind']; icon?: string }[] {
   const connected = new Map(described.connected.map((c) => [c.appName, c]))
   const kit: { title: string; kind: ToolGroup['kind']; icon?: string }[] = []
@@ -847,7 +847,7 @@ async function agentToolPermissions(agentName: string): Promise<({ name: string;
     subagents = loaded.agentAsTools
     gateway = loaded.gatewayTools
   } catch {}
-  // Which installed ability or app each tool came with.
+  // Which app each tool came with.
   const groupOfTool = new Map<string, ToolGroup>()
   let apps: { title: string; id: string; site: string; url: string; icon?: string }[] = []
   try {
@@ -4012,13 +4012,13 @@ async function respondAfterResolutionNow(res: ServerResponse, finalCheckpoint: T
 // human-readable, not random — and defer the actual signing to request
 // time, right here, freshly, on every click: shorter for the model to
 // write, nothing random left to transcribe wrong, and a much shorter
-// signed-URL lifetime than an ability calling getSignedUrl itself at
+// signed-URL lifetime than a tool calling getSignedUrl itself at
 // generation time ever needed (this one only has to stay valid for as
 // long as the click that requested it takes to resolve, not however
 // long a chat reply might sit around unopened).
 //
-// Deliberately generic on two axes, not tied to any one ability or
-// cloud provider: any ability can point a tool's own returned URL here
+// Deliberately generic on two axes, not tied to any one tool or
+// cloud provider: any tool can point its own returned URL here
 // instead of signing itself, as long as it authenticates the same way
 // core/storage-signers/gcs.ts already does (GOOGLE_APPLICATION_CREDENTIALS_JSON,
 // falling back to Application Default Credentials) — that's the same
@@ -4037,7 +4037,7 @@ async function respondAfterResolutionNow(res: ServerResponse, finalCheckpoint: T
 // origin's Basic Auth credentials cached, so a plain
 // <img src="/storage-redirect?..."> or download link both just work
 // Opt-in (LOOPENGINE_EXIT_ON_CODE_CHANGE=1): Node caches an imported
-// module, so a tool file an ability install/upgrade/uninstall just wrote
+// module, so a tool file just written or replaced on disk
 // isn't picked up until the process restarts. Under a supervisor that
 // restarts it (a hosting platform, Docker's restart policy, systemd),
 // exiting cleanly right after the change is the simplest way to apply
@@ -6097,7 +6097,7 @@ server.listen(port, () => {
 
 // An agent that leaves `tools` unset gets its tools/ folder imported
 // lazily, on its first turn. Importing every agent's tools (and
-// subagents) right at startup instead means anything an ability's tool
+// subagents) right at startup instead means anything a tool
 // file starts on load — a background timer, say — runs from boot, not
 // only after someone first talks to that agent. A broken tool file is
 // logged and skipped; its agent still fails loudly on its own first turn.

@@ -1,7 +1,7 @@
 // The workspace's shared context: short, dated notes any agent can read
 // (within its scope) and write, so what one agent learns — yesterday's
 // numbers, a release, a person's correction — is there for the others.
-// Notes hold summaries and links, not raw data: records (abilities) and
+// Notes hold summaries and links, not raw data: records and
 // the apps themselves keep the detail.
 //
 // One JSON line per note in <scheduler dir>/context/notes.jsonl, appended

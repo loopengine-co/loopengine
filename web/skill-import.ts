@@ -4,9 +4,8 @@
 // LoopEngine's own skills use.
 //
 // Two steps: find what a repo holds (findRepoSkills), then install the
-// ones picked (installRepoSkills). The repo is cloned shallowly, with the
-// token of the private source for its owner when there is one
-// (core/ability-sources.ts), so a private repo works too. Each skill's
+// ones picked (installRepoSkills). The repo is cloned shallowly, with
+// GITHUB_TOKEN when it's set, so a private repo works too. Each skill's
 // whole folder is copied, but no .git, node_modules or symlinks, and up
 // to a size; where it came from is kept in .loopengine-skill.json beside
 // it. Nothing in it is run: a skill's scripts need a tool of their own.

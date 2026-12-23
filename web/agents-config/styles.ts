@@ -1763,8 +1763,8 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .msg-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .msg-card-foot button { flex: none; height: 32px; padding: 0 14px; border-radius: 9px; font-size: 13px; }
   @media (max-width: 860px) { .msg-cards { grid-template-columns: minmax(0, 1fr); } }
-  /* Apps tab: what the agent has, then Add more (apps, official or
-     private abilities), all as cards. */
+  /* Setup → Tools: the apps the agent has, then Add more (the
+     workspace's connected apps), all as cards. */
   .ab-intro { margin: 0 0 24px; max-width: 760px; }
   .ab-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; }
   .ab-card { display: grid; gap: 12px; align-content: start; padding: 20px 22px; background: var(--bg); min-width: 0; }
@@ -1772,7 +1772,7 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ab-card .sched-icon svg { width: 16px; height: 16px; }
   .ab-card .sched-icon { position: relative; overflow: hidden; }
   .ab-card .sched-icon .ab-app-icon { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 3px; box-sizing: border-box; background: var(--bg); }
-  /* An app or ability added to this agent: highlighted like a channel that's set up (.msg-card.is-set). */
+  /* An app added to this agent: highlighted like a channel that's set up (.msg-card.is-set). */
   .ab-card.is-added { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 32%, var(--line)); position: relative; z-index: 1; }
   .ab-card.is-added .sched-icon { color: var(--accent-ink, var(--accent)); }
   .ab-added-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--good-soft); border-color: transparent; color: var(--good); font-weight: 600; }

@@ -391,7 +391,7 @@ ${consoleShellScript}
         renderApps(data.connectedApps || []);
         renderBlips(data.blips || []);
         renderCards(data.state || { candidates: [] });
-        // Instant handoff from Context (/radar?autoscan=context or /radar?autoscan=app:<ability>)
+        // Instant handoff from Context (/radar?autoscan=context or /radar?autoscan=app:<appName>)
         if (autoScan) {
           q.delete('autoscan');
           try { history.replaceState(null, '', '/radar' + (q.toString() ? '?' + q.toString() : '')); } catch (e) {}

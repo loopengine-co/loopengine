@@ -480,7 +480,7 @@ export class Scheduler {
     this.onSettled = options.onSettled
   }
 
-  /** Imports tasks left by the old lp-task-scheduler ability, recovers
+  /** Imports tasks left by the old lp-task-scheduler package, recovers
    * runs a restart cut off, then ticks every `tickMs`. */
   async start(): Promise<void> {
     await importLegacyAbilityTasks()

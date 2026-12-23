@@ -1,6 +1,6 @@
 // Context MCP bridge: lets Context sources (Metrics, Notes, Records and
 // Checks) read directly from workspace Apps already connected via MCP
-// (core/mcp-apps.ts / core/workspace-abilities.ts), reusing their OAuth
+// (core/mcp/mcp-apps.ts / core/mcp/mcp-store.ts), reusing their OAuth
 // sign-in or workspace key without duplicating credentials or URLs.
 //
 // Safety: Context sources are read-only by design. Only MCP tools that are
@@ -18,7 +18,7 @@ import { defaultRange, type RecordRange } from './records.js'
 import { appManifestPath } from '../mcp/app-files.js'
 
 export interface SourceMcp {
-  /** Workspace ability name (e.g. "mcp-stripe", "mcp-linear"). */
+  /** Connected app name (e.g. "mcp-stripe", "mcp-linear"). */
   appName: string
   /** Remote MCP tool name on that server (must be read-only). */
   tool: string
@@ -139,7 +139,7 @@ export function listConnectedContextApps(): ConnectedContextApp[] {
   })
 }
 
-/** Finds one connected workspace MCP app by ability name. */
+/** Finds one connected workspace MCP app by its name. */
 export function resolveConnectedMcpApp(appName: string): ResolvedMcpApp | undefined {
   const match = listWorkspaceMcpApps().find((a) => a.name === appName)
   return match ? resolveConnectedApp(match) : undefined

@@ -4,9 +4,9 @@
 // turning a chosen candidate into a real agent — the same pieces a
 // person would set up by hand: the agent itself (through the adapter's
 // own create, passed in), its permission default switched to "ask", and
-// a paused schedule when it runs on a timer. Abilities aren't installed
-// here: installing one restarts the server, so they head the Finish
-// setup checklist instead, each one click away.
+// a paused schedule when it runs on a timer. Apps aren't connected
+// here: they head the Finish setup checklist instead, each one click
+// away.
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

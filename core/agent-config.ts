@@ -292,7 +292,7 @@ export interface ToolSchema {
 /** An agent's view of its environment — see core/agent-env.ts's
  * createAgentEnv for the exact lookup order (this agent's own
  * agents/<name>/.env first, then the project-wide value, unless the
- * declaring ability marked the var `scope: 'agent'`). */
+ * declaring app marked the var `scope: 'agent'`). */
 export interface AgentEnv {
   get(name: string): string | undefined
   /** Same as `get`, but throws a clear "not set for agent X" error
@@ -302,7 +302,7 @@ export interface AgentEnv {
 
 /** Passed as `execute`'s second argument on every call runAgent (and a
  * durable approval's resume) makes — so a tool shared across several
- * agents, typically one an ability installed, can tell which agent it's
+ * agents, typically one an app brought, can tell which agent it's
  * running for and read that agent's own settings via `env`, instead of
  * working it out from its own file path or a prefixed env var name. */
 export interface ToolContext {
@@ -484,7 +484,7 @@ export interface ToolDefinition extends ToolSchema {
 export interface BeforeToolCallHookContext {
   agent: string
   /** The agent's own folder (a subagent's too): where its settings and
-   * its installed abilities' records (readInstalledPackConfig) are. Unset
+   * its apps' records (.loopengine-apps.json) are. Unset
    * only when a hook is called outside a run. */
   agentDir?: string
   tenant: string
@@ -515,7 +515,7 @@ export interface BeforeToolCallHookResult {
 export interface AfterToolCallHookContext {
   agent: string
   /** The agent's own folder (a subagent's too): where its settings and
-   * its installed abilities' records (readInstalledPackConfig) are. Unset
+   * its apps' records (.loopengine-apps.json) are. Unset
    * only when a hook is called outside a run. */
   agentDir?: string
   tenant: string

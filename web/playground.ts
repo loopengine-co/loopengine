@@ -1864,8 +1864,8 @@ ${consoleShellScript}
       appendTimelineEntry(eventName, data);
     } else if (eventName === 'toollane:result') {
       // data.summary is a tool's raw, unreshaped return value (see
-      // knownUrlsByBase's own doc comment above) — a JSON string for
-      // this ability, but tools generally can return plain text too, so
+      // knownUrlsByBase's own doc comment above) — often a JSON string,
+      // but a tool can return plain text too, so
       // a parse failure here just means nothing to record, not an error.
       if (typeof data.summary === 'string') {
         try {

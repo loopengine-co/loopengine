@@ -229,7 +229,7 @@ export interface ScanRequest {
   mode: RadarSourceKind
   /** Target space id (defaults to "default"). */
   space?: string
-  /** For mode="app": connected workspace ability name (e.g. "mcp-stripe"). */
+  /** For mode="app": connected app name (e.g. "mcp-stripe"). */
   appName?: string
   /** For mode="sample": dropped CSV/txt/md or pasted real emails/messages. */
   sampleText?: string

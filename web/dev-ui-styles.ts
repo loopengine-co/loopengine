@@ -1,6 +1,6 @@
 // Shared look for every browser page adapters/http.ts serves — the agent
 // console (agents-config-page.ts), its Chat tab (playground.ts), the
-// agents home (agents-list-page.ts) and the Models/Abilities pages
+// agents home (agents-list-page.ts) and the Models/Apps pages
 // (global-config-page.ts). All four render inside the same app shell
 // (web/console-shell.ts), so the shell's own classes (.le-*) live here
 // too, alongside the shared base: color tokens, type, form controls,
@@ -139,8 +139,8 @@ export const devUiCss: string = `
   .le-pill.allow, .le-pill.good { background: var(--good-soft); color: var(--good); }
   .le-pill.ask, .le-pill.warn { background: var(--warn-soft); color: var(--warn); }
   .le-pill.deny, .le-pill.bad { background: var(--bad-soft); color: var(--bad); }
-  /* An ability's details (leShell.toggleAppDetails), on Settings → Apps
-     and each agent's Apps & Tools tab. */
+  /* An app's details (leShell.toggleAppDetails), on Settings → Apps
+     and each agent's Setup → Tools. */
   .ad-head { display: grid; gap: 10px; padding: 16px 18px; background: var(--surface); border-bottom: 1px solid var(--line); }
   .ad-title { font-size: 14px; font-weight: 600; }
   .ad-title code { font-size: 13px; background: none; padding: 0; }

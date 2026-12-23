@@ -1,5 +1,5 @@
 // Duplicates an existing agent into a new focused agent with its own name and
-// system prompt while reusing all connected apps/abilities, custom tools,
+// system prompt while reusing all connected apps, custom tools,
 // reference skills, hooks, and actauth.yml guardrails (never copying secrets
 // or past run history).
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'

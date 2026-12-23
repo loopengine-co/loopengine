@@ -338,7 +338,7 @@ export interface ForgottenAgent {
 
 /** Deletes an agent made in the console (a folder with an index.ts):
  * its schedules and webhooks, so nothing starts it again, then its folder
- * (instructions, skills, tools, abilities, permissions, messaging and its
+ * (instructions, skills, tools, apps, permissions, messaging and its
  * own .env). Past runs and chats are kept. The caller takes it out of the
  * live registry. An agent written as a single file (agents/<name>.ts) is
  * refused: that's code to remove by hand. */

@@ -1,8 +1,8 @@
-// Makes an app's ability from its MCP server: connects (with the key the
-// person gave, if any), lists every tool the server offers, gives each a
-// default permission, and lays it all out as an ability package (the
-// `mcp` block of core/mcp/mcp-runtime.ts and actauth rules). The caller
-// stores it as a workspace ability: the app, as the Apps page shows it.
+// Makes an app from its MCP server: connects (with the key the person
+// gave, if any), lists every tool the server offers, gives each a
+// default permission, and lays it all out as an app folder (the `mcp`
+// block of core/mcp/mcp-runtime.ts and actauth rules). The caller
+// stores it in the workspace: the app, as the Apps page shows it.
 //
 // No skill: each tool's own description says what it does, and a guide
 // written for every tool the server offers mostly covered tools an agent
@@ -10,7 +10,7 @@
 // before calling a tool their instructions already named.
 //
 // The package lists every tool; an agent that adds the app chooses which
-// of them it gets and with what permission (installAbility's mcpTools).
+// of them it gets and with what permission (installAgentMcpApp's mcpTools).
 // For the workflow builder it also works out which tool does each step
 // the app is used for, so Create can add exactly those.
 //
@@ -56,7 +56,7 @@ export interface McpAppRequest {
 }
 
 export interface GeneratedMcpApp {
-  /** A temporary folder holding the ability package. */
+  /** A temporary folder holding the app. */
   dir: string
   /** Its package name, e.g. mcp-linear. */
   name: string
@@ -86,7 +86,7 @@ function slug(value: string): string {
 
 const snake = (value: string): string => value.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').toLowerCase()
 
-/** Names for a server's ability: mcp-<slug>, tools <prefix>_<tool>, key <PREFIX>_MCP_KEY. */
+/** Names for a server's app: mcp-<slug>, tools <prefix>_<tool>, key <PREFIX>_MCP_KEY. */
 export function mcpAppNames(server: Pick<McpDirectoryServer, 'id' | 'title'>): { name: string; prefix: string; keyEnv: string } {
   const base = slug(server.title || server.id.split('/').pop() || server.id)
   const prefix = snake(base)
@@ -115,7 +115,7 @@ function envWith(name: string | undefined, value: string | undefined): AgentEnv 
   }
 }
 
-/** Builds the app's ability package from `request.server`. Throws
+/** Builds the app's folder from `request.server`. Throws
  * McpAppGenerationError when the server can't be reached or used. */
 export async function generateMcpApp(request: McpAppRequest): Promise<GeneratedMcpApp> {
   const { server } = request
@@ -188,7 +188,7 @@ export async function generateMcpApp(request: McpAppRequest): Promise<GeneratedM
   return { dir, name: names.name, ...(keyEnv ? { keyEnv } : {}), ...(oauthEnv ? { oauthEnv } : {}), tools, stepTools }
 }
 
-/** The name of an app ability's rule for one of its tools. */
+/** The name of an app's rule for one of its tools. */
 export function appRuleName(appName: string, toolName: string): string {
   return `${appName}-${toolName.replace(/_/g, '-')}`.slice(0, 80)
 }

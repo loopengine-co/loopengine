@@ -141,10 +141,10 @@ export interface PlannedRulesResult {
   kept: { tool: string; has: RuleDecision; wants: RuleDecision }[]
 }
 
-/** Gives the planned tools their decisions, once the agent's abilities and
- * apps are installed (their own rules in place), so nothing is added twice:
+/** Gives the planned tools their decisions, once the agent's apps are
+ * added (their own rules in place), so nothing is added twice:
  * a tool with no rule gets one; one whose first matching rule already says
- * the same is left alone; one a plan wants stricter (ask where an ability
+ * the same is left alone; one a plan wants stricter (ask where an app
  * allows) gets its rule just above, so it counts; one a plan wants looser
  * keeps what it has, and is reported. */
 export function applyPlannedRules(agentName: string, planned: PlannedRule[]): PlannedRulesResult {

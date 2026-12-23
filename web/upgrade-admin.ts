@@ -4,7 +4,7 @@
 // by hand, then the server restarts itself on the new code.
 //
 // Only template-owned files (adapters/, agent-registry.ts, tsconfig.json,
-// .gitignore) and package.json change. Agents, abilities, conversations
+// .gitignore) and package.json change. Agents, apps, conversations
 // (.sessions/), approvals (.checkpoints/), schedules (.scheduler/) and
 // every .env are never touched. A template file the project edited is
 // left exactly as it was (`--keep-edited`), so an unattended upgrade can

@@ -87,8 +87,8 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
       }).join('') + '</div>';
   }
 
-  // The App/Ability column: an app by its name (Stripe), an ability by
-  // its package name.
+  // The App column: an app by its title (Stripe), else by its name
+  // (mcp-stripe); none for the agent's own tools.
   function abilityCellHtml(x) {
     if (x.app) return '<span title="' + escapeHtml(x.appName || '') + '">' + escapeHtml(x.app) + '</span>';
     return x.appName ? '<code>' + escapeHtml(x.appName) + '</code>' : '<span class="hint">The agent' + String.fromCharCode(8217) + 's own</span>';

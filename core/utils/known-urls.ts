@@ -7,7 +7,7 @@
 // own client-side correctKnownUrls for that case), but the exact same
 // slip can also land inside a *tool call's own arguments* — a model
 // passing an earlier tool's result URL into a later tool call (e.g.
-// handing image URLs from one ability to a zip-archiving ability's own
+// handing image URLs from one tool to a zip-archiving tool's own
 // `files` argument) — where it's not cosmetic at all: the later tool
 // actually fetches that broken URL and fails.
 //

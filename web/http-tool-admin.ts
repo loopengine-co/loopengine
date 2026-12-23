@@ -242,7 +242,7 @@ ${responseHandling}  },
 // parameters, not always the same string: the common case
 // has them identical (a bare `import { X }`, then bare `X` in the
 // array), but a namespaced tool install needs an *aliased* import (two
-// abilities' own files can both export a same-named top-level `const` —
+// tool files can both export a same-named top-level `const` —
 // e.g. both literally `webSearch` — which would collide as two
 // identically-named imports in this one file even though the source
 // files differ) feeding into a small wrapper `const` that overrides the
@@ -263,9 +263,9 @@ export function addToolToIndex(
     throw new HttpToolIndexShapeError(`${toolsIndexPath} doesn't match the expected "export const tools: ToolDefinition[] = [...]" shape — add this tool to it by hand instead.`)
   }
 
-  // Idempotent — a caller that adds the same tool twice (e.g. ability-
-  // manager.ts's removeAbility not having cleaned up this same file
-  // before a re-add, or simply calling this twice by mistake) gets a
+  // Idempotent — a caller that adds the same tool twice (e.g. a removal
+  // that didn't clean up this same file before a re-add, or simply
+  // calling this twice by mistake) gets a
   // no-op the second time instead of a duplicate `import { X }`
   // declaration, which is a TypeScript syntax error ("Duplicate
   // identifier"), not just a harmless extra line.

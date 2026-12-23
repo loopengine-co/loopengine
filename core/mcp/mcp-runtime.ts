@@ -1,11 +1,11 @@
-// Abilities whose tools come from an MCP server instead of tool files.
-// The ability's loopengine.ability.json carries an `mcp` block (the
-// server, how to authenticate, and an allowlist of its tools); its
-// actauth rules and skills stay ordinary files, installed the usual way.
-// add-ability records the block in the agent's .loopengine-abilities.json;
-// at run time loadMcpAppTools turns each allowlisted server tool into
-// a plain ToolDefinition, so permissions, the planner and the console
-// treat it like any other ability tool.
+// MCP apps: tools that come from an MCP server instead of tool files.
+// The app's loopengine.app.json carries an `mcp` block (the server, how
+// to authenticate, and an allowlist of its tools); its actauth rules
+// stay ordinary files. Adding the app to an agent (installAgentMcpApp)
+// records the block in the agent's .loopengine-apps.json; at run time
+// loadMcpAppTools turns each allowlisted server tool into a plain
+// ToolDefinition, so permissions, the planner and the console treat it
+// like any other tool.
 //
 // Tool schemas are cached in agents/<name>/.loopengine-mcp-cache.json
 // once fetched, so an agent loads without a server round trip; a server
@@ -29,7 +29,7 @@ import { appRecordsPath } from './app-files.js'
  * (core/mcp-oauth.ts), refreshing its token as needed. */
 export type McpAuth = { type: 'none' } | { type: 'key'; env: string; header?: string; prefix?: string } | { type: 'oauth'; env: string }
 
-/** The `mcp` block of loopengine.ability.json. Exactly one of `url`
+/** The `mcp` block of loopengine.app.json. Exactly one of `url`
  * (a remote server) or `command` (a local server, started as a child
  * process) is set. String values in `headers`, `args` and `env` may use
  * `${NAME}` to read an agent setting. */
@@ -45,7 +45,7 @@ export interface McpServerManifest {
   /** The server's tool names to expose — nothing else on the server is. */
   tools: string[]
   /** Prefix for the installed tool names (`<prefix>_<tool>`). Defaults to
-   * the ability's name without `lp-`. */
+   * the app's name without `lp-`. */
   prefix?: string
   /** Longest tool result passed back to the model, in characters. */
   maxOutputChars?: number
@@ -59,7 +59,7 @@ export interface McpServerManifest {
 
 export type McpDefault = string | { env: string; split?: string; part?: number }
 
-/** What add-ability records for an MCP ability: the server block, and
+/** What adding an MCP app to an agent records: the server block, and
  * each installed tool name with the server tool it calls. */
 export interface InstalledMcpRecord {
   server: Omit<McpServerManifest, 'tools' | 'prefix'>
@@ -71,9 +71,9 @@ const DEFAULT_MAX_OUTPUT_CHARS = 20000
 
 export class McpManifestError extends Error {}
 
-/** Checks an ability's `mcp` block and works out its installed tool
+/** Checks an app's `mcp` block and works out its installed tool
  * names. Throws McpManifestError on anything unusable, so a bad
- * manifest fails at add-ability, not on the agent's first run. */
+ * manifest fails when the app is added, not on the agent's first run. */
 export function resolveMcpManifest(appName: string, mcp: unknown): InstalledMcpRecord {
   if (!mcp || typeof mcp !== 'object') throw new McpManifestError(`'mcp' must be an object.`)
   const m = mcp as McpServerManifest
@@ -177,7 +177,7 @@ function resolveServer(server: InstalledMcpRecord['server'], env: AgentEnv): Res
 
 // ---- Connections ----
 
-// One client per agent folder, ability and resolved settings — a
+// One client per agent folder, app and resolved settings — a
 // changed key gets a fresh connection instead of reusing the old one.
 const clients = new Map<string, Promise<Client>>()
 
@@ -243,7 +243,7 @@ export function isMcpAuthError(err: unknown): boolean {
   return e?.name === 'UnauthorizedError' || /\b(401|403)\b|unauthori[sz]ed|forbidden/i.test(String(e?.message ?? ''))
 }
 
-/** A server tool as listed, for choosing tools before an ability exists. */
+/** A server tool as listed, for choosing tools before an app exists. */
 export interface McpToolInfo {
   name: string
   description: string
@@ -390,8 +390,8 @@ function writeCache(dir: string, cache: SchemaCache): void {
   writeFileSync(cachePath(dir), JSON.stringify(cache, null, 2) + '\n')
 }
 
-/** Drops an ability's cached schemas — add-ability and upgrade-ability
- * call this so a new version's tools are fetched fresh. */
+/** Drops an app's cached schemas — adding, changing or removing an
+ * agent's app calls this so its tools are fetched fresh. */
 export function clearMcpSchemaCache(dir: string, appName: string): void {
   if (!existsSync(cachePath(dir))) return
   const cache = readCache(dir)
@@ -407,8 +407,8 @@ interface ProvenanceEntry {
   mcp?: InstalledMcpRecord
 }
 
-/** Why an MCP ability's tools didn't load on the last attempt, by agent
- * folder and ability — e.g. a key that isn't set yet. Cleared once they
+/** Why an MCP app's tools didn't load on the last attempt, by agent
+ * folder and app — e.g. a key that isn't set yet. Cleared once they
  * load. */
 const loadErrors = new Map<string, string>()
 
@@ -416,8 +416,8 @@ export function mcpAppLoadError(dir: string, appName: string): string | undefine
   return loadErrors.get(`${dir}\0${appName}`)
 }
 
-/** Every tool of every MCP ability installed in `dir` (an agent's
- * folder). An ability whose schemas aren't cached yet is connected to
+/** Every tool of every MCP app added in `dir` (an agent's
+ * folder). An app whose schemas aren't cached yet is connected to
  * once to fetch them; if that fails (no key yet, server down) its tools
  * are left out and the reason is kept for mcpAppLoadError, rather
  * than failing the whole agent. */

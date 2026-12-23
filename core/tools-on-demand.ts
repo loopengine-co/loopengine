@@ -36,7 +36,7 @@ function oneLine(text: string, max = 100): string {
   return first.length <= max ? first : `${first.slice(0, max).replace(/\s+\S*$/, '')}…`
 }
 
-// The app or ability a tool's name says it's from: its first part, when
+// The app a tool's name says it's from: its first part, when
 // another tool shares it (firecrawl_search, firecrawl_map); else "other".
 function groupsOf(names: string[]): Map<string, string[]> {
   const prefix = (n: string) => n.split(/[_.-]/)[0]!.toLowerCase()

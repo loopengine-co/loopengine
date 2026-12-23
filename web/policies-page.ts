@@ -1,6 +1,6 @@
 // The console's Policies & Guards page (/policies): what each agent may do
 // on its own, in one place. Every agent's permission rules (Allow / Ask me
-// / Never, with conditions such as "amount > 500", and which ability put
+// / Never, with conditions such as "amount > 500", and which app put
 // each there) and the guards (hooks) that check its tools in code. Read
 // only: a rule is changed on its agent's Settings tab. Its data is
 // web/policies-overview.ts's, behind /policies/overview. Owners, admins

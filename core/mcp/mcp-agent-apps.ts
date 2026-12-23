@@ -1,5 +1,5 @@
 // Per-agent MCP app attachment, tool selection, and removal.
-// Persists attached MCP app metadata into agents/<name>/.loopengine-abilities.json
+// Persists attached MCP app metadata into agents/<name>/.loopengine-apps.json
 // (read at runtime by core/mcp/mcp-runtime.ts) and keeps each tool's
 // actauth.yml permission rule in sync.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -187,7 +187,7 @@ export function listAgentMcpApps(agentName: string): Array<InstalledMcpAppRecord
 }
 
 /** Attaches an MCP app (`file:<dir>` or `<dir>`) to `agentName`: its
- * chosen tools go into `.loopengine-abilities.json` and the app's own rules
+ * chosen tools go into `.loopengine-apps.json` and the app's own rules
  * for them into `actauth.yml`. With no choice, an app made from a connected
  * server brings only the tools its rules allow (the read-only ones); any
  * other app brings every tool it lists. `mcpDecisions` (by remote name)

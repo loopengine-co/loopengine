@@ -244,7 +244,7 @@ ${evaluateScript}
 
   var CONFIG_TABS = ['setup', 'runs', 'channels', 'guardrails', 'evaluate'];
   // 5 flat Agent tabs:
-  //   Setup      -> Overview (Identity, Triggers, Model) + Skills + unified Tools (Apps, Custom, Abilities, Keys) + Delete
+  //   Setup      -> Overview (Identity, Triggers, Model) + Skills + unified Tools (Apps, Custom, Keys) + Delete
   //   Runs       -> 7-day summary + Recent runs & conversations
   //   Channels   -> Optional Slack/Telegram/Lark/Email/Webhook channels & pending approvals
   //   Guardrails -> Code Guards + Context Access + Permission Rules

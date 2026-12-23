@@ -489,7 +489,7 @@ export async function suggestAgentImprovements(model: ModelCall, input: {
   /** What each tool does, by name, for those it's offered and the rest. */
   described?: Record<string, string>
   /** The agent's other tools, from its full list, that it could be offered
-   * (none for a workflow offered every tool), each with the app or ability
+   * (none for a workflow offered every tool), each with the app
    * it comes from. Given: tool changes can be suggested. */
   available?: { name: string; description: string; group?: string }[]
   /** The apps (groups) of the tools it's offered now: their other tools

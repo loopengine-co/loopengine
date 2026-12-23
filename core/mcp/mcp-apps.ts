@@ -1,9 +1,9 @@
 // The workspace's Apps (the console's Apps page): popular apps that
 // publish their own remote MCP server, and the ones this workspace has
-// connected. Connecting one makes a private ability from its server
+// connected. Connecting one makes an app folder from its server
 // (core/mcp/mcp-app-generator.ts, with no workflow to fit, so it picks
-// the tools most useful day to day) and stores it as a workspace ability
-// with source `mcp:<url>`; agents then add it from their Apps tab.
+// the tools most useful day to day) and stores it in the workspace
+// with source `mcp:<url>`; agents then add it from their Setup tab.
 //
 // Every entry below is the app's own server, on its own domain: as listed
 // in the official MCP Registry, or, for apps not listed there, at the
@@ -209,7 +209,7 @@ export interface ConnectedApp {
   id?: string
   title: string
   url: string
-  /** The workspace ability it is (e.g. mcp-linear) and its spec. */
+  /** The connected app's name (e.g. mcp-linear) and its spec. */
   appName: string
   spec: string
   /** Its tools, with the permission each was set up with. */

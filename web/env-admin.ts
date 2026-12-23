@@ -29,9 +29,9 @@ export interface DeclaredEnvVar {
    * .env, `agent` = this agent's own agents/<name>/.env. A var declared
    * `overridable` gets one row of each; `agent` only the agent row. */
   slot: 'shared' | 'agent'
-  /** The scope the declaring ability gave this var (see
+  /** The scope the declaring app gave this var (see
    * core/agent-env.ts's EnvScope) — the strictest one when more than
-   * one ability declares it. */
+   * one app declares it. */
   scope: EnvScope
   /** Agent rows only, when set: `agent` = from agents/<name>/.env,
    * `legacy` = from the older prefixed project var named `legacyName`
@@ -39,7 +39,7 @@ export interface DeclaredEnvVar {
   source?: 'agent' | 'legacy'
   legacyName?: string
   secret: boolean
-  /** Every ability that declares this name, in install order — usually
+  /** Every app that declares this name, in the order added — usually
    * one, but see listDeclaredEnvVars's own doc comment for why this is
    * an array, not a single name. */
   appNames: string[]
@@ -50,7 +50,7 @@ export interface DeclaredEnvVar {
    * follow. Undefined whenever `secret` is true or `set` is false. */
   value?: string
   /** A closed set of valid values (see AppEnvDecl.options) — present
-   * only when the declaring ability actually named one; the Admin UI
+   * only when the declaring app actually named one; the Admin UI
    * renders a dropdown instead of a free-text field when this is set. */
   options?: string[]
   /** True for a naturally multi-line value (see AppEnvDecl.multiline)
@@ -66,26 +66,26 @@ function provenancePath(agentName: string): string {
 
 const SCOPE_STRICTNESS: Record<EnvScope, number> = { shared: 0, overridable: 1, agent: 2 }
 
-/** Every env var any ability installed for `agentName` declared it
+/** Every env var any app added to `agentName` declared it
  * needs, merged by name — one row per slot it can be set in (see
  * DeclaredEnvVar.slot): a `shared` row for the project .env, an `agent`
  * row for this agent's own .env when the var's scope allows one. There's
- * one shared .env per *project*, not per ability, so this can't actually resolve a genuine cross-ability
- * name collision (two abilities declaring, say, "API_KEY" for two
+ * one shared .env per *project*, not per app, so this can't actually resolve a genuine cross-app
+ * name collision (two apps declaring, say, "API_KEY" for two
  * unrelated services still both read whichever single value ends up
  * set — there is no per-app slot to give them) — an env var name is a
  * literal `process.env.X` reference baked into the app's own config, not
  * a label loopengine controls, so there's nothing here to safely rename.
- * What this *can* do, and used to not: surface every ability that
+ * What this *can* do, and used to not: surface every app that
  * declares a given name (`appNames`, plural) instead of silently
  * keeping only the first one seen and hiding the rest — turns a
  * collision from invisible into something a human looking at the
  * Environment tab can actually notice and judge (a real conflict
- * needing one ability's own env var renamed, or a coincidence that's
+ * needing one app's own env var renamed, or a coincidence that's
  * actually fine because both intentionally share one real credential).
- * `secret` is true if *any* declaring ability marked it secret — the
+ * `secret` is true if *any* declaring app marked it secret — the
  * safer default, since treating a real secret as non-secret because a
- * different ability's own declaration happened to be checked first
+ * different app's own declaration happened to be checked first
  * would be the one direction genuinely worth avoiding. `set` is read
  * live (process.env for a shared row, the agent's own .env file for an
  * agent row), not cached. */
@@ -150,7 +150,7 @@ export function listDeclaredEnvVars(agentName: string): DeclaredEnvVar[] {
       const scope = envScopeOf(decl)
       if (scope !== 'agent') upsert('shared', appName, decl, decl.description)
       // `slot` and `scope` already say whose value a row is and whether
-      // it falls back, so the agent row keeps the ability's own words.
+      // it falls back, so the agent row keeps the app's own words.
       if (scope !== 'shared') upsert('agent', appName, decl, decl.description)
     }
   }
@@ -165,7 +165,7 @@ export function listDeclaredEnvVars(agentName: string): DeclaredEnvVar[] {
     }
   }
 
-  // A name that's `agent`-scoped by any declaring ability is never read
+  // A name that's `agent`-scoped by any declaring app is never read
   // from the shared slot (core/agent-env.ts's createAgentEnv), so a
   // shared row for it would only mislead.
   for (const [key, row] of rows) {
@@ -187,8 +187,8 @@ function assertEnvVarName(name: string): void {
 
 /** Persists a project-wide value through the secret store (the project's
  * `.env` by default — see core/secret-store.ts) and applies it to *this*
- * running process immediately via `process.env`, so a newly-installed
- * ability's tools work without a restart. Callers (the PUT route in
+ * running process immediately via `process.env`, so a newly added
+ * app's tools work without a restart. Callers (the PUT route in
  * adapters/http.ts) are responsible for refusing to call this at all
  * when the server has no auth configured — this function itself has no
  * notion of HTTP auth, it just writes. */
