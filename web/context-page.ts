@@ -1546,8 +1546,8 @@ ${renderMarkdownScript}
       : '<p class="hint" style="margin:0">Rules you teach on an agent' + String.fromCharCode(8217) + 's Evaluate tab appear here automatically as Verified memory.</p>';
 
     return '<section class="cx-block" id="cxIntakeHub">' +
-      '<div class="cx-block-head"><h2>Add context</h2></div>' +
-      '<p class="cx-lead">Connect where your work lives, drop in files, or teach rules. Then <b>Scan with Radar</b> suggests which agent to build first.</p>' +
+      '<div class="cx-block-head"><h2>Add context</h2><span class="le-topbar-gap"></span><a class="cx-btn-link primary" href="/radar?autoscan=context">Scan with Radar &rarr;</a></div>' +
+      '<p class="cx-lead">Connect where your work lives, drop in files, or teach rules. Then scan it with Radar to see which agent to build first.</p>' +
       builderAskHtml(empty) +
       '<div class="cx-intake-grid">' +
         '<div class="cx-intake-card">' +
