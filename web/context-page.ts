@@ -297,6 +297,7 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-more-menu { position: absolute; left: 0; top: calc(100% + 6px); z-index: 30; min-width: 210px; padding: 6px; border: 1px solid var(--line); border-radius: 11px; background: var(--bg); box-shadow: 0 12px 30px rgba(0, 0, 0, .14); display: grid; gap: 2px; }
   .cx-more-menu button { text-align: left; border: 0; background: transparent; padding: 8px 10px; border-radius: 8px; font-size: 13px; color: var(--ink); cursor: pointer; }
   .cx-more-menu button:hover, .cx-more-menu button[aria-selected="true"] { background: var(--surface); color: var(--accent-ink); font-weight: 600; }
+  .cx-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; font-size: 13px; color: var(--ink-muted); }
   .cx-intake-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
   .cx-intake-card { display: grid; gap: 10px; align-content: start; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
   .cx-intake-card h3 { margin: 0; font-size: 14.5px; font-weight: 650; }
@@ -1546,8 +1547,8 @@ ${renderMarkdownScript}
       : '<p class="hint" style="margin:0">Rules you teach on an agent' + String.fromCharCode(8217) + 's Evaluate tab appear here automatically as Verified memory.</p>';
 
     return '<section class="cx-block" id="cxIntakeHub">' +
-      '<div class="cx-block-head"><h2>Add context</h2><span class="le-topbar-gap"></span><a class="cx-btn-link primary" href="/radar?autoscan=context">Scan with Radar &rarr;</a></div>' +
-      '<p class="cx-lead">Connect where your work lives, drop in files, or teach rules. Then scan it with Radar to see which agent to build first.</p>' +
+      '<div class="cx-block-head"><h2>Add context</h2></div>' +
+      '<p class="cx-lead">Connect where your work lives, drop in files, or teach rules.</p>' +
       builderAskHtml(empty) +
       '<div class="cx-intake-grid">' +
         '<div class="cx-intake-card">' +
@@ -1600,6 +1601,7 @@ ${renderMarkdownScript}
           '</div>' +
         '</div>' +
       '</div>' +
+      '<div class="cx-next"><span>Added what you have? See which agent to build first.</span><a class="cx-btn-link" href="/radar?autoscan=context">Scan with Radar &rarr;</a></div>' +
     '</section>';
   }
   function renderOverview() {
