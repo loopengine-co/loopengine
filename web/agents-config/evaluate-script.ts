@@ -528,7 +528,7 @@ export const evaluateScript: string = `  // ---- Unified Evaluate & Self-Improve
               '</div>' +
               '<div class="ev-teach" data-ev-teach-case="' + escapeHtml(cid) + '" hidden>' +
                 targetPickerHtml +
-                '<label><span>1-line rule to always remember <span class="hint">(saved as a Verified Learned Rule in Context &amp; added to the chosen Skill or system prompt)</span></span>' +
+                '<label><span>1-line rule to always remember <span class="hint">(remembered on its next runs, and added to the chosen Skill or system prompt)</span></span>' +
                   '<input type="text" data-ev-rule-case="' + escapeHtml(cid) + '" placeholder="e.g. Keep replies under 3 sentences and always include the tracking URL"></label>' +
                 '<label><span>Preferred output <span class="hint">(optional: edit the draft to show what good looks like)</span></span>' +
                   '<textarea data-ev-pref-case="' + escapeHtml(cid) + '">' + escapeHtml(res.output || '') + '</textarea></label>' +
@@ -596,8 +596,8 @@ export const evaluateScript: string = `  // ---- Unified Evaluate & Self-Improve
 
     var closureHtml = '<section class="ev-next">' +
       '<div class="ev-next-head">' +
-        '<div><strong>Keep the loop going</strong><p class="hint" style="margin:2px 0 0">Every rule you teach is saved as a Verified Learned Rule in Context. Want a sibling agent with the same tools?</p></div>' +
-        '<div class="ev-bar-actions"><a class="ev-link-btn" href="/agents/config?agent=' + encodeURIComponent(name) + '&duplicate=1">Duplicate this agent</a><a class="ev-link-btn" href="/context">Learned Rules in Context</a><a class="ev-link-btn primary" href="/agents?build=1">Build another agent ' + String.fromCharCode(8594) + '</a></div>' +
+        '<div><strong>Keep the loop going</strong><p class="hint" style="margin:2px 0 0">Every rule you teach is remembered on its next runs. Want a sibling agent with the same tools?</p></div>' +
+        '<div class="ev-bar-actions"><a class="ev-link-btn" href="/agents/config?agent=' + encodeURIComponent(name) + '&duplicate=1">Duplicate this agent</a><a class="ev-link-btn" href="/context">Its work in Context</a><a class="ev-link-btn primary" href="/agents?build=1">Build another agent ' + String.fromCharCode(8594) + '</a></div>' +
       '</div>' +
     '</section>';
 

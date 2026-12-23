@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { addPoints, type MetricPoint } from '#core/context/metrics.js'
 import { createTarget, deleteTarget, describeRule, periodOf, readProfile, readTargets, setProfileProject, targetView, targetViews, updateTarget, type TargetInput } from '#core/context/targets.js'
 import { createContextTools } from '#core/system-tools/context.js'
-import { contextPageHtml } from '#web/context-page.js'
 
 beforeEach(() => rmSync(join(process.env.LOOPENGINE_SCHEDULER_DIR!, 'context'), { recursive: true, force: true }))
 
@@ -119,15 +118,3 @@ describe('the profile and the agents’ tool', () => {
   })
 })
 
-describe('Context page', () => {
-  it('has Plans with a section per kind, and the profile on Overview', () => {
-    const scripts = [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)
-    for (const s of scripts) expect(() => new Function(s)).not.toThrow()
-    expect(contextPageHtml).toContain('data-view="plans"')
-    expect(contextPageHtml).toContain('id="cx-sec-profile"')
-    // A section each: targets, then the four kinds of plan.
-    for (const kind of ["'cx-sec-targets'", "['project', 'Projects'", "['deadline', 'Deadlines'", "['commitment', 'Commitments'", "['decision', 'Decisions'"]) expect(contextPageHtml).toContain(kind)
-    expect(contextPageHtml).toContain("'/context/profile'")
-    expect(contextPageHtml).toContain('id="cxTarget"')
-  })
-})

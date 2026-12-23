@@ -10,7 +10,6 @@ import type { Message, ModelCall, ModelContentBlock } from '#core/run-agent.js'
 import { BUILDER_NAME, FINISH_NUDGE, runBuilderTurn } from '#core/system-agents/context-builder.js'
 import { answerBuilder, builderEnabled, builderToolsFor, connectedApis, isPrivateHost, keyHosts, readBuilder, resetBuilder, trimTranscript, type BuilderDeps } from '#web/context-builder-admin.js'
 import { sourceKey } from '#web/http/context-routes.js'
-import { contextPageHtml } from '#web/context-page.js'
 
 let server: Server
 let base = ''
@@ -215,12 +214,3 @@ describe('a Context Builder turn', () => {
   })
 })
 
-describe('Context page', () => {
-  it('has the Context Builder panel and approval actions', () => {
-    const scripts = [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)
-    for (const s of scripts) expect(() => new Function(s)).not.toThrow()
-    expect(contextPageHtml).toContain('id="cxBuilder"')
-    expect(contextPageHtml).toContain('/context/builder/messages')
-    expect(contextPageHtml).toContain("'/approve'")
-  })
-})

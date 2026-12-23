@@ -5,7 +5,6 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ContextError, readNotes, searchNotes, updateNote, deleteNote, addNote } from '#core/context/notes.js'
 import { approveSource, createSource, deleteSource, fillUrl, getSource, nextSourceWakeAt, noteText, pickableFields, readSources, renderValue, runSource, secretEnvName, tickSources, updateSource } from '#core/context/sources.js'
-import { contextPageHtml } from '#web/context-page.js'
 import { querySeries } from '#core/context/metrics.js'
 
 const dir = () => join(process.env.LOOPENGINE_SCHEDULER_DIR!, 'context')
@@ -158,14 +157,3 @@ describe('context sources', () => {
   })
 })
 
-describe('Context page', () => {
-  it('parses, and names its views and actions', () => {
-    const scripts = [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)
-    expect(scripts.length).toBeGreaterThan(0)
-    for (const s of scripts) expect(() => new Function(s)).not.toThrow()
-    expect(contextPageHtml).toContain('data-le-page="context"')
-    expect(contextPageHtml).toContain('data-srcs')
-    expect(contextPageHtml).toContain('id="cxSTest"')
-    expect(contextPageHtml).toContain('Teach your agents')
-  })
-})

@@ -14,7 +14,6 @@ import { createSource, getSource, runSource, sourceRows } from '#core/context/so
 import { querySeries } from '#core/context/metrics.js'
 import { readNotes } from '#core/context/notes.js'
 import { WORKSPACE_ABILITIES_DIR_ENV } from '#core/mcp/mcp-store.js'
-import { contextPageHtml } from '#web/context-page.js'
 import { createContextRoutes } from '#web/http/context-routes.js'
 import { builderToolsFor } from '#web/context-builder-admin.js'
 
@@ -312,19 +311,4 @@ describe('Context MCP bridge', () => {
     expect(getSource(proposed.id)).toMatchObject({ kind: 'mcp', mcp: { appName: 'mcp-stripe', tool: 'get_stats' } })
   })
 
-  it('renders Recipes & MCP bridge first with raw JSON API under Advanced, and parses cleanly', () => {
-    for (const s of [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) {
-      expect(() => new Function(s)).not.toThrow()
-    }
-    for (const snippet of [
-      'id="cxSMcpApps"',
-      'id="cxSMcpWrap"',
-      'id="cxSApiAdv"',
-      'id="cxSPickApi"',
-      '/context/recipes',
-      '/context/mcp/',
-    ]) {
-      expect(contextPageHtml).toContain(snippet)
-    }
-  })
 })

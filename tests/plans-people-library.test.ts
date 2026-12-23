@@ -7,7 +7,6 @@ import { checkTerms, createDoc, deleteDoc, findTerms, readDoc, readLibrary, sear
 import { guessArea } from '#core/context/areas.js'
 import { readList, writeList } from '#core/context/lists.js'
 import { createContextTools } from '#core/system-tools/context.js'
-import { contextPageHtml } from '#web/context-page.js'
 
 const dir = () => join(process.env.LOOPENGINE_SCHEDULER_DIR!, 'context')
 beforeEach(() => rmSync(dir(), { recursive: true, force: true }))
@@ -175,40 +174,3 @@ describe('agents’ tools', () => {
   })
 })
 
-describe('the Context page', () => {
-  it('has the four tabs, About and the team on Overview, quick ingest, recipes and approve-all, without Coverage', () => {
-    for (const s of [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
-    for (const id of [
-      'data-view="overview"',
-      'data-view="plans"',
-      'data-view="data"',
-      'data-view="memory"',
-      'id="cxDraftBadge"',
-      'id="cxAddMenu"',
-      'id="cxDropOverlay"',
-      'id="cxSRecipes"',
-      'id="cxHeroForm"',
-      'id="cxERemove"',
-      'data-approve-all',
-      '&query=',
-      'id="cxPerson"',
-      'id="cxPlan"',
-      'id="cxDoc"',
-      'data-pl-approve',
-    ]) expect(contextPageHtml).toContain(id)
-    // Coverage removed and no raw internal tool names shown in user-facing records descriptions.
-    expect(contextPageHtml).not.toContain('/context/coverage')
-    expect(contextPageHtml).not.toContain('data-cov-skip')
-    expect(contextPageHtml).not.toContain('system_context_records')
-    expect(contextPageHtml).not.toContain('system_records')
-  })
-
-  it('add forms share one layout: choice cards, quick dates, required fields and a two-step source picker', () => {
-    for (const id of ['data-choices="cxLType"', 'data-choices="cxDType"', 'data-date-for="cxLDue"', 'id="cxSSetup"', 'id="cxSPickFile"', 'id="cxDDrop"', 'id="cxDTerms"', 'id="cxGPreview"']) {
-      expect(contextPageHtml).toContain(id)
-    }
-    // Every dialog saves from its footer, and names what's missing before it asks the server.
-    expect(contextPageHtml.match(/class="cx-dlg-foot"/g)).toHaveLength(6)
-    for (const id of ['cxTText', 'cxSName', 'cxEName', 'cxLName', 'cxDName', 'cxGValue']) expect(contextPageHtml).toMatch(new RegExp(`id="${id}"[^>]*data-required`))
-  })
-})

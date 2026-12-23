@@ -66,7 +66,7 @@ import { approveTarget, createTarget, deleteTarget, readProfile, targetView, tar
 import { approveSource, sourceKeyOf, sourceRows, updateSourceRows, checkSourceTarget, createSource, deleteSource, fetchSource, getSource, pickableFields, readSources, runSource, secretEnvName, updateSource, type ContextSource, type SourceInput } from '#core/context/sources.js'
 import type { AgentConfig } from '#core/agent-config.js'
 import { describeAgentAccess, setAgentAccessTier } from '#core/context/access.js'
-import { checkMcp, fetchMcpSource, listReadOnlyMcpTools, mcpSourceReady, resolveConnectedMcpApp } from '#core/context/mcp-bridge.js'
+import { checkMcp, fetchMcpSource, listConnectedContextApps, listReadOnlyMcpTools, mcpSourceReady, resolveConnectedMcpApp } from '#core/context/mcp-bridge.js'
 import { describeRecipes } from '#core/context/recipes.js'
 import { answerBuilder, BuilderError, builderEnabled, readBuilder, resetBuilder, type BuilderDeps } from '#web/context-builder-admin.js'
 import { queryParams, requireSecretsProtected, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
@@ -75,6 +75,9 @@ import { approvePlan, createPlan, deletePlan, planViews, updatePlan } from '#cor
 import { createDoc, deleteDoc, findTerms, readDocText, readLibrary, updateDoc, type TermsReader } from '#core/context/library.js'
 import { extractPdfText, PdfExtractError } from '#core/context/pdf-text.js'
 import { AREAS } from '#core/context/areas.js'
+import { acceptJob, automateNext, createJob, deleteJob, getJob, jobReadiness, readJobs, updateJob, type JobInput, type WorkJob } from '#core/context/jobs.js'
+import { readScope, writeScopeApps, writeScopeRules } from '#core/context/space-scope.js'
+import { suggestJobsFromText } from '#core/context/job-suggest.js'
 
 export interface ContextRoutesDeps {
   readJsonBody: ReadJsonBodyFn
@@ -127,9 +130,98 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
     return true
   }
 
+  // A space's scope as the Context page shows it: description, rules,
+  // apps in scope, its jobs (each with how ready it is), suggestions, and
+  // the job to automate next.
+  function describeScope(space?: string) {
+    const scope = readScope(space)
+    const connected = listConnectedContextApps()
+    const readyApps = new Set(connected.filter((a) => a.keySet).map((a) => a.appName))
+    const all = readJobs(space)
+    const withReadiness = (j: WorkJob) => ({ ...j, readiness: jobReadiness(j, readyApps) })
+    const agents = (deps.agents?.() ?? []).filter((a) => matchesSpace(getAgentSpace(a.name), space))
+    return {
+      space: normalizeSpaceId(space),
+      profile: readProfile(space),
+      rules: scope.rules,
+      apps: scope.apps.map((a) => {
+        const app = connected.find((c) => c.appName === a.appName)
+        return { ...a, title: app?.title ?? a.appName, connected: Boolean(app), keySet: Boolean(app?.keySet) }
+      }),
+      connectedApps: connected.map((a) => ({ appName: a.appName, title: a.title, keySet: a.keySet })),
+      jobs: all.filter((j) => !j.draft).map(withReadiness),
+      suggestions: all.filter((j) => j.draft).map(withReadiness),
+      automateNext: automateNext(all, readyApps)?.id ?? null,
+      agents: agents.map((a) => ({ name: a.name, ...(a.displayName ? { displayName: a.displayName } : {}) })),
+      documents: readLibrary().filter((d) => matchesSpace(d.space, space)).map((d) => ({ id: d.id, title: d.title })),
+      canSuggest: Boolean(deps.builder?.().modelCall),
+    }
+  }
+
+  async function handleScopeRoute(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
+    const spaceOf = (body?: Record<string, unknown>) => (typeof body?.space === 'string' ? body.space : queryParams(req).get('space') || undefined)
+    if (req.method === 'GET' && pathname === '/context/scope') {
+      sendJson(res, 200, describeScope(spaceOf()), noStore)
+      return true
+    }
+    if (req.method === 'PUT' && pathname === '/context/scope/rules') {
+      const body = await deps.readJsonBody(req)
+      writeScopeRules(spaceOf(body), body.rules)
+      sendJson(res, 200, describeScope(spaceOf(body)), noStore)
+      return true
+    }
+    if (req.method === 'PUT' && pathname === '/context/scope/apps') {
+      const body = await deps.readJsonBody(req)
+      writeScopeApps(spaceOf(body), body.apps)
+      sendJson(res, 200, describeScope(spaceOf(body)), noStore)
+      return true
+    }
+    if (req.method === 'POST' && pathname === '/context/jobs') {
+      const body = await deps.readJsonBody(req)
+      const job = createJob({ ...(body as JobInput), space: spaceOf(body) })
+      sendJson(res, 201, { job }, noStore)
+      return true
+    }
+    if (req.method === 'POST' && pathname === '/context/jobs/suggest') {
+      const body = await deps.readJsonBody(req, 200_000)
+      const modelCall = deps.builder?.().modelCall
+      if (!modelCall) {
+        sendJson(res, 400, { error: 'Suggesting jobs needs a model: add a model key under Models.' }, noStore)
+        return true
+      }
+      const made = await suggestJobsFromText(modelCall, body.text, spaceOf(body))
+      sendJson(res, 200, { suggested: made.length, scope: describeScope(spaceOf(body)) }, noStore)
+      return true
+    }
+    const m = pathname.match(/^\/context\/jobs\/(job_[a-f0-9]+)(\/accept)?$/)
+    if (m) {
+      const id = m[1]!
+      if (!getJob(id)) {
+        sendJson(res, 404, { error: 'no such job' }, noStore)
+        return true
+      }
+      if (req.method === 'POST' && m[2]) {
+        sendJson(res, 200, { job: acceptJob(id) }, noStore)
+        return true
+      }
+      if (req.method === 'PUT' && !m[2]) {
+        const body = await deps.readJsonBody(req)
+        const { space: _s, agent: _a, ...rest } = body
+        sendJson(res, 200, { job: updateJob(id, rest as JobInput) }, noStore)
+        return true
+      }
+      if (req.method === 'DELETE' && !m[2]) {
+        sendJson(res, 200, { deleted: deleteJob(id) }, noStore)
+        return true
+      }
+    }
+    return false
+  }
+
   async function handleContextRoute(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
     if (!pathname.startsWith('/context/')) return false
     try {
+      if ((pathname === '/context/scope' || pathname.startsWith('/context/scope/') || pathname === '/context/jobs' || pathname.startsWith('/context/jobs/')) && (await handleScopeRoute(req, res, pathname))) return true
       if (req.method === 'GET' && pathname === '/context/notes') {
         const q = queryParams(req)
         const get = (k: string) => q.get(k) || undefined

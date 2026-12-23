@@ -209,7 +209,7 @@ describe('Retired Quick Actions runner and Context access HTTP routes', () => {
     }
   })
 
-  it('removes Quick Actions runner UI from Context page while keeping Sensitive toggles, Agent Access, and valid scripts', () => {
+  it('removes Quick Actions runner UI from Context page while keeping Agent Access and valid scripts', () => {
     for (const s of [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) {
       expect(() => new Function(s)).not.toThrow()
     }
@@ -218,21 +218,16 @@ describe('Retired Quick Actions runner and Context access HTTP routes', () => {
     }
     for (const snippet of [
       'id="cx-sec-access"',
-      'id="cxTSens"',
-      'id="cxSSens"',
-      'id="cxDSens"',
       'data-agent-tier',
+      'data-agent-tier-reset',
       'Set in code',
       'Set here',
       'Reset to code',
       'Full (+ Sensitive)',
       '/context/access',
-      "access: 'overview'",
-      'addSectionHtml(empty) + accessSectionHtml()',
     ]) {
       expect(contextPageHtml).toContain(snippet)
     }
-    expect(contextPageHtml).not.toContain('plansSectionHtml() + accessSectionHtml()')
 
     for (const s of [...agentsConfigPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) {
       expect(() => new Function(s)).not.toThrow()

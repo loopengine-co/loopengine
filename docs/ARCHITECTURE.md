@@ -61,32 +61,27 @@ LoopEngine's primary workspace is built around **two core pillars** plus the **I
 
 ## 3. Context (`/context`)
 
-Context is the shared brain of a Space. Instead of repeating your business rules, pricing, policies, or live numbers in every agent's prompt, you keep them once in Context and grant each agent scoped read access.
+Context describes a Space's scope: which apps it works with, what recurring work happens in it, and how that work is done. It is what you build agents from.
 
-### What's Inside Context
+### What's on the page
 
-1. **Overview (`data-view="overview"`)**
-   - Workspace summary, pending context drafts/suggestions, quick-add actions, and the **Agent Context Access** overview showing which agents have `Off`, `Standard`, or `Full (+ Sensitive)` visibility.
-2. **Memory (`data-view="memory"`)**
-   - **Taught rules & facts** (`notes.ts`): Plain-English knowledge taught via **+ Add → Teach a rule or fact** (e.g., *"Our return window is 30 days. Refunds over $200 need my OK."*), with optional date, reference link, and **Sensitive** flag.
-   - **Documents (`library.ts` + `pdf-text.ts`)**: Drag-and-drop or upload `.pdf`, `.txt`, `.md`, or `.eml` files (policies, contracts, SOPs, email exports). Text is extracted automatically for search and agent retrieval.
-   - **Learned run notes (`run-notes.ts`)**: Useful observations captured from past agent runs.
-3. **Structured Data — Metrics & Records (`data-view="data"`)**
-   - **Connected Sources (`sources.ts` + `mcp-bridge.ts`)**: Read-only data connectors pulled from:
-     - **Connected MCP Apps** (e.g., Stripe, Shopify, GitHub, Linear)
-     - **Custom HTTP JSON APIs** (with Bearer/header/query auth, pagination, and `{today}` / `{yesterday}` / `{from_date}` / `{to_date}` date templates)
-     - **Uploaded CSV exports** (up to 5 MB)
-   - Each source runs on a schedule (`1h`, `6h`, `12h`, or `Daily`) in one of three modes:
-     - **Numbers (`metrics.ts`)**: Daily time-series metrics tracked over time.
-     - **Daily Summary (`digest.ts`)**: An LLM-generated summary highlighting what changed or looks unusual.
-     - **Live Rows (`records.ts`)**: Queryable tabular records read live without permanent duplication.
-   - **Organization**: **Areas** (`areas.ts`), **Lists** (`lists.ts`), and **People** (`people.ts` — team members, roles, owned areas, and what each person approves).
-4. **Plans & Targets (`data-view="plans"`)**
-   - Optional structured tracking for **Plans** (`plans.ts`) and numeric **Targets** (`targets.ts`) tied to metrics and deadlines.
+1. **What this space covers**: the Space's description (`targets.ts` profile) and a few **rules for every job here** (`space-scope.ts`).
+2. **Apps in this space** (`space-scope.ts`): which of the workspace's connected MCP apps are in scope, with what agents here may read and change with each. Apps are connected once for the workspace (Configure → Apps); **Build an agent** in a Space offers only its picked apps, or every connected app until it picks some.
+3. **Work in this space** (`jobs.ts`): the recurring jobs. Each opens as its own page (`/context?job=<id>`) with:
+   - facts: how often, who does it today, what starts it, which apps it uses;
+   - **How you do it**: the steps, in your own words;
+   - **Rules** and **Hand it to a person when**;
+   - **Examples**: real requests and what was done;
+   - **Attached** documents (policies, price lists, SOPs).
+   **Automate next** names the most ready job: described, with an example, its apps ready, and coming up most often. **Build an agent for this job** seeds the agent's instructions from the steps, rules and hand-offs, offers its apps, uses its examples as the first Evaluate tests, and records the agent on the job.
+4. **Suggested jobs** (`job-suggest.ts`): paste a few real emails or messages and Context Builder suggests the recurring jobs it sees. Nothing is added until you click **Add as a job**.
+5. **Agents in this space**: each agent's Context access, folded.
+
+Notes, documents, sources, metrics, records, people and plans saved before this redesign stay on disk and agents still read them, but the page no longer lists them.
 
 ### Privacy & Access Control (`core/context/access.ts`)
 
-Every note, document, and source can be marked **Sensitive**. Each agent has an explicit Context Access tier (configured in **Context → Overview** or on the agent's **Guardrails** tab):
+Every note, document, and source can be marked **Sensitive**. Each agent has an explicit Context Access tier (configured under **Context → Agents in this space** or on the agent's **Guardrails** tab):
 - **`Off`**: Agent cannot read Workspace Context.
 - **`Standard`**: Agent can read non-sensitive notes, documents, metrics, records, and plans.
 - **`Full (+ Sensitive)`**: Agent can also read items marked Sensitive.

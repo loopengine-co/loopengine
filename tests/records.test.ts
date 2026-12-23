@@ -6,7 +6,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createSource, deleteSource, getSource, runSource, sourceRows, updateSource } from '#core/context/sources.js'
 import { describeRows, fetchApiRows, fillRange, findRowsPath, parseCsv, queryRows, readUpload, saveUpload, type Row } from '#core/context/records.js'
 import { createContextTools } from '#core/system-tools/context.js'
-import { contextPageHtml } from '#web/context-page.js'
 
 let server: Server
 let base = ''
@@ -163,11 +162,3 @@ describe('records sources', () => {
   })
 })
 
-describe('Context page', () => {
-  it('offers records, with an upload', () => {
-    const scripts = [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)
-    for (const s of scripts) expect(() => new Function(s)).not.toThrow()
-    expect(contextPageHtml).toContain('value="records"')
-    expect(contextPageHtml).toContain("'/context/sources/upload'")
-  })
-})

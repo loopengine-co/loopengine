@@ -557,9 +557,9 @@ ${consoleShellScript}
       } else {
         recent.innerHTML = '<div class="hm-section-head"><p class="hm-label">// Get started</p><a href="/context">Open Context' + ARROW + '</a></div>' +
           '<div class="le-grid le-tile-grid hm-guide">' +
-            '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Describe your work</b><span>In Context, say what this space covers, connect its apps, and add a few real emails or files its agents should know.</span><a class="go" href="/context">Open Context' + ARROW + '</a></div>' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Describe your work</b><span>In Context, say what this space covers, pick its apps, and list the recurring work and how you do it.</span><a class="go" href="/context">Open Context' + ARROW + '</a></div>' +
             '<div class="hm-guide-step"><span class="hm-guide-n">2</span><b>Build a focused agent</b><span>Each agent owns a domain with skills, MCP apps, gateways, HTTP/Code tools, subagents, deterministic guards, and Ask-me approvals.</span><span class="hm-guide-links"><a class="go" href="/agents?build=1" data-le-build-agent>+ Build an agent' + ARROW + '</a></span></div>' +
-            '<div class="hm-guide-step"><span class="hm-guide-n">3</span><b>Dry-run in Evaluate, then turn on</b><span>Test against real sample cases with zero external writes, teach Verified Learned Rules into Context, and connect Channels &amp; API.</span><span class="hm-guide-links"><a class="go" href="/policies">Policies &amp; Guards' + ARROW + '</a><a class="go" href="/channels">Channels &amp; API' + ARROW + '</a></span></div>' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">3</span><b>Dry-run in Evaluate, then turn on</b><span>Test against real sample cases with zero external writes, teach it the rules it missed, and connect Channels &amp; API.</span><span class="hm-guide-links"><a class="go" href="/policies">Policies &amp; Guards' + ARROW + '</a><a class="go" href="/channels">Channels &amp; API' + ARROW + '</a></span></div>' +
             '<div class="hm-guide-foot"><span>Quick links:</span><a href="/context">Context</a><a href="/agents">Your agents</a><a href="/config?section=apps">Apps &amp; Gateways</a><a href="/policies">Policies &amp; Simulator</a></div>' +
           '</div>';
       }

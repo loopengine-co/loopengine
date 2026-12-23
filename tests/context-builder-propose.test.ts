@@ -9,7 +9,6 @@ import { addPoints } from '#core/context/metrics.js'
 import { builderToolsFor, readBuilder, resetBuilder, type BuilderDeps } from '#web/context-builder-admin.js'
 import { existsSync } from 'node:fs'
 import { BUILDER_OPENING, BUILDER_PROMPT, builderTools } from '#core/system-agents/context-builder.js'
-import { contextPageHtml } from '#web/context-page.js'
 
 let server: Server
 let base = ''
@@ -126,9 +125,4 @@ describe('what it is told', () => {
     for (const app of ['npm', 'github', 'stripe', 'umami', 'plausible']) expect(told.toLowerCase()).not.toContain(app)
   })
 
-  it('the page accepts proposed sources and targets', () => {
-    for (const s of [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
-    expect(contextPageHtml).toContain('data-approve=')
-    expect(contextPageHtml).toContain('data-tapprove')
-  })
 })

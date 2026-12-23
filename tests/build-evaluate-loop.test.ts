@@ -14,6 +14,8 @@ import { readAgentEvals } from '#web/agent-evals.js'
 import { CodeToolError, readCodeToolSource, saveCodeTool } from '#web/code-tool-admin.js'
 import { createAgentRoutes, type AgentRouteEntry } from '#web/http/agent-routes.js'
 import { readAgentEvalSeed, saveAgentEvalSeed } from '#web/agent-eval-seeds.js'
+import { createJob, getJob } from '#core/context/jobs.js'
+import { writeScopeApps } from '#core/context/space-scope.js'
 
 const AGENT_NAME = 'build-loop-fixture-agent'
 const AGENT_DIR = join(process.cwd(), 'agents', AGENT_NAME)
@@ -370,5 +372,29 @@ export const checkStock: ToolDefinition = {
     saveAgentEvalSeed(AGENT_NAME, ['New input'])
     expect(readAgentEvalSeed(AGENT_NAME).inputs).toEqual(['New input'])
     expect(existsSync(join(schedDir(), 'eval-seeds', `${AGENT_NAME}.json`))).toBe(true)
+  })
+
+  it('records the agent on the job it was built from, and offers only the space\'s picked apps', async () => {
+    rmSync(join(schedDir(), 'context'), { recursive: true, force: true })
+    const routes = createAgentRoutes({
+      projectDir: () => process.cwd(),
+      readJsonBody,
+      pickDefaultModel: () => ({ provider: 'openai', model: 'gpt-4o-mini' }),
+      listAgentSummaries: () => [],
+      getEntry: () => undefined,
+      registerNewAgent: async () => true,
+      attachToolLive: () => {},
+    })
+    const job = createJob({ name: 'Process refunds', steps: ['Refund it'] })
+    const built = makeRes()
+    await routes.handle(makeReq('POST', '/agents/build', { name: AGENT_NAME, displayName: 'Refunds', instructions: 'Refund it', jobId: job.id }), built.res, '/agents/build')
+    expect(built.status()).toBe(200)
+    expect(getJob(job.id)?.agent).toBe(AGENT_NAME)
+
+    // No apps picked: every connected app; with picks, only those (none of which are connected here).
+    writeScopeApps('default', ['not-a-connected-app'])
+    const opts = makeRes()
+    await routes.handle(makeReq('GET', '/agents/build/options?space=default'), opts.res, '/agents/build/options')
+    expect(opts.json().connectedApps).toEqual([])
   })
 })

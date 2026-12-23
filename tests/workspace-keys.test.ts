@@ -251,14 +251,10 @@ describe('inline HTTP tool keys and agent env surfacing', () => {
 })
 
 describe('pages', () => {
-  it('inline shared keys on Context and inline HTTP tool keys on Agent Setup compile cleanly with no standalone /keys nav link', () => {
+  it('Context and inline HTTP tool keys on Agent Setup compile cleanly with no standalone /keys nav link', () => {
     for (const html of [contextPageHtml, agentsConfigPageHtml]) {
       for (const s of [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
     }
-    expect(contextPageHtml).toContain('data-key-save')
-    expect(contextPageHtml).toContain('id="cxSKeyFrom"')
-    expect(contextPageHtml).toContain('id="cxSNewKeyBox"')
-    expect(contextPageHtml).toContain('id="cxSNewKeySave"')
     expect(contextPageHtml).not.toContain('href="/keys"')
     expect(agentsConfigPageHtml).toContain('id="httpToolKeysSection"')
     expect(agentsConfigPageHtml).not.toContain('href="/keys"')

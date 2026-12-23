@@ -1,6 +1,6 @@
 // HTTP routes for building an agent and evaluating it:
 // - POST /agents/build                   Build an agent (the Build an agent dialog)
-// - GET  /agents/build/options           What the dialog can attach: connected apps, shared tools
+// - GET  /agents/build/options?space=    What the dialog can attach: the space's apps, shared tools
 // - POST /agents/:name/duplicate         Copy an agent with its apps, tools and guardrails
 // - GET/POST /agents/:name/webhooks, DELETE /agents/:name/webhooks/:id
 // - GET/PUT /agents/:name/eval-seed      The Evaluate tab's starting inputs, jobs, skills and signals
@@ -29,6 +29,8 @@ import { addAgentEvalCase, readAgentEvals, type StandIn } from '../agent-evals.j
 import { slugifyAgentName } from '../../core/agent-names.js'
 import { readAgentEvalSeed, saveAgentEvalSeed } from '../agent-eval-seeds.js'
 import { computeAgentSignals, type AgentSummary } from '../agent-signals.js'
+import { getJob, setJobAgent } from '../../core/context/jobs.js'
+import { readScope } from '../../core/context/space-scope.js'
 import { DEFAULT_SPACE_ID, normalizeSpaceId, setAgentSpace, SpaceError } from '../../core/spaces.js'
 import { ensurePrimaryJob, PRIMARY_JOB_ID } from '../agent-self-improve.js'
 import { AgentDuplicateError, duplicateAgent } from '../agent-duplicate.js'
@@ -229,7 +231,10 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
     async handle(req, res, pathname): Promise<boolean> {
       // ---- GET /agents/build/options ----
       if (req.method === 'GET' && pathname === '/agents/build/options') {
-        sendJson(res, 200, { codeToolsEnabled: codeToolsEnabled(), connectedApps: listConnectedContextApps(), workspaceTools: listWorkspaceTools() })
+        // A space that has picked its apps offers only those.
+        const inScope = new Set(readScope(queryParams(req).get('space') || undefined).apps.map((a) => a.appName))
+        const connectedApps = listConnectedContextApps().filter((a) => !inScope.size || inScope.has(a.appName))
+        sendJson(res, 200, { codeToolsEnabled: codeToolsEnabled(), connectedApps, workspaceTools: listWorkspaceTools() })
         return true
       }
 
@@ -238,6 +243,9 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
         try {
           const body = await deps.readJsonBody(req)
           const built = await buildAgent(body)
+          // Built from a job on the Context page: that job is now this agent's.
+          const jobId = typeof body.jobId === 'string' ? body.jobId : ''
+          if (jobId && getJob(jobId)) setJobAgent(jobId, String(built.name))
           sendJson(res, 200, built)
         } catch (err) {
           const status = err instanceof AgentExistsError ? 409 : err instanceof SpaceError || err instanceof AgentNameError || err instanceof AgentModelError || err instanceof CodeToolError || err instanceof HttpToolNameError || err instanceof HttpToolExistsError ? 400 : 500

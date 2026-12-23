@@ -82,7 +82,7 @@ export const buildAgentDialogHtml: string = `<dialog class="ba-dialog" id="baDia
         </div>
         <div class="ba-field" id="baWsToolsWrap" hidden>
           <span class="ba-field-k">Shared Workspace Custom Tools</span>
-          <p class="hint">Reusable HTTP &amp; TypeScript tools defined in <a href="/context">Context</a>. Tick any to attach to this agent.</p>
+          <p class="hint">Shared HTTP &amp; TypeScript tools. Tick any to attach to this agent.</p>
           <div class="ba-app-pick" id="baWsToolsList"></div>
         </div>
       </div>
@@ -168,8 +168,11 @@ export const buildAgentDialogBody: string = `(function () {
   var step = 1;
   var idTouched = false;
   var prefillSummary = '';
+  // Built from a job on the Context page: its id, and the apps it uses.
+  var prefillJobId = '';
+  var prefillApps = [];
   var providerKeys = null;
-  var appsLoaded = false;
+  var appsLoadedFor = null;
 
   function slugOf(s) {
     return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 36).replace(/-+$/g, '');
@@ -261,10 +264,20 @@ export const buildAgentDialogBody: string = `(function () {
   cancelBtn.addEventListener('click', function () { dlg.close(); });
   dlg.addEventListener('click', function (ev) { if (ev.target === dlg) dlg.close(); });
 
+  function currentSpace() {
+    return (window.leShell && window.leShell.space) ? window.leShell.space() : 'default';
+  }
+  function tickPrefillApps() {
+    Array.prototype.forEach.call(form.querySelectorAll('input[name="apps"]'), function (el) {
+      if (prefillApps.indexOf(el.value) >= 0) el.checked = true;
+    });
+  }
+  // The space's apps (all connected apps when it hasn't picked any).
   function loadApps() {
-    if (appsLoaded) return;
-    appsLoaded = true;
-    fetch('/agents/build/options', { headers: { accept: 'application/json' } })
+    var sp = currentSpace();
+    if (appsLoadedFor === sp) { tickPrefillApps(); return; }
+    appsLoadedFor = sp;
+    fetch('/agents/build/options?space=' + encodeURIComponent(sp), { headers: { accept: 'application/json' } })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
         var apps = (data && data.connectedApps) || [];
@@ -284,6 +297,7 @@ export const buildAgentDialogBody: string = `(function () {
         appsList.innerHTML = apps.map(function (a) {
           return '<label class="ba-app-item"><input type="checkbox" name="apps" value="' + window.leShell.esc(a.appName) + '"><span><strong>' + window.leShell.esc(a.title) + '</strong>' + (a.category ? ' <span class="hint">(' + window.leShell.esc(a.category) + ')</span>' : '') + '</span></label>';
         }).join('');
+        tickPrefillApps();
       })
       .catch(function () {
         appsList.innerHTML = '<p class="hint">Could not load connected apps.</p>';
@@ -304,6 +318,8 @@ export const buildAgentDialogBody: string = `(function () {
     httpBox.hidden = true;
     codeBox.hidden = true;
     prefillSummary = prefill.summary || '';
+    prefillJobId = prefill.jobId || '';
+    prefillApps = Array.isArray(prefill.apps) ? prefill.apps : [];
     idTouched = Boolean(prefill.name);
     titleEl.textContent = 'Build an agent' + (window.leShell && window.leShell.spaceName ? ' in ' + window.leShell.spaceName() : '');
     displayInput.value = prefill.displayName || prefill.title || '';
@@ -349,6 +365,7 @@ export const buildAgentDialogBody: string = `(function () {
       apps: apps,
       workspaceTools: workspaceTools,
       exampleInputs: lines,
+      jobId: prefillJobId || undefined,
     };
     if (!providerSelect.disabled && providerSelect.value) {
       var mn = form.querySelector('input[name="modelName"]');
