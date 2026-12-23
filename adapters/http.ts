@@ -168,7 +168,6 @@ import { setProfileProject, writeSpaceProfile } from '#core/context/targets.js'
 import { createContextRoutes, sourceKey } from '#web/http/context-routes.js'
 import { setEnvVar, unsetEnvVar } from '#web/env-admin.js'
 import { contextPageHtml } from '#web/context-page.js'
-import { keysPageHtml } from '#web/keys-page.js'
 import { createKeysRoutes } from '#web/http/keys-routes.js'
 import { WebhookNotifier, publicBaseUrl } from '#core/channels/webhook.js'
 import type { LoopEvent } from '#core/loop-events.js'
@@ -1390,7 +1389,26 @@ async function handleAgentJobAction(req: IncomingMessage, res: ServerResponse, a
       } catch (err) {
         return json(400, { error: err instanceof Error ? err.message : String(err) })
       }
-      const prepared = await prepareAgentRun(agentName, dir, id, body.params, (w, p) => composeAgentMessage(agentName, w, p))
+      const promptInput =
+        typeof body.prompt === 'string' && body.prompt.trim()
+          ? body.prompt.trim()
+          : typeof body.input === 'string' && body.input.trim()
+            ? body.input.trim()
+            : typeof body.message === 'string' && body.message.trim()
+              ? body.message.trim()
+              : undefined
+      const job = readAgentJob(dir, id)
+      const rawParams =
+        body.params !== undefined
+          ? body.params
+          : promptInput && job && Object.prototype.hasOwnProperty.call(job.parameters, 'input')
+            ? { input: promptInput }
+            : undefined
+      const taskPrompt =
+        promptInput && !(rawParams && typeof rawParams === 'object' && !Array.isArray(rawParams) && (rawParams as Record<string, unknown>).input === promptInput)
+          ? promptInput
+          : undefined
+      const prepared = await prepareAgentRun(agentName, dir, id, rawParams, (w, p) => composeAgentMessage(agentName, w, p, taskPrompt))
       // { test: true }: New workflow's Run once to test. Every action that
       // changes something asks first, and its decisions wait in the Inbox
       // (the page shows them), not in the messaging app or your app.
@@ -5286,11 +5304,6 @@ const server = createServer(async (req, res) => {
     }
     // Context (/context): the workspace's shared notes and the sources
     // that feed them (web/context-page.ts; data at /context/*).
-    // Keys (/keys): the workspace's API keys and tokens, tied to their sites.
-    if (req.method === 'GET' && pathname === '/keys') {
-      res.writeHead(200, { 'content-type': 'text/html' }).end(keysPageHtml)
-      return
-    }
     if (req.method === 'GET' && pathname === '/context') {
       res.writeHead(200, { 'content-type': 'text/html' }).end(contextPageHtml)
       return

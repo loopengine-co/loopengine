@@ -137,7 +137,7 @@ export function assertKeyAllowed(name: string, url: string): void {
   } catch {
     return
   }
-  if (keyAllowsHost(name, host) === false) throw new ContextError(`the key ${name} may only be sent to ${getKeyInfo(name)!.sites.join(', ')}, not ${host}. Change its sites on the Keys page if this is right.`)
+  if (keyAllowsHost(name, host) === false) throw new ContextError(`the key ${name} may only be sent to ${getKeyInfo(name)!.sites.join(', ')}, not ${host}. Update its allowed sites in the source's Key settings if this is right.`)
 }
 
 const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308])

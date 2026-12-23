@@ -1,7 +1,7 @@
 // The console's Channels & API page (/channels): how the workspace talks to
 // the outside, in four views (?view=): Approvals (where each agent's
 // approvals and questions reach people, besides the Inbox), Webhooks (other
-// apps starting workflows), Your app (a step-by-step guide to calling agents
+// apps starting agent runs), Your app (a step-by-step guide to running agents
 // over the API, then its reference) and Activity (what LoopEngine sent out).
 // Read only: each is set up where it lives. Its data is web/channels-overview.ts's,
 // behind /channels/overview. Owners, admins and editors see it; approvers
@@ -112,7 +112,7 @@ ${consoleShellScript}
   var NL = String.fromCharCode(10);
   var Q = String.fromCharCode(39);
   var BSL = String.fromCharCode(92);
-  var snip = { lang: 'curl', verify: 'js', workflow: '' };
+  var snip = { lang: 'curl', verify: 'js', agent: '' };
   // How an app signs in: on LoopEngine Cloud (a hosting router signs the
   // console's requests) with an API key from the workspace dashboard, sent
   // as a bearer token; on your own server with its admin login
@@ -120,25 +120,26 @@ ${consoleShellScript}
   var auth = { hosted: false, dashboardUrl: '' };
   var overview = null;
 
-  // How to start a workflow from your own app, in the languages and
-  // frameworks apps are written in. Each signs in with the server's admin
-  // login (LOOPENGINE_ADMIN_AUTH, kept in the app's environment, never in
-  // its code), so it runs on a server: a Vue or React page calls its own
-  // server route (Next.js, Nuxt), which makes the call.
+  // How to run an agent from your own app, in the languages and frameworks
+  // apps are written in. Each signs in with the server's admin login
+  // (LOOPENGINE_ADMIN_AUTH, kept in the app's environment, never in its
+  // code), so it runs on a server: a Vue or React page calls its own server
+  // route (Next.js, Nuxt), which makes the call.
   var START_LANGS = [['curl', 'curl'], ['js', 'Node.js'], ['next', 'Next.js'], ['vue', 'Vue (Nuxt)'], ['python', 'Python'], ['laravel', 'Laravel'], ['ruby', 'Ruby'], ['go', 'Go'], ['java', 'Java']];
   var VERIFY_LANGS = [['js', 'Node.js'], ['next', 'Next.js'], ['vue', 'Vue (Nuxt)'], ['python', 'Python'], ['laravel', 'Laravel'], ['ruby', 'Ruby'], ['go', 'Go'], ['java', 'Java']];
+  var SAMPLE_PROMPT = 'Check order #1001 and flag any delays';
   function authJs(bang) {
     return auth.hosted ? 'authorization: "Bearer " + process.env.LOOPENGINE_API_KEY' + (bang ? '!' : '') + ','
       : 'authorization: "Basic " + Buffer.from(process.env.LOOPENGINE_ADMIN_AUTH' + (bang ? '!' : '') + ').toString("base64"),';
   }
   function startSnippet(url, lang) {
-    var body = '{"params": {}}';
+    var body = '{"prompt": "' + SAMPLE_PROMPT + '"}';
     if (lang === 'ruby') return [
       'require "net/http"', 'require "json"', '',
       'uri = URI("' + url + '")',
       'req = Net::HTTP::Post.new(uri, "content-type" => "application/json")',
       auth.hosted ? 'req["authorization"] = "Bearer " + ENV.fetch("LOOPENGINE_API_KEY")' : 'req.basic_auth(*ENV.fetch("LOOPENGINE_ADMIN_AUTH").split(":", 2))',
-      'req.body = { params: {} }.to_json',
+      'req.body = { prompt: "' + SAMPLE_PROMPT + '" }.to_json',
       'res = Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https") { |http| http.request(req) }',
       'puts res.body',
     ].join(NL);
@@ -149,38 +150,38 @@ ${consoleShellScript}
       '    "content-type": "application/json",',
       '    ' + authJs(false),
       '  },',
-      '  body: JSON.stringify({ params: {} }),',
+      '  body: JSON.stringify({ prompt: "' + SAMPLE_PROMPT + '" }),',
       '})',
-      'console.log(await res.json())',
+      'console.log(await res.json()) // { runId } — add wait: true to wait for the reply',
     ].join(NL);
     if (lang === 'next') return [
-      '// app/api/run-workflow/route.ts: runs on your server, so the login stays out of the browser.',
-      '// Your pages call it: await fetch("/api/run-workflow", { method: "POST", body: JSON.stringify({ ... }) })',
+      '// app/api/run-agent/route.ts: runs on your server, so the login stays out of the browser.',
+      '// Your pages call it: await fetch("/api/run-agent", { method: "POST", body: JSON.stringify({ prompt: "..." }) })',
       'export async function POST(req: Request) {',
-      '  const params = await req.json()',
+      '  const { prompt } = await req.json()',
       '  const res = await fetch("' + url + '", {',
       '    method: "POST",',
       '    headers: {',
       '      "content-type": "application/json",',
       '      ' + authJs(true),
       '    },',
-      '    body: JSON.stringify({ params }),',
+      '    body: JSON.stringify({ prompt }),',
       '  })',
       '  return Response.json(await res.json(), { status: res.status })',
       '}',
     ].join(NL);
     if (lang === 'vue') return [
-      '// server/api/run-workflow.post.ts (Nuxt): runs on your server, so the login stays out of the browser.',
+      '// server/api/run-agent.post.ts (Nuxt): runs on your server, so the login stays out of the browser.',
       'export default defineEventHandler(async (event) => {',
-      '  const params = await readBody(event)',
+      '  const { prompt } = await readBody(event)',
       '  return await $fetch("' + url + '", {',
       '    method: "POST",',
       '    headers: { ' + authJs(true).replace(/,$/, '') + ' },',
-      '    body: { params },',
+      '    body: { prompt },',
       '  })',
       '})', '',
       '// In a Vue component:',
-      '// const run = await $fetch("/api/run-workflow", { method: "POST", body: { order: "1001" } })',
+      '// const run = await $fetch("/api/run-agent", { method: "POST", body: { prompt: "' + SAMPLE_PROMPT + '" } })',
     ].join(NL);
     if (lang === 'python') return [
       'import os', 'import requests', '',
@@ -194,7 +195,7 @@ ${consoleShellScript}
       '    "' + url + '",',
       '    auth=(user, password),',
     ]).concat([
-      '    json={"params": {}},',
+      '    json={"prompt": "' + SAMPLE_PROMPT + '"},',
       ')',
       'print(res.json())',
     ]).join(NL);
@@ -208,13 +209,13 @@ ${consoleShellScript}
       '[$user, $password] = explode(":", config("services.loopengine.auth"), 2);', '',
       '$res = Http::withBasicAuth($user, $password)->post("' + url + '", [',
     ]).concat([
-      '    "params" => [],',
+      '    "prompt" => "' + SAMPLE_PROMPT + '",',
       ']);', '',
       'return $res->json();',
     ]).join(NL);
     if (lang === 'go') return [
       'body, _ := json.Marshal(map[string]any{',
-      '    "params": map[string]string{},',
+      '    "prompt": "' + SAMPLE_PROMPT + '",',
       '})',
       'req, _ := http.NewRequest("POST", "' + url + '", bytes.NewReader(body))',
       'req.Header.Set("content-type", "application/json")',
@@ -240,7 +241,7 @@ ${consoleShellScript}
       'import java.util.Base64;', '',
       auth.hosted ? 'var auth = "Bearer " + System.getenv("LOOPENGINE_API_KEY");' : 'var auth = "Basic " + Base64.getEncoder().encodeToString(System.getenv("LOOPENGINE_ADMIN_AUTH").getBytes());',
       'var body = """',
-      '    {"params": {}}',
+      '    {"prompt": "' + SAMPLE_PROMPT + '"}',
       '    """;',
       'var req = HttpRequest.newBuilder(URI.create("' + url + '"))',
       '    .header("content-type", "application/json")',
@@ -371,11 +372,11 @@ ${consoleShellScript}
       'if (!ok) return res.status(401).end()',
     ].join(NL);
   }
-  // How an app signs in, said under Start a workflow.
+  // How an app signs in, said under Start an agent run.
   function signInHint() {
     var RSQ = String.fromCharCode(8217);
     if (auth.hosted) return 'It signs in with an API key, kept in your app' + RSQ + 's environment as <code>LOOPENGINE_API_KEY</code>: create one under API keys in your ' +
-      (auth.dashboardUrl ? '<a href="' + esc(auth.dashboardUrl) + '">workspace dashboard</a>' : 'workspace dashboard') + '. A key can be limited to running workflows or deciding approvals, and to some agents.';
+      (auth.dashboardUrl ? '<a href="' + esc(auth.dashboardUrl) + '">workspace dashboard</a>' : 'workspace dashboard') + '. A key can be limited to running agents or deciding approvals, and to specific agents.';
     return 'It signs in with this server' + RSQ + 's admin login: <code>LOOPENGINE_ADMIN_AUTH</code> in the server' + RSQ + 's <code>.env</code>, as <code>user:password</code>, kept in your app' + RSQ + 's environment too. ' +
       '<strong>It has full access to the workspace</strong>, so use it only from your server, never in a browser or mobile app.';
   }
@@ -384,50 +385,54 @@ ${consoleShellScript}
   function apiViewHtml(d) {
     var api = d.api;
     var base = api.publicUrl || location.origin;
-    var wf = d.workflows.filter(function (w) { return w.agent + '/' + w.id === snip.workflow; })[0] || d.workflows[0];
-    var url = base + '/agents/' + (wf ? encodeURIComponent(wf.agent) : '{agent}') + '/workflows/' + (wf ? encodeURIComponent(wf.id) : '{workflow}') + '/run';
+    var ag = d.agents.filter(function (a) { return a.agent === snip.agent; })[0] || d.agents[0];
+    var url = base + '/agents/' + (ag ? encodeURIComponent(ag.agent) : '{agent}') + '/run';
     var tabs = function (name, current, list) {
       return '<span class="le-seg" role="tablist">' + list.map(function (l) { return '<button type="button" data-snip="' + name + '" data-lang="' + l[0] + '" aria-selected="' + (l[0] === current) + '">' + l[1] + '</button>'; }).join('') + '</span>';
     };
     var step = function (n, title, body) {
       return '<div class="ch-step"><span class="ch-step-n">' + n + '</span><div class="ch-step-body"><b>' + title + '</b>' + body + '</div></div>';
     };
-    return '<p class="ch-lead">Run your agents' + String.fromCharCode(8217) + ' workflows from your own app (Laravel, Next.js, Vue, Python, Rails, Go, Java, anything that speaks HTTP), and hear back when they need a person or finish.</p>' +
+    var RSQ = String.fromCharCode(8217);
+    return '<p class="ch-lead">Run your agents from your own app (Laravel, Next.js, Vue, Python, Rails, Go, Java, anything that speaks HTTP), and hear back when they need a person or finish.</p>' +
       '<div class="ch-box ch-steps">' +
-        step(1, 'Start a workflow',
-          '<p class="hint">Your app sends one request, with the workflow' + String.fromCharCode(8217) + 's inputs in <code>params</code>. ' + signInHint() + '</p>' +
+        step(1, 'Start an agent run',
+          '<p class="hint">Your app sends one request with a <code>prompt</code> describing the job. Returns <code>202 { "runId" }</code> right away, or pass <code>"wait": true</code> to wait for the reply. ' + signInHint() + '</p>' +
           '<div class="ch-snip"><div class="ch-snip-bar">' +
-            (d.workflows.length ? '<select data-snip-workflow aria-label="Workflow">' + d.workflows.map(function (w) { var k = w.agent + '/' + w.id; return '<option value="' + esc(k) + '"' + (wf && k === wf.agent + '/' + wf.id ? ' selected' : '') + '>' + esc(w.title) + '</option>'; }).join('') + '</select>' : '<span class="hint">No workflows yet: the address shows {agent} and {workflow}.</span>') +
+            (d.agents.length ? '<select data-snip-agent aria-label="Agent">' + d.agents.map(function (a) { return '<option value="' + esc(a.agent) + '"' + (ag && a.agent === ag.agent ? ' selected' : '') + '>' + esc(a.label) + (a.label !== a.agent ? ' (' + esc(a.agent) + ')' : '') + '</option>'; }).join('') + '</select>' : '<span class="hint">No agents yet: the address shows {agent}.</span>') +
             tabs('start', snip.lang, START_LANGS) +
             '<button type="button" class="ch-copy" data-copy="start">Copy</button></div>' +
           '<pre data-code="start">' + esc(startSnippet(url, snip.lang)) + '</pre></div>') +
-        step(2, 'Get its updates, and check they' + String.fromCharCode(8217) + 're from LoopEngine',
-          '<p class="hint">Give your app' + String.fromCharCode(8217) + 's address once, on the workflow' + String.fromCharCode(8217) + 's ' + (wf ? '<a href="/workflows/' + encodeURIComponent(wf.agent) + '/' + encodeURIComponent(wf.id) + '?wtab=delivery">Delivery tab</a>' : 'Delivery tab') + ' (For developers ' + String.fromCharCode(8594) + ' Send updates to your own app). Every run then posts its updates there, however it starts: started, waiting for approval, finished. Each is signed in the <code>' + esc(api.callbackHeader) + '</code> header; check it before trusting the body. The secret is at <code>GET /runs/callback-secret</code> (admins); keep it in your app as <code>LOOPENGINE_CALLBACK_SECRET</code>.</p>' +
+        step(2, 'Get its updates, and check they' + RSQ + 're from LoopEngine',
+          '<p class="hint">Pass <code>"callback_url": "https://your-app.example.com/loopengine/callback"</code> in your run request (and optionally <code>"decisions": "callback"</code> to handle approvals inside your app), or configure <strong>Your app</strong> on the agent' + RSQ + 's ' + (ag ? '<a href="' + agentUrl(ag.agent, 'channels') + '">Channels tab</a>' : 'Channels tab') + '. Each update (<code>run.started</code>, <code>run.awaiting_approval</code>, <code>run.done</code>, <code>run.failed</code>) is signed in the <code>' + esc(api.callbackHeader) + '</code> header; check it before trusting the body. The signing secret is at <code>GET /runs/callback-secret</code> (admins); keep it in your app as <code>LOOPENGINE_CALLBACK_SECRET</code>.</p>' +
           '<div class="ch-snip"><div class="ch-snip-bar">' + tabs('verify', snip.verify, VERIFY_LANGS) +
             '<button type="button" class="ch-copy" data-copy="verify">Copy</button></div>' +
           '<pre data-code="verify">' + esc(verifySnippet(snip.verify)) + '</pre></div>') +
         step(3, 'Approve from your app (optional)',
-          '<p class="hint">When an update says a run is waiting, your app can show it to the right person and send their answer with <code>POST /pending-approvals/{id}/resolve</code>' + (auth.hosted ? ' (its API key needs to be allowed to decide approvals)' : '') + '. Or leave it to the Inbox and the agent' + String.fromCharCode(8217) + 's messaging app.</p>') +
+          '<p class="hint">When an update says a run is waiting, your app can show it to the right person and resolve it with <code>POST /pending-approvals/{id}/resolve</code> or answer questions with <code>POST /pending-questions/{id}/answer</code>' + (auth.hosted ? ' (its API key needs to be allowed to decide approvals)' : '') + '. Or leave it to the Inbox and the agent' + RSQ + 's messaging app.</p>') +
       '</div>' +
       '<details class="ch-ref"><summary>Reference</summary><div class="ch-box ch-api">' +
-        '<div class="k">Address</div><div><code>' + esc(base) + '</code>' + (api.publicUrl ? '' : ' <span class="hint">(this browser' + String.fromCharCode(8217) + 's; set <code>LOOPENGINE_PUBLIC_URL</code> for links in messages)</span>') + '</div>' +
-        '<div class="k">OpenAPI spec</div><div><a href="' + esc(api.openApiPath) + '" target="_blank" rel="noopener">' + esc(base + api.openApiPath) + '</a> <span class="hint">every call, for your API client</span></div>' +
-        '<div class="k">Read a run</div><div><code>GET /agents/{agent}/runs/{run}</code></div>' +
-        '<div class="k">One run elsewhere</div><div>A call can add <code>"callback_url"</code> to send just that run' + String.fromCharCode(8217) + 's updates to another address, in place of the workflow' + String.fromCharCode(8217) + 's. <span class="hint">For an app that starts runs for many customers.</span></div>' +
+        '<div class="k">Address</div><div><code>' + esc(base) + '</code>' + (api.publicUrl ? '' : ' <span class="hint">(this browser' + RSQ + 's; set <code>LOOPENGINE_PUBLIC_URL</code> for links in messages)</span>') + '</div>' +
+        '<div class="k">OpenAPI spec</div><div><a href="' + esc(api.openApiPath) + '" target="_blank" rel="noopener">' + esc(base + api.openApiPath) + '</a> <span class="hint">every endpoint, for your API client</span></div>' +
+        '<div class="k">Start an agent run</div><div><code>POST /agents/{agent}/run</code> <span class="hint">body: <code>{ prompt, wait?, callback_url?, decisions?, customer_id? }</code></span></div>' +
+        '<div class="k">Chat &amp; streaming</div><div><code>POST /agents/{agent}/messages</code> and <code>POST /agents/{agent}/messages/stream</code> <span class="hint">multi-turn chat / SSE with <code>{ message, sessionId? }</code></span></div>' +
+        '<div class="k">Read runs &amp; trace</div><div><code>GET /agents/{agent}/runs</code>, <code>GET /agents/{agent}/runs/{runId}</code>, <code>GET /agents/{agent}/runs/{runId}/trace</code></div>' +
+        '<div class="k">Run feedback</div><div><code>POST /agents/{agent}/runs/{runId}/feedback</code> <span class="hint">verdict or edited output &mdash; feeds Evals &amp; Self-Improve</span></div>' +
         '<div class="k">Default webhook</div><div>' + (api.defaultWebhookHost ? 'Events for agents without a messaging app go to <code>' + esc(api.defaultWebhookHost) + '</code>' : '<span class="ch-none">None</span>') + '</div>' +
       '</div></details>';
   }
 
   function deliveriesHtml(list) {
-    if (!list.length) return '<div class="ch-box"><div class="ch-empty">Nothing sent out in the last 7 days. Updates to your app show here once a workflow has its address (its Delivery tab), and messages to webhooks once an agent has one.</div></div>';
+    if (!list.length) return '<div class="ch-box"><div class="ch-empty">Nothing sent out in the last 7 days. Run updates show here once runs pass <code>callback_url</code>, and messages to webhooks once an agent has a webhook channel configured.</div></div>';
     return '<div class="ch-box"><div class="ch-th ch-del"><span>When</span><span>From</span><span>What</span><span>To</span><span>Result</span></div>' +
       list.map(function (x) {
         var result = x.ok
           ? '<span class="ok">Delivered</span>' + (x.status ? ' ' + x.status : '')
           : '<span class="bad">Failed</span>' + (x.status ? ' ' + x.status : '') + (x.error ? ' <span class="hint">' + esc(x.error) + '</span>' : '');
         var extra = [x.attempts > 1 ? x.attempts + ' attempts' : '', typeof x.durationMs === 'number' ? x.durationMs + ' ms' : ''].filter(Boolean).join(', ');
+        var sub = x.workflowTitle && x.workflowTitle !== 'main' && x.workflowTitle !== x.agentLabel ? '<br><span class="hint">' + esc(x.workflowTitle) + '</span>' : '';
         return '<div class="ch-row ch-del"><span class="hint">' + esc(new Date(x.at).toLocaleString()) + '</span>' +
-          '<span>' + esc(x.agentLabel) + (x.workflowTitle ? '<br><span class="hint">' + esc(x.workflowTitle) + '</span>' : '') + '</span>' +
+          '<span>' + esc(x.agentLabel) + sub + '</span>' +
           '<span>' + (x.kind === 'callback' ? 'Update to your app' : 'Message to a webhook') + '<br><span class="hint">' + esc(x.event) + '</span></span>' +
           '<span class="ch-mono">' + esc(x.host || '') + '</span>' +
           '<span>' + result + (extra ? '<br><span class="hint">' + esc(extra) + '</span>' : '') + '</span></div>';
@@ -443,32 +448,32 @@ ${consoleShellScript}
   // Approvals: agents that also use a messaging app, a row each; the rest,
   // Inbox only, as one line of links to set one up.
   function messagingHtml(agents) {
-    if (!agents.length) return '<div class="ch-box"><div class="ch-empty">No agents yet. <a href="/agents?view=hire">Hire one</a>.</div></div>';
+    if (!agents.length) return '<div class="ch-box"><div class="ch-empty">No agents yet. <a href="/agents?build=1">Build one</a>.</div></div>';
     var withApps = agents.filter(function (a) { return a.error || a.connections.length; });
     var inboxOnly = agents.filter(function (a) { return !a.error && !a.connections.length; });
     var rows = withApps.map(function (a) {
       var conns = a.connections.map(function (c) {
         return '<span class="ch-conn' + (c.primary ? ' primary' : '') + '" title="' + (c.primary ? 'Approvals and questions go here' : c.channel === 'webhook' ? 'Every approval and question is sent to your app' : 'Saved, not in use') + '"><b>' + esc(c.channel === 'webhook' ? 'your app' : c.channel) + '</b>' + (c.target ? '<span class="hint">' + esc(c.target) + '</span>' : '') + (c.primary ? '<span class="hint">in use</span>' : '') + '</span>';
       }).join('');
-      return '<div class="ch-row ch-msg"><a href="' + agentUrl(a.agent, 'messaging') + '">' + esc(a.label) + '</a>' +
+      return '<div class="ch-row ch-msg"><a href="' + agentUrl(a.agent, 'channels') + '">' + esc(a.label) + '</a>' +
         (a.error ? '<span class="error">' + esc(a.error) + '</span>' : '<span class="ch-conns">' + conns + '</span>') +
-        '<a href="' + agentUrl(a.agent, 'messaging') + '">Change</a></div>';
+        '<a href="' + agentUrl(a.agent, 'channels') + '">Change</a></div>';
     }).join('');
     return (rows ? '<div class="ch-box"><div class="ch-th ch-msg"><span>Agent</span><span>Also sends approvals to</span><span></span></div>' + rows + '</div>' : '') +
       (inboxOnly.length ? '<div class="ch-box"><div class="ch-inbox"><span class="hint">' + (withApps.length ? 'Only in the Inbox' : 'Every agent uses only the Inbox for now') + ' (' + inboxOnly.length + '). Choose one to add Slack, Telegram, Lark or email:</span>' +
-        '<span class="ch-conns">' + inboxOnly.map(function (a) { return '<a href="' + agentUrl(a.agent, 'messaging') + '">' + esc(a.label) + ' ' + String.fromCharCode(8594) + '</a>'; }).join('') + '</span></div></div>' : '');
+        '<span class="ch-conns">' + inboxOnly.map(function (a) { return '<a href="' + agentUrl(a.agent, 'channels') + '">' + esc(a.label) + ' ' + String.fromCharCode(8594) + '</a>'; }).join('') + '</span></div></div>' : '');
   }
 
   function webhooksHtml(hooks) {
     if (!hooks.length) return '<div class="ch-box ch-steps">' +
-      '<div class="ch-step"><span class="ch-step-n">1</span><div class="ch-step-body"><b>Open a workflow</b><p class="hint">The one another app should start, like a refund check when Stripe reports a dispute.</p></div></div>' +
-      '<div class="ch-step"><span class="ch-step-n">2</span><div class="ch-step-body"><b>Add a webhook under its Triggers</b><p class="hint">Say who sends it (Stripe, Shopify, GitHub, or your own app) so LoopEngine checks each call is really from them.</p></div></div>' +
+      '<div class="ch-step"><span class="ch-step-n">1</span><div class="ch-step-body"><b>Open an agent</b><p class="hint">Pick the agent another app should trigger, like a support or billing agent when Stripe reports a dispute.</p></div></div>' +
+      '<div class="ch-step"><span class="ch-step-n">2</span><div class="ch-step-body"><b>Add a webhook under Setup ' + String.fromCharCode(8594) + ' How this agent runs</b><p class="hint">Give it a task prompt and optional signature check (Stripe, Shopify, GitHub, Standard Webhooks) so LoopEngine verifies each call.</p></div></div>' +
       '<div class="ch-step"><span class="ch-step-n">3</span><div class="ch-step-body"><b>Paste its address into that app</b><p class="hint">Each call then starts a run on your agent.</p><a class="ch-cta" href="/agents">Choose an agent ' + String.fromCharCode(8594) + '</a></div></div>' +
       '</div>';
     return '<div class="ch-box"><div class="ch-th ch-hook"><span>Agent it starts</span><span>Webhook</span><span>Sent by</span><span>Status</span><span>Key starts</span></div>' +
       hooks.map(function (h) {
         var url = '/agents/config?agent=' + encodeURIComponent(h.agent);
-        return '<div class="ch-row ch-hook"><span><a href="' + url + '">' + esc(h.workflowTitle) + '</a><br><span class="hint">' + esc(h.agentLabel) + '</span></span>' +
+        return '<div class="ch-row ch-hook"><span><a href="' + url + '">' + esc(h.agentLabel) + '</a></span>' +
           '<span>' + esc(h.name) + '</span>' +
           '<span>' + (h.sender ? esc(SENDERS[h.sender] || h.sender) : '<span class="ch-none">Not signed</span>') + '</span>' +
           '<span class="ch-pill ' + esc(h.status) + '">' + (h.status === 'on' ? 'On' : h.status === 'draft' ? 'In draft' : 'Off') + '</span>' +
@@ -510,7 +515,7 @@ ${consoleShellScript}
     var count = function (n, cls) { return n ? ' <span class="ch-count' + (cls ? ' ' + cls : '') + '">' + n + '</span>' : ''; };
     document.getElementById('chBody').innerHTML =
       sec('approvals', 'Approvals and questions', 'Approvals and questions always land in the <a href="/inbox">Inbox</a>. An agent can also send them where your team already is: Slack, Telegram, Lark or email.', 'Set it up on the agent' + RSQ + 's Channels tab.', messagingHtml(d.agents)) +
-      sec('webhooks', 'Webhooks' + count(d.webhooks.length), 'Other apps can start a workflow: Shopify when an order comes in, Stripe on a dispute, GitHub on a new issue, or your own app.', d.webhooks.length ? 'Their full addresses hold a key, so only its start shows here. Change one under its workflow' + RSQ + 's Triggers.' : '', webhooksHtml(d.webhooks)) +
+      sec('webhooks', 'Webhooks' + count(d.webhooks.length), 'Other apps can start an agent run: Shopify when an order comes in, Stripe on a dispute, GitHub on a new issue, or your own app.', d.webhooks.length ? 'Their full addresses hold a token, so only its start shows here. Manage them under each agent' + RSQ + 's Setup tab (' + 'How this agent runs).' : '', webhooksHtml(d.webhooks)) +
       '<section class="ch-sec" id="ch-api"><h2>Your app (API)</h2>' + apiViewHtml(d) + '</section>' +
       sec('activity', 'Activity' + (failed ? count(failed + ' failed', 'bad') : ''), 'What LoopEngine sent out lately, newest first.', 'Updates to your app and messages to webhooks, with addresses by host only.', deliveriesHtml(d.deliveries));
     if (scrollTo) {
@@ -563,8 +568,8 @@ ${consoleShellScript}
     }
   });
   body.addEventListener('change', function (ev) {
-    var sel = ev.target.closest('[data-snip-workflow]');
-    if (sel) { snip.workflow = sel.value; draw(); }
+    var sel = ev.target.closest('[data-snip-agent]');
+    if (sel) { snip.agent = sel.value; draw(); }
   });
 })();
 </script>

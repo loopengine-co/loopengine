@@ -64,6 +64,12 @@ describe('the Channels & API page', () => {
     // Tabs on top that go to each section.
     for (const v of ['approvals', 'webhooks', 'api', 'activity']) expect(channelsPageHtml).toContain(`data-go="${v}"`)
     expect(channelsPageHtml).toContain('Approve from your app (optional)')
+    expect(channelsPageHtml).toContain('Start an agent run')
+    expect(channelsPageHtml).toContain('data-snip-agent')
+    expect(channelsPageHtml).toContain('/agents/{agent}/run')
+    expect(channelsPageHtml).toContain('/agents/{agent}/runs/{runId}/trace')
+    expect(channelsPageHtml).not.toContain('/workflows/{workflow}/run')
+    expect(channelsPageHtml).not.toContain('wtab=delivery')
     expect(channelsPageHtml).toContain('class="ch-ref"')
     expect(inboxOnlyAllows('GET', '/channels')).toBe(false)
     expect(inboxOnlyAllows('GET', '/channels/overview')).toBe(false)

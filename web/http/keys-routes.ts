@@ -1,7 +1,6 @@
-// The console's Keys page (web/keys-page.ts) over HTTP: the workspace's
-// keys — the ones saved here, and any the workspace's sources and HTTP
-// tools already use — each with the sites it may be sent to and what uses
-// it. A value is written, never read back.
+// Workspace keys over HTTP: the workspace's host-pinned keys used inline by
+// Context HTTP sources, Context Builder key cards, and Custom HTTP tools.
+// A value is written, never read back.
 //
 //   GET    /config/keys          { keys, canSave }
 //   PUT    /config/keys/:name    { value?, sites, note? }   save a key (a new one needs its value)

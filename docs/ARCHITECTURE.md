@@ -112,6 +112,8 @@ Give Radar **one** signal using any of the 4 input tabs on `/radar`:
    - Answer 3 short questions (~60 seconds) about your role, repetitive bottlenecks, and tools.
 4. **Scan Workspace Context**
    - Click **Scan with Radar →** directly from `/context` (`/radar?autoscan=context`) to analyze the notes, documents, and data already in your Space.
+5. **Deep Discovery Interview (`/interview`, linked from Radar)**
+   - For a deeper back-and-forth conversation (~10 minutes across your work, tools, and recurring tasks), follow **"Prefer a deeper back-and-forth interview? →"** from Radar to chat with the built-in interviewer (`core/system-agents/interviewer.ts`), rank up to 3 candidate agents, preview their setup, and create one with safe defaults.
 
 ### From Discovery to Working Agent
 
@@ -170,7 +172,7 @@ Below it, **Add & manage tools** organizes all **6 tool sources** into dedicated
    - Reusable official (`@loopengine-co/*`) and private workspace packages bundling tools, skills, hooks, and default rules.
    - Clicking **Add** on any ability with tools opens the same **Choose tools** popup before installing so only the selected `.ts` tools and rules are written into `agents/<id>/tools/`. Installed abilities also show a **Choose tools** button to add/remove individual tools later (with hand-edit protection), plus **Update**, **Install deps**, and **Remove**.
 3. **HTTP (`HTTP` tab — Custom HTTP API Tools)**
-   - Click **+ Create HTTP tool** to open a modal builder that generates a real typed `agents/<id>/tools/<name>.ts` file without writing code: define snake_case name, typed input fields (`string`/`number`/`boolean`), HTTP method & URL with `{field}` interpolation, headers with `{{ENV_VAR}}` secret references, optional JSON body, `safe` (read-only) flag, response JSON path, and initial permission.
+   - Click **+ Create HTTP tool** to open a modal builder that generates a real typed `agents/<id>/tools/<name>.ts` file without writing code: define snake_case name, typed input fields (`string`/`number`/`boolean`), HTTP method & URL with `{field}` interpolation, headers with `{{ENV_VAR}}` secret references (referencing `{{ENV_VAR}}` automatically reveals inline write-only key inputs right inside the modal and auto-pins the key to the tool's host), optional JSON body, `safe` (read-only) flag, response JSON path, and initial permission.
 4. **Code (`Code` tab — Custom TypeScript Code Tools)**
    - Click **+ Write TypeScript code tool** to write or edit a full `ToolDefinition` in `agents/<id>/tools/<name>.ts` directly in the browser (with a starter template loader). Compiled, attached live, and governed by `actauth.yml`.
 5. **Gateway (`Gateway` tab — External Tool Gateways)**
@@ -181,7 +183,7 @@ Below it, **Add & manage tools** organizes all **6 tool sources** into dedicated
 6. **Subagents (`Subagents` tab — Agent as Tool)**
    - Child agents located under `agents/<parent>/subagents/<child>/index.ts` are automatically wrapped via `agentAsTool` and exposed as tools with type **`Agent`**, each keeping its own isolated prompt, skills, tools, and guardrails.
 
-At the bottom of **Setup → Tools**, the collapsible **API Keys & Environment** drawer (`#setup-keys`) shows every env var declared by the agent's abilities, split side by side into **Project-wide** (`.env`) and **This agent** (`agents/<id>/.env`) overrides. Secrets are write-only and never echoed back.
+At the bottom of **Setup → Tools**, the collapsible **API Keys & Environment** drawer (`#setup-keys`) shows every env var declared by the agent's abilities or referenced via `{{ENV_VAR}}` in its Custom HTTP tools, split side by side into **Project-wide** (`.env`) and **This agent** (`agents/<id>/.env`) overrides. Secrets are write-only and never echoed back.
 
 #### Rules & Guardrails (`Guardrails` tab)
 
@@ -278,7 +280,7 @@ LoopEngine closes the reliability loop on every agent's **Evaluate** tab (`evalu
   - **Agents**: Each agent belongs to a Space (changeable anytime via **Setup → Edit** or when duplicating/building).
   - **Inbox**: Defaults to **This space**, with a one-click **`All spaces`** toggle to see every pending item across the workspace.
 - **What Is Workspace-Global (Shared Across Spaces)**:
-  - **Models & API keys**, **Workspace API Keys**, **Connected MCP Apps**, **Official & Private Abilities**, **Tool Gateways** (Composio, Scalekit, Nango, Arcade), **Channels & API**, **Policies / Safe Mode**, **Audit Log**, and **Settings**.
+  - **Models & API keys**, **Connected MCP Apps**, **Official & Private Abilities**, **Tool Gateways** (Composio, Scalekit, Nango, Arcade), **Channels & API**, **Policies / Safe Mode**, **Audit Log**, and **Settings**.
 
 ---
 
@@ -296,8 +298,6 @@ Found at the bottom of the left sidebar under **Govern & configure**:
 ### Configure
 - **Models (`/config?section=models`)**:
   - Manage write-only API keys for all 8 supported model providers (**OpenAI**, **Anthropic**, **Gemini**, **Meta**, **xAI**, **DeepSeek**, **Kimi**, **GLM**), see which agents use each provider, and configure rolling **daily and 30-day Spend Caps**.
-- **Keys (`/keys`)**:
-  - Workspace vault for API keys and tokens used by **Context HTTP Sources** and **Custom HTTP Tools (`{{ENV_VAR}}`)** — supports creating arbitrary keys (`+ Add key`), shows which sources/tools use each key, and pins each key to allowed hostnames (`May be sent to`, e.g. `api.github.com, *.stripe.com`) so a secret can never be sent to an unauthorized domain.
 - **Apps & Abilities (`/config?section=apps`)** — 4 sub-tabs:
   1. **Apps**: Connect popular remote MCP servers (OAuth sign-in or API key) or register your own custom MCP server URL.
   2. **Official abilities**: Browse and install official `@loopengine-co/*` abilities into the workspace.

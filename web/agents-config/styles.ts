@@ -1628,6 +1628,30 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   #httpToolAddFieldBtn, #httpToolAddHeaderBtn {
     padding: 6px 12px;
   }
+  .http-tool-keys-box {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    padding: 10px 12px;
+    margin: 6px 0 12px;
+    display: grid;
+    gap: 8px;
+  }
+  .http-tool-keys-box[hidden] { display: none; }
+  .http-tool-keys-title {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .http-tool-key-row {
+    display: grid;
+    gap: 6px;
+  }
+  .http-tool-key-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+  }
   .app-pick { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; margin: 6px 0 12px; display: grid; gap: 8px; background: var(--surface); }
   .app-pick-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .app-pick-bar input[type=search] { font: inherit; font-size: 12px; padding: 5px 7px; max-width: 240px; }

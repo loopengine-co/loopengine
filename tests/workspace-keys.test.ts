@@ -9,8 +9,10 @@ import { createSource, fetchSource, getSource, sourceRows } from '#core/context/
 import { builderToolsFor, type BuilderDeps } from '#web/context-builder-admin.js'
 import { runBuilderTurn } from '#core/system-agents/context-builder.js'
 import { createKeysRoutes, listKeys } from '#web/http/keys-routes.js'
-import { keysPageHtml } from '#web/keys-page.js'
+import { createToolsAdminRoutes } from '#web/http/tools-admin-routes.js'
+import { agentsConfigPageHtml } from '#web/agents-config-page.js'
 import { contextPageHtml } from '#web/context-page.js'
+import { listDeclaredEnvVars } from '#web/env-admin.js'
 import type { ModelCall } from '#core/run-agent.js'
 
 let server: Server
@@ -47,6 +49,7 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true })
   delete process.env.STATS_TOKEN
   delete process.env.NEW_TOKEN
+  delete process.env.STRIPE_INLINE_TEST_KEY
 })
 
 describe('workspace keys', () => {
@@ -189,13 +192,75 @@ describe('the Keys page’s routes', () => {
   })
 })
 
+describe('inline HTTP tool keys and agent env surfacing', () => {
+  it('saves inline secrets on POST/PUT /agents/:name/tools/http, host-pins them, surfaces them in env-admin, and never leaks values', async () => {
+    const entry = { name: 'growth', config: { systemPrompt: 'x', tools: [] } }
+    const toolBody = {
+      name: 'fetch_charges',
+      description: 'Fetch Stripe charges',
+      fields: [],
+      method: 'GET',
+      url: 'https://api.stripe.com/v1/charges',
+      headers: [{ key: 'Authorization', value: 'Bearer {{STRIPE_INLINE_TEST_KEY}}' }],
+      sendFieldsAsJsonBody: false,
+      secrets: { STRIPE_INLINE_TEST_KEY: 'sk_test_inline_123' },
+    }
+    const routes = createToolsAdminRoutes({
+      getEntry: (n) => (n === 'growth' ? (entry as never) : undefined),
+      updateAgent: (_n, patch) => {
+        if (patch.config?.tools) entry.config.tools = patch.config.tools as never
+      },
+      secretsProtected: true,
+      readJsonBody: async () => toolBody,
+    })
+
+    // Rejects secrets not referenced in tool headers.
+    const badRoutes = createToolsAdminRoutes({
+      getEntry: (n) => (n === 'growth' ? (entry as never) : undefined),
+      updateAgent: () => {},
+      secretsProtected: true,
+      readJsonBody: async () => ({ ...toolBody, secrets: { UNREFERENCED_KEY: 'nope' } }),
+    })
+    let r = fakeRes()
+    await badRoutes.handleToolsAdminRoute({ method: 'POST', url: '/agents/growth/tools/http' } as never, r.res, '/agents/growth/tools/http')
+    expect(r.out.status).toBe(400)
+    expect(JSON.stringify(r.out.body)).toContain('not referenced')
+
+    // Saves tool + secret inline and host-pins to api.stripe.com.
+    r = fakeRes()
+    await routes.handleToolsAdminRoute({ method: 'POST', url: '/agents/growth/tools/http' } as never, r.res, '/agents/growth/tools/http')
+    expect(r.out.status).toBe(200)
+    expect(process.env.STRIPE_INLINE_TEST_KEY).toBe('sk_test_inline_123')
+    expect(JSON.stringify(r.out.body)).not.toContain('sk_test_inline_123')
+    expect(getKeyInfo('STRIPE_INLINE_TEST_KEY')?.sites).toEqual(['api.stripe.com'])
+
+    // GET /agents/:name/tools/http/:tool returns envStatus without echoing the secret.
+    r = fakeRes()
+    await routes.handleToolsAdminRoute({ method: 'GET', url: '/agents/growth/tools/http/fetch_charges' } as never, r.res, '/agents/growth/tools/http/fetch_charges')
+    expect(r.out.status).toBe(200)
+    expect((r.out.body as { envStatus?: Record<string, boolean> }).envStatus).toEqual({ STRIPE_INLINE_TEST_KEY: true })
+    expect(JSON.stringify(r.out.body)).not.toContain('sk_test_inline_123')
+
+    // Agent API Keys & Environment (listDeclaredEnvVars) surfaces the HTTP tool's key.
+    const declared = listDeclaredEnvVars('growth')
+    const row = declared.find((v) => v.name === 'STRIPE_INLINE_TEST_KEY')
+    expect(row).toMatchObject({ name: 'STRIPE_INLINE_TEST_KEY', slot: 'shared', scope: 'shared', secret: true, set: true })
+    expect(row?.value).toBeUndefined()
+    expect(row?.abilityNames).toContain('HTTP tool: fetch_charges')
+  })
+})
+
 describe('pages', () => {
-  it('the Keys page, and the key card and saved-key choice on Context', () => {
-    for (const html of [keysPageHtml, contextPageHtml]) {
+  it('inline shared keys on Context and inline HTTP tool keys on Agent Setup compile cleanly with no standalone /keys nav link', () => {
+    for (const html of [contextPageHtml, agentsConfigPageHtml]) {
       for (const s of [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
     }
-    expect(keysPageHtml).toContain('data-le-page="keys"')
     expect(contextPageHtml).toContain('data-key-save')
     expect(contextPageHtml).toContain('id="cxSKeyFrom"')
+    expect(contextPageHtml).toContain('id="cxSNewKeyBox"')
+    expect(contextPageHtml).toContain('id="cxSNewKeySave"')
+    expect(contextPageHtml).not.toContain('href="/keys"')
+    expect(agentsConfigPageHtml).toContain('id="httpToolKeysSection"')
+    expect(agentsConfigPageHtml).not.toContain('href="/keys"')
   })
 })

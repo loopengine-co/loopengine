@@ -30,7 +30,9 @@ import {
   type GatewayToolEntry,
 } from '#core/gateways/index.js'
 import { loadDefaultTools } from '#core/run-agent.js'
+import { checkKeyName, checkSites, getKeyInfo, saveKeyInfo } from '#core/security/workspace-keys.js'
 import { addActauthRule } from '../actauth-admin.js'
+import { EnvVarNameError, setEnvVar } from '../env-admin.js'
 import { GatewayKeyError, connectGateway, describeGateways, disconnectGateway } from '../global-config.js'
 import {
   HttpToolExistsError,
@@ -39,6 +41,7 @@ import {
   HttpToolNotEditableError,
   HttpToolNotFoundError,
   createHttpTool,
+  extractHttpToolEnvVars,
   readHttpToolSpec,
   updateHttpTool,
   type HttpToolSpec,
@@ -145,6 +148,58 @@ export function parseHttpToolBody(
   }
 }
 
+function parseHttpToolSecrets(
+  body: Record<string, unknown>,
+  spec: HttpToolSpec,
+): { ok: true; secrets: Record<string, string> } | { ok: false; error: string } {
+  if (body.secrets === undefined) return { ok: true, secrets: {} }
+  if (!body.secrets || typeof body.secrets !== 'object' || Array.isArray(body.secrets)) {
+    return { ok: false, error: 'secrets must be an object mapping env var names to values' }
+  }
+  const referenced = new Set(extractHttpToolEnvVars(spec.headers))
+  const secrets: Record<string, string> = {}
+  for (const [key, raw] of Object.entries(body.secrets as Record<string, unknown>)) {
+    if (typeof raw !== 'string') return { ok: false, error: `secret "${key}" must be a string` }
+    const val = raw.trim()
+    if (!val) continue
+    if (!referenced.has(key)) {
+      return { ok: false, error: `secret "${key}" is not referenced as {{${key}}} in this tool's headers` }
+    }
+    if (val.length > 4000) return { ok: false, error: `secret "${key}" is too long` }
+    secrets[key] = val
+  }
+  return { ok: true, secrets }
+}
+
+function hostOfHttpToolUrl(url: string): string {
+  try {
+    return new URL(url.replace(/\{[a-zA-Z_][a-zA-Z0-9_]*\}/g, 'x')).hostname.toLowerCase()
+  } catch {
+    return ''
+  }
+}
+
+async function saveHttpToolSecrets(spec: HttpToolSpec, secrets: Record<string, string>): Promise<void> {
+  const entries = Object.entries(secrets)
+  if (entries.length === 0) return
+  const host = hostOfHttpToolUrl(spec.url)
+  for (const [name, value] of entries) {
+    await setEnvVar(name, value)
+    // Best-effort site pinning so if this key is reused by Context sources,
+    // it is already tied to this tool's host (skips localhost / model keys).
+    if (host) {
+      try {
+        const keyName = checkKeyName(name)
+        const sites = checkSites([host])
+        const existing = getKeyInfo(keyName)?.sites ?? []
+        saveKeyInfo(keyName, { sites: [...new Set([...existing, ...sites])] })
+      } catch {
+        // Non-public host (e.g. localhost) or reserved workspace key name — env var itself is saved.
+      }
+    }
+  }
+}
+
 export function createToolsAdminRoutes(deps: ToolsAdminRoutesDeps) {
   async function handleToolSourcesGet(res: ServerResponse, agentName: string, force: boolean): Promise<void> {
     if (!requireAgent(res, deps.getEntry, agentName)) return
@@ -204,6 +259,11 @@ export function createToolsAdminRoutes(deps: ToolsAdminRoutesDeps) {
       sendJson(res, 400, { error: parsed.error })
       return
     }
+    const parsedSecrets = parseHttpToolSecrets(body, parsed.value)
+    if (!parsedSecrets.ok) {
+      sendJson(res, 400, { error: parsedSecrets.error })
+      return
+    }
     const currentTools = entry.config.tools ?? (await loadDefaultTools(entry.config))
 
     let tool: ToolDefinition
@@ -213,6 +273,13 @@ export function createToolsAdminRoutes(deps: ToolsAdminRoutesDeps) {
     } catch (err) {
       const status = err instanceof HttpToolExistsError ? 409 : err instanceof HttpToolNameError || err instanceof HttpToolIndexShapeError ? 400 : 500
       sendError(res, status, err)
+      return
+    }
+
+    try {
+      await saveHttpToolSecrets(parsed.value, parsedSecrets.secrets)
+    } catch (err) {
+      sendError(res, err instanceof EnvVarNameError ? 400 : 500, err)
       return
     }
 
@@ -239,7 +306,11 @@ export function createToolsAdminRoutes(deps: ToolsAdminRoutesDeps) {
       })
       return
     }
-    sendJson(res, 200, spec)
+    const envStatus: Record<string, boolean> = {}
+    for (const varName of extractHttpToolEnvVars(spec.headers ?? [])) {
+      envStatus[varName] = Boolean(process.env[varName])
+    }
+    sendJson(res, 200, { ...spec, envStatus })
   }
 
   async function handleHttpToolPut(req: IncomingMessage, res: ServerResponse, agentName: string, toolName: string): Promise<void> {
@@ -250,6 +321,11 @@ export function createToolsAdminRoutes(deps: ToolsAdminRoutesDeps) {
     const parsed = parseHttpToolBody(body)
     if (!parsed.ok) {
       sendJson(res, 400, { error: parsed.error })
+      return
+    }
+    const parsedSecrets = parseHttpToolSecrets(body, parsed.value)
+    if (!parsedSecrets.ok) {
+      sendJson(res, 400, { error: parsedSecrets.error })
       return
     }
     const currentTools = entry.config.tools ?? (await loadDefaultTools(entry.config))
@@ -268,6 +344,13 @@ export function createToolsAdminRoutes(deps: ToolsAdminRoutesDeps) {
               ? 400
               : 500
       sendError(res, status, err)
+      return
+    }
+
+    try {
+      await saveHttpToolSecrets(parsed.value, parsedSecrets.secrets)
+    } catch (err) {
+      sendError(res, err instanceof EnvVarNameError ? 400 : 500, err)
       return
     }
 

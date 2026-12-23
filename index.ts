@@ -254,7 +254,6 @@ export async function sourceCheckRows(): Promise<{ rows: Record<string, unknown>
 export async function tickChecks(_rowsFor?: unknown, _now?: Date): Promise<string[]> { return [] }
 export { readKeyInfo, getKeyInfo, saveKeyInfo, deleteKeyInfo, checkKeyName, checkSites, siteMatches, keyAllowsHost, assertKeyAllowed, type WorkspaceKeyInfo } from './core/security/workspace-keys.js'
 export { createKeysRoutes, listKeys, type KeysRoutesDeps, type KeyView, type KeyUse } from './web/http/keys-routes.js'
-export { keysPageHtml } from './web/keys-page.js'
 export { AREAS, checkArea, guessArea, type AreaId } from './core/context/areas.js'
 export { readPeople, createPerson, updatePerson, deletePerson, type Person, type PersonInput } from './core/context/people.js'
 export { readPlans, createPlan, updatePlan, approvePlan, deletePlan, planState, planViews, PLAN_TYPES, type PlanItem, type PlanView, type PlanType, type PlanState, type PlanInput } from './core/context/plans.js'

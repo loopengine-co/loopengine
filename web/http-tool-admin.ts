@@ -409,6 +409,37 @@ export function listEditableHttpToolNames(agentName: string): string[] {
     .map((f) => f.slice(0, -'.http-tool.json'.length))
 }
 
+/** Every distinct, non-reserved `{{ENV_VAR}}` placeholder referenced across
+ * an HTTP tool's header values. Used to surface required keys inline in the
+ * HTTP tool editor and in the agent's API Keys & Environment panel. */
+export function extractHttpToolEnvVars(headers: { key: string; value: string }[]): string[] {
+  const vars = new Set<string>()
+  for (const h of headers) {
+    const pattern = /\{\{([A-Z_][A-Z0-9_]*)\}\}/g
+    let match: RegExpExecArray | null
+    while ((match = pattern.exec(h.value))) {
+      const name = match[1]
+      if (ENV_VAR_PATTERN.test(name) && !BLOCKED_HTTP_TOOL_ENV_PATTERN.test(name)) {
+        vars.add(name)
+      }
+    }
+  }
+  return [...vars]
+}
+
+/** Every admin-created HTTP tool on `agentName` that references at least one
+ * `{{ENV_VAR}}` in its headers, with its URL and distinct variable names. */
+export function listHttpToolEnvVars(agentName: string): { toolName: string; url: string; envVars: string[] }[] {
+  const out: { toolName: string; url: string; envVars: string[] }[] = []
+  for (const toolName of listEditableHttpToolNames(agentName)) {
+    const spec = readHttpToolSpec(agentName, toolName)
+    if (!spec) continue
+    const envVars = extractHttpToolEnvVars(spec.headers ?? [])
+    if (envVars.length > 0) out.push({ toolName, url: spec.url, envVars })
+  }
+  return out
+}
+
 /** Overwrites an existing admin-created tool in place — same generated-
  * code shape createHttpTool produces, just written to the file that's
  * already there instead of a new one, and without touching tools/index.ts

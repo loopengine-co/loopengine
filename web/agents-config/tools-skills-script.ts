@@ -375,10 +375,11 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
           '<input type="text" name="url" required placeholder="https://api.example.com/orders/{orderId}">' +
         '</div>' +
       '</label>' +
-      '<label>Headers <span class="hint">(a value may reference {field} or {{ENV_VAR}} &mdash; never paste a real secret here)</span>' +
+      '<label>Headers <span class="hint">(reference {field} or {{ENV_VAR}} for API keys &mdash; key values are entered below and stored securely, never in tool code)</span>' +
         '<div id="httpToolHeaderRows"></div>' +
         '<button type="button" id="httpToolAddHeaderBtn" class="hint-btn">Add header</button>' +
       '</label>' +
+      '<div id="httpToolKeysSection" class="http-tool-keys-box" hidden></div>' +
       '<label class="http-tool-inline-label"><input type="checkbox" name="sendFieldsAsJsonBody"> Send fields as a JSON body (POST/PUT/PATCH only)</label>' +
       '<label class="http-tool-inline-label"><input type="checkbox" name="safe"> Only reads data <span class="hint">(changes nothing: it runs in test runs, and alongside other calls)</span></label>' +
       '<label>Response JSON path <span class="hint">(optional &mdash; e.g. data.status; leave blank to return the raw response text)</span>' +
@@ -397,11 +398,43 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
       '</form>';
   }
 
-  function wireHttpToolRemoveButton(row) {
+  function wireHttpToolRemoveButton(row, onRemove) {
     var btn = row.querySelector('.http-tool-remove-row');
     btn.addEventListener('click', function () {
       row.parentNode.removeChild(row);
+      if (onRemove) onRemove();
     });
+  }
+
+  function extractHeaderEnvVarNames(headerRowsEl) {
+    var seen = {};
+    var out = [];
+    var inputs = headerRowsEl.querySelectorAll('.http-tool-header-value');
+    for (var i = 0; i < inputs.length; i++) {
+      var text = String(inputs[i].value || '');
+      var idx = 0;
+      while (idx < text.length) {
+        var open = text.indexOf('{{', idx);
+        if (open === -1) break;
+        var close = text.indexOf('}}', open + 2);
+        if (close === -1) break;
+        var candidate = text.slice(open + 2, close);
+        var valid = candidate.length > 0;
+        for (var c = 0; valid && c < candidate.length; c++) {
+          var code = candidate.charCodeAt(c);
+          var isUpper = code >= 65 && code <= 90;
+          var isDigit = code >= 48 && code <= 57;
+          var isUnderscore = code === 95;
+          if (c === 0 ? !(isUpper || isUnderscore) : !(isUpper || isDigit || isUnderscore)) valid = false;
+        }
+        if (valid && candidate.indexOf('LOOPENGINE_') !== 0 && !seen[candidate]) {
+          seen[candidate] = true;
+          out.push(candidate);
+        }
+        idx = close + 2;
+      }
+    }
+    return out;
   }
 
   function wireHttpToolFormHandlers(name) {
@@ -410,6 +443,7 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
 
     var fieldRows = detail.querySelector('#httpToolFieldRows');
     var headerRows = detail.querySelector('#httpToolHeaderRows');
+    var keysSection = detail.querySelector('#httpToolKeysSection');
     var addFieldBtn = detail.querySelector('#httpToolAddFieldBtn');
     var addHeaderBtn = detail.querySelector('#httpToolAddHeaderBtn');
     var errorEl = detail.querySelector('#httpToolError');
@@ -423,6 +457,56 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
     // doc comment), so the submitted name always has to come from here,
     // never from the (excluded-from-FormData) disabled input.
     var editingHttpToolName = null;
+    var knownKeyStatus = {};
+
+    function renderHttpToolKeysSection() {
+      if (!keysSection) return;
+      var drafts = {};
+      var existingInputs = keysSection.querySelectorAll('.http-tool-secret-input');
+      for (var d = 0; d < existingInputs.length; d++) {
+        var dn = existingInputs[d].getAttribute('data-env-name');
+        if (dn) drafts[dn] = existingInputs[d].value;
+      }
+      var varNames = extractHeaderEnvVarNames(headerRows);
+      if (!varNames.length) {
+        keysSection.hidden = true;
+        keysSection.innerHTML = '';
+        return;
+      }
+      keysSection.hidden = false;
+      var html = '<div class="http-tool-keys-title">API keys referenced in headers</div>' +
+        '<p class="hint" style="margin:0 0 8px">Saved securely in workspace secrets (never written into tool code). You can also manage these later under API Keys &amp; Environment.</p>';
+      for (var i = 0; i < varNames.length; i++) {
+        var v = varNames[i];
+        var isSet = !!knownKeyStatus[v];
+        var pill = isSet ? '<span class="le-pill good">Set</span>' : '<span class="le-pill bad">Not set</span>';
+        var ph = isSet ? 'Saved — paste a new value to replace (optional)' : 'Paste API key value';
+        html += '<div class="http-tool-key-row">' +
+          '<div class="http-tool-key-head"><code>' + escapeHtml(v) + '</code> ' + pill + '</div>' +
+          '<input type="password" class="http-tool-secret-input" data-env-name="' + escapeHtml(v) + '" autocomplete="off" placeholder="' + ph + '">' +
+        '</div>';
+      }
+      keysSection.innerHTML = html;
+      var nextInputs = keysSection.querySelectorAll('.http-tool-secret-input');
+      for (var n = 0; n < nextInputs.length; n++) {
+        var nn = nextInputs[n].getAttribute('data-env-name');
+        if (nn && drafts[nn]) nextInputs[n].value = drafts[nn];
+      }
+    }
+
+    function refreshKnownKeysStatus() {
+      fetch('/config/keys')
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data || !Array.isArray(data.keys)) return;
+          for (var i = 0; i < data.keys.length; i++) {
+            var k = data.keys[i];
+            if (k && k.name) knownKeyStatus[k.name] = !!k.set;
+          }
+          renderHttpToolKeysSection();
+        })
+        .catch(function () {});
+    }
 
     addFieldBtn.addEventListener('click', function () {
       fieldRows.insertAdjacentHTML('beforeend', renderHttpToolFieldRow(httpToolFieldRowCount++));
@@ -430,7 +514,10 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
     });
     addHeaderBtn.addEventListener('click', function () {
       headerRows.insertAdjacentHTML('beforeend', renderHttpToolHeaderRow(httpToolHeaderRowCount++));
-      wireHttpToolRemoveButton(headerRows.lastElementChild);
+      wireHttpToolRemoveButton(headerRows.lastElementChild, renderHttpToolKeysSection);
+    });
+    headerRows.addEventListener('input', function () {
+      renderHttpToolKeysSection();
     });
 
     // Repopulates the (blank, create-mode-shaped) form from a saved spec
@@ -462,8 +549,15 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
         var hrow = headerRows.lastElementChild;
         hrow.querySelector('.http-tool-header-key').value = h.key;
         hrow.querySelector('.http-tool-header-value').value = h.value;
-        wireHttpToolRemoveButton(hrow);
+        wireHttpToolRemoveButton(hrow, renderHttpToolKeysSection);
       }
+
+      if (spec.envStatus && typeof spec.envStatus === 'object') {
+        Object.keys(spec.envStatus).forEach(function (k) {
+          knownKeyStatus[k] = !!spec.envStatus[k];
+        });
+      }
+      renderHttpToolKeysSection();
 
       form.querySelector('[name="sendFieldsAsJsonBody"]').checked = spec.sendFieldsAsJsonBody;
       form.querySelector('[name="safe"]').checked = spec.safe === true;
@@ -474,6 +568,7 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
       form.reset();
       fieldRows.innerHTML = '';
       headerRows.innerHTML = '';
+      if (keysSection) { keysSection.hidden = true; keysSection.innerHTML = ''; }
       nameInput.disabled = false;
       if (headingEl) headingEl.textContent = 'Create an HTTP tool';
       submitBtn.textContent = 'Create tool';
@@ -489,6 +584,7 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
       var openHit = ev.target && ev.target.closest && ev.target.closest('.open-http-tool-form');
       if (openHit) {
         resetHttpToolForm();
+        refreshKnownKeysStatus();
         openEditDialog(form);
         return;
       }
@@ -501,6 +597,7 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
           .then(function (result) {
             if (!result.ok) throw new Error(result.body.error || 'request failed');
             populateHttpToolForm(result.body);
+            refreshKnownKeysStatus();
             nameInput.disabled = true;
             if (headingEl) headingEl.textContent = 'Edit HTTP tool "' + toolName + '"';
             submitBtn.textContent = 'Save';
@@ -542,6 +639,20 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
         headers.push({ key: headerKey, value: hrow.querySelector('.http-tool-header-value').value });
       }
 
+      var secrets = {};
+      var hasSecrets = false;
+      if (keysSection) {
+        var secretInputs = keysSection.querySelectorAll('.http-tool-secret-input');
+        for (var s = 0; s < secretInputs.length; s++) {
+          var sName = secretInputs[s].getAttribute('data-env-name');
+          var sVal = secretInputs[s].value.trim();
+          if (sName && sVal) {
+            secrets[sName] = sVal;
+            hasSecrets = true;
+          }
+        }
+      }
+
       var formData = new FormData(form);
       var payload = {
         name: editingHttpToolName || formData.get('name'),
@@ -555,6 +666,7 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
         responseJsonPath: formData.get('responseJsonPath') ? formData.get('responseJsonPath') : undefined,
         decision: formData.get('decision') ? formData.get('decision') : undefined,
       };
+      if (hasSecrets) payload.secrets = secrets;
 
       var isEdit = !!editingHttpToolName;
       var url = '/agents/' + encodeURIComponent(name) + '/tools/http' + (isEdit ? '/' + encodeURIComponent(editingHttpToolName) : '');

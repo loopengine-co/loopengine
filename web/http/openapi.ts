@@ -16,7 +16,7 @@ export function loopengineOpenApiSpec(options: OpenApiOptions = {}): Record<stri
       title: options.title ?? 'LoopEngine Operations & Trust API',
       version: loopengineVersion(),
       description:
-        'HTTP API for running AI agents and workflows with ActAuth policies, rich ToolPreview human-in-the-loop approvals, Inbox triage, feedback, and tamper-evident audit logs.',
+        'HTTP API for running AI agents with ActAuth policies, rich ToolPreview human-in-the-loop approvals, Inbox triage, evals, feedback, and tamper-evident audit logs.',
     },
     ...(options.serverUrl ? { servers: [{ url: options.serverUrl }] } : {}),
     components: {
@@ -83,14 +83,15 @@ export function loopengineOpenApiSpec(options: OpenApiOptions = {}): Record<stri
             by: { type: 'string' },
           },
         },
-        WorkflowRunRequest: {
+        AgentRunRequest: {
           type: 'object',
           properties: {
-            params: { type: 'object', additionalProperties: true },
-            wait: { type: 'boolean' },
-            test: { type: 'boolean' },
-            callback_url: { type: 'string', format: 'uri' },
-            decisions: { type: 'string', enum: ['inbox', 'callback'] },
+            prompt: { type: 'string', description: 'Task prompt describing what the agent should do for this run.' },
+            params: { type: 'object', additionalProperties: true, description: 'Optional structured parameters (alternative to prompt).' },
+            wait: { type: 'boolean', description: 'When true, waits up to the server timeout and returns 200 with the final text instead of 202 { runId }.' },
+            test: { type: 'boolean', description: 'Dry-run mode: every mutating tool call asks for approval in the Inbox.' },
+            callback_url: { type: 'string', format: 'uri', description: 'URL to receive signed run.started, run.awaiting_approval, run.done, and run.failed updates.' },
+            decisions: { type: 'string', enum: ['inbox', 'callback'], description: 'Where human approvals and questions should be routed.' },
             chat_notice: { type: 'string' },
             result_to_chat: { type: 'boolean' },
             customer_id: { type: 'string', maxLength: 200, description: "Who the run is for, in your own system's terms: kept on the run, its approvals and audit events, and given to guards (per-customer limits)." },
@@ -123,7 +124,7 @@ export function loopengineOpenApiSpec(options: OpenApiOptions = {}): Record<stri
         post: {
           summary: 'Send a message to an agent (returns 200 done or 202 pending approval/question with ToolPreview)',
           parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }],
-          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['message'], properties: { message: { type: 'string' }, sessionId: { type: 'string' }, customer_id: { type: 'string', maxLength: 200, description: 'Who the conversation is for; see WorkflowRunRequest.customer_id.' } } } } } },
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['message'], properties: { message: { type: 'string' }, sessionId: { type: 'string' }, customer_id: { type: 'string', maxLength: 200, description: 'Who the conversation is for; see AgentRunRequest.customer_id.' } } } } } },
           responses: { '200': { description: 'Turn finished' }, '202': { description: 'Awaiting human approval or question' } },
         },
       },
@@ -173,29 +174,42 @@ export function loopengineOpenApiSpec(options: OpenApiOptions = {}): Record<stri
       '/approvals/{id}/deny': {
         post: { summary: 'Deny a live pending approval', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Turn finished after denial' } } },
       },
-      // Workflows: legacy /agents/{agent}/tasks… addresses also work.
-      '/agents/{agent}/workflows': {
-        get: { summary: 'List the workflows configured on an agent', parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Workflows' } } },
-      },
-      '/agents/{agent}/workflows/{workflowId}/run': {
+      '/agents/{agent}/run': {
         post: {
-          summary: 'Start a workflow run (supports signed callback_url notifications and decisions routing)',
+          summary: 'Start an agent run with a prompt (supports wait, signed callback_url updates, and decisions routing)',
+          parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: { content: { 'application/json': { schema: { $ref: '#/components/schemas/AgentRunRequest' } } } },
+          responses: { '202': { description: 'Run started asynchronously ({ runId })' }, '200': { description: 'Run finished synchronously (wait: true)' } },
+        },
+      },
+      '/agents/{agent}/runs': {
+        get: {
+          summary: 'List recent runs for an agent',
           parameters: [
             { name: 'agent', in: 'path', required: true, schema: { type: 'string' } },
-            { name: 'workflowId', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 200, default: 50 } },
           ],
-          requestBody: { content: { 'application/json': { schema: { $ref: '#/components/schemas/WorkflowRunRequest' } } } },
-          responses: { '202': { description: 'Run started asynchronously' }, '200': { description: 'Run finished synchronously (wait: true)' } },
+          responses: { '200': { description: '{ runs }' } },
         },
       },
       '/agents/{agent}/runs/{runId}': {
         get: {
-          summary: 'Get workflow run status and result',
+          summary: 'Get agent run status and result',
           parameters: [
             { name: 'agent', in: 'path', required: true, schema: { type: 'string' } },
             { name: 'runId', in: 'path', required: true, schema: { type: 'string' } },
           ],
-          responses: { '200': { description: 'Workflow run' } },
+          responses: { '200': { description: 'Agent run' } },
+        },
+      },
+      '/agents/{agent}/runs/{runId}/trace': {
+        get: {
+          summary: 'Get full step-by-step execution trace, tool calls, cost, and feedback for an agent run',
+          parameters: [
+            { name: 'agent', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'runId', in: 'path', required: true, schema: { type: 'string' } },
+          ],
+          responses: { '200': { description: 'Agent run trace' } },
         },
       },
       '/agents/{agent}/runs/{runId}/feedback': {
@@ -208,6 +222,13 @@ export function loopengineOpenApiSpec(options: OpenApiOptions = {}): Record<stri
           requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/RunFeedbackRequest' } } } },
           responses: { '200': { description: 'Updated run with feedback' } },
         },
+      },
+      '/agents/{agent}/webhooks': {
+        get: { summary: 'List incoming webhook triggers configured on an agent', parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: '{ webhooks }' } } },
+        post: { summary: 'Create an incoming webhook trigger for an agent', parameters: [{ name: 'agent', in: 'path', required: true, schema: { type: 'string' } }], responses: { '201': { description: 'Created webhook trigger with one-time URL' } } },
+      },
+      '/runs/callback-secret': {
+        get: { summary: 'Read the HMAC-SHA256 signing secret used for X-LoopEngine-Signature run callbacks (admin)', responses: { '200': { description: '{ secret }' } } },
       },
       '/inbox/items': {
         get: {
@@ -232,7 +253,7 @@ export function loopengineOpenApiSpec(options: OpenApiOptions = {}): Record<stri
       },
       '/customers/{customerId}/activity': {
         get: {
-          summary: 'One customer\'s history: the tool calls that ran for them, their workflow runs, and the audit events about them',
+          summary: "One customer's history: the tool calls that ran for them, their agent runs, and the audit events about them",
           parameters: [
             { name: 'customerId', in: 'path', required: true, schema: { type: 'string' } },
             { name: 'days', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 365, default: 90 } },

@@ -360,7 +360,7 @@ export const messagingSchedulesScript: string = `  // ---- Overview's own Actaut
     };
     if (channel === 'webhook') {
       return {
-        connect: msgField('Your app' + String.fromCharCode(8217) + 's address', input('url', 'https://your-app.example.com/hooks/loopengine', f.url, 'url'), 'Each approval and question is POSTed here, signed. To start a workflow from another app instead, add a webhook under the workflow' + String.fromCharCode(8217) + 's Triggers.') +
+        connect: msgField('Your app' + String.fromCharCode(8217) + 's address', input('url', 'https://your-app.example.com/hooks/loopengine', f.url, 'url'), 'Each approval and question is POSTed here, signed. To start an agent run from another app instead, add a webhook under Setup ' + String.fromCharCode(8594) + ' How this agent runs.') +
           secretField(n, 'webhook', 'Signing secret', 'Your app checks it to know a request is real.'),
         options: '',
         advanced: '<p>Your app checks the <code>X-Actauth-Signature</code> header (HMAC-SHA256 of the body with the signing secret). Each payload carries a <code>decideUrl</code> it can forward to a person, or it can decide itself by sending <code>{"decision":"approve"}</code> or <code>{"decision":"deny"}</code> to <code>resolveUrl</code>.</p>'

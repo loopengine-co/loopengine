@@ -12,6 +12,7 @@ import { agentDir } from '../core/agent-env.js'
 import { agentScopedEnvVarName, envScopeOf, type EnvScope } from '../core/agent-env.js'
 import { getSecretStore } from '../core/security/secret-store.js'
 import type { AbilityEnvDecl, InstalledAbilityRecord } from '../bin/ability-manager.js'
+import { listHttpToolEnvVars } from './http-tool-admin.js'
 
 export { agentScopedEnvVarName }
 
@@ -92,9 +93,12 @@ const SCOPE_STRICTNESS: Record<EnvScope, number> = { shared: 0, overridable: 1, 
  * agent row), not cached. */
 export function listDeclaredEnvVars(agentName: string): DeclaredEnvVar[] {
   const path = provenancePath(agentName)
-  if (!existsSync(path)) return []
+  const provenance: Record<string, InstalledAbilityRecord> = existsSync(path)
+    ? (JSON.parse(readFileSync(path, 'utf8')) as Record<string, InstalledAbilityRecord>)
+    : {}
+  const httpToolVars = listHttpToolEnvVars(agentName)
+  if (Object.keys(provenance).length === 0 && httpToolVars.length === 0) return []
 
-  const provenance = JSON.parse(readFileSync(path, 'utf8')) as Record<string, InstalledAbilityRecord>
   const agentValues = getSecretStore().readAgentValues(agentName, agentDir(agentName))
   const rows = new Map<string, DeclaredEnvVar>()
 
@@ -150,6 +154,16 @@ export function listDeclaredEnvVars(agentName: string): DeclaredEnvVar[] {
       // `slot` and `scope` already say whose value a row is and whether
       // it falls back, so the agent row keeps the ability's own words.
       if (scope !== 'shared') upsert('agent', abilityName, decl, decl.description)
+    }
+  }
+
+  // Also include every {{ENV_VAR}} referenced in this agent's Custom HTTP
+  // tool headers so they can be inspected, rotated, or removed right on the
+  // agent's API Keys & Environment panel (HTTP tools read process.env.<NAME>).
+  for (const entry of httpToolVars) {
+    const label = `HTTP tool: ${entry.toolName}`
+    for (const envName of entry.envVars) {
+      upsert('shared', label, { name: envName, secret: true, scope: 'shared' }, `Used in headers of HTTP tool "${entry.toolName}"`)
     }
   }
 

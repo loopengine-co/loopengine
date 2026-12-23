@@ -239,10 +239,10 @@ function checkBuilderTarget(url: unknown, auth: unknown, hosts: Map<string, Set<
   const from = target.auth.keyFrom
   if (from) {
     checkKeyFrom(from)
-    // A key's sites (the Keys page) are the rule; a key saved before them
-    // may go where an HTTP tool already sends it.
+    // A key's allowed sites (workspace-keys) are the rule; a key saved before
+    // them may go where an HTTP tool already sends it.
     const allowed = keyAllowsHost(from, host)
-    if (allowed === false) throw new BuilderError(`${from} may only be sent to its sites on the Keys page, not ${host}. Use another key, or ask_for_key for one for ${host}.`)
+    if (allowed === false) throw new BuilderError(`${from} may only be sent to its sites, not ${host}. Use another key, or ask_for_key for one for ${host}.`)
     if (allowed === undefined && !hosts.get(from)?.has(host)) throw new BuilderError(`${from} has no sites set and isn't sent to ${host} by any HTTP tool here, so it can't be used there. Call ask_for_key for a key for ${host}.`)
   }
   return target

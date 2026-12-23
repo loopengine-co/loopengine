@@ -154,6 +154,8 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-keycard { display: grid; gap: 8px; margin-top: 10px; padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); }
   .cx-keycard p { margin: 0; font-size: 13px; }
   .cx-keycard input { width: 100%; }
+  .cx-keybox { display: grid; gap: 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); }
+  .cx-keybox[hidden] { display: none; }
   .cx-compose { display: grid; gap: 8px; padding: 12px 18px 16px; border-top: 1px solid var(--line); }
   .cx-compose textarea { width: 100%; min-height: 64px; max-height: 200px; resize: vertical; font: inherit; font-size: 14px; }
   .cx-compose-row { display: flex; align-items: center; gap: 8px; }
@@ -406,6 +408,11 @@ ${consoleSidebarHtml}
           <div class="cx-field" id="cxSKeyWrap"><span class="cx-field-k">Key</span>
             <div class="cx-stack"><select id="cxSAuth" aria-label="How the key is sent"><option value="none">No key needed</option><option value="bearer">Bearer token</option><option value="header">In a header</option><option value="query">In the address</option></select><select id="cxSKeyFrom" aria-label="Which key"><option value="">Its own key</option></select></div>
             <div class="cx-stack"><input id="cxSAuthName" placeholder="Header name, e.g. x-api-key" hidden><input id="cxSKey" type="password" autocomplete="off" placeholder="Key" hidden></div>
+            <div class="cx-keybox" id="cxSNewKeyBox" hidden>
+              <div class="cx-stack"><input id="cxSNewKeyName" maxlength="64" placeholder="Key name, e.g. STRIPE_KEY" autocomplete="off" aria-label="Shared key name"><input id="cxSNewKeyVal" type="password" autocomplete="off" placeholder="Paste the key or token" aria-label="Shared key value"></div>
+              <input id="cxSNewKeySites" placeholder="May be sent to, e.g. api.stripe.com, *.stripe.com" autocomplete="off" aria-label="May be sent to">
+              <div class="cx-row"><button type="button" class="primary" id="cxSNewKeySave">Save shared key</button><button type="button" id="cxSNewKeyCancel">Cancel</button><span class="hint" id="cxSNewKeyMsg"></span></div>
+            </div>
             <p class="hint" id="cxSKeyHint">Saved as a workspace setting, never shown again.</p></div>
           <div class="cx-field" id="cxSRecApi" hidden><span class="cx-field-k">More than one page?</span>
             <div class="cx-stack"><select id="cxSPage" aria-label="Pages"><option value="none">One page</option><option value="page">Numbered pages (?page=1, 2&hellip;)</option><option value="next">A next-page link</option><option value="cursor">A cursor (after the last row)</option></select><input id="cxSPageParam" placeholder="Parameter, e.g. page" hidden><input id="cxSPageFrom" placeholder="Cursor from, e.g. id" hidden><input id="cxSPageMore" placeholder="More flag, e.g. has_more" hidden></div></div>
@@ -2391,21 +2398,60 @@ ${renderMarkdownScript}
       syncMode();
     }
   });
+  var editingSharedKey = '';
+  function urlHostGuess() {
+    try { return new URL(document.getElementById('cxSUrl').value.trim()).hostname.toLowerCase(); } catch (e) { return ''; }
+  }
+  function fillKeyFromOptions(selected) {
+    var fromSel = document.getElementById('cxSKeyFrom');
+    var usable = savedKeys.filter(function (k) { return k.set; });
+    if (selected && selected !== '__new__' && !usable.some(function (k) { return k.name === selected; })) {
+      usable.push({ name: selected, sites: [], saved: false });
+    }
+    var opts = '<option value="">Its own key</option>' +
+      usable.map(function (k) { return '<option value="' + esc(k.name) + '">Saved key: ' + esc(k.name) + (k.saved && k.sites.length ? ' (' + esc(k.sites.join(', ')) + ')' : '') + '</option>'; }).join('') +
+      (canSaveKeys ? '<option value="__new__">+ New shared key&hellip;</option>' : '');
+    fromSel.innerHTML = opts;
+    fromSel.value = selected || '';
+  }
   function syncAuth() {
     var type = authSel.value;
     var nameIn = document.getElementById('cxSAuthName');
     var keyIn = document.getElementById('cxSKey');
+    var fromSel = document.getElementById('cxSKeyFrom');
+    var keyBox = document.getElementById('cxSNewKeyBox');
+    var newName = document.getElementById('cxSNewKeyName');
+    var newVal = document.getElementById('cxSNewKeyVal');
+    var newSites = document.getElementById('cxSNewKeySites');
+    var newMsg = document.getElementById('cxSNewKeyMsg');
     nameIn.hidden = type !== 'header' && type !== 'query';
     nameIn.placeholder = type === 'query' ? 'Parameter name, e.g. api_key' : 'Header name, e.g. x-api-key';
-    var fromSel = document.getElementById('cxSKeyFrom');
-    var borrowed = type === 'none' ? '' : fromSel.value;
+    var selVal = type === 'none' ? '' : fromSel.value;
+    var isNew = selVal === '__new__';
+    var borrowed = isNew ? '' : selVal;
+    if (borrowed !== editingSharedKey) editingSharedKey = '';
     var saved = savedKeys.filter(function (k) { return k.name === borrowed; })[0];
     fromSel.hidden = type === 'none';
-    keyIn.hidden = type === 'none' || !!borrowed;
+    keyIn.hidden = type === 'none' || isNew || !!borrowed;
     keyIn.placeholder = editingSource && editingSource.ownKey ? 'Saved; type a new one to replace it' : 'Key';
+    if (isNew) {
+      keyBox.hidden = false;
+      newName.disabled = false;
+      newVal.placeholder = 'Paste the key or token';
+      if (!newSites.value.trim()) newSites.value = urlHostGuess();
+    } else if (borrowed && editingSharedKey === borrowed) {
+      keyBox.hidden = false;
+    } else {
+      keyBox.hidden = true;
+      newMsg.textContent = '';
+    }
+    var borrowedActions = canSaveKeys
+      ? ' <button type="button" class="cx-link" data-edit-shared-key="' + esc(borrowed) + '">Replace or change sites</button> &middot; <button type="button" class="cx-link danger" data-del-shared-key="' + esc(borrowed) + '">Remove key</button>'
+      : '';
     document.getElementById('cxSKeyHint').innerHTML = type === 'none' ? ''
-      : borrowed ? 'Uses the saved key ' + esc(borrowed) + (saved && saved.saved ? ', sent only to ' + esc(saved.sites.join(', ')) : '') + '. Manage keys on the <a href="/keys">Keys</a> page.'
-      : (canSaveKeys ? 'Saved for this source only, never shown again. To reuse a key across sources, save it on the <a href="/keys">Keys</a> page.' : 'Saving a key needs the console protected by a sign-in (LOOPENGINE_ADMIN_AUTH).');
+      : isNew ? 'Creates a reusable workspace key pinned to its allowed sites.'
+      : borrowed ? 'Uses the saved key ' + esc(borrowed) + (saved && saved.saved ? ', sent only to ' + esc(saved.sites.join(', ')) : '') + '.' + borrowedActions
+      : (canSaveKeys ? 'Saved for this source only, never shown again. Choose "+ New shared key" above to reuse a key across sources.' : 'Saving a key needs the console protected by a sign-in (LOOPENGINE_ADMIN_AUTH).');
   }
   function syncEvery() {
     document.getElementById('cxSAt').hidden = everySel.value !== '1d';
@@ -2461,7 +2507,85 @@ ${renderMarkdownScript}
   }
   document.querySelectorAll('input[name="cxSMode"]').forEach(function (r) { r.addEventListener('change', syncMode); });
   authSel.addEventListener('change', syncAuth);
-  document.getElementById('cxSKeyFrom').addEventListener('change', syncAuth);
+  document.getElementById('cxSKeyFrom').addEventListener('change', function () {
+    editingSharedKey = '';
+    if (this.value === '__new__') {
+      document.getElementById('cxSNewKeyName').value = '';
+      document.getElementById('cxSNewKeyVal').value = '';
+      document.getElementById('cxSNewKeySites').value = urlHostGuess();
+      document.getElementById('cxSNewKeyMsg').textContent = '';
+    }
+    syncAuth();
+    if (this.value === '__new__') document.getElementById('cxSNewKeyName').focus();
+  });
+  document.getElementById('cxSNewKeyCancel').addEventListener('click', function () {
+    var fromSel = document.getElementById('cxSKeyFrom');
+    editingSharedKey = '';
+    if (fromSel.value === '__new__') fromSel.value = '';
+    document.getElementById('cxSNewKeyMsg').textContent = '';
+    syncAuth();
+  });
+  document.getElementById('cxSNewKeySave').addEventListener('click', function () {
+    var btn = this;
+    var msg = document.getElementById('cxSNewKeyMsg');
+    var nameIn = document.getElementById('cxSNewKeyName');
+    var valIn = document.getElementById('cxSNewKeyVal');
+    var sitesIn = document.getElementById('cxSNewKeySites');
+    var name = (editingSharedKey || nameIn.value).trim();
+    var value = valIn.value;
+    var sites = sitesIn.value.trim();
+    if (!name) { msg.textContent = 'Enter a key name, like STRIPE_KEY.'; return; }
+    if (!editingSharedKey && !value) { msg.textContent = 'Paste the key value.'; return; }
+    var body = { sites: sites };
+    if (value) body.value = value;
+    btn.disabled = true;
+    msg.textContent = 'Saving…';
+    api('PUT', '/config/keys/' + encodeURIComponent(name), body).then(function (data) {
+      var savedName = (data && data.key && data.key.name) || name;
+      return loadSavedKeys().then(function () {
+        editingSharedKey = '';
+        valIn.value = '';
+        msg.textContent = '';
+        fillKeyFromOptions(savedName);
+        syncAuth();
+      });
+    }).catch(function (err) {
+      msg.textContent = err.message;
+    }).then(function () { btn.disabled = false; });
+  });
+  document.getElementById('cxSKeyHint').addEventListener('click', function (e) {
+    var editBtn = e.target.closest('[data-edit-shared-key]');
+    if (editBtn) {
+      var kname = editBtn.getAttribute('data-edit-shared-key');
+      var found = savedKeys.filter(function (k) { return k.name === kname; })[0];
+      editingSharedKey = kname;
+      var nameIn = document.getElementById('cxSNewKeyName');
+      nameIn.value = kname;
+      nameIn.disabled = true;
+      var valIn = document.getElementById('cxSNewKeyVal');
+      valIn.value = '';
+      valIn.placeholder = found && found.set ? 'Saved; paste a new value to replace it (optional)' : 'Paste the key or token';
+      document.getElementById('cxSNewKeySites').value = (found && found.sites ? found.sites.join(', ') : '') || urlHostGuess();
+      document.getElementById('cxSNewKeyMsg').textContent = '';
+      syncAuth();
+      document.getElementById('cxSNewKeySites').focus();
+      return;
+    }
+    var delBtn = e.target.closest('[data-del-shared-key]');
+    if (delBtn) {
+      var dname = delBtn.getAttribute('data-del-shared-key');
+      if (!confirm('Remove shared key ' + dname + '? Any source using it will stop working until updated.')) return;
+      api('DELETE', '/config/keys/' + encodeURIComponent(dname)).then(function () {
+        editingSharedKey = '';
+        return loadSavedKeys();
+      }).then(function () {
+        fillKeyFromOptions('');
+        syncAuth();
+      }).catch(function (err) {
+        formError('cxSourceFoot', err.message);
+      });
+    }
+  });
   everySel.addEventListener('change', syncEvery);
   function fieldsHtml() {
     if (!testFields.length) return '';
@@ -2519,6 +2643,7 @@ ${renderMarkdownScript}
       body.auth = type === 'header' || type === 'query' ? { type: type, name: document.getElementById('cxSAuthName').value.trim() } : { type: type };
       var keyFrom = document.getElementById('cxSKeyFrom').value;
       var key = document.getElementById('cxSKey').value;
+      if (type !== 'none' && keyFrom === '__new__') throw new Error('Click "Save shared key" first, or choose "Its own key".');
       if (type !== 'none' && keyFrom) body.auth.keyFrom = keyFrom;
       else if (type !== 'none' && key) body.key = key;
     }
@@ -2550,12 +2675,13 @@ ${renderMarkdownScript}
     document.getElementById('cxSName').value = s ? s.name : '';
     document.getElementById('cxSUrl').value = s ? s.url : '';
     authSel.value = s ? s.auth.type : 'none';
-    var fromSel = document.getElementById('cxSKeyFrom');
-    var usable = savedKeys.filter(function (k) { return k.set; });
+    editingSharedKey = '';
     var current = s && s.auth.keyFrom && !s.ownKey ? s.auth.keyFrom : '';
-    if (current && !usable.some(function (k) { return k.name === current; })) usable.push({ name: current, sites: [], saved: false });
-    fromSel.innerHTML = '<option value="">Its own key</option>' + usable.map(function (k) { return '<option value="' + esc(k.name) + '">Saved key: ' + esc(k.name) + (k.saved && k.sites.length ? ' (' + esc(k.sites.join(', ')) + ')' : '') + '</option>'; }).join('');
-    fromSel.value = current;
+    fillKeyFromOptions(current);
+    document.getElementById('cxSNewKeyName').value = '';
+    document.getElementById('cxSNewKeyVal').value = '';
+    document.getElementById('cxSNewKeySites').value = '';
+    document.getElementById('cxSNewKeyMsg').textContent = '';
     document.getElementById('cxSAuthName').value = s && s.auth.name ? s.auth.name : '';
     document.getElementById('cxSKey').value = '';
     everySel.value = s ? s.every : '1d';
@@ -2688,14 +2814,14 @@ ${renderMarkdownScript}
     var cards = (m.keyRequests || []).map(keyCardHtml).join('');
     return '<div class="cx-msg assistant">' + renderMarkdownPreview(m.text) + review + cards + '</div>';
   }
-  // A key Context Builder asked for: saved straight to the Keys page, never through the chat.
+  // A key Context Builder asked for: saved straight to workspace secrets, never through the chat.
   function keyCardHtml(k) {
     var saved = savedKeys.filter(function (x) { return x.name === k.name && x.set; })[0];
     if (saved) return '<div class="cx-keycard"><b>' + esc(k.name) + '</b> is saved.</div>';
     return '<div class="cx-keycard" data-keycard="' + esc(k.name) + '"><b>Add the key ' + esc(k.name) + '</b><p>' + esc(k.why) + '</p>' + (k.howToGet ? '<p class="hint">' + esc(k.howToGet) + '</p>' : '') +
       '<input type="password" autocomplete="off" data-key-value placeholder="Paste the key here, not in the chat" aria-label="Key">' +
       '<input data-key-sites value="' + esc(k.sites.join(', ')) + '" aria-label="May be sent to">' +
-      '<div class="cx-row"><button type="button" class="primary" data-key-save="' + esc(k.name) + '">Save key</button><span class="hint" data-key-msg>Only sent to ' + esc(k.sites.join(', ')) + '. Kept on the <a href="/keys">Keys</a> page.</span></div></div>';
+      '<div class="cx-row"><button type="button" class="primary" data-key-save="' + esc(k.name) + '">Save key</button><span class="hint" data-key-msg>Only sent to ' + esc(k.sites.join(', ')) + '. Saved securely and reusable across sources.</span></div></div>';
   }
   function renderChat(waiting) {
     var html = builder.display.map(lineHtml).join('');

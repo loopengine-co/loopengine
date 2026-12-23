@@ -256,7 +256,7 @@ export const evaluateScript: string = `  // ---- Unified Evaluate & Self-Improve
                 ? 'Using another model on the same provider (add a second provider under Models for cross-provider judging).'
                 : 'Pinned judge model for this agent.')) +
         '</span>'
-      : '<span class="hint">No judge model ready. <a href="/keys">Add a model key under Models</a> to enable LLM Judge.</span>';
+      : '<span class="hint">No judge model ready. <a href="/config?section=models">Add a model key under Models</a> to enable LLM Judge.</span>';
 
     var watchHtml = '';
     if (fb.improvement) {

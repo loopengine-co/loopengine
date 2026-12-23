@@ -240,9 +240,21 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
   // "agent" this agent's own agents/<name>/.env — see env-admin.ts's
   // DeclaredEnvVar.slot. The form/button classes and data-* attributes
   // are what wireEnvHandlers below binds to.
+  function isHttpToolEnvVar(v) {
+    return (v.abilityNames || []).some(function (n) { return String(n).indexOf('HTTP tool: ') === 0; });
+  }
+
+  function isMissingRequiredEnv(v, packKeys) {
+    if (v.set) return false;
+    if (v.slot === 'agent' && v.scope === 'agent') {
+      return !(v.abilityNames || []).every(function (n) { return packKeys[n]; });
+    }
+    return v.slot === 'shared' && isHttpToolEnvVar(v);
+  }
+
   function renderEnvSlotCell(v) {
     var status = !v.set
-      ? (v.slot === 'agent' && v.scope === 'agent'
+      ? ((v.slot === 'agent' && v.scope === 'agent') || (v.slot === 'shared' && isHttpToolEnvVar(v))
           ? '<span class="le-pill bad">missing</span>'
           : v.slot === 'agent'
             ? '<span class="hint">uses project-wide</span>'
@@ -310,10 +322,10 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
   }
 
   function renderEnvConfigHtml(vars) {
-    var summaryHtml = '<p class="muted pm-intro">Keys and settings the agent' + String.fromCharCode(8217) + 's apps and abilities read, like an API key. A secret is never shown again once saved. A project-wide value is shared by every agent (the project <code>.env</code>); one set for this agent wins over it (<code>agents/&lt;name&gt;/.env</code>).</p>';
-    if (!vars.length) return summaryHtml + '<div class="ab-empty">Nothing to set. When this agent gets an ability that needs a key or setting (Gmail' + String.fromCharCode(8217) + 's, say), it shows up here. Add one on its <a href="?tab=abilities" data-tab="abilities">Apps</a> tab.</div>';
+    var summaryHtml = '<p class="muted pm-intro">Keys and settings the agent' + String.fromCharCode(8217) + 's abilities and Custom HTTP tools read, like an API key. A secret is never shown again once saved. A project-wide value is shared by every agent (the project <code>.env</code>); one set for this agent wins over it (<code>agents/&lt;name&gt;/.env</code>).</p>';
+    if (!vars.length) return summaryHtml + '<div class="ab-empty">Nothing to set. Keys needed by this agent' + String.fromCharCode(8217) + 's installed abilities or Custom HTTP tools (<code>{{ENV_VAR}}</code>) show up here automatically.</div>';
     var packKeys = packNamesOf();
-    var missing = vars.filter(function (v) { return v.slot === 'agent' && v.scope === 'agent' && !v.set && !v.abilityNames.every(function (n) { return packKeys[n]; }); }).length;
+    var missing = vars.filter(function (v) { return isMissingRequiredEnv(v, packKeys); }).length;
     if (missing) summaryHtml += '<div class="approvals-nudge">' + (missing === 1 ? '1 setting is' : missing + ' settings are') + ' missing, so tools that need ' + (missing === 1 ? 'it' : 'them') + ' fail until set.</div>';
 
     // Grouped by declaring ability, not a single flat list — a var
@@ -424,7 +436,7 @@ export const abilitiesEnvScript: string = `  function actauthContentEl() {
     var badge = detail.querySelector('#setupKeysBadge');
     var det = detail.querySelector('#setup-keys');
     var packKeys = packNamesOf();
-    var missing = (vars || []).filter(function (v) { return v.slot === 'agent' && v.scope === 'agent' && !v.set && !(v.abilityNames || []).every(function (n) { return packKeys[n]; }); }).length;
+    var missing = (vars || []).filter(function (v) { return isMissingRequiredEnv(v, packKeys); }).length;
     var uniqueNames = {};
     (vars || []).forEach(function (v) { uniqueNames[v.name] = true; });
     var totalVars = Object.keys(uniqueNames).length;
