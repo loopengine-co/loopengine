@@ -209,25 +209,16 @@ describe('Retired Quick Actions runner and Context access HTTP routes', () => {
     }
   })
 
-  it('removes Quick Actions runner UI from Context page while keeping Agent Access and valid scripts', () => {
+  it("removes Quick Actions runner UI from Context page and keeps Agent Access on each agent's Guardrails tab", () => {
     for (const s of [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) {
       expect(() => new Function(s)).not.toThrow()
     }
     for (const removed of ['Quick Actions', 'Daily Oversight', 'id="cxOversight"', 'data-os-run', '/context/oversight', 'data-os-save', 'id="cxCheck"', 'cx-sec-checks']) {
       expect(contextPageHtml).not.toContain(removed)
     }
-    for (const snippet of [
-      'id="cx-sec-access"',
-      'data-agent-tier',
-      'data-agent-tier-reset',
-      'Set in code',
-      'Set here',
-      'Reset to code',
-      'Full (+ Sensitive)',
-      '/context/access',
-    ]) {
-      expect(contextPageHtml).toContain(snippet)
-    }
+    // Context access is set per agent, on its Guardrails tab (below).
+    expect(contextPageHtml).not.toContain('id="cx-sec-access"')
+    expect(contextPageHtml).toContain('href="/interview"')
 
     for (const s of [...agentsConfigPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) {
       expect(() => new Function(s)).not.toThrow()

@@ -74,14 +74,13 @@ Context describes a Space's scope: which apps it works with, what recurring work
    - **Examples**: real requests and what was done;
    - **Attached** documents (policies, price lists, SOPs).
    **Automate next** names the most ready job: described, with an example, its apps ready, and coming up most often. **Build an agent for this job** seeds the agent's instructions from the steps, rules and hand-offs, offers its apps, uses its examples as the first Evaluate tests, and records the agent on the job.
-4. **Suggested jobs** (`job-suggest.ts`): paste a few real emails or messages and Context Builder suggests the recurring jobs it sees. Nothing is added until you click **Add as a job**.
-5. **Agents in this space**: each agent's Context access, folded.
+4. **Suggested jobs** (`job-suggest.ts`): paste a few real emails or messages and Context Builder suggests the recurring jobs it sees. Nothing is added until you click **Add as a job**. **Still not sure what to build?** links to the interview (`/interview`).
 
 Notes, documents, sources, metrics, records, people and plans saved before this redesign stay on disk and agents still read them, but the page no longer lists them.
 
 ### Privacy & Access Control (`core/context/access.ts`)
 
-Every note, document, and source can be marked **Sensitive**. Each agent has an explicit Context Access tier (configured under **Context → Agents in this space** or on the agent's **Guardrails** tab):
+Every note, document, and source can be marked **Sensitive**. Each agent has an explicit Context Access tier (set on the agent's **Guardrails** tab):
 - **`Off`**: Agent cannot read Workspace Context.
 - **`Standard`**: Agent can read non-sensitive notes, documents, metrics, records, and plans.
 - **`Full (+ Sensitive)`**: Agent can also read items marked Sensitive.

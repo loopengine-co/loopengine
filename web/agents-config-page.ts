@@ -491,8 +491,7 @@ ${evaluateScript}
       (entry.overridden ? ' Overrides ' + (entry.baseSource === 'code' ? 'code' : 'default') + ': ' + (entry.baseSummary || '') + '.' : '');
     host.innerHTML =
       '<div class="pol-guards-main">' +
-        '<div class="pol-guards-head"><strong>Workspace Context access</strong>' + pill + srcPill +
-          '<a class="hint" style="margin-left:4px" href="/context?view=access">All agents &rarr;</a></div>' +
+        '<div class="pol-guards-head"><strong>Workspace Context access</strong>' + pill + srcPill + '</div>' +
         '<p class="hint" style="margin:0">' + escapeHtml(summary) + ' Changes apply on the next run.</p>' +
       '</div>' +
       '<div class="pol-context-actions">' + pills + reset + '</div>';

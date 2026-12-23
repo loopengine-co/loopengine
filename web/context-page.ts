@@ -8,8 +8,8 @@
 //   (?job=<id>) with how you do it: steps, rules, hand-offs, real examples
 //   and attached documents. Automate next names the most ready job.
 // - Suggested jobs: drafts Context Builder made from emails a person
-//   pasted; nothing is added until someone says so.
-// - Agents in this space: their Context access, folded.
+//   pasted; nothing is added until someone says so. Still not sure? The
+//   interview (/interview) suggests a first agent.
 //
 // Build an agent starts from a job: its steps, rules and hand-offs become
 // the instructions, its apps the tools offered, its examples the first
@@ -109,17 +109,6 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-ex { display: grid; gap: 6px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
   .cx-ex .cx-msrc { font-size: 12px; }
   .cx-ex p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  /* Agents in this space */
-  .cx-access > summary { cursor: pointer; list-style: none; }
-  .cx-access > summary::-webkit-details-marker { display: none; }
-  .cx-access[open] .cx-access-open, .cx-access:not([open]) .cx-access-close { display: none; }
-  .cx-access-body { display: grid; gap: 10px; margin-top: 12px; }
-  .cx-access-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
-  .cx-access-info { flex: 1 1 220px; min-width: 0; }
-  .cx-tiers { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
-  .cx-tiers button { height: 28px; padding: 0 10px; border: 0; border-radius: 0; background: var(--bg); color: var(--ink-muted); font-size: 12px; font-weight: 500; cursor: pointer; }
-  .cx-tiers button + button { border-left: 1px solid var(--line); }
-  .cx-tiers button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 16%, var(--bg)); color: var(--ink); font-weight: 700; }
   @media (max-width: 760px) { .cx-apps, .cx-examples { grid-template-columns: minmax(0, 1fr); } .cx-job-side { width: auto; } }
 </style>
 </head>
@@ -150,16 +139,11 @@ ${consoleShellScript}
   var PER = { day: 'a day', week: 'a week', month: 'a month' };
 
   var scope = null;       // GET /context/scope
-  var accessData = { agents: [] };
   var banner = null;      // { kind: 'info' | 'bad', text }
   var editing = '';       // the part open for editing: about, rule, addapp, app:<name>, addjob, facts, steps, rule-add, handoff, example, doc
   var openJob = new URLSearchParams(location.search).get('job') || '';
   var pasteOpen = false;
   var busy = false;
-  // Older links to Context's access view (?view=access) open Agents in this space.
-  var accessOpen = new URLSearchParams(location.search).get('view') === 'access';
-  var scrollToAccess = accessOpen;
-
   function activeSpace() {
     return (window.leShell && window.leShell.space) ? window.leShell.space() : 'default';
   }
@@ -325,33 +309,12 @@ ${consoleShellScript}
         ? 'Not sure what to list? Paste a few emails or messages you handled this week, and Context Builder suggests the jobs it sees.'
         : 'Suggestions from pasted emails need a model: <a class="cx-link" href="/config?section=models">add a model key</a>.') + '</span>' +
       (scope.canSuggest && !pasteOpen ? '<button type="button" class="cx-btn" data-paste-open>Paste examples</button>' : '') + '</div>' + paste + '</div>';
+    var interview = '<div class="cx-paste-row"><span>Still not sure what to build? Answer a few questions about your work and get a suggestion for your first agent.</span><a class="cx-btn" href="/interview">Find your first agent' + ARROW + '</a></div>';
     return '<section class="cx-sec" id="cx-sec-suggested"><div class="cx-head"><h2>Suggested jobs</h2><span class="cx-msrc">Work noticed that is not on your list yet. Nothing is added until you say so.</span></div>' +
-      (rows ? '<div class="cx-rows">' + rows + '</div>' : '') + box + '</section>';
-  }
-  var TIER_LABEL = { off: 'Off', standard: 'Standard', full: 'Full', custom: 'Custom' };
-  function accessSectionHtml() {
-    var list = accessData.agents || [];
-    var counts = {};
-    list.forEach(function (a) { counts[a.tier] = (counts[a.tier] || 0) + 1; });
-    var tally = Object.keys(TIER_LABEL).filter(function (k) { return counts[k]; }).map(function (k) { return counts[k] + ' ' + TIER_LABEL[k]; }).join(', ');
-    var sum = '<summary class="cx-head"><h2>Agents in this space</h2><span class="cx-msrc">' + (list.length ? plural(list.length, 'agent', 'agents') + ' · Context access: ' + tally : 'None yet') + '</span>' +
-      '<span class="cx-gap"></span><span class="cx-link cx-access-open">Manage access</span><span class="cx-link cx-access-close">Hide</span></summary>';
-    var lead = '<p class="cx-lead">How much of this space each agent may read. Standard hides items marked Sensitive; Full sees everything.</p>';
-    var tiers = [['off', 'Off'], ['standard', 'Standard'], ['full', 'Full (+ Sensitive)']];
-    var rows = list.map(function (a) {
-      var label = '<a href="/agents/config?agent=' + encodeURIComponent(a.name) + '&tab=policies" style="color:inherit;text-decoration:none">' + (a.displayName ? esc(a.displayName) + ' <span class="cx-msrc">(' + esc(a.name) + ')</span>' : esc(a.name)) + '</a>';
-      var pills = '<span class="cx-tiers" role="group" aria-label="Context access for ' + esc(a.name) + '">' + tiers.map(function (p) {
-        return '<button type="button" data-agent-tier="' + esc(a.name) + '" data-tier="' + p[0] + '" aria-pressed="' + (a.tier === p[0] ? 'true' : 'false') + '">' + p[1] + '</button>';
-      }).join('') + '</span>';
-      var src = a.source === 'override' ? ' <span class="cx-chip warn">Set here</span>' : (a.source === 'code' ? ' <span class="cx-chip">Set in code</span>' : '');
-      var reset = a.overridden ? '<button type="button" class="cx-link muted" data-agent-tier-reset="' + esc(a.name) + '">' + (a.baseSource === 'code' ? 'Reset to code' : 'Reset to default') + '</button>' : '';
-      return '<div class="cx-access-row"><div class="cx-access-info"><b>' + label + '</b>' + src + (a.tier === 'custom' ? ' <span class="cx-chip">Custom</span>' : '') + '</div>' + pills + reset + '</div>';
-    }).join('');
-    return '<section class="cx-sec" id="cx-sec-access"><details class="cx-access"' + (accessOpen ? ' open' : '') + '>' + sum +
-      '<div class="cx-access-body">' + lead + (rows || '<p class="hint">New agents start on Standard.</p>') + '</div></details></section>';
+      (rows ? '<div class="cx-rows">' + rows + '</div>' : '') + box + interview + '</section>';
   }
   function spaceHtml() {
-    return bannerHtml() + aboutHtml() + nextHtml() + appsHtml() + workHtml() + suggestionsHtml() + accessSectionHtml();
+    return bannerHtml() + aboutHtml() + nextHtml() + appsHtml() + workHtml() + suggestionsHtml();
   }
 
   // ---- One job ----
@@ -466,11 +429,6 @@ ${consoleShellScript}
     var j = openJob ? jobById(openJob) : null;
     if (openJob && !j) { openJob = ''; setUrl(true); }
     page.innerHTML = j ? jobHtml(j) : spaceHtml();
-    if (scrollToAccess && !j) {
-      scrollToAccess = false;
-      var acc = document.getElementById('cx-sec-access');
-      if (acc && acc.scrollIntoView) acc.scrollIntoView({ block: 'start' });
-    }
   }
   function setUrl(replace) {
     var u = new URL(location.href);
@@ -488,10 +446,7 @@ ${consoleShellScript}
     if (sc) sc.scrollTop = 0;
   }
   function reload() {
-    return Promise.all([
-      api('GET', '/context/scope').then(function (d) { scope = d; }),
-      api('GET', '/context/access').then(function (d) { if (d && d.agents) accessData = d; }).catch(function () {})
-    ]).then(render).catch(function (err) {
+    return api('GET', '/context/scope').then(function (d) { scope = d; render(); }).catch(function (err) {
       page.innerHTML = '<p class="hint">Could not load Context: ' + esc(err.message) + '</p>';
     });
   }
@@ -554,18 +509,7 @@ ${consoleShellScript}
     if (j && (id = t.getAttribute('data-doc-del'))) { saveJob(j, { docs: j.docs.filter(function (d) { return d !== id; }) }); return; }
     if (t.hasAttribute('data-doc-upload')) { document.getElementById('cxDocFile').click(); return; }
     if ((id = t.getAttribute('data-save'))) { save(id, j); return; }
-    if ((id = t.getAttribute('data-agent-tier'))) {
-      api('PUT', '/context/access/' + encodeURIComponent(id), { tier: t.getAttribute('data-tier') }).then(function (d) { if (d && d.agents) accessData = d; render(); }).catch(fail);
-      return;
-    }
-    if ((id = t.getAttribute('data-agent-tier-reset'))) {
-      api('PUT', '/context/access/' + encodeURIComponent(id), { tier: null }).then(function (d) { if (d && d.agents) accessData = d; render(); }).catch(fail);
-    }
   });
-  page.addEventListener('toggle', function (e) {
-    if (e.target && e.target.classList && e.target.classList.contains('cx-access')) accessOpen = e.target.open;
-  }, true);
-
   function save(what, j) {
     if (what === 'about') {
       api('PUT', '/context/profile', { about: val('cxAbout') }).then(function () { editing = ''; return reload(); }).catch(fail);
