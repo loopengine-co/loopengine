@@ -374,6 +374,7 @@ export type {
   McpEnvDecl,
   McpToolChoice,
 } from './core/mcp/mcp-agent-apps.js'
+export { APP_RECORDS_FILE, LEGACY_APP_RECORDS_FILE, APP_MANIFEST_FILE, LEGACY_APP_MANIFEST_FILE, appRecordsPath, writeAppRecords, appManifestPath, hasAppManifest, writeAppManifest } from './core/mcp/app-files.js'
 export {
   WorkspaceMcpAppError,
   WORKSPACE_MCP_APPS_DIR_ENV,
