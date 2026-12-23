@@ -1668,6 +1668,9 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
      one under another they share their lines; the teal-tinted buttons
      plain, as on the other pages. */
   .tab-panel:not([data-tab-panel="overview"]) section h3 { font-size: 20px; font-weight: 400; letter-spacing: -0.01em; }
+  /* Inside a Setup section (whose h2 is 18px), its subheadings sit a step below it. */
+  .tab-panel[data-tab-panel^="setup-"] section h3,
+  .tab-panel[data-tab-panel^="setup-"] .ab-add-head h3 { font-size: 15px; font-weight: 600; letter-spacing: 0; }
   .advanced-part { font-size: 22px; font-weight: 400; letter-spacing: -0.02em; }
   /* Side by side: a hairline grid. */
   .wf-fb-stat strong, .wf-fb-stat b { font-weight: 400; }
