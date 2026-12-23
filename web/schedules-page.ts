@@ -1,14 +1,14 @@
-// The console's Schedules page (/schedules): every workflow on a timer,
-// across agents, in two views under its top bar.
+// The console's Schedules page (/schedules, in the sidebar under Context):
+// every agent job on a timer, across agents, in two views under its top bar.
 //
-// - Schedules: a card for each schedule, in a hairline grid: what it
+// - Calendar (where it opens): a week, day by day: the runs that happened
+//   (from each schedule's history, by outcome) and those to come (worked
+//   out from each schedule's rule and its next run).
+// - All schedules (?view=list): a card for each schedule, in a hairline grid: what it
 //   runs, how often, its agent, when it runs next, and a switch to pause
 //   or resume it (POST /schedules/:id/pause|resume), with Run now and
 //   its workflow in a menu. Then the workflows with no schedule yet, to
 //   add one to.
-// - Calendar: a week, day by day: the runs that happened (from each
-//   schedule's history, by outcome) and those to come (worked out from
-//   each schedule's rule and its next run).
 //
 // + Add schedule opens Create schedule: which workflow, its name, how
 // often (an interval, daily at a time, weekly on a day, or once), whether
@@ -92,7 +92,9 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PAGE_ART_CSS}
   .sc-day-head b { font-size: 18px; font-weight: 500; color: var(--ink); }
   .sc-day.is-today .sc-day-head b { color: var(--accent-ink); }
   .sc-ev { display: grid; gap: 1px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); font-size: 12px; color: var(--ink); text-decoration: none; min-width: 0; }
-  .sc-ev b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sc-ev b { font-weight: 600; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+  .sc-ev span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sc-ev .sc-ev-agent { color: var(--ink-muted); }
   .sc-ev span { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
   .sc-ev.ok { background: var(--good-soft); border-color: transparent; }
   .sc-ev.ok span { color: var(--good); }
@@ -158,9 +160,8 @@ ${consoleSidebarHtml}
     <button type="button" class="le-menu-btn" data-le-menu aria-label="Open navigation">&#9776;</button>
     <h1 class="le-topbar-title">Schedules</h1>
     <span class="le-seg" role="tablist" aria-label="View">
-      <a href="/workflows">Workflows</a>
-      <button type="button" role="tab" data-view="list" aria-selected="true">Schedules</button>
-      <button type="button" role="tab" data-view="calendar" aria-selected="false">Calendar</button>
+      <button type="button" role="tab" data-view="calendar" aria-selected="true">Calendar</button>
+      <button type="button" role="tab" data-view="list" aria-selected="false">All schedules</button>
     </span>
     <span class="le-topbar-gap"></span>
     <label class="le-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="scSearch" placeholder="Search schedules" aria-label="Search schedules"></label>
@@ -211,7 +212,8 @@ ${consoleShellScript}
   var esc = window.leShell.esc;
   var page = document.getElementById('scPage');
   var params = new URLSearchParams(location.search);
-  var view = params.get('view') === 'calendar' ? 'calendar' : 'list';
+  // Opens on the calendar; ?view=list for every schedule as cards.
+  var view = params.get('view') === 'list' ? 'list' : 'calendar';
   var weekOffset = 0;
   var data = { tasks: [], workflows: [], zone: '' };
   var DAY = 86400000;
@@ -379,14 +381,14 @@ ${consoleShellScript}
       var href = t.workflow_id ? wfHref(t.agent, t.workflow_id, 'activity') : '/agents/config?agent=' + encodeURIComponent(t.agent) + '&tab=schedules';
       (t.history || []).forEach(function (h) {
         var at = Date.parse(h.ran_at);
-        if (at >= from && at < to) out.push({ at: at, title: title, kind: h.status === 'error' ? 'error' : 'ok', href: href, task: t.task_id });
+        if (at >= from && at < to) out.push({ at: at, title: title, agent: t.agentLabel, kind: h.status === 'error' ? 'error' : 'ok', href: href, task: t.task_id });
       });
       if (t.status !== 'scheduled' || !t.next_run_at) return;
       var next = Date.parse(t.next_run_at);
       var step = t.schedule && t.schedule.every ? everyMs(t.schedule.every) : 0;
       var n = 0;
       while (next < to && n < 400) {
-        if (next >= from && next > Date.now()) out.push({ at: next, title: title, kind: 'next', href: href, task: t.task_id });
+        if (next >= from && next > Date.now()) out.push({ at: next, title: title, agent: t.agentLabel, kind: 'next', href: href, task: t.task_id });
         if (!step) break;
         next += step; n++;
       }
@@ -405,7 +407,7 @@ ${consoleShellScript}
       var mine = events.filter(function (e) { return e.at >= dayFrom && e.at < dayTo; });
       var d = new Date(dayFrom);
       days.push('<div class="sc-day' + (dayFrom === today.getTime() ? ' is-today' : '') + '"><div class="sc-day-head"><b>' + d.getDate() + '</b>' + esc(d.toLocaleDateString(undefined, { weekday: 'short' })) + '</div>' +
-        mine.slice(0, 8).map(function (e) { return '<a class="sc-ev ' + e.kind + '" href="' + e.href + '" title="' + esc(e.title) + '"><b>' + esc(e.title) + '</b><span>' + esc(clock(e.at)) + (e.kind === 'error' ? ' ' + String.fromCharCode(183) + ' failed' : e.kind === 'ok' ? ' ' + String.fromCharCode(183) + ' done' : '') + '</span></a>'; }).join('') +
+        mine.slice(0, 8).map(function (e) { return '<a class="sc-ev ' + e.kind + '" href="' + e.href + '" title="' + esc(e.title + ' ' + String.fromCharCode(183) + ' ' + e.agent) + '"><b>' + esc(e.title) + '</b><span>' + esc(clock(e.at)) + (e.kind === 'error' ? ' ' + String.fromCharCode(183) + ' failed' : e.kind === 'ok' ? ' ' + String.fromCharCode(183) + ' done' : '') + '</span><span class="sc-ev-agent">' + esc(e.agent) + '</span></a>'; }).join('') +
         (mine.length > 8 ? '<span class="sc-more">+' + (mine.length - 8) + ' more</span>' : '') + '</div>');
     }
     return '<div class="le-tiles"><div class="sc-week-bar"><h2>' + esc(label) + '</h2><button type="button" data-week="-1" aria-label="Previous week">' + String.fromCharCode(8249) + '</button><button type="button" data-week="0">This week</button><button type="button" data-week="1" aria-label="Next week">' + String.fromCharCode(8250) + '</button></div>' +
@@ -425,7 +427,7 @@ ${consoleShellScript}
     if (!b) return;
     view = b.getAttribute('data-view');
     var u = new URL(location.href);
-    if (view === 'calendar') u.searchParams.set('view', 'calendar'); else u.searchParams.delete('view');
+    if (view === 'list') u.searchParams.set('view', 'list'); else u.searchParams.delete('view');
     history.replaceState(null, '', u);
     render();
   });

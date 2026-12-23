@@ -68,6 +68,9 @@ const APPS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stro
 // Context: stacked layers, what the workspace knows.
 const CONTEXT_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg>'
 
+// Schedules: a calendar page.
+const SCHEDULES_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>'
+
 // A chip, for Models.
 const MODELS_ICON = '<svg class="le-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="10" y="10" width="4" height="4"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>'
 
@@ -131,6 +134,7 @@ export const consoleSidebarHtml: string = `<aside class="le-sidebar" aria-label=
     <a class="le-rail-item" href="/" data-le-nav-head="home" data-le-section="home" hidden>${HOME_ICON}<span class="le-label">Home</span></a>
     <a class="le-rail-item" href="/inbox" data-le-nav-head="inbox" data-le-section="inbox">${INBOX_ICON}<span class="le-label">Inbox</span><span class="le-pill warn le-inbox-count" id="leInboxCount" hidden></span></a>
     <a class="le-rail-item" href="/context" data-le-nav-head="context" data-le-section="context">${CONTEXT_ICON}<span class="le-label">Context</span></a>
+    <a class="le-rail-item" href="/schedules" data-le-nav-head="schedules" data-le-section="schedules">${SCHEDULES_ICON}<span class="le-label">Schedules</span></a>
     <div class="le-rail-scroll">
     <div class="le-rail-row le-rail-agents" data-le-row="agents"><a class="le-rail-item" href="/agents" data-le-nav-head="agents" data-le-section="agents">${AGENTS_ICON}<span class="le-label">Agents</span></a><a class="le-rail-new" href="/agents?build=1" data-le-build-agent title="Build an agent" aria-label="Build an agent">+</a></div>
     <a class="le-rail-item le-build-item" href="/agents?build=1" data-le-section="build" data-le-build-agent>${BUILD_ICON}<span class="le-label">Build an agent</span></a>
@@ -753,7 +757,7 @@ export const consoleShellScript: string = `<script>
   var section = params.get('section');
   var foot = page === 'config'
     ? (section === 'abilities' || section === 'gateways' || section === 'apps' ? 'apps' : section === 'settings' ? 'settings' : 'models')
-    : page === 'interview' || page === 'workflows' || page === 'schedules' || page === 'audit' || page === 'policies' || page === 'channels' ? page : '';
+    : page === 'interview' || page === 'workflows' || page === 'audit' || page === 'policies' || page === 'channels' ? page : '';
   // The section this page is in, whose column shows beside the sections.
   var sidebar = document.querySelector('.le-sidebar');
   // An agent's own pages (and its workflows) are marked in the agent tree

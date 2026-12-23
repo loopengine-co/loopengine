@@ -36,13 +36,12 @@ describe('Batch 3 workspace UI polish', () => {
     expect(playgroundHtml).toContain('function safeUrl(')
   })
 
-  it('pages first (Home, Inbox, Context), then the agents (scrolling), Build first, with Govern and Configure folded below and Workflows/Schedules removed', () => {
+  it('pages first (Home, Inbox, Context, Schedules), then the agents (scrolling), Build first, with Govern and Configure folded below and Workflows removed', () => {
     const at = (needle: string) => consoleSidebarHtml.indexOf(needle)
     const scroll = at('<div class="le-rail-scroll">')
     const bottom = at('<div class="le-rail-bottom"')
     expect(consoleSidebarHtml).not.toContain('>Operate<')
     expect(consoleSidebarHtml).not.toContain('data-le-section="workflows"')
-    expect(consoleSidebarHtml).not.toContain('data-le-section="schedules"')
     expect(at('data-le-section="home"')).toBeLessThan(at('data-le-section="inbox"'))
     expect(at('data-le-section="inbox"')).toBeLessThan(scroll)
     expect(scroll).toBeGreaterThan(0)
@@ -54,7 +53,7 @@ describe('Batch 3 workspace UI polish', () => {
       expect(order).toEqual([...order].sort((a, b) => a - b))
     }
     // The core spine pages above; then flat agents (scrolling).
-    inPart(0, scroll, ['home', 'inbox', 'context'])
+    inPart(0, scroll, ['home', 'inbox', 'context', 'schedules'])
     expect(consoleSidebarHtml).not.toContain('data-le-section="radar"')
     expect(consoleSidebarHtml).toContain('href="/interview" data-le-nav="interview" id="leFirstAgent"')
     expect(consoleSidebarHtml).not.toContain('data-le-section="goals"')
