@@ -5,8 +5,7 @@
 // picks an answer (core/context/jobs.ts settleProposedSteps, answerJobQuestion).
 import type { ModelCall } from '../run-agent.js'
 import { getJob, setJobProposal, type JobAnswer, type JobQuestion, type WorkJob } from './jobs.js'
-import { ContextError } from './notes.js'
-import { textOf } from './lists.js'
+import { ContextError, textOf } from './lists.js'
 import { readScope } from './space-scope.js'
 import { SUGGESTED_BY } from './job-suggest.js'
 

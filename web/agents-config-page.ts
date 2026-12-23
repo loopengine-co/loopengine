@@ -471,7 +471,7 @@ ${evaluateScript}
       return;
     }
     if (!entry) {
-      host.innerHTML = '<div class="pol-guards-main"><div class="pol-guards-head"><strong>Workspace Context access</strong></div><p class="hint" style="margin:0">Manage which workspace context this agent can read on <a href="/context?view=access">Context &rarr; Overview</a>.</p></div>';
+      host.innerHTML = '<div class="pol-guards-main"><div class="pol-guards-head"><strong>Workspace Context access</strong></div><p class="hint" style="margin:0">Manage workspace Context and documents on <a href="/context">Context</a>.</p></div>';
       return;
     }
     var tiers = [['off', 'Off'], ['standard', 'Standard'], ['full', 'Full (+ Sensitive)']];

@@ -27,7 +27,7 @@ loopengine/
 │   ├── agent-runs.ts      # Run records, traces, replay data
 │   ├── agent-triggers.ts  # Webhook & event triggers
 │   ├── audit-store.ts     # Hash-chained tamper-evident audit log
-│   ├── context/           # Shared Workspace Context (notes, docs, sources, metrics, records, plans, access)
+│   ├── context/           # Space Context (profile, space-scope, jobs, job-suggest, job-draft, job-runs, library documents, access)
 │   ├── channels/          # Unified inbound & outbound messaging (Slack, Telegram, Lark, Email, Webhook)
 │   ├── gateways/          # External tool gateways (Composio, Scalekit, Nango, Arcade)
 │   ├── mcp/               # MCP app catalog, OAuth, workspace app store & per-agent tool selection
@@ -35,8 +35,8 @@ loopengine/
 │   ├── security/          # Code guards (hooks), Safe Mode, spend caps, approval links, secret store, roles
 │   ├── sessions/          # Session storage (File / SQLite / Redis), context compaction, crash recovery
 │   ├── skillgarden/       # On-demand SKILL.md discovery, indexing, and token-budget loading
-│   ├── system-tools/      # Built-in tools (ask_user, context tools, schedule tools, read_file)
-│   ├── system-agents/     # Built-in helper agents (Interviewer, Context Builder, Self-Improve)
+│   ├── system-tools/      # Built-in tools (ask_user, system_context_documents, schedule tools, read_file)
+│   ├── system-agents/     # Built-in helper agents (Interviewer, Self-Improve)
 │   └── utils/             # Schema helpers, time zones, vector search
 ├── web/                   # Browser Console pages, admin services & HTTP route modules (`web/http/`)
 ├── adapters/              # HTTP + SSE server (`adapters/http.ts`) and CLI entrypoints
@@ -53,7 +53,7 @@ LoopEngine's primary workspace is built around **two core pillars** plus the **I
 
 | Pillar | Route | Purpose |
 | :--- | :--- | :--- |
-| **Context** | `/context` | Shared knowledge base for the space — rules, facts, documents, live app/API/CSV data, metrics, people, and plans that agents read when working. |
+| **Context** | `/context` | Shared Space scope — what the space covers, rules for every job, in-scope apps & boundaries, recurring jobs (with examples & steps), and uploaded reference documents. |
 | **Agents** | `/agents` & `/agents/config` | The workers themselves — each configured with a prompt, on-demand Skills, typed Tools, deterministic Guardrails, Triggers, Channels, and its own Evaluate & Self-Improve loop. |
 | **Inbox** | `/inbox` | Central operations queue where every approval request, agent question, and run outcome lands automatically. |
 
@@ -65,27 +65,26 @@ Context describes a Space's scope: which apps it works with, what recurring work
 
 ### What's on the page
 
-1. **What this space covers**: the Space's description (`targets.ts` profile) and a few **rules for every job here** (`space-scope.ts`).
-2. **Apps in this space** (`space-scope.ts`): which of the workspace's connected MCP apps are in scope, with what agents here may read and change with each. Apps are connected once for the workspace (Configure → Apps); **Build an agent** in a Space offers only its picked apps, or every connected app until it picks some.
+1. **What this space covers**: the Space's description (`profile.ts`) and **rules for every job here** (`space-scope.ts`). Both are injected directly into the system prompt of every agent run in that Space (unless its Context Access is `Off`).
+2. **Apps in this space** (`space-scope.ts`): which of the workspace's connected MCP apps are in scope, with what agents here may read and change with each (also injected into agent runs). Apps are connected once for the workspace (Configure → Apps); **Build an agent** in a Space offers only its picked apps, or every connected app until it picks some.
 3. **Work in this space** (`jobs.ts`): the recurring jobs. Each opens as its own page (`/context?job=<id>`) with:
    - facts: how often, who does it today, what starts it, which apps it uses;
    - **How you do it**: the steps, in your own words;
    - **Rules** and **Hand it to a person when**;
    - **Examples**: real requests and what was done;
    - **Attached** documents (policies, price lists, SOPs).
-   With examples but no steps, **Context Builder** drafts the steps (**Use these steps**, **Edit** or **Write my own**) and asks up to two questions the examples don't settle; each one-click answer becomes a rule or a hand-off (`job-draft.ts`).
-   **Who should do this job?** builds a new agent, or adds the job to an existing agent as a skill it loads when such a request comes in, with the examples joining its tests (`POST /agents/:name/jobs/from-context`).
+   With examples but no steps, the workspace model drafts the steps (**Use these steps**, **Edit** or **Write my own**) and asks up to two questions the examples don't settle; each one-click answer becomes a rule or a hand-off (`job-draft.ts`).
+   **Who should do this job?** builds a new agent, or adds the job to an existing agent as a skill (`SKILL.md`) it loads on demand, with the examples joining its tests and `{ agent, skill }` recorded on the job (`POST /agents/:name/jobs/from-context`). Teaching a correction rule on an agent's **Evaluate** tab also syncs that rule back onto the linked Context Job as a verified correction (`from: 'correction'`).
    **Automate next** names the most ready job: described, with an example, its apps ready, and coming up most often. **Build an agent for this job** seeds the agent's instructions from the steps, rules and hand-offs, offers its apps, uses its examples as the first Evaluate tests, and records the agent on the job.
-4. **Suggested jobs**: paste a few real emails or messages and Context Builder suggests the recurring jobs it sees (`job-suggest.ts`). Once a week per space it also looks at the agents' own runs for requests they asked a person about or had turned down, and suggests a job when at least 3 look alike (`job-runs.ts`), naming the agent they came from. Nothing is added until you click **Add as a job**, which drafts the steps straight away. **Still not sure what to build?** links to the interview (`/interview`).
-
-Notes, documents, sources, metrics, records, people and plans saved before this redesign stay on disk and agents still read them, but the page no longer lists them.
+4. **Documents in this space** (`library.ts` + `pdf-text.ts`): upload `.pdf`, `.txt`, or `.md` files (or paste text) for policies, contracts, price lists, and SOPs. View, mark **Sensitive**, or remove them directly on `/context`. When a space has readable documents, agents automatically get the untrusted `system_context_documents` tool to search and quote them on demand (zero tool overhead in spaces without documents).
+5. **Suggested jobs**: paste a few real emails or messages and the workspace model suggests the recurring jobs it sees (`job-suggest.ts`). Once a week per space it also looks at the agents' own runs for requests they asked a person about or had turned down, and suggests a job when at least 3 look alike (`job-runs.ts`), naming the agent they came from. Nothing is added until you click **Add as a job**, which drafts the steps straight away. **Still not sure what to build?** links to the interview (`/interview`).
 
 ### Privacy & Access Control (`core/context/access.ts`)
 
-Every note, document, and source can be marked **Sensitive**. Each agent has an explicit Context Access tier (set on the agent's **Guardrails** tab):
-- **`Off`**: Agent cannot read Workspace Context.
-- **`Standard`**: Agent can read non-sensitive notes, documents, metrics, records, and plans.
-- **`Full (+ Sensitive)`**: Agent can also read items marked Sensitive.
+Any Space document can be marked **Sensitive** (or tagged `hr`, `legal`, `payroll`, `private`, `confidential`). Each agent has an explicit Context Access tier (set on the agent's **Guardrails** tab):
+- **`Off`**: Agent receives no Space Context in its system prompt and cannot access Space documents.
+- **`Standard`** (default): Agent receives Space description, rules, and app boundaries, and can search/read non-sensitive Space documents.
+- **`Full (+ Sensitive)`**: Agent can also search and read Space documents marked Sensitive.
 
 ---
 
@@ -228,7 +227,7 @@ LoopEngine closes the reliability loop on every agent's **Evaluate** tab (`evalu
 2. **Safe Dry-Run & Teach**
    - Click **Dry-run** (or **Run all**) to execute cases safely: read-only tools can run or replay while **all mutating tools are simulated** (never touching production APIs or sending real messages).
    - Inspect the agent's reply, tools called, and simulated writes.
-   - Click **Teach** on any unsatisfactory output to describe what should happen instead — saving the lesson directly into the **relevant Skill (`SKILL.md`)** or the agent's **System Prompt** (so job-specific improvements refine the right Skill instead of bloating the base prompt).
+   - Click **Teach** on any unsatisfactory output to describe what should happen instead — saving the lesson directly into the **relevant Skill (`SKILL.md`)** or the agent's **System Prompt**, and recording the rule on the linked Context Job as a verified human correction (`from: 'correction'`).
 3. **LLM Judge & Model Picker**
    - Choose which **LLM Judge model** evaluates your cases (defaulting to the agent's model, or pick any other configured provider/model from the dropdown).
    - The Judge grades each case against your expected behavior and feedback rules with clear pass/fail verdicts and per-case reasoning.
@@ -245,7 +244,7 @@ LoopEngine closes the reliability loop on every agent's **Evaluate** tab (`evalu
 
 - **Space Switcher**: Located at the top of the left sidebar. Click it to switch spaces, **Rename** any space (including the `Default` space), or click **`+ New space`** to create a new one. Your active Space stays sticky across sidebar navigation.
 - **What Is Scoped Per Space**:
-  - **Context**: Notes, documents, data sources, metrics, records, people, and plans.
+  - **Context**: Space description, rules for every job, in-scope apps & boundaries, recurring jobs, suggested jobs, and uploaded reference documents.
   - **Agents**: Each agent belongs to a Space (changeable anytime via **Setup → Edit** or when duplicating/building).
   - **Inbox**: Defaults to **This space**, with a one-click **`All spaces`** toggle to see every pending item across the workspace.
 - **What Is Workspace-Global (Shared Across Spaces)**:

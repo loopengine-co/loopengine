@@ -234,38 +234,33 @@ export { WebhookNotifier } from './core/channels/webhook.js'
 // this is the server-side function that actually resolves a pending
 // question in-process, aliased to avoid colliding with that name.
 export { listQuestions, answerQuestion as resolvePendingQuestion, findQuestion, createAskUserTool, createScheduleTools, createContextTools } from './core/system-tools/index.js'
-// The workspace's shared context (core/context/notes.ts) and what every run is told
-// about the workspace (core/workspace-facts.ts).
-export { addNote, readNotes, searchNotes, ContextError, type ContextNote, type NoteQuery } from './core/context/notes.js'
-export { noteRunFinished } from './core/context/run-notes.js'
+// Space Context (profile, scope, jobs, uploaded documents, access control)
+// and workspace facts (core/workspace-facts.ts).
+export { ContextError } from './core/context/lists.js'
 export { workspaceFacts, workspaceName } from './core/workspace-facts.js'
-export { updateNote, deleteNote } from './core/context/notes.js'
-export { readSources, getSource, createSource, updateSource, approveSource, checkSource, deleteSource, runSource, tickSources, nextSourceWakeAt, fetchSource, pickableFields, checkSourceTarget, checkKeyFrom, secretEnvName, type ContextSource, type SourceInput, type SourceDraft, type SourceMode } from './core/context/sources.js'
-export { createContextRoutes, sourceKey, type ContextRoutesDeps } from './web/http/context-routes.js'
+export { createContextRoutes, type ContextRoutesDeps } from './web/http/context-routes.js'
 export { contextPageHtml } from './web/context-page.js'
-export { readPoints, addPoints, deleteMetric, pointsFromValue, recordSourcePoints, listMetrics, querySeries, dailyTotals, forecastSeries, type MetricPoint, type MetricSummary, type SeriesQuery, type SeriesStats, type Forecast } from './core/context/metrics.js'
-export { readTargets, createTarget, updateTarget, deleteTarget, targetView, targetViews, periodOf, describeRule, readProfile, setProfileProject, writeSpaceProfile, type Target, type TargetView, type TargetStatus, type TargetInput, type WorkspaceProfile } from './core/context/targets.js'
-export { fetchApiRows, parseCsv, saveUpload, readUpload, deleteUpload, queryRows, describeRows, findRowsPath, fillRange, defaultRange, type Row, type RecordQuery, type QueryResult, type Pagination, type FetchedRows } from './core/context/records.js'
-export { sourceRows, sourceKeyOf } from './core/context/sources.js'
-/** @deprecated Checks were removed; kept as no-ops so older project templates upgrading loopengine start cleanly. */
+export { readProfile, setProfileProject, writeSpaceProfile, type WorkspaceProfile } from './core/context/profile.js'
+/** @deprecated Legacy Context polling/notes/checks helpers removed in lean Space Context; kept as no-ops so older project templates upgrading loopengine start cleanly. */
 export function nextCheckWakeAt(): string | undefined { return undefined }
 export async function sourceCheckRows(): Promise<{ rows: Record<string, unknown>[] }> { return { rows: [] } }
 export async function tickChecks(_rowsFor?: unknown, _now?: Date): Promise<string[]> { return [] }
+export function noteRunFinished(_input?: unknown): void {}
+export function nextSourceWakeAt(): string | undefined { return undefined }
+export async function tickSources(_keyFor?: unknown, _now?: Date, _digest?: unknown): Promise<string[]> { return [] }
+export type Digester = (input: unknown) => Promise<string>
+export async function writeDigest(_modelCall?: unknown, _input?: unknown): Promise<string> { return '' }
+export function modelTermsReader(_modelCall?: unknown): (doc: unknown, text: string) => Promise<Record<string, unknown>> { return async () => ({}) }
+export function sourceKey(_id: string): string | undefined { return undefined }
 export { readKeyInfo, getKeyInfo, saveKeyInfo, deleteKeyInfo, checkKeyName, checkSites, siteMatches, keyAllowsHost, assertKeyAllowed, type WorkspaceKeyInfo } from './core/security/workspace-keys.js'
 export { createKeysRoutes, listKeys, type KeysRoutesDeps, type KeyView, type KeyUse } from './web/http/keys-routes.js'
-export { AREAS, checkArea, guessArea, type AreaId } from './core/context/areas.js'
-export { readPeople, createPerson, updatePerson, deletePerson, type Person, type PersonInput } from './core/context/people.js'
-export { readPlans, createPlan, updatePlan, approvePlan, deletePlan, planState, planViews, PLAN_TYPES, type PlanItem, type PlanView, type PlanType, type PlanState, type PlanInput } from './core/context/plans.js'
-export { effectiveContextScope, scopeAllowsSensitive, describeAgentAccess, setAgentAccessTier, ACCESS_TIERS, type AccessTier, type AgentAccessView } from './core/context/access.js'
-export { readLibrary, readDocText, createDoc, updateDoc, deleteDoc, searchLibrary, readDoc, findTerms, termsToPlans, modelTermsReader, checkTerms, DOC_TYPES, type LibraryDoc, type DocTerms, type DocType, type TermsReader } from './core/context/library.js'
-export { readJobs, readAllJobs, getJob, createJob, updateJob, acceptJob, setJobAgent, setJobProposal, settleProposedSteps, answerJobQuestion, deleteJob, perWeek, jobReadiness, automateNext, jobInstructions, type WorkJob, type JobInput, type JobVolume, type JobPer, type JobRule, type JobHandoff, type JobExample, type JobReadiness, type JobDraft, type JobProposal, type JobQuestion, type JobAnswer } from './core/context/jobs.js'
+export { effectiveContextScope, scopeAllowsSensitive, describeAgentAccess, setAgentAccessTier, ACCESS_TIERS, SENSITIVE_TAGS, isSensitiveTag, isSensitiveItem, scopeKinds, checkKind, type AccessTier, type AgentAccessView } from './core/context/access.js'
+export { readLibrary, readDocText, createDoc, updateDoc, deleteDoc, searchLibrary, readDoc, DOC_TYPES, MAX_DOC_CHARS, type LibraryDoc, type DocType, type DocInput, type DocHit } from './core/context/library.js'
+export { readJobs, readAllJobs, getJob, createJob, updateJob, acceptJob, setJobAgent, addJobCorrectionRule, setJobProposal, settleProposedSteps, answerJobQuestion, deleteJob, perWeek, jobReadiness, automateNext, jobInstructions, type WorkJob, type JobInput, type JobVolume, type JobPer, type JobRule, type JobHandoff, type JobExample, type JobReadiness, type JobDraft, type JobProposal, type JobQuestion, type JobAnswer } from './core/context/jobs.js'
 export { readScope, writeScopeRules, writeScopeApps, markRunsChecked, type SpaceScope, type ScopeApp } from './core/context/space-scope.js'
 export { suggestJobsFromText, JOB_SUGGEST_PROMPT } from './core/context/job-suggest.js'
 export { draftJobFromExamples, JOB_DRAFT_PROMPT } from './core/context/job-draft.js'
 export { suggestJobsFromRuns, RUN_SUGGEST_PROMPT, MIN_SIMILAR, type RunAgent } from './core/context/job-runs.js'
-export { writeDigest, compactData, earlierNotes, digestMessage, DIGEST_PROMPT, type Digester, type DigestInput } from './core/context/digest.js'
-export { answerBuilder, readBuilder, resetBuilder, builderEnabled, builderToolsFor, connectedApis, keyHosts, isPrivateHost, trimTranscript, BuilderError, type BuilderDeps, type BuilderAgent, type BuilderLine } from './web/context-builder-admin.js'
-export { runBuilderTurn, builderTools, BUILDER_PROMPT, BUILDER_NAME, DEFAULT_KINDS, type BuilderTools } from './core/system-agents/context-builder.js'
 export type { PendingQuestion } from './core/system-tools/index.js'
 
 export { editAgentFile, AgentEditNotSupportedError, AgentFileNotFoundError } from './web/agent-file-admin.js'

@@ -8,8 +8,7 @@
 // (from emails a person pasted) that waits until someone adds it.
 import { randomBytes } from 'node:crypto'
 import { DEFAULT_SPACE_ID, matchesSpace, normalizeSpaceId } from '../spaces.js'
-import { ContextError } from './notes.js'
-import { readList, textOf, writeList } from './lists.js'
+import { ContextError, readList, textOf, writeList } from './lists.js'
 
 export type JobPer = 'day' | 'week' | 'month'
 
@@ -83,6 +82,8 @@ export interface WorkJob {
   docs: string[]
   /** The agent that does this job now. */
   agent?: string
+  /** The skill on `agent` that holds this job, when added to an existing agent. */
+  skill?: string
   /** The agent whose runs it was suggested from: the natural one to give it to. */
   fromAgent?: string
   /** A suggestion: who made it and why; `agent` when it came from that agent's runs. */
@@ -111,7 +112,7 @@ function checkVolume(v: unknown): JobVolume | undefined {
 }
 
 /** The fields a job may have, cleaned; `old` fills in what `input` leaves out. */
-function checkJob(input: JobInput, old?: WorkJob): Omit<WorkJob, 'id' | 'createdAt' | 'updatedAt' | 'draft' | 'agent'> {
+function checkJob(input: JobInput, old?: WorkJob): Omit<WorkJob, 'id' | 'createdAt' | 'updatedAt' | 'draft' | 'agent' | 'skill'> {
   const has = (k: keyof JobInput) => Object.prototype.hasOwnProperty.call(input, k)
   const name = has('name') ? textOf(input.name, 120) : old?.name
   if (!name) throw new ContextError('a job needs a name, e.g. "Process refund requests"')
@@ -194,6 +195,7 @@ export function updateJob(id: string, input: JobInput): WorkJob {
     id: old.id,
     ...checkJob(input, old),
     ...(old.agent ? { agent: old.agent } : {}),
+    ...(old.skill ? { skill: old.skill } : {}),
     ...(old.fromAgent ? { fromAgent: old.fromAgent } : {}),
     ...(old.draft ? { draft: old.draft } : {}),
     ...(old.proposal ? { proposal: old.proposal } : {}),
@@ -207,9 +209,34 @@ export function acceptJob(id: string): WorkJob {
   return change(id, ({ draft, ...rest }) => (draft?.agent ? { ...rest, fromAgent: draft.agent } : rest))
 }
 
-/** Records the agent built for (or given) the job; undefined clears it. */
-export function setJobAgent(id: string, agent: string | undefined): WorkJob {
-  return change(id, ({ agent: _a, ...rest }) => (agent ? { ...rest, agent } : rest))
+/** Records the agent (and optional skill) built for or given the job; undefined clears both. */
+export function setJobAgent(id: string, agent: string | undefined, skill?: string): WorkJob {
+  const cleanSkill = agent ? textOf(skill, 80) : undefined
+  return change(id, ({ agent: _a, skill: _s, ...rest }) => (agent ? { ...rest, agent, ...(cleanSkill ? { skill: cleanSkill } : {}) } : rest))
+}
+
+/** Appends a rule taught from a human correction onto the job linked to
+ * `agent` (matching `skill` when provided). No-op if no linked job matches
+ * or the same rule is already present on it. */
+export function addJobCorrectionRule(agent: string, rule: string, skill?: string): WorkJob | undefined {
+  const text = textOf(rule, 400)
+  if (!text) return undefined
+  const owned = readAllJobs().filter((j) => !j.draft && j.agent === agent)
+  if (!owned.length) return undefined
+  const skillId = textOf(skill, 80)
+  let target: WorkJob | undefined
+  if (skillId) {
+    target = owned.find((j) => j.skill === skillId)
+    if (!target) {
+      const main = owned.filter((j) => !j.skill)
+      if (main.length === 1) target = main[0]
+    }
+  } else {
+    target = owned.find((j) => !j.skill) ?? (owned.length === 1 ? owned[0] : undefined)
+  }
+  if (!target) return undefined
+  if (target.rules.some((r) => r.text.trim().toLowerCase() === text.toLowerCase())) return target
+  return updateJob(target.id, { rules: [...target.rules, { text, from: 'correction' }] })
 }
 
 /** Saves (or, with undefined, drops) what Context Builder drafted for the job. */

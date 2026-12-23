@@ -4,7 +4,6 @@
 //   GET/PUT/DELETE  /agents/:name/apps/:app
 import { readFileSync, rmSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { join } from 'node:path'
 import {
   McpAppCollisionError,
   McpAppManifestError,

@@ -1,11 +1,12 @@
-// Small JSON lists in <scheduler dir>/context/ (people.json, plans.json,
-// library.json…): read whole, written to a temporary file and renamed
-// over the old one, so a crash never leaves half a file.
+// Small JSON lists in <scheduler dir>/context/ (jobs.json, library.json…):
+// read whole, written to a temporary file and renamed over the old one,
+// so a crash never leaves half a file.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { schedulerDir } from '../audit-store.js'
 import { formatWallTime, workspaceTimeZone } from '../utils/time-zone.js'
-import { ContextError } from './notes.js'
+
+export class ContextError extends Error {}
 
 export function contextFile(name: string): string {
   return path.join(schedulerDir(), 'context', name)

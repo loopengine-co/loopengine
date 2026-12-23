@@ -14,7 +14,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { schedulerDir } from '../audit-store.js'
-import { ContextError } from '../context/notes.js'
+import { ContextError } from '../context/lists.js'
 
 export interface WorkspaceKeyInfo {
   name: string

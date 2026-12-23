@@ -16,9 +16,37 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import path from 'node:path'
 import type { AgentConfig } from '../agent-config.js'
 import { schedulerDir } from '../audit-store.js'
-import { ContextError, SENSITIVE_TAGS, isSensitiveItem, isSensitiveTag, scopeKinds } from './notes.js'
+import { ContextError } from './lists.js'
 
-export { SENSITIVE_TAGS, isSensitiveItem, isSensitiveTag }
+/** Tags treated as Sensitive by default unless explicitly unmarked. */
+export const SENSITIVE_TAGS = new Set(['sensitive', 'private', 'payroll', 'hr', 'legal', 'confidential'])
+
+export function isSensitiveTag(tag: string | undefined): boolean {
+  const k = String(tag ?? '').trim().toLowerCase()
+  return Boolean(k && SENSITIVE_TAGS.has(k))
+}
+
+export function isSensitiveItem(sensitive: boolean | undefined, tag: string | undefined): boolean {
+  if (sensitive === true) return true
+  if (sensitive === false) return false
+  return isSensitiveTag(tag)
+}
+
+const KIND = /^[a-z][a-z0-9-]{0,39}$/
+
+/** A document tag, checked: a short lowercase word (e.g. "documents", "legal", "hr"). */
+export function checkKind(kind: unknown): string {
+  const k = String(kind ?? '').trim().toLowerCase()
+  if (!KIND.test(k)) throw new ContextError('a tag must be a short lowercase word (letters, digits, -), e.g. "documents" or "legal"')
+  return k
+}
+
+/** Normalized words listed in an agent's context scope (keeping the old "library" alias for "documents"). */
+export function scopeKinds(list: string[]): Set<string> {
+  const words = list.map((k) => k.trim().toLowerCase()).filter(Boolean)
+  const docs = words.some((w) => w === 'documents' || w === 'library')
+  return new Set([...words, ...(docs ? ['documents', 'library'] : [])])
+}
 
 export type AccessTier = 'off' | 'standard' | 'full'
 export type AccessSource = 'default' | 'code' | 'override'

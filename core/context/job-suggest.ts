@@ -3,8 +3,7 @@
 // is saved as a suggestion that waits until someone adds it.
 import type { ModelCall } from '../run-agent.js'
 import { createJob, readJobs, type JobPer, type WorkJob } from './jobs.js'
-import { ContextError } from './notes.js'
-import { textOf } from './lists.js'
+import { ContextError, textOf } from './lists.js'
 
 export const JOB_SUGGEST_PROMPT = `You read work a person pasted (emails, chats, tickets they handled) and name the recurring jobs in it: kinds of request that come up again and are handled the same way. Answer with one JSON object only, no other words:
 {"jobs": [{"name": "Process refund requests", "summary": "one plain sentence: what comes in and what done looks like", "count": 8, "per": "day" | "week" | "month", "startsFrom": "an email to support@", "reason": "4 of the 12 emails ask for a refund", "examples": [{"input": "the request, shortened", "outcome": "what the person did, if the text shows it"}]}]}

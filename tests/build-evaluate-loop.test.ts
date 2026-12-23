@@ -5,7 +5,6 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentConfig, ToolDefinition } from '#core/agent-config.js'
 import type { ModelCall, ModelResponse } from '#core/run-agent.js'
-import { readNotes } from '#core/context/notes.js'
 import { FileSchedulerStore, listScheduledTasks, setSchedulerStore } from '#core/scheduler.js'
 import { FileAgentTriggerStore, setAgentTriggerStore } from '#core/agent-triggers.js'
 import { readAgentJobs } from '#core/agent-jobs.js'
@@ -146,7 +145,8 @@ describe('Build -> Evaluate & Improve end-to-end loop', () => {
       },
     })
 
-    // 1. Build it, the way the Build an agent dialog sends it
+    // 1. Build it from a Context job, the way the Build an agent dialog sends it
+    const linkedJob = createJob({ name: 'Follow up on delayed orders', steps: ['Look up order', 'Draft update'] })
     const buildRes = makeRes()
     const buildBody = {
       name: AGENT_NAME,
@@ -155,6 +155,7 @@ describe('Build -> Evaluate & Improve end-to-end loop', () => {
       instructions: 'Check delayed orders and draft polite updates.',
       trigger: { kind: 'schedule', every: '24h' },
       exampleInputs: ['Check order #1042 and email the customer'],
+      jobId: linkedJob.id,
     }
     const handledBuild = await routes.handle(makeReq('POST', '/agents/build', buildBody), buildRes.res, '/agents/build')
     expect(handledBuild).toBe(true)
@@ -186,7 +187,7 @@ describe('Build -> Evaluate & Improve end-to-end loop', () => {
       { tool: 'send_customer_email', input: { to: 'a@ex.com', body: 'Arriving tomorrow!' } },
     ])
 
-    // 4. Edit & Teach + Turn On: saves human_approved Learned Rule, updates prompt on disk & live, adds golden eval, resumes schedule
+    // 4. Edit & Teach + Turn On: records correction rule on linked Context Job, updates prompt on disk & live, adds golden eval, resumes schedule
     const teachRes = makeRes()
     await routes.handle(
       makeReq('POST', `/agents/${AGENT_NAME}/evaluate/teach`, {
@@ -201,10 +202,12 @@ describe('Build -> Evaluate & Improve end-to-end loop', () => {
     expect(teachRes.status()).toBe(200)
     const teachBody = teachRes.json()
     expect(teachBody.promptUpdated).toBe(true)
+    expect(teachBody.jobId).toBe(linkedJob.id)
+    expect(teachBody.jobRuleAdded).toBe(true)
     expect(teachBody.turnedOn).toBe(1)
 
-    // Learned Rule in Context
-    expect(readNotes().some((n) => n.kind === 'rule' && n.trust === 'human_approved' && n.text.includes('UPS tracking link'))).toBe(true)
+    // Correction rule synced onto the linked Context Job
+    expect(getJob(linkedJob.id)?.rules).toContainEqual({ text: 'Always include the UPS tracking link.', from: 'correction' })
     // Prompt updated on disk & live
     expect(readFileSync(join(AGENT_DIR, 'index.ts'), 'utf8')).toContain('Always include the UPS tracking link.')
     expect(entries.get(AGENT_NAME)?.config.systemPrompt).toContain('Always include the UPS tracking link.')
@@ -426,6 +429,30 @@ export const checkStock: ToolDefinition = {
     expect(readAgentJobs(AGENT_DIR).map((j) => j.id)).toEqual(['main'])
     expect(readAgentEvals(AGENT_DIR, 'main').cases.some((c) => c.params?.input === 'Typo in my street on #4512')).toBe(true)
     expect(getJob(job.id)?.agent).toBe(AGENT_NAME)
+    expect(getJob(job.id)?.skill).toBe('change-a-shipping-address')
+
+    // Teaching a rule targeting that skill syncs it back onto the exact Context Job as a correction
+    const teachSkillRes = makeRes()
+    await routes.handle(
+      makeReq('POST', `/agents/${AGENT_NAME}/evaluate/teach`, {
+        input: 'Typo in my street on #4512',
+        verdict: 'edit',
+        skillId: 'change-a-shipping-address',
+        rule: 'Always confirm the ZIP code before updating the address.',
+      }),
+      teachSkillRes.res,
+      `/agents/${AGENT_NAME}/evaluate/teach`,
+    )
+    expect(teachSkillRes.status()).toBe(200)
+    expect(teachSkillRes.json().skillUpdated).toBe('change-a-shipping-address')
+    expect(teachSkillRes.json().jobId).toBe(job.id)
+    expect(getJob(job.id)?.rules).toContainEqual({
+      text: 'Always confirm the ZIP code before updating the address.',
+      from: 'correction',
+    })
+    expect(readFileSync(join(AGENT_DIR, 'skills', 'change-a-shipping-address', 'SKILL.md'), 'utf8')).toContain(
+      'Always confirm the ZIP code before updating the address.',
+    )
 
     const noSteps = createJob({ name: 'Not described' })
     const refused = makeRes()

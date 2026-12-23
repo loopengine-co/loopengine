@@ -73,7 +73,7 @@ export async function computeAgentSignals(agents: AgentSummary[]): Promise<Agent
           agent: agent.name,
           displayName: label,
           title: `${label} keeps asking the same question`,
-          detail: `Asked "${top.question.slice(0, 90)}" ${top.asked} times recently. Add a Learned Rule in Context or connect a lookup tool so it stops blocking.`,
+          detail: `Asked "${top.question.slice(0, 90)}" ${top.asked} times recently. Teach a rule in Evaluate, add a rule on its Context job, or connect a lookup tool so it stops blocking.`,
           href: `/agents/config?agent=${encodeURIComponent(agent.name)}&tab=evaluate`,
         })
       }

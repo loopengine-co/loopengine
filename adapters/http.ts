@@ -156,13 +156,9 @@ import { callCost, describeModelProviders, readModelsFile, requireReview } from 
 import { scaffoldAgent, AgentNameError, AgentExistsError, AgentModelError, type AgentTemplateOptions } from '#bin/cli.js'
 import { createTrackedApprover, listApprovals, decideApproval, findApproval, type TrackedPendingApproval } from '#web/web-approver.js'
 import { listQuestions, answerQuestion, findQuestion, createAskUserTool, createScheduleTools, createContextTools, type PendingQuestion } from '#core/system-tools/index.js'
-import { noteRunFinished } from '#core/context/run-notes.js'
-import { nextSourceWakeAt, tickSources } from '#core/context/sources.js'
 import { effectiveContextScope } from '#core/context/access.js'
-import { writeDigest, type Digester } from '#core/context/digest.js'
-import { modelTermsReader } from '#core/context/library.js'
-import { setProfileProject, writeSpaceProfile } from '#core/context/targets.js'
-import { createContextRoutes, sourceKey } from '#web/http/context-routes.js'
+import { setProfileProject, writeSpaceProfile } from '#core/context/profile.js'
+import { createContextRoutes } from '#web/http/context-routes.js'
 import { setEnvVar, unsetEnvVar } from '#web/env-admin.js'
 import { contextPageHtml } from '#web/context-page.js'
 import { createKeysRoutes } from '#web/http/keys-routes.js'
@@ -1860,16 +1856,7 @@ async function reportAgentRun(run: AgentRun): Promise<void> {
   if (!event) return
   // A Self-Improve version that got worse is reported at once.
   if (run.workflow_id && (run.status === 'done' || run.status === 'error')) void checkAgentImprovementWatch(run.agent, run.workflow_id).catch(() => {})
-  // A workflow's run (not a conversation's) leaves a note in the shared context,
-  // inheriting sensitivity from the agent (skipped when Context is Off).
   const entry = getEntry(run.agent)
-  if ((run.status === 'done' || run.status === 'error') && run.source !== 'message') {
-    const runPath = run.workflow_id && run.run_id ? `/workflows/${encodeURIComponent(run.agent)}/${encodeURIComponent(run.workflow_id)}?wtab=activity&run=${encodeURIComponent(run.run_id)}` : undefined
-    const base = entry ? publicBaseUrl(connectionPublicUrl(entry.config, 'slack') || connectionPublicUrl(entry.config, 'telegram')) : undefined
-    const fullLink = runPath && base ? `${base}${runPath}` : undefined
-    const link = fullLink && fullLink.length <= 500 ? fullLink : runPath
-    noteRunFinished({ agent: run.agent, name: run.workflow_id || 'job', ok: run.status === 'done', result: run.result, error: run.error, link, codeContext: entry?.config.context })
-  }
   // For a host's run observer (core/run-events.ts); a failed run isn't reported.
   if (run.status !== 'error') reportRun({ agent: run.agent, source: 'workflow', id: run.run_id, via: run.source, usedTool: true })
   if ((run.result_to_chat ?? run.notify) && entry && event !== 'run.awaiting_approval') {
@@ -2887,13 +2874,6 @@ function fireScheduledTask(task: ScheduledTask, rawSessionId: string): ReturnTyp
   })
 }
 
-// A scheduled message's run leaves a note in the shared context (a
-// workflow's run already left one, from reportAgentRun).
-function noteScheduledRun(task: ScheduledTask, run: ScheduledTaskRun): void {
-  if (task.workflow_id) return
-  noteRunFinished({ agent: task.agent, name: task.task_name || 'scheduled task', ok: run.status === 'ok', result: run.result, error: run.error, codeContext: getEntry(task.agent)?.config.context })
-}
-
 // A task with `notify` on reports each run through its agent's notifier.
 function announceScheduledRun(task: ScheduledTask, run: ScheduledTaskRun): void {
   if (!task.notify) return
@@ -2916,7 +2896,6 @@ const scheduler = new Scheduler({
     return workflow && composeAgentMessage(agent, workflow, validateAgentParams(workflow, params))
   },
   onSettled: (task, run) => {
-    noteScheduledRun(task, run)
     announceScheduledRun(task, run)
   },
 })
@@ -4076,7 +4055,7 @@ async function handleActivityGet(res: ServerResponse): Promise<void> {
       scheduledRuns: scheduler.running,
       // When the next scheduled task is due — wake this server by then
       // (POST /internal/scheduler/tick) if it's been stopped while idle.
-      nextWakeAt: [await nextScheduledWakeAt(), nextSourceWakeAt()].filter(Boolean).sort()[0] ?? null,
+      nextWakeAt: (await nextScheduledWakeAt()) ?? null,
       openStreams,
       lastRequestAt: new Date(lastRequestAt).toISOString(),
       idleSeconds: Math.floor((Date.now() - lastRequestAt) / 1000),
@@ -4842,35 +4821,16 @@ function roomyModelCall(maxTokens: number): ModelCall {
   }
 }
 
-// A digest source's findings (core/context/digest.ts).
-const digestSource: Digester = (input) => writeDigest(roomyModelCall(8192), input)
-
-// Context Builder (web/context-builder-admin.ts) runs on the same model
-// the interviewer borrows, and reads the agents as the registry has them.
+// Space Context routes (web/http/context-routes.ts): profile, rules, apps,
+// recurring jobs, uploaded space documents, and per-agent Context Access.
 const contextRoutes = createContextRoutes({
   readJsonBody,
-  secretsProtected,
-  setSecret: setEnvVar,
-  unsetSecret: unsetEnvVar,
   writeProfile: (input) => writeSpaceProfile(DEFAULT_SPACE_ID, input),
-  digest: digestSource,
-  // The Library's Find dates (core/context/library.ts): one model call a document.
-  terms: (doc, text) => modelTermsReader(roomyModelCall(4096))(doc, text),
   agents: () => listAgents().flatMap((name) => {
     const entry = getEntry(name)
     return entry ? [{ name, ...(entry.config.displayName ? { displayName: entry.config.displayName } : {}), context: entry.config.context }] : []
   }),
-  builder: () => {
-    const ready = Boolean(pickWorkspaceModel())
-    return {
-      ...(ready ? { modelCall: roomyModelCall(16000) } : {}),
-      digest: digestSource,
-      agents: () => listAgents().flatMap((name) => {
-        const entry = getEntry(name)
-        return entry ? [{ name, ...(entry.config.displayName ? { displayName: entry.config.displayName } : {}), config: entry.config }] : []
-      }),
-    }
-  },
+  contextModel: () => (pickWorkspaceModel() ? roomyModelCall(16000) : undefined),
 })
 // The Keys page's data (web/http/keys-routes.ts): keys are workspace
 // settings, like a source's own key.
@@ -5087,7 +5047,6 @@ const server = createServer(async (req, res) => {
       // A host waking this server for a due task: fire whatever is due now.
       if (req.method === 'POST' && internalPath === '/internal/scheduler/tick') {
         const fired = await scheduler.tick()
-        await tickSources(sourceKey, new Date(), digestSource)
         return json(200, { fired })
       }
       return json(404, { error: 'not found' })
@@ -6079,8 +6038,6 @@ server.listen(port, () => {
     if (process.env.LOOPENGINE_SCHEDULER !== 'off') {
       await agentRunner.recover()
       await scheduler.start()
-      // Context sources due to run (core/context/sources.ts), checked each minute.
-      setInterval(() => void tickSources(sourceKey, new Date(), digestSource).catch((err) => console.error('[loopengine] context sources failed:', err)), 60_000).unref()
     }
   }
   void startScheduling().catch((err) => console.error('[loopengine] scheduler failed to start:', err))

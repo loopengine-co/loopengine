@@ -4,7 +4,8 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { acceptJob, answerJobQuestion, automateNext, createJob, getJob, jobInstructions, jobReadiness, perWeek, readJobs, settleProposedSteps, updateJob } from '../core/context/jobs.js'
+import { acceptJob, addJobCorrectionRule, answerJobQuestion, automateNext, createJob, getJob, jobInstructions, jobReadiness, perWeek, readJobs, setJobAgent, settleProposedSteps, updateJob } from '../core/context/jobs.js'
+import { createDoc } from '../core/context/library.js'
 import { draftJobFromExamples } from '../core/context/job-draft.js'
 import { suggestJobsFromRuns } from '../core/context/job-runs.js'
 import { FileAgentRunStore, setAgentRunStore, getAgentRunStore, type AgentRun } from '../core/agent-runs.js'
@@ -106,6 +107,28 @@ describe('a space’s jobs', () => {
     expect(text).toContain('- Never refund twice')
     expect(text).toContain('Over $200 → Lisa')
   })
+
+  it('tracks skill on setJobAgent and records deduplicated correction rules on the matching job', () => {
+    const main = createJob({ name: 'Answer order-status emails', steps: ['Look up order'] })
+    const addr = createJob({ name: 'Change a shipping address', steps: ['Check dispatch'] })
+    setJobAgent(main.id, 'support')
+    setJobAgent(addr.id, 'support', 'change-a-shipping-address')
+    expect(getJob(addr.id)?.skill).toBe('change-a-shipping-address')
+    expect(updateJob(addr.id, { doneBy: 'Marco' }).skill).toBe('change-a-shipping-address')
+
+    // Teaching with a matching skill targets that exact job (not the main job), and deduplicates
+    addJobCorrectionRule('support', 'Verify ZIP code first', 'change-a-shipping-address')
+    addJobCorrectionRule('support', 'verify zip code first', 'change-a-shipping-address')
+    expect(getJob(addr.id)?.rules).toEqual([{ text: 'Verify ZIP code first', from: 'correction' }])
+    expect(getJob(main.id)?.rules).toEqual([])
+
+    // Teaching without a skill targets the agent's primary (skill-less) job
+    addJobCorrectionRule('support', 'Include carrier tracking link')
+    expect(getJob(main.id)?.rules).toEqual([{ text: 'Include carrier tracking link', from: 'correction' }])
+
+    // Clearing the agent clears skill too
+    expect(setJobAgent(addr.id, undefined).skill).toBeUndefined()
+  })
 })
 
 describe('a space’s scope', () => {
@@ -153,14 +176,21 @@ describe('the scope and job routes', () => {
     const created = await call('POST', '/context/jobs', { space: 'shop', name: 'Process refunds', steps: ['Refund'], examples: [{ input: 'Refund #2' }] })
     expect(created.status()).toBe(201)
     const id = (created.json().job as { id: string }).id
+    const doc = createDoc({ space: 'shop', title: 'Refund Policy', type: 'policy', text: '30-day refunds.' })
+    updateJob(id, { docs: [doc.id] })
     await call('PUT', '/context/scope/rules', { space: 'shop', rules: ['Warm and plain'] })
 
     const scope = (await call('GET', '/context/scope?space=shop')).json()
     expect(scope.rules).toEqual(['Warm and plain'])
     expect((scope.jobs as { id: string; readiness: { ready: boolean } }[]).map((j) => [j.id, j.readiness.ready])).toEqual([[id, true]])
+    expect(scope.documents).toEqual([expect.objectContaining({ id: doc.id, title: 'Refund Policy', chars: 15, sensitive: false })])
     expect(scope.automateNext).toBe(id)
     expect(scope.canSuggest).toBe(false)
     expect((await call('GET', '/context/scope?space=default')).json().jobs).toEqual([])
+
+    // Deleting a Space document detaches it from jobs cleanly
+    expect((await call('DELETE', `/context/library/${doc.id}`)).status()).toBe(200)
+    expect(getJob(id)?.docs).toEqual([])
 
     const edited = await call('PUT', `/context/jobs/${id}`, { doneBy: 'Lisa', agent: 'sneaky', space: 'default' })
     expect(edited.json().job).toMatchObject({ doneBy: 'Lisa', space: 'shop' })
@@ -177,7 +207,7 @@ describe('the scope and job routes', () => {
 describe('the Context page', () => {
   it('parses, and shows a space’s apps, work and suggested jobs', () => {
     for (const s of [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
-    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'Apps in this space', 'Work in this space', 'Suggested jobs', 'Automate next', '/context/scope', '/context/jobs/suggest', 'How you do it', 'Hand it to a person when', 'jobId: j.id']) {
+    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'Apps in this space', 'Work in this space', 'Documents in this space', 'id="cx-sec-docs"', 'Suggested jobs', 'Automate next', '/context/scope', '/context/jobs/suggest', 'How you do it', 'Hand it to a person when', 'jobId: j.id', 'j.skill']) {
       expect(contextPageHtml).toContain(snippet)
     }
     for (const gone of ['data-view="memory"', 'data-view="data"', 'data-view="plans"', 'id="cxBuilder"', '/radar']) expect(contextPageHtml).not.toContain(gone)

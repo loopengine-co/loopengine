@@ -1,39 +1,20 @@
-import { createServer, type Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { checkKeyName, checkSites, deleteKeyInfo, getKeyInfo, keyAllowsHost, readKeyInfo, saveKeyInfo, siteMatches } from '#core/security/workspace-keys.js'
-import { createSource, fetchSource, getSource, sourceRows } from '#core/context/sources.js'
-import { builderToolsFor, type BuilderDeps } from '#web/context-builder-admin.js'
-import { runBuilderTurn } from '#core/system-agents/context-builder.js'
 import { createKeysRoutes, listKeys } from '#web/http/keys-routes.js'
 import { createToolsAdminRoutes } from '#web/http/tools-admin-routes.js'
 import { agentsConfigPageHtml } from '#web/agents-config-page.js'
 import { contextPageHtml } from '#web/context-page.js'
 import { listDeclaredEnvVars } from '#web/env-admin.js'
-import type { ModelCall } from '#core/run-agent.js'
 
-let server: Server
-let base = ''
-const seen: { url: string; auth?: string }[] = []
 let cwd = ''
 let project = ''
 
-beforeAll(async () => {
-  server = createServer((req, res) => {
-    seen.push({ url: req.url ?? '', auth: req.headers.authorization })
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 1, n: 5 }], n: 5 }))
-  })
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
-  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-})
-afterAll(() => new Promise<void>((r) => server.close(() => r())))
 beforeEach(() => {
   rmSync(join(process.env.LOOPENGINE_SCHEDULER_DIR!, 'context'), { recursive: true, force: true })
   rmSync(join(process.env.LOOPENGINE_SCHEDULER_DIR!, 'keys.json'), { force: true })
-  seen.length = 0
   process.env.STATS_TOKEN = 'stats-secret'
   cwd = process.cwd()
   project = mkdtempSync(join(tmpdir(), 'le-keys-'))
@@ -41,7 +22,7 @@ beforeEach(() => {
   mkdirSync(join(project, 'agents', 'growth', 'tools'), { recursive: true })
   writeFileSync(
     join(project, 'agents', 'growth', 'tools', 'stats.http-tool.json'),
-    JSON.stringify({ name: 'stats', description: 'Stats', fields: [], method: 'GET', url: `${base}/stats`, headers: [{ key: 'Authorization', value: 'Bearer {{STATS_TOKEN}}' }], sendFieldsAsJsonBody: false }),
+    JSON.stringify({ name: 'stats', description: 'Stats', fields: [], method: 'GET', url: 'https://api.metrics.example.com/stats', headers: [{ key: 'Authorization', value: 'Bearer {{STATS_TOKEN}}' }], sendFieldsAsJsonBody: false }),
   )
 })
 afterEach(() => {
@@ -70,7 +51,7 @@ describe('workspace keys', () => {
   })
 
   it('keep what’s known about them, and say where they may go', () => {
-    expect(keyAllowsHost('STATS_TOKEN', '127.0.0.1')).toBeUndefined()
+    expect(keyAllowsHost('STATS_TOKEN', 'api.metrics.example.com')).toBeUndefined()
     const info = saveKeyInfo('stats_token', { sites: 'stats.example.com', note: 'read only' })
     expect(info).toMatchObject({ name: 'STATS_TOKEN', sites: ['stats.example.com'], note: 'read only' })
     expect(keyAllowsHost('STATS_TOKEN', 'stats.example.com')).toBe(true)
@@ -83,53 +64,6 @@ describe('workspace keys', () => {
   })
 })
 
-describe('sources with a saved key', () => {
-  it('send it only to its sites', async () => {
-    const s = createSource({ name: 'Stats', url: `${base}/stats`, fields: [{ path: 'n', label: 'n' }], auth: { type: 'bearer', keyFrom: 'STATS_TOKEN' } })
-    saveKeyInfo('STATS_TOKEN', { sites: 'stats.example.com' })
-    const blocked = await fetchSource(getSource(s.id)!, 'stats-secret')
-    expect(blocked.error).toContain('may only be sent to stats.example.com')
-    expect(seen).toHaveLength(0)
-    saveKeyInfo('STATS_TOKEN', { sites: 'stats.example.com, 127.0.0.1' })
-    expect((await fetchSource(getSource(s.id)!, 'stats-secret')).error).toBeUndefined()
-    expect(seen[0]!.auth).toBe('Bearer stats-secret')
-  })
-
-  it('refuse records queries off its sites too', async () => {
-    const s = createSource({ name: 'Rows', url: `${base}/rows`, mode: 'records', rowsPath: 'data', auth: { type: 'bearer', keyFrom: 'STATS_TOKEN' } })
-    saveKeyInfo('STATS_TOKEN', { sites: 'stats.example.com' })
-    await expect(sourceRows(getSource(s.id)!, { from: '2026-12-01', to: '2026-12-02' })).rejects.toThrow('may only be sent to')
-    expect(seen).toHaveLength(0)
-  })
-})
-
-describe('Context Builder and keys', () => {
-  const agents: BuilderDeps['agents'] = () => [{ name: 'growth', config: { systemPrompt: 'x' } }]
-
-  it('follows a key’s sites over where tools send it, and sees saved keys without values', async () => {
-    const tools = builderToolsFor({ agents, allowHost: () => true })
-    // No sites yet: where the HTTP tool sends it.
-    expect((await tools.test_source({ url: `${base}/stats`, auth: { type: 'bearer', keyFrom: 'STATS_TOKEN' } })) as { ok: boolean }).toMatchObject({ ok: true })
-    saveKeyInfo('STATS_TOKEN', { sites: 'stats.example.com' })
-    await expect(tools.test_source({ url: `${base}/stats`, auth: { type: 'bearer', keyFrom: 'STATS_TOKEN' } })).rejects.toThrow('only be sent to its sites')
-    const apis = (await tools.list_connected_apis({})) as { savedKeys: unknown[] }
-    expect(apis.savedKeys).toEqual([{ name: 'STATS_TOKEN', sites: ['stats.example.com'], set: true }])
-    expect(JSON.stringify(apis)).not.toContain('stats-secret')
-  })
-
-  it('asks for a missing key as a card, not in the chat', async () => {
-    const replies = [
-      [{ type: 'tool_use' as const, id: 't1', name: 'ask_for_key', input: { name: 'stripe key', sites: ['api.stripe.com'], why: 'Payments, for the checks', howToGet: 'Stripe → Developers → API keys → restricted, read-only' } }],
-      [{ type: 'text' as const, text: 'Add the key below.' }],
-    ]
-    const modelCall: ModelCall = async () => ({ stop_reason: 'end_turn', content: replies.shift()! })
-    const turn = await runBuilderTurn(modelCall, [], 'I use Stripe', builderToolsFor({ agents, allowHost: () => true }))
-    expect(turn.keyRequests).toEqual([{ name: 'STRIPE_KEY', sites: ['api.stripe.com'], why: 'Payments, for the checks', howToGet: 'Stripe → Developers → API keys → restricted, read-only' }])
-    await expect(builderToolsFor({ agents }).ask_for_key({ name: 'X_KEY', sites: [], why: 'y' })).rejects.toThrow('which sites')
-  })
-})
-
-// A response that keeps what a route sends.
 function fakeRes() {
   const out: { status?: number; body?: unknown } = {}
   const res = {
@@ -144,7 +78,7 @@ function fakeRes() {
   return { res: res as never, out }
 }
 
-describe('the Keys page’s routes', () => {
+describe('the Keys routes', () => {
   const body = (json: unknown) => async () => json as Record<string, unknown>
   const saved: Record<string, string> = {}
   const deps = (over: Record<string, unknown> = {}) => ({
@@ -162,11 +96,10 @@ describe('the Keys page’s routes', () => {
     ...over,
   })
 
-  it('list keys in use, with what uses them and whether that site is allowed', () => {
-    createSource({ name: 'Stats', url: 'https://stats.example.com/x', fields: [{ path: 'n', label: 'n' }], auth: { type: 'bearer', keyFrom: 'STATS_TOKEN' } })
+  it('list keys in use by HTTP tools, with whether that site is allowed', () => {
     const [k] = listKeys(['growth'])
-    expect(k).toMatchObject({ name: 'STATS_TOKEN', set: true, saved: false, sites: ['stats.example.com', '127.0.0.1'] })
-    expect(k!.usedBy.map((u) => [u.kind, u.name, u.allowed])).toEqual([['source', 'Stats', true], ['tool', 'growth · stats', true]])
+    expect(k).toMatchObject({ name: 'STATS_TOKEN', set: true, saved: false, sites: ['api.metrics.example.com'] })
+    expect(k!.usedBy.map((u) => [u.kind, u.name, u.allowed])).toEqual([['tool', 'growth · stats', true]])
     saveKeyInfo('STATS_TOKEN', { sites: 'stats.example.com' })
     expect(listKeys(['growth'])[0]!.usedBy.find((u) => u.kind === 'tool')!.allowed).toBe(false)
   })

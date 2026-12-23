@@ -1,6 +1,5 @@
-// Workspace keys over HTTP: the workspace's host-pinned keys used inline by
-// Context HTTP sources, Context Builder key cards, and Custom HTTP tools.
-// A value is written, never read back.
+// Workspace keys over HTTP: the workspace's host-pinned keys used by Custom
+// HTTP tools. A value is written, never read back.
 //
 //   GET    /config/keys          { keys, canSave }
 //   PUT    /config/keys/:name    { value?, sites, note? }   save a key (a new one needs its value)
@@ -9,10 +8,9 @@
 // Saving or removing a value needs the console protected by a sign-in
 // (LOOPENGINE_ADMIN_AUTH), like every other secret.
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { readSources } from '#core/context/sources.js'
-import { ContextError } from '#core/context/notes.js'
+import { ContextError } from '#core/context/lists.js'
 import { checkKeyName, deleteKeyInfo, getKeyInfo, readKeyInfo, saveKeyInfo, siteMatches } from '#core/security/workspace-keys.js'
-import { connectedApis } from '#web/context-builder-admin.js'
+import { listEditableHttpToolNames, readHttpToolSpec } from '#web/http-tool-admin.js'
 import { requireSecretsProtected, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
 
 export interface KeysRoutesDeps {
@@ -53,6 +51,12 @@ function hostOf(url: string): string {
   }
 }
 
+const VAR = /\{\{([A-Z][A-Z0-9_]*)\}\}/g
+
+function varsIn(text: string): string[] {
+  return [...text.matchAll(VAR)].map((m) => m[1]!)
+}
+
 /** Every key the workspace has or uses, with where. */
 export function listKeys(agents: string[]): KeyView[] {
   const uses = new Map<string, KeyUse[]>()
@@ -65,8 +69,21 @@ export function listKeys(agents: string[]): KeyView[] {
     if (!uses.has(name)) uses.set(name, [])
     uses.get(name)!.push({ ...use, allowed: true })
   }
-  for (const s of readSources()) if (s.auth.keyFrom) add(s.auth.keyFrom, { kind: 'source', name: s.name, host: hostOf(s.url) })
-  for (const api of connectedApis(agents)) for (const k of api.keys) add(k.setting, { kind: 'tool', name: `${api.agent} · ${api.tool}`, host: hostOf(api.url) })
+  for (const agent of agents) {
+    let names: string[] = []
+    try {
+      names = listEditableHttpToolNames(agent)
+    } catch {
+      continue
+    }
+    for (const tool of names) {
+      const spec = readHttpToolSpec(agent, tool)
+      if (!spec) continue
+      const host = hostOf(spec.url)
+      const settings = [...new Set([...varsIn(spec.url), ...spec.headers.flatMap((h) => varsIn(h.value))])]
+      for (const setting of settings) add(setting, { kind: 'tool', name: `${agent} · ${spec.name}`, host })
+    }
+  }
   const names = new Set([...readKeyInfo().map((k) => k.name), ...uses.keys()])
   return [...names].sort().map((name) => {
     const info = getKeyInfo(name)

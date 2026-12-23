@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { appManifestPath, appRecordsPath, hasAppManifest, writeAppManifest, writeAppRecords } from '../core/mcp/app-files.js'
 import { listAgentMcpApps, removeAgentMcpApp } from '../core/mcp/mcp-agent-apps.js'
-import { checkMcp } from '../core/context/mcp-bridge.js'
 
 const AGENT_NAME = 'app-files-fixture-agent'
 const AGENT_DIR = join(process.cwd(), 'agents', AGENT_NAME)
@@ -42,9 +41,5 @@ describe('an app file made before the rename', () => {
     removeAgentMcpApp(AGENT_NAME, 'mcp-y')
     expect(existsSync(join(AGENT_DIR, '.loopengine-abilities.json'))).toBe(false)
     expect(Object.keys(JSON.parse(readFileSync(join(AGENT_DIR, '.loopengine-apps.json'), 'utf8')))).toEqual(['mcp-x'])
-  })
-
-  it("reads a Context source's app under its old field name", () => {
-    expect(checkMcp({ ability: 'mcp-x', tool: 'x_get' })).toEqual({ appName: 'mcp-x', tool: 'x_get' })
   })
 })

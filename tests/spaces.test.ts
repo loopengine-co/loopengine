@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
@@ -15,13 +15,12 @@ import {
   setAgentSpace,
   SpaceError,
 } from '../core/spaces.js'
-import { addNote, searchNotes } from '../core/context/notes.js'
-import { createDoc, readLibrary, searchLibrary } from '../core/context/library.js'
-import { createPerson, readPeople } from '../core/context/people.js'
-import { createPlan, planViews } from '../core/context/plans.js'
-import { readProfile, writeSpaceProfile } from '../core/context/targets.js'
-import { addLearnedRule } from '../core/context/run-notes.js'
+import { createDoc, searchLibrary } from '../core/context/library.js'
+import { readProfile, writeSpaceProfile } from '../core/context/profile.js'
+import { writeScopeRules } from '../core/context/space-scope.js'
+import { createJob, readJobs } from '../core/context/jobs.js'
 import { createContextTools } from '../core/system-tools/context.js'
+import { runAgent, type ModelCall } from '../core/run-agent.js'
 import { createSpacesRoutes } from '../web/http/spaces-routes.js'
 import { createContextRoutes } from '../web/http/context-routes.js'
 import { createAgentRoutes } from '../web/http/agent-routes.js'
@@ -116,53 +115,44 @@ describe('Spaces: store, per-space Context isolation, routes, and console UI', (
     expect(listAgentSpaces()).toEqual({})
   })
 
-  it('isolates Context items and runtime agent context tools per space while legacy untagged items stay in default', async () => {
+  it('isolates Space profile, scope rules, jobs, documents, and runtime agent prompt/tools per space', async () => {
     const ads = createSpace({ name: 'Ads' })
 
-    // Legacy untagged items -> default space
-    addNote({ kind: 'fact', text: 'Support SLA is 4 hours for VIP orders' }, 'person')
+    // Default space items
     createDoc({ title: 'Refund Policy', type: 'policy', text: 'Full refund within 30 days for unopened items.' })
-    createPerson({ name: 'Alice Support', role: 'Support Lead' })
-    createPlan({ type: 'project', name: 'Reduce ticket backlog' })
+    createJob({ name: 'Process refunds' })
+    writeScopeRules('default', ['Never promise EU dates'])
 
     // Ads space items
-    addNote({ kind: 'fact', text: 'Pause Meta campaigns when CPA exceeds $45', space: ads.id }, 'person')
     createDoc({ title: 'Q4 Media Plan', type: 'other', text: 'Allocate $12,000/month to Meta retargeting.', space: ads.id })
-    createPerson({ name: 'Bob Growth', role: 'Performance Marketer', space: ads.id })
-    createPlan({ type: 'project', name: 'Refresh creative hooks', space: ads.id })
+    createJob({ name: 'Pause weak ad sets', space: ads.id })
     writeSpaceProfile(ads.id, { about: 'Paid acquisition across Meta and Google Ads.' })
+    writeScopeRules(ads.id, ['Never raise daily ad budget more than 20% in one step'])
 
     // Store queries isolate by space
-    expect(searchNotes({ space: 'default' }).map((n) => n.text)).toEqual(['Support SLA is 4 hours for VIP orders'])
-    expect(searchNotes({ space: ads.id }).map((n) => n.text)).toEqual(['Pause Meta campaigns when CPA exceeds $45'])
     expect(searchLibrary('Meta', undefined, 10, true, 'default')).toEqual([])
     expect(searchLibrary('Meta', undefined, 10, true, ads.id).map((d) => d.title)).toEqual(['Q4 Media Plan'])
     expect(readProfile(ads.id).about).toContain('Paid acquisition')
     expect(readProfile('default').about).toBe('')
+    expect(readJobs('default').map((j) => j.name)).toEqual(['Process refunds'])
+    expect(readJobs(ads.id).map((j) => j.name)).toEqual(['Pause weak ad sets'])
 
-    // Agent in Ads space gets runtime context tools scoped exclusively to Ads
+    // Agent in Ads space gets runtime context tools and system prompt scoped exclusively to Ads
     setAgentSpace('ads-agent', ads.id)
     const tools = createContextTools('ads-agent', {})
-    const byName = (n: string) => tools.find((t) => t.name === n)!
-
-    const searchRes = JSON.parse(await byName('system_context_search').execute({}, {} as never)) as { notes: { text: string }[] }
-    expect(searchRes.notes.map((n) => n.text)).toEqual(['Pause Meta campaigns when CPA exceeds $45'])
-
-    const docsRes = JSON.parse(await byName('system_context_documents').execute({}, {} as never)) as { documents: { title: string }[] }
+    const docsTool = tools.find((t) => t.name === 'system_context_documents')!
+    const docsRes = JSON.parse(await docsTool.execute({}, {} as never)) as { documents: { title: string }[] }
     expect(docsRes.documents.map((d) => d.title)).toEqual(['Q4 Media Plan'])
 
-    const pplRes = JSON.parse(await byName('system_context_people').execute({}, {} as never)) as { people: { name: string }[] }
-    expect(pplRes.people.map((p) => p.name)).toEqual(['Bob Growth'])
-
-    const targetsRes = JSON.parse(await byName('system_context_targets').execute({}, {} as never)) as { profile: { about: string } }
-    expect(targetsRes.profile.about).toContain('Paid acquisition')
-
-    // Writing a note & Learned Rule from ads-agent stays inside Ads space
-    await byName('system_context_note').execute({ kind: 'report', text: 'Meta ROAS hit 3.4x today' }, {} as never)
-    addLearnedRule({ agent: 'ads-agent', rule: 'Never raise daily ad budget more than 20% in one step' })
-
-    expect(searchNotes({ space: ads.id }).length).toBe(3)
-    expect(searchNotes({ space: 'default' }).length).toBe(1)
+    let seenSystem = ''
+    const modelCall: ModelCall = async (_msgs, system) => {
+      seenSystem = system
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] }
+    }
+    await runAgent({ name: 'ads-agent', systemPrompt: 'You manage ads.', selfScheduling: false, tools: [] }, modelCall, 'status')
+    expect(seenSystem).toContain('Paid acquisition across Meta and Google Ads.')
+    expect(seenSystem).toContain('Never raise daily ad budget more than 20% in one step')
+    expect(seenSystem).not.toContain('Never promise EU dates')
   })
 
   it('serves Spaces, Context, and agent HTTP routes with full space scoping', async () => {
@@ -194,13 +184,10 @@ describe('Spaces: store, per-space Context isolation, routes, and console UI', (
     expect(await spacesRoutes.handle(mockReq('DELETE', '/spaces/default'), rDelDef.res, '/spaces/default')).toBe(true)
     expect(rDelDef.status()).toBe(400)
 
-    // Context HTTP routes filter by ?space= and write per-space profile
+    // Context HTTP routes filter by ?space= and write per-space profile & documents
     let defaultProfileSaved = ''
     const contextRoutes = createContextRoutes({
       readJsonBody: readJson,
-      secretsProtected: false,
-      setSecret: async () => {},
-      unsetSecret: async () => {},
       writeProfile: (inp) => {
         defaultProfileSaved = String(inp.about ?? '')
         return { about: defaultProfileSaved }
@@ -212,17 +199,17 @@ describe('Spaces: store, per-space Context isolation, routes, and console UI', (
     expect(defaultProfileSaved).toBe('')
     expect(readProfile('ads').about).toBe('Ads space overview')
 
-    const rNoteAds = mockRes()
-    await contextRoutes.handleContextRoute(mockReq('POST', '/context/notes', { kind: 'fact', text: 'Ads-only note', space: 'ads' }), rNoteAds.res, '/context/notes')
-    expect(rNoteAds.status()).toBe(201)
+    const rDocAds = mockRes()
+    await contextRoutes.handleContextRoute(mockReq('POST', '/context/library', { title: 'Ads Playbook', text: 'Keep CPA under $45.', space: 'ads' }), rDocAds.res, '/context/library')
+    expect(rDocAds.status()).toBe(201)
 
     const rGetDef = mockRes()
-    await contextRoutes.handleContextRoute(mockReq('GET', '/context/notes?space=default'), rGetDef.res, '/context/notes')
-    expect((rGetDef.json().notes as unknown[]).length).toBe(0)
+    await contextRoutes.handleContextRoute(mockReq('GET', '/context/library?space=default'), rGetDef.res, '/context/library')
+    expect((rGetDef.json().documents as unknown[]).length).toBe(0)
 
     const rGetAds = mockRes()
-    await contextRoutes.handleContextRoute(mockReq('GET', '/context/notes?space=ads'), rGetAds.res, '/context/notes')
-    expect((rGetAds.json().notes as { text: string }[]).map((n) => n.text)).toEqual(['Ads-only note'])
+    await contextRoutes.handleContextRoute(mockReq('GET', '/context/library?space=ads'), rGetAds.res, '/context/library')
+    expect((rGetAds.json().documents as { title: string }[]).map((d) => d.title)).toEqual(['Ads Playbook'])
 
     // Building an agent via POST /agents/build assigns it to the chosen space
     const agentRoutes = createAgentRoutes({

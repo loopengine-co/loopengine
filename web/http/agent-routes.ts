@@ -5,7 +5,7 @@
 // - GET/POST /agents/:name/webhooks, DELETE /agents/:name/webhooks/:id
 // - GET/PUT /agents/:name/eval-seed      The Evaluate tab's starting inputs, jobs, skills and signals
 // - POST /agents/:name/evaluate          Run 1 dry-run test case (zero external writes!)
-// - POST /agents/:name/evaluate/teach    Mark Good or Edit & Teach (saves Learned Rule + golden eval + refines prompt)
+// - POST /agents/:name/evaluate/teach    Mark Good or Edit & Teach (updates skill/prompt + linked Context Job rule + golden eval)
 // - POST /agents/graduate                Let a tool (or the agent) run without asking
 // - GET/POST /agents/:name/tools/code    Read template/source or save a live TypeScript code tool
 // - POST /agents/:name/jobs/from-context { jobId }   Give an agent a Context job, as a skill it loads when needed
@@ -14,7 +14,6 @@ import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { scaffoldAgent, AgentExistsError, AgentModelError, AgentNameError, type AgentTemplateOptions } from '../../bin/cli.js'
 import { listConnectedContextApps } from '../../core/context/mcp-bridge.js'
-import { addLearnedRule } from '../../core/context/run-notes.js'
 import type { AgentConfig, ToolDefinition } from '../../core/agent-config.js'
 import { runAgent, type ModelCall, type RecordedCall } from '../../core/run-agent.js'
 import { createScheduledTask, pauseScheduledTask, listScheduledTasks, resumeScheduledTask } from '../../core/scheduler.js'
@@ -30,7 +29,7 @@ import { addAgentEvalCase, readAgentEvals, type StandIn } from '../agent-evals.j
 import { slugifyAgentName } from '../../core/agent-names.js'
 import { readAgentEvalSeed, saveAgentEvalSeed } from '../agent-eval-seeds.js'
 import { computeAgentSignals, type AgentSummary } from '../agent-signals.js'
-import { getJob, jobInstructions, setJobAgent } from '../../core/context/jobs.js'
+import { addJobCorrectionRule, getJob, jobInstructions, setJobAgent } from '../../core/context/jobs.js'
 import { readScope } from '../../core/context/space-scope.js'
 import { DEFAULT_SPACE_ID, normalizeSpaceId, setAgentSpace, SpaceError } from '../../core/spaces.js'
 import { ensurePrimaryJob, PRIMARY_JOB_ID } from '../agent-self-improve.js'
@@ -336,7 +335,7 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
               addAgentEvalCase(dir, mainJob, { params: { input: e.input } })
             } catch {}
           }
-          setJobAgent(job.id, name)
+          setJobAgent(job.id, name, id)
           sendJson(res, 201, { ok: true, agent: name, skill: id, setupUrl: `/agents/config?agent=${encodeURIComponent(name)}`, evaluateUrl: `/agents/config?agent=${encodeURIComponent(name)}&tab=evaluate` })
         } catch (err) {
           sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) })
@@ -557,7 +556,7 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
         return true
       }
 
-      // ---- POST /agents/:name/evaluate/teach (Good or Edit & Teach -> Learned Rule + Eval Case + Prompt Update) ----
+      // ---- POST /agents/:name/evaluate/teach (Good or Edit & Teach -> Skill/Prompt + Context Job Rule + Eval Case) ----
       const teachMatch = pathname.match(/^\/agents\/([^/]+)\/evaluate\/teach$/)
       if (req.method === 'POST' && teachMatch) {
         const name = decodeURIComponent(teachMatch[1]!)
@@ -574,23 +573,16 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
           const editedOutput = String(body.editedOutput ?? '').trim()
           const primary = ensurePrimaryJob(name, entry.config)
           const primaryWf = typeof body.workflowId === 'string' && body.workflowId.trim() ? body.workflowId.trim() : primary.id
+          const targetSkillId = typeof body.skillId === 'string' && body.skillId.trim() ? body.skillId.trim() : ''
 
-          let learnedRuleId: string | undefined
-          if (rule) {
-            const note = addLearnedRule({
-              agent: name,
-              workflow: primaryWf,
-              rule,
-              link: `/agents/config?agent=${encodeURIComponent(name)}&tab=evaluate`,
-              codeContext: entry.config.context,
-            })
-            learnedRuleId = note?.id
-          }
+          // If this agent (or taught skill) is linked to a Context Job, record the
+          // rule directly on that Job as a human correction so Space Context stays
+          // in sync with what was taught.
+          const updatedJob = rule ? addJobCorrectionRule(name, rule, targetSkillId || undefined) : undefined
 
           // Save rule / preferred guidance either into the chosen job-specific
           // Skill (agents/<name>/skills/<skillId>/SKILL.md) OR into the general
           // systemPrompt (agents/<name>/index.ts).
-          const targetSkillId = typeof body.skillId === 'string' && body.skillId.trim() ? body.skillId.trim() : ''
           let promptUpdated = false
           let skillUpdated: string | undefined
           if (verdict === 'edit' && (rule || editedOutput)) {
@@ -612,7 +604,7 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
                 if (deps.updateAgentPromptLive) deps.updateAgentPromptLive(name, nextPrompt)
                 promptUpdated = true
               } catch {
-                // If index.ts isn't AST-editable, Context Learned Rule & live memory still apply on next run!
+                // If index.ts isn't AST-editable, live memory still applies on next run!
                 if (deps.updateAgentPromptLive) deps.updateAgentPromptLive(name, nextPrompt)
               }
               if (primaryWf === PRIMARY_JOB_ID) {
@@ -645,7 +637,13 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
             }
           }
 
-          sendJson(res, 200, { ok: true, learnedRuleId, promptUpdated, ...(skillUpdated ? { skillUpdated } : {}), turnedOn })
+          sendJson(res, 200, {
+            ok: true,
+            ...(updatedJob ? { jobId: updatedJob.id, jobRuleAdded: true } : {}),
+            promptUpdated,
+            ...(skillUpdated ? { skillUpdated } : {}),
+            turnedOn,
+          })
         } catch (err) {
           sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) })
         }

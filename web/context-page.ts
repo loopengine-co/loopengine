@@ -121,6 +121,9 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-who select { width: 100%; }
   .cx-btn.dashed { border-style: dashed; color: var(--ink-muted); }
   .cx-banner.added { border-color: color-mix(in srgb, #8b5cf6 30%, var(--line)); background: color-mix(in srgb, #8b5cf6 7%, var(--bg)); }
+  .cx-doc-preview { padding: 12px 14px; border-bottom: 1px solid var(--line); background: var(--surface); }
+  .cx-doc-preview:last-child { border-bottom: 0; }
+  .cx-doc-preview pre { margin: 0; max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.5; font-family: var(--mono, ui-monospace, monospace); }
   @media (max-width: 760px) { .cx-apps, .cx-examples { grid-template-columns: minmax(0, 1fr); } .cx-job-side { width: auto; } }
 </style>
 </head>
@@ -160,6 +163,7 @@ ${consoleShellScript}
   var stepsFromDraft = false; // editing the drafted steps rather than the job's own
   var justAdded = null;     // { id, reason }: a suggestion just added, for its banner
   var who = {};             // job id -> { mode: 'new' | 'agent', agent }: who should do it
+  var viewingDoc = null;    // { id, text } | null: space document open for inline preview
   function activeSpace() {
     return (window.leShell && window.leShell.space) ? window.leShell.space() : 'default';
   }
@@ -296,7 +300,7 @@ ${consoleShellScript}
     var r = j.readiness;
     var status = !r.described ? '<span class="cx-chip warn">Steps missing</span>' : '<span class="cx-chip ok">Described · ' + plural(r.examples, 'example', 'examples') + '</span>';
     var side = j.agent
-      ? '<span class="cx-job-side">Agent <b style="color:var(--ink)">' + esc(j.agent) + '</b></span>'
+      ? '<span class="cx-job-side">Agent <b style="color:var(--ink)">' + esc(j.agent) + '</b>' + (j.skill ? ' · ' + esc(j.skill) : '') + '</span>'
       : !r.described ? '<span class="cx-job-side go">Describe it' + ARROW + '</span>' : '<span class="cx-job-side go">Not automated · Open' + ARROW + '</span>';
     var next = scope.automateNext === j.id;
     return '<button type="button" class="cx-job' + (next ? ' next' : '') + '" data-open-job="' + esc(j.id) + '"><span class="cx-job-main"><b>' + esc(j.name) + (next ? ' <span class="cx-chip tint">Automate next</span>' : '') + '</b>' +
@@ -330,8 +334,39 @@ ${consoleShellScript}
     return '<section class="cx-sec" id="cx-sec-suggested"><div class="cx-head"><h2>Suggested jobs</h2><span class="cx-msrc">Work noticed that is not on your list yet. Nothing is added until you say so.</span></div>' +
       (rows ? '<div class="cx-rows">' + rows + '</div>' : '') + box + interview + '</section>';
   }
+  function formatChars(n) {
+    if (!n) return '0 chars';
+    return n >= 1000 ? Math.round(n / 100) / 10 + 'k chars' : n + ' chars';
+  }
+  function spaceDocsHtml() {
+    var docs = scope.documents || [];
+    var adder = editing === 'adddoc'
+      ? '<div class="cx-box">' +
+          '<label>Title<input type="text" id="cxDocTitle" maxlength="120" placeholder="e.g. Refund Policy 2026"></label>' +
+          '<label>Text<textarea class="cx-area" id="cxDocText" style="min-height:110px" placeholder="Paste the policy, price list, contract or SOP text here."></textarea></label>' +
+          '<label class="cx-inline" style="display:inline-flex;cursor:pointer"><input type="checkbox" id="cxDocSens"> Mark as Sensitive (Full access agents only)</label>' +
+          '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="adddoc">Save document</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>' +
+        '</div>'
+      : '';
+    var rows = docs.map(function (d) {
+      var isOpen = viewingDoc && viewingDoc.id === d.id;
+      var row = '<div class="cx-rowi"><span><b>' + esc(d.title) + '</b> <span class="cx-msrc">' + esc(formatChars(d.chars)) + '</span>' +
+        (d.sensitive ? ' <span class="cx-chip warn">Sensitive</span>' : '') + '</span>' +
+        '<button type="button" class="cx-link" data-doc-view="' + esc(d.id) + '">' + (isOpen ? 'Hide' : 'View') + '</button>' +
+        '<button type="button" class="cx-link muted" data-doc-sens="' + esc(d.id) + '">' + (d.sensitive ? 'Unmark sensitive' : 'Mark sensitive') + '</button>' +
+        '<button type="button" class="cx-link danger" data-space-doc-del="' + esc(d.id) + '">Remove</button></div>';
+      var preview = isOpen ? '<div class="cx-doc-preview"><pre>' + esc(viewingDoc.text) + '</pre></div>' : '';
+      return row + preview;
+    }).join('');
+    var body = docs.length
+      ? '<div class="cx-rows">' + rows + '</div>'
+      : (adder ? '' : '<div class="cx-empty">No documents yet. Upload a PDF, Markdown or text file (policies, contracts, price lists, SOPs); agents in this space can search and quote them on demand.</div>');
+    return '<section class="cx-sec" id="cx-sec-docs"><div class="cx-head"><h2>Documents in this space</h2><span class="cx-msrc">' + (docs.length ? plural(docs.length, 'document', 'documents') + ' · ' : '') + 'policies, contracts and SOPs agents here can search</span><span class="cx-gap"></span>' +
+      '<button type="button" class="cx-btn" data-doc-upload>+ Upload file</button>' +
+      (editing === 'adddoc' ? '' : '<button type="button" class="cx-btn" data-edit="adddoc">+ Paste text</button>') + '</div>' + adder + body + '</section>';
+  }
   function spaceHtml() {
-    return bannerHtml() + aboutHtml() + nextHtml() + appsHtml() + workHtml() + suggestionsHtml();
+    return bannerHtml() + aboutHtml() + nextHtml() + appsHtml() + workHtml() + spaceDocsHtml() + suggestionsHtml();
   }
 
   // ---- One job ----
@@ -449,8 +484,10 @@ ${consoleShellScript}
       (j.proposal && j.proposal.questions && j.proposal.questions.length ? '<span class="no">' + plural(j.proposal.questions.length, 'question', 'questions') + ' to answer</span>' : '') +
       '<span class="' + (r.appsMissing.length ? 'no' : 'yes') + '">' + (j.apps.length ? (r.appsMissing.length ? 'Not ready: ' + esc(r.appsMissing.map(appTitle).join(', ')) : esc(j.apps.map(appTitle).join(' and ')) + ' connected') : 'No apps needed') + '</span></div>';
     if (j.agent) {
-      return '<aside class="cx-aside"><b>Done by an agent</b>' + check + '<a class="cx-btn primary" style="justify-content:center" href="/agents/config?agent=' + encodeURIComponent(j.agent) + '">Open ' + esc(j.agent) + ARROW + '</a>' +
-        '<p class="cx-msrc" style="margin:0">Changed how you do it? Update the agent' + String.fromCharCode(8217) + 's instructions on its Setup tab, or teach it on Evaluate.</p></aside>';
+      var targetHref = '/agents/config?agent=' + encodeURIComponent(j.agent) + (j.skill ? '&tab=skills' : '');
+      var skillNote = j.skill ? '<p class="cx-msrc" style="margin:0">Runs as skill <code style="font-size:12px">' + esc(j.skill) + '</code> on <b>' + esc(j.agent) + '</b>.</p>' : '';
+      return '<aside class="cx-aside"><b>Done by an agent</b>' + skillNote + check + '<a class="cx-btn primary" style="justify-content:center" href="' + targetHref + '">Open ' + esc(j.agent) + (j.skill ? ' skills' : '') + ARROW + '</a>' +
+        '<p class="cx-msrc" style="margin:0">Changed how you do it? Update the agent' + String.fromCharCode(8217) + 's instructions on Setup or Skills, or teach it on Evaluate (taught rules sync back here).</p></aside>';
     }
     if (j.draft) return '<aside class="cx-aside"><b>Suggested</b><p class="cx-msrc" style="margin:0">Add it as a job first, then write how you do it.</p></aside>';
     var c = whoOf(j);
@@ -572,8 +609,8 @@ ${consoleShellScript}
       var gj = jobById(id), gc = gj ? whoOf(gj) : null;
       if (!gc || !gc.agent) return;
       t.disabled = true;
-      api('POST', '/agents/' + encodeURIComponent(gc.agent) + '/jobs/from-context', { jobId: id }).then(function () {
-        banner = { kind: 'info', text: 'Added to ' + gc.agent + ' as a skill. Its examples are now among its tests on Evaluate.' };
+      api('POST', '/agents/' + encodeURIComponent(gc.agent) + '/jobs/from-context', { jobId: id }).then(function (d) {
+        banner = { kind: 'info', text: 'Added to ' + gc.agent + ' as skill ' + (d && d.skill ? d.skill : '') + '. Its examples are now among its tests on Evaluate.' };
         return reload();
       }).catch(fail);
       return;
@@ -617,6 +654,28 @@ ${consoleShellScript}
     if (j && (id = t.getAttribute('data-handoff-del')) !== null) { saveJob(j, { handoffs: j.handoffs.filter(function (_, i) { return String(i) !== id; }) }); return; }
     if (j && (id = t.getAttribute('data-example-del')) !== null) { saveJob(j, { examples: j.examples.filter(function (_, i) { return String(i) !== id; }) }); return; }
     if (j && (id = t.getAttribute('data-doc-del'))) { saveJob(j, { docs: j.docs.filter(function (d) { return d !== id; }) }); return; }
+    if ((id = t.getAttribute('data-doc-view'))) {
+      if (viewingDoc && viewingDoc.id === id) { viewingDoc = null; render(); return; }
+      api('GET', '/context/library/' + encodeURIComponent(id)).then(function (d) {
+        viewingDoc = { id: id, text: d.text || '' };
+        render();
+      }).catch(fail);
+      return;
+    }
+    if ((id = t.getAttribute('data-doc-sens'))) {
+      var curDoc = scope && scope.documents ? scope.documents.filter(function (d) { return d.id === id; })[0] : null;
+      if (!curDoc) return;
+      api('PUT', '/context/library/' + encodeURIComponent(id), { sensitive: !curDoc.sensitive }).then(reload).catch(fail);
+      return;
+    }
+    if ((id = t.getAttribute('data-space-doc-del'))) {
+      if (!t.hasAttribute('data-armed')) { t.setAttribute('data-armed', '1'); t.textContent = 'Remove it? Click again'; return; }
+      api('DELETE', '/context/library/' + encodeURIComponent(id)).then(function () {
+        if (viewingDoc && viewingDoc.id === id) viewingDoc = null;
+        return reload();
+      }).catch(fail);
+      return;
+    }
     if (t.hasAttribute('data-doc-upload')) { document.getElementById('cxDocFile').click(); return; }
     if ((id = t.getAttribute('data-save'))) { save(id, j); return; }
   });
@@ -674,6 +733,12 @@ ${consoleShellScript}
     } else if (j && what === 'example') {
       var input = val('cxExIn');
       if (input) saveJob(j, { examples: j.examples.concat([{ input: input, outcome: val('cxExOut') }]) });
+    } else if (what === 'adddoc') {
+      var dTitle = val('cxDocTitle');
+      var dText = document.getElementById('cxDocText') ? document.getElementById('cxDocText').value.trim() : '';
+      var dSensEl = document.getElementById('cxDocSens');
+      if (!dTitle || !dText) return;
+      api('POST', '/context/library', { title: dTitle, type: 'other', tag: 'documents', text: dText, sensitive: Boolean(dSensEl && dSensEl.checked) }).then(function () { editing = ''; return reload(); }).catch(fail);
     } else if (j && what === 'doc') {
       var docId = val('cxDocPick');
       if (docId) saveJob(j, { docs: j.docs.concat([docId]) });
@@ -698,7 +763,7 @@ ${consoleShellScript}
     if (btn) { e.preventDefault(); btn.click(); }
   });
 
-  // A document uploaded on a job page is saved to the space and attached to the job.
+  // A document uploaded from the space page is saved to the space; on a job page it is also attached to the job.
   function toBase64(buf) {
     var bytes = new Uint8Array(buf);
     var bin = '';
@@ -708,8 +773,8 @@ ${consoleShellScript}
   document.getElementById('cxDocFile').addEventListener('change', function () {
     var f = this.files && this.files[0];
     this.value = '';
+    if (!f) return;
     var j = openJob ? jobById(openJob) : null;
-    if (!f || !j) return;
     var title = f.name.replace(/[.][^.]+$/, '');
     var isPdf = /[.]pdf$/i.test(f.name);
     var read = isPdf ? f.arrayBuffer().then(function (buf) { return api('POST', '/context/library/upload-pdf', { filename: f.name, title: title, dataBase64: toBase64(buf) }); })
@@ -718,7 +783,8 @@ ${consoleShellScript}
     render();
     read.then(function (d) {
       banner = null;
-      return saveJob(j, { docs: j.docs.concat([d.document.id]) });
+      if (j) return saveJob(j, { docs: j.docs.concat([d.document.id]) });
+      return reload();
     }).catch(fail);
   });
 
@@ -731,6 +797,7 @@ ${consoleShellScript}
   document.addEventListener('le-space-change', function () {
     banner = null;
     editing = '';
+    viewingDoc = null;
     if (openJob) { openJob = ''; setUrl(true); }
     reload();
   });

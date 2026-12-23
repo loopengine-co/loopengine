@@ -34,6 +34,9 @@ import { createReadSkillFileTool, skillExtraFiles, summarizeSkillFiles } from '.
 import { workspaceFacts, workspaceFactsEnabled } from './workspace-facts.js'
 import { systemTools, createAskUserTool, createScheduleTools, createContextTools, CliQuestionHandler, isDurableQuestionHandler, type PendingQuestion } from './system-tools/index.js'
 import { effectiveContextScope } from './context/access.js'
+import { readScope } from './context/space-scope.js'
+import { readProfile } from './context/profile.js'
+import { getAgentSpace } from './spaces.js'
 import { resolveHttpNotifier } from './channels/http-notifier.js'
 import type { LoopEvent } from './loop-events.js'
 import { startTurnTrace, type TurnTrace } from './trace.js'
@@ -977,6 +980,27 @@ function withAskBeforeChanges(own: RuleSet, tools: ToolDefinition[], system: Set
   return new AskBeforeChangesRuleSet(own, new Set(tools.filter((t) => !system.has(t) && !reads(t)).map((t) => t.name)), label, active)
 }
 
+function spaceContextBlock(agentName: string): string {
+  const sp = getAgentSpace(agentName)
+  const about = readProfile(sp).about.trim()
+  const { rules, apps } = readScope(sp)
+  const scopedApps = apps.filter((a) => a.reads || a.changes)
+  const sections: string[] = []
+  if (about) sections.push(`Space context:\n${about}`)
+  if (rules.length) sections.push(`Rules for every job in this space:\n${rules.map((r) => `- ${r}`).join('\n')}`)
+  if (scopedApps.length) {
+    sections.push(
+      `App boundaries in this space:\n${scopedApps
+        .map((a) => {
+          const parts = [a.reads ? `reads: ${a.reads}` : '', a.changes ? `changes: ${a.changes}` : ''].filter(Boolean)
+          return `- ${a.appName}: ${parts.join('; ')}`
+        })
+        .join('\n')}`,
+    )
+  }
+  return sections.join('\n\n')
+}
+
 function contextToolHints(config: AgentConfig, history: Message[], userMessage?: string, onlyTools?: string[]): { namedText: string; usedTools: Set<string> } {
   const parts = [config.systemPrompt, userMessage ?? '']
   const usedTools = new Set<string>(onlyTools ?? [])
@@ -1283,9 +1307,13 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
     toolSchemas.push(USE_TOOLS_SCHEMA)
   }
 
+  // The agent's Space profile, rules, and app boundaries (from /context) —
+  // injected into the cacheable prompt prefix unless Context Access is Off.
+  const spaceContext = contextScope === false ? '' : spaceContextBlock(config.name)
+  const withSpaceContext = spaceContext ? `${config.systemPrompt}\n\n${spaceContext}` : config.systemPrompt
   const withSkills = skillIndex.length
-    ? `${config.systemPrompt}\n\nAvailable skills:\n${skillIndex.map((s) => `- ${s.name}: ${s.description}`).join('\n')}`
-    : config.systemPrompt
+    ? `${withSpaceContext}\n\nAvailable skills:\n${skillIndex.map((s) => `- ${s.name}: ${s.description}`).join('\n')}`
+    : withSpaceContext
   const withTools = onDemand ? `${withSkills}\n\n${onDemand.index()}` : withSkills
   // Outside content comes marked: how to read it.
   const withNote = tools.some((t) => t.untrusted) ? `${withTools}\n\n${UNTRUSTED_NOTE}` : withTools
