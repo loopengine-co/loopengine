@@ -39,6 +39,32 @@ export interface JobExample {
   date?: string
 }
 
+/** One answer to a question Context Builder asked: a rule, or a hand-off. */
+export interface JobAnswer {
+  label: string
+  rule?: string
+  handoff?: JobHandoff
+}
+
+export interface JobQuestion {
+  question: string
+  options: JobAnswer[]
+}
+
+/** What Context Builder drafted from the job's examples, until a person uses or drops it. */
+export interface JobProposal {
+  steps: string[]
+  questions: JobQuestion[]
+  by: string
+  at: string
+}
+
+export interface JobDraft {
+  by: string
+  reason: string
+  agent?: string
+}
+
 export interface WorkJob {
   id: string
   space?: string
@@ -57,7 +83,11 @@ export interface WorkJob {
   docs: string[]
   /** The agent that does this job now. */
   agent?: string
-  draft?: { by: string; reason: string }
+  /** The agent whose runs it was suggested from: the natural one to give it to. */
+  fromAgent?: string
+  /** A suggestion: who made it and why; `agent` when it came from that agent's runs. */
+  draft?: JobDraft
+  proposal?: JobProposal
   createdAt: string
   updatedAt: string
 }
@@ -136,13 +166,13 @@ export function getJob(id: string): WorkJob | undefined {
 }
 
 /** Adds a job; with `draft`, a suggestion that waits for a person. */
-export function createJob(input: JobInput, draft?: { by: string; reason: string }, now = new Date()): WorkJob {
+export function createJob(input: JobInput, draft?: JobDraft, now = new Date()): WorkJob {
   const all = readAllJobs()
   if (all.length >= MAX_JOBS) throw new ContextError(`a workspace can have up to ${MAX_JOBS} jobs`)
   const job: WorkJob = {
     id: `job_${randomBytes(5).toString('hex')}`,
     ...checkJob(input),
-    ...(draft ? { draft: { by: draft.by.slice(0, 60), reason: draft.reason.trim().slice(0, 600) } } : {}),
+    ...(draft ? { draft: { by: draft.by.slice(0, 60), reason: draft.reason.trim().slice(0, 600), ...(draft.agent ? { agent: draft.agent } : {}) } } : {}),
     createdAt: now.toISOString(),
     updatedAt: now.toISOString(),
   }
@@ -164,7 +194,9 @@ export function updateJob(id: string, input: JobInput): WorkJob {
     id: old.id,
     ...checkJob(input, old),
     ...(old.agent ? { agent: old.agent } : {}),
+    ...(old.fromAgent ? { fromAgent: old.fromAgent } : {}),
     ...(old.draft ? { draft: old.draft } : {}),
+    ...(old.proposal ? { proposal: old.proposal } : {}),
     createdAt: old.createdAt,
     updatedAt: old.updatedAt,
   }))
@@ -172,12 +204,41 @@ export function updateJob(id: string, input: JobInput): WorkJob {
 
 /** A suggestion becomes one of the space's jobs. */
 export function acceptJob(id: string): WorkJob {
-  return change(id, ({ draft: _d, ...rest }) => rest)
+  return change(id, ({ draft, ...rest }) => (draft?.agent ? { ...rest, fromAgent: draft.agent } : rest))
 }
 
 /** Records the agent built for (or given) the job; undefined clears it. */
 export function setJobAgent(id: string, agent: string | undefined): WorkJob {
   return change(id, ({ agent: _a, ...rest }) => (agent ? { ...rest, agent } : rest))
+}
+
+/** Saves (or, with undefined, drops) what Context Builder drafted for the job. */
+export function setJobProposal(id: string, proposal: JobProposal | undefined): WorkJob {
+  return change(id, ({ proposal: _p, ...rest }) => (proposal && (proposal.steps.length || proposal.questions.length) ? { ...rest, proposal } : rest))
+}
+
+/** The drafted steps become the job's steps (`use`), or are dropped; its questions stay. */
+export function settleProposedSteps(id: string, use: boolean): WorkJob {
+  const job = getJob(id)
+  if (!job?.proposal?.steps.length) throw new ContextError('this job has no drafted steps')
+  if (use) updateJob(id, { steps: job.proposal.steps })
+  return setJobProposal(id, { ...job.proposal, steps: [] })
+}
+
+/** Answers one of Context Builder's questions: with an option it offered, or the
+ * person's own words (kept as a rule). The answer is added to the job's rules
+ * or hand-offs, and the question goes. */
+export function answerJobQuestion(id: string, question: number, answer: { option?: number; text?: string }): WorkJob {
+  const job = getJob(id)
+  const q = job?.proposal?.questions[question]
+  if (!job || !q) throw new ContextError('no such question')
+  const own = textOf(answer.text, 400)
+  const picked = own ? { label: own, rule: own } : typeof answer.option === 'number' ? q.options[answer.option] : undefined
+  if (!picked) throw new ContextError('pick one of the answers, or write your own')
+  if (picked.handoff) updateJob(id, { handoffs: [...job.handoffs, picked.handoff] })
+  else if (picked.rule) updateJob(id, { rules: [...job.rules, { text: picked.rule }] })
+  const left = job.proposal!.questions.filter((_, i) => i !== question)
+  return setJobProposal(id, { ...job.proposal!, questions: left })
 }
 
 export function deleteJob(id: string): boolean {

@@ -73,8 +73,10 @@ Context describes a Space's scope: which apps it works with, what recurring work
    - **Rules** and **Hand it to a person when**;
    - **Examples**: real requests and what was done;
    - **Attached** documents (policies, price lists, SOPs).
+   With examples but no steps, **Context Builder** drafts the steps (**Use these steps**, **Edit** or **Write my own**) and asks up to two questions the examples don't settle; each one-click answer becomes a rule or a hand-off (`job-draft.ts`).
+   **Who should do this job?** builds a new agent, or adds the job to an existing agent as a skill it loads when such a request comes in, with the examples joining its tests (`POST /agents/:name/jobs/from-context`).
    **Automate next** names the most ready job: described, with an example, its apps ready, and coming up most often. **Build an agent for this job** seeds the agent's instructions from the steps, rules and hand-offs, offers its apps, uses its examples as the first Evaluate tests, and records the agent on the job.
-4. **Suggested jobs** (`job-suggest.ts`): paste a few real emails or messages and Context Builder suggests the recurring jobs it sees. Nothing is added until you click **Add as a job**. **Still not sure what to build?** links to the interview (`/interview`).
+4. **Suggested jobs**: paste a few real emails or messages and Context Builder suggests the recurring jobs it sees (`job-suggest.ts`). Once a week per space it also looks at the agents' own runs for requests they asked a person about or had turned down, and suggests a job when at least 3 look alike (`job-runs.ts`), naming the agent they came from. Nothing is added until you click **Add as a job**, which drafts the steps straight away. **Still not sure what to build?** links to the interview (`/interview`).
 
 Notes, documents, sources, metrics, records, people and plans saved before this redesign stay on disk and agents still read them, but the page no longer lists them.
 

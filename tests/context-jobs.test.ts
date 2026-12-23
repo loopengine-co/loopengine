@@ -4,7 +4,10 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { acceptJob, automateNext, createJob, getJob, jobInstructions, jobReadiness, perWeek, readJobs, updateJob } from '../core/context/jobs.js'
+import { acceptJob, answerJobQuestion, automateNext, createJob, getJob, jobInstructions, jobReadiness, perWeek, readJobs, settleProposedSteps, updateJob } from '../core/context/jobs.js'
+import { draftJobFromExamples } from '../core/context/job-draft.js'
+import { suggestJobsFromRuns } from '../core/context/job-runs.js'
+import { FileAgentRunStore, setAgentRunStore, getAgentRunStore, type AgentRun } from '../core/agent-runs.js'
 import { readScope, writeScopeApps, writeScopeRules } from '../core/context/space-scope.js'
 import { suggestJobsFromText } from '../core/context/job-suggest.js'
 import type { ModelCall } from '../core/run-agent.js'
@@ -178,5 +181,59 @@ describe('the Context page', () => {
       expect(contextPageHtml).toContain(snippet)
     }
     for (const gone of ['data-view="memory"', 'data-view="data"', 'data-view="plans"', 'id="cxBuilder"', '/radar']) expect(contextPageHtml).not.toContain(gone)
+  })
+})
+
+describe('a job drafted from its examples', () => {
+  it('saves drafted steps and questions; using the steps and answering a question change the job', async () => {
+    const j = createJob({ name: 'Change a shipping address', examples: [{ input: 'Typo in my street on #4512' }, { input: 'Send #4498 to my new flat' }] })
+    const reply = JSON.stringify({
+      steps: ['Find the order in Shopify', 'Check it has not shipped', 'Update the address', 'Confirm to the customer'],
+      questions: [
+        { question: 'What if it has already shipped?', options: [{ label: 'Hand it to Marco', handoff: { when: 'It has already shipped', to: 'Marco' } }, { label: 'Say it is too late', rule: 'If it has shipped, say it is too late.' }] },
+        { question: 'Only one option, so dropped', options: [{ label: 'x', rule: 'x' }] },
+      ],
+    })
+    const drafted = await draftJobFromExamples(textModel(reply), j.id)
+    expect(drafted.proposal?.steps).toHaveLength(4)
+    expect(drafted.proposal?.questions.map((q) => q.question)).toEqual(['What if it has already shipped?'])
+    expect(drafted.steps).toEqual([])
+
+    expect(settleProposedSteps(j.id, true).steps).toEqual(['Find the order in Shopify', 'Check it has not shipped', 'Update the address', 'Confirm to the customer'])
+    const answered = answerJobQuestion(j.id, 0, { option: 0 })
+    expect(answered.handoffs).toEqual([{ when: 'It has already shipped', to: 'Marco' }])
+    expect(answered.proposal).toBeUndefined()
+
+    const k = createJob({ name: 'Other', examples: [{ input: 'x' }] })
+    await draftJobFromExamples(textModel(reply), k.id)
+    expect(answerJobQuestion(k.id, 0, { text: 'Ask me first, always' }).rules).toEqual([{ text: 'Ask me first, always' }])
+    await expect(draftJobFromExamples(textModel(reply), createJob({ name: 'No examples' }).id)).rejects.toThrow(/add an example/)
+  })
+})
+
+describe('suggested jobs from agents\u2019 runs', () => {
+  it('names work several runs handed to a person, from that agent, and remembers the agent once added', async () => {
+    const prev = getAgentRunStore()
+    setAgentRunStore(new FileAgentRunStore(path.join(dir, 'runs')))
+    try {
+      const now = Date.now()
+      const run = (i: number, input: string): AgentRun => ({
+        run_id: `run_${i}`, agent: 'order-status', workflow_id: 'main', session_id: `s${i}`, status: 'done', message: input, params: { input },
+        started_at: new Date(now - i * 3600_000).toISOString(), answers: [{ question: 'Can I change the address?', answer: 'Yes', at: new Date(now).toISOString() }],
+      }) as AgentRun
+      const model = textModel(JSON.stringify({ jobs: [{ agent: 'order-status', name: 'Change a shipping address before dispatch', count: 3, per: 'week', reason: 'order-status handed 3 of these to a person.', requests: [1, 2, 3] }] }))
+      await getAgentRunStore().put(run(1, 'Typo in my street name on #4512'))
+      await getAgentRunStore().put(run(2, 'Send #4498 to my new flat'))
+      expect(await suggestJobsFromRuns(model, [{ name: 'order-status' }], 'shop', now)).toEqual([])
+      await getAgentRunStore().put(run(3, 'Ship #4480 to my office'))
+      const made = await suggestJobsFromRuns(model, [{ name: 'order-status' }], 'shop', now)
+      expect(made.map((j) => j.name)).toEqual(['Change a shipping address before dispatch'])
+      expect(made[0]!.draft).toMatchObject({ by: 'order-status', agent: 'order-status' })
+      expect(made[0]!.examples).toHaveLength(3)
+      expect(made[0]!.examples[0]!.outcome).toContain('asked a person')
+      expect(acceptJob(made[0]!.id).fromAgent).toBe('order-status')
+    } finally {
+      setAgentRunStore(prev)
+    }
   })
 })

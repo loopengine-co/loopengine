@@ -18,6 +18,8 @@ export interface ScopeApp {
 export interface SpaceScope {
   rules: string[]
   apps: ScopeApp[]
+  /** When agents' runs were last looked at for suggested jobs. */
+  runsCheckedAt?: string
 }
 
 const FILE = 'scope.json'
@@ -42,7 +44,7 @@ function writeAll(all: Record<string, SpaceScope>): void {
 
 export function readScope(space?: string): SpaceScope {
   const s = readAll()[normalizeSpaceId(space)]
-  return { rules: Array.isArray(s?.rules) ? s.rules : [], apps: Array.isArray(s?.apps) ? s.apps : [] }
+  return { rules: Array.isArray(s?.rules) ? s.rules : [], apps: Array.isArray(s?.apps) ? s.apps : [], ...(typeof s?.runsCheckedAt === 'string' ? { runsCheckedAt: s.runsCheckedAt } : {}) }
 }
 
 export function writeScopeRules(space: string | undefined, rules: unknown): SpaceScope {
@@ -71,4 +73,12 @@ export function writeScopeApps(space: string | undefined, apps: unknown): SpaceS
   all[id] = { ...readScope(id), apps: clean.slice(0, 30) }
   writeAll(all)
   return all[id]!
+}
+
+/** Notes that the space's agents' runs were looked at for suggested jobs. */
+export function markRunsChecked(space: string | undefined, at = new Date()): void {
+  const all = readAll()
+  const id = normalizeSpaceId(space)
+  all[id] = { ...readScope(id), runsCheckedAt: at.toISOString() }
+  writeAll(all)
 }

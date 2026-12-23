@@ -109,6 +109,18 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-ex { display: grid; gap: 6px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
   .cx-ex .cx-msrc { font-size: 12px; }
   .cx-ex p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .cx-draft { display: grid; gap: 10px; padding: 14px 16px; border-radius: 12px; border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--line)); background: color-mix(in srgb, var(--accent) 5%, var(--bg)); }
+  .cx-draft-by { font-size: 12px; font-weight: 600; color: var(--accent-ink); }
+  .cx-q { display: grid; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; }
+  .cx-q b { font-weight: 600; }
+  .cx-who-list { display: grid; gap: 8px; }
+  .cx-who { display: grid; gap: 6px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; font-size: 13px; }
+  .cx-who.on { border: 1.5px solid var(--accent-ink); }
+  .cx-who-top { display: flex; align-items: center; gap: 8px; }
+  .cx-who-top b { font-weight: 600; }
+  .cx-who select { width: 100%; }
+  .cx-btn.dashed { border-style: dashed; color: var(--ink-muted); }
+  .cx-banner.added { border-color: color-mix(in srgb, #8b5cf6 30%, var(--line)); background: color-mix(in srgb, #8b5cf6 7%, var(--bg)); }
   @media (max-width: 760px) { .cx-apps, .cx-examples { grid-template-columns: minmax(0, 1fr); } .cx-job-side { width: auto; } }
 </style>
 </head>
@@ -144,6 +156,10 @@ ${consoleShellScript}
   var openJob = new URLSearchParams(location.search).get('job') || '';
   var pasteOpen = false;
   var busy = false;
+  var drafting = '';        // the job whose steps Context Builder is drafting
+  var stepsFromDraft = false; // editing the drafted steps rather than the job's own
+  var justAdded = null;     // { id, reason }: a suggestion just added, for its banner
+  var who = {};             // job id -> { mode: 'new' | 'agent', agent }: who should do it
   function activeSpace() {
     return (window.leShell && window.leShell.space) ? window.leShell.space() : 'default';
   }
@@ -175,6 +191,7 @@ ${consoleShellScript}
   }
   function fail(err) {
     busy = false;
+    drafting = '';
     banner = { kind: 'bad', text: err && err.message ? err.message : String(err) };
     render();
   }
@@ -298,7 +315,7 @@ ${consoleShellScript}
   function suggestionsHtml() {
     var rows = scope.suggestions.map(function (j) {
       return '<div class="cx-rowi"><span><b>' + esc(j.name) + '</b><br><span class="cx-msrc">' + esc(j.draft.reason) + '</span></span>' +
-        '<span class="cx-chip tint">From pasted emails</span>' +
+        (j.draft.agent ? '<span class="cx-chip tint">From ' + esc(j.draft.agent) + String.fromCharCode(8217) + 's runs</span>' : '<span class="cx-chip tint">From pasted emails</span>') +
         '<button type="button" class="cx-btn primary" data-accept="' + esc(j.id) + '">Add as a job</button><button type="button" class="cx-link muted" data-dismiss="' + esc(j.id) + '">Dismiss</button></div>';
     }).join('');
     var paste = pasteOpen
@@ -340,13 +357,40 @@ ${consoleShellScript}
       (j.summary ? '<p class="cx-lead">' + esc(j.summary) + '</p>' : '');
   }
   function stepsHtml(j) {
-    var body = editing === 'steps'
-      ? '<textarea class="cx-area" id="cxSteps" style="min-height:140px" placeholder="One step per line, in your own words.">' + esc(j.steps.join(NL)) + '</textarea>' +
-        '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="steps">Save</button><button type="button" class="cx-btn" data-cancel>Cancel</button><span class="cx-msrc">One step per line.</span></div>'
-      : (j.steps.length ? '<ol class="cx-steps">' + j.steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>'
-        : '<div class="cx-empty">Not written yet. Write the steps the way you would explain them to a new teammate.</div>');
-    return '<section class="cx-sec"><div class="cx-head"><h2>How you do it</h2><span class="cx-msrc">In your own words. Becomes the agent' + String.fromCharCode(8217) + 's instructions.</span><span class="cx-gap"></span>' +
-      (editing === 'steps' ? '' : '<button type="button" class="cx-link" data-edit="steps">' + (j.steps.length ? 'Edit' : 'Write the steps') + '</button>') + '</div>' + body + '</section>';
+    var p = j.proposal && j.proposal.steps && j.proposal.steps.length ? j.proposal : null;
+    var lead = 'In your own words. Becomes the agent' + String.fromCharCode(8217) + 's instructions.';
+    var body;
+    if (editing === 'steps') {
+      body = '<textarea class="cx-area" id="cxSteps" style="min-height:140px" placeholder="One step per line, in your own words.">' + esc((stepsFromDraft && p ? p.steps : j.steps).join(NL)) + '</textarea>' +
+        '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="steps">Save</button><button type="button" class="cx-btn" data-cancel>Cancel</button><span class="cx-msrc">One step per line.</span></div>';
+    } else if (!j.steps.length && p) {
+      lead = 'Drafted from the ' + plural(j.examples.length, 'example', 'examples') + '. Correct it rather than write it.';
+      body = '<div class="cx-draft"><span class="cx-draft-by">Draft by ' + esc(p.by) + '</span><ol class="cx-steps">' + p.steps.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol>' +
+        '<div class="cx-inline"><button type="button" class="cx-btn primary" data-steps-use>Use these steps</button><button type="button" class="cx-btn" data-steps-edit>Edit</button><button type="button" class="cx-link muted" data-steps-own>Write my own</button></div></div>';
+    } else if (j.steps.length) {
+      body = '<ol class="cx-steps">' + j.steps.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol>';
+    } else {
+      var canDraft = scope.canSuggest && j.examples.length && !j.draft;
+      body = '<div class="cx-empty">Not written yet. Write the steps the way you would explain them to a new teammate' +
+        (canDraft ? ', or let Context Builder draft them from the ' + plural(j.examples.length, 'example', 'examples') + '.' : '.') +
+        (canDraft ? '<div class="cx-inline" style="margin-top:10px"><button type="button" class="cx-btn primary" data-draft="' + esc(j.id) + '"' + (drafting === j.id ? ' disabled' : '') + '>' + (drafting === j.id ? 'Drafting' + String.fromCharCode(8230) : 'Draft the steps') + '</button></div>' : '') + '</div>';
+    }
+    return '<section class="cx-sec"><div class="cx-head"><h2>How you do it</h2><span class="cx-msrc">' + lead + '</span><span class="cx-gap"></span>' +
+      (editing === 'steps' || (!j.steps.length && p) ? '' : '<button type="button" class="cx-link" data-edit="steps">' + (j.steps.length ? 'Edit' : 'Write the steps') + '</button>') + '</div>' + body + '</section>';
+  }
+  // Context Builder's questions about what the examples don't settle; each answer becomes a rule or a hand-off.
+  function questionsHtml(j) {
+    var qs = j.proposal && j.proposal.questions ? j.proposal.questions : [];
+    if (!qs.length) return '';
+    var cards = qs.map(function (q, qi) {
+      var own = editing === 'own:' + qi
+        ? '<div class="cx-inline"><input type="text" id="cxOwnAnswer" maxlength="400" placeholder="Your answer, as a rule the agent follows"><button type="button" class="cx-btn primary" data-save="own:' + qi + '">Save</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>'
+        : '';
+      return '<div class="cx-q"><b>' + esc(q.question) + '</b><div class="cx-inline">' +
+        q.options.map(function (o, oi) { return '<button type="button" class="cx-btn" data-answer="' + qi + ':' + oi + '" title="' + esc(o.handoff ? 'Hand-off: ' + o.handoff.when + ' ' + String.fromCharCode(8594) + ' ' + o.handoff.to : 'Rule: ' + (o.rule || '')) + '">' + esc(o.label) + '</button>'; }).join('') +
+        (own ? '' : '<button type="button" class="cx-btn dashed" data-edit="own:' + qi + '">Something else' + String.fromCharCode(8230) + '</button>') + '</div>' + own + '</div>';
+    }).join('');
+    return '<section class="cx-sec"><div class="cx-head"><h2>' + (qs.length === 1 ? '1 thing' : qs.length + ' things') + ' the examples don' + String.fromCharCode(8217) + 't show</h2><span class="cx-msrc">Your answers become rules and hand-offs.</span></div>' + cards + '</section>';
   }
   function rulesHtml(j) {
     var rows = j.rules.map(function (r, i) {
@@ -370,16 +414,18 @@ ${consoleShellScript}
       (rows ? '<div class="cx-rows">' + rows + '</div>' : (add ? '' : '<p class="cx-lead">Nothing yet. Say when the agent should stop and ask someone.</p>')) + add + '</section>';
   }
   function examplesHtml(j) {
+    // Examples a suggestion took from an agent's runs say what the agent did, not the person.
+    var fromRuns = Boolean(j.fromAgent || (j.draft && j.draft.agent));
     var cards = j.examples.map(function (e, i) {
       return '<div class="cx-ex"><span class="cx-msrc">Came in' + (e.date ? ' · ' + esc(e.date) : '') + '</span><p>' + esc(e.input) + '</p>' +
-        (e.outcome ? '<span class="cx-msrc">You did</span><p style="color:var(--ink-muted)">' + esc(e.outcome) + '</p>' : '') +
+        (e.outcome ? '<span class="cx-msrc">' + (fromRuns ? 'What happened' : 'You did') + '</span><p style="color:var(--ink-muted)">' + esc(e.outcome) + '</p>' : '') +
         '<div><button type="button" class="cx-link danger" data-example-del="' + i + '">Remove</button></div></div>';
     }).join('');
     var add = editing === 'example'
       ? '<div class="cx-box"><textarea class="cx-area" id="cxExIn" maxlength="4000" style="min-height:70px" placeholder="What came in: the customer' + String.fromCharCode(8217) + 's message or the request"></textarea><input type="text" id="cxExOut" maxlength="2000" placeholder="What you did about it">' +
         '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="example">Add</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div></div>'
       : '';
-    return '<section class="cx-sec"><div class="cx-head"><h2>Examples</h2><span class="cx-msrc">Real ones you handled. Become the agent' + String.fromCharCode(8217) + 's first tests.</span><span class="cx-gap"></span>' +
+    return '<section class="cx-sec"><div class="cx-head"><h2>Examples</h2><span class="cx-msrc">' + (fromRuns ? 'Real requests from the agent' + String.fromCharCode(8217) + 's runs.' : 'Real ones you handled.') + ' Become the agent' + String.fromCharCode(8217) + 's first tests.</span><span class="cx-gap"></span>' +
       (editing === 'example' ? '' : '<button type="button" class="cx-link" data-edit="example">+ Add an example</button>') + '</div>' +
       (cards ? '<div class="cx-examples">' + cards + '</div>' : (add ? '' : '<p class="cx-lead">None yet. Add two or three real ones, including one you said no to.</p>')) + add + '</section>';
   }
@@ -400,16 +446,31 @@ ${consoleShellScript}
       '<span class="' + (r.described ? 'yes' : 'no') + '">Steps written</span>' +
       '<span class="' + (j.rules.length || j.handoffs.length ? 'yes' : 'no') + '">' + plural(j.rules.length, 'rule', 'rules') + ', ' + plural(j.handoffs.length, 'hand-off', 'hand-offs') + '</span>' +
       '<span class="' + (r.examples ? 'yes' : 'no') + '">' + plural(r.examples, 'example', 'examples') + '</span>' +
+      (j.proposal && j.proposal.questions && j.proposal.questions.length ? '<span class="no">' + plural(j.proposal.questions.length, 'question', 'questions') + ' to answer</span>' : '') +
       '<span class="' + (r.appsMissing.length ? 'no' : 'yes') + '">' + (j.apps.length ? (r.appsMissing.length ? 'Not ready: ' + esc(r.appsMissing.map(appTitle).join(', ')) : esc(j.apps.map(appTitle).join(' and ')) + ' connected') : 'No apps needed') + '</span></div>';
     if (j.agent) {
       return '<aside class="cx-aside"><b>Done by an agent</b>' + check + '<a class="cx-btn primary" style="justify-content:center" href="/agents/config?agent=' + encodeURIComponent(j.agent) + '">Open ' + esc(j.agent) + ARROW + '</a>' +
         '<p class="cx-msrc" style="margin:0">Changed how you do it? Update the agent' + String.fromCharCode(8217) + 's instructions on its Setup tab, or teach it on Evaluate.</p></aside>';
     }
     if (j.draft) return '<aside class="cx-aside"><b>Suggested</b><p class="cx-msrc" style="margin:0">Add it as a job first, then write how you do it.</p></aside>';
-    return '<aside class="cx-aside"><b>' + (r.ready ? 'Ready to automate' : 'Before you automate') + '</b>' + check +
-      (r.described ? '<button type="button" class="cx-btn primary" style="justify-content:center" data-build="' + esc(j.id) + '">Build an agent for this job</button>'
-        : '<button type="button" class="cx-btn" style="justify-content:center" disabled>Write the steps first</button>') +
-      '<p class="cx-msrc" style="margin:0">Its instructions come from the steps, rules and hand-offs; its tools from this job' + String.fromCharCode(8217) + 's apps; its first tests from the examples. It starts by asking you before anything that changes something.</p></aside>';
+    var c = whoOf(j);
+    var agentLabel = function (a) { return a.displayName || a.name; };
+    var choice = scope.agents.length
+      ? '<div class="cx-who-list" role="radiogroup" aria-label="Who should do this job?">' +
+          '<label class="cx-who' + (c.mode === 'agent' ? ' on' : '') + '"><span class="cx-who-top"><input type="radio" name="cxWho" value="agent"' + (c.mode === 'agent' ? ' checked' : '') + '><b>Add it to an agent</b>' + (j.fromAgent ? '<span class="cx-chip tint">Suggested</span>' : '') + '</span>' +
+            '<select id="cxWhoAgent" aria-label="Which agent">' + scope.agents.map(function (a) { return '<option value="' + esc(a.name) + '"' + (a.name === c.agent ? ' selected' : '') + '>' + esc(agentLabel(a)) + '</option>'; }).join('') + '</select>' +
+            '<span class="cx-msrc">' + (j.fromAgent && c.agent === j.fromAgent ? 'These requests already reach it. ' : '') + 'It gets this as one more skill, with no hand-off between agents.</span></label>' +
+          '<label class="cx-who' + (c.mode === 'new' ? ' on' : '') + '"><span class="cx-who-top"><input type="radio" name="cxWho" value="new"' + (c.mode === 'new' ? ' checked' : '') + '><b>Build a new agent</b></span>' +
+            '<span class="cx-msrc">Keeps the other agents focused. This one gets its own instructions and tests.</span></label></div>'
+      : '';
+    var go = !r.described ? '<button type="button" class="cx-btn" style="justify-content:center" disabled>Write the steps first</button>'
+      : c.mode === 'agent' ? '<button type="button" class="cx-btn primary" style="justify-content:center" data-give="' + esc(j.id) + '">Add it to ' + esc(c.agent) + '</button>'
+      : '<button type="button" class="cx-btn primary" style="justify-content:center" data-build="' + esc(j.id) + '">Build an agent for this job</button>';
+    var after = c.mode === 'agent'
+      ? 'It becomes a skill of ' + esc(c.agent) + ': the steps, rules and hand-offs it follows when a request like this comes in. The examples join its tests.'
+      : 'Its instructions come from the steps, rules and hand-offs; its tools from this job' + String.fromCharCode(8217) + 's apps; its first tests from the examples. It starts by asking you before anything that changes something.';
+    return '<aside class="cx-aside"><b>' + (scope.agents.length ? 'Who should do this job?' : r.ready ? 'Ready to automate' : 'Before you automate') + '</b>' + choice + check + go +
+      '<p class="cx-msrc" style="margin:0">' + after + '</p></aside>';
   }
   function jobHtml(j) {
     var status = j.draft ? '<span class="cx-chip tint">Suggested</span>' : !j.readiness.described ? '<span class="cx-chip warn">Steps missing</span>' : '';
@@ -417,9 +478,12 @@ ${consoleShellScript}
       ? '<div class="cx-banner"><b>Suggested by ' + esc(j.draft.by) + '</b><span class="cx-msrc">' + esc(j.draft.reason) + '</span><span class="cx-gap"></span><button type="button" class="cx-btn primary" data-accept="' + esc(j.id) + '">Add as a job</button><button type="button" class="cx-link muted" data-dismiss="' + esc(j.id) + '">Dismiss</button></div>'
       : '';
     var head = editing === 'facts' ? '' : '<div class="cx-title"><h1>' + esc(j.name) + '</h1>' + status + '</div>';
-    return bannerHtml() +
+    var added = justAdded && justAdded.id === j.id
+      ? '<div class="cx-banner added"><b>Added from a suggestion</b><span class="cx-msrc">' + esc(justAdded.reason) + ' Check what was filled in.</span><span class="cx-gap"></span><button type="button" class="cx-link muted" data-added-close>Dismiss</button></div>'
+      : '';
+    return bannerHtml() + added +
       '<div class="cx-crumb"><button type="button" class="cx-link" data-back>' + String.fromCharCode(8592) + ' ' + esc(spaceLabel()) + '</button><span>/</span><span>' + esc(j.name) + '</span></div>' + draftBar +
-      '<div class="cx-jobpage"><div class="cx-jobmain"><section class="cx-sec">' + head + factsHtml(j) + '</section>' + stepsHtml(j) + rulesHtml(j) + handoffsHtml(j) + examplesHtml(j) + docsHtml(j) +
+      '<div class="cx-jobpage"><div class="cx-jobmain"><section class="cx-sec">' + head + factsHtml(j) + '</section>' + stepsHtml(j) + questionsHtml(j) + rulesHtml(j) + handoffsHtml(j) + examplesHtml(j) + docsHtml(j) +
       '<div><button type="button" class="cx-link danger" data-job-del="' + esc(j.id) + '">Remove this job</button></div></div>' + asideHtml(j) + '</div>';
   }
 
@@ -450,6 +514,19 @@ ${consoleShellScript}
       page.innerHTML = '<p class="hint">Could not load Context: ' + esc(err.message) + '</p>';
     });
   }
+  // Who should do a job: what the person picked, else the agent it came from, else a new agent.
+  function whoOf(j) {
+    var known = function (n) { return scope.agents.some(function (a) { return a.name === n; }); };
+    var c = who[j.id];
+    if (c && (c.mode === 'new' || known(c.agent))) return c;
+    if (j.fromAgent && known(j.fromAgent)) return { mode: 'agent', agent: j.fromAgent };
+    return { mode: 'new', agent: scope.agents.length ? scope.agents[0].name : '' };
+  }
+  function draftSteps(id) {
+    drafting = id;
+    render();
+    return api('POST', '/context/jobs/' + id + '/draft', {}).then(function () { drafting = ''; return reload(); }).catch(fail);
+  }
   function saveJob(j, patch) {
     return api('PUT', '/context/jobs/' + j.id, patch).then(function () { editing = ''; return reload(); }).catch(fail);
   }
@@ -469,14 +546,47 @@ ${consoleShellScript}
     var j = openJob ? jobById(openJob) : null;
     var id;
     if (t.hasAttribute('data-banner-close')) { banner = null; render(); return; }
-    if (t.hasAttribute('data-cancel')) { editing = ''; pasteOpen = false; render(); return; }
+    if (t.hasAttribute('data-cancel')) { editing = ''; pasteOpen = false; stepsFromDraft = false; render(); return; }
     if ((id = t.getAttribute('data-edit'))) { editing = id; render(); focusEditor(); return; }
     if ((id = t.getAttribute('data-open-job'))) { goJob(id); return; }
     if (t.hasAttribute('data-back')) { goJob(''); return; }
     if ((id = t.getAttribute('data-build'))) { var bj = jobById(id); if (bj) buildFromJob(bj); return; }
     if (t.hasAttribute('data-paste-open')) { pasteOpen = true; render(); focusEditor(); return; }
     if ((id = t.getAttribute('data-accept'))) {
-      api('POST', '/context/jobs/' + id + '/accept', {}).then(function () { openJob = id; setUrl(); return reload(); }).catch(fail);
+      var sug = jobById(id);
+      api('POST', '/context/jobs/' + id + '/accept', {}).then(function () {
+        justAdded = { id: id, reason: sug && sug.draft ? sug.draft.reason : '' };
+        openJob = id;
+        setUrl();
+        return reload();
+      }).then(function () {
+        // Context Builder drafts the steps from its examples straight away.
+        var nj = jobById(id);
+        if (scope.canSuggest && nj && nj.examples.length && !nj.steps.length && !nj.proposal) draftSteps(id);
+      }).catch(fail);
+      return;
+    }
+    if (t.hasAttribute('data-added-close')) { justAdded = null; render(); return; }
+    if ((id = t.getAttribute('data-draft'))) { draftSteps(id); return; }
+    if ((id = t.getAttribute('data-give'))) {
+      var gj = jobById(id), gc = gj ? whoOf(gj) : null;
+      if (!gc || !gc.agent) return;
+      t.disabled = true;
+      api('POST', '/agents/' + encodeURIComponent(gc.agent) + '/jobs/from-context', { jobId: id }).then(function () {
+        banner = { kind: 'info', text: 'Added to ' + gc.agent + ' as a skill. Its examples are now among its tests on Evaluate.' };
+        return reload();
+      }).catch(fail);
+      return;
+    }
+    if (j && t.hasAttribute('data-steps-use')) { api('POST', '/context/jobs/' + j.id + '/steps/use', {}).then(reload).catch(fail); return; }
+    if (j && t.hasAttribute('data-steps-edit')) { stepsFromDraft = true; editing = 'steps'; render(); focusEditor(); return; }
+    if (j && t.hasAttribute('data-steps-own')) {
+      api('POST', '/context/jobs/' + j.id + '/steps/discard', {}).then(function () { stepsFromDraft = false; editing = 'steps'; return reload(); }).then(focusEditor).catch(fail);
+      return;
+    }
+    if (j && (id = t.getAttribute('data-answer'))) {
+      var parts = id.split(':');
+      api('POST', '/context/jobs/' + j.id + '/answer', { question: Number(parts[0]), option: Number(parts[1]) }).then(reload).catch(fail);
       return;
     }
     if ((id = t.getAttribute('data-dismiss'))) {
@@ -548,7 +658,13 @@ ${consoleShellScript}
         apps: [].map.call(page.querySelectorAll('input[name="cxFApp"]:checked'), function (x) { return x.value; })
       });
     } else if (j && what === 'steps') {
-      saveJob(j, { steps: document.getElementById('cxSteps').value.split(NL).map(function (s) { return s.trim(); }).filter(Boolean) });
+      var steps = document.getElementById('cxSteps').value.split(NL).map(function (s) { return s.trim(); }).filter(Boolean);
+      var fromDraft = stepsFromDraft && j.proposal && j.proposal.steps && j.proposal.steps.length;
+      stepsFromDraft = false;
+      (fromDraft ? api('POST', '/context/jobs/' + j.id + '/steps/discard', {}) : Promise.resolve()).then(function () { return saveJob(j, { steps: steps }); }).catch(fail);
+    } else if (j && what.indexOf('own:') === 0) {
+      var own = val('cxOwnAnswer');
+      if (own) api('POST', '/context/jobs/' + j.id + '/answer', { question: Number(what.slice(4)), text: own }).then(function () { editing = ''; return reload(); }).catch(fail);
     } else if (j && what === 'rule-add') {
       var jr = val('cxJRule');
       if (jr) saveJob(j, { rules: j.rules.concat([{ text: jr }]) });
@@ -563,6 +679,17 @@ ${consoleShellScript}
       if (docId) saveJob(j, { docs: j.docs.concat([docId]) });
     }
   }
+  page.addEventListener('change', function (e) {
+    var j = openJob ? jobById(openJob) : null;
+    if (!j) return;
+    if (e.target.name === 'cxWho' || e.target.id === 'cxWhoAgent') {
+      var c = whoOf(j);
+      var mode = e.target.name === 'cxWho' ? e.target.value : 'agent';
+      var sel = document.getElementById('cxWhoAgent');
+      who[j.id] = { mode: mode, agent: sel ? sel.value : c.agent };
+      render();
+    }
+  });
   // Enter in a one-line field saves it.
   page.addEventListener('keydown', function (e) {
     if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;

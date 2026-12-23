@@ -15,6 +15,7 @@ import { CodeToolError, readCodeToolSource, saveCodeTool } from '#web/code-tool-
 import { createAgentRoutes, type AgentRouteEntry } from '#web/http/agent-routes.js'
 import { readAgentEvalSeed, saveAgentEvalSeed } from '#web/agent-eval-seeds.js'
 import { createJob, getJob } from '#core/context/jobs.js'
+import { readAgentJobs } from '#core/agent-jobs.js'
 import { writeScopeApps } from '#core/context/space-scope.js'
 
 const AGENT_NAME = 'build-loop-fixture-agent'
@@ -396,5 +397,39 @@ export const checkStock: ToolDefinition = {
     const opts = makeRes()
     await routes.handle(makeReq('GET', '/agents/build/options?space=default'), opts.res, '/agents/build/options')
     expect(opts.json().connectedApps).toEqual([])
+  })
+
+  it('gives a Context job to an existing agent as a skill, keeping its main job, with the examples as tests', async () => {
+    rmSync(join(schedDir(), 'context'), { recursive: true, force: true })
+    const entries = new Map<string, AgentRouteEntry>()
+    const routes = createAgentRoutes({
+      projectDir: () => process.cwd(),
+      readJsonBody,
+      pickDefaultModel: () => ({ provider: 'openai', model: 'gpt-4o-mini' }),
+      listAgentSummaries: () => [],
+      getEntry: (n) => entries.get(n),
+      registerNewAgent: async () => {
+        entries.set(AGENT_NAME, { config: { name: AGENT_NAME, systemPrompt: 'Answer order-status emails.' } as AgentConfig, createModelCall: () => (async () => ({ stopReason: 'end_turn', content: [] })) as ModelCall })
+        return true
+      },
+      attachToolLive: () => {},
+    })
+    await routes.handle(makeReq('POST', '/agents/build', { name: AGENT_NAME, displayName: 'Order status', instructions: 'Answer order-status emails.' }), makeRes().res, '/agents/build')
+    const job = createJob({ name: 'Change a shipping address', steps: ['Check it has not shipped', 'Update the address'], handoffs: [{ when: 'It has shipped', to: 'Marco' }], examples: [{ input: 'Typo in my street on #4512' }] })
+    const given = makeRes()
+    await routes.handle(makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: job.id }), given.res, `/agents/${AGENT_NAME}/jobs/from-context`)
+    expect(given.status()).toBe(201)
+    expect(given.json().skill).toBe('change-a-shipping-address')
+    const skill = readFileSync(join(AGENT_DIR, 'skills', 'change-a-shipping-address', 'SKILL.md'), 'utf8')
+    expect(skill).toContain('1. Check it has not shipped')
+    expect(skill).toContain('It has shipped → Marco')
+    expect(readAgentJobs(AGENT_DIR).map((j) => j.id)).toEqual(['main'])
+    expect(readAgentEvals(AGENT_DIR, 'main').cases.some((c) => c.params?.input === 'Typo in my street on #4512')).toBe(true)
+    expect(getJob(job.id)?.agent).toBe(AGENT_NAME)
+
+    const noSteps = createJob({ name: 'Not described' })
+    const refused = makeRes()
+    await routes.handle(makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: noSteps.id }), refused.res, `/agents/${AGENT_NAME}/jobs/from-context`)
+    expect(refused.status()).toBe(400)
   })
 })

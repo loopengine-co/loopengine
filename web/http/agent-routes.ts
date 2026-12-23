@@ -8,6 +8,7 @@
 // - POST /agents/:name/evaluate/teach    Mark Good or Edit & Teach (saves Learned Rule + golden eval + refines prompt)
 // - POST /agents/graduate                Let a tool (or the agent) run without asking
 // - GET/POST /agents/:name/tools/code    Read template/source or save a live TypeScript code tool
+// - POST /agents/:name/jobs/from-context { jobId }   Give an agent a Context job, as a skill it loads when needed
 // - GET/POST /workspace-tools, DELETE /workspace-tools/:name   Shared workspace tools
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -29,7 +30,7 @@ import { addAgentEvalCase, readAgentEvals, type StandIn } from '../agent-evals.j
 import { slugifyAgentName } from '../../core/agent-names.js'
 import { readAgentEvalSeed, saveAgentEvalSeed } from '../agent-eval-seeds.js'
 import { computeAgentSignals, type AgentSummary } from '../agent-signals.js'
-import { getJob, setJobAgent } from '../../core/context/jobs.js'
+import { getJob, jobInstructions, setJobAgent } from '../../core/context/jobs.js'
 import { readScope } from '../../core/context/space-scope.js'
 import { DEFAULT_SPACE_ID, normalizeSpaceId, setAgentSpace, SpaceError } from '../../core/spaces.js'
 import { ensurePrimaryJob, PRIMARY_JOB_ID } from '../agent-self-improve.js'
@@ -287,6 +288,59 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
       if (wsToolDel) {
         const deleted = deleteWorkspaceTool(decodeURIComponent(wsToolDel[1]!))
         sendJson(res, deleted ? 200 : 404, deleted ? { ok: true, deleted: true } : { error: 'Workspace tool not found' })
+        return true
+      }
+
+      // ---- POST /agents/:name/jobs/from-context { jobId } ----
+      // A job from the Context page becomes one more thing this agent does: a
+      // skill (agents/<name>/skills/<id>/SKILL.md) holding its steps, rules and
+      // hand-offs, which the agent loads when a request needs it. Its examples
+      // join the tests of the agent's main job, where its requests arrive, and
+      // the Context job records the agent. (Not a skill workflow: on an agent
+      // built from index.ts, any workflow skill hides its main job.)
+      const fromCtx = req.method === 'POST' && pathname.match(/^\/agents\/([^/]+)\/jobs\/from-context$/)
+      if (fromCtx) {
+        const name = decodeURIComponent(fromCtx[1]!)
+        if (!deps.getEntry(name)) {
+          sendJson(res, 404, { error: `Agent "${name}" not found` })
+          return true
+        }
+        try {
+          const body = await deps.readJsonBody(req)
+          const job = getJob(String(body.jobId ?? ''))
+          if (!job) {
+            sendJson(res, 404, { error: 'no such job' })
+            return true
+          }
+          if (!job.steps.length) {
+            sendJson(res, 400, { error: 'Write how this job is done first: its steps become the agent' + String.fromCharCode(8217) + 's instructions.' })
+            return true
+          }
+          const entry = deps.getEntry(name)!
+          const dir = agentDir(name)
+          const taken = new Set(listEditableSkills(name).map((x) => x.id))
+          // Whole words, up to 40 characters: "change-a-shipping-address-before".
+          const words = job.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean)
+          let base = ''
+          for (const w of words) if (!base || (base + '-' + w).length <= 40) base = base ? `${base}-${w}` : w.slice(0, 40)
+          base = base || 'job'
+          let id = base
+          for (let n = 2; taken.has(id); n++) id = `${base}-${n}`
+          writeSkill(name, id, {
+            description: `${job.name}${job.summary ? `: ${job.summary}` : ''}`.slice(0, 300),
+            body: `# ${job.name}\n\n${jobInstructions(job, readScope(job.space).rules)}\n`,
+          })
+          const mainJob = ensurePrimaryJob(name, entry.config).id
+          for (const e of job.examples) {
+            try {
+              addAgentEvalCase(dir, mainJob, { params: { input: e.input } })
+            } catch {}
+          }
+          setJobAgent(job.id, name)
+          sendJson(res, 201, { ok: true, agent: name, skill: id, setupUrl: `/agents/config?agent=${encodeURIComponent(name)}`, evaluateUrl: `/agents/config?agent=${encodeURIComponent(name)}&tab=evaluate` })
+        } catch (err) {
+          sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) })
+        }
         return true
       }
 

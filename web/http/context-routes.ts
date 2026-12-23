@@ -75,8 +75,10 @@ import { approvePlan, createPlan, deletePlan, planViews, updatePlan } from '#cor
 import { createDoc, deleteDoc, findTerms, readDocText, readLibrary, updateDoc, type TermsReader } from '#core/context/library.js'
 import { extractPdfText, PdfExtractError } from '#core/context/pdf-text.js'
 import { AREAS } from '#core/context/areas.js'
-import { acceptJob, automateNext, createJob, deleteJob, getJob, jobReadiness, readJobs, updateJob, type JobInput, type WorkJob } from '#core/context/jobs.js'
-import { readScope, writeScopeApps, writeScopeRules } from '#core/context/space-scope.js'
+import { acceptJob, answerJobQuestion, automateNext, createJob, deleteJob, getJob, jobReadiness, readJobs, settleProposedSteps, updateJob, type JobInput, type WorkJob } from '#core/context/jobs.js'
+import { draftJobFromExamples } from '#core/context/job-draft.js'
+import { markRunsChecked, readScope, writeScopeApps, writeScopeRules } from '#core/context/space-scope.js'
+import { suggestJobsFromRuns } from '#core/context/job-runs.js'
 import { suggestJobsFromText } from '#core/context/job-suggest.js'
 
 export interface ContextRoutesDeps {
@@ -133,6 +135,17 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
   // A space's scope as the Context page shows it: description, rules,
   // apps in scope, its jobs (each with how ready it is), suggestions, and
   // the job to automate next.
+  // Once a week per space, agents' runs are looked at for work they couldn't
+  // handle; it runs in the background, and its suggestions show on a later load.
+  const RUNS_CHECK_MS = 7 * 24 * 60 * 60 * 1000
+  function checkRunsWeekly(space: string | undefined, agents: { name: string; displayName?: string }[]) {
+    const modelCall = deps.builder?.().modelCall
+    const last = readScope(space).runsCheckedAt
+    if (!modelCall || !agents.length || (last && Date.now() - Date.parse(last) < RUNS_CHECK_MS)) return
+    markRunsChecked(space)
+    void suggestJobsFromRuns(modelCall, agents, space).catch(() => undefined)
+  }
+
   function describeScope(space?: string) {
     const scope = readScope(space)
     const connected = listConnectedContextApps()
@@ -140,6 +153,7 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
     const all = readJobs(space)
     const withReadiness = (j: WorkJob) => ({ ...j, readiness: jobReadiness(j, readyApps) })
     const agents = (deps.agents?.() ?? []).filter((a) => matchesSpace(getAgentSpace(a.name), space))
+    checkRunsWeekly(space, agents)
     return {
       space: normalizeSpaceId(space),
       profile: readProfile(space),
@@ -193,15 +207,34 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
       sendJson(res, 200, { suggested: made.length, scope: describeScope(spaceOf(body)) }, noStore)
       return true
     }
-    const m = pathname.match(/^\/context\/jobs\/(job_[a-f0-9]+)(\/accept)?$/)
+    const m = pathname.match(/^\/context\/jobs\/(job_[a-f0-9]+)(\/accept|\/draft|\/steps\/use|\/steps\/discard|\/answer)?$/)
     if (m) {
       const id = m[1]!
       if (!getJob(id)) {
         sendJson(res, 404, { error: 'no such job' }, noStore)
         return true
       }
-      if (req.method === 'POST' && m[2]) {
+      if (req.method === 'POST' && m[2] === '/accept') {
         sendJson(res, 200, { job: acceptJob(id) }, noStore)
+        return true
+      }
+      if (req.method === 'POST' && m[2] === '/draft') {
+        const modelCall = deps.builder?.().modelCall
+        if (!modelCall) {
+          sendJson(res, 400, { error: 'Drafting the steps needs a model: add a model key under Models.' }, noStore)
+          return true
+        }
+        const titles = Object.fromEntries(listConnectedContextApps().map((a) => [a.appName, a.title]))
+        sendJson(res, 200, { job: await draftJobFromExamples(modelCall, id, titles) }, noStore)
+        return true
+      }
+      if (req.method === 'POST' && (m[2] === '/steps/use' || m[2] === '/steps/discard')) {
+        sendJson(res, 200, { job: settleProposedSteps(id, m[2] === '/steps/use') }, noStore)
+        return true
+      }
+      if (req.method === 'POST' && m[2] === '/answer') {
+        const body = await deps.readJsonBody(req)
+        sendJson(res, 200, { job: answerJobQuestion(id, Number(body.question), { option: typeof body.option === 'number' ? body.option : undefined, text: body.text as string | undefined }) }, noStore)
         return true
       }
       if (req.method === 'PUT' && !m[2]) {
