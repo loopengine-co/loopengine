@@ -35,8 +35,8 @@ loopengine/
 │   ├── security/          # Code guards (hooks), Safe Mode, spend caps, approval links, secret store, roles
 │   ├── sessions/          # Session storage (File / SQLite / Redis), context compaction, crash recovery
 │   ├── skillgarden/       # On-demand SKILL.md discovery, indexing, and token-budget loading
-│   ├── system-tools/      # Built-in tools (ask_user, system_context_documents, schedule tools, read_file)
-│   ├── system-agents/     # Built-in helper agents (Interviewer, Self-Improve)
+│   ├── system-tools/      # Built-in tools (ask_user, system_context_documents, schedule tools, read_file, read_skill_file)
+│   ├── system-agents/     # Built-in helper agents (Interviewer & candidate templates)
 │   └── utils/             # Schema helpers, time zones, vector search
 ├── web/                   # Browser Console pages, admin services & HTTP route modules (`web/http/`)
 ├── adapters/              # HTTP + SSE server (`adapters/http.ts`) and CLI entrypoints
@@ -49,13 +49,14 @@ loopengine/
 
 ## 2. Core Parts Overview
 
-LoopEngine's primary workspace is built around **two core pillars** plus the **Inbox**:
+LoopEngine's primary workspace is built around **four top-level sections** in the left sidebar:
 
-| Pillar | Route | Purpose |
+| Section | Route | Purpose |
 | :--- | :--- | :--- |
-| **Context** | `/context` | Shared Space scope — what the space covers, rules for every job, in-scope apps & boundaries, recurring jobs (with examples & steps), and uploaded reference documents. |
-| **Agents** | `/agents` & `/agents/config` | The workers themselves — each configured with a prompt, on-demand Skills, typed Tools, deterministic Guardrails, Triggers, Channels, and its own Evaluate & Self-Improve loop. |
 | **Inbox** | `/inbox` | Central operations queue where every approval request, agent question, and run outcome lands automatically. |
+| **Context** | `/context` | Shared Space scope — what the space covers, shared rules, in-scope apps & boundaries, recurring jobs (with examples & steps), and uploaded reference documents. |
+| **Schedules** | `/schedules` | Workspace-wide recurring run calendar (**Month** & **Week** views) and schedule management across agents. |
+| **Agents** | `/agents` & `/agents/config` | The workers themselves — each configured with a prompt, on-demand Skills, typed Tools, deterministic Guardrails, Triggers, Channels, and its own Evaluate & Self-Improve loop. |
 
 ---
 
@@ -65,7 +66,7 @@ Context describes a Space's scope: which apps it works with, what recurring work
 
 ### What's on the page
 
-1. **What this space covers**: the Space's description (`profile.ts`) and **rules for every job here** (`space-scope.ts`). Both are injected directly into the system prompt of every agent run in that Space (unless its Context Access is `Off`).
+1. **What this space covers**: the Space's description (`profile.ts`) and **Shared rules for this space** (`space-scope.ts`). Both are injected directly into the system prompt of every agent run in that Space (unless its Context Access is `Off`).
 2. **Apps in this space** (`space-scope.ts`): which of the workspace's connected MCP apps are in scope, with what agents here may read and change with each (also injected into agent runs). Apps are connected once for the workspace (Configure → Apps); **Build an agent** in a Space offers only its picked apps, or every connected app until it picks some.
 3. **Work in this space** (`jobs.ts`): the recurring jobs. Each opens as its own page (`/context?job=<id>`) with:
    - facts: how often, who does it today, what starts it, which apps it uses;
@@ -74,10 +75,10 @@ Context describes a Space's scope: which apps it works with, what recurring work
    - **Examples**: real requests and what was done;
    - **Attached** documents (policies, price lists, SOPs).
    With examples but no steps, the workspace model drafts the steps (**Use these steps**, **Edit** or **Write my own**) and asks up to two questions the examples don't settle; each one-click answer becomes a rule or a hand-off (`job-draft.ts`).
-   **Who should do this job?** builds a new agent, or adds the job to an existing agent as a skill (`SKILL.md`) it loads on demand, with the examples joining its tests and `{ agent, skill }` recorded on the job (`POST /agents/:name/jobs/from-context`). Teaching a correction rule on an agent's **Evaluate** tab also syncs that rule back onto the linked Context Job as a verified correction (`from: 'correction'`).
+   **Who should do this job?** builds a new agent, or adds the job to an existing agent as a skill (`SKILL.md`) it loads on demand — automatically attaching any missing job apps, adding the job's examples as Evaluate test cases, and recording `{ agent, skill }` on the job (`POST /agents/:name/jobs/from-context`). Teaching a correction rule on an agent's **Evaluate** tab syncs that rule back onto the linked Context Job as a verified correction (`from: 'correction'`). You can unlink an agent from a job anytime (**Unlink agent**, `POST /context/jobs/:id/unlink`), and deleting an agent automatically unlinks its jobs.
    **Automate next** names the most ready job: described, with an example, its apps ready, and coming up most often. **Build an agent for this job** seeds the agent's instructions from the steps, rules and hand-offs, offers its apps, uses its examples as the first Evaluate tests, and records the agent on the job.
-4. **Documents in this space** (`library.ts` + `pdf-text.ts`): upload `.pdf`, `.txt`, or `.md` files (or paste text) for policies, contracts, price lists, and SOPs. View, mark **Sensitive**, or remove them directly on `/context`. When a space has readable documents, agents automatically get the untrusted `system_context_documents` tool to search and quote them on demand (zero tool overhead in spaces without documents).
-5. **Suggested jobs**: paste a few real emails or messages and the workspace model suggests the recurring jobs it sees (`job-suggest.ts`). Once a week per space it also looks at the agents' own runs for requests they asked a person about or had turned down, and suggests a job when at least 3 look alike (`job-runs.ts`), naming the agent they came from. Nothing is added until you click **Add as a job**, which drafts the steps straight away. **Still not sure what to build?** links to the interview (`/interview`).
+4. **Documents in this space** (`library.ts` + `pdf-text.ts`): upload `.pdf`, `.txt`, or `.md` files (or paste text) for policies, contracts, price lists, and SOPs. View, mark **Sensitive**, or remove them directly on `/context` (deleting a document also detaches it from any jobs). When a space has readable documents, agents automatically get the untrusted `system_context_documents` tool to search and quote them on demand (zero tool overhead in spaces without documents).
+5. **Suggested jobs**: paste a few real emails or messages and the workspace model suggests the recurring jobs it sees (`job-suggest.ts`). Once a week per space it also looks at the agents' own runs for requests they asked a person about or had turned down, and suggests a job when at least 3 look alike (`job-runs.ts`), naming the agent they came from. Click a suggestion's title or **Preview** to inspect its summary and examples first; nothing is added until you click **Add as a job**, which drafts the steps straight away. **Still not sure what to build?** links to the interview (`/interview`).
 
 ### Privacy & Access Control (`core/context/access.ts`)
 
@@ -88,11 +89,12 @@ Any Space document can be marked **Sensitive** (or tagged `hr`, `legal`, `payrol
 
 ---
 
-## 4. Finding your first agent (`/interview`)
+## 4. Schedules (`/schedules`) & Finding your first agent (`/interview`)
 
-Not sure what to build? **Find your first agent** in the sidebar (shown while a space has no agents) and **Not sure what to build?** on the Agents page open a short back-and-forth interview (`/interview`, `core/system-agents/interviewer.ts`). It asks about your work, tools and recurring tasks, ranks up to 3 candidate agents, previews their setup, and creates one with safe defaults (`ask` on mutations).
+- **Schedules (`/schedules`, `web/schedules-page.ts`)**: Promoted right under Context in the sidebar, opening on a **Month** calendar view with a **Week** toggle beside it so you can see and manage recurring agent runs across the workspace in one place (in your workspace time zone).
+- **Find your first agent (`/interview`, `core/system-agents/interviewer.ts`)**: Shown in the sidebar while a space has no agents and linked from `/context` and `/agents`. Works even in a **0-agent workspace** using any configured model key under **Configure → Models**. It asks a short back-and-forth about your work, tools and recurring tasks, ranks up to 3 candidate agents, previews their setup, and creates one with safe defaults (`ask` on mutations).
 
-Agent Radar, which scanned apps, files and Context to suggest agents, was retired; old `/radar` links redirect to `/context`.
+Agent Radar, which scanned apps, files and Context to suggest agents, was retired; old `/radar` and `/goals` links redirect to `/context`.
 
 ---
 
@@ -103,10 +105,11 @@ Each agent lives in its own folder (`agents/<id>/`) and is managed through **5 f
 
 ### 5.1 How to Set Up an Agent (`Setup` tab)
 
-You can create an agent in three ways:
-1. **Find your first agent**: Answer a few questions in `/interview` and create the suggested agent.
-2. **Build custom agent**: Click **`+`** / **Build an agent** in the sidebar to scaffold a new agent with a name, Space, model, instructions, and starter tools.
-3. **Duplicate an existing agent**: Click **Duplicate** on any agent's Setup header to clone its connected apps, custom tools, skills, hooks, and guardrails into a new focused agent with its own system prompt and Evaluate loop.
+You can create an agent (or expand an existing one) in four ways:
+1. **From a Context Job**: Describe a recurring job on `/context?job=<id>` and either click **Build an agent for this job** (seeding instructions, apps, and Evaluate test cases) or **Add it to an agent** (adding it as an on-demand Skill + attaching its apps).
+2. **Find your first agent**: Answer a few questions in `/interview` and create the suggested agent.
+3. **Build custom agent**: Click **`+`** / **Build an agent** in the sidebar to scaffold a new agent with a name, Space, model, instructions, and starter tools.
+4. **Duplicate an existing agent**: Click **Duplicate** on any agent's Setup header to clone its connected apps, custom tools, skills, hooks, and guardrails into a new focused agent with its own system prompt and Evaluate loop.
 
 On the **Setup** tab you configure:
 - **Identity & System Prompt (`Edit`)**: Display name, **Space** assignment, and the base **System Prompt** (`agents/<id>/index.ts`) — describing who the agent is and the rules it always follows.
@@ -117,7 +120,7 @@ On the **Setup** tab you configure:
   - `contextBudgetTokens`: Conversation context window budget before older steps are summarized.
   - `skillIndexBudgetTokens`: Token budget for the on-demand skill index.
 - **Skills** & **Tools** sections (detailed below).
-- **Delete this agent**: Type the agent ID to permanently delete the agent folder (past run history and audit records are preserved).
+- **Delete this agent**: Type the agent ID to permanently delete the agent folder (automatically unlinks any Context Jobs that pointed to it; past run history and audit records are preserved).
 
 ---
 
@@ -244,7 +247,7 @@ LoopEngine closes the reliability loop on every agent's **Evaluate** tab (`evalu
 
 - **Space Switcher**: Located at the top of the left sidebar. Click it to switch spaces, **Rename** any space (including the `Default` space), or click **`+ New space`** to create a new one. Your active Space stays sticky across sidebar navigation.
 - **What Is Scoped Per Space**:
-  - **Context**: Space description, rules for every job, in-scope apps & boundaries, recurring jobs, suggested jobs, and uploaded reference documents.
+  - **Context**: Space description, shared rules, in-scope apps & boundaries, recurring jobs, suggested jobs, and uploaded reference documents.
   - **Agents**: Each agent belongs to a Space (changeable anytime via **Setup → Edit** or when duplicating/building).
   - **Inbox**: Defaults to **This space**, with a one-click **`All spaces`** toggle to see every pending item across the workspace.
 - **What Is Workspace-Global (Shared Across Spaces)**:

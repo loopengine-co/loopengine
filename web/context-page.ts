@@ -252,11 +252,13 @@ ${consoleShellScript}
       ? '<textarea class="cx-area" id="cxAbout" maxlength="2000" placeholder="What this space covers, for whom, and what is out of scope.">' + esc(about) + '</textarea>' +
         '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="about">Save</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>'
       : (about ? '<p class="cx-about">' + esc(about) + '</p>' : '<p class="cx-lead">Not written yet. Say what this space covers and what is out of scope; its agents read it before every run.</p>');
-    var rules = '<div class="cx-rules"><b>For every job here:</b>' +
-      scope.rules.map(function (r, i) { return '<span class="cx-chip plain">' + esc(r) + '<button type="button" data-rule-del="' + i + '" aria-label="Remove">' + String.fromCharCode(215) + '</button></span>'; }).join('') +
+    var rules = '<div class="cx-rules"><b>Shared rules for this space:</b>' +
+      (scope.rules.length
+        ? scope.rules.map(function (r, i) { return '<span class="cx-chip plain">' + esc(r) + '<button type="button" data-rule-del="' + i + '" aria-label="Remove">' + String.fromCharCode(215) + '</button></span>'; }).join('')
+        : (editing === 'rule' ? '' : '<span class="cx-msrc">None yet — rules every agent here must follow (e.g. tone, limits, never-dos).</span>')) +
       (editing === 'rule'
         ? '<span class="cx-inline" style="flex:1 1 320px"><input type="text" id="cxRuleNew" maxlength="300" placeholder="e.g. Never promise a delivery date for EU orders"><button type="button" class="cx-btn primary" data-save="rule">Add</button><button type="button" class="cx-btn" data-cancel>Cancel</button></span>'
-        : '<button type="button" class="cx-link" data-edit="rule">+ Add</button>') + '</div>';
+        : '<button type="button" class="cx-link" data-edit="rule">+ Add rule</button>') + '</div>';
     return '<section class="cx-sec" id="cx-sec-about">' + head + body + rules + '</section>';
   }
   function nextHtml() {
@@ -436,7 +438,7 @@ ${consoleShellScript}
     var add = editing === 'rule-add'
       ? '<div class="cx-inline"><input type="text" id="cxJRule" maxlength="400" placeholder="e.g. Shipping is refunded only when the item arrived broken"><button type="button" class="cx-btn primary" data-save="rule-add">Add</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>'
       : '';
-    return '<section class="cx-sec"><div class="cx-head"><h2>Rules</h2><span class="cx-msrc">' + (scope.rules.length ? 'Plus the ' + scope.rules.length + ' for every job in ' + esc(spaceLabel()) : 'Only for this job') + '</span><span class="cx-gap"></span>' +
+    return '<section class="cx-sec"><div class="cx-head"><h2>Rules</h2><span class="cx-msrc">' + (scope.rules.length ? 'Plus ' + plural(scope.rules.length, 'shared rule', 'shared rules') + ' in ' + esc(spaceLabel()) : 'Only for this job') + '</span><span class="cx-gap"></span>' +
       (editing === 'rule-add' ? '' : '<button type="button" class="cx-link" data-edit="rule-add">+ Add a rule</button>') + '</div>' + (rows ? '<div class="cx-rows">' + rows + '</div>' : '') + add + '</section>';
   }
   function handoffsHtml(j) {
