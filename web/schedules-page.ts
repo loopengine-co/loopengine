@@ -1,7 +1,8 @@
 // The console's Schedules page (/schedules, in the sidebar under Context):
 // every agent job on a timer, across agents, in two views under its top bar.
 //
-// - Calendar (where it opens): a week, day by day: the runs that happened
+// - Calendar (where it opens): a month, a week to a row (or one week,
+//   ?cal=week, day by day): the runs that happened
 //   (from each schedule's history, by outcome) and those to come (worked
 //   out from each schedule's rule and its next run).
 // - All schedules (?view=list): a card for each schedule, in a hairline grid: what it
@@ -103,6 +104,29 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PAGE_ART_CSS}
   .sc-ev.next { border-style: dashed; }
   a.sc-ev:hover { border-color: var(--ink-faint); }
   .sc-more { font-size: 11.5px; color: var(--ink-faint); padding: 0 4px; }
+  button.sc-more { border: 0; background: none; text-align: left; cursor: pointer; height: auto; }
+  button.sc-more:hover { color: var(--ink); text-decoration: underline; }
+  .sc-cal-nav { display: inline-flex; gap: 8px; }
+  .sc-cal-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; margin-left: 6px; }
+  .sc-week-bar .sc-cal-seg button { border: 0; border-radius: 0; height: 30px; background: var(--bg); color: var(--ink-muted); }
+  .sc-week-bar .sc-cal-seg button + button { border-left: 1px solid var(--line); }
+  .sc-week-bar .sc-cal-seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 600; }
+  /* Month: a week to a row, Monday first. */
+  .sc-month { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .sc-wd { padding: 8px 10px; background: var(--surface); font-size: 12px; color: var(--ink-faint); }
+  .sc-mday { display: grid; align-content: start; gap: 3px; min-height: 118px; padding: 8px; background: var(--bg); min-width: 0; }
+  .sc-mday.is-out { background: color-mix(in srgb, var(--surface) 55%, var(--bg)); }
+  .sc-mday.is-out .sc-mday-n { color: var(--ink-faint); }
+  .sc-mday.is-today { background: color-mix(in srgb, var(--accent-soft) 45%, var(--bg)); }
+  .sc-mday-n { font-size: 13px; font-weight: 500; color: var(--ink); margin-bottom: 2px; }
+  .sc-mday.is-today .sc-mday-n { color: var(--accent-ink); font-weight: 700; }
+  .sc-mev { display: block; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--line); font-size: 11.5px; color: var(--ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sc-mev span { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+  .sc-mev.next { border-style: dashed; }
+  .sc-mev.ok { background: var(--good-soft); border-color: transparent; }
+  .sc-mev.error { background: var(--bad-soft); border-color: transparent; }
+  a.sc-mev:hover { border-color: var(--ink-faint); }
+  .sc-mcount { display: none; font-size: 11px; color: var(--ink-muted); border: 0; background: none; padding: 0; height: auto; text-align: left; cursor: pointer; }
   .sc-legend { display: flex; flex-wrap: wrap; gap: 14px; padding: 12px 2px 0; font-size: 12px; color: var(--ink-faint); }
   .sc-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; border: 1px solid var(--line); }
   .sc-legend i.ok { background: var(--good-soft); border-color: transparent; }
@@ -146,6 +170,11 @@ ${themeHeadHtml}<style>${devUiCss}${MASCOT_CSS}${PAGE_ART_CSS}
     .sc-cards, .sc-adds { grid-template-columns: minmax(0, 1fr); }
     .sc-week { grid-template-columns: minmax(0, 1fr); }
     .sc-day { min-height: 0; }
+    .sc-week-bar { flex-wrap: wrap; padding: 14px 16px; }
+    .sc-mday { min-height: 58px; padding: 6px 4px; }
+    .sc-wd { padding: 6px 4px; text-align: center; }
+    .sc-mday .sc-mev, .sc-mday .sc-more { display: none; }
+    .sc-mcount { display: block; }
     .sc-dlg-body { grid-template-columns: minmax(0, 1fr); }
     .sc-dlg-col + .sc-dlg-col { border-left: 0; border-top: 1px solid var(--line); }
     .le-search { display: none; }
@@ -215,6 +244,9 @@ ${consoleShellScript}
   // Opens on the calendar; ?view=list for every schedule as cards.
   var view = params.get('view') === 'list' ? 'list' : 'calendar';
   var weekOffset = 0;
+  // The calendar shows a month (Monday-first rows) unless ?cal=week.
+  var calMode = params.get('cal') === 'week' ? 'week' : 'month';
+  var monthOffset = 0;
   var data = { tasks: [], workflows: [], zone: '' };
   var DAY = 86400000;
   var UNIT_MS = { s: 1000, m: 60000, h: 3600000, d: DAY };
@@ -396,7 +428,7 @@ ${consoleShellScript}
     return out.sort(function (a, b) { return a.at - b.at; });
   }
 
-  function calendarHtml() {
+  function weekHtml() {
     var from = weekStart(), to = from + 7 * DAY;
     var events = weekEvents(from, to);
     var today = new Date(); today.setHours(0, 0, 0, 0);
@@ -410,9 +442,60 @@ ${consoleShellScript}
         mine.slice(0, 8).map(function (e) { return '<a class="sc-ev ' + e.kind + '" href="' + e.href + '" title="' + esc(e.title + ' ' + String.fromCharCode(183) + ' ' + e.agent) + '"><b>' + esc(e.title) + '</b><span>' + esc(clock(e.at)) + (e.kind === 'error' ? ' ' + String.fromCharCode(183) + ' failed' : e.kind === 'ok' ? ' ' + String.fromCharCode(183) + ' done' : '') + '</span><span class="sc-ev-agent">' + esc(e.agent) + '</span></a>'; }).join('') +
         (mine.length > 8 ? '<span class="sc-more">+' + (mine.length - 8) + ' more</span>' : '') + '</div>');
     }
-    return '<div class="le-tiles"><div class="sc-week-bar"><h2>' + esc(label) + '</h2><button type="button" data-week="-1" aria-label="Previous week">' + String.fromCharCode(8249) + '</button><button type="button" data-week="0">This week</button><button type="button" data-week="1" aria-label="Next week">' + String.fromCharCode(8250) + '</button></div>' +
+    return '<div class="le-tiles">' + calBar(label) +
       '<div class="le-grid le-tile-grid sc-week">' + days.join('') + '</div></div>' +
-      '<div class="sc-legend"><span><i class="next"></i>Coming up</span><span><i class="ok"></i>Ran</span><span><i class="error"></i>Failed</span>' + (data.zone ? '<span>Times in ' + esc(data.zone) + '</span>' : '') + '</div>';
+      legendHtml();
+  }
+
+  // The bar over either calendar: what's shown, back, today, forward, and Month or Week.
+  function calBar(label) {
+    var unit = calMode === 'month' ? 'month' : 'week';
+    return '<div class="sc-week-bar"><h2>' + esc(label) + '</h2>' +
+      '<span class="sc-cal-nav"><button type="button" data-step="-1" aria-label="Previous ' + unit + '">' + String.fromCharCode(8249) + '</button>' +
+      '<button type="button" data-step="0">' + (unit === 'month' ? 'This month' : 'This week') + '</button>' +
+      '<button type="button" data-step="1" aria-label="Next ' + unit + '">' + String.fromCharCode(8250) + '</button></span>' +
+      '<span class="sc-cal-seg" role="group" aria-label="Calendar"><button type="button" data-cal="month" aria-pressed="' + (calMode === 'month') + '">Month</button><button type="button" data-cal="week" aria-pressed="' + (calMode === 'week') + '">Week</button></span></div>';
+  }
+  function legendHtml() {
+    return '<div class="sc-legend"><span><i class="next"></i>Coming up</span><span><i class="ok"></i>Ran</span><span><i class="error"></i>Failed</span>' + (data.zone ? '<span>Times in ' + esc(data.zone) + '</span>' : '') + '</div>';
+  }
+  // The month shown, monthOffset months from this one: whole weeks, Monday
+  // first, from the week holding the 1st to the one holding the last day.
+  function monthHtml() {
+    var now = new Date();
+    var first = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+    var y = first.getFullYear(), m = first.getMonth();
+    var back = (first.getDay() + 6) % 7;
+    var last = new Date(y, m + 1, 0).getDate();
+    var cells = Math.ceil((back + last) / 7) * 7;
+    var from = new Date(y, m, 1 - back).getTime(), to = new Date(y, m, 1 - back + cells).getTime();
+    var events = weekEvents(from, to);
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var heads = [];
+    for (var w = 0; w < 7; w++) heads.push('<div class="sc-wd">' + esc(new Date(y, m, 1 - back + w).toLocaleDateString(undefined, { weekday: 'short' })) + '</div>');
+    var days = [];
+    for (var i = 0; i < cells; i++) {
+      var d = new Date(y, m, 1 - back + i);
+      var dayFrom = d.getTime(), dayTo = new Date(y, m, 2 - back + i).getTime();
+      var mine = events.filter(function (e) { return e.at >= dayFrom && e.at < dayTo; });
+      var cls = 'sc-mday' + (d.getMonth() !== m ? ' is-out' : '') + (dayFrom === today.getTime() ? ' is-today' : '');
+      days.push('<div class="' + cls + '"><span class="sc-mday-n">' + d.getDate() + '</span>' +
+        mine.slice(0, 3).map(function (e) {
+          return '<a class="sc-mev ' + e.kind + '" href="' + e.href + '" title="' + esc(e.title + ' ' + String.fromCharCode(183) + ' ' + clock(e.at) + ' ' + String.fromCharCode(183) + ' ' + e.agent) + '"><span>' + esc(clock(e.at)) + '</span> ' + esc(e.title) + '</a>';
+        }).join('') +
+        (mine.length > 3 ? '<button type="button" class="sc-more" data-goweek="' + dayFrom + '">+' + (mine.length - 3) + ' more</button>' : '') +
+        (mine.length ? '<button type="button" class="sc-mcount" data-goweek="' + dayFrom + '">' + mine.length + (mine.length === 1 ? ' run' : ' runs') + '</button>' : '') + '</div>');
+    }
+    var label = first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    return '<div class="le-tiles">' + calBar(label) + '<div class="le-grid le-tile-grid sc-month">' + heads.join('') + days.join('') + '</div></div>' + legendHtml();
+  }
+  function calendarHtml() {
+    return calMode === 'week' ? weekHtml() : monthHtml();
+  }
+  function setCalParam() {
+    var u = new URL(location.href);
+    if (calMode === 'week') u.searchParams.set('cal', 'week'); else u.searchParams.delete('cal');
+    history.replaceState(null, '', u);
   }
 
   function render() {
@@ -472,10 +555,30 @@ ${consoleShellScript}
       });
       return;
     }
-    var week = ev.target.closest('[data-week]');
-    if (week) {
-      var w = Number(week.getAttribute('data-week'));
-      weekOffset = w === 0 ? 0 : weekOffset + w;
+    var step = ev.target.closest('[data-step]');
+    if (step) {
+      var n = Number(step.getAttribute('data-step'));
+      if (calMode === 'month') monthOffset = n === 0 ? 0 : monthOffset + n;
+      else weekOffset = n === 0 ? 0 : weekOffset + n;
+      render();
+      return;
+    }
+    var cal = ev.target.closest('[data-cal]');
+    if (cal) {
+      calMode = cal.getAttribute('data-cal') === 'week' ? 'week' : 'month';
+      setCalParam();
+      render();
+      return;
+    }
+    // A busy day's "+N more" opens its week.
+    var goweek = ev.target.closest('[data-goweek]');
+    if (goweek) {
+      var day = new Date(Number(goweek.getAttribute('data-goweek')));
+      var thisMonday = new Date(); thisMonday.setHours(0, 0, 0, 0); thisMonday.setDate(thisMonday.getDate() - (thisMonday.getDay() + 6) % 7);
+      var dayMonday = new Date(day); dayMonday.setDate(dayMonday.getDate() - (dayMonday.getDay() + 6) % 7);
+      weekOffset = Math.round((dayMonday.getTime() - thisMonday.getTime()) / (7 * DAY));
+      calMode = 'week';
+      setCalParam();
       render();
       return;
     }
