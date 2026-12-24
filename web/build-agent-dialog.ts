@@ -37,7 +37,7 @@ export const buildAgentDialogHtml: string = `<dialog class="ba-dialog" id="baDia
         <div class="ba-field">
           <label for="baInstructions">System prompt</label>
           <textarea id="baInstructions" name="instructions" placeholder="You are the shipping support agent for Acme. You answer customers who ask where their order is: look up the order and its carrier tracking, and reply in three clear sentences with the tracking link. Always ask me before sending anything to a customer."></textarea>
-          <p class="hint">Who this agent is: its role, what it handles, and the rules it follows. You can change it later on the agent&apos;s Setup tab.</p>
+          <p class="hint" id="baInstrHint">Who this agent is: its role, what it handles, and the rules it follows. You can change it later on the agent&apos;s Setup tab.</p>
         </div>
       </div>
       <div class="ba-col">
@@ -130,6 +130,7 @@ export const buildAgentDialogBody: string = `(function () {
   var displayInput = document.getElementById('baDisplay');
   var idInput = document.getElementById('baId');
   var instrInput = document.getElementById('baInstructions');
+  var instrHint = document.getElementById('baInstrHint');
   var triggerKind = document.getElementById('baTriggerKind');
   var everyWrap = document.getElementById('baEveryWrap');
   var everyInput = document.getElementById('baEvery');
@@ -325,6 +326,11 @@ export const buildAgentDialogBody: string = `(function () {
     displayInput.value = prefill.displayName || prefill.title || '';
     idInput.value = prefill.name || slugOf(displayInput.value);
     instrInput.value = prefill.instructions || prefill.systemPrompt || '';
+    if (instrHint) {
+      instrHint.textContent = prefillJobId
+        ? 'Short role description for this agent. The job' + String.fromCharCode(8217) + 's steps, rules, and hand-offs will be saved automatically as its first Skill.'
+        : 'Who this agent is: its role, what it handles, and the rules it follows. You can change it later on the agent' + String.fromCharCode(8217) + 's Setup tab.';
+    }
     var tk = prefill.trigger && prefill.trigger.kind ? prefill.trigger.kind : 'on_request';
     triggerKind.value = tk;
     everyWrap.hidden = tk !== 'schedule';

@@ -378,7 +378,7 @@ export const checkStock: ToolDefinition = {
     expect(existsSync(join(schedDir(), 'eval-seeds', `${AGENT_NAME}.json`))).toBe(true)
   })
 
-  it('records the agent on the job it was built from, and offers only the space\'s picked apps', async () => {
+  it('saves Context job steps as the agent\'s first Skill with a short role systemPrompt, pre-fills schedules, and offers only the space\'s picked apps', async () => {
     rmSync(join(schedDir(), 'context'), { recursive: true, force: true })
     const routes = createAgentRoutes({
       projectDir: () => process.cwd(),
@@ -389,11 +389,41 @@ export const checkStock: ToolDefinition = {
       registerNewAgent: async () => true,
       attachToolLive: () => {},
     })
-    const job = createJob({ name: 'Process refunds', steps: ['Refund it'] })
+    const job = createJob({
+      name: 'Process refunds',
+      summary: 'Handle customer refund requests safely.',
+      steps: ['Verify the order ID', 'Issue refund via Stripe'],
+      rules: [{ text: 'Never refund orders older than 30 days' }],
+    })
     const built = makeRes()
-    await routes.handle(makeReq('POST', '/agents/build', { name: AGENT_NAME, displayName: 'Refunds', instructions: 'Refund it', jobId: job.id }), built.res, '/agents/build')
+    await routes.handle(
+      makeReq('POST', '/agents/build', {
+        name: AGENT_NAME,
+        displayName: 'Refunds',
+        instructions: 'You are the Refunds agent. Follow your skills carefully.',
+        trigger: { kind: 'schedule', every: '24h' },
+        jobId: job.id,
+      }),
+      built.res,
+      '/agents/build',
+    )
     expect(built.status()).toBe(200)
+    expect(built.json().skill).toBe('process-refunds')
     expect(getJob(job.id)?.agent).toBe(AGENT_NAME)
+    expect(getJob(job.id)?.skill).toBe('process-refunds')
+    // systemPrompt stays short role; Job steps live in skills/process-refunds/SKILL.md
+    expect(readFileSync(join(AGENT_DIR, 'index.ts'), 'utf8')).toContain('You are the Refunds agent. Follow your skills carefully.')
+    expect(readFileSync(join(AGENT_DIR, 'index.ts'), 'utf8')).not.toContain('Issue refund via Stripe')
+    const skillMd = readFileSync(join(AGENT_DIR, 'skills', 'process-refunds', 'SKILL.md'), 'utf8')
+    expect(skillMd).toContain('1. Verify the order ID')
+    expect(skillMd).toContain('2. Issue refund via Stripe')
+    expect(skillMd).toContain('Never refund orders older than 30 days')
+    // Schedule created during Build is pre-filled with the skill prompt (zero extra turns on run)
+    const tasks = await listScheduledTasks({ agent: AGENT_NAME })
+    const builtTask = tasks.find((t) => t.task_id === built.json().scheduleId)
+    expect(builtTask?.params?.input).toContain('Use the "process-refunds" skill:')
+    // Default eval seed also invokes the skill directly
+    expect(readAgentEvalSeed(AGENT_NAME).inputs[0]).toContain('Use the "process-refunds" skill:')
 
     // No apps picked: every connected app; with picks, only those (none of which are connected here).
     writeScopeApps('default', ['not-a-connected-app'])

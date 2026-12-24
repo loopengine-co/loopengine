@@ -217,28 +217,16 @@ ${consoleShellScript}
   function plural(n, one, many) {
     return n + ' ' + (n === 1 ? one : many);
   }
-  // The instructions an agent built for this job starts with (core/context/jobs.ts jobInstructions).
-  function jobInstructions(j) {
-    var parts = [];
-    if (j.summary) parts.push(j.summary);
-    if (j.steps.length) parts.push('How to do it:' + NL + j.steps.map(function (s, i) { return (i + 1) + '. ' + s; }).join(NL));
-    var rules = scope.rules.concat(j.rules.map(function (r) { return r.text; }));
-    if (rules.length) parts.push('Rules:' + NL + rules.map(function (r) { return '- ' + r; }).join(NL));
-    if (j.handoffs.length) parts.push('Hand it to a person when:' + NL + j.handoffs.map(function (h) { return '- ' + h.when + ' ' + String.fromCharCode(8594) + ' ' + h.to; }).join(NL));
-    return parts.join(NL + NL);
-  }
   function buildFromJob(j) {
     if (!window.leBuildAgent) { location.href = '/agents?build=1'; return; }
     var rawName = String(j.name || '').trim();
     var wordCount = rawName ? rawName.split(' ').filter(Boolean).length : 0;
     var isShortTitle = rawName.length > 0 && rawName.length <= 30 && wordCount <= 4;
-    var instr = jobInstructions(j);
-    if (!isShortTitle && rawName && instr.indexOf(rawName) !== 0) {
-      instr = instr ? (rawName + NL + NL + instr) : rawName;
-    }
+    var roleName = isShortTitle ? rawName : spaceLabel();
+    var rolePrompt = 'You are the ' + roleName + ' agent. Follow the relevant skill for each request, work carefully, and ask a human before sending external messages or making changes.';
     window.leBuildAgent.open({
       displayName: isShortTitle ? rawName : '',
-      instructions: instr,
+      instructions: rolePrompt,
       summary: j.summary || '',
       apps: j.apps,
       exampleInputs: j.examples.map(function (e) { return e.input; }),

@@ -850,6 +850,23 @@ export function readAgentSkillInstructions(agentDir: string, skillName: string):
   }
 }
 
+/** When an agent has exactly one custom skill (ignoring any leftover `main`),
+ * returns `{ name, instructions }` so a blank `Run now` or unprompted run on a
+ * short-role + single-skill agent executes that skill directly on turn 1.
+ * Returns undefined when the agent has 0 or 2+ skills. */
+export function readSoleAgentSkill(agentDir: string): { name: string; instructions: string } | undefined {
+  try {
+    const garden = new SkillGarden({ dirs: [skillsDir(agentDir)], indexBudgetTokens: 100_000 })
+    const custom = garden.buildIndex().included.filter((s) => s.name !== PRIMARY_AGENT_JOB_ID)
+    if (custom.length !== 1) return undefined
+    const only = custom[0]!
+    const body = garden.load(only.name).body.trim()
+    return body ? { name: only.name, instructions: body } : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** The message a run of the workflow starts with, in this order: a line
  * naming the workflow; its inputs, as data; its instructions; the
  * workspace's shared policies; and the result it must end with.

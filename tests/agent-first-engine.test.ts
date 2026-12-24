@@ -9,6 +9,7 @@ import {
   readAgentJob,
   readAgentJobs,
   readAgentSkillInstructions,
+  readSoleAgentSkill,
   requestedSkillFromPrompt,
   setAgentAutoImprove,
   setAgentDelivery,
@@ -485,7 +486,14 @@ describe('Agent-first subsystems (Versioning, Evals, Auto-Improve, Runs, Schedul
       expect(t.workflow_missing).toBeUndefined()
     }
 
-    // 6. Run now UI always posts directly to /agents/:name/run (no legacy /workflows/:id/run fallback)
+    // 6. readSoleAgentSkill returns undefined for 0 or 2+ skills, and returns the sole skill when exactly 1 exists
+    expect(readSoleAgentSkill(agentRoot)).toBeUndefined()
+    rmSync(path.join(agentRoot, 'skills', 'old-digest'), { recursive: true, force: true })
+    const sole = readSoleAgentSkill(agentRoot)
+    expect(sole?.name).toBe('search-techcrunch-and-product-hunt-to-ai')
+    expect(sole?.instructions).toContain('Search TechCrunch for AI startups')
+
+    // 7. Run now UI always posts directly to /agents/:name/run (no legacy /workflows/:id/run fallback)
     expect(agentsConfigPageHtml).toContain("var runUrl = '/agents/' + encodeURIComponent(name) + '/run';")
     expect(agentsConfigPageHtml).not.toContain('primaryJobMeta')
   })

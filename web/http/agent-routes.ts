@@ -62,9 +62,32 @@ export interface AgentRoutes {
   handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean>
 }
 
+function skillIdForJob(jobName: string, taken: Set<string>): string {
+  // Whole words, up to 28 characters (drops filler stop-words only when longer):
+  // "Change a shipping address" -> "change-a-shipping-address",
+  // "Search techcrunch and product hunt to find ai news" -> "search-techcrunch-product".
+  const words = jobName.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean)
+  const fullSlug = words.join('-')
+  const stopWords = new Set(['and', 'or', 'to', 'for', 'of', 'the', 'a', 'an', 'in', 'on', 'with', 'from', 'by', 'into', 'about'])
+  const filtered = words.filter((w) => !stopWords.has(w))
+  const chosenWords = fullSlug.length <= 28 ? words : (filtered.length ? filtered : words)
+  let base = ''
+  for (const w of chosenWords) {
+    if (!base) base = w.slice(0, 28)
+    else if ((base + '-' + w).length <= 28) base = `${base}-${w}`
+    else break
+  }
+  base = base || 'job'
+  let id = base
+  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`
+  return id
+}
+
 export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
   async function buildAgent(body: Record<string, unknown>): Promise<Record<string, unknown>> {
     const spaceId = normalizeSpaceId(typeof body.space === 'string' ? body.space : undefined)
+    const jobId = typeof body.jobId === 'string' ? body.jobId.trim() : ''
+    const contextJob = jobId ? getJob(jobId) : undefined
 
     const rawDisplay = String(body.displayName ?? body.name ?? '').trim()
     const rawName = String(body.name ?? slugifyAgentName(rawDisplay)).trim()
@@ -75,7 +98,7 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
       (basePrompt && extraInstructions && extraInstructions !== basePrompt && !basePrompt.includes(extraInstructions)
         ? `${basePrompt}\n\n${extraInstructions}`
         : basePrompt || extraInstructions) ||
-      `You are ${rawDisplay || name}. Work carefully and ask a human before sending external messages or making changes.`
+      `You are ${rawDisplay || name}. Follow your skills carefully and ask a human before sending external messages or making changes.`
 
     // Pick model: explicit body.model -> workspace default
     let model = deps.pickDefaultModel()
@@ -106,6 +129,20 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
       setAgentJobName(agentDir(name), PRIMARY_JOB_ID, { description: explicitSummary })
     }
 
+    // When built from a Context Job, keep `systemPrompt` as a short role description
+    // and save the Job's steps, rules, and hand-offs as the agent's first Skill.
+    let createdSkillId: string | undefined
+    let createdSkillDesc: string | undefined
+    if (contextJob && (contextJob.steps.length > 0 || Boolean(contextJob.summary?.trim()))) {
+      const taken = new Set(listEditableSkills(name).map((x) => x.id))
+      createdSkillId = skillIdForJob(contextJob.name, taken)
+      createdSkillDesc = `${contextJob.name}${contextJob.summary ? `: ${contextJob.summary}` : ''}`.slice(0, 300)
+      writeSkill(name, createdSkillId, {
+        description: createdSkillDesc,
+        body: `# ${contextJob.name}\n\n${jobInstructions(contextJob, readScope(contextJob.space).rules)}\n`,
+      })
+    }
+
     // Optional schedule (starts PAUSED until user evaluates & turns on!)
     const trigger = (body.trigger && typeof body.trigger === 'object' ? body.trigger : undefined) as
       | { kind?: string; every?: string; description?: string }
@@ -113,10 +150,14 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
     let scheduleId: string | undefined
     if (trigger?.kind === 'schedule' && trigger.every && /^\d+[mhd]$/.test(trigger.every.trim())) {
       try {
+        const schedPrompt = createdSkillId
+          ? `Use the "${createdSkillId}" skill${createdSkillDesc ? `: ${createdSkillDesc}` : '.'}`
+          : undefined
         const task = await createScheduledTask({
           task_name: `${wfTitle} (scheduled)`,
           agent: name,
           workflow_id: 'main',
+          ...(schedPrompt ? { params: { input: schedPrompt } } : {}),
           schedule: { every: trigger.every.trim() },
         })
         await pauseScheduledTask(task.task_id)
@@ -205,9 +246,12 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
     const registered = await deps.registerNewAgent(indexPath)
 
     // Seed Evaluate tab with realistic test inputs (both eval-seed and unified Eval Cases)
+    const defaultSeed = createdSkillId
+      ? `Use the "${createdSkillId}" skill: ${contextJob?.summary || contextJob?.name || wfTitle}`
+      : `Test run for ${wfTitle}: show what you would do on one typical case from this week.`
     const seedInputs = Array.isArray(body.exampleInputs) && body.exampleInputs.length
       ? body.exampleInputs.map((x) => String(x).trim()).filter(Boolean)
-      : [`Test run for ${wfTitle}: show what you would do on one typical case from this week.`]
+      : [defaultSeed]
     saveAgentEvalSeed(name, seedInputs)
     for (const inp of seedInputs) {
       try {
@@ -222,6 +266,7 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
       space: spaceId,
       path: indexPath,
       registered,
+      ...(createdSkillId ? { skill: createdSkillId } : {}),
       ...(scheduleId ? { scheduleId } : {}),
       evaluateUrl: `/agents/config?agent=${encodeURIComponent(name)}&tab=evaluate`,
     }
@@ -243,9 +288,9 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
         try {
           const body = await deps.readJsonBody(req)
           const built = await buildAgent(body)
-          // Built from a job on the Context page: that job is now this agent's.
+          // Built from a job on the Context page: link both the agent and the Skill created for it.
           const jobId = typeof body.jobId === 'string' ? body.jobId : ''
-          if (jobId && getJob(jobId)) setJobAgent(jobId, String(built.name))
+          if (jobId && getJob(jobId)) setJobAgent(jobId, String(built.name), typeof built.skill === 'string' ? built.skill : undefined)
           sendJson(res, 200, built)
         } catch (err) {
           const status = err instanceof AgentExistsError ? 409 : err instanceof SpaceError || err instanceof AgentNameError || err instanceof AgentModelError || err instanceof CodeToolError || err instanceof HttpToolNameError || err instanceof HttpToolExistsError ? 400 : 500
@@ -318,22 +363,7 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
           const entry = deps.getEntry(name)!
           const dir = agentDir(name)
           const taken = new Set(listEditableSkills(name).map((x) => x.id))
-          // Whole words, up to 28 characters (drops filler stop-words only when longer):
-          // "Change a shipping address" -> "change-a-shipping-address",
-          // "Search techcrunch and product hunt to find ai news" -> "search-techcrunch-product".
-          const words = job.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean)
-          const fullSlug = words.join('-')
-          const stopWords = new Set(['and', 'or', 'to', 'for', 'of', 'the', 'a', 'an', 'in', 'on', 'with', 'from', 'by', 'into', 'about'])
-          const chosenWords = fullSlug.length <= 28 ? words : (words.filter((w) => !stopWords.has(w)).length ? words.filter((w) => !stopWords.has(w)) : words)
-          let base = ''
-          for (const w of chosenWords) {
-            if (!base) base = w.slice(0, 28)
-            else if ((base + '-' + w).length <= 28) base = `${base}-${w}`
-            else break
-          }
-          base = base || 'job'
-          let id = base
-          for (let n = 2; taken.has(id); n++) id = `${base}-${n}`
+          const id = skillIdForJob(job.name, taken)
           writeSkill(name, id, {
             description: `${job.name}${job.summary ? `: ${job.summary}` : ''}`.slice(0, 300),
             body: `# ${job.name}\n\n${jobInstructions(job, readScope(job.space).rules)}\n`,

@@ -78,7 +78,7 @@ import {
 import { GATEWAY_PROVIDER_IDS, readGatewayToolsFromDir } from '#core/gateways/index.js'
 import { agentDir, agentDirFor, createAgentEnv } from '#core/agent-env.js'
 import { setAgentPromptResolver } from '#core/agent-index-prompt.js'
-import { AgentParamsError, readAgentJob, readAgentJobs, readAgentSkillInstructions, readWorkspacePolicies, requestedSkillFromPrompt, agentAutoImproveChannels, setAgentAutoImprove, type ImproveCadence, setAgentDelivery, setAgentTodos, namesTool, setAgentTools, agentJobForToolsUsed, agentToolNames as resolveAgentToolNames, setAgentJobFields, setAgentJobName, validateAgentParams, agentPreviewMessage, agentRunMessage, type AgentJob, type AgentJobFields } from '#core/agent-jobs.js'
+import { AgentParamsError, readAgentJob, readAgentJobs, readAgentSkillInstructions, readSoleAgentSkill, readWorkspacePolicies, requestedSkillFromPrompt, agentAutoImproveChannels, setAgentAutoImprove, type ImproveCadence, setAgentDelivery, setAgentTodos, namesTool, setAgentTools, agentJobForToolsUsed, agentToolNames as resolveAgentToolNames, setAgentJobFields, setAgentJobName, validateAgentParams, agentPreviewMessage, agentRunMessage, type AgentJob, type AgentJobFields } from '#core/agent-jobs.js'
 import { auditDb, agentDecisionsSince, agentToolSpansSince, countDecisionsSince, countCustomerCalls, customerCalls, recordCustomerCall, toolSpansSince, listTraceSpans, agentSnapshotContent, agentSnapshotFromContent, withoutRetired, type Version, type AgentSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
 import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-admin.js'
 import { auditPageFor } from '#web/audit-page.js'
@@ -1749,16 +1749,24 @@ function modelLabelOf(config: AgentConfig): string {
 // A workflow run's first message: its inputs, its instructions, the
 // workspace's policies and its result format. When a prompt-backed (`main`)
 // run names a skill explicitly (e.g. via Setup's Use skill chips or `skill`),
-// inline that skill's SKILL.md body so the agent executes it directly.
+// or has no prompt on a single-skill agent, inline that skill's SKILL.md body
+// so the agent executes it directly on turn 1.
 async function composeAgentMessage(agent: string, workflow: AgentJob, params: Record<string, string>, taskPrompt?: string, explicitSkill?: string): Promise<string> {
-  const skillName = workflow.promptBacked
-    ? (explicitSkill?.trim() || requestedSkillFromPrompt(taskPrompt || params.input))
-    : undefined
-  const skillBody = skillName && skillName !== workflow.id ? readAgentSkillInstructions(agentDir(agent), skillName) : undefined
+  let resolvedSkill: { name: string; instructions: string } | undefined
+  if (workflow.promptBacked) {
+    const rawText = (taskPrompt || params.input || '').trim()
+    const skillName = explicitSkill?.trim() || requestedSkillFromPrompt(rawText)
+    if (skillName && skillName !== workflow.id) {
+      const skillBody = readAgentSkillInstructions(agentDir(agent), skillName)
+      if (skillBody) resolvedSkill = { name: skillName, instructions: skillBody }
+    } else if (!rawText) {
+      resolvedSkill = readSoleAgentSkill(agentDir(agent))
+    }
+  }
   return agentRunMessage(workflow, params, {
     policies: readWorkspacePolicies(process.cwd()),
     ...(taskPrompt ? { taskPrompt } : {}),
-    ...(skillName && skillBody ? { skill: { name: skillName, instructions: skillBody } } : {}),
+    ...(resolvedSkill ? { skill: resolvedSkill } : {}),
   })
 }
 
