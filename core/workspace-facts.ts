@@ -36,6 +36,6 @@ export function workspaceFacts(now: Date = new Date(), env: NodeJS.ProcessEnv = 
   return [
     'Workspace facts:',
     `- Today is ${weekday}, ${localDate} in the workspace's time zone (${timeZone}); the UTC date is ${utcDate}.`,
-    ...(name ? [`- Workspace: ${name}`] : []),
+    ...(name ? [`- LoopEngine workspace: ${name} (LoopEngine workspace name, not a third-party app workspace_id)`] : []),
   ].join('\n')
 }

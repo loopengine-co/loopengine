@@ -23,7 +23,7 @@ describe('workspace facts', () => {
     process.env.LOOPENGINE_TIME_ZONE = 'Asia/Shanghai'
     const facts = workspaceFacts(new Date('2026-12-15T20:00:00Z'), { LOOPENGINE_PUBLIC_URL: 'https://vine.loopengine.app' })
     expect(facts).toContain("Today is Wednesday, 2026-12-16 in the workspace's time zone (Asia/Shanghai); the UTC date is 2026-12-15.")
-    expect(facts).toContain('- Workspace: vine')
+    expect(facts).toContain('- LoopEngine workspace: vine (LoopEngine workspace name, not a third-party app workspace_id)')
   })
 
   it('names the workspace from its setting, else its address, but not a local one', () => {
