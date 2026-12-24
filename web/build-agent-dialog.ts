@@ -297,9 +297,11 @@ export const buildAgentDialogBody: string = `(function () {
         }
         appsList.innerHTML = apps.map(function (a) {
           var picked = Array.isArray(prefillAppTools[a.appName]) ? prefillAppTools[a.appName] : [];
+          var roCount = Array.isArray(a.tools) ? a.tools.filter(function (t) { return t && t.decision === 'allow'; }).length : 0;
+          var totalCount = Array.isArray(a.tools) ? a.tools.length : 0;
           var toolNote = picked.length
             ? '<br><span class="hint">Only ' + picked.length + (picked.length === 1 ? ' tool' : ' tools') + ': ' + window.leShell.esc(picked.join(', ')) + '</span>'
-            : '';
+            : (roCount ? '<br><span class="hint">Default: ' + roCount + ' read-only ' + (roCount === 1 ? 'tool' : 'tools') + '</span>' : (totalCount ? '<br><span class="hint">Default: ' + totalCount + (totalCount === 1 ? ' tool' : ' tools') + '</span>' : ''));
           return '<label class="ba-app-item"><input type="checkbox" name="apps" value="' + window.leShell.esc(a.appName) + '"><span><strong>' + window.leShell.esc(a.title) + '</strong>' + (a.category ? ' <span class="hint">(' + window.leShell.esc(a.category) + ')</span>' : '') + toolNote + '</span></label>';
         }).join('');
         tickPrefillApps();

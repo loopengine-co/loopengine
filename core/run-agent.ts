@@ -641,7 +641,8 @@ async function loadToolsFromDir(toolsDir: string): Promise<ToolDefinition[]> {
   for (const indexName of ['index.ts', 'index.js']) {
     const indexPath = join(toolsDir, indexName)
     if (!existsSync(indexPath)) continue
-    const mod = (await import(pathToFileURL(indexPath).href)) as { tools?: ToolDefinition[] }
+    const version = createHash('sha256').update(readFileSync(indexPath)).digest('hex').slice(0, 16)
+    const mod = (await import(`${pathToFileURL(indexPath).href}?v=${version}`)) as { tools?: ToolDefinition[] }
     if (!Array.isArray(mod.tools)) {
       throw new Error(`${indexPath} does not export a 'tools' array — every agents/<name>/tools/index file must.`)
     }

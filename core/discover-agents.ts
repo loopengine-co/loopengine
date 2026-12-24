@@ -11,7 +11,8 @@
 // silently collide in ActAuth's rules today regardless of this helper;
 // surfacing that collision loudly here, at discovery time, is a real
 // safety property this adds, not just convenience.
-import { existsSync, readdirSync, type Dirent } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync, readdirSync, type Dirent } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { AgentConfig, AgentModelConfig, ModelProviderConfig } from '#core/agent-config.js'
@@ -158,7 +159,12 @@ function resolveModulePath(dir: string, entry: Dirent): { path: string; label: s
  * `'<file> in <dir>'`, callers loading a single known path can just pass
  * that path. */
 export async function loadAgentModule(path: string, label: string): Promise<AgentModule> {
-  const mod: unknown = await import(pathToFileURL(path).href)
+  // Content-hash query string busts Node's ESM module cache when an agent is
+  // deleted and recreated with the same name in the same running process, and
+  // shallow-cloning `mod.config` ensures live `updateAgent` mutations never
+  // poison the cached module export.
+  const version = createHash('sha256').update(readFileSync(path)).digest('hex').slice(0, 16)
+  const mod: unknown = await import(`${pathToFileURL(path).href}?v=${version}`)
 
   if (!isRawAgentModule(mod) || !mod.config) {
     throw new Error(`${label} does not export 'config' — every agent module must.`)
@@ -172,7 +178,7 @@ export async function loadAgentModule(path: string, label: string): Promise<Agen
     createModelCall = await synthesizeCreateModelCall(mod.config.model)
   }
 
-  return { config: mod.config, createModelCall }
+  return { config: { ...mod.config }, createModelCall }
 }
 
 /** Scans `dir` for agent modules — direct `.ts`/`.js` files, or

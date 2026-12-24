@@ -1,8 +1,9 @@
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { discoverAgents } from '../core/discover-agents.js'
+import { discoverAgents, loadAgentModule } from '../core/discover-agents.js'
 
 const dirs: string[] = []
 function tmpDir(): string {
@@ -119,5 +120,43 @@ describe('discoverAgents', () => {
     writeAgentFile(dir, 'b.ts', 'duplicate-name')
 
     await expect(discoverAgents(dir)).rejects.toThrow(/Duplicate agent name 'duplicate-name'/)
+  })
+
+  it('reloads fresh config when an agent is deleted and recreated at the same path, without leaking prior mutations', async () => {
+    const dir = tmpDir()
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ type: 'module' }))
+    const file = join(dir, 'report.ts')
+    writeFileSync(
+      file,
+      `export const config = { name: 'report', systemPrompt: 'old prompt', rules: [] }\n` +
+        `export function createModelCall() { return async () => ({ stop_reason: 'end_turn', content: [] }) }\n`,
+    )
+    const first = await loadAgentModule(file, file)
+    expect(first.config.systemPrompt).toBe('old prompt')
+    // Simulate live updateAgent() mutating config.tools in place — subsequent loads must not inherit it
+    first.config.tools = [{ name: 'stale_tool', description: 'stale', input_schema: { type: 'object', properties: {} }, execute: async () => ({}) }]
+    const second = await loadAgentModule(file, file)
+    expect(second.config.tools).toBeUndefined()
+
+    // Verify real Node + tsx ESM cache busting when the same file path is deleted and recreated
+    const out = execFileSync(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        '--input-type=module',
+        '-e',
+        `import { rmSync, writeFileSync } from 'node:fs';
+import { loadAgentModule } from './core/discover-agents.js';
+const file = ${JSON.stringify(file)};
+const a = await loadAgentModule(file, file);
+rmSync(file);
+writeFileSync(file, "export const config = { name: 'report', systemPrompt: 'new prompt', rules: [] }\\nexport function createModelCall() { return async () => ({ stop_reason: 'end_turn', content: [] }) }\\n");
+const b = await loadAgentModule(file, file);
+console.log(JSON.stringify({ a: a.config.systemPrompt, b: b.config.systemPrompt }));`,
+      ],
+      { encoding: 'utf8' },
+    )
+    expect(JSON.parse(out.trim())).toEqual({ a: 'old prompt', b: 'new prompt' })
   })
 })

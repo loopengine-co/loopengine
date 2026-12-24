@@ -246,12 +246,19 @@ ${consoleShellScript}
     var isShortTitle = rawName.length > 0 && rawName.length <= 30 && wordCount <= 4;
     var roleName = isShortTitle ? rawName : spaceLabel();
     var rolePrompt = 'You are the ' + roleName + ' agent. Follow the relevant skill for each request, work carefully, and ask a human before sending external messages or making changes.';
+    var effectiveTools = (j.tools && Object.keys(j.tools).length)
+      ? j.tools
+      : ((j.proposal && j.proposal.tools && Object.keys(j.proposal.tools).length) ? j.proposal.tools : {});
+    var effectiveApps = (j.apps || []).slice();
+    Object.keys(effectiveTools).forEach(function (a) {
+      if (effectiveApps.indexOf(a) < 0) effectiveApps.push(a);
+    });
     window.leBuildAgent.open({
       displayName: isShortTitle ? rawName : '',
       instructions: rolePrompt,
       summary: j.summary || '',
-      apps: j.apps,
-      appTools: j.tools || {},
+      apps: effectiveApps,
+      appTools: effectiveTools,
       exampleInputs: j.examples.map(function (e) { return e.input; }),
       jobId: j.id
     });

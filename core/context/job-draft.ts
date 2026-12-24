@@ -97,11 +97,10 @@ export async function draftJobFromExamples(
     })
     .filter((s): s is string => Boolean(s))
     .slice(0, 3)
-  const candidateAppNames = job.apps.length
-    ? new Set(job.apps)
-    : scope.apps.length
-      ? new Set(scope.apps.map((a) => a.appName))
-      : new Set(catalog.map((a) => a.appName))
+  const candidateAppNames = new Set<string>([
+    ...job.apps,
+    ...(scope.apps.length ? scope.apps.map((a) => a.appName) : catalog.map((a) => a.appName)),
+  ])
   const candidateApps = catalog.filter((a) => candidateAppNames.has(a.appName))
   const toolLines = candidateApps
     .filter((a) => a.tools && a.tools.length > 0)

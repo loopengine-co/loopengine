@@ -14,6 +14,8 @@ import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { scaffoldAgent, AgentExistsError, AgentModelError, AgentNameError, type AgentTemplateOptions } from '../../bin/cli.js'
 import { listConnectedContextApps } from '../../core/context/mcp-bridge.js'
+import { listWorkspaceMcpApps, type WorkspaceMcpApp } from '../../core/mcp/mcp-store.js'
+import { configureAgentMcpTools, installAgentMcpApp, listAgentMcpApps } from '../../core/mcp/mcp-agent-apps.js'
 import type { AgentConfig, ToolDefinition } from '../../core/agent-config.js'
 import { runAgent, type ModelCall, type RecordedCall } from '../../core/run-agent.js'
 import { createScheduledTask, pauseScheduledTask, listScheduledTasks, resumeScheduledTask } from '../../core/scheduler.js'
@@ -74,6 +76,66 @@ function normalizeAppToolsMap(raw: unknown): Record<string, string[]> {
   return out
 }
 
+function manifestToolDecisions(appName: string): Map<string, 'allow' | 'ask' | 'deny'> {
+  return new Map(
+    (listConnectedContextApps().find((a) => a.appName === appName)?.tools ?? []).map((t) => [t.remote, t.decision]),
+  )
+}
+
+async function attachWorkspaceMcpApp(
+  agentName: string,
+  workspaceApp: WorkspaceMcpApp,
+  options?: { mcpTools?: string[]; merge?: boolean },
+): Promise<void> {
+  const appName = workspaceApp.name
+  const manifestTools = manifestToolDecisions(appName)
+  const validRequested = options?.mcpTools?.length
+    ? (manifestTools.size ? options.mcpTools.filter((r) => manifestTools.has(r)) : options.mcpTools)
+    : undefined
+  const existing = listAgentMcpApps(agentName).find((a) => a.name === appName)
+  if (!existing) {
+    await installAgentMcpApp(agentName, workspaceApp.spec, validRequested?.length ? { mcpTools: validRequested } : {})
+    return
+  }
+  if (options?.merge && validRequested?.length && existing.mcp) {
+    const existingRemotes = new Set(existing.mcp.tools.map((t) => t.remote))
+    const toAdd = validRequested.filter((r) => !existingRemotes.has(r))
+    if (!toAdd.length) return
+    const currentRules = readActauthConfig(agentName).rules
+    const decisionByInstalled = new Map(currentRules.map((r) => [r.tool, r.decision]))
+    const merged = [
+      ...existing.mcp.tools.map((t) => ({ remote: t.remote, decision: decisionByInstalled.get(t.name) ?? manifestTools.get(t.remote) ?? ('ask' as const) })),
+      ...toAdd.map((remote) => ({ remote, decision: manifestTools.get(remote) ?? ('ask' as const) })),
+    ]
+    if (merged.length > existing.mcp.tools.length) {
+      configureAgentMcpTools(agentName, appName, workspaceApp.spec.replace(/^file:/, ''), merged)
+    }
+  }
+}
+
+function trimInstalledMcpTools(agentName: string, workspaceApp: WorkspaceMcpApp, wantedRemotes: string[]): void {
+  const appName = workspaceApp.name
+  const existing = listAgentMcpApps(agentName).find((a) => a.name === appName)
+  if (!existing?.mcp) return
+  const manifestTools = manifestToolDecisions(appName)
+  const validWanted = manifestTools.size ? wantedRemotes.filter((r) => manifestTools.has(r)) : wantedRemotes
+  if (!validWanted.length) return
+  const wantedSet = new Set(validWanted)
+  const currentRemotes = existing.mcp.tools.map((t) => t.remote)
+  if (currentRemotes.length === validWanted.length && currentRemotes.every((r) => wantedSet.has(r))) return
+  const currentRules = readActauthConfig(agentName).rules
+  const decisionByInstalled = new Map(currentRules.map((r) => [r.tool, r.decision]))
+  const installedByRemote = new Map(existing.mcp.tools.map((t) => [t.remote, t.name]))
+  const choice = validWanted.map((remote) => {
+    const installedName = installedByRemote.get(remote)
+    return {
+      remote,
+      decision: (installedName ? decisionByInstalled.get(installedName) : undefined) ?? manifestTools.get(remote) ?? ('ask' as const),
+    }
+  })
+  configureAgentMcpTools(agentName, appName, workspaceApp.spec.replace(/^file:/, ''), choice)
+}
+
 function skillIdForJob(jobName: string, taken: Set<string>): string {
   // Whole words, up to 28 characters (drops filler stop-words only when longer):
   // "Change a shipping address" -> "change-a-shipping-address",
@@ -96,6 +158,32 @@ function skillIdForJob(jobName: string, taken: Set<string>): string {
 }
 
 export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
+  async function attachAppToAgent(
+    agentName: string,
+    appName: string,
+    options?: { mcpTools?: string[]; merge?: boolean },
+  ): Promise<boolean> {
+    const workspaceApp = listWorkspaceMcpApps().find((a) => a.name === appName)
+    // Older workspaces (e.g. create-loopengine <0.8.9) pass a 2-arg
+    // `installWorkspaceAppOnAgent(agentName, appName)` that drops `options.mcpTools`
+    // and attaches every read-only tool. Handle real workspace MCP apps directly here
+    // whenever the host callback doesn't accept `options` (or isn't provided).
+    if (workspaceApp && (!deps.installWorkspaceAppOnAgent || deps.installWorkspaceAppOnAgent.length < 3)) {
+      await attachWorkspaceMcpApp(agentName, workspaceApp, options)
+      return true
+    }
+    if (deps.installWorkspaceAppOnAgent) {
+      await deps.installWorkspaceAppOnAgent(agentName, appName, options)
+      // Safety net: if a host wrapper ignored `options.mcpTools` on a new agent,
+      // trim the installed app down to the requested tools.
+      if (workspaceApp && options?.mcpTools?.length && !options.merge) {
+        trimInstalledMcpTools(agentName, workspaceApp, options.mcpTools)
+      }
+      return true
+    }
+    return false
+  }
+
   async function buildAgent(body: Record<string, unknown>): Promise<Record<string, unknown>> {
     const spaceId = normalizeSpaceId(typeof body.space === 'string' ? body.space : undefined)
     const jobId = typeof body.jobId === 'string' ? body.jobId.trim() : ''
@@ -228,22 +316,22 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
     }
 
     // Optional connected workspace apps attached during Build (honoring per-app
-    // tool selections from body.appTools or the linked Context Job's `tools`).
+    // tool selections from body.appTools or the linked Context Job's `tools`,
+    // falling back to unaccepted `proposal.tools` when `tools` isn't saved yet).
+    const jobTools = contextJob?.tools ?? contextJob?.proposal?.tools
     const appToolsMap: Record<string, string[]> = {
-      ...(contextJob?.tools ?? {}),
+      ...(jobTools ?? {}),
       ...normalizeAppToolsMap(body.appTools),
     }
     const requestedApps = Array.isArray(body.apps)
       ? body.apps.map((a) => String(a).trim()).filter(Boolean)
-      : [...new Set([...(contextJob?.apps ?? []), ...Object.keys(contextJob?.tools ?? {})])]
-    if (deps.installWorkspaceAppOnAgent) {
-      for (const ab of requestedApps) {
-        try {
-          const mcpTools = appToolsMap[ab]
-          await deps.installWorkspaceAppOnAgent(name, ab, mcpTools?.length ? { mcpTools } : undefined)
-        } catch {
-          // Keep going if one app attachment warns; user can inspect in Setup
-        }
+      : [...new Set([...(contextJob?.apps ?? []), ...Object.keys(jobTools ?? {})])]
+    for (const ab of requestedApps) {
+      try {
+        const mcpTools = appToolsMap[ab]
+        await attachAppToAgent(name, ab, mcpTools?.length ? { mcpTools } : undefined)
+      } catch {
+        // Keep going if one app attachment warns; user can inspect in Setup
       }
     }
 
@@ -395,13 +483,15 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
             } catch {}
           }
           const appsAttached: string[] = []
-          const targetApps = [...new Set([...job.apps, ...Object.keys(job.tools ?? {})])]
-          if (deps.installWorkspaceAppOnAgent && targetApps.length) {
+          const jobTools = job.tools ?? job.proposal?.tools
+          const targetApps = [...new Set([...job.apps, ...Object.keys(jobTools ?? {})])]
+          if (targetApps.length) {
             for (const ab of targetApps) {
               try {
-                const mcpTools = job.tools?.[ab]
-                await deps.installWorkspaceAppOnAgent(name, ab, mcpTools?.length ? { mcpTools, merge: true } : undefined)
-                appsAttached.push(ab)
+                const mcpTools = jobTools?.[ab]
+                if (await attachAppToAgent(name, ab, mcpTools?.length ? { mcpTools, merge: true } : undefined)) {
+                  appsAttached.push(ab)
+                }
               } catch {
                 // Already attached or unavailable; agent keeps its existing app configuration.
               }

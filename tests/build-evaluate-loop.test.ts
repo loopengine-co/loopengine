@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -13,8 +14,9 @@ import { readAgentEvals } from '#web/agent-evals.js'
 import { CodeToolError, readCodeToolSource, saveCodeTool } from '#web/code-tool-admin.js'
 import { createAgentRoutes, type AgentRouteEntry } from '#web/http/agent-routes.js'
 import { readAgentEvalSeed, saveAgentEvalSeed } from '#web/agent-eval-seeds.js'
-import { createJob, getJob } from '#core/context/jobs.js'
-import { readAgentJobs } from '#core/agent-jobs.js'
+import { createJob, getJob, setJobProposal } from '#core/context/jobs.js'
+import { addWorkspaceMcpApp, WORKSPACE_MCP_APPS_DIR_ENV } from '#core/mcp/mcp-store.js'
+import { installAgentMcpApp, listAgentMcpApps } from '#core/mcp/mcp-agent-apps.js'
 import { writeScopeApps } from '#core/context/space-scope.js'
 
 const AGENT_NAME = 'build-loop-fixture-agent'
@@ -528,5 +530,155 @@ export const checkStock: ToolDefinition = {
     const refused = makeRes()
     await routes.handle(makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: noSteps.id }), refused.res, `/agents/${AGENT_NAME}/jobs/from-context`)
     expect(refused.status()).toBe(400)
+  })
+
+  it('installs ONLY selected MCP tools even when host passes a legacy 2-arg installWorkspaceAppOnAgent callback (and falls back to proposal.tools)', async () => {
+    rmSync(join(schedDir(), 'context'), { recursive: true, force: true })
+    const prevMcpDir = process.env[WORKSPACE_MCP_APPS_DIR_ENV]
+    const tmpAppsStore = mkdtempSync(join(tmpdir(), 'loopengine-mcp-store-'))
+    const tmpAppSrc = mkdtempSync(join(tmpdir(), 'loopengine-mcp-src-'))
+    process.env[WORKSPACE_MCP_APPS_DIR_ENV] = tmpAppsStore
+    try {
+      mkdirSync(join(tmpAppSrc, 'actauth'), { recursive: true })
+      writeFileSync(
+        join(tmpAppSrc, 'package.json'),
+        JSON.stringify({ name: 'mcp-clickup', version: '1.0.0', description: 'ClickUp (made from its MCP server)' }),
+      )
+      writeFileSync(
+        join(tmpAppSrc, 'loopengine.app.json'),
+        JSON.stringify({
+          loopengineVersion: '>=0.1.99',
+          mcp: {
+            url: 'https://mcp.clickup.com/mcp',
+            auth: { type: 'none' },
+            prefix: 'clickup',
+            tools: ['get_workspace_hierarchy', 'find_member_by_name', 'get_task', 'list_spaces', 'list_folders', 'send_chat_message', 'delete_task'],
+          },
+          actauth: 'actauth/rules.yml',
+          env: [],
+          generatedFrom: { server: 'com.clickup/mcp', url: 'https://mcp.clickup.com/mcp', source: 'registry' },
+        }),
+      )
+      writeFileSync(
+        join(tmpAppSrc, 'actauth', 'rules.yml'),
+        [
+          '- name: mcp-clickup-get-workspace-hierarchy',
+          '  scope: "*/*"',
+          '  tool: clickup_get_workspace_hierarchy',
+          '  decision: allow',
+          '- name: mcp-clickup-find-member-by-name',
+          '  scope: "*/*"',
+          '  tool: clickup_find_member_by_name',
+          '  decision: allow',
+          '- name: mcp-clickup-get-task',
+          '  scope: "*/*"',
+          '  tool: clickup_get_task',
+          '  decision: allow',
+          '- name: mcp-clickup-list-spaces',
+          '  scope: "*/*"',
+          '  tool: clickup_list_spaces',
+          '  decision: allow',
+          '- name: mcp-clickup-list-folders',
+          '  scope: "*/*"',
+          '  tool: clickup_list_folders',
+          '  decision: allow',
+          '- name: mcp-clickup-send-chat-message',
+          '  scope: "*/*"',
+          '  tool: clickup_send_chat_message',
+          '  decision: ask',
+          '- name: mcp-clickup-delete-task',
+          '  scope: "*/*"',
+          '  tool: clickup_delete_task',
+          '  decision: ask',
+        ].join('\n') + '\n',
+      )
+      const wsApp = addWorkspaceMcpApp(tmpAppSrc, 'mcp:https://mcp.clickup.com/mcp')
+
+      const entries = new Map<string, AgentRouteEntry>()
+      let legacyCallbackCalled = false
+      // Simulate an older create-loopengine workspace whose adapters/http.ts
+      // passes a 2-arg callback that ignores `options.mcpTools` and installs every read-only tool.
+      const legacyInstall = async (agentName: string, appName: string) => {
+        legacyCallbackCalled = true
+        if (appName === wsApp.name) await installAgentMcpApp(agentName, wsApp.spec)
+      }
+      const routes = createAgentRoutes({
+        projectDir: () => process.cwd(),
+        readJsonBody,
+        pickDefaultModel: () => ({ provider: 'openai', model: 'gpt-4o-mini' }),
+        listAgentSummaries: () => [],
+        getEntry: (n) => entries.get(n),
+        registerNewAgent: async () => {
+          entries.set(AGENT_NAME, { config: { name: AGENT_NAME, systemPrompt: 'Report agent.' } as AgentConfig, createModelCall: () => (async () => ({ stop_reason: 'end_turn', content: [] })) as ModelCall })
+          return true
+        },
+        attachToolLive: () => {},
+        installWorkspaceAppOnAgent: legacyInstall,
+      })
+
+      // Job has unaccepted proposal.tools (not yet saved into job.tools)
+      const job = createJob({ name: 'Daily ClickUp digest', summary: 'Send summary to Evan Yan in ClickUp.', apps: ['mcp-clickup'] })
+      setJobProposal(job.id, {
+        steps: ['Find Evan Yan', 'Send chat message'],
+        tools: { 'mcp-clickup': ['get_workspace_hierarchy', 'find_member_by_name', 'send_chat_message'] },
+        questions: [],
+        by: 'Context Builder',
+        at: new Date().toISOString(),
+      })
+
+      const built = makeRes()
+      await routes.handle(
+        makeReq('POST', '/agents/build', {
+          name: AGENT_NAME,
+          displayName: 'Report',
+          instructions: 'You are the Report agent.',
+          apps: ['mcp-clickup'],
+          jobId: job.id,
+        }),
+        built.res,
+        '/agents/build',
+      )
+      expect(built.status()).toBe(200)
+      expect(legacyCallbackCalled).toBe(false)
+      const installed = listAgentMcpApps(AGENT_NAME)
+      expect(installed).toHaveLength(1)
+      expect(installed[0]?.mcp?.tools.map((t) => t.remote)).toEqual([
+        'get_workspace_hierarchy',
+        'find_member_by_name',
+        'send_chat_message',
+      ])
+      // Actauth rules match ONLY the 3 installed tools (not all 5 read-only tools)
+      expect(readActauthConfig(AGENT_NAME).rules.map((r) => r.tool)).toEqual([
+        'clickup_get_workspace_hierarchy',
+        'clickup_find_member_by_name',
+        'clickup_send_chat_message',
+      ])
+
+      // Adding a second job as a Skill merges ONLY its extra selected tool (`get_task`), keeping existing 3
+      const secondJob = createJob({
+        name: 'Check task details',
+        summary: 'Look up a ClickUp task.',
+        apps: ['mcp-clickup'],
+        tools: { 'mcp-clickup': ['get_task'] },
+      })
+      const added = makeRes()
+      await routes.handle(
+        makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: secondJob.id }),
+        added.res,
+        `/agents/${AGENT_NAME}/jobs/from-context`,
+      )
+      expect(added.status()).toBe(201)
+      expect(listAgentMcpApps(AGENT_NAME)[0]?.mcp?.tools.map((t) => t.remote).sort()).toEqual([
+        'find_member_by_name',
+        'get_task',
+        'get_workspace_hierarchy',
+        'send_chat_message',
+      ])
+    } finally {
+      if (prevMcpDir === undefined) delete process.env[WORKSPACE_MCP_APPS_DIR_ENV]
+      else process.env[WORKSPACE_MCP_APPS_DIR_ENV] = prevMcpDir
+      rmSync(tmpAppsStore, { recursive: true, force: true })
+      rmSync(tmpAppSrc, { recursive: true, force: true })
+    }
   })
 })
