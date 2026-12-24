@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -8,6 +8,8 @@ import {
   agentRunMessage,
   readAgentJob,
   readAgentJobs,
+  readAgentSkillInstructions,
+  requestedSkillFromPrompt,
   setAgentAutoImprove,
   setAgentDelivery,
   setAgentJobFields,
@@ -32,7 +34,8 @@ import {
   triggerTaskPrompt,
   updateAgentTrigger,
 } from '../core/agent-triggers.js'
-import { FileSchedulerStore, setSchedulerStore } from '../core/scheduler.js'
+import { FileSchedulerStore, createScheduledTask, setSchedulerStore } from '../core/scheduler.js'
+import { ensurePrimaryJob } from '../web/agent-self-improve.js'
 import { createSchedulesRoutes } from '../web/http/schedules-routes.js'
 import { schedulesPageHtml } from '../web/schedules-page.js'
 import {
@@ -362,5 +365,128 @@ describe('Agent-first subsystems (Versioning, Evals, Auto-Improve, Runs, Schedul
     })
     expect(edited.status).toBe(200)
     expect(edited.body.params).toEqual({ input: 'Summarize overnight VIP tickets only.' })
+  })
+
+  it('never lets a legacy workflow:true skill override main, auto-migrates legacy schedules, and inlines explicitly selected skills', async () => {
+    await scaffoldAgent(dir, 'research-agent', {
+      displayName: 'Research Agent',
+      systemPrompt: 'Default research agent instructions.',
+      model: { provider: 'openai', model: 'gpt-5' },
+    })
+    const agentRoot = path.join(dir, 'agents', 'research-agent')
+    // A skill with legacy `workflow: true` frontmatter MUST NOT override or hide `main`
+    mkdirSync(path.join(agentRoot, 'skills', 'old-digest'), { recursive: true })
+    writeFileSync(
+      path.join(agentRoot, 'skills', 'old-digest', 'SKILL.md'),
+      '---\nname: old-digest\ndescription: Legacy digest workflow\nworkflow: true\ntitle: Old Digest\n---\n\nRun the old digest.\n',
+    )
+    // Newly added regular skill (e.g. from Context -> Add as a skill)
+    mkdirSync(path.join(agentRoot, 'skills', 'search-techcrunch-and-product-hunt-to-ai'), { recursive: true })
+    writeFileSync(
+      path.join(agentRoot, 'skills', 'search-techcrunch-and-product-hunt-to-ai', 'SKILL.md'),
+      '---\nname: search-techcrunch-and-product-hunt-to-ai\ndescription: Search TechCrunch and Product Hunt for AI news\n---\n\n# Search TechCrunch & Product Hunt\n\n1. Search TechCrunch for AI startups.\n2. Search Product Hunt for AI launches.\n',
+    )
+
+    // 1. Legacy skill-workflow override is completely gone on folder agents (`index.ts`)
+    expect(readAgentJobs(agentRoot).map((j) => j.id)).toEqual(['main'])
+    expect(readAgentJob(agentRoot, 'old-digest')).toBeUndefined()
+    expect(ensurePrimaryJob('research-agent', { displayName: 'Research Agent', systemPrompt: 'Default research agent instructions.' }).id).toBe('main')
+
+    const skillPrompt = 'Use the "search-techcrunch-and-product-hunt-to-ai" skill: Search TechCrunch and Product Hunt for AI news'
+    expect(requestedSkillFromPrompt(skillPrompt)).toBe('search-techcrunch-and-product-hunt-to-ai')
+    const skillBody = readAgentSkillInstructions(agentRoot, 'search-techcrunch-and-product-hunt-to-ai')
+    expect(skillBody).toContain('Search TechCrunch for AI startups')
+
+    const mainJob = readAgentJob(agentRoot, 'main')!
+    const runMsg = agentRunMessage(mainJob, { input: skillPrompt }, { skill: { name: 'search-techcrunch-and-product-hunt-to-ai', instructions: skillBody! } })
+    expect(runMsg).toContain('Task for this run:')
+    expect(runMsg).toContain('Follow the "search-techcrunch-and-product-hunt-to-ai" skill instructions below for this run')
+    expect(runMsg).toContain('Search TechCrunch for AI startups')
+
+    // Setup routes for schedule migration & persistence checks
+    setSchedulerStore(new FileSchedulerStore(dir))
+    const entry = {
+      config: { name: 'research-agent', displayName: 'Research Agent', systemPrompt: mainJob.instructions },
+      createModelCall: () => { throw new Error('unused') },
+    }
+    const invoke = async (method: string, pathname: string, body: Record<string, unknown> = {}) => {
+      let status = 0
+      let raw = ''
+      const res = {
+        writeHead(s: number) { status = s; return res },
+        end(chunk?: string) { raw = chunk ?? '' },
+      } as unknown as import('node:http').ServerResponse
+      const routes = createSchedulesRoutes({
+        getEntry: (n) => (n === 'research-agent' ? entry : undefined),
+        tickScheduler: () => {},
+        readJsonBody: async () => body,
+      })
+      await routes.handleSchedulesRoute({ method } as import('node:http').IncomingMessage, res, pathname)
+      return { status, body: JSON.parse(raw) }
+    }
+
+    // 2. A leftover schedule from an older workspace referencing `old-digest` auto-migrates to `main` preserving its skill
+    const leftover = await createScheduledTask({
+      agent: 'research-agent',
+      workflow_id: 'old-digest',
+      task_name: 'Old Digest',
+      schedule: { every: '1d', at: '09:00' },
+    })
+    const afterMigrate = await invoke('GET', '/agents/research-agent/schedules')
+    expect(afterMigrate.status).toBe(200)
+    expect(afterMigrate.body.tasks[0].workflow_id).toBe('main')
+    expect(afterMigrate.body.tasks[0].task_prompt).toBe('Use the "old-digest" skill.')
+    expect(afterMigrate.body.tasks[0].workflow_missing).toBeUndefined()
+
+    // Editing it to pick the new skill persists `params.input` cleanly
+    const edited = await invoke('PUT', `/schedules/${leftover.task_id}`, {
+      task_name: 'AI News Digest',
+      prompt: skillPrompt,
+    })
+    expect(edited.status).toBe(200)
+    expect(edited.body.workflow_id).toBe('main')
+    expect(edited.body.params).toEqual({ input: skillPrompt })
+
+    // 3. Creating a schedule even with an old `job_id: 'old-digest'` routes cleanly to `main` with the prompt
+    const createdWithPrompt = await invoke('POST', '/agents/research-agent/schedules', {
+      task_name: 'Daily AI Scan',
+      job_id: 'old-digest',
+      prompt: skillPrompt,
+      schedule: { every: '1d', at: '08:00' },
+    })
+    expect(createdWithPrompt.status).toBe(201)
+    expect(createdWithPrompt.body.workflow_id).toBe('main')
+    expect(createdWithPrompt.body.params).toEqual({ input: skillPrompt })
+
+    // 4. Plain-message schedule edited with `{ prompt }` updates `message` and shows back up as `task_prompt`
+    const plain = await invoke('POST', '/agents/research-agent/schedules', {
+      task_name: 'Plain schedule',
+      plain_message: true,
+      prompt: 'Initial plain prompt',
+      schedule: { every: '1d', at: '10:00' },
+    })
+    expect(plain.status).toBe(201)
+    expect(plain.body.workflow_id).toBeUndefined()
+    expect(plain.body.message).toBe('Initial plain prompt')
+
+    const plainEdited = await invoke('PUT', `/schedules/${plain.body.task_id}`, {
+      task_name: 'Plain schedule',
+      prompt: skillPrompt,
+    })
+    expect(plainEdited.status).toBe(200)
+    expect(plainEdited.body.message).toBe(skillPrompt)
+
+    // 5. Listing schedules returns the saved `task_prompt` for all three (none empty, none workflow_missing)
+    const listed = await invoke('GET', '/agents/research-agent/schedules')
+    expect(listed.status).toBe(200)
+    expect(listed.body.tasks).toHaveLength(3)
+    for (const t of listed.body.tasks) {
+      expect(t.task_prompt).toBe(skillPrompt)
+      expect(t.workflow_missing).toBeUndefined()
+    }
+
+    // 6. Run now UI always posts directly to /agents/:name/run (no legacy /workflows/:id/run fallback)
+    expect(agentsConfigPageHtml).toContain("var runUrl = '/agents/' + encodeURIComponent(name) + '/run';")
+    expect(agentsConfigPageHtml).not.toContain('primaryJobMeta')
   })
 })

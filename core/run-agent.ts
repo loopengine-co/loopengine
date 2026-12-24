@@ -1103,7 +1103,8 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   // `skills/main/SKILL.md` workflow mirror from Chat's skill index so the
   // agent doesn't see its own systemPrompt offered a second time as a skill.
   const isLegacyMainWorkflow = (name: string) => name === 'main' && (skillGarden.frontmatterOf(name)?.task === true || skillGarden.frontmatterOf(name)?.workflow === true)
-  const skillIndex = skillGarden.buildIndex().included.filter((s) => !isLegacyMainWorkflow(s.name) && s.name !== options.runningSkill && !(options.runningSkill && (skillGarden.frontmatterOf(s.name)?.task === true || skillGarden.frontmatterOf(s.name)?.workflow === true)))
+  const isSpecificWorkflowRun = Boolean(options.runningSkill && options.runningSkill !== 'main')
+  const skillIndex = skillGarden.buildIndex().included.filter((s) => !isLegacyMainWorkflow(s.name) && s.name !== options.runningSkill && !(isSpecificWorkflowRun && (skillGarden.frontmatterOf(s.name)?.task === true || skillGarden.frontmatterOf(s.name)?.workflow === true)))
 
   // A skill's other files (references, templates, examples), read when its
   // instructions point to them: for the skills this run is offered, and a

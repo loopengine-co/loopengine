@@ -583,7 +583,6 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
     if (!card) return;
     var listBox = card.querySelector('#ovSchedList');
     var chBox = card.querySelector('#ovChannelsSummary');
-    var primaryJobMeta = card._primaryJobMeta || (card._primaryJobMeta = { id: 'main', acceptsInput: true });
 
     // Wire Run now & + Add schedule once per render
     if (card.dataset.wired !== name) {
@@ -722,10 +721,8 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
         runGo.textContent = 'Running' + String.fromCharCode(8230);
         runOut.hidden = false;
         runOut.innerHTML = '<p class="hint" style="margin:0">Running agent' + String.fromCharCode(8230) + '</p>';
-        var runPayload = { source: 'console', wait: true, params: (primaryJobMeta.acceptsInput && prompt) ? { input: prompt } : {} };
-        var runUrl = (!primaryJobMeta.id || primaryJobMeta.id === 'main')
-          ? ('/agents/' + encodeURIComponent(name) + '/run')
-          : ('/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(primaryJobMeta.id) + '/run');
+        var runPayload = prompt ? { source: 'console', wait: true, prompt: prompt } : { source: 'console', wait: true };
+        var runUrl = '/agents/' + encodeURIComponent(name) + '/run';
         fetch(runUrl, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -747,7 +744,7 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
               '<p class="hint" style="margin:8px 0 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap">' + traceLink + '<a href="' + inboxHref + '">Rate &amp; review in Inbox ' + String.fromCharCode(8594) + '</a> ' + String.fromCharCode(183) + ' <a data-tab="runs" href="/agents/config?agent=' + encodeURIComponent(name) + '&tab=runs">All Runs</a></p>';
             var trBtn = runOut.querySelector('#ovRunTraceBtn');
             if (trBtn && b.runId) trBtn.addEventListener('click', function () {
-              if (typeof openAgentRunTrace === 'function') openAgentRunTrace(name, b.runId, primaryJobMeta.id);
+              if (typeof openAgentRunTrace === 'function') openAgentRunTrace(name, b.runId, 'main');
             });
             fillOverviewCards(name);
           })
@@ -777,7 +774,6 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
         var schedBody = editingId
           ? { task_name: nameInput.value.trim() || ('Scheduled (' + every + ')'), schedule: sched, prompt: message }
           : { task_name: nameInput.value.trim() || ('Scheduled (' + every + ')'), schedule: sched, result_to_chat: notifyCb.checked };
-        if (!editingId && primaryJobMeta.id && primaryJobMeta.id !== 'main') schedBody.job_id = primaryJobMeta.id;
         if (!editingId && message) schedBody.prompt = message;
         fetch(url, {
           method: method,
@@ -807,12 +803,6 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
         if (currentName !== name || !listBox) return;
-        var wfs = (data && data.workflows) || [];
-        var mainWf = wfs.filter(function (w) { return w.id === 'main'; })[0] || wfs[0];
-        if (mainWf && typeof primaryJobMeta === 'object') {
-          primaryJobMeta.id = mainWf.id;
-          primaryJobMeta.acceptsInput = Boolean(mainWf.parameters && mainWf.parameters.input) || mainWf.id === 'main';
-        }
         var tasks = ((data && data.tasks) || []).filter(function (t) { return t.status !== 'cancelled'; });
         if (!tasks.length) {
           listBox.innerHTML = '<p class="hint" style="margin:0">No timer set yet ' + String.fromCharCode(8212) + ' runs on demand via Chat, Run now, Messaging, or API. Click <strong>+ Add schedule</strong> to run automatically.</p>';

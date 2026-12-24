@@ -8,9 +8,6 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
   // needs a further per-skill GET, to pull the body that index doesn't
   // carry. ----
 
-  // A skill that's a workflow is labelled, and its Edit opens the workflow
-  // editor: its instructions are one text there, with its title,
-  // description and parameters.
   function renderSkillCard(s) {
     return '<div class="source">' +
       '<div class="source-head">' +
@@ -178,13 +175,6 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
             alert('Could not delete: ' + err.message);
             btn.disabled = false;
           });
-      });
-    }
-
-    var workflowEditButtons = panel.querySelectorAll('.edit-workflow-skill-btn');
-    for (var we = 0; we < workflowEditButtons.length; we++) {
-      workflowEditButtons[we].addEventListener('click', function (ev) {
-        openSkillModal(ev.currentTarget.getAttribute('data-id'), false);
       });
     }
 

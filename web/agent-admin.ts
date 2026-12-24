@@ -10,6 +10,7 @@ import {
   migrateWorkflowsFile,
   readAgentJob,
   readAgentJobs,
+  readAgentSkillInstructions,
   setAgentDelivery,
   setAgentJobFields,
   validateAgentParams,
@@ -119,16 +120,45 @@ function scheduleView(task: ScheduledTask): AgentScheduleView {
   }
 }
 
-/** Moves an agent's legacy workflows.yml into its skills, and points the
- * schedules it linked by name at the jobs they run. Safe to call any time:
- * it does nothing once the file is gone. */
+/** Moves an agent's legacy workflows.yml and migrates any leftover non-`main`
+ * skill-workflow schedules on an `index.ts` agent onto `main` (preserving the
+ * referenced skill in `params.input`). Safe to call any time. */
 export async function migrateAgentJobs(agentName: string, agentDir: string): Promise<void> {
   const moved = migrateWorkflowsFile(agentDir)
-  if (!moved.length) return
+  const hasIndex = existsSync(join(agentDir, 'index.ts'))
+  if (!moved.length && !hasIndex) return
   for (const task of await listScheduledTasks({ agent: agentName })) {
-    const match = !task.workflow_id && task.status !== 'cancelled' && moved.find((m) => m.scheduleName && m.scheduleName === task.task_name)
-    if (!match) continue
-    await getSchedulerStore().update(task.task_id, (t) => t && { ...t, workflow_id: match.id, message: '' })
+    if (task.status === 'cancelled') continue
+    const match = !task.workflow_id && moved.find((m) => m.scheduleName && m.scheduleName === task.task_name)
+    if (match) {
+      if (hasIndex) {
+        const hasSkill = Boolean(readAgentSkillInstructions(agentDir, match.id))
+        const prompt = hasSkill ? `Use the "${match.id}" skill.` : undefined
+        await getSchedulerStore().update(task.task_id, (t) => t && { ...t, workflow_id: 'main', message: '', ...(prompt ? { params: { input: prompt } } : {}) })
+      } else {
+        await getSchedulerStore().update(task.task_id, (t) => t && { ...t, workflow_id: match.id, message: '' })
+      }
+      continue
+    }
+    if (hasIndex && task.workflow_id && task.workflow_id !== 'main') {
+      const oldId = task.workflow_id
+      const existingInput = typeof task.params?.input === 'string' ? task.params.input.trim() : ''
+      const otherParams = Object.entries(task.params ?? {}).filter(([k, v]) => k !== 'input' && String(v).trim())
+      const hasSkill = Boolean(readAgentSkillInstructions(agentDir, oldId))
+      let nextInput = existingInput
+      if (!nextInput && hasSkill) nextInput = `Use the "${oldId}" skill.`
+      if (otherParams.length) {
+        const lines = otherParams.map(([k, v]) => `${k}: ${v}`).join('\n')
+        nextInput = nextInput ? `${nextInput}\n\n${lines}` : lines
+      }
+      await getSchedulerStore().update(task.task_id, (t) => {
+        if (!t) return t
+        const next: ScheduledTask = { ...t, workflow_id: 'main', message: '' }
+        if (nextInput) next.params = { input: nextInput }
+        else delete next.params
+        return next
+      })
+    }
   }
 }
 

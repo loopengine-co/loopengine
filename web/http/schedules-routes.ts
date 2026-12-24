@@ -42,7 +42,7 @@ export function createSchedulesRoutes(deps: SchedulesRoutesDeps) {
     const tasks = (await listScheduledTasks({ agent: agentName })).map((t) => {
       const taskPrompt = (t.params && typeof t.params.input === 'string' && t.params.input) || t.message || ''
       if (!t.workflow_id) return { ...t, task_prompt: taskPrompt }
-      const job = jobs.find((w) => w.id === t.workflow_id)
+      const job = jobs.find((w) => w.id === t.workflow_id) ?? readAgentJob(agentDir(agentName), t.workflow_id)
       const lead = job && (job.startMessage || job.instructions.split('\n').find((line) => line.trim()) || '')
       const startMessage = job && substituteParameters(lead!, t.params ?? {}, { declared: Object.keys(job.parameters) })
       return job
@@ -86,6 +86,16 @@ export function createSchedulesRoutes(deps: SchedulesRoutesDeps) {
     // hold multiple schedules, each with its own task prompt.
     let workflowId = requestedJobId
     let rawParams: unknown = body.params
+    const mainJobForPost = readAgentJob(agentDir(agentName), PRIMARY_JOB_ID)
+    if (workflowId && workflowId !== PRIMARY_JOB_ID && !readAgentJob(agentDir(agentName), workflowId) && mainJobForPost) {
+      workflowId = PRIMARY_JOB_ID
+    }
+    if (workflowId && rawPrompt && body.params === undefined) {
+      const requestedJob = readAgentJob(agentDir(agentName), workflowId)
+      if (requestedJob && !requestedJob.parameters.input && mainJobForPost?.parameters.input) {
+        workflowId = PRIMARY_JOB_ID
+      }
+    }
     if (!workflowId && body.plain_message !== true) {
       const primary = readAgentJob(agentDir(agentName), PRIMARY_JOB_ID) ?? (entry ? ensurePrimaryJob(agentName, entry.config) : undefined)
       if (!rawPrompt) {
@@ -120,7 +130,7 @@ export function createSchedulesRoutes(deps: SchedulesRoutesDeps) {
     try {
       const task = await createScheduledTask({
         agent: agentName,
-        message: !workflowId && typeof body.message === 'string' ? body.message : undefined,
+        message: !workflowId ? (rawPrompt || (typeof body.message === 'string' ? body.message : undefined)) : undefined,
         workflow_id: workflowId,
         ...(params && Object.keys(params).length ? { params } : {}),
         schedule: (body.schedule ?? {}) as { run_at?: unknown; every?: unknown; start_at?: unknown; at?: unknown; weekday?: unknown },
@@ -135,51 +145,85 @@ export function createSchedulesRoutes(deps: SchedulesRoutesDeps) {
   }
 
   async function handleSchedulePut(req: IncomingMessage, res: ServerResponse, taskId: string): Promise<void> {
-    const task = await getScheduledTask(taskId)
+    let task = await getScheduledTask(taskId)
     if (!task) {
       sendJson(res, 404, { error: `no scheduled task "${taskId}"` })
       return
     }
+    if (task.workflow_id && task.workflow_id !== PRIMARY_JOB_ID && deps.getEntry(task.agent)) {
+      await migrateAgentJobs(task.agent, agentDir(task.agent))
+      task = (await getScheduledTask(taskId)) ?? task
+    }
     const body = await deps.readJsonBody(req)
     let params: Record<string, string> | undefined
+    let nextWorkflowId: string | undefined
     const promptEdit =
       typeof body.prompt === 'string'
         ? body.prompt
         : typeof body.task_prompt === 'string'
           ? body.task_prompt
-          : task.workflow_id && typeof body.message === 'string' && body.params === undefined
+          : typeof body.message === 'string' && body.params === undefined
             ? body.message
             : undefined
     if ((body.params !== undefined || promptEdit !== undefined) && task.workflow_id) {
-      const job = deps.getEntry(task.agent) ? readAgentJob(agentDir(task.agent), task.workflow_id) : undefined
-      if (!job) {
-        sendJson(res, 400, { error: `${task.agent} has no job "${task.workflow_id}"` })
-        return
-      }
+      let job = deps.getEntry(task.agent) ? readAgentJob(agentDir(task.agent), task.workflow_id) : undefined
       let nextRaw: unknown = body.params
-      if (promptEdit !== undefined && job.parameters.input) {
-        const base =
-          body.params && typeof body.params === 'object' && !Array.isArray(body.params)
-            ? { ...(body.params as Record<string, unknown>) }
-            : { ...(task.params ?? {}) }
-        if (promptEdit.trim()) base.input = promptEdit.trim()
-        else delete base.input
-        nextRaw = base
+      let shouldValidate = body.params !== undefined
+      if (promptEdit !== undefined) {
+        if (job?.parameters.input) {
+          const base =
+            body.params && typeof body.params === 'object' && !Array.isArray(body.params)
+              ? { ...(body.params as Record<string, unknown>) }
+              : { ...(task.params ?? {}) }
+          if (promptEdit.trim()) base.input = promptEdit.trim()
+          else delete base.input
+          nextRaw = base
+          shouldValidate = true
+        } else if (promptEdit.trim()) {
+          const mainJob = deps.getEntry(task.agent) ? readAgentJob(agentDir(task.agent), PRIMARY_JOB_ID) : undefined
+          if (mainJob?.parameters.input) {
+            job = mainJob
+            nextWorkflowId = PRIMARY_JOB_ID
+            const base =
+              body.params && typeof body.params === 'object' && !Array.isArray(body.params)
+                ? { ...(body.params as Record<string, unknown>) }
+                : {}
+            base.input = promptEdit.trim()
+            nextRaw = base
+            shouldValidate = true
+          } else if (!job) {
+            sendJson(res, 400, { error: `${task.agent} has no job "${task.workflow_id}"` })
+            return
+          } else {
+            sendJson(res, 400, { error: `${job.title} does not accept a task prompt.` })
+            return
+          }
+        }
       }
-      try {
-        params = validateAgentParams(job, nextRaw)
-      } catch (err) {
-        sendError(res, 400, err)
-        return
+      if (shouldValidate) {
+        if (!job) {
+          sendJson(res, 400, { error: `${task.agent} has no job "${task.workflow_id}"` })
+          return
+        }
+        try {
+          params = validateAgentParams(job, nextRaw)
+        } catch (err) {
+          sendError(res, 400, err)
+          return
+        }
       }
     }
+    const nextMessage = !task.workflow_id
+      ? (typeof body.message === 'string' ? body.message : promptEdit !== undefined && promptEdit.trim() ? promptEdit.trim() : undefined)
+      : undefined
     try {
       sendJson(
         res,
         200,
         await updateScheduledTask(taskId, {
           ...(typeof body.task_name === 'string' ? { task_name: body.task_name } : {}),
-          ...(!task.workflow_id && typeof body.message === 'string' ? { message: body.message } : {}),
+          ...(nextWorkflowId ? { workflow_id: nextWorkflowId } : {}),
+          ...(nextMessage !== undefined ? { message: nextMessage } : {}),
           ...(params !== undefined ? { params } : {}),
           ...(body.schedule && typeof body.schedule === 'object' ? { schedule: body.schedule as CreateScheduledTaskInput['schedule'] } : {}),
         }),

@@ -305,6 +305,9 @@ export async function setScheduledTaskNotify(taskId: string, notify: boolean): P
 
 export interface UpdateScheduledTaskInput {
   task_name?: string
+  /** Switches which workflow/job this schedule runs (e.g. moving a legacy
+   * workflow schedule onto `main` when a per-schedule task prompt is saved). */
+  workflow_id?: string
   /** A message task's message; a workflow task has none. */
   message?: string
   /** A workflow task's params, replacing the old ones. The caller checks
@@ -321,17 +324,22 @@ export interface UpdateScheduledTaskInput {
 export async function updateScheduledTask(taskId: string, input: UpdateScheduledTaskInput, nowMs = Date.now()): Promise<ScheduledTask> {
   const current = mustExist(await getSchedulerStore().get(taskId), taskId)
   if (current.status === 'cancelled') throw new ScheduleError('a removed schedule can\'t be changed')
+  const nextWorkflowId = input.workflow_id !== undefined ? input.workflow_id.trim() || undefined : current.workflow_id
   if (input.message !== undefined) {
-    if (current.workflow_id) throw new ScheduleError('a workflow\'s schedule runs the workflow: change its params instead of a message')
+    if (nextWorkflowId) throw new ScheduleError('a workflow\'s schedule runs the workflow: change its params instead of a message')
     if (!input.message.trim()) throw new ScheduleError('message can\'t be empty')
   }
-  if (input.params !== undefined && !current.workflow_id) throw new ScheduleError('params go with a workflow\'s schedule')
+  if (input.params !== undefined && !nextWorkflowId) throw new ScheduleError('params go with a workflow\'s schedule')
   const parsed = input.schedule ? parseScheduleInput(input.schedule, nowMs) : undefined
   return mustExist(
     await getSchedulerStore().update(taskId, (t) => {
       if (!t) return t
       const next: ScheduledTask = { ...t }
       if (input.task_name !== undefined) next.task_name = input.task_name.trim() || undefined
+      if (input.workflow_id !== undefined) {
+        if (nextWorkflowId) next.workflow_id = nextWorkflowId
+        else delete next.workflow_id
+      }
       if (input.message !== undefined) next.message = input.message
       if (input.params !== undefined) next.params = Object.keys(input.params).length ? input.params : undefined
       if (parsed) {

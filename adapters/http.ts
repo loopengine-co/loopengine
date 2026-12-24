@@ -79,7 +79,7 @@ import {
 import { GATEWAY_PROVIDER_IDS, readGatewayToolsFromDir } from '#core/gateways/index.js'
 import { agentDir, agentDirFor, createAgentEnv } from '#core/agent-env.js'
 import { setAgentPromptResolver } from '#core/agent-index-prompt.js'
-import { AgentParamsError, readAgentJob, readAgentJobs, readWorkspacePolicies, agentAutoImproveChannels, setAgentAutoImprove, type ImproveCadence, setAgentDelivery, setAgentTodos, namesTool, setAgentTools, agentJobForToolsUsed, agentToolNames as resolveAgentToolNames, setAgentJobFields, setAgentJobName, validateAgentParams, agentPreviewMessage, agentRunMessage, type AgentJob, type AgentJobFields } from '#core/agent-jobs.js'
+import { AgentParamsError, readAgentJob, readAgentJobs, readAgentSkillInstructions, readWorkspacePolicies, requestedSkillFromPrompt, agentAutoImproveChannels, setAgentAutoImprove, type ImproveCadence, setAgentDelivery, setAgentTodos, namesTool, setAgentTools, agentJobForToolsUsed, agentToolNames as resolveAgentToolNames, setAgentJobFields, setAgentJobName, validateAgentParams, agentPreviewMessage, agentRunMessage, type AgentJob, type AgentJobFields } from '#core/agent-jobs.js'
 import { auditDb, agentDecisionsSince, agentToolSpansSince, countDecisionsSince, countCustomerCalls, customerCalls, recordCustomerCall, toolSpansSince, listTraceSpans, agentSnapshotContent, agentSnapshotFromContent, withoutRetired, type Version, type AgentSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
 import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-admin.js'
 import { auditPageFor } from '#web/audit-page.js'
@@ -452,11 +452,7 @@ async function describeAgent(entry: RegistryEntry): Promise<Record<string, unkno
       count: guardsState.state === 'active' ? Math.max(guardNames.length, 1) : guardNames.length,
       names: guardNames,
     },
-    // A skill that's a workflow is edited as one, on the Workflows tab.
-    skills: (() => {
-      const workflowIds = new Set(readAgentJobs(agentDirFor(config)).map((w) => w.id))
-      return skillIndex.map((s) => ({ name: s.name, description: s.description, ...(workflowIds.has(s.name) ? { workflow: true } : {}) }))
-    })(),
+    skills: skillIndex.map((s) => ({ name: s.name, description: s.description })),
     systemSkills: systemSkillIndex.map((s) => ({ name: s.name, description: s.description })),
     tools: describedTools,
     // createAskUserTool() with no onPending, purely to describe its
@@ -1361,7 +1357,8 @@ async function handleAgentJobAction(req: IncomingMessage, res: ServerResponse, a
         promptInput && !(rawParams && typeof rawParams === 'object' && !Array.isArray(rawParams) && (rawParams as Record<string, unknown>).input === promptInput)
           ? promptInput
           : undefined
-      const prepared = await prepareAgentRun(agentName, dir, id, rawParams, (w, p) => composeAgentMessage(agentName, w, p, taskPrompt))
+      const explicitSkill = typeof body.skill === 'string' && body.skill.trim() ? body.skill.trim() : undefined
+      const prepared = await prepareAgentRun(agentName, dir, id, rawParams, (w, p) => composeAgentMessage(agentName, w, p, taskPrompt, explicitSkill))
       // { test: true }: New workflow's Run once to test. Every action that
       // changes something asks first, and its decisions wait in the Inbox
       // (the page shows them), not in the messaging app or your app.
@@ -1751,9 +1748,19 @@ function modelLabelOf(config: AgentConfig): string {
 }
 
 // A workflow run's first message: its inputs, its instructions, the
-// workspace's policies and its result format.
-async function composeAgentMessage(_agent: string, workflow: AgentJob, params: Record<string, string>, taskPrompt?: string): Promise<string> {
-  return agentRunMessage(workflow, params, { policies: readWorkspacePolicies(process.cwd()), ...(taskPrompt ? { taskPrompt } : {}) })
+// workspace's policies and its result format. When a prompt-backed (`main`)
+// run names a skill explicitly (e.g. via Setup's Use skill chips or `skill`),
+// inline that skill's SKILL.md body so the agent executes it directly.
+async function composeAgentMessage(agent: string, workflow: AgentJob, params: Record<string, string>, taskPrompt?: string, explicitSkill?: string): Promise<string> {
+  const skillName = workflow.promptBacked
+    ? (explicitSkill?.trim() || requestedSkillFromPrompt(taskPrompt || params.input))
+    : undefined
+  const skillBody = skillName && skillName !== workflow.id ? readAgentSkillInstructions(agentDir(agent), skillName) : undefined
+  return agentRunMessage(workflow, params, {
+    policies: readWorkspacePolicies(process.cwd()),
+    ...(taskPrompt ? { taskPrompt } : {}),
+    ...(skillName && skillBody ? { skill: { name: skillName, instructions: skillBody } } : {}),
+  })
 }
 
 // One unattended agent turn: a scheduled task firing, or a workflow run
@@ -2863,7 +2870,12 @@ function changedBy(req: IncomingMessage): string {
 // so the workflow's Recent runs shows its scheduled runs too.
 function fireScheduledTask(task: ScheduledTask, rawSessionId: string): ReturnType<typeof executeUnattendedRun> {
   if (!task.workflow_id) {
-    return executeUnattendedRun(task.agent, task.message, rawSessionId).then((outcome) => {
+    const skillName = requestedSkillFromPrompt(task.message)
+    const skillBody = skillName ? readAgentSkillInstructions(agentDir(task.agent), skillName) : undefined
+    const message = skillName && skillBody
+      ? `${task.message}\n\nFollow the "${skillName}" skill instructions below for this run (they take priority over your default job steps when different):\n\n${skillBody}`
+      : task.message
+    return executeUnattendedRun(task.agent, message, rawSessionId).then((outcome) => {
       reportRun({ agent: task.agent, source: 'schedule', id: randomUUID(), usedTool: true })
       return outcome
     })

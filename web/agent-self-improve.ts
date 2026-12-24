@@ -7,7 +7,7 @@
 //   - Run now, Schedules, Webhooks, Chat, and Evaluate all read the exact same prompt
 import type { AgentConfig } from '../core/agent-config.js'
 import { agentDir } from '../core/agent-env.js'
-import { readAgentJob, readAgentJobs, setAgentJobFields, setAgentJobName, type AgentJob } from '../core/agent-jobs.js'
+import { readAgentJob, setAgentJobFields, setAgentJobName, type AgentJob } from '../core/agent-jobs.js'
 import { editAgentFile } from './agent-file-admin.js'
 
 export const PRIMARY_JOB_ID = 'main'
@@ -19,18 +19,14 @@ export const DEFAULT_JOB_PARAMETERS = {
   },
 }
 
-/** Returns the agent's primary runnable job for Evaluate, Auto-Improve, Run now,
- * and Schedules. For a focused 1-job agent, reads the `index.ts`-backed `main`
- * job directly without creating any `skills/main/SKILL.md` file. For legacy
- * multi-workflow agents (e.g. daily-ops), returns the first existing workflow. */
+/** Returns the agent's primary runnable `main` job for Evaluate, Auto-Improve,
+ * Run now, and Schedules — backed directly by `agents/<name>/index.ts` without
+ * creating any `skills/main/SKILL.md` file or letting any skill override `main`. */
 export function ensurePrimaryJob(
   agentName: string,
   config: Pick<AgentConfig, 'displayName' | 'systemPrompt'>,
 ): AgentJob {
   const dir = agentDir(agentName)
-  const all = readAgentJobs(dir)
-  if (all.length > 0) return all[0]!
-
   const existingMain = readAgentJob(dir, PRIMARY_JOB_ID)
   if (existingMain) return existingMain
 
@@ -52,15 +48,12 @@ export function ensurePrimaryJob(
 }
 
 /** Ensures a `systemPrompt` or `displayName` update is reflected in the agent's
- * primary `main` job (`agents/<name>/index.ts`). Leaves legacy multi-workflow
- * agents untouched. */
+ * primary `main` job (`agents/<name>/index.ts`). */
 export function syncMainJobFromAgent(
   agentName: string,
   config: Pick<AgentConfig, 'displayName' | 'systemPrompt'>,
 ): AgentJob | undefined {
   const dir = agentDir(agentName)
-  const all = readAgentJobs(dir)
-  if (all.length > 0 && !all.some((w) => w.id === PRIMARY_JOB_ID)) return undefined
   const job = readAgentJob(dir, PRIMARY_JOB_ID)
   if (!job) return undefined
 
