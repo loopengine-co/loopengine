@@ -147,6 +147,7 @@ CREATE TABLE IF NOT EXISTS usage (
   provider TEXT,
   model TEXT,
   input_tokens INTEGER NOT NULL,
+  cached_input_tokens INTEGER NOT NULL DEFAULT 0,
   output_tokens INTEGER NOT NULL,
   duration_ms INTEGER
 );
@@ -222,11 +223,19 @@ export function openAuditDb(dir: string): DatabaseSync | undefined {
   const db = new sqlite.DatabaseSync(path.join(dir, 'loopengine.db'))
   db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;')
   db.exec(SCHEMA)
+  migrateUsageTable(db)
   // Brief versions became workflow versions (same numbers, so runs that
   // name one still find it).
   db.exec("UPDATE versions SET kind = 'workflow' WHERE kind = 'brief'")
   chainEvents(db)
   return db
+}
+
+function migrateUsageTable(db: DatabaseSync): void {
+  const columns = (db.prepare('PRAGMA table_info(usage)').all() as { name: string }[]).map((c) => c.name)
+  if (!columns.includes('cached_input_tokens')) {
+    db.exec('ALTER TABLE usage ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0;')
+  }
 }
 
 // ---------- the hash chain ----------

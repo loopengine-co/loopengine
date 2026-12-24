@@ -195,3 +195,57 @@ describe('a case’s steps', () => {
     expect(timelineOf(history, [call(1, '2026-11-24T10:00:02.000Z', 2000)])[0].call).toBeUndefined()
   })
 })
+
+describe('usage table cached input tokens', () => {
+  it('migrates a legacy usage table without cached_input_tokens and persists cached counts', async () => {
+    const legacyDir = mkdtempSync(join(tmpdir(), 'le-legacy-usage-'))
+    try {
+      const { createRequire } = await import('node:module')
+      const sqlite = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite')
+      const raw = new sqlite.DatabaseSync(join(legacyDir, 'loopengine.db'))
+      raw.exec(`CREATE TABLE usage (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at TEXT NOT NULL,
+        agent TEXT NOT NULL,
+        tenant TEXT NOT NULL,
+        session_id TEXT,
+        provider TEXT,
+        model TEXT,
+        input_tokens INTEGER NOT NULL,
+        output_tokens INTEGER NOT NULL,
+        duration_ms INTEGER
+      );`)
+      raw.prepare("INSERT INTO usage (at, agent, tenant, session_id, provider, model, input_tokens, output_tokens, duration_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
+        '2026-12-24T10:00:00.000Z', 'rep', 'default', 's-old', 'openai', 'gpt-6.2-sol', 1000, 50, 300,
+      )
+      raw.close()
+
+      const migrated = openAuditDb(legacyDir)!
+      setAuditDb(migrated)
+      const { recordUsage, sessionUsage, agentTokensSince } = await import('#core/usage.js')
+      recordUsage({
+        at: '2026-12-24T11:00:00.000Z',
+        agent: 'rep',
+        tenant: 'default',
+        sessionId: 's-new',
+        provider: 'openai',
+        model: 'gpt-6.2-sol',
+        inputTokens: 10_000,
+        cachedInputTokens: 8_000,
+        outputTokens: 100,
+        durationMs: 400,
+      })
+
+      expect(sessionUsage('rep', 's-old')[0]).toMatchObject({ inputTokens: 1000, outputTokens: 50 })
+      expect(sessionUsage('rep', 's-old')[0]?.cachedInputTokens).toBeUndefined()
+      expect(sessionUsage('rep', 's-new')[0]).toMatchObject({ inputTokens: 10_000, cachedInputTokens: 8_000, outputTokens: 100 })
+      expect(agentTokensSince('rep', '2026-12-24T00:00:00.000Z')).toEqual([
+        { provider: 'openai', model: 'gpt-6.2-sol', inputTokens: 11_000, cachedInputTokens: 8_000, outputTokens: 150 },
+      ])
+      migrated.close()
+    } finally {
+      setAuditDb(db)
+      rmSync(legacyDir, { recursive: true, force: true })
+    }
+  })
+})

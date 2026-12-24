@@ -128,4 +128,14 @@ describe('createDeepSeekModelCall', () => {
       ],
     })
   })
+
+  it('records cached_input_tokens from prompt_tokens_details or prompt_cache_hit_tokens', async () => {
+    const { client } = stubClient([
+      { ...chatCompletion('stop', { content: 'a' }), usage: { prompt_tokens: 4000, completion_tokens: 50, total_tokens: 4050, prompt_tokens_details: { cached_tokens: 3000 } } },
+      { ...chatCompletion('stop', { content: 'b' }), usage: { prompt_tokens: 4000, completion_tokens: 50, total_tokens: 4050, prompt_cache_hit_tokens: 2500 } },
+    ])
+    const modelCall = createDeepSeekModelCall({ model: 'deepseek-test', client })
+    expect((await modelCall([{ role: 'user', content: 'hi' }], 'sys', [])).usage).toEqual({ input_tokens: 4000, output_tokens: 50, cached_input_tokens: 3000 })
+    expect((await modelCall([{ role: 'user', content: 'hi' }], 'sys', [])).usage).toEqual({ input_tokens: 4000, output_tokens: 50, cached_input_tokens: 2500 })
+  })
 })

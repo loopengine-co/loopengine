@@ -12,6 +12,7 @@
 import type { ToolPreview } from '../core/agent-config.js'
 import type { Message } from '../core/run-agent.js'
 import type { UsageRow } from '../core/usage.js'
+import { usageRowCost } from './global-config.js'
 import type { AgentRun } from '../core/agent-runs.js'
 
 /** An open approval or question, as listAgentPending gives it. */
@@ -289,7 +290,7 @@ export type InboxStep = (
   | { kind: 'question'; question: string; answer?: string }
 ) & {
   /** On the first step of each model reply: that model call. */
-  call?: { inputTokens: number; outputTokens: number; durationMs?: number; model?: string; costUsd?: number }
+  call?: { inputTokens: number; cachedInputTokens?: number; outputTokens: number; durationMs?: number; model?: string; costUsd?: number }
   /** On the first tool or question step of a reply: the time from the
    * end of that model call to the start of the next (the tools running,
    * or a person deciding). */
@@ -300,6 +301,7 @@ export type InboxStep = (
 export interface InboxTotals {
   calls: number
   inputTokens: number
+  cachedInputTokens?: number
   outputTokens: number
   /** Time spent in model calls. */
   modelMs: number
@@ -334,7 +336,10 @@ export function timelineOf(history: Message[], usage: UsageRow[] = []): InboxSte
     let first = true
     let waitShown = false
     const mark = (step: InboxStep, action: boolean): InboxStep => {
-      if (first && call) step.call = { inputTokens: call.inputTokens, outputTokens: call.outputTokens, ...(call.durationMs != null ? { durationMs: call.durationMs } : {}), ...(call.model ? { model: call.model } : {}), ...(call.costUsd != null ? { costUsd: call.costUsd } : {}) }
+      if (first && call) {
+        const cost = usageRowCost(call)
+        step.call = { inputTokens: call.inputTokens, ...(call.cachedInputTokens ? { cachedInputTokens: call.cachedInputTokens } : {}), outputTokens: call.outputTokens, ...(call.durationMs != null ? { durationMs: call.durationMs } : {}), ...(call.model ? { model: call.model } : {}), ...(cost != null ? { costUsd: cost } : {}) }
+      }
       if (action && !waitShown && (!asks || step.kind === 'question') && call && next) {
         step.waitMs = Math.max(0, startOf(next) - endOf(call))
         waitShown = true
@@ -382,13 +387,16 @@ export interface InboxCase {
 export function totalsOf(run: AgentRun, usage: UsageRow[]): InboxTotals | undefined {
   if (!usage.length) return undefined
   const end = run.finished_at ? Date.parse(run.finished_at) : Date.now()
+  const cachedInputTokens = usage.reduce((n, u) => n + (u.cachedInputTokens ?? 0), 0)
+  const costs = usage.map(usageRowCost)
   return {
     calls: usage.length,
     inputTokens: usage.reduce((n, u) => n + u.inputTokens, 0),
+    ...(cachedInputTokens > 0 ? { cachedInputTokens } : {}),
     outputTokens: usage.reduce((n, u) => n + u.outputTokens, 0),
     modelMs: usage.reduce((n, u) => n + (u.durationMs ?? 0), 0),
     elapsedMs: Math.max(0, end - Date.parse(run.started_at)),
-    ...(usage.every((u) => u.costUsd != null) ? { costUsd: usage.reduce((n, u) => n + u.costUsd!, 0) } : {}),
+    ...(costs.every((c) => c != null) ? { costUsd: costs.reduce((n, c) => n! + c!, 0)! } : {}),
   }
 }
 

@@ -2460,7 +2460,7 @@ async function sendWaitingReminders(): Promise<void> {
 // Model calls with what each cost, where models.yaml has its price.
 function pricedUsage(rows: UsageRow[]): UsageRow[] {
   return rows.map((u) => {
-    const costUsd = callCost(u.provider, u.model, u.inputTokens, u.outputTokens)
+    const costUsd = callCost(u.provider, u.model, u.inputTokens, u.outputTokens, u.cachedInputTokens)
     return costUsd === undefined ? u : { ...u, costUsd }
   })
 }

@@ -100,6 +100,23 @@ describe('spend caps', () => {
     expect(spendCapReason('someone-else', {})).toBeUndefined()
   })
 
+  it('discounts cached input tokens when checking spend caps', () => {
+    // gpt-6.2-sol: $2/1M input, $0.10/1M cached_input.
+    // 1M input tokens with 950k cached = 50k * $2 + 950k * $0.10 = $0.195 (not $2.00).
+    recordUsage({
+      at: new Date().toISOString(),
+      agent: 'cached-agent',
+      tenant: 'd',
+      provider: 'openai',
+      model: 'gpt-6.2-sol',
+      inputTokens: 1_000_000,
+      cachedInputTokens: 950_000,
+      outputTokens: 0,
+    })
+    expect(spendCapReason('cached-agent', { spendCap: { dailyUsd: 0.5 } })).toBeUndefined()
+    expect(spendCapReason('cached-agent', { spendCap: { dailyUsd: 0.15 } })).toMatch(/reached its spend cap: \$0\.20/)
+  })
+
   it('stops a run before its next model call, with a reason and an event', async () => {
     setSpendCheck((agent) => (agent === 'capped' ? 'capped reached its spend cap' : undefined))
     const events: LoopEvent[] = []

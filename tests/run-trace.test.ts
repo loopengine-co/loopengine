@@ -41,7 +41,7 @@ describe('a run’s trace record', () => {
       duration_ms: 9500,
       feedback: { verdict: 'good', edit: 'light', final_output_used: 'Refund of $20 issued, sorry!' },
     })
-    expect(t.cost).toEqual({ usd: 0.015, input_tokens: 1850, output_tokens: 40, model_calls: 2, model_ms: 2000 })
+    expect(t.cost).toEqual({ usd: 0.015, input_tokens: 1850, cached_input_tokens: 0, output_tokens: 40, model_calls: 2, model_ms: 2000 })
     expect(t.tool_calls).toEqual([{ id: 't1', name: 'issue_refund', input: { amount: 20 }, output: '{"ok":true}', status: 'Approved.', error: null, started_at: '2026-11-25T10:00:06.000Z', duration_ms: 300 }])
   })
 
@@ -56,5 +56,20 @@ describe('a run’s trace record', () => {
     const t = buildRunTrace({ run: { ...run, versions: { brief: 2 }, status: 'error', error: 'Stripe timed out', result: undefined, feedback: undefined }, spans: [], usage: [{ ...usage[0]!, costUsd: undefined }], events: [] })
     expect(t).toMatchObject({ workflow_version: 2, workflow_version_id: 'refund-check@v2', final_output: null, error: 'Stripe timed out', feedback: null, model: { model: 'gpt-6' } })
     expect(t.cost.usd).toBeNull()
+  })
+
+  it('tracks cached_input_tokens on steps and totals, and applies the cached rate even when host pre-pricing omitted it', () => {
+    const cachedSpans: TraceSpan[] = [
+      span(1, '2026-11-25T10:00:00.200Z', { name: 'gpt-6.2-sol', durationMs: 500, input: [], output: [{ type: 'text', text: 'ok' }], meta: { provider: 'openai', model: 'gpt-6.2-sol', sent: 1, inputTokens: 10_000, cachedInputTokens: 8_000, outputTokens: 200, stopReason: 'end_turn' } }),
+    ]
+    // Simulate an older host calling 4-arg callCost (uncached: 10k * $2 + 200 * $10 = $0.022).
+    const cachedUsage: UsageRow[] = [
+      { id: 1, at: '', agent: 'cs', tenant: 'default', provider: 'openai', model: 'gpt-6.2-sol', inputTokens: 10_000, cachedInputTokens: 8_000, outputTokens: 200, durationMs: 500, costUsd: 0.022 },
+    ]
+    const t = buildRunTrace({ run, spans: cachedSpans, usage: cachedUsage, events: [] })
+    expect(t.step_events[0]).toMatchObject({ type: 'model_call', input_tokens: 10_000, cached_input_tokens: 8_000, output_tokens: 200 })
+    // Real cost: 2k * $2/1M + 8k * $0.10/1M + 200 * $10/1M = 0.004 + 0.0008 + 0.002 = $0.0068.
+    expect(t.cost.cached_input_tokens).toBe(8_000)
+    expect(t.cost.usd).toBeCloseTo(0.0068, 6)
   })
 })

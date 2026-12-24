@@ -425,7 +425,7 @@ export {
 /** @deprecated Old name; use isConnectedApp. */
 export { isConnectedApp as isAppAbility } from './core/mcp/mcp-apps.js'
 export { startMcpSignIn, finishMcpSignIn, mcpSignInSupport, mcpOAuthEnvName, parseMcpOAuthState, saveMcpOAuthState, McpSignInError, type McpOAuthState } from './core/mcp/mcp-oauth.js'
-export { callCost, modelPrice, describeModelProviders, describeGateways, setModelProviderKey, clearModelProviderKey, listProviderModels, readModelsFile, ModelKeyError, describeTimeZone, setWorkspaceTimeZone, TimeZoneError, requireReview, setRequireReview, setSafeMode, REQUIRE_REVIEW_ENV } from './web/global-config.js'
+export { callCost, usageRowCost, modelPrice, describeModelProviders, describeGateways, setModelProviderKey, clearModelProviderKey, listProviderModels, readModelsFile, ModelKeyError, describeTimeZone, setWorkspaceTimeZone, TimeZoneError, requireReview, setRequireReview, setSafeMode, REQUIRE_REVIEW_ENV } from './web/global-config.js'
 export { loopengineVersion } from './core/utils/version.js'
 export { describeUpgrade, runUpgrade, UpgradeError } from './web/upgrade-admin.js'
 export type { ModelPrice, ModelPrices, ModelProviderInfo, AgentModelUsage, ModelsView, ProviderModelsView, GatewayProviderInfo, GatewaysView, TimeZoneView } from './web/global-config.js'

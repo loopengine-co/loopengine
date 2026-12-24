@@ -5,6 +5,7 @@
 // log, and model usage priced from models.yaml.
 import type { AgentRun } from '#core/agent-runs.js'
 import type { UsageRow } from '#core/usage.js'
+import { usageRowCost } from './global-config.js'
 
 export const CONTROL_DAYS = 7
 
@@ -69,12 +70,13 @@ export function homeControl(input: HomeControlInput): HomeControl {
   const byAgent = new Map<string, number>()
   for (const u of input.usage) {
     if (u.at < since) continue
-    if (u.costUsd == null) {
+    const cost = usageRowCost(u)
+    if (cost == null) {
       unpriced++
       continue
     }
-    usd += u.costUsd
-    byAgent.set(u.agent, (byAgent.get(u.agent) ?? 0) + u.costUsd)
+    usd += cost
+    byAgent.set(u.agent, (byAgent.get(u.agent) ?? 0) + cost)
   }
 
   return {

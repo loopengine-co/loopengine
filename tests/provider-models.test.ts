@@ -104,7 +104,7 @@ describe('models.yaml', () => {
 
 describe('model prices', () => {
   it("reads the file's prices, the workspace's overriding the shipped ones model by model", async () => {
-    const { callCost, modelPrice } = await import('#web/global-config.js')
+    const { callCost, modelPrice, usageRowCost } = await import('#web/global-config.js')
     const shipped = join(dir, 'shipped.yaml')
     writeFileSync(shipped, 'openai:\n  - gpt-a\nprices:\n  openai:\n    gpt-a: { input: 2, output: 10 }\n    gpt-b: { input: 1, output: 5 }\n')
     setDefaultModelsFile(shipped)
@@ -112,6 +112,14 @@ describe('model prices', () => {
     expect(readModelsFile().error).toBeUndefined()
     expect(modelPrice('openai', 'gpt-a')).toEqual({ input: 4, output: 20, cachedInput: 0.4 })
     expect(callCost('openai', 'gpt-b', 1_000_000, 100_000)).toBeCloseTo(1.5)
+    // Cached input tokens use cached_input (0.4/1M) while uncached use input (4/1M).
+    expect(callCost('openai', 'gpt-a', 1_000_000, 100_000, 800_000)).toBeCloseTo(0.2 * 4 + 0.8 * 0.4 + 0.1 * 20)
+    // A model without cached_input falls back to its standard input price.
+    expect(callCost('openai', 'gpt-b', 1_000_000, 0, 800_000)).toBeCloseTo(1.0)
+    // Cached input tokens beyond total input tokens are clamped.
+    expect(callCost('openai', 'gpt-a', 1_000_000, 0, 2_000_000)).toBeCloseTo(0.4)
+    // usageRowCost fixes a row whose pre-computed costUsd ignored cachedInputTokens.
+    expect(usageRowCost({ provider: 'openai', model: 'gpt-a', inputTokens: 1_000_000, outputTokens: 0, cachedInputTokens: 800_000, costUsd: 4.0 })).toBeCloseTo(0.2 * 4 + 0.8 * 0.4)
     expect(callCost('openai', 'unknown', 10, 10)).toBeUndefined()
   })
 

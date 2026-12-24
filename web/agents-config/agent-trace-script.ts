@@ -135,6 +135,7 @@ export const agentTraceScript: string = `  var DOT = ' ' + String.fromCharCode(1
     var calls = (t.step_events || []).filter(function (s) { return s.type === 'model_call'; });
     var sum = function (k) { return calls.reduce(function (n, s) { return n + (s[k] || 0); }, 0); };
     var tokensIn = cost.input_tokens || sum('input_tokens');
+    var tokensCached = cost.cached_input_tokens || sum('cached_input_tokens');
     var tokensOut = cost.output_tokens || sum('output_tokens');
     var item = function (k, v) { return '<div class="wf-xd-item"><dt>' + k + '</dt><dd>' + v + '</dd></div>'; };
     var params = Object.keys((t.input && t.input.params) || {});
@@ -150,7 +151,7 @@ export const agentTraceScript: string = `  var DOT = ' ' + String.fromCharCode(1
       '<dl class="wf-xd-grid">' +
         (t.model ? item('Model', escapeHtml((t.model.provider ? t.model.provider + ' ' : '') + t.model.model)) : '') +
         item('Steps', String(steps.length - (t.finished_at ? 2 : 1)) + ' <span class="hint">' + calls.length + ' model, ' + (t.tool_calls || []).length + ' tool</span>') +
-        (tokensIn || tokensOut ? item('Tokens', traceTokens(tokensIn) + ' in' + DOT + traceTokens(tokensOut) + ' out') : '') +
+        (tokensIn || tokensOut ? item('Tokens', traceTokens(tokensIn) + ' in' + (tokensCached ? ' <span class="hint">(' + traceTokens(tokensCached) + ' cached)</span>' : '') + DOT + traceTokens(tokensOut) + ' out') : '') +
         (cost.usd != null ? item('Cost', escapeHtml(healthCost(cost.usd))) : '') +
         item('Started', escapeHtml(new Date(t.started_at).toLocaleTimeString())) +
         (t.finished_at ? item('Finished', escapeHtml(new Date(t.finished_at).toLocaleTimeString())) : '') +
@@ -173,7 +174,7 @@ export const agentTraceScript: string = `  var DOT = ' ' + String.fromCharCode(1
       var at = Date.parse(s.at);
       var left = Math.min(100, Math.max(0, (at - start) / total * 100));
       var width = s.duration_ms ? Math.max(0.6, Math.min(100 - left, s.duration_ms / total * 100)) : 0;
-      var meta = s.type === 'model_call' ? traceTokens(s.input_tokens) + ' / ' + traceTokens(s.output_tokens) + ' tokens'
+      var meta = s.type === 'model_call' ? traceTokens(s.input_tokens) + (s.cached_input_tokens ? ' (' + traceTokens(s.cached_input_tokens) + ' cached)' : '') + ' / ' + traceTokens(s.output_tokens) + ' tokens'
         : s.type === 'tool_call' ? (s.status || '')
         : s.by ? s.by : '';
       return '<li><button type="button" class="wf-tl-step k-' + kind[1] + (stepFailed(s) ? ' is-bad' : '') + '" data-step="' + i + '" aria-pressed="false">' +
@@ -220,7 +221,7 @@ export const agentTraceScript: string = `  var DOT = ' ' + String.fromCharCode(1
     if (s.type === 'tool_call') { row('Tool', '<code>' + escapeHtml(s.name) + '</code>'); if (s.status) row('Status', escapeHtml(s.status)); }
     if (s.type === 'model_call') {
       row('Model', escapeHtml(s.model || (t.model && t.model.model) || String.fromCharCode(8212)));
-      row('Tokens', traceTokens(s.input_tokens) + ' in' + DOT + traceTokens(s.output_tokens) + ' out');
+      row('Tokens', traceTokens(s.input_tokens) + ' in' + (s.cached_input_tokens ? ' <span class="hint">(' + traceTokens(s.cached_input_tokens) + ' cached)</span>' : '') + DOT + traceTokens(s.output_tokens) + ' out');
       if (s.stop_reason) row('Stop reason', escapeHtml(s.stop_reason));
       if (s.messages_sent != null) row('Messages sent', String(s.messages_sent));
     }

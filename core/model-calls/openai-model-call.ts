@@ -140,8 +140,15 @@ export function createOpenAICompatibleModelCall(
         : undefined,
     })
 
-    const usage = response.usage
-      ? { input_tokens: response.usage.prompt_tokens, output_tokens: response.usage.completion_tokens }
+    const rawUsage = response.usage as (OpenAI.Completions.CompletionUsage & {
+      prompt_cache_hit_tokens?: number
+      cached_tokens?: number
+    }) | undefined
+    const cached = rawUsage
+      ? cachedInputTokensOf(rawUsage.prompt_tokens_details?.cached_tokens ?? rawUsage.prompt_cache_hit_tokens ?? rawUsage.cached_tokens, rawUsage.prompt_tokens)
+      : undefined
+    const usage = rawUsage
+      ? { input_tokens: rawUsage.prompt_tokens, output_tokens: rawUsage.completion_tokens, ...(cached ? { cached_input_tokens: cached } : {}) }
       : undefined
     return { ...toModelResponse(response.choices[0]), usage }
   }
@@ -338,8 +345,16 @@ export function fromResponse(response: OpenAI.Responses.Response): ModelResponse
     : response.status === 'incomplete' && response.incomplete_details?.reason === 'max_output_tokens'
       ? 'max_tokens'
       : 'end_turn'
-  const usage = response.usage ? { input_tokens: response.usage.input_tokens, output_tokens: response.usage.output_tokens } : undefined
+  const cached = response.usage ? cachedInputTokensOf(response.usage.input_tokens_details?.cached_tokens, response.usage.input_tokens) : undefined
+  const usage = response.usage
+    ? { input_tokens: response.usage.input_tokens, output_tokens: response.usage.output_tokens, ...(cached ? { cached_input_tokens: cached } : {}) }
+    : undefined
   return { stop_reason, content, ...(usage ? { usage } : {}) }
+}
+
+function cachedInputTokensOf(value: unknown, totalInput: number): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return undefined
+  return Math.min(Math.floor(value), Math.max(0, totalInput))
 }
 
 /** OpenAI's reasoning models (GPT-5 on, the o-series), which reason by

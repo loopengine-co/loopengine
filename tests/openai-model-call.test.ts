@@ -148,4 +148,16 @@ describe('createOpenAIModelCall', () => {
       }),
     ).toEqual([{ role: 'assistant', content: 'Hello' }])
   })
+
+  it('records cached_input_tokens from input_tokens_details when positive', async () => {
+    const { client } = stubClient([
+      response([message('cached')], { usage: { input_tokens: 5000, output_tokens: 80, total_tokens: 5080, input_tokens_details: { cached_tokens: 4096 } } }),
+      response([message('uncached')], { usage: { input_tokens: 500, output_tokens: 20, total_tokens: 520, input_tokens_details: { cached_tokens: 0 } } }),
+    ])
+    const modelCall = createOpenAIModelCall({ model: 'gpt-test', client })
+    const first = await modelCall([{ role: 'user', content: 'hi' }], 'sys', [])
+    const second = await modelCall([{ role: 'user', content: 'hi' }], 'sys', [])
+    expect(first.usage).toEqual({ input_tokens: 5000, output_tokens: 80, cached_input_tokens: 4096 })
+    expect(second.usage).toEqual({ input_tokens: 500, output_tokens: 20 })
+  })
 })

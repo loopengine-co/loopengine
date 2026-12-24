@@ -141,8 +141,10 @@ export interface ModelResponse {
   stop_reason: string
   content: ModelContentBlock[]
   /** Tokens this call used, when the provider reports them — recorded
-   * per call by core/usage.ts if a usage sink is configured. */
-  usage?: { input_tokens: number; output_tokens: number }
+   * per call by core/usage.ts if a usage sink is configured.
+   * `input_tokens` is total input tokens; `cached_input_tokens` is the
+   * subset served from the provider's prompt cache, when reported. */
+  usage?: { input_tokens: number; output_tokens: number; cached_input_tokens?: number }
   /** The model that answered, when it isn't the agent's own (a fallback,
    * core/model-fallback.ts), and why that one was used. */
   model?: { provider?: string; model?: string }
@@ -1631,6 +1633,7 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
           ...served,
           inputTokens: result.usage.input_tokens,
           outputTokens: result.usage.output_tokens,
+          ...(result.usage.cached_input_tokens ? { cachedInputTokens: result.usage.cached_input_tokens } : {}),
           durationMs: Date.now() - started,
         })
       }

@@ -49,6 +49,22 @@ describe('homeControl', () => {
     expect(c.quality).toMatchObject({ runs: 4, finished: 4, succeeded: 3, failed: 1, overruled: 1, badFeedback: 1, attention: 3 })
     expect(c.spend).toEqual({ usd: 1.75, unpriced: 1, byAgent: [{ agent: 'shop', label: 'Shop', usd: 1.5 }, { agent: 'ops', label: 'ops', usd: 0.25 }] })
   })
+
+  it('applies cached_input pricing when usage rows carry cachedInputTokens', () => {
+    // 1M gpt-6.2-sol input with 900k cached = 100k*$2 + 900k*$0.10 = $0.29 (even if host passed $2.00 uncached).
+    const c = homeControl({
+      now,
+      safety: { safeMode: false, requireReview: false, canChange: true },
+      items: [],
+      runs: [],
+      toolCalls: [],
+      decisions: 0,
+      usage: [{ id: 1, at: day(1), agent: 'shop', tenant: 'd', provider: 'openai', model: 'gpt-6.2-sol', inputTokens: 1_000_000, cachedInputTokens: 900_000, outputTokens: 0, costUsd: 2.0 }],
+      labelOf: (a) => a,
+    })
+    expect(c.spend.usd).toBe(0.29)
+    expect(c.spend.byAgent).toEqual([{ agent: 'shop', label: 'shop', usd: 0.29 }])
+  })
 })
 
 describe('tool-call decisions in traces', () => {

@@ -17,6 +17,8 @@ export interface UsageEvent {
   provider?: string
   model?: string
   inputTokens: number
+  /** Subset of inputTokens served from the provider's prompt cache. */
+  cachedInputTokens?: number
   outputTokens: number
   /** How long the call took, retries included. */
   durationMs?: number
@@ -50,8 +52,8 @@ export function recordUsage(event: UsageEvent): void {
   const db = auditDb()
   if (db) {
     try {
-      db.prepare('INSERT INTO usage (at, agent, tenant, session_id, provider, model, input_tokens, output_tokens, duration_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
-        event.at, event.agent, event.tenant, event.sessionId ?? null, event.provider ?? null, event.model ?? null, event.inputTokens, event.outputTokens, event.durationMs ?? null,
+      db.prepare('INSERT INTO usage (at, agent, tenant, session_id, provider, model, input_tokens, cached_input_tokens, output_tokens, duration_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+        event.at, event.agent, event.tenant, event.sessionId ?? null, event.provider ?? null, event.model ?? null, event.inputTokens, event.cachedInputTokens ?? 0, event.outputTokens, event.durationMs ?? null,
       )
     } catch (err) {
       console.error('[loopengine] could not record usage:', err)
@@ -90,11 +92,11 @@ export function usageBySession(agent: string, sessionIds: string[]): Map<string,
 }
 
 /** One agent's tokens since `since`, by model: what spend caps price. */
-export function agentTokensSince(agent: string, since: string): Array<{ provider?: string; model?: string; inputTokens: number; outputTokens: number }> {
+export function agentTokensSince(agent: string, since: string): Array<{ provider?: string; model?: string; inputTokens: number; cachedInputTokens: number; outputTokens: number }> {
   const db = auditDb()
   if (!db) return []
-  const rows = db.prepare('SELECT provider, model, SUM(input_tokens) AS i, SUM(output_tokens) AS o FROM usage WHERE agent = ? AND at >= ? GROUP BY provider, model').all(agent, since) as Array<{ provider: string | null; model: string | null; i: number | null; o: number | null }>
-  return rows.map((r) => ({ ...(r.provider ? { provider: r.provider } : {}), ...(r.model ? { model: r.model } : {}), inputTokens: Number(r.i ?? 0), outputTokens: Number(r.o ?? 0) }))
+  const rows = db.prepare('SELECT provider, model, SUM(input_tokens) AS i, SUM(cached_input_tokens) AS c, SUM(output_tokens) AS o FROM usage WHERE agent = ? AND at >= ? GROUP BY provider, model').all(agent, since) as Array<{ provider: string | null; model: string | null; i: number | null; c: number | null; o: number | null }>
+  return rows.map((r) => ({ ...(r.provider ? { provider: r.provider } : {}), ...(r.model ? { model: r.model } : {}), inputTokens: Number(r.i ?? 0), cachedInputTokens: Number(r.c ?? 0), outputTokens: Number(r.o ?? 0) }))
 }
 
 /** One agent's conversations since `since`, newest first: each session
@@ -114,6 +116,7 @@ export function usageSince(since: string): UsageRow[] {
 }
 
 function rowOf(r: Record<string, unknown>): UsageRow {
+  const cached = Number(r.cached_input_tokens ?? 0)
   return {
     id: Number(r.id),
     at: String(r.at),
@@ -123,6 +126,7 @@ function rowOf(r: Record<string, unknown>): UsageRow {
     ...(r.provider ? { provider: String(r.provider) } : {}),
     ...(r.model ? { model: String(r.model) } : {}),
     inputTokens: Number(r.input_tokens),
+    ...(cached > 0 ? { cachedInputTokens: cached } : {}),
     outputTokens: Number(r.output_tokens),
     ...(r.duration_ms != null ? { durationMs: Number(r.duration_ms) } : {}),
   }

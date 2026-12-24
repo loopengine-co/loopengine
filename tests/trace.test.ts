@@ -99,4 +99,17 @@ describe('a turn’s trace', () => {
     trace.flush()
     expect(listTraceSpans('s-5').find((s) => s.kind === 'tool')).toMatchObject({ name: 'Skill', input: { skill: 'refunds' }, output: 'The skill text', meta: { status: 'Done.' } })
   })
+
+  it('propagates cached_input_tokens into both llm trace spans and usage rows', async () => {
+    const { sessionUsage } = await import('#core/usage.js')
+    const cachedModel: ModelCall = async () => ({
+      stop_reason: 'end_turn',
+      content: [{ type: 'text', text: 'cached ok' }],
+      usage: { input_tokens: 5000, cached_input_tokens: 4000, output_tokens: 25 },
+    })
+    await runAgent(config, cachedModel, 'hi', [], { sessionId: 's-cached' })
+    const llm = listTraceSpans('s-cached').find((s) => s.kind === 'llm')
+    expect(llm?.meta).toMatchObject({ inputTokens: 5000, cachedInputTokens: 4000, outputTokens: 25 })
+    expect(sessionUsage('test-agent', 's-cached')[0]).toMatchObject({ inputTokens: 5000, cachedInputTokens: 4000, outputTokens: 25 })
+  })
 })

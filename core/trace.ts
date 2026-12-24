@@ -146,7 +146,13 @@ export function startTurnTrace(sessionId: string | undefined, agent?: string): T
         meta: {
           ...call.model,
           sent: call.sent.length,
-          ...(usage ? { inputTokens: usage.input_tokens, outputTokens: usage.output_tokens } : {}),
+          ...(usage
+            ? {
+                inputTokens: usage.input_tokens,
+                outputTokens: usage.output_tokens,
+                ...(usage.cached_input_tokens ? { cachedInputTokens: usage.cached_input_tokens } : {}),
+              }
+            : {}),
           ...(call.response?.stop_reason ? { stopReason: call.response.stop_reason } : {}),
         },
       })

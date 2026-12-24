@@ -11,6 +11,7 @@
 import type { AuditEvent, TraceSpan } from '../core/audit-store.js'
 import type { UsageRow } from '../core/usage.js'
 import { agentVersionOf, type AgentRun } from '../core/agent-runs.js'
+import { usageRowCost } from './global-config.js'
 
 export interface TraceToolCall {
   id: string
@@ -26,7 +27,7 @@ export interface TraceToolCall {
 
 export type TraceStepEvent =
   | { type: 'prompt'; at: string; resumed: boolean; system: string; tools: string[]; input: unknown; prior_messages: number }
-  | { type: 'model_call'; at: string; duration_ms: number | null; model: string | null; input: unknown; output: unknown; input_tokens: number | null; output_tokens: number | null; messages_sent: number | null; stop_reason: string | null; error: string | null }
+  | { type: 'model_call'; at: string; duration_ms: number | null; model: string | null; input: unknown; output: unknown; input_tokens: number | null; cached_input_tokens: number | null; output_tokens: number | null; messages_sent: number | null; stop_reason: string | null; error: string | null }
   | ({ type: 'tool_call'; at: string } & Omit<TraceToolCall, 'started_at'>)
   | { type: 'decision'; at: string; tool: string; approved: boolean; changed: boolean; by: string | null; reason: string | null }
   | { type: 'answer'; at: string; question: string; answer: string; by: string | null }
@@ -59,7 +60,7 @@ export interface RunTrace {
   error: string | null
   duration_ms: number | null
   /** usd is null unless every model call's model has a price. */
-  cost: { usd: number | null; input_tokens: number; output_tokens: number; model_calls: number; model_ms: number }
+  cost: { usd: number | null; input_tokens: number; cached_input_tokens: number; output_tokens: number; model_calls: number; model_ms: number }
   feedback: { verdict: string | null; edit: string | null; final_output_used: string | null; note: string | null; at: string } | null
 }
 
@@ -79,7 +80,7 @@ export function buildRunTrace(input: { run: AgentRun; spans: TraceSpan[]; usage:
     if (s.kind === 'llm') {
       return {
         type: 'model_call', at: s.at, duration_ms: s.durationMs ?? null, model: s.name ?? null, input: s.input ?? [], output: s.output ?? null,
-        input_tokens: num(s.meta?.inputTokens), output_tokens: num(s.meta?.outputTokens), messages_sent: num(s.meta?.sent), stop_reason: str(s.meta?.stopReason), error: s.error ?? null,
+        input_tokens: num(s.meta?.inputTokens), cached_input_tokens: num(s.meta?.cachedInputTokens), output_tokens: num(s.meta?.outputTokens), messages_sent: num(s.meta?.sent), stop_reason: str(s.meta?.stopReason), error: s.error ?? null,
       }
     }
     const call: TraceToolCall = {
@@ -110,7 +111,8 @@ export function buildRunTrace(input: { run: AgentRun; spans: TraceSpan[]; usage:
   const modelName = str(firstCall?.meta?.model) ?? firstPrompt?.model?.model ?? usage[0]?.model ?? null
   const provider = str(firstCall?.meta?.provider) ?? firstPrompt?.model?.provider ?? usage[0]?.provider ?? null
 
-  const priced = usage.length > 0 && usage.every((u) => u.costUsd != null)
+  const costs = usage.map(usageRowCost)
+  const priced = usage.length > 0 && costs.every((c) => c != null)
   return {
     execution_id: run.run_id,
     agent: run.agent,
@@ -135,8 +137,9 @@ export function buildRunTrace(input: { run: AgentRun; spans: TraceSpan[]; usage:
     error: run.error ?? null,
     duration_ms: run.finished_at ? Math.max(0, Date.parse(run.finished_at) - Date.parse(run.started_at)) : null,
     cost: {
-      usd: priced ? usage.reduce((n, u) => n + u.costUsd!, 0) : null,
+      usd: priced ? costs.reduce((n, c) => n! + c!, 0)! : null,
       input_tokens: usage.reduce((n, u) => n + u.inputTokens, 0),
+      cached_input_tokens: usage.reduce((n, u) => n + (u.cachedInputTokens ?? 0), 0),
       output_tokens: usage.reduce((n, u) => n + u.outputTokens, 0),
       model_calls: usage.length,
       model_ms: usage.reduce((n, u) => n + (u.durationMs ?? 0), 0),

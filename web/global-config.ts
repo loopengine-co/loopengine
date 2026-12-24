@@ -466,10 +466,43 @@ export function modelPrice(provider: string | undefined, model: string | undefin
   return readModelsFile().prices[provider]?.[model]
 }
 
-/** What a call cost in US dollars, or undefined without a price. */
-export function callCost(provider: string | undefined, model: string | undefined, inputTokens: number, outputTokens: number): number | undefined {
+/** What a call cost in US dollars, or undefined without a price.
+ * `inputTokens` is total input tokens; `cachedInputTokens` (the subset
+ * read from the provider's prompt cache) is priced at `cached_input`
+ * when the model lists one. */
+export function callCost(
+  provider: string | undefined,
+  model: string | undefined,
+  inputTokens: number,
+  outputTokens: number,
+  cachedInputTokens = 0,
+): number | undefined {
   const price = modelPrice(provider, model)
-  return price ? (inputTokens * price.input + outputTokens * price.output) / 1_000_000 : undefined
+  if (!price) return undefined
+  const totalIn = Math.max(0, inputTokens)
+  const cached = Math.max(0, Math.min(Number.isFinite(cachedInputTokens) ? cachedInputTokens : 0, totalIn))
+  const uncached = totalIn - cached
+  const cachedRate = price.cachedInput ?? price.input
+  return (uncached * price.input + cached * cachedRate + Math.max(0, outputTokens) * price.output) / 1_000_000
+}
+
+/** Cost of a recorded usage row in US dollars. When a row carries cached
+ * input tokens, recomputes from models.yaml with the cached rate so
+ * callers whose pre-pricing only passed (inputTokens, outputTokens) still
+ * reflect the prompt-cache discount. */
+export function usageRowCost(u: {
+  provider?: string
+  model?: string
+  inputTokens: number
+  outputTokens: number
+  cachedInputTokens?: number
+  costUsd?: number
+}): number | undefined {
+  if (u.costUsd != null && u.cachedInputTokens && u.cachedInputTokens > 0) {
+    const priced = callCost(u.provider, u.model, u.inputTokens, u.outputTokens, u.cachedInputTokens)
+    if (priced !== undefined) return priced
+  }
+  return u.costUsd
 }
 
 function parsePrices(value: unknown, name: string): { prices: ModelPrices; error?: string } {

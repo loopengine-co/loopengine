@@ -120,7 +120,26 @@ export function createAnthropicModelCall(options: AnthropicModelCallOptions = {}
       return { type: block.type }
     })
 
-    const usage = response.usage ? { input_tokens: response.usage.input_tokens, output_tokens: response.usage.output_tokens } : undefined
+    // Anthropic reports uncached input tokens separately from prompt-cache
+    // reads and writes. Normalize to total input_tokens + cached_input_tokens
+    // (cache reads) so pricing and traces match OpenAI / Gemini semantics.
+    const usage = response.usage
+      ? (() => {
+          const cacheRead =
+            typeof response.usage.cache_read_input_tokens === 'number' && Number.isFinite(response.usage.cache_read_input_tokens) && response.usage.cache_read_input_tokens > 0
+              ? Math.floor(response.usage.cache_read_input_tokens)
+              : 0
+          const cacheWrite =
+            typeof response.usage.cache_creation_input_tokens === 'number' && Number.isFinite(response.usage.cache_creation_input_tokens) && response.usage.cache_creation_input_tokens > 0
+              ? Math.floor(response.usage.cache_creation_input_tokens)
+              : 0
+          return {
+            input_tokens: response.usage.input_tokens + cacheRead + cacheWrite,
+            output_tokens: response.usage.output_tokens,
+            ...(cacheRead > 0 ? { cached_input_tokens: cacheRead } : {}),
+          }
+        })()
+      : undefined
     return { stop_reason: response.stop_reason ?? 'end_turn', content, usage }
   }
 }

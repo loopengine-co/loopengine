@@ -38,7 +38,7 @@ export function effectiveSpendCaps(config: Pick<AgentConfig, 'spendCap'>): Spend
 /** What an agent spent on priced models since `since`. */
 export function agentSpendSince(agent: string, since: string): number {
   let usd = 0
-  for (const row of agentTokensSince(agent, since)) usd += callCost(row.provider, row.model, row.inputTokens, row.outputTokens) ?? 0
+  for (const row of agentTokensSince(agent, since)) usd += callCost(row.provider, row.model, row.inputTokens, row.outputTokens, row.cachedInputTokens) ?? 0
   return usd
 }
 

@@ -168,4 +168,29 @@ describe('createAnthropicModelCall', () => {
     )
     expect((requests[0] as { messages: unknown[] }).messages[1]).toEqual({ role: 'assistant', content: [{ type: 'text', text: 'Hello' }] })
   })
+
+  it('normalizes cache_read_input_tokens and cache_creation_input_tokens into total input_tokens and cached_input_tokens', async () => {
+    const { client } = stubClient([
+      anthropicMessage({
+        stop_reason: 'end_turn',
+        content: [{ type: 'text', text: 'cached' }],
+        usage: { input_tokens: 200, cache_read_input_tokens: 4000, cache_creation_input_tokens: 100, output_tokens: 60 },
+      }),
+      anthropicMessage({
+        stop_reason: 'end_turn',
+        content: [{ type: 'text', text: 'plain' }],
+        usage: { input_tokens: 300, cache_read_input_tokens: 0, cache_creation_input_tokens: null, output_tokens: 40 },
+      }),
+    ])
+    const modelCall = createAnthropicModelCall({ model: 'claude-test', client })
+    expect((await modelCall([{ role: 'user', content: 'hi' }], 'sys', [])).usage).toEqual({
+      input_tokens: 4300,
+      output_tokens: 60,
+      cached_input_tokens: 4000,
+    })
+    expect((await modelCall([{ role: 'user', content: 'hi' }], 'sys', [])).usage).toEqual({
+      input_tokens: 300,
+      output_tokens: 40,
+    })
+  })
 })
