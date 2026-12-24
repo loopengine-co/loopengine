@@ -346,8 +346,8 @@ export const buildAgentDialogBody: string = `(function () {
     instrInput.value = prefill.instructions || prefill.systemPrompt || '';
     autoRolePrefix = instrInput.value.indexOf('You are a focused operations agent.') === 0 ? 'You are a focused operations agent.' : '';
     if (instrHint) {
-      instrHint.textContent = prefillJobId && prefill.hasSteps
-        ? 'Short role description for this agent. The job' + String.fromCharCode(8217) + 's steps, rules, and hand-offs will be saved automatically as its first Skill.'
+      instrHint.textContent = prefillJobId
+        ? 'Short role description for this agent. The job' + String.fromCharCode(8217) + 's title becomes the Skill description and its steps, rules, and hand-offs become the Skill body.'
         : 'Who this agent is, what it handles, and the rules it follows. You can refine it anytime on Setup or Evaluate.';
     }
     var tk = prefill.trigger && prefill.trigger.kind ? prefill.trigger.kind : 'on_request';

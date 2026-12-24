@@ -508,32 +508,28 @@ export const checkStock: ToolDefinition = {
       'Always confirm the ZIP code before updating the address.',
     )
 
-    // Summary-only job (without manual steps) can also be added as a skill directly
-    const summaryJob = createJob({ name: 'Weekly digest', summary: 'Summarize open support tickets every Monday morning.' })
-    const summaryRes = makeRes()
-    await routes.handle(makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: summaryJob.id }), summaryRes.res, `/agents/${AGENT_NAME}/jobs/from-context`)
-    expect(summaryRes.status()).toBe(201)
-    expect(summaryRes.json().skill).toBe('weekly-digest')
-
     // Long sentence-like job title produces a compact whole-word skill slug (<= 28 chars, no filler stop-words)
     const longJob = createJob({
       name: 'Search techcrunch and product hunt to find ai related news and start up ideas',
-      summary: 'Find AI news and startup ideas daily.',
+      steps: ['Search TechCrunch and Product Hunt for AI news', 'Summarize top startup ideas'],
     })
     const longRes = makeRes()
     await routes.handle(makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: longJob.id }), longRes.res, `/agents/${AGENT_NAME}/jobs/from-context`)
     expect(longRes.status()).toBe(201)
     expect(longRes.json().skill.length).toBeLessThanOrEqual(28)
     expect(longRes.json().skill).toBe('search-techcrunch-product')
+    const longSkill = readFileSync(join(AGENT_DIR, 'skills', 'search-techcrunch-product', 'SKILL.md'), 'utf8')
+    expect(longSkill).toContain('description: Search techcrunch and product hunt to find ai related news and start up ideas')
+    expect(longSkill).toContain('1. Search TechCrunch and Product Hunt for AI news')
 
-    const goalOnly = createJob({ name: 'Daily standup summary' })
-    const addedGoalOnly = makeRes()
-    await routes.handle(makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: goalOnly.id }), addedGoalOnly.res, `/agents/${AGENT_NAME}/jobs/from-context`)
-    expect(addedGoalOnly.status()).toBe(201)
-    expect(addedGoalOnly.json().skill).toBe('daily-standup-summary')
+    // Adding a job with no steps as a skill is refused with 400
+    const noSteps = createJob({ name: 'Daily standup summary' })
+    const refused = makeRes()
+    await routes.handle(makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: noSteps.id }), refused.res, `/agents/${AGENT_NAME}/jobs/from-context`)
+    expect(refused.status()).toBe(400)
   })
 
-  it('builds a goal-only Context Job directly into systemPrompt + task prompt without creating a fake Skill', async () => {
+  it('requires steps on Context Jobs to build an agent, puts job title as Skill description and steps as Skill body', async () => {
     rmSync(join(schedDir(), 'context'), { recursive: true, force: true })
     const routes = createAgentRoutes({
       projectDir: () => process.cwd(),
@@ -544,8 +540,26 @@ export const checkStock: ToolDefinition = {
       registerNewAgent: async () => true,
       attachToolLive: () => {},
     })
+    const noStepsJob = createJob({
+      name: 'Summarize GitHub activity today and message Evan Yan in ClickUp',
+    })
+    const blocked = makeRes()
+    await routes.handle(
+      makeReq('POST', '/agents/build', {
+        name: AGENT_NAME,
+        displayName: 'Report',
+        instructions: 'You are the Report agent.',
+        jobId: noStepsJob.id,
+      }),
+      blocked.res,
+      '/agents/build',
+    )
+    expect(blocked.status()).toBe(400)
+    expect(existsSync(AGENT_DIR)).toBe(false)
+
     const job = createJob({
       name: 'Summarize GitHub activity today and message Evan Yan in ClickUp',
+      steps: ['List today commits and merged PRs in GitHub', 'Send concise summary to Evan Yan in ClickUp'],
       rules: [{ text: 'Send via ClickUp direct message.' }],
     })
     const built = makeRes()
@@ -553,7 +567,7 @@ export const checkStock: ToolDefinition = {
       makeReq('POST', '/agents/build', {
         name: AGENT_NAME,
         displayName: 'Report',
-        instructions: 'You are the Report agent.\n\nJob: Summarize GitHub activity today and message Evan Yan in ClickUp\n\nRules:\n- Send via ClickUp direct message.',
+        instructions: 'You are the Report agent. Follow the relevant skill for each request.',
         trigger: { kind: 'schedule', every: '24h' },
         jobId: job.id,
       }),
@@ -561,16 +575,21 @@ export const checkStock: ToolDefinition = {
       '/agents/build',
     )
     expect(built.status()).toBe(200)
-    expect(built.json().skill).toBeUndefined()
-    expect(existsSync(join(AGENT_DIR, 'skills'))).toBe(false)
+    const skillId = String(built.json().skill)
+    expect(skillId).toBeTruthy()
+    const skillMd = readFileSync(join(AGENT_DIR, 'skills', skillId, 'SKILL.md'), 'utf8')
+    expect(skillMd).toContain('description: Summarize GitHub activity today and message Evan Yan in ClickUp')
+    expect(skillMd).toContain('1. List today commits and merged PRs in GitHub')
+    expect(skillMd).toContain('2. Send concise summary to Evan Yan in ClickUp')
+    expect(skillMd).toContain('- Send via ClickUp direct message.')
     expect(getJob(job.id)?.agent).toBe(AGENT_NAME)
-    expect(getJob(job.id)?.skill).toBeUndefined()
+    expect(getJob(job.id)?.skill).toBe(skillId)
     const tasks = await listScheduledTasks({ agent: AGENT_NAME })
     const builtTask = tasks.find((t) => t.task_id === built.json().scheduleId)
-    expect(builtTask?.params?.input).toBe('Summarize GitHub activity today and message Evan Yan in ClickUp')
-    expect(readAgentEvalSeed(AGENT_NAME).inputs[0]).toBe('Summarize GitHub activity today and message Evan Yan in ClickUp')
+    expect(builtTask?.params?.input).toBe(`Use the "${skillId}" skill: Summarize GitHub activity today and message Evan Yan in ClickUp`)
+    expect(readAgentEvalSeed(AGENT_NAME).inputs[0]).toBe(`Use the "${skillId}" skill: Summarize GitHub activity today and message Evan Yan in ClickUp`)
 
-    // /eval-seed also exposes linked contextJobs so Run now and + Add schedule auto-fill the job goal
+    // /eval-seed also exposes linked contextJobs so Run now and + Add schedule auto-fill the job skill prompt
     const entries = new Map<string, AgentRouteEntry>([
       [AGENT_NAME, { config: { name: AGENT_NAME, systemPrompt: 'You are the Report agent.' } as AgentConfig, createModelCall: () => (async () => ({ stop_reason: 'end_turn', content: [] })) as ModelCall }],
     ])
@@ -586,7 +605,7 @@ export const checkStock: ToolDefinition = {
     const seedRes = makeRes()
     await seedRoutes.handle(makeReq('GET', `/agents/${AGENT_NAME}/eval-seed`), seedRes.res, `/agents/${AGENT_NAME}/eval-seed`)
     expect(seedRes.status()).toBe(200)
-    expect(seedRes.json().contextJobs).toEqual([{ id: job.id, name: 'Summarize GitHub activity today and message Evan Yan in ClickUp' }])
+    expect(seedRes.json().contextJobs).toEqual([{ id: job.id, name: 'Summarize GitHub activity today and message Evan Yan in ClickUp', skill: skillId }])
   })
 
   it('installs ONLY selected MCP tools even when host passes a legacy 2-arg installWorkspaceAppOnAgent callback (and falls back to proposal.tools)', async () => {
@@ -673,10 +692,14 @@ export const checkStock: ToolDefinition = {
         installWorkspaceAppOnAgent: legacyInstall,
       })
 
-      // Job has unaccepted proposal.tools (not yet saved into job.tools)
-      const job = createJob({ name: 'Daily ClickUp digest', summary: 'Send summary to Evan Yan in ClickUp.', apps: ['mcp-clickup'] })
-      setJobProposal(job.id, {
+      // Job has steps + unaccepted proposal.tools (not yet saved into job.tools)
+      const job = createJob({
+        name: 'Daily ClickUp digest',
+        apps: ['mcp-clickup'],
         steps: ['Find Evan Yan', 'Send chat message'],
+      })
+      setJobProposal(job.id, {
+        steps: [],
         tools: { 'mcp-clickup': ['get_workspace_hierarchy', 'find_member_by_name', 'send_chat_message'] },
         questions: [],
         by: 'Context Builder',
@@ -714,8 +737,8 @@ export const checkStock: ToolDefinition = {
       // Adding a second job as a Skill merges ONLY its extra selected tool (`get_task`), keeping existing 3
       const secondJob = createJob({
         name: 'Check task details',
-        summary: 'Look up a ClickUp task.',
         apps: ['mcp-clickup'],
+        steps: ['Look up the requested ClickUp task'],
         tools: { 'mcp-clickup': ['get_task'] },
       })
       const added = makeRes()

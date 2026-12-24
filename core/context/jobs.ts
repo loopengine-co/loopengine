@@ -350,31 +350,26 @@ export interface JobReadiness {
   examples: number
   /** Its apps that aren't connected, or have no key yet. */
   appsMissing: string[]
-  /** Described (steps or summary), and every app it uses ready. */
+  /** Has steps, and every app it uses is ready. */
   ready: boolean
 }
 
 export function jobReadiness(job: WorkJob, readyApps: Set<string>): JobReadiness {
   const appsMissing = job.apps.filter((a) => !readyApps.has(a))
-  const described = Boolean(job.name.trim())
+  const described = job.steps.length > 0
   return { described, examples: job.examples.length, appsMissing, ready: described && appsMissing.length === 0 }
 }
 
-/** The job to automate next: ready, no agent yet, preferring jobs with steps,
- * tools, summary, or examples already filled in, then most frequent. */
+/** The job to automate next: ready (has steps + apps ready), no agent yet, and coming up most often. */
 export function automateNext(jobs: WorkJob[], readyApps: Set<string>): WorkJob | undefined {
-  const hasDetails = (j: WorkJob) =>
-    j.steps.length > 0 || Boolean(j.summary?.trim()) || Boolean(j.tools && Object.keys(j.tools).length) || j.examples.length > 0
   return jobs
     .filter((j) => !j.draft && !j.agent && jobReadiness(j, readyApps).ready)
-    .sort((a, b) => Number(hasDetails(b)) - Number(hasDetails(a)) || perWeek(b.volume) - perWeek(a.volume) || b.examples.length - a.examples.length)[0]
+    .sort((a, b) => perWeek(b.volume) - perWeek(a.volume) || b.examples.length - a.examples.length)[0]
 }
 
-/** The instructions an agent built for this job starts with. */
+/** The Skill body content an agent gets for this job: its steps, rules, and hand-offs. */
 export function jobInstructions(job: WorkJob, spaceRules: string[] = []): string {
   const parts: string[] = []
-  if (job.summary) parts.push(job.summary)
-  else if (!job.steps.length) parts.push(job.name)
   if (job.steps.length) parts.push(`How to do it:\n${job.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`)
   const rules = [...spaceRules, ...job.rules.map((r) => r.text)]
   if (rules.length) parts.push(`Rules:\n${rules.map((r) => `- ${r}`).join('\n')}`)

@@ -32,6 +32,7 @@ import { slugifyAgentName } from '../../core/agent-names.js'
 import { readAgentEvalSeed, saveAgentEvalSeed } from '../agent-eval-seeds.js'
 import { computeAgentSignals, type AgentSummary } from '../agent-signals.js'
 import { addJobCorrectionRule, getJob, jobInstructions, readAllJobs, setJobAgent } from '../../core/context/jobs.js'
+import { ContextError } from '../../core/context/lists.js'
 import { readScope } from '../../core/context/space-scope.js'
 import { DEFAULT_SPACE_ID, normalizeSpaceId, setAgentSpace, SpaceError } from '../../core/spaces.js'
 import { ensurePrimaryJob, PRIMARY_JOB_ID } from '../agent-self-improve.js'
@@ -188,6 +189,9 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
     const spaceId = normalizeSpaceId(typeof body.space === 'string' ? body.space : undefined)
     const jobId = typeof body.jobId === 'string' ? body.jobId.trim() : ''
     const contextJob = jobId ? getJob(jobId) : undefined
+    if (contextJob && contextJob.steps.length === 0) {
+      throw new ContextError('Add or draft steps for this job first before building an agent.')
+    }
 
     const rawDisplay = String(body.displayName ?? body.name ?? '').trim()
     const rawName = String(body.name ?? slugifyAgentName(rawDisplay)).trim()
@@ -229,13 +233,11 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
       setAgentJobName(agentDir(name), PRIMARY_JOB_ID, { description: explicitSummary })
     }
 
-    // When built from a Context Job with explicit SOP steps, save the procedure
-    // as an on-demand Skill (with its clean Job title as the 1-line description,
-    // never mid-word truncated). When a Job is just a goal (no SOP steps), keep
-    // it cleanly in `systemPrompt` + task prompt without creating a redundant Skill.
+    // When built from a Context Job, the Job title becomes the Skill description
+    // and the Job's steps (plus rules & hand-offs) become the Skill body.
     let createdSkillId: string | undefined
     let createdSkillDesc: string | undefined
-    if (contextJob && contextJob.steps.length > 0) {
+    if (contextJob) {
       const taken = new Set(listEditableSkills(name).map((x) => x.id))
       createdSkillId = skillIdForJob(contextJob.name, taken)
       createdSkillDesc = contextJob.name.trim()
@@ -403,7 +405,7 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
           if (jobId && getJob(jobId)) setJobAgent(jobId, String(built.name), typeof built.skill === 'string' ? built.skill : undefined)
           sendJson(res, 200, built)
         } catch (err) {
-          const status = err instanceof AgentExistsError ? 409 : err instanceof SpaceError || err instanceof AgentNameError || err instanceof AgentModelError || err instanceof CodeToolError || err instanceof HttpToolNameError || err instanceof HttpToolExistsError ? 400 : 500
+          const status = err instanceof AgentExistsError ? 409 : err instanceof ContextError || err instanceof SpaceError || err instanceof AgentNameError || err instanceof AgentModelError || err instanceof CodeToolError || err instanceof HttpToolNameError || err instanceof HttpToolExistsError ? 400 : 500
           sendJson(res, status, { error: err instanceof Error ? err.message : String(err) })
         }
         return true
@@ -464,6 +466,10 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
           const job = getJob(String(body.jobId ?? ''))
           if (!job) {
             sendJson(res, 404, { error: 'no such job' })
+            return true
+          }
+          if (!job.steps.length) {
+            sendJson(res, 400, { error: 'Add or draft steps for this job first before adding it as a skill.' })
             return true
           }
           const entry = deps.getEntry(name)!

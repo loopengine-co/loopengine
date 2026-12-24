@@ -102,10 +102,9 @@ describe('a space’s jobs', () => {
     expect(automateNext(withAgent, ready)?.id).toBe(rare.id)
   })
 
-  it('turns a job into the instructions its agent starts with', () => {
-    const j = createJob({ name: 'Process refunds', summary: 'A customer wants money back.', steps: ['Find the order', 'Refund it'], rules: ['Never refund twice'], handoffs: [{ when: 'Over $200', to: 'Lisa' }] })
+  it('turns a job into the Skill body instructions its agent starts with', () => {
+    const j = createJob({ name: 'Process refunds', steps: ['Find the order', 'Refund it'], rules: ['Never refund twice'], handoffs: [{ when: 'Over $200', to: 'Lisa' }] })
     const text = jobInstructions(j, ['Warm and plain'])
-    expect(text).toContain('A customer wants money back.')
     expect(text).toContain('1. Find the order')
     expect(text).toContain('- Warm and plain')
     expect(text).toContain('- Never refund twice')
@@ -247,10 +246,10 @@ describe('the scope and job routes', () => {
 describe('the Context page', () => {
   it('parses, and shows a space’s apps, work and suggested jobs', () => {
     for (const s of [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
-    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'Apps in this space', 'Work in this space', 'Documents in this space', 'id="cx-sec-docs"', 'Suggested jobs', 'Automate next', '/context/scope', '/context/jobs/suggest', 'How you do it', 'Hand it to a person when', 'jobId: j.id', 'j.skill', 'data-unlink', 'Preview', 'Draft steps with AI', 'Suggest tools with AI', 'cxJobSummary', 'cxFSummary']) {
+    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'Apps in this space', 'Work in this space', 'Documents in this space', 'id="cx-sec-docs"', 'Suggested jobs', 'Automate next', '/context/scope', '/context/jobs/suggest', 'How you do it', 'Hand it to a person when', 'jobId: j.id', 'j.skill', 'data-unlink', 'Preview', 'Draft steps with AI', 'Suggest tools with AI', 'Needs steps']) {
       expect(contextPageHtml).toContain(snippet)
     }
-    for (const gone of ['data-view="memory"', 'data-view="data"', 'data-view="plans"', 'id="cxBuilder"', '/radar', 'data-doc-sens', 'cxDocSens', 'cxFCount', 'cxFDoneBy', 'cxFStarts', 'Write the steps first', 'Needs description']) expect(contextPageHtml).not.toContain(gone)
+    for (const gone of ['data-view="memory"', 'data-view="data"', 'data-view="plans"', 'id="cxBuilder"', '/radar', 'data-doc-sens', 'cxDocSens', 'cxFCount', 'cxFDoneBy', 'cxFStarts', 'Write the steps first', 'cxJobSummary', 'cxFSummary', 'Needs description']) expect(contextPageHtml).not.toContain(gone)
     expect(agentsConfigPageHtml).not.toContain('agentContextAccessCard')
     expect(agentsConfigPageHtml).not.toContain('/context/access')
 
@@ -293,12 +292,13 @@ describe('a job drafted from its examples', () => {
     await draftJobFromExamples(textModel(reply), k.id)
     expect(answerJobQuestion(k.id, 0, { text: 'Ask me first, always' }).rules).toEqual([{ text: 'Ask me first, always' }])
 
-    // Works with 0 examples using job name, summary, Space context, and attached docs
-    const summaryOnly = createJob({ name: 'Triage support refunds', summary: 'Check order eligibility against return policy and refund under $50.' })
-    expect(jobReadiness(summaryOnly, new Set()).described).toBe(true)
-    expect(jobReadiness(summaryOnly, new Set()).ready).toBe(true)
-    const draftedNoEx = await draftJobFromExamples(textModel(reply), summaryOnly.id)
+    // Works with 0 examples using job name and Space context; requires steps to be ready
+    const titleOnly = createJob({ name: 'Triage support refunds' })
+    expect(jobReadiness(titleOnly, new Set()).described).toBe(false)
+    expect(jobReadiness(titleOnly, new Set()).ready).toBe(false)
+    const draftedNoEx = await draftJobFromExamples(textModel(reply), titleOnly.id)
     expect(draftedNoEx.proposal?.steps).toHaveLength(4)
+    expect(jobReadiness(settleProposedSteps(titleOnly.id, true), new Set()).ready).toBe(true)
   })
 
   it('recommends only validated minimal tools from connected apps and adopts them when accepting drafted steps', async () => {
@@ -386,8 +386,8 @@ describe('a job drafted from its examples', () => {
 
     // Works with mode: 'tools' (recommends minimal tools & clarifying questions without forcing filler steps)
     const goalOnly = createJob({ name: 'Summarize today GitHub commits and message Evan Yan in ClickUp' })
-    expect(jobReadiness(goalOnly, new Set()).described).toBe(true)
-    expect(jobReadiness(goalOnly, new Set()).ready).toBe(true)
+    expect(jobReadiness(goalOnly, new Set()).described).toBe(false)
+    expect(jobReadiness(goalOnly, new Set()).ready).toBe(false)
     const toolsOnly = await draftJobFromExamples(model, goalOnly.id, catalog, { mode: 'tools' })
     expect(toolsOnly.proposal?.steps).toEqual([])
     expect(toolsOnly.proposal?.tools).toEqual({
