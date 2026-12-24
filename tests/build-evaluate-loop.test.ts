@@ -378,8 +378,9 @@ export const checkStock: ToolDefinition = {
     expect(existsSync(join(schedDir(), 'eval-seeds', `${AGENT_NAME}.json`))).toBe(true)
   })
 
-  it('saves Context job steps as the agent\'s first Skill with a short role systemPrompt, pre-fills schedules, and offers only the space\'s picked apps', async () => {
+  it('saves Context job steps as the agent\'s first Skill with a short role systemPrompt, pre-fills schedules, attaches only the job\'s selected tools, and offers only the space\'s picked apps', async () => {
     rmSync(join(schedDir(), 'context'), { recursive: true, force: true })
+    const installedCalls: Array<{ agent: string; app: string; options?: { mcpTools?: string[]; merge?: boolean } }> = []
     const routes = createAgentRoutes({
       projectDir: () => process.cwd(),
       readJsonBody,
@@ -388,10 +389,18 @@ export const checkStock: ToolDefinition = {
       getEntry: () => undefined,
       registerNewAgent: async () => true,
       attachToolLive: () => {},
+      installWorkspaceAppOnAgent: async (agent, app, options) => {
+        installedCalls.push({ agent, app, options })
+      },
     })
     const job = createJob({
       name: 'Process refunds',
       summary: 'Handle customer refund requests safely.',
+      apps: ['mcp-stripe', 'mcp-clickup'],
+      tools: {
+        'mcp-stripe': ['get_charge', 'create_refund'],
+        'mcp-clickup': ['find_member_by_name', 'send_chat_message'],
+      },
       steps: ['Verify the order ID', 'Issue refund via Stripe'],
       rules: [{ text: 'Never refund orders older than 30 days' }],
     })
@@ -402,6 +411,8 @@ export const checkStock: ToolDefinition = {
         displayName: 'Refunds',
         instructions: 'You are the Refunds agent. Follow your skills carefully.',
         trigger: { kind: 'schedule', every: '24h' },
+        apps: ['mcp-stripe', 'mcp-clickup'],
+        appTools: job.tools,
         jobId: job.id,
       }),
       built.res,
@@ -411,6 +422,10 @@ export const checkStock: ToolDefinition = {
     expect(built.json().skill).toBe('process-refunds')
     expect(getJob(job.id)?.agent).toBe(AGENT_NAME)
     expect(getJob(job.id)?.skill).toBe('process-refunds')
+    expect(installedCalls).toEqual([
+      { agent: AGENT_NAME, app: 'mcp-stripe', options: { mcpTools: ['get_charge', 'create_refund'] } },
+      { agent: AGENT_NAME, app: 'mcp-clickup', options: { mcpTools: ['find_member_by_name', 'send_chat_message'] } },
+    ])
     // systemPrompt stays short role; Job steps live in skills/process-refunds/SKILL.md
     expect(readFileSync(join(AGENT_DIR, 'index.ts'), 'utf8')).toContain('You are the Refunds agent. Follow your skills carefully.')
     expect(readFileSync(join(AGENT_DIR, 'index.ts'), 'utf8')).not.toContain('Issue refund via Stripe')
@@ -435,7 +450,7 @@ export const checkStock: ToolDefinition = {
   it('gives a Context job to an existing agent as a skill, attaches missing job apps, keeping its main job, with the examples as tests', async () => {
     rmSync(join(schedDir(), 'context'), { recursive: true, force: true })
     const entries = new Map<string, AgentRouteEntry>()
-    const installedApps: string[] = []
+    const installedApps: Array<{ app: string; options?: { mcpTools?: string[]; merge?: boolean } }> = []
     const routes = createAgentRoutes({
       projectDir: () => process.cwd(),
       readJsonBody,
@@ -447,19 +462,19 @@ export const checkStock: ToolDefinition = {
         return true
       },
       attachToolLive: () => {},
-      installWorkspaceAppOnAgent: async (_agentName, appName) => {
+      installWorkspaceAppOnAgent: async (_agentName, appName, options) => {
         if (appName === 'mcp-already') throw new Error('already attached')
-        installedApps.push(appName)
+        installedApps.push({ app: appName, options })
       },
     })
     await routes.handle(makeReq('POST', '/agents/build', { name: AGENT_NAME, displayName: 'Order status', instructions: 'Answer order-status emails.' }), makeRes().res, '/agents/build')
-    const job = createJob({ name: 'Change a shipping address', apps: ['mcp-shopify', 'mcp-already'], steps: ['Check it has not shipped', 'Update the address'], handoffs: [{ when: 'It has shipped', to: 'Marco' }], examples: [{ input: 'Typo in my street on #4512' }] })
+    const job = createJob({ name: 'Change a shipping address', apps: ['mcp-shopify', 'mcp-already'], tools: { 'mcp-shopify': ['get_order', 'update_address'] }, steps: ['Check it has not shipped', 'Update the address'], handoffs: [{ when: 'It has shipped', to: 'Marco' }], examples: [{ input: 'Typo in my street on #4512' }] })
     const given = makeRes()
     await routes.handle(makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: job.id }), given.res, `/agents/${AGENT_NAME}/jobs/from-context`)
     expect(given.status()).toBe(201)
     expect(given.json().skill).toBe('change-a-shipping-address')
     expect(given.json().appsAttached).toEqual(['mcp-shopify'])
-    expect(installedApps).toEqual(['mcp-shopify'])
+    expect(installedApps).toEqual([{ app: 'mcp-shopify', options: { mcpTools: ['get_order', 'update_address'], merge: true } }])
     const skill = readFileSync(join(AGENT_DIR, 'skills', 'change-a-shipping-address', 'SKILL.md'), 'utf8')
     expect(skill).toContain('1. Check it has not shipped')
     expect(skill).toContain('It has shipped → Marco')

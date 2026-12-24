@@ -52,7 +52,7 @@ export interface AgentRoutesDeps {
   getEntry: (name: string) => AgentRouteEntry | undefined
   registerNewAgent: (indexPath: string) => Promise<boolean>
   attachToolLive: (agentName: string, tool: ToolDefinition) => Promise<void> | void
-  installWorkspaceAppOnAgent?: (agentName: string, appName: string) => Promise<void>
+  installWorkspaceAppOnAgent?: (agentName: string, appName: string, options?: { mcpTools?: string[]; merge?: boolean }) => Promise<void>
   updateAgentPromptLive?: (agentName: string, systemPrompt: string) => void
   onMainJobEdited?: (agentName: string, workflowId: string, reason: string) => Promise<void> | void
   replayForRun?: (agentName: string, runId: string) => Promise<RecordedCall[]>
@@ -60,6 +60,18 @@ export interface AgentRoutesDeps {
 
 export interface AgentRoutes {
   handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean>
+}
+
+function normalizeAppToolsMap(raw: unknown): Record<string, string[]> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out: Record<string, string[]> = {}
+  for (const [app, list] of Object.entries(raw as Record<string, unknown>)) {
+    const cleanApp = app.trim()
+    if (!cleanApp || !Array.isArray(list)) continue
+    const tools = [...new Set(list.map((t) => String(t).trim()).filter(Boolean))]
+    if (tools.length) out[cleanApp] = tools
+  }
+  return out
 }
 
 function skillIdForJob(jobName: string, taken: Set<string>): string {
@@ -215,12 +227,20 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
       }
     }
 
-    // Optional connected workspace apps attached during Build
-    const requestedApps = Array.isArray(body.apps) ? body.apps.map((a) => String(a).trim()).filter(Boolean) : []
+    // Optional connected workspace apps attached during Build (honoring per-app
+    // tool selections from body.appTools or the linked Context Job's `tools`).
+    const appToolsMap: Record<string, string[]> = {
+      ...(contextJob?.tools ?? {}),
+      ...normalizeAppToolsMap(body.appTools),
+    }
+    const requestedApps = Array.isArray(body.apps)
+      ? body.apps.map((a) => String(a).trim()).filter(Boolean)
+      : [...new Set([...(contextJob?.apps ?? []), ...Object.keys(contextJob?.tools ?? {})])]
     if (deps.installWorkspaceAppOnAgent) {
       for (const ab of requestedApps) {
         try {
-          await deps.installWorkspaceAppOnAgent(name, ab)
+          const mcpTools = appToolsMap[ab]
+          await deps.installWorkspaceAppOnAgent(name, ab, mcpTools?.length ? { mcpTools } : undefined)
         } catch {
           // Keep going if one app attachment warns; user can inspect in Setup
         }
@@ -375,10 +395,12 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
             } catch {}
           }
           const appsAttached: string[] = []
-          if (deps.installWorkspaceAppOnAgent && job.apps.length) {
-            for (const ab of job.apps) {
+          const targetApps = [...new Set([...job.apps, ...Object.keys(job.tools ?? {})])]
+          if (deps.installWorkspaceAppOnAgent && targetApps.length) {
+            for (const ab of targetApps) {
               try {
-                await deps.installWorkspaceAppOnAgent(name, ab)
+                const mcpTools = job.tools?.[ab]
+                await deps.installWorkspaceAppOnAgent(name, ab, mcpTools?.length ? { mcpTools, merge: true } : undefined)
                 appsAttached.push(ab)
               } catch {
                 // Already attached or unavailable; agent keeps its existing app configuration.

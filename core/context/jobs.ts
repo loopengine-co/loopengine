@@ -50,10 +50,12 @@ export interface JobQuestion {
   options: JobAnswer[]
 }
 
-/** What Context Builder drafted from the job's examples, until a person uses or drops it. */
+/** What Context Builder drafted for the job, until a person uses or drops it. */
 export interface JobProposal {
   steps: string[]
   questions: JobQuestion[]
+  /** Suggested remote tool names per connected app (`appName -> remote[]`). */
+  tools?: Record<string, string[]>
   by: string
   at: string
 }
@@ -74,6 +76,9 @@ export interface WorkJob {
   startsFrom?: string
   /** Workspace MCP app names the job uses. */
   apps: string[]
+  /** Specific remote tool names needed per app (`appName -> remote[]`). When
+   * set for an app, Build Agent / Add as a Skill attaches ONLY those tools. */
+  tools?: Record<string, string[]>
   steps: string[]
   rules: JobRule[]
   handoffs: JobHandoff[]
@@ -111,6 +116,22 @@ function checkVolume(v: unknown): JobVolume | undefined {
   return { count: Math.min(Math.round(n * 10) / 10, 100_000), per: PERS.includes(per as JobPer) ? (per as JobPer) : 'week' }
 }
 
+function cleanToolMap(v: unknown): Record<string, string[]> | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined
+  const out: Record<string, string[]> = {}
+  let apps = 0
+  for (const [rawApp, rawList] of Object.entries(v as Record<string, unknown>)) {
+    if (apps >= 20) break
+    const app = textOf(rawApp, 80)
+    if (!app || !Array.isArray(rawList)) continue
+    const tools = [...new Set(list(rawList, 50, (x) => textOf(x, 120)))]
+    if (!tools.length) continue
+    out[app] = tools
+    apps++
+  }
+  return Object.keys(out).length ? out : undefined
+}
+
 /** The fields a job may have, cleaned; `old` fills in what `input` leaves out. */
 function checkJob(input: JobInput, old?: WorkJob): Omit<WorkJob, 'id' | 'createdAt' | 'updatedAt' | 'draft' | 'agent' | 'skill'> {
   const has = (k: keyof JobInput) => Object.prototype.hasOwnProperty.call(input, k)
@@ -118,6 +139,16 @@ function checkJob(input: JobInput, old?: WorkJob): Omit<WorkJob, 'id' | 'created
   if (!name) throw new ContextError('a job needs a name, e.g. "Process refund requests"')
   const pick = <K extends keyof JobInput, T>(k: K, clean: (v: unknown) => T, fallback: T): T => (has(k) ? clean(input[k]) : fallback)
   const spaceId = normalizeSpaceId(has('space') ? input.space : old?.space)
+  let apps = pick('apps', (v) => [...new Set(list(v, 20, (x) => textOf(x, 80)))], old?.apps ?? [])
+  let tools = pick('tools', cleanToolMap, old?.tools)
+  if (has('apps') && !has('tools') && tools) {
+    const allowed = new Set(apps)
+    const pruned = Object.fromEntries(Object.entries(tools).filter(([a]) => allowed.has(a)))
+    tools = Object.keys(pruned).length ? pruned : undefined
+  }
+  if (tools) {
+    apps = [...new Set([...apps, ...Object.keys(tools)])].slice(0, 20)
+  }
   return {
     ...(spaceId !== DEFAULT_SPACE_ID ? { space: spaceId } : {}),
     name,
@@ -125,7 +156,8 @@ function checkJob(input: JobInput, old?: WorkJob): Omit<WorkJob, 'id' | 'created
     ...optional('volume', pick('volume', checkVolume, old?.volume)),
     ...optional('doneBy', pick('doneBy', (v) => textOf(v, 80), old?.doneBy)),
     ...optional('startsFrom', pick('startsFrom', (v) => textOf(v, 160), old?.startsFrom)),
-    apps: pick('apps', (v) => [...new Set(list(v, 20, (x) => textOf(x, 80)))], old?.apps ?? []),
+    apps,
+    ...optional('tools', tools),
     steps: pick('steps', (v) => list(v, 30, (x) => textOf(x, 400)), old?.steps ?? []),
     rules: pick('rules', (v) => list(v, 30, (x) => {
       const r = (typeof x === 'string' ? { text: x } : x) as Record<string, unknown> | null
@@ -257,15 +289,30 @@ export function addJobCorrectionRule(agent: string, rule: string, skill?: string
 
 /** Saves (or, with undefined, drops) what Context Builder drafted for the job. */
 export function setJobProposal(id: string, proposal: JobProposal | undefined): WorkJob {
-  return change(id, ({ proposal: _p, ...rest }) => (proposal && (proposal.steps.length || proposal.questions.length) ? { ...rest, proposal } : rest))
+  const cleanedTools = proposal ? cleanToolMap(proposal.tools) : undefined
+  const hasContent = Boolean(proposal && (proposal.steps.length || proposal.questions.length || cleanedTools))
+  const nextProposal = proposal && hasContent
+    ? { steps: proposal.steps, questions: proposal.questions, ...(cleanedTools ? { tools: cleanedTools } : {}), by: proposal.by, at: proposal.at }
+    : undefined
+  return change(id, ({ proposal: _p, ...rest }) => (nextProposal ? { ...rest, proposal: nextProposal } : rest))
 }
 
-/** The drafted steps become the job's steps (`use`), or are dropped; its questions stay. */
+/** The drafted steps & suggested tools become the job's (`use`), or are dropped; its questions stay. */
 export function settleProposedSteps(id: string, use: boolean): WorkJob {
   const job = getJob(id)
-  if (!job?.proposal?.steps.length) throw new ContextError('this job has no drafted steps')
-  if (use) updateJob(id, { steps: job.proposal.steps })
-  return setJobProposal(id, { ...job.proposal, steps: [] })
+  const hasSteps = Boolean(job?.proposal?.steps.length)
+  const hasTools = Boolean(job?.proposal?.tools && Object.keys(job.proposal.tools).length)
+  if (!job?.proposal || (!hasSteps && !hasTools)) throw new ContextError('this job has no drafted steps or tools')
+  if (use) {
+    const patch: JobInput = {}
+    if (hasSteps) patch.steps = job.proposal.steps
+    if (hasTools) {
+      patch.tools = { ...(job.tools ?? {}), ...job.proposal.tools }
+      patch.apps = [...new Set([...job.apps, ...Object.keys(job.proposal.tools!)])]
+    }
+    updateJob(id, patch)
+  }
+  return setJobProposal(id, { ...job.proposal, steps: [], tools: undefined })
 }
 
 /** Answers one of Context Builder's questions: with an option it offered, or the

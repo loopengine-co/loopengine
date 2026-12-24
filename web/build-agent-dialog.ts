@@ -156,6 +156,7 @@ export const buildAgentDialogBody: string = `(function () {
   // Built from a job on the Context page: its id, and the apps it uses.
   var prefillJobId = '';
   var prefillApps = [];
+  var prefillAppTools = {};
   var prefillExamples = [];
   var providerKeys = null;
   var appsLoadSeq = 0;
@@ -295,7 +296,11 @@ export const buildAgentDialogBody: string = `(function () {
           return;
         }
         appsList.innerHTML = apps.map(function (a) {
-          return '<label class="ba-app-item"><input type="checkbox" name="apps" value="' + window.leShell.esc(a.appName) + '"><span><strong>' + window.leShell.esc(a.title) + '</strong>' + (a.category ? ' <span class="hint">(' + window.leShell.esc(a.category) + ')</span>' : '') + '</span></label>';
+          var picked = Array.isArray(prefillAppTools[a.appName]) ? prefillAppTools[a.appName] : [];
+          var toolNote = picked.length
+            ? '<br><span class="hint">Only ' + picked.length + (picked.length === 1 ? ' tool' : ' tools') + ': ' + window.leShell.esc(picked.join(', ')) + '</span>'
+            : '';
+          return '<label class="ba-app-item"><input type="checkbox" name="apps" value="' + window.leShell.esc(a.appName) + '"><span><strong>' + window.leShell.esc(a.title) + '</strong>' + (a.category ? ' <span class="hint">(' + window.leShell.esc(a.category) + ')</span>' : '') + toolNote + '</span></label>';
         }).join('');
         tickPrefillApps();
       })
@@ -320,6 +325,7 @@ export const buildAgentDialogBody: string = `(function () {
     prefillSummary = prefill.summary || '';
     prefillJobId = prefill.jobId || '';
     prefillApps = Array.isArray(prefill.apps) ? prefill.apps : [];
+    prefillAppTools = (prefill.appTools && typeof prefill.appTools === 'object') ? prefill.appTools : {};
     prefillExamples = Array.isArray(prefill.exampleInputs) ? prefill.exampleInputs.map(function (s) { return String(s || '').trim(); }).filter(Boolean) : [];
     idTouched = Boolean(prefill.name);
     titleEl.textContent = 'Build an agent' + (window.leShell && window.leShell.spaceName ? ' in ' + window.leShell.spaceName() : '');
@@ -357,6 +363,10 @@ export const buildAgentDialogBody: string = `(function () {
     createBtn.textContent = 'Building' + String.fromCharCode(8230);
 
     var apps = Array.prototype.map.call(form.querySelectorAll('input[name="apps"]:checked'), function (el) { return el.value; });
+    var selectedAppTools = {};
+    apps.forEach(function (an) {
+      if (Array.isArray(prefillAppTools[an]) && prefillAppTools[an].length) selectedAppTools[an] = prefillAppTools[an];
+    });
     var workspaceTools = Array.prototype.map.call(form.querySelectorAll('input[name="workspaceTools"]:checked'), function (el) { return el.value; });
     var body = {
       space: (window.leShell && window.leShell.space) ? window.leShell.space() : 'default',
@@ -367,6 +377,7 @@ export const buildAgentDialogBody: string = `(function () {
       instructions: instrInput.value.trim() || undefined,
       trigger: { kind: triggerKind.value, every: triggerKind.value === 'schedule' ? everyInput.value.trim() : undefined },
       apps: apps,
+      appTools: Object.keys(selectedAppTools).length ? selectedAppTools : undefined,
       workspaceTools: workspaceTools,
       exampleInputs: prefillExamples,
       jobId: prefillJobId || undefined,

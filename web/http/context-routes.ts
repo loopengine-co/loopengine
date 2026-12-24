@@ -99,7 +99,7 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
         const app = connected.find((c) => c.appName === a.appName)
         return { ...a, title: app?.title ?? a.appName, connected: Boolean(app), keySet: Boolean(app?.keySet) }
       }),
-      connectedApps: connected.map((a) => ({ appName: a.appName, title: a.title, keySet: a.keySet })),
+      connectedApps: connected.map((a) => ({ appName: a.appName, title: a.title, keySet: a.keySet, tools: a.tools })),
       jobs: all.filter((j) => !j.draft).map(withReadiness),
       suggestions: all.filter((j) => j.draft).map(withReadiness),
       automateNext: automateNext(all, readyApps)?.id ?? null,
@@ -173,8 +173,7 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
           sendJson(res, 400, { error: 'Drafting the steps needs a model: add a model key under Models.' }, noStore)
           return true
         }
-        const titles = Object.fromEntries(listConnectedContextApps().map((a) => [a.appName, a.title]))
-        sendJson(res, 200, { job: await draftJobFromExamples(modelCall, id, titles) }, noStore)
+        sendJson(res, 200, { job: await draftJobFromExamples(modelCall, id, listConnectedContextApps()) }, noStore)
         return true
       }
       if (req.method === 'POST' && (m[2] === '/steps/use' || m[2] === '/steps/discard')) {

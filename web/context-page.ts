@@ -217,6 +217,28 @@ ${consoleShellScript}
   function plural(n, one, many) {
     return n + ' ' + (n === 1 ? one : many);
   }
+  function appToolCatalog(appName) {
+    var list = (scope && scope.connectedApps) || [];
+    for (var i = 0; i < list.length; i++) if (list[i].appName === appName) return list[i].tools || [];
+    return [];
+  }
+  function toolDecision(appName, remote) {
+    var tools = appToolCatalog(appName);
+    for (var i = 0; i < tools.length; i++) if (tools[i].remote === remote) return tools[i].decision;
+    return 'ask';
+  }
+  function toolPillsHtml(toolsMap) {
+    if (!toolsMap || typeof toolsMap !== 'object') return '';
+    var keys = Object.keys(toolsMap).filter(function (k) { return Array.isArray(toolsMap[k]) && toolsMap[k].length; });
+    if (!keys.length) return '';
+    return keys.map(function (appName) {
+      var names = toolsMap[appName].map(function (remote) {
+        var ask = toolDecision(appName, remote) !== 'allow';
+        return esc(remote) + (ask ? ' (Ask me)' : '');
+      }).join(', ');
+      return '<span class="cx-chip plain"><b>' + esc(appTitle(appName)) + ':</b> ' + names + '</span>';
+    }).join('');
+  }
   function buildFromJob(j) {
     if (!window.leBuildAgent) { location.href = '/agents?build=1'; return; }
     var rawName = String(j.name || '').trim();
@@ -229,6 +251,7 @@ ${consoleShellScript}
       instructions: rolePrompt,
       summary: j.summary || '',
       apps: j.apps,
+      appTools: j.tools || {},
       exampleInputs: j.examples.map(function (e) { return e.input; }),
       jobId: j.id
     });
@@ -373,17 +396,47 @@ ${consoleShellScript}
   function factsHtml(j) {
     if (editing === 'facts') {
       var pickFrom = scope.apps.length ? scope.apps : scope.connectedApps;
+      var toolsPicker = pickFrom.map(function (a) {
+        var avail = appToolCatalog(a.appName);
+        var chosen = (j.tools && Array.isArray(j.tools[a.appName])) ? j.tools[a.appName] : [];
+        var checkedApp = j.apps.indexOf(a.appName) >= 0 || chosen.length > 0;
+        var toolList = avail.length
+          ? '<details' + (chosen.length ? ' open' : '') + ' style="margin:6px 0 0 2px"><summary class="cx-msrc" style="cursor:pointer">' +
+              (chosen.length ? plural(chosen.length, 'tool', 'tools') + ' selected' : 'Pick specific tools (' + avail.length + ' available)') +
+            '</summary><div class="cx-inline" style="margin-top:6px;max-height:170px;overflow:auto;padding:4px 0">' +
+            avail.map(function (t) {
+              var on = chosen.indexOf(t.remote) >= 0;
+              return '<label class="cx-chip plain" style="cursor:pointer;display:inline-flex"><input type="checkbox" name="cxFTool" data-app="' + esc(a.appName) + '" value="' + esc(t.remote) + '"' + (on ? ' checked' : '') + '> ' + esc(t.remote) + (t.decision !== 'allow' ? ' <span class="cx-msrc">(Ask me)</span>' : '') + '</label>';
+            }).join('') + '</div></details>'
+          : '';
+        return '<div style="border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--bg)">' +
+          '<label class="cx-inline" style="cursor:pointer;margin:0"><input type="checkbox" name="cxFApp" value="' + esc(a.appName) + '"' + (checkedApp ? ' checked' : '') + '> <b>' + esc(a.title) + '</b></label>' +
+          toolList + '</div>';
+      }).join('');
       return '<div class="cx-box">' +
         '<label>Name<input type="text" id="cxFName" maxlength="120" value="' + esc(j.name) + '"></label>' +
         '<label>What it is (optional if you write steps below)<textarea class="cx-area" id="cxFSummary" maxlength="600" style="min-height:70px" placeholder="Describe in 1–2 sentences what this job does and what done looks like.">' + esc(j.summary || '') + '</textarea></label>' +
-        (pickFrom.length ? '<div><span class="cx-msrc">Apps it uses (optional — you can also pick tools later on Setup)</span><div class="cx-inline" style="margin-top:6px">' + pickFrom.map(function (a) {
-          return '<label class="cx-chip plain" style="cursor:pointer;display:inline-flex"><input type="checkbox" name="cxFApp" value="' + esc(a.appName) + '"' + (j.apps.indexOf(a.appName) >= 0 ? ' checked' : '') + '> ' + esc(a.title) + '</label>';
-        }).join('') + '</div></div>' : '') +
+        (pickFrom.length ? '<div><span class="cx-msrc">Apps &amp; tools it uses (leave tools unticked on an app to use its default read-only tools, or pick only the exact tools this job needs)</span><div style="display:grid;gap:8px;margin-top:6px">' + toolsPicker + '</div></div>' : '') +
         '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="facts">Save</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div></div>';
     }
-    var appChips = j.apps.length ? '<span class="cx-chip plain">Apps: ' + esc(j.apps.map(appTitle).join(', ')) + '</span>' : '';
+    var pickedTools = j.tools || {};
+    var toolChips = toolPillsHtml(pickedTools);
+    var bareApps = j.apps.filter(function (a) { return !Array.isArray(pickedTools[a]) || !pickedTools[a].length; });
+    var appChips = bareApps.length ? '<span class="cx-chip plain">Apps: ' + esc(bareApps.map(appTitle).join(', ')) + '</span>' : '';
+    var hasAnyTools = scope.connectedApps.some(function (a) { return a.tools && a.tools.length; });
+    var pTools = j.proposal && j.proposal.tools && Object.keys(j.proposal.tools).length ? j.proposal.tools : null;
+    var toolsDraftBox = j.steps.length && pTools
+      ? '<div class="cx-draft" style="margin-top:10px"><span class="cx-draft-by">Suggested tools by ' + esc(j.proposal.by) + '</span>' +
+          '<div class="cx-facts" style="margin:6px 0">' + toolPillsHtml(pTools) + '</div>' +
+          '<div class="cx-inline"><button type="button" class="cx-btn primary" data-steps-use>Use these tools</button><button type="button" class="cx-link muted" data-steps-own>Dismiss</button></div></div>'
+      : '';
+    var suggestToolsBtn = scope.canSuggest && !j.draft && j.steps.length && !toolChips && !pTools && hasAnyTools
+      ? '<button type="button" class="cx-link" data-draft="' + esc(j.id) + '"' + (drafting === j.id ? ' disabled' : '') + '>' + (drafting === j.id ? 'Suggesting tools' + String.fromCharCode(8230) : 'Suggest tools with AI') + '</button>'
+      : '';
     return (j.summary ? '<p class="cx-about">' + esc(j.summary) + '</p>' : '<p class="cx-lead">No description yet. Add a short summary or let AI draft the steps below.</p>') +
-      '<div class="cx-facts">' + appChips + '<button type="button" class="cx-link" data-edit="facts">' + (j.summary || j.apps.length ? 'Edit description &amp; apps' : '+ Add description or apps') + '</button></div>';
+      '<div class="cx-facts">' + toolChips + appChips +
+      '<button type="button" class="cx-link" data-edit="facts">' + (j.summary || j.apps.length || toolChips ? 'Edit description &amp; tools' : '+ Add description or tools') + '</button>' +
+      suggestToolsBtn + '</div>' + toolsDraftBox;
   }
   function stepsHtml(j) {
     var p = j.proposal && j.proposal.steps && j.proposal.steps.length ? j.proposal : null;
@@ -394,8 +447,12 @@ ${consoleShellScript}
         '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="steps">Save</button><button type="button" class="cx-btn" data-cancel>Cancel</button><span class="cx-msrc">One step per line.</span></div>';
     } else if (!j.steps.length && p) {
       lead = j.examples.length ? 'Drafted from ' + plural(j.examples.length, 'example', 'examples') + '. Review or tweak rather than writing from scratch.' : 'Drafted by AI from this job and your space context. Review or tweak it.';
-      body = '<div class="cx-draft"><span class="cx-draft-by">Draft by ' + esc(p.by) + '</span><ol class="cx-steps">' + p.steps.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol>' +
-        '<div class="cx-inline"><button type="button" class="cx-btn primary" data-steps-use>Use these steps</button><button type="button" class="cx-btn" data-steps-edit>Edit</button><button type="button" class="cx-link muted" data-steps-own>Write my own</button></div></div>';
+      var pToolsHtml = p.tools && Object.keys(p.tools).length
+        ? '<div class="cx-facts" style="margin:8px 0 10px"><span class="cx-msrc">Needed tools:</span>' + toolPillsHtml(p.tools) + '</div>'
+        : '';
+      var useLabel = pToolsHtml ? 'Use these steps &amp; tools' : 'Use these steps';
+      body = '<div class="cx-draft"><span class="cx-draft-by">Draft by ' + esc(p.by) + '</span><ol class="cx-steps">' + p.steps.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol>' + pToolsHtml +
+        '<div class="cx-inline"><button type="button" class="cx-btn primary" data-steps-use>' + useLabel + '</button><button type="button" class="cx-btn" data-steps-edit>Edit</button><button type="button" class="cx-link muted" data-steps-own>Write my own</button></div></div>';
     } else if (j.steps.length) {
       body = '<ol class="cx-steps">' + j.steps.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol>';
     } else {
@@ -728,16 +785,29 @@ ${consoleShellScript}
         render();
       }).catch(fail);
     } else if (j && what === 'facts') {
+      var appsPicked = [].map.call(page.querySelectorAll('input[name="cxFApp"]:checked'), function (x) { return x.value; });
+      var toolsPicked = {};
+      [].forEach.call(page.querySelectorAll('input[name="cxFTool"]:checked'), function (x) {
+        var an = x.getAttribute('data-app');
+        if (!an) return;
+        if (!toolsPicked[an]) toolsPicked[an] = [];
+        toolsPicked[an].push(x.value);
+        if (appsPicked.indexOf(an) < 0) appsPicked.push(an);
+      });
       saveJob(j, {
         name: val('cxFName'),
         summary: val('cxFSummary'),
-        apps: [].map.call(page.querySelectorAll('input[name="cxFApp"]:checked'), function (x) { return x.value; })
+        apps: appsPicked,
+        tools: Object.keys(toolsPicked).length ? toolsPicked : null
       });
     } else if (j && what === 'steps') {
       var steps = document.getElementById('cxSteps').value.split(NL).map(function (s) { return s.trim(); }).filter(Boolean);
       var fromDraft = stepsFromDraft && j.proposal && j.proposal.steps && j.proposal.steps.length;
+      var draftTools = fromDraft && j.proposal && j.proposal.tools && Object.keys(j.proposal.tools).length ? j.proposal.tools : null;
       stepsFromDraft = false;
-      (fromDraft ? api('POST', '/context/jobs/' + j.id + '/steps/discard', {}) : Promise.resolve()).then(function () { return saveJob(j, { steps: steps }); }).catch(fail);
+      var patch = { steps: steps };
+      if (draftTools && (!j.tools || !Object.keys(j.tools).length)) patch.tools = draftTools;
+      (fromDraft ? api('POST', '/context/jobs/' + j.id + '/steps/discard', {}) : Promise.resolve()).then(function () { return saveJob(j, patch); }).catch(fail);
     } else if (j && what.indexOf('own:') === 0) {
       var own = val('cxOwnAnswer');
       if (own) api('POST', '/context/jobs/' + j.id + '/answer', { question: Number(what.slice(4)), text: own }).then(function () { editing = ''; return reload(); }).catch(fail);

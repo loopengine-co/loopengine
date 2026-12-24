@@ -299,6 +299,90 @@ describe('a job drafted from its examples', () => {
     const draftedNoEx = await draftJobFromExamples(textModel(reply), summaryOnly.id)
     expect(draftedNoEx.proposal?.steps).toHaveLength(4)
   })
+
+  it('recommends only validated minimal tools from connected apps and adopts them when accepting drafted steps', async () => {
+    const job = createJob({
+      name: 'Daily GitHub summary to ClickUp',
+      summary: 'Review today commits and PRs in GitHub and message Evan Yan in ClickUp chat.',
+    })
+    const catalog = [
+      {
+        appName: 'mcp-github',
+        title: 'GitHub',
+        tools: [
+          { remote: 'list_commits', name: 'github_list_commits', decision: 'allow' as const },
+          { remote: 'list_pull_requests', name: 'github_list_pull_requests', decision: 'allow' as const },
+          { remote: 'delete_repo', name: 'github_delete_repo', decision: 'ask' as const },
+        ],
+      },
+      {
+        appName: 'mcp-clickup',
+        title: 'ClickUp',
+        tools: [
+          { remote: 'find_member_by_name', name: 'clickup_find_member_by_name', decision: 'allow' as const },
+          { remote: 'send_chat_message', name: 'clickup_send_chat_message', decision: 'ask' as const },
+          { remote: 'delete_task', name: 'clickup_delete_task', decision: 'ask' as const },
+        ],
+      },
+    ]
+    let promptSeen = ''
+    const model: ModelCall = async (messages) => {
+      promptSeen = String(messages[0]?.content ?? '')
+      return {
+        stop_reason: 'end_turn',
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            steps: ['List today commits and merged PRs in GitHub.', 'Find Evan Yan and send summary in ClickUp chat.'],
+            tools: {
+              'mcp-github': ['list_commits', 'github_list_pull_requests', 'hallucinated_tool'],
+              ClickUp: ['find_member_by_name', 'clickup_send_chat_message'],
+              'fake-app': ['do_magic'],
+            },
+            questions: [],
+          }),
+        }],
+      }
+    }
+
+    const drafted = await draftJobFromExamples(model, job.id, catalog)
+    expect(promptSeen).toContain('mcp-github (GitHub): list_commits [read], list_pull_requests [read], delete_repo [ask]')
+    expect(promptSeen).toContain('mcp-clickup (ClickUp): find_member_by_name [read], send_chat_message [ask], delete_task [ask]')
+    // Validated & normalized to remote names; hallucinated tools & fake apps dropped
+    expect(drafted.proposal?.tools).toEqual({
+      'mcp-github': ['list_commits', 'list_pull_requests'],
+      'mcp-clickup': ['find_member_by_name', 'send_chat_message'],
+    })
+
+    const used = settleProposedSteps(job.id, true)
+    expect(used.steps).toHaveLength(2)
+    expect(used.apps).toEqual(['mcp-github', 'mcp-clickup'])
+    expect(used.tools).toEqual({
+      'mcp-github': ['list_commits', 'list_pull_requests'],
+      'mcp-clickup': ['find_member_by_name', 'send_chat_message'],
+    })
+    expect(used.proposal).toBeUndefined()
+
+    // Removing an app from `apps` prunes its entry from `tools`
+    const pruned = updateJob(job.id, { apps: ['mcp-github'] })
+    expect(pruned.tools).toEqual({ 'mcp-github': ['list_commits', 'list_pull_requests'] })
+
+    // Re-drafting tools on a job that already has steps proposes tools without overwriting steps
+    const cleared = updateJob(job.id, { apps: ['mcp-github', 'mcp-clickup'], tools: undefined })
+    expect(cleared.tools).toBeUndefined()
+    const toolOnlyDraft = await draftJobFromExamples(model, job.id, catalog)
+    expect(toolOnlyDraft.proposal?.steps).toEqual([])
+    expect(toolOnlyDraft.proposal?.tools).toEqual({
+      'mcp-github': ['list_commits', 'list_pull_requests'],
+      'mcp-clickup': ['find_member_by_name', 'send_chat_message'],
+    })
+    const acceptedToolsOnly = settleProposedSteps(job.id, true)
+    expect(acceptedToolsOnly.steps).toHaveLength(2)
+    expect(acceptedToolsOnly.tools).toEqual({
+      'mcp-github': ['list_commits', 'list_pull_requests'],
+      'mcp-clickup': ['find_member_by_name', 'send_chat_message'],
+    })
+  })
 })
 
 describe('suggested jobs from agents\u2019 runs', () => {
