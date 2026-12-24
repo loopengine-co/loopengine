@@ -461,6 +461,13 @@ export const checkStock: ToolDefinition = {
       'Always confirm the ZIP code before updating the address.',
     )
 
+    // Summary-only job (without manual steps) can also be added as a skill directly
+    const summaryJob = createJob({ name: 'Weekly digest', summary: 'Summarize open support tickets every Monday morning.' })
+    const summaryRes = makeRes()
+    await routes.handle(makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: summaryJob.id }), summaryRes.res, `/agents/${AGENT_NAME}/jobs/from-context`)
+    expect(summaryRes.status()).toBe(201)
+    expect(summaryRes.json().skill).toBe('weekly-digest')
+
     const noSteps = createJob({ name: 'Not described' })
     const refused = makeRes()
     await routes.handle(makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: noSteps.id }), refused.res, `/agents/${AGENT_NAME}/jobs/from-context`)

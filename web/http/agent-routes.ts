@@ -311,8 +311,8 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
             sendJson(res, 404, { error: 'no such job' })
             return true
           }
-          if (!job.steps.length) {
-            sendJson(res, 400, { error: 'Write how this job is done first: its steps become the agent' + String.fromCharCode(8217) + 's instructions.' })
+          if (!job.steps.length && !job.summary?.trim()) {
+            sendJson(res, 400, { error: 'Add a short description or steps first so the agent knows how to handle this job.' })
             return true
           }
           const entry = deps.getEntry(name)!

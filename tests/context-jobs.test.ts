@@ -247,10 +247,10 @@ describe('the scope and job routes', () => {
 describe('the Context page', () => {
   it('parses, and shows a space’s apps, work and suggested jobs', () => {
     for (const s of [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
-    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'Apps in this space', 'Work in this space', 'Documents in this space', 'id="cx-sec-docs"', 'Suggested jobs', 'Automate next', '/context/scope', '/context/jobs/suggest', 'How you do it', 'Hand it to a person when', 'jobId: j.id', 'j.skill', 'data-unlink', 'Preview']) {
+    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'Apps in this space', 'Work in this space', 'Documents in this space', 'id="cx-sec-docs"', 'Suggested jobs', 'Automate next', '/context/scope', '/context/jobs/suggest', 'How you do it', 'Hand it to a person when', 'jobId: j.id', 'j.skill', 'data-unlink', 'Preview', 'Draft steps with AI', 'cxJobSummary']) {
       expect(contextPageHtml).toContain(snippet)
     }
-    for (const gone of ['data-view="memory"', 'data-view="data"', 'data-view="plans"', 'id="cxBuilder"', '/radar', 'data-doc-sens', 'cxDocSens']) expect(contextPageHtml).not.toContain(gone)
+    for (const gone of ['data-view="memory"', 'data-view="data"', 'data-view="plans"', 'id="cxBuilder"', '/radar', 'data-doc-sens', 'cxDocSens', 'cxFCount', 'cxFDoneBy', 'cxFStarts', 'Write the steps first']) expect(contextPageHtml).not.toContain(gone)
     expect(agentsConfigPageHtml).not.toContain('agentContextAccessCard')
     expect(agentsConfigPageHtml).not.toContain('/context/access')
 
@@ -285,7 +285,13 @@ describe('a job drafted from its examples', () => {
     const k = createJob({ name: 'Other', examples: [{ input: 'x' }] })
     await draftJobFromExamples(textModel(reply), k.id)
     expect(answerJobQuestion(k.id, 0, { text: 'Ask me first, always' }).rules).toEqual([{ text: 'Ask me first, always' }])
-    await expect(draftJobFromExamples(textModel(reply), createJob({ name: 'No examples' }).id)).rejects.toThrow(/add an example/)
+
+    // Works with 0 examples using job name, summary, Space context, and attached docs
+    const summaryOnly = createJob({ name: 'Triage support refunds', summary: 'Check order eligibility against return policy and refund under $50.' })
+    expect(jobReadiness(summaryOnly, new Set()).described).toBe(true)
+    expect(jobReadiness(summaryOnly, new Set()).ready).toBe(true)
+    const draftedNoEx = await draftJobFromExamples(textModel(reply), summaryOnly.id)
+    expect(draftedNoEx.proposal?.steps).toHaveLength(4)
   })
 })
 

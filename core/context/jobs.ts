@@ -303,14 +303,14 @@ export interface JobReadiness {
   examples: number
   /** Its apps that aren't connected, or have no key yet. */
   appsMissing: string[]
-  /** Described, with an example, and every app it uses ready. */
+  /** Described (steps or summary), and every app it uses ready. */
   ready: boolean
 }
 
 export function jobReadiness(job: WorkJob, readyApps: Set<string>): JobReadiness {
   const appsMissing = job.apps.filter((a) => !readyApps.has(a))
-  const described = job.steps.length > 0
-  return { described, examples: job.examples.length, appsMissing, ready: described && job.examples.length > 0 && appsMissing.length === 0 }
+  const described = job.steps.length > 0 || Boolean(job.summary?.trim())
+  return { described, examples: job.examples.length, appsMissing, ready: described && appsMissing.length === 0 }
 }
 
 /** The job to automate next: ready, no agent yet, and coming up most often. */

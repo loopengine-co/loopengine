@@ -101,12 +101,12 @@ Every recurring piece of work lives as a **Job** (`jobs.ts`) with its own page (
    - **Automatic weekly suggestions** (`job-runs.ts`): Once a week per Space, LoopEngine checks recent agent runs for requests that repeatedly asked a human or got turned down (≥3 similar cases) and suggests a new job.
    - Click a suggestion's title or **Preview** to inspect its summary and examples first; nothing is added until you click **Add as a job**.
 
-2. **Describe how it's done (`/context?job=<id>`)**
-   - **Steps (*How you do it*)** are the only required field to automate a job. Everything else — facts (frequency, owner, trigger, apps), **Rules**, **Hand it to a person when**, **Examples**, and **Attached** docs — is optional.
-   - **Auto-draft from examples** (`job-draft.ts`): If a job has examples but no steps, click **Draft the steps** (this also runs automatically right after accepting a suggestion). The model drafts numbered steps (**Use these steps**, **Edit**, or **Write my own**) and asks up to **2 clarifying questions** whose one-click answers become rules or hand-offs.
+2. **Describe or auto-draft how it's done (`/context?job=<id>`)**
+   - Provide either a short plain-English **description (`What it is`)** or numbered **Steps (*How you do it*)** — everything else (**Apps**, **Rules**, **Hand it to a person when**, **Examples**, and **Attached** docs) is optional.
+   - **Draft steps with AI (`job-draft.ts`)**: Works with or without examples, using the job's name, description, Space Handbook (`about` + shared rules), apps, attached docs, and any examples. Auto-runs right after clicking **+ Add a job** or accepting a suggestion when a model key is configured, drafting starter steps (**Use these steps**, **Edit**, or **Write my own**) plus up to **2 clarifying questions** whose 1-click answers become rules or hand-offs.
 
 3. **Convert to an agent or Skill (*Who should do this job?*)**
-   - On `/context`, **Automate next** automatically highlights the highest-volume ready job (has steps, ≥1 example, all apps connected, and no agent yet).
+   - On `/context`, **Automate next** highlights a ready job (has a description or steps, all picked apps connected, and no agent yet).
    - On the Job page, pick either option:
 
 | Path | What it creates | What stays linked |

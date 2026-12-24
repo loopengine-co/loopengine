@@ -212,7 +212,7 @@ ${consoleShellScript}
     return v ? '~' + v.count + ' ' + PER[v.per] : '';
   }
   function jobMeta(j) {
-    return [volumeText(j.volume), j.doneBy ? j.doneBy + ' today' : '', j.apps.map(appTitle).join(', ')].filter(Boolean).join(' · ');
+    return [j.summary || '', j.apps.length ? j.apps.map(appTitle).join(', ') : ''].filter(Boolean).join(' · ');
   }
   function plural(n, one, many) {
     return n + ' ' + (n === 1 ? one : many);
@@ -264,7 +264,7 @@ ${consoleShellScript}
   function nextHtml() {
     var j = scope.automateNext ? jobById(scope.automateNext) : null;
     if (!j) return '';
-    return '<div class="cx-banner"><b>Automate next: ' + esc(j.name) + '</b><span class="cx-msrc">' + esc([volumeText(j.volume), 'described', plural(j.examples.length, 'example', 'examples'), j.apps.length ? 'apps connected' : ''].filter(Boolean).join(' · ')) + '</span>' +
+    return '<div class="cx-banner"><b>Automate next: ' + esc(j.name) + '</b><span class="cx-msrc">' + esc([j.steps.length ? plural(j.steps.length, 'step', 'steps') : 'described', j.examples.length ? plural(j.examples.length, 'example', 'examples') : '', j.apps.length ? 'apps connected' : ''].filter(Boolean).join(' · ')) + '</span>' +
       '<span class="cx-gap"></span><button type="button" class="cx-btn primary" data-build="' + esc(j.id) + '">Build an agent for it' + ARROW + '</button></div>';
   }
   function appCardHtml(a) {
@@ -300,22 +300,27 @@ ${consoleShellScript}
   }
   function jobRowHtml(j) {
     var r = j.readiness;
-    var status = !r.described ? '<span class="cx-chip warn">Steps missing</span>' : '<span class="cx-chip ok">Described · ' + plural(r.examples, 'example', 'examples') + '</span>';
+    var status = !r.described
+      ? '<span class="cx-chip warn">Needs description</span>'
+      : '<span class="cx-chip ok">' + (j.steps.length ? plural(j.steps.length, 'step', 'steps') : 'Ready') + (r.examples ? ' · ' + plural(r.examples, 'example', 'examples') : '') + '</span>';
     var side = j.agent
       ? '<span class="cx-job-side">Agent <b style="color:var(--ink)">' + esc(j.agent) + '</b>' + (j.skill ? ' · ' + esc(j.skill) : '') + '</span>'
-      : !r.described ? '<span class="cx-job-side go">Describe it' + ARROW + '</span>' : '<span class="cx-job-side go">Not automated · Open' + ARROW + '</span>';
+      : !r.described ? '<span class="cx-job-side go">Open' + ARROW + '</span>' : '<span class="cx-job-side go">Automate' + ARROW + '</span>';
     var next = scope.automateNext === j.id;
     return '<button type="button" class="cx-job' + (next ? ' next' : '') + '" data-open-job="' + esc(j.id) + '"><span class="cx-job-main"><b>' + esc(j.name) + (next ? ' <span class="cx-chip tint">Automate next</span>' : '') + '</b>' +
-      '<span class="cx-msrc">' + esc(jobMeta(j) || 'How often, who and which apps: not said yet') + '</span></span>' + status + side + '</button>';
+      (jobMeta(j) ? '<span class="cx-msrc">' + esc(jobMeta(j)) + '</span>' : '') + '</span>' + status + side + '</button>';
   }
   function workHtml() {
     var adder = editing === 'addjob'
-      ? '<div class="cx-box"><div class="cx-inline"><input type="text" id="cxJobName" maxlength="120" placeholder="Name the job as a verb and its object, e.g. Process refund requests"><button type="button" class="cx-btn primary" data-save="addjob">Add</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div></div>'
+      ? '<div class="cx-box">' +
+          '<input type="text" id="cxJobName" maxlength="120" placeholder="Job name, e.g. Process refund requests">' +
+          '<textarea class="cx-area" id="cxJobSummary" maxlength="600" style="min-height:64px" placeholder="Optional: describe in 1–2 sentences what this job does and what done looks like."></textarea>' +
+          '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="addjob">' + (scope.canSuggest ? 'Add &amp; draft steps' : 'Add') + '</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div></div>'
       : '';
     var body = scope.jobs.length
       ? '<div class="cx-list">' + scope.jobs.map(jobRowHtml).join('') + '</div>'
-      : '<div class="cx-empty">No jobs yet. List the recurring work done in this space, like answering order-status emails or processing refunds, or paste a few real emails below and get suggestions.</div>';
-    return '<section class="cx-sec" id="cx-sec-work"><div class="cx-head"><h2>Work in this space</h2><span class="cx-msrc">' + (scope.jobs.length ? plural(scope.jobs.length, 'job', 'jobs') + ' · ' : '') + 'the recurring work, and how far each is described</span><span class="cx-gap"></span>' +
+      : '<div class="cx-empty">No jobs yet. Add a recurring job, or paste a few real emails below to extract jobs automatically.</div>';
+    return '<section class="cx-sec" id="cx-sec-work"><div class="cx-head"><h2>Work in this space</h2><span class="cx-msrc">' + (scope.jobs.length ? plural(scope.jobs.length, 'job', 'jobs') + ' · ' : '') + 'recurring jobs you can turn into agents or Skills</span><span class="cx-gap"></span>' +
       (editing === 'addjob' ? '' : '<button type="button" class="cx-btn" data-edit="addjob">+ Add a job</button>') + '</div>' + adder + body + '</section>';
   }
   function suggestionsHtml() {
@@ -373,45 +378,41 @@ ${consoleShellScript}
   function factsHtml(j) {
     if (editing === 'facts') {
       var pickFrom = scope.apps.length ? scope.apps : scope.connectedApps;
-      var v = j.volume || { count: '', per: 'week' };
       return '<div class="cx-box">' +
         '<label>Name<input type="text" id="cxFName" maxlength="120" value="' + esc(j.name) + '"></label>' +
-        '<label>What it is, and what done looks like<textarea class="cx-area" id="cxFSummary" maxlength="600" style="min-height:60px">' + esc(j.summary || '') + '</textarea></label>' +
-        '<div class="cx-inline"><label style="flex:1 1 220px">How often<span class="cx-inline"><input type="number" id="cxFCount" min="0" step="any" value="' + esc(String(v.count)) + '" placeholder="8"><select id="cxFPer">' +
-          ['day', 'week', 'month'].map(function (p) { return '<option value="' + p + '"' + (v.per === p ? ' selected' : '') + '>' + PER[p] + '</option>'; }).join('') + '</select></span></label>' +
-          '<label style="flex:1 1 200px">Done by, today<input type="text" id="cxFDoneBy" maxlength="80" value="' + esc(j.doneBy || '') + '" placeholder="e.g. Lisa"></label></div>' +
-        '<label>Starts from<input type="text" id="cxFStarts" maxlength="160" value="' + esc(j.startsFrom || '') + '" placeholder="e.g. an email to support@"></label>' +
-        '<div><span class="cx-msrc">Uses these apps</span><div class="cx-inline" style="margin-top:6px">' + (pickFrom.length ? pickFrom.map(function (a) {
+        '<label>What it is (optional if you write steps below)<textarea class="cx-area" id="cxFSummary" maxlength="600" style="min-height:70px" placeholder="Describe in 1–2 sentences what this job does and what done looks like.">' + esc(j.summary || '') + '</textarea></label>' +
+        (pickFrom.length ? '<div><span class="cx-msrc">Apps it uses (optional — you can also pick tools later on Setup)</span><div class="cx-inline" style="margin-top:6px">' + pickFrom.map(function (a) {
           return '<label class="cx-chip plain" style="cursor:pointer;display:inline-flex"><input type="checkbox" name="cxFApp" value="' + esc(a.appName) + '"' + (j.apps.indexOf(a.appName) >= 0 ? ' checked' : '') + '> ' + esc(a.title) + '</label>';
-        }).join('') : '<span class="cx-msrc">No apps connected yet.</span>') + '</div></div>' +
+        }).join('') + '</div></div>' : '') +
         '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="facts">Save</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div></div>';
     }
-    var chips = [volumeText(j.volume), j.doneBy ? 'Done by ' + j.doneBy + ' today' : '', j.startsFrom ? 'Starts from: ' + j.startsFrom : '', j.apps.length ? 'Uses: ' + j.apps.map(appTitle).join(', ') : '']
-      .filter(Boolean).map(function (t) { return '<span class="cx-chip plain">' + esc(t) + '</span>'; }).join('');
-    return '<div class="cx-facts">' + (chips || '<span class="cx-msrc">How often, who does it and which apps: not said yet.</span>') + '<button type="button" class="cx-link" data-edit="facts">Edit</button></div>' +
-      (j.summary ? '<p class="cx-lead">' + esc(j.summary) + '</p>' : '');
+    var appChips = j.apps.length ? '<span class="cx-chip plain">Apps: ' + esc(j.apps.map(appTitle).join(', ')) + '</span>' : '';
+    return (j.summary ? '<p class="cx-about">' + esc(j.summary) + '</p>' : '<p class="cx-lead">No description yet. Add a short summary or let AI draft the steps below.</p>') +
+      '<div class="cx-facts">' + appChips + '<button type="button" class="cx-link" data-edit="facts">' + (j.summary || j.apps.length ? 'Edit description &amp; apps' : '+ Add description or apps') + '</button></div>';
   }
   function stepsHtml(j) {
     var p = j.proposal && j.proposal.steps && j.proposal.steps.length ? j.proposal : null;
-    var lead = 'In your own words. Becomes the agent' + String.fromCharCode(8217) + 's instructions.';
+    var lead = 'Optional if you wrote a description above — or let AI draft clear steps.';
     var body;
     if (editing === 'steps') {
       body = '<textarea class="cx-area" id="cxSteps" style="min-height:140px" placeholder="One step per line, in your own words.">' + esc((stepsFromDraft && p ? p.steps : j.steps).join(NL)) + '</textarea>' +
         '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="steps">Save</button><button type="button" class="cx-btn" data-cancel>Cancel</button><span class="cx-msrc">One step per line.</span></div>';
     } else if (!j.steps.length && p) {
-      lead = 'Drafted from the ' + plural(j.examples.length, 'example', 'examples') + '. Correct it rather than write it.';
+      lead = j.examples.length ? 'Drafted from ' + plural(j.examples.length, 'example', 'examples') + '. Review or tweak rather than writing from scratch.' : 'Drafted by AI from this job and your space context. Review or tweak it.';
       body = '<div class="cx-draft"><span class="cx-draft-by">Draft by ' + esc(p.by) + '</span><ol class="cx-steps">' + p.steps.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol>' +
         '<div class="cx-inline"><button type="button" class="cx-btn primary" data-steps-use>Use these steps</button><button type="button" class="cx-btn" data-steps-edit>Edit</button><button type="button" class="cx-link muted" data-steps-own>Write my own</button></div></div>';
     } else if (j.steps.length) {
       body = '<ol class="cx-steps">' + j.steps.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol>';
     } else {
-      var canDraft = scope.canSuggest && j.examples.length && !j.draft;
-      body = '<div class="cx-empty">Not written yet. Write the steps the way you would explain them to a new teammate' +
-        (canDraft ? ', or let Context Builder draft them from the ' + plural(j.examples.length, 'example', 'examples') + '.' : '.') +
-        (canDraft ? '<div class="cx-inline" style="margin-top:10px"><button type="button" class="cx-btn primary" data-draft="' + esc(j.id) + '"' + (drafting === j.id ? ' disabled' : '') + '>' + (drafting === j.id ? 'Drafting' + String.fromCharCode(8230) : 'Draft the steps') + '</button></div>' : '') + '</div>';
+      var canDraft = scope.canSuggest && !j.draft;
+      body = '<div class="cx-empty">' +
+        (canDraft
+          ? 'No steps yet. Let AI draft starter steps from this job and your space context, or write your own.'
+          : 'No steps yet. Write them in your own words, or <a class="cx-link" href="/config?section=models">add a model key</a> to draft them with AI.') +
+        (canDraft ? '<div class="cx-inline" style="margin-top:10px"><button type="button" class="cx-btn primary" data-draft="' + esc(j.id) + '"' + (drafting === j.id ? ' disabled' : '') + '>' + (drafting === j.id ? 'Drafting' + String.fromCharCode(8230) : 'Draft steps with AI') + '</button></div>' : '') + '</div>';
     }
     return '<section class="cx-sec"><div class="cx-head"><h2>How you do it</h2><span class="cx-msrc">' + lead + '</span><span class="cx-gap"></span>' +
-      (editing === 'steps' || (!j.steps.length && p) ? '' : '<button type="button" class="cx-link" data-edit="steps">' + (j.steps.length ? 'Edit' : 'Write the steps') + '</button>') + '</div>' + body + '</section>';
+      (editing === 'steps' || (!j.steps.length && p) ? '' : '<button type="button" class="cx-link" data-edit="steps">' + (j.steps.length ? 'Edit' : 'Write my own') + '</button>') + '</div>' + body + '</section>';
   }
   // Context Builder's questions about what the examples don't settle; each answer becomes a rule or a hand-off.
   function questionsHtml(j) {
@@ -435,7 +436,7 @@ ${consoleShellScript}
     var add = editing === 'rule-add'
       ? '<div class="cx-inline"><input type="text" id="cxJRule" maxlength="400" placeholder="e.g. Shipping is refunded only when the item arrived broken"><button type="button" class="cx-btn primary" data-save="rule-add">Add</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>'
       : '';
-    return '<section class="cx-sec"><div class="cx-head"><h2>Rules</h2><span class="cx-msrc">' + (scope.rules.length ? 'Plus ' + plural(scope.rules.length, 'shared rule', 'shared rules') + ' in ' + esc(spaceLabel()) : 'Only for this job') + '</span><span class="cx-gap"></span>' +
+    return '<section class="cx-sec"><div class="cx-head"><h2>Rules <span class="cx-msrc">(optional)</span></h2><span class="cx-msrc">' + (scope.rules.length ? 'Plus ' + plural(scope.rules.length, 'shared rule', 'shared rules') + ' in ' + esc(spaceLabel()) : 'Extra rules just for this job') + '</span><span class="cx-gap"></span>' +
       (editing === 'rule-add' ? '' : '<button type="button" class="cx-link" data-edit="rule-add">+ Add a rule</button>') + '</div>' + (rows ? '<div class="cx-rows">' + rows + '</div>' : '') + add + '</section>';
   }
   function handoffsHtml(j) {
@@ -443,10 +444,10 @@ ${consoleShellScript}
       return '<div class="cx-rowi"><span>' + esc(h.when) + '</span><span class="cx-msrc">' + String.fromCharCode(8594) + ' ' + esc(h.to) + '</span><button type="button" class="cx-link danger" data-handoff-del="' + i + '">Remove</button></div>';
     }).join('');
     var add = editing === 'handoff'
-      ? '<div class="cx-inline"><input type="text" id="cxHWhen" maxlength="300" placeholder="When, e.g. the refund is over $200"><input type="text" id="cxHTo" maxlength="120" placeholder="To whom, e.g. Lisa approves"><button type="button" class="cx-btn primary" data-save="handoff">Add</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>'
+      ? '<div class="cx-inline"><input type="text" id="cxHWhen" maxlength="300" placeholder="When, e.g. the refund is over $200"><input type="text" id="cxHTo" maxlength="120" placeholder="To whom, e.g. a manager approves"><button type="button" class="cx-btn primary" data-save="handoff">Add</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>'
       : '';
-    return '<section class="cx-sec"><div class="cx-head"><h2>Hand it to a person when</h2><span class="cx-gap"></span>' + (editing === 'handoff' ? '' : '<button type="button" class="cx-link" data-edit="handoff">+ Add</button>') + '</div>' +
-      (rows ? '<div class="cx-rows">' + rows + '</div>' : (add ? '' : '<p class="cx-lead">Nothing yet. Say when the agent should stop and ask someone.</p>')) + add + '</section>';
+    return '<section class="cx-sec"><div class="cx-head"><h2>Hand it to a person when <span class="cx-msrc">(optional)</span></h2><span class="cx-gap"></span>' + (editing === 'handoff' ? '' : '<button type="button" class="cx-link" data-edit="handoff">+ Add</button>') + '</div>' +
+      (rows ? '<div class="cx-rows">' + rows + '</div>' : (add ? '' : '<p class="cx-lead">Optional. Say when the agent should stop and ask someone.</p>')) + add + '</section>';
   }
   function examplesHtml(j) {
     // Examples a suggestion took from an agent's runs say what the agent did, not the person.
@@ -460,9 +461,9 @@ ${consoleShellScript}
       ? '<div class="cx-box"><textarea class="cx-area" id="cxExIn" maxlength="4000" style="min-height:70px" placeholder="What came in: the customer' + String.fromCharCode(8217) + 's message or the request"></textarea><input type="text" id="cxExOut" maxlength="2000" placeholder="What you did about it">' +
         '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="example">Add</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div></div>'
       : '';
-    return '<section class="cx-sec"><div class="cx-head"><h2>Examples</h2><span class="cx-msrc">' + (fromRuns ? 'Real requests from the agent' + String.fromCharCode(8217) + 's runs.' : 'Real ones you handled.') + ' Become the agent' + String.fromCharCode(8217) + 's first tests.</span><span class="cx-gap"></span>' +
+    return '<section class="cx-sec"><div class="cx-head"><h2>Examples <span class="cx-msrc">(optional)</span></h2><span class="cx-msrc">' + (fromRuns ? 'Real requests from the agent' + String.fromCharCode(8217) + 's runs.' : 'Added as starter tests on Evaluate.') + '</span><span class="cx-gap"></span>' +
       (editing === 'example' ? '' : '<button type="button" class="cx-link" data-edit="example">+ Add an example</button>') + '</div>' +
-      (cards ? '<div class="cx-examples">' + cards + '</div>' : (add ? '' : '<p class="cx-lead">None yet. Add two or three real ones, including one you said no to.</p>')) + add + '</section>';
+      (cards ? '<div class="cx-examples">' + cards + '</div>' : (add ? '' : '<p class="cx-lead">Optional. Add a couple of real requests to pre-fill Evaluate test cases.</p>')) + add + '</section>';
   }
   function docsHtml(j) {
     var titleOf = function (id) { var d = scope.documents.filter(function (x) { return x.id === id; })[0]; return d ? d.title : 'Removed document'; };
@@ -472,52 +473,59 @@ ${consoleShellScript}
       ? '<div class="cx-inline">' + (others.length ? '<select id="cxDocPick">' + others.map(function (d) { return '<option value="' + esc(d.id) + '">' + esc(d.title) + '</option>'; }).join('') + '</select><button type="button" class="cx-btn primary" data-save="doc">Attach</button>' : '') +
         '<button type="button" class="cx-btn" data-doc-upload>Upload a file</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>'
       : '';
-    return '<section class="cx-sec"><div class="cx-head"><h2>Attached</h2><span class="cx-msrc">Policies, price lists or SOPs this job follows</span><span class="cx-gap"></span>' + (editing === 'doc' ? '' : '<button type="button" class="cx-link" data-edit="doc">+ Attach a document</button>') + '</div>' +
+    return '<section class="cx-sec"><div class="cx-head"><h2>Attached <span class="cx-msrc">(optional)</span></h2><span class="cx-msrc">Policies, price lists or SOPs this job follows</span><span class="cx-gap"></span>' + (editing === 'doc' ? '' : '<button type="button" class="cx-link" data-edit="doc">+ Attach a document</button>') + '</div>' +
       (chips ? '<div class="cx-inline">' + chips + '</div>' : '') + add + '</section>';
   }
   function asideHtml(j) {
     var r = j.readiness;
-    var check = '<div class="cx-check">' +
-      '<span class="' + (r.described ? 'yes' : 'no') + '">Steps written</span>' +
-      '<span class="' + (j.rules.length || j.handoffs.length ? 'yes' : 'no') + '">' + plural(j.rules.length, 'rule', 'rules') + ', ' + plural(j.handoffs.length, 'hand-off', 'hand-offs') + '</span>' +
-      '<span class="' + (r.examples ? 'yes' : 'no') + '">' + plural(r.examples, 'example', 'examples') + '</span>' +
-      (j.proposal && j.proposal.questions && j.proposal.questions.length ? '<span class="no">' + plural(j.proposal.questions.length, 'question', 'questions') + ' to answer</span>' : '') +
-      '<span class="' + (r.appsMissing.length ? 'no' : 'yes') + '">' + (j.apps.length ? (r.appsMissing.length ? 'Not ready: ' + esc(r.appsMissing.map(appTitle).join(', ')) : esc(j.apps.map(appTitle).join(' and ')) + ' connected') : 'No apps needed') + '</span></div>';
+    var summaryBits = [];
+    if (j.steps.length) summaryBits.push(plural(j.steps.length, 'step', 'steps'));
+    else if (j.summary) summaryBits.push('description added');
+    if (j.rules.length) summaryBits.push(plural(j.rules.length, 'rule', 'rules'));
+    if (j.handoffs.length) summaryBits.push(plural(j.handoffs.length, 'hand-off', 'hand-offs'));
+    if (r.examples) summaryBits.push(plural(r.examples, 'example', 'examples'));
+    var info = '<div class="cx-check">' +
+      (summaryBits.length ? '<span class="yes">' + esc(summaryBits.join(' · ')) + '</span>' : '<span class="no">Add a description or draft steps</span>') +
+      (r.appsMissing.length ? '<span class="no">Needs app setup: ' + esc(r.appsMissing.map(appTitle).join(', ')) + '</span>' : '') +
+      '</div>';
     if (j.agent) {
       if (j.agentMissing) {
         return '<aside class="cx-aside"><b>Agent removed</b>' +
           '<p class="cx-msrc" style="margin:0">Previously linked to <b>' + esc(j.agent) + '</b>, which no longer exists. Unlink it to build a new agent or assign another one.</p>' +
-          check +
+          info +
           '<button type="button" class="cx-btn primary" style="justify-content:center" data-unlink="' + esc(j.id) + '" data-unlink-now="1">Unlink agent</button></aside>';
       }
       var targetHref = '/agents/config?agent=' + encodeURIComponent(j.agent) + (j.skill ? '&tab=skills' : '');
       var skillNote = j.skill ? '<p class="cx-msrc" style="margin:0">Runs as skill <code style="font-size:12px">' + esc(j.skill) + '</code> on <b>' + esc(j.agent) + '</b>.</p>' : '';
-      return '<aside class="cx-aside"><b>Done by an agent</b>' + skillNote + check + '<a class="cx-btn primary" style="justify-content:center" href="' + targetHref + '">Open ' + esc(j.agent) + (j.skill ? ' skills' : '') + ARROW + '</a>' +
+      return '<aside class="cx-aside"><b>Done by an agent</b>' + skillNote + info + '<a class="cx-btn primary" style="justify-content:center" href="' + targetHref + '">Open ' + esc(j.agent) + (j.skill ? ' skills' : '') + ARROW + '</a>' +
         '<p class="cx-msrc" style="margin:0">Changed how you do it? Update the agent' + String.fromCharCode(8217) + 's instructions on Setup or Skills, or teach it on Evaluate (taught rules sync back here).</p>' +
         '<div><button type="button" class="cx-link muted" data-unlink="' + esc(j.id) + '">Unlink agent</button></div></aside>';
     }
-    if (j.draft) return '<aside class="cx-aside"><b>Suggested</b><p class="cx-msrc" style="margin:0">Add it as a job first, then write how you do it.</p></aside>';
+    if (j.draft) return '<aside class="cx-aside"><b>Suggested</b><p class="cx-msrc" style="margin:0">Add it as a job first, then turn it into an agent or Skill.</p></aside>';
     var c = whoOf(j);
     var agentLabel = function (a) { return a.displayName || a.name; };
     var choice = scope.agents.length
       ? '<div class="cx-who-list" role="radiogroup" aria-label="Who should do this job?">' +
           '<label class="cx-who' + (c.mode === 'agent' ? ' on' : '') + '"><span class="cx-who-top"><input type="radio" name="cxWho" value="agent"' + (c.mode === 'agent' ? ' checked' : '') + '><b>Add it to an agent</b>' + (j.fromAgent ? '<span class="cx-chip tint">Suggested</span>' : '') + '</span>' +
             '<select id="cxWhoAgent" aria-label="Which agent">' + scope.agents.map(function (a) { return '<option value="' + esc(a.name) + '"' + (a.name === c.agent ? ' selected' : '') + '>' + esc(agentLabel(a)) + '</option>'; }).join('') + '</select>' +
-            '<span class="cx-msrc">' + (j.fromAgent && c.agent === j.fromAgent ? 'These requests already reach it. ' : '') + 'It gets this as one more skill, with no hand-off between agents.</span></label>' +
+            '<span class="cx-msrc">' + (j.fromAgent && c.agent === j.fromAgent ? 'These requests already reach it. ' : '') + 'Saves as an on-demand Skill on this agent.</span></label>' +
           '<label class="cx-who' + (c.mode === 'new' ? ' on' : '') + '"><span class="cx-who-top"><input type="radio" name="cxWho" value="new"' + (c.mode === 'new' ? ' checked' : '') + '><b>Build a new agent</b></span>' +
-            '<span class="cx-msrc">Keeps the other agents focused. This one gets its own instructions and tests.</span></label></div>'
+            '<span class="cx-msrc">Gives this job its own focused agent, tools, and guardrails.</span></label></div>'
       : '';
-    var go = !r.described ? '<button type="button" class="cx-btn" style="justify-content:center" disabled>Write the steps first</button>'
+    var go = !r.described
+      ? (scope.canSuggest
+          ? '<button type="button" class="cx-btn primary" style="justify-content:center" data-draft="' + esc(j.id) + '"' + (drafting === j.id ? ' disabled' : '') + '>' + (drafting === j.id ? 'Drafting steps' + String.fromCharCode(8230) : 'Draft steps with AI') + '</button>'
+          : '<button type="button" class="cx-btn" style="justify-content:center" disabled>Add description or steps first</button>')
       : c.mode === 'agent' ? '<button type="button" class="cx-btn primary" style="justify-content:center" data-give="' + esc(j.id) + '">Add it to ' + esc(c.agent) + '</button>'
       : '<button type="button" class="cx-btn primary" style="justify-content:center" data-build="' + esc(j.id) + '">Build an agent for this job</button>';
     var after = c.mode === 'agent'
-      ? 'It becomes a skill of ' + esc(c.agent) + ': the steps, rules and hand-offs it follows when a request like this comes in. The examples join its tests.'
-      : 'Its instructions come from the steps, rules and hand-offs; its tools from this job' + String.fromCharCode(8217) + 's apps; its first tests from the examples. It starts by asking you before anything that changes something.';
-    return '<aside class="cx-aside"><b>' + (scope.agents.length ? 'Who should do this job?' : r.ready ? 'Ready to automate' : 'Before you automate') + '</b>' + choice + check + go +
+      ? 'Creates an on-demand SKILL.md on ' + esc(c.agent) + '. Any rules, hand-offs, or examples you add are included automatically.'
+      : 'Pre-fills a new agent with this job' + String.fromCharCode(8217) + 's instructions (and any rules or examples you added). Starts safely in Ask-me-first mode.';
+    return '<aside class="cx-aside"><b>' + (scope.agents.length ? 'Who should do this job?' : r.described ? 'Ready to automate' : 'Automate this job') + '</b>' + choice + info + go +
       '<p class="cx-msrc" style="margin:0">' + after + '</p></aside>';
   }
   function jobHtml(j) {
-    var status = j.draft ? '<span class="cx-chip tint">Suggested</span>' : !j.readiness.described ? '<span class="cx-chip warn">Steps missing</span>' : '';
+    var status = j.draft ? '<span class="cx-chip tint">Suggested</span>' : !j.readiness.described ? '<span class="cx-chip warn">Needs description</span>' : '';
     var draftBar = j.draft
       ? '<div class="cx-banner"><b>Suggested by ' + esc(j.draft.by) + '</b><span class="cx-msrc">' + esc(j.draft.reason) + '</span><span class="cx-gap"></span><button type="button" class="cx-btn primary" data-accept="' + esc(j.id) + '">Add as a job</button><button type="button" class="cx-link muted" data-dismiss="' + esc(j.id) + '">Dismiss</button></div>'
       : '';
@@ -604,9 +612,9 @@ ${consoleShellScript}
         setUrl();
         return reload();
       }).then(function () {
-        // Context Builder drafts the steps from its examples straight away.
+        // Context Builder drafts the steps straight away.
         var nj = jobById(id);
-        if (scope.canSuggest && nj && nj.examples.length && !nj.steps.length && !nj.proposal) draftSteps(id);
+        if (scope.canSuggest && nj && !nj.steps.length && !nj.proposal) draftSteps(id);
       }).catch(fail);
       return;
     }
@@ -703,7 +711,15 @@ ${consoleShellScript}
     } else if (what === 'addjob') {
       var jn = val('cxJobName');
       if (!jn) return;
-      api('POST', '/context/jobs', { name: jn }).then(function (d) { editing = ''; openJob = d.job.id; setUrl(); return reload(); }).catch(fail);
+      var js = val('cxJobSummary');
+      api('POST', '/context/jobs', js ? { name: jn, summary: js } : { name: jn }).then(function (d) {
+        editing = '';
+        openJob = d.job.id;
+        setUrl();
+        return reload().then(function () {
+          if (scope && scope.canSuggest) return draftSteps(d.job.id);
+        });
+      }).catch(fail);
     } else if (what === 'paste') {
       var text = val('cxPasteText');
       if (!text) return;
@@ -717,13 +733,9 @@ ${consoleShellScript}
         render();
       }).catch(fail);
     } else if (j && what === 'facts') {
-      var count = Number(val('cxFCount'));
       saveJob(j, {
         name: val('cxFName'),
         summary: val('cxFSummary'),
-        volume: count > 0 ? { count: count, per: val('cxFPer') } : null,
-        doneBy: val('cxFDoneBy'),
-        startsFrom: val('cxFStarts'),
         apps: [].map.call(page.querySelectorAll('input[name="cxFApp"]:checked'), function (x) { return x.value; })
       });
     } else if (j && what === 'steps') {
