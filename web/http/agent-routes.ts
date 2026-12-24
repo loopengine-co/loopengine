@@ -31,7 +31,7 @@ import { addAgentEvalCase, readAgentEvals, type StandIn } from '../agent-evals.j
 import { slugifyAgentName } from '../../core/agent-names.js'
 import { readAgentEvalSeed, saveAgentEvalSeed } from '../agent-eval-seeds.js'
 import { computeAgentSignals, type AgentSummary } from '../agent-signals.js'
-import { addJobCorrectionRule, getJob, jobInstructions, readAllJobs, setJobAgent } from '../../core/context/jobs.js'
+import { addJobCorrectionRule, getJob, jobInstructions, normalizeSkillId, readAllJobs, setJobAgent, skillIdForJob } from '../../core/context/jobs.js'
 import { ContextError } from '../../core/context/lists.js'
 import { readScope } from '../../core/context/space-scope.js'
 import { DEFAULT_SPACE_ID, normalizeSpaceId, setAgentSpace, SpaceError } from '../../core/spaces.js'
@@ -137,27 +137,6 @@ function trimInstalledMcpTools(agentName: string, workspaceApp: WorkspaceMcpApp,
   configureAgentMcpTools(agentName, appName, workspaceApp.spec.replace(/^file:/, ''), choice)
 }
 
-function skillIdForJob(jobName: string, taken: Set<string>): string {
-  // Whole words, up to 28 characters (drops filler stop-words only when longer):
-  // "Change a shipping address" -> "change-a-shipping-address",
-  // "Search techcrunch and product hunt to find ai news" -> "search-techcrunch-product".
-  const words = jobName.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean)
-  const fullSlug = words.join('-')
-  const stopWords = new Set(['and', 'or', 'to', 'for', 'of', 'the', 'a', 'an', 'in', 'on', 'with', 'from', 'by', 'into', 'about'])
-  const filtered = words.filter((w) => !stopWords.has(w))
-  const chosenWords = fullSlug.length <= 28 ? words : (filtered.length ? filtered : words)
-  let base = ''
-  for (const w of chosenWords) {
-    if (!base) base = w.slice(0, 28)
-    else if ((base + '-' + w).length <= 28) base = `${base}-${w}`
-    else break
-  }
-  base = base || 'job'
-  let id = base
-  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`
-  return id
-}
-
 export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
   async function attachAppToAgent(
     agentName: string,
@@ -239,7 +218,8 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
     let createdSkillDesc: string | undefined
     if (contextJob) {
       const taken = new Set(listEditableSkills(name).map((x) => x.id))
-      createdSkillId = skillIdForJob(contextJob.name, taken)
+      const preferredSkillId = normalizeSkillId(body.skillId) ?? contextJob.skillId ?? contextJob.proposal?.skillId
+      createdSkillId = skillIdForJob(contextJob.name, taken, preferredSkillId)
       createdSkillDesc = contextJob.name.trim()
       writeSkill(name, createdSkillId, {
         description: createdSkillDesc,
@@ -475,7 +455,8 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
           const entry = deps.getEntry(name)!
           const dir = agentDir(name)
           const taken = new Set(listEditableSkills(name).map((x) => x.id))
-          const id = skillIdForJob(job.name, taken)
+          const preferredSkillId = normalizeSkillId(body.skillId) ?? job.skillId ?? job.proposal?.skillId
+          const id = skillIdForJob(job.name, taken, preferredSkillId)
           writeSkill(name, id, {
             description: job.name.trim(),
             body: `# ${job.name}\n\n${jobInstructions(job, readScope(job.space).rules)}\n`,

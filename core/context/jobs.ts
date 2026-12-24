@@ -56,6 +56,8 @@ export interface JobProposal {
   questions: JobQuestion[]
   /** Suggested remote tool names per connected app (`appName -> remote[]`). */
   tools?: Record<string, string[]>
+  /** Suggested short semantic Skill ID (e.g. "daily-activity-summary"). */
+  skillId?: string
   by: string
   at: string
 }
@@ -89,6 +91,9 @@ export interface WorkJob {
   agent?: string
   /** The skill on `agent` that holds this job, when added to an existing agent. */
   skill?: string
+  /** Preferred short semantic Skill ID (e.g. "daily-activity-summary"),
+   * suggested by Context Builder or edited by the user before creating the Skill. */
+  skillId?: string
   /** The agent whose runs it was suggested from: the natural one to give it to. */
   fromAgent?: string
   /** A suggestion: who made it and why; `agent` when it came from that agent's runs. */
@@ -101,6 +106,106 @@ export interface WorkJob {
 const FILE = 'jobs.json'
 const MAX_JOBS = 200
 const PERS: JobPer[] = ['day', 'week', 'month']
+const SKILL_ID_MAX = 36
+
+const CLAUSE_NOISE = new Set(['what', 'which', 'who', 'how', 'that', 'when', 'where', 'and', 'then'])
+const GENERIC_PURPOSE_VERBS = new Set(['find', 'get', 'discover', 'collect', 'gather', 'identify'])
+const JOB_STOP_WORDS = new Set([
+  'a', 'an', 'the', 'and', 'or', 'but', 'to', 'for', 'of', 'in', 'on', 'at', 'by', 'with', 'from',
+  'into', 'about', 'over', 'under', 'through', 'via', 'using', 'use', 'as', 'if', 'when', 'where',
+  'while', 'then', 'what', 'which', 'who', 'how', 'this', 'that', 'these', 'those', 'it', 'its',
+  'my', 'our', 'your', 'their', 'me', 'us', 'you', 'them', 'all', 'any', 'some', 'each', 'every',
+  'is', 'are', 'was', 'were', 'be', 'been', 'being', 'has', 'have', 'had', 'do', 'does', 'did',
+  'done', 'can', 'could', 'will', 'would', 'should', 'just', 'also', 'very', 'related', 'relevant',
+  'result', 'results', 'output', 'thing', 'things', 'stuff', 'info', 'information',
+])
+
+function toJobWords(s: string): string[] {
+  return s
+    .toLowerCase()
+    .replace(/['’]s\b/g, '')
+    .replace(/['’](?:re|ve|ll|d|t|m)\b/g, '')
+    .replace(/\bstart\s+up(s?)\b/g, 'startup$1')
+    .replace(/\bfollow\s+up(s?)\b/g, 'followup$1')
+    .replace(/\bcheck\s+in(s?)\b/g, 'checkin$1')
+    .replace(/\bsign\s+up(s?)\b/g, 'signup$1')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean)
+}
+
+/** Normalizes any free-form string into a valid lowercase hyphenated Skill ID
+ * (`[a-z0-9]+(-[a-z0-9]+)*`), capped cleanly on a word boundary. */
+export function normalizeSkillId(raw: unknown, maxLen = SKILL_ID_MAX): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const words = toJobWords(raw)
+  if (!words.length) return undefined
+  let out = ''
+  for (const w of words) {
+    if (!out) out = w.slice(0, maxLen)
+    else if (out.length + 1 + w.length <= maxLen) out = `${out}-${w}`
+    else break
+  }
+  return out || undefined
+}
+
+/** Derives a short, descriptive Skill ID capturing what a job actually does
+ * (preferring an explicit or AI-suggested `preferredSkillId` when present, and
+ * otherwise focusing on the job's core purpose clause instead of chopping the
+ * first few words). Deduplicates against `taken`. */
+export function skillIdForJob(jobName: string, taken: Set<string> = new Set(), preferredSkillId?: string): string {
+  let base = normalizeSkillId(preferredSkillId)
+  if (!base) {
+    const rawWords = toJobWords(jobName)
+    const rawSlug = rawWords.join('-')
+    if (rawWords.length > 0 && rawWords.length <= 4 && rawSlug.length <= 28 && !rawWords.some((w) => CLAUSE_NOISE.has(w))) {
+      base = rawSlug
+    } else {
+      const deliveryMatch = jobName.match(/^(.+?)\s+(?:and|then|,)\s+(?:send|post|email|message|dm|notify|deliver|share|forward|report)\b.*$/i)
+      let focused = jobName
+      if (deliveryMatch) {
+        const leadingMeaningful = toJobWords(deliveryMatch[1]!).filter((w) => !JOB_STOP_WORDS.has(w))
+        if (leadingMeaningful.length >= 2) focused = deliveryMatch[1]!
+      }
+      const purposeMatch = focused.match(
+        /\bto\s+(find|discover|get|collect|gather|identify|generate|create|build|write|draft|produce|extract|summarize|monitor|track)\s+(.+)$/i,
+      )
+      let chosen: string[]
+      if (purposeMatch) {
+        const verb = purposeMatch[1]!.toLowerCase()
+        const goalMeaningful = toJobWords(purposeMatch[2]!).filter((w) => !JOB_STOP_WORDS.has(w))
+        if (goalMeaningful.length >= 2) {
+          chosen = GENERIC_PURPOSE_VERBS.has(verb) && goalMeaningful.length >= 3 ? goalMeaningful : [verb, ...goalMeaningful]
+        } else {
+          const fallback = toJobWords(focused).filter((w) => !JOB_STOP_WORDS.has(w))
+          chosen = fallback.length ? fallback : rawWords
+        }
+      } else {
+        const fallback = toJobWords(focused).filter((w) => !JOB_STOP_WORDS.has(w))
+        chosen = fallback.length ? fallback : rawWords
+      }
+      let slug = ''
+      let count = 0
+      for (const w of chosen) {
+        if (count >= 4) break
+        if (!slug) {
+          slug = w.slice(0, 28)
+          count++
+        } else if (slug.length + 1 + w.length <= 28) {
+          slug = `${slug}-${w}`
+          count++
+        } else {
+          break
+        }
+      }
+      base = slug || 'job'
+    }
+  }
+  let id = base
+  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`
+  return id
+}
 
 export type JobInput = Partial<Omit<WorkJob, 'id' | 'createdAt' | 'updatedAt' | 'draft'>>
 
@@ -152,6 +257,7 @@ function checkJob(input: JobInput, old?: WorkJob): Omit<WorkJob, 'id' | 'created
   return {
     ...(spaceId !== DEFAULT_SPACE_ID ? { space: spaceId } : {}),
     name,
+    ...optional('skillId', pick('skillId', (v) => normalizeSkillId(v), old?.skillId)),
     ...optional('summary', pick('summary', (v) => textOf(v, 600), old?.summary)),
     ...optional('volume', pick('volume', checkVolume, old?.volume)),
     ...optional('doneBy', pick('doneBy', (v) => textOf(v, 80), old?.doneBy)),
@@ -290,9 +396,17 @@ export function addJobCorrectionRule(agent: string, rule: string, skill?: string
 /** Saves (or, with undefined, drops) what Context Builder drafted for the job. */
 export function setJobProposal(id: string, proposal: JobProposal | undefined): WorkJob {
   const cleanedTools = proposal ? cleanToolMap(proposal.tools) : undefined
+  const cleanedSkillId = proposal ? normalizeSkillId(proposal.skillId) : undefined
   const hasContent = Boolean(proposal && (proposal.steps.length || proposal.questions.length || cleanedTools))
   const nextProposal = proposal && hasContent
-    ? { steps: proposal.steps, questions: proposal.questions, ...(cleanedTools ? { tools: cleanedTools } : {}), by: proposal.by, at: proposal.at }
+    ? {
+        steps: proposal.steps,
+        questions: proposal.questions,
+        ...(cleanedTools ? { tools: cleanedTools } : {}),
+        ...(cleanedSkillId ? { skillId: cleanedSkillId } : {}),
+        by: proposal.by,
+        at: proposal.at,
+      }
     : undefined
   return change(id, ({ proposal: _p, ...rest }) => (nextProposal ? { ...rest, proposal: nextProposal } : rest))
 }
@@ -310,9 +424,10 @@ export function settleProposedSteps(id: string, use: boolean): WorkJob {
       patch.tools = { ...(job.tools ?? {}), ...job.proposal.tools }
       patch.apps = [...new Set([...job.apps, ...Object.keys(job.proposal.tools!)])]
     }
+    if (job.proposal.skillId && !job.skillId) patch.skillId = job.proposal.skillId
     updateJob(id, patch)
   }
-  return setJobProposal(id, { ...job.proposal, steps: [], tools: undefined })
+  return setJobProposal(id, { ...job.proposal, steps: [], tools: undefined, skillId: undefined })
 }
 
 /** Answers one of Context Builder's questions: with an option it offered, or the

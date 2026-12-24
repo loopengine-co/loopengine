@@ -429,6 +429,7 @@ ${consoleShellScript}
       }).join('');
       return '<div class="cx-box">' +
         '<label>Job title <span class="cx-msrc">(becomes the Skill description)</span><input type="text" id="cxFName" maxlength="120" value="' + esc(j.name) + '"></label>' +
+        '<label>Skill ID <span class="cx-msrc">(optional &mdash; short lowercase slug like <code>daily-activity-summary</code>)</span><input type="text" id="cxFSkillId" maxlength="36" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="auto-generated from what the job does" value="' + esc(j.skillId || (j.proposal && j.proposal.skillId) || '') + '"></label>' +
         (pickFrom.length ? '<div><span class="cx-msrc">Apps &amp; tools it uses (pick only the exact tools this job needs, or leave tools unticked on an app to use its default read-only tools)</span><div style="display:grid;gap:8px;margin-top:6px">' + toolsPicker + '</div></div>' : '') +
         '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="facts">Save</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div></div>';
     }
@@ -436,6 +437,8 @@ ${consoleShellScript}
     var toolChips = toolPillsHtml(pickedTools);
     var bareApps = j.apps.filter(function (a) { return !Array.isArray(pickedTools[a]) || !pickedTools[a].length; });
     var appChips = bareApps.length ? '<span class="cx-chip plain">Apps: ' + esc(bareApps.map(appTitle).join(', ')) + '</span>' : '';
+    var effectiveSkillId = j.skill || j.skillId || (j.proposal && j.proposal.skillId) || '';
+    var skillIdChip = effectiveSkillId ? '<span class="cx-chip plain">Skill ID: <code style="font-size:12px">' + esc(effectiveSkillId) + '</code></span>' : '';
     var hasAnyTools = scope.connectedApps.some(function (a) { return a.tools && a.tools.length; });
     var pTools = j.proposal && j.proposal.tools && Object.keys(j.proposal.tools).length ? j.proposal.tools : null;
     var hasStepProposal = Boolean(j.proposal && j.proposal.steps && j.proposal.steps.length && !j.steps.length);
@@ -447,7 +450,7 @@ ${consoleShellScript}
     var suggestToolsBtn = scope.canSuggest && !j.draft && j.steps.length && !toolChips && !pTools && hasAnyTools
       ? '<button type="button" class="cx-link" data-draft="' + esc(j.id) + '" data-draft-mode="tools"' + (drafting === j.id ? ' disabled' : '') + '>' + (drafting === j.id ? 'Picking tools' + String.fromCharCode(8230) : 'Suggest tools with AI') + '</button>'
       : '';
-    return '<div class="cx-facts">' + toolChips + appChips +
+    return '<div class="cx-facts">' + skillIdChip + toolChips + appChips +
       '<button type="button" class="cx-link" data-edit="facts">' + (j.apps.length || toolChips ? 'Edit title &amp; tools' : '+ Pick apps &amp; tools') + '</button>' +
       suggestToolsBtn + '</div>' + toolsDraftBox;
   }
@@ -817,6 +820,7 @@ ${consoleShellScript}
       });
       saveJob(j, {
         name: val('cxFName'),
+        skillId: val('cxFSkillId') || null,
         apps: appsPicked,
         tools: Object.keys(toolsPicked).length ? toolsPicked : null
       });
@@ -824,9 +828,11 @@ ${consoleShellScript}
       var steps = document.getElementById('cxSteps').value.split(NL).map(function (s) { return s.trim(); }).filter(Boolean);
       var fromDraft = stepsFromDraft && j.proposal && j.proposal.steps && j.proposal.steps.length;
       var draftTools = fromDraft && j.proposal && j.proposal.tools && Object.keys(j.proposal.tools).length ? j.proposal.tools : null;
+      var draftSkillId = fromDraft && j.proposal && j.proposal.skillId ? j.proposal.skillId : '';
       stepsFromDraft = false;
       var patch = { steps: steps };
       if (draftTools && (!j.tools || !Object.keys(j.tools).length)) patch.tools = draftTools;
+      if (draftSkillId && !j.skillId) patch.skillId = draftSkillId;
       (fromDraft ? api('POST', '/context/jobs/' + j.id + '/steps/discard', {}) : Promise.resolve()).then(function () { return saveJob(j, patch); }).catch(fail);
     } else if (j && what.indexOf('own:') === 0) {
       var own = val('cxOwnAnswer');

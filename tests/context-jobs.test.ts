@@ -4,7 +4,7 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { acceptJob, addJobCorrectionRule, answerJobQuestion, automateNext, clearAgentFromJobs, createJob, getJob, jobInstructions, jobReadiness, perWeek, readJobs, setJobAgent, settleProposedSteps, updateJob } from '../core/context/jobs.js'
+import { acceptJob, addJobCorrectionRule, answerJobQuestion, automateNext, clearAgentFromJobs, createJob, getJob, jobInstructions, jobReadiness, normalizeSkillId, perWeek, readJobs, setJobAgent, settleProposedSteps, skillIdForJob, updateJob } from '../core/context/jobs.js'
 import { createDoc } from '../core/context/library.js'
 import { ContextError, parseModelJson } from '../core/context/lists.js'
 import { buildAgentDialogBody, buildAgentDialogHtml } from '../web/build-agent-dialog.js'
@@ -334,6 +334,7 @@ describe('a job drafted from its examples', () => {
         content: [{
           type: 'text',
           text: JSON.stringify({
+            skillId: 'daily-github-summary',
             steps: ['List today commits and merged PRs in GitHub.', 'Find Evan Yan and send summary in ClickUp chat.'],
             tools: {
               'mcp-github': ['list_commits', 'github_list_pull_requests', 'hallucinated_tool'],
@@ -355,7 +356,10 @@ describe('a job drafted from its examples', () => {
       'mcp-clickup': ['find_member_by_name', 'send_chat_message'],
     })
 
+    expect(drafted.proposal?.skillId).toBe('daily-github-summary')
+
     const used = settleProposedSteps(job.id, true)
+    expect(used.skillId).toBe('daily-github-summary')
     expect(used.steps).toHaveLength(2)
     expect(used.apps).toEqual(['mcp-github', 'mcp-clickup'])
     expect(used.tools).toEqual({
@@ -397,6 +401,17 @@ describe('a job drafted from its examples', () => {
     expect(JOB_DRAFT_PROMPT).toContain('identity or container discovery tool')
     expect(JOB_DRAFT_PROMPT).toContain('Prefer direct scoped listing tools over broad unscoped global search tools')
     expect(JOB_DRAFT_PROMPT).not.toContain('github')
+  })
+
+  it('derives semantic skill IDs from what a job does rather than chopping the first few words', () => {
+    expect(skillIdForJob('Change a shipping address')).toBe('change-a-shipping-address')
+    expect(skillIdForJob("Summarize what's done in github today and send result to Evan Yan in clickup")).toBe('summarize-github-today')
+    expect(skillIdForJob('Search techcrunch and product hunt to find ai related news and start up ideas')).toBe('ai-news-startup-ideas')
+    expect(skillIdForJob('Monitor competitor pricing pages to track price drops and email the sales team')).toBe('track-price-drops')
+    expect(skillIdForJob('Read support inbox to draft refund replies')).toBe('draft-refund-replies')
+    expect(skillIdForJob('Check Jira issues every Friday to summarize sprint progress')).toBe('summarize-sprint-progress')
+    expect(skillIdForJob('Long noisy job title', new Set(['daily-github-summary']), 'Daily GitHub Summary')).toBe('daily-github-summary-2')
+    expect(normalizeSkillId("  Today's AI Startup Digest!!  ")).toBe('today-ai-startup-digest')
   })
 })
 

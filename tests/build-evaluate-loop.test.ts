@@ -508,7 +508,7 @@ export const checkStock: ToolDefinition = {
       'Always confirm the ZIP code before updating the address.',
     )
 
-    // Long sentence-like job title produces a compact whole-word skill slug (<= 28 chars, no filler stop-words)
+    // Long sentence-like job title derives a semantic skill slug from what the job does (not just the first few words)
     const longJob = createJob({
       name: 'Search techcrunch and product hunt to find ai related news and start up ideas',
       steps: ['Search TechCrunch and Product Hunt for AI news', 'Summarize top startup ideas'],
@@ -517,10 +517,22 @@ export const checkStock: ToolDefinition = {
     await routes.handle(makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: longJob.id }), longRes.res, `/agents/${AGENT_NAME}/jobs/from-context`)
     expect(longRes.status()).toBe(201)
     expect(longRes.json().skill.length).toBeLessThanOrEqual(28)
-    expect(longRes.json().skill).toBe('search-techcrunch-product')
-    const longSkill = readFileSync(join(AGENT_DIR, 'skills', 'search-techcrunch-product', 'SKILL.md'), 'utf8')
+    expect(longRes.json().skill).toBe('ai-news-startup-ideas')
+    const longSkill = readFileSync(join(AGENT_DIR, 'skills', 'ai-news-startup-ideas', 'SKILL.md'), 'utf8')
     expect(longSkill).toContain('description: Search techcrunch and product hunt to find ai related news and start up ideas')
     expect(longSkill).toContain('1. Search TechCrunch and Product Hunt for AI news')
+
+    // A job with an explicit or AI-suggested skillId uses it instead of re-slugifying the title
+    const semanticJob = createJob({
+      name: "Summarize what's done in github today and send result to Evan Yan in clickup",
+      skillId: 'daily-github-summary',
+      steps: ['Review today GitHub commits and PRs', 'Send summary to Evan Yan in ClickUp'],
+    })
+    const semanticRes = makeRes()
+    await routes.handle(makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: semanticJob.id }), semanticRes.res, `/agents/${AGENT_NAME}/jobs/from-context`)
+    expect(semanticRes.status()).toBe(201)
+    expect(semanticRes.json().skill).toBe('daily-github-summary')
+    expect(existsSync(join(AGENT_DIR, 'skills', 'daily-github-summary', 'SKILL.md'))).toBe(true)
 
     // Adding a job with no steps as a skill is refused with 400
     const noSteps = createJob({ name: 'Daily standup summary' })
