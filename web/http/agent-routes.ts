@@ -318,10 +318,19 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
           const entry = deps.getEntry(name)!
           const dir = agentDir(name)
           const taken = new Set(listEditableSkills(name).map((x) => x.id))
-          // Whole words, up to 40 characters: "change-a-shipping-address-before".
+          // Whole words, up to 28 characters (drops filler stop-words only when longer):
+          // "Change a shipping address" -> "change-a-shipping-address",
+          // "Search techcrunch and product hunt to find ai news" -> "search-techcrunch-product".
           const words = job.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean)
+          const fullSlug = words.join('-')
+          const stopWords = new Set(['and', 'or', 'to', 'for', 'of', 'the', 'a', 'an', 'in', 'on', 'with', 'from', 'by', 'into', 'about'])
+          const chosenWords = fullSlug.length <= 28 ? words : (words.filter((w) => !stopWords.has(w)).length ? words.filter((w) => !stopWords.has(w)) : words)
           let base = ''
-          for (const w of words) if (!base || (base + '-' + w).length <= 40) base = base ? `${base}-${w}` : w.slice(0, 40)
+          for (const w of chosenWords) {
+            if (!base) base = w.slice(0, 28)
+            else if ((base + '-' + w).length <= 28) base = `${base}-${w}`
+            else break
+          }
           base = base || 'job'
           let id = base
           for (let n = 2; taken.has(id); n++) id = `${base}-${n}`

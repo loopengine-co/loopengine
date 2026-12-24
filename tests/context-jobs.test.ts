@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { acceptJob, addJobCorrectionRule, answerJobQuestion, automateNext, clearAgentFromJobs, createJob, getJob, jobInstructions, jobReadiness, perWeek, readJobs, setJobAgent, settleProposedSteps, updateJob } from '../core/context/jobs.js'
 import { createDoc } from '../core/context/library.js'
 import { ContextError, parseModelJson } from '../core/context/lists.js'
-import { buildAgentDialogBody } from '../web/build-agent-dialog.js'
+import { buildAgentDialogBody, buildAgentDialogHtml } from '../web/build-agent-dialog.js'
 import { agentsConfigPageHtml } from '../web/agents-config-page.js'
 import { interviewPageHtml } from '../web/interview-page.js'
 import { draftJobFromExamples } from '../core/context/job-draft.js'
@@ -254,9 +254,15 @@ describe('the Context page', () => {
     expect(agentsConfigPageHtml).not.toContain('agentContextAccessCard')
     expect(agentsConfigPageHtml).not.toContain('/context/access')
 
-    // Build dialog refreshes Space apps on every open and Interview page script compiles cleanly
+    // Build dialog refreshes Space apps on every open, uses 2 steps (no Step 3 dry-run tests prompt), keeps short whole-word slugs, and Interview page script compiles cleanly
     expect(() => new Function(buildAgentDialogBody)).not.toThrow()
     expect(buildAgentDialogBody).not.toContain('appsLoadedFor === sp')
+    expect(buildAgentDialogHtml).toContain('Step 1 of 2')
+    expect(buildAgentDialogHtml).not.toContain('data-ba-pane="3"')
+    expect(buildAgentDialogHtml).not.toContain('id="baTests"')
+    expect(buildAgentDialogBody).toContain('SLUG_STOP')
+    expect(contextPageHtml).toContain('var isShortTitle = rawName.length > 0 && rawName.length <= 30 && wordCount <= 4;')
+    expect(contextPageHtml).toContain('<button type="button" class="cx-link" data-edit="facts">Edit</button>')
     for (const s of [...interviewPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
     expect(interviewPageHtml).toContain('/config?section=models')
   })

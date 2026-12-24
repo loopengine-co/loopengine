@@ -229,9 +229,16 @@ ${consoleShellScript}
   }
   function buildFromJob(j) {
     if (!window.leBuildAgent) { location.href = '/agents?build=1'; return; }
+    var rawName = String(j.name || '').trim();
+    var wordCount = rawName ? rawName.split(' ').filter(Boolean).length : 0;
+    var isShortTitle = rawName.length > 0 && rawName.length <= 30 && wordCount <= 4;
+    var instr = jobInstructions(j);
+    if (!isShortTitle && rawName && instr.indexOf(rawName) !== 0) {
+      instr = instr ? (rawName + NL + NL + instr) : rawName;
+    }
     window.leBuildAgent.open({
-      displayName: j.name,
-      instructions: jobInstructions(j),
+      displayName: isShortTitle ? rawName : '',
+      instructions: instr,
       summary: j.summary || '',
       apps: j.apps,
       exampleInputs: j.examples.map(function (e) { return e.input; }),
@@ -529,7 +536,7 @@ ${consoleShellScript}
     var draftBar = j.draft
       ? '<div class="cx-banner"><b>Suggested by ' + esc(j.draft.by) + '</b><span class="cx-msrc">' + esc(j.draft.reason) + '</span><span class="cx-gap"></span><button type="button" class="cx-btn primary" data-accept="' + esc(j.id) + '">Add as a job</button><button type="button" class="cx-link muted" data-dismiss="' + esc(j.id) + '">Dismiss</button></div>'
       : '';
-    var head = editing === 'facts' ? '' : '<div class="cx-title"><h1>' + esc(j.name) + '</h1>' + status + '</div>';
+    var head = editing === 'facts' ? '' : '<div class="cx-title"><h1>' + esc(j.name) + '</h1>' + status + '<button type="button" class="cx-link" data-edit="facts">Edit</button></div>';
     var added = justAdded && justAdded.id === j.id
       ? '<div class="cx-banner added"><b>Added from a suggestion</b><span class="cx-msrc">' + esc(justAdded.reason) + ' Check what was filled in.</span><span class="cx-gap"></span><button type="button" class="cx-link muted" data-added-close>Dismiss</button></div>'
       : '';

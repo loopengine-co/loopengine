@@ -468,6 +468,17 @@ export const checkStock: ToolDefinition = {
     expect(summaryRes.status()).toBe(201)
     expect(summaryRes.json().skill).toBe('weekly-digest')
 
+    // Long sentence-like job title produces a compact whole-word skill slug (<= 28 chars, no filler stop-words)
+    const longJob = createJob({
+      name: 'Search techcrunch and product hunt to find ai related news and start up ideas',
+      summary: 'Find AI news and startup ideas daily.',
+    })
+    const longRes = makeRes()
+    await routes.handle(makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: longJob.id }), longRes.res, `/agents/${AGENT_NAME}/jobs/from-context`)
+    expect(longRes.status()).toBe(201)
+    expect(longRes.json().skill.length).toBeLessThanOrEqual(28)
+    expect(longRes.json().skill).toBe('search-techcrunch-product')
+
     const noSteps = createJob({ name: 'Not described' })
     const refused = makeRes()
     await routes.handle(makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: noSteps.id }), refused.res, `/agents/${AGENT_NAME}/jobs/from-context`)

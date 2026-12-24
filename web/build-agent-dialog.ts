@@ -3,11 +3,12 @@
 // blank from the sidebar's "Build an agent" / "+" action, or pre-filled by
 // a caller that passes a prefill.
 //
-// 3 steps:
+// 2 steps:
 //   1. Role & Trigger (name, auto-slug id, trigger, system prompt, model)
 //   2. Apps & Custom Tools (workspace MCP apps + inline HTTP tool + inline TS code tool)
-//   3. Safe Start & Test Cases (Shadow / Ask-me default + seeded dry-run test inputs)
 //
+// Starts safely in Ask-me-first mode automatically (and forwards any prefilled
+// exampleInputs from a Context Job without making users type test cases up front).
 // Submits POST /agents/build and opens
 // /agents/config?agent=<id>&tab=evaluate straight into the Evaluate bench.
 // Inline script uses plain string concatenation and zero backslashes.
@@ -24,7 +25,6 @@ export const buildAgentDialogHtml: string = `<dialog class="ba-dialog" id="baDia
     <ol class="ba-steps" id="baSteps" aria-label="Build steps">
       <li class="ba-step is-active" data-ba-step="1"><span class="ba-step-n">1</span><span>Role &amp; Trigger</span></li>
       <li class="ba-step" data-ba-step="2"><span class="ba-step-n">2</span><span>Apps &amp; Custom Tools</span></li>
-      <li class="ba-step" data-ba-step="3"><span class="ba-step-n">3</span><span>Safe Start &amp; Tests</span></li>
     </ol>
 
     <div class="ba-body" data-ba-pane="1">
@@ -113,26 +113,11 @@ export const buildAgentDialogHtml: string = `<dialog class="ba-dialog" id="baDia
       </div>
     </div>
 
-    <div class="ba-body single" data-ba-pane="3" hidden>
-      <div class="ba-col">
-        <div class="ba-field">
-          <div class="ba-safe-box">
-            <strong>Starts in Shadow / Ask-me-first mode</strong>
-            <span>Every external write (sending email, issuing refunds, changing records) pauses for your 1-click approval in Inbox or your messaging channel. Any schedule starts paused until you test it on the Evaluate tab and click Turn on.</span>
-          </div>
-        </div>
-        <div class="ba-field">
-          <label for="baTests">Dry-run test cases for Evaluate (one per line)</label>
-          <textarea id="baTests" placeholder="Customer asks where order #1042 is&#10;Customer reports damaged item on order #1088 ($35)"></textarea>
-          <p class="hint">Right after creation, LoopEngine opens the Evaluate tab with these test cases ready to dry-run (zero external writes) so you can grade or edit drafts immediately.</p>
-        </div>
-      </div>
-    </div>
-
     <div class="ba-foot">
       <p class="error" id="baError" hidden></p>
+      <span class="hint">Starts in Ask-me-first mode &mdash; external writes pause for approval.</span>
       <span class="ba-spacer"></span>
-      <span class="hint" id="baStepHint">Step 1 of 3</span>
+      <span class="hint" id="baStepHint">Step 1 of 2</span>
     </div>
   </form>
 </dialog>`
@@ -157,7 +142,6 @@ export const buildAgentDialogBody: string = `(function () {
   var codeBox = document.getElementById('baCodeBox');
   var codeName = document.getElementById('baCodeName');
   var codeSrc = document.getElementById('baCodeSrc');
-  var testsInput = document.getElementById('baTests');
   var errEl = document.getElementById('baError');
   var stepHint = document.getElementById('baStepHint');
   var backBtn = document.getElementById('baBack');
@@ -171,11 +155,25 @@ export const buildAgentDialogBody: string = `(function () {
   // Built from a job on the Context page: its id, and the apps it uses.
   var prefillJobId = '';
   var prefillApps = [];
+  var prefillExamples = [];
   var providerKeys = null;
   var appsLoadSeq = 0;
 
+  var SLUG_STOP = { and: 1, or: 1, to: 1, for: 1, of: 1, the: 1, a: 1, an: 1, in: 1, on: 1, with: 1, from: 1, by: 1, into: 1, about: 1 };
   function slugOf(s) {
-    return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 36).replace(/-+$/g, '');
+    var words = String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+    if (!words.length) return '';
+    var full = words.join('-');
+    if (full.length <= 28) return full;
+    var filtered = words.filter(function (w) { return !SLUG_STOP[w]; });
+    var pick = filtered.length ? filtered : words;
+    var out = '';
+    for (var i = 0; i < pick.length; i++) {
+      var next = out ? (out + '-' + pick[i]) : pick[i];
+      if (next.length <= 28) out = next;
+      else break;
+    }
+    return out || pick[0].slice(0, 28);
   }
   function toCamel(s) {
     return String(s || '').replace(/_([a-z0-9])/g, function (_, c) { return c.toUpperCase(); });
@@ -205,7 +203,7 @@ export const buildAgentDialogBody: string = `(function () {
   }
 
   function goStep(n) {
-    step = Math.max(1, Math.min(3, n));
+    step = Math.max(1, Math.min(2, n));
     showErr('');
     var panes = dlg.querySelectorAll('[data-ba-pane]');
     for (var i = 0; i < panes.length; i++) panes[i].hidden = Number(panes[i].getAttribute('data-ba-pane')) !== step;
@@ -216,10 +214,10 @@ export const buildAgentDialogBody: string = `(function () {
       items[j].classList.toggle('is-done', sn < step);
     }
     backBtn.hidden = step === 1;
-    nextBtn.hidden = step === 3;
-    createBtn.hidden = step !== 3;
-    nextBtn.innerHTML = step === 1 ? 'Next: Tools &rarr;' : 'Next: Safe Start &rarr;';
-    stepHint.textContent = 'Step ' + step + ' of 3';
+    nextBtn.hidden = step === 2;
+    createBtn.hidden = step !== 2;
+    nextBtn.innerHTML = 'Next: Tools &rarr;';
+    stepHint.textContent = 'Step ' + step + ' of 2';
   }
 
   displayInput.addEventListener('input', function () {
@@ -321,6 +319,7 @@ export const buildAgentDialogBody: string = `(function () {
     prefillSummary = prefill.summary || '';
     prefillJobId = prefill.jobId || '';
     prefillApps = Array.isArray(prefill.apps) ? prefill.apps : [];
+    prefillExamples = Array.isArray(prefill.exampleInputs) ? prefill.exampleInputs.map(function (s) { return String(s || '').trim(); }).filter(Boolean) : [];
     idTouched = Boolean(prefill.name);
     titleEl.textContent = 'Build an agent' + (window.leShell && window.leShell.spaceName ? ' in ' + window.leShell.spaceName() : '');
     displayInput.value = prefill.displayName || prefill.title || '';
@@ -330,7 +329,6 @@ export const buildAgentDialogBody: string = `(function () {
     triggerKind.value = tk;
     everyWrap.hidden = tk !== 'schedule';
     everyInput.value = (prefill.trigger && prefill.trigger.every) || '24h';
-    testsInput.value = Array.isArray(prefill.exampleInputs) ? prefill.exampleInputs.join(String.fromCharCode(10)) : '';
     goStep(1);
     if (!dlg.open) dlg.showModal();
     displayInput.focus();
@@ -354,7 +352,6 @@ export const buildAgentDialogBody: string = `(function () {
 
     var apps = Array.prototype.map.call(form.querySelectorAll('input[name="apps"]:checked'), function (el) { return el.value; });
     var workspaceTools = Array.prototype.map.call(form.querySelectorAll('input[name="workspaceTools"]:checked'), function (el) { return el.value; });
-    var lines = testsInput.value.split(String.fromCharCode(10)).map(function (s) { return s.trim(); }).filter(Boolean);
     var body = {
       space: (window.leShell && window.leShell.space) ? window.leShell.space() : 'default',
       name: nameVal,
@@ -365,7 +362,7 @@ export const buildAgentDialogBody: string = `(function () {
       trigger: { kind: triggerKind.value, every: triggerKind.value === 'schedule' ? everyInput.value.trim() : undefined },
       apps: apps,
       workspaceTools: workspaceTools,
-      exampleInputs: lines,
+      exampleInputs: prefillExamples,
       jobId: prefillJobId || undefined,
     };
     if (!providerSelect.disabled && providerSelect.value) {
