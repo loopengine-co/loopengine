@@ -46,6 +46,10 @@ describe('Apps', () => {
     expect(APP_CATALOG.every((a) => a.url.startsWith('https://'))).toBe(true)
     expect(await appServer('com.stripe/mcp')).toMatchObject({ title: 'Stripe', url: 'https://mcp.stripe.com', verified: true })
     expect(await appServer('io.github.firecrawl/firecrawl-mcp-server')).toMatchObject({ title: 'Firecrawl', url: 'https://mcp.firecrawl.dev/v2/mcp' })
+    expect(await appServer('io.github.github/github-mcp-server')).toMatchObject({
+      title: 'GitHub',
+      headers: { 'X-MCP-Toolsets': 'context,repos,issues,pull_requests,actions' },
+    })
   })
 })
 

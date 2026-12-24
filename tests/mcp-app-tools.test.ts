@@ -1,15 +1,18 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer, type Server as HttpServer } from 'node:http'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Readable } from 'node:stream'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import { readAgentJob, setAgentTools } from '../core/agent-jobs.js'
 import { generateMcpApp } from '../core/mcp/mcp-app-generator.js'
 import { addWorkspaceMcpApp, WORKSPACE_ABILITIES_DIR_ENV } from '../core/mcp/mcp-store.js'
 import { appTools, refreshAppTools, setAppDefault, AppToolsError } from '../core/mcp/mcp-apps.js'
 import { closeMcpConnections, loadMcpAppTools } from '../core/mcp/mcp-runtime.js'
 import { addActauthRule, applyPlannedRules, readActauthConfig } from '../web/actauth-admin.js'
+import { createAppsRoutes } from '../web/http/apps-routes.js'
 import { McpAppManifestError, configureAgentMcpTools, installAgentMcpApp, listAgentMcpApps } from '../core/mcp/mcp-agent-apps.js'
 // @ts-expect-error — a plain .mjs test fixture, no type declarations
 import { createFakeMcpServer } from './fixtures/fake-mcp-server.mjs'
@@ -188,5 +191,56 @@ describe('changing an agent\'s tools from an app', () => {
     const spec = await connect()
     await install(spec, { mcpTools: ['listThings'] })
     expect(() => configureAgentMcpTools(AGENT_NAME, 'mcp-fake', spec.replace(/^file:/, ''), [])).toThrow(/at least one/)
+  })
+
+  it('PUT /agents/:name/apps/:app saves newly chosen tools without freezing allowedTools (and clears stale freezes)', async () => {
+    const spec = await connect()
+    mkdirSync(AGENT_DIR, { recursive: true })
+    writeFileSync(join(AGENT_DIR, 'index.ts'), `export const config = { name: '${AGENT_NAME}', systemPrompt: 'Report agent.' }\n`)
+    await install(spec, { mcpTools: ['getThing'] })
+    // Simulate a legacy `keepWorkflowTools` freeze stuck on the old tool list
+    setAgentTools(AGENT_DIR, 'main', ['fake_get_thing'])
+    expect(readAgentJob(AGENT_DIR, 'main')?.allowedTools).toEqual(['fake_get_thing'])
+
+    let keepCalled = false
+    const routes = createAppsRoutes({
+      listAgents: () => [AGENT_NAME],
+      getEntry: (n) => (n === AGENT_NAME ? { config: { name: AGENT_NAME, systemPrompt: 'Report agent.' }, createModelCall: () => (async () => ({ stop_reason: 'end_turn', content: [] })) } : undefined),
+      interviewAgents: () => [],
+      agentAppTools: (appName) => {
+        const rec = listAgentMcpApps(AGENT_NAME).find((a) => a.name === appName && a.mcp)
+        return rec?.mcp ? { [AGENT_NAME]: rec.mcp.tools.map((t) => ({ remote: t.remote, decision: 'allow' as const })) } : {}
+      },
+      agentToolNames: async () => loaded(),
+      keepWorkflowTools: async () => {
+        keepCalled = true
+        return ['main']
+      },
+      requestBaseUrl: () => 'http://localhost',
+      secretsProtected: true,
+      readJsonBody: async (req) => {
+        const chunks: Buffer[] = []
+        for await (const c of req) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c))
+        return JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>
+      },
+    })
+
+    const req = Readable.from([Buffer.from(JSON.stringify({ tools: [{ remote: 'listThings', decision: 'allow' }, { remote: 'createThing', decision: 'ask' }] }))]) as unknown as IncomingMessage
+    req.method = 'PUT'
+    req.url = `/agents/${AGENT_NAME}/apps/mcp-fake`
+    let status = 0
+    let body = ''
+    const res = {
+      writeHead(code: number) { status = code; return res },
+      end(chunk?: string | Buffer) { if (chunk) body += chunk.toString(); return res },
+    } as unknown as ServerResponse
+
+    await routes.handleAgentApp(req, res, AGENT_NAME, 'mcp-fake')
+    expect(status).toBe(200)
+    expect(keepCalled).toBe(false)
+    expect(await loaded()).toEqual(['fake_create_thing', 'fake_list_things'])
+    // Stale `allowed_tools` freeze on `main` was cleared so all newly chosen tools are offered to runs
+    expect(readAgentJob(AGENT_DIR, 'main')?.allowedTools).toBeUndefined()
+    expect(JSON.parse(body).workflowsKept).toBeUndefined()
   })
 })

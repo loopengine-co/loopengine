@@ -15,6 +15,7 @@ import {
 } from '#core/mcp/mcp-agent-apps.js'
 import type { AgentModule } from '#core/discover-agents.js'
 import { agentDir } from '#core/agent-env.js'
+import { readAgentJobs, setAgentTools } from '#core/agent-jobs.js'
 import { isMcpAuthError, listMcpServerTools, mcpAppLoadError } from '#core/mcp/mcp-runtime.js'
 import { McpAppGenerationError, generateMcpApp, mcpAppNames } from '#core/mcp/mcp-app-generator.js'
 import {
@@ -72,7 +73,8 @@ export interface AppsRoutesDeps {
   interviewAgents: () => InterviewAgentSource[]
   agentAppTools: (appName: string) => AgentAppTools
   agentToolNames: (agent: string) => Promise<string[]>
-  keepWorkflowTools: (agent: string, before: string[]) => Promise<string[]>
+  /** @deprecated Legacy multi-workflow tool freeze; kept optional for backwards compatibility with older project hosts and no longer called on manual tool changes. */
+  keepWorkflowTools?: (agent: string, before: string[]) => Promise<string[]>
   requestBaseUrl: (req: IncomingMessage) => string
   secretsProtected: boolean
   readJsonBody: ReadJsonBodyFn
@@ -262,7 +264,6 @@ export function createAppsRoutes(deps: AppsRoutesDeps) {
       if (!usable.length) {
         return json(400, { error: `${app.title}'s tools couldn't be read from its server just now: try again, or Check for new tools on the Apps page.` })
       }
-      const before = await deps.agentToolNames(agent)
       if (deps.agentAppTools(appName)[agent]) configureAgentMcpTools(agent, appName, dir, usable)
       else {
         await installAgentMcpApp(agent, app.spec, {
@@ -270,8 +271,17 @@ export function createAppsRoutes(deps: AppsRoutesDeps) {
           mcpDecisions: Object.fromEntries(usable.map((c) => [c.remote, c.decision])),
         })
       }
-      const kept = await deps.keepWorkflowTools(agent, before)
-      return json(200, { ...(await view()), ...(kept.length ? { workflowsKept: kept } : {}) })
+      // Clear any stale per-job `allowed_tools` freeze (e.g. written by legacy
+      // `keepWorkflowTools`) so every tool the operator just chose is actually offered.
+      const dirForAgent = agentDir(agent)
+      for (const job of readAgentJobs(dirForAgent)) {
+        if (job.allowedTools !== undefined) {
+          try {
+            setAgentTools(dirForAgent, job.id, null)
+          } catch {}
+        }
+      }
+      return json(200, await view())
     } catch (err) {
       const message = errorMessage(err)
       if (err instanceof McpAppNotInstalledError) return json(404, { error: message })

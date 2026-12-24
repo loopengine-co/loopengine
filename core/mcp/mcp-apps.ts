@@ -77,7 +77,7 @@ export const APP_CATALOG: AppCatalogEntry[] = [
   { id: 'ai.fireflies/fireflies', site: 'fireflies.ai', title: 'Fireflies.ai', url: 'https://api.fireflies.ai/mcp', category: 'Meetings', description: 'Meeting transcripts, summaries and action items.' },
   { id: 'com.shippo/shippo-mcp', site: 'goshippo.com', title: 'Shippo', url: 'https://mcp.shippo.com', category: 'Shipping', description: 'Shipping rates, labels and tracking.' },
   { id: 'com.aftership.mcp/tracking-public', site: 'aftership.com', title: 'AfterShip', url: 'https://mcp.aftership.com/tracking/public', category: 'Shipping', description: 'Shipment tracking and returns.' },
-  { id: 'io.github.github/github-mcp-server', site: 'github.com', title: 'GitHub', url: 'https://api.githubcopilot.com/mcp/', category: 'Engineering', description: 'Repositories, issues, pull requests and Actions runs.', headers: { 'X-MCP-Toolsets': 'repos,issues,pull_requests,actions' } },
+  { id: 'io.github.github/github-mcp-server', site: 'github.com', title: 'GitHub', url: 'https://api.githubcopilot.com/mcp/', category: 'Engineering', description: 'Repositories, issues, pull requests and Actions runs.', headers: { 'X-MCP-Toolsets': 'context,repos,issues,pull_requests,actions' } },
   { id: 'com.gitlab/mcp', site: 'gitlab.com', title: 'GitLab', url: 'https://gitlab.com/api/v4/mcp', category: 'Engineering', description: 'Projects, issues and merge requests.' },
   { id: 'io.github.getsentry/sentry-mcp', site: 'sentry.io', title: 'Sentry', url: 'https://mcp.sentry.dev/mcp', category: 'Engineering', description: 'Errors, issues and releases.' },
   { id: 'com.vercel/vercel-mcp', site: 'vercel.com', title: 'Vercel', url: 'https://mcp.vercel.com', category: 'Engineering', description: 'Projects, deployments and logs.' },
@@ -460,6 +460,12 @@ export function setAppDefault(spec: string, remote: string, decision: 'allow' | 
 export async function refreshAppTools(spec: string, envValue: (name: string) => string | undefined): Promise<{ added: string[]; removed: string[] }> {
   const dir = spec.replace(/^file:/, '')
   const { name, manifest, rules, rulesPath } = readApp(dir)
+  // Sync updated catalog headers (e.g. GitHub's `context` toolset for `get_me` / `get_teams`)
+  // into existing connected workspace manifests before re-listing tools.
+  const catalogEntry = APP_CATALOG.find((e) => e.url === manifest.mcp.url || e.id === (manifest.generatedFrom as { server?: string } | undefined)?.server)
+  if (catalogEntry?.headers) {
+    manifest.mcp.headers = { ...(manifest.mcp.headers ?? {}), ...catalogEntry.headers }
+  }
   const prefix = prefixOf(name, manifest)
   const listed = await serverTools(dir, manifest, envValue, true)
   const taken = new Set<string>()

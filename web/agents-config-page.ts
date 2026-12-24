@@ -339,7 +339,7 @@ ${evaluateScript}
   // applyActauthConfig, refreshSkillsDependentPanels's own Skills half),
   // so only Overview is left needing a re-fetch.
   function refreshOverviewPanel(name) {
-    fetch('/agents/' + encodeURIComponent(name) + '/config')
+    fetch('/agents/' + encodeURIComponent(name) + '/config', { cache: 'no-store' })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (result) {
         if (currentName !== name) return;
@@ -736,7 +736,7 @@ ${evaluateScript}
   }
 
   function fetchAgentConfig(name) {
-    return fetch('/agents/' + encodeURIComponent(name) + '/config')
+    return fetch('/agents/' + encodeURIComponent(name) + '/config', { cache: 'no-store' })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); });
   }
 

@@ -281,7 +281,8 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
 
   function renderToolSelectFormHtml() {
     return '<form class="add-source" id="toolSelectForm">' +
-      '<label>Tools' +
+      '<div class="tool-picker-field">' +
+        '<label for="toolSelectFilter">Tools</label>' +
         '<input type="text" id="toolSelectFilter" placeholder="Filter by name or description&hellip;">' +
         '<div class="tool-picker-controls">' +
           '<button type="button" id="toolSelectAllBtn">Select all</button>' +
@@ -290,7 +291,7 @@ export const toolsSkillsScript: string = `  // ---- Skills tab: editable — add
           '<span class="hint" id="toolSelectCount"></span>' +
         '</div>' +
         '<div class="tool-picker-list" id="toolSelectList"><p class="hint">Loading tools&hellip;</p></div>' +
-      '</label>' +
+      '</div>' +
       '<div id="toolSelectError" class="error"></div>' +
       '<div class="ed-actions"><button type="button" id="toolSelectCancelBtn" data-dialog-cancel>Cancel</button><button type="submit" id="toolSelectSubmitBtn" class="primary" disabled>Add</button></div>' +
     '</form>';

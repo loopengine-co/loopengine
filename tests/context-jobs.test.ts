@@ -10,7 +10,7 @@ import { ContextError, parseModelJson } from '../core/context/lists.js'
 import { buildAgentDialogBody, buildAgentDialogHtml } from '../web/build-agent-dialog.js'
 import { agentsConfigPageHtml } from '../web/agents-config-page.js'
 import { interviewPageHtml } from '../web/interview-page.js'
-import { draftJobFromExamples } from '../core/context/job-draft.js'
+import { draftJobFromExamples, JOB_DRAFT_PROMPT } from '../core/context/job-draft.js'
 import { suggestJobsFromRuns } from '../core/context/job-runs.js'
 import { FileAgentRunStore, setAgentRunStore, getAgentRunStore, type AgentRun } from '../core/agent-runs.js'
 import { readScope, writeScopeApps, writeScopeRules } from '../core/context/space-scope.js'
@@ -394,6 +394,9 @@ describe('a job drafted from its examples', () => {
       'mcp-github': ['list_commits', 'list_pull_requests'],
       'mcp-clickup': ['find_member_by_name', 'send_chat_message'],
     })
+    expect(JOB_DRAFT_PROMPT).toContain('identity or container discovery tool')
+    expect(JOB_DRAFT_PROMPT).toContain('Prefer direct scoped listing tools over broad unscoped global search tools')
+    expect(JOB_DRAFT_PROMPT).not.toContain('github')
   })
 })
 

@@ -677,6 +677,7 @@ export const toolsEnvScript: string = `  function actauthContentEl() {
       return;
     }
     var dis = toolSelectState.busy ? ' disabled' : '';
+    var prevScroll = listEl.scrollTop;
     listEl.innerHTML = shown.map(function (t) {
       var tag = t.destructive ? ' <span class="hint">destructive</span>' : (t.readOnly ? ' <span class="hint">read-only</span>' : '');
       var opts = ['allow', 'ask', 'deny'].map(function (d) {
@@ -692,6 +693,7 @@ export const toolsEnvScript: string = `  function actauthContentEl() {
         '<select class="ts-decision" data-ts-key="' + escapeHtml(t.key) + '" aria-label="Permission for ' + escapeHtml(t.name) + '"' + dis + '>' + opts + '</select>' +
       '</div>';
     }).join('');
+    listEl.scrollTop = prevScroll;
   }
 
   function openMcpToolSelectDialog(agentName, appName, title) {
