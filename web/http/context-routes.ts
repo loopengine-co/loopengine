@@ -170,10 +170,12 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
       if (req.method === 'POST' && m[2] === '/draft') {
         const modelCall = getContextModel()
         if (!modelCall) {
-          sendJson(res, 400, { error: 'Drafting the steps needs a model: add a model key under Models.' }, noStore)
+          sendJson(res, 400, { error: 'Context Builder needs a model: add a model key under Models.' }, noStore)
           return true
         }
-        sendJson(res, 200, { job: await draftJobFromExamples(modelCall, id, listConnectedContextApps()) }, noStore)
+        const body = await deps.readJsonBody(req).catch(() => ({} as Record<string, unknown>))
+        const mode = body.mode === 'tools' ? 'tools' : 'all'
+        sendJson(res, 200, { job: await draftJobFromExamples(modelCall, id, listConnectedContextApps(), { mode }) }, noStore)
         return true
       }
       if (req.method === 'POST' && (m[2] === '/steps/use' || m[2] === '/steps/discard')) {

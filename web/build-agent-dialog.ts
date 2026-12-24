@@ -152,6 +152,8 @@ export const buildAgentDialogBody: string = `(function () {
 
   var step = 1;
   var idTouched = false;
+  var instrTouched = false;
+  var autoRolePrefix = '';
   var prefillSummary = '';
   // Built from a job on the Context page: its id, and the apps it uses.
   var prefillJobId = '';
@@ -224,8 +226,15 @@ export const buildAgentDialogBody: string = `(function () {
 
   displayInput.addEventListener('input', function () {
     if (!idTouched) idInput.value = slugOf(displayInput.value);
+    if (!instrTouched && autoRolePrefix && instrInput.value.indexOf(autoRolePrefix) === 0) {
+      var clean = displayInput.value.trim();
+      var nextPrefix = clean ? ('You are the ' + clean + ' agent.') : 'You are a focused operations agent.';
+      instrInput.value = nextPrefix + instrInput.value.slice(autoRolePrefix.length);
+      autoRolePrefix = nextPrefix;
+    }
   });
   idInput.addEventListener('input', function () { idTouched = Boolean(idInput.value.trim()); });
+  instrInput.addEventListener('input', function () { instrTouched = true; });
   triggerKind.addEventListener('change', function () { everyWrap.hidden = triggerKind.value !== 'schedule'; });
 
   document.getElementById('baToggleHttp').addEventListener('click', function () {
@@ -330,14 +339,16 @@ export const buildAgentDialogBody: string = `(function () {
     prefillAppTools = (prefill.appTools && typeof prefill.appTools === 'object') ? prefill.appTools : {};
     prefillExamples = Array.isArray(prefill.exampleInputs) ? prefill.exampleInputs.map(function (s) { return String(s || '').trim(); }).filter(Boolean) : [];
     idTouched = Boolean(prefill.name);
+    instrTouched = false;
     titleEl.textContent = 'Build an agent' + (window.leShell && window.leShell.spaceName ? ' in ' + window.leShell.spaceName() : '');
     displayInput.value = prefill.displayName || prefill.title || '';
     idInput.value = prefill.name || slugOf(displayInput.value);
     instrInput.value = prefill.instructions || prefill.systemPrompt || '';
+    autoRolePrefix = instrInput.value.indexOf('You are a focused operations agent.') === 0 ? 'You are a focused operations agent.' : '';
     if (instrHint) {
-      instrHint.textContent = prefillJobId
+      instrHint.textContent = prefillJobId && prefill.hasSteps
         ? 'Short role description for this agent. The job' + String.fromCharCode(8217) + 's steps, rules, and hand-offs will be saved automatically as its first Skill.'
-        : 'Who this agent is: its role, what it handles, and the rules it follows. You can change it later on the agent' + String.fromCharCode(8217) + 's Setup tab.';
+        : 'Who this agent is, what it handles, and the rules it follows. You can refine it anytime on Setup or Evaluate.';
     }
     var tk = prefill.trigger && prefill.trigger.kind ? prefill.trigger.kind : 'on_request';
     triggerKind.value = tk;

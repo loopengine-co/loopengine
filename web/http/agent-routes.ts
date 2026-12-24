@@ -198,7 +198,7 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
       (basePrompt && extraInstructions && extraInstructions !== basePrompt && !basePrompt.includes(extraInstructions)
         ? `${basePrompt}\n\n${extraInstructions}`
         : basePrompt || extraInstructions) ||
-      `You are ${rawDisplay || name}. Follow your skills carefully and ask a human before sending external messages or making changes.`
+      `You are the ${rawDisplay || name} agent. Work accurately with the tools available to you.`
 
     // Pick model: explicit body.model -> workspace default
     let model = deps.pickDefaultModel()
@@ -229,14 +229,16 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
       setAgentJobName(agentDir(name), PRIMARY_JOB_ID, { description: explicitSummary })
     }
 
-    // When built from a Context Job, keep `systemPrompt` as a short role description
-    // and save the Job's steps, rules, and hand-offs as the agent's first Skill.
+    // When built from a Context Job with explicit SOP steps, save the procedure
+    // as an on-demand Skill (with its clean Job title as the 1-line description,
+    // never mid-word truncated). When a Job is just a goal (no SOP steps), keep
+    // it cleanly in `systemPrompt` + task prompt without creating a redundant Skill.
     let createdSkillId: string | undefined
     let createdSkillDesc: string | undefined
-    if (contextJob && (contextJob.steps.length > 0 || Boolean(contextJob.summary?.trim()))) {
+    if (contextJob && contextJob.steps.length > 0) {
       const taken = new Set(listEditableSkills(name).map((x) => x.id))
       createdSkillId = skillIdForJob(contextJob.name, taken)
-      createdSkillDesc = `${contextJob.name}${contextJob.summary ? `: ${contextJob.summary}` : ''}`.slice(0, 300)
+      createdSkillDesc = contextJob.name.trim()
       writeSkill(name, createdSkillId, {
         description: createdSkillDesc,
         body: `# ${contextJob.name}\n\n${jobInstructions(contextJob, readScope(contextJob.space).rules)}\n`,
@@ -252,7 +254,7 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
       try {
         const schedPrompt = createdSkillId
           ? `Use the "${createdSkillId}" skill${createdSkillDesc ? `: ${createdSkillDesc}` : '.'}`
-          : undefined
+          : contextJob?.name.trim() || undefined
         const task = await createScheduledTask({
           task_name: `${wfTitle} (scheduled)`,
           agent: name,
@@ -355,8 +357,8 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
 
     // Seed Evaluate tab with realistic test inputs (both eval-seed and unified Eval Cases)
     const defaultSeed = createdSkillId
-      ? `Use the "${createdSkillId}" skill: ${contextJob?.summary || contextJob?.name || wfTitle}`
-      : `Test run for ${wfTitle}: show what you would do on one typical case from this week.`
+      ? `Use the "${createdSkillId}" skill: ${contextJob?.name || wfTitle}`
+      : contextJob?.name.trim() || `Test run for ${wfTitle}: show what you would do on one typical case from this week.`
     const seedInputs = Array.isArray(body.exampleInputs) && body.exampleInputs.length
       ? body.exampleInputs.map((x) => String(x).trim()).filter(Boolean)
       : [defaultSeed]
@@ -464,16 +466,12 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
             sendJson(res, 404, { error: 'no such job' })
             return true
           }
-          if (!job.steps.length && !job.summary?.trim()) {
-            sendJson(res, 400, { error: 'Add a short description or steps first so the agent knows how to handle this job.' })
-            return true
-          }
           const entry = deps.getEntry(name)!
           const dir = agentDir(name)
           const taken = new Set(listEditableSkills(name).map((x) => x.id))
           const id = skillIdForJob(job.name, taken)
           writeSkill(name, id, {
-            description: `${job.name}${job.summary ? `: ${job.summary}` : ''}`.slice(0, 300),
+            description: job.name.trim(),
             body: `# ${job.name}\n\n${jobInstructions(job, readScope(job.space).rules)}\n`,
           })
           const mainJob = ensurePrimaryJob(name, entry.config).id

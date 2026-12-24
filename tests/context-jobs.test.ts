@@ -247,10 +247,10 @@ describe('the scope and job routes', () => {
 describe('the Context page', () => {
   it('parses, and shows a space’s apps, work and suggested jobs', () => {
     for (const s of [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
-    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'Apps in this space', 'Work in this space', 'Documents in this space', 'id="cx-sec-docs"', 'Suggested jobs', 'Automate next', '/context/scope', '/context/jobs/suggest', 'How you do it', 'Hand it to a person when', 'jobId: j.id', 'j.skill', 'data-unlink', 'Preview', 'Draft steps with AI', 'cxJobSummary']) {
+    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'Apps in this space', 'Work in this space', 'Documents in this space', 'id="cx-sec-docs"', 'Suggested jobs', 'Automate next', '/context/scope', '/context/jobs/suggest', 'How you do it', 'Hand it to a person when', 'jobId: j.id', 'j.skill', 'data-unlink', 'Preview', 'Draft steps with AI', 'Suggest tools with AI']) {
       expect(contextPageHtml).toContain(snippet)
     }
-    for (const gone of ['data-view="memory"', 'data-view="data"', 'data-view="plans"', 'id="cxBuilder"', '/radar', 'data-doc-sens', 'cxDocSens', 'cxFCount', 'cxFDoneBy', 'cxFStarts', 'Write the steps first']) expect(contextPageHtml).not.toContain(gone)
+    for (const gone of ['data-view="memory"', 'data-view="data"', 'data-view="plans"', 'id="cxBuilder"', '/radar', 'data-doc-sens', 'cxDocSens', 'cxFCount', 'cxFDoneBy', 'cxFStarts', 'Write the steps first', 'cxJobSummary', 'cxFSummary', 'Needs description']) expect(contextPageHtml).not.toContain(gone)
     expect(agentsConfigPageHtml).not.toContain('agentContextAccessCard')
     expect(agentsConfigPageHtml).not.toContain('/context/access')
 
@@ -262,6 +262,7 @@ describe('the Context page', () => {
     expect(buildAgentDialogHtml).not.toContain('id="baTests"')
     expect(buildAgentDialogBody).toContain('SLUG_STOP')
     expect(contextPageHtml).toContain('var isShortTitle = rawName.length > 0 && rawName.length <= 30 && wordCount <= 4;')
+    expect(contextPageHtml).toContain('You are a focused operations agent.')
     expect(contextPageHtml).toContain('<button type="button" class="cx-link" data-edit="facts">Edit</button>')
     for (const s of [...interviewPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
     expect(interviewPageHtml).toContain('/config?section=models')
@@ -379,6 +380,17 @@ describe('a job drafted from its examples', () => {
     const acceptedToolsOnly = settleProposedSteps(job.id, true)
     expect(acceptedToolsOnly.steps).toHaveLength(2)
     expect(acceptedToolsOnly.tools).toEqual({
+      'mcp-github': ['list_commits', 'list_pull_requests'],
+      'mcp-clickup': ['find_member_by_name', 'send_chat_message'],
+    })
+
+    // Works with mode: 'tools' (recommends minimal tools & clarifying questions without forcing filler steps)
+    const goalOnly = createJob({ name: 'Summarize today GitHub commits and message Evan Yan in ClickUp' })
+    expect(jobReadiness(goalOnly, new Set()).described).toBe(true)
+    expect(jobReadiness(goalOnly, new Set()).ready).toBe(true)
+    const toolsOnly = await draftJobFromExamples(model, goalOnly.id, catalog, { mode: 'tools' })
+    expect(toolsOnly.proposal?.steps).toEqual([])
+    expect(toolsOnly.proposal?.tools).toEqual({
       'mcp-github': ['list_commits', 'list_pull_requests'],
       'mcp-clickup': ['find_member_by_name', 'send_chat_message'],
     })

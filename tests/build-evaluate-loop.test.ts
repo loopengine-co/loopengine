@@ -526,10 +526,49 @@ export const checkStock: ToolDefinition = {
     expect(longRes.json().skill.length).toBeLessThanOrEqual(28)
     expect(longRes.json().skill).toBe('search-techcrunch-product')
 
-    const noSteps = createJob({ name: 'Not described' })
-    const refused = makeRes()
-    await routes.handle(makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: noSteps.id }), refused.res, `/agents/${AGENT_NAME}/jobs/from-context`)
-    expect(refused.status()).toBe(400)
+    const goalOnly = createJob({ name: 'Daily standup summary' })
+    const addedGoalOnly = makeRes()
+    await routes.handle(makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: goalOnly.id }), addedGoalOnly.res, `/agents/${AGENT_NAME}/jobs/from-context`)
+    expect(addedGoalOnly.status()).toBe(201)
+    expect(addedGoalOnly.json().skill).toBe('daily-standup-summary')
+  })
+
+  it('builds a goal-only Context Job directly into systemPrompt + task prompt without creating a fake Skill', async () => {
+    rmSync(join(schedDir(), 'context'), { recursive: true, force: true })
+    const routes = createAgentRoutes({
+      projectDir: () => process.cwd(),
+      readJsonBody,
+      pickDefaultModel: () => ({ provider: 'openai', model: 'gpt-4o-mini' }),
+      listAgentSummaries: () => [],
+      getEntry: () => undefined,
+      registerNewAgent: async () => true,
+      attachToolLive: () => {},
+    })
+    const job = createJob({
+      name: 'Summarize GitHub activity today and message Evan Yan in ClickUp',
+      rules: [{ text: 'Send via ClickUp direct message.' }],
+    })
+    const built = makeRes()
+    await routes.handle(
+      makeReq('POST', '/agents/build', {
+        name: AGENT_NAME,
+        displayName: 'Report',
+        instructions: 'You are the Report agent.\n\nJob: Summarize GitHub activity today and message Evan Yan in ClickUp\n\nRules:\n- Send via ClickUp direct message.',
+        trigger: { kind: 'schedule', every: '24h' },
+        jobId: job.id,
+      }),
+      built.res,
+      '/agents/build',
+    )
+    expect(built.status()).toBe(200)
+    expect(built.json().skill).toBeUndefined()
+    expect(existsSync(join(AGENT_DIR, 'skills'))).toBe(false)
+    expect(getJob(job.id)?.agent).toBe(AGENT_NAME)
+    expect(getJob(job.id)?.skill).toBeUndefined()
+    const tasks = await listScheduledTasks({ agent: AGENT_NAME })
+    const builtTask = tasks.find((t) => t.task_id === built.json().scheduleId)
+    expect(builtTask?.params?.input).toBe('Summarize GitHub activity today and message Evan Yan in ClickUp')
+    expect(readAgentEvalSeed(AGENT_NAME).inputs[0]).toBe('Summarize GitHub activity today and message Evan Yan in ClickUp')
   })
 
   it('installs ONLY selected MCP tools even when host passes a legacy 2-arg installWorkspaceAppOnAgent callback (and falls back to proposal.tools)', async () => {
