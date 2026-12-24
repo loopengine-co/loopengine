@@ -3,7 +3,7 @@
 // differ. runAgent itself does no I/O and holds no state between calls:
 // callers own conversation history, which is what lets the same function
 // serve a one-shot CLI invocation and a long-lived chat session.
-import { MAX_UNATTENDED_NUDGES, UNATTENDED_NUDGE, asksThePerson } from './unattended.js'
+import { MAX_UNATTENDED_NUDGES, UNATTENDED_NOTE, UNATTENDED_NUDGE, asksThePerson } from './unattended.js'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
@@ -1317,9 +1317,12 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   const withTools = onDemand ? `${withSkills}\n\n${onDemand.index()}` : withSkills
   // Outside content comes marked: how to read it.
   const withNote = tools.some((t) => t.untrusted) ? `${withTools}\n\n${UNTRUSTED_NOTE}` : withTools
+  // Unattended runs keep the user's task message clean and add the concise
+  // approval/tool-call note in the system prompt instead.
+  const withUnattended = options.unattended ? `${withNote}\n\n${UNATTENDED_NOTE}` : withNote
   // Today's date and the workspace's name (core/workspace-facts.ts), last,
   // so the agent's own prompt stays the same leading text from day to day.
-  const systemPrompt = workspaceFactsEnabled() ? `${withNote}\n\n${workspaceFacts()}` : withNote
+  const systemPrompt = workspaceFactsEnabled() ? `${withUnattended}\n\n${workspaceFacts()}` : withUnattended
 
   // Nothing else in this loop bounds a model stuck re-requesting the same
   // (or ping-ponging) tool calls forever — checked before spending a model

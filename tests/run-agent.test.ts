@@ -1947,4 +1947,21 @@ describe('runAgent with nobody watching (unattended)', () => {
     expect((await runAgent(baseConfig(), modelCall, 'go', [], { unattended: true })).text).toBe('Do you approve?')
     expect(seen).toHaveLength(3)
   })
+
+  it('adds the concise unattended rule to the system prompt without modifying user input or blocking send tools', async () => {
+    const captured: { messages: Message[]; system: string }[] = []
+    const modelCall: ModelCall = vi.fn(async (messages, system) => {
+      captured.push({ messages: messages.map((m) => m), system })
+      return textResponse('Sent to ClickUp.')
+    })
+    await runAgent(baseConfig(), modelCall, 'Run your "Daily GitHub" job.', [], { unattended: true })
+    expect(captured[0]!.messages[0]!.content).toBe('Run your "Daily GitHub" job.')
+    expect(captured[0]!.system).toContain('Unattended run:')
+    expect(captured[0]!.system).toContain('send, post, or message an app or person')
+    expect(captured[0]!.system).not.toContain("don't look for a way to send it yourself")
+
+    captured.length = 0
+    await runAgent(baseConfig(), modelCall, 'Hello', [])
+    expect(captured[0]!.system).not.toContain('Unattended run:')
+  })
 })

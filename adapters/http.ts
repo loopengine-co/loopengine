@@ -24,7 +24,6 @@
 // *same* session don't race on read-modify-write of that session's
 // history. What counts as "the same session" is deliberately not this
 // file's call — see AgentConfig.sessionIdFor and defaultSessionIdFor below.
-import { UNATTENDED_NOTE } from '#core/unattended.js'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -1774,8 +1773,7 @@ async function executeUnattendedRun(agent: string, message: string, rawSessionId
   const tenant = 'default'
   const environment = process.env.LOOPENGINE_ENV ?? 'production'
   const outcome = await sessions.withSession(`${tenant}:${environment}:${agent}:${rawSessionId}`, async (history) => {
-    // Nobody is in its chat: how to ask for a decision goes with it.
-    const result = await runAgent(config, modelCall, `${message}\n\n${UNATTENDED_NOTE}`, history, {
+    const result = await runAgent(config, modelCall, message, history, {
       tenant,
       sessionId: rawSessionId,
       channel: 'http',
