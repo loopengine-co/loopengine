@@ -125,6 +125,24 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
     var mascotTpl = document.getElementById('ovMascot');
     var runnableSkills = (cfg.skills || []).filter(function (s) { return s && s.name && s.name !== 'main'; });
     var skillCount = runnableSkills.length;
+    function defaultTaskPromptOf(c) {
+      var sp = String((c && c.systemPrompt) || '');
+      var lines = sp.split(String.fromCharCode(10));
+      for (var i = 0; i < lines.length; i++) {
+        var line = lines[i].trim();
+        if (line.indexOf('Job:') === 0) {
+          var goal = line.slice(4).trim();
+          if (goal) return goal;
+        }
+      }
+      if (runnableSkills.length === 1) {
+        var s = runnableSkills[0];
+        var desc = String(s.description || '').split(String.fromCharCode(10)).join(' ').trim();
+        return 'Use the "' + s.name + '" skill' + (desc ? ': ' + desc : '.');
+      }
+      return '';
+    }
+    var defaultPrompt = defaultTaskPromptOf(cfg);
     function skillChipsRow(targetId, mode) {
       if (!runnableSkills.length) return '';
       return '<div class="ov-skill-chips"><span class="ov-skill-chips-label">Use skill:</span>' +
@@ -156,7 +174,7 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
         (cfg.systemPrompt ? '<p class="ov-hero-sub">' + escapeHtml(cfg.systemPrompt) + '</p>' : '') + '</div>' + (mascotTpl ? mascotTpl.innerHTML : '') + agentDialog + dupDialog + '</div>' +
       summaryBar +
       // How this agent runs: always visible on Setup (Run now, Schedules, Webhooks, Messaging Channels & API).
-      '<section class="ov-run-card" id="ovSchedules">' +
+      '<section class="ov-run-card" id="ovSchedules" data-default-prompt="' + escapeHtml(defaultPrompt) + '">' +
         '<div class="ov-run-head">' +
           '<div><h3>How this agent runs</h3><p class="hint" style="margin:2px 0 0">Give this agent a task on demand, schedule recurring jobs, or trigger it from webhooks, messaging, or API.</p></div>' +
           '<div class="ov-role-actions">' +
@@ -167,7 +185,7 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
         '</div>' +
         '<form class="ov-run-form" id="ovRunNowForm" hidden>' +
           '<label class="ov-run-label"><span>Task prompt for this run</span>' +
-            '<textarea class="ov-run-textarea" id="ovRunNowInput" rows="2" placeholder="Describe the task for this run (e.g. Triage order #4821 refund, or summarize yesterday' + String.fromCharCode(39) + 's tickets). Leave blank only if this agent pulls its own work."></textarea>' +
+            '<textarea class="ov-run-textarea" id="ovRunNowInput" rows="2" placeholder="Describe the task for this run (e.g. Triage order #4821 refund, or summarize yesterday' + String.fromCharCode(39) + 's tickets). Leave blank only if this agent pulls its own work.">' + escapeHtml(defaultPrompt) + '</textarea>' +
           '</label>' +
           skillChipsRow('ovRunNowInput', 'run') +
           '<div class="ov-run-row">' +
@@ -189,7 +207,7 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
             '<label id="ovSchedAtWrap"><span>Time (optional, 24h)</span><input type="text" id="ovSchedAt" value="09:00" placeholder="09:00"></label>' +
             '<label><span>Schedule label</span><input type="text" id="ovSchedName" placeholder="e.g. Morning ticket digest"></label>' +
           '</div>' +
-          '<label class="ov-run-label"><span>Task prompt for each run</span><input type="text" id="ovSchedMsg" placeholder="e.g. Summarize yesterday' + String.fromCharCode(39) + 's open tickets and highlight urgent escalations"></label>' +
+          '<label class="ov-run-label"><span>Task prompt for each run</span><input type="text" id="ovSchedMsg" value="' + escapeHtml(defaultPrompt) + '" placeholder="e.g. Summarize yesterday' + String.fromCharCode(39) + 's open tickets and highlight urgent escalations"></label>' +
           skillChipsRow('ovSchedMsg', 'schedule') +
           '<div class="ov-run-row">' +
             '<label class="http-tool-inline-label" id="ovSchedNotifyWrap"><input type="checkbox" id="ovSchedNotify" checked> Send result to connected messaging channel</label>' +
@@ -622,6 +640,7 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
         card._editingSchedId = null;
         addForm.reset();
         atInput.value = '09:00';
+        msgInput.value = card.getAttribute('data-default-prompt') || '';
         atWrap.hidden = false;
         if (notifyWrap) notifyWrap.hidden = false;
         saveBtn.textContent = 'Save schedule';
@@ -650,7 +669,12 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
 
       runToggle.addEventListener('click', function () {
         runForm.hidden = !runForm.hidden;
-        if (!runForm.hidden) { addForm.hidden = true; whForm.hidden = true; runInput.focus(); }
+        if (!runForm.hidden) {
+          addForm.hidden = true;
+          whForm.hidden = true;
+          if (!runInput.value.trim()) runInput.value = card.getAttribute('data-default-prompt') || '';
+          runInput.focus();
+        }
       });
       addToggle.addEventListener('click', function () {
         var wasOpen = !addForm.hidden && !card._editingSchedId;
@@ -796,6 +820,22 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
             saveBtn.textContent = card._editingSchedId ? 'Save changes' : 'Save schedule';
           });
       });
+      // Fallback for agents whose systemPrompt doesn't start with a "Job:" line:
+      // pull the linked Context Job from /eval-seed so Run now & Add schedule still pre-fill.
+      if (!card.getAttribute('data-default-prompt')) {
+        fetch('/agents/' + encodeURIComponent(name) + '/eval-seed', { headers: { accept: 'application/json' } })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (d) {
+            if (currentName !== name || !d || !Array.isArray(d.contextJobs) || !d.contextJobs.length) return;
+            var cj = d.contextJobs[0];
+            var fallback = cj.skill ? ('Use the "' + cj.skill + '" skill: ' + cj.name) : String(cj.name || '').trim();
+            if (!fallback) return;
+            card.setAttribute('data-default-prompt', fallback);
+            if (runInput && !runInput.value.trim()) runInput.value = fallback;
+            if (msgInput && !msgInput.value.trim() && !card._editingSchedId) msgInput.value = fallback;
+          })
+          .catch(function () {});
+      }
     }
 
     // Load schedules

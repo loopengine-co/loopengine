@@ -247,10 +247,10 @@ describe('the scope and job routes', () => {
 describe('the Context page', () => {
   it('parses, and shows a space’s apps, work and suggested jobs', () => {
     for (const s of [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
-    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'Apps in this space', 'Work in this space', 'Documents in this space', 'id="cx-sec-docs"', 'Suggested jobs', 'Automate next', '/context/scope', '/context/jobs/suggest', 'How you do it', 'Hand it to a person when', 'jobId: j.id', 'j.skill', 'data-unlink', 'Preview', 'Draft steps with AI', 'Suggest tools with AI']) {
+    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'Apps in this space', 'Work in this space', 'Documents in this space', 'id="cx-sec-docs"', 'Suggested jobs', 'Automate next', '/context/scope', '/context/jobs/suggest', 'How you do it', 'Hand it to a person when', 'jobId: j.id', 'j.skill', 'data-unlink', 'Preview', 'Draft steps with AI', 'Suggest tools with AI', 'cxJobSummary', 'cxFSummary']) {
       expect(contextPageHtml).toContain(snippet)
     }
-    for (const gone of ['data-view="memory"', 'data-view="data"', 'data-view="plans"', 'id="cxBuilder"', '/radar', 'data-doc-sens', 'cxDocSens', 'cxFCount', 'cxFDoneBy', 'cxFStarts', 'Write the steps first', 'cxJobSummary', 'cxFSummary', 'Needs description']) expect(contextPageHtml).not.toContain(gone)
+    for (const gone of ['data-view="memory"', 'data-view="data"', 'data-view="plans"', 'id="cxBuilder"', '/radar', 'data-doc-sens', 'cxDocSens', 'cxFCount', 'cxFDoneBy', 'cxFStarts', 'Write the steps first', 'Needs description']) expect(contextPageHtml).not.toContain(gone)
     expect(agentsConfigPageHtml).not.toContain('agentContextAccessCard')
     expect(agentsConfigPageHtml).not.toContain('/context/access')
 

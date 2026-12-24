@@ -355,8 +355,9 @@ ${consoleShellScript}
   function workHtml() {
     var adder = editing === 'addjob'
       ? '<div class="cx-box">' +
-          '<input type="text" id="cxJobName" maxlength="120" placeholder="What should be done? e.g. Summarize today&#39;s GitHub commits and send to Evan Yan in ClickUp">' +
-          '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="addjob">' + (scope.canSuggest ? 'Add &amp; pick tools' : 'Add') + '</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div></div>'
+          '<input type="text" id="cxJobName" maxlength="120" placeholder="Job title, e.g. Daily GitHub summary to ClickUp">' +
+          '<textarea class="cx-area" id="cxJobSummary" maxlength="600" style="min-height:64px" placeholder="Description (optional): add any extra details, output format, or what done looks like."></textarea>' +
+          '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="addjob">' + (scope.canSuggest ? 'Add &amp; draft steps' : 'Add') + '</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div></div>'
       : '';
     var body = scope.jobs.length
       ? '<div class="cx-list">' + scope.jobs.map(jobRowHtml).join('') + '</div>'
@@ -437,7 +438,8 @@ ${consoleShellScript}
           toolList + '</div>';
       }).join('');
       return '<div class="cx-box">' +
-        '<label>Job goal<input type="text" id="cxFName" maxlength="120" value="' + esc(j.name) + '"></label>' +
+        '<label>Job title<input type="text" id="cxFName" maxlength="120" value="' + esc(j.name) + '"></label>' +
+        '<label>Description <span class="cx-msrc">(optional)</span><textarea class="cx-area" id="cxFSummary" maxlength="600" style="min-height:70px" placeholder="Optional: add any extra details, output format, or what done looks like.">' + esc(j.summary || '') + '</textarea></label>' +
         (pickFrom.length ? '<div><span class="cx-msrc">Apps &amp; tools it uses (pick only the exact tools this job needs, or leave tools unticked on an app to use its default read-only tools)</span><div style="display:grid;gap:8px;margin-top:6px">' + toolsPicker + '</div></div>' : '') +
         '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="facts">Save</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div></div>';
     }
@@ -458,7 +460,7 @@ ${consoleShellScript}
       : '';
     return (j.summary ? '<p class="cx-about">' + esc(j.summary) + '</p>' : '') +
       '<div class="cx-facts">' + toolChips + appChips +
-      '<button type="button" class="cx-link" data-edit="facts">' + (j.apps.length || toolChips ? 'Edit title &amp; tools' : '+ Pick apps &amp; tools') + '</button>' +
+      '<button type="button" class="cx-link" data-edit="facts">' + (j.summary || j.apps.length || toolChips ? 'Edit description &amp; tools' : '+ Add description or tools') + '</button>' +
       suggestToolsBtn + '</div>' + toolsDraftBox;
   }
   function stepsHtml(j) {
@@ -787,12 +789,13 @@ ${consoleShellScript}
     } else if (what === 'addjob') {
       var jn = val('cxJobName');
       if (!jn) return;
-      api('POST', '/context/jobs', { name: jn }).then(function (d) {
+      var js = val('cxJobSummary');
+      api('POST', '/context/jobs', js ? { name: jn, summary: js } : { name: jn }).then(function (d) {
         editing = '';
         openJob = d.job.id;
         setUrl();
         return reload().then(function () {
-          if (scope && scope.canSuggest) return draftSteps(d.job.id, 'tools');
+          if (scope && scope.canSuggest) return draftSteps(d.job.id, 'all');
         });
       }).catch(fail);
     } else if (what === 'paste') {
@@ -819,6 +822,7 @@ ${consoleShellScript}
       });
       saveJob(j, {
         name: val('cxFName'),
+        summary: val('cxFSummary'),
         apps: appsPicked,
         tools: Object.keys(toolsPicked).length ? toolsPicked : null
       });

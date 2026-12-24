@@ -31,7 +31,7 @@ import { addAgentEvalCase, readAgentEvals, type StandIn } from '../agent-evals.j
 import { slugifyAgentName } from '../../core/agent-names.js'
 import { readAgentEvalSeed, saveAgentEvalSeed } from '../agent-eval-seeds.js'
 import { computeAgentSignals, type AgentSummary } from '../agent-signals.js'
-import { addJobCorrectionRule, getJob, jobInstructions, setJobAgent } from '../../core/context/jobs.js'
+import { addJobCorrectionRule, getJob, jobInstructions, readAllJobs, setJobAgent } from '../../core/context/jobs.js'
 import { readScope } from '../../core/context/space-scope.js'
 import { DEFAULT_SPACE_ID, normalizeSpaceId, setAgentSpace, SpaceError } from '../../core/spaces.js'
 import { ensurePrimaryJob, PRIMARY_JOB_ID } from '../agent-self-improve.js'
@@ -641,10 +641,14 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
           const blips = agentSummary ? await computeAgentSignals([agentSummary]) : []
           const graduation = blips.find((b) => b.kind === 'graduation') ?? null
           const editableSkills = listEditableSkills(name)
+          const contextJobs = readAllJobs()
+            .filter((j) => !j.draft && j.agent === name)
+            .map((j) => ({ id: j.id, name: j.name, ...(j.skill ? { skill: j.skill } : {}) }))
           sendJson(res, 200, {
             seed,
             primaryWorkflow: primaryWf,
             jobs: jobs.map((w) => ({ id: w.id, title: w.title })),
+            contextJobs,
             skills: editableSkills.map((s) => ({ id: s.id, description: s.description })),
             evalCases: evals.cases.length,
             graduation,

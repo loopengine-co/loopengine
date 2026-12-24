@@ -569,6 +569,24 @@ export const checkStock: ToolDefinition = {
     const builtTask = tasks.find((t) => t.task_id === built.json().scheduleId)
     expect(builtTask?.params?.input).toBe('Summarize GitHub activity today and message Evan Yan in ClickUp')
     expect(readAgentEvalSeed(AGENT_NAME).inputs[0]).toBe('Summarize GitHub activity today and message Evan Yan in ClickUp')
+
+    // /eval-seed also exposes linked contextJobs so Run now and + Add schedule auto-fill the job goal
+    const entries = new Map<string, AgentRouteEntry>([
+      [AGENT_NAME, { config: { name: AGENT_NAME, systemPrompt: 'You are the Report agent.' } as AgentConfig, createModelCall: () => (async () => ({ stop_reason: 'end_turn', content: [] })) as ModelCall }],
+    ])
+    const seedRoutes = createAgentRoutes({
+      projectDir: () => process.cwd(),
+      readJsonBody,
+      pickDefaultModel: () => ({ provider: 'openai', model: 'gpt-4o-mini' }),
+      listAgentSummaries: () => [],
+      getEntry: (n) => entries.get(n),
+      registerNewAgent: async () => true,
+      attachToolLive: () => {},
+    })
+    const seedRes = makeRes()
+    await seedRoutes.handle(makeReq('GET', `/agents/${AGENT_NAME}/eval-seed`), seedRes.res, `/agents/${AGENT_NAME}/eval-seed`)
+    expect(seedRes.status()).toBe(200)
+    expect(seedRes.json().contextJobs).toEqual([{ id: job.id, name: 'Summarize GitHub activity today and message Evan Yan in ClickUp' }])
   })
 
   it('installs ONLY selected MCP tools even when host passes a legacy 2-arg installWorkspaceAppOnAgent callback (and falls back to proposal.tools)', async () => {
