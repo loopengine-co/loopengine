@@ -288,6 +288,8 @@ export type AgentMemoryConfig =
       spaceRead?: boolean
       /** Whether the agent can write shared Space memory (default false; requires context !== false). */
       spaceWrite?: boolean
+      /** Whether the agent may auto-save memory after reading untrusted external content without human approval (default false — asks approval). */
+      allowUntrustedWrites?: boolean
     }
 
 export type CodeExecutionLanguage = 'python' | 'javascript'

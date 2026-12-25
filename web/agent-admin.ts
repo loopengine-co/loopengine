@@ -4,6 +4,7 @@
 import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { checkRunDelivery, getAgentTriggerStore, listAgentTriggers } from '../core/agent-triggers.js'
+import { clearAllAgentMemories } from '../core/memory.js'
 import {
   agentRunMessage,
   clearAgentJobFields,
@@ -380,6 +381,7 @@ export async function forgetAgentJob(agentName: string, agentDir: string, id: st
 export interface ForgottenAgent {
   schedules: number
   webhooks: number
+  memories: number
 }
 
 /** Deletes an agent made in the console (a folder with an index.ts):
@@ -402,8 +404,9 @@ export async function forgetAgent(agentName: string, agentDir: string): Promise<
     await getAgentTriggerStore().remove(trigger.trigger_id)
     webhooks++
   }
+  const memories = clearAllAgentMemories(agentName)
   rmSync(agentDir, { recursive: true, force: true })
-  return { schedules, webhooks }
+  return { schedules, webhooks, memories }
 }
 
 /** Moves each live schedule's legacy notify box onto its agent job's

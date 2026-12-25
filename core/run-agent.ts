@@ -33,7 +33,8 @@ import { loadMcpAppTools } from './mcp/mcp-runtime.js'
 import { createReadSkillFileTool, skillExtraFiles, summarizeSkillFiles } from './system-tools/read_skill_file.js'
 import { workspaceFacts, workspaceFactsEnabled } from './workspace-facts.js'
 import { systemTools, createAskUserTool, createScheduleTools, createContextTools, createAgentRunsTools, createMemoryTools, createExecuteCodeTool, CliQuestionHandler, isDurableQuestionHandler, type PendingQuestion } from './system-tools/index.js'
-import { EphemeralMemoryStore, getMemoryStore, memoryPromptBlock, resolveMemoryConfig } from './memory.js'
+import { isMemoryWriteAction } from './system-tools/memory.js'
+import { EphemeralMemoryStore, getMemoryStore, memoryPromptBlock, resolveMemoryConfig, type ResolvedMemoryConfig } from './memory.js'
 import { resolveCodeExecutionConfig } from './security/code-sandbox.js'
 import type { BridgedToolSummary } from './security/code-rpc.js'
 import { readScope } from './context/space-scope.js'
@@ -883,6 +884,11 @@ export async function loadSubagentAsTools(config: AgentConfig): Promise<ToolDefi
 interface TurnContext {
   /** The input screen's mode, and whether this turn flagged anything. */
   screen: { mode: InputScreenMode; flagged: boolean }
+  untrustedSources: Set<string>
+  ownRules: RuleSet
+  askBeforeChanges: boolean
+  memoryCfg: ResolvedMemoryConfig
+  memoryTool?: ToolDefinition
   /** RunAgentOptions.customerId: who the run is for. */
   customerId?: string
   /** The agent's config, for the spend check before each model call. */
@@ -1079,19 +1085,44 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
         })
 
   const screen = { mode: (config.inputScreen ?? 'flag') as InputScreenMode, flagged: false }
+  const untrustedSources = new Set<string>()
+  // Seed untrusted taint if prior conversation history already contains <untrusted> tool results.
+  for (const msg of history) {
+    if (Array.isArray(msg.content)) {
+      for (const b of msg.content) {
+        if (b.type === 'tool_result' && typeof b.content === 'string') {
+          for (const m of b.content.matchAll(/<untrusted\s+source="([^"]+)">/g)) {
+            if (m[1]) untrustedSources.add(m[1].replace(/^tool:/, ''))
+          }
+        }
+      }
+    }
+  }
 
   const memoryCfg = resolveMemoryConfig(config)
   const memoryStore = options.evalMode ? new EphemeralMemoryStore(getMemoryStore()) : getMemoryStore()
+  const memoryWriteApprovalReason = (): string | undefined => {
+    if (options.askBeforeChanges) return 'Test run (ask before changes): confirm before modifying saved memory.'
+    if (safeMode()) return 'Global Safe Mode: confirm before modifying saved memory.'
+    if (untrustedSources.size > 0 && !memoryCfg.allowUntrustedWrites) {
+      return `Untrusted outside content was read (${[...untrustedSources].join(', ')}): confirm before saving to persistent memory.`
+    }
+    return undefined
+  }
   const memoryTools = createMemoryTools(config.name, {
     config: memoryCfg,
     store: memoryStore,
     sessionId: options.sessionId,
+    tenant: scope.tenant,
+    customerId: options.customerId,
     evalMode: Boolean(options.evalMode),
     isWriteBlocked: () =>
-      screen.mode === 'ask' && screen.flagged
-        ? 'Blocked saving memory: untrusted input triggered the prompt-injection screen earlier in this turn.'
+      screen.flagged
+        ? 'Blocked saving memory: suspicious instructions were detected in input earlier in this turn.'
         : undefined,
+    getApprovalReason: memoryWriteApprovalReason,
   })
+  const memoryTool = memoryTools[0]
 
   const codeCfg = resolveCodeExecutionConfig(config)
   const evalReplayRef: { replay: RecordedCall[] } = {
@@ -1244,11 +1275,14 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
                 })
                 const effectiveValue = after.value
                 const text = typeof effectiveValue === 'string' ? effectiveValue : JSON.stringify(effectiveValue)
-                if (target.untrusted && screen.mode !== 'off') {
-                  const signs = screenText(text)
-                  if (signs.length) {
-                    if (screen.mode === 'ask') screen.flagged = true
-                    log({ type: 'input:flagged', source: `tool:${toolName}`, signs, asking: screen.mode === 'ask' })
+                if (target.untrusted) {
+                  untrustedSources.add(toolName)
+                  if (screen.mode !== 'off') {
+                    const signs = screenText(text)
+                    if (signs.length) {
+                      screen.flagged = true
+                      log({ type: 'input:flagged', source: `tool:${toolName}`, signs, asking: screen.mode === 'ask' })
+                    }
                   }
                 }
                 return { ok: true, result: capToolResult(text, rt.maxToolResult) }
@@ -1516,9 +1550,12 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   // injected into the cacheable prompt prefix unless Context Access is Off.
   const spaceContext = contextScope === false ? '' : spaceContextBlock(config.name)
   const withSpaceContext = spaceContext ? `${config.systemPrompt}\n\n${spaceContext}` : config.systemPrompt
-  // Frozen pinned working memory for this agent (and Space memory when readable) —
+  // Frozen pinned working memory for this agent (strictly scoped by tenant & customerId) —
   // snapshot at turn start so mid-turn writes don't bust prompt prefix caching.
-  const memoryBlock = memoryPromptBlock(config.name, memoryCfg, memoryStore)
+  const memoryBlock = memoryPromptBlock(config.name, memoryCfg, memoryStore, {
+    tenant: scope.tenant,
+    customerId: options.customerId,
+  })
   const withMemory = memoryBlock ? `${withSpaceContext}\n\n${memoryBlock}` : withSpaceContext
   const withSkills = skillIndex.length
     ? `${withMemory}\n\nAvailable skills:\n${skillIndex.map((s) => `- ${s.name}: ${s.description}`).join('\n')}`
@@ -1563,6 +1600,11 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
     log,
     config,
     screen,
+    untrustedSources,
+    ownRules,
+    askBeforeChanges: Boolean(options.askBeforeChanges),
+    memoryCfg,
+    ...(memoryTool ? { memoryTool } : {}),
     scope,
     sessionId: options.sessionId,
     ...(options.customerId ? { customerId: options.customerId } : {}),
@@ -1626,7 +1668,7 @@ async function runLoop(ctx: TurnContext, messages: Message[], newMessages: Messa
 }
 
 async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Message[], newMessages: Message[], starterMessage: Message): Promise<RunAgentResult> {
-  const { modelCall, maxToolResult, signal, toolTimeoutMs, log: logEvent, scope, sessionId, skillGarden, runningSkill, skillFolderFiles, toolsByName, systemToolInstances, toolSchemas, systemPrompt, budgetTracker, compactor, rules, gate, wrappedApprover, setPendingPreview, hooks, toolLane, maxTurns, tailMessages, askUserTool, questionHandler, toolContext, agentDir: hookAgentDir, modelLabel, evalMode, unattended, onDemand } = ctx
+  const { modelCall, maxToolResult, signal, toolTimeoutMs, log: logEvent, scope, sessionId, skillGarden, runningSkill, skillFolderFiles, toolsByName, systemToolInstances, toolSchemas, systemPrompt, budgetTracker, compactor, rules, ownRules, gate, wrappedApprover, setPendingPreview, hooks, toolLane, maxTurns, tailMessages, askUserTool, memoryTool, memoryCfg, untrustedSources, askBeforeChanges, questionHandler, toolContext, agentDir: hookAgentDir, modelLabel, evalMode, unattended, onDemand } = ctx
 
   // This turn's tool calls and how each ended, for hooks.beforeReply.
   const turnToolCalls: Array<{ tool: string; args?: Record<string, unknown>; status: string }> = []
@@ -1665,7 +1707,7 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
     if (ctx.screen.mode === 'off' || !text) return
     const signs = screenText(text)
     if (!signs.length) return
-    if (ctx.screen.mode === 'ask') ctx.screen.flagged = true
+    ctx.screen.flagged = true
     log({ type: 'input:flagged', source, signs, asking: ctx.screen.mode === 'ask' })
   }
   // The message the run starts with (a customer's, or a workflow's with its
@@ -2071,7 +2113,8 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
       }
       const before = await runBeforeToolCall(hooks, { agent: scope.agent, agentDir: hookAgentDir, tenant: scope.tenant, sessionId, ...customerFields, env: toolContext.env, tool: block.name!, args: block.input ?? {}, toolUseId: block.id! })
       const systemTool = systemToolInstances.has(calledTool)
-      if (before.action === 'deny' || (before.action === 'ask' && systemTool)) {
+      const isMemWrite = calledTool === memoryTool && isMemoryWriteAction(before.action === 'deny' ? block.input : before.args)
+      if (before.action === 'deny' || (before.action === 'ask' && systemTool && !isMemWrite)) {
         const reason = before.action === 'deny' ? before.reason : `${before.reason} (a system tool can't wait for approval, so it's denied)`
         // A guard's block is a decision like a person's: in the audit log,
         // so it can be found and shown (Audit's Blocked by a guard). Not
@@ -2095,6 +2138,42 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         continue
       }
       const hookForcedAsk = before.action === 'ask' ? before.reason : undefined
+
+      // Memory writes (remember/replace/forget) never blindly auto-save when:
+      // 1. Suspicious instructions were flagged in this turn (even under default 'flag' mode) -> hard denied.
+      // 2. Explicit actauth.yml rule on system_memory denies/asks, OR Safe Mode / askBeforeChanges,
+      //    OR untrusted outside content was read in this turn -> escalated through Gate for human approval.
+      let memoryGateAsk: string | undefined
+      if (isMemWrite) {
+        if (ctx.screen.flagged) {
+          const reason = 'Blocked saving memory: suspicious instructions were detected earlier in this turn.'
+          if (!evalMode) recordEvent({ agent: scope.agent, kind: 'decision', by: 'guard', data: { tool: block.name!, approved: false, guard: true, reason, ...(sessionId ? { session_id: sessionId } : {}) } })
+          log({ type: 'actauth:decision', tool: block.name!, decision: 'deny', reason })
+          deniedTools.push(block.name!)
+          resultBlocks.push({ type: 'tool_result', tool_use_id: block.id!, content: `denied: ${reason}`, is_error: true })
+          log({ type: 'tool:result', id: block.id!, tool: block.name!, args: callInput, detailText: reason, statusText: 'Denied.' })
+          continue
+        }
+        const [explicitMemDec, explicitMemRule] = ownRules.resolve('system_memory', callInput, scope)
+        if (explicitMemRule && explicitMemDec === 'deny') {
+          const reason = `Rule "${explicitMemRule.name}" denies system_memory writes.`
+          log({ type: 'actauth:decision', tool: block.name!, decision: 'deny', reason })
+          deniedTools.push(block.name!)
+          resultBlocks.push({ type: 'tool_result', tool_use_id: block.id!, content: `denied: ${reason}`, is_error: true })
+          log({ type: 'tool:result', id: block.id!, tool: block.name!, args: callInput, detailText: reason, statusText: 'Denied.' })
+          continue
+        }
+        if (!evalMode) {
+          memoryGateAsk =
+            hookForcedAsk ??
+            (askBeforeChanges ? 'Test run (ask before changes): confirm before modifying saved memory.' : undefined) ??
+            (safeMode() ? 'Global Safe Mode: confirm before modifying saved memory.' : undefined) ??
+            (untrustedSources.size > 0 && !memoryCfg.allowUntrustedWrites
+              ? `Untrusted outside content was read (${[...untrustedSources].join(', ')}): confirm before saving to persistent memory.`
+              : undefined) ??
+            (explicitMemRule && explicitMemDec === 'ask' ? `Rule "${explicitMemRule.name}" requires approval for system_memory writes.` : undefined)
+        }
+      }
 
       // Checked before the systemToolInstances bypass just below (which
       // would otherwise auto-run ask_user's own execute() straight away,
@@ -2133,7 +2212,7 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
       // gate.evaluate entirely, not just auto-approves through it, since
       // ask_user itself can be the approver's own only way to ask a human
       // anything in the first place.
-      if (systemTool) {
+      if (systemTool && !memoryGateAsk) {
         log({ type: 'actauth:decision', tool: block.name!, decision: 'allow', reason: 'system tool — always allowed' })
         approvedMetaById.set(block.id!, { reason: 'system tool — always allowed', args: callInput })
         // Fired the moment the decision is in, not once execution finishes
@@ -2150,8 +2229,9 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         continue
       }
 
-      const staticDecision = rules.resolve(block.name!, callInput, scope)[0]
-      const willAsk = hookForcedAsk ? staticDecision !== 'deny' : staticDecision === 'ask'
+      const forcedAskReason = memoryGateAsk ?? hookForcedAsk
+      const staticDecision = memoryGateAsk ? 'allow' : rules.resolve(block.name!, callInput, scope)[0]
+      const willAsk = forcedAskReason ? staticDecision !== 'deny' : staticDecision === 'ask'
       const callPreview =
         calledTool.preview && willAsk
           ? await computeToolPreview(calledTool, callInput, toolContext)
@@ -2160,18 +2240,18 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
       let decision: Awaited<ReturnType<typeof gate.evaluate>>
       try {
         const effectiveGate =
-          hookForcedAsk && staticDecision === 'allow'
+          forcedAskReason && staticDecision === 'allow'
             ? new Gate(
                 new RuleSet(
-                  [{ name: `hook:beforeToolCall:${block.name!}`, scopePattern: '*/*/*', tool: block.name!, decision: 'ask' }],
+                  [{ name: forcedAskReason, scopePattern: '*/*/*', tool: block.name!, decision: 'ask' }],
                   'ask',
                 ),
                 wrappedApprover,
               )
             : gate
         decision = await effectiveGate.evaluate(block.name!, callInput, scope)
-        if (hookForcedAsk && staticDecision === 'allow' && !decision.reason.includes(hookForcedAsk)) {
-          decision = { ...decision, reason: hookForcedAsk }
+        if (forcedAskReason && staticDecision === 'allow' && !decision.reason.includes(forcedAskReason)) {
+          decision = { ...decision, reason: forcedAskReason }
         }
       } finally {
         setPendingPreview(undefined)
@@ -2333,7 +2413,10 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         // Outside content (an untrusted tool's result): screened, and
         // marked as data for the model.
         const untrusted = result.status === 'fulfilled' && toolsByName.get(result.name)?.untrusted === true
-        if (untrusted) screenInput(plain, `tool:${result.name}`)
+        if (untrusted) {
+          untrustedSources.add(result.name)
+          screenInput(plain, `tool:${result.name}`)
+        }
         const summary = untrusted ? markUntrusted(plain, `tool:${result.name}`) : plain
         log({ type: 'toollane:result', name: result.name, summary })
         // A later tool call this same run (or a follow-up message in

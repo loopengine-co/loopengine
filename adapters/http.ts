@@ -3587,7 +3587,24 @@ function isAuthorized(req: IncomingMessage): boolean {
 // DurableApprover's own pendingId only ever names a real, gated business
 // tool call (see run-agent.ts's own pendingCalls — system tools bypass
 // the gate entirely and can never end up 'pending').
-async function resolveAgentTool(config: AgentConfig, toolName: string): Promise<ToolDefinition | undefined> {
+async function resolveAgentTool(
+  config: AgentConfig,
+  toolName: string,
+  ctx?: { tenant?: string; customerId?: string; sessionId?: string },
+): Promise<ToolDefinition | undefined> {
+  if (toolName === 'system_memory') {
+    return createMemoryTools(config.name, {
+      config: resolveMemoryConfig(config),
+      tenant: ctx?.tenant,
+      customerId: ctx?.customerId,
+      sessionId: ctx?.sessionId,
+    })[0]
+  }
+  if (toolName === 'system_execute_code') {
+    return createExecuteCodeTool(config.name, {
+      config: resolveCodeExecutionConfig(config),
+    })
+  }
   const { all } = await loadAllAgentTools(config)
   return all.find((t) => t.name === toolName)
 }
@@ -3729,7 +3746,7 @@ async function resolvePendingApproval(res: ServerResponse, pendingId: string, bo
       resultBlock = { type: 'tool_result', tool_use_id: item.toolUseId, content: `denied: ${item.reason}${denyReason ? `. The person who denied it said: ${denyReason}` : ''}`, is_error: true }
     } else {
       const entry = getEntry(checkpoint.agent)
-      const tool = entry && (await resolveAgentTool(entry.config, item.tool))
+      const tool = entry && (await resolveAgentTool(entry.config, item.tool, { tenant: checkpoint.tenant, customerId: checkpoint.customerId, sessionId: checkpoint.sessionId }))
       if (!entry) {
         resultBlock = { type: 'tool_result', tool_use_id: item.toolUseId, content: `error: agent '${checkpoint.agent}' no longer registered`, is_error: true }
       } else if (!tool) {
@@ -3762,10 +3779,11 @@ async function resolvePendingApproval(res: ServerResponse, pendingId: string, bo
         const effectiveArgs = before.args
         if (editedArgs) {
           // Edited arguments also get the permission rules the model's own
-          // did (a cap an edit could otherwise get around).
+          // did (a cap an edit could otherwise get around). For system_memory,
+          // only an explicit deny rule blocks edited args (not default_decision:'deny').
           const environment = process.env.LOOPENGINE_ENV ?? 'production'
           const [ruleDecision, rule] = loadRules(entry.config).resolve(item.tool, effectiveArgs, { tenant: checkpoint.tenant, environment, agent: checkpoint.agent })
-          if (ruleDecision === 'deny') {
+          if (ruleDecision === 'deny' && (item.tool !== 'system_memory' || rule)) {
             return { checkpoint, result: { kind: 'validation-error', error: `a permission rule${rule?.name ? ` (${rule.name})` : ''} doesn't allow those edited arguments` } }
           }
         }

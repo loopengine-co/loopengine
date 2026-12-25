@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { FileSchedulerStore, createScheduledTask, listScheduledTasks, setSchedulerStore } from '#core/scheduler.js'
 import { FileAgentTriggerStore, createAgentTrigger, listAgentTriggers, setAgentTriggerStore } from '#core/agent-triggers.js'
+import { FileMemoryStore, getMemoryStore, rememberMemory, setMemoryStore } from '#core/memory.js'
 import type { AgentJob } from '#core/agent-jobs.js'
 import { getEntry, registerAgent, unregisterAgent } from '#core/agent-registry.js'
 import { AgentAdminError, forgetAgent } from '#web/agent-admin.js'
@@ -13,8 +14,12 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'loopengine-agent-delete-'))
   setSchedulerStore(new FileSchedulerStore(dir))
   setAgentTriggerStore(new FileAgentTriggerStore(dir))
+  setMemoryStore(new FileMemoryStore(dir))
 })
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => {
+  setMemoryStore(undefined)
+  rmSync(dir, { recursive: true, force: true })
+})
 
 const workflow: AgentJob = { id: 'daily', title: 'Daily', description: 'Daily report', startMessage: 'Report.', trigger: 'Every day', parameters: {}, steps: 'Steps.' }
 
@@ -27,13 +32,17 @@ describe('deleting an agent', () => {
     await createScheduledTask({ agent: 'other', message: 'Report.', schedule: { every: '1d' } })
     await createAgentTrigger('helper', workflow, {})
     await createAgentTrigger('other', workflow, {})
+    rememberMemory({ scope: 'agent', owner: 'helper', content: 'Helper note', source: 'agent' })
+    rememberMemory({ scope: 'agent', owner: 'other', content: 'Other note', source: 'agent' })
 
-    expect(await forgetAgent('helper', agentDir)).toEqual({ schedules: 1, webhooks: 1 })
+    expect(await forgetAgent('helper', agentDir)).toEqual({ schedules: 1, webhooks: 1, memories: 1 })
     expect(existsSync(agentDir)).toBe(false)
     expect(await listScheduledTasks({ agent: 'helper' })).toEqual([])
     expect(await listAgentTriggers('helper')).toEqual([])
+    expect(getMemoryStore().listForAgentAllPartitions('helper')).toEqual([])
     expect(await listScheduledTasks({ agent: 'other' })).toHaveLength(1)
     expect(await listAgentTriggers('other')).toHaveLength(1)
+    expect(getMemoryStore().listForAgentAllPartitions('other')).toHaveLength(1)
   })
 
   it('refuses an agent written as a single file, touching nothing', async () => {

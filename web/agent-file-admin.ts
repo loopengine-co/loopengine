@@ -346,6 +346,7 @@ export function editAgentFile(agentName: string, fields: AgentEditableFields): A
       }
       if (mem.spaceRead !== undefined) parts.push(`spaceRead: ${mem.spaceRead ? 'true' : 'false'}`)
       if (mem.spaceWrite !== undefined) parts.push(`spaceWrite: ${mem.spaceWrite ? 'true' : 'false'}`)
+      if (mem.allowUntrustedWrites !== undefined) parts.push(`allowUntrustedWrites: ${mem.allowUntrustedWrites ? 'true' : 'false'}`)
       serialized = parts.length ? `{ ${parts.join(', ')} }` : 'true'
     } else {
       throw new AgentEditNotSupportedError('memory must be a boolean or plain config object.')

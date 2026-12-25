@@ -4,25 +4,34 @@
 // discovered IDs/mappings, user preferences, and deduplication/state cursors
 // across separate runs (scheduled, Run-now, webhook, and chat threads).
 //
-// Design & safety boundaries:
-// - Single cohesive tool schema (`action`: list | search | remember | replace | forget).
-// - Pinned entries are injected once into the system prompt at turn start
-//   (prompt-cache friendly, bounded by `maxPinnedChars`); unpinned entries live
-//   in searchable long-term memory with zero base-prompt token overhead.
-// - Writes are screened against secrets and prompt-injection patterns in
-//   `core/memory.ts`, and blocked if `inputScreen: 'ask'` flagged this turn.
-// - During `evalMode` dry-runs, writes execute against an EphemeralMemoryStore
+// Security & isolation boundaries:
+// - Strictly partitioned by tenant (`tenant !== 'default'`) and `customerId`:
+//   when `customerId` is set, ALL writes go exclusively to that customer's
+//   isolated partition (`scope: 'customer'`) and reads never expose another
+//   customer's or tenant's memories.
+// - Human-authored entries (`source: 'human'`) are immutable to agents: agents
+//   cannot overwrite, edit, unpin, or delete entries created by a person.
+// - Writes are screened against secrets (API keys, passwords, DB URIs, payment
+//   card numbers) and prompt-injection patterns (`screenText`).
+// - In `core/run-agent.ts`, memory mutations (`remember`, `replace`, `forget`)
+//   are blocked if suspicious input was flagged (even under default `flag` mode)
+//   and escalated through LoopEngine's `Gate` approval flow (`preview()`) when
+//   untrusted outside content was read, in Safe Mode, or under `askBeforeChanges`.
+// - During `evalMode` dry-runs, writes execute against an `EphemeralMemoryStore`
 //   overlay so tests never mutate persisted memory or audit logs.
-import type { ToolDefinition } from '../agent-config.js'
+import type { ToolDefinition, ToolPreview } from '../agent-config.js'
 import {
   DEFAULT_SPACE_MAX_PINNED_CHARS,
   MemoryError,
+  agentMemoryOwner,
+  customerMemoryOwner,
   forgetMemory,
   getMemoryStore,
   pinnedCharsUsed,
   rememberMemory,
   replaceMemory,
   searchMemories,
+  selectPinnedEntriesWithinBudget,
   type MemoryEntry,
   type MemoryScope,
   type MemoryStore,
@@ -34,20 +43,33 @@ export interface MemoryToolOptions {
   config: ResolvedMemoryConfig
   store?: MemoryStore
   sessionId?: string
+  tenant?: string
+  customerId?: string
   evalMode?: boolean
-  /** Optional turn-level guard (e.g., when inputScreen:'ask' flagged untrusted input). */
+  /** Optional turn-level guard (e.g., when suspicious input was flagged). */
   isWriteBlocked?: () => string | undefined
+  /** Optional context for preview cards when a memory write pauses for approval. */
+  getApprovalReason?: () => string | undefined
 }
 
-function summarizeEntry(e: MemoryEntry) {
+const WRITE_ACTIONS = new Set(['remember', 'replace', 'forget'])
+
+export function isMemoryWriteAction(input: Record<string, unknown> | undefined): boolean {
+  const act = typeof input?.action === 'string' ? input.action.trim().toLowerCase() : ''
+  return WRITE_ACTIONS.has(act)
+}
+
+function summarizeEntry(e: MemoryEntry, inPrompt?: boolean) {
   return {
     id: e.id,
     scope: e.scope,
     ...(e.key ? { key: e.key } : {}),
     content: e.content,
     pinned: e.pinned,
+    ...(inPrompt !== undefined ? { in_prompt: inPrompt } : {}),
     ...(e.tags.length ? { tags: e.tags } : {}),
     source: e.source,
+    ...(e.source === 'human' ? { locked_by_human: true } : {}),
     updated_at: e.updated_at,
   }
 }
@@ -56,44 +78,64 @@ export function createMemoryTools(agentName: string, options: MemoryToolOptions)
   const cfg = options.config
   if (!cfg.enabled) return []
   const store = options.store ?? getMemoryStore()
+  const tenant = options.tenant?.trim() || 'default'
+  const customerId = options.customerId?.trim() || undefined
+  const isDefaultTenant = tenant === 'default'
+  const canReadSpace = cfg.spaceRead && isDefaultTenant
+  const canWriteSpace = cfg.spaceWrite && isDefaultTenant && !customerId
   const ok = (value: unknown) => JSON.stringify(value)
+
+  const primaryScope = (): { scope: MemoryScope; owner: string; label: string } =>
+    customerId
+      ? { scope: 'customer', owner: customerMemoryOwner(agentName, customerId, tenant), label: `customer:${customerId}` }
+      : { scope: 'agent', owner: agentMemoryOwner(agentName, tenant), label: isDefaultTenant ? `agent:${agentName}` : `agent:${agentName} (tenant:${tenant})` }
 
   const resolveScopeAndOwner = (
     rawScope: unknown,
     forWrite: boolean,
-  ): { scope: MemoryScope; owner: string; maxPinnedChars: number } | { error: string } => {
-    const s = typeof rawScope === 'string' ? rawScope.trim().toLowerCase() : 'agent'
-    if (!s || s === 'agent') {
-      return { scope: 'agent', owner: agentName, maxPinnedChars: cfg.maxPinnedChars }
+  ): { scope: MemoryScope; owner: string; maxPinnedChars: number; label: string } | { error: string } => {
+    const s = typeof rawScope === 'string' ? rawScope.trim().toLowerCase() : ''
+    if (!s || s === 'agent' || s === 'customer') {
+      const p = primaryScope()
+      return { ...p, maxPinnedChars: cfg.maxPinnedChars }
     }
     if (s === 'space') {
-      if (forWrite && !cfg.spaceWrite) {
+      if (forWrite && !canWriteSpace) {
         return {
-          error: 'Writing to shared Space memory is disabled for this agent. Save to scope: "agent" (your private memory) instead.',
+          error: customerId
+            ? 'Customer-scoped runs cannot write to shared Space memory. Save to your default customer memory instead.'
+            : !isDefaultTenant
+              ? 'Tenant-scoped runs cannot write to workspace-wide Space memory.'
+              : 'Writing to shared Space memory is disabled for this agent. Save to scope: "agent" (your private memory) instead.',
         }
       }
-      if (!forWrite && !cfg.spaceRead) {
+      if (!forWrite && !canReadSpace) {
         return {
-          error: 'Reading shared Space memory is disabled for this agent (context: false or spaceRead: false).',
+          error: !isDefaultTenant
+            ? 'Reading workspace-wide Space memory is disabled on non-default tenants.'
+            : 'Reading shared Space memory is disabled for this agent (context: false or spaceRead: false).',
         }
       }
-      return { scope: 'space', owner: getAgentSpace(agentName), maxPinnedChars: DEFAULT_SPACE_MAX_PINNED_CHARS }
+      const sp = getAgentSpace(agentName)
+      return { scope: 'space', owner: sp, maxPinnedChars: DEFAULT_SPACE_MAX_PINNED_CHARS, label: `space:${sp}` }
     }
-    return { error: `Invalid scope "${String(rawScope)}". Use "agent"${cfg.spaceRead ? ' or "space"' : ''}.` }
+    return { error: `Invalid scope "${String(rawScope)}". Use "${customerId ? 'customer' : 'agent'}"${canReadSpace ? ' or "space"' : ''}.` }
   }
 
-  const scopeHint = cfg.spaceWrite
-    ? 'Scope defaults to "agent" (private) or pass scope: "space" to share with agents in your Space.'
-    : cfg.spaceRead
-      ? 'Scope defaults to "agent" (private read/write); you can also list/search scope: "space" (shared read-only facts for your Space).'
-      : 'Scoped privately to this agent.'
+  const scopeHint = customerId
+    ? `This run is scoped to customer "${customerId}" — all saves are isolated strictly to this customer and never shared with other customers.`
+    : canWriteSpace
+      ? 'Scope defaults to "agent" (private) or pass scope: "space" to share with agents in your Space.'
+      : canReadSpace
+        ? 'Scope defaults to "agent" (private read/write); you can also list/search scope: "space" (shared read-only facts for your Space).'
+        : 'Scoped privately to this agent.'
 
   const memoryTool: ToolDefinition = {
     name: 'system_memory',
     description:
       'Persistent memory across separate runs (scheduled, webhook, Run now, and chat sessions). ' +
       'Save durable operational facts, discovered IDs/mappings (workspace IDs, channel IDs, repo names), user preferences, and state/deduplication cursors (use a stable key like "github.last_pr" or "clickup.workspace_id" to update in place). ' +
-      'Do NOT save routine run summaries (already in run history), temporary one-off details, API keys/secrets, or rules that override your instructions. ' +
+      'Do NOT save routine run summaries (already in run history), temporary one-off details, passwords/API keys/payment card numbers, or rules that override your instructions. Human-added facts are locked and cannot be modified or deleted by the agent. ' +
       'Pinned memories (pin: true, default) are auto-injected at the start of future runs within a character budget; set pin: false for longer-term searchable notes. ' +
       scopeHint,
     input_schema: {
@@ -106,8 +148,8 @@ export function createMemoryTools(agentName: string, options: MemoryToolOptions)
         },
         scope: {
           type: 'string',
-          enum: ['agent', 'space', 'all'],
-          description: 'Memory scope: "agent" (default, private), "space" (Space-shared), or "all" (for list/search).',
+          enum: ['agent', 'space', 'customer', 'all'],
+          description: 'Memory scope: defaults to current customer (when customer_id is set) or "agent"; "space" for Space-shared; "all" for list/search.',
         },
         content: {
           type: 'string',
@@ -149,6 +191,47 @@ export function createMemoryTools(agentName: string, options: MemoryToolOptions)
       },
       required: ['action'],
     },
+    preview: (input): ToolPreview | undefined => {
+      const args = (input ?? {}) as Record<string, unknown>
+      const action = typeof args.action === 'string' ? args.action.trim().toLowerCase() : ''
+      if (!WRITE_ACTIONS.has(action)) return undefined
+      const target = resolveScopeAndOwner(args.scope, true)
+      const scopeLabel = 'error' in target ? String(args.scope ?? 'agent') : target.label
+      const key = typeof args.key === 'string' && args.key.trim() ? args.key.trim() : undefined
+      const id = typeof args.id === 'string' && args.id.trim() ? args.id.trim() : undefined
+      const content = typeof args.content === 'string' ? args.content.trim() : ''
+      const reason = options.getApprovalReason?.()
+
+      let existing: MemoryEntry | undefined
+      if (!('error' in target)) {
+        if (id) existing = store.get(id)
+        else if (key) existing = store.getByKey(target.scope, target.owner, key.toLowerCase())
+      }
+
+      const verb = action === 'forget' ? 'Delete' : existing || action === 'replace' ? 'Update' : 'Save'
+      const summary = `${verb} memory${key ? ` [${key}]` : ''}${content ? `: "${content.slice(0, 120)}${content.length > 120 ? '…' : ''}"` : ''}`
+      return {
+        summary,
+        impact: reason && /untrusted/i.test(reason) ? 'high' : 'medium',
+        fields: [
+          { label: 'Action', value: action },
+          { label: 'Scope', value: scopeLabel },
+          ...(key ? [{ label: 'Key', value: key }] : []),
+          ...(id ? [{ label: 'Memory ID', value: id }] : []),
+          ...(typeof args.pin === 'boolean' ? [{ label: 'Pinned', value: args.pin ? 'Yes (injected in future prompts)' : 'No (searchable only)' }] : []),
+          ...(reason ? [{ label: 'Why approval is requested', value: reason }] : []),
+        ],
+        ...(action !== 'forget' || existing
+          ? {
+              diff: {
+                before: existing?.content ?? '',
+                after: action === 'forget' ? '' : content,
+                format: 'text',
+              },
+            }
+          : {}),
+      }
+    },
     execute: async (input) => {
       const args = (input ?? {}) as {
         action?: unknown
@@ -168,19 +251,27 @@ export function createMemoryTools(agentName: string, options: MemoryToolOptions)
       try {
         if (action === 'list' || action === 'search') {
           const rawScope = typeof args.scope === 'string' ? args.scope.trim().toLowerCase() : 'all'
-          const includeAgent = rawScope === 'agent' || rawScope === 'all' || !rawScope
-          const includeSpace = cfg.spaceRead && (rawScope === 'space' || rawScope === 'all' || !rawScope)
-          if (rawScope === 'space' && !cfg.spaceRead) {
-            return ok({ error: 'Reading shared Space memory is disabled for this agent.' })
+          const includePrimary = rawScope === 'agent' || rawScope === 'customer' || rawScope === 'all' || !rawScope
+          const includeSpace = canReadSpace && (rawScope === 'space' || rawScope === 'all' || !rawScope)
+          if (rawScope === 'space' && !canReadSpace) {
+            return ok({ error: 'Reading shared Space memory is disabled for this run.' })
           }
-          if (!includeAgent && !includeSpace) {
-            return ok({ error: `Invalid scope "${String(args.scope)}". Use "agent", "space", or "all".` })
+          if (!includePrimary && !includeSpace) {
+            return ok({ error: `Invalid scope "${String(args.scope)}". Use "${customerId ? 'customer' : 'agent'}", "space", or "all".` })
           }
 
-          const agentEntries = includeAgent ? store.list('agent', agentName) : []
+          const primary = primaryScope()
+          const primaryEntries = includePrimary ? store.list(primary.scope, primary.owner) : []
+          // In customer-scoped default-tenant runs, include ONLY human-authored operator agent facts (read-only).
+          const operatorEntries =
+            includePrimary && customerId && isDefaultTenant
+              ? store.list('agent', agentMemoryOwner(agentName, 'default')).filter((e) => e.source === 'human')
+              : []
           const spaceId = getAgentSpace(agentName)
-          const spaceEntries = includeSpace ? store.list('space', spaceId) : []
-          const combined = [...agentEntries, ...spaceEntries]
+          const rawSpaceEntries = includeSpace ? store.list('space', spaceId) : []
+          const spaceEntries = customerId ? rawSpaceEntries.filter((e) => e.source === 'human') : rawSpaceEntries
+
+          const combined = [...primaryEntries, ...operatorEntries, ...spaceEntries]
           const limit = Math.min(Math.max(Math.floor(Number(args.limit) || 20), 1), 50)
           const tag = typeof args.tag === 'string' ? args.tag.trim().toLowerCase() : undefined
 
@@ -194,15 +285,20 @@ export function createMemoryTools(agentName: string, options: MemoryToolOptions)
           }
 
           const filtered = tag ? combined.filter((e) => e.tags.includes(tag)) : combined
+          const selPrimary = selectPinnedEntriesWithinBudget(primaryEntries, cfg.maxPinnedChars)
+          const inPromptIds = new Set(selPrimary.included.map((e) => e.id))
           const pinned = filtered.filter((e) => e.pinned)
           const longTerm = filtered.filter((e) => !e.pinned)
           return ok({
             agent: agentName,
+            ...(tenant !== 'default' ? { tenant } : {}),
+            ...(customerId ? { customer_id: customerId } : {}),
             ...(includeSpace ? { space: spaceId } : {}),
-            pinned_chars_used: pinnedCharsUsed(agentEntries),
+            pinned_chars_used: pinnedCharsUsed(primaryEntries),
             max_pinned_chars: cfg.maxPinnedChars,
-            pinned: pinned.slice(0, limit).map(summarizeEntry),
-            long_term: longTerm.slice(0, limit).map(summarizeEntry),
+            ...(selPrimary.omitted.length ? { omitted_pinned_count: selPrimary.omitted.length } : {}),
+            pinned: pinned.slice(0, limit).map((e) => summarizeEntry(e, e.scope === primary.scope ? inPromptIds.has(e.id) : true)),
+            long_term: longTerm.slice(0, limit).map((e) => summarizeEntry(e, false)),
             total: filtered.length,
           })
         }
@@ -283,6 +379,7 @@ export function createMemoryTools(agentName: string, options: MemoryToolOptions)
               owner: target.owner,
               id: typeof args.id === 'string' ? args.id : undefined,
               key: typeof args.key === 'string' ? args.key : undefined,
+              source: 'agent',
               auditAgent: agentName,
               sessionId: options.sessionId,
               audit: !options.evalMode,

@@ -1,10 +1,10 @@
 // HTTP routes for Agent & Space persistent Memory:
-// - GET    /agents/:name/memory                List agent's memory entries, config, pinned char budget, and Space memory
+// - GET    /agents/:name/memory                List agent's memory entries, partitioned customer/tenant entries, config, pinned char budget, and Space memory
 // - POST   /agents/:name/memory                Add/upsert an agent memory entry { content, key?, pinned?, tags? }
-// - PUT    /agents/:name/memory/settings       Update agent memory config { enabled?, maxPinnedChars?, spaceRead?, spaceWrite? }
-// - PATCH  /agents/:name/memory/:id            Update an agent memory entry { content?, pinned?, tags? }
-// - DELETE /agents/:name/memory/:id            Delete one agent memory entry
-// - DELETE /agents/:name/memory                Clear all memory entries for this agent
+// - PUT    /agents/:name/memory/settings       Update agent memory config { enabled?, maxPinnedChars?, spaceRead?, spaceWrite?, allowUntrustedWrites? }
+// - PATCH  /agents/:name/memory/:id            Update an agent (or customer/tenant partition) memory entry { content?, pinned?, tags? }
+// - DELETE /agents/:name/memory/:id            Delete one agent (or customer/tenant partition) memory entry
+// - DELETE /agents/:name/memory                Clear all memory entries for this agent (across all partitions)
 //
 // - GET    /context/memory?space=              List Space shared memory entries
 // - POST   /context/memory                     Add/upsert a Space memory entry { space?, content, key?, pinned?, tags? }
@@ -17,18 +17,26 @@ import { readScope, writeScopeRules } from '../../core/context/space-scope.js'
 import {
   DEFAULT_SPACE_MAX_PINNED_CHARS,
   MemoryError,
+  agentMemoryOwner,
   clampMaxPinnedChars,
+  clearAllAgentMemories,
   clearOwnerMemories,
   forgetMemory,
   getMemoryStore,
+  parseMemoryOwnerMeta,
   pinnedCharsUsed,
   rememberMemory,
   replaceMemory,
   resolveMemoryConfig,
+  selectPinnedEntriesWithinBudget,
+  type MemoryEntry,
 } from '../../core/memory.js'
 import { getAgentSpace, normalizeSpaceId } from '../../core/spaces.js'
 import { AgentEditNotSupportedError, AgentFileNotFoundError, editAgentFile } from '../agent-file-admin.js'
 import { queryParams, sendJson, type ReadJsonBodyFn } from './respond.js'
+
+const SPACE_MAX_RULES = 20
+const SPACE_MAX_RULE_CHARS = 300
 
 export interface MemoryRoutesDeps {
   readJsonBody: ReadJsonBodyFn
@@ -44,31 +52,60 @@ export interface MemoryRoutes {
 export function createMemoryRoutes(deps: MemoryRoutesDeps): MemoryRoutes {
   const noStore = { noStore: true }
 
+  const annotateEntries = (entries: MemoryEntry[], maxPinnedChars: number) => {
+    const sel = selectPinnedEntriesWithinBudget(entries, maxPinnedChars)
+    const inPromptIds = new Set(sel.included.map((e) => e.id))
+    return {
+      entries: entries.map((e) => ({
+        ...e,
+        inPrompt: e.pinned ? inPromptIds.has(e.id) : false,
+      })),
+      omittedPinnedCount: sel.omitted.length,
+    }
+  }
+
   const agentMemoryPayload = (agentName: string, config: AgentConfig) => {
     const resolved = resolveMemoryConfig(config)
     const space = getAgentSpace(agentName)
     const store = getMemoryStore()
-    const entries = store.list('agent', agentName)
+    const baseOwner = agentMemoryOwner(agentName, 'default')
+    const baseEntries = store.list('agent', baseOwner)
+    const { entries, omittedPinnedCount } = annotateEntries(baseEntries, resolved.maxPinnedChars)
+    const pinnedChars = pinnedCharsUsed(baseEntries)
+    const partitionedEntries = store
+      .listForAgentAllPartitions(agentName)
+      .filter((e) => !(e.scope === 'agent' && e.owner === baseOwner))
+      .map((e) => ({
+        ...e,
+        ...parseMemoryOwnerMeta(e.scope, e.owner),
+      }))
     const spaceEntries = resolved.spaceRead ? store.list('space', space) : []
     return {
       agent: agentName,
       space,
       contextEnabled: config.context !== false,
       config: resolved,
-      pinnedChars: pinnedCharsUsed(entries),
+      pinnedChars,
       maxPinnedChars: resolved.maxPinnedChars,
+      overBudget: pinnedChars > resolved.maxPinnedChars,
+      omittedPinnedCount,
       entries,
+      partitionedEntries,
       spaceEntries,
     }
   }
 
   const spaceMemoryPayload = (space?: string) => {
     const id = normalizeSpaceId(space)
-    const entries = getMemoryStore().list('space', id)
+    const raw = getMemoryStore().list('space', id)
+    const { entries, omittedPinnedCount } = annotateEntries(raw, DEFAULT_SPACE_MAX_PINNED_CHARS)
+    const pinnedChars = pinnedCharsUsed(raw)
     return {
       space: id,
-      pinnedChars: pinnedCharsUsed(entries),
+      pinnedChars,
       maxPinnedChars: DEFAULT_SPACE_MAX_PINNED_CHARS,
+      overBudget: pinnedChars > DEFAULT_SPACE_MAX_PINNED_CHARS,
+      omittedPinnedCount,
       entries,
     }
   }
@@ -94,14 +131,17 @@ export function createMemoryRoutes(deps: MemoryRoutesDeps): MemoryRoutes {
             body.maxPinnedChars !== undefined ? clampMaxPinnedChars(body.maxPinnedChars) : current.maxPinnedChars
           const spaceRead = typeof body.spaceRead === 'boolean' ? body.spaceRead : current.spaceRead
           const spaceWrite = typeof body.spaceWrite === 'boolean' ? body.spaceWrite : current.spaceWrite
-          const nextMemory: AgentMemoryConfig = !enabled
-            ? false
-            : {
-                enabled: true,
-                maxPinnedChars,
-                spaceRead,
-                spaceWrite,
-              }
+          const allowUntrustedWrites =
+            typeof body.allowUntrustedWrites === 'boolean' ? body.allowUntrustedWrites : current.allowUntrustedWrites
+          // Always persist the full object (even when enabled: false) so toggling
+          // Memory off and back on never wipes maxPinnedChars or spaceRead/spaceWrite.
+          const nextMemory: AgentMemoryConfig = {
+            enabled,
+            maxPinnedChars,
+            spaceRead,
+            spaceWrite,
+            ...(allowUntrustedWrites ? { allowUntrustedWrites: true } : {}),
+          }
           editAgentFile(agentName, { memory: nextMemory })
           deps.updateAgent(agentName, { config: { memory: nextMemory } })
           const live = deps.getEntry(agentName)?.config ?? { ...entry.config, memory: nextMemory }
@@ -118,7 +158,7 @@ export function createMemoryRoutes(deps: MemoryRoutesDeps): MemoryRoutes {
         return true
       }
 
-      // ---------- Single agent memory entry ----------
+      // ---------- Single agent memory entry (including customer/tenant partitions belonging to this agent) ----------
       const agentEntryMatch = pathname.match(/^\/agents\/([^/]+)\/memory\/([^/]+)$/)
       if (agentEntryMatch) {
         const agentName = decodeURIComponent(agentEntryMatch[1]!)
@@ -129,12 +169,20 @@ export function createMemoryRoutes(deps: MemoryRoutesDeps): MemoryRoutes {
           return true
         }
         const resolved = resolveMemoryConfig(entry.config)
+        const existing = getMemoryStore().get(id)
+        const existingMeta = existing ? parseMemoryOwnerMeta(existing.scope, existing.owner) : undefined
+        const ownsEntry = Boolean(existing && existing.scope !== 'space' && existingMeta?.agent === agentName)
+
         if (req.method === 'PATCH') {
+          if (!ownsEntry || !existing) {
+            sendJson(res, 404, { error: `Memory "${id}" not found` }, noStore)
+            return true
+          }
           try {
             const body = await deps.readJsonBody(req)
             const out = replaceMemory({
-              scope: 'agent',
-              owner: agentName,
+              scope: existing.scope,
+              owner: existing.owner,
               id,
               ...(body.content !== undefined ? { content: body.content } : {}),
               ...(typeof body.pinned === 'boolean' ? { pinned: body.pinned } : {}),
@@ -153,7 +201,11 @@ export function createMemoryRoutes(deps: MemoryRoutesDeps): MemoryRoutes {
           return true
         }
         if (req.method === 'DELETE') {
-          const out = forgetMemory({ scope: 'agent', owner: agentName, id, auditAgent: agentName, by })
+          if (!ownsEntry || !existing) {
+            sendJson(res, 404, { error: `Memory "${id}" not found` }, noStore)
+            return true
+          }
+          const out = forgetMemory({ scope: existing.scope, owner: existing.owner, id, source: 'human', auditAgent: agentName, by })
           if (!out.deleted) {
             sendJson(res, 404, { error: `Memory "${id}" not found` }, noStore)
             return true
@@ -183,7 +235,7 @@ export function createMemoryRoutes(deps: MemoryRoutesDeps): MemoryRoutes {
             const resolved = resolveMemoryConfig(entry.config)
             const out = rememberMemory({
               scope: 'agent',
-              owner: agentName,
+              owner: agentMemoryOwner(agentName, 'default'),
               content: body.content,
               key: body.key,
               ...(typeof body.pinned === 'boolean' ? { pinned: body.pinned } : {}),
@@ -201,7 +253,7 @@ export function createMemoryRoutes(deps: MemoryRoutesDeps): MemoryRoutes {
           return true
         }
         if (req.method === 'DELETE') {
-          const cleared = clearOwnerMemories({ scope: 'agent', owner: agentName, auditAgent: agentName, by })
+          const cleared = clearAllAgentMemories(agentName, { by })
           sendJson(res, 200, { ok: true, cleared, ...agentMemoryPayload(agentName, entry.config) }, noStore)
           return true
         }
@@ -220,11 +272,38 @@ export function createMemoryRoutes(deps: MemoryRoutesDeps): MemoryRoutes {
           sendJson(res, 404, { error: `Space memory "${id}" not found` }, noStore)
           return true
         }
+        const ruleText = item.content.trim()
+        if (ruleText.length > SPACE_MAX_RULE_CHARS) {
+          sendJson(
+            res,
+            400,
+            {
+              error: `Shared rules have a ${SPACE_MAX_RULE_CHARS}-character limit (this fact is ${ruleText.length} chars). Shorten the fact before promoting it to a rule.`,
+            },
+            noStore,
+          )
+          return true
+        }
         const currentRules = readScope(space).rules
-        const ruleText = item.content.slice(0, 300)
-        const nextRules = currentRules.includes(ruleText) ? currentRules : [...currentRules, ruleText]
+        const alreadyRule = currentRules.includes(ruleText)
+        if (!alreadyRule && currentRules.length >= SPACE_MAX_RULES) {
+          sendJson(
+            res,
+            400,
+            {
+              error: `This space already has the maximum of ${SPACE_MAX_RULES} shared rules. Remove an existing rule before promoting another fact.`,
+            },
+            noStore,
+          )
+          return true
+        }
+        const nextRules = alreadyRule ? currentRules : [...currentRules, ruleText]
         const updatedScope = writeScopeRules(space, nextRules)
-        forgetMemory({ scope: 'space', owner: space, id, auditAgent: `space:${space}`, by })
+        if (!updatedScope.rules.includes(ruleText)) {
+          sendJson(res, 400, { error: 'Could not add this fact to shared rules; the fact was kept in memory.' }, noStore)
+          return true
+        }
+        forgetMemory({ scope: 'space', owner: space, id, source: 'human', auditAgent: `space:${space}`, by })
         sendJson(res, 200, { ok: true, rules: updatedScope.rules, ...spaceMemoryPayload(space) }, noStore)
         return true
       }
@@ -260,7 +339,7 @@ export function createMemoryRoutes(deps: MemoryRoutesDeps): MemoryRoutes {
         }
         if (req.method === 'DELETE') {
           const space = normalizeSpaceId(q.get('space') ?? undefined)
-          const out = forgetMemory({ scope: 'space', owner: space, id, auditAgent: `space:${space}`, by })
+          const out = forgetMemory({ scope: 'space', owner: space, id, source: 'human', auditAgent: `space:${space}`, by })
           if (!out.deleted) {
             sendJson(res, 404, { error: `Space memory "${id}" not found` }, noStore)
             return true

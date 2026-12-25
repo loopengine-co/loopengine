@@ -183,6 +183,7 @@ ${consoleShellScript}
   var justAdded = null;     // { id, reason }: a suggestion just added, for its banner
   var who = {};             // job id -> { mode: 'new' | 'agent', agent }: who should do it
   var viewingDoc = null;    // { id, text } | null: space document open for inline preview
+  var memDraft = null;      // { key, content, pinned } | null: preserved on failed Space fact save
   function activeSpace() {
     return (window.leShell && window.leShell.space) ? window.leShell.space() : 'default';
   }
@@ -487,11 +488,12 @@ ${consoleShellScript}
   function spaceMemoryHtml() {
     var items = scope.memories || [];
     var budget = scope.memoryBudget || { pinnedChars: 0, maxPinnedChars: 2500 };
+    var md = memDraft || { key: '', content: '', pinned: true };
     var adder = editing === 'addmem'
       ? '<div class="cx-box">' +
-          '<input type="text" id="cxMemKey" maxlength="80" placeholder="Optional stable key (e.g. clickup.workspace_id, github.main_repo)">' +
-          '<textarea class="cx-area" id="cxMemContent" maxlength="1000" style="min-height:68px" placeholder="Shared operational fact every agent in this space should know (never store API keys or secrets)."></textarea>' +
-          '<div class="cx-inline"><label style="display:inline-flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" id="cxMemPinned" checked> Pin into agents' + String.fromCharCode(8217) + ' system prompts</label><span class="cx-gap"></span><button type="button" class="cx-btn primary" data-save="addmem">Save fact</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>' +
+          '<input type="text" id="cxMemKey" maxlength="80" placeholder="Optional stable key (e.g. clickup.workspace_id, github.main_repo)" value="' + esc(md.key) + '">' +
+          '<textarea class="cx-area" id="cxMemContent" maxlength="1000" style="min-height:68px" placeholder="Shared operational fact every agent in this space should know (never store passwords, API keys, or card numbers).">' + esc(md.content) + '</textarea>' +
+          '<div class="cx-inline"><label style="display:inline-flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" id="cxMemPinned"' + (md.pinned ? ' checked' : '') + '> Pin into agents' + String.fromCharCode(8217) + ' system prompts</label><span class="cx-gap"></span><button type="button" class="cx-btn primary" data-save="addmem">Save fact</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>' +
         '</div>'
       : '';
     var rows = items.map(function (m) {
@@ -832,7 +834,7 @@ ${consoleShellScript}
     var j = openJob ? jobById(openJob) : null;
     var id;
     if (t.hasAttribute('data-banner-close')) { banner = null; render(); return; }
-    if (t.hasAttribute('data-cancel')) { editing = ''; pasteOpen = false; stepsFromDraft = false; render(); return; }
+    if (t.hasAttribute('data-cancel')) { editing = ''; memDraft = null; pasteOpen = false; stepsFromDraft = false; render(); return; }
     if ((id = t.getAttribute('data-edit'))) { editing = id; stepsFromDraft = false; render(); focusEditor(); return; }
     if ((id = t.getAttribute('data-open-job'))) { goJob(id); return; }
     if (t.hasAttribute('data-back')) { goJob(''); return; }
@@ -980,10 +982,12 @@ ${consoleShellScript}
       api('PUT', '/context/scope/apps', { apps: scope.apps.concat([{ appName: name, reads: val('cxAppReads'), changes: val('cxAppChanges') }]) }).then(function (d) { scope = d; editing = ''; render(); }).catch(fail);
     } else if (what === 'addmem') {
       var mc = val('cxMemContent');
-      if (!mc) return;
       var mk = val('cxMemKey');
       var mp = document.getElementById('cxMemPinned');
-      api('POST', '/context/memory', { content: mc, key: mk || undefined, pinned: mp ? !!mp.checked : true }).then(function () { editing = ''; return reload(); }).catch(fail);
+      var mpin = mp ? !!mp.checked : true;
+      memDraft = { key: mk, content: mc, pinned: mpin };
+      if (!mc) return;
+      api('POST', '/context/memory', { content: mc, key: mk || undefined, pinned: mpin }).then(function () { editing = ''; memDraft = null; return reload(); }).catch(fail);
     } else if (what === 'addjob') {
       var jn = val('cxJobName');
       if (!jn) return;
