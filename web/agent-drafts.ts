@@ -88,12 +88,14 @@ export function isEmptyAgentDraft(d: AgentDraft): boolean {
 
 /** Changes the draft (making one when there's none), saving who changed
  * it and when; an empty draft is removed. `basedOn` stays the version the
- * draft began from. */
-export function changeAgentDraft(projectDir: string, agent: string, workflowId: string, about: { by?: string; basedOn?: number }, change: (d: AgentDraft) => AgentDraft): AgentDraft | undefined {
+ * draft began from unless `resetBasedOn` is set (when replacing an older
+ * draft outright from the current live version). */
+export function changeAgentDraft(projectDir: string, agent: string, workflowId: string, about: { by?: string; basedOn?: number; resetBasedOn?: boolean }, change: (d: AgentDraft) => AgentDraft): AgentDraft | undefined {
   const before = readAgentDraft(projectDir, agent, workflowId)
   const start: AgentDraft = before ?? { savedAt: '', ...(about.basedOn ? { basedOn: about.basedOn } : {}) }
   const next: AgentDraft = { ...change(start), savedAt: new Date().toISOString(), ...(about.by ? { savedBy: about.by } : {}) }
-  if (before?.basedOn !== undefined) next.basedOn = before.basedOn
+  if (about.resetBasedOn && about.basedOn !== undefined) next.basedOn = about.basedOn
+  else if (before?.basedOn !== undefined) next.basedOn = before.basedOn
   const path = draftPath(projectDir, agent, workflowId)
   if (isEmptyAgentDraft(next)) {
     if (existsSync(path)) unlinkSync(path)

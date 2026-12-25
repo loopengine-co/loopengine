@@ -530,28 +530,39 @@ export async function suggestAgentImprovements(model: ModelCall, input: {
     (i.answers ?? []).map((a) => `<question asked_by_runs="${a.asked}"><asked>${a.question}</asked><answer>${a.answer}</answer></question>\n`).join('') +
     '</run>'
   // Prioritize skills actually loaded in flagged runs so they never get truncated.
+  const PROMPT_MAX = 40_000
+  const SKILLS_TOTAL_MAX = 48_000
+  const SKILL_BODY_MAX = 24_000
+  const OUTPUT_MAX = 60_000
   const loadedInRuns = new Set([...learn, ...keep].flatMap((i) => i.loadedSkills ?? []))
+  const truncatedSkills = new Set<string>()
   const formatSkills = (): string => {
     if (!input.skills?.length) return ''
     const ordered = [...input.skills].sort((a, b) => Number(loadedInRuns.has(b.id)) - Number(loadedInRuns.has(a.id)) || a.id.localeCompare(b.id))
-    let budget = 24000
+    let budget = SKILLS_TOTAL_MAX
     const rendered: string[] = []
     for (const s of ordered) {
       if (budget <= 200) {
-        rendered.push(`<!-- ${ordered.length - rendered.length} more skill(s) omitted for length -->`)
-        break
+        truncatedSkills.add(s.id)
+        continue
       }
       const desc = s.description.replace(/"/g, "'").replace(/\s+/g, ' ').trim()
-      const maxBody = Math.min(8000, budget - desc.length - 64)
-      const body = s.body.length > maxBody ? `${s.body.slice(0, maxBody)}\n[…cut]` : s.body
-      const chunk = `<skill id="${s.id}" description="${desc}">\n${body}\n</skill>`
+      const maxBody = Math.min(SKILL_BODY_MAX, budget - desc.length - 80)
+      const cut = s.body.length > maxBody
+      if (cut) truncatedSkills.add(s.id)
+      const body = cut ? `${s.body.slice(0, maxBody)}\n[…cut]` : s.body
+      const chunk = `<skill id="${s.id}" description="${desc}"${cut ? ' truncated="yes"' : ''}>\n${body}\n</skill>`
       rendered.push(chunk)
       budget -= chunk.length
     }
+    const omitted = ordered.length - rendered.length
+    if (omitted > 0) rendered.push(`<!-- ${omitted} more skill(s) omitted for length -->`)
     return `<skills>\n${rendered.join('\n\n')}\n</skills>\n\n`
   }
+  const promptTruncated = input.instructions.length > PROMPT_MAX
+  const shownPrompt = promptTruncated ? `${input.instructions.slice(0, PROMPT_MAX)}\n[…cut]` : input.instructions
   const hasDraft = input.published !== undefined || input.draftedSkills === true
-  const content = `The agent: ${input.title}\n\n<prompt>\n${input.instructions.slice(0, 20000)}\n</prompt>\n\n` +
+  const content = `The agent: ${input.title}\n\n<prompt${promptTruncated ? ' truncated="yes"' : ''}>\n${shownPrompt}\n</prompt>\n\n` +
     formatSkills() +
     `<result_format>${input.output ?? 'none'}</result_format>\n\n` +
     (input.described
@@ -560,7 +571,7 @@ export async function suggestAgentImprovements(model: ModelCall, input: {
     (input.available ? `<available_tools>\n${availableToolsText(input.available, input.usedApps) || "(none: it's offered every tool the agent has)"}\n</available_tools>\n\n` +
       `<removable_tools>${(input.removable ?? []).join(', ') || 'none'}</removable_tools>\n\n` : '') +
     (hasDraft
-      ? (input.published !== undefined ? `<published_prompt>\n${input.published.slice(0, 20000)}\n</published_prompt>\n\n` : '') +
+      ? (input.published !== undefined ? `<published_prompt>\n${input.published.slice(0, PROMPT_MAX)}\n</published_prompt>\n\n` : '') +
         `The prompt/skills above include a draft, not yet published, that changes the published one. The feedback below is on runs of the published prompt: improve the draft, and don't redo what it already changes.\n\nFeedback to learn from, all on runs of the published prompt (newest first):\n`
       : 'Feedback to learn from, all on runs of this prompt (newest first):\n') +
     `${learn.map((i, n) => block(i, n + 1)).join('\n')}\n\n` +
@@ -576,8 +587,17 @@ export async function suggestAgentImprovements(model: ModelCall, input: {
     throw new EvidenceError('The model didn’t give usable suggestions this time: try again.')
   }
   const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
-  const instructions = str(parsed.instructions, 30000) || input.instructions
-  // Skill edits, strictly scoped to existing skills shown in <skills>, ignoring no-ops.
+  const skippedNotes: string[] = []
+  const rawInstructions = str(parsed.instructions, OUTPUT_MAX)
+  let instructions = input.instructions
+  if (rawInstructions && rawInstructions !== input.instructions.trim()) {
+    if (promptTruncated || rawInstructions.includes('[…cut]')) {
+      skippedNotes.push('System prompt exceeded the safe auto-rewrite length; skipped overwriting it so its ending is not lost.')
+    } else {
+      instructions = rawInstructions
+    }
+  }
+  // Skill edits, strictly scoped to existing non-truncated skills shown in <skills>, ignoring no-ops.
   const knownSkills = new Map((input.skills ?? []).map((s) => [s.id, s]))
   const seenSkills = new Set<string>()
   const skillEdits: SkillEdit[] = (Array.isArray(parsed.skill_edits) ? parsed.skill_edits as unknown[] : []).flatMap((raw) => {
@@ -585,8 +605,12 @@ export async function suggestAgentImprovements(model: ModelCall, input: {
     const id = str(s.id, 128)
     const existing = knownSkills.get(id)
     if (!id || !existing || seenSkills.has(id)) return []
-    const body = str(s.body, 30000)
+    const body = str(s.body, OUTPUT_MAX)
     if (!body) return []
+    if (truncatedSkills.has(id) || body.includes('[…cut]')) {
+      skippedNotes.push(`Skill "${id}" exceeded the safe auto-rewrite length; skipped overwriting it so its ending is not lost.`)
+      return []
+    }
     const rawDesc = typeof s.description === 'string' ? s.description.replace(/\s+/g, ' ').trim().slice(0, 300) : ''
     const description = rawDesc && rawDesc !== existing.description.trim() ? rawDesc : undefined
     if (body === existing.body.trim() && !description) return []
@@ -606,6 +630,7 @@ export async function suggestAgentImprovements(model: ModelCall, input: {
   }
   const addTools = input.available ? toolChanges('add_tools', input.available.map((t) => t.name)) : []
   const removeTools = input.available ? toolChanges('remove_tools', input.removable ?? []) : []
+  const modelOpen = (Array.isArray(parsed.open) ? parsed.open : []).map((o) => str(o, 300)).filter(Boolean)
   return {
     summary: str(parsed.summary, 600),
     changes: (Array.isArray(parsed.changes) ? parsed.changes : []).flatMap((raw) => {
@@ -617,7 +642,7 @@ export async function suggestAgentImprovements(model: ModelCall, input: {
     skillEdits,
     addTools,
     removeTools,
-    open: (Array.isArray(parsed.open) ? parsed.open : []).map((o) => str(o, 300)).filter(Boolean).slice(0, 5),
+    open: [...skippedNotes, ...modelOpen].slice(0, 5),
     basedOn: learn.length + keep.length,
     learnedFrom: learn.map((i) => i.runId),
     keptFrom: keep.map((i) => i.runId),

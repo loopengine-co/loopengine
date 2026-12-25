@@ -122,6 +122,29 @@ export interface EvalCase {
    * person: the only cases rotated out to make room (rotatableAgentCases). */
   auto?: boolean
   createdAt: string
+  /** Last time a manual case's params changed (invalidates older results & baseline). */
+  updatedAt?: string
+}
+
+const PROCESS_BOOT_ID = randomUUID()
+const EVAL_RUNNING_TTL_MS = 60 * 60 * 1000
+
+function paramsFingerprint(params: Record<string, string> | undefined): string {
+  return JSON.stringify(Object.entries(params ?? {}).sort(([a], [b]) => a.localeCompare(b)))
+}
+
+function isRunningActive(running: EvalRunning | undefined): boolean {
+  if (!running) return false
+  if (running.bootId && running.bootId !== PROCESS_BOOT_ID) return false
+  const started = Date.parse(running.startedAt)
+  if (!Number.isFinite(started) || Date.now() - started >= EVAL_RUNNING_TTL_MS) return false
+  return true
+}
+
+function caseResultMatchesCase(r: EvalCaseResult, roundAt: string, c: EvalCase): boolean {
+  if (r.paramsHash !== undefined) return r.paramsHash === paramsFingerprint(c.params)
+  if (c.updatedAt) return roundAt >= c.updatedAt
+  return true
 }
 
 export interface StandIn {
@@ -168,6 +191,8 @@ export interface EvalCaseResult {
   judgment?: CaseJudgment
   /** A draft round: the published version's run of this case. */
   published?: Pick<EvalCaseResult, 'result' | 'error' | 'tools' | 'standIns' | 'seen'>
+  /** Fingerprint of the case's params when this result was produced. */
+  paramsHash?: string
 }
 
 export interface EvalRound {
@@ -187,6 +212,8 @@ export interface EvalRound {
   fromDraft?: { savedAt: string }
   /** The workflow's model and the judge's, as "provider model". */
   model: string
+  /** On a compare round, the published baseline's model ("provider model"). */
+  publishedModel?: string
   judge: string
   cases: EvalCaseResult[]
 }
@@ -196,6 +223,8 @@ export interface EvalRound {
  * reuse, then judged. */
 export interface EvalRunning {
   startedAt: string
+  /** Process boot id that started this round (clears orphans after a restart). */
+  bootId?: string
   done: number
   total: number
   draft?: boolean
@@ -239,10 +268,17 @@ export function readAgentEvals(agentDir: string, workflowId: string): AgentEvals
     // Cases as they are now (an older one's expected result is left behind),
     // and rounds judged against the instructions (older ones checked
     // success criteria, which are gone).
-    const cases = (Array.isArray(raw.cases) ? raw.cases : []).map(({ id, params, fromRun, auto, createdAt }) => ({ id, params: params ?? {}, ...(fromRun ? { fromRun } : {}), ...(auto ? { auto: true } : {}), createdAt }))
+    const cases = (Array.isArray(raw.cases) ? raw.cases : []).map(({ id, params, fromRun, auto, createdAt, updatedAt }) => ({
+      id,
+      params: params ?? {},
+      ...(fromRun ? { fromRun } : {}),
+      ...(auto ? { auto: true } : {}),
+      createdAt,
+      ...(updatedAt ? { updatedAt } : {}),
+    }))
     const rounds = (Array.isArray(raw.rounds) ? raw.rounds : []).filter((r) => r && (r.mode === 'compare' || r.mode === 'instructions'))
     const judge = raw.judge && typeof raw.judge.provider === 'string' && typeof raw.judge.model === 'string' ? { judge: { provider: raw.judge.provider, model: raw.judge.model } } : {}
-    return { cases, rounds, ...(raw.running ? { running: raw.running } : {}), ...judge }
+    return { cases, rounds, ...(isRunningActive(raw.running) ? { running: raw.running } : {}), ...judge }
   } catch {
     return { cases: [], rounds: [] }
   }
@@ -329,14 +365,18 @@ export function removeAgentEvalCase(agentDir: string, workflowId: string, caseId
   writeEvals(agentDir, workflowId, { ...evals, cases: evals.cases.filter((c) => c.id !== caseId) })
 }
 
-/** Updates a manual eval case's input parameters in place. */
+/** Updates a manual eval case's input parameters in place and invalidates older
+ * cached results / baseline reuse whenever the inputs actually changed. */
 export function updateAgentEvalCase(agentDir: string, workflowId: string, caseId: string, params: Record<string, string>): EvalCase {
   const evals = readAgentEvals(agentDir, workflowId)
   const idx = evals.cases.findIndex((c) => c.id === caseId)
   if (idx < 0) throw new EvidenceError('No such eval case.')
   const existing = evals.cases[idx]!
   if (!existing.fromRun && !Object.keys(params).length) throw new EvidenceError('An eval case needs at least one input.')
-  const updated: EvalCase = { ...existing, params }
+  const changed = paramsFingerprint(params) !== paramsFingerprint(existing.params)
+  const maxRoundMs = evals.rounds.reduce((max, r) => Math.max(max, Date.parse(r.at) || 0), 0)
+  const updatedAt = changed ? new Date(Math.max(Date.now(), maxRoundMs + 1)).toISOString() : existing.updatedAt
+  const updated: EvalCase = { ...existing, params, ...(updatedAt ? { updatedAt } : {}) }
   const cases = evals.cases.slice()
   cases[idx] = updated
   writeEvals(agentDir, workflowId, { ...evals, cases })
@@ -419,34 +459,54 @@ export interface JudgedAgent {
 
 type Judged = { workflow: JudgedAgent; run: CaseRun | { error: string } }
 
-function skillsBlockForJudge(skills: JudgedAgent['skills']): string {
+const JUDGE_PROMPT_MAX = 40_000
+const JUDGE_SKILLS_TOTAL_MAX = 48_000
+const JUDGE_SKILL_BODY_MAX = 24_000
+const REWRITE_OUTPUT_MAX = 60_000
+
+function skillsBlockWithMeta(skills: JudgedAgent['skills']): { text: string; truncated: Set<string> } {
   const entries = Object.entries(skills ?? {}).sort(([a], [b]) => a.localeCompare(b))
-  if (!entries.length) return ''
-  let budget = 16000
+  const truncated = new Set<string>()
+  if (!entries.length) return { text: '', truncated }
+  let budget = JUDGE_SKILLS_TOTAL_MAX
   const chunks: string[] = []
   for (const [id, sk] of entries) {
-    if (budget <= 200) break
+    if (budget <= 200) {
+      truncated.add(id)
+      continue
+    }
     const desc = (sk.description ?? '').replace(/"/g, "'").replace(/\s+/g, ' ').trim()
-    const maxBody = Math.min(6000, budget - desc.length - 64)
-    const body = sk.body.length > maxBody ? `${sk.body.slice(0, maxBody)}\n[…cut]` : sk.body
-    const chunk = `<skill id="${id}" description="${desc}">\n${body}\n</skill>`
+    const maxBody = Math.min(JUDGE_SKILL_BODY_MAX, budget - desc.length - 80)
+    const cut = sk.body.length > maxBody
+    if (cut) truncated.add(id)
+    const body = cut ? `${sk.body.slice(0, maxBody)}\n[…cut]` : sk.body
+    const chunk = `<skill id="${id}" description="${desc}"${cut ? ' truncated="yes"' : ''}>\n${body}\n</skill>`
     chunks.push(chunk)
     budget -= chunk.length
   }
-  return chunks.length ? `<skills>\n${chunks.join('\n\n')}\n</skills>\n` : ''
+  return { text: chunks.length ? `<skills>\n${chunks.join('\n\n')}\n</skills>\n` : '', truncated }
 }
 
 /** A workflow version as the judge reads it, its inputs filled in with the case's. */
-function workflowForJudge(tag: string, w: JudgedAgent, params: Record<string, string>): string {
+function workflowForJudgeWithMeta(tag: string, w: JudgedAgent, params: Record<string, string>): { text: string; promptTruncated: boolean; truncatedSkills: Set<string> } {
   const inputs = Object.entries(w.parameters ?? {}).map(([name, spec]) => `- ${name}${spec.required ? ' (required)' : ''}${spec.description ? `: ${spec.description}` : ''}`).join('\n')
   const tools = w.allowedTools ? (w.allowedTools.length ? [...w.allowedTools].sort().join(', ') : 'only those named in instructions') : 'every agent tool'
-  return `<${tag}>\n<instructions>\n${withInputs(w.instructions, params).slice(0, 12000)}\n</instructions>\n` +
-    skillsBlockForJudge(w.skills) +
+  const filled = withInputs(w.instructions, params)
+  const promptTruncated = filled.length > JUDGE_PROMPT_MAX
+  const shownInstr = promptTruncated ? `${filled.slice(0, JUDGE_PROMPT_MAX)}\n[…cut]` : filled
+  const skillsMeta = skillsBlockWithMeta(w.skills)
+  const text = `<${tag}>\n<instructions${promptTruncated ? ' truncated="yes"' : ''}>\n${shownInstr}\n</instructions>\n` +
+    skillsMeta.text +
     `<inputs>\n${inputs || 'none'}\n</inputs>\n` +
     `<result_format>\n${w.output?.trim() || 'none'}\n</result_format>\n` +
     `<output_schema>\n${w.outputSchema ? JSON.stringify(w.outputSchema) : 'none'}\n</output_schema>\n` +
     `<model>${w.model || 'the agent’s'}</model>\n` +
     `<tools>${tools}</tools>\n</${tag}>\n\n`
+  return { text, promptTruncated, truncatedSkills: skillsMeta.truncated }
+}
+
+function workflowForJudge(tag: string, w: JudgedAgent, params: Record<string, string>): string {
+  return workflowForJudgeWithMeta(tag, w, params).text
 }
 
 const skillCompareText = (sk: { description: string; body: string } | undefined): string =>
@@ -539,7 +599,14 @@ export async function compareAgentCase(judge: ModelCall, input: { params: Record
   if ('error' in after.run || 'error' in before.run) {
     const ok = 'error' in after.run ? before : after
     const one = 'error' in ok.run ? undefined : await judgeAgentAgainstInstructions(judge, { params: input.params, ...ok })
-    if ('error' in after.run && 'error' in before.run) return { verdict: 'same', summary: 'Both runs failed.', misses: [], publishedMisses: [] }
+    if ('error' in after.run && 'error' in before.run) {
+      return {
+        summary: `Both runs failed (draft: ${after.run.error.slice(0, 140)}; published: ${before.run.error.slice(0, 140)}).`,
+        misses: [{ rule: 'Finishes its run', why: after.run.error.slice(0, 300) }],
+        publishedMisses: [{ rule: 'Finishes its run', why: before.run.error.slice(0, 300) }],
+        judgeError: true,
+      }
+    }
     if ('error' in after.run) return { verdict: 'worse', summary: `The draft's run failed: ${after.run.error.slice(0, 200)}`, worse: ['Its run failed'], misses: [], publishedMisses: one?.misses ?? [] }
     return { verdict: 'better', summary: `The published version's run failed; the draft's finished.`, better: ['Its run finished'], misses: one?.misses ?? [], publishedMisses: [], ...(one?.judgeError ? { judgeError: true } : {}) }
   }
@@ -623,10 +690,11 @@ export async function improveAgentFromEvaluation(model: ModelCall, input: { publ
       run('The draft\'s result', c.result) + run('The published result', c.result.published) + '</case>'
   }
   const changes = agentChanges(input.published, input.draft)
+  const draftRendered = workflowForJudgeWithMeta('draft_workflow', input.draft, {})
   const content = `What the draft changes: ${changes.length ? changes.join(', ') : 'nothing that shapes the result'}\n\n` +
     changeBlock(input.published, input.draft) +
     `The published workflow:\n${workflowForJudge('published_workflow', input.published, {})}` +
-    `The draft's workflow:\n${workflowForJudge('draft_workflow', input.draft, {})}` +
+    `The draft's workflow:\n${draftRendered.text}` +
     `The cases to learn from:\n${learn.map((c, n) => block(c, n + 1)).join('\n')}`
   let parsed: Record<string, unknown>
   try {
@@ -637,19 +705,36 @@ export async function improveAgentFromEvaluation(model: ModelCall, input: { publ
   const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
   const knownSkills = input.draft.skills ?? {}
   const seenSkills = new Set<string>()
+  let blockedTruncated = false
   const skillEdits = (Array.isArray(parsed.skill_edits) ? parsed.skill_edits as unknown[] : []).flatMap((raw) => {
     const s = (raw ?? {}) as Record<string, unknown>
     const id = str(s.id, 128)
     const existing = knownSkills[id]
     if (!id || !existing || seenSkills.has(id)) return []
-    const body = str(s.body, 30000)
+    const body = str(s.body, REWRITE_OUTPUT_MAX)
     if (!body) return []
+    if (draftRendered.truncatedSkills.has(id) || body.includes('[…cut]')) {
+      blockedTruncated = true
+      return []
+    }
     const rawDesc = typeof s.description === 'string' ? s.description.replace(/\s+/g, ' ').trim().slice(0, 300) : ''
     const description = rawDesc && rawDesc !== existing.description.trim() ? rawDesc : undefined
     if (body === existing.body.trim() && !description) return []
     seenSkills.add(id)
     return [{ id, ...(description ? { description } : {}), body }]
   }).slice(0, 10)
+  const rawInstructions = str(parsed.instructions, REWRITE_OUTPUT_MAX)
+  let nextInstructions = input.draft.instructions
+  if (rawInstructions && rawInstructions !== input.draft.instructions.trim()) {
+    if (draftRendered.promptTruncated || rawInstructions.includes('[…cut]')) {
+      blockedTruncated = true
+    } else {
+      nextInstructions = rawInstructions
+    }
+  }
+  if (blockedTruncated && nextInstructions === input.draft.instructions && !skillEdits.length) {
+    throw new EvidenceError('The prompt or skill is longer than the safe auto-rewrite limit, so refining automatically was skipped to avoid cutting off its end. Edit it directly instead.')
+  }
   return {
     summary: str(parsed.summary, 600),
     changes: (Array.isArray(parsed.changes) ? parsed.changes : []).flatMap((raw) => {
@@ -657,7 +742,7 @@ export async function improveAgentFromEvaluation(model: ModelCall, input: { publ
       const what = str(c.what, 300)
       return what ? [{ what, why: str(c.why, 400) }] : []
     }).slice(0, 10),
-    instructions: str(parsed.instructions, 30000) || input.draft.instructions,
+    instructions: nextInstructions,
     skillEdits,
     basedOn: learn.length,
   }
@@ -710,14 +795,20 @@ export interface DraftEvalStatus {
   unjudged?: number[]
 }
 
-export function draftAgentEvalStatus(evals: AgentEvals, draftSavedAt: string): DraftEvalStatus {
+export function draftAgentEvalStatus(evals: AgentEvals, draftSavedAt: string, currentVersion?: number | null): DraftEvalStatus {
   const base = { total: evals.cases.length }
   if (!evals.cases.length) return { state: 'no_cases', ...base }
   const draftRounds = evals.rounds.filter((r) => r.draft && r.mode === 'compare')
   const tested = draftRounds.find((r) => r.draft!.savedAt === draftSavedAt)
   if (!tested) return { state: draftRounds.length ? 'stale' : 'untested', ...base }
+  if (currentVersion && tested.workflowVersion && tested.workflowVersion !== currentVersion) {
+    return { state: 'stale', ...base, publishedVersion: tested.workflowVersion }
+  }
   const byCase = new Map(tested.cases.map((c) => [c.caseId, c]))
-  if (evals.cases.some((c) => !byCase.has(c.id))) return { state: 'stale', ...base }
+  if (evals.cases.some((c) => {
+    const r = byCase.get(c.id)
+    return !r || !caseResultMatchesCase(r, tested.at, c)
+  })) return { state: 'stale', ...base }
   const verdicts = { better: 0, same: 0, worse: 0, mixed: 0, unjudged: 0 }
   const broken: number[] = []
   const unjudged: number[] = []
@@ -774,9 +865,9 @@ export interface EvalRunDeps {
    * checked in code). */
   workflow: JudgedAgent
   /** A draft round: the published version it's compared with, case by
-   * case: the workflow, its results already had (the same version's last
-   * round), and a run for a case with none. */
-  baseline?: { workflow: JudgedAgent; reuse: Record<string, CaseRun>; runCase(c: EvalCase): Promise<CaseRun> }
+   * case: the workflow, its model label, its results already had (the same
+   * version's last round on that model), and a run for a case with none. */
+  baseline?: { workflow: JudgedAgent; model?: string; reuse: Record<string, CaseRun>; runCase(c: EvalCase): Promise<CaseRun> }
   /** The workflow's model and the judge's, as "provider model". */
   model: string
   judgeLabel: string
@@ -803,15 +894,14 @@ const attempt = async (run: () => Promise<CaseRun>): Promise<CaseRun | { error: 
  * Throws when a round is already running or there are no cases. */
 export function startAgentEvalRound(deps: EvalRunDeps): Promise<EvalRound> {
   const evals = readAgentEvals(deps.agentDir, deps.workflowId)
-  // A round left running by a restart is over after an hour.
-  if (evals.running && Date.now() - Date.parse(evals.running.startedAt) < 60 * 60 * 1000) throw new EvidenceError('The eval cases are already running.')
+  if (evals.running) throw new EvidenceError('The eval cases are already running.')
   if (!evals.cases.length) throw new EvidenceError('Add an eval case first: save a past run as one, from History.')
   const cases = evals.cases
   const startedAt = new Date().toISOString()
   const finished: NonNullable<EvalRunning['finished']> = []
   const progress = (more: Partial<EvalRunning> = {}): void => {
     const now = readAgentEvals(deps.agentDir, deps.workflowId)
-    writeEvals(deps.agentDir, deps.workflowId, { ...now, running: { startedAt, done: finished.length, total: cases.length, ...(deps.draft ? { draft: true } : {}), finished: [...finished], ...more } })
+    writeEvals(deps.agentDir, deps.workflowId, { ...now, running: { startedAt, bootId: PROCESS_BOOT_ID, done: finished.length, total: cases.length, ...(deps.draft ? { draft: true } : {}), finished: [...finished], ...more } })
   }
   progress({ current: 0, stage: 'run' })
   return (async () => {
@@ -836,7 +926,13 @@ export function startAgentEvalRound(deps: EvalRunDeps): Promise<EvalRound> {
         progress({ current: i, stage: 'judge' })
         judgment = await judgeAgentAgainstInstructions(deps.judge, { params: c.params, workflow: deps.workflow, run })
       }
-      results.push({ caseId: c.id, ...caseRunOf(run), judgment, ...(published ? { published: caseRunOf(published) } : {}) })
+      results.push({
+        caseId: c.id,
+        paramsHash: paramsFingerprint(c.params),
+        ...caseRunOf(run),
+        judgment,
+        ...(published ? { published: caseRunOf(published) } : {}),
+      })
       finished.push({ ...(judgment.verdict ? { verdict: judgment.verdict } : {}), misses: judgment.misses.length, ...('error' in run ? { error: true } : {}), ...(judgment.judgeError ? { judgeError: true } : {}) })
       progress()
     }
@@ -846,6 +942,7 @@ export function startAgentEvalRound(deps: EvalRunDeps): Promise<EvalRound> {
       ...(deps.draft ? { draft: deps.draft } : {}),
       ...(deps.workflowVersion ? { workflowVersion: deps.workflowVersion } : {}),
       model: deps.model,
+      ...(deps.baseline?.model ? { publishedModel: deps.baseline.model } : {}),
       judge: deps.judgeLabel,
       cases: results,
     }
@@ -872,8 +969,9 @@ export function adoptAgentDraftEvaluation(agentDir: string, workflowId: string, 
     fromDraft: { savedAt: draftSavedAt },
     model: tested.model,
     judge: tested.judge,
-    cases: tested.cases.map(({ caseId, result, error, tools, standIns, seen, judgment }) => ({
+    cases: tested.cases.map(({ caseId, paramsHash, result, error, tools, standIns, seen, judgment }) => ({
       caseId,
+      ...(paramsHash ? { paramsHash } : {}),
       ...(result !== undefined ? { result } : {}),
       ...(error !== undefined ? { error } : {}),
       ...(tools ? { tools } : {}),
@@ -891,11 +989,19 @@ export function adoptAgentDraftEvaluation(agentDir: string, workflowId: string, 
 
 /** The published version's results already had, by case, for a draft's
  * comparison to use instead of running it again: from that version's
- * latest round, its own or the published side of a draft's comparison. */
-export function publishedAgentResults(evals: AgentEvals, version: number | undefined): Record<string, CaseRun> {
-  const last = evals.rounds.find((r) => r.workflowVersion === version && (r.mode === 'compare' || !r.draft))
+ * latest round on the same model, skipping any case whose inputs changed. */
+export function publishedAgentResults(evals: AgentEvals, version: number | undefined, currentModel?: string): Record<string, CaseRun> {
+  const caseById = new Map(evals.cases.map((c) => [c.id, c]))
+  const last = evals.rounds.find((r) => {
+    if (r.workflowVersion !== version || (r.mode !== 'compare' && r.draft)) return false
+    if (!currentModel) return true
+    const baselineModel = r.mode === 'compare' ? (r.publishedModel ?? r.model) : r.model
+    return baselineModel === currentModel
+  })
   const out: Record<string, CaseRun> = {}
   for (const c of last?.cases ?? []) {
+    const currentCase = caseById.get(c.caseId)
+    if (currentCase && !caseResultMatchesCase(c, last!.at, currentCase)) continue
     const had = last!.mode === 'compare' ? c.published : c
     if (had?.result !== undefined && !had.error) out[c.caseId] = { result: had.result, tools: had.tools ?? [], ...(had.standIns ? { standIns: had.standIns } : {}), ...(had.seen ? { seen: had.seen } : {}) }
   }
@@ -906,6 +1012,26 @@ export function publishedAgentResults(evals: AgentEvals, version: number | undef
 export function stopAgentEvalRound(agentDir: string, workflowId: string): void {
   const { running: _stopped, ...rest } = readAgentEvals(agentDir, workflowId)
   writeEvals(agentDir, workflowId, rest)
+}
+
+/** Clears any orphaned `running` marker left behind on disk by an earlier
+ * server process (called at server boot so a restart never locks the page). */
+export function clearOrphanedEvalRound(agentDir: string, workflowId: string): boolean {
+  let file = evalsFile(agentDir, workflowId)
+  if (!existsSync(file) && isPromptBackedMain(agentDir, workflowId)) {
+    const legacy = join(agentDir, 'skills', workflowId, 'evals.json')
+    if (existsSync(legacy)) file = legacy
+  }
+  if (!existsSync(file)) return false
+  try {
+    const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<AgentEvals>
+    if (!raw.running || raw.running.bootId === PROCESS_BOOT_ID) return false
+    const { running: _gone, ...rest } = readAgentEvals(agentDir, workflowId)
+    writeEvals(agentDir, workflowId, rest)
+    return true
+  } catch {
+    return false
+  }
 }
 
 // ---------- choosing cases ----------

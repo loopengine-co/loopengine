@@ -30,10 +30,20 @@ import type { AgentConfig, ToolDefinition } from '../../core/agent-config.js'
 import { runAgent, type ModelCall, type RecordedCall } from '../../core/run-agent.js'
 import { createScheduledTask, deleteScheduledTask, pauseScheduledTask, listScheduledTasks, resumeScheduledTask } from '../../core/scheduler.js'
 import { createAgentTrigger, getAgentTriggerStore, listAgentTriggers, publicAgentTrigger, TriggerError } from '../../core/agent-triggers.js'
-import { readAgentJobs, setAgentJobName } from '../../core/agent-jobs.js'
+import {
+  agentRunMessage,
+  readAgentJob,
+  readAgentJobs,
+  readAgentSkillInstructions,
+  readSoleAgentSkill,
+  readWorkspacePolicies,
+  requestedSkillFromPrompt,
+  setAgentJobName,
+} from '../../core/agent-jobs.js'
 import { agentDir } from '../../core/agent-env.js'
 import { setDefaultDecision, applyPlannedRules, readActauthConfig, updateActauthRule } from '../actauth-admin.js'
 import { editAgentFile } from '../agent-file-admin.js'
+import { readAgentDraft, withAgentDraft } from '../agent-drafts.js'
 import { createHttpTool, HttpToolExistsError, HttpToolNameError, type HttpToolSpec } from '../http-tool-admin.js'
 import { CodeToolError, codeToolsEnabled, codeToolTemplate, readCodeToolSource, saveCodeTool } from '../code-tool-admin.js'
 import { attachWorkspaceToolToAgent, deleteWorkspaceTool, listWorkspaceTools, saveWorkspaceTool, WorkspaceToolError } from '../workspace-tools-admin.js'
@@ -70,6 +80,7 @@ export interface AgentRoutesDeps {
   updateAgentPromptLive?: (agentName: string, systemPrompt: string) => void
   onMainJobEdited?: (agentName: string, workflowId: string, reason: string) => Promise<void> | void
   replayForRun?: (agentName: string, runId: string) => Promise<RecordedCall[]>
+  resolveModelCall?: (model: NonNullable<AgentConfig['model']>) => Promise<ModelCall>
 }
 
 export interface AgentRoutes {
@@ -875,24 +886,79 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
           const inputFromParams = rawParams
             ? (rawParams.input || Object.entries(rawParams).map(([k, v]) => `${k}: ${v}`).join('\n'))
             : ''
-          const input = String(body.input ?? '').trim() || inputFromParams || (fromRun ? 'Run your main job now.' : '')
-          if (!input) {
+          const rawInput = String(body.input ?? '').trim() || inputFromParams
+          const primary = ensurePrimaryJob(name, entry.config)
+          const primaryWf = typeof body.workflowId === 'string' && body.workflowId.trim() ? body.workflowId.trim() : primary.id
+          const useDraft = body.useDraft !== false
+          const draft = useDraft ? readAgentDraft(deps.projectDir(), name, primaryWf) : undefined
+          const baseJob = readAgentJob(agentDir(name), primaryWf) ?? primary
+          const effectiveJob = draft ? withAgentDraft(baseJob, draft.fields) : baseJob
+          const explicitSkill = typeof body.skill === 'string' && body.skill.trim() ? body.skill.trim() : undefined
+
+          // Match judged rounds: inline an explicitly named skill (or the sole skill on a blank run),
+          // applying any open draft's skill overrides, instructions, model, and allowedTools.
+          let resolvedSkill: { name: string; instructions: string } | undefined
+          if (effectiveJob.promptBacked) {
+            const skillName = explicitSkill || requestedSkillFromPrompt(rawInput)
+            if (skillName && skillName !== effectiveJob.id) {
+              const overrideBody = draft?.skills?.[skillName]?.body?.trim()
+              const skillBody = overrideBody || readAgentSkillInstructions(agentDir(name), skillName)
+              if (skillBody) resolvedSkill = { name: skillName, instructions: skillBody }
+            } else if (!rawInput) {
+              const sole = readSoleAgentSkill(agentDir(name))
+              if (sole) {
+                const overrideBody = draft?.skills?.[sole.name]?.body?.trim()
+                resolvedSkill = { name: sole.name, instructions: overrideBody || sole.instructions }
+              }
+            }
+          }
+          const input = rawInput || (fromRun && !resolvedSkill ? 'Run your main job now.' : '')
+          if (!input && !resolvedSkill) {
             sendJson(res, 400, { error: 'Test input is required.' })
             return true
           }
-          const primary = ensurePrimaryJob(name, entry.config)
-          const primaryWf = typeof body.workflowId === 'string' && body.workflowId.trim() ? body.workflowId.trim() : primary.id
+          const runParams: Record<string, string> = rawParams && Object.keys(rawParams).length
+            ? rawParams
+            : (input ? { input } : {})
+          const message = resolvedSkill || !effectiveJob.promptBacked || effectiveJob.output || effectiveJob.outputSchema
+            ? agentRunMessage(effectiveJob, runParams, {
+                policies: readWorkspacePolicies(deps.projectDir()),
+                ...(resolvedSkill ? { skill: resolvedSkill } : {}),
+              })
+            : input
+
+          let runConfig: AgentConfig =
+            effectiveJob.promptBacked && effectiveJob.instructions.trim() && effectiveJob.instructions.trim() !== entry.config.systemPrompt.trim()
+              ? { ...entry.config, systemPrompt: effectiveJob.instructions }
+              : entry.config
+          let runModelCall: ModelCall = entry.createModelCall()
+          if (
+            effectiveJob.model &&
+            deps.resolveModelCall &&
+            (effectiveJob.model.provider !== runConfig.model?.provider || effectiveJob.model.model !== runConfig.model?.model)
+          ) {
+            const { reasoningEffort: _effort, ...baseModel } = (runConfig.model ?? {}) as NonNullable<AgentConfig['model']> & { reasoningEffort?: unknown }
+            const nextModel = { ...baseModel, provider: effectiveJob.model.provider, model: effectiveJob.model.model } as NonNullable<AgentConfig['model']>
+            runConfig = { ...runConfig, model: nextModel }
+            runModelCall = await deps.resolveModelCall(nextModel)
+          }
+          const onlyTools = effectiveJob.allowedTools
           const replay = fromRun && deps.replayForRun ? await deps.replayForRun(name, fromRun).catch(() => []) : []
           const standIns: StandIn[] = []
-          const skillsLoaded: string[] = []
-          const result = await runAgent(entry.config, entry.createModelCall(), input, [], {
+          const skillsLoaded: string[] = resolvedSkill ? [resolvedSkill.name] : []
+          const result = await runAgent(runConfig, runModelCall, message, [], {
             tenant: 'default',
             sessionId: `dryrun-${randomUUID().slice(0, 8)}`,
             ...(primaryWf ? { runningSkill: primaryWf } : {}),
+            ...(onlyTools ? { onlyTools } : {}),
             onEvent: (ev) => {
               if (ev.type === 'skill:loaded' && !skillsLoaded.includes(ev.skill)) skillsLoaded.push(ev.skill)
             },
-            evalMode: { replay, onStandIn: (call) => standIns.push(call) },
+            evalMode: {
+              replay,
+              onStandIn: (call) => standIns.push(call),
+              ...(draft?.skills && Object.keys(draft.skills).length ? { skillOverrides: draft.skills } : {}),
+            },
             approver: { requestApproval: async () => false },
             questionHandler: { requestQuestion: async () => '(Dry-run test: no human online — show your best draft and note what you would ask.)' },
           })
@@ -906,6 +972,7 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
             output: result.text,
             toolsCalled,
             skillsLoaded,
+            testedDraft: Boolean(draft),
             simulatedWrites: standIns.map((s) => ({ tool: s.tool, input: s.input, ...(s.replayed ? { replayed: true } : {}) })),
           })
         } catch (err) {

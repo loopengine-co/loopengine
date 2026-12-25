@@ -258,10 +258,10 @@ LoopEngine closes the reliability loop on every agent's **Evaluate** tab (`evalu
    - Inspect the agent's reply, tools called, and simulated writes.
    - Click **Teach** on any unsatisfactory output to describe what should happen instead — saving the lesson directly into the **relevant Skill (`SKILL.md`)** or the agent's **System Prompt**, and recording the rule on the linked Context Job as a verified human correction (`from: 'correction'`).
 3. **LLM Judge & Model Picker**
-   - Choose which **LLM Judge model** evaluates your cases (defaulting to the agent's model, or pick any other configured provider/model from the dropdown).
+   - Choose which **LLM Judge model** evaluates your cases (auto-picking a model from a different configured provider than the agent so models don't grade themselves, or pick any configured provider/model from the dropdown).
    - The Judge grades each case against your expected behavior and feedback rules with clear pass/fail verdicts and per-case reasoning.
 4. **Skill-Aware Self-Improve, Versioning & Auto-Rollback**
-   - **Auto-Improve** (`Weekly` or `Continuous` cadence): Watches run feedback and eval failures, then drafts candidate updates to both the **System Prompt** and the specific **Skills (`SKILL.md`)** involved.
+   - **Auto-Improve** (`Weekly` or `Continuous` cadence): Watches real run feedback, human approvals/denials, and edits, then drafts candidate updates to both the **System Prompt** and the specific **Skills (`SKILL.md`)** involved.
    - **Pre-publish Gate**: Every candidate draft is evaluated by the LLM Judge across your eval suite before it can go live — review exact diffs for both instructions and changed Skills, then **Publish** or **Discard** (or enable **Auto-Publish** once a draft beats the baseline).
    - **Skill Snapshots, Health Watch & Auto-Rollback**: Every published change snapshots the agent's prompt and Skills into version history. Post-publish Health Watch monitors live runs; if quality regresses, **Auto-Rollback** (or 1-click manual rollback) immediately restores the previous working snapshot.
 

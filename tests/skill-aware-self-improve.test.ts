@@ -333,7 +333,80 @@ describe('Skill-aware Eval, Drafts, Snapshots & Self-Improve', () => {
     expect(() => updateAgentEvalCase(dir, 'main', 'missing', { input: 'x' })).toThrow(/No such eval case/)
   })
 
-  it('keeps unified Evaluate and Runs inline scripts free of backslashes, syntactically valid, and wired to past runs + Judge picker', () => {
+  it('keeps long skills intact (12k+ chars) and refuses to overwrite truncated prompts or skills (>24k/40k chars)', async () => {
+    const longBody = '# Long Refund SOP\n\n' + 'Rule detail line for refund verification.\n'.repeat(300) + '\n- Final critical rule: never waive customs fees.'
+    expect(longBody.length).toBeGreaterThan(11_700)
+    expect(longBody.length).toBeLessThan(24_000)
+
+    let seenPrompt = ''
+    const echoModel: ModelCall = async (messages) => {
+      seenPrompt = String(messages[0]?.content ?? '')
+      return {
+        stop_reason: 'end_turn',
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            summary: 'Added a receipt check.',
+            changes: [{ what: 'Add receipt check to long-sop', why: 'Run 1' }],
+            instructions: 'You are a helpful support agent.',
+            skill_edits: [{ id: 'long-sop', body: `${longBody}\n- Always check the receipt number.` }],
+            open: [],
+          }),
+        }],
+      }
+    }
+
+    const fb: FeedbackItem[] = [{ runId: 'r1', at: '2026-12-25T00:00:00Z', inputs: 'refund', result: 'ok', verdict: 'bad', note: 'check receipt', loadedSkills: ['long-sop'] }]
+    const okResult = await suggestAgentImprovements(echoModel, {
+      title: 'Support',
+      instructions: 'You are a helpful support agent.',
+      tools: [],
+      items: fb,
+      skills: [{ id: 'long-sop', description: 'Long SOP', body: longBody }],
+    })
+    // Full 12k skill was shown without truncation and its final rule survived intact
+    expect(seenPrompt).toContain('Final critical rule: never waive customs fees.')
+    expect(seenPrompt).not.toContain('[…cut]')
+    expect(okResult.skillEdits).toHaveLength(1)
+    expect(okResult.skillEdits[0]!.body).toContain('Final critical rule: never waive customs fees.')
+    expect(okResult.skillEdits[0]!.body).toContain('Always check the receipt number.')
+
+    // Huge >25k skill IS truncated in the model input, so suggestAgentImprovements refuses to overwrite it
+    const hugeBody = '# Huge SOP\n\n' + 'x'.repeat(26_000) + '\n- Tail rule that must never be lost.'
+    const cutModel: ModelCall = async () => ({
+      stop_reason: 'end_turn',
+      content: [{
+        type: 'text',
+        text: JSON.stringify({
+          summary: 'Tried to rewrite huge skill.',
+          changes: [{ what: 'Update huge-sop', why: 'Run 1' }],
+          instructions: 'You are a helpful support agent.',
+          skill_edits: [{ id: 'huge-sop', body: 'Truncated partial rewrite' }],
+          open: [],
+        }),
+      }],
+    })
+    const safeResult = await suggestAgentImprovements(cutModel, {
+      title: 'Support',
+      instructions: 'You are a helpful support agent.',
+      tools: [],
+      items: fb,
+      skills: [{ id: 'huge-sop', description: 'Huge SOP', body: hugeBody }],
+    })
+    expect(safeResult.skillEdits).toEqual([])
+    expect(safeResult.open.some((o) => o.includes('huge-sop') && o.includes('ending is not lost'))).toBe(true)
+
+    // Same protection in Refine from Judge (improveAgentFromEvaluation)
+    await expect(
+      improveAgentFromEvaluation(cutModel, {
+        published: { instructions: 'You are a helpful support agent.', skills: { 'huge-sop': { description: 'Huge SOP', body: hugeBody } } },
+        draft: { instructions: 'You are a helpful support agent.', skills: { 'huge-sop': { description: 'Huge SOP', body: hugeBody } } },
+        cases: [{ params: { input: 'refund' }, result: { caseId: 'c1', result: 'bad', judgment: { verdict: 'worse', summary: 'missed rule', worse: ['missed'], misses: [] } } }],
+      }),
+    ).rejects.toThrow(/avoid cutting off its end/)
+  })
+
+  it('keeps unified Evaluate and Runs inline scripts free of backslashes, syntactically valid, and wired to past runs + Judge picker + form preservation + stale guard', () => {
     expect(evaluateScript).not.toContain('\\')
     expect(() => new Function(evaluateScript)).not.toThrow()
     expect(evaluateScript).toContain('/evals/candidates')
@@ -343,6 +416,21 @@ describe('Skill-aware Eval, Drafts, Snapshots & Self-Improve', () => {
     expect(evaluateScript).toContain('data-ev-add-run')
     expect(evaluateScript).toContain('data-ev-rm-case')
     expect(evaluateScript).toContain('data-ev-case-in')
+    expect(evaluateScript).toContain('captureEvaluateFormState')
+    expect(evaluateScript).toContain('Required reason to publish')
+    expect(evaluateScript).toContain('draftStale')
+    expect(evaluateScript).toContain('suggestedRunIds')
+    expect(evaluateScript).toContain('ec.flagged')
+    expect(evaluateScript).toContain('judgeErr')
+
+    // changeAgentDraft keeps original basedOn by default, and updates it when resetBasedOn: true
+    const draftRoot = makeTempDir()
+    const d1 = changeAgentDraft(draftRoot, 'agent-a', 'main', { by: 'Self-Improve', basedOn: 1 }, (d) => ({ ...d, fields: { instructions: 'v1 draft' } }))
+    expect(d1?.basedOn).toBe(1)
+    const d2 = changeAgentDraft(draftRoot, 'agent-a', 'main', { by: 'user', basedOn: 2 }, (d) => ({ ...d, fields: { instructions: 'edited draft' } }))
+    expect(d2?.basedOn).toBe(1)
+    const d3 = changeAgentDraft(draftRoot, 'agent-a', 'main', { by: 'Self-Improve', basedOn: 2, resetBasedOn: true }, (d) => ({ ...d, fields: { instructions: 'fresh draft from v2' } }))
+    expect(d3?.basedOn).toBe(2)
 
     expect(agentsConfigPageHtml).toContain('data-ag-add-case')
     expect(agentsConfigPageHtml).toContain('+ Eval case')

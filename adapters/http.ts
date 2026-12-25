@@ -102,7 +102,7 @@ import { agentImprovementFocus, agentImprovementOutcome, agentHealth, type Impro
 import { buildAgentAudit, type AgentAudit } from '#web/agent-audit.js'
 import { agentAuditReportHtml } from '#web/agent-audit-report.js'
 import { compressResponses, serveConsoleAsset } from '#web/response-compression.js'
-import { EvidenceError, MAX_CASES, rotatableAgentCases, type EvalRound, adoptAgentDraftEvaluation, publishedAgentResults, evalCaseDetail, improveAgentFromEvaluation, pickAgentJudge, setAgentJudgeModel, type EvalCaseDetail, type JudgedAgent, type SeenCall, type StandIn, draftAgentEvalStatus, publishAgentCheck, feedbackSourceOf, addAgentEvalCase, agentEvalCandidates, readAgentEvals, removeAgentEvalCase, updateAgentEvalCase, runFeedbackFrom, startAgentEvalRound, stopAgentEvalRound } from '#web/agent-evals.js'
+import { EvidenceError, MAX_CASES, rotatableAgentCases, type EvalRound, adoptAgentDraftEvaluation, clearOrphanedEvalRound, publishedAgentResults, evalCaseDetail, improveAgentFromEvaluation, pickAgentJudge, setAgentJudgeModel, type EvalCaseDetail, type JudgedAgent, type SeenCall, type StandIn, draftAgentEvalStatus, publishAgentCheck, feedbackSourceOf, addAgentEvalCase, agentEvalCandidates, readAgentEvals, removeAgentEvalCase, updateAgentEvalCase, runFeedbackFrom, startAgentEvalRound, stopAgentEvalRound } from '#web/agent-evals.js'
 import { AgentRunner, getAgentRun, getAgentRunStore, listAgentRuns, agentRunsSince, searchAgentRuns, agentVersionOf, type AgentRun } from '#core/agent-runs.js'
 import { CallbackUrlError, appGets, callbackSecret, deliverCallback, runCallbackPayload, type CallbackPending, type RunAppEvent, type RunCallbackEvent, type RunDecisionsTo } from '#core/run-callbacks.js'
 import {
@@ -1001,7 +1001,7 @@ async function startEvaluation(agentName: string, id: string, useDraft: boolean)
   // One test run of a case, of the draft or of the published version.
   const caseRunner = (runDraft: boolean) => async (c: { params: Record<string, string>; fromRun?: string }) => {
     const current = runDraft && draft ? withAgentDraft(readAgentJob(dir, id) ?? workflow, draft.fields) : readAgentJob(dir, id) ?? workflow
-    const message = await composeAgentMessage(agentName, current, c.params)
+    const message = await composeAgentMessage(agentName, current, c.params, undefined, undefined, runDraft ? draft?.skills : undefined)
     const { config, modelCall } = await runModel(agentName, id, runDraft ? current : undefined)
     const onlyTools = await agentRunTools(agentName, current)
     // The case's own run's calls, replayed for the calls a test
@@ -1039,17 +1039,18 @@ async function startEvaluation(agentName: string, id: string, useDraft: boolean)
     return { result: result.text, tools, standIns, seen }
   }
   // A draft is judged against the published version case by case: its
-  // results from the same version's last round are used again, not run again.
-  const reuse = draft ? publishedAgentResults(readAgentEvals(dir, id), workflowVersion) : {}
+  // results from the same version and model's last round are reused, not run again.
   const published = readAgentJob(dir, id) ?? workflow
   const live = draft ? await runModel(agentName, id) : tested
+  const liveModelLabel = modelLabelOf(live.config)
+  const reuse = draft ? publishedAgentResults(readAgentEvals(dir, id), workflowVersion, liveModelLabel) : {}
   const round = startAgentEvalRound({
     agentDir: dir,
     workflowId: id,
     ...(draft ? { draft: { savedAt: draft.savedAt } } : {}),
     ...(workflowVersion ? { workflowVersion } : {}),
     workflow: judgedAgent(first, tested.config, draft ? draftSkills : liveSkills),
-    ...(draft ? { baseline: { workflow: judgedAgent(published, live.config, liveSkills), reuse, runCase: caseRunner(false) } } : {}),
+    ...(draft ? { baseline: { workflow: judgedAgent(published, live.config, liveSkills), model: liveModelLabel, reuse, runCase: caseRunner(false) } } : {}),
     model: modelLabelOf(tested.config),
     judgeLabel: judge.label,
     judge: judge.call,
@@ -1416,6 +1417,15 @@ async function handleAgentJobAction(req: IncomingMessage, res: ServerResponse, a
       if (!workflow) return json(404, { error: `No workflow ${id}.` })
       const draft = readAgentDraft(projectDir(), agentName, id)
       if (!draft) return json(400, { error: 'There is no draft to publish: change the workflow and save a draft first.', code: 'no_draft' })
+      const current = await noteAgentVersionSnapshot(agentName, id)
+      if (draft.basedOn && current && draft.basedOn !== current) {
+        return json(409, {
+          error: `Live agent changed since this draft was created (v${draft.basedOn} → v${current}). Publishing now would overwrite those live edits. Discard and re-draft from v${current} instead.`,
+          code: 'stale_draft',
+          basedOn: draft.basedOn,
+          current,
+        })
+      }
       const { changes } = await agentDraftStates(agentName, workflow, draft)
       if (!changes.length) return json(400, { error: 'The draft is the same as the published workflow: there is nothing to publish.', code: 'unchanged' })
       // Every workflow publishes only a draft evaluated on every case that does
@@ -1424,12 +1434,12 @@ async function handleAgentJobAction(req: IncomingMessage, res: ServerResponse, a
       // couldn't judge, publishes only "anyway", with a reason kept with
       // the version.
       const body = await readJsonBody(req)
-      const evaluation = draftAgentEvalStatus(readAgentEvals(dir, id), draft.savedAt)
+      const evaluation = draftAgentEvalStatus(readAgentEvals(dir, id), draft.savedAt, current)
       const check = publishAgentCheck(evaluation, body.anyway)
       if (!check.ok) return json(409, { error: check.error, code: 'evaluation_required', evaluation })
       const given = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : ''
       const note = check.anyway ? `Published anyway: ${check.anyway}${given ? `. ${given}` : ''}` : given
-      const previous = await noteAgentVersionSnapshot(agentName, id)
+      const previous = current
       // A Self-Improve draft: what people flagged on the version it
       // replaces, to watch whether it's fixed.
       const selfImproved = draft.savedBy === SELF_IMPROVE || note.startsWith('Self-Improve')
@@ -1481,7 +1491,7 @@ async function handleAgentJobAction(req: IncomingMessage, res: ServerResponse, a
       // Its tools' permissions (the agent's, shared by its other
       // workflows) and its triggers (live webhooks and schedules) stay as
       // they are.
-      changeAgentDraft(projectDir(), agentName, id, { by: changedBy(req), ...(basedOn ? { basedOn } : {}) }, ({ fields: _f, skills: _s, restoredFrom: _r, ...d }) => ({
+      changeAgentDraft(projectDir(), agentName, id, { by: changedBy(req), ...(basedOn ? { basedOn, resetBasedOn: true } : {}) }, ({ fields: _f, skills: _s, restoredFrom: _r, ...d }) => ({
         ...d,
         ...(fieldsSame ? {} : { fields }),
         ...(skillsSame ? {} : { skills: skillDiffs }),
@@ -1691,11 +1701,15 @@ async function handleEditAgent(req: IncomingMessage, res: ServerResponse, agentN
     createModelCall = await synthesizeCreateModelCall(modelConfig)
   }
   updateAgent(agentName, { config: configPatch, createModelCall })
-  if (result.systemPrompt !== undefined || result.displayName !== undefined) {
+  if (result.systemPrompt !== undefined || result.displayName !== undefined || result.model !== undefined) {
     const live = getEntry(agentName)?.config
     if (live) {
       const synced = syncMainJobFromAgent(agentName, { displayName: live.displayName, systemPrompt: live.systemPrompt })
-      if (synced) await noteAgentVersionSnapshot(agentName, synced.id, { by: changedBy(req), reason: 'Edited agent instructions' }).catch(() => undefined)
+      const reason =
+        result.model && result.systemPrompt === undefined && result.displayName === undefined
+          ? `Changed model to ${result.model.provider}/${result.model.model}`
+          : 'Edited agent instructions'
+      if (synced) await noteAgentVersionSnapshot(agentName, synced.id, { by: changedBy(req), reason }).catch(() => undefined)
     }
   }
 
@@ -1752,16 +1766,28 @@ function modelLabelOf(config: AgentConfig): string {
 // run names a skill explicitly (e.g. via Setup's Use skill chips or `skill`),
 // or has no prompt on a single-skill agent, inline that skill's SKILL.md body
 // so the agent executes it directly on turn 1.
-async function composeAgentMessage(agent: string, workflow: AgentJob, params: Record<string, string>, taskPrompt?: string, explicitSkill?: string): Promise<string> {
+async function composeAgentMessage(
+  agent: string,
+  workflow: AgentJob,
+  params: Record<string, string>,
+  taskPrompt?: string,
+  explicitSkill?: string,
+  skillOverrides?: Record<string, { description?: string; body: string }>,
+): Promise<string> {
   let resolvedSkill: { name: string; instructions: string } | undefined
   if (workflow.promptBacked) {
     const rawText = (taskPrompt || params.input || '').trim()
     const skillName = explicitSkill?.trim() || requestedSkillFromPrompt(rawText)
     if (skillName && skillName !== workflow.id) {
-      const skillBody = readAgentSkillInstructions(agentDir(agent), skillName)
+      const overrideBody = skillOverrides?.[skillName]?.body?.trim()
+      const skillBody = overrideBody || readAgentSkillInstructions(agentDir(agent), skillName)
       if (skillBody) resolvedSkill = { name: skillName, instructions: skillBody }
     } else if (!rawText) {
-      resolvedSkill = readSoleAgentSkill(agentDir(agent))
+      const sole = readSoleAgentSkill(agentDir(agent))
+      if (sole) {
+        const overrideBody = skillOverrides?.[sole.name]?.body?.trim()
+        resolvedSkill = { name: sole.name, instructions: overrideBody || sole.instructions }
+      }
     }
   }
   return agentRunMessage(workflow, params, {
@@ -2141,12 +2167,16 @@ async function autoPublish(agent: string, id: string, prepared: PreparedAgentDra
   const workflow = readAgentJob(dir, id)
   const draft = readAgentDraft(projectDir(), agent, id)
   if (!workflow || !draft || draft.savedBy !== SELF_IMPROVE || draft.messages || draft.schedules || draft.webhooks) return undefined
+  const previous = await noteAgentVersionSnapshot(agent, id)
+  if (draft.basedOn && previous && draft.basedOn !== previous) {
+    console.log(`[loopengine] ${agent}/${id}: not published on its own, as live version changed (v${draft.basedOn} -> v${previous})`)
+    return undefined
+  }
   const { changes } = await agentDraftStates(agent, workflow, draft)
   const why = autoPublishableAgentDraft(prepared, changes.map((c) => c.field))
   if (why) { console.log(`[loopengine] ${agent}/${id}: not published on its own, as ${why}`); return undefined }
-  const evaluation = draftAgentEvalStatus(readAgentEvals(dir, id), draft.savedAt)
+  const evaluation = draftAgentEvalStatus(readAgentEvals(dir, id), draft.savedAt, previous)
   if (evaluation.state !== 'passed') return undefined
-  const previous = await noteAgentVersionSnapshot(agent, id)
   const focus = agentImprovementFocus((await agentFeedbackOf(agent, id)).summary.readiness.signals)
   await publishAgentDraft(agent, workflow, draft)
   const version = await noteAgentVersionSnapshot(agent, id, { by: SELF_IMPROVE, reason: `Self-Improve, auto-published: ${prepared.changes.join('; ') || 'changes from feedback'}` })
@@ -2187,7 +2217,7 @@ async function prepareImproveDraft(agentName: string, id: string): Promise<Prepa
     const edited = (instrChanged || tools)
       ? (({ title: _t, description: _d, ...rest }) => rest)(agentEditFields(dir, id, agentDraftEditInput(workflow, undefined, { instructions: suggestion.instructions, ...(tools ? { allowedTools: tools } : {}) })))
       : undefined
-    changeAgentDraft(projectDir(), agentName, id, { by: SELF_IMPROVE, basedOn: await noteAgentVersionSnapshot(agentName, id) }, ({ fields: _f, skills: _s, ...d }) => ({
+    changeAgentDraft(projectDir(), agentName, id, { by: SELF_IMPROVE, basedOn: await noteAgentVersionSnapshot(agentName, id), resetBasedOn: true }, ({ fields: _f, skills: _s, ...d }) => ({
       ...d,
       ...(edited ? { fields: edited } : {}),
       ...(hasSkillEdits ? { skills: skillDraft } : {}),
@@ -2550,7 +2580,7 @@ async function agentDraftView(agent: string, workflow: AgentJob): Promise<{ draf
   if (!draft) return { draft: null, changes: [], current, next: null, stale: false }
   const { changes } = await agentDraftStates(agent, workflow, draft)
   // How the draft did on its eval cases, for Review and publish.
-  const evaluation = draftAgentEvalStatus(readAgentEvals(agentDir(agent), workflow.id), draft.savedAt)
+  const evaluation = draftAgentEvalStatus(readAgentEvals(agentDir(agent), workflow.id), draft.savedAt, current)
   return { draft, changes, current, next: current !== null && changes.length ? current + 1 : null, stale: Boolean(draft.basedOn && current && draft.basedOn !== current), evaluation }
 }
 
@@ -2766,7 +2796,7 @@ async function noteAgentVersionSnapshot(agent: string, workflowId: string, about
   if (latest && latest.content !== content && withoutRetired(latest.content) === content) return latest.number
   // A version from before tools were part of it: the next one says so,
   // rather than "changed outside the console".
-  const older = !about.reason && latest && !latest.content.includes('\n## AgentJob\n')
+  const older = !about.reason && latest && !latest.content.includes('\n## Workflow\n')
   // One from before tool lists were part of it, for a workflow with one.
   const listed = !about.reason && latest && !older && content.includes('\n## Tool list\n') && !latest.content.includes('\n## Tool list\n') && withoutRetired(latest.content) === content.replace(/\n\n## Tool list\n\n[\s\S]*?(?=\n\n## )/, '')
   const skillsAdded = !about.reason && latest && !older && !listed && content.includes('\n## Skills\n') && !latest.content.includes('\n## Skills\n') && withoutRetired(latest.content) === content.replace(/\n\n## Skills\n\n```json\n[\s\S]*?\n```/, '')
@@ -2778,18 +2808,24 @@ async function noteAgentVersionSnapshot(agent: string, workflowId: string, about
 // editable on-demand skills. Not its schedules or webhooks: those change
 // straight away, recorded in the change log.
 async function buildAgentSnapshot(agent: string, workflowId: string): Promise<AgentSnapshot | undefined> {
-  const dir = getEntry(agent) ? agentDir(agent) : undefined
+  const entry = getEntry(agent)
+  const dir = entry ? agentDir(agent) : undefined
   const workflow = dir ? readAgentJob(dir, workflowId) : undefined
   if (!dir || !workflow) return undefined
   const toolsOf = await contractTools(agent)
   const skills = listEditableSkillsMap(agent)
+  const effectiveModel =
+    workflow.model ??
+    (workflow.promptBacked && entry?.config.model?.provider && entry.config.model.model
+      ? { provider: entry.config.model.provider, model: entry.config.model.model }
+      : undefined)
   return {
     agent,
     workflowId,
     title: workflow.title,
     description: workflow.description,
     parameters: { ...workflow.parameters } as AgentSnapshot['parameters'],
-    ...(workflow.model ? { model: workflow.model } : {}),
+    ...(effectiveModel ? { model: effectiveModel } : {}),
     tools: toolsOf(workflow.instructions, workflow.allowedTools).map((t) => ({ name: t.name, permission: t.decision })),
     ...(workflow.allowedTools ? { allowedTools: [...workflow.allowedTools].sort() } : {}),
     instructions: workflow.instructions,
@@ -4947,6 +4983,7 @@ const agentRoutes = createAgentRoutes({
     const history = await sessions.getHistory(storageSessionKey(agentName, run.session_id)).catch(() => [])
     return recordedCalls(history)
   },
+  resolveModelCall: async (model) => (await synthesizeCreateModelCall(model))(),
 })
 
 // Incoming calls per client (core/rate-limit.ts); undefined when off.
@@ -6082,7 +6119,12 @@ server.listen(port, () => {
   // Workflows from before they were skills move into their skills first,
   // so their schedules run them.
   const startScheduling = async () => {
-    for (const name of listAgents()) await migrateAgentJobs(name, agentDir(name)).catch((err) => console.error(`[loopengine] moving ${name}'s workflows.yml failed:`, err))
+    for (const name of listAgents()) {
+      const dir = agentDir(name)
+      await migrateAgentJobs(name, dir).catch((err) => console.error(`[loopengine] moving ${name}'s workflows.yml failed:`, err))
+      clearOrphanedEvalRound(dir, PRIMARY_JOB_ID)
+      for (const wf of readAgentJobs(dir)) clearOrphanedEvalRound(dir, wf.id)
+    }
     // A schedule's legacy "send result" box becomes the agent job's own.
     await moveScheduleResultsToAgent((name) => (getEntry(name) ? agentDir(name) : undefined))
       .then((moved) => { if (moved.length) console.log(`[loopengine] workflows now posting their results to chat (moved from their schedules): ${moved.join(', ')}`) })

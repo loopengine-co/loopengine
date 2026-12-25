@@ -15,6 +15,7 @@ import { CodeToolError, readCodeToolSource, saveCodeTool } from '#web/code-tool-
 import { createAgentRoutes, type AgentRouteEntry } from '#web/http/agent-routes.js'
 import { createSkillsEnvRoutes } from '#web/http/skills-env-routes.js'
 import { buildAgentDialogBody } from '#web/build-agent-dialog.js'
+import { changeAgentDraft, discardAgentDraft } from '#web/agent-drafts.js'
 import { readAgentEvalSeed, saveAgentEvalSeed } from '#web/agent-eval-seeds.js'
 import { createJob, getJob, setJobProposal } from '#core/context/jobs.js'
 import { createDoc } from '#core/context/library.js'
@@ -1057,5 +1058,96 @@ export const checkStock: ToolDefinition = {
     expect(buildAgentDialogBody).toContain('appsLoaded')
     expect(buildAgentDialogBody).toContain('renderedAppNames')
     expect(buildAgentDialogBody).toContain('&jobId=')
+  })
+
+  it('POST /agents/:name/evaluate dry-run preloads named and sole skills and applies open draft instructions & skill overrides', async () => {
+    rmSync(join(schedDir(), 'context'), { recursive: true, force: true })
+    discardAgentDraft(process.cwd(), AGENT_NAME, 'main')
+    try {
+    let seenSystem = ''
+    let seenUser = ''
+    const entries = new Map<string, AgentRouteEntry>()
+    const spyModel: ModelCall = async (messages, system) => {
+      seenSystem = system
+      seenUser = String(messages[0]?.content ?? '')
+      return { stopReason: 'end_turn', content: [{ type: 'text', text: 'Draft refund reply.' }] }
+    }
+    const routes = createAgentRoutes({
+      projectDir: () => process.cwd(),
+      readJsonBody,
+      pickDefaultModel: () => ({ provider: 'openai', model: 'gpt-4o-mini' }),
+      listAgentSummaries: () => [],
+      getEntry: (n) => entries.get(n),
+      registerNewAgent: async () => {
+        entries.set(AGENT_NAME, {
+          config: { name: AGENT_NAME, systemPrompt: 'Live base prompt.' } as AgentConfig,
+          createModelCall: () => spyModel,
+        })
+        return true
+      },
+      attachToolLive: () => {},
+    })
+
+    const job = createJob({
+      name: 'Process refunds',
+      skillId: 'refunds',
+      steps: ['Published step: check order date'],
+    })
+    const built = makeRes()
+    await routes.handle(
+      makeReq('POST', '/agents/build', { name: AGENT_NAME, displayName: 'Refunds', instructions: 'Live base prompt.', jobId: job.id }),
+      built.res,
+      '/agents/build',
+    )
+    expect(built.status()).toBe(200)
+
+    // 1. Live dry-run with `Use the "refunds" skill` inlines the published skill up front
+    const liveDry = makeRes()
+    await routes.handle(
+      makeReq('POST', `/agents/${AGENT_NAME}/evaluate`, { input: 'Use the "refunds" skill: customer wants refund on #99' }),
+      liveDry.res,
+      `/agents/${AGENT_NAME}/evaluate`,
+    )
+    expect(liveDry.status()).toBe(200)
+    expect(liveDry.json().testedDraft).toBe(false)
+    expect(liveDry.json().skillsLoaded).toContain('refunds')
+    expect(seenUser).toContain('Published step: check order date')
+    expect(seenSystem).toContain('Live base prompt.')
+
+    // 2. Open a candidate draft modifying both instructions and the "refunds" skill
+    changeAgentDraft(process.cwd(), AGENT_NAME, 'main', { by: 'Self-Improve', basedOn: 1 }, (d) => ({
+      ...d,
+      fields: { instructions: 'Drafted base prompt with extra check.' },
+      skills: { refunds: { description: 'Process refunds', body: '# Process refunds\n\nHow to do it:\n1. Drafted step: verify receipt first.' } },
+    }))
+
+    // 3. Dry-run with named skill uses the DRAFT's instructions AND DRAFT's skill body
+    const draftDry = makeRes()
+    await routes.handle(
+      makeReq('POST', `/agents/${AGENT_NAME}/evaluate`, { input: 'Use the "refunds" skill: customer wants refund on #99' }),
+      draftDry.res,
+      `/agents/${AGENT_NAME}/evaluate`,
+    )
+    expect(draftDry.status()).toBe(200)
+    expect(draftDry.json().testedDraft).toBe(true)
+    expect(seenSystem).toContain('Drafted base prompt with extra check.')
+    expect(seenUser).toContain('Drafted step: verify receipt first.')
+    expect(seenUser).not.toContain('Published step: check order date')
+
+    // 4. Blank dry-run on a single-skill agent also preloads the sole skill from the draft
+    const blankDry = makeRes()
+    await routes.handle(
+      makeReq('POST', `/agents/${AGENT_NAME}/evaluate`, { input: '' }),
+      blankDry.res,
+      `/agents/${AGENT_NAME}/evaluate`,
+    )
+    expect(blankDry.status()).toBe(200)
+    expect(blankDry.json().testedDraft).toBe(true)
+    expect(blankDry.json().skillsLoaded).toContain('refunds')
+    expect(seenUser).toContain('Drafted step: verify receipt first.')
+    } finally {
+      discardAgentDraft(process.cwd(), AGENT_NAME, 'main')
+      rmSync(join(process.cwd(), '.loopengine', 'workflow-drafts', AGENT_NAME), { recursive: true, force: true })
+    }
   })
 })

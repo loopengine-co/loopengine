@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readAgentJob, readWorkspacePolicies, setAgentJobFields, agentRunMessage, writeWorkspacePolicies } from '#core/agent-jobs.js'
-import { addAgentEvalCase, changeBlock, rotatableAgentCases, adoptAgentDraftEvaluation, publishedAgentResults, compareAgentCase, improveAgentFromEvaluation, pickAgentJudge, setAgentJudgeModel, agentChanges, trimSeen, draftAgentEvalStatus, publishAgentCheck, readAgentEvals, runFeedbackFrom, startAgentEvalRound, agentScores } from '#web/agent-evals.js'
+import { addAgentEvalCase, changeBlock, clearOrphanedEvalRound, rotatableAgentCases, adoptAgentDraftEvaluation, publishedAgentResults, compareAgentCase, improveAgentFromEvaluation, pickAgentJudge, setAgentJudgeModel, agentChanges, trimSeen, draftAgentEvalStatus, publishAgentCheck, readAgentEvals, runFeedbackFrom, startAgentEvalRound, agentScores, updateAgentEvalCase } from '#web/agent-evals.js'
 import type { AgentRun } from '#core/agent-runs.js'
 import type { ModelCall } from '#core/run-agent.js'
 
@@ -146,12 +146,15 @@ describe('a workflow evidence', () => {
     ])
   })
 
-  it('calls a draft whose run failed worse, and one that finished where the published run failed better', async () => {
+  it('calls a draft whose run failed worse, one that finished where the published run failed better, and both-failed unjudged (never a pass)', async () => {
     const judge = judgeSays('{"summary": "Fine.", "misses": []}')
     const base = { params: { order_number: 'EM-1' }, before: { workflow: { instructions: 'x' }, run: { result: 'ok', tools: [] } }, after: { workflow: { instructions: 'y' }, run: { error: 'boom' } } }
     expect(await compareAgentCase(judge, base)).toMatchObject({ verdict: 'worse', worse: ['Its run failed'] })
     expect(await compareAgentCase(judge, { ...base, before: base.after, after: base.before })).toMatchObject({ verdict: 'better' })
-    expect(await compareAgentCase(judge, { ...base, before: base.after })).toMatchObject({ verdict: 'same', summary: 'Both runs failed.' })
+    const bothFailed = await compareAgentCase(judge, { ...base, before: base.after })
+    expect(bothFailed.verdict).toBeUndefined()
+    expect(bothFailed.judgeError).toBe(true)
+    expect(bothFailed.summary).toContain('Both runs failed')
   })
 
   it('tells the judge the exact lines a draft changes, and keeps whether the change worked apart from what varies by run', async () => {
@@ -326,5 +329,60 @@ describe('a workflow evidence', () => {
     expect(long.output.endsWith('[…cut]')).toBe(true)
     expect(long.output.length).toBe(30000 + '\n[…cut]'.length)
     expect(none.output).toBe('y')
+  })
+
+  it('blocks publishing on outages, invalidates results & baseline on edited cases or version/model changes, and ignores orphaned/expired running locks', async () => {
+    const dir = agentWithWorkflow()
+    const c1 = addAgentEvalCase(dir, 'reply', { params: { order_number: 'EM-1' } })
+    const c2 = addAgentEvalCase(dir, 'reply', { params: { order_number: 'EM-2' } })
+    const savedAt = '2026-12-25T10:00:00.000Z'
+
+    // 1. Outage (both runs fail) produces unjudged, NOT passed, and blocks publish
+    await startAgentEvalRound({
+      agentDir: dir, workflowId: 'reply', model: 'openai gpt-5', judgeLabel: 'j', judge: judgeSays('{}'),
+      draft: { savedAt }, workflowVersion: 4,
+      workflow: { instructions: 'Draft.' },
+      baseline: { workflow: { instructions: 'Live.' }, model: 'openai gpt-4o', reuse: {}, runCase: async () => { throw new Error('503 outage') } },
+      runCase: async () => { throw new Error('503 outage') },
+    })
+    const outageStatus = draftAgentEvalStatus(readAgentEvals(dir, 'reply'), savedAt, 4)
+    expect(outageStatus.state).toBe('unjudged')
+    expect(publishAgentCheck(outageStatus).ok).toBe(false)
+
+    // 2. Passing compare round on v4 / live model 'openai gpt-4o'
+    const judge = judgeSays('{"verdict": "better", "summary": "Good.", "better": ["Clearer"], "worse": [], "draft_misses": [], "published_misses": []}')
+    await startAgentEvalRound({
+      agentDir: dir, workflowId: 'reply', model: 'openai gpt-5', judgeLabel: 'j', judge,
+      draft: { savedAt }, workflowVersion: 4,
+      workflow: { instructions: 'Draft.' },
+      baseline: { workflow: { instructions: 'Live.' }, model: 'openai gpt-4o', reuse: {}, runCase: async ({ params }) => ({ result: `Live ${params.order_number}`, tools: [] }) },
+      runCase: async ({ params }) => ({ result: `Draft ${params.order_number}`, tools: [] }),
+    })
+    expect(draftAgentEvalStatus(readAgentEvals(dir, 'reply'), savedAt, 4).state).toBe('passed')
+    // Live version advanced (v4 -> v5): draft eval status becomes stale!
+    expect(draftAgentEvalStatus(readAgentEvals(dir, 'reply'), savedAt, 5).state).toBe('stale')
+
+    // Baseline reuse matches same live model ('openai gpt-4o'), and misses when agent model changes ('anthropic claude-sonnet-5-5')
+    expect(Object.keys(publishedAgentResults(readAgentEvals(dir, 'reply'), 4, 'openai gpt-4o')).sort()).toEqual([c1.id, c2.id].sort())
+    expect(publishedAgentResults(readAgentEvals(dir, 'reply'), 4, 'anthropic claude-sonnet-5-5')).toEqual({})
+
+    // 3. Editing case 1's input invalidates BOTH the draft's passing status AND case 1's cached baseline (while keeping c2's)
+    updateAgentEvalCase(dir, 'reply', c1.id, { order_number: 'EM-999' })
+    expect(draftAgentEvalStatus(readAgentEvals(dir, 'reply'), savedAt, 4).state).toBe('stale')
+    const afterEditReuse = publishedAgentResults(readAgentEvals(dir, 'reply'), 4, 'openai gpt-4o')
+    expect(afterEditReuse[c1.id]).toBeUndefined()
+    expect(afterEditReuse[c2.id]?.result).toBe('Live EM-2')
+
+    // 4. Orphaned running lock from a restarted process (different bootId) or expired (>1h) never locks readAgentEvals or startAgentEvalRound
+    const file = join(dir, 'skills', 'reply', 'evals.json')
+    const raw = JSON.parse(readFileSync(file, 'utf8'))
+    raw.running = { startedAt: new Date().toISOString(), bootId: 'dead-process-boot-id', done: 0, total: 2 }
+    writeFileSync(file, JSON.stringify(raw))
+    expect(readAgentEvals(dir, 'reply').running).toBeUndefined()
+    expect(clearOrphanedEvalRound(dir, 'reply')).toBe(true)
+
+    raw.running = { startedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), done: 0, total: 2 }
+    writeFileSync(file, JSON.stringify(raw))
+    expect(readAgentEvals(dir, 'reply').running).toBeUndefined()
   })
 })
