@@ -66,6 +66,22 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .cx-inline input, .cx-inline select { flex: 1 1 200px; min-width: 0; }
   .cx-box label { display: grid; gap: 4px; font-size: 12.5px; color: var(--ink-muted); }
+  /* Job facts: apps and tools picker */
+  .cx-picks { display: grid; gap: 8px; }
+  .cx-picks-title { font-size: 13px; font-weight: 600; color: var(--ink); }
+  .cx-pick { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); min-width: 0; }
+  .cx-pick-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 12px; }
+  .cx-pick-head .cx-msrc { margin-left: auto; }
+  .cx-box .cx-pick label { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13.5px; color: var(--ink); cursor: pointer; }
+  .cx-pick b { font-weight: 600; }
+  .cx-pick input[type=checkbox] { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+  .cx-pick details { border-top: 1px solid var(--line); }
+  .cx-pick summary { padding: 8px 12px; font-size: 12.5px; color: var(--ink-muted); cursor: pointer; }
+  .cx-pick details[open] summary { padding-bottom: 4px; }
+  .cx-tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 16px; padding: 2px 12px 10px; max-height: 260px; overflow: auto; }
+  .cx-box .cx-tools label { padding: 5px 0; font-size: 13px; }
+  .cx-tool-name { font-family: var(--font-mono); font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cx-tools .cx-chip { flex: none; padding: 0 6px; font-size: 11px; }
   /* Apps in this space */
   .cx-apps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .cx-app { display: grid; gap: 6px; align-content: start; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); min-width: 0; }
@@ -415,22 +431,25 @@ ${consoleShellScript}
         var chosen = (j.tools && Array.isArray(j.tools[a.appName])) ? j.tools[a.appName] : [];
         var checkedApp = j.apps.indexOf(a.appName) >= 0 || chosen.length > 0;
         var toolList = avail.length
-          ? '<details' + (chosen.length ? ' open' : '') + ' style="margin:6px 0 0 2px"><summary class="cx-msrc" style="cursor:pointer">' +
-              (chosen.length ? plural(chosen.length, 'tool', 'tools') + ' selected' : 'Pick specific tools (' + avail.length + ' available)') +
-            '</summary><div class="cx-inline" style="margin-top:6px;max-height:170px;overflow:auto;padding:4px 0">' +
+          ? '<details' + (chosen.length ? ' open' : '') + '><summary>' +
+              (chosen.length ? chosen.length + ' of ' + plural(avail.length, 'tool', 'tools') + ' picked' : 'Pick specific tools') +
+            '</summary><div class="cx-tools">' +
             avail.map(function (t) {
               var on = chosen.indexOf(t.remote) >= 0;
-              return '<label class="cx-chip plain" style="cursor:pointer;display:inline-flex"><input type="checkbox" name="cxFTool" data-app="' + esc(a.appName) + '" value="' + esc(t.remote) + '"' + (on ? ' checked' : '') + '> ' + esc(t.remote) + (t.decision !== 'allow' ? ' <span class="cx-msrc">(Ask me)</span>' : '') + '</label>';
+              return '<label title="' + esc(t.remote) + '"><input type="checkbox" name="cxFTool" data-app="' + esc(a.appName) + '" value="' + esc(t.remote) + '"' + (on ? ' checked' : '') + '>' +
+                '<span class="cx-tool-name">' + esc(t.remote) + '</span>' + (t.decision !== 'allow' ? '<span class="cx-chip warn">Ask me</span>' : '') + '</label>';
             }).join('') + '</div></details>'
           : '';
-        return '<div style="border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--bg)">' +
-          '<label class="cx-inline" style="cursor:pointer;margin:0"><input type="checkbox" name="cxFApp" value="' + esc(a.appName) + '"' + (checkedApp ? ' checked' : '') + '> <b>' + esc(a.title) + '</b></label>' +
+        var note = chosen.length ? '' : (avail.length ? plural(avail.length, 'tool', 'tools') + ' · default: read-only' : 'no tools listed');
+        return '<div class="cx-pick">' +
+          '<div class="cx-pick-head"><label><input type="checkbox" name="cxFApp" value="' + esc(a.appName) + '"' + (checkedApp ? ' checked' : '') + '><b>' + esc(a.title) + '</b></label>' +
+            (note ? '<span class="cx-msrc">' + note + '</span>' : '') + '</div>' +
           toolList + '</div>';
       }).join('');
       return '<div class="cx-box">' +
         '<label>Job title <span class="cx-msrc">(becomes the Skill description)</span><input type="text" id="cxFName" maxlength="120" value="' + esc(j.name) + '"></label>' +
         '<label>Skill ID <span class="cx-msrc">(optional &mdash; short lowercase slug like <code>daily-activity-summary</code>)</span><input type="text" id="cxFSkillId" maxlength="36" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="auto-generated from what the job does" value="' + esc(j.skillId || (j.proposal && j.proposal.skillId) || '') + '"></label>' +
-        (pickFrom.length ? '<div><span class="cx-msrc">Apps &amp; tools it uses (pick only the exact tools this job needs, or leave tools unticked on an app to use its default read-only tools)</span><div style="display:grid;gap:8px;margin-top:6px">' + toolsPicker + '</div></div>' : '') +
+        (pickFrom.length ? '<div class="cx-picks"><div><div class="cx-picks-title">Apps &amp; tools it uses</div><span class="cx-msrc">Tick the apps this job needs, then only the tools it uses. An app with no tools picked gets its read-only tools.</span></div>' + toolsPicker + '</div>' : '') +
         '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="facts">Save</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div></div>';
     }
     var pickedTools = j.tools || {};
