@@ -71,6 +71,19 @@ export interface JobDraft {
   agent?: string
 }
 
+/** A linked job and its skill as they were when they last matched, to tell
+ * later which of the two changed (web/job-skill-sync.ts). */
+export interface JobSynced {
+  /** Digest of the skill the job made. */
+  job: string
+  /** Digest of the skill on the agent. */
+  skill: string
+  /** Tools the agent was given for the job, per app; an empty list means the app's default ones. */
+  tools: Record<string, string[]>
+  /** Digests of the examples added to the agent's tests. */
+  examples: string[]
+}
+
 export interface WorkJob {
   id: string
   space?: string
@@ -94,6 +107,8 @@ export interface WorkJob {
   agent?: string
   /** The skill on `agent` that holds this job, when added to an existing agent. */
   skill?: string
+  /** What the agent was last given, while linked to a skill. */
+  synced?: JobSynced
   /** Preferred short semantic Skill ID (e.g. "daily-activity-summary"),
    * suggested by Context Builder or edited by the user before creating the Skill. */
   skillId?: string
@@ -241,7 +256,7 @@ function cleanToolMap(v: unknown): Record<string, string[]> | undefined {
 }
 
 /** The fields a job may have, cleaned; `old` fills in what `input` leaves out. */
-function checkJob(input: JobInput, old?: WorkJob): Omit<WorkJob, 'id' | 'createdAt' | 'updatedAt' | 'draft' | 'agent' | 'skill'> {
+function checkJob(input: JobInput, old?: WorkJob): Omit<WorkJob, 'id' | 'createdAt' | 'updatedAt' | 'draft' | 'agent' | 'skill' | 'synced'> {
   const has = (k: keyof JobInput) => Object.prototype.hasOwnProperty.call(input, k)
   const name = has('name') ? textOf(input.name, 120) : old?.name
   if (!name) throw new ContextError('a job needs a name, e.g. "Process refund requests"')
@@ -337,6 +352,7 @@ export function updateJob(id: string, input: JobInput): WorkJob {
     ...checkJob(input, old),
     ...(old.agent ? { agent: old.agent } : {}),
     ...(old.skill ? { skill: old.skill } : {}),
+    ...(old.synced ? { synced: old.synced } : {}),
     ...(old.fromAgent ? { fromAgent: old.fromAgent } : {}),
     ...(old.draft ? { draft: old.draft } : {}),
     ...(old.proposal ? { proposal: old.proposal } : {}),
@@ -353,7 +369,12 @@ export function acceptJob(id: string): WorkJob {
 /** Records the agent (and optional skill) built for or given the job; undefined clears both. */
 export function setJobAgent(id: string, agent: string | undefined, skill?: string): WorkJob {
   const cleanSkill = agent ? textOf(skill, 80) : undefined
-  return change(id, ({ agent: _a, skill: _s, ...rest }) => (agent ? { ...rest, agent, ...(cleanSkill ? { skill: cleanSkill } : {}) } : rest))
+  return change(id, ({ agent: _a, skill: _s, synced: _y, ...rest }) => (agent ? { ...rest, agent, ...(cleanSkill ? { skill: cleanSkill } : {}) } : rest))
+}
+
+/** Records what a linked job's agent was last given. */
+export function setJobSynced(id: string, synced: JobSynced): WorkJob {
+  return change(id, (old) => ({ ...old, synced }))
 }
 
 /** Unlinks a deleted agent from every job that pointed to it (clearing both
@@ -365,7 +386,7 @@ export function clearAgentFromJobs(agentName: string): number {
   const next = all.map((j) => {
     if (j.agent !== agentName) return j
     cleared++
-    const { agent: _a, skill: _s, ...rest } = j
+    const { agent: _a, skill: _s, synced: _y, ...rest } = j
     return { ...rest, updatedAt: now }
   })
   if (cleared > 0) writeList(FILE, next)
@@ -381,7 +402,7 @@ export function clearSkillFromJobs(agentName: string, skillId: string): number {
   const next = all.map((j) => {
     if (j.agent !== agentName || j.skill !== skillId) return j
     cleared++
-    const { agent: _a, skill: _s, ...rest } = j
+    const { agent: _a, skill: _s, synced: _y, ...rest } = j
     return { ...rest, updatedAt: now }
   })
   if (cleared > 0) writeList(FILE, next)

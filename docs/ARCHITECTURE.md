@@ -114,6 +114,8 @@ Every recurring piece of work lives as a **Job** (`jobs.ts`) with its own page (
 | **Build a new agent** (`POST /agents/build`) | Opens the 3-step Build dialog pre-filled with the job's instructions (`summary` + `steps` + `rules` + `handoffs`), `apps`, and `examples` as Evaluate test cases. Starts safely in **Ask-me-first** mode and opens **Evaluate**. | Records `job.agent`. Taught rules on **Evaluate → Teach** sync back to the job as verified corrections (`from: 'correction'`). |
 | **Add it to an existing agent** (`POST /agents/:name/jobs/from-context`) | Writes `agents/<agent>/skills/<slug>/SKILL.md` (loaded on demand when matching requests arrive), attaches any missing `job.apps`, and adds `examples` to the agent's Evaluate tests. | Records `{ agent, skill }` on the job and links to that agent's Skills section. Rules taught to that skill sync back to the exact job. |
 
+   - **Editing a linked job**: changes on the job page don't reach the agent until you click **Update the agent**, which rewrites the skill and adds new tools and example tests (it never removes tools or tests). If the skill was also edited on the agent, it asks before replacing it. Adding tools to an app the agent already has never changes that agent's existing permission rules.
+
    - Click **Unlink agent** (`POST /context/jobs/:id/unlink`) anytime to reassign or rebuild a job; deleting an agent also unlinks its jobs automatically.
    - **Isolation via Spaces**: Every agent reads its own Space's Context. Keep separate domains (e.g., *Customer Service* vs *Finance & HR*) in separate Spaces so each agent only sees its own Space's rules and documents (code-defined agents can also opt out with `context: false`).
 

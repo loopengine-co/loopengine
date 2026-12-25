@@ -384,7 +384,12 @@ export const buildAgentDialogBody: string = `(function () {
 
   form.addEventListener('submit', function (ev) {
     ev.preventDefault();
+    // Enter in a field on step 1 goes on to the apps; only step 2 builds.
+    if (step === 1) { nextBtn.click(); return; }
     showErr('');
+    var httpName = document.getElementById('baHttpName').value.trim();
+    var httpUrl = document.getElementById('baHttpUrl').value.trim();
+    if (!httpBox.hidden && Boolean(httpName) !== Boolean(httpUrl)) { showErr('Give the HTTP tool both a name and a URL, or clear them.'); return; }
     var nameVal = idInput.value.trim() || slugOf(displayInput.value);
     if (!nameVal) { goStep(1); showErr('Give your agent an ID.'); return; }
     createBtn.disabled = true;
@@ -422,11 +427,11 @@ export const buildAgentDialogBody: string = `(function () {
       var mn = form.querySelector('input[name="modelName"]');
       body.model = { provider: providerSelect.value, model: mn && mn.value.trim() ? mn.value.trim() : undefined };
     }
-    if (!httpBox.hidden && document.getElementById('baHttpName').value.trim() && document.getElementById('baHttpUrl').value.trim()) {
+    if (!httpBox.hidden && httpName && httpUrl) {
       body.httpTool = {
-        name: document.getElementById('baHttpName').value.trim(),
+        name: httpName,
         method: document.getElementById('baHttpMethod').value,
-        url: document.getElementById('baHttpUrl').value.trim(),
+        url: httpUrl,
         description: document.getElementById('baHttpDesc').value.trim() || 'Custom HTTP tool',
       };
     }

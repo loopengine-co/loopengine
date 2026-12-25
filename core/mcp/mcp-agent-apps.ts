@@ -39,7 +39,10 @@ export interface InstalledMcpAppRecord {
 
 export interface McpToolChoice {
   remote: string
-  decision: Decision
+  /** The permission to set. Left out, the tool keeps whatever rules it has. */
+  decision?: Decision
+  /** With no `decision`: the permission for a tool that has no rule yet. */
+  ifNoRule?: Decision
 }
 
 interface RawAppManifest {
@@ -268,7 +271,10 @@ export async function installAgentMcpApp(
 }
 
 /** Updates which tools of an already-attached MCP app `agentName` uses, and
- * sets each chosen tool's permission in `actauth.yml`. */
+ * sets each chosen tool's permission in `actauth.yml`. To add or remove tools
+ * without touching the others' permissions, leave out their `decision`: a tool
+ * can have several rules (a conditional deny, then an allow), which one
+ * decision can't stand for. */
 export function configureAgentMcpTools(
   agentName: string,
   appName: string,
@@ -301,11 +307,13 @@ export function configureAgentMcpTools(
     }
   }
   for (const tool of tools) {
-    const decision = choice.find((c) => c.remote === tool.remote)!.decision
+    const picked = choice.find((c) => c.remote === tool.remote)!
+    const decision = picked.decision ?? picked.ifNoRule
+    if (!decision) continue
     const current = readActauthRules(agentName)
     const rule = current.find((r) => r.tool === tool.name)
     if (rule) {
-      if (rule.decision !== decision) {
+      if (picked.decision && rule.decision !== decision) {
         updateActauthRuleDecision(agentName, rule.name, decision)
         changed.push(tool.name)
       }

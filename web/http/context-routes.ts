@@ -36,6 +36,7 @@ import { listConnectedContextApps } from '#core/context/mcp-bridge.js'
 import { extractPdfText, PdfExtractError } from '#core/context/pdf-text.js'
 import { readProfile, writeSpaceProfile } from '#core/context/profile.js'
 import { markRunsChecked, readScope, writeScopeApps, writeScopeRules } from '#core/context/space-scope.js'
+import { jobLink, startJobSync, type JobLinkState } from '../job-skill-sync.js'
 import { queryParams, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
 
 export interface ContextRoutesDeps {
@@ -60,6 +61,12 @@ export interface ContextRoutesDeps {
   workflows?: () => unknown[]
   /** @deprecated Kept optional so older project templates compile unchanged. */
   oversightModel?: () => unknown
+}
+
+/** For a job an agent runs as a skill: whether the two still match. */
+function optionalLink(job: WorkJob): { link?: JobLinkState } {
+  const link = jobLink(job)
+  return link ? { link: link.state } : {}
 }
 
 export function createContextRoutes(deps: ContextRoutesDeps) {
@@ -87,6 +94,7 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
     const withReadiness = (j: WorkJob) => ({
       ...j,
       ...(j.agent && allWorkspaceAgents.length && !knownAgentNames.has(j.agent) ? { agentMissing: true } : {}),
+      ...optionalLink(j),
       readiness: jobReadiness(j, readyApps),
     })
     const agents = allWorkspaceAgents.filter((a) => matchesSpace(getAgentSpace(a.name), space))
@@ -159,6 +167,7 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
         sendJson(res, 404, { error: 'no such job' }, noStore)
         return true
       }
+      startJobSync(id)
       if (req.method === 'POST' && m[2] === '/accept') {
         sendJson(res, 200, { job: acceptJob(id) }, noStore)
         return true

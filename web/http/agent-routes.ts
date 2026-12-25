@@ -24,7 +24,6 @@ import {
   McpAppCollisionError,
   McpAppManifestError,
   removeAgentMcpApp,
-  type McpToolChoice,
 } from '../../core/mcp/mcp-agent-apps.js'
 import type { AgentConfig, ToolDefinition } from '../../core/agent-config.js'
 import { runAgent, type ModelCall, type RecordedCall } from '../../core/run-agent.js'
@@ -51,7 +50,7 @@ import { addAgentEvalCase, readAgentEvals, type StandIn } from '../agent-evals.j
 import { slugifyAgentName } from '../../core/agent-names.js'
 import { readAgentEvalSeed, saveAgentEvalSeed } from '../agent-eval-seeds.js'
 import { computeAgentSignals, type AgentSummary } from '../agent-signals.js'
-import { addJobCorrectionRule, getJob, jobInstructions, normalizeSkillId, readAllJobs, setJobAgent, skillIdForJob } from '../../core/context/jobs.js'
+import { addJobCorrectionRule, getJob, normalizeSkillId, readAllJobs, setJobAgent, skillIdForJob, type WorkJob } from '../../core/context/jobs.js'
 import { ContextError } from '../../core/context/lists.js'
 import { readScope } from '../../core/context/space-scope.js'
 import { DEFAULT_SPACE_ID, getAgentSpace, normalizeSpaceId, setAgentSpace, SpaceError } from '../../core/spaces.js'
@@ -59,6 +58,7 @@ import { ensurePrimaryJob, PRIMARY_JOB_ID } from '../agent-self-improve.js'
 import { postAgentResults } from '../agent-admin.js'
 import { AgentDuplicateError, duplicateAgent } from '../agent-duplicate.js'
 import { listEditableSkills, readSkill, writeSkill } from '../skills-admin.js'
+import { holdJobLinks, jobLink, jobSkill, markJobSynced } from '../job-skill-sync.js'
 import { queryParams, sendJson } from './respond.js'
 
 
@@ -201,15 +201,11 @@ async function attachWorkspaceMcpApp(
     const existingRemotes = new Set(existing.mcp.tools.map((t) => t.remote))
     const toAdd = options.mcpTools.filter((r) => !existingRemotes.has(r))
     if (!toAdd.length) return
-    const currentRules = readActauthConfig(agentName).rules
-    const decisionByInstalled = new Map(currentRules.map((r) => [r.tool, r.decision]))
-    const merged = [
-      ...existing.mcp.tools.map((t) => ({ remote: t.remote, decision: decisionByInstalled.get(t.name) ?? manifestTools.get(t.remote) ?? ('ask' as const) })),
-      ...toAdd.map((remote) => ({ remote, decision: manifestTools.get(remote) ?? ('ask' as const) })),
-    ]
-    if (merged.length > existing.mcp.tools.length) {
-      configureAgentMcpTools(agentName, appName, workspaceApp.spec.replace(/^file:/, ''), merged)
-    }
+    // Only the new tools get a permission; the agent's own rules stay as they are.
+    configureAgentMcpTools(agentName, appName, workspaceApp.spec.replace(/^file:/, ''), [
+      ...existing.mcp.tools.map((t) => ({ remote: t.remote })),
+      ...toAdd.map((remote) => ({ remote, ifNoRule: manifestTools.get(remote) ?? ('ask' as const) })),
+    ])
   }
 }
 
@@ -223,16 +219,7 @@ function trimInstalledMcpTools(agentName: string, workspaceApp: WorkspaceMcpApp,
   const wantedSet = new Set(wantedRemotes)
   const currentRemotes = existing.mcp.tools.map((t) => t.remote)
   if (currentRemotes.length === wantedRemotes.length && currentRemotes.every((r) => wantedSet.has(r))) return
-  const currentRules = readActauthConfig(agentName).rules
-  const decisionByInstalled = new Map(currentRules.map((r) => [r.tool, r.decision]))
-  const installedByRemote = new Map(existing.mcp.tools.map((t) => [t.remote, t.name]))
-  const choice = wantedRemotes.map((remote) => {
-    const installedName = installedByRemote.get(remote)
-    return {
-      remote,
-      decision: (installedName ? decisionByInstalled.get(installedName) : undefined) ?? manifestTools.get(remote) ?? ('ask' as const),
-    }
-  })
+  const choice = wantedRemotes.map((remote) => ({ remote, ifNoRule: manifestTools.get(remote) ?? ('ask' as const) }))
   configureAgentMcpTools(agentName, appName, workspaceApp.spec.replace(/^file:/, ''), choice)
 }
 
@@ -247,7 +234,10 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
     // `installWorkspaceAppOnAgent(agentName, appName)` that drops `options.mcpTools`
     // and attaches every read-only tool. Handle real workspace MCP apps directly here
     // whenever the host callback doesn't accept `options` (or isn't provided).
-    if (workspaceApp && (!deps.installWorkspaceAppOnAgent || deps.installWorkspaceAppOnAgent.length < 3)) {
+    // Merging tools into an app the agent already has is always done here: older
+    // hosts' own merge can rewrite the agent's permission rules.
+    const merging = Boolean(options?.merge) && listAgentMcpApps(agentName).some((a) => a.name === appName)
+    if (workspaceApp && (merging || !deps.installWorkspaceAppOnAgent || deps.installWorkspaceAppOnAgent.length < 3)) {
       await attachWorkspaceMcpApp(agentName, workspaceApp, options)
       return true
     }
@@ -261,6 +251,70 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
       return true
     }
     throw new ContextError(`App "${appName}" is not connected in this workspace.`)
+  }
+
+  /** Gives an agent what a Context job uses: each app, with the tools listed
+   * for it (none: the app's default ones). If one can't be attached, those
+   * attached before it are taken off again. Returns the apps attached. */
+  async function attachJobApps(name: string, wanted: Record<string, string[]>): Promise<string[]> {
+    const connected = listWorkspaceMcpApps()
+    // Check every requested tool before changing anything.
+    for (const [app, tools] of Object.entries(wanted)) {
+      if (tools.length && connected.some((a) => a.name === app)) assertRequestedManifestTools(app, tools, manifestToolDecisions(app))
+    }
+    const before = new Map(listAgentMcpApps(name).map((a) => [a.name, a.mcp?.tools.map((t) => ({ remote: t.remote })) ?? []]))
+    const appsAttached: string[] = []
+    try {
+      for (const [app, tools] of Object.entries(wanted)) {
+        try {
+          if (await attachAppToAgent(name, app, tools.length ? { mcpTools: tools, merge: true } : undefined)) appsAttached.push(app)
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err)
+          if (!tools.length && /\balready attached\b/i.test(msg)) continue
+          throw err
+        }
+      }
+    } catch (err) {
+      for (const app of Object.keys(wanted)) {
+        const had = before.get(app)
+        const appDir = connected.find((a) => a.name === app)?.spec.replace(/^file:/, '')
+        try {
+          if (!had) removeAgentMcpApp(name, app)
+          // Back to the tools it had; their permission rules were never touched.
+          else if (appDir && had.length) configureAgentMcpTools(name, app, appDir, had)
+        } catch {}
+      }
+      throw err
+    }
+    return appsAttached
+  }
+
+  /** Brings a linked job's skill, tools and tests up to date with its page. */
+  async function updateLinkedJob(job: WorkJob, replace: boolean): Promise<{ status: number; body: Record<string, unknown> }> {
+    const link = jobLink(job)
+    const entry = job.agent ? deps.getEntry(job.agent) : undefined
+    if (!link || !job.agent || !job.skill || !entry) return { status: 400, body: { error: 'This job isn\u2019t linked to a skill on this agent.' } }
+    if (link.state === 'both-changed' && !replace) {
+      return { status: 409, body: { error: `The skill "${job.skill}" was also changed on the agent. Updating replaces it with this job.`, needsReplace: true } }
+    }
+    const appsAttached = await attachJobApps(job.agent, link.newTools)
+    if (link.textChanged) writeSkill(job.agent, job.skill, jobSkill(job))
+    const mainJob = ensurePrimaryJob(job.agent, entry.config).id
+    addExampleCases(job.agent, mainJob, link.newExamples)
+    markJobSynced(job.id, { keepSkill: !link.textChanged })
+    if (mainJob === PRIMARY_JOB_ID) await deps.onMainJobEdited?.(job.agent, mainJob, `Updated skill "${job.skill}" from its Context job`)
+    return { status: 200, body: { ok: true, agent: job.agent, skill: job.skill, appsAttached } }
+  }
+
+  function addExampleCases(name: string, workflowId: string, inputs: string[]): void {
+    for (const input of inputs) {
+      try {
+        const saved = readAgentEvals(agentDir(name), workflowId).cases.some((c) => c.params?.input?.trim() === input.trim())
+        if (!saved) addAgentEvalCase(agentDir(name), workflowId, { params: { input } })
+      } catch {
+        // The agent keeps a limited number of tests
+      }
+    }
   }
 
   async function buildAgent(body: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -329,10 +383,7 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
         const preferredSkillId = normalizeSkillId(body.skillId) ?? contextJob.skillId ?? contextJob.proposal?.skillId
         createdSkillId = skillIdForJob(contextJob.name, taken, preferredSkillId)
         createdSkillDesc = contextJob.name.trim()
-        writeSkill(name, createdSkillId, {
-          description: createdSkillDesc,
-          body: `# ${contextJob.name}\n\n${jobInstructions(contextJob)}\n`,
-        })
+        writeSkill(name, createdSkillId, jobSkill(contextJob))
       }
 
       // Optional custom HTTP tool created inline during Build
@@ -518,7 +569,10 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
           const built = await buildAgent(body)
           // Built from a job on the Context page: link both the agent and the Skill created for it.
           const jobId = typeof body.jobId === 'string' ? body.jobId : ''
-          if (jobId && getJob(jobId)) setJobAgent(jobId, String(built.name), typeof built.skill === 'string' ? built.skill : undefined)
+          if (jobId && getJob(jobId)) {
+            setJobAgent(jobId, String(built.name), typeof built.skill === 'string' ? built.skill : undefined)
+            markJobSynced(jobId)
+          }
           sendJson(res, 200, built)
         } catch (err) {
           const status =
@@ -577,12 +631,14 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
         return true
       }
 
-      // ---- POST /agents/:name/jobs/from-context { jobId } ----
+      // ---- POST /agents/:name/jobs/from-context { jobId, update?, replace? } ----
       // A job from the Context page becomes one more thing this agent does: a
       // skill (agents/<name>/skills/<id>/SKILL.md) holding its steps, rules and
       // hand-offs, which the agent loads when a request needs it. Its examples
       // join the tests of the agent's main job, where its requests arrive, and
-      // the Context job records the agent. (Not a skill workflow: on an agent
+      // the Context job records the agent. With `update`, a job already linked to
+      // the agent has its skill, tools and tests brought up to date instead
+      // (`replace` when the skill was changed there too). (Not a skill workflow: on an agent
       // built from index.ts, any workflow skill hides its main job.)
       const fromCtx = req.method === 'POST' && pathname.match(/^\/agents\/([^/]+)\/jobs\/from-context$/)
       if (fromCtx) {
@@ -602,6 +658,13 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
             sendJson(res, 400, { error: 'Add or draft steps for this job first before adding it as a skill.' })
             return true
           }
+          if (body.update === true) {
+            const updated = job.agent === name
+              ? await updateLinkedJob(job, body.replace === true)
+              : { status: 400, body: { error: `This job isn't linked to agent "${name}".` } }
+            sendJson(res, updated.status, updated.body)
+            return true
+          }
           const agentSpace = getAgentSpace(name)
           const jobSpace = normalizeSpaceId(job.space)
           if (agentSpace !== jobSpace) {
@@ -611,89 +674,19 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
             return true
           }
           const entry = deps.getEntry(name)!
-          const dir = agentDir(name)
-          const appsAttached: string[] = []
-          const jobTools = job.tools ?? job.proposal?.tools
-          const targetApps = [...new Set([...job.apps, ...Object.keys(jobTools ?? {})])]
-          // Pre-validate requested tools on connected workspace apps before mutating anything.
-          for (const ab of targetApps) {
-            const mcpTools = jobTools?.[ab]
-            const wsApp = listWorkspaceMcpApps().find((a) => a.name === ab)
-            if (wsApp && mcpTools?.length) {
-              assertRequestedManifestTools(ab, mcpTools, manifestToolDecisions(ab))
-            }
-          }
-          // Attach required apps BEFORE writing the skill or linking the job so a
-          // missing/broken app never leaves the agent with an unusable skill, and
-          // snapshot already-attached apps so a later failure rolls back merged tools
-          // and their actauth rules too.
-          const beforeMcp = listAgentMcpApps(name)
-          const beforeApps = new Set(beforeMcp.map((a) => a.name))
-          const beforeRuleDecisions = new Map(readActauthConfig(name).rules.map((r) => [r.tool, r.decision]))
-          const prevChoicesByApp = new Map<string, { appDir: string; choices: McpToolChoice[] }>()
-          for (const existing of beforeMcp) {
-            if (!existing.mcp) continue
-            const wsApp = listWorkspaceMcpApps().find((a) => a.name === existing.name)
-            if (!wsApp) continue
-            const manifestTools = manifestToolDecisions(existing.name)
-            prevChoicesByApp.set(existing.name, {
-              appDir: wsApp.spec.replace(/^file:/, ''),
-              choices: existing.mcp.tools.map((t) => ({
-                remote: t.remote,
-                decision: beforeRuleDecisions.get(t.name) ?? manifestTools.get(t.remote) ?? ('ask' as const),
-              })),
-            })
-          }
-          const newlyAttachedMcp: string[] = []
-          const modifiedExistingMcp = new Set<string>()
-          try {
-            for (const ab of targetApps) {
-              const mcpTools = jobTools?.[ab]
-              if (beforeApps.has(ab) && prevChoicesByApp.has(ab)) modifiedExistingMcp.add(ab)
-              try {
-                if (await attachAppToAgent(name, ab, mcpTools?.length ? { mcpTools, merge: true } : undefined)) {
-                  appsAttached.push(ab)
-                  if (!beforeApps.has(ab) && listAgentMcpApps(name).some((a) => a.name === ab)) {
-                    newlyAttachedMcp.push(ab)
-                  }
-                }
-              } catch (err) {
-                const msg = err instanceof Error ? err.message : String(err)
-                if (!mcpTools?.length && /\balready attached\b/i.test(msg)) continue
-                throw err
-              }
-            }
-          } catch (err) {
-            for (const ab of newlyAttachedMcp) {
-              try {
-                removeAgentMcpApp(name, ab)
-              } catch {}
-            }
-            for (const ab of modifiedExistingMcp) {
-              const snap = prevChoicesByApp.get(ab)
-              if (snap) {
-                try {
-                  configureAgentMcpTools(name, ab, snap.appDir, snap.choices)
-                } catch {}
-              }
-            }
-            throw err
-          }
+          // Apps first, so a missing one never leaves the agent with a skill it can't do.
+          const jobTools = job.tools ?? job.proposal?.tools ?? {}
+          const wanted: Record<string, string[]> = { ...Object.fromEntries(job.apps.map((a) => [a, [] as string[]])), ...jobTools }
+          const appsAttached = await attachJobApps(name, wanted)
 
           const taken = new Set(listEditableSkills(name).map((x) => x.id))
           const preferredSkillId = normalizeSkillId(body.skillId) ?? job.skillId ?? job.proposal?.skillId
           const id = skillIdForJob(job.name, taken, preferredSkillId)
-          writeSkill(name, id, {
-            description: job.name.trim(),
-            body: `# ${job.name}\n\n${jobInstructions(job)}\n`,
-          })
+          writeSkill(name, id, jobSkill(job))
           const mainJob = ensurePrimaryJob(name, entry.config).id
-          for (const e of job.examples) {
-            try {
-              addAgentEvalCase(dir, mainJob, { params: { input: e.input } })
-            } catch {}
-          }
+          addExampleCases(name, mainJob, job.examples.map((e) => e.input))
           setJobAgent(job.id, name, id)
+          markJobSynced(job.id, { tools: wanted })
           sendJson(res, 201, {
             ok: true,
             agent: name,
@@ -1003,6 +996,7 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
           // If this agent (or taught skill) is linked to a Context Job, record the
           // rule directly on that Job as a human correction so Space Context stays
           // in sync with what was taught.
+          const keepLinks = holdJobLinks(name)
           const updatedJob = rule ? addJobCorrectionRule(name, rule, targetSkillId || undefined) : undefined
 
           // Save rule / preferred guidance either into the chosen job-specific
@@ -1038,6 +1032,9 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
               }
             }
           }
+
+          // The rule is now on both the job and the agent, so neither is behind.
+          if (updatedJob && (skillUpdated || promptUpdated)) keepLinks(updatedJob.id)
 
           // Save golden test input in agent-evals.ts if it isn't already a saved case
           const existingCaseId = typeof body.caseId === 'string' ? body.caseId.trim() : ''

@@ -115,6 +115,8 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-check .yes::before { content: "✓ "; color: var(--good); font-weight: 700; }
   .cx-check .no { color: var(--ink-faint); }
   .cx-check .no::before { content: "○ "; }
+  .cx-sync { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink-muted); }
+  .cx-sync.warn { color: var(--warn); font-weight: 600; }
   .cx-facts { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
   .cx-steps { margin: 0; padding: 0 0 0 22px; display: grid; gap: 6px; }
   .cx-rows { display: grid; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
@@ -214,6 +216,49 @@ ${consoleShellScript}
     drafting = '';
     banner = { kind: 'bad', text: err && err.message ? err.message : String(err) };
     render();
+    var shown = page.querySelector('.cx-banner');
+    if (shown && shown.scrollIntoView) shown.scrollIntoView({ block: 'nearest' });
+  }
+
+  // What is being edited: text typed there survives the page being drawn again
+  // (a draft arriving, a save that failed) until the editor is closed.
+  var drawnForm = '';
+  function formKey() {
+    var part = editing;
+    if (editing.indexOf('own:') === 0) {
+      var j = openJob ? jobById(openJob) : null;
+      var q = j && j.proposal && j.proposal.questions ? j.proposal.questions[Number(editing.slice(4))] : null;
+      part = 'own:' + (q ? q.question : '');
+    }
+    return [openJob, part, pasteOpen ? 'paste' : ''].join(NL);
+  }
+  function formFields() {
+    return [].filter.call(page.querySelectorAll('input, textarea, select'), function (el) {
+      return el.type === 'checkbox' ? el.name : el.type !== 'radio' && el.id && el.id !== 'cxWhoAgent';
+    });
+  }
+  function fieldKey(el) {
+    return el.type === 'checkbox' ? [el.name, el.getAttribute('data-app') || '', el.value].join(NL) : '#' + el.id;
+  }
+  function readForm() {
+    var typed = {};
+    formFields().forEach(function (el) { typed[fieldKey(el)] = el.type === 'checkbox' ? el.checked : el.value; });
+    var at = document.activeElement;
+    var inForm = at && at.id && typed['#' + at.id] !== undefined;
+    return { typed: typed, focus: inForm ? at.id : '', from: inForm ? at.selectionStart : null, to: inForm ? at.selectionEnd : null };
+  }
+  function restoreForm(form) {
+    formFields().forEach(function (el) {
+      var was = form.typed[fieldKey(el)];
+      if (was === undefined) return;
+      if (el.type === 'checkbox') { el.checked = was; return; }
+      if (el.tagName === 'SELECT' && ![].some.call(el.options, function (o) { return o.value === was; })) return;
+      el.value = was;
+    });
+    var el = form.focus ? document.getElementById(form.focus) : null;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    if (form.from !== null && el.setSelectionRange) el.setSelectionRange(form.from, form.to);
   }
 
   function appTitle(name) {
@@ -352,6 +397,7 @@ ${consoleShellScript}
     var status = !r.described
       ? '<span class="cx-chip warn">Needs steps</span>'
       : '<span class="cx-chip ok">' + statusBits.join(' · ') + '</span>';
+    if (j.link === 'job-changed' || j.link === 'missing') status += '<span class="cx-chip warn">Not on the agent yet</span>';
     var side = j.agent
       ? '<span class="cx-job-side">Agent <b style="color:var(--ink)">' + esc(j.agent) + '</b>' + (j.skill ? ' · ' + esc(j.skill) : '') + '</span>'
       : !r.described ? '<span class="cx-job-side go">Open' + ARROW + '</span>' : '<span class="cx-job-side go">Automate' + ARROW + '</span>';
@@ -607,10 +653,23 @@ ${consoleShellScript}
           info +
           '<button type="button" class="cx-btn primary" style="justify-content:center" data-unlink="' + esc(j.id) + '" data-unlink-now="1">Unlink agent</button></aside>';
       }
+      var behind = j.link === 'job-changed' || j.link === 'both-changed' || j.link === 'missing';
+      var linkText = j.link === 'job-changed' ? 'Your changes here are not on the agent yet.'
+        : j.link === 'both-changed' ? 'This page and the agent' + String.fromCharCode(8217) + 's skill differ. Updating replaces the skill with this page, including any edits made on the agent.'
+        : j.link === 'missing' ? 'The agent' + String.fromCharCode(8217) + 's skill file is gone. Updating writes it again.'
+        : j.link === 'agent-changed' ? 'The skill was edited on the agent, so its steps may differ from this page.'
+        : j.link === 'current' ? 'The agent has this version of the job.' : '';
+      var linkNote = linkText ? '<p class="cx-sync' + (behind ? ' warn' : '') + '">' + linkText + '</p>' : '';
+      var updateBtn = behind
+        ? '<button type="button" class="cx-btn primary" style="justify-content:center" data-update-agent="' + esc(j.id) + '"' + (j.link === 'both-changed' ? ' data-replace="1"' : '') + '>Update the agent</button>'
+        : '';
       var targetHref = '/agents/config?agent=' + encodeURIComponent(j.agent) + (j.skill ? '&tab=skills' : '');
       var skillNote = j.skill ? '<p class="cx-msrc" style="margin:0">Runs as skill <code style="font-size:12px">' + esc(j.skill) + '</code> on <b>' + esc(j.agent) + '</b>.</p>' : '';
-      return '<aside class="cx-aside"><b>Done by an agent</b>' + skillNote + info + '<a class="cx-btn primary" style="justify-content:center" href="' + targetHref + '">Open ' + esc(j.agent) + (j.skill ? ' skills' : '') + ARROW + '</a>' +
-        '<p class="cx-msrc" style="margin:0">Changed how you do it? Update the agent' + String.fromCharCode(8217) + 's instructions on Setup or Skills, or teach it on Evaluate (taught rules sync back here).</p>' +
+      return '<aside class="cx-aside"><b>Done by an agent</b>' + skillNote + info + linkNote + updateBtn +
+        '<a class="cx-btn' + (behind ? '' : ' primary') + '" style="justify-content:center" href="' + targetHref + '">' + (j.skill ? 'Open the skill' : 'Open the agent') + ARROW + '</a>' +
+        '<p class="cx-msrc" style="margin:0">' + (j.skill
+          ? 'Edits on this page reach the agent when you update it. Tools and tests are added, never removed; take those off on the agent. Rules you teach on Evaluate are added here too.'
+          : 'Edits on this page don' + String.fromCharCode(8217) + 't change this agent. Update its instructions on Setup, or teach it on Evaluate (taught rules sync back here).') + '</p>' +
         '<div><button type="button" class="cx-link muted" data-unlink="' + esc(j.id) + '">Unlink agent</button></div></aside>';
     }
     if (j.draft) return '<aside class="cx-aside"><b>Suggested</b><p class="cx-msrc" style="margin:0">Add it as a job first, then turn it into an agent or Skill.</p></aside>';
@@ -660,7 +719,11 @@ ${consoleShellScript}
     if (!scope) return;
     var j = openJob ? jobById(openJob) : null;
     if (openJob && !j) { openJob = ''; setUrl(true); }
+    var key = formKey();
+    var form = key === drawnForm ? readForm() : null;
     page.innerHTML = j ? jobHtml(j) : spaceHtml();
+    drawnForm = key;
+    if (form) restoreForm(form);
   }
   function setUrl(replace) {
     var u = new URL(location.href);
@@ -677,8 +740,9 @@ ${consoleShellScript}
     var sc = document.querySelector('.le-scroll');
     if (sc) sc.scrollTop = 0;
   }
-  function reload() {
+  function reload(otherSpace) {
     return api('GET', '/context/scope').then(function (d) { scope = d; render(); }).catch(function (err) {
+      if (scope && otherSpace !== true) { fail(err); return; }
       page.innerHTML = '<p class="hint">Could not load Context: ' + esc(err.message) + '</p>';
     });
   }
@@ -718,7 +782,7 @@ ${consoleShellScript}
     var id;
     if (t.hasAttribute('data-banner-close')) { banner = null; render(); return; }
     if (t.hasAttribute('data-cancel')) { editing = ''; pasteOpen = false; stepsFromDraft = false; render(); return; }
-    if ((id = t.getAttribute('data-edit'))) { editing = id; render(); focusEditor(); return; }
+    if ((id = t.getAttribute('data-edit'))) { editing = id; stepsFromDraft = false; render(); focusEditor(); return; }
     if ((id = t.getAttribute('data-open-job'))) { goJob(id); return; }
     if (t.hasAttribute('data-back')) { goJob(''); return; }
     if ((id = t.getAttribute('data-build'))) { var bj = jobById(id); if (bj) buildFromJob(bj); return; }
@@ -750,6 +814,18 @@ ${consoleShellScript}
       }).catch(fail);
       return;
     }
+    if ((id = t.getAttribute('data-update-agent'))) {
+      var uj = jobById(id);
+      if (!uj) return;
+      var replacing = t.hasAttribute('data-replace');
+      if (replacing && !t.hasAttribute('data-armed')) { t.setAttribute('data-armed', '1'); t.textContent = 'Replace the skill? Click again'; return; }
+      t.disabled = true;
+      api('POST', '/agents/' + encodeURIComponent(uj.agent) + '/jobs/from-context', replacing ? { jobId: id, update: true, replace: true } : { jobId: id, update: true }).then(function () {
+        banner = { kind: 'info', text: 'Updated the agent. Its next run uses this version of the job.' };
+        return reload();
+      }).catch(function (err) { return reload().then(function () { fail(err); }); });
+      return;
+    }
     if ((id = t.getAttribute('data-unlink'))) {
       if (!t.hasAttribute('data-unlink-now') && !t.hasAttribute('data-armed')) { t.setAttribute('data-armed', '1'); t.textContent = 'Unlink agent? Click again'; return; }
       api('POST', '/context/jobs/' + id + '/unlink', {}).then(function () {
@@ -770,7 +846,13 @@ ${consoleShellScript}
     }
     if (j && (id = t.getAttribute('data-answer'))) {
       var parts = id.split(':');
-      api('POST', '/context/jobs/' + j.id + '/answer', { question: Number(parts[0]), option: Number(parts[1]) }).then(reload).catch(fail);
+      api('POST', '/context/jobs/' + j.id + '/answer', { question: Number(parts[0]), option: Number(parts[1]) }).then(function () {
+        // Questions after the answered one move up.
+        var own = editing.indexOf('own:') === 0 ? Number(editing.slice(4)) : -1;
+        if (own === Number(parts[0])) editing = '';
+        else if (own > Number(parts[0])) editing = 'own:' + (own - 1);
+        return reload();
+      }).catch(fail);
       return;
     }
     if ((id = t.getAttribute('data-dismiss'))) {
@@ -891,7 +973,6 @@ ${consoleShellScript}
       var fromDraft = stepsFromDraft && j.proposal && j.proposal.steps && j.proposal.steps.length;
       var draftTools = fromDraft && j.proposal && j.proposal.tools && Object.keys(j.proposal.tools).length ? j.proposal.tools : null;
       var draftSkillId = fromDraft && j.proposal && j.proposal.skillId ? j.proposal.skillId : '';
-      stepsFromDraft = false;
       var patch = { steps: steps };
       if (draftTools) {
         var nextToolApps = Object.keys(draftTools);
@@ -905,7 +986,9 @@ ${consoleShellScript}
         patch.apps = nextToolApps.concat(keptBare);
       }
       if (draftSkillId) patch.skillId = draftSkillId;
-      (fromDraft ? api('POST', '/context/jobs/' + j.id + '/steps/discard', {}) : Promise.resolve()).then(function () { return saveJob(j, patch); }).catch(fail);
+      api('PUT', '/context/jobs/' + j.id, patch).then(function () {
+        if (fromDraft) return api('POST', '/context/jobs/' + j.id + '/steps/discard', {});
+      }).then(function () { editing = ''; stepsFromDraft = false; return reload(); }).catch(fail);
     } else if (j && what.indexOf('own:') === 0) {
       var own = val('cxOwnAnswer');
       if (own) api('POST', '/context/jobs/' + j.id + '/answer', { question: Number(what.slice(4)), text: own }).then(function () { editing = ''; return reload(); }).catch(fail);
@@ -983,7 +1066,7 @@ ${consoleShellScript}
     editing = '';
     viewingDoc = null;
     if (openJob) { openJob = ''; setUrl(true); }
-    reload();
+    reload(true);
   });
   reload();
 })();

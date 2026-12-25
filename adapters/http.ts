@@ -4960,15 +4960,11 @@ const agentRoutes = createAgentRoutes({
       const existingRemotes = new Set(existing.mcp.tools.map((t) => t.remote))
       const toAdd = options.mcpTools.filter((r) => !existingRemotes.has(r))
       if (!toAdd.length) return
-      const currentRules = readActauthConfig(agentName).rules
-      const decisionByInstalled = new Map(currentRules.map((r) => [r.tool, r.decision]))
-      const merged = [
-        ...existing.mcp.tools.map((t) => ({ remote: t.remote, decision: decisionByInstalled.get(t.name) ?? manifestTools.get(t.remote) ?? ('ask' as const) })),
-        ...toAdd.map((remote) => ({ remote, decision: manifestTools.get(remote) ?? ('ask' as const) })),
-      ]
-      if (merged.length > existing.mcp.tools.length) {
-        configureAgentMcpTools(agentName, appName, found.spec.replace(/^file:/, ''), merged)
-      }
+      // Only the new tools get a permission; the agent's own rules stay as they are.
+      configureAgentMcpTools(agentName, appName, found.spec.replace(/^file:/, ''), [
+        ...existing.mcp.tools.map((t) => ({ remote: t.remote })),
+        ...toAdd.map((remote) => ({ remote, ifNoRule: manifestTools.get(remote) ?? ('ask' as const) })),
+      ])
     }
   },
   updateAgentPromptLive: (agentName, systemPrompt) => {

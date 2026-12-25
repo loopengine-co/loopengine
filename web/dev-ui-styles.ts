@@ -499,6 +499,7 @@ export const devUiCss: string = `
   .ba-col { display: grid; align-content: start; }
   .ba-col + .ba-col { border-left: 1px solid var(--line); background: var(--surface); }
   .ba-field { display: grid; gap: 8px; padding: 15px 22px; border-bottom: 1px solid var(--line); }
+  .ba-field[hidden] { display: none; }
   .ba-field:last-child { border-bottom: 0; }
   .ba-field > label, .ba-field-k { font-size: 13.5px; font-weight: 600; }
   .ba-field .hint { margin: 0; line-height: 1.45; }
