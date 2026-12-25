@@ -36,6 +36,7 @@ import { listConnectedContextApps } from '#core/context/mcp-bridge.js'
 import { extractPdfText, PdfExtractError } from '#core/context/pdf-text.js'
 import { readProfile, writeSpaceProfile } from '#core/context/profile.js'
 import { markRunsChecked, readScope, writeScopeApps, writeScopeRules } from '#core/context/space-scope.js'
+import { DEFAULT_SPACE_MAX_PINNED_CHARS, getMemoryStore, pinnedCharsUsed } from '#core/memory.js'
 import { jobLink, startJobSync, type JobLinkState } from '../job-skill-sync.js'
 import { queryParams, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
 
@@ -121,6 +122,11 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
           chars: d.chars,
           updatedAt: d.updatedAt,
         })),
+      memories: getMemoryStore().list('space', normalizeSpaceId(space)),
+      memoryBudget: {
+        pinnedChars: pinnedCharsUsed(getMemoryStore().list('space', normalizeSpaceId(space))),
+        maxPinnedChars: DEFAULT_SPACE_MAX_PINNED_CHARS,
+      },
       canSuggest: Boolean(getContextModel()),
     }
   }

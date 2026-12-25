@@ -648,7 +648,7 @@ describe('runAgent', () => {
     await runAgent(baseConfig({ tools: undefined }), modelCall, 'hi')
 
     const toolsSentToModel = (modelCall as ReturnType<typeof vi.fn>).mock.calls[0][2]
-    expect(toolsSentToModel.map((t: { name: string }) => t.name)).toEqual(['system_read_file', 'system_ask_user', ...SCHEDULE_TOOLS, 'Skill'])
+    expect(toolsSentToModel.map((t: { name: string }) => t.name)).toEqual(['system_read_file', 'system_ask_user', ...SCHEDULE_TOOLS, 'system_memory', 'Skill'])
   })
 
   it('an explicit empty tools array opts out of the agent default, but not of the system tools', async () => {

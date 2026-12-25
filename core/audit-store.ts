@@ -194,6 +194,21 @@ CREATE TABLE IF NOT EXISTS versions (
   reason TEXT,
   PRIMARY KEY (agent, workflow_id, kind, number)
 );
+CREATE TABLE IF NOT EXISTS memories (
+  id TEXT PRIMARY KEY,
+  scope TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  key TEXT,
+  content TEXT NOT NULL,
+  pinned INTEGER NOT NULL DEFAULT 0,
+  tags TEXT NOT NULL DEFAULT '[]',
+  source TEXT NOT NULL DEFAULT 'agent',
+  source_run_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS memories_owner ON memories (scope, owner, pinned, updated_at);
+CREATE UNIQUE INDEX IF NOT EXISTS memories_owner_key ON memories (scope, owner, key) WHERE key IS NOT NULL;
 `
 
 type Sqlite = typeof import('node:sqlite')

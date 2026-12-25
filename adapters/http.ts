@@ -155,7 +155,9 @@ import { readActauthConfig } from '#web/actauth-admin.js'
 import { callCost, describeModelProviders, readModelsFile, requireReview } from '#web/global-config.js'
 import { scaffoldAgent, AgentNameError, AgentExistsError, AgentModelError, type AgentTemplateOptions } from '#bin/cli.js'
 import { createTrackedApprover, listApprovals, decideApproval, findApproval, type TrackedPendingApproval } from '#web/web-approver.js'
-import { listQuestions, answerQuestion, findQuestion, createAskUserTool, createScheduleTools, createContextTools, createAgentRunsTools, type PendingQuestion } from '#core/system-tools/index.js'
+import { listQuestions, answerQuestion, findQuestion, createAskUserTool, createScheduleTools, createContextTools, createAgentRunsTools, createMemoryTools, type PendingQuestion } from '#core/system-tools/index.js'
+import { resolveMemoryConfig } from '#core/memory.js'
+import { createMemoryRoutes } from '#web/http/memory-routes.js'
 import { setProfileProject, writeSpaceProfile } from '#core/context/profile.js'
 import { clearAgentFromJobs } from '#core/context/jobs.js'
 import { createContextRoutes } from '#web/http/context-routes.js'
@@ -444,6 +446,7 @@ async function describeAgent(entry: RegistryEntry): Promise<Record<string, unkno
     maxTurns: config.maxTurns ?? 25,
     contextBudgetTokens: config.contextBudgetTokens ?? 100000,
     skillIndexBudgetTokens: config.skillIndexBudgetTokens ?? 2000,
+    memory: resolveMemoryConfig(config),
     skillsDirs: skillsDirs,
     appCount: installedApps.length,
     guards: {
@@ -464,6 +467,7 @@ async function describeAgent(entry: RegistryEntry): Promise<Record<string, unkno
       ...(config.selfScheduling === false ? [] : createScheduleTools(config.name, { agentDir: agentDirFor(config) })),
       ...(config.context === false ? [] : createContextTools(config.name, config.context ?? {})),
       ...(config.runHistory === false ? [] : await createAgentRunsTools(config.name, { allowOtherAgents: config.context !== false })),
+      ...createMemoryTools(config.name, { config: resolveMemoryConfig(config) }),
     ].map(describeTool),
     localTools: describedLocal,
     agentAsTools: describedAgents,
@@ -4933,6 +4937,7 @@ const actauthRoutes = createActauthRoutes({
   readJsonBody,
 })
 const spacesRoutes = createSpacesRoutes({ readJsonBody, getEntry })
+const memoryRoutes = createMemoryRoutes({ readJsonBody, getEntry, updateAgent, changedBy })
 const agentRoutes = createAgentRoutes({
   projectDir,
   readJsonBody,
@@ -6084,6 +6089,7 @@ const server = createServer(async (req, res) => {
     if (await notifierRoutes.handleNotifierRoute(req, res, pathname)) return
     if (await schedulesRoutes.handleSchedulesRoute(req, res, pathname)) return
     if (await contextRoutes.handleContextRoute(req, res, pathname)) return
+    if (await memoryRoutes.handle(req, res, pathname)) return
     if (await spacesRoutes.handle(req, res, pathname)) return
     if (await agentRoutes.handle(req, res, pathname)) return
     if (await keysRoutes.handleKeysRoute(req, res, pathname)) return

@@ -35,7 +35,7 @@ loopengine/
 │   ├── security/          # Code guards (hooks), Safe Mode, spend caps, approval links, secret store, roles
 │   ├── sessions/          # Session storage (File / SQLite / Redis), context compaction, crash recovery
 │   ├── skillgarden/       # On-demand SKILL.md discovery, indexing, and token-budget loading
-│   ├── system-tools/      # Built-in tools (ask_user, system_context_documents, system_agent_runs, schedule tools, read_file, read_skill_file)
+│   ├── system-tools/      # Built-in tools (ask_user, system_memory, system_context_documents, system_agent_runs, schedule tools, read_file, read_skill_file)
 │   ├── system-agents/     # Built-in helper agents (Interviewer & candidate templates)
 │   └── utils/             # Schema helpers, time zones, vector search
 ├── web/                   # Browser Console pages, admin services & HTTP route modules (`web/http/`)
@@ -90,6 +90,7 @@ LoopEngine's primary workspace is built around **four top-level sections** in th
 | **Shared rules for this space** (`space-scope.ts`) | Always-on rules every agent here must follow (tone, limits, never-dos). | Injected directly into every agent's system prompt in this Space. |
 | **Apps in this space** (`space-scope.ts`) | Which workspace MCP apps belong to this Space, plus plain-English **Reads** and **Changes** boundaries. | Boundaries are injected into the system prompt; **Build an agent** offers only these apps (or all connected apps until you pick some). |
 | **Documents in this space** (`library.ts`, `pdf-text.ts`) | Uploaded `.pdf`, `.txt`, `.md` files or pasted text (policies, price lists, contracts, SOPs). View or remove inline. | Automatically exposes the untrusted `system_context_documents` search/read tool when docs exist in this Space (zero tool overhead when empty). Deleting a doc also detaches it from jobs. |
+| **Learned Space Facts** (`core/memory.ts`) | Persistent shared facts (workspace IDs, channel mappings, repo names) saved by humans or agents with `memory.spaceWrite: true`. Pin/unpin, delete, or **Promote to rule**. | Pinned entries are injected at turn start for every agent in this Space; unpinned entries are searchable via `system_memory`. |
 
 ### 3.2 Work in This Space: From Job to Agent or Skill
 
@@ -149,7 +150,7 @@ On the **Setup** tab you configure:
   - `maxTurns`: Max model turns per run before stopping.
   - `contextBudgetTokens`: Conversation context window budget before older steps are summarized.
   - `skillIndexBudgetTokens`: Token budget for the on-demand skill index.
-- **Skills** & **Tools** sections (detailed below).
+- **Skills**, **Tools**, and **Memory** (`Setup → Memory`, `core/memory.ts` + `system_memory` — persistent cross-run pinned working memory & searchable long-term notes with injection/secret screening and `evalMode` isolation) sections.
 - **Delete this agent**: Type the agent ID to permanently delete the agent folder (automatically unlinks any Context Jobs that pointed to it; past run history and audit records are preserved).
 
 ---

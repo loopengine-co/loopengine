@@ -484,8 +484,34 @@ ${consoleShellScript}
       '<button type="button" class="cx-btn" data-doc-upload>+ Upload file</button>' +
       (editing === 'adddoc' ? '' : '<button type="button" class="cx-btn" data-edit="adddoc">+ Paste text</button>') + '</div>' + adder + body + '</section>';
   }
+  function spaceMemoryHtml() {
+    var items = scope.memories || [];
+    var budget = scope.memoryBudget || { pinnedChars: 0, maxPinnedChars: 2500 };
+    var adder = editing === 'addmem'
+      ? '<div class="cx-box">' +
+          '<input type="text" id="cxMemKey" maxlength="80" placeholder="Optional stable key (e.g. clickup.workspace_id, github.main_repo)">' +
+          '<textarea class="cx-area" id="cxMemContent" maxlength="1000" style="min-height:68px" placeholder="Shared operational fact every agent in this space should know (never store API keys or secrets)."></textarea>' +
+          '<div class="cx-inline"><label style="display:inline-flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" id="cxMemPinned" checked> Pin into agents' + String.fromCharCode(8217) + ' system prompts</label><span class="cx-gap"></span><button type="button" class="cx-btn primary" data-save="addmem">Save fact</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>' +
+        '</div>'
+      : '';
+    var rows = items.map(function (m) {
+      return '<div class="cx-rowi"><span>' +
+        (m.key ? '<code style="font-size:11.5px;padding:1px 5px;border-radius:4px;background:var(--surface);border:1px solid var(--line);margin-right:6px">' + esc(m.key) + '</code>' : '') +
+        '<b>' + esc(m.content) + '</b><br><span class="cx-msrc">' +
+        (m.pinned ? 'Pinned' : 'Searchable') + ' · ' + (m.source === 'human' ? 'Added by human' : 'Saved by agent') +
+        '</span></span>' +
+        '<button type="button" class="cx-link muted" data-mem-pin="' + esc(m.id) + '" data-mem-pinned="' + (m.pinned ? '1' : '0') + '">' + (m.pinned ? 'Unpin' : 'Pin') + '</button>' +
+        '<button type="button" class="cx-link" data-mem-promote="' + esc(m.id) + '">Promote to rule</button>' +
+        '<button type="button" class="cx-link danger" data-mem-del="' + esc(m.id) + '">Remove</button></div>';
+    }).join('');
+    var body = items.length
+      ? '<div class="cx-rows">' + rows + '</div>'
+      : (adder ? '' : '<div class="cx-empty">No shared Space facts yet. Add workspace IDs, channel mappings, or repo facts here so every agent in this space shares them automatically.</div>');
+    return '<section class="cx-sec" id="cx-sec-memory"><div class="cx-head"><h2>Learned Space Facts</h2><span class="cx-msrc">' + (items.length ? plural(items.length, 'fact', 'facts') + ' · ' + budget.pinnedChars + '/' + budget.maxPinnedChars + ' pinned chars · ' : '') + 'shared memory readable by agents in this space</span><span class="cx-gap"></span>' +
+      (editing === 'addmem' ? '' : '<button type="button" class="cx-btn" data-edit="addmem">+ Add fact</button>') + '</div>' + adder + body + '</section>';
+  }
   function spaceHtml() {
-    return bannerHtml() + aboutHtml() + nextHtml() + appsHtml() + workHtml() + spaceDocsHtml() + suggestionsHtml();
+    return bannerHtml() + aboutHtml() + nextHtml() + appsHtml() + workHtml() + spaceDocsHtml() + spaceMemoryHtml() + suggestionsHtml();
   }
 
   // ---- One job ----
@@ -925,6 +951,19 @@ ${consoleShellScript}
       }).catch(fail);
       return;
     }
+    if ((id = t.getAttribute('data-mem-pin'))) {
+      var nextPin = t.getAttribute('data-mem-pinned') !== '1';
+      api('PATCH', '/context/memory/' + encodeURIComponent(id), { pinned: nextPin }).then(function () { return reload(); }).catch(fail);
+      return;
+    }
+    if ((id = t.getAttribute('data-mem-promote'))) {
+      api('POST', '/context/memory/' + encodeURIComponent(id) + '/promote', {}).then(function () { return reload(); }).catch(fail);
+      return;
+    }
+    if ((id = t.getAttribute('data-mem-del'))) {
+      api('DELETE', '/context/memory/' + encodeURIComponent(id) + '?space=' + encodeURIComponent(activeSpace())).then(function () { return reload(); }).catch(fail);
+      return;
+    }
     if (t.hasAttribute('data-doc-upload')) { document.getElementById('cxDocFile').click(); return; }
     if ((id = t.getAttribute('data-save'))) { save(id, j); return; }
   });
@@ -939,6 +978,12 @@ ${consoleShellScript}
       var name = val('cxAppPick');
       if (!name) return;
       api('PUT', '/context/scope/apps', { apps: scope.apps.concat([{ appName: name, reads: val('cxAppReads'), changes: val('cxAppChanges') }]) }).then(function (d) { scope = d; editing = ''; render(); }).catch(fail);
+    } else if (what === 'addmem') {
+      var mc = val('cxMemContent');
+      if (!mc) return;
+      var mk = val('cxMemKey');
+      var mp = document.getElementById('cxMemPinned');
+      api('POST', '/context/memory', { content: mc, key: mk || undefined, pinned: mp ? !!mp.checked : true }).then(function () { editing = ''; return reload(); }).catch(fail);
     } else if (what === 'addjob') {
       var jn = val('cxJobName');
       if (!jn) return;

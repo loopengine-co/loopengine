@@ -36,6 +36,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import type TS from 'typescript'
+import type { AgentMemoryConfig } from '../core/agent-config.js'
 import { agentDir } from '../core/agent-env.js'
 import { AgentModelError } from '../bin/cli.js'
 
@@ -87,6 +88,7 @@ export interface AgentEditableFields {
   maxTurns?: number
   contextBudgetTokens?: number
   skillIndexBudgetTokens?: number
+  memory?: AgentMemoryConfig
 }
 
 export interface AgentEditResult {
@@ -97,6 +99,7 @@ export interface AgentEditResult {
   maxTurns?: number
   contextBudgetTokens?: number
   skillIndexBudgetTokens?: number
+  memory?: AgentMemoryConfig
 }
 
 // Escapes a value for safe interpolation into a single-quoted TS string
@@ -323,6 +326,43 @@ export function editAgentFile(agentName: string, fields: AgentEditableFields): A
     }
     upsertNumericProperty(configObj, sourceFile, edits, toInsert, name, value)
     result[name] = value
+  }
+
+  if (fields.memory !== undefined) {
+    const mem = fields.memory
+    let serialized: string
+    if (typeof mem === 'boolean') {
+      serialized = mem ? 'true' : 'false'
+    } else if (mem && typeof mem === 'object') {
+      const parts: string[] = []
+      if (mem.enabled !== undefined) parts.push(`enabled: ${mem.enabled ? 'true' : 'false'}`)
+      if (mem.maxPinnedChars !== undefined) {
+        if (!Number.isInteger(mem.maxPinnedChars) || mem.maxPinnedChars < 200 || mem.maxPinnedChars > 20_000) {
+          throw new AgentEditNotSupportedError('memory.maxPinnedChars must be an integer between 200 and 20000.')
+        }
+        parts.push(`maxPinnedChars: ${mem.maxPinnedChars}`)
+      }
+      if (mem.spaceRead !== undefined) parts.push(`spaceRead: ${mem.spaceRead ? 'true' : 'false'}`)
+      if (mem.spaceWrite !== undefined) parts.push(`spaceWrite: ${mem.spaceWrite ? 'true' : 'false'}`)
+      serialized = parts.length ? `{ ${parts.join(', ')} }` : 'true'
+    } else {
+      throw new AgentEditNotSupportedError('memory must be a boolean or plain config object.')
+    }
+    const prop = findProperty(configObj, 'memory')
+    if (!prop) {
+      toInsert.push(`memory: ${serialized}`)
+    } else {
+      const okShape =
+        ts.isPropertyAssignment(prop) &&
+        (prop.initializer.kind === ts.SyntaxKind.TrueKeyword ||
+          prop.initializer.kind === ts.SyntaxKind.FalseKeyword ||
+          ts.isObjectLiteralExpression(prop.initializer))
+      if (!okShape) {
+        throw new AgentEditNotSupportedError('memory in this file is not a plain boolean or object literal — edit it directly.')
+      }
+      edits.push({ start: prop.initializer.getStart(sourceFile), end: prop.initializer.getEnd(), text: serialized })
+    }
+    result.memory = mem
   }
 
   if (toInsert.length) {

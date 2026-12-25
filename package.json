@@ -44,6 +44,8 @@
     "dist/core/context/space-scope.d.ts",
     "dist/core/workspace-facts.js",
     "dist/core/workspace-facts.d.ts",
+    "dist/core/memory.js",
+    "dist/core/memory.d.ts",
     "dist/core/context/lists.js",
     "dist/core/context/lists.d.ts",
     "dist/core/context/library.js",

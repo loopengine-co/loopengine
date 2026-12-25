@@ -18,6 +18,8 @@ export { createContextTools } from './context.js'
 
 export { createAgentRunsTools } from './agent-runs.js'
 
+export { createMemoryTools } from './memory.js'
+
 export {
   createAskUserTool,
   listQuestions,

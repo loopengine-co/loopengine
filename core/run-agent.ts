@@ -32,7 +32,8 @@ import { loadGatewayToolsFromDir } from './gateways/index.js'
 import { loadMcpAppTools } from './mcp/mcp-runtime.js'
 import { createReadSkillFileTool, skillExtraFiles, summarizeSkillFiles } from './system-tools/read_skill_file.js'
 import { workspaceFacts, workspaceFactsEnabled } from './workspace-facts.js'
-import { systemTools, createAskUserTool, createScheduleTools, createContextTools, createAgentRunsTools, CliQuestionHandler, isDurableQuestionHandler, type PendingQuestion } from './system-tools/index.js'
+import { systemTools, createAskUserTool, createScheduleTools, createContextTools, createAgentRunsTools, createMemoryTools, CliQuestionHandler, isDurableQuestionHandler, type PendingQuestion } from './system-tools/index.js'
+import { EphemeralMemoryStore, getMemoryStore, memoryPromptBlock, resolveMemoryConfig } from './memory.js'
 import { readScope } from './context/space-scope.js'
 import { readProfile } from './context/profile.js'
 import { getAgentSpace } from './spaces.js'
@@ -1075,19 +1076,35 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
           ...toolHints,
         })
 
+  const screen = { mode: (config.inputScreen ?? 'flag') as InputScreenMode, flagged: false }
+
+  const memoryCfg = resolveMemoryConfig(config)
+  const memoryStore = options.evalMode ? new EphemeralMemoryStore(getMemoryStore()) : getMemoryStore()
+  const memoryTools = createMemoryTools(config.name, {
+    config: memoryCfg,
+    store: memoryStore,
+    sessionId: options.sessionId,
+    evalMode: Boolean(options.evalMode),
+    isWriteBlocked: () =>
+      screen.mode === 'ask' && screen.flagged
+        ? 'Blocked saving memory: untrusted input triggered the prompt-injection screen earlier in this turn.'
+        : undefined,
+  })
+
   const allTools = dedupeToolsByName([
     ...systemTools,
     askUserTool,
     ...scheduleTools,
     ...contextTools,
     ...agentRunsTools,
+    ...memoryTools,
     ...(config.tools ?? (await loadDefaultTools(config))),
     ...(await loadSubagentAsTools(config)),
     ...(await loadGatewayToolsFromDir(agentDirFor(config))),
   ])
   // A workflow's run is offered the tools it uses, not every tool's
   // definition on every model call; the built-in ones always.
-  const builtIn = new Set<ToolDefinition>([...systemTools, askUserTool, ...scheduleTools, ...contextTools, ...agentRunsTools])
+  const builtIn = new Set<ToolDefinition>([...systemTools, askUserTool, ...scheduleTools, ...contextTools, ...agentRunsTools, ...memoryTools])
   const only = options.onlyTools ? new Set(options.onlyTools) : undefined
   const tools = only ? allTools.filter((t) => builtIn.has(t) || only.has(t.name)) : allTools
 
@@ -1177,7 +1194,6 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   // Safe Mode (core/safe-mode.ts) does the same for every run, workspace-wide.
   // The input screen (core/input-screen.ts): with 'ask', once outside
   // text is flagged, the rest of the turn asks like Safe Mode does.
-  const screen = { mode: (config.inputScreen ?? 'flag') as InputScreenMode, flagged: false }
   const rules = options.askBeforeChanges
     ? withAskBeforeChanges(ownRules, tools, builtIn, config, 'test-run-asks')
     : safeMode()
@@ -1327,9 +1343,13 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   // injected into the cacheable prompt prefix unless Context Access is Off.
   const spaceContext = contextScope === false ? '' : spaceContextBlock(config.name)
   const withSpaceContext = spaceContext ? `${config.systemPrompt}\n\n${spaceContext}` : config.systemPrompt
+  // Frozen pinned working memory for this agent (and Space memory when readable) —
+  // snapshot at turn start so mid-turn writes don't bust prompt prefix caching.
+  const memoryBlock = memoryPromptBlock(config.name, memoryCfg, memoryStore)
+  const withMemory = memoryBlock ? `${withSpaceContext}\n\n${memoryBlock}` : withSpaceContext
   const withSkills = skillIndex.length
-    ? `${withSpaceContext}\n\nAvailable skills:\n${skillIndex.map((s) => `- ${s.name}: ${s.description}`).join('\n')}`
-    : withSpaceContext
+    ? `${withMemory}\n\nAvailable skills:\n${skillIndex.map((s) => `- ${s.name}: ${s.description}`).join('\n')}`
+    : withMemory
   const withTools = onDemand ? `${withSkills}\n\n${onDemand.index()}` : withSkills
   // Outside content comes marked: how to read it.
   const withNote = tools.some((t) => t.untrusted) ? `${withTools}\n\n${UNTRUSTED_NOTE}` : withTools

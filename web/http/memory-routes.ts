@@ -1,0 +1,316 @@
+// HTTP routes for Agent & Space persistent Memory:
+// - GET    /agents/:name/memory                List agent's memory entries, config, pinned char budget, and Space memory
+// - POST   /agents/:name/memory                Add/upsert an agent memory entry { content, key?, pinned?, tags? }
+// - PUT    /agents/:name/memory/settings       Update agent memory config { enabled?, maxPinnedChars?, spaceRead?, spaceWrite? }
+// - PATCH  /agents/:name/memory/:id            Update an agent memory entry { content?, pinned?, tags? }
+// - DELETE /agents/:name/memory/:id            Delete one agent memory entry
+// - DELETE /agents/:name/memory                Clear all memory entries for this agent
+//
+// - GET    /context/memory?space=              List Space shared memory entries
+// - POST   /context/memory                     Add/upsert a Space memory entry { space?, content, key?, pinned?, tags? }
+// - PATCH  /context/memory/:id                 Update a Space memory entry { space?, content?, pinned?, tags? }
+// - DELETE /context/memory/:id?space=          Delete one Space memory entry
+// - POST   /context/memory/:id/promote         Promote a Space memory entry into Shared rules for this space
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { AgentConfig, AgentMemoryConfig } from '../../core/agent-config.js'
+import { readScope, writeScopeRules } from '../../core/context/space-scope.js'
+import {
+  DEFAULT_SPACE_MAX_PINNED_CHARS,
+  MemoryError,
+  clampMaxPinnedChars,
+  clearOwnerMemories,
+  forgetMemory,
+  getMemoryStore,
+  pinnedCharsUsed,
+  rememberMemory,
+  replaceMemory,
+  resolveMemoryConfig,
+} from '../../core/memory.js'
+import { getAgentSpace, normalizeSpaceId } from '../../core/spaces.js'
+import { AgentEditNotSupportedError, AgentFileNotFoundError, editAgentFile } from '../agent-file-admin.js'
+import { queryParams, sendJson, type ReadJsonBodyFn } from './respond.js'
+
+export interface MemoryRoutesDeps {
+  readJsonBody: ReadJsonBodyFn
+  getEntry: (name: string) => { config: AgentConfig } | undefined
+  updateAgent: (name: string, patch: { config: Partial<AgentConfig> }) => void
+  changedBy?: (req: IncomingMessage) => string | undefined
+}
+
+export interface MemoryRoutes {
+  handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean>
+}
+
+export function createMemoryRoutes(deps: MemoryRoutesDeps): MemoryRoutes {
+  const noStore = { noStore: true }
+
+  const agentMemoryPayload = (agentName: string, config: AgentConfig) => {
+    const resolved = resolveMemoryConfig(config)
+    const space = getAgentSpace(agentName)
+    const store = getMemoryStore()
+    const entries = store.list('agent', agentName)
+    const spaceEntries = resolved.spaceRead ? store.list('space', space) : []
+    return {
+      agent: agentName,
+      space,
+      contextEnabled: config.context !== false,
+      config: resolved,
+      pinnedChars: pinnedCharsUsed(entries),
+      maxPinnedChars: resolved.maxPinnedChars,
+      entries,
+      spaceEntries,
+    }
+  }
+
+  const spaceMemoryPayload = (space?: string) => {
+    const id = normalizeSpaceId(space)
+    const entries = getMemoryStore().list('space', id)
+    return {
+      space: id,
+      pinnedChars: pinnedCharsUsed(entries),
+      maxPinnedChars: DEFAULT_SPACE_MAX_PINNED_CHARS,
+      entries,
+    }
+  }
+
+  return {
+    async handle(req, res, pathname): Promise<boolean> {
+      const by = deps.changedBy?.(req)
+
+      // ---------- Agent memory settings ----------
+      const settingsMatch = pathname.match(/^\/agents\/([^/]+)\/memory\/settings$/)
+      if (settingsMatch && req.method === 'PUT') {
+        const agentName = decodeURIComponent(settingsMatch[1]!)
+        const entry = deps.getEntry(agentName)
+        if (!entry) {
+          sendJson(res, 404, { error: `Agent "${agentName}" not found` }, noStore)
+          return true
+        }
+        try {
+          const body = await deps.readJsonBody(req)
+          const current = resolveMemoryConfig(entry.config)
+          const enabled = typeof body.enabled === 'boolean' ? body.enabled : current.enabled
+          const maxPinnedChars =
+            body.maxPinnedChars !== undefined ? clampMaxPinnedChars(body.maxPinnedChars) : current.maxPinnedChars
+          const spaceRead = typeof body.spaceRead === 'boolean' ? body.spaceRead : current.spaceRead
+          const spaceWrite = typeof body.spaceWrite === 'boolean' ? body.spaceWrite : current.spaceWrite
+          const nextMemory: AgentMemoryConfig = !enabled
+            ? false
+            : {
+                enabled: true,
+                maxPinnedChars,
+                spaceRead,
+                spaceWrite,
+              }
+          editAgentFile(agentName, { memory: nextMemory })
+          deps.updateAgent(agentName, { config: { memory: nextMemory } })
+          const live = deps.getEntry(agentName)?.config ?? { ...entry.config, memory: nextMemory }
+          sendJson(res, 200, { ok: true, ...agentMemoryPayload(agentName, live) }, noStore)
+        } catch (err) {
+          const status =
+            err instanceof AgentEditNotSupportedError || err instanceof MemoryError
+              ? 400
+              : err instanceof AgentFileNotFoundError
+                ? 404
+                : 500
+          sendJson(res, status, { error: err instanceof Error ? err.message : String(err) }, noStore)
+        }
+        return true
+      }
+
+      // ---------- Single agent memory entry ----------
+      const agentEntryMatch = pathname.match(/^\/agents\/([^/]+)\/memory\/([^/]+)$/)
+      if (agentEntryMatch) {
+        const agentName = decodeURIComponent(agentEntryMatch[1]!)
+        const id = decodeURIComponent(agentEntryMatch[2]!)
+        const entry = deps.getEntry(agentName)
+        if (!entry) {
+          sendJson(res, 404, { error: `Agent "${agentName}" not found` }, noStore)
+          return true
+        }
+        const resolved = resolveMemoryConfig(entry.config)
+        if (req.method === 'PATCH') {
+          try {
+            const body = await deps.readJsonBody(req)
+            const out = replaceMemory({
+              scope: 'agent',
+              owner: agentName,
+              id,
+              ...(body.content !== undefined ? { content: body.content } : {}),
+              ...(typeof body.pinned === 'boolean' ? { pinned: body.pinned } : {}),
+              ...(body.tags !== undefined ? { tags: body.tags } : {}),
+              source: 'human',
+              maxPinnedChars: resolved.maxPinnedChars,
+              auditAgent: agentName,
+              by,
+            })
+            sendJson(res, 200, { ok: true, entry: out.entry, ...agentMemoryPayload(agentName, entry.config) }, noStore)
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err)
+            const status = err instanceof MemoryError ? (/No matching memory/i.test(msg) ? 404 : 400) : 500
+            sendJson(res, status, { error: msg }, noStore)
+          }
+          return true
+        }
+        if (req.method === 'DELETE') {
+          const out = forgetMemory({ scope: 'agent', owner: agentName, id, auditAgent: agentName, by })
+          if (!out.deleted) {
+            sendJson(res, 404, { error: `Memory "${id}" not found` }, noStore)
+            return true
+          }
+          sendJson(res, 200, { ok: true, deleted: true, ...agentMemoryPayload(agentName, entry.config) }, noStore)
+          return true
+        }
+        return false
+      }
+
+      // ---------- Agent memory collection ----------
+      const agentMemMatch = pathname.match(/^\/agents\/([^/]+)\/memory$/)
+      if (agentMemMatch) {
+        const agentName = decodeURIComponent(agentMemMatch[1]!)
+        const entry = deps.getEntry(agentName)
+        if (!entry) {
+          sendJson(res, 404, { error: `Agent "${agentName}" not found` }, noStore)
+          return true
+        }
+        if (req.method === 'GET') {
+          sendJson(res, 200, agentMemoryPayload(agentName, entry.config), noStore)
+          return true
+        }
+        if (req.method === 'POST') {
+          try {
+            const body = await deps.readJsonBody(req)
+            const resolved = resolveMemoryConfig(entry.config)
+            const out = rememberMemory({
+              scope: 'agent',
+              owner: agentName,
+              content: body.content,
+              key: body.key,
+              ...(typeof body.pinned === 'boolean' ? { pinned: body.pinned } : {}),
+              ...(body.tags !== undefined ? { tags: body.tags } : {}),
+              source: 'human',
+              maxPinnedChars: resolved.maxPinnedChars,
+              auditAgent: agentName,
+              by,
+            })
+            sendJson(res, out.created ? 201 : 200, { ok: true, entry: out.entry, created: out.created, ...agentMemoryPayload(agentName, entry.config) }, noStore)
+          } catch (err) {
+            const status = err instanceof MemoryError ? 400 : 500
+            sendJson(res, status, { error: err instanceof Error ? err.message : String(err) }, noStore)
+          }
+          return true
+        }
+        if (req.method === 'DELETE') {
+          const cleared = clearOwnerMemories({ scope: 'agent', owner: agentName, auditAgent: agentName, by })
+          sendJson(res, 200, { ok: true, cleared, ...agentMemoryPayload(agentName, entry.config) }, noStore)
+          return true
+        }
+        return false
+      }
+
+      // ---------- Space memory: promote to Shared Rule ----------
+      const promoteMatch = pathname.match(/^\/context\/memory\/([^/]+)\/promote$/)
+      if (promoteMatch && req.method === 'POST') {
+        const id = decodeURIComponent(promoteMatch[1]!)
+        const q = queryParams(req)
+        const body = await deps.readJsonBody(req).catch(() => ({} as Record<string, unknown>))
+        const space = normalizeSpaceId(typeof body.space === 'string' ? body.space : q.get('space') ?? undefined)
+        const item = getMemoryStore().get(id)
+        if (!item || item.scope !== 'space' || item.owner !== space) {
+          sendJson(res, 404, { error: `Space memory "${id}" not found` }, noStore)
+          return true
+        }
+        const currentRules = readScope(space).rules
+        const ruleText = item.content.slice(0, 300)
+        const nextRules = currentRules.includes(ruleText) ? currentRules : [...currentRules, ruleText]
+        const updatedScope = writeScopeRules(space, nextRules)
+        forgetMemory({ scope: 'space', owner: space, id, auditAgent: `space:${space}`, by })
+        sendJson(res, 200, { ok: true, rules: updatedScope.rules, ...spaceMemoryPayload(space) }, noStore)
+        return true
+      }
+
+      // ---------- Single Space memory entry ----------
+      const spaceEntryMatch = pathname.match(/^\/context\/memory\/([^/]+)$/)
+      if (spaceEntryMatch) {
+        const id = decodeURIComponent(spaceEntryMatch[1]!)
+        const q = queryParams(req)
+        if (req.method === 'PATCH') {
+          try {
+            const body = await deps.readJsonBody(req)
+            const space = normalizeSpaceId(typeof body.space === 'string' ? body.space : q.get('space') ?? undefined)
+            const out = replaceMemory({
+              scope: 'space',
+              owner: space,
+              id,
+              ...(body.content !== undefined ? { content: body.content } : {}),
+              ...(typeof body.pinned === 'boolean' ? { pinned: body.pinned } : {}),
+              ...(body.tags !== undefined ? { tags: body.tags } : {}),
+              source: 'human',
+              maxPinnedChars: DEFAULT_SPACE_MAX_PINNED_CHARS,
+              auditAgent: `space:${space}`,
+              by,
+            })
+            sendJson(res, 200, { ok: true, entry: out.entry, ...spaceMemoryPayload(space) }, noStore)
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err)
+            const status = err instanceof MemoryError ? (/No matching memory/i.test(msg) ? 404 : 400) : 500
+            sendJson(res, status, { error: msg }, noStore)
+          }
+          return true
+        }
+        if (req.method === 'DELETE') {
+          const space = normalizeSpaceId(q.get('space') ?? undefined)
+          const out = forgetMemory({ scope: 'space', owner: space, id, auditAgent: `space:${space}`, by })
+          if (!out.deleted) {
+            sendJson(res, 404, { error: `Space memory "${id}" not found` }, noStore)
+            return true
+          }
+          sendJson(res, 200, { ok: true, deleted: true, ...spaceMemoryPayload(space) }, noStore)
+          return true
+        }
+        return false
+      }
+
+      // ---------- Space memory collection ----------
+      if (pathname === '/context/memory') {
+        const q = queryParams(req)
+        if (req.method === 'GET') {
+          sendJson(res, 200, spaceMemoryPayload(q.get('space') ?? undefined), noStore)
+          return true
+        }
+        if (req.method === 'POST') {
+          try {
+            const body = await deps.readJsonBody(req)
+            const space = normalizeSpaceId(typeof body.space === 'string' ? body.space : q.get('space') ?? undefined)
+            const out = rememberMemory({
+              scope: 'space',
+              owner: space,
+              content: body.content,
+              key: body.key,
+              ...(typeof body.pinned === 'boolean' ? { pinned: body.pinned } : {}),
+              ...(body.tags !== undefined ? { tags: body.tags } : {}),
+              source: 'human',
+              maxPinnedChars: DEFAULT_SPACE_MAX_PINNED_CHARS,
+              auditAgent: `space:${space}`,
+              by,
+            })
+            sendJson(res, out.created ? 201 : 200, { ok: true, entry: out.entry, created: out.created, ...spaceMemoryPayload(space) }, noStore)
+          } catch (err) {
+            const status = err instanceof MemoryError ? 400 : 500
+            sendJson(res, status, { error: err instanceof Error ? err.message : String(err) }, noStore)
+          }
+          return true
+        }
+        if (req.method === 'DELETE') {
+          const space = normalizeSpaceId(q.get('space') ?? undefined)
+          const cleared = clearOwnerMemories({ scope: 'space', owner: space, auditAgent: `space:${space}`, by })
+          sendJson(res, 200, { ok: true, cleared, ...spaceMemoryPayload(space) }, noStore)
+          return true
+        }
+        return false
+      }
+
+      return false
+    },
+  }
+}

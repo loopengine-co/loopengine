@@ -21,6 +21,7 @@ export type {
 export { sanitizeToolPreview } from '#core/agent-config.js'
 export type {
   AgentConfig,
+  AgentMemoryConfig,
   AgentHooks,
   AgentModelConfig,
   ModelProviderConfig,
@@ -233,7 +234,34 @@ export { WebhookNotifier } from './core/channels/webhook.js'
 // answerQuestion above (core/client.ts) is the HTTP client-side helper —
 // this is the server-side function that actually resolves a pending
 // question in-process, aliased to avoid colliding with that name.
-export { listQuestions, answerQuestion as resolvePendingQuestion, findQuestion, createAskUserTool, createScheduleTools, createContextTools } from './core/system-tools/index.js'
+export { listQuestions, answerQuestion as resolvePendingQuestion, findQuestion, createAskUserTool, createScheduleTools, createContextTools, createAgentRunsTools, createMemoryTools } from './core/system-tools/index.js'
+export {
+  DEFAULT_MAX_PINNED_CHARS,
+  DEFAULT_SPACE_MAX_PINNED_CHARS,
+  MAX_ENTRY_CHARS,
+  MAX_ENTRIES_PER_OWNER,
+  MemoryError,
+  SqliteMemoryStore,
+  FileMemoryStore,
+  EphemeralMemoryStore,
+  getMemoryStore,
+  setMemoryStore,
+  resolveMemoryConfig,
+  rememberMemory,
+  replaceMemory,
+  forgetMemory,
+  clearOwnerMemories,
+  searchMemories,
+  pinnedCharsUsed,
+  memoryPromptBlock,
+  type MemoryEntry,
+  type MemoryScope,
+  type MemorySource,
+  type MemoryStore,
+  type ResolvedMemoryConfig,
+  type ScoredMemory,
+} from './core/memory.js'
+export { createMemoryRoutes, type MemoryRoutes, type MemoryRoutesDeps } from './web/http/memory-routes.js'
 // Space Context (profile, scope, jobs, uploaded documents, access control)
 // and workspace facts (core/workspace-facts.ts).
 export { ContextError } from './core/context/lists.js'

@@ -274,6 +274,22 @@ export type AgentModelConfig = ModelProviderConfig & {
   maxRetries?: number
 }
 
+/** Controls persistent cross-run memory (`system_memory`) for an agent.
+ * Default is enabled: private agent memory (read/write, 2,500-char pinned
+ * budget injected at turn start) plus read-only access to the Space's shared
+ * memory when Space Context is enabled (`context !== false`). */
+export type AgentMemoryConfig =
+  | boolean
+  | {
+      enabled?: boolean
+      /** Character budget for pinned entries injected into the system prompt (default 2500). */
+      maxPinnedChars?: number
+      /** Whether the agent can read shared Space memory (default true when context !== false). */
+      spaceRead?: boolean
+      /** Whether the agent can write shared Space memory (default false; requires context !== false). */
+      spaceWrite?: boolean
+    }
+
 /** The most an agent may spend on models, in US dollars (priced from
  * models.yaml), over a rolling day and a rolling 30 days. Hitting one
  * stops the run before its next model call. 0 or unset: no limit. */
@@ -730,6 +746,10 @@ export interface AgentConfig {
   /** When false, disables the built-in `system_agent_runs` tool so this agent
    * cannot query its own or same-Space agents' past run history. Default true. */
   runHistory?: boolean
+  /** Controls persistent cross-run memory (`system_memory`, core/memory.ts).
+   * Enabled by default (private agent memory read/write + Space memory read).
+   * Set `false` to disable memory completely for this agent. */
+  memory?: AgentMemoryConfig
   /** Fires once, fire-and-forget, at the start of every `runAgent()`/
    * `resumeAgent()` call on the `http` channel (or no channel at all —
    * see below) — the "someone triggered this agent" signal, for
