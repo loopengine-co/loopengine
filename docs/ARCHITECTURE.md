@@ -8,7 +8,7 @@ LoopEngine is an **AI Agent Operations & Control Platform**. It organizes daily 
                           Skills · Guards)     results & traces)
          ▲                                          │
          └──────────  Evaluate & Self-Improve  ◀────┘
-                      (dry-runs, LLM Judge, skill-aware updates & auto-rollback)
+                      (safe tests, checked answers, skill-aware updates & auto-rollback)
 ```
 
 Everything in LoopEngine is backed by plain, git-reviewable files (`agents/<name>/`, `.env`, `policies.md`) paired with a browser console so admins can configure, run, govern, and improve agents without editing code files.
@@ -223,7 +223,8 @@ Deterministic safety controls enforced on every tool call before execution:
 
 The **Runs** tab shows a 7-day operational summary plus a unified timeline of recent runs and conversations:
 - Click **`View trace`** on any run to open the **Run Trace popup** (`agentRunTraceHtml`), which visualizes every step on a timeline: trigger/input prompt, model reasoning & token usage, each tool call's exact arguments and outputs, guard/policy evaluations, human approvals, and latency — automatically focusing on the first failed step if a run errored.
-- Click **`+ Eval case`** directly from either the Runs list or inside the Run Trace popup to turn any real historical run into a reusable golden evaluation case (with tool-call replay data preserved).
+- Mark any finished run **Good** or **Needs work** (with what should change), the same rating the Inbox takes. **Improve it** then opens Evaluate, which learns from those ratings.
+- Click **`+ Add to tests`** on a run, or **Add to tests** in the Run Trace popup, to try the same request again on Evaluate (its tools give the same replies as in that run).
 
 #### Inbox (`/inbox`)
 
@@ -253,19 +254,21 @@ Backed by the unified `core/channels/` engine, Channels handle **both outbound n
 
 LoopEngine closes the reliability loop on every agent's **Evaluate** tab (`evaluate-script.ts` + `web/agent-self-improve.ts`), making agents steadily improve from real feedback while preventing regressions.
 
-1. **Unified Eval Cases**
-   - Combines **manual test prompts** (added directly on Evaluate) and **saved historical runs** (captured from the Runs tab or Run Trace popup with recorded tool outputs for deterministic replay).
-2. **Safe Dry-Run & Teach**
-   - Click **Dry-run** (or **Run all**) to execute cases safely: read-only tools can run or replay while **all mutating tools are simulated** (never touching production APIs or sending real messages).
-   - Inspect the agent's reply, tools called, and simulated writes.
-   - Click **Teach** on any unsatisfactory output to describe what should happen instead — saving the lesson directly into the **relevant Skill (`SKILL.md`)** or the agent's **System Prompt**, and recording the rule on the linked Context Job as a verified human correction (`from: 'correction'`).
-3. **LLM Judge & Model Picker**
-   - Choose which **LLM Judge model** evaluates your cases (auto-picking a model from a different configured provider than the agent so models don't grade themselves, or pick any configured provider/model from the dropdown).
-   - The Judge grades each case against your expected behavior and feedback rules with clear pass/fail verdicts and per-case reasoning.
-4. **Skill-Aware Self-Improve, Versioning & Auto-Rollback**
-   - **Auto-Improve** (`Weekly` or `Continuous` cadence): Watches real run feedback, human approvals/denials, and edits, then drafts candidate updates to both the **System Prompt** and the specific **Skills (`SKILL.md`)** involved.
-   - **Pre-publish Gate**: Every candidate draft is evaluated by the LLM Judge across your eval suite before it can go live — review exact diffs for both instructions and changed Skills, then **Publish** or **Discard** (or enable **Auto-Publish** once a draft beats the baseline).
-   - **Skill Snapshots, Health Watch & Auto-Rollback**: Every published change snapshots the agent's prompt and Skills into version history. Post-publish Health Watch monitors live runs; if quality regresses, **Auto-Rollback** (or 1-click manual rollback) immediately restores the previous working snapshot.
+From top to bottom:
+
+1. **Review this change** (only when there is a draft)
+   - What the change does and why, the lines it adds and removes in the **System Prompt** or a **Skill (`SKILL.md`)**, and any question only a person can answer. Answers go into the change.
+   - How it did against the live version on every test. **Publish** or **Discard**; one that does worse needs a reason to publish.
+   - A change made before the live agent was edited can't be published. **Suggest again** starts from the live version, and the old change is kept until there is a new one.
+2. **Tests**
+   - Requests typed in, and past runs (whose tools give the replies recorded in the run). **Try it** or **Try all** is safe: tools that change anything are simulated.
+   - Mark an answer **Good**, or **Needs work** and say what it should do differently. That is saved at once to the live agent (its prompt, or one skill), to an open change, and to the linked Context job as a correction.
+   - **Check answers** has another model read every answer against the agent's instructions.
+3. **Improve from feedback**
+   - How many runs of the live version need work, and **Suggest a fix**, which becomes a change to review. Ratings on older versions aren't used, as the live version may already fix them.
+4. **Settings** (closed)
+   - Suggest fixes automatically (weekly, or as feedback arrives) and publish them automatically once they pass; the model that checks answers (by default from another provider than the agent's, so a model never grades itself).
+   - Every version, each of which can be restored as a change to review. After a suggested change is published, live runs are watched: **Go back** is one click, and with automatic publishing a version that got worse is rolled back on its own.
 
 ---
 

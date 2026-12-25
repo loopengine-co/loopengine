@@ -116,7 +116,7 @@ import { createRollbackToken, decidePath, feedbackPath, verifyDecisionToken, ver
 import { type BackgroundJob, backgroundFor, backgroundReported, backgroundResultMessage, backgroundRunning, setBackgroundFinisher } from '#core/background-work.js'
 import { agentFiles, setSharedLinkBase } from '#core/shared-files.js'
 import { handleSharedLink } from '#web/http/shared-files-route.js'
-import { SETTLE_DAYS, agentEvalCasesFromSuggestion, agentFeedbackSummary, isActionableAgentFeedback, isRunOfAgentVersion, suggestAgentImprovements, suggestedAgentToolList, type FeedbackItem, type SkillEdit } from '#web/agent-feedback.js'
+import { SETTLE_DAYS, agentEvalCasesFromSuggestion, agentFeedbackSummary, isActionableAgentFeedback, isRunOfAgentVersion, suggestAgentImprovements, suggestedAgentToolList, type FeedbackItem, type ImproveSuggestion, type SkillEdit } from '#web/agent-feedback.js'
 import { agentModelOptions, otherAgentDraftChanges, withTriedAgentModel, type SeenModels } from '#web/agent-model-trial.js'
 import { rollbackPageHtml } from '#web/rollback-page.js'
 import { autoPublishableAgentDraft, closeAgentNudge, isAgentNudgeOpen, agentNudgeKey, agentNudgePayload, preparedAgentDraftText, shouldNudgeAgent, WEEK, type AgentNudgeBook, type AgentNudgeRecord, type PreparedAgentDraft } from '#web/agent-nudge.js'
@@ -141,7 +141,7 @@ import { agentsOverview } from '#web/home-overview.js'
 import { INBOX_VIEWS, getInboxCase, listInbox, type InboxDeps, type InboxView } from '#web/inbox-admin.js'
 import { readArchived, setArchived } from '#web/inbox-archive.js'
 import { buildRunTrace, type RunTrace } from '#web/run-trace.js'
-import { changeAgentDraft, discardAgentDraft, agentDraftChanges, agentDraftEditInput, readAgentDraft, withAgentDraft, withAgentDraftSkills, type DraftSchedule, type DraftSkillEdit, type AgentDraftState, type AgentDraft } from '#web/agent-drafts.js'
+import { changeAgentDraft, discardAgentDraft, agentDraftChanges, agentDraftEditInput, draftSuggestionFrom, isStaleAgentDraft, mergeDraftSuggestions, readAgentDraft, withAgentDraft, withAgentDraftSkills, type DraftSchedule, type DraftSkillEdit, type AgentDraftState, type AgentDraft } from '#web/agent-drafts.js'
 import { listEditableSkillsMap, writeSkill } from '#web/skills-admin.js'
 import { checkOutputSchema } from '#core/utils/output-schema.js'
 import { inputSchemaOf } from '#core/utils/input-schema.js'
@@ -1182,7 +1182,7 @@ async function handleAgentEvals(req: IncomingMessage, res: ServerResponse, agent
       const provider = typeof body.provider === 'string' ? body.provider.trim() : ''
       const model = typeof body.model === 'string' ? body.model.trim() : ''
       if (!judgeOptions().some((o) => o.provider === provider && o.models.includes(model))) return json(400, { error: `${provider} ${model} isn't one of the models with a key: add it under Models first.`.trim() })
-      if (!readAgentEvals(dir, id).cases.length) return json(400, { error: 'Add an eval case first: a model is tried on the cases.' })
+      if (!readAgentEvals(dir, id).cases.length) return json(400, { error: 'Add a test first: a model is tried on the tests.' })
       const before = readAgentDraft(projectDir(), agentName, id)
       const other = otherAgentDraftChanges(workflow, before)
       if (other.length) return json(409, { error: `The draft also changes its ${other.join(', ')}: publish or discard those first, so the eval shows what the model alone does.` })
@@ -1254,6 +1254,7 @@ async function handleAgentJobAction(req: IncomingMessage, res: ServerResponse, a
     if (id && action === 'improvement' && req.method === 'DELETE') {
       const watch = readWatches()[agentNudgeKey(agentName, id)]
       if (watch) saveWatch(agentName, id, { ...watch, dismissed: true })
+      await closeAgentImproveNudge(agentName, id)
       return json(200, { dismissed: true })
     }
     // Auto-improve and where it says it has enough feedback to improve:
@@ -1314,11 +1315,15 @@ async function handleAgentJobAction(req: IncomingMessage, res: ServerResponse, a
         return question && answer ? [{ question, answer }] : []
       }).slice(0, 10)
       try {
-        const { suggestion, evalCases, model, current, currentSkills, draft, toolList } = await suggestFromFeedback(agentName, id, answers)
+        // A draft the live version moved on from isn't built on: the
+        // suggestion starts over from what's live, and replaces it once saved.
+        const open = readAgentDraft(projectDir(), agentName, id)
+        const stale = Boolean(open && isStaleAgentDraft(open, await noteAgentVersionSnapshot(agentName, id)))
+        const { suggestion, evalCases, model, current, currentSkills, draft, toolList } = await suggestFromFeedback(agentName, id, answers, stale)
         // Someone is looking at it: the nudge to improve it is done.
         await closeAgentImproveNudge(agentName, id)
         // Its tool list with the suggested tool changes made (toolList).
-        return json(200, { ...suggestion, evalCases, model, ...(toolList ? { toolList } : {}), from: { instructions: current.instructions, skills: currentSkills, drafted: Boolean(draft?.fields?.instructions !== undefined || Object.keys(draft?.skills ?? {}).length), ...(current.allowedTools ? { allowedTools: current.allowedTools } : {}) } })
+        return json(200, { ...suggestion, evalCases, model, ...(stale ? { replacesDraft: true } : {}), ...(toolList ? { toolList } : {}), from: { instructions: current.instructions, skills: currentSkills, drafted: Boolean(draft?.fields?.instructions !== undefined || Object.keys(draft?.skills ?? {}).length), ...(current.allowedTools ? { allowedTools: current.allowedTools } : {}) } })
       } catch (err) {
         if (err instanceof EvidenceError) return json(400, { error: err.message })
         throw err
@@ -1448,7 +1453,7 @@ async function handleAgentJobAction(req: IncomingMessage, res: ServerResponse, a
       const previous = current
       // A Self-Improve draft: what people flagged on the version it
       // replaces, to watch whether it's fixed.
-      const selfImproved = draft.savedBy === SELF_IMPROVE || note.startsWith('Self-Improve')
+      const selfImproved = draft.savedBy === SELF_IMPROVE || given.startsWith('Self-Improve')
       const focus = selfImproved ? agentImprovementFocus((await agentFeedbackOf(agentName, id)).summary.readiness.signals) : undefined
       await publishAgentDraft(agentName, workflow, draft)
       const version = await noteAgentVersionSnapshot(agentName, id, { by: changedBy(req), reason: note || (draft.restoredFrom ? `Restored version ${draft.restoredFrom}` : 'Published') })
@@ -1477,7 +1482,7 @@ async function handleAgentJobAction(req: IncomingMessage, res: ServerResponse, a
       const version = getVersion({ agent: agentName, workflowId: id, kind: 'workflow' }, restoreNumber)
       if (!version) return json(404, { error: `No version ${restoreNumber} of ${id}.` })
       const basedOn = await noteAgentVersionSnapshot(agentName, id)
-      const fields = versionFields(workflow, version)
+      const fields = versionFields(agentName, workflow, version)
       const restoredSkills = versionSkills(version)
       const liveSkills = listEditableSkillsMap(agentName)
       const skillDiffs: Record<string, DraftSkillEdit> = {}
@@ -1497,7 +1502,7 @@ async function handleAgentJobAction(req: IncomingMessage, res: ServerResponse, a
       // Its tools' permissions (the agent's, shared by its other
       // workflows) and its triggers (live webhooks and schedules) stay as
       // they are.
-      changeAgentDraft(projectDir(), agentName, id, { by: changedBy(req), ...(basedOn ? { basedOn, resetBasedOn: true } : {}) }, ({ fields: _f, skills: _s, restoredFrom: _r, ...d }) => ({
+      changeAgentDraft(projectDir(), agentName, id, { by: changedBy(req), ...(basedOn ? { basedOn, resetBasedOn: true } : {}) }, ({ fields: _f, skills: _s, restoredFrom: _r, suggestion: _why, ...d }) => ({
         ...d,
         ...(fieldsSame ? {} : { fields }),
         ...(skillsSame ? {} : { skills: skillDiffs }),
@@ -2105,13 +2110,17 @@ async function suggestFromFeedback(agentName: string, id: string, answers: { que
 
 // A saved version as the editor's fields: its inputs, model, instructions,
 // result format and output schema (from when those were recorded).
-function versionFields(workflow: AgentJob, version: Version): AgentJobFields {
+function versionFields(agent: string, workflow: AgentJob, version: Version): AgentJobFields {
   const saved = agentSnapshotFromContent(version.content)
+  // A version records the model it ran on, the agent's own when the job sets
+  // none. Restoring that one must not pin it, or Setup's model stops applying.
+  const own = getEntry(agent)?.config.model
+  const agentsOwn = !workflow.model && Boolean(saved.model) && saved.model!.provider === own?.provider && saved.model!.model === own?.model
   return {
     instructions: saved.instructions,
     parameters: (saved.parameters as AgentJob['parameters'] | undefined) ?? workflow.parameters,
     output: saved.output ?? null,
-    ...(saved.title !== undefined ? { model: saved.model ?? null } : {}),
+    ...(saved.title !== undefined && !agentsOwn ? { model: saved.model ?? null } : {}),
     // A version from before output schemas were recorded leaves it be.
     ...(version.content.includes('\n## Output schema\n') ? { outputSchema: saved.outputSchema ?? null } : {}),
     // Its tool list; one with none offered every tool.
@@ -2140,7 +2149,7 @@ async function rollBack(agent: string, id: string, by: string): Promise<{ versio
   const outcome = await improvementOf(agent, id)
   const restoredSkills = versionSkills(before)
   // A draft someone is working on stays as it is.
-  await publishAgentDraft(agent, workflow, { fields: versionFields(workflow, before), ...(restoredSkills ? { skills: restoredSkills } : {}), restoredFrom: watch.previousVersion, savedAt: new Date().toISOString(), savedBy: by }, true)
+  await publishAgentDraft(agent, workflow, { fields: versionFields(agent, workflow, before), ...(restoredSkills ? { skills: restoredSkills } : {}), restoredFrom: watch.previousVersion, savedAt: new Date().toISOString(), savedBy: by }, true)
   const version = await noteAgentVersionSnapshot(agent, id, { by, reason: `Restored version ${watch.previousVersion}${outcome?.status === 'regressed' ? `: ${outcome.text}` : ''}` })
   saveWatch(agent, id, { ...watch, dismissed: true })
   return { ...(version ? { version } : {}), to: watch.previousVersion }
@@ -2194,12 +2203,17 @@ async function autoPublish(agent: string, id: string, prepared: PreparedAgentDra
 
 function autoPublishedText(title: string, published: { version: number; previous: number }, p: PreparedAgentDraft): string {
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
-  return `*${title}* improved itself to v${published.version}: better on ${p.flaggedBetter} of ${plural(p.flagged, 'flagged run')}, worse on none of ${plural(p.total, 'eval case')}. ${p.changes.length ? `It ${p.changes.length === 1 ? 'changes one thing' : `makes ${p.changes.length} changes`}: ${p.changes.slice(0, 2).join('; ')}. ` : ''}If it gets worse, v${published.previous} comes back on its own.`
+  return `*${title}* improved itself to v${published.version}: better on ${p.flaggedBetter} of ${plural(p.flagged, 'flagged run')}, worse on none of ${plural(p.total, 'test')}. ${p.changes.length ? `It ${p.changes.length === 1 ? 'changes one thing' : `makes ${p.changes.length} changes`}: ${p.changes.slice(0, 2).join('; ')}. ` : ''}If it gets worse, v${published.previous} comes back on its own.`
 }
 
 // Who a draft Self-Improve prepared is saved by: a draft by anyone else is
 // a person's, never overwritten.
 const SELF_IMPROVE = 'Self-Improve'
+
+/** Everything a suggestion changes, its tools too, with why. */
+function suggestedChanges(s: Pick<ImproveSuggestion, 'changes' | 'addTools' | 'removeTools'>): { what: string; why: string }[] {
+  return [...s.changes, ...s.addTools.map((t) => ({ what: `offer ${t.name}`, why: t.why })), ...s.removeTools.map((t) => ({ what: `stop offering ${t.name}`, why: t.why }))]
+}
 
 /** A tested draft, prepared once a workflow is worth improving
  * (web/workflow-nudge.ts's PreparedAgentDraft); undefined while a person's
@@ -2213,7 +2227,7 @@ async function prepareImproveDraft(agentName: string, id: string): Promise<Prepa
     // From the published workflow: an earlier Self-Improve draft (one that
     // didn't pass, say) isn't built on, but replaced.
     const { suggestion, evalCases, workflow, liveSkills, version, toolList } = await suggestFromFeedback(agentName, id, [], true)
-    const base = { changes: [...suggestion.changes.map((c) => c.what), ...suggestion.addTools.map((t) => `offer ${t.name}`), ...suggestion.removeTools.map((t) => `stop offering ${t.name}`)], open: suggestion.open, ...(version ? { version } : {}) }
+    const base = { changes: suggestedChanges(suggestion).map((c) => c.what), open: suggestion.open, ...(version ? { version } : {}) }
     const tools = toolList
     const skillDraft = skillEditsToDraft(liveSkills, suggestion.skillEdits)
     const hasSkillEdits = Object.keys(skillDraft).length > 0
@@ -2223,8 +2237,10 @@ async function prepareImproveDraft(agentName: string, id: string): Promise<Prepa
     const edited = (instrChanged || tools)
       ? (({ title: _t, description: _d, ...rest }) => rest)(agentEditFields(dir, id, agentDraftEditInput(workflow, undefined, { instructions: suggestion.instructions, ...(tools ? { allowedTools: tools } : {}) })))
       : undefined
-    changeAgentDraft(projectDir(), agentName, id, { by: SELF_IMPROVE, basedOn: await noteAgentVersionSnapshot(agentName, id), resetBasedOn: true }, ({ fields: _f, skills: _s, ...d }) => ({
+    const why = draftSuggestionFrom({ summary: suggestion.summary, changes: suggestedChanges(suggestion), open: suggestion.open })
+    changeAgentDraft(projectDir(), agentName, id, { by: SELF_IMPROVE, basedOn: await noteAgentVersionSnapshot(agentName, id), resetBasedOn: true }, ({ fields: _f, skills: _s, suggestion: _w, restoredFrom: _r, ...d }) => ({
       ...d,
+      ...(why ? { suggestion: why } : {}),
       ...(edited ? { fields: edited } : {}),
       ...(hasSkillEdits ? { skills: skillDraft } : {}),
     }))
@@ -2587,7 +2603,7 @@ async function agentDraftView(agent: string, workflow: AgentJob): Promise<{ draf
   const { changes } = await agentDraftStates(agent, workflow, draft)
   // How the draft did on its eval cases, for Review and publish.
   const evaluation = draftAgentEvalStatus(readAgentEvals(agentDir(agent), workflow.id), draft.savedAt, current)
-  return { draft, changes, current, next: current !== null && changes.length ? current + 1 : null, stale: Boolean(draft.basedOn && current && draft.basedOn !== current), evaluation }
+  return { draft, changes, current, next: current !== null && changes.length ? current + 1 : null, stale: isStaleAgentDraft(draft, current), evaluation }
 }
 
 // Puts a draft live: the editor's fields, where
@@ -2654,6 +2670,8 @@ async function handleAgentDraft(req: IncomingMessage, res: ServerResponse, agent
       // Webhooks made in the draft go with it.
       for (const tid of readAgentDraft(projectDir(), agentName, workflowId)?.webhooks?.added ?? []) await getAgentTriggerStore().remove(tid)
       discardAgentDraft(projectDir(), agentName, workflowId)
+      // Turned down: the Inbox stops saying one is ready.
+      await closeAgentImproveNudge(agentName, workflowId)
       return json(200, { draft: null })
     }
     if (!part && req.method === 'PUT') {
@@ -2662,8 +2680,12 @@ async function handleAgentDraft(req: IncomingMessage, res: ServerResponse, agent
       // That's a version of its own, with who made it and why (the note
       // Save and publish sends, if any).
       const body = await readJsonBody(req)
-      // What the edit leaves out stays as the draft has it.
-      const before = readAgentDraft(projectDir(), agentName, workflowId)
+      // What the edit leaves out stays as the draft has it. `replace`: it
+      // starts over from the published version instead (a suggestion made
+      // while the draft was out of date).
+      const replace = body.replace === true
+      const before = replace ? undefined : readAgentDraft(projectDir(), agentName, workflowId)
+      const suggestion = mergeDraftSuggestions(before?.suggestion, draftSuggestionFrom(body.suggestion))
       const { title, description, ...edited } = agentEditFields(dir, workflowId, agentDraftEditInput(workflow, before, body))
       const rest = { ...before?.fields, ...edited }
       const renamed = Boolean(title && title !== workflow.title)
@@ -2677,10 +2699,12 @@ async function handleAgentDraft(req: IncomingMessage, res: ServerResponse, agent
       const liveSkills = hasSkillInput ? listEditableSkillsMap(agentName) : undefined
       const nextSkills = hasSkillInput ? mergeDraftSkills(agentName, liveSkills!, before?.skills, { skillEdits: body.skillEdits, skills: body.skills }) : before?.skills
       const hasSkills = Boolean(nextSkills && Object.keys(nextSkills).length)
-      change(({ fields: _f, skills: _s, ...d }) => ({
+      changeAgentDraft(projectDir(), agentName, workflowId, { ...about, ...(replace ? { resetBasedOn: true } : {}) }, ({ fields: _f, skills: _s, suggestion: _w, restoredFrom, ...d }) => ({
         ...d,
+        ...(restoredFrom && !replace ? { restoredFrom } : {}),
         ...(same ? {} : { fields: rest }),
         ...(hasSkills ? { skills: nextSkills } : {}),
+        ...(suggestion ? { suggestion } : {}),
       }))
       return view()
     }
@@ -4976,9 +5000,8 @@ const agentRoutes = createAgentRoutes({
   updateAgentPromptLive: (agentName, systemPrompt) => {
     updateAgent(agentName, { config: { systemPrompt } })
   },
-  onMainJobEdited: async (agentName, wfId, reason) => {
-    await noteAgentVersionSnapshot(agentName, wfId, { by: 'Evaluate', reason }).catch(() => undefined)
-  },
+  onMainJobEdited: (agentName, wfId, reason) => noteAgentVersionSnapshot(agentName, wfId, { by: 'Evaluate', reason }).catch(() => undefined),
+  currentVersion: (agentName, wfId) => noteAgentVersionSnapshot(agentName, wfId).catch(() => undefined),
   replayForRun: async (agentName, runId) => {
     const run = await getAgentRun(agentName, runId)
     if (!run?.session_id) return []

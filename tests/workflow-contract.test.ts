@@ -294,8 +294,8 @@ describe('a workflow evidence', () => {
     expect(mine.auto).toBeUndefined()
     expect(autos[0]!.auto).toBe(true)
     // Full, and none has passed twice yet: a person's add and Self-Improve's are both refused.
-    expect(() => addAgentEvalCase(dir, 'reply', { params: { order_number: 'C-1' } })).toThrow(/up to 30 eval cases/)
-    expect(() => addAgentEvalCase(dir, 'reply', { params: { order_number: 'C-1' }, auto: true })).toThrow(/up to 30 eval cases/)
+    expect(() => addAgentEvalCase(dir, 'reply', { params: { order_number: 'C-1' } })).toThrow(/up to 30 tests/)
+    expect(() => addAgentEvalCase(dir, 'reply', { params: { order_number: 'C-1' }, auto: true })).toThrow(/up to 30 tests/)
     // Two rounds: every case passes, except autos[0] once (worse), and mine.
     const round = (verdict: (id: string) => 'better' | 'same' | 'worse') => ({
       at: new Date().toISOString(), mode: 'compare' as const, model: 'm', judge: 'j',
@@ -315,7 +315,7 @@ describe('a workflow evidence', () => {
     expect(after).not.toContain(autos[1]!.id)
     expect(after).toContain(mine.id)
     // A person's add still doesn't push anything out.
-    expect(() => addAgentEvalCase(dir, 'reply', { params: { order_number: 'C-2' } })).toThrow(/up to 30 eval cases/)
+    expect(() => addAgentEvalCase(dir, 'reply', { params: { order_number: 'C-2' } })).toThrow(/up to 30 tests/)
   })
 
   it("gives the judge a whole front page: table padding squeezed, and a reply that's still too long marked cut", () => {

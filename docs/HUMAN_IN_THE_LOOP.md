@@ -303,7 +303,7 @@ trigger:
   or changed before they ran, questions runs keep asking), LoopEngine
   prepares a tested draft: it suggests changes, puts them in the draft
   (never replacing a draft someone saved), adds the runs behind them as
-  eval cases and evaluates the draft against the published version. Each
+  tests and checks the draft against the published version. Each
   address its runs used since that version then gets
   `workflow.ready_to_improve`, signed the same way: `workflow_id`,
   `version`, `readiness` (`strong`, `weak`, `runs`), `signals` (each with
@@ -313,7 +313,7 @@ trigger:
   and `review_url`. Publishing it stays with a person, unless the
   workflow opts in to publishing it on its own (Messaging tab, or
   `{ "autoPublish": true }` on `.../nudges`): then a draft that is better
-  on the flagged runs, worse on none of its eval cases (at least two
+  on the flagged runs, worse on none of its tests (at least two
   others besides), changes nothing but the instructions and leaves no
   question for a person is published without one (`published` in the
   payload), and if that version then gets worse the one before comes back

@@ -581,7 +581,7 @@ ${renderMarkdownScript}
     var given = f ? '<div class="ib-fb-given"><span class="ib-state ' + (f.verdict === 'bad' ? 'bad' : 'good') + '">' + (f.verdict === 'bad' ? 'Needs work' : f.verdict === 'good' ? 'Good' : 'Feedback given') + '</span>' +
         (f.note ? '<span>' + String.fromCharCode(8220) + esc(f.note) + String.fromCharCode(8221) + '</span>' : '') +
         (f.remember ? '<span class="ib-state">Always follow this</span>' : '') +
-        '<span class="hint">' + esc((f.by ? f.by + DOT : '') + ago(f.at)) + '</span><button type="button" class="ib-fb-change">Change</button></div>' : '';
+        '<span class="hint">' + esc((f.by ? f.by + DOT : '') + ago(f.at)) + '</span>' + (f.verdict === 'bad' && fullAccess && run.agent ? '<a href="' + esc(feedbackHref(run)) + '">Improve this agent</a>' : '') + '<button type="button" class="ib-fb-change">Change</button></div>' : '';
     return '<li class="ib-fb" data-run="' + esc(run.run_id) + '">' + given +
       '<div class="ib-fb-ask"' + (f ? ' hidden' : '') + '><span class="ib-fb-q">How did it do?</span>' +
         '<span class="ib-fb-pick"><button type="button" data-verdict="good"' + (f && f.verdict === 'good' ? ' aria-pressed="true"' : '') + '>' + String.fromCodePoint(128077) + ' Good</button>' +

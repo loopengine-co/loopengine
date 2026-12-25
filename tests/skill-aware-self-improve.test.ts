@@ -330,7 +330,7 @@ describe('Skill-aware Eval, Drafts, Snapshots & Self-Improve', () => {
     expect(updated.params).toEqual({ input: 'Updated prompt' })
     expect(readAgentEvals(dir, 'main').cases[0]?.params).toEqual({ input: 'Updated prompt' })
     expect(() => updateAgentEvalCase(dir, 'main', added.id, {})).toThrow(/at least one input/)
-    expect(() => updateAgentEvalCase(dir, 'main', 'missing', { input: 'x' })).toThrow(/No such eval case/)
+    expect(() => updateAgentEvalCase(dir, 'main', 'missing', { input: 'x' })).toThrow(/No such test/)
   })
 
   it('keeps long skills intact (12k+ chars) and refuses to overwrite truncated prompts or skills (>24k/40k chars)', async () => {
@@ -433,7 +433,7 @@ describe('Skill-aware Eval, Drafts, Snapshots & Self-Improve', () => {
     expect(d3?.basedOn).toBe(2)
 
     expect(agentsConfigPageHtml).toContain('data-ag-add-case')
-    expect(agentsConfigPageHtml).toContain('+ Eval case')
+    expect(agentsConfigPageHtml).toContain('+ Add to tests')
     const scripts = [...agentsConfigPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)
     expect(scripts.length).toBeGreaterThan(0)
     for (const s of scripts) expect(() => new Function(s)).not.toThrow()

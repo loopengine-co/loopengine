@@ -78,12 +78,12 @@ describe('a nudge to improve a workflow', () => {
   it('says how a prepared draft did: ready to publish, not ready, or untested', () => {
     const p = (over: Partial<PreparedAgentDraft>): PreparedAgentDraft => ({ state: 'passed', version: 3, changes: ['Keep it under 200 words'], open: [], better: 2, same: 1, worse: 0, mixed: 0, total: 3, flagged: 2, flaggedBetter: 2, ...over })
     const passed = preparedAgentDraftText({ title: 'Daily digest', version: 3, prepared: p({}), reviewUrl: 'https://le.example/e' })
-    expect(passed.summary).toBe('Draft ready from feedback since v3: better on 2 of 2 flagged runs, worse on none of 3 eval cases. It changes one thing: Keep it under 200 words.')
-    expect(passed.text).toBe('*Daily digest*: draft ready from feedback since v3: better on 2 of 2 flagged runs, worse on none of 3 eval cases. It changes one thing: Keep it under 200 words.\n[Review and publish](https://le.example/e)')
+    expect(passed.summary).toBe('Draft ready from feedback since v3: better on 2 of 2 flagged runs, worse on none of 3 tests. It changes one thing: Keep it under 200 words.')
+    expect(passed.text).toBe('*Daily digest*: draft ready from feedback since v3: better on 2 of 2 flagged runs, worse on none of 3 tests. It changes one thing: Keep it under 200 words.\n[Review and publish](https://le.example/e)')
     const failed = preparedAgentDraftText({ title: 'Daily digest', version: 3, prepared: p({ state: 'failed', worse: 1, open: ['Which currency for UK customers?'] }) })
-    expect(failed.summary).toBe("A draft from feedback since v3 isn't ready: worse on 1 of 3 eval cases. It changes one thing: Keep it under 200 words. Only you can answer: Which currency for UK customers?")
-    expect(preparedAgentDraftText({ title: 'D', version: 3, prepared: p({ state: 'failed', better: 0, same: 3, flaggedBetter: 0 }) }).summary).toContain("isn't ready: no better on any of 3 eval cases")
-    expect(preparedAgentDraftText({ title: 'D', version: 3, prepared: p({ state: 'untested', total: 0 }) }).summary).toBe('Draft ready from feedback since v3, not evaluated: it has no eval cases to evaluate it on. It changes one thing: Keep it under 200 words.')
+    expect(failed.summary).toBe("A draft from feedback since v3 isn't ready: worse on 1 of 3 tests. It changes one thing: Keep it under 200 words. Only you can answer: Which currency for UK customers?")
+    expect(preparedAgentDraftText({ title: 'D', version: 3, prepared: p({ state: 'failed', better: 0, same: 3, flaggedBetter: 0 }) }).summary).toContain("isn't ready: no better on any of 3 tests")
+    expect(preparedAgentDraftText({ title: 'D', version: 3, prepared: p({ state: 'untested', total: 0 }) }).summary).toBe('Draft ready from feedback since v3, not checked: it has no tests to check it on. It changes one thing: Keep it under 200 words.')
   })
 
   it('publishes a draft on its own only when every check holds', () => {

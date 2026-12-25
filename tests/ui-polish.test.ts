@@ -86,7 +86,7 @@ describe('Batch 3 workspace UI polish', () => {
     expect(agentsConfigPageHtml).toContain('Auto-publish')
     expect(agentsConfigPageHtml).toContain('id="evAnywayReason"')
     expect(agentsConfigPageHtml).not.toContain('ev-require')
-    expect(agentsConfigPageHtml).toContain('Self-Improve Engine')
+    expect(agentsConfigPageHtml).toContain('Improve from feedback')
     expect(agentsConfigPageHtml).toContain('id="evBench"')
     expect(agentsConfigPageHtml).toContain('open-code-tool-form')
   })

@@ -164,15 +164,15 @@ export function preparedAgentDraftText(input: { title: string; version?: number;
   const changed = p.changes.length ? ` It ${p.changes.length === 1 ? 'changes one thing' : `makes ${p.changes.length} changes`}: ${p.changes.slice(0, 2).join('; ')}${p.changes.length > 2 ? '…' : ''}.` : ''
   if (p.state === 'passed') {
     const flagged = p.flagged ? `better on ${p.flaggedBetter} of ${plural(p.flagged, 'flagged run')}, ` : `better on ${plural(p.better, 'case')}, `
-    const summary = `Draft ready from feedback${since}: ${flagged}worse on none of ${plural(p.total, 'eval case')}.${changed}`
+    const summary = `Draft ready from feedback${since}: ${flagged}worse on none of ${plural(p.total, 'test')}.${changed}`
     return { summary: summary + open, text: `*${input.title}*: ${summary.charAt(0).toLowerCase() + summary.slice(1)}${open}${link('Review and publish')}` }
   }
   if (p.state === 'failed') {
-    const how = p.worse + p.mixed ? `worse on ${p.worse + p.mixed} of ${plural(p.total, 'eval case')}` : `no better on any of ${plural(p.total, 'eval case')}`
+    const how = p.worse + p.mixed ? `worse on ${p.worse + p.mixed} of ${plural(p.total, 'test')}` : `no better on any of ${plural(p.total, 'test')}`
     const summary = `A draft from feedback${since} isn't ready: ${how}.${changed}`
     return { summary: summary + open, text: `*${input.title}*: ${summary.charAt(0).toLowerCase() + summary.slice(1)}${open}${link('Review the feedback')}` }
   }
-  const summary = `Draft ready from feedback${since}, not evaluated: it has no eval cases to evaluate it on.${changed}`
+  const summary = `Draft ready from feedback${since}, not checked: it has no tests to check it on.${changed}`
   return { summary: summary + open, text: `*${input.title}*: ${summary.charAt(0).toLowerCase() + summary.slice(1)}${open}${link('Review it')}` }
 }
 

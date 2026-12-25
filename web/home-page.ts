@@ -203,7 +203,7 @@ ${consoleSidebarHtml}
       <div class="hm-top">
       <section class="hm-hero">
         <h2 class="hm-q"><span class="soft" id="hmGreet">Hello,</span>find and run focused agents safely.</h2>
-        <p class="hm-sub">Describe a space's apps and work in Context, build a focused agent with skills, MCP apps, gateways, or custom HTTP/Code tools, dry-run it safely in Evaluate, and enforce hard guardrails on every action.</p>
+        <p class="hm-sub">Describe a space's apps and work in Context, build a focused agent with skills, MCP apps, gateways, or custom HTTP/Code tools, try it safely on Evaluate, and enforce hard guardrails on every action.</p>
         <div class="hm-start-actions">
           <a class="le-btn-dark" href="/agents?build=1" data-le-build-agent>+ Build an agent</a>
           <a class="hm-btn-ghost" href="/context">Describe your work</a>
@@ -559,7 +559,7 @@ ${consoleShellScript}
           '<div class="le-grid le-tile-grid hm-guide">' +
             '<div class="hm-guide-step"><span class="hm-guide-n">1</span><b>Describe your work</b><span>In Context, say what this space covers, pick its apps, and list the recurring work and how you do it.</span><a class="go" href="/context">Open Context' + ARROW + '</a></div>' +
             '<div class="hm-guide-step"><span class="hm-guide-n">2</span><b>Build a focused agent</b><span>Each agent owns a domain with skills, MCP apps, gateways, HTTP/Code tools, subagents, deterministic guards, and Ask-me approvals.</span><span class="hm-guide-links"><a class="go" href="/agents?build=1" data-le-build-agent>+ Build an agent' + ARROW + '</a></span></div>' +
-            '<div class="hm-guide-step"><span class="hm-guide-n">3</span><b>Dry-run in Evaluate, then turn on</b><span>Test against real sample cases with zero external writes, teach it the rules it missed, and connect Channels &amp; API.</span><span class="hm-guide-links"><a class="go" href="/policies">Policies &amp; Guards' + ARROW + '</a><a class="go" href="/channels">Channels &amp; API' + ARROW + '</a></span></div>' +
+            '<div class="hm-guide-step"><span class="hm-guide-n">3</span><b>Try it on Evaluate, then turn it on</b><span>Try real requests with nothing sent or changed, tell it what to do differently, and connect Channels &amp; API.</span><span class="hm-guide-links"><a class="go" href="/policies">Policies &amp; Guards' + ARROW + '</a><a class="go" href="/channels">Channels &amp; API' + ARROW + '</a></span></div>' +
             '<div class="hm-guide-foot"><span>Quick links:</span><a href="/context">Context</a><a href="/agents">Your agents</a><a href="/config?section=apps">Apps &amp; Gateways</a><a href="/policies">Policies &amp; Simulator</a></div>' +
           '</div>';
       }

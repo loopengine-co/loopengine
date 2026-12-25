@@ -530,13 +530,13 @@ ${evaluateScript}
           }).then(function (res) {
             if (!res.ok) {
               saveBtn.disabled = false;
-              if (savePanel) savePanel.innerHTML = '<p class="error">' + escapeHtml((res.body && res.body.error) || 'Could not save eval case') + '</p>';
+              if (savePanel) savePanel.innerHTML = '<p class="error">' + escapeHtml((res.body && res.body.error) || 'Could not add it to the tests') + '</p>';
               return;
             }
-            saveBtn.textContent = 'Saved as eval case';
+            saveBtn.textContent = 'In tests';
             evalLoadedFor = null;
             if (savePanel) {
-              savePanel.innerHTML = '<p style="margin:0"><span class="le-pill good">Saved</span> Added to this agent' + String.fromCharCode(8217) + 's golden eval cases. <a href="#" class="wf-link ag-trace-to-eval">Open Evaluate</a></p>';
+              savePanel.innerHTML = '<p style="margin:0"><span class="le-pill good">Saved</span> Added to this agent' + String.fromCharCode(8217) + 's tests. <a href="#" class="wf-link ag-trace-to-eval">Open Evaluate</a></p>';
               var toEval = savePanel.querySelector('.ag-trace-to-eval');
               if (toEval) toEval.addEventListener('click', function (ev) { ev.preventDefault(); dlg.close(); switchTab('evaluate'); });
             }
@@ -549,6 +549,59 @@ ${evaluateScript}
         var backBtn = box.querySelector('.wf-trace-back');
         if (backBtn) backBtn.addEventListener('click', function () { dlg.close(); });
       });
+  }
+
+  // A finished run's rating, on its row: Good, or Needs work with what should
+  // change. The same feedback the Inbox takes, and what Evaluate improves from.
+  function runRatingHtml(f) {
+    if (!f) return '<button type="button" class="ag-trace-btn" data-ag-verdict="good">Good</button><button type="button" class="ag-trace-btn" data-ag-verdict="bad">Needs work</button>';
+    var bad = f.verdict === 'bad';
+    return '<span class="le-pill ' + (bad ? 'bad' : 'good') + '"' + (f.note ? ' title="' + escapeHtml(f.note) + '"' : '') + '>' + (bad ? 'Needs work' : f.verdict === 'good' ? 'Good' : 'Rated') + '</span>' +
+      (bad ? '<a href="#" class="wf-link" data-ag-improve>Improve it</a>' : '');
+  }
+
+  function wireRunRating(host) {
+    var send = function (box, body, form) {
+      var buttons = (form || box).querySelectorAll('button');
+      for (var i = 0; i < buttons.length; i++) buttons[i].disabled = true;
+      return fetch('/inbox/cases/' + encodeURIComponent(box.getAttribute('data-ag-rate')) + '/feedback', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+        .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'It could not be saved'); return j; }); })
+        .then(function () {
+          evalLoadedFor = null;
+          if (form) form.remove();
+          box.innerHTML = runRatingHtml(body);
+        })
+        .catch(function (err) {
+          for (var k = 0; k < buttons.length; k++) buttons[k].disabled = false;
+          var msg = (form || box).querySelector('.ag-rate-err') || document.createElement('span');
+          msg.className = 'error ag-rate-err';
+          msg.textContent = err.message;
+          (form || box).appendChild(msg);
+        });
+    };
+    host.addEventListener('click', function (ev) {
+      var t = ev.target.closest ? ev.target.closest('[data-ag-verdict], [data-ag-improve], [data-ag-rate-cancel]') : null;
+      if (!t) return;
+      ev.preventDefault();
+      if (t.hasAttribute('data-ag-improve')) { switchTab('evaluate'); return; }
+      if (t.hasAttribute('data-ag-rate-cancel')) { t.closest('form').remove(); return; }
+      var box = t.closest('[data-ag-rate]');
+      if (t.getAttribute('data-ag-verdict') === 'good') { send(box, { verdict: 'good' }); return; }
+      var row = box.closest('.ag-run-row');
+      if (row.querySelector('form')) return;
+      var form = document.createElement('form');
+      form.className = 'ag-rate-form';
+      form.innerHTML = '<input type="text" name="note" maxlength="1000" aria-label="What should change?" placeholder="What should change? e.g. Give the tracking number"><button type="submit" class="primary">Send</button><button type="button" data-ag-rate-cancel>Cancel</button>';
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var note = form.querySelector('input').value.trim();
+        var body = { verdict: 'bad' };
+        if (note) body.note = note;
+        send(box, body, form);
+      });
+      row.appendChild(form);
+      form.querySelector('input').focus();
+    });
   }
 
   // Runs tab: this agent's recent runs and conversations together, newest first,
@@ -584,9 +637,12 @@ ${evaluateScript}
           title: it.title || it.workflowTitle || 'Agent run',
           sub: [it.workflowTitle && it.workflowTitle !== it.title ? it.workflowTitle : 'Run', it.summary || ''].filter(Boolean).join(DOT),
           pill: st,
+          canRate: it.state === 'completed',
+          feedback: it.feedback || null,
         };
       });
-      var chats = ((triple[1] && triple[1].conversations) || []).map(function (c) {
+      // Tries on Evaluate are kept as sessions too, but nobody had them.
+      var chats = ((triple[1] && triple[1].conversations) || []).filter(function (c) { return String(c.sessionId || '').indexOf('eval-') !== 0; }).map(function (c) {
         return {
           kind: 'chat',
           at: c.lastAt,
@@ -605,20 +661,22 @@ ${evaluateScript}
               var caseBtn = '';
               if (r.kind === 'run' && r.id) {
                 caseBtn = savedRunIds[r.id]
-                  ? '<span class="le-pill allow">Eval case</span>'
-                  : '<button type="button" class="ag-trace-btn ag-case-btn" data-ag-add-case="' + escapeHtml(r.id) + '" data-ag-wf="' + escapeHtml(r.workflowId || 'main') + '">+ Eval case</button>';
+                  ? '<span class="le-pill neutral">In tests</span>'
+                  : '<button type="button" class="ag-trace-btn ag-case-btn" data-ag-add-case="' + escapeHtml(r.id) + '" data-ag-wf="' + escapeHtml(r.workflowId || 'main') + '" title="Try and check this request again on Evaluate">+ Add to tests</button>';
               }
+              var rate = r.kind === 'run' && r.canRate ? '<span class="ag-rate" data-ag-rate="' + escapeHtml(r.id) + '">' + runRatingHtml(r.feedback) + '</span>' : '';
               var traceBtn = r.kind === 'run' && r.id
                 ? '<button type="button" class="ag-trace-btn" data-ag-trace="' + escapeHtml(r.id) + '" data-ag-wf="' + escapeHtml(r.workflowId || 'main') + '">View trace</button>'
                 : '';
               return '<div class="ag-run-row"><a class="ag-run-main" href="' + r.href + '"><span class="ag-run-title">' + escapeHtml(r.title) + '</span>' +
                 (r.sub ? '<span class="ag-run-sub">' + escapeHtml(r.sub) + '</span>' : '') + '</a>' +
-                '<span class="ag-run-side">' + caseBtn + traceBtn + '<span class="le-pill ' + r.pill[0] + '">' + escapeHtml(r.pill[1]) + '</span>' +
+                '<span class="ag-run-side">' + rate + caseBtn + traceBtn + '<span class="le-pill ' + r.pill[0] + '">' + escapeHtml(r.pill[1]) + '</span>' +
                 (r.at ? '<span class="hint">' + escapeHtml(leShell.ago(r.at)) + '</span>' : '') + '</span></div>';
             }).join('') + '</div>'
-          : '<p class="hint" style="margin:0">No runs yet. Dry-run this agent on Evaluate, click Run now on Setup, or start a Chat.</p>');
+          : '<p class="hint" style="margin:0">No runs yet. Try this agent on Evaluate, click Run now on Setup, or start a Chat.</p>');
       if (!host.dataset.traceWired) {
         host.dataset.traceWired = '1';
+        wireRunRating(host);
         host.addEventListener('click', function (ev) {
           var addBtn = ev.target.closest && ev.target.closest('[data-ag-add-case]');
           if (addBtn) {
@@ -637,17 +695,17 @@ ${evaluateScript}
             })
               .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
               .then(function (res) {
-                if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not add eval case');
+                if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not add it to the tests');
                 evalLoadedFor = null;
                 var pill = document.createElement('span');
-                pill.className = 'le-pill allow';
-                pill.textContent = 'Eval case';
+                pill.className = 'le-pill neutral';
+                pill.textContent = 'In tests';
                 if (addBtn.parentNode) addBtn.parentNode.replaceChild(pill, addBtn);
               })
               .catch(function (err) {
                 addBtn.disabled = false;
-                addBtn.textContent = '+ Eval case';
-                alert(err.message || 'Could not save eval case');
+                addBtn.textContent = '+ Add to tests';
+                alert(err.message || 'Could not add it to the tests');
               });
             return;
           }

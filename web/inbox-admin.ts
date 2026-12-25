@@ -99,6 +99,8 @@ export interface InboxItem {
    * failed. */
   summary: string
   archived?: InboxArchived
+  /** What a person said about its result. */
+  feedback?: { verdict?: 'good' | 'bad'; note?: string }
   /** For a workflow ready to improve: the tab its row opens, and
    * "regressed" for a Self-Improve version that got worse. */
   openTab?: string
@@ -220,6 +222,7 @@ export async function listInbox(deps: InboxDeps, filter: { view?: InboxView | 'a
       ...(waits.length ? { waitingSince: since ?? run.started_at } : {}), lastActivity: waits.length && since && since > lastActivity ? since : lastActivity, outcome: outcomeOf(run, waits.length > 0),
       summary: short(plain(summary), SUMMARY_MAX), ...(archived[run.run_id] && !waits.length ? { archived: archived[run.run_id] } : {}),
       ...(waits.length ? { pending: waits.map(pendingView) } : {}),
+      ...(run.feedback ? { feedback: { ...(run.feedback.verdict ? { verdict: run.feedback.verdict } : {}), ...(run.feedback.note ? { note: short(run.feedback.note, SUMMARY_MAX) } : {}) } } : {}),
     }
   })
   // An approval it waits on reads best in the agent's own words, from

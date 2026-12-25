@@ -124,6 +124,9 @@ export interface EvalCase {
   createdAt: string
   /** Last time a manual case's params changed (invalidates older results & baseline). */
   updatedAt?: string
+  /** An answer a person marked good on the Evaluate tab, and the version
+   * that gave it (`draft`: the suggested change did). */
+  approved?: { at: string; output: string; version?: number; draft?: boolean }
 }
 
 const PROCESS_BOOT_ID = randomUUID()
@@ -268,13 +271,14 @@ export function readAgentEvals(agentDir: string, workflowId: string): AgentEvals
     // Cases as they are now (an older one's expected result is left behind),
     // and rounds judged against the instructions (older ones checked
     // success criteria, which are gone).
-    const cases = (Array.isArray(raw.cases) ? raw.cases : []).map(({ id, params, fromRun, auto, createdAt, updatedAt }) => ({
+    const cases = (Array.isArray(raw.cases) ? raw.cases : []).map(({ id, params, fromRun, auto, createdAt, updatedAt, approved }) => ({
       id,
       params: params ?? {},
       ...(fromRun ? { fromRun } : {}),
       ...(auto ? { auto: true } : {}),
       createdAt,
       ...(updatedAt ? { updatedAt } : {}),
+      ...(approved && typeof approved.output === 'string' ? { approved } : {}),
     }))
     const rounds = (Array.isArray(raw.rounds) ? raw.rounds : []).filter((r) => r && (r.mode === 'compare' || r.mode === 'instructions'))
     const judge = raw.judge && typeof raw.judge.provider === 'string' && typeof raw.judge.model === 'string' ? { judge: { provider: raw.judge.provider, model: raw.judge.model } } : {}
@@ -319,13 +323,13 @@ export function addAgentEvalCase(agentDir: string, workflowId: string, input: { 
   let evals = readAgentEvals(agentDir, workflowId)
   if (evals.cases.length >= MAX_CASES) {
     const out = input.auto ? rotatableAgentCases(evals)[0] : undefined
-    if (!out) throw new EvidenceError(`A workflow keeps up to ${MAX_CASES} eval cases; remove one first.`)
+    if (!out) throw new EvidenceError(`An agent keeps up to ${MAX_CASES} tests; remove one first.`)
     evals = { ...evals, cases: evals.cases.filter((c) => c.id !== out) }
   }
   const params = input.run?.params ?? input.params ?? {}
   // A past run is a case even with no inputs: it ran with none.
-  if (!input.run && !Object.keys(params).length) throw new EvidenceError('An eval case needs a run to come from, or its inputs.')
-  if (input.run && evals.cases.some((c) => c.fromRun === input.run!.run_id)) throw new EvidenceError('That run is already an eval case.')
+  if (!input.run && !Object.keys(params).length) throw new EvidenceError('A test needs a run to come from, or its inputs.')
+  if (input.run && evals.cases.some((c) => c.fromRun === input.run!.run_id)) throw new EvidenceError('That run is already one of its tests.')
   const c: EvalCase = { id: randomUUID().slice(0, 8), params, ...(input.run ? { fromRun: input.run.run_id } : {}), ...(input.auto ? { auto: true } : {}), createdAt: new Date().toISOString() }
   writeEvals(agentDir, workflowId, { ...evals, cases: [...evals.cases, c] })
   return c
@@ -370,17 +374,32 @@ export function removeAgentEvalCase(agentDir: string, workflowId: string, caseId
 export function updateAgentEvalCase(agentDir: string, workflowId: string, caseId: string, params: Record<string, string>): EvalCase {
   const evals = readAgentEvals(agentDir, workflowId)
   const idx = evals.cases.findIndex((c) => c.id === caseId)
-  if (idx < 0) throw new EvidenceError('No such eval case.')
+  if (idx < 0) throw new EvidenceError('No such test.')
   const existing = evals.cases[idx]!
-  if (!existing.fromRun && !Object.keys(params).length) throw new EvidenceError('An eval case needs at least one input.')
+  if (!existing.fromRun && !Object.keys(params).length) throw new EvidenceError('A test needs at least one input.')
   const changed = paramsFingerprint(params) !== paramsFingerprint(existing.params)
   const maxRoundMs = evals.rounds.reduce((max, r) => Math.max(max, Date.parse(r.at) || 0), 0)
   const updatedAt = changed ? new Date(Math.max(Date.now(), maxRoundMs + 1)).toISOString() : existing.updatedAt
-  const updated: EvalCase = { ...existing, params, ...(updatedAt ? { updatedAt } : {}) }
+  const { approved, ...rest } = existing
+  const updated: EvalCase = { ...rest, params, ...(updatedAt ? { updatedAt } : {}), ...(approved && !changed ? { approved } : {}) }
   const cases = evals.cases.slice()
   cases[idx] = updated
   writeEvals(agentDir, workflowId, { ...evals, cases })
   return updated
+}
+
+/** Keeps the answer a person marked good on a case, or (null) forgets it. */
+export function approveAgentEvalCase(agentDir: string, workflowId: string, caseId: string, approved: NonNullable<EvalCase['approved']> | null): void {
+  const evals = readAgentEvals(agentDir, workflowId)
+  if (!evals.cases.some((c) => c.id === caseId)) return
+  writeEvals(agentDir, workflowId, {
+    ...evals,
+    cases: evals.cases.map((c) => {
+      if (c.id !== caseId) return c
+      const { approved: _was, ...rest } = c
+      return { ...rest, ...(approved ? { approved: { ...approved, output: approved.output.slice(0, 20_000) } } : {}) }
+    }),
+  })
 }
 
 // ---------- judging a result ----------
@@ -894,8 +913,8 @@ const attempt = async (run: () => Promise<CaseRun>): Promise<CaseRun | { error: 
  * Throws when a round is already running or there are no cases. */
 export function startAgentEvalRound(deps: EvalRunDeps): Promise<EvalRound> {
   const evals = readAgentEvals(deps.agentDir, deps.workflowId)
-  if (evals.running) throw new EvidenceError('The eval cases are already running.')
-  if (!evals.cases.length) throw new EvidenceError('Add an eval case first: save a past run as one, from History.')
+  if (evals.running) throw new EvidenceError('Its answers are already being checked.')
+  if (!evals.cases.length) throw new EvidenceError('Add a test first, on the Evaluate tab.')
   const cases = evals.cases
   const startedAt = new Date().toISOString()
   const finished: NonNullable<EvalRunning['finished']> = []

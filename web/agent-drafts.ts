@@ -63,6 +63,65 @@ export interface AgentDraft {
   basedOn?: number
   /** The earlier version restored into it, for publishing's default note. */
   restoredFrom?: number
+  /** Why it changes what it does, when a model suggested it: shown to the
+   * person reviewing it, with the questions only they can answer. */
+  suggestion?: DraftSuggestion
+}
+
+export interface DraftSuggestion {
+  summary?: string
+  changes: { what: string; why?: string }[]
+  open: string[]
+}
+
+/** A suggestion as sent, checked; undefined when there's nothing in it. */
+export function draftSuggestionFrom(raw: unknown): DraftSuggestion | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const r = raw as Record<string, unknown>
+  const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+  const summary = text(r.summary, 600)
+  const changes = (Array.isArray(r.changes) ? r.changes : []).flatMap((c) => {
+    const what = text((c as Record<string, unknown> | null)?.what, 300)
+    const why = text((c as Record<string, unknown> | null)?.why, 400)
+    return what ? [{ what, ...(why ? { why } : {}) }] : []
+  }).slice(0, 20)
+  const open = (Array.isArray(r.open) ? r.open : []).map((o) => text(o, 300)).filter(Boolean).slice(0, 5)
+  return summary || changes.length || open.length ? { ...(summary ? { summary } : {}), changes, open } : undefined
+}
+
+/** A later suggestion added to the draft's: its changes after the earlier
+ * ones, and its own open questions. */
+export function mergeDraftSuggestions(before: DraftSuggestion | undefined, next: DraftSuggestion | undefined): DraftSuggestion | undefined {
+  if (!before || !next) return next ?? before
+  const known = new Set(before.changes.map((c) => c.what))
+  return { ...before, ...next, changes: [...before.changes, ...next.changes.filter((c) => !known.has(c.what))].slice(0, 20) }
+}
+
+/** Whether the published version moved on since the draft began, so
+ * publishing it would undo what changed. */
+export function isStaleAgentDraft(draft: AgentDraft, current: number | null | undefined): boolean {
+  return Boolean(draft.basedOn && current && draft.basedOn !== current)
+}
+
+/** A rule taught to the live agent, put in its open draft too, which then
+ * starts from the version the rule made: the draft stays publishable and
+ * doesn't undo the rule. `add` puts the rule in a text (the prompt, or the
+ * skill's). A draft that was already out of date is left alone. */
+export function teachAgentDraft(
+  projectDir: string, agent: string, workflowId: string,
+  about: { from?: number; to?: number; skillId?: string; add: (text: string) => string },
+): AgentDraft | undefined {
+  const draft = readAgentDraft(projectDir, agent, workflowId)
+  if (!draft || isStaleAgentDraft(draft, about.from)) return draft
+  const skill = about.skillId ? draft.skills?.[about.skillId] : undefined
+  return changeAgentDraft(projectDir, agent, workflowId, {
+    ...(draft.savedBy ? { by: draft.savedBy } : {}),
+    ...(about.to !== undefined ? { basedOn: about.to, resetBasedOn: true } : {}),
+  }, (d) => ({
+    ...d,
+    ...(!about.skillId && d.fields?.instructions !== undefined ? { fields: { ...d.fields, instructions: about.add(d.fields.instructions) } } : {}),
+    ...(about.skillId && skill ? { skills: { ...d.skills, [about.skillId]: { ...skill, body: about.add(skill.body) } } } : {}),
+  }))
 }
 
 const draftPath = (projectDir: string, agent: string, workflowId: string) => join(projectDir, '.loopengine', 'workflow-drafts', agent, `${workflowId}.json`)

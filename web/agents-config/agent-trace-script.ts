@@ -52,7 +52,7 @@ export const agentTraceScript: string = `  var DOT = ' ' + String.fromCharCode(1
       '<span style="flex:1"></span><a class="wf-link" href="' + inboxHref(runId) + '">Open in Inbox</a>' +
       '<a class="wf-link" href="/inbox/cases/' + encodeURIComponent(runId) + '/export" download>Download record</a>' +
       '<a class="wf-link" href="/agents/' + encodeURIComponent(name) + '/runs/' + encodeURIComponent(runId) + '/trace" download="trace-' + escapeHtml(runId) + '.json">Download trace</a>' +
-      (t && t.status === 'done' ? '<button type="button" class="wf-trace-save-case">Save as eval case</button>' : '') + '</div>' +
+      (t && t.status === 'done' ? '<button type="button" class="wf-trace-save-case">Add to tests</button>' : '') + '</div>' +
       '<div class="wf-trace-case" hidden></div>';
   }
 

@@ -42,11 +42,11 @@ import {
 import { agentDir } from '../../core/agent-env.js'
 import { setDefaultDecision, applyPlannedRules, readActauthConfig, updateActauthRule } from '../actauth-admin.js'
 import { editAgentFile } from '../agent-file-admin.js'
-import { readAgentDraft, withAgentDraft } from '../agent-drafts.js'
+import { isStaleAgentDraft, readAgentDraft, teachAgentDraft, withAgentDraft } from '../agent-drafts.js'
 import { createHttpTool, HttpToolExistsError, HttpToolNameError, type HttpToolSpec } from '../http-tool-admin.js'
 import { CodeToolError, codeToolsEnabled, codeToolTemplate, readCodeToolSource, saveCodeTool } from '../code-tool-admin.js'
 import { attachWorkspaceToolToAgent, deleteWorkspaceTool, listWorkspaceTools, saveWorkspaceTool, WorkspaceToolError } from '../workspace-tools-admin.js'
-import { addAgentEvalCase, readAgentEvals, type StandIn } from '../agent-evals.js'
+import { addAgentEvalCase, approveAgentEvalCase, readAgentEvals, type StandIn } from '../agent-evals.js'
 import { slugifyAgentName } from '../../core/agent-names.js'
 import { readAgentEvalSeed, saveAgentEvalSeed } from '../agent-eval-seeds.js'
 import { computeAgentSignals, type AgentSummary } from '../agent-signals.js'
@@ -79,7 +79,10 @@ export interface AgentRoutesDeps {
   attachToolLive: (agentName: string, tool: ToolDefinition) => Promise<void> | void
   installWorkspaceAppOnAgent?: (agentName: string, appName: string, options?: { mcpTools?: string[]; merge?: boolean }) => Promise<void>
   updateAgentPromptLive?: (agentName: string, systemPrompt: string) => void
-  onMainJobEdited?: (agentName: string, workflowId: string, reason: string) => Promise<void> | void
+  /** Records the edit as a version, and says which. */
+  onMainJobEdited?: (agentName: string, workflowId: string, reason: string) => Promise<number | void> | void
+  /** The published version's number, when versions are kept. */
+  currentVersion?: (agentName: string, workflowId: string) => Promise<number | undefined>
   replayForRun?: (agentName: string, runId: string) => Promise<RecordedCall[]>
   resolveModelCall?: (model: NonNullable<AgentConfig['model']>) => Promise<ModelCall>
 }
@@ -138,6 +141,11 @@ function assertRequestedManifestTools(appName: string, requested: string[], mani
   if (unknown.length) {
     throw new McpAppManifestError(`${appName} has no tool named ${unknown.join(', ')}.`)
   }
+}
+
+/** Adds a taught rule (or an example of a better answer) to the end of a prompt. */
+function appendRuleToPrompt(prompt: string, line: string, isRule: boolean): string {
+  return `${prompt.trim()}\n- ${isRule ? 'Rule: ' : ''}${line}`
 }
 
 /** Inserts a taught rule line into the `Rules:` section of a Skill body (creating
@@ -910,7 +918,10 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
           const primary = ensurePrimaryJob(name, entry.config)
           const primaryWf = typeof body.workflowId === 'string' && body.workflowId.trim() ? body.workflowId.trim() : primary.id
           const useDraft = body.useDraft !== false
-          const draft = useDraft ? readAgentDraft(deps.projectDir(), name, primaryWf) : undefined
+          // A draft the live agent moved on from can't be published, so the
+          // live agent is what a test should show.
+          const openDraft = useDraft ? readAgentDraft(deps.projectDir(), name, primaryWf) : undefined
+          const draft = openDraft && !isStaleAgentDraft(openDraft, await deps.currentVersion?.(name, primaryWf)) ? openDraft : undefined
           const baseJob = readAgentJob(agentDir(name), primaryWf) ?? primary
           const effectiveJob = draft ? withAgentDraft(baseJob, draft.fields) : baseJob
           const explicitSkill = typeof body.skill === 'string' && body.skill.trim() ? body.skill.trim() : undefined
@@ -1015,7 +1026,13 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
           const input = String(body.input ?? '').trim()
           const verdict = body.verdict === 'good' ? 'good' : 'edit'
           const rule = String(body.rule ?? '').trim()
-          const editedOutput = String(body.editedOutput ?? '').trim()
+          // An answer sent back as it was isn't an example of a better one.
+          const sentOutput = String(body.editedOutput ?? '').trim()
+          const editedOutput = sentOutput === String(body.output ?? '').trim() ? '' : sentOutput
+          if (verdict === 'edit' && !rule && !editedOutput) {
+            sendJson(res, 400, { error: 'Say what it should do differently, or change its answer.' })
+            return true
+          }
           const primary = ensurePrimaryJob(name, entry.config)
           const primaryWf = typeof body.workflowId === 'string' && body.workflowId.trim() ? body.workflowId.trim() : primary.id
           const targetSkillId = typeof body.skillId === 'string' && body.skillId.trim() ? body.skillId.trim() : ''
@@ -1024,6 +1041,7 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
           // rule directly on that Job as a human correction so Space Context stays
           // in sync with what was taught.
           const keepLinks = holdJobLinks(name)
+          const versionBefore = await deps.currentVersion?.(name, primaryWf)
           const updatedJob = rule ? addJobCorrectionRule(name, rule, targetSkillId || undefined) : undefined
 
           // Save rule / preferred guidance either into the chosen job-specific
@@ -1031,10 +1049,12 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
           // systemPrompt (agents/<name>/index.ts).
           let promptUpdated = false
           let skillUpdated: string | undefined
-          if (verdict === 'edit' && (rule || editedOutput)) {
+          let taughtLine = ''
+          if (verdict === 'edit') {
             const entryLine = rule
               ? rule
               : `Preferred response style for "${input.slice(0, 80)}": ${editedOutput.slice(0, 260)}`
+            taughtLine = entryLine
             if (targetSkillId) {
               const existingSkill = readSkill(name, targetSkillId)
               const nextBody = appendRuleToSkillBody(existingSkill.body, entryLine)
@@ -1044,8 +1064,7 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
                 await deps.onMainJobEdited?.(name, primaryWf, rule ? `Taught rule to skill "${targetSkillId}": ${rule.slice(0, 100)}` : `Updated skill "${targetSkillId}" in Evaluate`)
               }
             } else {
-              const addition = rule ? `\n- Rule: ${rule}` : `\n- ${entryLine}`
-              const nextPrompt = `${(entry.config.systemPrompt || '').trim()}${addition}`
+              const nextPrompt = appendRuleToPrompt(entry.config.systemPrompt || '', entryLine, Boolean(rule))
               try {
                 editAgentFile(name, { systemPrompt: nextPrompt })
                 if (deps.updateAgentPromptLive) deps.updateAgentPromptLive(name, nextPrompt)
@@ -1063,8 +1082,28 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
           // The rule is now on both the job and the agent, so neither is behind.
           if (updatedJob && (skillUpdated || promptUpdated)) keepLinks(updatedJob.id)
 
+          // An open draft gets the rule as well: it can still be published,
+          // and publishing it doesn't undo what was just taught.
+          if (taughtLine) {
+            const versionAfter = await deps.currentVersion?.(name, primaryWf)
+            teachAgentDraft(deps.projectDir(), name, primaryWf, {
+              ...(versionBefore !== undefined ? { from: versionBefore } : {}),
+              ...(versionAfter !== undefined ? { to: versionAfter } : {}),
+              ...(targetSkillId ? { skillId: targetSkillId } : {}),
+              add: (text) => (targetSkillId ? appendRuleToSkillBody(text, taughtLine) : appendRuleToPrompt(text, taughtLine, Boolean(rule))),
+            })
+          }
+
           // Save golden test input in agent-evals.ts if it isn't already a saved case
           const existingCaseId = typeof body.caseId === 'string' ? body.caseId.trim() : ''
+          // Good: kept on the case, with the answer it was said about. One
+          // that needed work isn't good any more.
+          if (existingCaseId) {
+            const output = String(body.output ?? '').trim()
+            approveAgentEvalCase(agentDir(name), primaryWf, existingCaseId, verdict === 'good' && output
+              ? { at: new Date().toISOString(), output, ...(versionBefore !== undefined ? { version: versionBefore } : {}), ...(body.testedDraft === true ? { draft: true } : {}) }
+              : null)
+          }
           if (input && !existingCaseId) {
             try {
               const existingEvals = readAgentEvals(agentDir(name), primaryWf)
