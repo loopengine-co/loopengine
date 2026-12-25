@@ -246,10 +246,10 @@ describe('the scope and job routes', () => {
 describe('the Context page', () => {
   it('parses, and shows a space’s apps, work and suggested jobs', () => {
     for (const s of [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
-    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'Apps in this space', 'Work in this space', 'Documents in this space', 'id="cx-sec-docs"', 'Suggested jobs', 'Automate next', '/context/scope', '/context/jobs/suggest', 'How you do it', 'Hand it to a person when', 'jobId: j.id', 'j.skill', 'data-unlink', 'Preview', 'Draft steps with AI', 'Suggest tools with AI', 'Needs steps']) {
+    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'Apps in this space', 'Work in this space', 'Documents in this space', 'id="cx-sec-docs"', 'Suggested jobs', 'Automate next', '/context/scope', '/context/jobs/suggest', 'How you do it', 'Hand it to a person when', 'jobId: j.id', 'j.skill', 'data-unlink', 'Preview', 'Draft steps with AI', 'Suggest tools with AI', 'Needs steps', 'cxJobSummary', 'cxFSummary']) {
       expect(contextPageHtml).toContain(snippet)
     }
-    for (const gone of ['data-view="memory"', 'data-view="data"', 'data-view="plans"', 'id="cxBuilder"', '/radar', 'data-doc-sens', 'cxDocSens', 'cxFCount', 'cxFDoneBy', 'cxFStarts', 'Write the steps first', 'cxJobSummary', 'cxFSummary', 'Needs description']) expect(contextPageHtml).not.toContain(gone)
+    for (const gone of ['data-view="memory"', 'data-view="data"', 'data-view="plans"', 'id="cxBuilder"', '/radar', 'data-doc-sens', 'cxDocSens', 'cxFCount', 'cxFDoneBy', 'cxFStarts', 'Write the steps first', 'Needs description']) expect(contextPageHtml).not.toContain(gone)
     expect(agentsConfigPageHtml).not.toContain('agentContextAccessCard')
     expect(agentsConfigPageHtml).not.toContain('/context/access')
 
@@ -292,13 +292,13 @@ describe('a job drafted from its examples', () => {
     await draftJobFromExamples(textModel(reply), k.id)
     expect(answerJobQuestion(k.id, 0, { text: 'Ask me first, always' }).rules).toEqual([{ text: 'Ask me first, always' }])
 
-    // Works with 0 examples using job name and Space context; requires steps to be ready
-    const titleOnly = createJob({ name: 'Triage support refunds' })
-    expect(jobReadiness(titleOnly, new Set()).described).toBe(false)
-    expect(jobReadiness(titleOnly, new Set()).ready).toBe(false)
-    const draftedNoEx = await draftJobFromExamples(textModel(reply), titleOnly.id)
+    // Works with 0 examples using job title & optional description; steps are still required to be ready
+    const titleAndDesc = createJob({ name: 'Triage support refunds', summary: 'Check order eligibility against return policy and refund under $50.' })
+    expect(jobReadiness(titleAndDesc, new Set()).described).toBe(false)
+    expect(jobReadiness(titleAndDesc, new Set()).ready).toBe(false)
+    const draftedNoEx = await draftJobFromExamples(textModel(reply), titleAndDesc.id)
     expect(draftedNoEx.proposal?.steps).toHaveLength(4)
-    expect(jobReadiness(settleProposedSteps(titleOnly.id, true), new Set()).ready).toBe(true)
+    expect(jobReadiness(settleProposedSteps(titleAndDesc.id, true), new Set()).ready).toBe(true)
   })
 
   it('recommends only validated minimal tools from connected apps and adopts them when accepting drafted steps', async () => {
@@ -408,7 +408,10 @@ describe('a job drafted from its examples', () => {
       name: 'Old vague title',
       steps: ['Old step 1', 'Old step 2'],
     })
-    updateJob(job.id, { name: 'Summarize daily merged pull requests and DM team lead' })
+    updateJob(job.id, {
+      name: 'Summarize daily merged pull requests and DM team lead',
+      summary: 'Check loopengine-co/loopengine only, skip draft PRs, and message Evan Yan in ClickUp.',
+    })
     let seenPrompt = ''
     const model: ModelCall = async (messages) => {
       seenPrompt = String(messages[0]?.content ?? '')
@@ -426,9 +429,10 @@ describe('a job drafted from its examples', () => {
     }
 
     const redrafted = await draftJobFromExamples(model, job.id, [], { replaceSteps: true })
-    // Does not feed old unwanted steps back as instructions to preserve
+    // Does not feed old unwanted steps back as instructions to preserve; feeds BOTH title and description
     expect(seenPrompt).not.toContain('Old step 1')
-    expect(seenPrompt).toContain('Summarize daily merged pull requests and DM team lead')
+    expect(seenPrompt).toContain('Job title: Summarize daily merged pull requests and DM team lead')
+    expect(seenPrompt).toContain('Job description: Check loopengine-co/loopengine only, skip draft PRs, and message Evan Yan in ClickUp.')
     // Preserves current steps until accepted, while holding new steps + skillId in proposal
     expect(redrafted.steps).toEqual(['Old step 1', 'Old step 2'])
     expect(redrafted.proposal?.steps).toEqual(['List pull requests merged today.', 'Summarize highlights with links.', 'DM the team lead.'])

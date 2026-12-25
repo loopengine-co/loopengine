@@ -534,8 +534,8 @@ export const checkStock: ToolDefinition = {
     expect(semanticRes.json().skill).toBe('daily-github-summary')
     expect(existsSync(join(AGENT_DIR, 'skills', 'daily-github-summary', 'SKILL.md'))).toBe(true)
 
-    // Adding a job with no steps as a skill is refused with 400
-    const noSteps = createJob({ name: 'Daily standup summary' })
+    // Adding a job with no steps as a skill is refused with 400 (even when optional description is provided)
+    const noSteps = createJob({ name: 'Daily standup summary', summary: 'Summarize yesterday updates in ClickUp.' })
     const refused = makeRes()
     await routes.handle(makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: noSteps.id }), refused.res, `/agents/${AGENT_NAME}/jobs/from-context`)
     expect(refused.status()).toBe(400)
@@ -554,6 +554,7 @@ export const checkStock: ToolDefinition = {
     })
     const noStepsJob = createJob({
       name: 'Summarize GitHub activity today and message Evan Yan in ClickUp',
+      summary: 'Check loopengine-co/loopengine merged PRs and commits today and DM Evan Yan.',
     })
     const blocked = makeRes()
     await routes.handle(
