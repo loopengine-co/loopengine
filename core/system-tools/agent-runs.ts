@@ -1,6 +1,6 @@
 // Read-only run-history system tool (`system_agent_runs`):
 // lets an agent inspect its own past runs (in Chat or during scheduled/Run-now
-// runs) as well as recent runs of other agents in the same Space.
+// runs) as well as recent runs across all agents in the same Space.
 //
 // Security & cost boundaries:
 // - `safe: true` (read-only), `untrusted: true` (past outputs may hold external
@@ -12,13 +12,16 @@
 //   actually exist (or the prompt/conversation explicitly names it), keeping
 //   unused workspaces at zero token overhead.
 import type { ToolDefinition } from '../agent-config.js'
-import { getAgentRunStore, listAgentRuns, type AgentRun } from '../agent-runs.js'
+import { getAgentRunStore, listAgentRuns, searchAgentRuns, type AgentRun } from '../agent-runs.js'
 import { getAgentSpace } from '../spaces.js'
+import { formatWallTime, instantOf, parseTimestamp, workspaceTimeZone } from '../utils/time-zone.js'
 
 const RESULT_CHUNK_CHARS = 12_000
-const DEFAULT_LIMIT = 10
-const MAX_LIMIT = 30
+const DEFAULT_LIMIT = 20
+const MAX_LIMIT = 100
+const SEARCH_FETCH_LIMIT = 200
 const RUN_ID_RE = /^[A-Za-z0-9_-]+$/
+const PLAIN_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
 const HISTORY_HINT_RE = /\b(system_agent_runs|run history|past runs?|previous runs?|last run|latest run|earlier runs?|history run|agent runs?)\b/i
 
 export interface AgentRunsToolOptions {
@@ -47,6 +50,39 @@ function trimText(value: string | undefined, max: number): string | undefined {
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean
 }
 
+function localTimeOf(iso: string | undefined, timeZone: string): string | undefined {
+  if (!iso) return undefined
+  const ms = Date.parse(iso)
+  return Number.isFinite(ms) ? formatWallTime(ms, timeZone) : undefined
+}
+
+function parseDateBound(raw: unknown, bound: 'since' | 'until', timeZone: string): { iso?: string; error?: string } {
+  if (raw === undefined || raw === null || raw === '') return {}
+  if (typeof raw !== 'string') return { error: `${bound} must be a YYYY-MM-DD date or ISO 8601 timestamp.` }
+  const s = raw.trim()
+  if (!s) return {}
+  const plain = PLAIN_DATE_RE.exec(s)
+  if (plain) {
+    const year = Number(plain[1])
+    const month = Number(plain[2])
+    const day = Number(plain[3])
+    const probe = new Date(Date.UTC(year, month - 1, day))
+    if (probe.getUTCFullYear() !== year || probe.getUTCMonth() !== month - 1 || probe.getUTCDate() !== day) {
+      return { error: `Invalid ${bound} date "${s}".` }
+    }
+    const ms =
+      bound === 'since'
+        ? instantOf({ year, month, day, hour: 0, minute: 0, second: 0 }, timeZone)
+        : instantOf({ year, month, day: day + 1, hour: 0, minute: 0, second: 0 }, timeZone) - 1
+    return { iso: new Date(ms).toISOString() }
+  }
+  const ms = parseTimestamp(s, timeZone)
+  if (!Number.isFinite(ms)) {
+    return { error: `Invalid ${bound} date/time "${s}". Use YYYY-MM-DD (in ${timeZone}) or an ISO 8601 timestamp.` }
+  }
+  return { iso: new Date(ms).toISOString() }
+}
+
 function inputPreviewOf(run: AgentRun): string | undefined {
   if (run.params && Object.keys(run.params).length) {
     if (typeof run.params.input === 'string' && run.params.input.trim()) {
@@ -62,7 +98,9 @@ function inputPreviewOf(run: AgentRun): string | undefined {
   return trimText(run.message, 200)
 }
 
-function summarizeRun(run: AgentRun) {
+function summarizeRun(run: AgentRun, timeZone: string) {
+  const startedLocal = localTimeOf(run.started_at, timeZone)
+  const finishedLocal = localTimeOf(run.finished_at, timeZone)
   return {
     run_id: run.run_id,
     agent: run.agent,
@@ -70,7 +108,9 @@ function summarizeRun(run: AgentRun) {
     status: run.status,
     source: run.source,
     started_at: run.started_at,
+    ...(startedLocal ? { started_local: startedLocal } : {}),
     ...(run.finished_at ? { finished_at: run.finished_at } : {}),
+    ...(finishedLocal ? { finished_local: finishedLocal } : {}),
     ...(run.task_name ? { task_name: run.task_name } : {}),
     ...(inputPreviewOf(run) ? { input: inputPreviewOf(run) } : {}),
     ...(run.result ? { result_preview: trimText(run.result, 320) } : {}),
@@ -78,10 +118,15 @@ function summarizeRun(run: AgentRun) {
   }
 }
 
-function matchesQuery(run: AgentRun, query: string): boolean {
+function matchesQuery(run: AgentRun, query: string, timeZone: string): boolean {
   const q = query.trim().toLowerCase()
   if (!q) return true
   const hay = [
+    run.agent,
+    run.status,
+    run.source,
+    run.started_at,
+    localTimeOf(run.started_at, timeZone) ?? '',
     run.task_name ?? '',
     run.message ?? '',
     run.result ?? '',
@@ -98,15 +143,9 @@ function filterOutCurrent(runs: AgentRun[], sessionId?: string): AgentRun[] {
   return runs.filter((r) => !(r.session_id === sessionId && r.status === 'running'))
 }
 
-async function sameSpaceAgentSummaries(selfAgent: string, allowOtherAgents: boolean, sessionId?: string): Promise<Array<{ agent: string; runs: number; latest_at: string; latest_status: AgentRun['status'] }>> {
-  const selfSpace = getAgentSpace(selfAgent)
-  const all = filterOutCurrent(
-    allowOtherAgents ? await getAgentRunStore().list() : await listAgentRuns(selfAgent),
-    sessionId,
-  )
+function summarizeAgents(runs: AgentRun[], timeZone: string): Array<{ agent: string; runs: number; latest_at: string; latest_local?: string; latest_status: AgentRun['status'] }> {
   const byAgent = new Map<string, { runs: number; latest_at: string; latest_status: AgentRun['status'] }>()
-  for (const r of all) {
-    if (r.agent !== selfAgent && (!allowOtherAgents || getAgentSpace(r.agent) !== selfSpace)) continue
+  for (const r of runs) {
     const prev = byAgent.get(r.agent)
     if (!prev) {
       byAgent.set(r.agent, { runs: 1, latest_at: r.started_at, latest_status: r.status })
@@ -119,8 +158,35 @@ async function sameSpaceAgentSummaries(selfAgent: string, allowOtherAgents: bool
     }
   }
   return [...byAgent.entries()]
-    .map(([agent, info]) => ({ agent, ...info }))
+    .map(([agent, info]) => ({
+      agent,
+      ...info,
+      ...(localTimeOf(info.latest_at, timeZone) ? { latest_local: localTimeOf(info.latest_at, timeZone) } : {}),
+    }))
     .sort((a, b) => b.latest_at.localeCompare(a.latest_at))
+}
+
+async function sameSpaceRuns(
+  selfAgent: string,
+  allowOtherAgents: boolean,
+  options: { sessionId?: string; since?: string; until?: string; status?: 'done' | 'error' } = {},
+): Promise<AgentRun[]> {
+  const selfSpace = getAgentSpace(selfAgent)
+  const raw =
+    options.since || options.until || options.status
+      ? await searchAgentRuns({
+          ...(allowOtherAgents ? {} : { agent: selfAgent }),
+          ...(options.since ? { since: options.since } : {}),
+          ...(options.until ? { until: options.until } : {}),
+          ...(options.status ? { status: options.status } : {}),
+          limit: SEARCH_FETCH_LIMIT,
+        })
+      : allowOtherAgents
+        ? await getAgentRunStore().list()
+        : await listAgentRuns(selfAgent)
+  return filterOutCurrent(raw, options.sessionId).filter(
+    (r) => r.agent === selfAgent || (allowOtherAgents && getAgentSpace(r.agent) === selfSpace),
+  )
 }
 
 export async function createAgentRunsTools(agentName: string, options: AgentRunsToolOptions = {}): Promise<ToolDefinition[]> {
@@ -132,27 +198,37 @@ export async function createAgentRunsTools(agentName: string, options: AgentRuns
     safe: true,
     untrusted: true,
     description: allowOtherAgents
-      ? 'Read past run history (scheduled, Run now, webhook, or chat runs) for yourself or another agent in your Space. ' +
-        'Without arguments: list your own recent runs. With agent: list that agent\'s recent runs (pass "*" to list agents in your Space with recent runs). ' +
+      ? 'Read past LoopEngine run history (scheduled, Run now, webhook, or chat runs) for yourself or across your Space. ' +
+        'Without agent: list your own recent runs. Pass agent: "*" (or "all") to list actual runs across EVERY agent in your Space. ' +
+        'Use since and until (YYYY-MM-DD in workspace time zone, or ISO timestamp) to filter a specific day like yesterday without newer runs crowding it out. ' +
         'With run_id: read the full result text of that run (paged via at).'
-      : 'Read your own past run history (scheduled, Run now, webhook, or chat runs). ' +
-        'Without arguments: list your own recent runs. With run_id: read the full result text of that run (paged via at).',
+      : 'Read your own past LoopEngine run history (scheduled, Run now, webhook, or chat runs). ' +
+        'Use since and until (YYYY-MM-DD in workspace time zone, or ISO timestamp) to filter a specific day. ' +
+        'With run_id: read the full result text of that run (paged via at).',
     input_schema: {
       type: 'object',
       properties: {
         agent: {
           type: 'string',
           description: allowOtherAgents
-            ? 'Agent ID to inspect (defaults to your own runs). Pass "*" to list agents in your Space that have recent runs.'
+            ? 'Agent ID to inspect (defaults to your own runs). Pass "*" or "all" to list runs across every agent in your Space.'
             : 'Optional (defaults to your own agent ID).',
         },
         run_id: {
           type: 'string',
           description: 'A specific run_id to read its full result (omit to list recent runs).',
         },
+        since: {
+          type: 'string',
+          description: 'Inclusive start date/time filter: YYYY-MM-DD (workspace time zone) or ISO 8601 timestamp.',
+        },
+        until: {
+          type: 'string',
+          description: 'Inclusive end date/time filter: YYYY-MM-DD (workspace time zone) or ISO 8601 timestamp.',
+        },
         limit: {
           type: 'number',
-          description: 'Max runs to list (default 10, max 30).',
+          description: 'Max runs to list (default 20, max 100).',
         },
         status: {
           type: 'string',
@@ -173,12 +249,15 @@ export async function createAgentRunsTools(agentName: string, options: AgentRuns
       const args = (input ?? {}) as {
         agent?: unknown
         run_id?: unknown
+        since?: unknown
+        until?: unknown
         limit?: unknown
         status?: unknown
         query?: unknown
         at?: unknown
       }
       const selfSpace = getAgentSpace(agentName)
+      const tz = workspaceTimeZone()
 
       // Detail mode: read a single run's full output (paged via `at`).
       if (typeof args.run_id === 'string' && args.run_id.trim()) {
@@ -200,14 +279,19 @@ export async function createAgentRunsTools(agentName: string, options: AgentRuns
         const at = Math.max(0, Math.floor(Number(args.at) || 0))
         const slice = fullResult.slice(at, at + RESULT_CHUNK_CHARS)
         const next = at + slice.length < fullResult.length ? at + slice.length : undefined
+        const startedLocal = localTimeOf(run.started_at, tz)
+        const finishedLocal = localTimeOf(run.finished_at, tz)
         return ok({
           run_id: run.run_id,
           agent: run.agent,
+          time_zone: tz,
           ...(run.workflow_id && run.workflow_id !== 'main' ? { workflow_id: run.workflow_id } : {}),
           status: run.status,
           source: run.source,
           started_at: run.started_at,
+          ...(startedLocal ? { started_local: startedLocal } : {}),
           ...(run.finished_at ? { finished_at: run.finished_at } : {}),
+          ...(finishedLocal ? { finished_local: finishedLocal } : {}),
           ...(run.task_name ? { task_name: run.task_name } : {}),
           ...(run.params && Object.keys(run.params).length ? { params: run.params } : {}),
           ...(inputPreviewOf(run) ? { input: inputPreviewOf(run) } : {}),
@@ -220,15 +304,42 @@ export async function createAgentRunsTools(agentName: string, options: AgentRuns
         })
       }
 
-      const rawAgent = typeof args.agent === 'string' ? args.agent.trim() : ''
+      const sinceBound = parseDateBound(args.since, 'since', tz)
+      if (sinceBound.error) return ok({ error: sinceBound.error })
+      const untilBound = parseDateBound(args.until, 'until', tz)
+      if (untilBound.error) return ok({ error: untilBound.error })
+      if (sinceBound.iso && untilBound.iso && sinceBound.iso > untilBound.iso) {
+        return ok({ error: `since (${sinceBound.iso}) must not be after until (${untilBound.iso}).` })
+      }
 
-      // Discover agents with runs in this Space.
-      if (rawAgent === '*') {
-        const agents = await sameSpaceAgentSummaries(agentName, allowOtherAgents, options.sessionId)
+      const limit = Math.min(Math.max(Math.floor(Number(args.limit) || DEFAULT_LIMIT), 1), MAX_LIMIT)
+      const statusFilter = args.status === 'done' || args.status === 'error' ? args.status : undefined
+      const query = typeof args.query === 'string' ? args.query.trim() : ''
+      const rawAgent = typeof args.agent === 'string' ? args.agent.trim() : ''
+      const isSpaceWide = rawAgent === '*' || rawAgent.toLowerCase() === 'all'
+
+      // Space-wide mode: return actual runs across all agents in this Space + per-agent summary.
+      if (isSpaceWide) {
+        let runs = await sameSpaceRuns(agentName, allowOtherAgents, {
+          sessionId: options.sessionId,
+          since: sinceBound.iso,
+          until: untilBound.iso,
+          status: statusFilter,
+        })
+        if (query) runs = runs.filter((r) => matchesQuery(r, query, tz))
+        const sliced = runs.slice(0, limit).map((r) => summarizeRun(r, tz))
+        const hasMore = runs.length > sliced.length
+        const agents = summarizeAgents(runs, tz)
         return ok({
           space: selfSpace,
+          time_zone: tz,
+          ...(sinceBound.iso ? { since: sinceBound.iso } : {}),
+          ...(untilBound.iso ? { until: untilBound.iso } : {}),
           agents,
-          ...(agents.length ? {} : { hint: 'No past runs recorded in this Space yet.' }),
+          runs: sliced,
+          total_available: runs.length,
+          ...(hasMore ? { has_more: true, hint: `Showing ${sliced.length} of ${runs.length} matching runs. Pass since/until or a higher limit (up to ${MAX_LIMIT}) to inspect older runs.` } : {}),
+          ...(!runs.length ? { hint: 'No matching runs recorded in this Space for that filter.' } : {}),
         })
       }
 
@@ -246,25 +357,37 @@ export async function createAgentRunsTools(agentName: string, options: AgentRuns
         }
       }
 
-      const limit = Math.min(Math.max(Math.floor(Number(args.limit) || DEFAULT_LIMIT), 1), MAX_LIMIT)
-      const statusFilter = args.status === 'done' || args.status === 'error' ? args.status : undefined
-      const query = typeof args.query === 'string' ? args.query.trim() : ''
+      const fetchFor = async (who: string): Promise<AgentRun[]> => {
+        const rows =
+          sinceBound.iso || untilBound.iso || statusFilter
+            ? await searchAgentRuns({
+                agent: who,
+                ...(sinceBound.iso ? { since: sinceBound.iso } : {}),
+                ...(untilBound.iso ? { until: untilBound.iso } : {}),
+                ...(statusFilter ? { status: statusFilter } : {}),
+                limit: SEARCH_FETCH_LIMIT,
+              })
+            : await listAgentRuns(who)
+        return filterOutCurrent(rows, options.sessionId)
+      }
 
-      let runs = filterOutCurrent(await listAgentRuns(targetAgent), options.sessionId)
+      let runs = await fetchFor(targetAgent)
 
       // If caller passed a slightly fuzzy agent name (e.g. "ai news agent" vs "ai-news-agent"),
       // resolve uniquely among same-Space agents that have stored runs.
       if (!runs.length && rawAgent && targetAgent !== agentName && allowOtherAgents) {
-        const spaceAgents = await sameSpaceAgentSummaries(agentName, true, options.sessionId)
+        const spaceAll = await sameSpaceRuns(agentName, true, { sessionId: options.sessionId })
+        const spaceAgents = summarizeAgents(spaceAll, tz)
         const wanted = normSlug(rawAgent)
         const exactNorm = spaceAgents.filter((a) => normSlug(a.agent) === wanted)
         if (exactNorm.length === 1) {
           targetAgent = exactNorm[0]!.agent
-          runs = filterOutCurrent(await listAgentRuns(targetAgent), options.sessionId)
-        } else {
+          runs = await fetchFor(targetAgent)
+        } else if (!sinceBound.iso && !untilBound.iso) {
           return ok({
             agent: targetAgent,
             space: selfSpace,
+            time_zone: tz,
             runs: [],
             available_agents: spaceAgents.map((a) => a.agent),
             hint: spaceAgents.length
@@ -274,28 +397,58 @@ export async function createAgentRunsTools(agentName: string, options: AgentRuns
         }
       }
 
-      if (statusFilter) runs = runs.filter((r) => r.status === statusFilter)
-      if (query) runs = runs.filter((r) => matchesQuery(r, query))
+      if (query) runs = runs.filter((r) => matchesQuery(r, query, tz))
 
-      const sliced = runs.slice(0, limit).map(summarizeRun)
+      const sliced = runs.slice(0, limit).map((r) => summarizeRun(r, tz))
+      const hasMore = runs.length > sliced.length
+
+      let otherSpaceAgents: string[] = []
+      if (!rawAgent && allowOtherAgents) {
+        const spaceMatching = (
+          await sameSpaceRuns(agentName, true, {
+            sessionId: options.sessionId,
+            since: sinceBound.iso,
+            until: untilBound.iso,
+            status: statusFilter,
+          })
+        ).filter((r) => r.agent !== agentName && (!query || matchesQuery(r, query, tz)))
+        otherSpaceAgents = summarizeAgents(spaceMatching, tz).map((a) => a.agent)
+      }
+
       if (!sliced.length && !rawAgent && allowOtherAgents) {
-        const spaceAgents = (await sameSpaceAgentSummaries(agentName, true, options.sessionId)).filter((a) => a.agent !== agentName)
         return ok({
           agent: targetAgent,
           space: selfSpace,
+          time_zone: tz,
+          ...(sinceBound.iso ? { since: sinceBound.iso } : {}),
+          ...(untilBound.iso ? { until: untilBound.iso } : {}),
           runs: [],
-          ...(spaceAgents.length ? { space_agents_with_runs: spaceAgents.map((a) => a.agent) } : {}),
-          hint: spaceAgents.length
-            ? `No past runs recorded for "${agentName}" yet. Other agents with runs in this Space: ${spaceAgents.map((a) => a.agent).join(', ')}.`
-            : `No past runs recorded for "${agentName}" yet.`,
+          ...(otherSpaceAgents.length ? { space_agents_with_runs: otherSpaceAgents } : {}),
+          hint: otherSpaceAgents.length
+            ? `No matching runs for "${agentName}", but other agents in this Space have runs (${otherSpaceAgents.join(', ')}). Call system_agent_runs with agent: "*" to list all runs in this Space.`
+            : `No matching runs recorded for "${agentName}".`,
         })
+      }
+
+      const hints: string[] = []
+      if (hasMore) {
+        hints.push(`Showing ${sliced.length} of ${runs.length} matching runs. Pass since/until (YYYY-MM-DD) or a higher limit (up to ${MAX_LIMIT}) to inspect older runs.`)
+      }
+      if (otherSpaceAgents.length) {
+        hints.push(`Showing only "${agentName}" runs. Other agents in this Space also have matching runs (${otherSpaceAgents.join(', ')}); pass agent: "*" to list runs across the whole Space.`)
       }
 
       return ok({
         agent: targetAgent,
         space: selfSpace,
+        time_zone: tz,
+        ...(sinceBound.iso ? { since: sinceBound.iso } : {}),
+        ...(untilBound.iso ? { until: untilBound.iso } : {}),
         runs: sliced,
         total_available: runs.length,
+        ...(hasMore ? { has_more: true } : {}),
+        ...(otherSpaceAgents.length ? { other_space_agents_with_runs: otherSpaceAgents } : {}),
+        ...(hints.length ? { hint: hints.join(' ') } : {}),
       })
     },
   }
@@ -312,7 +465,8 @@ export async function createAgentRunsTools(agentName: string, options: AgentRuns
     if (ownRuns.length > 0) return [runsTool]
 
     if (allowOtherAgents) {
-      const spaceAgents = await sameSpaceAgentSummaries(agentName, true, options.sessionId)
+      const spaceAll = await sameSpaceRuns(agentName, true, { sessionId: options.sessionId })
+      const spaceAgents = summarizeAgents(spaceAll, workspaceTimeZone())
       if (spaceAgents.length > 0) {
         if (options.serverChannel) return [runsTool]
         const text = options.namedText ?? ''

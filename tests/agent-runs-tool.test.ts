@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentConfig } from '#core/agent-config.js'
-import { FileAgentRunStore, getAgentRunStore, setAgentRunStore, type AgentRun } from '#core/agent-runs.js'
+import { FileAgentRunStore, SqliteAgentRunStore, getAgentRunStore, setAgentRunStore, type AgentRun } from '#core/agent-runs.js'
+import { openAuditDb } from '#core/audit-store.js'
 import type { LoopEvent } from '#core/loop-events.js'
 import { runAgent, type ModelCall, type ModelResponse } from '#core/run-agent.js'
 import { UNTRUSTED_NOTE } from '#core/security/input-screen.js'
@@ -12,6 +13,7 @@ import { createAgentRunsTools } from '#core/system-tools/agent-runs.js'
 
 let tmpDir: string
 let prevSchedDir: string | undefined
+let prevTimeZone: string | undefined
 let prevStore: ReturnType<typeof getAgentRunStore>
 
 function makeRun(overrides: Partial<AgentRun> & { run_id: string; agent: string }): AgentRun {
@@ -30,6 +32,7 @@ function makeRun(overrides: Partial<AgentRun> & { run_id: string; agent: string 
 
 beforeEach(() => {
   prevSchedDir = process.env.LOOPENGINE_SCHEDULER_DIR
+  prevTimeZone = process.env.LOOPENGINE_TIME_ZONE
   prevStore = getAgentRunStore()
   tmpDir = mkdtempSync(path.join(tmpdir(), 'loopengine-runs-tool-'))
   process.env.LOOPENGINE_SCHEDULER_DIR = tmpDir
@@ -40,6 +43,8 @@ afterEach(() => {
   setAgentRunStore(prevStore)
   if (prevSchedDir === undefined) delete process.env.LOOPENGINE_SCHEDULER_DIR
   else process.env.LOOPENGINE_SCHEDULER_DIR = prevSchedDir
+  if (prevTimeZone === undefined) delete process.env.LOOPENGINE_TIME_ZONE
+  else process.env.LOOPENGINE_TIME_ZONE = prevTimeZone
   rmSync(tmpDir, { recursive: true, force: true })
 })
 
@@ -88,6 +93,7 @@ describe('system_agent_runs built-in tool', () => {
     const [writerTool] = await createAgentRunsTools('writer-agent', { allowOtherAgents: true })
     const discovered = JSON.parse(String(await writerTool!.execute({ agent: '*' })))
     expect(discovered.agents.map((a: { agent: string }) => a.agent)).toEqual(['ai-news-agent'])
+    expect(discovered.runs.map((r: { run_id: string }) => r.run_id)).toEqual(['run_ai_1'])
 
     const bySlug = JSON.parse(String(await writerTool!.execute({ agent: 'ai-news-agent' })))
     expect(bySlug.runs.map((r: { run_id: string }) => r.run_id)).toEqual(['run_ai_1'])
@@ -185,5 +191,139 @@ describe('system_agent_runs built-in tool', () => {
     await runAgent(baseCfg({ runHistory: false }), offModel, 'What did you find?', [], { channel: 'http_stream' })
     const [, , offSchemas] = (offModel as ReturnType<typeof vi.fn>).mock.calls[0] as [unknown, string, Array<{ name: string }>]
     expect(offSchemas.map((s) => s.name)).not.toContain('system_agent_runs')
+  })
+
+  it('supports Space-wide "*"/"all" listing with timezone-aware since/until filters so yesterday runs are never crowded out by today runs', async () => {
+    process.env.LOOPENGINE_TIME_ZONE = 'Asia/Shanghai'
+    const finance = createSpace({ name: 'Finance' })
+    setAgentSpace('finance-agent', finance.id)
+
+    const seed = async () => {
+      const store = getAgentRunStore()
+      // 25 runs on 2026-12-25 (Asia/Shanghai), exceeding DEFAULT_LIMIT=20
+      for (let i = 0; i < 25; i++) {
+        const hh = String(Math.floor(i / 60)).padStart(2, '0')
+        const mm = String(i % 60).padStart(2, '0')
+        await store.put(
+          makeRun({
+            run_id: `today_${i}`,
+            agent: 'ai-news-agent',
+            started_at: `2026-12-25T${hh}:${mm}:00.000Z`,
+            result: `Today run ${i}`,
+          }),
+        )
+      }
+      // Early morning 2026-12-24 in Asia/Shanghai (2026-12-23T17:00Z = 2026-12-24 01:00+08:00)
+      await store.put(
+        makeRun({
+          run_id: 'yest_early_ok',
+          agent: 'ai-news-agent',
+          started_at: '2026-12-23T17:00:00.000Z',
+          finished_at: '2026-12-23T17:01:00.000Z',
+          result: 'Early 24 Dec digest succeeded.',
+        }),
+      )
+      // Afternoon 2026-12-24 in Asia/Shanghai (failed run)
+      await store.put(
+        makeRun({
+          run_id: 'yest_fail',
+          agent: 'github-reporter',
+          status: 'error',
+          started_at: '2026-12-24T06:00:00.000Z',
+          finished_at: '2026-12-24T06:00:30.000Z',
+          result: undefined,
+          error: 'GitHub token expired',
+        }),
+      )
+      // Early morning 2026-12-25 in Asia/Shanghai (2026-12-24T17:00Z = 2026-12-25 01:00+08:00) — must NOT be included in 2026-12-24!
+      await store.put(
+        makeRun({
+          run_id: 'next_day_local',
+          agent: 'ai-news-agent',
+          started_at: '2026-12-24T17:00:00.000Z',
+          result: 'Actually 25 Dec local time.',
+        }),
+      )
+      // Older run from 2026-12-18
+      await store.put(
+        makeRun({
+          run_id: 'old_dec18',
+          agent: 'old-agent',
+          started_at: '2026-12-18T08:00:00.000Z',
+          result: 'Old run.',
+        }),
+      )
+      // Different Space run on 2026-12-24 — must NEVER leak
+      await store.put(
+        makeRun({
+          run_id: 'finance_yest',
+          agent: 'finance-agent',
+          started_at: '2026-12-24T04:00:00.000Z',
+          result: 'Confidential payroll run.',
+        }),
+      )
+    }
+
+    const assertBehavior = async () => {
+      const [tool] = await createAgentRunsTools('space-activity-reporter', { allowOtherAgents: true })
+
+      // 1. Space-wide yesterday query using YYYY-MM-DD in Asia/Shanghai finds both 24 Dec runs
+      //    (including the UTC-23rd early-morning run), excludes UTC-24th/local-25th and finance Space.
+      const yest = JSON.parse(String(await tool!.execute({ agent: '*', since: '2026-12-24', until: '2026-12-24' })))
+      expect(yest.time_zone).toBe('Asia/Shanghai')
+      expect(yest.runs.map((r: { run_id: string }) => r.run_id)).toEqual(['yest_fail', 'yest_early_ok'])
+      expect(yest.runs[0].error).toBe('GitHub token expired')
+      expect(yest.runs[0].started_local).toBe('2026-12-24 14:00')
+      expect(yest.runs[1].started_local).toBe('2026-12-24 01:00')
+      expect(yest.agents.map((a: { agent: string }) => a.agent)).toEqual(['github-reporter', 'ai-news-agent'])
+
+      // 2. agent: "all" alias + status: "error" filter
+      const yestErrors = JSON.parse(String(await tool!.execute({ agent: 'all', since: '2026-12-24', until: '2026-12-24', status: 'error' })))
+      expect(yestErrors.runs.map((r: { run_id: string }) => r.run_id)).toEqual(['yest_fail'])
+
+      // 3. Unfiltered Space-wide query surfaces has_more & pagination hint when >limit runs exist
+      const page = JSON.parse(String(await tool!.execute({ agent: '*', limit: 5 })))
+      expect(page.runs).toHaveLength(5)
+      expect(page.has_more).toBe(true)
+      expect(page.total_available).toBe(29)
+      expect(page.hint).toMatch(/since\/until/)
+
+      // 4. query matches local wall-clock timestamp (started_local), even when UTC date is the prior day
+      const byLocalDate = JSON.parse(String(await tool!.execute({ agent: '*', query: '2026-12-24 01:00' })))
+      expect(byLocalDate.runs.map((r: { run_id: string }) => r.run_id)).toEqual(['yest_early_ok'])
+
+      // 5. Omitting agent on a reporter with no runs of its own points to same-Space agents (excluding finance)
+      const emptySelf = JSON.parse(String(await tool!.execute({ since: '2026-12-24', until: '2026-12-24' })))
+      expect(emptySelf.runs).toEqual([])
+      expect(emptySelf.space_agents_with_runs).toEqual(['github-reporter', 'ai-news-agent'])
+      expect(emptySelf.hint).toContain('agent: "*"')
+
+      // 6. Omitting agent when self ALSO has a run on that day still flags other_space_agents_with_runs
+      const [newsTool] = await createAgentRunsTools('ai-news-agent', { allowOtherAgents: true })
+      const selfWithPeers = JSON.parse(String(await newsTool!.execute({ since: '2026-12-24', until: '2026-12-24' })))
+      expect(selfWithPeers.runs.map((r: { run_id: string }) => r.run_id)).toEqual(['yest_early_ok'])
+      expect(selfWithPeers.other_space_agents_with_runs).toEqual(['github-reporter'])
+      expect(selfWithPeers.hint).toContain('agent: "*"')
+
+      // 7. Invalid dates and inverted ranges return clear errors
+      expect(JSON.parse(String(await tool!.execute({ agent: '*', since: '2026-02-31' }))).error).toMatch(/Invalid since/)
+      expect(JSON.parse(String(await tool!.execute({ agent: '*', since: '2026-12-25', until: '2026-12-24' }))).error).toMatch(/must not be after/)
+    }
+
+    // Verify against FileAgentRunStore
+    await seed()
+    await assertBehavior()
+
+    // Verify against SqliteAgentRunStore (production default when node:sqlite is available)
+    const db = openAuditDb(tmpDir)
+    if (db) {
+      try {
+        setAgentRunStore(new SqliteAgentRunStore(db))
+        await seed()
+        await assertBehavior()
+      } finally {
+        db.close()
+      }
+    }
   })
 })
