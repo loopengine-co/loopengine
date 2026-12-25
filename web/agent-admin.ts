@@ -11,6 +11,7 @@ import {
   readAgentJob,
   readAgentJobs,
   readAgentSkillInstructions,
+  readLegacySkillDelivery,
   setAgentDelivery,
   setAgentJobFields,
   validateAgentParams,
@@ -127,11 +128,19 @@ export async function migrateAgentJobs(agentName: string, agentDir: string): Pro
   const moved = migrateWorkflowsFile(agentDir)
   const hasIndex = existsSync(join(agentDir, 'index.ts'))
   if (!moved.length && !hasIndex) return
+  const carryLegacyDelivery = (skillId?: string) => {
+    if (!hasIndex) return
+    const main = readAgentJob(agentDir, 'main')
+    if (main?.delivery) return
+    const legacyDelivery = readLegacySkillDelivery(agentDir, skillId)
+    if (legacyDelivery) setAgentDelivery(agentDir, 'main', legacyDelivery)
+  }
   for (const task of await listScheduledTasks({ agent: agentName })) {
     if (task.status === 'cancelled') continue
     const match = !task.workflow_id && moved.find((m) => m.scheduleName && m.scheduleName === task.task_name)
     if (match) {
       if (hasIndex) {
+        carryLegacyDelivery(match.id)
         const hasSkill = Boolean(readAgentSkillInstructions(agentDir, match.id))
         const prompt = hasSkill ? `Use the "${match.id}" skill.` : undefined
         await getSchedulerStore().update(task.task_id, (t) => t && { ...t, workflow_id: 'main', message: '', ...(prompt ? { params: { input: prompt } } : {}) })
@@ -142,6 +151,7 @@ export async function migrateAgentJobs(agentName: string, agentDir: string): Pro
     }
     if (hasIndex && task.workflow_id && task.workflow_id !== 'main') {
       const oldId = task.workflow_id
+      carryLegacyDelivery(oldId)
       const existingInput = typeof task.params?.input === 'string' ? task.params.input.trim() : ''
       const otherParams = Object.entries(task.params ?? {}).filter(([k, v]) => k !== 'input' && String(v).trim())
       const hasSkill = Boolean(readAgentSkillInstructions(agentDir, oldId))
@@ -159,6 +169,12 @@ export async function migrateAgentJobs(agentName: string, agentDir: string): Pro
         return next
       })
     }
+  }
+  // Also heal agents whose schedules were already moved onto `main` before
+  // delivery settings were carried over into `job.json`.
+  if (hasIndex && !existsSync(join(agentDir, 'job.json'))) {
+    const legacyDelivery = readLegacySkillDelivery(agentDir)
+    if (legacyDelivery) setAgentDelivery(agentDir, 'main', legacyDelivery)
   }
 }
 
@@ -408,9 +424,21 @@ export async function moveScheduleResultsToAgent(agentDirOf: (agent: string) => 
   return moved
 }
 
+/** Turns posting run results to the agent's connected messaging channel on or
+ * off for `jobId`. */
+export function setAgentPostResults(agentDir: string, jobId: string, on: boolean): void {
+  const job = readAgentJob(agentDir, jobId)
+  if (!job) return
+  if (on) {
+    if (!job.delivery?.result_to_chat) setAgentDelivery(agentDir, jobId, { ...(job.delivery ?? {}), result_to_chat: true })
+    return
+  }
+  const { result_to_chat: _drop, ...rest } = job.delivery ?? {}
+  setAgentDelivery(agentDir, jobId, Object.keys(rest).length ? rest : null)
+}
+
 /** A new schedule for an agent job asked to post its result: that turns on
  * the job's own delivery setting instead (see moveScheduleResultsToAgent). */
 export function postAgentResults(agentDir: string, jobId: string): void {
-  const job = readAgentJob(agentDir, jobId)
-  if (job && !job.delivery?.result_to_chat) setAgentDelivery(agentDir, jobId, { ...(job.delivery ?? {}), result_to_chat: true })
+  setAgentPostResults(agentDir, jobId, true)
 }

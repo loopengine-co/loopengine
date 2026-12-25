@@ -796,7 +796,7 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
           : ('/agents/' + encodeURIComponent(name) + '/schedules');
         var method = editingId ? 'PUT' : 'POST';
         var schedBody = editingId
-          ? { task_name: nameInput.value.trim() || ('Scheduled (' + every + ')'), schedule: sched, prompt: message }
+          ? { task_name: nameInput.value.trim() || ('Scheduled (' + every + ')'), schedule: sched, prompt: message, result_to_chat: notifyCb.checked }
           : { task_name: nameInput.value.trim() || ('Scheduled (' + every + ')'), schedule: sched, result_to_chat: notifyCb.checked };
         if (!editingId && message) schedBody.prompt = message;
         fetch(url, {
@@ -857,10 +857,11 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
           var every = (t.schedule && t.schedule.every) ? ('Every ' + t.schedule.every) : (t.schedule && t.schedule.run_at ? t.schedule.run_at : 'Scheduled');
           var promptText = (t.task_prompt || (t.params && t.params.input) || t.message || '').trim();
           var badge = isPaused ? '<span class="le-pill warn">Paused</span>' : isLive ? '<span class="le-pill allow">Active</span>' : '<span class="le-pill neutral">' + escapeHtml(t.status) + '</span>';
+          var postBadge = (t.result_to_chat || t.notify) ? '<span class="le-pill neutral">Posts to channel</span>' : '';
           var toggleBtn = isPaused
             ? '<button type="button" class="primary" data-ov-sched="resume" data-ov-tid="' + escapeHtml(t.task_id) + '">Turn on</button>'
             : (isLive ? '<button type="button" data-ov-sched="pause" data-ov-tid="' + escapeHtml(t.task_id) + '">Pause</button>' : '');
-          return '<div class="ov-sched-row"><div class="ov-sched-info"><div class="ov-role-main"><span class="ov-role-k">Schedule</span><strong class="ov-role-title">' + escapeHtml(label) + '</strong><span class="ov-role-meta">' + escapeHtml(every) + '</span>' + badge + '</div>' +
+          return '<div class="ov-sched-row"><div class="ov-sched-info"><div class="ov-role-main"><span class="ov-role-k">Schedule</span><strong class="ov-role-title">' + escapeHtml(label) + '</strong><span class="ov-role-meta">' + escapeHtml(every) + '</span>' + badge + postBadge + '</div>' +
             (promptText ? '<div class="ov-sched-prompt" title="' + escapeHtml(promptText) + '">' + escapeHtml(promptText) + '</div>' : '') + '</div>' +
             '<div class="ov-role-actions"><button type="button" data-ov-sched="run" data-ov-tid="' + escapeHtml(t.task_id) + '">Run now</button><button type="button" data-ov-sched-edit="' + escapeHtml(t.task_id) + '">Edit</button>' + toggleBtn + '<button type="button" class="delete-btn" data-ov-sched="cancel" data-ov-tid="' + escapeHtml(t.task_id) + '">Remove</button></div></div>';
         }).join('');
@@ -876,6 +877,7 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
             var atInput2 = card.querySelector('#ovSchedAt');
             var nameInput2 = card.querySelector('#ovSchedName');
             var msgInput2 = card.querySelector('#ovSchedMsg');
+            var notifyCb2 = card.querySelector('#ovSchedNotify');
             var notifyWrap2 = card.querySelector('#ovSchedNotifyWrap');
             var saveBtn2 = card.querySelector('#ovAddSchedSave');
             var addForm2 = card.querySelector('#ovAddSchedForm');
@@ -897,7 +899,8 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
             }
             if (nameInput2) nameInput2.value = t.task_name || '';
             if (msgInput2) msgInput2.value = (t.task_prompt || (t.params && t.params.input) || t.message || '');
-            if (notifyWrap2) notifyWrap2.hidden = true;
+            if (notifyWrap2) notifyWrap2.hidden = false;
+            if (notifyCb2) notifyCb2.checked = Boolean(t.result_to_chat != null ? t.result_to_chat : t.notify);
             if (saveBtn2) saveBtn2.textContent = 'Save changes';
             if (runForm2) runForm2.hidden = true;
             if (whForm2) whForm2.hidden = true;

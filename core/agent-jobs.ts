@@ -212,6 +212,30 @@ function isDefaultMainParameters(params: Record<string, AgentJobParameter>): boo
   )
 }
 
+/** Reads `delivery` from a legacy skill-workflow SKILL.md frontmatter. When
+ * `skillId` is omitted, scans `skills/<id>/SKILL.md` (preferring one with
+ * `result_to_chat: true`) so agents whose legacy workflow schedules migrated
+ * onto `main` keep posting results to their connected channel. */
+export function readLegacySkillDelivery(agentDir: string, skillId?: string): AgentJobDelivery | undefined {
+  if (skillId) {
+    const skill = readSkillFile(skillPath(agentDir, skillId), skillId)
+    return skill ? deliveryFrom(skill.frontmatter.delivery) : undefined
+  }
+  const dir = skillsDir(agentDir)
+  if (!existsSync(dir)) return undefined
+  let fallback: AgentJobDelivery | undefined
+  for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (!entry.isDirectory()) continue
+    const skill = readSkillFile(skillPath(agentDir, entry.name), entry.name)
+    if (!skill) continue
+    const delivery = deliveryFrom(skill.frontmatter.delivery)
+    if (!delivery) continue
+    if (delivery.result_to_chat) return delivery
+    fallback ??= delivery
+  }
+  return fallback
+}
+
 function readJobMeta(agentDir: string): Record<string, unknown> {
   const metaFile = jobMetaPath(agentDir)
   if (existsSync(metaFile)) {
@@ -223,14 +247,21 @@ function readJobMeta(agentDir: string): Record<string, unknown> {
     }
   }
   // Backward compatibility: if an older workspace still has a legacy
-  // skills/main/SKILL.md on disk and hasn't written job.json yet, carry over
-  // its optional metadata (improve_nudges, delivery, schemas, etc.) while
-  // letting agents/<name>/index.ts remain the source of truth for systemPrompt.
-  const legacySkill = readSkillFile(skillPath(agentDir, PRIMARY_AGENT_JOB_ID), PRIMARY_AGENT_JOB_ID)
-  if (!legacySkill) return {}
+  // skills/main/SKILL.md (or another legacy workflow skill with delivery
+  // frontmatter) on disk and hasn't written job.json yet, carry over its
+  // optional metadata while letting agents/<name>/index.ts remain the source
+  // of truth for systemPrompt.
   const carried: Record<string, unknown> = {}
-  for (const k of LEGACY_MAIN_META_KEYS) {
-    if (legacySkill.frontmatter[k] !== undefined) carried[k] = legacySkill.frontmatter[k]
+  const legacySkill = readSkillFile(skillPath(agentDir, PRIMARY_AGENT_JOB_ID), PRIMARY_AGENT_JOB_ID)
+  if (legacySkill) {
+    for (const k of LEGACY_MAIN_META_KEYS) {
+      if (legacySkill.frontmatter[k] !== undefined) carried[k] = legacySkill.frontmatter[k]
+    }
+  }
+  if (carried.delivery === undefined) {
+    const legacyDelivery = readLegacySkillDelivery(agentDir)
+    const saved = deliveryFrontmatter(legacyDelivery)
+    if (saved) carried.delivery = saved
   }
   return carried
 }
@@ -245,8 +276,8 @@ function writeJobMeta(agentDir: string, meta: Record<string, unknown>): void {
     cleaned[k] = v
   }
   const metaFile = jobMetaPath(agentDir)
-  const hasLegacyMainSkill = existsSync(skillPath(agentDir, PRIMARY_AGENT_JOB_ID))
-  if (Object.keys(cleaned).length === 0 && !hasLegacyMainSkill) {
+  const hasLegacyMeta = existsSync(skillPath(agentDir, PRIMARY_AGENT_JOB_ID)) || Boolean(readLegacySkillDelivery(agentDir))
+  if (Object.keys(cleaned).length === 0 && !hasLegacyMeta) {
     if (existsSync(metaFile)) rmSync(metaFile, { force: true })
     return
   }

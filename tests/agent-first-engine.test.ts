@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -496,5 +496,88 @@ describe('Agent-first subsystems (Versioning, Evals, Auto-Improve, Runs, Schedul
     // 7. Run now UI always posts directly to /agents/:name/run (no legacy /workflows/:id/run fallback)
     expect(agentsConfigPageHtml).toContain("var runUrl = '/agents/' + encodeURIComponent(name) + '/run';")
     expect(agentsConfigPageHtml).not.toContain('primaryJobMeta')
+  })
+
+  it('carries over legacy skill delivery.result_to_chat onto main and lets schedule Edit toggle result_to_chat', async () => {
+    await scaffoldAgent(dir, 'digest-agent', {
+      displayName: 'Digest Agent',
+      systemPrompt: 'You are Digest Agent.',
+      model: { provider: 'openai', model: 'gpt-5' },
+    })
+    const agentRoot = path.join(dir, 'agents', 'digest-agent')
+    // Legacy workflow skill on disk with delivery.result_to_chat: true (no job.json yet)
+    mkdirSync(path.join(agentRoot, 'skills', 'old-digest'), { recursive: true })
+    writeFileSync(
+      path.join(agentRoot, 'skills', 'old-digest', 'SKILL.md'),
+      `---
+name: old-digest
+description: Legacy digest workflow
+workflow: true
+delivery:
+  result_to_chat: true
+---
+Summarize today's updates.
+`,
+    )
+
+    // Even when a schedule was ALREADY migrated onto `main` without job.json,
+    // readAgentJob & migrateAgentJobs carry over delivery.result_to_chat: true!
+    expect(readAgentJob(agentRoot, 'main')?.delivery?.result_to_chat).toBe(true)
+
+    setSchedulerStore(new FileSchedulerStore(dir))
+    const sched = await createScheduledTask({
+      agent: 'digest-agent',
+      workflow_id: 'main',
+      task_name: 'Daily Digest',
+      params: { input: 'Use the "old-digest" skill.' },
+      schedule: { every: '1d', at: '09:00' },
+    })
+    const entry = {
+      config: { name: 'digest-agent', displayName: 'Digest Agent', systemPrompt: 'You are Digest Agent.' },
+      createModelCall: () => { throw new Error('unused') },
+    }
+    const invoke = async (method: string, pathname: string, body: Record<string, unknown> = {}) => {
+      let status = 0
+      let raw = ''
+      const res = {
+        writeHead(s: number) { status = s; return res },
+        end(chunk?: string) { raw = chunk ?? '' },
+      } as unknown as import('node:http').ServerResponse
+      const routes = createSchedulesRoutes({
+        getEntry: (n) => (n === 'digest-agent' ? entry : undefined),
+        tickScheduler: () => {},
+        readJsonBody: async () => body,
+      })
+      await routes.handleSchedulesRoute({ method } as import('node:http').IncomingMessage, res, pathname)
+      return { status, body: JSON.parse(raw) }
+    }
+
+    const listed1 = await invoke('GET', '/agents/digest-agent/schedules')
+    expect(listed1.status).toBe(200)
+    expect(listed1.body.tasks[0].result_to_chat).toBe(true)
+    expect(existsSync(path.join(agentRoot, 'job.json'))).toBe(true)
+
+    // Toggling result_to_chat OFF via PUT /schedules/:id persists to job.json and stays OFF (legacy skill doesn't re-enable it)
+    const turnedOff = await invoke('PUT', `/schedules/${sched.task_id}`, {
+      task_name: 'Daily Digest',
+      prompt: 'Use the "old-digest" skill.',
+      result_to_chat: false,
+    })
+    expect(turnedOff.status).toBe(200)
+    expect(turnedOff.body.result_to_chat).toBe(false)
+    expect(readAgentJob(agentRoot, 'main')?.delivery?.result_to_chat).toBeUndefined()
+
+    const listed2 = await invoke('GET', '/agents/digest-agent/schedules')
+    expect(listed2.body.tasks[0].result_to_chat).toBe(false)
+
+    // Turning it back ON works cleanly
+    const turnedOn = await invoke('PUT', `/schedules/${sched.task_id}`, {
+      task_name: 'Daily Digest',
+      prompt: 'Use the "old-digest" skill.',
+      result_to_chat: true,
+    })
+    expect(turnedOn.status).toBe(200)
+    expect(turnedOn.body.result_to_chat).toBe(true)
+    expect(readAgentJob(agentRoot, 'main')?.delivery?.result_to_chat).toBe(true)
   })
 })

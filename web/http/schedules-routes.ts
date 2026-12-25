@@ -25,7 +25,7 @@ import { substituteParameters } from '#core/skillgarden/index.js'
 import { workspaceTimeZone } from '#core/utils/time-zone.js'
 import { readAgentJob, readAgentJobs, validateAgentParams } from '#core/agent-jobs.js'
 import { ensurePrimaryJob, PRIMARY_JOB_ID } from '../agent-self-improve.js'
-import { migrateAgentJobs, postAgentResults } from '../agent-admin.js'
+import { migrateAgentJobs, postAgentResults, setAgentPostResults } from '../agent-admin.js'
 import { requireAgent, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
 
 export interface SchedulesRoutesDeps {
@@ -41,13 +41,14 @@ export function createSchedulesRoutes(deps: SchedulesRoutesDeps) {
     const jobs = readAgentJobs(agentDir(agentName))
     const tasks = (await listScheduledTasks({ agent: agentName })).map((t) => {
       const taskPrompt = (t.params && typeof t.params.input === 'string' && t.params.input) || t.message || ''
-      if (!t.workflow_id) return { ...t, task_prompt: taskPrompt }
+      if (!t.workflow_id) return { ...t, task_prompt: taskPrompt, result_to_chat: Boolean(t.notify) }
       const job = jobs.find((w) => w.id === t.workflow_id) ?? readAgentJob(agentDir(agentName), t.workflow_id)
       const lead = job && (job.startMessage || job.instructions.split('\n').find((line) => line.trim()) || '')
       const startMessage = job && substituteParameters(lead!, t.params ?? {}, { declared: Object.keys(job.parameters) })
+      const resultToChat = Boolean(job?.delivery?.result_to_chat)
       return job
-        ? { ...t, task_prompt: taskPrompt, workflow: { id: job.id, title: job.title, description: job.description, start_message: startMessage } }
-        : { ...t, task_prompt: taskPrompt, workflow_missing: true }
+        ? { ...t, task_prompt: taskPrompt, result_to_chat: resultToChat, workflow: { id: job.id, title: job.title, description: job.description, start_message: startMessage } }
+        : { ...t, task_prompt: taskPrompt, result_to_chat: Boolean(t.notify), workflow_missing: true }
     })
     sendJson(res, 200, {
       tasks,
@@ -216,18 +217,33 @@ export function createSchedulesRoutes(deps: SchedulesRoutesDeps) {
     const nextMessage = !task.workflow_id
       ? (typeof body.message === 'string' ? body.message : promptEdit !== undefined && promptEdit.trim() ? promptEdit.trim() : undefined)
       : undefined
+    const nextResultToChat =
+      typeof body.result_to_chat === 'boolean'
+        ? body.result_to_chat
+        : typeof body.notify === 'boolean'
+          ? body.notify
+          : undefined
     try {
-      sendJson(
-        res,
-        200,
-        await updateScheduledTask(taskId, {
-          ...(typeof body.task_name === 'string' ? { task_name: body.task_name } : {}),
-          ...(nextWorkflowId ? { workflow_id: nextWorkflowId } : {}),
-          ...(nextMessage !== undefined ? { message: nextMessage } : {}),
-          ...(params !== undefined ? { params } : {}),
-          ...(body.schedule && typeof body.schedule === 'object' ? { schedule: body.schedule as CreateScheduledTaskInput['schedule'] } : {}),
-        }),
-      )
+      const updated = await updateScheduledTask(taskId, {
+        ...(typeof body.task_name === 'string' ? { task_name: body.task_name } : {}),
+        ...(nextWorkflowId ? { workflow_id: nextWorkflowId } : {}),
+        ...(nextMessage !== undefined ? { message: nextMessage } : {}),
+        ...(params !== undefined ? { params } : {}),
+        ...(body.schedule && typeof body.schedule === 'object' ? { schedule: body.schedule as CreateScheduledTaskInput['schedule'] } : {}),
+      })
+      const effectiveWf = nextWorkflowId ?? updated.workflow_id
+      if (nextResultToChat !== undefined) {
+        if (effectiveWf && deps.getEntry(updated.agent)) {
+          setAgentPostResults(agentDir(updated.agent), effectiveWf, nextResultToChat)
+          if (updated.notify) await setScheduledTaskNotify(taskId, false)
+        } else {
+          await setScheduledTaskNotify(taskId, nextResultToChat)
+        }
+      }
+      const resultToChat = effectiveWf
+        ? Boolean(readAgentJob(agentDir(updated.agent), effectiveWf)?.delivery?.result_to_chat)
+        : Boolean((await getScheduledTask(taskId))?.notify)
+      sendJson(res, 200, { ...updated, result_to_chat: resultToChat })
     } catch (err) {
       sendError(res, err instanceof ScheduleError ? 400 : 500, err)
     }
@@ -272,11 +288,11 @@ export function createSchedulesRoutes(deps: SchedulesRoutesDeps) {
       try {
         const task = (await listScheduledTasks()).find((t) => t.task_id === notifyMatch[1])
         if (task?.workflow_id && deps.getEntry(task.agent)) {
-          if (on) postAgentResults(agentDir(task.agent), task.workflow_id)
-          sendJson(res, 200, await setScheduledTaskNotify(task.task_id, false))
+          setAgentPostResults(agentDir(task.agent), task.workflow_id, on)
+          sendJson(res, 200, { ...(await setScheduledTaskNotify(task.task_id, false)), result_to_chat: on })
           return true
         }
-        sendJson(res, 200, await setScheduledTaskNotify(notifyMatch[1], on))
+        sendJson(res, 200, { ...(await setScheduledTaskNotify(notifyMatch[1], on)), result_to_chat: on })
       } catch (err) {
         sendError(res, err instanceof ScheduleError ? 404 : 500, err)
       }

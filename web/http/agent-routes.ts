@@ -36,6 +36,7 @@ import { ContextError } from '../../core/context/lists.js'
 import { readScope } from '../../core/context/space-scope.js'
 import { DEFAULT_SPACE_ID, normalizeSpaceId, setAgentSpace, SpaceError } from '../../core/spaces.js'
 import { ensurePrimaryJob, PRIMARY_JOB_ID } from '../agent-self-improve.js'
+import { postAgentResults } from '../agent-admin.js'
 import { AgentDuplicateError, duplicateAgent } from '../agent-duplicate.js'
 import { listEditableSkills, readSkill, writeSkill } from '../skills-admin.js'
 import { queryParams, sendJson } from './respond.js'
@@ -244,6 +245,7 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
           ...(schedPrompt ? { params: { input: schedPrompt } } : {}),
           schedule: { every: trigger.every.trim() },
         })
+        postAgentResults(agentDir(name), PRIMARY_JOB_ID)
         await pauseScheduledTask(task.task_id)
         scheduleId = task.task_id
       } catch {

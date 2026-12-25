@@ -599,6 +599,7 @@ export const checkStock: ToolDefinition = {
     const tasks = await listScheduledTasks({ agent: AGENT_NAME })
     const builtTask = tasks.find((t) => t.task_id === built.json().scheduleId)
     expect(builtTask?.params?.input).toBe(`Use the "${skillId}" skill: Summarize GitHub activity today and message Evan Yan in ClickUp`)
+    expect(readAgentJobs(AGENT_DIR)[0]?.delivery?.result_to_chat).toBe(true)
     expect(readAgentEvalSeed(AGENT_NAME).inputs[0]).toBe(`Use the "${skillId}" skill: Summarize GitHub activity today and message Evan Yan in ClickUp`)
 
     // /eval-seed also exposes linked contextJobs so Run now and + Add schedule auto-fill the job skill prompt
