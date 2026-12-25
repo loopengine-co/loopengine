@@ -180,7 +180,7 @@ export { agentAsTool } from './core/agent-as-tool.js'
 // copy of adapters/http.ts (which, like agent-registry.ts, is meant to be
 // owned/edited, not imported — see this file's own header comment).
 
-export { resumeAgent, recordedCalls, type RecordedCall, type EvalModeOptions, loadRules, loadDefaultTools, loadDefaultHooks, resolveAgentHooks, loadSubagentAsTools, systemTools, systemSkillsDir } from './core/run-agent.js'
+export { resumeAgent, recordedCalls, type RecordedCall, type EvalModeOptions, loadRules, loadDefaultTools, loadDefaultHooks, resolveAgentHooks, loadSubagentAsTools, MAX_PTC_RESULT_CHARS, createPtcBridge, resolveExecuteCodeToolForAgent, type PtcBridgeRuntime, systemTools, systemSkillsDir } from './core/run-agent.js'
 
 export { Compactor, TruncatingSummarizer } from './core/sessions/compaction.js'
 export type { Summarizer, RecoverResult, RecoverAction } from './core/sessions/compaction.js'
@@ -242,6 +242,9 @@ export {
   CODE_DOCKER_PYTHON_IMAGE_ENV,
   CODE_DOCKER_NODE_IMAGE_ENV,
   CODE_MAX_CONCURRENT_ENV,
+  CODE_MAX_MEMORY_MB_ENV,
+  DEFAULT_CODE_MEMORY_MB,
+  clampMemoryMb,
   CodeSandboxError,
   resolveCodeExecutionConfig,
   detectSandboxCapabilities,

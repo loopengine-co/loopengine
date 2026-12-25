@@ -6,6 +6,7 @@ import { Readable } from 'node:stream'
 import type { LiveApprover } from 'actauth'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentConfig } from '#core/agent-config.js'
+import { AgentRunner, FileAgentRunStore, runMemoryAccessForSource, setAgentRunStore } from '#core/agent-runs.js'
 import { openAuditDb } from '#core/audit-store.js'
 import { readScope, writeScopeRules } from '#core/context/space-scope.js'
 import {
@@ -23,7 +24,8 @@ import {
   searchMemories,
   setMemoryStore,
 } from '#core/memory.js'
-import { runAgent, type ModelCall, type ModelResponse } from '#core/run-agent.js'
+import { resumeAgent, runAgent, type ModelCall, type ModelResponse } from '#core/run-agent.js'
+import { FileCheckpointStore, SqliteCheckpointStore } from '#core/security/durable-approvals.js'
 import { createSpace, setAgentSpace } from '#core/spaces.js'
 import { createMemoryTools } from '#core/system-tools/memory.js'
 import { forgetAgent } from '#web/agent-admin.js'
@@ -710,5 +712,177 @@ describe('web/http/memory-routes, delete-agent cleanup, promote-to-rule guards, 
     await runAgent(cfg, schedModel, 'Run daily check', [], { channel: 'http', memoryAccess: 'shared' })
     expect((schedModel as ReturnType<typeof vi.fn>).mock.calls[0]![1] as string).toContain('Internal ops note')
     expect(getMemoryStore().getByKey('agent', 'chat-bot', 'cursor')?.content).toBe('PR #42')
+  })
+
+  it('scopes AgentRunner memoryAccess so only schedule and console runs share memory (API & webhook runs without customer_id fail closed)', async () => {
+    expect(runMemoryAccessForSource('schedule')).toBe('shared')
+    expect(runMemoryAccessForSource('console')).toBe('shared')
+    expect(runMemoryAccessForSource('api')).toBe('anonymous')
+    expect(runMemoryAccessForSource('webhook')).toBe('anonymous')
+    expect(runMemoryAccessForSource('message')).toBe('anonymous')
+    expect(runMemoryAccessForSource('assignment')).toBe('anonymous')
+    expect(runMemoryAccessForSource('chain')).toBe('anonymous')
+
+    setAgentRunStore(new FileAgentRunStore(tmpDir))
+    const seen: Array<{ source: string; customerId?: string; memoryAccess?: string; msg: string }> = []
+    let retryCount = 0
+    const runner = new AgentRunner({
+      execute: async (_agent, message, _sessionId, opts) => {
+        seen.push({ source: opts?.workflowId ?? '', customerId: opts?.customerId, memoryAccess: opts?.memoryAccess, msg: message })
+        if (opts?.workflowId === 'schema-wf' && retryCount === 0) {
+          retryCount++
+          return { kind: 'done', text: 'not json' }
+        }
+        return { kind: 'done', text: '{"ok":true}' }
+      },
+      outputSchemaFor: (_agent, wfId) =>
+        wfId === 'schema-wf' ? { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] } : undefined,
+    })
+
+    // API run without customer_id -> anonymous
+    await runner.start({ agent: 'bot', workflow_id: 'api-anon', source: 'api', message: 'hello' })
+    // Webhook run without customer_id -> anonymous
+    await runner.start({ agent: 'bot', workflow_id: 'hook-anon', source: 'webhook', message: 'hello' })
+    // API run WITH customer_id -> customer-scoped (no anonymous downgrade)
+    await runner.start({ agent: 'bot', workflow_id: 'api-cust', source: 'api', customer_id: 'anna', message: 'hello' })
+    // Console run without customer_id -> shared
+    await runner.start({ agent: 'bot', workflow_id: 'console-run', source: 'console', message: 'hello' })
+    // Scheduled run without customer_id -> shared
+    await runner.runForSchedule({ agent: 'bot', workflow_id: 'sched-run', task_id: 't1', message: 'hello', session_id: 'sched-s1' })
+    // API run with output-schema retry -> BOTH initial attempt and retry stay anonymous!
+    await runner.start({ agent: 'bot', workflow_id: 'schema-wf', source: 'api', message: 'hello' })
+    await runner.idle()
+
+    expect(seen.find((s) => s.source === 'api-anon')).toMatchObject({ customerId: undefined, memoryAccess: 'anonymous' })
+    expect(seen.find((s) => s.source === 'hook-anon')).toMatchObject({ customerId: undefined, memoryAccess: 'anonymous' })
+    expect(seen.find((s) => s.source === 'api-cust')).toMatchObject({ customerId: 'anna', memoryAccess: undefined })
+    expect(seen.find((s) => s.source === 'console-run')).toMatchObject({ customerId: undefined, memoryAccess: 'shared' })
+    expect(seen.find((s) => s.source === 'sched-run')).toMatchObject({ customerId: undefined, memoryAccess: 'shared' })
+    const schemaCalls = seen.filter((s) => s.source === 'schema-wf')
+    expect(schemaCalls).toHaveLength(2)
+    expect(schemaCalls[0]!.memoryAccess).toBe('anonymous')
+    expect(schemaCalls[1]!.memoryAccess).toBe('anonymous')
+  })
+
+  it('persists memoryAccess on TurnCheckpoint (File & SQLite) and preserves shared vs anonymous memory after approval resume', async () => {
+    // 1. Both checkpoint stores preserve memoryAccess round-trip
+    const fileCp = new FileCheckpointStore(path.join(tmpDir, 'cp-file'))
+    const createdFile = await fileCp.create({
+      sessionId: 's-sched',
+      agent: 'sched-bot',
+      tenant: 'default',
+      memoryAccess: 'shared',
+      resultsSoFar: [],
+      outstanding: { p1: { toolUseId: 't1', tool: 'send_report', args: {}, reason: 'ask' } },
+    })
+    expect((await fileCp.get('p1'))?.memoryAccess).toBe('shared')
+    expect(createdFile.memoryAccess).toBe('shared')
+
+    const db = openAuditDb(path.join(tmpDir, 'cp-sql'))
+    if (db) {
+      try {
+        const sqlCp = new SqliteCheckpointStore(db)
+        await sqlCp.create({
+          sessionId: 's-sched-sql',
+          agent: 'sched-bot',
+          tenant: 'default',
+          memoryAccess: 'shared',
+          resultsSoFar: [],
+          outstanding: { p2: { toolUseId: 't2', tool: 'send_report', args: {}, reason: 'ask' } },
+        })
+        expect((await sqlCp.get('p2'))?.memoryAccess).toBe('shared')
+      } finally {
+        db.close()
+      }
+    }
+
+    // 2. Scheduled run pauses on gated tool -> after approval, resumeAgent with memoryAccess: 'shared'
+    //    reads existing agent-written shared memory AND saves a new memory (NOT treated as anonymous chat!)
+    rememberMemory({ scope: 'agent', owner: 'sched-bot', key: 'prior_cursor', content: 'Cursor #100', pinned: true, source: 'agent' })
+    const sendReportTool = {
+      name: 'send_report',
+      description: 'Send daily report',
+      safe: false,
+      input_schema: { type: 'object', properties: { text: { type: 'string' } } },
+      execute: async () => JSON.stringify({ sent: true }),
+    }
+    const cfg: AgentConfig = {
+      name: 'sched-bot',
+      systemPrompt: 'Run daily report and update cursor.',
+      rules: [{ scopePattern: '*/*/*', tool: 'send_report', decision: 'ask' }],
+      defaultDecision: 'deny',
+      skillsDirs: [],
+      tools: [sendReportTool],
+      selfScheduling: false,
+    }
+
+    const durableApprover = { requestDurableApproval: vi.fn(async () => ({ pendingId: 'p-sched-1' })) }
+    const pauseModel: ModelCall = vi.fn(async (): Promise<ModelResponse> => ({
+      stop_reason: 'tool_use',
+      content: [{ type: 'tool_use', id: 'tu1', name: 'send_report', input: { text: 'Daily report' } }],
+    }))
+    const paused = await runAgent(cfg, pauseModel, 'Run daily report', [], {
+      channel: 'http',
+      sessionId: 'sched-sess-1',
+      memoryAccess: 'shared',
+      approver: durableApprover,
+    })
+    expect(paused.stopReason).toBe('pending_approval')
+
+    let resumeTurn = 0
+    const resumeResults: string[] = []
+    const resumeModel: ModelCall = vi.fn(async (msgs): Promise<ModelResponse> => {
+      const last = msgs[msgs.length - 1]
+      if (Array.isArray(last?.content)) {
+        for (const b of last.content) if (b.type === 'tool_result' && typeof b.content === 'string') resumeResults.push(b.content)
+      }
+      resumeTurn++
+      if (resumeTurn === 1) {
+        return {
+          stop_reason: 'tool_use',
+          content: [{ type: 'tool_use', id: 'tu2', name: 'system_memory', input: { action: 'remember', key: 'prior_cursor', content: 'Cursor #101' } }],
+        }
+      }
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Report sent and cursor updated.' }] }
+    })
+
+    const resumed = await resumeAgent(
+      cfg,
+      resumeModel,
+      paused.history,
+      [{ type: 'tool_result', tool_use_id: 'tu1', content: '{"sent":true}', is_error: false }],
+      { channel: 'http', sessionId: 'sched-sess-1', memoryAccess: 'shared' },
+    )
+    expect(resumed.text).toBe('Report sent and cursor updated.')
+    expect((resumeModel as ReturnType<typeof vi.fn>).mock.calls[0]![1] as string).toContain('Cursor #100')
+    expect(getMemoryStore().getByKey('agent', 'sched-bot', 'prior_cursor')?.content).toBe('Cursor #101')
+
+    // 3. Conversely, an anonymous API run pausing on approval stays anonymous after resume (write refused!)
+    let anonTurn = 0
+    const anonResults: string[] = []
+    const anonResumeModel: ModelCall = vi.fn(async (msgs): Promise<ModelResponse> => {
+      const last = msgs[msgs.length - 1]
+      if (Array.isArray(last?.content)) {
+        for (const b of last.content) if (b.type === 'tool_result' && typeof b.content === 'string') anonResults.push(b.content)
+      }
+      anonTurn++
+      if (anonTurn === 1) {
+        return {
+          stop_reason: 'tool_use',
+          content: [{ type: 'tool_use', id: 'tu3', name: 'system_memory', input: { action: 'remember', key: 'leak', content: 'Anna secret' } }],
+        }
+      }
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done.' }] }
+    })
+    await resumeAgent(
+      cfg,
+      anonResumeModel,
+      paused.history,
+      [{ type: 'tool_result', tool_use_id: 'tu1', content: '{"sent":true}', is_error: false }],
+      { channel: 'http', sessionId: 'api-sess-1', memoryAccess: 'anonymous' },
+    )
+    expect((anonResumeModel as ReturnType<typeof vi.fn>).mock.calls[0]![1] as string).not.toContain('Cursor #101')
+    expect(anonResults.some((r) => /without a customer_id/i.test(r))).toBe(true)
+    expect(getMemoryStore().getByKey('agent', 'sched-bot', 'leak')).toBeUndefined()
   })
 })

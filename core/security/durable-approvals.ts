@@ -44,6 +44,10 @@ export interface TurnCheckpoint {
   tenant: string
   /** The customer the turn is for, when the caller said; its resume runs for them too. */
   customerId?: string
+  /** Shared vs anonymous memory access captured when the turn paused (used when
+   * `customerId` is unset) so scheduled/Console runs keep shared memory after
+   * approval while anonymous API callers stay fail-closed across resume. */
+  memoryAccess?: 'shared' | 'anonymous'
   /** tool_result blocks already computed — either safely auto-allowed
    * calls from the same batch that ran immediately (see run-agent.ts's
    * bucket-then-execute), or outstanding items resolved since this
@@ -65,6 +69,7 @@ export interface CreateCheckpointInput {
   agent: string
   tenant: string
   customerId?: string
+  memoryAccess?: 'shared' | 'anonymous'
   resultsSoFar: ModelContentBlock[]
   outstanding: Record<string, OutstandingItem>
 }

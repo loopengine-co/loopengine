@@ -23,7 +23,11 @@ import {
 
 export interface ExecuteCodeBridgeProvider {
   listTools: () => BridgedToolSummary[]
-  invoke: (tool: string, args: Record<string, unknown>) => Promise<{ ok: true; result: unknown } | { ok: false; error: string }>
+  invoke: (
+    tool: string,
+    args: Record<string, unknown>,
+    signal?: AbortSignal,
+  ) => Promise<{ ok: true; result: unknown } | { ok: false; error: string }>
 }
 
 export interface ExecuteCodeToolOptions {
@@ -48,7 +52,7 @@ export function createExecuteCodeTool(agentName: string, options: ExecuteCodeToo
     untrusted: true,
     timeoutMs: Math.min(cfg.timeoutMs + 10_000, 130_000),
     description:
-      `Run a short ${languages.join(' or ')} script inside an isolated, no-network sandbox for exact math, CSV/JSON/text processing, data aggregation, or generating files (CSV, JSON, charts, reports). ` +
+      `Run a short ${languages.join(' or ')} script (standard library only) inside an isolated, no-network sandbox for exact math, CSV/JSON/text processing, data aggregation, or generating files (CSV, JSON, HTML/SVG reports, and data files). ` +
       'Pass structured data via input_json (readable at `input/data.json`) or allowlisted files via input_files (readable under `input/`). ' +
       'Write any shareable output files to `output/<filename>` — LoopEngine returns signed download links automatically. ' +
       `Environment secrets and outbound network are disabled; default timeout is ${Math.round(cfg.timeoutMs / 1000)}s.` +
@@ -91,13 +95,14 @@ export function createExecuteCodeTool(agentName: string, options: ExecuteCodeToo
       const backend = caps.backendFor[lang]
       const bridgedCount = hasBridge ? options.bridge!.listTools().length : 0
       const files = Array.isArray(input.input_files) ? input.input_files.filter((f): f is string => typeof f === 'string') : []
+      const weakNetwork = backend === 'unsafe-local' || backend === 'node-permission'
       return {
         summary: `Run ${lang} script in sandbox (${backend ? sandboxLabel(backend) : 'unavailable'}, ${Math.round(timeoutMs / 1000)}s limit)`,
-        impact: backend === 'unsafe-local' ? 'high' : 'medium',
+        impact: weakNetwork ? 'high' : 'medium',
         fields: [
           { label: 'Language', value: lang },
           { label: 'Sandbox', value: backend ? sandboxLabel(backend) : 'Not available' },
-          { label: 'Network', value: 'Disabled' },
+          { label: 'Network', value: weakNetwork ? 'Not isolated' : 'Disabled' },
           { label: 'Timeout', value: `${Math.round(timeoutMs / 1000)}s` },
           ...(files.length ? [{ label: 'Input files', value: files.join(', ') }] : []),
           ...(input.input_json !== undefined ? [{ label: 'Input JSON', value: 'input/data.json attached' }] : []),
@@ -137,7 +142,7 @@ export function createExecuteCodeTool(agentName: string, options: ExecuteCodeToo
         hasBridge && bridgedTools.length > 0
           ? await startCodeRpcBridge({
               tools: bridgedTools,
-              invoke: (tool, toolArgs) => options.bridge!.invoke(tool, toolArgs),
+              invoke: (tool, toolArgs) => options.bridge!.invoke(tool, toolArgs, ctx.signal),
               maxCalls: cfg.maxToolCalls,
               worldConnectable: backend === 'docker',
               signal: ctx.signal,
@@ -169,8 +174,10 @@ export function createExecuteCodeTool(agentName: string, options: ExecuteCodeToo
               ok: res.ok,
               exit_code: res.exitCode,
               timed_out: res.timedOut,
+              ...(res.memoryLimitExceeded ? { memory_limit_exceeded: true } : {}),
               duration_ms: res.durationMs,
               output_files: res.outputFiles.length,
+              ...(res.outputWarnings.length ? { output_warnings: res.outputWarnings.length } : {}),
               ...(rpcBridge ? { bridged_tool_calls: rpcBridge.calls.length } : {}),
               ...(ctx.sessionId ? { session_id: ctx.sessionId } : {}),
             },
@@ -183,11 +190,13 @@ export function createExecuteCodeTool(agentName: string, options: ExecuteCodeToo
           sandbox: res.sandbox,
           exit_code: res.exitCode,
           timed_out: res.timedOut,
+          ...(res.memoryLimitExceeded ? { memory_limit_exceeded: true } : {}),
           ...(res.aborted ? { aborted: true } : {}),
           duration_ms: res.durationMs,
           stdout: res.stdout,
           stderr: res.stderr,
           ...(res.outputFiles.length ? { output_files: res.outputFiles } : {}),
+          ...(res.outputWarnings.length ? { output_warnings: res.outputWarnings } : {}),
           ...(rpcBridge ? { tool_calls_made: rpcBridge.calls } : {}),
         })
       } catch (err) {

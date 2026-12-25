@@ -749,7 +749,7 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
         var runUrl = '/agents/' + encodeURIComponent(name) + '/run';
         fetch(runUrl, {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: { 'content-type': 'application/json', 'x-loopengine-console': '1' },
           body: JSON.stringify(runPayload),
         })
           .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); })

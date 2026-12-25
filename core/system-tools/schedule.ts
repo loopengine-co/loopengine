@@ -45,9 +45,37 @@ function summary(t: ScheduledTask, timeZone: string) {
   }
 }
 
+export interface ScheduleToolOptions {
+  agentDir?: string
+  /** ActAuth tenant of the active turn (default `'default'`). */
+  tenant?: string
+  /** Customer ID of the active turn; when set, created tasks inherit this
+   * customer's scope and list/check/cancel only ever see this customer's tasks. */
+  customerId?: string
+  /** True on unidentified external chats/runs without a customer_id: disables
+   * self-scheduling tools completely so anonymous callers cannot escalate into
+   * shared memory, read/cancel operator tasks, or spawn background cron jobs. */
+  anonymous?: boolean
+  /** Memory access to stamp on non-customer tasks created by this turn. */
+  memoryAccess?: 'shared' | 'anonymous'
+}
+
 /** `agentDir`: the agent's folder, where its workflows are listed
  * (workflows.yml). Without it the agent can only schedule messages. */
-export function createScheduleTools(agentName: string, options: { agentDir?: string } = {}): ToolDefinition[] {
+export function createScheduleTools(agentName: string, options: ScheduleToolOptions = {}): ToolDefinition[] {
+  const tenant = options.tenant?.trim() || 'default'
+  const customerId = options.customerId?.trim() || undefined
+  if (options.anonymous && !customerId) return []
+
+  const matchesScope = (task: ScheduledTask): boolean => {
+    if (task.agent !== agentName) return false
+    const taskTenant = task.tenant?.trim() || 'default'
+    if (taskTenant !== tenant) return false
+    if (customerId) return task.customer_id === customerId
+    // Shared/operator runs only see shared (non-customer, non-anonymous) tasks.
+    return !task.customer_id && task.memory_access !== 'anonymous'
+  }
+
   // Read once per run: the time zone and the workflows are in the tool
   // description, which should stay the same from call to call.
   const timeZone = workspaceTimeZone()
@@ -59,8 +87,8 @@ export function createScheduleTools(agentName: string, options: { agentDir?: str
   const workflowList = workflows.map((w) => `"${w.id}" (${w.title}: ${w.description}${paramList(w)})`).join('; ')
   async function ownTask(taskId: string, tool: string): Promise<ScheduledTask> {
     const task = await getScheduledTask(taskId)
-    // Another agent's task reads exactly like a missing one.
-    if (!task || task.agent !== agentName) throw new Error(`${tool}: no scheduled task "${taskId}" for this agent`)
+    // Another agent's, tenant's, customer's, or operator's task reads exactly like a missing one.
+    if (!task || !matchesScope(task)) throw new Error(`${tool}: no scheduled task "${taskId}" for this agent`)
     return task
   }
 
@@ -119,6 +147,8 @@ export function createScheduleTools(agentName: string, options: { agentDir?: str
         message: workflowId ? undefined : String(input.message ?? ''),
         workflow_id: workflowId,
         ...(params && Object.keys(params).length ? { params } : {}),
+        ...(tenant !== 'default' ? { tenant } : {}),
+        ...(customerId ? { customer_id: customerId } : { memory_access: options.memoryAccess ?? 'shared' }),
         schedule: (input.schedule ?? {}) as { run_at?: unknown; every?: unknown; start_at?: unknown; at?: unknown; weekday?: unknown },
         task_name: typeof input.task_name === 'string' ? input.task_name : undefined,
         notify: input.notify === true,
@@ -143,7 +173,7 @@ export function createScheduleTools(agentName: string, options: { agentDir?: str
     },
     execute: async (input) => {
       const status = typeof input.status === 'string' ? (input.status as ScheduledTaskStatus) : undefined
-      return JSON.stringify((await listScheduledTasks({ agent: agentName, status })).map((t) => summary(t, timeZone)))
+      return JSON.stringify((await listScheduledTasks({ agent: agentName, status })).filter(matchesScope).map((t) => summary(t, timeZone)))
     },
     safe: true,
   }

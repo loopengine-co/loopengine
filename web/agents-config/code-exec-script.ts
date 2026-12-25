@@ -40,9 +40,13 @@ export const codeExecScript: string = `
     var sb = data.sandbox || {};
     var perm = data.permission || 'ask';
     var permLabel = perm === 'allow' ? 'Runs on its own' : perm === 'ask' ? 'Asks you first' : 'Never runs';
-    var unsafeWarn = (sb.backendFor && (sb.backendFor.python === 'unsafe-local' || sb.backendFor.javascript === 'unsafe-local'))
+    var pyB = sb.backendFor && sb.backendFor.python;
+    var jsB = sb.backendFor && sb.backendFor.javascript;
+    var unsafeWarn = (pyB === 'unsafe-local' || jsB === 'unsafe-local')
       ? '<span class="le-pill warn">unsafe-local (no OS sandbox)</span>'
-      : '';
+      : (pyB === 'node-permission' || jsB === 'node-permission')
+        ? '<span class="le-pill warn">node-permission (no network isolation)</span>'
+        : '';
 
     var errBanner = codeExecError ? '<p class="error" style="margin:0 0 10px">' + escapeHtml(codeExecError) + '</p>' : '';
 

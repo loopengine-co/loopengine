@@ -37,6 +37,12 @@ export interface AgentRunsToolOptions {
   usedTools?: Set<string>
   /** True when running through a live server channel (Chat, Slack, Telegram, scheduled HTTP run). */
   serverChannel?: boolean
+  /** Customer ID of the active turn; when set, restricts run history strictly
+   * to this customer's own runs on this agent (never other customers or Space-wide). */
+  customerId?: string
+  /** True on anonymous external chats/runs without customer_id: omits the tool
+   * completely so anonymous callers cannot read operator or customer run outputs. */
+  anonymous?: boolean
 }
 
 function normSlug(value: string): string {
@@ -190,7 +196,10 @@ async function sameSpaceRuns(
 }
 
 export async function createAgentRunsTools(agentName: string, options: AgentRunsToolOptions = {}): Promise<ToolDefinition[]> {
-  const allowOtherAgents = options.allowOtherAgents !== false
+  const customerId = options.customerId?.trim() || undefined
+  if (options.anonymous && !customerId) return []
+  const allowOtherAgents = !customerId && options.allowOtherAgents !== false
+  const matchesCustomer = (r: AgentRun): boolean => (!customerId ? true : r.agent === agentName && r.customer_id === customerId)
   const ok = (value: unknown) => JSON.stringify(value)
 
   const runsTool: ToolDefinition = {
@@ -269,9 +278,9 @@ export async function createAgentRunsTools(agentName: string, options: AgentRuns
         if (!run) {
           return ok({ error: `No readable run "${runId}" found in your Space.` })
         }
-        const canRead =
-          run.agent === agentName ||
-          (allowOtherAgents && getAgentSpace(run.agent) === selfSpace)
+        const canRead = customerId
+          ? run.agent === agentName && run.customer_id === customerId
+          : run.agent === agentName || (allowOtherAgents && getAgentSpace(run.agent) === selfSpace)
         if (!canRead) {
           return ok({ error: `No readable run "${runId}" found in your Space.` })
         }
@@ -320,12 +329,14 @@ export async function createAgentRunsTools(agentName: string, options: AgentRuns
 
       // Space-wide mode: return actual runs across all agents in this Space + per-agent summary.
       if (isSpaceWide) {
-        let runs = await sameSpaceRuns(agentName, allowOtherAgents, {
-          sessionId: options.sessionId,
-          since: sinceBound.iso,
-          until: untilBound.iso,
-          status: statusFilter,
-        })
+        let runs = (
+          await sameSpaceRuns(agentName, allowOtherAgents, {
+            sessionId: options.sessionId,
+            since: sinceBound.iso,
+            until: untilBound.iso,
+            status: statusFilter,
+          })
+        ).filter(matchesCustomer)
         if (query) runs = runs.filter((r) => matchesQuery(r, query, tz))
         const sliced = runs.slice(0, limit).map((r) => summarizeRun(r, tz))
         const hasMore = runs.length > sliced.length
@@ -368,7 +379,7 @@ export async function createAgentRunsTools(agentName: string, options: AgentRuns
                 limit: SEARCH_FETCH_LIMIT,
               })
             : await listAgentRuns(who)
-        return filterOutCurrent(rows, options.sessionId)
+        return filterOutCurrent(rows, options.sessionId).filter(matchesCustomer)
       }
 
       let runs = await fetchFor(targetAgent)
@@ -461,7 +472,8 @@ export async function createAgentRunsTools(agentName: string, options: AgentRuns
   if (explicitlyNamed) return [runsTool]
 
   try {
-    const ownRuns = filterOutCurrent(await listAgentRuns(agentName, { limit: 2 }), options.sessionId)
+    const ownRaw = customerId ? await listAgentRuns(agentName) : await listAgentRuns(agentName, { limit: 2 })
+    const ownRuns = filterOutCurrent(ownRaw, options.sessionId).filter(matchesCustomer)
     if (ownRuns.length > 0) return [runsTool]
 
     if (allowOtherAgents) {

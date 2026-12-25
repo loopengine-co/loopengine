@@ -166,6 +166,7 @@ describe('system_agent_runs built-in tool', () => {
     })
     const res = await runAgent(baseCfg(), chatModel, 'What did you find in your last run?', [], {
       channel: 'http_stream',
+      memoryAccess: 'shared',
       onEvent: (ev) => events.push(ev),
     })
     expect(res.text).toBe('Today had 1 digest item.')
@@ -180,15 +181,21 @@ describe('system_agent_runs built-in tool', () => {
       asking: false,
     })
 
-    // 3. Another brand-new agent in the same Space on a live server channel ALSO gets system_agent_runs
+    // 3. Another brand-new agent in the same Space on an authenticated Console stream ALSO gets system_agent_runs
     const peerModel: ModelCall = vi.fn(async (): Promise<ModelResponse> => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] }))
-    await runAgent(baseCfg({ name: 'digest-reviewer' }), peerModel, 'Summarize what happened today', [], { channel: 'http_stream' })
+    await runAgent(baseCfg({ name: 'digest-reviewer' }), peerModel, 'Summarize what happened today', [], { channel: 'http_stream', memoryAccess: 'shared' })
     const [, , peerSchemas] = (peerModel as ReturnType<typeof vi.fn>).mock.calls[0] as [unknown, string, Array<{ name: string }>]
     expect(peerSchemas.map((s) => s.name)).toContain('system_agent_runs')
 
+    // 3b. Anonymous HTTP/SSE callers without customer_id do NOT get system_agent_runs
+    const anonModel: ModelCall = vi.fn(async (): Promise<ModelResponse> => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] }))
+    await runAgent(baseCfg({ name: 'digest-reviewer' }), anonModel, 'Summarize what happened today', [], { channel: 'http_stream' })
+    const [, , anonSchemas] = (anonModel as ReturnType<typeof vi.fn>).mock.calls[0] as [unknown, string, Array<{ name: string }>]
+    expect(anonSchemas.map((s) => s.name)).not.toContain('system_agent_runs')
+
     // 4. runHistory: false opts out cleanly
     const offModel: ModelCall = vi.fn(async (): Promise<ModelResponse> => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] }))
-    await runAgent(baseCfg({ runHistory: false }), offModel, 'What did you find?', [], { channel: 'http_stream' })
+    await runAgent(baseCfg({ runHistory: false }), offModel, 'What did you find?', [], { channel: 'http_stream', memoryAccess: 'shared' })
     const [, , offSchemas] = (offModel as ReturnType<typeof vi.fn>).mock.calls[0] as [unknown, string, Array<{ name: string }>]
     expect(offSchemas.map((s) => s.name)).not.toContain('system_agent_runs')
   })
@@ -325,5 +332,33 @@ describe('system_agent_runs built-in tool', () => {
         db.close()
       }
     }
+  })
+
+  it('omits system_agent_runs for anonymous callers and restricts customer-scoped callers strictly to their own runs', async () => {
+    const store = new FileAgentRunStore(tmpDir)
+    setAgentRunStore(store)
+    await store.put(makeRun({ run_id: 'shared_1', agent: 'support-bot', result: 'Operator internal summary' }))
+    await store.put(makeRun({ run_id: 'anna_1', agent: 'support-bot', customer_id: 'anna', result: 'Anna lives at 123 Oak St' }))
+    await store.put(makeRun({ run_id: 'ben_1', agent: 'support-bot', customer_id: 'ben', result: 'Ben order 999' }))
+    await store.put(makeRun({ run_id: 'peer_1', agent: 'other-bot', customer_id: 'ben', result: 'Other agent run' }))
+
+    // 1. Anonymous caller gets no system_agent_runs tool at all
+    expect(await createAgentRunsTools('support-bot', { anonymous: true, allowOtherAgents: true })).toEqual([])
+
+    // 2. Customer Ben sees ONLY his own runs on support-bot (never Anna's, operator's, or other agents')
+    const [benTool] = await createAgentRunsTools('support-bot', { customerId: 'ben', allowOtherAgents: true })
+    expect(benTool).toBeDefined()
+    const listed = JSON.parse(String(await benTool!.execute({})))
+    expect(listed.runs.map((r: { run_id: string }) => r.run_id)).toEqual(['ben_1'])
+
+    // Space-wide wildcard is still restricted to Ben's own runs on support-bot
+    const spaceWide = JSON.parse(String(await benTool!.execute({ agent: '*' })))
+    expect(spaceWide.runs.map((r: { run_id: string }) => r.run_id)).toEqual(['ben_1'])
+
+    // Direct run_id read of Anna's or operator's or peer agent's run is rejected
+    expect(JSON.parse(String(await benTool!.execute({ run_id: 'anna_1' }))).error).toMatch(/No readable run/)
+    expect(JSON.parse(String(await benTool!.execute({ run_id: 'shared_1' }))).error).toMatch(/No readable run/)
+    expect(JSON.parse(String(await benTool!.execute({ run_id: 'peer_1' }))).error).toMatch(/No readable run/)
+    expect(JSON.parse(String(await benTool!.execute({ run_id: 'ben_1' }))).result).toBe('Ben order 999')
   })
 })

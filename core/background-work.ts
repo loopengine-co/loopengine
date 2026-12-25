@@ -19,6 +19,8 @@ export interface BackgroundJob {
   agentName: string
   tenant: string
   sessionId: string
+  customerId?: string
+  memoryAccess?: 'shared' | 'anonymous'
   /** What the work is, in a few words: "the March sales export". */
   label: string
   work: Promise<string>
@@ -50,7 +52,12 @@ export function setBackgroundFinisher(fn: ((job: BackgroundJob) => void) | undef
 
 /** ToolContext.background for a run, or undefined when no server carries
  * background work on, or the run has no session to come back to. */
-export function backgroundFor(agentName: string, tenant: string, sessionId: string | undefined): ((label: string, work: Promise<string>) => void) | undefined {
+export function backgroundFor(
+  agentName: string,
+  tenant: string,
+  sessionId: string | undefined,
+  meta?: { customerId?: string; memoryAccess?: 'shared' | 'anonymous' },
+): ((label: string, work: Promise<string>) => void) | undefined {
   const finish = finisher
   if (!finish || !sessionId) return undefined
   return (label, work) => {
@@ -59,7 +66,15 @@ export function backgroundFor(agentName: string, tenant: string, sessionId: stri
     work.catch(() => {})
     const key = runningKey(agentName, tenant, sessionId)
     running.set(key, (running.get(key) ?? 0) + 1)
-    finish({ agentName, tenant, sessionId, label: String(label).slice(0, 200), work })
+    finish({
+      agentName,
+      tenant,
+      sessionId,
+      ...(meta?.customerId ? { customerId: meta.customerId } : {}),
+      ...(meta?.memoryAccess ? { memoryAccess: meta.memoryAccess } : {}),
+      label: String(label).slice(0, 200),
+      work,
+    })
   }
 }
 

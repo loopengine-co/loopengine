@@ -1,23 +1,23 @@
 // Tiered sandboxed code execution runner for `system_execute_code`.
 //
 // Designed to provide real OS/container isolation across LoopEngine's deployment
-// targets without ever silently degrading to an unsandboxed host shell:
+// targets without ever silently degrading to an unsandboxed or network-open runtime:
 //
 // - Linux VPS / Fly.io Machines: `bwrap` (bubblewrap) with `--unshare-all`
-//   (mount, user, PID, IPC, UTS, and network namespaces) + minimal read-only root
-//   mounts + `--clearenv`. `.env`, workspace files, and external network do not
-//   exist inside the sandbox.
-// - macOS local dev: Apple `sandbox-exec` (Seatbelt) denying all network (except
-//   an optional per-call PTC Unix socket), denying reads of workspace/home
-//   secrets, and restricting writes to the ephemeral work directory.
+//   (mount, user, PID, IPC, UTS, and network namespaces) + read-only `/work` &
+//   `/work/input` + writable `/work/output` + `--clearenv` + RSS memory cap.
+// - macOS local dev: Apple `sandbox-exec` (Seatbelt) denying network, denying
+//   cross-process signals/info/`kern.proc*` sysctls, denying `process-fork`,
+//   denying reads of workspace/home secrets, restricting writes strictly to
+//   `output/` + scratch `TMPDIR`, and enforcing a host RSS memory watchdog.
 // - Docker hosts: ephemeral `--rm --network=none --read-only --cap-drop=ALL
-//   --memory=256m --cpus=1 --pids-limit=64 --user=65534:65534` containers.
-// - Node 22+ JS fallback: `node --permission --allow-fs-read=<work>
-//   --allow-fs-write=<work>` plus a preload guard blocking outbound network.
-// - Explicit dev opt-in only: `LOOPENGINE_CODE_SANDBOX=unsafe-local` (never
-//   selected automatically by `auto`).
+//   --memory=256m --memory-swap=256m --cpus=1 --pids-limit=64 --user=65534:65534`
+//   with `/work` & `/work/input` mounted `:ro` and only `/work/output` `:rw`.
+// - Explicit opt-in ONLY (never selected by `auto`):
+//   - `LOOPENGINE_CODE_SANDBOX=node-permission` (JS FS restriction; NO kernel network isolation)
+//   - `LOOPENGINE_CODE_SANDBOX=unsafe-local` (dev-only; NO OS sandbox)
 import { randomBytes } from 'node:crypto'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import {
   chmodSync,
   copyFileSync,
@@ -25,6 +25,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
@@ -41,6 +42,7 @@ export const CODE_SANDBOX_ENV = 'LOOPENGINE_CODE_SANDBOX'
 export const CODE_DOCKER_PYTHON_IMAGE_ENV = 'LOOPENGINE_CODE_PYTHON_IMAGE'
 export const CODE_DOCKER_NODE_IMAGE_ENV = 'LOOPENGINE_CODE_NODE_IMAGE'
 export const CODE_MAX_CONCURRENT_ENV = 'LOOPENGINE_CODE_MAX_CONCURRENT'
+export const CODE_MAX_MEMORY_MB_ENV = 'LOOPENGINE_CODE_MAX_MEMORY_MB'
 
 export type CodeSandboxBackend = 'bwrap' | 'seatbelt' | 'docker' | 'node-permission' | 'unsafe-local'
 export type CodeSandboxMode = 'auto' | CodeSandboxBackend
@@ -82,6 +84,8 @@ export interface SandboxExecRequest {
   /** Optional paths from `agentFiles.dir` or `os.tmpdir()` staged read-only into input/. */
   inputFiles?: string[]
   timeoutMs?: number
+  /** Override max resident memory in MB (default LOOPENGINE_CODE_MAX_MEMORY_MB or 256). */
+  maxMemoryMb?: number
   dockerImage?: string
   agentFiles?: AgentFiles
   /** False in evalMode so dry-runs never write artifacts into files/<agent>/. */
@@ -97,11 +101,13 @@ export interface SandboxExecResult {
   sandbox: CodeSandboxBackend
   exitCode: number | null
   timedOut: boolean
+  memoryLimitExceeded: boolean
   aborted: boolean
   durationMs: number
   stdout: string
   stderr: string
   outputFiles: SandboxOutputFile[]
+  outputWarnings: string[]
 }
 
 export class CodeSandboxError extends Error {}
@@ -109,6 +115,9 @@ export class CodeSandboxError extends Error {}
 export const DEFAULT_CODE_TIMEOUT_MS = 30_000
 export const MIN_CODE_TIMEOUT_MS = 1_000
 export const MAX_CODE_TIMEOUT_MS = 120_000
+export const DEFAULT_CODE_MEMORY_MB = 256
+export const MIN_CODE_MEMORY_MB = 64
+export const MAX_CODE_MEMORY_MB = 2048
 export const MAX_CODE_CHARS = 50_000
 export const MAX_STREAM_BYTES = 32 * 1024
 export const MAX_INPUT_JSON_BYTES = 5 * 1024 * 1024
@@ -124,6 +133,12 @@ export function clampCodeTimeoutMs(raw: unknown): number {
   const n = Number(raw)
   if (!Number.isFinite(n)) return DEFAULT_CODE_TIMEOUT_MS
   return Math.min(Math.max(Math.round(n), MIN_CODE_TIMEOUT_MS), MAX_CODE_TIMEOUT_MS)
+}
+
+export function clampMemoryMb(raw?: unknown): number {
+  const n = Number(raw ?? process.env[CODE_MAX_MEMORY_MB_ENV])
+  if (!Number.isFinite(n) || n <= 0) return DEFAULT_CODE_MEMORY_MB
+  return Math.min(Math.max(Math.round(n), MIN_CODE_MEMORY_MB), MAX_CODE_MEMORY_MB)
 }
 
 export function resolveCodeExecutionConfig(
@@ -182,7 +197,7 @@ export function sandboxLabel(backend: CodeSandboxBackend): string {
     case 'docker':
       return 'Docker container (no network)'
     case 'node-permission':
-      return 'Node --permission (FS & network restricted)'
+      return 'Node --permission (FS restricted; NO kernel network isolation)'
     case 'unsafe-local':
       return 'Local subprocess (unsafe-local opt-in; no OS sandbox)'
   }
@@ -284,21 +299,19 @@ function resolveBackendForLanguage(
   if (mode === 'docker') return info.docker ? 'docker' : undefined
   if (mode === 'node-permission') return language === 'javascript' && info.nodePermissionFlag ? 'node-permission' : undefined
 
-  // mode === 'auto': strongest verified isolation first; NEVER unsafe-local.
+  // mode === 'auto': ONLY select real kernel/container network-isolated sandboxes.
+  // Never silently fall back to `node-permission` (no kernel network isolation) or `unsafe-local`.
   if (info.platform === 'linux') {
     if (info.bwrap && hasLocalRuntime) return 'bwrap'
     if (info.docker) return 'docker'
-    if (language === 'javascript' && info.nodePermissionFlag) return 'node-permission'
     return undefined
   }
   if (info.platform === 'darwin') {
     if (info.seatbelt && hasLocalRuntime) return 'seatbelt'
     if (info.docker) return 'docker'
-    if (language === 'javascript' && info.nodePermissionFlag) return 'node-permission'
     return undefined
   }
   if (info.docker) return 'docker'
-  if (language === 'javascript' && info.nodePermissionFlag) return 'node-permission'
   return undefined
 }
 
@@ -331,8 +344,8 @@ export function detectSandboxCapabilities(): SandboxCapabilities {
   if (!summaryParts.length) {
     summaryParts.push(
       process.platform === 'linux'
-        ? 'No sandbox available — install bubblewrap + python3 (`apt-get install -y bubblewrap python3`) or Docker'
-        : 'No sandbox available — enable Docker or set LOOPENGINE_CODE_SANDBOX=unsafe-local for local dev only',
+        ? 'No offline sandbox available — install bubblewrap + python3 (`apt-get install -y bubblewrap python3`) or Docker'
+        : 'No offline sandbox available — enable Docker or explicitly opt into LOOPENGINE_CODE_SANDBOX=node-permission / unsafe-local for local dev',
     )
   }
 
@@ -445,47 +458,106 @@ function stageInputFiles(inputFiles: string[] | undefined, inputDir: string, age
   }
 }
 
-function collectOutputFiles(outputDir: string, persistOutputs: boolean, agentFiles?: AgentFiles): SandboxOutputFile[] {
-  if (!existsSync(outputDir)) return []
+function collectOutputFiles(
+  outputDir: string,
+  expectedRealOutputDir: string,
+  persistOutputs: boolean,
+  agentFiles?: AgentFiles,
+): { files: SandboxOutputFile[]; warnings: string[] } {
+  const warnings: string[] = []
+  if (!existsSync(outputDir)) return { files: [], warnings }
+
+  // Defense-in-depth against symlink swap of the output directory itself!
+  let dirLstat
+  try {
+    dirLstat = lstatSync(outputDir)
+  } catch {
+    return { files: [], warnings }
+  }
+  if (!dirLstat.isDirectory() || dirLstat.isSymbolicLink()) {
+    warnings.push('Rejected output directory: output path was replaced with a symlink or non-directory.')
+    return { files: [], warnings }
+  }
+  let realOutDir: string
+  try {
+    realOutDir = realpathSync(outputDir)
+  } catch {
+    warnings.push('Rejected output directory: could not resolve output directory path.')
+    return { files: [], warnings }
+  }
+  if (realOutDir !== expectedRealOutputDir) {
+    warnings.push('Rejected output directory: resolved path escaped the sandbox output directory.')
+    return { files: [], warnings }
+  }
+
   const collected: Array<{ name: string; src: string; bytes: number }> = []
   let totalBytes = 0
+  const rawEntries = readdirSync(realOutDir).sort()
 
-  for (const entry of readdirSync(outputDir)) {
-    if (collected.length >= MAX_OUTPUT_FILES) break
-    const full = path.join(outputDir, entry)
+  for (const entry of rawEntries) {
+    const full = path.join(realOutDir, entry)
     let st
     try {
       st = lstatSync(full)
     } catch {
       continue
     }
-    // Never follow symlinks created inside the sandbox.
-    if (!st.isFile() || st.isSymbolicLink()) continue
-    if (totalBytes + st.size > MAX_OUTPUT_TOTAL_BYTES) continue
+    if (st.isSymbolicLink()) {
+      warnings.push(`Skipped "${entry}": symlinks in output/ are not allowed.`)
+      continue
+    }
+    if (!st.isFile()) {
+      warnings.push(`Skipped "${entry}": only regular files directly inside output/ are collected.`)
+      continue
+    }
+    let realFile: string
+    try {
+      realFile = realpathSync(full)
+    } catch {
+      continue
+    }
+    if (!isInsideDir(realFile, expectedRealOutputDir)) {
+      warnings.push(`Skipped "${entry}": file resolves outside sandbox output directory.`)
+      continue
+    }
+    if (collected.length >= MAX_OUTPUT_FILES) {
+      warnings.push(`Skipped "${entry}": exceeded max ${MAX_OUTPUT_FILES} output files.`)
+      continue
+    }
+    if (totalBytes + st.size > MAX_OUTPUT_TOTAL_BYTES) {
+      warnings.push(`Skipped "${entry}" (${st.size} bytes): exceeded total ${Math.round(MAX_OUTPUT_TOTAL_BYTES / (1024 * 1024))} MB output limit.`)
+      continue
+    }
     totalBytes += st.size
     const safeName = entry.replace(/[^A-Za-z0-9._-]/g, '_') || `output_${collected.length + 1}`
-    collected.push({ name: safeName, src: full, bytes: st.size })
+    collected.push({ name: safeName, src: realFile, bytes: st.size })
   }
 
-  if (!collected.length) return []
+  if (!collected.length) return { files: [], warnings }
   if (!persistOutputs || !agentFiles) {
-    return collected.map((f) => ({ name: f.name, bytes: f.bytes, ephemeral: true }))
+    return {
+      files: collected.map((f) => ({ name: f.name, bytes: f.bytes, ephemeral: true })),
+      warnings,
+    }
   }
 
   const runFolder = `exec-${randomBytes(4).toString('hex')}`
   const destDir = path.join(agentFiles.dir, runFolder)
   mkdirSync(destDir, { recursive: true })
-  return collected.map((f) => {
-    const rel = path.join(runFolder, f.name)
-    const dest = path.join(destDir, f.name)
-    copyFileSync(f.src, dest)
-    return {
-      name: f.name,
-      bytes: f.bytes,
-      path: rel,
-      link: agentFiles.link(rel),
-    }
-  })
+  return {
+    files: collected.map((f) => {
+      const rel = path.join(runFolder, f.name)
+      const dest = path.join(destDir, f.name)
+      copyFileSync(f.src, dest)
+      return {
+        name: f.name,
+        bytes: f.bytes,
+        path: rel,
+        link: agentFiles.link(rel),
+      }
+    }),
+    warnings,
+  }
 }
 
 // ---------- Backend command builders ----------
@@ -494,7 +566,14 @@ function sbplQuote(p: string): string {
   return `"${p.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
 }
 
-function buildSeatbeltProfile(workDir: string, runtimeBin: string, rpcSocketPath?: string): string {
+function buildSeatbeltProfile(params: {
+  workDir: string
+  outputDir: string
+  scratchTmpDir: string
+  runtimeBin: string
+  rpcSocketPath?: string
+}): string {
+  const { workDir, outputDir, scratchTmpDir, runtimeBin, rpcSocketPath } = params
   const realRuntime = realpathSync(runtimeBin)
   const runtimePrefix = path.dirname(path.dirname(realRuntime))
   const cwd = realpathSync(process.cwd())
@@ -503,14 +582,31 @@ function buildSeatbeltProfile(workDir: string, runtimeBin: string, rpcSocketPath
   const rules: string[] = [
     '(version 1)',
     '(allow default)',
+    // Network: completely offline except the optional per-call PTC Unix socket.
     '(deny network*)',
   ]
   if (rpcSocketPath) {
     rules.push(`(allow network-outbound (remote unix-socket (path-literal ${sbplQuote(rpcSocketPath)})))`)
   }
   rules.push(
+    // Process & kernel isolation: cannot see, inspect memory/env of, or signal other processes, and cannot fork.
+    '(deny signal)',
+    '(allow signal (target self))',
+    '(deny process-info*)',
+    '(allow process-info* (target self))',
+    '(deny sysctl-read (sysctl-name-prefix "kern.proc"))',
+    '(deny mach-priv-task-port)',
+    '(deny mach-priv-host-port)',
+    '(deny process-fork)',
+    // Filesystem writes: ONLY children of outputDir and scratchTmpDir are writable.
+    // Deny unlink/create/mode on the literal outputDir/scratchTmpDir mount roots themselves
+    // so a script can never rmdir/rename/replace output/ with a symlink.
     '(deny file-write*)',
-    `(allow file-write* (subpath ${sbplQuote(workDir)}) (literal "/dev/null") (literal "/dev/zero"))`,
+    `(allow file-write* (subpath ${sbplQuote(outputDir)}) (subpath ${sbplQuote(scratchTmpDir)}) (literal "/dev/null") (literal "/dev/zero"))`,
+    `(deny file-write-unlink (literal ${sbplQuote(outputDir)}) (literal ${sbplQuote(scratchTmpDir)}))`,
+    `(deny file-write-create (literal ${sbplQuote(outputDir)}) (literal ${sbplQuote(scratchTmpDir)}))`,
+    `(deny file-write-mode (literal ${sbplQuote(outputDir)}) (literal ${sbplQuote(scratchTmpDir)}))`,
+    // Filesystem reads: deny home/user dirs and workspace root.
     '(deny file-read* (subpath "/Users") (subpath "/home") (subpath "/root") (literal "/etc/shadow"))',
   )
   // Allow runtime libraries if node/python lives under /Users (e.g. nvm, pyenv, mise)
@@ -530,53 +626,21 @@ function buildSeatbeltProfile(workDir: string, runtimeBin: string, rpcSocketPath
   for (const s of sensitive) {
     rules.push(`(deny file-read* (subpath ${sbplQuote(s)}))`)
   }
-  // Always allow ephemeral workDir (and RPC socket parent if outside workDir)
-  rules.push(`(allow file-read* (subpath ${sbplQuote(workDir)}))`)
+  // Allow reading ephemeral sandbox dirs (and RPC socket parent if outside workDir)
+  rules.push(`(allow file-read* (subpath ${sbplQuote(workDir)}) (subpath ${sbplQuote(scratchTmpDir)}))`)
   if (rpcSocketPath) {
     rules.push(`(allow file-read* (subpath ${sbplQuote(path.dirname(rpcSocketPath))}))`)
   }
   return rules.join('\n')
 }
 
-function writeNodeNetGuard(workDir: string, rpcSocketPath?: string): string {
-  const guardPath = path.join(workDir, '_le_net_guard.mjs')
-  const src = `
-import net from 'node:net'
-import http from 'node:http'
-import https from 'node:https'
-import dns from 'node:dns'
-import dgram from 'node:dgram'
-
-const ALLOWED_SOCKET = ${JSON.stringify(rpcSocketPath ?? '')}
-const deny = () => { throw new Error('EACCES: outbound network is disabled in LoopEngine code sandbox') }
-
-const origConnect = net.Socket.prototype.connect
-net.Socket.prototype.connect = function (...args) {
-  const first = args[0]
-  const target = typeof first === 'string' ? first : (first && typeof first === 'object' ? first.path : undefined)
-  if (ALLOWED_SOCKET && target === ALLOWED_SOCKET) return origConnect.apply(this, args)
-  deny()
-}
-http.request = deny
-http.get = deny
-https.request = deny
-https.get = deny
-dns.lookup = (_h, _o, cb) => { const fn = typeof _o === 'function' ? _o : cb; if (typeof fn === 'function') fn(new Error('EACCES: DNS disabled in sandbox')); else deny() }
-dgram.createSocket = deny
-if (typeof globalThis.fetch === 'function') globalThis.fetch = async () => deny()
-if (typeof globalThis.WebSocket !== 'undefined') globalThis.WebSocket = class { constructor() { deny() } }
-`
-  writeFileSync(guardPath, src, 'utf8')
-  return guardPath
-}
-
-function sanitizedEnv(workDir: string, runtimeBin: string, tz: string): NodeJS.ProcessEnv {
+function sanitizedEnv(homeDir: string, tmpDirPath: string, runtimeBin: string, tz: string): NodeJS.ProcessEnv {
   const binDir = path.dirname(runtimeBin)
   const basePath = '/usr/local/bin:/usr/bin:/bin'
   return {
     PATH: binDir && !basePath.split(':').includes(binDir) ? `${binDir}:${basePath}` : basePath,
-    HOME: workDir,
-    TMPDIR: workDir,
+    HOME: homeDir,
+    TMPDIR: tmpDirPath,
     TZ: tz,
     LC_ALL: 'C.UTF-8',
     LANG: 'C.UTF-8',
@@ -600,13 +664,17 @@ function buildSpawnSpec(params: {
   caps: SandboxCapabilities
   workDir: string
   inputDir: string
+  outputDir: string
+  scratchTmpDir: string
   scriptName: string
   tz: string
+  maxMemoryMb: number
   dockerImage?: string
   rpcBridge?: CodeRpcBridge
 }): SpawnSpec {
-  const { backend, language, caps, workDir, inputDir, scriptName, tz, dockerImage, rpcBridge } = params
+  const { backend, language, caps, workDir, inputDir, outputDir, scratchTmpDir, scriptName, tz, maxMemoryMb, dockerImage, rpcBridge } = params
   const scriptInWork = path.join(workDir, scriptName)
+  const nodeMemFlag = `--max-old-space-size=${maxMemoryMb}`
 
   if (backend === 'docker') {
     const containerName = `le-exec-${randomBytes(5).toString('hex')}`
@@ -624,21 +692,26 @@ function buildSpawnSpec(params: {
       '--read-only',
       '--cap-drop=ALL',
       '--security-opt=no-new-privileges',
-      '--memory=256m',
+      `--memory=${maxMemoryMb}m`,
+      `--memory-swap=${maxMemoryMb}m`,
       '--cpus=1',
       '--pids-limit=64',
       '--user=65534:65534',
       '--tmpfs',
       '/tmp:rw,noexec,nosuid,size=64m',
+      // Mount /work and /work/input READ-ONLY; ONLY /work/output is writable
+      // so the script can never replace /work/output or /work/input with symlinks.
       '-v',
-      `${workDir}:/work:rw`,
+      `${workDir}:/work:ro`,
       '-v',
       `${inputDir}:/work/input:ro`,
+      '-v',
+      `${outputDir}:/work/output:rw`,
       ...(rpcBridge ? ['-v', `${rpcBridge.dir}:/run/le:rw`] : []),
       '-w',
       '/work',
       '-e',
-      'HOME=/work',
+      'HOME=/tmp',
       '-e',
       'TMPDIR=/tmp',
       '-e',
@@ -650,8 +723,7 @@ function buildSpawnSpec(params: {
       '-e',
       'PYTHONIOENCODING=utf-8',
       image,
-      language === 'python' ? 'python3' : 'node',
-      `/work/${scriptName}`,
+      ...(language === 'python' ? ['python3', `/work/${scriptName}`] : ['node', nodeMemFlag, `/work/${scriptName}`]),
     ]
     return { command: 'docker', args, cwd: workDir, env: { PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin' }, dockerContainerName: containerName }
   }
@@ -675,12 +747,16 @@ function buildSpawnSpec(params: {
       '/dev',
       '--tmpfs',
       '/tmp',
-      '--bind',
+      // /work and /work/input are read-only; ONLY /work/output is writable.
+      '--ro-bind',
       workDir,
       '/work',
       '--ro-bind',
       inputDir,
       '/work/input',
+      '--bind',
+      outputDir,
+      '/work/output',
       ...(rpcBridge ? ['--bind', rpcBridge.dir, '/run/le'] : []),
       '--chdir',
       '/work',
@@ -690,7 +766,7 @@ function buildSpawnSpec(params: {
       `${path.dirname(runtimeBin)}:/usr/local/bin:/usr/bin:/bin`,
       '--setenv',
       'HOME',
-      '/work',
+      '/tmp',
       '--setenv',
       'TMPDIR',
       '/tmp',
@@ -707,47 +783,58 @@ function buildSpawnSpec(params: {
       'PYTHONIOENCODING',
       'utf-8',
       '--',
-      runtimeBin,
-      `/work/${scriptName}`,
+      ...(language === 'python' ? [runtimeBin, `/work/${scriptName}`] : [runtimeBin, nodeMemFlag, `/work/${scriptName}`]),
     )
     return { command: 'bwrap', args, cwd: workDir, env: { PATH: process.env.PATH ?? '/usr/bin:/bin' } }
   }
 
   if (backend === 'seatbelt') {
-    const profile = buildSeatbeltProfile(workDir, runtimeBin, rpcBridge?.socketPath)
+    const profile = buildSeatbeltProfile({
+      workDir,
+      outputDir,
+      scratchTmpDir,
+      runtimeBin,
+      rpcSocketPath: rpcBridge?.socketPath,
+    })
     return {
       command: '/usr/bin/sandbox-exec',
-      args: ['-p', profile, runtimeBin, scriptInWork],
+      args: [
+        '-p',
+        profile,
+        runtimeBin,
+        ...(language === 'javascript' ? [nodeMemFlag] : []),
+        scriptInWork,
+      ],
       cwd: workDir,
-      env: sanitizedEnv(workDir, runtimeBin, tz),
+      env: sanitizedEnv(scratchTmpDir, scratchTmpDir, runtimeBin, tz),
     }
   }
 
   if (backend === 'node-permission') {
-    const guardPath = writeNodeNetGuard(workDir, rpcBridge?.socketPath)
     const flag = caps.nodePermissionFlag ?? '--permission'
     return {
       command: runtimeBin,
       args: [
         flag,
+        nodeMemFlag,
         `--allow-fs-read=${workDir}`,
-        `--allow-fs-write=${workDir}`,
+        `--allow-fs-read=${scratchTmpDir}`,
+        `--allow-fs-write=${outputDir}`,
+        `--allow-fs-write=${scratchTmpDir}`,
         ...(rpcBridge ? [`--allow-fs-read=${rpcBridge.dir}`, `--allow-fs-write=${rpcBridge.dir}`] : []),
-        '--import',
-        guardPath,
         scriptInWork,
       ],
       cwd: workDir,
-      env: sanitizedEnv(workDir, runtimeBin, tz),
+      env: sanitizedEnv(scratchTmpDir, scratchTmpDir, runtimeBin, tz),
     }
   }
 
   // unsafe-local (explicit opt-in only)
   return {
     command: runtimeBin,
-    args: [scriptInWork],
+    args: [...(language === 'javascript' ? [nodeMemFlag] : []), scriptInWork],
     cwd: workDir,
-    env: sanitizedEnv(workDir, runtimeBin, tz),
+    env: sanitizedEnv(scratchTmpDir, scratchTmpDir, runtimeBin, tz),
   }
 }
 
@@ -773,15 +860,33 @@ export async function executeSandboxedCode(req: SandboxExecRequest): Promise<San
   }
 
   const timeoutMs = clampCodeTimeoutMs(req.timeoutMs)
+  const maxMemoryMb = clampMemoryMb(req.maxMemoryMb)
   const release = await acquireSlot(req.signal)
   const tz = workspaceTimeZone()
-  const workDir = realpathSync(mkdtempSync(path.join(tmpdir(), `le-x-${randomBytes(3).toString('hex')}-`)))
-  const inputDir = path.join(workDir, 'input')
-  const outputDir = path.join(workDir, 'output')
+
+  // Separate sandbox root with `work/`, `work/input`, `work/output`, and sibling `tmp/`.
+  // For bwrap & docker, sibling `input/` and `output/` are mounted over stub dirs inside
+  // read-only `/work`; for seatbelt/node-permission, only `work/output` and `tmp/` are writable.
+  const execRoot = realpathSync(mkdtempSync(path.join(tmpdir(), `le-x-${randomBytes(3).toString('hex')}-`)))
+  const workDir = path.join(execRoot, 'work')
+  const scratchTmpDir = path.join(execRoot, 'tmp')
+  const separateMounts = backend === 'bwrap' || backend === 'docker'
+  const inputDir = separateMounts ? path.join(execRoot, 'input') : path.join(workDir, 'input')
+  const outputDir = separateMounts ? path.join(execRoot, 'output') : path.join(workDir, 'output')
 
   try {
+    mkdirSync(workDir, { recursive: true })
+    mkdirSync(scratchTmpDir, { recursive: true })
     mkdirSync(inputDir, { recursive: true })
     mkdirSync(outputDir, { recursive: true })
+    if (separateMounts) {
+      // Empty mountpoint stubs inside read-only /work for bwrap & docker.
+      mkdirSync(path.join(workDir, 'input'), { recursive: true })
+      mkdirSync(path.join(workDir, 'output'), { recursive: true })
+    }
+
+    const expectedRealInputDir = realpathSync(inputDir)
+    const expectedRealOutputDir = realpathSync(outputDir)
 
     if (req.inputJson !== undefined) {
       const jsonText = JSON.stringify(req.inputJson, null, 2)
@@ -792,7 +897,7 @@ export async function executeSandboxedCode(req: SandboxExecRequest): Promise<San
     }
     stageInputFiles(req.inputFiles, inputDir, req.agentFiles)
 
-    // Write read-only input permissions before running script
+    // Make staged input files read-only before running script
     for (const f of readdirSync(inputDir)) {
       try { chmodSync(path.join(inputDir, f), 0o444) } catch {}
     }
@@ -802,15 +907,19 @@ export async function executeSandboxedCode(req: SandboxExecRequest): Promise<San
 
     // Generate PTC helper module inside workDir when RPC bridge is attached
     if (req.rpcBridge) {
-      const sockInSandbox = backend === 'docker' || backend === 'bwrap' ? '/run/le/r.sock' : req.rpcBridge.socketPath
+      const sockInSandbox = separateMounts ? '/run/le/r.sock' : req.rpcBridge.socketPath
       if (req.language === 'python') writePythonRpcClient(workDir, sockInSandbox)
       else writeJsRpcClient(workDir, sockInSandbox)
     }
 
     if (backend === 'docker') {
-      // Container runs as uid 65534; allow it to write /work/output.
-      chmodSync(workDir, 0o777)
+      // Container runs as uid 65534; allow it to write /work/output only.
       chmodSync(outputDir, 0o777)
+    } else if (backend === 'seatbelt' || backend === 'node-permission') {
+      // Freeze workDir and inputDir mode bits as read-only (0o555) so neither
+      // output/ nor input/ can be unlinked, renamed, or replaced with symlinks.
+      try { chmodSync(inputDir, 0o555) } catch {}
+      try { chmodSync(workDir, 0o555) } catch {}
     }
 
     const spec = buildSpawnSpec({
@@ -819,39 +928,72 @@ export async function executeSandboxedCode(req: SandboxExecRequest): Promise<San
       caps,
       workDir,
       inputDir,
+      outputDir,
+      scratchTmpDir,
       scriptName,
       tz,
+      maxMemoryMb,
       dockerImage: req.dockerImage,
       rpcBridge: req.rpcBridge,
     })
 
     const started = Date.now()
-    const run = await runChild(spec, timeoutMs, req.signal)
+    const run = await runChild(spec, timeoutMs, maxMemoryMb, backend === 'docker', req.signal)
     const durationMs = Date.now() - started
-    const outputFiles = collectOutputFiles(outputDir, req.persistOutputs !== false, req.agentFiles)
+
+    // Verify inputDir was not swapped before any cleanup; collectOutputFiles verifies outputDir itself too.
+    const collected = collectOutputFiles(outputDir, expectedRealOutputDir, req.persistOutputs !== false, req.agentFiles)
+
+    // Restore write bit on real input files (strictly skipping symlinks) before rmSync
+    try {
+      const inLstat = lstatSync(inputDir)
+      if (inLstat.isDirectory() && !inLstat.isSymbolicLink() && realpathSync(inputDir) === expectedRealInputDir) {
+        for (const f of readdirSync(expectedRealInputDir)) {
+          const full = path.join(expectedRealInputDir, f)
+          try {
+            const fst = lstatSync(full)
+            if (!fst.isSymbolicLink() && fst.isFile()) chmodSync(full, 0o600)
+          } catch {}
+        }
+      }
+    } catch {}
 
     return {
-      ok: !run.timedOut && !run.aborted && run.exitCode === 0,
+      ok: !run.timedOut && !run.memoryLimitExceeded && !run.aborted && run.exitCode === 0,
       language: req.language,
       sandbox: backend,
       exitCode: run.exitCode,
       timedOut: run.timedOut,
+      memoryLimitExceeded: run.memoryLimitExceeded,
       aborted: run.aborted,
       durationMs,
       stdout: run.stdout,
       stderr: run.stderr,
-      outputFiles,
+      outputFiles: collected.files,
+      outputWarnings: collected.warnings,
     }
   } finally {
     release()
     try {
-      // Restore write permission on input files so rmSync succeeds cleanly.
+      // Restore write bit on real workDir & inputDir (strictly skipping symlinks) before rmSync.
+      if (existsSync(workDir)) {
+        const wst = lstatSync(workDir)
+        if (wst.isDirectory() && !wst.isSymbolicLink()) chmodSync(workDir, 0o700)
+      }
       if (existsSync(inputDir)) {
-        for (const f of readdirSync(inputDir)) {
-          try { chmodSync(path.join(inputDir, f), 0o600) } catch {}
+        const st = lstatSync(inputDir)
+        if (st.isDirectory() && !st.isSymbolicLink()) {
+          chmodSync(inputDir, 0o700)
+          for (const f of readdirSync(inputDir)) {
+            const p = path.join(inputDir, f)
+            try {
+              const fst = lstatSync(p)
+              if (!fst.isSymbolicLink() && fst.isFile()) chmodSync(p, 0o600)
+            } catch {}
+          }
         }
       }
-      rmSync(workDir, { recursive: true, force: true })
+      rmSync(execRoot, { recursive: true, force: true })
     } catch {
       // Best-effort cleanup.
     }
@@ -874,11 +1016,101 @@ function appendCapped(chunks: Buffer[], totalRef: { bytes: number; truncated: bo
   }
 }
 
+function readVmRssKbLinux(pid: number): number {
+  try {
+    const status = readFileSync(`/proc/${pid}/status`, 'utf8')
+    const m = /^VmRSS:\s+(\d+)\s+kB/m.exec(status)
+    return m ? Number(m[1]) : 0
+  } catch {
+    return 0
+  }
+}
+
+function readRssKbLinux(rootPid: number): number | undefined {
+  try {
+    const pids = new Set<number>([rootPid])
+    // Collect all descendants + same-process-group members so bwrap's inner
+    // sandboxed Python/Node process (which runs in a new session & PID namespace)
+    // is accounted for, not just the tiny bwrap wrapper process.
+    const childrenOf = new Map<number, number[]>()
+    for (const entry of readdirSync('/proc')) {
+      if (!/^\d+$/.test(entry)) continue
+      const p = Number(entry)
+      try {
+        const stat = readFileSync(`/proc/${entry}/stat`, 'utf8')
+        const closeParen = stat.lastIndexOf(')')
+        if (closeParen === -1) continue
+        const fields = stat.slice(closeParen + 2).split(' ')
+        const ppid = Number(fields[1])
+        const pgrp = Number(fields[2])
+        if (Number.isFinite(ppid)) {
+          let list = childrenOf.get(ppid)
+          if (!list) {
+            list = []
+            childrenOf.set(ppid, list)
+          }
+          list.push(p)
+        }
+        if (pgrp === rootPid) pids.add(p)
+      } catch {}
+    }
+    const queue = [...pids]
+    while (queue.length) {
+      const cur = queue.pop()!
+      for (const childPid of childrenOf.get(cur) ?? []) {
+        if (!pids.has(childPid)) {
+          pids.add(childPid)
+          queue.push(childPid)
+        }
+      }
+    }
+    let totalKb = 0
+    for (const p of pids) totalKb += readVmRssKbLinux(p)
+    return totalKb > 0 ? totalKb : undefined
+  } catch {
+    const self = readVmRssKbLinux(rootPid)
+    return self > 0 ? self : undefined
+  }
+}
+
+function readRssKbMac(rootPid: number): Promise<number | undefined> {
+  const sumLines = (stdout: string): number | undefined => {
+    let total = 0
+    for (const line of stdout.split(/\r?\n/)) {
+      const n = Number(line.trim())
+      if (Number.isFinite(n) && n > 0) total += n
+    }
+    return total > 0 ? total : undefined
+  }
+  return new Promise((resolve) => {
+    // Sum RSS across the whole process group (child is spawned detached as PGID leader).
+    execFile('/bin/ps', ['-o', 'rss=', '-g', String(rootPid)], { timeout: 400 }, (err, stdout) => {
+      const groupTotal = !err ? sumLines(stdout) : undefined
+      if (groupTotal !== undefined) {
+        resolve(groupTotal)
+        return
+      }
+      execFile('/bin/ps', ['-o', 'rss=', '-p', String(rootPid)], { timeout: 400 }, (err2, stdout2) => {
+        resolve(!err2 ? sumLines(stdout2) : undefined)
+      })
+    })
+  })
+}
+
 function runChild(
   spec: SpawnSpec,
   timeoutMs: number,
+  maxMemoryMb: number,
+  dockerEnforcesMemory: boolean,
   signal?: AbortSignal,
-): Promise<{ exitCode: number | null; timedOut: boolean; aborted: boolean; stdout: string; stderr: string }> {
+): Promise<{
+  exitCode: number | null
+  timedOut: boolean
+  memoryLimitExceeded: boolean
+  aborted: boolean
+  stdout: string
+  stderr: string
+}> {
   return new Promise((resolve, reject) => {
     const useGroup = process.platform !== 'win32'
     const child = spawn(spec.command, spec.args, {
@@ -893,8 +1125,43 @@ function runChild(
     const outState = { bytes: 0, truncated: false }
     const errState = { bytes: 0, truncated: false }
     let timedOut = false
+    let memoryLimitExceeded = false
     let aborted = false
     let settled = false
+    let exitCode: number | null = null
+    let forceSettleTimer: NodeJS.Timeout | undefined
+    let memPollTimer: NodeJS.Timeout | undefined
+    let memPolling = false
+
+    const fmt = (chunks: Buffer[], truncated: boolean) => {
+      const s = Buffer.concat(chunks).toString('utf8')
+      return truncated ? `${s}\n[…output truncated at ${MAX_STREAM_BYTES} bytes]` : s
+    }
+
+    const cleanupTimers = () => {
+      clearTimeout(timer)
+      if (forceSettleTimer) clearTimeout(forceSettleTimer)
+      if (memPollTimer) clearInterval(memPollTimer)
+      signal?.removeEventListener('abort', onAbort)
+    }
+
+    const finish = (code: number | null) => {
+      if (settled) return
+      settled = true
+      cleanupTimers()
+      let stderrText = fmt(errChunks, errState.truncated)
+      if (memoryLimitExceeded) {
+        stderrText = `${stderrText}${stderrText ? '\n' : ''}Process terminated: exceeded ${maxMemoryMb} MB memory limit.`
+      }
+      resolve({
+        exitCode: code,
+        timedOut,
+        memoryLimitExceeded,
+        aborted,
+        stdout: fmt(outChunks, outState.truncated),
+        stderr: stderrText,
+      })
+    }
 
     const killTree = () => {
       if (spec.dockerContainerName) {
@@ -907,6 +1174,12 @@ function runChild(
           if (useGroup) process.kill(-child.pid, 'SIGKILL')
           else child.kill('SIGKILL')
         } catch {}
+      }
+      // Destroy stdio pipes so a detached grandchild holding pipe FDs can NEVER stall settlement past timeout.
+      try { child.stdout?.destroy() } catch {}
+      try { child.stderr?.destroy() } catch {}
+      if (!forceSettleTimer) {
+        forceSettleTimer = setTimeout(() => finish(exitCode), 200)
       }
     }
 
@@ -921,33 +1194,49 @@ function runChild(
     }
     signal?.addEventListener('abort', onAbort, { once: true })
 
+    // Enforce RSS memory ceiling on macOS & Linux when Docker cgroup isn't already enforcing it.
+    if (!dockerEnforcesMemory && child.pid && (process.platform === 'darwin' || process.platform === 'linux')) {
+      const maxKb = maxMemoryMb * 1024
+      const pid = child.pid
+      memPollTimer = setInterval(() => {
+        if (settled || memPolling) return
+        memPolling = true
+        const check = async () => {
+          try {
+            const rssKb = process.platform === 'linux' ? readRssKbLinux(pid) : await readRssKbMac(pid)
+            if (rssKb !== undefined && rssKb > maxKb && !settled) {
+              memoryLimitExceeded = true
+              killTree()
+            }
+          } finally {
+            memPolling = false
+          }
+        }
+        void check()
+      }, 80)
+    }
+
     child.stdout?.on('data', (c: Buffer) => appendCapped(outChunks, outState, c))
     child.stderr?.on('data', (c: Buffer) => appendCapped(errChunks, errState, c))
 
     child.once('error', (err) => {
       if (settled) return
       settled = true
-      clearTimeout(timer)
-      signal?.removeEventListener('abort', onAbort)
+      cleanupTimers()
       reject(new CodeSandboxError(`Failed to launch sandbox (${spec.command}): ${err.message}`))
     })
 
-    child.once('close', (code) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      signal?.removeEventListener('abort', onAbort)
-      const fmt = (chunks: Buffer[], truncated: boolean) => {
-        const s = Buffer.concat(chunks).toString('utf8')
-        return truncated ? `${s}\n[…output truncated at ${MAX_STREAM_BYTES} bytes]` : s
+    // On `exit`, if the child already exited but a detached grandchild kept stdio open,
+    // wait at most 200ms for stdio flush before settling so timeouts cannot be dodged.
+    child.once('exit', (code) => {
+      exitCode = code
+      if (!forceSettleTimer) {
+        forceSettleTimer = setTimeout(() => finish(code), 200)
       }
-      resolve({
-        exitCode: code,
-        timedOut,
-        aborted,
-        stdout: fmt(outChunks, outState.truncated),
-        stderr: fmt(errChunks, errState.truncated),
-      })
+    })
+
+    child.once('close', (code) => {
+      finish(code)
     })
   })
 }

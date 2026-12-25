@@ -24,7 +24,7 @@ describe('workflow runs', () => {
     expect(run).toMatchObject({ status: 'running', workflow_id: 'refund-check', params: { order_number: 'EM20-1' }, source: 'api' })
     await runner.idle()
 
-    expect(execute).toHaveBeenCalledWith('cs', 'Check the refund request for order EM20-1.', run.session_id, { workflowId: 'refund-check' })
+    expect(execute).toHaveBeenCalledWith('cs', 'Check the refund request for order EM20-1.', run.session_id, { workflowId: 'refund-check', memoryAccess: 'anonymous' })
     expect(await getAgentRun('cs', run.run_id)).toMatchObject({ status: 'done', result: 'Refunded $84.', finished_at: expect.any(String) })
   })
 
@@ -179,7 +179,7 @@ describe('workflow runs', () => {
     const run = await runner.start({ ...input, decisions_to: 'inbox', test: true })
     await runner.idle()
 
-    expect(execute).toHaveBeenCalledWith('cs', input.message, run.session_id, { workflowId: 'refund-check', decisionsTo: 'inbox', test: true })
+    expect(execute).toHaveBeenCalledWith('cs', input.message, run.session_id, { workflowId: 'refund-check', decisionsTo: 'inbox', test: true, memoryAccess: 'anonymous' })
     expect(await getAgentRun('cs', run.run_id)).toMatchObject({ decisions_to: 'inbox', test: true, status: 'done' })
   })
 })

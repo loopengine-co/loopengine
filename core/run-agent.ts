@@ -32,10 +32,10 @@ import { loadGatewayToolsFromDir } from './gateways/index.js'
 import { loadMcpAppTools } from './mcp/mcp-runtime.js'
 import { createReadSkillFileTool, skillExtraFiles, summarizeSkillFiles } from './system-tools/read_skill_file.js'
 import { workspaceFacts, workspaceFactsEnabled } from './workspace-facts.js'
-import { systemTools, createAskUserTool, createScheduleTools, createContextTools, createAgentRunsTools, createMemoryTools, createExecuteCodeTool, CliQuestionHandler, isDurableQuestionHandler, type PendingQuestion } from './system-tools/index.js'
+import { systemTools, createAskUserTool, createScheduleTools, createContextTools, createAgentRunsTools, createMemoryTools, createExecuteCodeTool, CliQuestionHandler, isDurableQuestionHandler, type ExecuteCodeBridgeProvider, type PendingQuestion } from './system-tools/index.js'
 import { isMemoryWriteAction } from './system-tools/memory.js'
 import { EphemeralMemoryStore, getMemoryStore, memoryPromptBlock, resolveMemoryConfig, type ResolvedMemoryConfig } from './memory.js'
-import { resolveCodeExecutionConfig } from './security/code-sandbox.js'
+import { resolveCodeExecutionConfig, type ResolvedCodeExecutionConfig } from './security/code-sandbox.js'
 import type { BridgedToolSummary } from './security/code-rpc.js'
 import { readScope } from './context/space-scope.js'
 import { readProfile } from './context/profile.js'
@@ -1036,6 +1036,286 @@ function contextToolHints(config: AgentConfig, history: Message[], userMessage?:
   return { namedText: parts.join('\n'), usedTools }
 }
 
+/** Max serialized result size passed over the local Unix-socket PTC bridge into
+ * a `system_execute_code` script (10 MB). Scripts exist specifically to filter,
+ * aggregate, and transform large tool payloads without blowing up LLM context —
+ * truncating at `MAX_TOOL_RESULT_CHARS` (40k) corrupts JSON before the script
+ * can process it. Oversized payloads fail cleanly instead of returning broken text. */
+export const MAX_PTC_RESULT_CHARS = 10 * 1024 * 1024
+
+const PTC_BLOCKED_NAMES = new Set([
+  'system_execute_code',
+  'system_ask_user',
+  'system_schedule_task',
+  'system_list_scheduled_tasks',
+  'system_check_scheduled_task',
+  'system_cancel_scheduled_task',
+])
+
+const PTC_BUILTIN_READ_NAMES = new Set([
+  'system_read_file',
+  'system_read_skill_file',
+  'system_context_documents',
+  'system_agent_runs',
+  'system_memory',
+])
+
+export interface PtcBridgeRuntime {
+  config: AgentConfig
+  codeCfg: ResolvedCodeExecutionConfig
+  scope: Scope
+  tools: ToolDefinition[]
+  toolsByName: Map<string, ToolDefinition>
+  builtIn: Set<ToolDefinition>
+  rules: SafeRuleSet
+  hooks?: AgentHooks
+  isSafeTool: SafetyClassifier
+  toolContext: ToolContext
+  sessionId?: string
+  customerId?: string
+  evalMode?: boolean
+  evalReplay?: RecordedCall[]
+  onUntrustedResult?: (toolName: string, text: string) => void
+  maxResultChars?: number
+  signal?: AbortSignal
+}
+
+function isPtcEligibleTool(t: ToolDefinition, rt: PtcBridgeRuntime): boolean {
+  if (PTC_BLOCKED_NAMES.has(t.name)) return false
+  if (Array.isArray(rt.codeCfg.allowTools) && !rt.codeCfg.allowTools.includes(t.name)) return false
+  const isReadOnly =
+    PTC_BUILTIN_READ_NAMES.has(t.name) ||
+    rt.isSafeTool({ id: '', name: t.name, execute: async () => undefined })
+  if (!isReadOnly) return false
+  if (!rt.builtIn.has(t) && rt.rules.resolve(t.name, {}, rt.scope)[0] === 'deny') return false
+  return true
+}
+
+/** Shared Programmatic Tool Calling (PTC) host bridge used both during live
+ * `runAgent` loops and when executing an approved `system_execute_code` call
+ * from a durable Inbox / API / scheduled checkpoint. */
+export function createPtcBridge(getRuntime: () => PtcBridgeRuntime | undefined): ExecuteCodeBridgeProvider {
+  return {
+    listTools: (): BridgedToolSummary[] => {
+      const rt = getRuntime()
+      if (!rt) return []
+      return rt.tools
+        .filter((t) => isPtcEligibleTool(t, rt))
+        .map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema }))
+    },
+    invoke: async (toolName: string, args: Record<string, unknown>, callSignal?: AbortSignal) => {
+      const rt = getRuntime()
+      if (!rt) return { ok: false, error: 'Tool runtime not ready.' }
+      const target = rt.toolsByName.get(toolName)
+      if (!target) return { ok: false, error: `Unknown tool "${toolName}".` }
+      if (PTC_BLOCKED_NAMES.has(target.name)) {
+        return { ok: false, error: `Tool "${toolName}" cannot be invoked from inside execute_code.` }
+      }
+      if (Array.isArray(rt.codeCfg.allowTools) && !rt.codeCfg.allowTools.includes(target.name)) {
+        return { ok: false, error: `Tool "${toolName}" is not in this agent's codeExecution.allowTools list.` }
+      }
+      if (target.name === 'system_memory') {
+        const act = typeof args.action === 'string' ? args.action.trim().toLowerCase() : ''
+        if (act !== 'list' && act !== 'search') {
+          return { ok: false, error: 'Only read-only system_memory actions ("list" or "search") may be called from inside execute_code.' }
+        }
+      } else {
+        const isReadOnly =
+          PTC_BUILTIN_READ_NAMES.has(target.name) ||
+          rt.isSafeTool({ id: '', name: target.name, execute: async () => undefined })
+        if (!isReadOnly) {
+          return {
+            ok: false,
+            error: `Only read-only tools may be called from inside execute_code. Call "${toolName}" directly outside code so approvals and guardrails apply.`,
+          }
+        }
+      }
+      const bad = inputError(args, target.input_schema as Record<string, unknown> | undefined)
+      if (bad) return { ok: false, error: `Invalid arguments for "${toolName}": ${bad}` }
+
+      const hookAgentDir = agentDirFor(rt.config)
+      const customerFields = rt.customerId
+        ? {
+            customerId: rt.customerId,
+            pastCalls: (tool: string, days: number) =>
+              countCustomerCalls({
+                agent: rt.scope.agent,
+                customerId: rt.customerId!,
+                tool,
+                since: new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString(),
+              }),
+          }
+        : {}
+      const before = await runBeforeToolCall(rt.hooks, {
+        agent: rt.scope.agent,
+        agentDir: hookAgentDir,
+        tenant: rt.scope.tenant,
+        sessionId: rt.sessionId,
+        ...customerFields,
+        env: rt.toolContext.env,
+        tool: toolName,
+        args,
+        toolUseId: `ptc-${Date.now().toString(36)}`,
+      })
+      if (before.action === 'deny' || before.action === 'ask') {
+        if (!rt.evalMode) {
+          recordEvent({
+            agent: rt.scope.agent,
+            kind: 'decision',
+            by: 'guard',
+            data: {
+              tool: toolName,
+              approved: false,
+              guard: true,
+              reason: before.reason,
+              via: 'execute_code',
+              ...(rt.sessionId ? { session_id: rt.sessionId } : {}),
+            },
+          })
+        }
+        return { ok: false, error: `Blocked by guard: ${before.reason}` }
+      }
+      const callInput = before.args
+      if (!rt.builtIn.has(target)) {
+        const [decision] = rt.rules.resolve(toolName, callInput, rt.scope)
+        if (decision !== 'allow') {
+          return {
+            ok: false,
+            error: `Tool "${toolName}" is not pre-allowed (decision: ${decision}). Call it directly outside execute_code.`,
+          }
+        }
+      }
+
+      const limit = rt.maxResultChars ?? MAX_PTC_RESULT_CHARS
+      const enforcePtcLimit = (text: string): { ok: true; result: string } | { ok: false; error: string } => {
+        if (text.length > limit) {
+          return {
+            ok: false,
+            error: `Tool "${toolName}" result exceeded the ${Math.round(limit / (1024 * 1024))} MB code-bridge limit (${text.length} chars); filter or paginate the query.`,
+          }
+        }
+        return { ok: true, result: text }
+      }
+
+      if (rt.evalMode && !rt.builtIn.has(target) && rt.evalReplay) {
+        const at = replayIndex(rt.evalReplay, toolName, callInput)
+        if (at >= 0) {
+          const rec = rt.evalReplay.splice(at, 1)[0]!
+          return rec.failed ? { ok: false, error: rec.result } : enforcePtcLimit(rec.result)
+        }
+      }
+
+      const started = Date.now()
+      try {
+        const rawResult = await target.execute(callInput, { ...rt.toolContext, signal: callSignal ?? rt.signal })
+        const after = await runAfterToolCall(rt.hooks, {
+          agent: rt.scope.agent,
+          agentDir: hookAgentDir,
+          tenant: rt.scope.tenant,
+          sessionId: rt.sessionId,
+          ...(rt.customerId ? { customerId: rt.customerId } : {}),
+          tool: toolName,
+          args: callInput,
+          toolUseId: `ptc-${started.toString(36)}`,
+          result: rawResult,
+          isError: false,
+          durationMs: Date.now() - started,
+        })
+        const effectiveValue = after.value
+        const text = typeof effectiveValue === 'string' ? effectiveValue : JSON.stringify(effectiveValue)
+        if (target.untrusted) {
+          rt.onUntrustedResult?.(toolName, text)
+        }
+        return enforcePtcLimit(text)
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
+    },
+  }
+}
+
+/** Resolves `system_execute_code` for an agent outside `runAgent()` (e.g., when
+ * approving a paused durable Inbox / API / scheduled call or checking schemas).
+ * When `ctx` is supplied and `codeExecution.allowTools` is enabled, attaches the
+ * full read-only PTC bridge with ActAuth + Code Guard enforcement. */
+export async function resolveExecuteCodeToolForAgent(
+  config: AgentConfig,
+  ctx?: { tenant?: string; customerId?: string; sessionId?: string; memoryAccess?: 'shared' | 'anonymous' },
+): Promise<ToolDefinition | undefined> {
+  const codeCfg = resolveCodeExecutionConfig(config)
+  if (!codeCfg.enabled) return undefined
+  if (!codeCfg.allowTools || !ctx) {
+    return createExecuteCodeTool(config.name, { config: codeCfg })
+  }
+  const tenant = ctx.tenant ?? 'default'
+  const environment = process.env.LOOPENGINE_ENV ?? 'production'
+  const scope: Scope = { tenant, environment, agent: config.name }
+  const contextScope = config.context
+  const contextTools = contextScope === false ? [] : createContextTools(config.name, contextScope ?? {})
+  const anonymousMemory = !ctx.customerId && ctx.memoryAccess !== 'shared'
+  const agentRunsTools =
+    config.runHistory === false
+      ? []
+      : await createAgentRunsTools(config.name, {
+          sessionId: ctx.sessionId,
+          allowOtherAgents: contextScope !== false,
+          serverChannel: true,
+          customerId: ctx.customerId,
+          anonymous: anonymousMemory,
+        })
+  const memoryTools = createMemoryTools(config.name, {
+    config: resolveMemoryConfig(config),
+    sessionId: ctx.sessionId,
+    tenant,
+    customerId: ctx.customerId,
+    anonymous: anonymousMemory,
+  })
+  const builtIn = new Set<ToolDefinition>([...systemTools, ...contextTools, ...agentRunsTools, ...memoryTools])
+  const allTools = dedupeToolsByName([
+    ...systemTools,
+    ...contextTools,
+    ...agentRunsTools,
+    ...memoryTools,
+    ...(config.tools ?? (await loadDefaultTools(config))),
+    ...(await loadSubagentAsTools(config)),
+    ...(await loadGatewayToolsFromDir(agentDirFor(config))),
+  ])
+  const toolsByName = new Map(allTools.map((t) => [t.name, t]))
+  const isSafeTool: SafetyClassifier =
+    config.isSafeTool ?? ((call) => allTools.some((t) => t.name === call.name && t.safe === true))
+  const hooks = await resolveAgentHooks(config)
+  const rules = loadRules(config)
+  const toolContext: ToolContext = {
+    agentName: config.name,
+    tenant,
+    sessionId: ctx.sessionId,
+    env: createAgentEnv(config.name, agentDirFor(config)),
+    files: agentFiles(config.name),
+    background: backgroundFor(config.name, tenant, ctx.sessionId, {
+      ...(ctx.customerId ? { customerId: ctx.customerId } : {}),
+      memoryAccess: anonymousMemory ? 'anonymous' : 'shared',
+    }),
+  }
+  const runtime: PtcBridgeRuntime = {
+    config,
+    codeCfg,
+    scope,
+    tools: allTools,
+    toolsByName,
+    builtIn,
+    rules,
+    hooks,
+    isSafeTool,
+    toolContext,
+    sessionId: ctx.sessionId,
+    customerId: ctx.customerId,
+  }
+  return createExecuteCodeTool(config.name, {
+    config: codeCfg,
+    bridge: createPtcBridge(() => runtime),
+  })
+}
+
 async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, options: RunAgentOptions, history: Message[] = [], userMessage?: string): Promise<TurnContext> {
   const log = options.onEvent ?? (() => {})
   // tenant: resolved by the caller (adapters/http.ts calls
@@ -1064,14 +1344,29 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   // array — its onPending needs options.onQuestionPending, not `log`
   // (options.onEvent's own fallback) — see RunAgentOptions.onQuestionPending's
   // own doc comment for why those two are deliberately not the same thing.
+  const isHttpChannel = options.channel === 'http' || options.channel === 'http_stream'
+  const anonymousMemory =
+    !options.customerId &&
+    (options.memoryAccess === 'anonymous' || (options.memoryAccess === undefined && isHttpChannel))
+
   const askUserTool = createAskUserTool({ agent: config.name, sessionId: options.sessionId }, options.onQuestionPending)
-  // Bound to this agent: it can schedule, list and cancel only its own
-  // tasks (see core/system-tools/schedule.ts). AgentConfig.selfScheduling
-  // false leaves them out.
+  // Bound to this agent & caller scope (tenant + customerId + anonymous):
+  // anonymous callers without customer_id get no self-scheduling tools, and
+  // customer-scoped callers only ever schedule, list, inspect, or cancel their
+  // own tasks — never operator or other customers' schedules.
   // A workflow's run doesn't schedule more work: its schedules are set on
   // the workflow. Leaving the four tools out saves their schemas (about a
   // thousand tokens) on every call of every run; chat keeps them.
-  const scheduleTools = config.selfScheduling === false || options.runningSkill ? [] : createScheduleTools(config.name, { agentDir: agentDirFor(config) })
+  const scheduleTools =
+    config.selfScheduling === false || options.runningSkill
+      ? []
+      : createScheduleTools(config.name, {
+          agentDir: agentDirFor(config),
+          tenant: scope.tenant,
+          customerId: options.customerId,
+          anonymous: anonymousMemory,
+          memoryAccess: anonymousMemory ? 'anonymous' : 'shared',
+        })
 
   // Space Context for this agent's Space (false in AgentConfig.context leaves it out).
   // Space description, shared rules, and app boundaries are injected into the system
@@ -1092,6 +1387,8 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
           allowOtherAgents: contextScope !== false,
           activeOnly: true,
           serverChannel: Boolean(options.channel),
+          customerId: options.customerId,
+          anonymous: anonymousMemory,
           ...toolHints,
         })
 
@@ -1112,10 +1409,6 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
 
   const memoryCfg = resolveMemoryConfig(config)
   const memoryStore = options.evalMode ? new EphemeralMemoryStore(getMemoryStore()) : getMemoryStore()
-  const isHttpChannel = options.channel === 'http' || options.channel === 'http_stream'
-  const anonymousMemory =
-    !options.customerId &&
-    (options.memoryAccess === 'anonymous' || (options.memoryAccess === undefined && isHttpChannel))
   const memoryWriteApprovalReason = (): string | undefined => {
     if (options.askBeforeChanges) return 'Test run (ask before changes): confirm before modifying saved memory.'
     if (safeMode()) return 'Global Safe Mode: confirm before modifying saved memory.'
@@ -1144,171 +1437,11 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   const evalReplayRef: { replay: RecordedCall[] } = {
     replay: [...(typeof options.evalMode === 'object' ? options.evalMode.replay ?? [] : [])],
   }
-  const PTC_BLOCKED_NAMES = new Set([
-    'system_execute_code',
-    'system_ask_user',
-    'system_schedule_task',
-    'system_list_scheduled_tasks',
-    'system_check_scheduled_task',
-    'system_cancel_scheduled_task',
-  ])
-  const PTC_BUILTIN_READ_NAMES = new Set([
-    'system_read_file',
-    'system_read_skill_file',
-    'system_context_documents',
-    'system_agent_runs',
-    'system_memory',
-  ])
-  let ptcRuntime:
-    | {
-        tools: ToolDefinition[]
-        toolsByName: Map<string, ToolDefinition>
-        builtIn: Set<ToolDefinition>
-        rules: SafeRuleSet
-        hooks?: AgentHooks
-        isSafeTool: SafetyClassifier
-        toolContext: ToolContext
-        maxToolResult: number
-      }
-    | undefined
-
-  const isPtcEligibleTool = (t: ToolDefinition, rt: NonNullable<typeof ptcRuntime>): boolean => {
-    if (PTC_BLOCKED_NAMES.has(t.name)) return false
-    if (Array.isArray(codeCfg.allowTools) && !codeCfg.allowTools.includes(t.name)) return false
-    const isReadOnly =
-      PTC_BUILTIN_READ_NAMES.has(t.name) ||
-      rt.isSafeTool({ id: '', name: t.name, execute: async () => undefined })
-    if (!isReadOnly) return false
-    if (!rt.builtIn.has(t) && rt.rules.resolve(t.name, {}, scope)[0] === 'deny') return false
-    return true
-  }
-
+  let ptcRuntime: PtcBridgeRuntime | undefined
   const executeCodeTool = createExecuteCodeTool(config.name, {
     config: codeCfg,
     evalMode: Boolean(options.evalMode),
-    ...(codeCfg.allowTools
-      ? {
-          bridge: {
-            listTools: (): BridgedToolSummary[] => {
-              if (!ptcRuntime) return []
-              return ptcRuntime.tools
-                .filter((t) => isPtcEligibleTool(t, ptcRuntime!))
-                .map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema }))
-            },
-            invoke: async (toolName: string, args: Record<string, unknown>) => {
-              if (!ptcRuntime) return { ok: false, error: 'Tool runtime not ready.' }
-              const rt = ptcRuntime
-              const target = rt.toolsByName.get(toolName)
-              if (!target) return { ok: false, error: `Unknown tool "${toolName}".` }
-              if (PTC_BLOCKED_NAMES.has(target.name)) {
-                return { ok: false, error: `Tool "${toolName}" cannot be invoked from inside execute_code.` }
-              }
-              if (Array.isArray(codeCfg.allowTools) && !codeCfg.allowTools.includes(target.name)) {
-                return { ok: false, error: `Tool "${toolName}" is not in this agent's codeExecution.allowTools list.` }
-              }
-              if (target.name === 'system_memory') {
-                const act = typeof args.action === 'string' ? args.action.trim().toLowerCase() : ''
-                if (act !== 'list' && act !== 'search') {
-                  return { ok: false, error: 'Only read-only system_memory actions ("list" or "search") may be called from inside execute_code.' }
-                }
-              } else {
-                const isReadOnly =
-                  PTC_BUILTIN_READ_NAMES.has(target.name) ||
-                  rt.isSafeTool({ id: '', name: target.name, execute: async () => undefined })
-                if (!isReadOnly) {
-                  return {
-                    ok: false,
-                    error: `Only read-only tools may be called from inside execute_code. Call "${toolName}" directly outside code so approvals and guardrails apply.`,
-                  }
-                }
-              }
-              const bad = inputError(args, target.input_schema as Record<string, unknown> | undefined)
-              if (bad) return { ok: false, error: `Invalid arguments for "${toolName}": ${bad}` }
-
-              const hookAgentDir = agentDirFor(config)
-              const customerFields = options.customerId
-                ? {
-                    customerId: options.customerId,
-                    pastCalls: (tool: string, days: number) => countCustomerCalls({ agent: scope.agent, customerId: options.customerId!, tool, since: new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString() }),
-                  }
-                : {}
-              const before = await runBeforeToolCall(rt.hooks, {
-                agent: scope.agent,
-                agentDir: hookAgentDir,
-                tenant: scope.tenant,
-                sessionId: options.sessionId,
-                ...customerFields,
-                env: rt.toolContext.env,
-                tool: toolName,
-                args,
-                toolUseId: `ptc-${Date.now().toString(36)}`,
-              })
-              if (before.action === 'deny' || before.action === 'ask') {
-                if (!options.evalMode) {
-                  recordEvent({
-                    agent: scope.agent,
-                    kind: 'decision',
-                    by: 'guard',
-                    data: { tool: toolName, approved: false, guard: true, reason: before.reason, via: 'execute_code', ...(options.sessionId ? { session_id: options.sessionId } : {}) },
-                  })
-                }
-                return { ok: false, error: `Blocked by guard: ${before.reason}` }
-              }
-              const callInput = before.args
-              if (!rt.builtIn.has(target)) {
-                const [decision] = rt.rules.resolve(toolName, callInput, scope)
-                if (decision !== 'allow') {
-                  return {
-                    ok: false,
-                    error: `Tool "${toolName}" is not pre-allowed (decision: ${decision}). Call it directly outside execute_code.`,
-                  }
-                }
-              }
-
-              if (options.evalMode && !rt.builtIn.has(target)) {
-                const at = replayIndex(evalReplayRef.replay, toolName, callInput)
-                if (at >= 0) {
-                  const rec = evalReplayRef.replay.splice(at, 1)[0]!
-                  return rec.failed ? { ok: false, error: rec.result } : { ok: true, result: capToolResult(rec.result, rt.maxToolResult) }
-                }
-              }
-
-              const started = Date.now()
-              try {
-                const rawResult = await target.execute(callInput, { ...rt.toolContext, signal: options.signal })
-                const after = await runAfterToolCall(rt.hooks, {
-                  agent: scope.agent,
-                  agentDir: hookAgentDir,
-                  tenant: scope.tenant,
-                  sessionId: options.sessionId,
-                  ...(options.customerId ? { customerId: options.customerId } : {}),
-                  tool: toolName,
-                  args: callInput,
-                  toolUseId: `ptc-${started.toString(36)}`,
-                  result: rawResult,
-                  isError: false,
-                  durationMs: Date.now() - started,
-                })
-                const effectiveValue = after.value
-                const text = typeof effectiveValue === 'string' ? effectiveValue : JSON.stringify(effectiveValue)
-                if (target.untrusted) {
-                  untrustedSources.add(toolName)
-                  if (screen.mode !== 'off') {
-                    const signs = screenText(text)
-                    if (signs.length) {
-                      screen.flagged = true
-                      log({ type: 'input:flagged', source: `tool:${toolName}`, signs, asking: screen.mode === 'ask' })
-                    }
-                  }
-                }
-                return { ok: true, result: capToolResult(text, rt.maxToolResult) }
-              } catch (err) {
-                return { ok: false, error: err instanceof Error ? err.message : String(err) }
-              }
-            },
-          },
-        }
-      : {}),
+    ...(codeCfg.allowTools ? { bridge: createPtcBridge(() => ptcRuntime) } : {}),
   })
 
   const allTools = dedupeToolsByName([
@@ -1599,9 +1732,19 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
     env: createAgentEnv(config.name, agentDirFor(config)),
     files: agentFiles(config.name),
     // Not in an eval: nothing there may outlive the call.
-    ...(options.evalMode ? {} : { background: backgroundFor(config.name, scope.tenant, options.sessionId) }),
+    ...(options.evalMode
+      ? {}
+      : {
+          background: backgroundFor(config.name, scope.tenant, options.sessionId, {
+            ...(options.customerId ? { customerId: options.customerId } : {}),
+            memoryAccess: anonymousMemory ? 'anonymous' : 'shared',
+          }),
+        }),
   }
   ptcRuntime = {
+    config,
+    codeCfg,
+    scope,
     tools,
     toolsByName,
     builtIn,
@@ -1609,7 +1752,21 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
     hooks,
     isSafeTool,
     toolContext,
-    maxToolResult,
+    sessionId: options.sessionId,
+    customerId: options.customerId,
+    evalMode: Boolean(options.evalMode),
+    evalReplay: evalReplayRef.replay,
+    signal: options.signal,
+    onUntrustedResult: (toolName, text) => {
+      untrustedSources.add(toolName)
+      if (screen.mode !== 'off') {
+        const signs = screenText(text)
+        if (signs.length) {
+          screen.flagged = true
+          log({ type: 'input:flagged', source: `tool:${toolName}`, signs, asking: screen.mode === 'ask' })
+        }
+      }
+    },
   }
 
   return {

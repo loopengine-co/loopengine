@@ -391,7 +391,7 @@ ${consoleShellScript}
     return day === 0 ? 'today ' + time : day === 1 ? 'tomorrow ' + time : d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + ' ' + time;
   }
   function post(url, body) {
-    return fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) })
+    return fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-loopengine-console': '1' }, body: JSON.stringify(body || {}) })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || 'That didn' + String.fromCharCode(8217) + 't go through.'); return j; }); });
   }
   // A waiting case: what it wants to run, and for a single approval,

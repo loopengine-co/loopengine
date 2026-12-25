@@ -47,7 +47,8 @@ import {
 } from '#web/agent-file-admin.js'
 import { createSessionStore } from '../core/sessions/session-store.js'
 import { createCheckpointStore, type TurnCheckpoint } from '#core/security/durable-approvals.js'
-import { runAgent, resumeAgent, recordedCalls, loadRules, loadDefaultHooks, loadDefaultTools, resolveAgentHooks, loadSubagentAsTools, systemTools, systemSkillsDir } from '#core/run-agent.js'
+import { runAgent, resumeAgent, recordedCalls, loadRules, loadDefaultHooks, loadDefaultTools, resolveAgentHooks, loadSubagentAsTools, resolveExecuteCodeToolForAgent, systemTools, systemSkillsDir } from '#core/run-agent.js'
+import { markUntrusted } from '#core/security/input-screen.js'
 import type { AgentConfig, AgentModelConfig, ToolDefinition } from '#core/agent-config.js'
 import type { Message, ModelCall, ModelContentBlock, RunAgentResult } from '#core/run-agent.js'
 import { SkillGarden } from '../core/skillgarden/index.js'
@@ -103,7 +104,7 @@ import { buildAgentAudit, type AgentAudit } from '#web/agent-audit.js'
 import { agentAuditReportHtml } from '#web/agent-audit-report.js'
 import { compressResponses, serveConsoleAsset } from '#web/response-compression.js'
 import { EvidenceError, MAX_CASES, rotatableAgentCases, type EvalRound, adoptAgentDraftEvaluation, clearOrphanedEvalRound, publishedAgentResults, evalCaseDetail, improveAgentFromEvaluation, pickAgentJudge, setAgentJudgeModel, type EvalCaseDetail, type JudgedAgent, type SeenCall, type StandIn, draftAgentEvalStatus, publishAgentCheck, feedbackSourceOf, addAgentEvalCase, agentEvalCandidates, readAgentEvals, removeAgentEvalCase, updateAgentEvalCase, runFeedbackFrom, startAgentEvalRound, stopAgentEvalRound } from '#web/agent-evals.js'
-import { AgentRunner, getAgentRun, getAgentRunStore, listAgentRuns, agentRunsSince, searchAgentRuns, agentVersionOf, type AgentRun } from '#core/agent-runs.js'
+import { AgentRunner, getAgentRun, getAgentRunStore, listAgentRuns, agentRunsSince, searchAgentRuns, agentVersionOf, runMemoryAccessForSource, type AgentRun } from '#core/agent-runs.js'
 import { CallbackUrlError, appGets, callbackSecret, deliverCallback, runCallbackPayload, type CallbackPending, type RunAppEvent, type RunCallbackEvent, type RunDecisionsTo } from '#core/run-callbacks.js'
 import {
   TriggerError, checkRunDelivery, createAgentTrigger, deliveryId, fillChatNotice, findAgentTriggerByToken, getAgentTriggerStore, listAgentTriggers, paramsFromPayload, parsePayload, passesFilter,
@@ -1384,8 +1385,11 @@ async function handleAgentJobAction(req: IncomingMessage, res: ServerResponse, a
       // (the page shows them), not in the messaging app or your app.
       const test = body.test === true
       const sends = test ? { decisions_to: 'inbox' as const } : runDelivery(agentName, id, prepared.params, { ...delivery, ...(delivery.chat_notice ? { chat_notice: fillChatNotice(delivery.chat_notice, prepared.params) } : {}) })
+      // Only verified Console admin requests may claim source: 'console' (which
+      // shares agent memory when customer_id is omitted); API callers cannot spoof it.
+      const fromConsole = body.source === 'console' && isConsoleAdminChat(req)
       const run = await agentRunner.start({
-        agent: agentName, workflow_id: id, params: prepared.params, source: body.source === 'console' ? 'console' : 'api', message: prepared.message, ...sends, ...(test ? { test: true } : {}), ...(customerId ? { customer_id: customerId } : {}),
+        agent: agentName, workflow_id: id, params: prepared.params, source: fromConsole ? 'console' : 'api', message: prepared.message, ...sends, ...(test ? { test: true } : {}), ...(customerId ? { customer_id: customerId } : {}),
       })
       const extra = sends.warnings ? { warnings: sends.warnings } : {}
       if (body.wait !== true) return json(202, { runId: run.run_id, ...extra })
@@ -1819,20 +1823,22 @@ async function composeAgentMessage(
 // One unattended agent turn: a scheduled task firing, or a workflow run
 // started by hand or by an app (core/workflow-runs.ts), on the workflow's
 // own model when it has one.
-async function executeUnattendedRun(agent: string, message: string, rawSessionId: string, options: { workflowId?: string; decisionsTo?: RunDecisionsTo; test?: boolean; customerId?: string } = {}): Promise<{ kind: 'done'; text: string } | { kind: 'pending'; pendingIds: string[] }> {
+async function executeUnattendedRun(agent: string, message: string, rawSessionId: string, options: { workflowId?: string; decisionsTo?: RunDecisionsTo; test?: boolean; tenant?: string; customerId?: string; memoryAccess?: 'shared' | 'anonymous' } = {}): Promise<{ kind: 'done'; text: string } | { kind: 'pending'; pendingIds: string[] }> {
   const entry = getEntry(agent)
   if (!entry) throw new Error(`no agent named "${agent}" in this project`)
   const { config, modelCall } = await runModel(agent, options.workflowId)
   const onlyTools = options.workflowId ? await agentRunTools(agent, readAgentJob(agentDir(agent), options.workflowId)) : undefined
-  const tenant = 'default'
+  const tenant = options.tenant?.trim() || 'default'
   const environment = process.env.LOOPENGINE_ENV ?? 'production'
+  // Fail-closed: only schedules and verified Console runs pass memoryAccess: 'shared'.
+  const effectiveMemoryAccess: 'shared' | 'anonymous' | undefined = options.customerId ? undefined : (options.memoryAccess ?? 'anonymous')
   const outcome = await sessions.withSession(`${tenant}:${environment}:${agent}:${rawSessionId}`, async (history) => {
     const result = await runAgent(config, modelCall, message, history, {
       tenant,
       sessionId: rawSessionId,
       channel: 'http',
       unattended: true,
-      ...(options.customerId ? { customerId: options.customerId } : { memoryAccess: 'shared' as const }),
+      ...(options.customerId ? { customerId: options.customerId } : { memoryAccess: effectiveMemoryAccess }),
       // Its instructions are in the message: not offered again as a skill.
       ...(options.workflowId ? { runningSkill: options.workflowId } : {}),
       ...(onlyTools ? { onlyTools } : {}),
@@ -1845,7 +1851,7 @@ async function executeUnattendedRun(agent: string, message: string, rawSessionId
         ? { approver: idOnlyApprover, questionHandler: idOnlyQuestions, callerDecides: true }
         : { approver: defaultHttpWebhookNotifier ?? idOnlyApprover, questionHandler: defaultHttpWebhookNotifier ?? idOnlyQuestions }),
     })
-    if (result.pending) await createCheckpointFromPending(agent, tenant, rawSessionId, result.pending, options.customerId)
+    if (result.pending) await createCheckpointFromPending(agent, tenant, rawSessionId, result.pending, options.customerId, effectiveMemoryAccess)
     return { newMessages: result.newMessages, result: { text: result.text, stopReason: result.stopReason, pendingIds: result.pending?.outstanding.map((o) => o.pendingId) } }
   })
   if (outcome.pendingIds?.length) return { kind: 'pending', pendingIds: outcome.pendingIds }
@@ -2950,13 +2956,22 @@ function changedBy(req: IncomingMessage): string {
 // A task that runs a workflow is also recorded as a run of that workflow,
 // so the workflow's Recent runs shows its scheduled runs too.
 function fireScheduledTask(task: ScheduledTask, rawSessionId: string): ReturnType<typeof executeUnattendedRun> {
+  // Preserve the creator's tenant, customer_id, and memory_access so a task
+  // self-scheduled by a customer (or anonymous context) can never escalate
+  // into shared agent memory, while Console/operator schedules keep shared memory.
+  const taskTenant = task.tenant?.trim() || 'default'
+  const taskCustomerId = task.customer_id?.trim() || undefined
+  const taskMemoryAccess: 'shared' | 'anonymous' | undefined = taskCustomerId ? undefined : (task.memory_access ?? 'shared')
   if (!task.workflow_id) {
     const skillName = requestedSkillFromPrompt(task.message)
     const skillBody = skillName ? readAgentSkillInstructions(agentDir(task.agent), skillName) : undefined
     const message = skillName && skillBody
       ? `${task.message}\n\nFollow the "${skillName}" skill instructions below for this run (they take priority over your default job steps when different):\n\n${skillBody}`
       : task.message
-    return executeUnattendedRun(task.agent, message, rawSessionId).then((outcome) => {
+    return executeUnattendedRun(task.agent, message, rawSessionId, {
+      tenant: taskTenant,
+      ...(taskCustomerId ? { customerId: taskCustomerId } : { memoryAccess: taskMemoryAccess }),
+    }).then((outcome) => {
       reportRun({ agent: task.agent, source: 'schedule', id: randomUUID(), usedTool: true })
       return outcome
     })
@@ -2970,6 +2985,8 @@ function fireScheduledTask(task: ScheduledTask, rawSessionId: string): ReturnTyp
     task_name: task.task_name,
     message: task.message,
     session_id: rawSessionId,
+    ...(taskTenant !== 'default' ? { tenant: taskTenant } : {}),
+    ...(taskCustomerId ? { customer_id: taskCustomerId } : { memory_access: taskMemoryAccess }),
   })
 }
 
@@ -3401,7 +3418,7 @@ async function handleMessages(req: IncomingMessage, res: ServerResponse, agentNa
     reportMessageRun(req, agentName, result.newMessages)
     void recordConversation(agentName, { sessionId: rawSessionId, tenant, via: 'chat', askedBy: callerOf(req).email, message, newMessages: result.newMessages, text: result.text, pending: pendingSummary(result.pending) })
     if (result.pending) {
-      await createCheckpointFromPending(agentName, tenant, rawSessionId, result.pending, customerId)
+      await createCheckpointFromPending(agentName, tenant, rawSessionId, result.pending, customerId, customerId ? undefined : 'anonymous')
     }
     // No SSE connection to write this to (see this route's own header
     // comment) — pushed straight onto state.events instead, same event
@@ -3494,10 +3511,11 @@ async function handleMessagesStream(req: IncomingMessage, res: ServerResponse, a
     // onQuestionPending is separate (see its own doc comment for why):
     // pushes straight onto this same SSE connection, same as
     // streamApprover's own onPending does for approvals.
+    const streamMemoryAccess: 'shared' | 'anonymous' | undefined = customerId ? undefined : (isConsoleAdminChat(req) ? 'shared' : 'anonymous')
     const result = await runAgent(entry.config, entry.createModelCall(), message, history, {
       tenant,
       sessionId: rawSessionId,
-      ...(customerId ? { customerId } : { memoryAccess: isConsoleAdminChat(req) ? ('shared' as const) : ('anonymous' as const) }),
+      ...(customerId ? { customerId } : { memoryAccess: streamMemoryAccess }),
       channel: 'http_stream',
       approver: streamApprover,
       onEvent: (event) => {
@@ -3514,7 +3532,7 @@ async function handleMessagesStream(req: IncomingMessage, res: ServerResponse, a
     reportMessageRun(req, agentName, result.newMessages)
     void recordConversation(agentName, { sessionId: rawSessionId, tenant, via: 'chat', askedBy: callerOf(req).email, message, newMessages: result.newMessages, text: result.text, pending: pendingSummary(result.pending) })
     if (result.pending) {
-      await createCheckpointFromPending(agentName, tenant, rawSessionId, result.pending, customerId)
+      await createCheckpointFromPending(agentName, tenant, rawSessionId, result.pending, customerId, streamMemoryAccess)
     }
     const doneEvent: LoopEvent = { type: 'done', text: result.text, ...(result.stopReason ? { stopReason: result.stopReason } : {}) }
     writeSseEvent(res, doneEvent)
@@ -3598,7 +3616,7 @@ function isAuthorized(req: IncomingMessage): boolean {
 async function resolveAgentTool(
   config: AgentConfig,
   toolName: string,
-  ctx?: { tenant?: string; customerId?: string; sessionId?: string },
+  ctx?: { tenant?: string; customerId?: string; sessionId?: string; memoryAccess?: 'shared' | 'anonymous' },
 ): Promise<ToolDefinition | undefined> {
   if (toolName === 'system_memory') {
     return createMemoryTools(config.name, {
@@ -3606,12 +3624,11 @@ async function resolveAgentTool(
       tenant: ctx?.tenant,
       customerId: ctx?.customerId,
       sessionId: ctx?.sessionId,
+      anonymous: Boolean(ctx && !ctx.customerId && ctx.memoryAccess !== 'shared'),
     })[0]
   }
   if (toolName === 'system_execute_code') {
-    return createExecuteCodeTool(config.name, {
-      config: resolveCodeExecutionConfig(config),
-    })
+    return resolveExecuteCodeToolForAgent(config, ctx)
   }
   const { all } = await loadAllAgentTools(config)
   return all.find((t) => t.name === toolName)
@@ -3647,6 +3664,7 @@ async function createCheckpointFromPending(
   sessionId: string,
   pending: NonNullable<RunAgentResult['pending']>,
   customerId?: string,
+  memoryAccess?: 'shared' | 'anonymous',
 ): Promise<void> {
   const outstanding: TurnCheckpoint['outstanding'] = {}
   for (const item of pending.outstanding) {
@@ -3659,7 +3677,15 @@ async function createCheckpointFromPending(
       ...(item.preview ? { preview: item.preview } : {}),
     }
   }
-  await checkpoints.create({ sessionId, agent, tenant, ...(customerId ? { customerId } : {}), resultsSoFar: pending.resultsSoFar, outstanding })
+  await checkpoints.create({
+    sessionId,
+    agent,
+    tenant,
+    ...(customerId ? { customerId } : {}),
+    ...(memoryAccess ? { memoryAccess } : {}),
+    resultsSoFar: pending.resultsSoFar,
+    outstanding,
+  })
 }
 
 /** Resolves one outstanding item on a durable checkpoint (see
@@ -3754,7 +3780,11 @@ async function resolvePendingApproval(res: ServerResponse, pendingId: string, bo
       resultBlock = { type: 'tool_result', tool_use_id: item.toolUseId, content: `denied: ${item.reason}${denyReason ? `. The person who denied it said: ${denyReason}` : ''}`, is_error: true }
     } else {
       const entry = getEntry(checkpoint.agent)
-      const tool = entry && (await resolveAgentTool(entry.config, item.tool, { tenant: checkpoint.tenant, customerId: checkpoint.customerId, sessionId: checkpoint.sessionId }))
+      const pausedRun = !checkpoint.customerId && !checkpoint.memoryAccess ? await agentRunner.forSession(checkpoint.sessionId) : undefined
+      const approvalMemoryAccess: 'shared' | 'anonymous' | undefined = checkpoint.customerId
+        ? undefined
+        : (checkpoint.memoryAccess ?? (pausedRun ? runMemoryAccessForSource(pausedRun.source) : 'anonymous'))
+      const tool = entry && (await resolveAgentTool(entry.config, item.tool, { tenant: checkpoint.tenant, customerId: checkpoint.customerId, sessionId: checkpoint.sessionId, memoryAccess: approvalMemoryAccess }))
       if (!entry) {
         resultBlock = { type: 'tool_result', tool_use_id: item.toolUseId, content: `error: agent '${checkpoint.agent}' no longer registered`, is_error: true }
       } else if (!tool) {
@@ -3799,7 +3829,7 @@ async function resolvePendingApproval(res: ServerResponse, pendingId: string, bo
         let output: unknown
         let failed = false
         try {
-          const timeoutMs = entry.config.toolTimeoutMs ?? 30_000
+          const timeoutMs = tool.timeoutMs ?? entry.config.toolTimeoutMs ?? 30_000
           output = await tool.execute(effectiveArgs, {
             agentName: entry.config.name,
             tenant: checkpoint.tenant,
@@ -3808,7 +3838,10 @@ async function resolvePendingApproval(res: ServerResponse, pendingId: string, bo
             signal: timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined,
             idempotencyKey: idempotencyKeyFor(checkpoint.agent, checkpoint.sessionId, item.toolUseId),
             files: agentFiles(entry.config.name),
-            background: backgroundFor(entry.config.name, checkpoint.tenant, checkpoint.sessionId),
+            background: backgroundFor(entry.config.name, checkpoint.tenant, checkpoint.sessionId, {
+              ...(checkpoint.customerId ? { customerId: checkpoint.customerId } : {}),
+              ...(approvalMemoryAccess ? { memoryAccess: approvalMemoryAccess } : {}),
+            }),
           })
         } catch (err) {
           output = String(err)
@@ -3838,9 +3871,10 @@ async function resolvePendingApproval(res: ServerResponse, pendingId: string, bo
           // for, so say when the approver changed them; otherwise its
           // reply describes what it asked for, not what ran.
           const changes = editedArgs ? describeChange(item.args, effectiveArgs) : []
-          const content = changes.length
+          const rawContent = changes.length
             ? `A person approved this call after changing its arguments (${changes.join('; ')}). It ran with ${safeJson(effectiveArgs)}. Result: ${safeJson(after.value)}`
             : safeJson(after.value)
+          const content = tool.untrusted ? markUntrusted(rawContent, `tool:${item.tool}`) : rawContent
           resultBlock = { type: 'tool_result', tool_use_id: item.toolUseId, content, is_error: false }
         }
       }
@@ -4034,8 +4068,14 @@ async function respondAfterResolutionNow(res: ServerResponse, finalCheckpoint: T
     const resumedRun = await agentRunner.forSession(finalCheckpoint.sessionId)
     const resumed = await runModel(finalCheckpoint.agent, resumedRun?.workflow_id)
     const resumedTools = resumedRun?.workflow_id ? await agentRunTools(finalCheckpoint.agent, readAgentJob(agentDir(finalCheckpoint.agent), resumedRun.workflow_id)) : undefined
+    // Preserve the paused turn's memoryAccess across approval/question resumes so
+    // scheduled jobs and Console runs keep shared memory while anonymous API runs
+    // and chats remain fail-closed.
+    const resumedMemoryAccess: 'shared' | 'anonymous' | undefined = finalCheckpoint.customerId
+      ? undefined
+      : (finalCheckpoint.memoryAccess ?? (resumedRun ? runMemoryAccessForSource(resumedRun.source) : 'anonymous'))
     const result = await resumeAgent(resumed.config, resumed.modelCall, history, finalCheckpoint.resultsSoFar, {
-      ...(finalCheckpoint.customerId ? { customerId: finalCheckpoint.customerId } : {}),
+      ...(finalCheckpoint.customerId ? { customerId: finalCheckpoint.customerId } : { memoryAccess: resumedMemoryAccess }),
       tenant: finalCheckpoint.tenant,
       sessionId: finalCheckpoint.sessionId,
       channel: 'http',
@@ -4062,7 +4102,7 @@ async function respondAfterResolutionNow(res: ServerResponse, finalCheckpoint: T
     // own new pendingId(s) would have nowhere indexed to be resolved
     // against.
     if (result.pending) {
-      await createCheckpointFromPending(finalCheckpoint.agent, finalCheckpoint.tenant, finalCheckpoint.sessionId, result.pending, finalCheckpoint.customerId)
+      await createCheckpointFromPending(finalCheckpoint.agent, finalCheckpoint.tenant, finalCheckpoint.sessionId, result.pending, finalCheckpoint.customerId, resumedMemoryAccess)
     }
     // A conversation's turn after a decision (a workflow's run settles below).
     if (!resumedRun) {
@@ -4616,7 +4656,7 @@ async function runJobTurn(agent: string, rawSessionId: string, message: string, 
     })
     // For a host's run observer (core/run-events.ts).
     reportRun({ agent, source, id: randomUUID(), usedTool: usedTool(result.newMessages) })
-    if (result.pending) await createCheckpointFromPending(agent, tenant, rawSessionId, result.pending, senderCustomerId)
+    if (result.pending) await createCheckpointFromPending(agent, tenant, rawSessionId, result.pending, senderCustomerId, senderCustomerId ? undefined : 'anonymous')
     feedback = recordConversation(agent, { sessionId: rawSessionId, tenant, via: source, askedBy: from?.name ?? from?.user, message, newMessages: result.newMessages, text: result.text, pending: pendingSummary(result.pending) })
     return { newMessages: result.newMessages, result: { text: result.text, pending: pendingSummary(result.pending) } }
   })
@@ -4660,16 +4700,18 @@ async function settleJobFromResume(agent: string, sessionId: string, text: strin
 async function runBackgroundTurn(job: BackgroundJob, message: string, entry: RegistryEntry): Promise<JobTurn> {
   const environment = process.env.LOOPENGINE_ENV ?? 'production'
   let feedback: Promise<string | undefined> = Promise.resolve(undefined)
+  const bgMemoryAccess: 'shared' | 'anonymous' | undefined = job.customerId ? undefined : (job.memoryAccess ?? 'anonymous')
   const outcome = await sessions.withSession(`${job.tenant}:${environment}:${job.agentName}:${job.sessionId}`, async (history) => {
     const result = await runAgent(entry.config, entry.createModelCall(), message, history, {
       tenant: job.tenant,
       sessionId: job.sessionId,
+      ...(job.customerId ? { customerId: job.customerId } : { memoryAccess: bgMemoryAccess }),
       channel: 'http',
       approver: threadApprover,
       questionHandler: threadQuestions,
     })
     reportRun({ agent: job.agentName, source: 'message', id: randomUUID(), usedTool: usedTool(result.newMessages) })
-    if (result.pending) await createCheckpointFromPending(job.agentName, job.tenant, job.sessionId, result.pending)
+    if (result.pending) await createCheckpointFromPending(job.agentName, job.tenant, job.sessionId, result.pending, job.customerId, bgMemoryAccess)
     // This job is still counted as running until it's reported: not it.
     feedback = recordConversation(job.agentName, { sessionId: job.sessionId, tenant: job.tenant, via: threadVia(findJobThreadBySession(agentDirFor(entry.config), job.sessionId)?.app), message: job.label, newMessages: result.newMessages, text: result.text, pending: pendingSummary(result.pending), backgroundDone: 1 })
     return { newMessages: result.newMessages, result: { text: result.text, pending: pendingSummary(result.pending) } }
@@ -4752,7 +4794,7 @@ function messagingDeps(agentName: string, entry: RegistryEntry, connector: Messa
       const invalid = validateEditedArgs(args, tool.input_schema)
       if (invalid) return `the arguments ${invalid}`
       const [decision, rule] = loadRules(entry.config).resolve(item.tool, args, { tenant: checkpoint.tenant, environment, agent: checkpoint.agent })
-      if (decision === 'deny') return `a permission rule${rule?.name ? ` (${rule.name})` : ''} doesn't allow it`
+      if (decision === 'deny' && (item.tool !== 'system_memory' || rule)) return `a permission rule${rule?.name ? ` (${rule.name})` : ''} doesn't allow it`
       return undefined
     },
   }

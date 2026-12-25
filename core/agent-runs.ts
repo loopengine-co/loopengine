@@ -182,7 +182,15 @@ export type RunOutcome = { kind: 'done'; text: string } | { kind: 'pending'; pen
 /** Runs the agent once: what a scheduled task's fire does. A workflow's
  * run says which workflow, for its own model. */
 /** `test`: a test run (AgentRun.test): what changes something asks first. */
-export type ExecuteRun = (agent: string, message: string, sessionId: string, options?: { workflowId?: string; decisionsTo?: RunDecisionsTo; test?: boolean; customerId?: string }) => Promise<RunOutcome>
+/** Only scheduled jobs and runs started in the Console share agent memory when
+ * no `customer_id` is set. External API runs, webhook triggers, and any other
+ * caller without a `customer_id` fail closed to `'anonymous'` so separate
+ * callers never leak facts to each other. */
+export function runMemoryAccessForSource(source: AgentRun['source']): 'shared' | 'anonymous' {
+  return source === 'schedule' || source === 'console' ? 'shared' : 'anonymous'
+}
+
+export type ExecuteRun = (agent: string, message: string, sessionId: string, options?: { workflowId?: string; decisionsTo?: RunDecisionsTo; test?: boolean; tenant?: string; customerId?: string; memoryAccess?: 'shared' | 'anonymous' }) => Promise<RunOutcome>
 
 const MAX_FINISHED_PER_AGENT = 500
 const SESSION_PREFIX = 'run-'
@@ -560,7 +568,7 @@ export class AgentRunner {
    * for a workflow task): recorded as a run of the workflow, then run the
    * usual way. Returns the outcome for the scheduler, and throws what the
    * run threw, so the schedule's own history records it too. */
-  async runForSchedule(input: { agent: string; workflow_id: string; params?: Record<string, string>; task_id: string; task_name?: string; message: string; session_id: string } & Pick<StartAgentRunInput, 'result_to_chat' | 'callback_url' | 'decisions_to' | 'app_events' | 'chat_notice' | 'warnings'>): Promise<RunOutcome> {
+  async runForSchedule(input: { agent: string; workflow_id: string; params?: Record<string, string>; task_id: string; task_name?: string; message: string; session_id: string; tenant?: string; customer_id?: string; memory_access?: 'shared' | 'anonymous' } & Pick<StartAgentRunInput, 'result_to_chat' | 'callback_url' | 'decisions_to' | 'app_events' | 'chat_notice' | 'warnings'>): Promise<RunOutcome> {
     const run: AgentRun = {
       run_id: randomUUID(),
       agent: input.agent,
@@ -569,6 +577,7 @@ export class AgentRunner {
       source: 'schedule',
       task_id: input.task_id,
       ...(input.task_name ? { task_name: input.task_name } : {}),
+      ...(input.customer_id ? { customer_id: input.customer_id } : {}),
       ...(input.result_to_chat ? { result_to_chat: true } : {}),
       ...(input.callback_url ? { callback_url: input.callback_url } : {}),
       ...(input.decisions_to ? { decisions_to: input.decisions_to } : {}),
@@ -584,13 +593,14 @@ export class AgentRunner {
     await getAgentRunStore().put(run)
     await this.prune(input.agent)
     this.changed(run)
+    const effectiveMemoryAccess: 'shared' | 'anonymous' | undefined = run.customer_id ? undefined : (input.memory_access ?? runMemoryAccessForSource(run.source))
     try {
-      const outcome = await this.execute(run.agent, run.message, run.session_id, { workflowId: run.workflow_id, ...(run.decisions_to ? { decisionsTo: run.decisions_to } : {}), ...(run.test ? { test: true } : {}), ...(run.customer_id ? { customerId: run.customer_id } : {}) })
+      const outcome = await this.execute(run.agent, run.message, run.session_id, { workflowId: run.workflow_id, ...(run.decisions_to ? { decisionsTo: run.decisions_to } : {}), ...(run.test ? { test: true } : {}), ...(input.tenant ? { tenant: input.tenant } : {}), ...(run.customer_id ? { customerId: run.customer_id } : { memoryAccess: effectiveMemoryAccess }) })
       if (outcome.kind === 'pending') {
         this.changed(await getAgentRunStore().update(run.run_id, (r) => r && { ...r, status: 'awaiting_approval', pending_ids: outcome.pendingIds }))
         return outcome
       }
-      const ended = await this.complete(run, outcome.text)
+      const ended = await this.complete(run, outcome.text, { tenant: input.tenant, memoryAccess: effectiveMemoryAccess })
       if (ended.kind === 'failed') throw new Error(ended.error)
       return ended
     } catch (err) {
@@ -611,7 +621,7 @@ export class AgentRunner {
 
   private async run(run: AgentRun): Promise<void> {
     try {
-      const outcome = await this.execute(run.agent, run.message, run.session_id, { workflowId: run.workflow_id, ...(run.decisions_to ? { decisionsTo: run.decisions_to } : {}), ...(run.test ? { test: true } : {}), ...(run.customer_id ? { customerId: run.customer_id } : {}) })
+      const outcome = await this.execute(run.agent, run.message, run.session_id, { workflowId: run.workflow_id, ...(run.decisions_to ? { decisionsTo: run.decisions_to } : {}), ...(run.test ? { test: true } : {}), ...(run.customer_id ? { customerId: run.customer_id } : { memoryAccess: runMemoryAccessForSource(run.source) }) })
       if (outcome.kind === 'pending') {
         this.changed(await getAgentRunStore().update(run.run_id, (r) => r && { ...r, status: 'awaiting_approval', pending_ids: outcome.pendingIds }))
         return
@@ -627,7 +637,7 @@ export class AgentRunner {
    * again in the same conversation, up to MAX_OUTPUT_RETRIES times in all
    * (counted on the run, across pauses for approval), and the run fails
    * if it still doesn't match. */
-  private async complete(run: AgentRun, text: string): Promise<RunOutcome | { kind: 'failed'; error: string }> {
+  private async complete(run: AgentRun, text: string, extra?: { tenant?: string; memoryAccess?: 'shared' | 'anonymous' }): Promise<RunOutcome | { kind: 'failed'; error: string }> {
     const schema = run.workflow_id ? this.outputSchemaFor?.(run.agent, run.workflow_id) : undefined
     if (!schema) {
       await this.finish(run.run_id, { status: 'done', result: text })
@@ -648,7 +658,8 @@ export class AgentRunner {
       }
       retries++
       await getAgentRunStore().update(run.run_id, (r) => r && { ...r, output_retries: retries, output_errors: check.errors })
-      const outcome = await this.execute(run.agent, outputRetryMessage(check.errors), run.session_id, { workflowId: run.workflow_id, ...(run.decisions_to ? { decisionsTo: run.decisions_to } : {}), ...(run.test ? { test: true } : {}), ...(run.customer_id ? { customerId: run.customer_id } : {}) })
+      const retryMemoryAccess = extra?.memoryAccess ?? runMemoryAccessForSource(run.source)
+      const outcome = await this.execute(run.agent, outputRetryMessage(check.errors), run.session_id, { workflowId: run.workflow_id, ...(run.decisions_to ? { decisionsTo: run.decisions_to } : {}), ...(run.test ? { test: true } : {}), ...(extra?.tenant ? { tenant: extra.tenant } : {}), ...(run.customer_id ? { customerId: run.customer_id } : { memoryAccess: retryMemoryAccess }) })
       if (outcome.kind === 'pending') {
         this.changed(await getAgentRunStore().update(run.run_id, (r) => r && { ...r, status: 'awaiting_approval', pending_ids: outcome.pendingIds }))
         return outcome

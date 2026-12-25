@@ -54,6 +54,14 @@ export interface ScheduledTask {
   workflow_id?: string
   /** The workflow's parameters for every run of this task. */
   params?: Record<string, string>
+  /** Tenant that created this task (omitted for `'default'`). */
+  tenant?: string
+  /** Customer that created this task (when self-scheduled in a customer-scoped
+   * chat/run): fires and stays visible strictly within this customer's scope. */
+  customer_id?: string
+  /** Memory access captured from the creator: `'shared'` for Console/operator
+   * schedules (default when omitted), `'anonymous'` if created without shared access. */
+  memory_access?: 'shared' | 'anonymous'
   schedule: Schedule
   status: ScheduledTaskStatus
   created_at: string
@@ -192,6 +200,9 @@ export interface CreateScheduledTaskInput {
   schedule: { run_at?: unknown; every?: unknown; start_at?: unknown; at?: unknown; weekday?: unknown }
   task_name?: string
   notify?: boolean
+  tenant?: string
+  customer_id?: string
+  memory_access?: 'shared' | 'anonymous'
 }
 
 /** A schedule as a task gives it, checked: what it's saved as and when it
@@ -247,6 +258,8 @@ export async function createScheduledTask(input: CreateScheduledTaskInput, nowMs
   if (message.trim() && workflowId) throw new ScheduleError('give either a message or a workflow_id, not both')
   if (!message.trim() && !workflowId) throw new ScheduleError('message or workflow_id is required')
   const { schedule, nextRunMs } = parseScheduleInput(input.schedule, nowMs)
+  const tenant = input.tenant?.trim()
+  const customerId = input.customer_id?.trim()
   const task: ScheduledTask = {
     task_id: randomUUID(),
     task_name: input.task_name?.trim() || undefined,
@@ -254,6 +267,9 @@ export async function createScheduledTask(input: CreateScheduledTaskInput, nowMs
     message: workflowId ? '' : message,
     ...(workflowId ? { workflow_id: workflowId } : {}),
     ...(workflowId && input.params && Object.keys(input.params).length ? { params: input.params } : {}),
+    ...(tenant && tenant !== 'default' ? { tenant } : {}),
+    ...(customerId ? { customer_id: customerId } : {}),
+    ...(!customerId && input.memory_access ? { memory_access: input.memory_access } : {}),
     schedule,
     status: 'scheduled',
     created_at: new Date(nowMs).toISOString(),

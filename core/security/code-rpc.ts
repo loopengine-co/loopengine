@@ -58,6 +58,7 @@ export async function startCodeRpcBridge(options: CodeRpcBridgeOptions): Promise
   if (options.worldConnectable) chmodSync(dir, 0o755)
   const socketPath = path.join(dir, 'r.sock')
   const calls: BridgedToolCallRecord[] = []
+  let startedCalls = 0
   const sockets = new Set<net.Socket>()
   let closed = false
 
@@ -79,9 +80,12 @@ export async function startCodeRpcBridge(options: CodeRpcBridgeOptions): Promise
       }
       const tool = typeof req.tool === 'string' ? req.tool.trim() : ''
       if (!tool) return { ok: false, error: 'Tool name is required.' }
-      if (calls.length >= maxCalls) {
+      // Reserve slot synchronously BEFORE awaiting options.invoke so concurrent
+      // parallel calls from threads/Promise.all can never exceed maxCalls.
+      if (startedCalls >= maxCalls) {
         return { ok: false, error: `Tool call limit reached (${maxCalls} calls per script execution).` }
       }
+      startedCalls++
       const args = req.args && typeof req.args === 'object' && !Array.isArray(req.args) ? (req.args as Record<string, unknown>) : {}
       const started = Date.now()
       try {
@@ -237,26 +241,34 @@ const SOCKET_PATH = ${JSON.stringify(socketPathInSandbox)}
 function rpc(payload) {
   return new Promise((resolve, reject) => {
     const s = net.createConnection(SOCKET_PATH)
-    let buf = ''
+    const chunks = []
+    let settled = false
+    const done = (fn, val) => {
+      if (settled) return
+      settled = true
+      fn(val)
+    }
     s.on('connect', () => {
       s.write(JSON.stringify(payload) + '\\n')
     })
     s.on('data', (chunk) => {
-      buf += chunk.toString('utf8')
-      const idx = buf.indexOf('\\n')
-      if (idx !== -1) {
-        const line = buf.slice(0, idx).trim()
+      chunks.push(chunk)
+      if (chunk.includes(0x0a)) {
+        const raw = Buffer.concat(chunks).toString('utf8')
+        const idx = raw.indexOf('\\n')
+        const line = (idx === -1 ? raw : raw.slice(0, idx)).trim()
         s.end()
         try {
           const resp = JSON.parse(line)
-          if (!resp.ok) reject(new Error(resp.error || 'Tool call failed'))
-          else resolve(resp)
+          if (!resp.ok) done(reject, new Error(resp.error || 'Tool call failed'))
+          else done(resolve, resp)
         } catch (err) {
-          reject(err)
+          done(reject, err)
         }
       }
     })
-    s.on('error', reject)
+    s.on('error', (err) => done(reject, err))
+    s.on('close', () => done(reject, new Error('Empty response from LoopEngine tool bridge')))
   })
 }
 

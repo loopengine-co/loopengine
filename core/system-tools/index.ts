@@ -20,7 +20,7 @@ export { createAgentRunsTools } from './agent-runs.js'
 
 export { createMemoryTools } from './memory.js'
 
-export { createExecuteCodeTool } from './execute-code.js'
+export { createExecuteCodeTool, type ExecuteCodeBridgeProvider, type ExecuteCodeToolOptions } from './execute-code.js'
 
 export {
   createAskUserTool,

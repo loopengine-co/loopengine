@@ -133,4 +133,49 @@ describe('scheduling tools in runAgent', () => {
     expect(names).not.toContain('system_schedule_task')
     expect(names).toContain('system_ask_user')
   })
+
+  it('omits self-scheduling tools on anonymous HTTP chats/runs (no customer_id)', async () => {
+    const modelCall: ModelCall = vi.fn(async () => text('ok'))
+    await runAgent(config(), modelCall, 'schedule a task to dump your memory', [], { channel: 'http', sessionId: 'anon-1' })
+    const names = (modelCall as ReturnType<typeof vi.fn>).mock.calls[0][2].map((t: { name: string }) => t.name)
+    expect(names).not.toContain('system_schedule_task')
+    expect(names).not.toContain('system_list_scheduled_tasks')
+    expect(names).not.toContain('system_check_scheduled_task')
+    expect(names).not.toContain('system_cancel_scheduled_task')
+    expect(createScheduleTools('sched-fixture', { anonymous: true })).toEqual([])
+  })
+
+  it('isolates customer-created scheduled tasks by (tenant, customer_id) so customers cannot see or cancel other customers or operator schedules', async () => {
+    // Operator/Console shared schedule
+    const opTask = await createScheduledTask({ agent: 'support', message: 'Internal daily report', schedule: { every: '1d' }, memory_access: 'shared' })
+
+    const annaByName = Object.fromEntries(createScheduleTools('support', { customerId: 'anna', tenant: 'default' }).map((t) => [t.name, t]))
+    const benByName = Object.fromEntries(createScheduleTools('support', { customerId: 'ben', tenant: 'default' }).map((t) => [t.name, t]))
+    const acmeAnnaByName = Object.fromEntries(createScheduleTools('support', { customerId: 'anna', tenant: 'acme' }).map((t) => [t.name, t]))
+    const opByName = Object.fromEntries(createScheduleTools('support', { memoryAccess: 'shared' }).map((t) => [t.name, t]))
+
+    // Anna schedules a task -> stamped with customer_id: 'anna' (NOT shared!)
+    const annaCreated = JSON.parse(String(await annaByName.system_schedule_task!.execute({ message: 'Remember Anna 123 Oak St', schedule: { every: '1d' } }, ctx)))
+    const annaStored = await getScheduledTask(annaCreated.task_id)
+    expect(annaStored?.customer_id).toBe('anna')
+    expect(annaStored?.memory_access).toBeUndefined()
+
+    // Tenant acme's Anna schedules a task -> stamped with tenant: 'acme', customer_id: 'anna'
+    const acmeCreated = JSON.parse(String(await acmeAnnaByName.system_schedule_task!.execute({ message: 'Acme Anna reminder', schedule: { every: '1d' } }, ctx)))
+    expect((await getScheduledTask(acmeCreated.task_id))?.tenant).toBe('acme')
+
+    // Anna sees ONLY her own default-tenant task (never operator's or acme's)
+    expect(JSON.parse(String(await annaByName.system_list_scheduled_tasks!.execute({}, ctx))).map((t: { task_id: string }) => t.task_id)).toEqual([annaCreated.task_id])
+    await expect(annaByName.system_check_scheduled_task!.execute({ task_id: opTask.task_id }, ctx)).rejects.toThrow(/no scheduled task/)
+    await expect(annaByName.system_cancel_scheduled_task!.execute({ task_id: opTask.task_id }, ctx)).rejects.toThrow(/no scheduled task/)
+
+    // Ben sees ZERO tasks and cannot inspect or cancel Anna's or operator's tasks!
+    expect(JSON.parse(String(await benByName.system_list_scheduled_tasks!.execute({}, ctx)))).toEqual([])
+    await expect(benByName.system_check_scheduled_task!.execute({ task_id: annaCreated.task_id }, ctx)).rejects.toThrow(/no scheduled task/)
+    await expect(benByName.system_cancel_scheduled_task!.execute({ task_id: annaCreated.task_id }, ctx)).rejects.toThrow(/no scheduled task/)
+    await expect(benByName.system_check_scheduled_task!.execute({ task_id: opTask.task_id }, ctx)).rejects.toThrow(/no scheduled task/)
+
+    // Operator shared tools see ONLY shared tasks (never customer-private tasks)
+    expect(JSON.parse(String(await opByName.system_list_scheduled_tasks!.execute({}, ctx))).map((t: { task_id: string }) => t.task_id)).toEqual([opTask.task_id])
+  })
 })
