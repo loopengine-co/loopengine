@@ -290,6 +290,27 @@ export type AgentMemoryConfig =
       spaceWrite?: boolean
     }
 
+export type CodeExecutionLanguage = 'python' | 'javascript'
+
+/** Controls opt-in sandboxed code execution (`system_execute_code`) for an agent.
+ * Disabled by default. Governed by `actauth.yml`, Code Guards, Safe Mode, and
+ * `inputScreen: 'ask'`. */
+export type AgentCodeExecutionConfig =
+  | boolean
+  | {
+      enabled?: boolean
+      /** Languages the agent may run (default ['python', 'javascript']). */
+      languages?: CodeExecutionLanguage[]
+      /** Per-execution wall-clock timeout in milliseconds (default 30_000, max 120_000). */
+      timeoutMs?: number
+      /** Allow scripts to call read-only ActAuth-allowed tools via the local Unix-socket RPC bridge (default false). */
+      allowTools?: boolean | string[]
+      /** Max bridged tool calls per script execution when allowTools is enabled (default 30, max 100). */
+      maxToolCalls?: number
+      /** Optional Docker image override for Python scripts when using the docker backend. */
+      dockerImage?: string
+    }
+
 /** The most an agent may spend on models, in US dollars (priced from
  * models.yaml), over a rolling day and a rolling 30 days. Hitting one
  * stops the run before its next model call. 0 or unset: no limit. */
@@ -750,6 +771,9 @@ export interface AgentConfig {
    * Enabled by default (private agent memory read/write + Space memory read).
    * Set `false` to disable memory completely for this agent. */
   memory?: AgentMemoryConfig
+  /** Controls opt-in sandboxed code execution (`system_execute_code`, core/security/code-sandbox.ts).
+   * Disabled by default; governed by actauth.yml and Safe Mode when enabled. */
+  codeExecution?: AgentCodeExecutionConfig
   /** Fires once, fire-and-forget, at the start of every `runAgent()`/
    * `resumeAgent()` call on the `http` channel (or no channel at all —
    * see below) — the "someone triggered this agent" signal, for

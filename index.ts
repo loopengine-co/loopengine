@@ -22,6 +22,8 @@ export { sanitizeToolPreview } from '#core/agent-config.js'
 export type {
   AgentConfig,
   AgentMemoryConfig,
+  AgentCodeExecutionConfig,
+  CodeExecutionLanguage,
   AgentHooks,
   AgentModelConfig,
   ModelProviderConfig,
@@ -234,7 +236,34 @@ export { WebhookNotifier } from './core/channels/webhook.js'
 // answerQuestion above (core/client.ts) is the HTTP client-side helper —
 // this is the server-side function that actually resolves a pending
 // question in-process, aliased to avoid colliding with that name.
-export { listQuestions, answerQuestion as resolvePendingQuestion, findQuestion, createAskUserTool, createScheduleTools, createContextTools, createAgentRunsTools, createMemoryTools } from './core/system-tools/index.js'
+export { listQuestions, answerQuestion as resolvePendingQuestion, findQuestion, createAskUserTool, createScheduleTools, createContextTools, createAgentRunsTools, createMemoryTools, createExecuteCodeTool } from './core/system-tools/index.js'
+export {
+  CODE_SANDBOX_ENV,
+  CODE_DOCKER_PYTHON_IMAGE_ENV,
+  CODE_DOCKER_NODE_IMAGE_ENV,
+  CODE_MAX_CONCURRENT_ENV,
+  CodeSandboxError,
+  resolveCodeExecutionConfig,
+  detectSandboxCapabilities,
+  resetSandboxCapabilitiesCache,
+  executeSandboxedCode,
+  sandboxLabel,
+  type CodeSandboxBackend,
+  type CodeSandboxMode,
+  type ResolvedCodeExecutionConfig,
+  type SandboxCapabilities,
+  type SandboxOutputFile,
+  type SandboxExecRequest,
+  type SandboxExecResult,
+} from './core/security/code-sandbox.js'
+export {
+  startCodeRpcBridge,
+  type BridgedToolSummary,
+  type BridgedToolCallRecord,
+  type CodeRpcBridge,
+  type CodeRpcBridgeOptions,
+} from './core/security/code-rpc.js'
+export { createCodeExecutionRoutes, type CodeExecutionRoutes, type CodeExecutionRoutesDeps } from './web/http/code-execution-routes.js'
 export {
   DEFAULT_MAX_PINNED_CHARS,
   DEFAULT_SPACE_MAX_PINNED_CHARS,

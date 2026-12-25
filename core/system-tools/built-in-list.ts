@@ -15,8 +15,8 @@ export const PLANNABLE_BUILT_IN_TOOLS: BuiltInTool[] = [
   { tool: 'system_schedule_task', what: 'in a chat, set a reminder or a follow-up for later (how often the job itself runs is set outside its steps)' },
 ]
 
-/** Built-in tools that aren't something to plan with: they manage or support the ones above. */
-export const OTHER_BUILT_IN_TOOLS = ['system_list_scheduled_tasks', 'system_check_scheduled_task', 'system_cancel_scheduled_task', 'system_read_file', 'system_read_skill_file', 'system_memory']
+/** Built-in tools that aren't something to plan with for every agent: they manage or support the ones above, or are opt-in per agent (`system_execute_code`). */
+export const OTHER_BUILT_IN_TOOLS = ['system_list_scheduled_tasks', 'system_check_scheduled_task', 'system_cancel_scheduled_task', 'system_read_file', 'system_read_skill_file', 'system_memory', 'system_execute_code']
 
 export function builtInToolsText(): string {
   return PLANNABLE_BUILT_IN_TOOLS.map((a) => `- ${a.tool}: ${a.what}`).join('\n')

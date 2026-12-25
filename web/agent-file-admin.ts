@@ -36,7 +36,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import type TS from 'typescript'
-import type { AgentMemoryConfig } from '../core/agent-config.js'
+import type { AgentCodeExecutionConfig, AgentMemoryConfig } from '../core/agent-config.js'
 import { agentDir } from '../core/agent-env.js'
 import { AgentModelError } from '../bin/cli.js'
 
@@ -89,6 +89,7 @@ export interface AgentEditableFields {
   contextBudgetTokens?: number
   skillIndexBudgetTokens?: number
   memory?: AgentMemoryConfig
+  codeExecution?: AgentCodeExecutionConfig
 }
 
 export interface AgentEditResult {
@@ -100,6 +101,7 @@ export interface AgentEditResult {
   contextBudgetTokens?: number
   skillIndexBudgetTokens?: number
   memory?: AgentMemoryConfig
+  codeExecution?: AgentCodeExecutionConfig
 }
 
 // Escapes a value for safe interpolation into a single-quoted TS string
@@ -363,6 +365,64 @@ export function editAgentFile(agentName: string, fields: AgentEditableFields): A
       edits.push({ start: prop.initializer.getStart(sourceFile), end: prop.initializer.getEnd(), text: serialized })
     }
     result.memory = mem
+  }
+
+  if (fields.codeExecution !== undefined) {
+    const ce = fields.codeExecution
+    let serialized: string
+    if (typeof ce === 'boolean') {
+      serialized = ce ? 'true' : 'false'
+    } else if (ce && typeof ce === 'object') {
+      const parts: string[] = []
+      if (ce.enabled !== undefined) parts.push(`enabled: ${ce.enabled ? 'true' : 'false'}`)
+      if (ce.languages !== undefined) {
+        const clean = ce.languages.filter((l) => l === 'python' || l === 'javascript')
+        if (!clean.length) throw new AgentEditNotSupportedError('codeExecution.languages must include python and/or javascript.')
+        parts.push(`languages: [${clean.map((l) => `'${l}'`).join(', ')}]`)
+      }
+      if (ce.timeoutMs !== undefined) {
+        if (!Number.isInteger(ce.timeoutMs) || ce.timeoutMs < 1_000 || ce.timeoutMs > 120_000) {
+          throw new AgentEditNotSupportedError('codeExecution.timeoutMs must be an integer between 1000 and 120000.')
+        }
+        parts.push(`timeoutMs: ${ce.timeoutMs}`)
+      }
+      if (ce.allowTools !== undefined) {
+        if (typeof ce.allowTools === 'boolean') {
+          parts.push(`allowTools: ${ce.allowTools ? 'true' : 'false'}`)
+        } else if (Array.isArray(ce.allowTools)) {
+          parts.push(`allowTools: [${ce.allowTools.map((t) => tsStringLiteral(String(t))).join(', ')}]`)
+        } else {
+          throw new AgentEditNotSupportedError('codeExecution.allowTools must be a boolean or string array.')
+        }
+      }
+      if (ce.maxToolCalls !== undefined) {
+        if (!Number.isInteger(ce.maxToolCalls) || ce.maxToolCalls < 1 || ce.maxToolCalls > 100) {
+          throw new AgentEditNotSupportedError('codeExecution.maxToolCalls must be an integer between 1 and 100.')
+        }
+        parts.push(`maxToolCalls: ${ce.maxToolCalls}`)
+      }
+      if (ce.dockerImage !== undefined && ce.dockerImage.trim()) {
+        parts.push(`dockerImage: ${tsStringLiteral(ce.dockerImage.trim())}`)
+      }
+      serialized = parts.length ? `{ ${parts.join(', ')} }` : 'false'
+    } else {
+      throw new AgentEditNotSupportedError('codeExecution must be a boolean or plain config object.')
+    }
+    const prop = findProperty(configObj, 'codeExecution')
+    if (!prop) {
+      toInsert.push(`codeExecution: ${serialized}`)
+    } else {
+      const okShape =
+        ts.isPropertyAssignment(prop) &&
+        (prop.initializer.kind === ts.SyntaxKind.TrueKeyword ||
+          prop.initializer.kind === ts.SyntaxKind.FalseKeyword ||
+          ts.isObjectLiteralExpression(prop.initializer))
+      if (!okShape) {
+        throw new AgentEditNotSupportedError('codeExecution in this file is not a plain boolean or object literal — edit it directly.')
+      }
+      edits.push({ start: prop.initializer.getStart(sourceFile), end: prop.initializer.getEnd(), text: serialized })
+    }
+    result.codeExecution = ce
   }
 
   if (toInsert.length) {

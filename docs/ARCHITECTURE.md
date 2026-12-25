@@ -35,7 +35,7 @@ loopengine/
 │   ├── security/          # Code guards (hooks), Safe Mode, spend caps, approval links, secret store, roles
 │   ├── sessions/          # Session storage (File / SQLite / Redis), context compaction, crash recovery
 │   ├── skillgarden/       # On-demand SKILL.md discovery, indexing, and token-budget loading
-│   ├── system-tools/      # Built-in tools (ask_user, system_memory, system_context_documents, system_agent_runs, schedule tools, read_file, read_skill_file)
+│   ├── system-tools/      # Built-in tools (ask_user, system_memory, system_execute_code, system_context_documents, system_agent_runs, schedule tools, read_file, read_skill_file)
 │   ├── system-agents/     # Built-in helper agents (Interviewer & candidate templates)
 │   └── utils/             # Schema helpers, time zones, vector search
 ├── web/                   # Browser Console pages, admin services & HTTP route modules (`web/http/`)
@@ -150,7 +150,7 @@ On the **Setup** tab you configure:
   - `maxTurns`: Max model turns per run before stopping.
   - `contextBudgetTokens`: Conversation context window budget before older steps are summarized.
   - `skillIndexBudgetTokens`: Token budget for the on-demand skill index.
-- **Skills**, **Tools**, and **Memory** (`Setup → Memory`, `core/memory.ts` + `system_memory` — persistent cross-run pinned working memory & searchable long-term notes with injection/secret screening and `evalMode` isolation) sections.
+- **Skills**, **Tools**, **Memory** (`Setup → Memory`, `core/memory.ts` + `system_memory` — persistent cross-run pinned working memory & searchable long-term notes with injection/secret screening and `evalMode` isolation), and **Code Execution (Sandbox)** (`Setup → Code Execution`, opt-in `system_execute_code` via Linux `bwrap` / macOS Seatbelt / Docker / Node `--permission` with zero network, stripped secrets, `actauth.yml` + preview approvals, signed artifact links, and optional read-only Unix-socket Programmatic Tool Calling) sections.
 - **Delete this agent**: Type the agent ID to permanently delete the agent folder (automatically unlinks any Context Jobs that pointed to it; past run history and audit records are preserved).
 
 ---

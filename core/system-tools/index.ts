@@ -20,6 +20,8 @@ export { createAgentRunsTools } from './agent-runs.js'
 
 export { createMemoryTools } from './memory.js'
 
+export { createExecuteCodeTool } from './execute-code.js'
+
 export {
   createAskUserTool,
   listQuestions,

@@ -32,8 +32,10 @@ import { loadGatewayToolsFromDir } from './gateways/index.js'
 import { loadMcpAppTools } from './mcp/mcp-runtime.js'
 import { createReadSkillFileTool, skillExtraFiles, summarizeSkillFiles } from './system-tools/read_skill_file.js'
 import { workspaceFacts, workspaceFactsEnabled } from './workspace-facts.js'
-import { systemTools, createAskUserTool, createScheduleTools, createContextTools, createAgentRunsTools, createMemoryTools, CliQuestionHandler, isDurableQuestionHandler, type PendingQuestion } from './system-tools/index.js'
+import { systemTools, createAskUserTool, createScheduleTools, createContextTools, createAgentRunsTools, createMemoryTools, createExecuteCodeTool, CliQuestionHandler, isDurableQuestionHandler, type PendingQuestion } from './system-tools/index.js'
 import { EphemeralMemoryStore, getMemoryStore, memoryPromptBlock, resolveMemoryConfig } from './memory.js'
+import { resolveCodeExecutionConfig } from './security/code-sandbox.js'
+import type { BridgedToolSummary } from './security/code-rpc.js'
 import { readScope } from './context/space-scope.js'
 import { readProfile } from './context/profile.js'
 import { getAgentSpace } from './spaces.js'
@@ -1091,6 +1093,174 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
         : undefined,
   })
 
+  const codeCfg = resolveCodeExecutionConfig(config)
+  const evalReplayRef: { replay: RecordedCall[] } = {
+    replay: [...(typeof options.evalMode === 'object' ? options.evalMode.replay ?? [] : [])],
+  }
+  const PTC_BLOCKED_NAMES = new Set([
+    'system_execute_code',
+    'system_ask_user',
+    'system_schedule_task',
+    'system_list_scheduled_tasks',
+    'system_check_scheduled_task',
+    'system_cancel_scheduled_task',
+  ])
+  const PTC_BUILTIN_READ_NAMES = new Set([
+    'system_read_file',
+    'system_read_skill_file',
+    'system_context_documents',
+    'system_agent_runs',
+    'system_memory',
+  ])
+  let ptcRuntime:
+    | {
+        tools: ToolDefinition[]
+        toolsByName: Map<string, ToolDefinition>
+        builtIn: Set<ToolDefinition>
+        rules: SafeRuleSet
+        hooks?: AgentHooks
+        isSafeTool: SafetyClassifier
+        toolContext: ToolContext
+        maxToolResult: number
+      }
+    | undefined
+
+  const isPtcEligibleTool = (t: ToolDefinition, rt: NonNullable<typeof ptcRuntime>): boolean => {
+    if (PTC_BLOCKED_NAMES.has(t.name)) return false
+    if (Array.isArray(codeCfg.allowTools) && !codeCfg.allowTools.includes(t.name)) return false
+    const isReadOnly =
+      PTC_BUILTIN_READ_NAMES.has(t.name) ||
+      rt.isSafeTool({ id: '', name: t.name, execute: async () => undefined })
+    if (!isReadOnly) return false
+    if (!rt.builtIn.has(t) && rt.rules.resolve(t.name, {}, scope)[0] === 'deny') return false
+    return true
+  }
+
+  const executeCodeTool = createExecuteCodeTool(config.name, {
+    config: codeCfg,
+    evalMode: Boolean(options.evalMode),
+    ...(codeCfg.allowTools
+      ? {
+          bridge: {
+            listTools: (): BridgedToolSummary[] => {
+              if (!ptcRuntime) return []
+              return ptcRuntime.tools
+                .filter((t) => isPtcEligibleTool(t, ptcRuntime!))
+                .map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema }))
+            },
+            invoke: async (toolName: string, args: Record<string, unknown>) => {
+              if (!ptcRuntime) return { ok: false, error: 'Tool runtime not ready.' }
+              const rt = ptcRuntime
+              const target = rt.toolsByName.get(toolName)
+              if (!target) return { ok: false, error: `Unknown tool "${toolName}".` }
+              if (PTC_BLOCKED_NAMES.has(target.name)) {
+                return { ok: false, error: `Tool "${toolName}" cannot be invoked from inside execute_code.` }
+              }
+              if (Array.isArray(codeCfg.allowTools) && !codeCfg.allowTools.includes(target.name)) {
+                return { ok: false, error: `Tool "${toolName}" is not in this agent's codeExecution.allowTools list.` }
+              }
+              if (target.name === 'system_memory') {
+                const act = typeof args.action === 'string' ? args.action.trim().toLowerCase() : ''
+                if (act !== 'list' && act !== 'search') {
+                  return { ok: false, error: 'Only read-only system_memory actions ("list" or "search") may be called from inside execute_code.' }
+                }
+              } else {
+                const isReadOnly =
+                  PTC_BUILTIN_READ_NAMES.has(target.name) ||
+                  rt.isSafeTool({ id: '', name: target.name, execute: async () => undefined })
+                if (!isReadOnly) {
+                  return {
+                    ok: false,
+                    error: `Only read-only tools may be called from inside execute_code. Call "${toolName}" directly outside code so approvals and guardrails apply.`,
+                  }
+                }
+              }
+              const bad = inputError(args, target.input_schema as Record<string, unknown> | undefined)
+              if (bad) return { ok: false, error: `Invalid arguments for "${toolName}": ${bad}` }
+
+              const hookAgentDir = agentDirFor(config)
+              const customerFields = options.customerId
+                ? {
+                    customerId: options.customerId,
+                    pastCalls: (tool: string, days: number) => countCustomerCalls({ agent: scope.agent, customerId: options.customerId!, tool, since: new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString() }),
+                  }
+                : {}
+              const before = await runBeforeToolCall(rt.hooks, {
+                agent: scope.agent,
+                agentDir: hookAgentDir,
+                tenant: scope.tenant,
+                sessionId: options.sessionId,
+                ...customerFields,
+                env: rt.toolContext.env,
+                tool: toolName,
+                args,
+                toolUseId: `ptc-${Date.now().toString(36)}`,
+              })
+              if (before.action === 'deny' || before.action === 'ask') {
+                if (!options.evalMode) {
+                  recordEvent({
+                    agent: scope.agent,
+                    kind: 'decision',
+                    by: 'guard',
+                    data: { tool: toolName, approved: false, guard: true, reason: before.reason, via: 'execute_code', ...(options.sessionId ? { session_id: options.sessionId } : {}) },
+                  })
+                }
+                return { ok: false, error: `Blocked by guard: ${before.reason}` }
+              }
+              const callInput = before.args
+              if (!rt.builtIn.has(target)) {
+                const [decision] = rt.rules.resolve(toolName, callInput, scope)
+                if (decision !== 'allow') {
+                  return {
+                    ok: false,
+                    error: `Tool "${toolName}" is not pre-allowed (decision: ${decision}). Call it directly outside execute_code.`,
+                  }
+                }
+              }
+
+              if (options.evalMode && !rt.builtIn.has(target)) {
+                const at = replayIndex(evalReplayRef.replay, toolName, callInput)
+                if (at >= 0) {
+                  const rec = evalReplayRef.replay.splice(at, 1)[0]!
+                  return rec.failed ? { ok: false, error: rec.result } : { ok: true, result: capToolResult(rec.result, rt.maxToolResult) }
+                }
+              }
+
+              const started = Date.now()
+              try {
+                const rawResult = await target.execute(callInput, { ...rt.toolContext, signal: options.signal })
+                const after = await runAfterToolCall(rt.hooks, {
+                  agent: scope.agent,
+                  agentDir: hookAgentDir,
+                  tenant: scope.tenant,
+                  sessionId: options.sessionId,
+                  ...(options.customerId ? { customerId: options.customerId } : {}),
+                  tool: toolName,
+                  args: callInput,
+                  toolUseId: `ptc-${started.toString(36)}`,
+                  result: rawResult,
+                  isError: false,
+                  durationMs: Date.now() - started,
+                })
+                const effectiveValue = after.value
+                const text = typeof effectiveValue === 'string' ? effectiveValue : JSON.stringify(effectiveValue)
+                if (target.untrusted && screen.mode !== 'off') {
+                  const signs = screenText(text)
+                  if (signs.length) {
+                    if (screen.mode === 'ask') screen.flagged = true
+                    log({ type: 'input:flagged', source: `tool:${toolName}`, signs, asking: screen.mode === 'ask' })
+                  }
+                }
+                return { ok: true, result: capToolResult(text, rt.maxToolResult) }
+              } catch (err) {
+                return { ok: false, error: err instanceof Error ? err.message : String(err) }
+              }
+            },
+          },
+        }
+      : {}),
+  })
+
   const allTools = dedupeToolsByName([
     ...systemTools,
     askUserTool,
@@ -1098,15 +1268,18 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
     ...contextTools,
     ...agentRunsTools,
     ...memoryTools,
+    ...(executeCodeTool ? [executeCodeTool] : []),
     ...(config.tools ?? (await loadDefaultTools(config))),
     ...(await loadSubagentAsTools(config)),
     ...(await loadGatewayToolsFromDir(agentDirFor(config))),
   ])
   // A workflow's run is offered the tools it uses, not every tool's
   // definition on every model call; the built-in ones always.
+  // Note: `executeCodeTool` is deliberately NOT in `builtIn` (`systemToolInstances`)
+  // so it always passes through `actauth.yml`, Code Guards, and Safe Mode.
   const builtIn = new Set<ToolDefinition>([...systemTools, askUserTool, ...scheduleTools, ...contextTools, ...agentRunsTools, ...memoryTools])
   const only = options.onlyTools ? new Set(options.onlyTools) : undefined
-  const tools = only ? allTools.filter((t) => builtIn.has(t) || only.has(t.name)) : allTools
+  const tools = only ? allTools.filter((t) => builtIn.has(t) || t === executeCodeTool || only.has(t.name)) : allTools
 
   // Omitted entirely (undefined): default to this agent's own
   // agents/<name>/skills — the folder-form convention every agent in
@@ -1331,7 +1504,7 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   // Many tools of its own: only the built-in ones and use_tools go with a
   // call, the rest listed by name to load when needed.
   const limit = config.toolsOnDemand === false ? Infinity : typeof config.toolsOnDemand === 'number' ? config.toolsOnDemand : ON_DEMAND_THRESHOLD
-  const ownTools = tools.filter((t) => !builtIn.has(t))
+  const ownTools = tools.filter((t) => !builtIn.has(t) && t !== executeCodeTool)
   const onDemand = !options.onlyTools && ownTools.length > limit ? new OnDemandTools(ownTools.map(({ name, description, input_schema }) => ({ name, description, input_schema }))) : undefined
   if (onDemand) {
     const own = new Set(ownTools.map((t) => t.name))
@@ -1364,6 +1537,26 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   // (or ping-ponging) tool calls forever — checked before spending a model
   // call on the (maxTurns + 1)-th turn, not after.
   const maxTurns = config.maxTurns ?? 25
+
+  const toolContext: ToolContext = {
+    agentName: config.name,
+    tenant: scope.tenant,
+    sessionId: options.sessionId,
+    env: createAgentEnv(config.name, agentDirFor(config)),
+    files: agentFiles(config.name),
+    // Not in an eval: nothing there may outlive the call.
+    ...(options.evalMode ? {} : { background: backgroundFor(config.name, scope.tenant, options.sessionId) }),
+  }
+  ptcRuntime = {
+    tools,
+    toolsByName,
+    builtIn,
+    rules,
+    hooks,
+    isSafeTool,
+    toolContext,
+    maxToolResult,
+  }
 
   return {
     modelCall,
@@ -1403,21 +1596,13 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
         rules,
         neverRun: new Set<ToolDefinition>(scheduleTools),
         readOnly: isSafeTool,
-        replay: [...(typeof options.evalMode === 'object' ? options.evalMode.replay ?? [] : [])],
+        replay: evalReplayRef.replay,
         ...(typeof options.evalMode === 'object' && options.evalMode.onStandIn ? { onStandIn: options.evalMode.onStandIn } : {}),
       },
     } : {}),
     ...(options.unattended ? { unattended: true } : {}),
     agentDir: agentDirFor(config),
-    toolContext: {
-      agentName: config.name,
-      tenant: scope.tenant,
-      sessionId: options.sessionId,
-      env: createAgentEnv(config.name, agentDirFor(config)),
-      files: agentFiles(config.name),
-      // Not in an eval: nothing there may outlive the call.
-      ...(options.evalMode ? {} : { background: backgroundFor(config.name, scope.tenant, options.sessionId) }),
-    },
+    toolContext,
   }
 }
 
@@ -1858,7 +2043,8 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         }
         const reads = tool && !evalMode.neverRun.has(tool) && evalMode.readOnly({ id: block.id!, name: block.name!, execute: async () => undefined })
         const ownTool = tool && systemToolInstances.has(tool) && !evalMode.neverRun.has(tool)
-        const standIn = tool && !ownTool && !(reads && evalMode.rules.resolve(block.name!, input, scope)[0] === 'allow')
+        const isAllowedEphemeralCode = tool?.name === 'system_execute_code' && evalMode.rules.resolve(block.name!, input, scope)[0] === 'allow'
+        const standIn = tool && !ownTool && !isAllowedEphemeralCode && !(reads && evalMode.rules.resolve(block.name!, input, scope)[0] === 'allow')
         const at = tool && !ownTool ? replayIndex(evalMode.replay, block.name!, input) : -1
         if (standIn || at >= 0) {
           const recorded = at >= 0 ? evalMode.replay.splice(at, 1)[0] : undefined

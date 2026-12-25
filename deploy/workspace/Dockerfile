@@ -14,7 +14,8 @@
 FROM node:22-slim
 
 # git: `npm pack` (ability installs) accepts git+https specs.
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+# python3 + bubblewrap: kernel-namespaced, no-network sandbox for system_execute_code.
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates python3 bubblewrap \
   && rm -rf /var/lib/apt/lists/*
 
 # No NODE_ENV=production: tsx is a devDependency of a scaffolded project,

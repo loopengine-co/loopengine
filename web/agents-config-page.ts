@@ -38,6 +38,7 @@ import { toolsEnvScript } from './agents-config/tools-env-script.js'
 import { toolsSkillsScript } from './agents-config/tools-skills-script.js'
 import { evaluateScript } from './agents-config/evaluate-script.js'
 import { memoryScript } from './agents-config/memory-script.js'
+import { codeExecScript } from './agents-config/code-exec-script.js'
 
 export const agentsConfigPageHtml: string = `<!doctype html>
 <html lang="en">
@@ -243,6 +244,8 @@ ${evaluateScript}
 
 ${memoryScript}
 
+${codeExecScript}
+
   // ---- Tab switching + agent selection ----
 
   var CONFIG_TABS = ['setup', 'runs', 'channels', 'guardrails', 'evaluate'];
@@ -253,7 +256,7 @@ ${memoryScript}
   //   Guardrails -> Code Guards + Context Access + Permission Rules
   //   Evaluate   -> Unified Eval Cases (dry-run & teach) + LLM Judge & Self-Improve
   var TAB_PANELS = {
-    setup: ['overview', 'setup-skills', 'setup-tools', 'setup-memory', 'setup-danger'],
+    setup: ['overview', 'setup-skills', 'setup-tools', 'setup-memory', 'setup-code-exec', 'setup-danger'],
     runs: ['runs'],
     channels: ['messaging'],
     guardrails: ['policies'],
@@ -261,7 +264,7 @@ ${memoryScript}
   };
   var TAB_ALIASES = {
     overview: 'setup', abilities: 'setup', apps: 'setup', env: 'setup', keys: 'setup',
-    tools: 'setup', skills: 'setup', memory: 'setup', settings: 'setup', advanced: 'setup', schedules: 'setup',
+    tools: 'setup', skills: 'setup', memory: 'setup', code: 'setup', sandbox: 'setup', settings: 'setup', advanced: 'setup', schedules: 'setup',
     activity: 'runs',
     messaging: 'channels',
     policies: 'guardrails', actauth: 'guardrails', permissions: 'guardrails', guards: 'guardrails', context: 'guardrails',
@@ -273,6 +276,8 @@ ${memoryScript}
     abilities: '#setup-tools',
     apps: '#setup-tools',
     memory: '#setup-memory',
+    code: '#setup-code-exec',
+    sandbox: '#setup-code-exec',
     env: '#setup-keys',
     keys: '#setup-keys',
     settings: '#setup-danger',
@@ -333,6 +338,9 @@ ${memoryScript}
     }
     if (has('setup-memory') && memoryLoadedFor !== currentName) {
       loadMemoryTab(currentName);
+    }
+    if (has('setup-code-exec') && codeExecLoadedFor !== currentName) {
+      loadCodeExecTab(currentName);
     }
     if (tab === 'evaluate' && evalLoadedFor !== currentName) {
       loadEvaluateTab(currentName);
@@ -780,6 +788,11 @@ ${memoryScript}
         '<div class="setup-sec-head" id="setup-memory"><h2>Memory</h2><p class="hint">Persistent facts, IDs, preferences, and state cursors remembered across scheduled, webhook, and chat runs.</p></div>' +
         renderMemoryTabPlaceholder() +
       '</div>' +
+      // Setup -> Code Execution section (opt-in sandboxed Python/JS compute + PTC)
+      '<div class="tab-panel" data-tab-panel="setup-code-exec">' +
+        '<div class="setup-sec-head" id="setup-code-exec"><h2>Code Execution (Sandbox)</h2><p class="hint">Opt-in, no-network Python &amp; JavaScript sandbox governed by <code>actauth.yml</code>, Safe Mode, and code preview approvals.</p></div>' +
+        renderCodeExecPlaceholder() +
+      '</div>' +
       // Setup -> Danger zone
       '<div class="tab-panel" data-tab-panel="setup-danger">' +
         '<div class="setup-sec-head" id="setup-danger"><h2 id="advanced-delete">Delete this agent</h2></div>' +
@@ -822,6 +835,7 @@ ${memoryScript}
     envLoadedFor = null;
     toolsLoadedFor = null;
     memoryLoadedFor = null;
+    codeExecLoadedFor = null;
     evalLoadedFor = null;
     leShell.setActive(name);
     // On a first load the page's own "Loading…" stays up; only a switch
