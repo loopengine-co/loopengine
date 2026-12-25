@@ -11,14 +11,24 @@
 // - POST /agents/:name/jobs/from-context { jobId }   Give an agent a Context job, as a skill it loads when needed
 // - GET/POST /workspace-tools, DELETE /workspace-tools/:name   Shared workspace tools
 import { randomUUID } from 'node:crypto'
+import { existsSync, readdirSync, rmSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { dirname, join } from 'node:path'
 import { scaffoldAgent, AgentExistsError, AgentModelError, AgentNameError, type AgentTemplateOptions } from '../../bin/cli.js'
 import { listConnectedContextApps } from '../../core/context/mcp-bridge.js'
 import { listWorkspaceMcpApps, type WorkspaceMcpApp } from '../../core/mcp/mcp-store.js'
-import { configureAgentMcpTools, installAgentMcpApp, listAgentMcpApps } from '../../core/mcp/mcp-agent-apps.js'
+import {
+  configureAgentMcpTools,
+  installAgentMcpApp,
+  listAgentMcpApps,
+  McpAppCollisionError,
+  McpAppManifestError,
+  removeAgentMcpApp,
+  type McpToolChoice,
+} from '../../core/mcp/mcp-agent-apps.js'
 import type { AgentConfig, ToolDefinition } from '../../core/agent-config.js'
 import { runAgent, type ModelCall, type RecordedCall } from '../../core/run-agent.js'
-import { createScheduledTask, pauseScheduledTask, listScheduledTasks, resumeScheduledTask } from '../../core/scheduler.js'
+import { createScheduledTask, deleteScheduledTask, pauseScheduledTask, listScheduledTasks, resumeScheduledTask } from '../../core/scheduler.js'
 import { createAgentTrigger, getAgentTriggerStore, listAgentTriggers, publicAgentTrigger, TriggerError } from '../../core/agent-triggers.js'
 import { readAgentJobs, setAgentJobName } from '../../core/agent-jobs.js'
 import { agentDir } from '../../core/agent-env.js'
@@ -34,7 +44,7 @@ import { computeAgentSignals, type AgentSummary } from '../agent-signals.js'
 import { addJobCorrectionRule, getJob, jobInstructions, normalizeSkillId, readAllJobs, setJobAgent, skillIdForJob } from '../../core/context/jobs.js'
 import { ContextError } from '../../core/context/lists.js'
 import { readScope } from '../../core/context/space-scope.js'
-import { DEFAULT_SPACE_ID, normalizeSpaceId, setAgentSpace, SpaceError } from '../../core/spaces.js'
+import { DEFAULT_SPACE_ID, getAgentSpace, normalizeSpaceId, setAgentSpace, SpaceError } from '../../core/spaces.js'
 import { ensurePrimaryJob, PRIMARY_JOB_ID } from '../agent-self-improve.js'
 import { postAgentResults } from '../agent-admin.js'
 import { AgentDuplicateError, duplicateAgent } from '../agent-duplicate.js'
@@ -84,6 +94,83 @@ function manifestToolDecisions(appName: string): Map<string, 'allow' | 'ask' | '
   )
 }
 
+function snapshotDirPaths(root: string, prefix = ''): Set<string> {
+  const out = new Set<string>()
+  if (!existsSync(root)) return out
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name
+    out.add(rel)
+    if (entry.isDirectory()) {
+      for (const child of snapshotDirPaths(join(root, entry.name), rel)) out.add(child)
+    }
+  }
+  return out
+}
+
+function rollbackCreatedPaths(root: string, preexisting: Set<string>, prefix = ''): void {
+  if (!existsSync(root)) return
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name
+    const full = join(root, entry.name)
+    if (!preexisting.has(rel)) {
+      rmSync(full, { recursive: true, force: true })
+    } else if (entry.isDirectory()) {
+      rollbackCreatedPaths(full, preexisting, rel)
+    }
+  }
+}
+
+function assertRequestedManifestTools(appName: string, requested: string[], manifestTools: Map<string, 'allow' | 'ask' | 'deny'>): void {
+  if (!requested.length || !manifestTools.size) return
+  const unknown = requested.filter((r) => !manifestTools.has(r))
+  if (unknown.length) {
+    throw new McpAppManifestError(`${appName} has no tool named ${unknown.join(', ')}.`)
+  }
+}
+
+/** Inserts a taught rule line into the `Rules:` section of a Skill body (creating
+ * one right before `Hand it to a person when:` if hand-offs exist without a Rules
+ * section), so taught rules never land under hand-offs. */
+function appendRuleToSkillBody(body: string, ruleLine: string): string {
+  const trimmed = body.trim()
+  const bullet = `- ${ruleLine}`
+  if (!trimmed) return `Rules:\n${bullet}`
+  const lines = trimmed.split(/\r?\n/)
+  const isSectionHeader = (line: string): boolean => {
+    const s = line.trim()
+    if (!s) return false
+    if (/^#{1,6}\s+\S/.test(s)) return true
+    if (/^[-*+]\s|^\d+[.)]\s/.test(s)) return false
+    return /^[A-Z][A-Za-z0-9 ()_-]+:\s*$/.test(s)
+  }
+
+  const rulesIdx = lines.findIndex((l) => /^(?:#{1,6}\s+)?Rules:?\s*$/i.test(l.trim()))
+  if (rulesIdx >= 0) {
+    let end = lines.length
+    for (let i = rulesIdx + 1; i < lines.length; i++) {
+      if (isSectionHeader(lines[i]!)) {
+        end = i
+        break
+      }
+    }
+    let insertAt = end
+    while (insertAt > rulesIdx + 1 && !lines[insertAt - 1]!.trim()) insertAt--
+    lines.splice(insertAt, 0, bullet)
+    return lines.join('\n')
+  }
+
+  const handoffIdx = lines.findIndex((l) => /^(?:#{1,6}\s+)?Hand it to a person when:?\s*$/i.test(l.trim()))
+  if (handoffIdx >= 0) {
+    let insertAt = handoffIdx
+    while (insertAt > 0 && !lines[insertAt - 1]!.trim()) insertAt--
+    const toInsert = insertAt > 0 ? ['', 'Rules:', bullet, ''] : ['Rules:', bullet, '']
+    lines.splice(insertAt, handoffIdx - insertAt, ...toInsert)
+    return lines.join('\n')
+  }
+
+  return `${trimmed}\n\nRules:\n${bullet}`
+}
+
 async function attachWorkspaceMcpApp(
   agentName: string,
   workspaceApp: WorkspaceMcpApp,
@@ -91,17 +178,17 @@ async function attachWorkspaceMcpApp(
 ): Promise<void> {
   const appName = workspaceApp.name
   const manifestTools = manifestToolDecisions(appName)
-  const validRequested = options?.mcpTools?.length
-    ? (manifestTools.size ? options.mcpTools.filter((r) => manifestTools.has(r)) : options.mcpTools)
-    : undefined
+  if (options?.mcpTools?.length) {
+    assertRequestedManifestTools(appName, options.mcpTools, manifestTools)
+  }
   const existing = listAgentMcpApps(agentName).find((a) => a.name === appName)
   if (!existing) {
-    await installAgentMcpApp(agentName, workspaceApp.spec, validRequested?.length ? { mcpTools: validRequested } : {})
+    await installAgentMcpApp(agentName, workspaceApp.spec, options?.mcpTools?.length ? { mcpTools: options.mcpTools } : {})
     return
   }
-  if (options?.merge && validRequested?.length && existing.mcp) {
+  if (options?.merge && options.mcpTools?.length && existing.mcp) {
     const existingRemotes = new Set(existing.mcp.tools.map((t) => t.remote))
-    const toAdd = validRequested.filter((r) => !existingRemotes.has(r))
+    const toAdd = options.mcpTools.filter((r) => !existingRemotes.has(r))
     if (!toAdd.length) return
     const currentRules = readActauthConfig(agentName).rules
     const decisionByInstalled = new Map(currentRules.map((r) => [r.tool, r.decision]))
@@ -120,15 +207,15 @@ function trimInstalledMcpTools(agentName: string, workspaceApp: WorkspaceMcpApp,
   const existing = listAgentMcpApps(agentName).find((a) => a.name === appName)
   if (!existing?.mcp) return
   const manifestTools = manifestToolDecisions(appName)
-  const validWanted = manifestTools.size ? wantedRemotes.filter((r) => manifestTools.has(r)) : wantedRemotes
-  if (!validWanted.length) return
-  const wantedSet = new Set(validWanted)
+  assertRequestedManifestTools(appName, wantedRemotes, manifestTools)
+  if (!wantedRemotes.length) return
+  const wantedSet = new Set(wantedRemotes)
   const currentRemotes = existing.mcp.tools.map((t) => t.remote)
-  if (currentRemotes.length === validWanted.length && currentRemotes.every((r) => wantedSet.has(r))) return
+  if (currentRemotes.length === wantedRemotes.length && currentRemotes.every((r) => wantedSet.has(r))) return
   const currentRules = readActauthConfig(agentName).rules
   const decisionByInstalled = new Map(currentRules.map((r) => [r.tool, r.decision]))
   const installedByRemote = new Map(existing.mcp.tools.map((t) => [t.remote, t.name]))
-  const choice = validWanted.map((remote) => {
+  const choice = wantedRemotes.map((remote) => {
     const installedName = installedByRemote.get(remote)
     return {
       remote,
@@ -162,7 +249,7 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
       }
       return true
     }
-    return false
+    throw new ContextError(`App "${appName}" is not connected in this workspace.`)
   }
 
   async function buildAgent(body: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -196,173 +283,201 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
       }
     }
 
+    const targetDir = join(deps.projectDir(), 'agents', name)
+    const dirExistedBefore = existsSync(targetDir)
+    const preexistingEntries = dirExistedBefore ? snapshotDirPaths(targetDir) : undefined
+
     const indexPath = await scaffoldAgent(deps.projectDir(), name, {
       ...(rawDisplay && rawDisplay !== name ? { displayName: rawDisplay } : {}),
       systemPrompt,
       ...(model ? { model } : {}),
     })
 
-    // Always start safely in Shadow / Ask-me-first mode
-    setDefaultDecision(name, 'ask')
-
-    // `agents/<name>/index.ts` is the single source of truth for the primary `main` job
-    // (no mirrored `skills/main/SKILL.md` file). Only persist an explicit summary description if provided.
-    const wfTitle = rawDisplay || name
-    const explicitSummary = String(body.summary ?? '').trim()
-    if (explicitSummary) {
-      setAgentJobName(agentDir(name), PRIMARY_JOB_ID, { description: explicitSummary })
-    }
-
-    // When built from a Context Job, the Job title becomes the Skill description
-    // and the Job's steps (plus rules & hand-offs) become the Skill body.
-    let createdSkillId: string | undefined
-    let createdSkillDesc: string | undefined
-    if (contextJob) {
-      const taken = new Set(listEditableSkills(name).map((x) => x.id))
-      const preferredSkillId = normalizeSkillId(body.skillId) ?? contextJob.skillId ?? contextJob.proposal?.skillId
-      createdSkillId = skillIdForJob(contextJob.name, taken, preferredSkillId)
-      createdSkillDesc = contextJob.name.trim()
-      writeSkill(name, createdSkillId, {
-        description: createdSkillDesc,
-        body: `# ${contextJob.name}\n\n${jobInstructions(contextJob, readScope(contextJob.space).rules)}\n`,
-      })
-    }
-
-    // Optional schedule (starts PAUSED until user evaluates & turns on!)
-    const trigger = (body.trigger && typeof body.trigger === 'object' ? body.trigger : undefined) as
-      | { kind?: string; every?: string; description?: string }
-      | undefined
     let scheduleId: string | undefined
-    if (trigger?.kind === 'schedule' && trigger.every && /^\d+[mhd]$/.test(trigger.every.trim())) {
-      try {
-        const schedPrompt = createdSkillId
-          ? `Use the "${createdSkillId}" skill${createdSkillDesc ? `: ${createdSkillDesc}` : '.'}`
-          : contextJob?.name.trim() || undefined
-        const task = await createScheduledTask({
-          task_name: `${wfTitle} (scheduled)`,
-          agent: name,
-          workflow_id: 'main',
-          ...(schedPrompt ? { params: { input: schedPrompt } } : {}),
-          schedule: { every: trigger.every.trim() },
+    let spaceAssigned = false
+    try {
+      // Always start safely in Shadow / Ask-me-first mode
+      setDefaultDecision(name, 'ask')
+
+      // `agents/<name>/index.ts` is the single source of truth for the primary `main` job
+      // (no mirrored `skills/main/SKILL.md` file). Only persist an explicit summary description if provided.
+      const wfTitle = rawDisplay || name
+      const explicitSummary = String(body.summary ?? '').trim()
+      if (explicitSummary) {
+        setAgentJobName(agentDir(name), PRIMARY_JOB_ID, { description: explicitSummary })
+      }
+
+      // When built from a Context Job, the Job title becomes the Skill description
+      // and the Job's steps (plus attached docs, job rules & hand-offs) become the
+      // Skill body. Shared space rules are injected live on every run so removing
+      // one takes effect immediately.
+      let createdSkillId: string | undefined
+      let createdSkillDesc: string | undefined
+      if (contextJob) {
+        const taken = new Set(listEditableSkills(name).map((x) => x.id))
+        const preferredSkillId = normalizeSkillId(body.skillId) ?? contextJob.skillId ?? contextJob.proposal?.skillId
+        createdSkillId = skillIdForJob(contextJob.name, taken, preferredSkillId)
+        createdSkillDesc = contextJob.name.trim()
+        writeSkill(name, createdSkillId, {
+          description: createdSkillDesc,
+          body: `# ${contextJob.name}\n\n${jobInstructions(contextJob)}\n`,
         })
-        postAgentResults(agentDir(name), PRIMARY_JOB_ID)
-        await pauseScheduledTask(task.task_id)
-        scheduleId = task.task_id
-      } catch {
-        // Non-fatal: user can adjust schedule later in Setup
       }
-    }
 
-    // Optional custom HTTP tool created inline during Build
-    if (body.httpTool && typeof body.httpTool === 'object') {
-      const ht = body.httpTool as Record<string, unknown>
-      if (typeof ht.name === 'string' && ht.name.trim() && typeof ht.url === 'string' && ht.url.trim()) {
-        const url = ht.url.trim()
-        const givenFields = Array.isArray(ht.fields) && ht.fields.length ? (ht.fields as HttpToolSpec['fields']) : []
-        const inferredFields: HttpToolSpec['fields'] = givenFields.length
-          ? givenFields
-          : [...new Set([...url.matchAll(/\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g)].map((m) => m[1]!))].map((f) => ({
-              name: f,
-              type: 'string',
-              description: f,
-              required: true,
-            }))
-        const spec: HttpToolSpec = {
-          name: ht.name.trim(),
-          description: String(ht.description ?? `HTTP tool ${ht.name}`).trim(),
-          method: (['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(String(ht.method ?? 'GET').toUpperCase())
-            ? String(ht.method ?? 'GET').toUpperCase()
-            : 'GET') as HttpToolSpec['method'],
-          url,
-          fields: inferredFields,
-          headers: Array.isArray(ht.headers) ? (ht.headers as HttpToolSpec['headers']) : [],
-          sendFieldsAsJsonBody: Boolean(ht.sendFieldsAsJsonBody),
-          safe: ht.safe !== false && String(ht.method ?? 'GET').toUpperCase() === 'GET',
+      // Optional custom HTTP tool created inline during Build
+      if (body.httpTool && typeof body.httpTool === 'object') {
+        const ht = body.httpTool as Record<string, unknown>
+        if (typeof ht.name === 'string' && ht.name.trim() && typeof ht.url === 'string' && ht.url.trim()) {
+          const url = ht.url.trim()
+          const givenFields = Array.isArray(ht.fields) && ht.fields.length ? (ht.fields as HttpToolSpec['fields']) : []
+          const inferredFields: HttpToolSpec['fields'] = givenFields.length
+            ? givenFields
+            : [...new Set([...url.matchAll(/\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g)].map((m) => m[1]!))].map((f) => ({
+                name: f,
+                type: 'string',
+                description: f,
+                required: true,
+              }))
+          const spec: HttpToolSpec = {
+            name: ht.name.trim(),
+            description: String(ht.description ?? `HTTP tool ${ht.name}`).trim(),
+            method: (['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(String(ht.method ?? 'GET').toUpperCase())
+              ? String(ht.method ?? 'GET').toUpperCase()
+              : 'GET') as HttpToolSpec['method'],
+            url,
+            fields: inferredFields,
+            headers: Array.isArray(ht.headers) ? (ht.headers as HttpToolSpec['headers']) : [],
+            sendFieldsAsJsonBody: Boolean(ht.sendFieldsAsJsonBody),
+            safe: ht.safe !== false && String(ht.method ?? 'GET').toUpperCase() === 'GET',
+          }
+          await createHttpTool(name, spec)
+          applyPlannedRules(name, [{
+            name: `allow-${spec.name}`,
+            tool: spec.name,
+            decision: spec.safe ? 'allow' : 'ask',
+          }])
         }
-        await createHttpTool(name, spec)
-        applyPlannedRules(name, [{
-          name: `allow-${spec.name}`,
-          tool: spec.name,
-          decision: spec.safe ? 'allow' : 'ask',
-        }])
       }
-    }
 
-    // Optional manual TypeScript code tool created inline during Build
-    if (body.codeTool && typeof body.codeTool === 'object') {
-      const ct = body.codeTool as Record<string, unknown>
-      if (typeof ct.name === 'string' && ct.name.trim() && typeof ct.code === 'string' && ct.code.trim()) {
-        await saveCodeTool(deps.projectDir(), name, { name: ct.name.trim(), code: ct.code })
-        applyPlannedRules(name, [{
-          name: `tool-${ct.name.trim()}`,
-          tool: ct.name.trim(),
-          decision: ct.safe === true ? 'allow' : 'ask',
-        }])
+      // Optional manual TypeScript code tool created inline during Build
+      if (body.codeTool && typeof body.codeTool === 'object') {
+        const ct = body.codeTool as Record<string, unknown>
+        if (typeof ct.name === 'string' && ct.name.trim() && typeof ct.code === 'string' && ct.code.trim()) {
+          await saveCodeTool(deps.projectDir(), name, { name: ct.name.trim(), code: ct.code })
+          applyPlannedRules(name, [{
+            name: `tool-${ct.name.trim()}`,
+            tool: ct.name.trim(),
+            decision: ct.safe === true ? 'allow' : 'ask',
+          }])
+        }
       }
-    }
 
-    // Optional connected workspace apps attached during Build (honoring per-app
-    // tool selections from body.appTools or the linked Context Job's `tools`,
-    // falling back to unaccepted `proposal.tools` when `tools` isn't saved yet).
-    const jobTools = contextJob?.tools ?? contextJob?.proposal?.tools
-    const appToolsMap: Record<string, string[]> = {
-      ...(jobTools ?? {}),
-      ...normalizeAppToolsMap(body.appTools),
-    }
-    const requestedApps = Array.isArray(body.apps)
-      ? body.apps.map((a) => String(a).trim()).filter(Boolean)
-      : [...new Set([...(contextJob?.apps ?? []), ...Object.keys(jobTools ?? {})])]
-    for (const ab of requestedApps) {
-      try {
+      // Optional connected workspace apps attached during Build (honoring per-app
+      // tool selections from body.appTools or the linked Context Job's `tools`,
+      // falling back to unaccepted `proposal.tools` when `tools` isn't saved yet).
+      const jobTools = contextJob?.tools ?? contextJob?.proposal?.tools
+      const appToolsMap: Record<string, string[]> = {
+        ...(jobTools ?? {}),
+        ...normalizeAppToolsMap(body.appTools),
+      }
+      const requestedApps = Array.isArray(body.apps)
+        ? body.apps.map((a) => String(a).trim()).filter(Boolean)
+        : [...new Set([...(contextJob?.apps ?? []), ...Object.keys(jobTools ?? {})])]
+      for (const ab of requestedApps) {
         const mcpTools = appToolsMap[ab]
-        await attachAppToAgent(name, ab, mcpTools?.length ? { mcpTools } : undefined)
-      } catch {
-        // Keep going if one app attachment warns; user can inspect in Setup
+        try {
+          await attachAppToAgent(name, ab, mcpTools?.length ? { mcpTools } : undefined)
+        } catch (err) {
+          if (err instanceof ContextError || err instanceof McpAppManifestError || err instanceof McpAppCollisionError) {
+            throw err
+          }
+          throw new ContextError(`Could not attach app "${ab}": ${err instanceof Error ? err.message : String(err)}`)
+        }
       }
-    }
 
-    // Optional shared Workspace Custom Tools attached during Build
-    const wsToolNames = Array.isArray(body.workspaceTools) ? body.workspaceTools.map((x) => String(x).trim()).filter(Boolean) : []
-    for (const wt of wsToolNames) {
-      try {
+      // Optional shared Workspace Custom Tools attached during Build
+      const wsToolNames = Array.isArray(body.workspaceTools) ? body.workspaceTools.map((x) => String(x).trim()).filter(Boolean) : []
+      for (const wt of wsToolNames) {
         await attachWorkspaceToolToAgent(deps.projectDir(), name, wt)
-      } catch {
-        // Keep going if one tool already exists or warns
       }
-    }
 
-    // Assign the new agent to its target Space before live registration
-    if (spaceId !== DEFAULT_SPACE_ID) {
-      setAgentSpace(name, spaceId)
-    }
+      // Optional schedule (starts PAUSED until user evaluates & turns on!)
+      const trigger = (body.trigger && typeof body.trigger === 'object' ? body.trigger : undefined) as
+        | { kind?: string; every?: string; description?: string }
+        | undefined
+      if (trigger?.kind === 'schedule' && trigger.every && /^\d+[mhd]$/.test(trigger.every.trim())) {
+        try {
+          const schedPrompt = createdSkillId
+            ? `Use the "${createdSkillId}" skill${createdSkillDesc ? `: ${createdSkillDesc}` : '.'}`
+            : contextJob?.name.trim() || undefined
+          const task = await createScheduledTask({
+            task_name: `${wfTitle} (scheduled)`,
+            agent: name,
+            workflow_id: 'main',
+            ...(schedPrompt ? { params: { input: schedPrompt } } : {}),
+            schedule: { every: trigger.every.trim() },
+          })
+          postAgentResults(agentDir(name), PRIMARY_JOB_ID)
+          await pauseScheduledTask(task.task_id)
+          scheduleId = task.task_id
+        } catch {
+          // Non-fatal: user can adjust schedule later in Setup
+        }
+      }
 
-    // Register live in the running server
-    const registered = await deps.registerNewAgent(indexPath)
+      // Assign the new agent to its target Space before live registration
+      if (spaceId !== DEFAULT_SPACE_ID) {
+        setAgentSpace(name, spaceId)
+        spaceAssigned = true
+      }
 
-    // Seed Evaluate tab with realistic test inputs (both eval-seed and unified Eval Cases)
-    const defaultSeed = createdSkillId
-      ? `Use the "${createdSkillId}" skill: ${contextJob?.name || wfTitle}`
-      : contextJob?.name.trim() || `Test run for ${wfTitle}: show what you would do on one typical case from this week.`
-    const seedInputs = Array.isArray(body.exampleInputs) && body.exampleInputs.length
-      ? body.exampleInputs.map((x) => String(x).trim()).filter(Boolean)
-      : [defaultSeed]
-    saveAgentEvalSeed(name, seedInputs)
-    for (const inp of seedInputs) {
+      // Register live in the running server
+      const registered = await deps.registerNewAgent(indexPath)
+
+      // Seed Evaluate tab with realistic test inputs (both eval-seed and unified Eval Cases)
+      const defaultSeed = createdSkillId
+        ? `Use the "${createdSkillId}" skill: ${contextJob?.name || wfTitle}`
+        : contextJob?.name.trim() || `Test run for ${wfTitle}: show what you would do on one typical case from this week.`
+      const seedInputs = Array.isArray(body.exampleInputs) && body.exampleInputs.length
+        ? body.exampleInputs.map((x) => String(x).trim()).filter(Boolean)
+        : [defaultSeed]
+      saveAgentEvalSeed(name, seedInputs)
+      for (const inp of seedInputs) {
+        try {
+          addAgentEvalCase(agentDir(name), PRIMARY_JOB_ID, { params: { input: inp } })
+        } catch {}
+      }
+
+      return {
+        ok: true,
+        name,
+        displayName: rawDisplay || name,
+        space: spaceId,
+        path: indexPath,
+        registered,
+        ...(createdSkillId ? { skill: createdSkillId } : {}),
+        ...(scheduleId ? { scheduleId } : {}),
+        evaluateUrl: `/agents/config?agent=${encodeURIComponent(name)}&tab=evaluate`,
+      }
+    } catch (err) {
+      // Roll back the newly scaffolded agent folder (and any schedule/space assignment)
+      // so retrying with the same agent ID succeeds cleanly instead of hitting 409.
+      if (scheduleId) {
+        await deleteScheduledTask(scheduleId).catch(() => {})
+      }
+      if (spaceAssigned) {
+        try {
+          setAgentSpace(name, DEFAULT_SPACE_ID)
+        } catch {}
+      }
       try {
-        addAgentEvalCase(agentDir(name), PRIMARY_JOB_ID, { params: { input: inp } })
+        if (!dirExistedBefore) {
+          rmSync(dirname(indexPath), { recursive: true, force: true })
+        } else if (preexistingEntries) {
+          rollbackCreatedPaths(dirname(indexPath), preexistingEntries)
+        }
       } catch {}
-    }
-
-    return {
-      ok: true,
-      name,
-      displayName: rawDisplay || name,
-      space: spaceId,
-      path: indexPath,
-      registered,
-      ...(createdSkillId ? { skill: createdSkillId } : {}),
-      ...(scheduleId ? { scheduleId } : {}),
-      evaluateUrl: `/agents/config?agent=${encodeURIComponent(name)}&tab=evaluate`,
+      throw err
     }
   }
 
@@ -370,8 +485,16 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
     async handle(req, res, pathname): Promise<boolean> {
       // ---- GET /agents/build/options ----
       if (req.method === 'GET' && pathname === '/agents/build/options') {
-        // A space that has picked its apps offers only those.
-        const inScope = new Set(readScope(queryParams(req).get('space') || undefined).apps.map((a) => a.appName))
+        // A space that has picked its apps offers only those, plus any apps
+        // referenced by the Context Job being built so they remain visible.
+        const q = queryParams(req)
+        const inScope = new Set(readScope(q.get('space') || undefined).apps.map((a) => a.appName))
+        const jobId = q.get('jobId') || ''
+        const job = jobId ? getJob(jobId) : undefined
+        if (inScope.size && job) {
+          for (const a of job.apps) inScope.add(a)
+          for (const a of Object.keys(job.tools ?? job.proposal?.tools ?? {})) inScope.add(a)
+        }
         const connectedApps = listConnectedContextApps().filter((a) => !inScope.size || inScope.has(a.appName))
         sendJson(res, 200, { codeToolsEnabled: codeToolsEnabled(), connectedApps, workspaceTools: listWorkspaceTools() })
         return true
@@ -387,7 +510,21 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
           if (jobId && getJob(jobId)) setJobAgent(jobId, String(built.name), typeof built.skill === 'string' ? built.skill : undefined)
           sendJson(res, 200, built)
         } catch (err) {
-          const status = err instanceof AgentExistsError ? 409 : err instanceof ContextError || err instanceof SpaceError || err instanceof AgentNameError || err instanceof AgentModelError || err instanceof CodeToolError || err instanceof HttpToolNameError || err instanceof HttpToolExistsError ? 400 : 500
+          const status =
+            err instanceof AgentExistsError
+              ? 409
+              : err instanceof ContextError ||
+                  err instanceof SpaceError ||
+                  err instanceof AgentNameError ||
+                  err instanceof AgentModelError ||
+                  err instanceof CodeToolError ||
+                  err instanceof HttpToolNameError ||
+                  err instanceof HttpToolExistsError ||
+                  err instanceof WorkspaceToolError ||
+                  err instanceof McpAppManifestError ||
+                  err instanceof McpAppCollisionError
+                ? 400
+                : 500
           sendJson(res, status, { error: err instanceof Error ? err.message : String(err) })
         }
         return true
@@ -454,35 +591,96 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
             sendJson(res, 400, { error: 'Add or draft steps for this job first before adding it as a skill.' })
             return true
           }
+          const agentSpace = getAgentSpace(name)
+          const jobSpace = normalizeSpaceId(job.space)
+          if (agentSpace !== jobSpace) {
+            sendJson(res, 400, {
+              error: `Agent "${name}" is in space "${agentSpace}", but this job belongs to space "${jobSpace}". Move the agent to "${jobSpace}" or pick an agent in that space.`,
+            })
+            return true
+          }
           const entry = deps.getEntry(name)!
           const dir = agentDir(name)
+          const appsAttached: string[] = []
+          const jobTools = job.tools ?? job.proposal?.tools
+          const targetApps = [...new Set([...job.apps, ...Object.keys(jobTools ?? {})])]
+          // Pre-validate requested tools on connected workspace apps before mutating anything.
+          for (const ab of targetApps) {
+            const mcpTools = jobTools?.[ab]
+            const wsApp = listWorkspaceMcpApps().find((a) => a.name === ab)
+            if (wsApp && mcpTools?.length) {
+              assertRequestedManifestTools(ab, mcpTools, manifestToolDecisions(ab))
+            }
+          }
+          // Attach required apps BEFORE writing the skill or linking the job so a
+          // missing/broken app never leaves the agent with an unusable skill, and
+          // snapshot already-attached apps so a later failure rolls back merged tools
+          // and their actauth rules too.
+          const beforeMcp = listAgentMcpApps(name)
+          const beforeApps = new Set(beforeMcp.map((a) => a.name))
+          const beforeRuleDecisions = new Map(readActauthConfig(name).rules.map((r) => [r.tool, r.decision]))
+          const prevChoicesByApp = new Map<string, { appDir: string; choices: McpToolChoice[] }>()
+          for (const existing of beforeMcp) {
+            if (!existing.mcp) continue
+            const wsApp = listWorkspaceMcpApps().find((a) => a.name === existing.name)
+            if (!wsApp) continue
+            const manifestTools = manifestToolDecisions(existing.name)
+            prevChoicesByApp.set(existing.name, {
+              appDir: wsApp.spec.replace(/^file:/, ''),
+              choices: existing.mcp.tools.map((t) => ({
+                remote: t.remote,
+                decision: beforeRuleDecisions.get(t.name) ?? manifestTools.get(t.remote) ?? ('ask' as const),
+              })),
+            })
+          }
+          const newlyAttachedMcp: string[] = []
+          const modifiedExistingMcp = new Set<string>()
+          try {
+            for (const ab of targetApps) {
+              const mcpTools = jobTools?.[ab]
+              if (beforeApps.has(ab) && prevChoicesByApp.has(ab)) modifiedExistingMcp.add(ab)
+              try {
+                if (await attachAppToAgent(name, ab, mcpTools?.length ? { mcpTools, merge: true } : undefined)) {
+                  appsAttached.push(ab)
+                  if (!beforeApps.has(ab) && listAgentMcpApps(name).some((a) => a.name === ab)) {
+                    newlyAttachedMcp.push(ab)
+                  }
+                }
+              } catch (err) {
+                const msg = err instanceof Error ? err.message : String(err)
+                if (!mcpTools?.length && /\balready attached\b/i.test(msg)) continue
+                throw err
+              }
+            }
+          } catch (err) {
+            for (const ab of newlyAttachedMcp) {
+              try {
+                removeAgentMcpApp(name, ab)
+              } catch {}
+            }
+            for (const ab of modifiedExistingMcp) {
+              const snap = prevChoicesByApp.get(ab)
+              if (snap) {
+                try {
+                  configureAgentMcpTools(name, ab, snap.appDir, snap.choices)
+                } catch {}
+              }
+            }
+            throw err
+          }
+
           const taken = new Set(listEditableSkills(name).map((x) => x.id))
           const preferredSkillId = normalizeSkillId(body.skillId) ?? job.skillId ?? job.proposal?.skillId
           const id = skillIdForJob(job.name, taken, preferredSkillId)
           writeSkill(name, id, {
             description: job.name.trim(),
-            body: `# ${job.name}\n\n${jobInstructions(job, readScope(job.space).rules)}\n`,
+            body: `# ${job.name}\n\n${jobInstructions(job)}\n`,
           })
           const mainJob = ensurePrimaryJob(name, entry.config).id
           for (const e of job.examples) {
             try {
               addAgentEvalCase(dir, mainJob, { params: { input: e.input } })
             } catch {}
-          }
-          const appsAttached: string[] = []
-          const jobTools = job.tools ?? job.proposal?.tools
-          const targetApps = [...new Set([...job.apps, ...Object.keys(jobTools ?? {})])]
-          if (targetApps.length) {
-            for (const ab of targetApps) {
-              try {
-                const mcpTools = jobTools?.[ab]
-                if (await attachAppToAgent(name, ab, mcpTools?.length ? { mcpTools, merge: true } : undefined)) {
-                  appsAttached.push(ab)
-                }
-              } catch {
-                // Already attached or unavailable; agent keeps its existing app configuration.
-              }
-            }
           }
           setJobAgent(job.id, name, id)
           sendJson(res, 201, {
@@ -746,18 +944,19 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
           let promptUpdated = false
           let skillUpdated: string | undefined
           if (verdict === 'edit' && (rule || editedOutput)) {
-            const addition = rule
-              ? `\n- Rule: ${rule}`
-              : `\n- Preferred response style for "${input.slice(0, 80)}": ${editedOutput.slice(0, 260)}`
+            const entryLine = rule
+              ? rule
+              : `Preferred response style for "${input.slice(0, 80)}": ${editedOutput.slice(0, 260)}`
             if (targetSkillId) {
               const existingSkill = readSkill(name, targetSkillId)
-              const nextBody = `${existingSkill.body.trim()}${addition}`
+              const nextBody = appendRuleToSkillBody(existingSkill.body, entryLine)
               writeSkill(name, targetSkillId, { description: existingSkill.description, body: nextBody })
               skillUpdated = targetSkillId
               if (primaryWf === PRIMARY_JOB_ID) {
                 await deps.onMainJobEdited?.(name, primaryWf, rule ? `Taught rule to skill "${targetSkillId}": ${rule.slice(0, 100)}` : `Updated skill "${targetSkillId}" in Evaluate`)
               }
             } else {
+              const addition = rule ? `\n- Rule: ${rule}` : `\n- ${entryLine}`
               const nextPrompt = `${(entry.config.systemPrompt || '').trim()}${addition}`
               try {
                 editAgentFile(name, { systemPrompt: nextPrompt })

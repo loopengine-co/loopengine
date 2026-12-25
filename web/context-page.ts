@@ -893,8 +893,18 @@ ${consoleShellScript}
       var draftSkillId = fromDraft && j.proposal && j.proposal.skillId ? j.proposal.skillId : '';
       stepsFromDraft = false;
       var patch = { steps: steps };
-      if (draftTools && (!j.tools || !Object.keys(j.tools).length)) patch.tools = draftTools;
-      if (draftSkillId && !j.skillId) patch.skillId = draftSkillId;
+      if (draftTools) {
+        var nextToolApps = Object.keys(draftTools);
+        var offeredList = j.proposal && Array.isArray(j.proposal.offeredApps) ? j.proposal.offeredApps : null;
+        var keptBare = (j.apps || []).filter(function (a) {
+          if (nextToolApps.indexOf(a) >= 0) return false;
+          if (j.tools && Array.isArray(j.tools[a]) && j.tools[a].length) return false;
+          return offeredList ? offeredList.indexOf(a) < 0 : true;
+        });
+        patch.tools = draftTools;
+        patch.apps = nextToolApps.concat(keptBare);
+      }
+      if (draftSkillId) patch.skillId = draftSkillId;
       (fromDraft ? api('POST', '/context/jobs/' + j.id + '/steps/discard', {}) : Promise.resolve()).then(function () { return saveJob(j, patch); }).catch(fail);
     } else if (j && what.indexOf('own:') === 0) {
       var own = val('cxOwnAnswer');

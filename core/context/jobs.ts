@@ -8,6 +8,7 @@
 // (from emails a person pasted) that waits until someone adds it.
 import { randomBytes } from 'node:crypto'
 import { DEFAULT_SPACE_ID, matchesSpace, normalizeSpaceId } from '../spaces.js'
+import { readLibrary } from './library.js'
 import { ContextError, readList, textOf, writeList } from './lists.js'
 
 export type JobPer = 'day' | 'week' | 'month'
@@ -56,6 +57,8 @@ export interface JobProposal {
   questions: JobQuestion[]
   /** Suggested remote tool names per connected app (`appName -> remote[]`). */
   tools?: Record<string, string[]>
+  /** Connected apps whose tool catalogs were offered to Context Builder when drafting `tools`. */
+  offeredApps?: string[]
   /** Suggested short semantic Skill ID (e.g. "daily-activity-summary"). */
   skillId?: string
   by: string
@@ -369,6 +372,22 @@ export function clearAgentFromJobs(agentName: string): number {
   return cleared
 }
 
+/** Unlinks a deleted skill from any job that pointed to it on `agentName`
+ * (clearing both `agent` and `skill`). Returns how many jobs were updated. */
+export function clearSkillFromJobs(agentName: string, skillId: string): number {
+  const all = readAllJobs()
+  let cleared = 0
+  const now = new Date().toISOString()
+  const next = all.map((j) => {
+    if (j.agent !== agentName || j.skill !== skillId) return j
+    cleared++
+    const { agent: _a, skill: _s, ...rest } = j
+    return { ...rest, updatedAt: now }
+  })
+  if (cleared > 0) writeList(FILE, next)
+  return cleared
+}
+
 /** Appends a rule taught from a human correction onto the job linked to
  * `agent` (matching `skill` when provided). No-op if no linked job matches
  * or the same rule is already present on it. */
@@ -396,6 +415,9 @@ export function addJobCorrectionRule(agent: string, rule: string, skill?: string
 /** Saves (or, with undefined, drops) what Context Builder drafted for the job. */
 export function setJobProposal(id: string, proposal: JobProposal | undefined): WorkJob {
   const cleanedTools = proposal ? cleanToolMap(proposal.tools) : undefined
+  const cleanedOffered = proposal?.offeredApps
+    ? [...new Set(proposal.offeredApps.map((a) => textOf(a, 80)).filter((a): a is string => Boolean(a)))]
+    : undefined
   const cleanedSkillId = proposal ? normalizeSkillId(proposal.skillId) : undefined
   const hasContent = Boolean(proposal && (proposal.steps.length || proposal.questions.length || cleanedTools))
   const nextProposal = proposal && hasContent
@@ -403,6 +425,7 @@ export function setJobProposal(id: string, proposal: JobProposal | undefined): W
         steps: proposal.steps,
         questions: proposal.questions,
         ...(cleanedTools ? { tools: cleanedTools } : {}),
+        ...(cleanedTools && cleanedOffered?.length ? { offeredApps: cleanedOffered } : {}),
         ...(cleanedSkillId ? { skillId: cleanedSkillId } : {}),
         by: proposal.by,
         at: proposal.at,
@@ -421,13 +444,24 @@ export function settleProposedSteps(id: string, use: boolean): WorkJob {
     const patch: JobInput = {}
     if (hasSteps) patch.steps = job.proposal.steps
     if (hasTools) {
-      patch.tools = { ...(job.tools ?? {}), ...job.proposal.tools }
-      patch.apps = [...new Set([...job.apps, ...Object.keys(job.proposal.tools!)])]
+      const nextTools = { ...job.proposal.tools! }
+      const nextToolApps = Object.keys(nextTools)
+      const offered = job.proposal.offeredApps ? new Set(job.proposal.offeredApps) : undefined
+      // Keep bare apps (no tools picked) that were not offered to Context Builder
+      // (e.g., disconnected or non-tool apps), while dropping any old app that had
+      // picked tools or was offered to the drafter and left out of the new draft.
+      const preservedBareApps = job.apps.filter((a) => {
+        if (nextToolApps.includes(a)) return false
+        if (job.tools?.[a]?.length) return false
+        return offered ? !offered.has(a) : true
+      })
+      patch.tools = nextTools
+      patch.apps = [...new Set([...nextToolApps, ...preservedBareApps])]
     }
-    if (job.proposal.skillId && !job.skillId) patch.skillId = job.proposal.skillId
+    if (job.proposal.skillId && (hasSteps || !job.skillId)) patch.skillId = job.proposal.skillId
     updateJob(id, patch)
   }
-  return setJobProposal(id, { ...job.proposal, steps: [], tools: undefined, skillId: undefined })
+  return setJobProposal(id, { ...job.proposal, steps: [], tools: undefined, offeredApps: undefined, skillId: undefined })
 }
 
 /** Answers one of Context Builder's questions: with an option it offered, or the
@@ -482,10 +516,22 @@ export function automateNext(jobs: WorkJob[], readyApps: Set<string>): WorkJob |
     .sort((a, b) => perWeek(b.volume) - perWeek(a.volume) || b.examples.length - a.examples.length)[0]
 }
 
-/** The Skill body content an agent gets for this job: its steps, rules, and hand-offs. */
+/** The Skill body content an agent gets for this job: its steps, attached documents, rules, and hand-offs. */
 export function jobInstructions(job: WorkJob, spaceRules: string[] = []): string {
   const parts: string[] = []
   if (job.steps.length) parts.push(`How to do it:\n${job.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`)
+  if (job.docs.length) {
+    const byId = new Map(readLibrary().map((d) => [d.id, d]))
+    const docLines = job.docs
+      .map((id) => {
+        const doc = byId.get(id)
+        return doc ? `- ${doc.title} (${doc.id})` : undefined
+      })
+      .filter((x): x is string => Boolean(x))
+    if (docLines.length) {
+      parts.push(`Reference documents (read with system_context_documents using the document id):\n${docLines.join('\n')}`)
+    }
+  }
   const rules = [...spaceRules, ...job.rules.map((r) => r.text)]
   if (rules.length) parts.push(`Rules:\n${rules.map((r) => `- ${r}`).join('\n')}`)
   if (job.handoffs.length) parts.push(`Hand it to a person when:\n${job.handoffs.map((h) => `- ${h.when} → ${h.to}`).join('\n')}`)

@@ -147,9 +147,11 @@ export async function draftJobFromExamples(
   if (skillId && !job.skillId && !proposedSteps.length && !tools && !questions.length) {
     return updateJob(id, { skillId })
   }
+  const offeredApps = candidateApps.filter((a) => a.tools && a.tools.length > 0).map((a) => a.appName)
   return setJobProposal(id, {
     steps: proposedSteps,
     ...(tools ? { tools } : {}),
+    ...(tools && offeredApps.length ? { offeredApps } : {}),
     ...(skillId ? { skillId } : {}),
     questions,
     by: SUGGESTED_BY,

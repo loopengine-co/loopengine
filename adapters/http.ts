@@ -147,7 +147,7 @@ import { checkOutputSchema } from '#core/utils/output-schema.js'
 import { inputSchemaOf } from '#core/utils/input-schema.js'
 import { createAgentNamesReporter } from '#web/agent-names-sync.js'
 import { closeMcpConnections } from '#core/mcp/mcp-runtime.js'
-import { configureAgentMcpTools, installAgentMcpApp, listAgentMcpApps } from '#core/mcp/mcp-agent-apps.js'
+import { configureAgentMcpTools, installAgentMcpApp, listAgentMcpApps, McpAppManifestError } from '#core/mcp/mcp-agent-apps.js'
 import { listConnectedContextApps } from '#core/context/mcp-bridge.js'
 import type { AgentAppTools } from '#core/mcp/mcp-apps.js'
 import { listEditableHttpToolNames } from '#web/http-tool-admin.js'
@@ -4905,24 +4905,30 @@ const agentRoutes = createAgentRoutes({
   },
   installWorkspaceAppOnAgent: async (agentName, appName, options) => {
     const found = appsRoutes.describeApps().connected.find((c) => c.appName === appName)
-    if (!found) return
+    if (!found) throw new McpAppManifestError(`App "${appName}" is not connected in this workspace.`)
     const existing = listAgentMcpApps(agentName).find((a) => a.name === appName)
     if (!existing) {
       await installAgentMcpApp(agentName, found.spec, options?.mcpTools?.length ? { mcpTools: options.mcpTools } : {})
       return
     }
     if (options?.merge && options.mcpTools?.length && existing.mcp) {
+      const manifestTools = new Map(
+        (listConnectedContextApps().find((a) => a.appName === appName)?.tools ?? []).map((t) => [t.remote, t.decision]),
+      )
+      if (manifestTools.size) {
+        const unknown = options.mcpTools.filter((r) => !manifestTools.has(r))
+        if (unknown.length) {
+          throw new McpAppManifestError(`${appName} has no tool named ${unknown.join(', ')}.`)
+        }
+      }
       const existingRemotes = new Set(existing.mcp.tools.map((t) => t.remote))
       const toAdd = options.mcpTools.filter((r) => !existingRemotes.has(r))
       if (!toAdd.length) return
       const currentRules = readActauthConfig(agentName).rules
       const decisionByInstalled = new Map(currentRules.map((r) => [r.tool, r.decision]))
-      const manifestTools = new Map(
-        (listConnectedContextApps().find((a) => a.appName === appName)?.tools ?? []).map((t) => [t.remote, t.decision]),
-      )
       const merged = [
         ...existing.mcp.tools.map((t) => ({ remote: t.remote, decision: decisionByInstalled.get(t.name) ?? manifestTools.get(t.remote) ?? ('ask' as const) })),
-        ...toAdd.filter((r) => manifestTools.has(r)).map((remote) => ({ remote, decision: manifestTools.get(remote) ?? ('ask' as const) })),
+        ...toAdd.map((remote) => ({ remote, decision: manifestTools.get(remote) ?? ('ask' as const) })),
       ]
       if (merged.length > existing.mcp.tools.length) {
         configureAgentMcpTools(agentName, appName, found.spec.replace(/^file:/, ''), merged)

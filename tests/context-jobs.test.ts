@@ -4,7 +4,7 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { acceptJob, addJobCorrectionRule, answerJobQuestion, automateNext, clearAgentFromJobs, createJob, getJob, jobInstructions, jobReadiness, normalizeSkillId, perWeek, readJobs, setJobAgent, settleProposedSteps, skillIdForJob, updateJob } from '../core/context/jobs.js'
+import { acceptJob, addJobCorrectionRule, answerJobQuestion, automateNext, clearAgentFromJobs, clearSkillFromJobs, createJob, getJob, jobInstructions, jobReadiness, normalizeSkillId, perWeek, readJobs, setJobAgent, setJobProposal, settleProposedSteps, skillIdForJob, updateJob } from '../core/context/jobs.js'
 import { createDoc } from '../core/context/library.js'
 import { ContextError, parseModelJson } from '../core/context/lists.js'
 import { buildAgentDialogBody, buildAgentDialogHtml } from '../web/build-agent-dialog.js'
@@ -102,10 +102,19 @@ describe('a space’s jobs', () => {
     expect(automateNext(withAgent, ready)?.id).toBe(rare.id)
   })
 
-  it('turns a job into the Skill body instructions its agent starts with', () => {
-    const j = createJob({ name: 'Process refunds', steps: ['Find the order', 'Refund it'], rules: ['Never refund twice'], handoffs: [{ when: 'Over $200', to: 'Lisa' }] })
+  it('turns a job into the Skill body instructions its agent starts with, including attached documents', () => {
+    const doc = createDoc({ title: 'Refund Policy', text: 'Never refund twice.' })
+    const j = createJob({
+      name: 'Process refunds',
+      steps: ['Find the order', 'Refund it'],
+      rules: ['Never refund twice'],
+      handoffs: [{ when: 'Over $200', to: 'Lisa' }],
+      docs: [doc.id, 'doc_missing'],
+    })
     const text = jobInstructions(j, ['Warm and plain'])
     expect(text).toContain('1. Find the order')
+    expect(text).toContain(`Reference documents (read with system_context_documents using the document id):\n- Refund Policy (${doc.id})`)
+    expect(text).not.toContain('doc_missing')
     expect(text).toContain('- Warm and plain')
     expect(text).toContain('- Never refund twice')
     expect(text).toContain('Over $200 → Lisa')
@@ -131,6 +140,13 @@ describe('a space’s jobs', () => {
 
     // Clearing the agent clears skill too
     expect(setJobAgent(addr.id, undefined).skill).toBeUndefined()
+
+    // clearSkillFromJobs unlinks only the job matching (agent, skill)
+    setJobAgent(addr.id, 'support', 'change-a-shipping-address')
+    expect(clearSkillFromJobs('support', 'change-a-shipping-address')).toBe(1)
+    expect(getJob(addr.id)?.agent).toBeUndefined()
+    expect(getJob(addr.id)?.skill).toBeUndefined()
+    expect(getJob(main.id)?.agent).toBe('support')
 
     // clearAgentFromJobs unlinks every job owned by a deleted agent
     setJobAgent(addr.id, 'support', 'change-a-shipping-address')
@@ -403,15 +419,36 @@ describe('a job drafted from its examples', () => {
     expect(JOB_DRAFT_PROMPT).not.toContain('github')
   })
 
-  it('regenerates fresh replacement steps with replaceSteps: true even when the job already has steps', async () => {
+  it('regenerates fresh replacement steps with replaceSteps: true, replacing old tools/apps and adopting the new skillId', async () => {
     const job = createJob({
       name: 'Old vague title',
+      skillId: 'old-vague-skill',
+      apps: ['mcp-legacy', 'mcp-github'],
+      tools: {
+        'mcp-legacy': ['legacy_export'],
+        'mcp-github': ['search_issues'],
+      },
       steps: ['Old step 1', 'Old step 2'],
     })
     updateJob(job.id, {
       name: 'Summarize daily merged pull requests and DM team lead',
       summary: 'Check loopengine-co/loopengine only, skip draft PRs, and message Evan Yan in ClickUp.',
     })
+    const catalog = [
+      {
+        appName: 'mcp-github',
+        title: 'GitHub',
+        tools: [
+          { remote: 'list_pull_requests', decision: 'allow' as const },
+          { remote: 'search_issues', decision: 'allow' as const },
+        ],
+      },
+      {
+        appName: 'mcp-legacy',
+        title: 'Legacy',
+        tools: [{ remote: 'legacy_export', decision: 'allow' as const }],
+      },
+    ]
     let seenPrompt = ''
     const model: ModelCall = async (messages) => {
       seenPrompt = String(messages[0]?.content ?? '')
@@ -422,26 +459,62 @@ describe('a job drafted from its examples', () => {
           text: JSON.stringify({
             skillId: 'daily-pr-summary',
             steps: ['List pull requests merged today.', 'Summarize highlights with links.', 'DM the team lead.'],
+            tools: { 'mcp-github': ['list_pull_requests'] },
             questions: [],
           }),
         }],
       }
     }
 
-    const redrafted = await draftJobFromExamples(model, job.id, [], { replaceSteps: true })
+    const redrafted = await draftJobFromExamples(model, job.id, catalog, { replaceSteps: true })
     // Does not feed old unwanted steps back as instructions to preserve; feeds BOTH title and description
     expect(seenPrompt).not.toContain('Old step 1')
     expect(seenPrompt).toContain('Job title: Summarize daily merged pull requests and DM team lead')
     expect(seenPrompt).toContain('Job description: Check loopengine-co/loopengine only, skip draft PRs, and message Evan Yan in ClickUp.')
-    // Preserves current steps until accepted, while holding new steps + skillId in proposal
+    // Preserves current steps, tools & skillId until accepted
     expect(redrafted.steps).toEqual(['Old step 1', 'Old step 2'])
+    expect(redrafted.skillId).toBe('old-vague-skill')
+    expect(redrafted.apps).toEqual(['mcp-legacy', 'mcp-github'])
     expect(redrafted.proposal?.steps).toEqual(['List pull requests merged today.', 'Summarize highlights with links.', 'DM the team lead.'])
+    expect(redrafted.proposal?.tools).toEqual({ 'mcp-github': ['list_pull_requests'] })
     expect(redrafted.proposal?.skillId).toBe('daily-pr-summary')
 
     const replaced = settleProposedSteps(job.id, true)
     expect(replaced.steps).toEqual(['List pull requests merged today.', 'Summarize highlights with links.', 'DM the team lead.'])
+    expect(replaced.apps).toEqual(['mcp-github'])
+    expect(replaced.tools).toEqual({ 'mcp-github': ['list_pull_requests'] })
     expect(replaced.skillId).toBe('daily-pr-summary')
     expect(replaced.proposal).toBeUndefined()
+
+    // Bare apps (no tools picked) that were NOT offered to Context Builder stay intact
+    // when accepting drafted tools, while offered apps omitted by the draft are dropped.
+    const mixedJob = createJob({
+      name: 'Mixed bare and catalogued apps',
+      apps: ['mcp-github', 'mcp-legacy', 'mcp-two'],
+      steps: ['Old step'],
+    })
+    const mixedDraft = await draftJobFromExamples(model, mixedJob.id, catalog, { replaceSteps: true })
+    expect(mixedDraft.proposal?.offeredApps).toEqual(['mcp-github', 'mcp-legacy'])
+    const settledMixed = settleProposedSteps(mixedJob.id, true)
+    expect(settledMixed.apps).toEqual(['mcp-github', 'mcp-two'])
+    expect(settledMixed.tools).toEqual({ 'mcp-github': ['list_pull_requests'] })
+
+    // Without offeredApps on a proposal, a bare app with no tools picked is also kept.
+    const bareJob = createJob({
+      name: 'Manual proposal with bare app',
+      apps: ['mcp-one', 'mcp-two'],
+      steps: ['Step 1'],
+    })
+    setJobProposal(bareJob.id, {
+      steps: [],
+      tools: { 'mcp-one': ['read_item'] },
+      questions: [],
+      by: 'Context Builder',
+      at: new Date().toISOString(),
+    })
+    const settledBare = settleProposedSteps(bareJob.id, true)
+    expect(settledBare.apps).toEqual(['mcp-one', 'mcp-two'])
+    expect(settledBare.tools).toEqual({ 'mcp-one': ['read_item'] })
   })
 
   it('derives semantic skill IDs from what a job does rather than chopping the first few words', () => {

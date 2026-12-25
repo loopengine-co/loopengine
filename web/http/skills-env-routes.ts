@@ -4,6 +4,7 @@
 //   PUT/DELETE     /agents/:name/env/:varName
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AgentModule } from '#core/discover-agents.js'
+import { clearSkillFromJobs } from '#core/context/jobs.js'
 import {
   EnvVarNameError,
   listDeclaredEnvVars,
@@ -76,6 +77,7 @@ export function createSkillsEnvRoutes(deps: SkillsEnvRoutesDeps) {
     if (!requireAgent(res, deps.getEntry, agentName)) return
     try {
       deleteSkill(agentName, skillId)
+      clearSkillFromJobs(agentName, skillId)
     } catch (err) {
       const status = err instanceof SkillNotFoundError ? 404 : err instanceof SkillInvalidIdError ? 400 : 500
       sendError(res, status, err)

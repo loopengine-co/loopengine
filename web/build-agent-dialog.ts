@@ -162,6 +162,8 @@ export const buildAgentDialogBody: string = `(function () {
   var prefillExamples = [];
   var providerKeys = null;
   var appsLoadSeq = 0;
+  var appsLoaded = false;
+  var renderedAppNames = {};
 
   var SLUG_STOP = { and: 1, or: 1, to: 1, for: 1, of: 1, the: 1, a: 1, an: 1, in: 1, on: 1, with: 1, from: 1, by: 1, into: 1, about: 1 };
   function slugOf(s) {
@@ -286,10 +288,14 @@ export const buildAgentDialogBody: string = `(function () {
   function loadApps() {
     var sp = currentSpace();
     var seq = ++appsLoadSeq;
-    fetch('/agents/build/options?space=' + encodeURIComponent(sp), { headers: { accept: 'application/json' }, cache: 'no-store' })
-      .then(function (r) { return r.ok ? r.json() : null; })
+    appsLoaded = false;
+    renderedAppNames = {};
+    var url = '/agents/build/options?space=' + encodeURIComponent(sp) + (prefillJobId ? '&jobId=' + encodeURIComponent(prefillJobId) : '');
+    fetch(url, { headers: { accept: 'application/json' }, cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('load failed'); return r.json(); })
       .then(function (data) {
         if (seq !== appsLoadSeq) return;
+        appsLoaded = true;
         var apps = (data && data.connectedApps) || [];
         var wsTools = (data && data.workspaceTools) || [];
         var codeToggle = document.getElementById('baToggleCode');
@@ -304,6 +310,7 @@ export const buildAgentDialogBody: string = `(function () {
           appsList.innerHTML = '<p class="hint">No workspace apps connected yet. You can add a custom HTTP/TypeScript tool on the right, or <a href="/config?section=apps">connect an app</a> anytime.</p>';
           return;
         }
+        apps.forEach(function (a) { renderedAppNames[a.appName] = true; });
         appsList.innerHTML = apps.map(function (a) {
           var picked = Array.isArray(prefillAppTools[a.appName]) ? prefillAppTools[a.appName] : [];
           var roCount = Array.isArray(a.tools) ? a.tools.filter(function (t) { return t && t.decision === 'allow'; }).length : 0;
@@ -316,6 +323,9 @@ export const buildAgentDialogBody: string = `(function () {
         tickPrefillApps();
       })
       .catch(function () {
+        if (seq !== appsLoadSeq) return;
+        appsLoaded = false;
+        renderedAppNames = {};
         appsList.innerHTML = '<p class="hint">Could not load connected apps.</p>';
       });
   }
@@ -335,8 +345,13 @@ export const buildAgentDialogBody: string = `(function () {
     codeBox.hidden = true;
     prefillSummary = prefill.summary || '';
     prefillJobId = prefill.jobId || '';
-    prefillApps = Array.isArray(prefill.apps) ? prefill.apps : [];
+    prefillApps = Array.isArray(prefill.apps) ? prefill.apps.slice() : [];
     prefillAppTools = (prefill.appTools && typeof prefill.appTools === 'object') ? prefill.appTools : {};
+    Object.keys(prefillAppTools).forEach(function (an) {
+      if (prefillApps.indexOf(an) < 0) prefillApps.push(an);
+    });
+    appsLoaded = false;
+    renderedAppNames = {};
     prefillExamples = Array.isArray(prefill.exampleInputs) ? prefill.exampleInputs.map(function (s) { return String(s || '').trim(); }).filter(Boolean) : [];
     idTouched = Boolean(prefill.name);
     instrTouched = false;
@@ -375,7 +390,15 @@ export const buildAgentDialogBody: string = `(function () {
     createBtn.disabled = true;
     createBtn.textContent = 'Building' + String.fromCharCode(8230);
 
-    var apps = Array.prototype.map.call(form.querySelectorAll('input[name="apps"]:checked'), function (el) { return el.value; });
+    var apps;
+    if (!appsLoaded) {
+      apps = prefillApps.slice();
+    } else {
+      apps = Array.prototype.map.call(form.querySelectorAll('input[name="apps"]:checked'), function (el) { return el.value; });
+      prefillApps.forEach(function (an) {
+        if (!renderedAppNames[an] && apps.indexOf(an) < 0) apps.push(an);
+      });
+    }
     var selectedAppTools = {};
     apps.forEach(function (an) {
       if (Array.isArray(prefillAppTools[an]) && prefillAppTools[an].length) selectedAppTools[an] = prefillAppTools[an];

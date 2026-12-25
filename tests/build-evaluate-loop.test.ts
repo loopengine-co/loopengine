@@ -13,11 +13,14 @@ import { readActauthConfig } from '#web/actauth-admin.js'
 import { readAgentEvals } from '#web/agent-evals.js'
 import { CodeToolError, readCodeToolSource, saveCodeTool } from '#web/code-tool-admin.js'
 import { createAgentRoutes, type AgentRouteEntry } from '#web/http/agent-routes.js'
+import { createSkillsEnvRoutes } from '#web/http/skills-env-routes.js'
+import { buildAgentDialogBody } from '#web/build-agent-dialog.js'
 import { readAgentEvalSeed, saveAgentEvalSeed } from '#web/agent-eval-seeds.js'
 import { createJob, getJob, setJobProposal } from '#core/context/jobs.js'
+import { createDoc } from '#core/context/library.js'
 import { addWorkspaceMcpApp, WORKSPACE_MCP_APPS_DIR_ENV } from '#core/mcp/mcp-store.js'
 import { installAgentMcpApp, listAgentMcpApps } from '#core/mcp/mcp-agent-apps.js'
-import { writeScopeApps } from '#core/context/space-scope.js'
+import { writeScopeApps, writeScopeRules } from '#core/context/space-scope.js'
 
 const AGENT_NAME = 'build-loop-fixture-agent'
 const AGENT_DIR = join(process.cwd(), 'agents', AGENT_NAME)
@@ -504,8 +507,31 @@ export const checkStock: ToolDefinition = {
       text: 'Always confirm the ZIP code before updating the address.',
       from: 'correction',
     })
-    expect(readFileSync(join(AGENT_DIR, 'skills', 'change-a-shipping-address', 'SKILL.md'), 'utf8')).toContain(
-      'Always confirm the ZIP code before updating the address.',
+    const taughtSkillMd = readFileSync(join(AGENT_DIR, 'skills', 'change-a-shipping-address', 'SKILL.md'), 'utf8')
+    expect(taughtSkillMd).toContain('Rules:\n- Always confirm the ZIP code before updating the address.')
+    expect(taughtSkillMd.indexOf('Always confirm the ZIP code before updating the address.')).toBeLessThan(
+      taughtSkillMd.indexOf('Hand it to a person when:'),
+    )
+
+    // Teaching a second rule appends to the existing Rules section before hand-offs
+    const teachSecondRes = makeRes()
+    await routes.handle(
+      makeReq('POST', `/agents/${AGENT_NAME}/evaluate/teach`, {
+        input: 'Typo in my street on #4512',
+        verdict: 'edit',
+        skillId: 'change-a-shipping-address',
+        rule: 'Include the updated carrier tracking link.',
+      }),
+      teachSecondRes.res,
+      `/agents/${AGENT_NAME}/evaluate/teach`,
+    )
+    expect(teachSecondRes.status()).toBe(200)
+    const taughtTwiceMd = readFileSync(join(AGENT_DIR, 'skills', 'change-a-shipping-address', 'SKILL.md'), 'utf8')
+    expect(taughtTwiceMd).toContain(
+      'Rules:\n- Always confirm the ZIP code before updating the address.\n- Include the updated carrier tracking link.',
+    )
+    expect(taughtTwiceMd.indexOf('Include the updated carrier tracking link.')).toBeLessThan(
+      taughtTwiceMd.indexOf('Hand it to a person when:'),
     )
 
     // Long sentence-like job title derives a semantic skill slug from what the job does (not just the first few words)
@@ -768,11 +794,268 @@ export const checkStock: ToolDefinition = {
         'get_workspace_hierarchy',
         'send_chat_message',
       ])
+
+      // GET /agents/build/options?space=default&jobId=... keeps the job's connected app visible
+      // even when the space narrowed its app list to another app.
+      writeScopeApps('default', ['some-other-app'])
+      const optsNoJob = makeRes()
+      await routes.handle(makeReq('GET', '/agents/build/options?space=default'), optsNoJob.res, '/agents/build/options')
+      expect(optsNoJob.json().connectedApps).toEqual([])
+      const optsWithJob = makeRes()
+      await routes.handle(
+        makeReq('GET', `/agents/build/options?space=default&jobId=${encodeURIComponent(secondJob.id)}`),
+        optsWithJob.res,
+        '/agents/build/options',
+      )
+      expect((optsWithJob.json().connectedApps as Array<{ appName: string }>).map((a) => a.appName)).toEqual(['mcp-clickup'])
+
+      // When an earlier already-attached app merges a new tool (and Allow rule) and a later app fails,
+      // POST /agents/:name/jobs/from-context rolls back BOTH the merged tool AND its actauth rule.
+      const strictRoutes = createAgentRoutes({
+        projectDir: () => process.cwd(),
+        readJsonBody,
+        pickDefaultModel: () => ({ provider: 'openai', model: 'gpt-4o-mini' }),
+        listAgentSummaries: () => [],
+        getEntry: (n) => entries.get(n),
+        registerNewAgent: async () => true,
+        attachToolLive: () => {},
+      })
+      const toolsBeforeMergeFail = listAgentMcpApps(AGENT_NAME)[0]?.mcp?.tools.map((t) => t.remote).sort()
+      const rulesBeforeMergeFail = readActauthConfig(AGENT_NAME).rules.map((r) => `${r.tool}:${r.decision}`).sort()
+      const partialFailJob = createJob({
+        name: 'List spaces and sync to disconnected app',
+        apps: ['mcp-clickup', 'mcp-not-connected'],
+        steps: ['List ClickUp spaces', 'Sync them to the second app'],
+        tools: { 'mcp-clickup': ['list_spaces'] },
+      })
+      const partialRes = makeRes()
+      await strictRoutes.handle(
+        makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: partialFailJob.id }),
+        partialRes.res,
+        `/agents/${AGENT_NAME}/jobs/from-context`,
+      )
+      expect(partialRes.status()).toBe(400)
+      expect(listAgentMcpApps(AGENT_NAME)[0]?.mcp?.tools.map((t) => t.remote).sort()).toEqual(toolsBeforeMergeFail)
+      expect(readActauthConfig(AGENT_NAME).rules.map((r) => `${r.tool}:${r.decision}`).sort()).toEqual(rulesBeforeMergeFail)
+      expect(existsSync(join(AGENT_DIR, 'skills', 'list-spaces-and-sync', 'SKILL.md'))).toBe(false)
+      expect(getJob(partialFailJob.id)?.agent).toBeUndefined()
+
+      // Failing app attachment (missing tool) fails POST /agents/:name/jobs/from-context,
+      // writes no skill, and leaves the job unlinked.
+      const badToolJob = createJob({
+        name: 'Run removed ClickUp tool',
+        apps: ['mcp-clickup'],
+        steps: ['Call removed tool'],
+        tools: { 'mcp-clickup': ['tool_that_no_longer_exists'] },
+      })
+      const badAdd = makeRes()
+      await routes.handle(
+        makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: badToolJob.id }),
+        badAdd.res,
+        `/agents/${AGENT_NAME}/jobs/from-context`,
+      )
+      expect(badAdd.status()).toBe(400)
+      expect(String(badAdd.json().error)).toContain('tool_that_no_longer_exists')
+      expect(existsSync(join(AGENT_DIR, 'skills', 'run-removed-clickup-tool', 'SKILL.md'))).toBe(false)
+      expect(getJob(badToolJob.id)?.agent).toBeUndefined()
+      expect(getJob(badToolJob.id)?.skill).toBeUndefined()
+
+      // Failing app attachment during POST /agents/build returns 400, rolls back the agent folder,
+      // and leaves the job unlinked so retrying after fixing tools succeeds.
+      rmSync(AGENT_DIR, { recursive: true, force: true })
+      const badBuild = makeRes()
+      await routes.handle(
+        makeReq('POST', '/agents/build', {
+          name: AGENT_NAME,
+          displayName: 'Report',
+          apps: ['mcp-clickup'],
+          appTools: { 'mcp-clickup': ['tool_that_no_longer_exists'] },
+          jobId: badToolJob.id,
+        }),
+        badBuild.res,
+        '/agents/build',
+      )
+      expect(badBuild.status()).toBe(400)
+      expect(String(badBuild.json().error)).toContain('tool_that_no_longer_exists')
+      expect(existsSync(AGENT_DIR)).toBe(false)
+      expect(getJob(badToolJob.id)?.agent).toBeUndefined()
     } finally {
       if (prevMcpDir === undefined) delete process.env[WORKSPACE_MCP_APPS_DIR_ENV]
       else process.env[WORKSPACE_MCP_APPS_DIR_ENV] = prevMcpDir
       rmSync(tmpAppsStore, { recursive: true, force: true })
       rmSync(tmpAppSrc, { recursive: true, force: true })
     }
+  })
+
+  it('rolls back a failed build (invalid inline tool) so retrying with the same ID succeeds, excludes shared space rules from SKILL.md, includes attached docs, and unlinks the job when its skill is deleted', async () => {
+    rmSync(join(schedDir(), 'context'), { recursive: true, force: true })
+    writeScopeRules('default', ['Shared space rule that must stay live, not baked into SKILL.md'])
+    const policyDoc = createDoc({ title: 'Refund Policy', text: 'Refunds are allowed within 30 days of purchase.' })
+
+    const entries = new Map<string, AgentRouteEntry>()
+    const routes = createAgentRoutes({
+      projectDir: () => process.cwd(),
+      readJsonBody,
+      pickDefaultModel: () => ({ provider: 'openai', model: 'gpt-4o-mini' }),
+      listAgentSummaries: () => [],
+      getEntry: (n) => entries.get(n),
+      registerNewAgent: async () => {
+        entries.set(AGENT_NAME, {
+          config: { name: AGENT_NAME, systemPrompt: 'Refunds agent.' } as AgentConfig,
+          createModelCall: () => (async () => ({ stop_reason: 'end_turn', content: [] })) as ModelCall,
+        })
+        return true
+      },
+      attachToolLive: () => {},
+    })
+
+    const job = createJob({
+      name: 'Process customer refunds',
+      steps: ['Check purchase date against the Refund Policy', 'Issue refund if eligible'],
+      rules: [{ text: 'Job-specific rule: include receipt number' }],
+      docs: [policyDoc.id],
+    })
+
+    // 1. Invalid inline HTTP tool name returns 400 and rolls back agents/<name>/ without creating a schedule
+    const tasksBefore = (await listScheduledTasks({ agent: AGENT_NAME })).length
+    const failedBuild = makeRes()
+    await routes.handle(
+      makeReq('POST', '/agents/build', {
+        name: AGENT_NAME,
+        displayName: 'Refunds',
+        trigger: { kind: 'schedule', every: '24h' },
+        httpTool: { name: 'Invalid Tool Name!', method: 'GET', url: 'https://example.com/orders/{id}' },
+        jobId: job.id,
+      }),
+      failedBuild.res,
+      '/agents/build',
+    )
+    expect(failedBuild.status()).toBe(400)
+    expect(existsSync(AGENT_DIR)).toBe(false)
+    expect(getJob(job.id)?.agent).toBeUndefined()
+    expect((await listScheduledTasks({ agent: AGENT_NAME })).length).toBe(tasksBefore)
+
+    // 1b. If agents/<name>/ ALREADY existed without index.ts, failed build rollback deletes
+    // ONLY the newly scaffolded files and preserves pre-existing files untouched.
+    mkdirSync(join(AGENT_DIR, 'skills', 'keep-me'), { recursive: true })
+    writeFileSync(join(AGENT_DIR, 'notes.txt'), 'user notes')
+    writeFileSync(join(AGENT_DIR, 'skills', 'keep-me', 'SKILL.md'), '---\nname: keep-me\ndescription: keep\n---\n\nkeep\n')
+    const failedOverExisting = makeRes()
+    await routes.handle(
+      makeReq('POST', '/agents/build', {
+        name: AGENT_NAME,
+        displayName: 'Refunds',
+        httpTool: { name: 'Still Invalid!', method: 'GET', url: 'https://example.com/orders/{id}' },
+        jobId: job.id,
+      }),
+      failedOverExisting.res,
+      '/agents/build',
+    )
+    expect(failedOverExisting.status()).toBe(400)
+    expect(existsSync(join(AGENT_DIR, 'index.ts'))).toBe(false)
+    expect(existsSync(join(AGENT_DIR, 'actauth.yml'))).toBe(false)
+    expect(existsSync(join(AGENT_DIR, 'skills', 'process-customer-refunds'))).toBe(false)
+    expect(readFileSync(join(AGENT_DIR, 'notes.txt'), 'utf8')).toBe('user notes')
+    expect(existsSync(join(AGENT_DIR, 'skills', 'keep-me', 'SKILL.md'))).toBe(true)
+
+    // 2. Retrying with the SAME agent ID and a valid tool name succeeds (200, not 409)
+    // and keeps the pre-existing file intact
+    const retryBuild = makeRes()
+    await routes.handle(
+      makeReq('POST', '/agents/build', {
+        name: AGENT_NAME,
+        displayName: 'Refunds',
+        httpTool: { name: 'lookup_order', method: 'GET', url: 'https://example.com/orders/{id}' },
+        jobId: job.id,
+      }),
+      retryBuild.res,
+      '/agents/build',
+    )
+    expect(retryBuild.status()).toBe(200)
+    expect(existsSync(AGENT_DIR)).toBe(true)
+    expect(readFileSync(join(AGENT_DIR, 'notes.txt'), 'utf8')).toBe('user notes')
+    const createdSkill = String(retryBuild.json().skill)
+    expect(getJob(job.id)?.agent).toBe(AGENT_NAME)
+    expect(getJob(job.id)?.skill).toBe(createdSkill)
+
+    // 3. Generated SKILL.md includes attached docs and job rules, NOT shared space rules
+    const skillMd = readFileSync(join(AGENT_DIR, 'skills', createdSkill, 'SKILL.md'), 'utf8')
+    expect(skillMd).toContain(`- Refund Policy (${policyDoc.id})`)
+    expect(skillMd).toContain('system_context_documents')
+    expect(skillMd).toContain('- Job-specific rule: include receipt number')
+    expect(skillMd).not.toContain('Shared space rule that must stay live, not baked into SKILL.md')
+
+    // 3b. Cross-space POST /agents/:name/jobs/from-context is rejected with 400
+    const otherSpaceJob = createJob({
+      space: 'sales',
+      name: 'Send quarterly sales recap',
+      steps: ['Gather sales metrics', 'Send recap'],
+    })
+    const crossSpaceRes = makeRes()
+    await routes.handle(
+      makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: otherSpaceJob.id }),
+      crossSpaceRes.res,
+      `/agents/${AGENT_NAME}/jobs/from-context`,
+    )
+    expect(crossSpaceRes.status()).toBe(400)
+    expect(getJob(otherSpaceJob.id)?.agent).toBeUndefined()
+    expect(existsSync(join(AGENT_DIR, 'skills', 'send-quarterly-sales-recap', 'SKILL.md'))).toBe(false)
+
+    // 4. Adding another job as a skill via from-context with a disconnected app fails cleanly
+    const disconnectedJob = createJob({
+      name: 'Post update to missing app',
+      apps: ['mcp-not-connected'],
+      steps: ['Post status'],
+    })
+    const badFromCtx = makeRes()
+    await routes.handle(
+      makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: disconnectedJob.id }),
+      badFromCtx.res,
+      `/agents/${AGENT_NAME}/jobs/from-context`,
+    )
+    expect(badFromCtx.status()).toBe(400)
+    expect(getJob(disconnectedJob.id)?.agent).toBeUndefined()
+    expect(existsSync(join(AGENT_DIR, 'skills', 'post-update-to-missing-app', 'SKILL.md'))).toBe(false)
+
+    // 5. Deleting the skill unlinks the linked Context Job (while keeping sibling skills' jobs linked)
+    const secondJob = createJob({
+      name: 'Draft refund confirmation email',
+      steps: ['Write a short confirmation email'],
+      docs: [policyDoc.id],
+    })
+    const addedSecond = makeRes()
+    await routes.handle(
+      makeReq('POST', `/agents/${AGENT_NAME}/jobs/from-context`, { jobId: secondJob.id }),
+      addedSecond.res,
+      `/agents/${AGENT_NAME}/jobs/from-context`,
+    )
+    expect(addedSecond.status()).toBe(201)
+    const secondSkill = String(addedSecond.json().skill)
+    const secondMd = readFileSync(join(AGENT_DIR, 'skills', secondSkill, 'SKILL.md'), 'utf8')
+    expect(secondMd).toContain(`- Refund Policy (${policyDoc.id})`)
+    expect(secondMd).not.toContain('Shared space rule that must stay live, not baked into SKILL.md')
+
+    const skillsRoutes = createSkillsEnvRoutes({
+      getEntry: (n) => (entries.has(n) ? ({ name: n, config: entries.get(n)!.config } as never) : undefined),
+      secretsProtected: true,
+      readJsonBody,
+    })
+    const delRes = makeRes()
+    await skillsRoutes.handleSkillsEnvRoute(
+      makeReq('DELETE', `/agents/${AGENT_NAME}/skills/${createdSkill}`),
+      delRes.res,
+      `/agents/${AGENT_NAME}/skills/${createdSkill}`,
+    )
+    expect(delRes.status()).toBe(200)
+    expect(getJob(job.id)?.agent).toBeUndefined()
+    expect(getJob(job.id)?.skill).toBeUndefined()
+    expect(getJob(secondJob.id)?.agent).toBe(AGENT_NAME)
+    expect(getJob(secondJob.id)?.skill).toBe(secondSkill)
+
+    // 6. Build dialog inline script compiles cleanly and preserves job apps when unloaded/unrendered
+    expect(() => new Function(buildAgentDialogBody)).not.toThrow()
+    expect(buildAgentDialogBody).toContain('appsLoaded')
+    expect(buildAgentDialogBody).toContain('renderedAppNames')
+    expect(buildAgentDialogBody).toContain('&jobId=')
   })
 })
