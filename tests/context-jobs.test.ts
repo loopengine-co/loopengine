@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
@@ -10,7 +10,8 @@ import { ContextError, parseModelJson } from '../core/context/lists.js'
 import { buildAgentDialogBody, buildAgentDialogHtml } from '../web/build-agent-dialog.js'
 import { agentsConfigPageHtml } from '../web/agents-config-page.js'
 import { interviewPageHtml } from '../web/interview-page.js'
-import { draftJobFromExamples, JOB_DRAFT_PROMPT } from '../core/context/job-draft.js'
+import { draftJobFromExamples, JOB_DRAFT_PROMPT, JOB_TOOLS_PROMPT } from '../core/context/job-draft.js'
+import { OTHER_BUILT_IN_TOOLS, PLANNABLE_BUILT_IN_TOOLS } from '../core/system-tools/built-in-list.js'
 import { suggestJobsFromRuns } from '../core/context/job-runs.js'
 import { FileAgentRunStore, setAgentRunStore, getAgentRunStore, type AgentRun } from '../core/agent-runs.js'
 import { readScope, writeScopeApps, writeScopeRules } from '../core/context/space-scope.js'
@@ -417,6 +418,36 @@ describe('a job drafted from its examples', () => {
     expect(JOB_DRAFT_PROMPT).toContain('identity or container discovery tool')
     expect(JOB_DRAFT_PROMPT).toContain('Prefer direct scoped listing tools over broad unscoped global search tools')
     expect(JOB_DRAFT_PROMPT).not.toContain('github')
+  })
+
+  // Told only about the connected apps, the model wrote ClickUp steps for a
+  // job about the space's own agent runs.
+  it.each(['all', 'tools'] as const)('is drafted knowing what agents can do without an app, and to pick sources by what the job is about (%s)', async (mode) => {
+    const job = createJob({ name: "Report what this space's agent run yesterday, what's failed" })
+    const catalog = [{ appName: 'mcp-clickup', title: 'ClickUp', tools: [{ remote: 'filter_tasks', decision: 'allow' as const }] }]
+    let message = ''
+    let prompt = ''
+    const model: ModelCall = async (messages, system) => {
+      message = String(messages[0]?.content ?? '')
+      prompt = String(system)
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ steps: ['Use system_agent_runs for yesterday'], tools: { system_agent_runs: ['system_agent_runs'] }, questions: [] }) }] }
+    }
+    const drafted = await draftJobFromExamples(model, job.id, catalog, { mode })
+    for (const a of PLANNABLE_BUILT_IN_TOOLS) expect(message).toContain(`- ${a.tool}: ${a.what}`)
+    expect(message.indexOf('Built-in abilities every agent has')).toBeLessThan(message.indexOf('Available tools by app'))
+    expect(prompt).toBe(mode === 'tools' ? JOB_TOOLS_PROMPT : JOB_DRAFT_PROMPT)
+    expect(prompt).toContain('An app being connected is no reason to use it')
+    // A built-in tool isn't an app's: naming it under tools adds nothing to the job.
+    expect(drafted.proposal?.tools).toBeUndefined()
+  })
+
+  it('knows every built-in tool: a new one is listed for planning or left out on purpose', () => {
+    const dir = path.join(process.cwd(), 'core/system-tools')
+    const names = readdirSync(dir).flatMap((f) => [...readFileSync(path.join(dir, f), 'utf8').matchAll(/^\s*name: '(system_\w+)'/gm)].map((m) => m[1]!))
+    const listed = PLANNABLE_BUILT_IN_TOOLS.map((a) => a.tool)
+    expect(names.length).toBeGreaterThan(5)
+    expect(names.filter((n) => !listed.includes(n) && !OTHER_BUILT_IN_TOOLS.includes(n))).toEqual([])
+    expect(listed.filter((n) => !names.includes(n))).toEqual([])
   })
 
   it('regenerates fresh replacement steps with replaceSteps: true, replacing old tools/apps and adopting the new skillId', async () => {
