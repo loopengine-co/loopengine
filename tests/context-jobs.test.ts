@@ -403,6 +403,43 @@ describe('a job drafted from its examples', () => {
     expect(JOB_DRAFT_PROMPT).not.toContain('github')
   })
 
+  it('regenerates fresh replacement steps with replaceSteps: true even when the job already has steps', async () => {
+    const job = createJob({
+      name: 'Old vague title',
+      steps: ['Old step 1', 'Old step 2'],
+    })
+    updateJob(job.id, { name: 'Summarize daily merged pull requests and DM team lead' })
+    let seenPrompt = ''
+    const model: ModelCall = async (messages) => {
+      seenPrompt = String(messages[0]?.content ?? '')
+      return {
+        stop_reason: 'end_turn',
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            skillId: 'daily-pr-summary',
+            steps: ['List pull requests merged today.', 'Summarize highlights with links.', 'DM the team lead.'],
+            questions: [],
+          }),
+        }],
+      }
+    }
+
+    const redrafted = await draftJobFromExamples(model, job.id, [], { replaceSteps: true })
+    // Does not feed old unwanted steps back as instructions to preserve
+    expect(seenPrompt).not.toContain('Old step 1')
+    expect(seenPrompt).toContain('Summarize daily merged pull requests and DM team lead')
+    // Preserves current steps until accepted, while holding new steps + skillId in proposal
+    expect(redrafted.steps).toEqual(['Old step 1', 'Old step 2'])
+    expect(redrafted.proposal?.steps).toEqual(['List pull requests merged today.', 'Summarize highlights with links.', 'DM the team lead.'])
+    expect(redrafted.proposal?.skillId).toBe('daily-pr-summary')
+
+    const replaced = settleProposedSteps(job.id, true)
+    expect(replaced.steps).toEqual(['List pull requests merged today.', 'Summarize highlights with links.', 'DM the team lead.'])
+    expect(replaced.skillId).toBe('daily-pr-summary')
+    expect(replaced.proposal).toBeUndefined()
+  })
+
   it('derives semantic skill IDs from what a job does rather than chopping the first few words', () => {
     expect(skillIdForJob('Change a shipping address')).toBe('change-a-shipping-address')
     expect(skillIdForJob("Summarize what's done in github today and send result to Evan Yan in clickup")).toBe('summarize-github-today')

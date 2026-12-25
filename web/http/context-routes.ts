@@ -175,7 +175,8 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
         }
         const body = await deps.readJsonBody(req).catch(() => ({} as Record<string, unknown>))
         const mode = body.mode === 'tools' ? 'tools' : 'all'
-        sendJson(res, 200, { job: await draftJobFromExamples(modelCall, id, listConnectedContextApps(), { mode }) }, noStore)
+        const replaceSteps = body.replaceSteps === true
+        sendJson(res, 200, { job: await draftJobFromExamples(modelCall, id, listConnectedContextApps(), { mode, replaceSteps }) }, noStore)
         return true
       }
       if (req.method === 'POST' && (m[2] === '/steps/use' || m[2] === '/steps/discard')) {

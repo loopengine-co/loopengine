@@ -839,6 +839,7 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
     }
 
     // Load schedules
+    if (card._schedPollTimer) { clearTimeout(card._schedPollTimer); card._schedPollTimer = null; }
     fetch('/agents/' + encodeURIComponent(name) + '/schedules', { headers: { accept: 'application/json' } })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
@@ -849,22 +850,57 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
           return;
         }
         var tasksById = {};
+        var runningMarks = card._runningSchedIds || {};
+        var anyBusy = false;
+        var justFinished = false;
         listBox.innerHTML = tasks.map(function (t) {
           tasksById[t.task_id] = t;
           var isPaused = t.status === 'paused';
-          var isLive = t.status === 'scheduled' || t.status === 'running';
+          var isRunning = t.status === 'running';
+          var isWaiting = t.status === 'awaiting_approval';
+          var isLive = t.status === 'scheduled' || isRunning;
+          var mark = runningMarks[t.task_id];
+          var isStarting = false;
+          if (mark) {
+            var lastRunMs = t.last_run_at ? Date.parse(t.last_run_at) : 0;
+            if (isRunning) {
+              runningMarks[t.task_id] = 'seen';
+            } else if (mark === 'seen' || isWaiting || (typeof mark === 'number' && ((lastRunMs && lastRunMs >= mark - 1000) || (Date.now() - mark > 8000)))) {
+              delete runningMarks[t.task_id];
+              justFinished = true;
+            } else {
+              isStarting = true;
+            }
+          }
+          var busyRun = isRunning || isStarting;
+          if (busyRun) anyBusy = true;
           var label = t.task_name || 'Scheduled run';
           var every = (t.schedule && t.schedule.every) ? ('Every ' + t.schedule.every) : (t.schedule && t.schedule.run_at ? t.schedule.run_at : 'Scheduled');
           var promptText = (t.task_prompt || (t.params && t.params.input) || t.message || '').trim();
-          var badge = isPaused ? '<span class="le-pill warn">Paused</span>' : isLive ? '<span class="le-pill allow">Active</span>' : '<span class="le-pill neutral">' + escapeHtml(t.status) + '</span>';
+          var badge = busyRun ? '<span class="le-pill accent">Running' + String.fromCharCode(8230) + '</span>'
+            : isWaiting ? '<span class="le-pill warn">Waiting for approval</span>'
+            : isPaused ? '<span class="le-pill warn">Paused</span>'
+            : isLive ? '<span class="le-pill allow">Active</span>'
+            : '<span class="le-pill neutral">' + escapeHtml(t.status) + '</span>';
           var postBadge = (t.result_to_chat || t.notify) ? '<span class="le-pill neutral">Posts to channel</span>' : '';
+          var runBtn = busyRun
+            ? '<button type="button" data-ov-sched="run" data-ov-tid="' + escapeHtml(t.task_id) + '" disabled>Running' + String.fromCharCode(8230) + '</button>'
+            : isWaiting
+              ? '<button type="button" data-ov-sched="run" data-ov-tid="' + escapeHtml(t.task_id) + '" disabled>Waiting' + String.fromCharCode(8230) + '</button>'
+              : '<button type="button" data-ov-sched="run" data-ov-tid="' + escapeHtml(t.task_id) + '">Run now</button>';
           var toggleBtn = isPaused
             ? '<button type="button" class="primary" data-ov-sched="resume" data-ov-tid="' + escapeHtml(t.task_id) + '">Turn on</button>'
             : (isLive ? '<button type="button" data-ov-sched="pause" data-ov-tid="' + escapeHtml(t.task_id) + '">Pause</button>' : '');
           return '<div class="ov-sched-row"><div class="ov-sched-info"><div class="ov-role-main"><span class="ov-role-k">Schedule</span><strong class="ov-role-title">' + escapeHtml(label) + '</strong><span class="ov-role-meta">' + escapeHtml(every) + '</span>' + badge + postBadge + '</div>' +
             (promptText ? '<div class="ov-sched-prompt" title="' + escapeHtml(promptText) + '">' + escapeHtml(promptText) + '</div>' : '') + '</div>' +
-            '<div class="ov-role-actions"><button type="button" data-ov-sched="run" data-ov-tid="' + escapeHtml(t.task_id) + '">Run now</button><button type="button" data-ov-sched-edit="' + escapeHtml(t.task_id) + '">Edit</button>' + toggleBtn + '<button type="button" class="delete-btn" data-ov-sched="cancel" data-ov-tid="' + escapeHtml(t.task_id) + '">Remove</button></div></div>';
+            '<div class="ov-role-actions">' + runBtn + '<button type="button" data-ov-sched-edit="' + escapeHtml(t.task_id) + '">Edit</button>' + toggleBtn + '<button type="button" class="delete-btn" data-ov-sched="cancel" data-ov-tid="' + escapeHtml(t.task_id) + '">Remove</button></div></div>';
         }).join('');
+        if (justFinished) fillOverviewCards(name);
+        if (anyBusy && currentName === name) {
+          card._schedPollTimer = setTimeout(function () {
+            if (currentName === name) loadOverviewSchedules(name);
+          }, 2500);
+        }
         var editBtns = listBox.querySelectorAll('[data-ov-sched-edit]');
         for (var e = 0; e < editBtns.length; e++) {
           editBtns[e].addEventListener('click', function () {
@@ -913,9 +949,20 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
             var act = this.getAttribute('data-ov-sched');
             var tid = this.getAttribute('data-ov-tid');
             this.disabled = true;
+            if (act === 'run') {
+              this.textContent = 'Running' + String.fromCharCode(8230);
+              card._runningSchedIds = card._runningSchedIds || {};
+              card._runningSchedIds[tid] = Date.now();
+            }
             fetch('/schedules/' + encodeURIComponent(tid) + '/' + act, { method: 'POST' })
-              .then(function () { loadOverviewSchedules(name); })
-              .catch(function () { loadOverviewSchedules(name); });
+              .then(function (r) {
+                if (act === 'run' && !r.ok && card._runningSchedIds) delete card._runningSchedIds[tid];
+                loadOverviewSchedules(name);
+              })
+              .catch(function () {
+                if (act === 'run' && card._runningSchedIds) delete card._runningSchedIds[tid];
+                loadOverviewSchedules(name);
+              });
           });
         }
       })

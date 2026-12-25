@@ -85,9 +85,10 @@ export async function draftJobFromExamples(
   modelCall: ModelCall,
   id: string,
   appsOrTitles: Record<string, string> | DraftAppCatalogEntry[] = {},
-  options: { mode?: 'tools' | 'all' } = {},
+  options: { mode?: 'tools' | 'all'; replaceSteps?: boolean } = {},
 ): Promise<WorkJob> {
   const mode = options.mode === 'tools' ? 'tools' : 'all'
+  const replaceSteps = options.replaceSteps === true && mode !== 'tools'
   const job = getJob(id)
   if (!job) throw new ContextError('no such job')
   const scope = readScope(job.space)
@@ -124,7 +125,7 @@ export async function draftJobFromExamples(
     profile.about ? `Space context: ${profile.about}` : '',
     job.apps.length ? `Apps it uses: ${job.apps.map((a) => appTitles[a] ?? a).join(', ')}` : spaceAppList.length ? `Apps available in this space: ${spaceAppList.join(', ')}` : '',
     toolLines.length ? `Available tools by app (pick ONLY the minimal tools this job needs, using exact appName and tool names):\n${toolLines.join('\n')}` : '',
-    job.steps.length ? `Steps already written:\n${job.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}` : '',
+    job.steps.length && !replaceSteps ? `Steps already written:\n${job.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}` : '',
     scope.rules.length ? `Shared rules for this space:\n${scope.rules.map((r) => `- ${r}`).join('\n')}` : '',
     job.rules.length ? `Rules for this job already:\n${job.rules.map((r) => `- ${r.text}`).join('\n')}` : '',
     job.handoffs.length ? `Hand-offs already:\n${job.handoffs.map((h) => `- ${h.when} → ${h.to}`).join('\n')}` : '',
@@ -141,7 +142,7 @@ export async function draftJobFromExamples(
     : (Array.isArray(raw.steps) ? raw.steps : []).map((x) => textOf(x, 400)).filter((x): x is string => Boolean(x)).slice(0, 10)
   const tools = cleanSuggestedTools(raw.tools, candidateApps)
   const skillId = normalizeSkillId(raw.skillId)
-  const proposedSteps = job.steps.length ? [] : steps
+  const proposedSteps = !job.steps.length || replaceSteps ? steps : []
   const questions = cleanQuestions(raw.questions)
   if (skillId && !job.skillId && !proposedSteps.length && !tools && !questions.length) {
     return updateJob(id, { skillId })
