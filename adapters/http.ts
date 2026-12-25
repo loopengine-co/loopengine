@@ -1798,14 +1798,14 @@ async function composeAgentMessage(
   skillOverrides?: Record<string, { description?: string; body: string }>,
 ): Promise<string> {
   let resolvedSkill: { name: string; instructions: string } | undefined
-  if (workflow.promptBacked) {
+  if (workflow.promptBacked || workflow.id === PRIMARY_JOB_ID) {
     const rawText = (taskPrompt || params.input || '').trim()
     const skillName = explicitSkill?.trim() || requestedSkillFromPrompt(rawText)
     if (skillName && skillName !== workflow.id) {
       const overrideBody = skillOverrides?.[skillName]?.body?.trim()
       const skillBody = overrideBody || readAgentSkillInstructions(agentDir(agent), skillName)
       if (skillBody) resolvedSkill = { name: skillName, instructions: skillBody }
-    } else if (!rawText) {
+    } else if (workflow.promptBacked && !rawText) {
       const sole = readSoleAgentSkill(agentDir(agent))
       if (sole) {
         const overrideBody = skillOverrides?.[sole.name]?.body?.trim()
@@ -3232,14 +3232,60 @@ async function raceAndRespond(res: ServerResponse, agentName: string, rawSession
   res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(responseBody))
 }
 
-// True only when an authenticated workspace owner/admin is chatting from the
-// built-in Console Playground (/playground), never for external API callers.
+function isSameOriginBrowserRequest(req: IncomingMessage): boolean {
+  const secFetchSite = String(req.headers['sec-fetch-site'] ?? '').trim().toLowerCase()
+  if (secFetchSite === 'same-origin') return true
+  if (secFetchSite && secFetchSite !== 'same-origin') return false
+  // Plain http://<ip> (non-secure contexts) and proxies that strip Sec-Fetch-Site
+  // still carry browser-set Origin or Referer matching Host / X-Forwarded-Host.
+  const expectedHosts = new Set(
+    [req.headers['x-forwarded-host'], req.headers.host]
+      .flatMap((v) => String(v ?? '').split(','))
+      .map((v) => v.trim().toLowerCase())
+      .filter(Boolean),
+  )
+  if (!expectedHosts.size) return false
+  for (const raw of [req.headers.origin, req.headers.referer]) {
+    if (typeof raw !== 'string' || !raw) continue
+    try {
+      if (expectedHosts.has(new URL(raw).host.toLowerCase())) return true
+    } catch {}
+  }
+  return false
+}
+
+function hasConsoleReferer(req: IncomingMessage): boolean {
+  const ref = typeof req.headers.referer === 'string' ? req.headers.referer : ''
+  if (!ref) return false
+  try {
+    const p = new URL(ref).pathname
+    return (
+      p === '/' ||
+      p.startsWith('/agents') ||
+      p.startsWith('/playground') ||
+      p.startsWith('/inbox') ||
+      p.startsWith('/schedules') ||
+      p.startsWith('/context')
+    )
+  } catch {
+    return false
+  }
+}
+
+// True only when a signed-in workspace operator/editor is acting from the
+// built-in Console (Playground, Setup Run now, Home), never for external API callers.
 function isConsoleAdminChat(req: IncomingMessage): boolean {
   const caller = callerOf(req)
   if (trustedProxySecret) {
-    return caller.person && (caller.role === 'owner' || caller.role === 'admin')
+    const hasProxyId = Boolean(verifyProxyIdentity(req.headers[TRUSTED_PROXY_IDENTITY_HEADER], trustedProxySecret))
+    if (hasProxyId) {
+      return caller.person && (caller.role === 'owner' || caller.role === 'admin' || caller.role === 'editor')
+    }
+    // Direct Basic Auth operator access alongside trustedProxySecret falls through
+    // to the same-origin Console browser check below.
   }
-  return req.headers['x-loopengine-console'] === '1' && req.headers['sec-fetch-site'] === 'same-origin'
+  if (!isSameOriginBrowserRequest(req)) return false
+  return req.headers['x-loopengine-console'] === '1' || hasConsoleReferer(req)
 }
 // an API key (role "api") or a signed-in person. Without a proxy, unknown.
 function messageCaller(req: IncomingMessage): 'api' | 'console' | 'unknown' {
