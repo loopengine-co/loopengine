@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -15,6 +15,8 @@ import { createAgentRoutes, type AgentRouteEntry, type AgentRoutesDeps } from '#
 import { createContextRoutes } from '#web/http/context-routes.js'
 import { jobLink } from '#web/job-skill-sync.js'
 import { readSkill, writeSkill } from '#web/skills-admin.js'
+import { agentNameForJob, readyModel } from '#web/new-agent-defaults.js'
+import { createSpace, getAgentSpace } from '#core/spaces.js'
 
 const AGENT = 'job-sync-fixture-agent'
 const AGENT_DIR = join(process.cwd(), 'agents', AGENT)
@@ -247,5 +249,92 @@ describe('a job linked to an agent\u2019s skill', () => {
     expect(getJob(id)?.synced).toBeUndefined()
     expect(jobLink(getJob(id)!)).toBeUndefined()
     expect((await add(handle, { jobId: id, update: true })).status).toBe(400)
+  })
+})
+
+describe('an agent built from a job in one click', () => {
+  const KEYS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'DEEPSEEK_API_KEY', 'MOONSHOT_API_KEY', 'ZAI_API_KEY', 'XAI_API_KEY', 'META_API_KEY']
+  const keys: Record<string, string | undefined> = {}
+  const cleanUp = () => {
+    for (const d of readdirSync(join(process.cwd(), 'agents'))) {
+      if (d.startsWith('oneclick-fixture')) rmSync(join(process.cwd(), 'agents', d), { recursive: true, force: true })
+    }
+  }
+  beforeEach(() => {
+    cleanUp()
+    for (const k of Object.keys(process.env).filter((e) => e.endsWith('_API_KEY')).concat(KEYS)) { keys[k] ??= process.env[k]; delete process.env[k] }
+    process.env.DEEPSEEK_API_KEY = 'fake'
+  })
+  afterEach(() => {
+    cleanUp()
+    for (const [k, v] of Object.entries(keys)) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+  })
+  const routes = (extra: Partial<AgentRoutesDeps> = {}) => agentRoutes({
+    pickDefaultModel: () => undefined,
+    registerNewAgent: async (indexPath) => {
+      const name = basename(dirname(indexPath))
+      entries.set(name, { config: { name, systemPrompt: '' } as AgentConfig, createModelCall: () => (async () => ({ stopReason: 'end_turn', content: [] })) as ModelCall })
+      return true
+    },
+    ...extra,
+  })
+  const build = (handle: Handler, jobId: string) => call(handle, 'POST', '/agents/build', { jobId, space: 'default' })
+
+  it('takes everything from the job: name, space, tools, skill, tests and a model that has a key', async () => {
+    createSpace({ name: 'Shop Team' })
+    const job = createJob({ name: 'Oneclick fixture', space: 'shop-team', skillId: 'refunds', steps: ['Find it', 'Refund it'], tools: { 'mcp-shop': ['refund_order'] }, examples: [{ input: 'Refund #1' }] })
+    const built = await build(routes(), job.id)
+    expect(built).toMatchObject({ status: 200, json: { name: 'oneclick-fixture', displayName: 'Oneclick fixture', skill: 'refunds', space: 'shop-team' } })
+    const dir = join(process.cwd(), 'agents', 'oneclick-fixture')
+    const index = readFileSync(join(dir, 'index.ts'), 'utf8')
+    expect(index).toContain('deepseek')
+    expect(index).toContain('You are the Oneclick fixture agent. Follow the relevant skill')
+    expect(getAgentSpace('oneclick-fixture')).toBe('shop-team')
+    expect(listAgentMcpApps('oneclick-fixture')[0]!.mcp!.tools.map((t) => t.remote)).toEqual(['refund_order'])
+    expect(readActauthConfig('oneclick-fixture').defaultDecision).toBe('ask')
+    expect(readAgentEvals(dir, 'main').cases.map((c) => c.params?.input)).toEqual(['Refund #1'])
+    expect(getJob(job.id)).toMatchObject({ agent: 'oneclick-fixture', skill: 'refunds' })
+    expect(jobLink(getJob(job.id)!)?.state).toBe('current')
+  })
+
+  it('numbers a taken name, and builds a job only once', async () => {
+    const handle = routes()
+    const first = createJob({ name: 'Oneclick fixture', steps: ['One'] })
+    const second = createJob({ name: 'Oneclick fixture', steps: ['Two'] })
+    const both = await Promise.all([build(handle, first.id), build(handle, first.id)])
+    expect(both.map((r) => r.status).sort()).toEqual([200, 400])
+    expect((await build(handle, first.id)).json.error).toContain('already does this job')
+    expect((await build(handle, second.id)).json).toMatchObject({ name: 'oneclick-fixture-2', displayName: 'Oneclick fixture 2' })
+  })
+
+  it('leaves nothing behind when an app is missing, so the next click works', async () => {
+    const handle = routes()
+    const job = createJob({ name: 'Oneclick fixture', steps: ['One'], apps: ['mcp-gone'] })
+    expect((await build(handle, job.id)).status).toBe(400)
+    expect(existsSync(join(process.cwd(), 'agents', 'oneclick-fixture'))).toBe(false)
+    updateJob(job.id, { apps: [] })
+    expect((await build(handle, job.id)).status).toBe(200)
+  })
+
+  it('says so when no model is ready, or the job is gone', async () => {
+    delete process.env.DEEPSEEK_API_KEY
+    const job = createJob({ name: 'Oneclick fixture', steps: ['One'] })
+    expect((await build(routes(), job.id)).json.error).toContain('Add a key under Models')
+    expect((await build(routes(), 'job_0000000000')).json.error).toContain('no longer exists')
+  })
+
+  it('prefers the default model only when its provider has a key', () => {
+    expect(readyModel({ provider: 'openai', model: 'gpt-x' })?.provider).toBe('deepseek')
+    process.env.OPENAI_API_KEY = 'fake'
+    expect(readyModel({ provider: 'openai', model: 'gpt-x' })).toEqual({ provider: 'openai', model: 'gpt-x' })
+  })
+
+  it('names long and non-Latin titles after the skill', () => {
+    const name = (n: string, skillId?: string, taken: string[] = []) => agentNameForJob(createJob({ name: n, ...(skillId ? { skillId } : {}) }), (x) => taken.includes(x))
+    expect(name('Summarize what is done in github today and send it to the team', 'daily-github-summary')).toEqual({ name: 'daily-github-summary', displayName: 'Daily github summary' })
+    expect(name('\u5904\u7406\u9000\u6b3e', 'order-refunds')).toEqual({ name: 'order-refunds', displayName: '\u5904\u7406\u9000\u6b3e' })
+    const long = name('Handle Internationalization Req', 'a-very-long-skill-identifier-of-36-ch', ['a-very-long-skill-identifier-of-36'])
+    expect(long.name.length).toBeLessThanOrEqual(36)
+    expect(long.name).toMatch(/-2$/)
   })
 })

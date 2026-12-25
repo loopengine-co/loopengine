@@ -172,11 +172,12 @@ ${consoleShellScript}
   var PER = { day: 'a day', week: 'a week', month: 'a month' };
 
   var scope = null;       // GET /context/scope
-  var banner = null;      // { kind: 'info' | 'bad', text }
+  var banner = null;      // { kind: 'info' | 'bad', text, href?, label? }
   var editing = '';       // the part open for editing: about, rule, addapp, app:<name>, addjob, facts, steps, rule-add, handoff, example, doc
   var openJob = new URLSearchParams(location.search).get('job') || '';
   var pasteOpen = false;
   var busy = false;
+  var building = '';        // the job an agent is being created for
   var drafting = '';        // the job whose steps Context Builder is drafting
   var stepsFromDraft = false; // editing the drafted steps rather than the job's own
   var justAdded = null;     // { id, reason }: a suggestion just added, for its banner
@@ -214,6 +215,7 @@ ${consoleShellScript}
   function fail(err) {
     busy = false;
     drafting = '';
+    building = '';
     banner = { kind: 'bad', text: err && err.message ? err.message : String(err) };
     render();
     var shown = page.querySelector('.cx-banner');
@@ -300,7 +302,23 @@ ${consoleShellScript}
       return '<span class="cx-chip plain"><b>' + esc(appTitle(appName)) + ':</b> ' + names + '</span>';
     }).join('');
   }
-  function buildFromJob(j) {
+  // One click: the server takes the name, tools, skill and model from the job.
+  function createFromJob(j) {
+    if (building) return;
+    building = j.id;
+    banner = null;
+    render();
+    api('POST', '/agents/build', { jobId: j.id }).then(function (d) {
+      building = '';
+      banner = d.registered === false
+        ? { kind: 'info', text: 'Created the agent ' + d.displayName + '. Restart LoopEngine to load it.' }
+        : { kind: 'info', text: 'Created the agent ' + d.displayName + '. It runs on demand and starts in Ask-me-first mode.', href: d.evaluateUrl, label: 'Test it' };
+      if (window.leShell.reloadAgents) window.leShell.reloadAgents();
+      return reload();
+    }).catch(fail);
+  }
+  // The dialog, filled in from the job, to choose a name, model, schedule or custom tools first.
+  function customizeFromJob(j) {
     if (!window.leBuildAgent) { location.href = '/agents?build=1'; return; }
     var rawName = String(j.name || '').trim();
     var wordCount = rawName ? rawName.split(' ').filter(Boolean).length : 0;
@@ -331,7 +349,8 @@ ${consoleShellScript}
   // ---- The space page ----
   function bannerHtml() {
     if (!banner) return '';
-    return '<div class="cx-banner' + (banner.kind === 'bad' ? ' bad' : '') + '" role="status"><span>' + esc(banner.text) + '</span><span class="cx-gap"></span><button type="button" class="cx-link muted" data-banner-close>Dismiss</button></div>';
+    return '<div class="cx-banner' + (banner.kind === 'bad' ? ' bad' : '') + '" role="status"><span>' + esc(banner.text) + '</span><span class="cx-gap"></span>' +
+      (banner.href ? '<a class="cx-btn primary" href="' + esc(banner.href) + '">' + esc(banner.label) + ARROW + '</a>' : '') + '<button type="button" class="cx-link muted" data-banner-close>Dismiss</button></div>';
   }
   function aboutHtml() {
     var about = scope.profile.about || '';
@@ -354,7 +373,7 @@ ${consoleShellScript}
     var j = scope.automateNext ? jobById(scope.automateNext) : null;
     if (!j) return '';
     return '<div class="cx-banner"><b>Automate next: ' + esc(j.name) + '</b><span class="cx-msrc">' + esc([j.steps.length ? plural(j.steps.length, 'step', 'steps') : 'described', j.examples.length ? plural(j.examples.length, 'example', 'examples') : '', j.apps.length ? 'apps connected' : ''].filter(Boolean).join(' · ')) + '</span>' +
-      '<span class="cx-gap"></span><button type="button" class="cx-btn primary" data-build="' + esc(j.id) + '">Build an agent for it' + ARROW + '</button></div>';
+      '<span class="cx-gap"></span><button type="button" class="cx-btn primary" data-build="' + esc(j.id) + '"' + (building ? ' disabled' : '') + '>' + (building === j.id ? 'Creating the agent' + String.fromCharCode(8230) : 'Build an agent for it') + '</button></div>';
   }
   function appCardHtml(a) {
     var ready = a.connected && a.keySet;
@@ -683,6 +702,7 @@ ${consoleShellScript}
           '<label class="cx-who' + (c.mode === 'new' ? ' on' : '') + '"><span class="cx-who-top"><input type="radio" name="cxWho" value="new"' + (c.mode === 'new' ? ' checked' : '') + '><b>Build a new agent</b></span>' +
             '<span class="cx-msrc">Gives this job its own focused agent, tools, and guardrails.</span></label></div>'
       : '';
+    var notConnected = r.appsMissing.filter(function (a) { return !scope.connectedApps.some(function (x) { return x.appName === a; }); });
     var hasDraftSteps = Boolean(j.proposal && j.proposal.steps && j.proposal.steps.length);
     var go = !r.described
       ? (hasDraftSteps
@@ -690,12 +710,17 @@ ${consoleShellScript}
           : scope.canSuggest
             ? '<button type="button" class="cx-btn primary" style="justify-content:center" data-draft="' + esc(j.id) + '" data-draft-mode="all"' + (drafting === j.id ? ' disabled' : '') + '>' + (drafting === j.id ? 'Drafting steps' + String.fromCharCode(8230) : 'Draft steps with AI') + '</button>'
             : '<button type="button" class="cx-btn" style="justify-content:center" disabled>Write steps first</button>')
+      : notConnected.length
+        ? '<a class="cx-btn primary" style="justify-content:center" href="/config?section=apps">Connect ' + esc(notConnected.map(appTitle).join(', ')) + ARROW + '</a>'
       : c.mode === 'agent'
         ? '<button type="button" class="cx-btn primary" style="justify-content:center" data-give="' + esc(j.id) + '">Add it to ' + esc(c.agent) + '</button>'
-        : '<button type="button" class="cx-btn primary" style="justify-content:center" data-build="' + esc(j.id) + '">Build an agent for this job</button>';
-    var after = c.mode === 'agent'
+        : '<button type="button" class="cx-btn primary" style="justify-content:center" data-build="' + esc(j.id) + '"' + (building ? ' disabled' : '') + '>' + (building === j.id ? 'Creating the agent' + String.fromCharCode(8230) : 'Build an agent for this job') + '</button>' +
+          (building ? '' : '<button type="button" class="cx-link muted" style="justify-self:center" data-customize="' + esc(j.id) + '">Customize first</button>');
+    var after = r.described && notConnected.length
+      ? 'This job uses an app that isn' + String.fromCharCode(8217) + 't connected. Connect it, or take it off the job under Edit details &amp; tools.'
+      : c.mode === 'agent'
       ? 'Creates an on-demand SKILL.md on ' + esc(c.agent) + ' (job title as description, steps as body) and attaches only the tools this job needs.'
-      : 'Pre-fills a new agent with this job' + String.fromCharCode(8217) + 's tools and saves its title + steps as its first Skill. Starts safely in Ask-me-first mode.';
+      : 'Creates a new agent with this job' + String.fromCharCode(8217) + 's tools, and its title + steps as the first Skill. Starts safely in Ask-me-first mode.';
     return '<aside class="cx-aside"><b>' + (scope.agents.length ? 'Who should do this job?' : r.described ? 'Ready to automate' : 'Automate this job') + '</b>' + choice + info + go +
       '<p class="cx-msrc" style="margin:0">' + after + '</p></aside>';
   }
@@ -785,7 +810,8 @@ ${consoleShellScript}
     if ((id = t.getAttribute('data-edit'))) { editing = id; stepsFromDraft = false; render(); focusEditor(); return; }
     if ((id = t.getAttribute('data-open-job'))) { goJob(id); return; }
     if (t.hasAttribute('data-back')) { goJob(''); return; }
-    if ((id = t.getAttribute('data-build'))) { var bj = jobById(id); if (bj) buildFromJob(bj); return; }
+    if ((id = t.getAttribute('data-build'))) { var bj = jobById(id); if (bj) createFromJob(bj); return; }
+    if ((id = t.getAttribute('data-customize'))) { var kj = jobById(id); if (kj) customizeFromJob(kj); return; }
     if (t.hasAttribute('data-paste-open')) { pasteOpen = true; render(); focusEditor(); return; }
     if ((id = t.getAttribute('data-accept'))) {
       var sug = jobById(id);

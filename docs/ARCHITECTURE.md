@@ -111,7 +111,7 @@ Every recurring piece of work lives as a **Job** (`jobs.ts`) with its own page (
 
 | Path | What it creates | What stays linked |
 | :--- | :--- | :--- |
-| **Build a new agent** (`POST /agents/build`) | Opens the 3-step Build dialog pre-filled with the job's instructions (`summary` + `steps` + `rules` + `handoffs`), `apps`, and `examples` as Evaluate test cases. Starts safely in **Ask-me-first** mode and opens **Evaluate**. | Records `job.agent`. Taught rules on **Evaluate → Teach** sync back to the job as verified corrections (`from: 'correction'`). |
+| **Build a new agent** (`POST /agents/build`) | One click: sent just `{ jobId }`, it creates the agent with the job's title (or skill ID, if the title is long) as its name, `steps` + `rules` + `handoffs` as its first skill, its `apps` and `tools`, `examples` as Evaluate test cases, and a model whose provider has a key. Starts on demand in **Ask-me-first** mode. **Customize first** opens the Build dialog pre-filled instead. | Records `job.agent`. Taught rules on **Evaluate → Teach** sync back to the job as verified corrections (`from: 'correction'`). |
 | **Add it to an existing agent** (`POST /agents/:name/jobs/from-context`) | Writes `agents/<agent>/skills/<slug>/SKILL.md` (loaded on demand when matching requests arrive), attaches any missing `job.apps`, and adds `examples` to the agent's Evaluate tests. | Records `{ agent, skill }` on the job and links to that agent's Skills section. Rules taught to that skill sync back to the exact job. |
 
    - **Editing a linked job**: changes on the job page don't reach the agent until you click **Update the agent**, which rewrites the skill and adds new tools and example tests (it never removes tools or tests). If the skill was also edited on the agent, it asks before replacing it. Adding tools to an app the agent already has never changes that agent's existing permission rules.
@@ -136,7 +136,7 @@ Each agent lives in its own folder (`agents/<id>/`) and is managed through **5 f
 ### 5.1 How to Set Up an Agent (`Setup` tab)
 
 You can create an agent (or expand an existing one) in four ways:
-1. **From a Context Job**: Describe a recurring job on `/context?job=<id>` and either click **Build an agent for this job** (seeding instructions, apps, and Evaluate test cases) or **Add it to an agent** (adding it as an on-demand Skill + attaching its apps).
+1. **From a Context Job**: Describe a recurring job on `/context?job=<id>` and either click **Build an agent for this job** (one click: its name, tools, skill, model and Evaluate test cases come from the job; **Customize first** opens the Build dialog) or **Add it to an agent** (adding it as an on-demand Skill + attaching its apps).
 2. **Find your first agent**: Answer a few questions in `/interview` and create the suggested agent.
 3. **Build custom agent**: Click **`+`** / **Build an agent** in the sidebar to scaffold a new agent with a name, Space, model, instructions, and starter tools.
 4. **Duplicate an existing agent**: Click **Duplicate** on any agent's Setup header to clone its connected apps, custom tools, skills, hooks, and guardrails into a new focused agent with its own system prompt and Evaluate loop.

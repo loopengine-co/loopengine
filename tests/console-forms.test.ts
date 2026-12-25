@@ -132,7 +132,7 @@ describe('the Build dialog', () => {
 describe('the Context page', () => {
   const job = (over: Record<string, unknown> = {}) => ({ id: 'job_1', name: 'Refunds', apps: [], steps: ['One'], rules: [], handoffs: [], examples: [], docs: [], readiness: { described: true, examples: 0, appsMissing: [], ready: true }, ...over })
 
-  async function openPage(first: Record<string, unknown>) {
+  async function openPage(first: Record<string, unknown>, openDialog: (prefill: Record<string, unknown>) => void = () => {}) {
     const state = { job: first, sent: [] as Array<{ method: string; url: string; body: Record<string, unknown> }>, reply: (_method: string, _url: string): unknown => ({}) }
     const doc: Page = { active: null }
     const page = new El('DIV', { id: 'cxPage' }, doc)
@@ -143,7 +143,7 @@ describe('the Context page', () => {
       addEventListener() {},
       get activeElement() { return doc.active },
     }
-    const window = { leShell: { esc: (s: unknown) => String(s ?? ''), space: () => 'default', spaceName: () => 'Default' }, addEventListener() {} }
+    const window = { leShell: { esc: (s: unknown) => String(s ?? ''), space: () => 'default', spaceName: () => 'Default' }, leBuildAgent: { open: openDialog }, addEventListener() {} }
     const scope = () => ({ space: 'default', profile: {}, rules: [], apps: [], connectedApps: [], jobs: [state.job], suggestions: [], automateNext: null, agents: [], documents: [], canSuggest: true })
     const fetch = async (url: string, o: { method: string; body?: string }) => {
       if (o.method === 'GET') return { ok: true, json: async () => scope() }
@@ -231,5 +231,46 @@ describe('the Context page', () => {
     expect(both.state.sent).toHaveLength(0)
     await both.press('data-update-agent')
     expect(both.state.sent[0]!.body).toMatchObject({ update: true, replace: true })
+  })
+
+  it('builds an agent in one click, without the dialog, and links to its tests', async () => {
+    const p = await openPage(job())
+    let done = (_v: unknown) => {}
+    p.state.reply = () => new Promise((r) => { done = r })
+    await p.press('data-build')
+    expect(p.state.sent).toEqual([{ method: 'POST', url: '/agents/build', body: { jobId: 'job_1', space: 'default' } }])
+    expect(p.page.innerHTML).toContain('Creating the agent')
+    await p.press('data-build')
+    expect(p.state.sent).toHaveLength(1)
+    p.state.job = job({ agent: 'refunds', skill: 'refunds', link: 'current' })
+    done({ ok: true, name: 'refunds', displayName: 'Refunds', registered: true, evaluateUrl: '/agents/config?agent=refunds&tab=evaluate' })
+    await settle()
+    expect(p.page.innerHTML).toContain('Created the agent Refunds.')
+    expect(p.page.innerHTML).toContain('href="/agents/config?agent=refunds&tab=evaluate">Test it')
+    expect(p.page.innerHTML).toContain('Done by an agent')
+  })
+
+  it('shows why it failed, and can be clicked again', async () => {
+    const p = await openPage(job())
+    p.state.reply = () => new Error('No model is ready')
+    await p.press('data-build')
+    expect(p.page.innerHTML).toContain('No model is ready')
+    p.state.reply = () => ({ displayName: 'Refunds' })
+    await p.press('data-build')
+    expect(p.state.sent).toHaveLength(2)
+  })
+
+  it('opens the dialog from Customize first', async () => {
+    const opened: Array<Record<string, unknown>> = []
+    const p = await openPage(job(), (prefill) => opened.push(prefill))
+    await p.press('data-customize')
+    expect(opened).toMatchObject([{ displayName: 'Refunds', jobId: 'job_1' }])
+    expect(p.state.sent).toHaveLength(0)
+  })
+
+  it('offers to connect a missing app instead of building', async () => {
+    const p = await openPage(job({ apps: ['mcp-slack'], readiness: { described: true, examples: 0, appsMissing: ['mcp-slack'], ready: false } }))
+    expect(p.page.innerHTML).toContain('href="/config?section=apps">Connect mcp-slack')
+    expect(p.page.innerHTML).not.toContain('data-build')
   })
 })

@@ -58,6 +58,7 @@ import { ensurePrimaryJob, PRIMARY_JOB_ID } from '../agent-self-improve.js'
 import { postAgentResults } from '../agent-admin.js'
 import { AgentDuplicateError, duplicateAgent } from '../agent-duplicate.js'
 import { listEditableSkills, readSkill, writeSkill } from '../skills-admin.js'
+import { agentNameForJob, readyModel } from '../new-agent-defaults.js'
 import { holdJobLinks, jobLink, jobSkill, markJobSynced } from '../job-skill-sync.js'
 import { queryParams, sendJson } from './respond.js'
 
@@ -318,15 +319,25 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
   }
 
   async function buildAgent(body: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const spaceId = normalizeSpaceId(typeof body.space === 'string' ? body.space : undefined)
     const jobId = typeof body.jobId === 'string' ? body.jobId.trim() : ''
     const contextJob = jobId ? getJob(jobId) : undefined
+    if (jobId && !contextJob && body.name === undefined && body.displayName === undefined) throw new ContextError('This job no longer exists.')
     if (contextJob && contextJob.steps.length === 0) {
       throw new ContextError('Add or draft steps for this job first before building an agent.')
     }
+    // One click on the job's page: only the job is given, and it has all the
+    // agent needs, so its name, space, prompt and model are worked out here.
+    const fromJobAlone = contextJob && body.name === undefined && body.displayName === undefined ? contextJob : undefined
+    if (fromJobAlone?.agent && deps.getEntry(fromJobAlone.agent)) {
+      throw new ContextError(`Agent "${fromJobAlone.agent}" already does this job. Unlink it first to build another.`)
+    }
+    const spaceId = normalizeSpaceId(fromJobAlone ? fromJobAlone.space : typeof body.space === 'string' ? body.space : undefined)
+    const named = fromJobAlone
+      ? agentNameForJob(fromJobAlone, (n) => Boolean(deps.getEntry(n)) || ['', '.ts', '.js'].some((ext) => existsSync(join(deps.projectDir(), 'agents', `${n}${ext}`))))
+      : undefined
 
-    const rawDisplay = String(body.displayName ?? body.name ?? '').trim()
-    const rawName = String(body.name ?? slugifyAgentName(rawDisplay)).trim()
+    const rawDisplay = named?.displayName ?? String(body.displayName ?? body.name ?? '').trim()
+    const rawName = named?.name ?? String(body.name ?? slugifyAgentName(rawDisplay)).trim()
     const name = slugifyAgentName(rawName || rawDisplay)
     const basePrompt = String(body.systemPrompt ?? '').trim()
     const extraInstructions = String(body.instructions ?? body.workflowInstructions ?? '').trim()
@@ -334,10 +345,15 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
       (basePrompt && extraInstructions && extraInstructions !== basePrompt && !basePrompt.includes(extraInstructions)
         ? `${basePrompt}\n\n${extraInstructions}`
         : basePrompt || extraInstructions) ||
+      (contextJob ? `You are the ${rawDisplay || name} agent. Follow the relevant skill for each request and work accurately with the tools available to you.` : '') ||
       `You are the ${rawDisplay || name} agent. Work accurately with the tools available to you.`
 
     // Pick model: explicit body.model -> workspace default
     let model = deps.pickDefaultModel()
+    if (fromJobAlone && !body.model) {
+      model = readyModel(model)
+      if (!model) throw new ContextError('No model is ready for a new agent. Add a key under Models first.')
+    }
     if (body.model && typeof body.model === 'object') {
       const m = body.model as Record<string, unknown>
       if (typeof m.provider === 'string' && m.provider.trim()) {
@@ -500,9 +516,10 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
       const defaultSeed = createdSkillId
         ? `Use the "${createdSkillId}" skill: ${contextJob?.name || wfTitle}`
         : contextJob?.name.trim() || `Test run for ${wfTitle}: show what you would do on one typical case from this week.`
+      const jobInputs = fromJobAlone?.examples.map((e) => e.input) ?? []
       const seedInputs = Array.isArray(body.exampleInputs) && body.exampleInputs.length
         ? body.exampleInputs.map((x) => String(x).trim()).filter(Boolean)
-        : [defaultSeed]
+        : jobInputs.length ? jobInputs : [defaultSeed]
       saveAgentEvalSeed(name, seedInputs)
       for (const inp of seedInputs) {
         try {
@@ -543,6 +560,9 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
     }
   }
 
+  // Jobs an agent is being built for right now.
+  const buildingJobs = new Set<string>()
+
   return {
     async handle(req, res, pathname): Promise<boolean> {
       // ---- GET /agents/build/options ----
@@ -564,11 +584,16 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
 
       // ---- POST /agents/build (unified Build Agent modal) ----
       if (req.method === 'POST' && pathname === '/agents/build') {
+        let jobId = ''
         try {
           const body = await deps.readJsonBody(req)
+          const wanted = typeof body.jobId === 'string' ? body.jobId.trim() : ''
+          // Two clicks at once (another tab, say) would build it twice.
+          if (wanted && buildingJobs.has(wanted)) throw new ContextError('An agent is already being built for this job.')
+          jobId = wanted
+          if (jobId) buildingJobs.add(jobId)
           const built = await buildAgent(body)
           // Built from a job on the Context page: link both the agent and the Skill created for it.
-          const jobId = typeof body.jobId === 'string' ? body.jobId : ''
           if (jobId && getJob(jobId)) {
             setJobAgent(jobId, String(built.name), typeof built.skill === 'string' ? built.skill : undefined)
             markJobSynced(jobId)
@@ -591,6 +616,8 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
                 ? 400
                 : 500
           sendJson(res, status, { error: err instanceof Error ? err.message : String(err) })
+        } finally {
+          if (jobId) buildingJobs.delete(jobId)
         }
         return true
       }
