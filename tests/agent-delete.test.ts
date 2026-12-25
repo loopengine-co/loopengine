@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { FileSchedulerStore, createScheduledTask, listScheduledTasks, setSchedulerStore } from '#core/scheduler.js'
 import { FileAgentTriggerStore, createAgentTrigger, listAgentTriggers, setAgentTriggerStore } from '#core/agent-triggers.js'
-import { FileMemoryStore, getMemoryStore, rememberMemory, setMemoryStore } from '#core/memory.js'
+import { openAuditDb } from '#core/audit-store.js'
+import { FileMemoryStore, SqliteMemoryStore, customerMemoryOwner, getMemoryStore, rememberMemory, setMemoryStore } from '#core/memory.js'
 import type { AgentJob } from '#core/agent-jobs.js'
 import { getEntry, registerAgent, unregisterAgent } from '#core/agent-registry.js'
 import { AgentAdminError, forgetAgent } from '#web/agent-admin.js'
@@ -24,25 +25,33 @@ afterEach(() => {
 const workflow: AgentJob = { id: 'daily', title: 'Daily', description: 'Daily report', startMessage: 'Report.', trigger: 'Every day', parameters: {}, steps: 'Steps.' }
 
 describe('deleting an agent', () => {
-  it("removes its folder, schedules and webhooks, and leaves other agents' alone", async () => {
-    const agentDir = join(dir, 'agents', 'helper')
-    mkdirSync(join(agentDir, 'skills'), { recursive: true })
-    writeFileSync(join(agentDir, 'index.ts'), 'export const config = {}\n')
-    await createScheduledTask({ agent: 'helper', message: 'Report.', schedule: { every: '1d' } })
-    await createScheduledTask({ agent: 'other', message: 'Report.', schedule: { every: '1d' } })
-    await createAgentTrigger('helper', workflow, {})
-    await createAgentTrigger('other', workflow, {})
-    rememberMemory({ scope: 'agent', owner: 'helper', content: 'Helper note', source: 'agent' })
-    rememberMemory({ scope: 'agent', owner: 'other', content: 'Other note', source: 'agent' })
+  it("removes its folder, schedules, webhooks, and ALL memories (including customer partitions in SQLite), leaving other agents' alone", async () => {
+    const db = openAuditDb(dir)
+    try {
+      if (db) setMemoryStore(new SqliteMemoryStore(db))
+      const agentDir = join(dir, 'agents', 'helper')
+      mkdirSync(join(agentDir, 'skills'), { recursive: true })
+      writeFileSync(join(agentDir, 'index.ts'), 'export const config = {}\n')
+      await createScheduledTask({ agent: 'helper', message: 'Report.', schedule: { every: '1d' } })
+      await createScheduledTask({ agent: 'other', message: 'Report.', schedule: { every: '1d' } })
+      await createAgentTrigger('helper', workflow, {})
+      await createAgentTrigger('other', workflow, {})
+      rememberMemory({ scope: 'agent', owner: 'helper', content: 'Helper note', source: 'agent' })
+      rememberMemory({ scope: 'customer', owner: customerMemoryOwner('helper', 'anna', 'default'), content: 'Anna address', source: 'agent' })
+      rememberMemory({ scope: 'agent', owner: 'other', content: 'Other note', source: 'agent' })
 
-    expect(await forgetAgent('helper', agentDir)).toEqual({ schedules: 1, webhooks: 1, memories: 1 })
-    expect(existsSync(agentDir)).toBe(false)
-    expect(await listScheduledTasks({ agent: 'helper' })).toEqual([])
-    expect(await listAgentTriggers('helper')).toEqual([])
-    expect(getMemoryStore().listForAgentAllPartitions('helper')).toEqual([])
-    expect(await listScheduledTasks({ agent: 'other' })).toHaveLength(1)
-    expect(await listAgentTriggers('other')).toHaveLength(1)
-    expect(getMemoryStore().listForAgentAllPartitions('other')).toHaveLength(1)
+      expect(await forgetAgent('helper', agentDir)).toEqual({ schedules: 1, webhooks: 1, memories: 2 })
+      expect(existsSync(agentDir)).toBe(false)
+      expect(await listScheduledTasks({ agent: 'helper' })).toEqual([])
+      expect(await listAgentTriggers('helper')).toEqual([])
+      expect(getMemoryStore().listForAgentAllPartitions('helper')).toEqual([])
+      expect(getMemoryStore().list('customer', customerMemoryOwner('helper', 'anna', 'default'))).toEqual([])
+      expect(await listScheduledTasks({ agent: 'other' })).toHaveLength(1)
+      expect(await listAgentTriggers('other')).toHaveLength(1)
+      expect(getMemoryStore().listForAgentAllPartitions('other')).toHaveLength(1)
+    } finally {
+      db?.close()
+    }
   })
 
   it('refuses an agent written as a single file, touching nothing', async () => {

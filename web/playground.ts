@@ -1894,7 +1894,7 @@ ${consoleShellScript}
     if (sessionId) body.sessionId = sessionId;
     for (var key in extraBody) body[key] = extraBody[key];
 
-    var headers = { 'content-type': 'application/json' };
+    var headers = { 'content-type': 'application/json', 'x-loopengine-console': '1' };
     for (var hk in extraHeaders) headers[hk] = extraHeaders[hk];
 
     appendChatMessage('user', message);

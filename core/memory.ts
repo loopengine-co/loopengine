@@ -66,16 +66,28 @@ export const DEFAULT_SPACE_MAX_PINNED_CHARS = 2_500
 const KEY_RE = /^[a-z0-9][a-z0-9._:-]{0,79}$/
 const TAG_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/
 
-// Partition encoding inside `owner` keeps existing SQLite/JSON schemas 100%
-// backward compatible while guaranteeing collision-free tenant & customer
-// isolation (agent names and normalized customer IDs never contain `\u0000`).
-const OWNER_SEP = '\u0000'
+// Partition encoding inside `owner` uses printable `|` + `encodeURIComponent`
+// (NEVER NUL `\u0000`, which truncates SQLite's `substr()`, `length()`, and
+// `sqlite3_column_text`). Because `encodeURIComponent` escapes `%` and `|`,
+// distinct (agent, tenant, customerId) tuples can never collide.
+const OWNER_SEP = '|'
+const LEGACY_NUL_SEP = '\u0000'
+
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
+}
 
 export function agentMemoryOwner(agentName: string, tenant = 'default'): string {
   const cleanAgent = agentName.trim()
   if (!cleanAgent) throw new MemoryError('Agent owner is required.')
   const cleanTenant = tenant.trim() || 'default'
-  return cleanTenant === 'default' ? cleanAgent : `${cleanAgent}${OWNER_SEP}t:${cleanTenant}`
+  return cleanTenant === 'default'
+    ? cleanAgent
+    : `${encodeURIComponent(cleanAgent)}${OWNER_SEP}t=${encodeURIComponent(cleanTenant)}`
 }
 
 export function customerMemoryOwner(agentName: string, customerId: string, tenant = 'default'): string {
@@ -84,17 +96,21 @@ export function customerMemoryOwner(agentName: string, customerId: string, tenan
   if (!cleanAgent) throw new MemoryError('Agent owner is required.')
   if (!cleanCustomer) throw new MemoryError('Customer ID is required.')
   const cleanTenant = tenant.trim() || 'default'
-  return `${cleanAgent}${OWNER_SEP}t:${cleanTenant}${OWNER_SEP}c:${cleanCustomer}`
+  return `${encodeURIComponent(cleanAgent)}${OWNER_SEP}t=${encodeURIComponent(cleanTenant)}${OWNER_SEP}c=${encodeURIComponent(cleanCustomer)}`
 }
 
 export function parseMemoryOwnerMeta(scope: MemoryScope, owner: string): { agent?: string; tenant?: string; customerId?: string; space?: string } {
   if (scope === 'space') return { space: owner }
-  const parts = owner.split(OWNER_SEP)
-  const agent = parts[0] || owner
+  const sep = owner.includes(OWNER_SEP) ? OWNER_SEP : owner.includes(LEGACY_NUL_SEP) ? LEGACY_NUL_SEP : undefined
+  if (!sep) return { agent: owner, tenant: 'default' }
+  const parts = owner.split(sep)
+  const agent = sep === OWNER_SEP ? safeDecode(parts[0] || owner) : parts[0] || owner
   let tenant = 'default'
   let customerId: string | undefined
   for (const p of parts.slice(1)) {
-    if (p.startsWith('t:')) tenant = p.slice(2) || 'default'
+    if (p.startsWith('t=')) tenant = safeDecode(p.slice(2)) || 'default'
+    else if (p.startsWith('c=')) customerId = safeDecode(p.slice(2)) || undefined
+    else if (p.startsWith('t:')) tenant = p.slice(2) || 'default'
     else if (p.startsWith('c:')) customerId = p.slice(2) || undefined
   }
   return { agent, tenant, ...(customerId ? { customerId } : {}) }
@@ -398,7 +414,11 @@ function rowToEntry(row: MemoryRow): MemoryEntry {
 
 function belongsToAgent(entry: Pick<MemoryEntry, 'scope' | 'owner'>, agentName: string): boolean {
   if (entry.scope === 'space') return false
-  return entry.owner === agentName || entry.owner.startsWith(`${agentName}${OWNER_SEP}`)
+  return (
+    entry.owner === agentName ||
+    entry.owner.startsWith(`${encodeURIComponent(agentName)}${OWNER_SEP}`) ||
+    entry.owner.startsWith(`${agentName}${LEGACY_NUL_SEP}`)
+  )
 }
 
 export class SqliteMemoryStore implements MemoryStore {
@@ -423,6 +443,28 @@ export class SqliteMemoryStore implements MemoryStore {
       CREATE INDEX IF NOT EXISTS memories_owner ON memories (scope, owner, pinned, updated_at);
       CREATE UNIQUE INDEX IF NOT EXISTS memories_owner_key ON memories (scope, owner, key) WHERE key IS NOT NULL;
     `)
+    this.migrateLegacyNulOwners()
+  }
+
+  /** Migrates any pre-existing NUL-delimited owner strings to printable `|` encoding
+   * so SQLite `substr()`/`length()`/text reads see full tenant/customer partitions. */
+  private migrateLegacyNulOwners(): void {
+    const rows = this.db
+      .prepare("SELECT id, scope, hex(owner) AS owner_hex FROM memories WHERE instr(CAST(owner AS BLOB), X'00') > 0")
+      .all() as Array<{ id: string; scope: string; owner_hex: string }>
+    if (!rows.length) return
+    const update = this.db.prepare('UPDATE OR IGNORE memories SET owner = ? WHERE id = ?')
+    for (const row of rows) {
+      const rawOwner = Buffer.from(row.owner_hex, 'hex').toString('utf8')
+      const scope: MemoryScope = row.scope === 'space' ? 'space' : row.scope === 'customer' ? 'customer' : 'agent'
+      const meta = parseMemoryOwnerMeta(scope, rawOwner)
+      if (!meta.agent) continue
+      const nextOwner =
+        scope === 'customer' && meta.customerId
+          ? customerMemoryOwner(meta.agent, meta.customerId, meta.tenant ?? 'default')
+          : agentMemoryOwner(meta.agent, meta.tenant ?? 'default')
+      update.run(nextOwner, row.id)
+    }
   }
 
   list(scope: MemoryScope, owner: string, opts?: { pinnedOnly?: boolean }): MemoryEntry[] {
@@ -437,7 +479,7 @@ export class SqliteMemoryStore implements MemoryStore {
   }
 
   listForAgentAllPartitions(agentName: string): MemoryEntry[] {
-    const prefix = `${agentName}${OWNER_SEP}`
+    const prefix = `${encodeURIComponent(agentName)}${OWNER_SEP}`
     const rows = this.db
       .prepare(
         "SELECT * FROM memories WHERE scope IN ('agent', 'customer') AND (owner = ? OR substr(owner, 1, ?) = ?) ORDER BY pinned DESC, updated_at DESC, id DESC",
@@ -490,7 +532,7 @@ export class SqliteMemoryStore implements MemoryStore {
   }
 
   clearForAgentAllPartitions(agentName: string): number {
-    const prefix = `${agentName}${OWNER_SEP}`
+    const prefix = `${encodeURIComponent(agentName)}${OWNER_SEP}`
     const res = this.db
       .prepare("DELETE FROM memories WHERE scope IN ('agent', 'customer') AND (owner = ? OR substr(owner, 1, ?) = ?)")
       .run(agentName, prefix.length, prefix) as { changes?: number }
@@ -1053,11 +1095,14 @@ export function searchMemories(
 export interface MemoryRuntimeContext {
   tenant?: string
   customerId?: string
+  /** When true (unidentified external chat/API call without customer_id), NEVER inject
+   * agent-written shared memories — only read-only human-authored operator facts. */
+  anonymous?: boolean
 }
 
 /** Builds the frozen system-prompt block for pinned working memory at turn start.
- * Strictly isolated per tenant and per customer_id so separate tenants and
- * separate customers NEVER see each other's saved memories. */
+ * Strictly isolated per tenant and per customer_id so separate tenants, separate
+ * customers, and anonymous chats NEVER see each other's saved memories. */
 export function memoryPromptBlock(
   agentName: string,
   cfg: ResolvedMemoryConfig,
@@ -1067,23 +1112,26 @@ export function memoryPromptBlock(
   if (!cfg.enabled) return ''
   const tenant = ctx.tenant?.trim() || 'default'
   const customerId = ctx.customerId?.trim() || undefined
+  const anonymous = Boolean(ctx.anonymous && !customerId)
 
-  const primaryEntries = customerId
-    ? store.list('customer', customerMemoryOwner(agentName, customerId, tenant), { pinnedOnly: true })
-    : store.list('agent', agentMemoryOwner(agentName, tenant), { pinnedOnly: true })
+  const primaryEntries = anonymous
+    ? []
+    : customerId
+      ? store.list('customer', customerMemoryOwner(agentName, customerId, tenant), { pinnedOnly: true })
+      : store.list('agent', agentMemoryOwner(agentName, tenant), { pinnedOnly: true })
 
-  // In a customer-scoped run on the default tenant, also expose ONLY read-only
-  // human-authored operator facts from the agent's base memory (never agent-written
-  // facts that might mention another customer).
+  // In a customer-scoped or anonymous run on the default tenant, expose ONLY
+  // read-only human-authored operator facts from the agent's base memory (never
+  // agent-written notes that might mention another person).
   const operatorAgentEntries =
-    customerId && tenant === 'default'
+    (customerId || anonymous) && tenant === 'default'
       ? store.list('agent', agentMemoryOwner(agentName, 'default'), { pinnedOnly: true }).filter((e) => e.source === 'human')
       : []
 
   // Space memory is workspace-wide (default tenant only; non-default tenants stay strictly isolated).
   const spaceId = cfg.spaceRead && tenant === 'default' ? getAgentSpace(agentName) : undefined
   const spaceAll = spaceId ? store.list('space', spaceId, { pinnedOnly: true }) : []
-  const spaceEntries = customerId ? spaceAll.filter((e) => e.source === 'human') : spaceAll
+  const spaceEntries = customerId || anonymous ? spaceAll.filter((e) => e.source === 'human') : spaceAll
 
   const primarySel = selectPinnedEntriesWithinBudget(primaryEntries, cfg.maxPinnedChars)
   const operatorSel = selectPinnedEntriesWithinBudget(operatorAgentEntries, cfg.maxPinnedChars)

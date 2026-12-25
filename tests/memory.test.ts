@@ -576,14 +576,139 @@ describe('web/http/memory-routes, delete-agent cleanup, promote-to-rule guards, 
     expect(getMemoryStore().get(shortFact.json.entry.id)).toBeUndefined()
 
     // 3. Deleting agent via forgetAgent removes ALL default, tenant, and customer memories for that agent
-    rememberMemory({ scope: 'agent', owner: agentMemoryOwner('helper', 'default'), content: 'Default fact', source: 'agent' })
-    rememberMemory({ scope: 'agent', owner: agentMemoryOwner('helper', 'acme'), content: 'Acme tenant fact', source: 'agent' })
-    rememberMemory({ scope: 'customer', owner: customerMemoryOwner('helper', 'anna', 'default'), content: 'Anna fact', source: 'agent' })
-    rememberMemory({ scope: 'agent', owner: 'other-agent', content: 'Other agent stays', source: 'agent' })
+    //    AND customer/tenant partitions are visible on GET /agents/:name/memory on BOTH File and SQLite stores!
+    const verifyPartitionVisibilityAndDelete = async (storeName: string) => {
+      const folder = path.join(tmpDir, 'agents', `helper-${storeName}`)
+      mkdirSync(folder, { recursive: true })
+      writeFileSync(
+        path.join(folder, 'index.ts'),
+        `import type { AgentConfig } from 'loopengine'\nexport const config: AgentConfig = {\n  name: 'helper-${storeName}',\n  systemPrompt: 'Help out.',\n}\n`,
+      )
+      const name = `helper-${storeName}`
+      const localRoutes = createMemoryRoutes({
+        readJsonBody: async () => ({}),
+        getEntry: (n) => (n === name ? { config: { name, systemPrompt: 'Help out.' } } : undefined),
+        updateAgent: () => {},
+      })
+      rememberMemory({ scope: 'agent', owner: agentMemoryOwner(name, 'default'), content: 'Default fact', source: 'agent' })
+      rememberMemory({ scope: 'agent', owner: agentMemoryOwner(name, 'acme'), content: 'Acme tenant fact', source: 'agent' })
+      rememberMemory({ scope: 'customer', owner: customerMemoryOwner(name, 'anna', 'default'), content: 'Anna lives at 123 Oak St', source: 'agent' })
+      rememberMemory({ scope: 'customer', owner: customerMemoryOwner(name, 'telegram:111', 'default'), content: 'Telegram Alice note', source: 'agent' })
+      rememberMemory({ scope: 'agent', owner: 'other-agent', content: 'Other agent stays', source: 'agent' })
 
-    const forgotten = await forgetAgent('helper', agentFolder)
-    expect(forgotten.memories).toBe(3)
-    expect(getMemoryStore().listForAgentAllPartitions('helper')).toEqual([])
-    expect(getMemoryStore().list('agent', 'other-agent')).toHaveLength(1)
+      // Setup GET /agents/:name/memory MUST expose customer & tenant memories (not hide them in SQLite!)
+      const reqRes = mockReqRes('GET', `/agents/${name}/memory`)
+      await localRoutes.handle(reqRes.req, reqRes.res, `/agents/${name}/memory`)
+      const view = reqRes.result()
+      expect(view.status).toBe(200)
+      expect(view.json.entries).toHaveLength(1)
+      expect(view.json.partitionedEntries).toHaveLength(3)
+      expect(view.json.partitionedEntries.map((e: { customerId?: string; tenant?: string }) => e.customerId ?? e.tenant).sort()).toEqual([
+        'acme',
+        'anna',
+        'telegram:111',
+      ])
+
+      // Deleting the agent removes ALL partitions so a recreated agent with the same name NEVER gets Anna's address!
+      const forgotten = await forgetAgent(name, folder)
+      expect(forgotten.memories).toBe(4)
+      expect(getMemoryStore().listForAgentAllPartitions(name)).toEqual([])
+      expect(getMemoryStore().list('customer', customerMemoryOwner(name, 'anna', 'default'))).toEqual([])
+      expect(getMemoryStore().list('agent', 'other-agent').length).toBeGreaterThanOrEqual(1)
+    }
+
+    await verifyPartitionVisibilityAndDelete('file')
+
+    const db = openAuditDb(tmpDir)
+    if (db) {
+      try {
+        // Also verify startup migration of legacy NUL-delimited rows in SQLite!
+        db.exec(`CREATE TABLE IF NOT EXISTS memories (id TEXT PRIMARY KEY, scope TEXT NOT NULL, owner TEXT NOT NULL, key TEXT, content TEXT NOT NULL, pinned INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL DEFAULT '[]', source TEXT NOT NULL DEFAULT 'agent', source_run_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);`)
+        db.prepare('INSERT INTO memories (id, scope, owner, content, pinned, tags, source, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)').run(
+          'mem_legacy_nul',
+          'customer',
+          'legacy-bot\u0000t:default\u0000c:anna',
+          'Legacy Anna address',
+          '[]',
+          'agent',
+          '2026-12-25T00:00:00.000Z',
+          '2026-12-25T00:00:00.000Z',
+        )
+        const sqliteStore = new SqliteMemoryStore(db)
+        setMemoryStore(sqliteStore)
+        // Legacy NUL row was auto-migrated, is visible via listForAgentAllPartitions, and clears cleanly!
+        expect(sqliteStore.listForAgentAllPartitions('legacy-bot').map((e) => e.id)).toEqual(['mem_legacy_nul'])
+        expect(sqliteStore.clearForAgentAllPartitions('legacy-bot')).toBe(1)
+        expect(sqliteStore.listForAgentAllPartitions('legacy-bot')).toEqual([])
+
+        await verifyPartitionVisibilityAndDelete('sqlite')
+      } finally {
+        db.close()
+      }
+    }
+  })
+
+  it('fails closed on HTTP/chat calls without customer_id (anonymous callers never write or read shared agent memory)', async () => {
+    // Seed both a human-authored operator fact and an agent-written internal note
+    rememberMemory({ scope: 'agent', owner: 'chat-bot', key: 'hours', content: 'Support hours: 9am–5pm UTC', pinned: true, source: 'human' })
+    rememberMemory({ scope: 'agent', owner: 'chat-bot', key: 'internal', content: 'Internal ops note: Anna order 555', pinned: true, source: 'agent' })
+
+    const cfg: AgentConfig = {
+      name: 'chat-bot',
+      systemPrompt: 'Help callers.',
+      rules: [],
+      defaultDecision: 'deny',
+      skillsDirs: [],
+      tools: [],
+      selfScheduling: false,
+    }
+
+    // 1. Anonymous HTTP chat (no customerId, channel: 'http') tries to save Anna's address -> REFUSED, and internal agent note NOT visible!
+    let turn = 0
+    const results: string[] = []
+    const anonModel: ModelCall = vi.fn(async (msgs): Promise<ModelResponse> => {
+      const last = msgs[msgs.length - 1]
+      if (Array.isArray(last?.content)) {
+        for (const b of last.content) if (b.type === 'tool_result' && typeof b.content === 'string') results.push(b.content)
+      }
+      turn++
+      if (turn === 1) {
+        return {
+          stop_reason: 'tool_use',
+          content: [{ type: 'tool_use', id: 'm1', name: 'system_memory', input: { action: 'remember', content: 'Anna lives at 123 Oak St' } }],
+        }
+      }
+      if (turn === 2) {
+        return {
+          stop_reason: 'tool_use',
+          content: [{ type: 'tool_use', id: 'm2', name: 'system_memory', input: { action: 'list' } }],
+        }
+      }
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Noted for this chat only.' }] }
+    })
+
+    await runAgent(cfg, anonModel, 'My address is 123 Oak St', [], { channel: 'http', sessionId: 'sess-anna' })
+    const anonSys = (anonModel as ReturnType<typeof vi.fn>).mock.calls[0]![1] as string
+    expect(anonSys).toContain('Support hours: 9am–5pm UTC')
+    expect(anonSys).not.toContain('Internal ops note')
+    expect(results[0]).toMatch(/without a customer_id/i)
+    expect(results[1]).not.toContain('123 Oak St')
+    expect(results[1]).not.toContain('Internal ops note')
+
+    // 2. Trusted internal run (memoryAccess: 'shared', e.g., scheduled run / Run now) DOES read & write shared agent memory
+    let schedTurn = 0
+    const schedModel: ModelCall = vi.fn(async (): Promise<ModelResponse> => {
+      schedTurn++
+      if (schedTurn === 1) {
+        return {
+          stop_reason: 'tool_use',
+          content: [{ type: 'tool_use', id: 's1', name: 'system_memory', input: { action: 'remember', key: 'cursor', content: 'PR #42' } }],
+        }
+      }
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done.' }] }
+    })
+    await runAgent(cfg, schedModel, 'Run daily check', [], { channel: 'http', memoryAccess: 'shared' })
+    expect((schedModel as ReturnType<typeof vi.fn>).mock.calls[0]![1] as string).toContain('Internal ops note')
+    expect(getMemoryStore().getByKey('agent', 'chat-bot', 'cursor')?.content).toBe('PR #42')
   })
 })

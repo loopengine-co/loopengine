@@ -1832,7 +1832,7 @@ async function executeUnattendedRun(agent: string, message: string, rawSessionId
       sessionId: rawSessionId,
       channel: 'http',
       unattended: true,
-      ...(options.customerId ? { customerId: options.customerId } : {}),
+      ...(options.customerId ? { customerId: options.customerId } : { memoryAccess: 'shared' as const }),
       // Its instructions are in the message: not offered again as a skill.
       ...(options.workflowId ? { runningSkill: options.workflowId } : {}),
       ...(onlyTools ? { onlyTools } : {}),
@@ -3215,7 +3215,15 @@ async function raceAndRespond(res: ServerResponse, agentName: string, rawSession
   res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(responseBody))
 }
 
-// Who sent a message, as a trusted proxy says in its signed identity:
+// True only when an authenticated workspace owner/admin is chatting from the
+// built-in Console Playground (/playground), never for external API callers.
+function isConsoleAdminChat(req: IncomingMessage): boolean {
+  const caller = callerOf(req)
+  if (trustedProxySecret) {
+    return caller.person && (caller.role === 'owner' || caller.role === 'admin')
+  }
+  return req.headers['x-loopengine-console'] === '1' && req.headers['sec-fetch-site'] === 'same-origin'
+}
 // an API key (role "api") or a signed-in person. Without a proxy, unknown.
 function messageCaller(req: IncomingMessage): 'api' | 'console' | 'unknown' {
   const identity = trustedProxySecret ? verifyProxyIdentity(req.headers[TRUSTED_PROXY_IDENTITY_HEADER], trustedProxySecret) : undefined
@@ -3373,7 +3381,7 @@ async function handleMessages(req: IncomingMessage, res: ServerResponse, agentNa
     const result = await runAgent(entry.config, entry.createModelCall(), message, history, {
       tenant,
       sessionId: rawSessionId,
-      ...(customerId ? { customerId } : {}),
+      ...(customerId ? { customerId } : { memoryAccess: 'anonymous' as const }),
       channel: 'http',
       approver,
       // Durable when LOOPENGINE_DEFAULT_WEBHOOK_URL/_SECRET are
@@ -3489,7 +3497,7 @@ async function handleMessagesStream(req: IncomingMessage, res: ServerResponse, a
     const result = await runAgent(entry.config, entry.createModelCall(), message, history, {
       tenant,
       sessionId: rawSessionId,
-      ...(customerId ? { customerId } : {}),
+      ...(customerId ? { customerId } : { memoryAccess: isConsoleAdminChat(req) ? ('shared' as const) : ('anonymous' as const) }),
       channel: 'http_stream',
       approver: streamApprover,
       onEvent: (event) => {
@@ -4585,23 +4593,30 @@ function jobTurnOf(text: string, pending: PendingSummary[] | undefined): JobTurn
 }
 
 // One turn of a job thread: the same session for the whole thread.
+// Always scopes memory to the verified Telegram/Slack sender so separate people
+// messaging the same bot can never see each other's saved memories.
 async function runJobTurn(agent: string, rawSessionId: string, message: string, source: 'slack' | 'telegram', from?: { user: string; name?: string }): Promise<JobTurn> {
   const entry = getEntry(agent)
   if (!entry) throw new Error(`no agent named "${agent}" in this project`)
   const tenant = 'default'
   const environment = process.env.LOOPENGINE_ENV ?? 'production'
+  const rawSender = from?.user?.trim()
+    ? `${source}:${from.user.trim()}`
+    : `${source}:session:${rawSessionId}`
+  const senderCustomerId = normalizeCustomerId(rawSender.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 200))
   let feedback: Promise<string | undefined> = Promise.resolve(undefined)
   const outcome = await sessions.withSession(`${tenant}:${environment}:${agent}:${rawSessionId}`, async (history) => {
     const result = await runAgent(entry.config, entry.createModelCall(), message, history, {
       tenant,
       sessionId: rawSessionId,
+      ...(senderCustomerId ? { customerId: senderCustomerId } : { memoryAccess: 'anonymous' as const }),
       channel: 'http',
       approver: threadApprover,
       questionHandler: threadQuestions,
     })
     // For a host's run observer (core/run-events.ts).
     reportRun({ agent, source, id: randomUUID(), usedTool: usedTool(result.newMessages) })
-    if (result.pending) await createCheckpointFromPending(agent, tenant, rawSessionId, result.pending)
+    if (result.pending) await createCheckpointFromPending(agent, tenant, rawSessionId, result.pending, senderCustomerId)
     feedback = recordConversation(agent, { sessionId: rawSessionId, tenant, via: source, askedBy: from?.name ?? from?.user, message, newMessages: result.newMessages, text: result.text, pending: pendingSummary(result.pending) })
     return { newMessages: result.newMessages, result: { text: result.text, pending: pendingSummary(result.pending) } }
   })

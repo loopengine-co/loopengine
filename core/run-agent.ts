@@ -195,8 +195,19 @@ export interface RunAgentOptions {
   tenant?: string
   /** Who the run is for, in the caller's own terms (see customer-id.ts):
    * passed to guards and reply checks, kept on each tool call that runs
-   * (so guards can count what one customer got), and on audit events. */
+   * (so guards can count what one customer got), on audit events, and
+   * scopes `system_memory` strictly to this customer. */
   customerId?: string
+  /** Controls shared agent memory access when `customerId` is unset:
+   * - `'shared'`: allow reading/writing shared agent memory (default for CLI,
+   *   scheduled/Run-now/webhook runs, authenticated Console admin chat, and
+   *   standalone library calls without an HTTP channel).
+   * - `'anonymous'`: fail-closed isolation for unidentified HTTP/chat API callers
+   *   without `customer_id` — exposes only read-only human-authored operator facts
+   *   and refuses memory writes so separate anonymous callers never leak data.
+   * Defaults to `'anonymous'` on `channel: 'http' | 'http_stream'` when `customerId`
+   * is unset unless the caller explicitly passes `'shared'`. */
+  memoryAccess?: 'shared' | 'anonymous'
   /** This call's own session id (the *raw* one — see adapters/http.ts's
    * own rawSessionId/storageSessionId distinction, this is the former),
    * if the caller has one. runAgent() never sees a request or a
@@ -1101,6 +1112,10 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
 
   const memoryCfg = resolveMemoryConfig(config)
   const memoryStore = options.evalMode ? new EphemeralMemoryStore(getMemoryStore()) : getMemoryStore()
+  const isHttpChannel = options.channel === 'http' || options.channel === 'http_stream'
+  const anonymousMemory =
+    !options.customerId &&
+    (options.memoryAccess === 'anonymous' || (options.memoryAccess === undefined && isHttpChannel))
   const memoryWriteApprovalReason = (): string | undefined => {
     if (options.askBeforeChanges) return 'Test run (ask before changes): confirm before modifying saved memory.'
     if (safeMode()) return 'Global Safe Mode: confirm before modifying saved memory.'
@@ -1115,6 +1130,7 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
     sessionId: options.sessionId,
     tenant: scope.tenant,
     customerId: options.customerId,
+    anonymous: anonymousMemory,
     evalMode: Boolean(options.evalMode),
     isWriteBlocked: () =>
       screen.flagged
@@ -1550,11 +1566,12 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   // injected into the cacheable prompt prefix unless Context Access is Off.
   const spaceContext = contextScope === false ? '' : spaceContextBlock(config.name)
   const withSpaceContext = spaceContext ? `${config.systemPrompt}\n\n${spaceContext}` : config.systemPrompt
-  // Frozen pinned working memory for this agent (strictly scoped by tenant & customerId) —
+  // Frozen pinned working memory for this agent (strictly scoped by tenant, customerId, & anonymous mode) —
   // snapshot at turn start so mid-turn writes don't bust prompt prefix caching.
   const memoryBlock = memoryPromptBlock(config.name, memoryCfg, memoryStore, {
     tenant: scope.tenant,
     customerId: options.customerId,
+    anonymous: anonymousMemory,
   })
   const withMemory = memoryBlock ? `${withSpaceContext}\n\n${memoryBlock}` : withSpaceContext
   const withSkills = skillIndex.length

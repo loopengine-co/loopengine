@@ -45,6 +45,9 @@ export interface MemoryToolOptions {
   sessionId?: string
   tenant?: string
   customerId?: string
+  /** True on unidentified external chat/API calls without customer_id: reads only
+   * human-authored operator facts and refuses writes so anonymous users never leak data to each other. */
+  anonymous?: boolean
   evalMode?: boolean
   /** Optional turn-level guard (e.g., when suspicious input was flagged). */
   isWriteBlocked?: () => string | undefined
@@ -80,9 +83,10 @@ export function createMemoryTools(agentName: string, options: MemoryToolOptions)
   const store = options.store ?? getMemoryStore()
   const tenant = options.tenant?.trim() || 'default'
   const customerId = options.customerId?.trim() || undefined
+  const anonymous = Boolean(options.anonymous && !customerId)
   const isDefaultTenant = tenant === 'default'
   const canReadSpace = cfg.spaceRead && isDefaultTenant
-  const canWriteSpace = cfg.spaceWrite && isDefaultTenant && !customerId
+  const canWriteSpace = cfg.spaceWrite && isDefaultTenant && !customerId && !anonymous
   const ok = (value: unknown) => JSON.stringify(value)
 
   const primaryScope = (): { scope: MemoryScope; owner: string; label: string } =>
@@ -122,13 +126,15 @@ export function createMemoryTools(agentName: string, options: MemoryToolOptions)
     return { error: `Invalid scope "${String(rawScope)}". Use "${customerId ? 'customer' : 'agent'}"${canReadSpace ? ' or "space"' : ''}.` }
   }
 
-  const scopeHint = customerId
-    ? `This run is scoped to customer "${customerId}" — all saves are isolated strictly to this customer and never shared with other customers.`
-    : canWriteSpace
-      ? 'Scope defaults to "agent" (private) or pass scope: "space" to share with agents in your Space.'
-      : canReadSpace
-        ? 'Scope defaults to "agent" (private read/write); you can also list/search scope: "space" (shared read-only facts for your Space).'
-        : 'Scoped privately to this agent.'
+  const scopeHint = anonymous
+    ? 'This chat has no customer_id — persistent memory writes are disabled to prevent leaking details across callers (read-only operator facts only).'
+    : customerId
+      ? `This run is scoped to customer "${customerId}" — all saves are isolated strictly to this customer and never shared with other customers.`
+      : canWriteSpace
+        ? 'Scope defaults to "agent" (private) or pass scope: "space" to share with agents in your Space.'
+        : canReadSpace
+          ? 'Scope defaults to "agent" (private read/write); you can also list/search scope: "space" (shared read-only facts for your Space).'
+          : 'Scoped privately to this agent.'
 
   const memoryTool: ToolDefinition = {
     name: 'system_memory',
@@ -261,15 +267,15 @@ export function createMemoryTools(agentName: string, options: MemoryToolOptions)
           }
 
           const primary = primaryScope()
-          const primaryEntries = includePrimary ? store.list(primary.scope, primary.owner) : []
-          // In customer-scoped default-tenant runs, include ONLY human-authored operator agent facts (read-only).
+          const primaryEntries = includePrimary && !anonymous ? store.list(primary.scope, primary.owner) : []
+          // In customer-scoped or anonymous default-tenant runs, include ONLY human-authored operator agent facts (read-only).
           const operatorEntries =
-            includePrimary && customerId && isDefaultTenant
+            includePrimary && (customerId || anonymous) && isDefaultTenant
               ? store.list('agent', agentMemoryOwner(agentName, 'default')).filter((e) => e.source === 'human')
               : []
           const spaceId = getAgentSpace(agentName)
           const rawSpaceEntries = includeSpace ? store.list('space', spaceId) : []
-          const spaceEntries = customerId ? rawSpaceEntries.filter((e) => e.source === 'human') : rawSpaceEntries
+          const spaceEntries = customerId || anonymous ? rawSpaceEntries.filter((e) => e.source === 'human') : rawSpaceEntries
 
           const combined = [...primaryEntries, ...operatorEntries, ...spaceEntries]
           const limit = Math.min(Math.max(Math.floor(Number(args.limit) || 20), 1), 50)
@@ -304,6 +310,12 @@ export function createMemoryTools(agentName: string, options: MemoryToolOptions)
         }
 
         if (action === 'remember' || action === 'replace' || action === 'forget') {
+          if (anonymous) {
+            return ok({
+              error:
+                'Cannot save or modify persistent memory in an unidentified chat without a customer_id. Pass customer_id (or use an authenticated operator/scheduled run) to use persistent memory.',
+            })
+          }
           const blocked = options.isWriteBlocked?.()
           if (blocked) return ok({ error: blocked })
         }
