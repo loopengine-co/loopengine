@@ -16,6 +16,8 @@ export { createScheduleTools } from './schedule.js'
 
 export { createContextTools } from './context.js'
 
+export { createAgentRunsTools } from './agent-runs.js'
+
 export {
   createAskUserTool,
   listQuestions,

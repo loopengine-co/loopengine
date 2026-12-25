@@ -32,7 +32,7 @@ import { loadGatewayToolsFromDir } from './gateways/index.js'
 import { loadMcpAppTools } from './mcp/mcp-runtime.js'
 import { createReadSkillFileTool, skillExtraFiles, summarizeSkillFiles } from './system-tools/read_skill_file.js'
 import { workspaceFacts, workspaceFactsEnabled } from './workspace-facts.js'
-import { systemTools, createAskUserTool, createScheduleTools, createContextTools, CliQuestionHandler, isDurableQuestionHandler, type PendingQuestion } from './system-tools/index.js'
+import { systemTools, createAskUserTool, createScheduleTools, createContextTools, createAgentRunsTools, CliQuestionHandler, isDurableQuestionHandler, type PendingQuestion } from './system-tools/index.js'
 import { readScope } from './context/space-scope.js'
 import { readProfile } from './context/profile.js'
 import { getAgentSpace } from './spaces.js'
@@ -1057,24 +1057,37 @@ async function buildTurnContext(config: AgentConfig, modelCall: ModelCall, optio
   // Space description, shared rules, and app boundaries are injected into the system
   // prompt; system_context_documents is loaded only when this space has readable docs
   // or the run explicitly names it.
+  const toolHints = contextToolHints(config, history, userMessage, options.onlyTools)
   const contextScope = config.context
   const contextTools =
     contextScope === false
       ? []
-      : createContextTools(config.name, contextScope ?? {}, { activeOnly: true, ...contextToolHints(config, history, userMessage, options.onlyTools) })
+      : createContextTools(config.name, contextScope ?? {}, { activeOnly: true, ...toolHints })
+
+  const agentRunsTools =
+    config.runHistory === false
+      ? []
+      : await createAgentRunsTools(config.name, {
+          sessionId: options.sessionId,
+          allowOtherAgents: contextScope !== false,
+          activeOnly: true,
+          serverChannel: Boolean(options.channel),
+          ...toolHints,
+        })
 
   const allTools = dedupeToolsByName([
     ...systemTools,
     askUserTool,
     ...scheduleTools,
     ...contextTools,
+    ...agentRunsTools,
     ...(config.tools ?? (await loadDefaultTools(config))),
     ...(await loadSubagentAsTools(config)),
     ...(await loadGatewayToolsFromDir(agentDirFor(config))),
   ])
   // A workflow's run is offered the tools it uses, not every tool's
   // definition on every model call; the built-in ones always.
-  const builtIn = new Set<ToolDefinition>([...systemTools, askUserTool, ...scheduleTools, ...contextTools])
+  const builtIn = new Set<ToolDefinition>([...systemTools, askUserTool, ...scheduleTools, ...contextTools, ...agentRunsTools])
   const only = options.onlyTools ? new Set(options.onlyTools) : undefined
   const tools = only ? allTools.filter((t) => builtIn.has(t) || only.has(t.name)) : allTools
 

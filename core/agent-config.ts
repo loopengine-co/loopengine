@@ -727,6 +727,9 @@ export interface AgentConfig {
    * isolation). Set `false` to disable Space Context for this agent, or pass
    * `{ read: ['tag'] }` to limit readable document tags in code. */
   context?: false | { read?: string[]; write?: string[]; sensitive?: boolean }
+  /** When false, disables the built-in `system_agent_runs` tool so this agent
+   * cannot query its own or same-Space agents' past run history. Default true. */
+  runHistory?: boolean
   /** Fires once, fire-and-forget, at the start of every `runAgent()`/
    * `resumeAgent()` call on the `http` channel (or no channel at all —
    * see below) — the "someone triggered this agent" signal, for

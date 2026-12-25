@@ -35,7 +35,7 @@ loopengine/
 │   ├── security/          # Code guards (hooks), Safe Mode, spend caps, approval links, secret store, roles
 │   ├── sessions/          # Session storage (File / SQLite / Redis), context compaction, crash recovery
 │   ├── skillgarden/       # On-demand SKILL.md discovery, indexing, and token-budget loading
-│   ├── system-tools/      # Built-in tools (ask_user, system_context_documents, schedule tools, read_file, read_skill_file)
+│   ├── system-tools/      # Built-in tools (ask_user, system_context_documents, system_agent_runs, schedule tools, read_file, read_skill_file)
 │   ├── system-agents/     # Built-in helper agents (Interviewer & candidate templates)
 │   └── utils/             # Schema helpers, time zones, vector search
 ├── web/                   # Browser Console pages, admin services & HTTP route modules (`web/http/`)
