@@ -90,7 +90,7 @@ LoopEngine's primary workspace is built around **four top-level sections** in th
 | **Shared rules for this space** (`space-scope.ts`) | Always-on rules every agent here must follow (tone, limits, never-dos). | Injected directly into every agent's system prompt in this Space. |
 | **Apps in this space** (`space-scope.ts`) | Which workspace MCP apps belong to this Space, plus plain-English **Reads** and **Changes** boundaries. | Boundaries are injected into the system prompt; **Build an agent** offers only these apps (or all connected apps until you pick some). |
 | **Documents in this space** (`library.ts`, `pdf-text.ts`) | Uploaded `.pdf`, `.txt`, `.md` files or pasted text (policies, price lists, contracts, SOPs). View or remove inline. | Automatically exposes the untrusted `system_context_documents` search/read tool when docs exist in this Space (zero tool overhead when empty). Deleting a doc also detaches it from jobs. |
-| **Memory in this space** (`core/memory.ts`) | Persistent shared facts (workspace IDs, channel mappings, repo names) saved by humans or agents with `memory.spaceWrite: true`. Tick/untick, edit, delete, or **Promote to rule**. | Ticked (`pinned`) entries are injected at turn start for every agent in this Space; agents can't see, search or change unticked ones. |
+| **Memory in this space** (`core/memory.ts`) | Persistent shared facts (workspace IDs, channel mappings, repo names) saved by humans or agents with `memory.spaceWrite: true`. Tick/untick, or **Edit** to reword it, make it a rule or remove it. | Ticked (`pinned`) entries are injected at turn start for every agent in this Space; agents can't see, search or change unticked ones. |
 
 ### 3.2 Work in This Space: From Job to Agent or Skill
 

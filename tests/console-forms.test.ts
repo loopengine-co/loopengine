@@ -468,9 +468,11 @@ describe('the Context page', () => {
     const p = await open(126)
     const tick = (id: string) => p.page.children.find((e) => e.attrs['data-mem-on'] === id)!
     expect([tick('mem_1').checked, tick('mem_2').checked]).toEqual([true, false])
-    expect(p.page.innerHTML.match(/Agents remember this/g)).toHaveLength(1)
-    expect(p.page.innerHTML.match(/Agents don\u2019t know about this/g)).toHaveLength(1)
-    expect(p.page.innerHTML.match(/class="cx-rowi off"/g)).toHaveLength(1)
+    // Said once, not on every row; who saved it only when an agent did.
+    expect(p.page.innerHTML.match(/Agents here remember what\u2019s ticked. They don\u2019t know about the rest./g)).toHaveLength(1)
+    expect(p.page.innerHTML.match(/class="cx-rowi cx-mem off"/g)).toHaveLength(1)
+    expect(p.page.innerHTML.match(/Saved by an agent/g)).toHaveLength(1)
+    expect(p.page.innerHTML).not.toMatch(/data-mem-promote|data-mem-del/)
     // The limit shows only when it is close.
     expect(p.page.innerHTML).not.toContain('2500')
     expect((await open(2100)).page.innerHTML).toContain('Almost no room left in what agents here remember (2100 of 2500 characters)')
@@ -486,6 +488,29 @@ describe('the Context page', () => {
     await new Promise((r) => setTimeout(r, 5))
     expect(p.page.innerHTML).toContain('Network error')
     expect(tick('mem_2').checked).toBe(false)
+  })
+
+  it('makes a memory a rule, or removes it, from its Edit form', async () => {
+    const memories = [{ id: 'mem_1', key: 'nuts', content: 'No nuts', pinned: true, source: 'human' }]
+    const p = await openPage(job(), undefined, [], { memories })
+    await p.press('data-back')
+    await p.press('data-edit', 'mem:mem_1')
+    expect(p.page.innerHTML).toContain('Short name: <code>nuts</code>')
+    // What was typed goes into the rule, not the words from before.
+    p.field('cxMemEditContent')!.value = 'Never any nuts'
+    await p.press('data-mem-promote', 'mem_1')
+    expect(p.state.sent.map((s) => [s.method, s.url, s.body.content])).toEqual([
+      ['PATCH', '/context/memory/mem_1', 'Never any nuts'],
+      ['POST', '/context/memory/mem_1/promote', undefined],
+    ])
+    expect(p.page.innerHTML).not.toContain('cxMemEditContent')
+
+    await p.press('data-edit', 'mem:mem_1')
+    await p.press('data-mem-del', 'mem_1')
+    expect(p.state.sent).toHaveLength(2)
+    await p.press('data-mem-del', 'mem_1')
+    expect(p.state.sent.at(-1)).toMatchObject({ method: 'DELETE', url: '/context/memory/mem_1?space=default' })
+    expect(p.page.innerHTML).not.toContain('cxMemEditContent')
   })
 
   it('says so when there are too many rules, and keeps what was typed', async () => {

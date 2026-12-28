@@ -138,9 +138,12 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-steps li { counter-increment: step; position: relative; min-height: 26px; padding: 2px 0 0 38px; box-sizing: border-box; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
   .cx-steps li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 650; line-height: 1; color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
   .cx-rows { display: grid; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-  .cx-mem-on { cursor: pointer; }
-  .cx-mem-on input { width: 14px; height: 14px; margin: 0 6px 0 0; vertical-align: -2px; accent-color: var(--accent); cursor: pointer; }
-  .cx-rowi.off .cx-mem-text { opacity: .45; }
+  /* A memory: its tick, its text, and Edit on the right, also on a phone. */
+  .cx-rowi.cx-mem { flex-wrap: nowrap; align-items: flex-start; }
+  .cx-mem label { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+  .cx-mem input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); cursor: pointer; }
+  .cx-mem label > span { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+  .cx-mem.off .cx-mem-text { opacity: .45; }
   .cx-rowi { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
   .cx-rowi:last-child { border-bottom: 0; }
   .cx-used { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 6px 16px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
@@ -581,17 +584,15 @@ ${consoleShellScript}
       if (editing === 'mem:' + m.id) {
         return '<div class="cx-rowi"><div class="cx-box" style="flex:1 1 100%;margin:4px 0">' +
           '<label>What should agents remember?<textarea class="cx-area" id="cxMemEditContent" maxlength="1000" style="min-height:68px">' + esc(m.content) + '</textarea></label>' +
-          '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="mem:' + esc(m.id) + '">Save</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>' +
+          (m.key ? '<span class="cx-msrc">Short name: <code>' + esc(m.key) + '</code></span>' : '') +
+          '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="mem:' + esc(m.id) + '">Save</button><button type="button" class="cx-btn" data-cancel>Cancel</button><span class="cx-gap"></span>' +
+          '<button type="button" class="cx-link" data-mem-promote="' + esc(m.id) + '">Make it a rule</button>' +
+          '<button type="button" class="cx-link danger" data-mem-del="' + esc(m.id) + '">Remove</button></div>' +
         '</div></div>';
       }
-      return '<div class="cx-rowi' + (m.pinned ? '' : ' off') + '"><span><span class="cx-mem-text">' +
-        (m.key ? '<code style="font-size:11.5px;padding:1px 5px;border-radius:4px;background:var(--surface);border:1px solid var(--line);margin-right:6px">' + esc(m.key) + '</code>' : '') +
-        '<b>' + esc(m.content) + '</b></span><br><span class="cx-msrc"><label class="cx-mem-on"><input type="checkbox" data-mem-on="' + esc(m.id) + '"' + (m.pinned ? ' checked' : '') + '>' +
-        (m.pinned ? 'Agents remember this' : 'Agents don' + String.fromCharCode(8217) + 't know about this') + '</label> · ' + (m.source === 'human' ? 'Added by human' : 'Saved by agent') +
-        '</span></span>' +
-        '<button type="button" class="cx-link muted" data-edit="mem:' + esc(m.id) + '">Edit</button>' +
-        '<button type="button" class="cx-link" data-mem-promote="' + esc(m.id) + '">Promote to rule</button>' +
-        '<button type="button" class="cx-link danger" data-mem-del="' + esc(m.id) + '">Remove</button></div>';
+      return '<div class="cx-rowi cx-mem' + (m.pinned ? '' : ' off') + '"><label><input type="checkbox" data-mem-on="' + esc(m.id) + '"' + (m.pinned ? ' checked' : '') + '>' +
+        '<span><span class="cx-mem-text">' + esc(m.content) + '</span>' + (m.source === 'agent' ? '<span class="cx-msrc">Saved by an agent</span>' : '') + '</span></label>' +
+        '<button type="button" class="cx-link muted" data-edit="mem:' + esc(m.id) + '">Edit</button></div>';
     }).join('');
     var body = items.length
       ? '<div class="cx-rows">' + rows + '</div>'
@@ -600,7 +601,7 @@ ${consoleShellScript}
     var full = budget.pinnedChars >= budget.maxPinnedChars * 0.8
       ? '<p class="cx-sync warn">' + (budget.pinnedChars >= budget.maxPinnedChars ? 'No room left' : 'Almost no room left') + ' in what agents here remember (' + budget.pinnedChars + ' of ' + budget.maxPinnedChars + ' characters). Shorten or untick some.</p>'
       : '';
-    return '<section class="cx-sec" id="cx-sec-memory"><div class="cx-head"><h2>Memory in this space</h2><span class="cx-msrc">' + (items.length ? plural(items.length, 'memory', 'memories') + ' · ' : '') + 'what every agent here remembers</span><span class="cx-gap"></span>' +
+    return '<section class="cx-sec" id="cx-sec-memory"><div class="cx-head"><h2>Memory in this space</h2><span class="cx-msrc">' + (items.length ? 'Agents here remember what' + String.fromCharCode(8217) + 's ticked. They don' + String.fromCharCode(8217) + 't know about the rest.' : 'What every agent here remembers') + '</span><span class="cx-gap"></span>' +
       (editing === 'addmem' ? '' : '<button type="button" class="cx-btn" data-edit="addmem">+ Add memory</button>') + '</div>' + full + adder + body + '</section>';
   }
   // On a job's page: what it gets from the space. The same things go to AI when it drafts the steps
@@ -1084,12 +1085,16 @@ ${consoleShellScript}
       return;
     }
     if ((id = t.getAttribute('data-mem-promote'))) {
-      api('POST', '/context/memory/' + encodeURIComponent(id) + '/promote', {}).then(function () { return reload(); }).catch(fail);
+      // The words in the open form are the ones to keep, saved or not.
+      var words = val('cxMemEditContent');
+      var known = (scope.memories || []).filter(function (m) { return m.id === id; })[0];
+      var saved = words && known && words !== known.content ? api('PATCH', '/context/memory/' + encodeURIComponent(id), { content: words }) : Promise.resolve();
+      saved.then(function () { return api('POST', '/context/memory/' + encodeURIComponent(id) + '/promote', {}); }).then(function () { editing = ''; return reload(); }).catch(fail);
       return;
     }
     if ((id = t.getAttribute('data-mem-del'))) {
       if (!armed(t)) return;
-      api('DELETE', '/context/memory/' + encodeURIComponent(id) + '?space=' + encodeURIComponent(activeSpace())).then(function () { return reload(); }).catch(fail);
+      api('DELETE', '/context/memory/' + encodeURIComponent(id) + '?space=' + encodeURIComponent(activeSpace())).then(function () { editing = ''; return reload(); }).catch(fail);
       return;
     }
     if (t.hasAttribute('data-doc-upload')) { document.getElementById('cxDocFile').click(); return; }
