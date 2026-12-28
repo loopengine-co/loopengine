@@ -5,7 +5,9 @@
 // minimal set of app tools the job actually needs. Nothing changes the job
 // until a person uses the proposal or picks an answer (settleProposedSteps,
 // answerJobQuestion).
+import { getMemoryStore } from '../memory.js'
 import type { ModelCall } from '../run-agent.js'
+import { matchesSpace, normalizeSpaceId } from '../spaces.js'
 import { builtInToolsText } from '../system-tools/built-in-list.js'
 import { getJob, normalizeSkillId, setJobProposal, updateJob, type JobAnswer, type JobQuestion, type WorkJob } from './jobs.js'
 import { readDocText, readLibrary } from './library.js'
@@ -104,7 +106,8 @@ export async function draftJobFromExamples(
     ? appsOrTitles
     : Object.entries(appsOrTitles).map(([appName, title]) => ({ appName, title }))
   const appTitles: Record<string, string> = Object.fromEntries(catalog.map((a) => [a.appName, a.title]))
-  const libById = new Map(readLibrary().map((d) => [d.id, d]))
+  const libDocs = readLibrary()
+  const libById = new Map(libDocs.map((d) => [d.id, d]))
   const docSnippets = job.docs
     .map((docId) => {
       const meta = libById.get(docId)
@@ -114,6 +117,21 @@ export async function draftJobFromExamples(
     })
     .filter((s): s is string => Boolean(s))
     .slice(0, 3)
+  const otherSpaceDocTitles = libDocs
+    .filter((d) => matchesSpace(d.space, job.space) && !job.docs.includes(d.id))
+    .map((d) => d.title)
+    .slice(0, 15)
+  const spaceMemories = getMemoryStore()
+    .list('space', normalizeSpaceId(job.space))
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated_at.localeCompare(a.updated_at))
+  const memoryLines: string[] = []
+  let memChars = 0
+  for (const m of spaceMemories) {
+    const line = `- ${m.key ? `[${m.key}] ` : ''}${m.content}`
+    if (memChars + line.length > 1_500 && memoryLines.length > 0) break
+    memoryLines.push(line)
+    memChars += line.length
+  }
   const candidateAppNames = new Set<string>([
     ...job.apps,
     ...(scope.apps.length ? scope.apps.map((a) => a.appName) : catalog.map((a) => a.appName)),
@@ -135,9 +153,11 @@ export async function draftJobFromExamples(
     toolLines.length ? `Available tools by app (pick ONLY the minimal tools this job needs, using exact appName and tool names):\n${toolLines.join('\n')}` : '',
     job.steps.length && !replaceSteps ? `Steps already written:\n${job.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}` : '',
     scope.rules.length ? `Shared rules for this space:\n${scope.rules.map((r) => `- ${r}`).join('\n')}` : '',
+    memoryLines.length ? `Shared Space memory (facts agents in this space already know):\n${memoryLines.join('\n')}` : '',
     job.rules.length ? `Rules for this job already:\n${job.rules.map((r) => `- ${r.text}`).join('\n')}` : '',
     job.handoffs.length ? `Hand-offs already:\n${job.handoffs.map((h) => `- ${h.when} → ${h.to}`).join('\n')}` : '',
     docSnippets.length ? `Attached reference documents:\n${docSnippets.join('\n')}` : '',
+    otherSpaceDocTitles.length ? `Other documents available in this space's Context (searchable via system_context_documents): ${otherSpaceDocTitles.join(', ')}` : '',
     job.examples.length
       ? `Examples:\n${job.examples.map((e, i) => `${i + 1}. Came in: ${e.input}${e.outcome ? `\n   The person did: ${e.outcome}` : ''}`).join('\n')}`
       : '',

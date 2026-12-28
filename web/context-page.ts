@@ -1,12 +1,13 @@
 // The console's Context page (/context): a space's scope, the way its
 // agents should see it.
 //
-// - What this space covers (the space's profile), and rules for every job.
-// - Apps in this space: which of the workspace's connected apps are in
-//   scope, and what agents here may read and change with each.
-// - Work in this space: the recurring jobs, each opened as its own page
-//   (?job=<id>) with how you do it: steps, rules, hand-offs, real examples
-//   and attached documents. Automate next names the most ready job.
+// - What agents should know: five rows that open on a click. About (the
+//   space's profile), Rules for every job, Memory (shared facts), Apps
+//   (which connected apps are in scope, and what agents may read and
+//   change with each) and Documents.
+// - Jobs: the recurring work, each opened as its own page (?job=<id>) with
+//   how you do it: steps, rules, hand-offs, real examples and attached
+//   documents. Ready to automate names the most ready job.
 // - Suggested jobs: drafts Context Builder made from emails a person
 //   pasted; nothing is added until someone says so. Still not sure? The
 //   interview (/interview) suggests a first agent.
@@ -28,10 +29,35 @@ export const contextPageHtml: string = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Context</title>
 ${themeHeadHtml}<style>${devUiCss}
-  .cx { max-width: 1040px; display: grid; gap: 22px; }
+  .cx { max-width: 1040px; display: grid; gap: 36px; }
   .cx [hidden] { display: none !important; }
+  .cx-group { display: grid; gap: 14px; }
+  .cx-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .cx-group-head > div { flex: 1 1 320px; display: grid; gap: 3px; }
+  .cx-group-head h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
+  .cx-group-sub { margin: 0; font-size: 14px; color: var(--ink-muted); }
+  .cx-uses { margin: 0; font-size: 13px; color: var(--ink-muted); }
+  /* What agents should know: one row per part, opened on a click */
+  .cx-parts { border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+  .cx-part { scroll-margin-top: 16px; }
+  .cx-part + .cx-part { border-top: 1px solid var(--line); }
+  .cx-part-row { display: flex; align-items: center; gap: 12px; padding-right: 16px; }
+  .cx-part-row > .cx-link { flex: none; white-space: nowrap; padding: 6px 0; }
+  .cx-part-toggle { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: 18px 150px minmax(0, 1fr); align-items: center; gap: 12px; padding: 15px 0 15px 16px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .cx-part-toggle:hover .cx-part-name { color: var(--accent-ink); }
+  .cx-part-toggle[disabled] { cursor: default; }
+  .cx-part-toggle[disabled]:hover .cx-part-name { color: inherit; }
+  .cx-part-mark { width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%; border: 1.5px dashed var(--ink-faint); display: grid; place-items: center; font-size: 11px; font-weight: 700; line-height: 1; }
+  .cx-part-mark.on { border: 0; background: var(--good-soft); color: var(--good); }
+  .cx-part-mark.warn { border: 0; background: var(--warn-soft); color: var(--warn); }
+  .cx-part-name { font-size: 15px; font-weight: 600; }
+  .cx-part-count { color: var(--ink-muted); font-weight: 500; font-size: 13px; margin-left: 4px; }
+  .cx-part-text { color: var(--ink-muted); font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cx-part-chev { flex: none; width: 8px; height: 8px; border-right: 1.5px solid var(--ink-muted); border-bottom: 1.5px solid var(--ink-muted); transform: rotate(45deg) translate(-2px, -2px); }
+  .open > .cx-part-row .cx-part-chev { transform: rotate(225deg) translate(-2px, -2px); }
+  .cx-part-body { display: grid; gap: 12px; padding: 0 16px 18px 46px; }
   .cx-sec { display: grid; gap: 12px; }
-  .cx-sec + .cx-sec { border-top: 1px solid var(--line); padding-top: 22px; }
+  .cx-sec + .cx-sec { border-top: 1px solid var(--line); padding-top: 20px; }
   .cx-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
   .cx-head h2 { margin: 0; font-size: 17px; font-weight: 650; }
   .cx-gap { flex: 1 1 auto; }
@@ -41,9 +67,9 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-link:hover { text-decoration: underline; text-underline-offset: 3px; }
   .cx-link.muted { color: var(--ink-muted); }
   .cx-link.danger { color: var(--bad); }
-  .cx-btn { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 13px; text-decoration: none; cursor: pointer; }
+  .cx-btn { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 13px; font-weight: 500; text-decoration: none; cursor: pointer; }
   .cx-btn:hover { background: var(--surface); }
-  .cx-btn.primary { background: var(--accent-ink); border-color: var(--accent-ink); color: #fff; font-weight: 600; }
+  .cx-btn.primary { background: var(--accent-ink); border-color: var(--accent-ink); color: var(--on-accent); font-weight: 600; }
   .cx-btn.primary:hover { opacity: .9; }
   .cx-btn[disabled] { opacity: .55; cursor: not-allowed; }
   .cx-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 7px; font-size: 12px; font-weight: 600; background: var(--surface); color: var(--ink-muted); white-space: nowrap; }
@@ -56,12 +82,9 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-dot.warn { background: var(--warn); }
   .cx-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 16px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); background: color-mix(in srgb, var(--accent) 7%, var(--bg)); }
   .cx-banner.bad { border-color: color-mix(in srgb, var(--bad) 30%, var(--line)); background: var(--bad-soft); }
-  /* What this space covers */
   .cx-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
   .cx-title h1 { margin: 0; font-size: 24px; font-weight: 650; letter-spacing: -0.01em; }
   .cx-about { margin: 0; font-size: 15px; max-width: 820px; white-space: pre-wrap; }
-  .cx-rules { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 13px; }
-  .cx-rules > b { font-weight: 600; }
   textarea.cx-area { width: 100%; min-height: 90px; font: inherit; font-size: 14px; box-sizing: border-box; }
   .cx-inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .cx-inline input, .cx-inline select { flex: 1 1 200px; min-width: 0; }
@@ -82,7 +105,7 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-box .cx-tools label { padding: 5px 0; font-size: 13px; }
   .cx-tool-name { font-family: var(--font-mono); font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cx-tools .cx-chip { flex: none; padding: 0 6px; font-size: 11px; }
-  /* Apps in this space */
+  /* Apps */
   .cx-apps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .cx-app { display: grid; gap: 6px; align-content: start; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); min-width: 0; }
   .cx-app.off { border-style: dashed; border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn) 5%, var(--bg)); }
@@ -91,20 +114,20 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-app-line { font-size: 13px; color: var(--ink-muted); }
   .cx-app-line b { color: var(--ink); font-weight: 600; }
   .cx-box { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-  /* Work in this space */
+  /* Jobs */
   .cx-list { display: grid; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
   .cx-job { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 16px; background: var(--bg); color: inherit; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; text-align: left; font: inherit; cursor: pointer; width: 100%; box-sizing: border-box; }
   .cx-job:last-child { border-bottom: 0; }
   .cx-job:hover { background: var(--surface); }
-  .cx-job.next { background: color-mix(in srgb, var(--accent) 6%, var(--bg)); }
   .cx-job-main { flex: 1 1 300px; display: grid; gap: 3px; min-width: 0; }
   .cx-job-main b { font-weight: 600; }
-  .cx-job-side { width: 200px; font-size: 13px; color: var(--ink-muted); }
-  .cx-job-side.go { color: var(--accent-ink); font-weight: 600; }
+  .cx-job-state { width: 210px; display: flex; }
+  .cx-job-state .cx-chip { white-space: normal; }
+  .cx-job-side { width: 110px; font-size: 13px; text-align: right; color: var(--accent-ink); font-weight: 600; }
   .cx-empty { padding: 16px; border: 1.5px dashed var(--line); border-radius: 12px; color: var(--ink-muted); font-size: 13.5px; }
-  .cx-paste { display: grid; gap: 8px; padding: 12px 14px; border-radius: 12px; border: 1.5px dashed var(--line); background: color-mix(in srgb, var(--surface) 60%, var(--bg)); }
-  .cx-paste-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .cx-paste-row span { flex: 1 1 320px; color: var(--ink-muted); font-size: 13px; }
+  .cx-help { display: grid; gap: 10px; }
+  .cx-help .cx-lead { flex: none; }
+  #cx-sec-suggested { margin-top: 14px; }
   /* One job */
   .cx-crumb { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-muted); }
   .cx-jobpage { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
@@ -142,7 +165,14 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-doc-preview { padding: 12px 14px; border-bottom: 1px solid var(--line); background: var(--surface); }
   .cx-doc-preview:last-child { border-bottom: 0; }
   .cx-doc-preview pre { margin: 0; max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.5; font-family: var(--mono, ui-monospace, monospace); }
-  @media (max-width: 760px) { .cx-apps, .cx-examples { grid-template-columns: minmax(0, 1fr); } .cx-job-side { width: auto; } }
+  @media (max-width: 760px) {
+    .cx-apps, .cx-examples { grid-template-columns: minmax(0, 1fr); }
+    .cx-part-toggle { grid-template-columns: 18px minmax(0, 1fr); gap: 2px 12px; }
+    .cx-part-text { grid-column: 2; }
+    .cx-part-body { padding-left: 16px; }
+    .cx-job-state { width: auto; flex: 1 1 auto; }
+    .cx-job-side { width: auto; }
+  }
 </style>
 </head>
 <body data-le-page="context">
@@ -183,6 +213,7 @@ ${consoleShellScript}
   var justAdded = null;     // { id, reason }: a suggestion just added, for its banner
   var who = {};             // job id -> { mode: 'new' | 'agent', agent }: who should do it
   var viewingDoc = null;    // { id, text } | null: space document open for inline preview
+  var opened = {};          // which parts of What agents should know are open
   var memDraft = null;      // { key, content, pinned } | null: preserved on failed Space fact save
   function activeSpace() {
     return (window.leShell && window.leShell.space) ? window.leShell.space() : 'default';
@@ -353,27 +384,50 @@ ${consoleShellScript}
     return '<div class="cx-banner' + (banner.kind === 'bad' ? ' bad' : '') + '" role="status"><span>' + esc(banner.text) + '</span><span class="cx-gap"></span>' +
       (banner.href ? '<a class="cx-btn primary" href="' + esc(banner.href) + '">' + esc(banner.label) + ARROW + '</a>' : '') + '<button type="button" class="cx-link muted" data-banner-close>Dismiss</button></div>';
   }
+  // Which part of What agents should know the open editor is in.
+  function partOf(what) {
+    if (what === 'rule') return 'rules';
+    if (what === 'addmem') return 'memory';
+    if (what === 'addapp' || what.indexOf('app:') === 0) return 'apps';
+    if (what === 'adddoc') return 'docs';
+    return what === 'about' ? 'about' : '';
+  }
+  // One part: a row with what's in it, and its content when open. An empty part's row opens its editor.
+  function partHtml(p) {
+    var inEditor = partOf(editing) === p.key;
+    var open = inEditor || (p.filled && opened[p.key]);
+    var bodyId = 'cx-body-' + p.key;
+    var mark = p.warn ? '<span class="cx-part-mark warn" aria-hidden="true">!</span>'
+      : '<span class="cx-part-mark' + (p.filled ? ' on' : '') + '" aria-hidden="true">' + (p.filled ? String.fromCharCode(10003) : '') + '</span>';
+    return '<section class="cx-part' + (open ? ' open' : '') + '" id="cx-sec-' + p.key + '"><div class="cx-part-row">' +
+      '<button type="button" class="cx-part-toggle" data-part="' + p.key + '"' + (p.filled ? '' : ' data-part-add="' + p.add + '"') + ' aria-expanded="' + (open ? 'true' : 'false') + '"' + (open ? ' aria-controls="' + bodyId + '"' : '') + (inEditor ? ' disabled' : '') + '>' +
+        mark + '<span class="cx-part-name">' + p.name + (p.count ? '<span class="cx-part-count">' + p.count + '</span>' : '') + '</span><span class="cx-part-text">' + (open && p.filled ? p.hint : p.filled ? p.preview : p.hint) + '</span></button>' +
+      (p.warn ? '<span class="cx-chip warn">' + p.warn + '</span>' : '') +
+      (inEditor ? '' : '<button type="button" class="cx-link" data-edit="' + p.add + '" aria-label="' + p.addLabel + '">' + (p.filled && p.key === 'about' ? 'Edit' : '+ Add') + '</button>') +
+      (p.filled ? '<span class="cx-part-chev" aria-hidden="true"></span>' : '') + '</div>' +
+      (open ? '<div class="cx-part-body" id="' + bodyId + '">' + p.body + '</div>' : '') + '</section>';
+  }
   function aboutHtml() {
     var about = scope.profile.about || '';
-    var head = '<div class="cx-title"><h1>' + esc(spaceLabel()) + '</h1><span class="cx-msrc">What this space covers</span><span class="cx-gap"></span>' +
-      (editing === 'about' ? '' : '<button type="button" class="cx-link" data-edit="about">' + (about ? 'Edit' : 'Write it') + '</button>') + '</div>';
     var body = editing === 'about'
-      ? '<textarea class="cx-area" id="cxAbout" maxlength="2000" placeholder="What this space covers, for whom, and what is out of scope.">' + esc(about) + '</textarea>' +
+      ? '<textarea class="cx-area" id="cxAbout" maxlength="2000" aria-label="About" placeholder="e.g. We run an online shop for handmade ceramics. This space handles customer support. Wholesale requests are out of scope.">' + esc(about) + '</textarea>' +
         '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="about">Save</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>'
-      : (about ? '<p class="cx-about">' + esc(about) + '</p>' : '<p class="cx-lead">Not written yet. Say what this space covers and what is out of scope; its agents read it before every run.</p>');
-    var rules = '<div class="cx-rules"><b>Shared rules for this space:</b>' +
-      (scope.rules.length
-        ? scope.rules.map(function (r, i) { return '<span class="cx-chip plain">' + esc(r) + '<button type="button" data-rule-del="' + i + '" aria-label="Remove">' + String.fromCharCode(215) + '</button></span>'; }).join('')
-        : (editing === 'rule' ? '' : '<span class="cx-msrc">None yet — rules every agent here must follow (e.g. tone, limits, never-dos).</span>')) +
-      (editing === 'rule'
-        ? '<span class="cx-inline" style="flex:1 1 320px"><input type="text" id="cxRuleNew" maxlength="300" placeholder="e.g. Never promise a delivery date for EU orders"><button type="button" class="cx-btn primary" data-save="rule">Add</button><button type="button" class="cx-btn" data-cancel>Cancel</button></span>'
-        : '<button type="button" class="cx-link" data-edit="rule">+ Add rule</button>') + '</div>';
-    return '<section class="cx-sec" id="cx-sec-about">' + head + body + rules + '</section>';
+      : '<p class="cx-about">' + esc(about) + '</p>';
+    return partHtml({ key: 'about', name: 'About', add: 'about', addLabel: about ? 'Edit About' : 'Write About', filled: Boolean(about.trim()), preview: esc(about), hint: 'What you do, who it is for, and what is out of scope', body: body });
+  }
+  function rulesPartHtml() {
+    var rows = scope.rules.map(function (r, i) {
+      return '<div class="cx-rowi"><span>' + esc(r) + '</span><button type="button" class="cx-link danger" data-rule-del="' + i + '">Remove</button></div>';
+    }).join('');
+    var body = (editing === 'rule'
+        ? '<div class="cx-inline"><input type="text" id="cxRuleNew" maxlength="300" aria-label="New rule" placeholder="e.g. Never promise a delivery date for EU orders"><button type="button" class="cx-btn primary" data-save="rule">Add rule</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>'
+        : '') + (rows ? '<div class="cx-rows">' + rows + '</div>' : '');
+    return partHtml({ key: 'rules', name: 'Rules', count: scope.rules.length, add: 'rule', addLabel: 'Add a rule', filled: scope.rules.length > 0, preview: esc(scope.rules.join(' · ')), hint: 'What every agent must always or never do', body: body });
   }
   function nextHtml() {
     var j = scope.automateNext ? jobById(scope.automateNext) : null;
     if (!j) return '';
-    return '<div class="cx-banner"><b>Automate next: ' + esc(j.name) + '</b><span class="cx-msrc">' + esc([j.steps.length ? plural(j.steps.length, 'step', 'steps') : 'described', j.examples.length ? plural(j.examples.length, 'example', 'examples') : '', j.apps.length ? 'apps connected' : ''].filter(Boolean).join(' · ')) + '</span>' +
+    return '<div class="cx-banner"><span><b>Ready to automate:</b> ' + esc(j.name) + '</span>' +
       '<span class="cx-gap"></span><button type="button" class="cx-btn primary" data-build="' + esc(j.id) + '"' + (building ? ' disabled' : '') + '>' + (building === j.id ? 'Creating the agent' + String.fromCharCode(8230) : 'Build an agent for it') + '</button></div>';
   }
   function appCardHtml(a) {
@@ -383,7 +437,8 @@ ${consoleShellScript}
       ? '<input type="text" id="cxAppReads" maxlength="200" placeholder="Reads, e.g. orders, customers, products" value="' + esc(a.reads || '') + '">' +
         '<input type="text" id="cxAppChanges" maxlength="200" placeholder="Changes, e.g. refunds (asks you first)" value="' + esc(a.changes || '') + '">' +
         '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save-app="' + esc(a.appName) + '">Save</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>'
-      : '<span class="cx-app-line"><b>Reads</b> ' + esc(a.reads || 'not said yet') + '</span><span class="cx-app-line"><b>Changes</b> ' + esc(a.changes || 'not said yet') + '</span>' +
+      : (a.reads ? '<span class="cx-app-line"><b>Can read</b> ' + esc(a.reads) + '</span>' : '') + (a.changes ? '<span class="cx-app-line"><b>Can change</b> ' + esc(a.changes) + '</span>' : '') +
+        (a.reads || a.changes ? '' : '<span class="cx-app-line">Use Edit to say what agents may read and change here.</span>') +
         (state ? '<span class="cx-app-line" style="color:var(--warn);font-weight:600">' + state + '</span>' : '');
     return '<div class="cx-app' + (ready ? '' : ' off') + '"><div class="cx-app-top"><span class="cx-dot' + (ready ? '' : ' warn') + '"></span><b>' + esc(a.title) + '</b><span class="cx-gap"></span>' +
       (editing === 'app:' + a.appName ? '' : '<button type="button" class="cx-link muted" data-edit="app:' + esc(a.appName) + '">Edit</button><button type="button" class="cx-link danger" data-app-del="' + esc(a.appName) + '">Remove</button>') +
@@ -401,61 +456,61 @@ ${consoleShellScript}
             : '<p class="cx-lead">' + (scope.connectedApps.length ? 'Every connected app is already in this space.' : 'No apps are connected to the workspace yet.') + ' <a class="cx-link" href="/config?section=apps">Connect an app</a> first.</p><div><button type="button" class="cx-btn" data-cancel>Close</button></div>') +
         '</div>'
       : '';
-    var body = scope.apps.length
-      ? '<div class="cx-apps">' + scope.apps.map(appCardHtml).join('') + '</div>'
-      : '<div class="cx-empty">No apps picked for this space yet. Pick the accounts its work uses' + (scope.connectedApps.length ? '' : ', after <a class="cx-link" href="/config?section=apps">connecting them</a>') + '. Until then, Build an agent offers every connected app.</div>';
-    return '<section class="cx-sec" id="cx-sec-apps"><div class="cx-head"><h2>Apps in this space</h2><span class="cx-msrc">' + (scope.apps.length ? plural(scope.apps.length, 'app', 'apps') + ' · ' : '') + 'what agents here may read and change</span><span class="cx-gap"></span>' +
-      (editing === 'addapp' ? '' : '<button type="button" class="cx-btn" data-edit="addapp">+ Add an app</button>') + '</div>' + adder + body + '</section>';
+    var body = adder + (scope.apps.length ? '<div class="cx-apps">' + scope.apps.map(appCardHtml).join('') + '</div>' : '');
+    var broken = scope.apps.filter(function (a) { return !a.connected || !a.keySet; }).length;
+    return partHtml({ key: 'apps', name: 'Apps', count: scope.apps.length, add: 'addapp', addLabel: 'Add an app', filled: scope.apps.length > 0, warn: broken ? broken + (broken === 1 ? ' needs' : ' need') + ' setup' : '', preview: esc(scope.apps.map(function (a) { return a.title; }).join(', ')), hint: 'The accounts agents here may read and change', body: body });
   }
   function jobRowHtml(j) {
-    var r = j.readiness;
-    var toolCount = Object.keys(j.tools || {}).reduce(function (n, k) { return n + (Array.isArray(j.tools[k]) ? j.tools[k].length : 0); }, 0);
-    var statusBits = [];
-    if (j.steps.length) statusBits.push(plural(j.steps.length, 'step', 'steps'));
-    if (toolCount) statusBits.push(plural(toolCount, 'tool', 'tools'));
-    if (r.examples) statusBits.push(plural(r.examples, 'example', 'examples'));
-    var status = !r.described
-      ? '<span class="cx-chip warn">Needs steps</span>'
-      : '<span class="cx-chip ok">' + statusBits.join(' · ') + '</span>';
-    if (j.link === 'job-changed' || j.link === 'missing') status += '<span class="cx-chip warn">Not on the agent yet</span>';
-    var side = j.agent
-      ? '<span class="cx-job-side">Agent <b style="color:var(--ink)">' + esc(j.agent) + '</b>' + (j.skill ? ' · ' + esc(j.skill) : '') + '</span>'
-      : !r.described ? '<span class="cx-job-side go">Open' + ARROW + '</span>' : '<span class="cx-job-side go">Automate' + ARROW + '</span>';
-    var next = scope.automateNext === j.id;
-    return '<button type="button" class="cx-job' + (next ? ' next' : '') + '" data-open-job="' + esc(j.id) + '"><span class="cx-job-main"><b>' + esc(j.name) + (next ? ' <span class="cx-chip tint">Automate next</span>' : '') + '</b>' +
-      (jobMeta(j) ? '<span class="cx-msrc">' + esc(jobMeta(j)) + '</span>' : '') + '</span>' + status + side + '</button>';
+    var state = 'ok', text = 'Ready', go = 'Automate';
+    if (j.agent) {
+      var known = scope.agents.filter(function (a) { return a.name === j.agent; })[0];
+      var behind = j.link === 'job-changed' || j.link === 'both-changed' || j.link === 'missing';
+      state = j.agentMissing || behind ? 'warn' : 'ok';
+      text = j.agentMissing ? 'Its agent was removed' : behind ? 'Agent needs an update' : 'Done by ' + ((known && known.displayName) || j.agent);
+      go = 'Open';
+    } else if (!j.readiness.described) {
+      state = 'warn';
+      text = 'Needs steps';
+      go = 'Add steps';
+    } else if (j.readiness.appsMissing.length) {
+      state = 'warn';
+      text = 'Needs an app set up';
+      go = 'Open';
+    }
+    return '<button type="button" class="cx-job" data-open-job="' + esc(j.id) + '"><span class="cx-job-main"><b>' + esc(j.name) + '</b>' +
+      (jobMeta(j) ? '<span class="cx-msrc">' + esc(jobMeta(j)) + '</span>' : '') + '</span>' +
+      '<span class="cx-job-state"><span class="cx-chip ' + state + '">' + esc(text) + '</span></span><span class="cx-job-side">' + go + ARROW + '</span></button>';
   }
   function workHtml() {
     var adder = editing === 'addjob'
       ? '<div class="cx-box">' +
-          '<input type="text" id="cxJobName" maxlength="120" placeholder="Job title, e.g. Daily GitHub progress summary">' +
-          '<textarea class="cx-area" id="cxJobSummary" maxlength="600" style="min-height:64px" placeholder="Description (optional) ' + String.fromCharCode(8212) + ' add extra context, repos, format, or destination to help AI draft better steps"></textarea>' +
+          '<label>What is the job?<input type="text" id="cxJobName" maxlength="120" placeholder="e.g. Answer refund requests"></label>' +
+          '<label>Anything else to know? (optional)<textarea class="cx-area" id="cxJobSummary" maxlength="600" style="min-height:64px" placeholder="e.g. Check the order first, then write a reply. Post the summary to Slack."></textarea></label>' +
+          (scope.canSuggest ? '<span class="cx-msrc">AI drafts the steps for you to check, using what this space knows.</span>' : '') +
           '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="addjob">' + (scope.canSuggest ? 'Add &amp; draft steps' : 'Add') + '</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div></div>'
       : '';
-    var body = scope.jobs.length
-      ? '<div class="cx-list">' + scope.jobs.map(jobRowHtml).join('') + '</div>'
-      : '<div class="cx-empty">No jobs yet. Add a recurring job, or paste a few real emails below to extract jobs automatically.</div>';
-    return '<section class="cx-sec" id="cx-sec-work"><div class="cx-head"><h2>Work in this space</h2><span class="cx-msrc">' + (scope.jobs.length ? plural(scope.jobs.length, 'job', 'jobs') + ' · ' : '') + 'recurring jobs you can turn into agents or Skills</span><span class="cx-gap"></span>' +
-      (editing === 'addjob' ? '' : '<button type="button" class="cx-btn" data-edit="addjob">+ Add a job</button>') + '</div>' + adder + body + '</section>';
+    return adder + (scope.jobs.length ? '<div class="cx-list" id="cx-sec-work">' + scope.jobs.map(jobRowHtml).join('') + '</div>'
+      : adder ? '' : '<div class="cx-empty" id="cx-sec-work">No jobs yet. Start with one thing you do every day or week, like answering refund requests or posting a morning summary.</div>');
   }
   function suggestionsHtml() {
     var rows = scope.suggestions.map(function (j) {
       return '<div class="cx-rowi"><span><button type="button" class="cx-link" style="font-size:14px;font-weight:600;color:var(--ink)" data-open-job="' + esc(j.id) + '">' + esc(j.name) + '</button><br><span class="cx-msrc">' + esc(j.draft.reason) + '</span></span>' +
-        (j.draft.agent ? '<span class="cx-chip tint">From ' + esc(j.draft.agent) + String.fromCharCode(8217) + 's runs</span>' : '<span class="cx-chip tint">From pasted emails</span>') +
+        (j.draft.agent ? '<span class="cx-chip tint">From ' + esc(j.draft.agent) + String.fromCharCode(8217) + 's runs</span>' : '') +
         '<button type="button" class="cx-link muted" data-open-job="' + esc(j.id) + '">Preview</button>' +
-        '<button type="button" class="cx-btn primary" data-accept="' + esc(j.id) + '">Add as a job</button><button type="button" class="cx-link muted" data-dismiss="' + esc(j.id) + '">Dismiss</button></div>';
+        '<button type="button" class="cx-btn" data-accept="' + esc(j.id) + '">Add as a job</button><button type="button" class="cx-link muted" data-dismiss="' + esc(j.id) + '">Dismiss</button></div>';
     }).join('');
-    var paste = pasteOpen
-      ? '<textarea class="cx-area" id="cxPasteText" maxlength="30000" placeholder="Paste 3 to 12 real emails, chats or tickets you handled this week."></textarea>' +
-        '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="paste"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Reading' + String.fromCharCode(8230) : 'Suggest jobs') + '</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>'
+    return rows
+      ? '<section class="cx-sec" id="cx-sec-suggested"><div class="cx-head"><h2>Suggested jobs</h2><span class="cx-msrc">Not on your list until you add them</span></div><div class="cx-rows">' + rows + '</div></section>'
       : '';
-    var box = '<div class="cx-paste"><div class="cx-paste-row"><span>' + (scope.canSuggest
-        ? 'Not sure what to list? Paste a few emails or messages you handled this week, and Context Builder suggests the jobs it sees.'
-        : 'Suggestions from pasted emails need a model: <a class="cx-link" href="/config?section=models">add a model key</a>.') + '</span>' +
-      (scope.canSuggest && !pasteOpen ? '<button type="button" class="cx-btn" data-paste-open>Paste examples</button>' : '') + '</div>' + paste + '</div>';
-    var interview = '<div class="cx-paste-row"><span>Still not sure what to build? Answer a few questions about your work and get a suggestion for your first agent.</span><a class="cx-btn" href="/interview">Find your first agent' + ARROW + '</a></div>';
-    return '<section class="cx-sec" id="cx-sec-suggested"><div class="cx-head"><h2>Suggested jobs</h2><span class="cx-msrc">Work noticed that is not on your list yet. Nothing is added until you say so.</span></div>' +
-      (rows ? '<div class="cx-rows">' + rows + '</div>' : '') + box + interview + '</section>';
+  }
+  function helpHtml() {
+    var paste = '<textarea class="cx-area" id="cxPasteText" maxlength="30000" aria-label="Emails or messages" placeholder="Paste 3 to 12 real emails, chats or tickets you handled this week."></textarea>' +
+      '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="paste"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Reading' + String.fromCharCode(8230) : 'Suggest jobs') + '</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>';
+    return '<div class="cx-help">' +
+      (pasteOpen ? paste
+        : '<div class="cx-inline"><span class="cx-lead">Not sure what to add?</span>' + (scope.canSuggest ? '<button type="button" class="cx-btn" data-paste-open>Get ideas from my emails</button>' : '') +
+          '<a class="cx-btn" href="/interview">Answer a few questions</a>' +
+          (scope.canSuggest ? '' : '<span class="cx-msrc"><a class="cx-link" href="/config?section=models">Add a model key</a> to get ideas from your emails too.</span>') + '</div>') + '</div>';
   }
   function formatChars(n) {
     if (!n) return '0 chars';
@@ -465,8 +520,9 @@ ${consoleShellScript}
     var docs = scope.documents || [];
     var adder = editing === 'adddoc'
       ? '<div class="cx-box">' +
-          '<label>Title<input type="text" id="cxDocTitle" maxlength="120" placeholder="e.g. Refund Policy 2026"></label>' +
-          '<label>Text<textarea class="cx-area" id="cxDocText" style="min-height:110px" placeholder="Paste the policy, price list, contract or SOP text here."></textarea></label>' +
+          '<div class="cx-inline"><button type="button" class="cx-btn" data-doc-upload>Upload a file</button><span class="cx-msrc">PDF, Markdown or text. Or paste the text:</span></div>' +
+          '<label>Title<input type="text" id="cxDocTitle" maxlength="120" placeholder="e.g. Refund policy"></label>' +
+          '<label>Text<textarea class="cx-area" id="cxDocText" style="min-height:110px" placeholder="Paste a policy, price list, contract or how-to."></textarea></label>' +
           '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="adddoc">Save document</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>' +
         '</div>'
       : '';
@@ -478,12 +534,7 @@ ${consoleShellScript}
       var preview = isOpen ? '<div class="cx-doc-preview"><pre>' + esc(viewingDoc.text) + '</pre></div>' : '';
       return row + preview;
     }).join('');
-    var body = docs.length
-      ? '<div class="cx-rows">' + rows + '</div>'
-      : (adder ? '' : '<div class="cx-empty">No documents yet. Upload a PDF, Markdown or text file (policies, contracts, price lists, SOPs); agents in this space can search and quote them on demand.</div>');
-    return '<section class="cx-sec" id="cx-sec-docs"><div class="cx-head"><h2>Documents in this space</h2><span class="cx-msrc">' + (docs.length ? plural(docs.length, 'document', 'documents') + ' · ' : '') + 'policies, contracts and SOPs agents here can search</span><span class="cx-gap"></span>' +
-      '<button type="button" class="cx-btn" data-doc-upload>+ Upload file</button>' +
-      (editing === 'adddoc' ? '' : '<button type="button" class="cx-btn" data-edit="adddoc">+ Paste text</button>') + '</div>' + adder + body + '</section>';
+    return partHtml({ key: 'docs', name: 'Documents', count: docs.length, add: 'adddoc', addLabel: 'Add a document', filled: docs.length > 0, preview: esc(docs.map(function (d) { return d.title; }).join(', ')), hint: 'Policies, price lists and how-tos agents can look things up in', body: adder + (docs.length ? '<div class="cx-rows">' + rows + '</div>' : '') });
   }
   function spaceMemoryHtml() {
     var items = scope.memories || [];
@@ -491,29 +542,49 @@ ${consoleShellScript}
     var md = memDraft || { key: '', content: '', pinned: true };
     var adder = editing === 'addmem'
       ? '<div class="cx-box">' +
-          '<input type="text" id="cxMemKey" maxlength="80" placeholder="Optional stable key (e.g. clickup.workspace_id, github.main_repo)" value="' + esc(md.key) + '">' +
-          '<textarea class="cx-area" id="cxMemContent" maxlength="1000" style="min-height:68px" placeholder="Shared operational fact every agent in this space should know (never store passwords, API keys, or card numbers).">' + esc(md.content) + '</textarea>' +
-          '<div class="cx-inline"><label style="display:inline-flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" id="cxMemPinned"' + (md.pinned ? ' checked' : '') + '> Pin into agents' + String.fromCharCode(8217) + ' system prompts</label><span class="cx-gap"></span><button type="button" class="cx-btn primary" data-save="addmem">Save fact</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>' +
+          '<label>Fact<textarea class="cx-area" id="cxMemContent" maxlength="1000" style="min-height:68px" placeholder="e.g. The support channel in Slack is #cs-help">' + esc(md.content) + '</textarea></label>' +
+          '<label>Short name (optional), so agents can update this fact later<input type="text" id="cxMemKey" maxlength="80" placeholder="e.g. slack.channel" value="' + esc(md.key) + '"></label>' +
+          '<label style="display:flex;align-items:center;gap:8px;font-size:13px"><input type="checkbox" id="cxMemPinned"' + (md.pinned ? ' checked' : '') + '> Always show this to agents. If off, they look it up when needed.</label>' +
+          '<span class="cx-msrc">Never put passwords, API keys or card numbers here.</span>' +
+          '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="addmem">Save fact</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>' +
         '</div>'
       : '';
     var rows = items.map(function (m) {
-      return '<div class="cx-rowi"><span>' +
-        (m.key ? '<code style="font-size:11.5px;padding:1px 5px;border-radius:4px;background:var(--surface);border:1px solid var(--line);margin-right:6px">' + esc(m.key) + '</code>' : '') +
-        '<b>' + esc(m.content) + '</b><br><span class="cx-msrc">' +
-        (m.pinned ? 'Pinned' : 'Searchable') + ' · ' + (m.source === 'human' ? 'Added by human' : 'Saved by agent') +
+      return '<div class="cx-rowi"><span>' + esc(m.content) + '<br><span class="cx-msrc">' +
+        (m.pinned ? 'Always shown' : 'Looked up when needed') + ' · ' + (m.source === 'human' ? 'Added by a person' : 'Saved by an agent') + (m.key ? ' · ' + esc(m.key) : '') +
         '</span></span>' +
-        '<button type="button" class="cx-link muted" data-mem-pin="' + esc(m.id) + '" data-mem-pinned="' + (m.pinned ? '1' : '0') + '">' + (m.pinned ? 'Unpin' : 'Pin') + '</button>' +
-        '<button type="button" class="cx-link" data-mem-promote="' + esc(m.id) + '">Promote to rule</button>' +
+        '<button type="button" class="cx-link muted" data-mem-pin="' + esc(m.id) + '" data-mem-pinned="' + (m.pinned ? '1' : '0') + '">' + (m.pinned ? 'Only when needed' : 'Always show') + '</button>' +
+        '<button type="button" class="cx-link muted" data-mem-promote="' + esc(m.id) + '">Make it a rule</button>' +
         '<button type="button" class="cx-link danger" data-mem-del="' + esc(m.id) + '">Remove</button></div>';
     }).join('');
-    var body = items.length
-      ? '<div class="cx-rows">' + rows + '</div>'
-      : (adder ? '' : '<div class="cx-empty">No shared Space facts yet. Add workspace IDs, channel mappings, or repo facts here so every agent in this space shares them automatically.</div>');
-    return '<section class="cx-sec" id="cx-sec-memory"><div class="cx-head"><h2>Learned Space Facts</h2><span class="cx-msrc">' + (items.length ? plural(items.length, 'fact', 'facts') + ' · ' + budget.pinnedChars + '/' + budget.maxPinnedChars + ' pinned chars · ' : '') + 'shared memory readable by agents in this space</span><span class="cx-gap"></span>' +
-      (editing === 'addmem' ? '' : '<button type="button" class="cx-btn" data-edit="addmem">+ Add fact</button>') + '</div>' + adder + body + '</section>';
+    // The limit matters only once it is close.
+    var full = budget.pinnedChars >= budget.maxPinnedChars * 0.8
+      ? '<p class="cx-sync warn">' + (budget.pinnedChars >= budget.maxPinnedChars ? 'No room left' : 'Almost no room left') + ' for facts that are always shown (' + budget.pinnedChars + ' of ' + budget.maxPinnedChars + ' characters). Set some to Only when needed.</p>'
+      : '';
+    return partHtml({ key: 'memory', name: 'Memory', count: items.length, add: 'addmem', addLabel: 'Add a fact', filled: items.length > 0, preview: esc(items.map(function (m) { return m.content; }).join(' · ')), hint: 'Facts to remember, like channel names, IDs and dates', body: adder + full + (rows ? '<div class="cx-rows">' + rows + '</div>' : '') });
+  }
+  // On a job's page: the shared parts it also uses.
+  function sharedLineHtml() {
+    var has = [
+      (scope.profile.about || '').trim() ? 'About' : '',
+      scope.rules.length ? plural(scope.rules.length, 'rule', 'rules') : '',
+      (scope.memories || []).length ? plural(scope.memories.length, 'fact', 'facts') : '',
+      scope.apps.length ? plural(scope.apps.length, 'app', 'apps') : '',
+      (scope.documents || []).length ? plural(scope.documents.length, 'document', 'documents') : ''
+    ].filter(Boolean);
+    return '<p class="cx-uses">' + (has.length ? 'Also uses what this space knows: ' + has.join(', ') + '.' : 'This space has no shared knowledge yet.') + ' <button type="button" class="cx-link" data-back>' + (has.length ? 'See it' : 'Add some') + '</button></p>';
   }
   function spaceHtml() {
-    return bannerHtml() + aboutHtml() + nextHtml() + appsHtml() + workHtml() + spaceDocsHtml() + spaceMemoryHtml() + suggestionsHtml();
+    var contextPart =
+      '<section class="cx-group" id="cx-part-context"><div class="cx-group-head"><div><h2>What agents should know</h2>' +
+        '<p class="cx-group-sub">Write it once here, and every agent in this space can use it.</p></div></div>' +
+        '<div class="cx-parts">' + aboutHtml() + rulesPartHtml() + spaceMemoryHtml() + appsHtml() + spaceDocsHtml() + '</div></section>';
+    var jobsPart =
+      '<section class="cx-group" id="cx-part-jobs"><div class="cx-group-head"><div><h2>Jobs</h2>' +
+        '<p class="cx-group-sub">Work you do again and again. Describe a job, then hand it to an agent.</p></div>' +
+        (editing === 'addjob' ? '' : '<button type="button" class="cx-btn primary" data-edit="addjob">+ Add a job</button>') + '</div>' +
+        nextHtml() + workHtml() + suggestionsHtml() + helpHtml() + '</section>';
+    return bannerHtml() + contextPart + jobsPart;
   }
 
   // ---- One job ----
@@ -575,7 +646,7 @@ ${consoleShellScript}
     var p = j.proposal && j.proposal.steps && j.proposal.steps.length ? j.proposal : null;
     var canDraft = scope.canSuggest && !j.draft;
     var isDrafting = drafting === j.id;
-    var lead = 'Becomes the Skill body — required before building an agent or adding as a Skill.';
+    var lead = 'The steps the agent follows. Needed before an agent can do this job.';
     var draftBox = function (replacing) {
       var pSkillHtml = p.skillId && p.skillId !== j.skillId
         ? '<div class="cx-facts" style="margin:6px 0"><span class="cx-msrc">Skill ID:</span><span class="cx-chip plain"><code style="font-size:12px">' + esc(p.skillId) + '</code></span></div>'
@@ -763,7 +834,7 @@ ${consoleShellScript}
       : '';
     return bannerHtml() + added +
       '<div class="cx-crumb"><button type="button" class="cx-link" data-back>' + String.fromCharCode(8592) + ' ' + esc(spaceLabel()) + '</button><span>/</span><span>' + esc(j.name) + '</span></div>' + draftBar +
-      '<div class="cx-jobpage"><div class="cx-jobmain"><section class="cx-sec">' + head + factsHtml(j) + '</section>' + stepsHtml(j) + questionsHtml(j) + rulesHtml(j) + handoffsHtml(j) + examplesHtml(j) + docsHtml(j) +
+      '<div class="cx-jobpage"><div class="cx-jobmain"><section class="cx-sec">' + head + factsHtml(j) + sharedLineHtml() + '</section>' + stepsHtml(j) + questionsHtml(j) + rulesHtml(j) + handoffsHtml(j) + examplesHtml(j) + docsHtml(j) +
       '<div><button type="button" class="cx-link danger" data-job-del="' + esc(j.id) + '">Remove this job</button></div></div>' + asideHtml(j) + '</div>';
   }
 
@@ -822,6 +893,28 @@ ${consoleShellScript}
     var el = document.getElementById(id);
     return el ? el.value.trim() : '';
   }
+  // Drawing the page again drops the focus: put it back on the part's row.
+  function focusPart(key) {
+    var el = page.querySelector('[data-part="' + key + '"]');
+    if (el) el.focus({ preventScroll: true });
+  }
+  // A link to one part (/context#cx-sec-memory) opens it.
+  function openFromHash() {
+    var hash = location.hash || '';
+    var key = hash.indexOf('#cx-sec-') === 0 ? hash.slice(8) : '';
+    if (!scope || openJob || ['about', 'rules', 'memory', 'apps', 'docs'].indexOf(key) < 0) return;
+    opened[key] = true;
+    render();
+    var el = document.getElementById('cx-sec-' + key);
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' });
+  }
+  // The first click on a Remove asks; the second one removes.
+  function armed(t) {
+    if (t.hasAttribute('data-armed')) return true;
+    t.setAttribute('data-armed', '1');
+    t.textContent = 'Remove it? Click again';
+    return false;
+  }
   function focusEditor() {
     var el = page.querySelector('textarea, input[type="text"], select');
     if (el) el.focus();
@@ -834,7 +927,9 @@ ${consoleShellScript}
     var j = openJob ? jobById(openJob) : null;
     var id;
     if (t.hasAttribute('data-banner-close')) { banner = null; render(); return; }
-    if (t.hasAttribute('data-cancel')) { editing = ''; memDraft = null; pasteOpen = false; stepsFromDraft = false; render(); return; }
+    if (t.hasAttribute('data-cancel')) { var was = partOf(editing); editing = ''; memDraft = null; pasteOpen = false; stepsFromDraft = false; render(); if (was) focusPart(was); return; }
+    if ((id = t.getAttribute('data-part-add'))) { editing = id; render(); focusEditor(); return; }
+    if ((id = t.getAttribute('data-part'))) { opened[id] = !opened[id]; render(); focusPart(id); return; }
     if ((id = t.getAttribute('data-edit'))) { editing = id; stepsFromDraft = false; render(); focusEditor(); return; }
     if ((id = t.getAttribute('data-open-job'))) { goJob(id); return; }
     if (t.hasAttribute('data-back')) { goJob(''); return; }
@@ -919,11 +1014,13 @@ ${consoleShellScript}
       return;
     }
     if ((id = t.getAttribute('data-rule-del')) !== null) {
+      if (!armed(t)) return;
       var rules = scope.rules.filter(function (_, i) { return String(i) !== id; });
       api('PUT', '/context/scope/rules', { rules: rules }).then(function (d) { scope = d; render(); }).catch(fail);
       return;
     }
     if ((id = t.getAttribute('data-app-del'))) {
+      if (!armed(t)) return;
       var left = scope.apps.filter(function (a) { return a.appName !== id; });
       api('PUT', '/context/scope/apps', { apps: left }).then(function (d) { scope = d; render(); }).catch(fail);
       return;
@@ -959,10 +1056,11 @@ ${consoleShellScript}
       return;
     }
     if ((id = t.getAttribute('data-mem-promote'))) {
-      api('POST', '/context/memory/' + encodeURIComponent(id) + '/promote', {}).then(function () { return reload(); }).catch(fail);
+      api('POST', '/context/memory/' + encodeURIComponent(id) + '/promote', {}).then(function () { opened.rules = true; return reload(); }).catch(fail);
       return;
     }
     if ((id = t.getAttribute('data-mem-del'))) {
+      if (!armed(t)) return;
       api('DELETE', '/context/memory/' + encodeURIComponent(id) + '?space=' + encodeURIComponent(activeSpace())).then(function () { return reload(); }).catch(fail);
       return;
     }
@@ -970,6 +1068,8 @@ ${consoleShellScript}
     if ((id = t.getAttribute('data-save'))) { save(id, j); return; }
   });
   function save(what, j) {
+    // A part stays open after saving, to show what was added.
+    if (partOf(what)) opened[partOf(what)] = true;
     if (what === 'about') {
       api('PUT', '/context/profile', { about: val('cxAbout') }).then(function () { editing = ''; return reload(); }).catch(fail);
     } else if (what === 'rule') {
@@ -1125,6 +1225,7 @@ ${consoleShellScript}
     render();
     read.then(function (d) {
       banner = null;
+      if (!j) { opened.docs = true; if (editing === 'adddoc') editing = ''; }
       if (j) return saveJob(j, { docs: j.docs.concat([d.document.id]) });
       return reload();
     }).catch(fail);
@@ -1140,10 +1241,12 @@ ${consoleShellScript}
     banner = null;
     editing = '';
     viewingDoc = null;
+    opened = {};
     if (openJob) { openJob = ''; setUrl(true); }
     reload(true);
   });
-  reload();
+  window.addEventListener('hashchange', openFromHash);
+  reload().then(openFromHash);
 })();
 </script>
 </body>

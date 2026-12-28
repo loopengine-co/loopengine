@@ -17,6 +17,7 @@ import { FileAgentRunStore, setAgentRunStore, getAgentRunStore, type AgentRun } 
 import { readScope, writeScopeApps, writeScopeRules } from '../core/context/space-scope.js'
 import { suggestJobsFromText } from '../core/context/job-suggest.js'
 import type { ModelCall } from '../core/run-agent.js'
+import { FileMemoryStore, rememberMemory, setMemoryStore } from '../core/memory.js'
 import { createContextRoutes } from '../web/http/context-routes.js'
 import { contextPageHtml } from '../web/context-page.js'
 
@@ -263,9 +264,13 @@ describe('the scope and job routes', () => {
 describe('the Context page', () => {
   it('parses, and shows a space’s apps, work and suggested jobs', () => {
     for (const s of [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
-    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'Apps in this space', 'Work in this space', 'Documents in this space', 'id="cx-sec-docs"', 'Suggested jobs', 'Automate next', '/context/scope', '/context/jobs/suggest', 'How you do it', 'Hand it to a person when', 'jobId: j.id', 'j.skill', 'data-unlink', 'Preview', 'Draft steps with AI', 'Suggest tools with AI', 'Needs steps', 'cxJobSummary', 'cxFSummary']) {
+    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'id="cx-part-context"', 'id="cx-part-jobs"', 'What agents should know', 'id="cx-sec-work"', 'Suggested jobs', 'Ready to automate', '/context/scope', '/context/jobs/suggest', 'How you do it', 'Hand it to a person when', 'jobId: j.id', 'j.skill', 'data-unlink', 'Preview', 'Draft steps with AI', 'Suggest tools with AI', 'Needs steps', 'cxJobSummary', 'cxFSummary']) {
       expect(contextPageHtml).toContain(snippet)
     }
+    // What agents should know (five rows) comes first, then the jobs that use it.
+    expect(contextPageHtml).toContain('aboutHtml() + rulesPartHtml() + spaceMemoryHtml() + appsHtml() + spaceDocsHtml()')
+    expect(contextPageHtml).toContain('nextHtml() + workHtml() + suggestionsHtml() + helpHtml()')
+    expect(contextPageHtml.indexOf('id="cx-part-context"')).toBeLessThan(contextPageHtml.indexOf('id="cx-part-jobs"'))
     for (const gone of ['data-view="memory"', 'data-view="data"', 'data-view="plans"', 'id="cxBuilder"', '/radar', 'data-doc-sens', 'cxDocSens', 'cxFCount', 'cxFDoneBy', 'cxFStarts', 'Write the steps first', 'Needs description']) expect(contextPageHtml).not.toContain(gone)
     expect(agentsConfigPageHtml).not.toContain('agentContextAccessCard')
     expect(agentsConfigPageHtml).not.toContain('/context/access')
@@ -557,6 +562,34 @@ describe('a job drafted from its examples', () => {
     expect(skillIdForJob('Check Jira issues every Friday to summarize sprint progress')).toBe('summarize-sprint-progress')
     expect(skillIdForJob('Long noisy job title', new Set(['daily-github-summary']), 'Daily GitHub Summary')).toBe('daily-github-summary-2')
     expect(normalizeSkillId("  Today's AI Startup Digest!!  ")).toBe('today-ai-startup-digest')
+  })
+
+  it('includes Space Memory and Space Documents as reference when drafting job steps', async () => {
+    setMemoryStore(new FileMemoryStore(path.join(dir, 'mem')))
+    try {
+      rememberMemory({ scope: 'space', owner: 'personal', key: 'dates.birthdays', content: 'Mom birthday: May 14 (remind 7d before)', pinned: true, source: 'human' })
+      rememberMemory({ scope: 'space', owner: 'other-space', key: 'other.secret', content: 'Other space fact', pinned: true, source: 'human' })
+      createDoc({ title: 'Family Calendar Guide', space: 'personal', text: 'Send reminders at 8:30 AM.' })
+      createDoc({ title: 'Unrelated Finance Policy', space: 'other-space', text: 'Finance only.' })
+      const j = createJob({ name: 'Daily important dates reminder', space: 'personal' })
+
+      let seenPrompt = ''
+      const spyModel: ModelCall = async (msgs) => {
+        seenPrompt = String(msgs[0]?.content ?? '')
+        return {
+          stop_reason: 'end_turn',
+          content: [{ type: 'text', text: JSON.stringify({ skillId: 'important-dates-reminder', steps: ['Check today against saved birthdays in Space memory', 'Send reminder if within 7 days'] }) }],
+        }
+      }
+      await draftJobFromExamples(spyModel, j.id)
+      expect(seenPrompt).toContain('Shared Space memory')
+      expect(seenPrompt).toContain('[dates.birthdays] Mom birthday: May 14')
+      expect(seenPrompt).not.toContain('Other space fact')
+      expect(seenPrompt).toContain('Family Calendar Guide')
+      expect(seenPrompt).not.toContain('Unrelated Finance Policy')
+    } finally {
+      setMemoryStore(undefined)
+    }
   })
 })
 

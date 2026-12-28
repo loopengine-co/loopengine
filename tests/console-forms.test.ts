@@ -132,8 +132,8 @@ describe('the Build dialog', () => {
 describe('the Context page', () => {
   const job = (over: Record<string, unknown> = {}) => ({ id: 'job_1', name: 'Refunds', apps: [], steps: ['One'], rules: [], handoffs: [], examples: [], docs: [], readiness: { described: true, examples: 0, appsMissing: [], ready: true }, ...over })
 
-  async function openPage(first: Record<string, unknown>, openDialog: (prefill: Record<string, unknown>) => void = () => {}) {
-    const state = { job: first, sent: [] as Array<{ method: string; url: string; body: Record<string, unknown> }>, reply: (_method: string, _url: string): unknown => ({}) }
+  async function openPage(first: Record<string, unknown>, openDialog: (prefill: Record<string, unknown>) => void = () => {}, rules: string[] = []) {
+    const state = { job: first, rules, sent: [] as Array<{ method: string; url: string; body: Record<string, unknown> }>, reply: (_method: string, _url: string): unknown => ({}) }
     const doc: Page = { active: null }
     const page = new El('DIV', { id: 'cxPage' }, doc)
     const file = new El('INPUT', { id: 'cxDocFile' })
@@ -144,7 +144,7 @@ describe('the Context page', () => {
       get activeElement() { return doc.active },
     }
     const window = { leShell: { esc: (s: unknown) => String(s ?? ''), space: () => 'default', spaceName: () => 'Default' }, leBuildAgent: { open: openDialog }, addEventListener() {} }
-    const scope = () => ({ space: 'default', profile: {}, rules: [], apps: [], connectedApps: [], jobs: [state.job], suggestions: [], automateNext: null, agents: [], documents: [], canSuggest: true })
+    const scope = () => ({ space: 'default', profile: {}, rules: state.rules, apps: [], connectedApps: [], jobs: [state.job], suggestions: [], automateNext: null, agents: [], documents: [], canSuggest: true })
     const fetch = async (url: string, o: { method: string; body?: string }) => {
       if (o.method === 'GET') return { ok: true, json: async () => scope() }
       state.sent.push({ method: o.method, url, body: o.body ? (JSON.parse(o.body) as Record<string, unknown>) : {} })
@@ -272,5 +272,30 @@ describe('the Context page', () => {
     const p = await openPage(job({ apps: ['mcp-slack'], readiness: { described: true, examples: 0, appsMissing: ['mcp-slack'], ready: false } }))
     expect(p.page.innerHTML).toContain('href="/config?section=apps">Connect mcp-slack')
     expect(p.page.innerHTML).not.toContain('data-build')
+  })
+
+  it('shows what agents should know as closed rows, opened on a click', async () => {
+    const p = await openPage(job(), undefined, ['Never promise a date', 'Say thanks'])
+    await p.press('data-back')
+    const row = (key: string) => p.page.children.find((e) => e.attrs['data-part'] === key)!
+    const removes = () => p.page.children.filter((e) => 'data-rule-del' in e.attrs).length
+    expect(['about', 'rules', 'memory', 'apps', 'docs'].map((k) => row(k).attrs['aria-expanded'])).toEqual(Array(5).fill('false'))
+    expect(p.page.children.some((e) => 'data-open-job' in e.attrs)).toBe(true)
+    expect(removes()).toBe(0)
+    await p.press('data-part', 'rules')
+    expect(row('rules').attrs['aria-expanded']).toBe('true')
+    expect(removes()).toBe(2)
+    await p.press('data-part', 'rules')
+    expect(removes()).toBe(0)
+  })
+
+  it('opens the editor from an empty row, and saves from it', async () => {
+    const p = await openPage(job())
+    await p.press('data-back')
+    await p.press('data-part', 'about')
+    p.field('cxAbout')!.value = 'A ceramics shop'
+    await p.press('data-save', 'about')
+    expect(p.state.sent.at(-1)).toMatchObject({ method: 'PUT', url: '/context/profile', body: { about: 'A ceramics shop' } })
+    expect(p.field('cxAbout')).toBeUndefined()
   })
 })
