@@ -5051,6 +5051,7 @@ const contextRoutes = createContextRoutes({
     return entry ? [{ name, ...(entry.config.displayName ? { displayName: entry.config.displayName } : {}), context: entry.config.context }] : []
   }),
   contextModel: () => (pickWorkspaceModel() ? roomyModelCall(16000) : undefined),
+  pickDefaultModel: () => pickAgentModel(interviewAgents()) as AgentTemplateOptions['model'] | undefined,
 })
 // The Keys page's data (web/http/keys-routes.ts): keys are workspace
 // settings, like a source's own key.

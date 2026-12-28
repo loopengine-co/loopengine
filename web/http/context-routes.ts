@@ -11,7 +11,7 @@
 //   PUT    /context/jobs/:id              edit steps, rules, handoffs, examples, docs, facts
 //   DELETE /context/jobs/:id              remove a job or dismiss a suggestion
 //   POST   /context/jobs/:id/accept       promote a suggested job to a space job
-//   POST   /context/jobs/:id/draft        draft steps & clarifying questions from examples
+//   POST   /context/jobs/:id/draft        draft steps, tools & clarifying questions, and suggest a model ({ mode: 'model' }: only that)
 //   POST   /context/jobs/:id/steps/use    accept drafted steps
 //   POST   /context/jobs/:id/steps/discard drop drafted steps
 //   POST   /context/jobs/:id/answer       answer one clarifying question (adds a rule or handoff)
@@ -37,7 +37,9 @@ import { extractPdfText, PdfExtractError } from '#core/context/pdf-text.js'
 import { readProfile, writeSpaceProfile } from '#core/context/profile.js'
 import { markRunsChecked, readScope, writeScopeApps, writeScopeRules } from '#core/context/space-scope.js'
 import { DEFAULT_SPACE_MAX_PINNED_CHARS, getMemoryStore, pinnedCharsUsed } from '#core/memory.js'
+import { modelChoices, modelKeyEnvVar } from '../global-config.js'
 import { jobLink, startJobSync, type JobLinkState } from '../job-skill-sync.js'
+import { modelForJob, readyModel } from '../new-agent-defaults.js'
 import { queryParams, sendError, sendJson, type ReadJsonBodyFn } from './respond.js'
 
 export interface ContextRoutesDeps {
@@ -48,6 +50,8 @@ export interface ContextRoutesDeps {
   agents?: () => { name: string; displayName?: string; context: AgentConfig['context'] }[]
   /** Workspace model call used for job suggestions, drafting job steps from examples, and weekly run checks. */
   contextModel?: () => ModelCall | undefined
+  /** The model a new agent starts on when its job names none (the one Build an agent uses). */
+  pickDefaultModel?: () => Parameters<typeof readyModel>[0]
   /** @deprecated Legacy alias for contextModel; kept optional so older project templates compile unchanged. */
   builder?: () => { modelCall?: ModelCall }
   /** @deprecated Kept optional so older project templates compile unchanged. */
@@ -92,10 +96,13 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
     const all = readJobs(space)
     const allWorkspaceAgents = deps.agents?.() ?? []
     const knownAgentNames = new Set(allWorkspaceAgents.map((a) => a.name))
+    const models = modelChoices()
+    const preferred = deps.pickDefaultModel?.()
     const withReadiness = (j: WorkJob) => ({
       ...j,
       ...(j.agent && allWorkspaceAgents.length && !knownAgentNames.has(j.agent) ? { agentMissing: true } : {}),
       ...optionalLink(j),
+      ...(j.agent ? {} : { startsOn: modelForJob(j, preferred, models) ?? null }),
       readiness: jobReadiness(j, readyApps),
     })
     const agents = allWorkspaceAgents.filter((a) => matchesSpace(getAgentSpace(a.name), space))
@@ -109,6 +116,8 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
         return { ...a, title: app?.title ?? a.appName, connected: Boolean(app), keySet: Boolean(app?.keySet) }
       }),
       connectedApps: connected.map((a) => ({ appName: a.appName, title: a.title, keySet: a.keySet, tools: a.tools })),
+      models: models.map((m) => ({ provider: m.provider, model: m.model, ...(m.about ? { about: m.about } : {}), ...(m.cost ? { cost: m.cost } : {}) })),
+      defaultModel: readyModel(preferred) ?? null,
       jobs: all.filter((j) => !j.draft).map(withReadiness),
       suggestions: all.filter((j) => j.draft).map(withReadiness),
       automateNext: automateNext(all, readyApps)?.id ?? null,
@@ -189,9 +198,9 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
           return true
         }
         const body = await deps.readJsonBody(req).catch(() => ({} as Record<string, unknown>))
-        const mode = body.mode === 'tools' ? 'tools' : 'all'
+        const mode = body.mode === 'tools' || body.mode === 'model' ? body.mode : 'all'
         const replaceSteps = body.replaceSteps === true
-        sendJson(res, 200, { job: await draftJobFromExamples(modelCall, id, listConnectedContextApps(), { mode, replaceSteps }) }, noStore)
+        sendJson(res, 200, { job: await draftJobFromExamples(modelCall, id, listConnectedContextApps(), { mode, replaceSteps, models: modelChoices() }) }, noStore)
         return true
       }
       if (req.method === 'POST' && (m[2] === '/steps/use' || m[2] === '/steps/discard')) {
@@ -206,6 +215,7 @@ export function createContextRoutes(deps: ContextRoutesDeps) {
       if (req.method === 'PUT' && !m[2]) {
         const body = await deps.readJsonBody(req)
         const { space: _s, agent: _a, skill: _sk, ...rest } = body
+        if (rest.model && !modelKeyEnvVar(String((rest.model as Record<string, unknown>).provider))) throw new ContextError('Choose a model from the list.')
         sendJson(res, 200, { job: updateJob(id, rest as JobInput) }, noStore)
         return true
       }

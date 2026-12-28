@@ -89,8 +89,10 @@ glm:
 # workflow's health. Taken from each provider's pricing page on
 # 2026-11-24. A workspace's models.yaml can set its own, model by model.
 # Not listed: gemini-3.7-flash (not on Google's pricing page).
-# Known changes: gemini-4-argon and gemini-4-carbon double from
-# 2026-12-01, gemini-3.8-flash and gemini-3.6-flash from 2027-01-01.
+# gemini-4-carbon checked again on 2026-12-28; gemini-4-argon is billed
+# as carbon since 2026-12-15.
+# Known changes: gemini-3.8-flash and gemini-3.6-flash double from
+# 2027-01-01.
 # DeepSeek's are its off-peak rates; at peak hours (weekdays 01:00-04:00
 # and 06:00-10:00 UTC) it charges twice these.
 prices:
@@ -113,8 +115,8 @@ prices:
     claude-haiku-5-5: { input: 0.10, cached_input: 0.01, output: 0.50 }
   gemini:
     gemini-4-neon: { input: 3.00, cached_input: 0.15, output: 15.00 }
-    gemini-4-argon: { input: 2.00, cached_input: 0.10, output: 10.00 }
-    gemini-4-carbon: { input: 2.00, cached_input: 0.10, output: 10.00 }
+    gemini-4-argon: { input: 4.00, cached_input: 0.20, output: 20.00 }
+    gemini-4-carbon: { input: 4.00, cached_input: 0.20, output: 20.00 }
     gemini-4-hydrogen: { input: 1.50, cached_input: 0.075, output: 7.50 }
     gemini-3.8-flash: { input: 0.75, cached_input: 0.075, output: 3.75 }
     gemini-3.6-flash: { input: 0.75, cached_input: 0.075, output: 3.75 }
@@ -141,3 +143,57 @@ prices:
     glm-5.3: { input: 1.40, cached_input: 0.26, output: 4.40 }
     glm-5.2: { input: 1.40, cached_input: 0.26, output: 4.40 }
     glm-5.1: { input: 1.40, cached_input: 0.26, output: 4.40 }
+
+# What each model suits, in a few words. Context Builder reads these, with
+# the prices above, when it suggests a model for a job. From each
+# provider's model pages on 2026-12-28; for an older model whose page no
+# longer says, from what its successor is for. A workspace's models.yaml
+# can set its own, model by model. `false` means never suggest it (it can
+# still be chosen by hand).
+about:
+  openai:
+    gpt-6.2-sol: Everyday work, coding and running agents at scale
+    gpt-6.2-astra: Reasoning-heavy work, computer use and document editing
+    gpt-6.1-terra: Fast, low-cost work with images, computer use and natural writing
+    gpt-6.1-sol: Complex work that needs strong reasoning at a moderate cost
+    gpt-6-luna: Focused, high-volume tasks where cost matters most
+    gpt-6-sol: Complex coding and multi-step agent work
+    gpt-6-astra: Demanding reasoning for complicated professional tasks
+    gpt-5.6-sol: Complex professional work (older)
+    gpt-5.6-terra: A balance of capability and cost (older)
+    gpt-5.6-luna: Cost-sensitive work (older)
+  anthropic:
+    claude-fable-5-2: The most demanding reasoning and very long agent work
+    claude-fable-5-1: Very long agent work (older)
+    claude-opus-5-5: Long-running agent and knowledge work
+    claude-sonnet-5-5: General agent work, balancing speed and intelligence
+    claude-haiku-5-5: High-volume, fast tasks such as sorting, extracting and routing
+  gemini:
+    gemini-4-neon: Complex knowledge work and software, finished quickly
+    gemini-4-argon: false # deprecated; new projects can't call it
+    gemini-4-carbon: The strongest reasoning, for complex knowledge work and science
+    gemini-4-hydrogen: Everyday agent work and coding, fast and efficient
+    gemini-3.8-flash: Agent work and coding at a low cost (older)
+    gemini-3.7-flash: false # no longer on Google's model or pricing pages
+    gemini-3.6-flash: General everyday agent tasks at a low cost (older)
+    gemini-3.1-pro-preview: Multi-step agent work with tools (older preview)
+  meta:
+    muse-spark-1.3: Agent work with many steps and tools
+    muse-wonder: Very long, complex agent work (preview)
+    muse-spark-1.2: Agent work at scale (older)
+    muse-spark-1.1: Agent work at scale (older)
+  xai:
+    grok-4.7: Agent tasks, knowledge work and coding
+    grok-4.6: Agent tasks, knowledge work and coding (older)
+    grok-4.5: Coding and workflow tasks (older)
+  deepseek:
+    deepseek-v4-pro: The stronger DeepSeek, for agent work that needs careful reasoning
+    deepseek-flash: Fast agent tasks at a very low cost
+  kimi:
+    kimi-k3.1-pro: The most capable Kimi, for coding and research
+    kimi-k3: Long knowledge work and deep reasoning (older)
+    kimi-k2.7-code: false # retires at the end of 2026
+  glm:
+    glm-5.3: Long, complex agent tasks and coding
+    glm-5.2: Coding from start to finish (older)
+    glm-5.1: Long independent work on one task (older)

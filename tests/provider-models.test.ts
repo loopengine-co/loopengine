@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { fileURLToPath } from 'node:url'
-import { MODELS_FILE_ENV, ModelKeyError, listProviderModels, readModelsFile, setDefaultModelsFile } from '#web/global-config.js'
+import { MODELS_FILE_ENV, ModelKeyError, listProviderModels, modelChoices, readModelsFile, setDefaultModelsFile } from '#web/global-config.js'
 
 const ENV_VARS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'DEEPSEEK_API_KEY', 'XAI_API_KEY', 'META_API_KEY']
 let keyCount = 0
@@ -272,5 +272,32 @@ describe('listProviderModels', () => {
 
   it('refuses an unknown provider', async () => {
     await expect(listProviderModels('acme')).rejects.toThrow(ModelKeyError)
+  })
+})
+
+describe('what each model suits', () => {
+  it('reads the notes, the workspace\u2019s overriding the shipped ones model by model', () => {
+    const shipped = join(dir, 'shipped.yaml')
+    writeFileSync(shipped, 'deepseek: [big, small]\nprices:\n  deepseek:\n    big: { input: 10, output: 50 }\n    small: { input: 0.1, output: 0.5 }\nabout:\n  deepseek:\n    big: Hard work\n    small: Quick work\n')
+    setDefaultModelsFile(shipped)
+    writeModelsFile('about:\n  deepseek:\n    big: false\n')
+    expect(modelChoices()).toEqual([])
+    setKey('DEEPSEEK_API_KEY')
+    expect(modelChoices()).toMatchObject([
+      { provider: 'deepseek', model: 'big', about: false, cost: 'high' },
+      { provider: 'deepseek', model: 'small', about: 'Quick work', cost: 'low' },
+    ])
+    for (const bad of ['about: cheap\n', 'about:\n  deepseek: cheap\n', 'about:\n  deepseek:\n    big: 3\n']) {
+      writeModelsFile(bad)
+      expect(readModelsFile().error, bad).toMatch(/'about' should map/)
+    }
+  })
+
+  it('ships a note for every listed model, and none for others', () => {
+    setDefaultModelsFile(SHIPPED)
+    const { models, about, error } = readModelsFile()
+    expect(error).toBeUndefined()
+    const names = (o: Record<string, unknown>) => Object.keys(o).sort()
+    for (const [provider, list] of Object.entries(models)) expect(names(about![provider]!), provider).toEqual([...list!].sort())
   })
 })

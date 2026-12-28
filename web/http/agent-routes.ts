@@ -58,7 +58,7 @@ import { ensurePrimaryJob, PRIMARY_JOB_ID } from '../agent-self-improve.js'
 import { postAgentResults } from '../agent-admin.js'
 import { AgentDuplicateError, duplicateAgent } from '../agent-duplicate.js'
 import { listEditableSkills, readSkill, writeSkill } from '../skills-admin.js'
-import { agentNameForJob, readyModel } from '../new-agent-defaults.js'
+import { agentNameForJob, modelForJob } from '../new-agent-defaults.js'
 import { holdJobLinks, jobLink, jobSkill, markJobSynced } from '../job-skill-sync.js'
 import { queryParams, sendJson } from './respond.js'
 
@@ -356,11 +356,17 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
       (contextJob ? `You are the ${rawDisplay || name} agent. Follow the relevant skill for each request and work accurately with the tools available to you.` : '') ||
       `You are the ${rawDisplay || name} agent. Work accurately with the tools available to you.`
 
-    // Pick model: explicit body.model -> workspace default
+    // Pick model: explicit body.model -> the job's (chosen, else suggested) -> workspace default
     let model = deps.pickDefaultModel()
-    if (fromJobAlone && !body.model) {
-      model = readyModel(model)
-      if (!model) throw new ContextError('No model is ready for a new agent. Add a key under Models first.')
+    if (contextJob && !body.model) {
+      const start = modelForJob(contextJob, model)
+      if (start && !start.keyMissing) {
+        model = { provider: start.provider, ...(start.model ? { model: start.model } : {}) } as AgentTemplateOptions['model']
+      } else if (fromJobAlone) {
+        throw new ContextError(start
+          ? `The model chosen for this job, ${start.model ?? start.provider}, has no key. Add one under Models, or choose another model.`
+          : 'No model is ready for a new agent. Add a key under Models first.')
+      }
     }
     if (body.model && typeof body.model === 'object') {
       const m = body.model as Record<string, unknown>
@@ -542,6 +548,7 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
         space: spaceId,
         path: indexPath,
         registered,
+        ...(model ? { model: model.model ?? model.provider } : {}),
         ...(createdSkillId ? { skill: createdSkillId } : {}),
         ...(scheduleId ? { scheduleId } : {}),
         evaluateUrl: `/agents/config?agent=${encodeURIComponent(name)}&tab=evaluate`,

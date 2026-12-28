@@ -431,7 +431,7 @@ export function setDefaultModelsFile(path: string | null): void {
  * reported in `error` and ignored as a whole, so a typo can't hide one
  * provider's models while the rest still load.
  */
-export function readModelsFile(): { models: Partial<Record<ModelProviderInfo['provider'], string[]>>; prices: ModelPrices; error?: string } {
+export function readModelsFile(): { models: Partial<Record<ModelProviderInfo['provider'], string[]>>; prices: ModelPrices; about?: ModelNotes; error?: string } {
   const shipped = defaultModelsFile ? parseModelsFile(defaultModelsFile, 'models.yaml (shipped)') : { models: {} }
   const path = modelsFilePath()
   const own = path === defaultModelsFile ? { models: {} } : parseModelsFile(path, process.env[MODELS_FILE_ENV]?.trim() || 'models.yaml')
@@ -440,7 +440,45 @@ export function readModelsFile(): { models: Partial<Record<ModelProviderInfo['pr
   for (const from of [shipped.prices, own.prices]) {
     for (const [provider, models] of Object.entries(from ?? {})) prices[provider] = { ...prices[provider], ...models }
   }
-  return { models: { ...shipped.models, ...own.models }, prices, ...(error ? { error } : {}) }
+  const about: ModelNotes = {}
+  for (const from of [shipped.about, own.about]) {
+    for (const [provider, notes] of Object.entries(from ?? {})) about[provider] = { ...about[provider], ...notes }
+  }
+  return { models: { ...shipped.models, ...own.models }, prices, ...(Object.keys(about).length ? { about } : {}), ...(error ? { error } : {}) }
+}
+
+/** provider -> model -> what it suits, from models.yaml's `about` section;
+ * `false` for one that is never suggested. The workspace's file overrides
+ * the shipped one model by model. */
+export type ModelNotes = Record<string, Record<string, string | false>>
+
+/** A model an agent can start on: its provider has a key saved. */
+export interface ModelChoice {
+  provider: string
+  model: string
+  /** What it suits; `false` when it's never suggested. */
+  about?: string | false
+  price?: ModelPrice
+  cost?: 'low' | 'medium' | 'high'
+}
+
+/** How a model's price compares, mixing three parts input to one part
+ * output, as an agent's calls roughly do. US dollars per million tokens. */
+export function costLevel(price: ModelPrice): 'low' | 'medium' | 'high' {
+  const mixed = (3 * price.input + price.output) / 4
+  return mixed < 1 ? 'low' : mixed < 5 ? 'medium' : 'high'
+}
+
+/** The listed models of every provider with a key saved, in the file's order. */
+export function modelChoices(): ModelChoice[] {
+  const { models, prices, about } = readModelsFile()
+  return KNOWN_PROVIDERS.filter((p) => process.env[p.envVar]).flatMap(({ provider }) =>
+    (models[provider] ?? []).map((model) => {
+      const price = prices[provider]?.[model]
+      const note = about?.[provider]?.[model]
+      return { provider, model, ...(note !== undefined ? { about: note } : {}), ...(price ? { price, cost: costLevel(price) } : {}) }
+    }),
+  )
 }
 
 /** A model's price, in US dollars per million tokens. */
@@ -523,7 +561,23 @@ function parsePrices(value: unknown, name: string): { prices: ModelPrices; error
   return { prices }
 }
 
-function parseModelsFile(path: string, name: string): { models: Partial<Record<ModelProviderInfo['provider'], string[]>>; prices?: ModelPrices; error?: string } {
+function parseAbout(value: unknown, name: string): { about: ModelNotes; error?: string } {
+  if (value == null) return { about: {} }
+  const bad = { about: {}, error: `${name}: 'about' should map each provider to its models, each a few words on what it suits (or false to never suggest it).` }
+  if (typeof value !== 'object' || Array.isArray(value)) return bad
+  const about: ModelNotes = {}
+  for (const [provider, notes] of Object.entries(value as Record<string, unknown>)) {
+    if (notes == null) continue
+    if (typeof notes !== 'object' || Array.isArray(notes)) return bad
+    for (const [model, note] of Object.entries(notes as Record<string, unknown>)) {
+      if (note !== false && (typeof note !== 'string' || !note.trim())) return bad
+      ;(about[provider] ??= {})[model] = note === false ? false : (note as string).trim().slice(0, 200)
+    }
+  }
+  return { about }
+}
+
+function parseModelsFile(path: string, name: string): { models: Partial<Record<ModelProviderInfo['provider'], string[]>>; prices?: ModelPrices; about?: ModelNotes; error?: string } {
   if (!existsSync(path)) return { models: {} }
   let data: unknown
   try {
@@ -534,9 +588,11 @@ function parseModelsFile(path: string, name: string): { models: Partial<Record<M
   if (data == null) return { models: {} }
   if (typeof data !== 'object' || Array.isArray(data)) return { models: {}, error: `${name} should map each provider to a list of models.` }
 
-  const { prices: priceSection, ...lists } = data as Record<string, unknown>
+  const { prices: priceSection, about: aboutSection, ...lists } = data as Record<string, unknown>
   const parsedPrices = parsePrices(priceSection, name)
   if (parsedPrices.error) return { models: {}, error: parsedPrices.error }
+  const parsedAbout = parseAbout(aboutSection, name)
+  if (parsedAbout.error) return { models: {}, error: parsedAbout.error }
   const models: Partial<Record<ModelProviderInfo['provider'], string[]>> = {}
   for (const [provider, list] of Object.entries(lists)) {
     if (!modelKeyEnvVar(provider)) {
@@ -549,7 +605,7 @@ function parseModelsFile(path: string, name: string): { models: Partial<Record<M
     }
     models[provider as ModelProviderInfo['provider']] = [...new Set(list.map((m: string) => m.trim()))]
   }
-  return { models, prices: parsedPrices.prices }
+  return { models, prices: parsedPrices.prices, about: parsedAbout.about }
 }
 
 /**

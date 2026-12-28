@@ -71,6 +71,19 @@ export interface JobDraft {
   agent?: string
 }
 
+/** The model an agent built from the job starts on. */
+export interface JobModel {
+  provider: string
+  model: string
+}
+
+/** The model Context Builder suggested for the job, and why. */
+export interface JobSuggestedModel extends JobModel {
+  why: string
+  /** The job's steps or tools were changed since. */
+  stale?: boolean
+}
+
 /** A linked job and its skill as they were when they last matched, to tell
  * later which of the two changed (web/job-skill-sync.ts). */
 export interface JobSynced {
@@ -112,6 +125,10 @@ export interface WorkJob {
   /** Preferred short semantic Skill ID (e.g. "daily-activity-summary"),
    * suggested by Context Builder or edited by the user before creating the Skill. */
   skillId?: string
+  /** The model a person chose for the agent built from this job. */
+  model?: JobModel
+  /** Used when the person hasn't chosen one. */
+  suggestedModel?: JobSuggestedModel
   /** The agent whose runs it was suggested from: the natural one to give it to. */
   fromAgent?: string
   /** A suggestion: who made it and why; `agent` when it came from that agent's runs. */
@@ -225,7 +242,7 @@ export function skillIdForJob(jobName: string, taken: Set<string> = new Set(), p
   return id
 }
 
-export type JobInput = Partial<Omit<WorkJob, 'id' | 'createdAt' | 'updatedAt' | 'draft'>>
+export type JobInput = Partial<Omit<WorkJob, 'id' | 'createdAt' | 'updatedAt' | 'draft' | 'suggestedModel'>>
 
 function list<T>(v: unknown, max: number, each: (x: unknown) => T | undefined): T[] {
   return Array.isArray(v) ? v.map(each).filter((x): x is T => x !== undefined).slice(0, max) : []
@@ -255,8 +272,15 @@ function cleanToolMap(v: unknown): Record<string, string[]> | undefined {
   return Object.keys(out).length ? out : undefined
 }
 
+function checkModel(v: unknown): JobModel | undefined {
+  const { provider, model } = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+  const p = textOf(provider, 40)
+  const m = textOf(model, 120)
+  return p && m ? { provider: p, model: m } : undefined
+}
+
 /** The fields a job may have, cleaned; `old` fills in what `input` leaves out. */
-function checkJob(input: JobInput, old?: WorkJob): Omit<WorkJob, 'id' | 'createdAt' | 'updatedAt' | 'draft' | 'agent' | 'skill' | 'synced'> {
+function checkJob(input: JobInput, old?: WorkJob): Omit<WorkJob, 'id' | 'createdAt' | 'updatedAt' | 'draft' | 'agent' | 'skill' | 'synced' | 'suggestedModel'> {
   const has = (k: keyof JobInput) => Object.prototype.hasOwnProperty.call(input, k)
   const name = has('name') ? textOf(input.name, 120) : old?.name
   if (!name) throw new ContextError('a job needs a name, e.g. "Process refund requests"')
@@ -276,6 +300,7 @@ function checkJob(input: JobInput, old?: WorkJob): Omit<WorkJob, 'id' | 'created
     ...(spaceId !== DEFAULT_SPACE_ID ? { space: spaceId } : {}),
     name,
     ...optional('skillId', pick('skillId', (v) => normalizeSkillId(v), old?.skillId)),
+    ...optional('model', pick('model', checkModel, old?.model)),
     ...optional('summary', pick('summary', (v) => textOf(v, 600), old?.summary)),
     ...optional('volume', pick('volume', checkVolume, old?.volume)),
     ...optional('doneBy', pick('doneBy', (v) => textOf(v, 80), old?.doneBy)),
@@ -347,18 +372,30 @@ function change(id: string, edit: (old: WorkJob) => WorkJob): WorkJob {
 }
 
 export function updateJob(id: string, input: JobInput): WorkJob {
-  return change(id, (old) => ({
-    id: old.id,
-    ...checkJob(input, old),
-    ...(old.agent ? { agent: old.agent } : {}),
-    ...(old.skill ? { skill: old.skill } : {}),
-    ...(old.synced ? { synced: old.synced } : {}),
-    ...(old.fromAgent ? { fromAgent: old.fromAgent } : {}),
-    ...(old.draft ? { draft: old.draft } : {}),
-    ...(old.proposal ? { proposal: old.proposal } : {}),
-    createdAt: old.createdAt,
-    updatedAt: old.updatedAt,
-  }))
+  return change(id, (old) => {
+    const next = checkJob(input, old)
+    const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+    const suggested = old.suggestedModel
+    return {
+      id: old.id,
+      ...next,
+      // It was suggested for the steps and tools the job had then.
+      ...(suggested ? { suggestedModel: same(next.steps, old.steps) && same(next.tools, old.tools) ? suggested : { ...suggested, stale: true } } : {}),
+      ...(old.agent ? { agent: old.agent } : {}),
+      ...(old.skill ? { skill: old.skill } : {}),
+      ...(old.synced ? { synced: old.synced } : {}),
+      ...(old.fromAgent ? { fromAgent: old.fromAgent } : {}),
+      ...(old.draft ? { draft: old.draft } : {}),
+      ...(old.proposal ? { proposal: old.proposal } : {}),
+      createdAt: old.createdAt,
+      updatedAt: old.updatedAt,
+    }
+  })
+}
+
+/** Saves (or, with undefined, drops) the model Context Builder suggested. */
+export function setJobSuggestedModel(id: string, suggested: JobSuggestedModel | undefined): WorkJob {
+  return change(id, ({ suggestedModel: _m, ...rest }) => (suggested ? { ...rest, suggestedModel: suggested } : rest))
 }
 
 /** A suggestion becomes one of the space's jobs. */
@@ -481,6 +518,8 @@ export function settleProposedSteps(id: string, use: boolean): WorkJob {
     }
     if (job.proposal.skillId && (hasSteps || !job.skillId)) patch.skillId = job.proposal.skillId
     updateJob(id, patch)
+    // The model was suggested for this very draft.
+    if (job.suggestedModel) setJobSuggestedModel(id, job.suggestedModel)
   }
   return setJobProposal(id, { ...job.proposal, steps: [], tools: undefined, offeredApps: undefined, skillId: undefined })
 }

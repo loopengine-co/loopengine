@@ -6,7 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { AgentConfig } from '#core/agent-config.js'
 import type { ModelCall } from '#core/run-agent.js'
-import { answerJobQuestion, createJob, getJob, setJobAgent, setJobProposal, updateJob } from '#core/context/jobs.js'
+import { answerJobQuestion, createJob, getJob, setJobAgent, setJobProposal, updateJob, setJobSuggestedModel } from '#core/context/jobs.js'
 import { configureAgentMcpTools, installAgentMcpApp, listAgentMcpApps } from '#core/mcp/mcp-agent-apps.js'
 import { addWorkspaceMcpApp, WORKSPACE_MCP_APPS_DIR_ENV } from '#core/mcp/mcp-store.js'
 import { addActauthRule, readActauthConfig } from '#web/actauth-admin.js'
@@ -327,6 +327,47 @@ describe('an agent built from a job in one click', () => {
     expect(readyModel({ provider: 'openai', model: 'gpt-x' })?.provider).toBe('deepseek')
     process.env.OPENAI_API_KEY = 'fake'
     expect(readyModel({ provider: 'openai', model: 'gpt-x' })).toEqual({ provider: 'openai', model: 'gpt-x' })
+  })
+
+  it('starts on the model chosen for the job, else the suggested one, else the default, as the page says', async () => {
+    const context = createContextRoutes({ readJsonBody, pickDefaultModel: () => ({ provider: 'deepseek', model: 'deepseek-v4-pro' }) })
+    const handle = routes({ pickDefaultModel: () => ({ provider: 'deepseek', model: 'deepseek-v4-pro' }) })
+    const shown = async (id: string) => ((await call(context.handleContextRoute, 'GET', '/context/scope')).json.jobs as Array<{ id: string; startsOn: { model: string; from: string } }>).find((j) => j.id === id)!.startsOn
+    const builtOn = async (id: string) => {
+      const { model, from } = await shown(id)
+      const built = await build(handle, id)
+      expect(built.json.model).toBe(model)
+      expect(readFileSync(join(process.cwd(), 'agents', String(built.json.name), 'index.ts'), 'utf8')).toContain(`model: '${model}'`)
+      return [model, from]
+    }
+    const make = () => createJob({ name: 'Oneclick fixture', steps: ['One'] }).id
+    const plain = make()
+    expect(await builtOn(plain)).toEqual(['deepseek-v4-pro', 'default'])
+    const suggested = make()
+    setJobSuggestedModel(suggested, { provider: 'deepseek', model: 'deepseek-flash', why: 'Only reads.' })
+    expect(await builtOn(suggested)).toEqual(['deepseek-flash', 'suggested'])
+    const chosen = make()
+    setJobSuggestedModel(chosen, { provider: 'deepseek', model: 'deepseek-v4-pro', why: 'x' })
+    await call(context.handleContextRoute, 'PUT', `/context/jobs/${chosen}`, { model: { provider: 'deepseek', model: 'deepseek-flash' }, suggestedModel: { provider: 'x' } })
+    expect(getJob(chosen)!.suggestedModel!.provider).toBe('deepseek')
+    expect(await builtOn(chosen)).toEqual(['deepseek-flash', 'you'])
+    // A suggestion on a provider whose key is gone gives way to the default.
+    const gone = make()
+    setJobSuggestedModel(gone, { provider: 'openai', model: 'gpt-6-luna', why: 'x' })
+    expect(await builtOn(gone)).toEqual(['deepseek-v4-pro', 'default'])
+    expect((await call(context.handleContextRoute, 'PUT', `/context/jobs/${gone}`, { model: { provider: 'acme', model: 'x' } })).status).toBe(400)
+  })
+
+  it('builds nothing on a provider without a key, even when an agent already names a model', async () => {
+    const chosen = createJob({ name: 'Oneclick fixture', steps: ['One'], model: { provider: 'openai', model: 'gpt-6-luna' } })
+    expect((await build(routes(), chosen.id)).json.error).toContain('gpt-6-luna, has no key')
+    delete process.env.DEEPSEEK_API_KEY
+    const job = createJob({ name: 'Oneclick fixture', steps: ['One'] })
+    const handle = routes({ pickDefaultModel: () => ({ provider: 'deepseek', model: 'deepseek-v4-pro' }) })
+    expect(await build(handle, job.id)).toMatchObject({ status: 400, json: { error: expect.stringContaining('Add a key under Models') } })
+    expect(existsSync(join(process.cwd(), 'agents', 'oneclick-fixture'))).toBe(false)
+    const context = createContextRoutes({ readJsonBody })
+    expect((await call(context.handleContextRoute, 'GET', '/context/scope')).json.jobs).toMatchObject([{ startsOn: { keyMissing: true } }, { startsOn: null }])
   })
 
   it('names long and non-Latin titles after the skill', () => {

@@ -619,3 +619,53 @@ describe('suggested jobs from agents\u2019 runs', () => {
     }
   })
 })
+
+describe('the model Context Builder suggests', () => {
+  const models = [
+    { provider: 'deepseek', model: 'big', about: 'Careful work', price: { input: 2, output: 8 } },
+    { provider: 'deepseek', model: 'small', about: 'Quick work', price: { input: 0.1, output: 0.4 } },
+    { provider: 'gemini', model: 'old', about: false as const },
+  ]
+  const replying = (model: unknown, seen: { message?: string; prompt?: string } = {}): ModelCall => async (messages, system) => {
+    seen.message = String(messages[0]!.content)
+    seen.prompt = system
+    return textModel(JSON.stringify({ steps: ['Read the tickets', 'Post a summary'], tools: {}, questions: [], model }))(messages, system, [])
+  }
+
+  it('is drafted with the steps, from the models offered, and survives using them', async () => {
+    const seen: { message?: string; prompt?: string } = {}
+    const j = createJob({ name: 'Summarize tickets' })
+    await draftJobFromExamples(replying({ id: 'deepseek/small', why: 'Only reads and summarizes.' }, seen), j.id, [], { models })
+    expect(seen.message).toContain('- deepseek/small: Quick work ($0.1 in, $0.4 out per million tokens)')
+    expect(seen.message).not.toContain('gemini/old')
+    expect(seen.prompt).toContain('Choose the cheapest one that can do this job well')
+    const suggested = { provider: 'deepseek', model: 'small', why: 'Only reads and summarizes.' }
+    expect(getJob(j.id)!.suggestedModel).toEqual(suggested)
+    expect(settleProposedSteps(j.id, true).suggestedModel).toEqual(suggested)
+    // Renaming the job doesn't age it; other steps or tools do.
+    expect(updateJob(j.id, { name: 'Summarize open tickets' }).suggestedModel).toEqual(suggested)
+    expect(updateJob(j.id, { tools: { shop: ['refund'] } }).suggestedModel).toEqual({ ...suggested, stale: true })
+  })
+
+  it('ignores a model that wasn\u2019t offered, and never touches the person\u2019s choice', async () => {
+    const j = createJob({ name: 'Summarize tickets', model: { provider: 'deepseek', model: 'big' } })
+    for (const id of ['openai/made-up', 'gemini/old', '', 7]) {
+      await draftJobFromExamples(replying({ id, why: 'x' }), j.id, [], { models })
+      expect(getJob(j.id)!.suggestedModel, String(id)).toBeUndefined()
+    }
+    await draftJobFromExamples(replying({ id: 'small', why: 'x' }), j.id, [], { models })
+    expect(getJob(j.id)).toMatchObject({ model: { provider: 'deepseek', model: 'big' }, suggestedModel: { model: 'small' } })
+    expect(updateJob(j.id, { model: null as never }).model).toBeUndefined()
+  })
+
+  it('can be asked for alone, leaving hand-written steps as they are', async () => {
+    const seen: { message?: string; prompt?: string } = {}
+    const j = createJob({ name: 'Refunds', steps: ['Check the order', 'Refund it'], tools: { shop: ['refund_order'] } })
+    const done = await draftJobFromExamples(replying({ id: 'deepseek/big', why: 'It issues refunds.' }, seen), j.id, [], { mode: 'model', models })
+    expect(done).toMatchObject({ steps: ['Check the order', 'Refund it'], suggestedModel: { model: 'big', why: 'It issues refunds.' } })
+    expect(done.proposal).toBeUndefined()
+    expect(seen.message).toContain('- shop: refund_order')
+    await expect(draftJobFromExamples(replying(undefined), j.id, [], { mode: 'model', models })).rejects.toThrow('choose one yourself')
+    await expect(draftJobFromExamples(replying(undefined), j.id, [], { mode: 'model', models: [] })).rejects.toThrow('Add a key')
+  })
+})

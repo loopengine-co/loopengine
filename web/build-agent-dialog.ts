@@ -378,6 +378,13 @@ export const buildAgentDialogBody: string = `(function () {
         providerKeys = keys;
         applyKeys();
         if (!providerSelect.disabled) window.leShell.wireModelPicker(form);
+        // The job's model, when its provider can be used.
+        var want = prefill.model;
+        if (want && want.provider && keys && keys[want.provider]) {
+          providerSelect.value = want.provider;
+          form.querySelector('input[name="modelName"]').setAttribute('data-le-wanted', want.model || '');
+          providerSelect.dispatchEvent(new Event('change'));
+        }
       });
     }
   }

@@ -320,4 +320,32 @@ describe('the Context page', () => {
     expect(p.page.innerHTML).toContain('name="cxFApp" value="mcp-slack" checked')
     expect(p.page.innerHTML).toContain('data-app="mcp-slack" value="post_message" checked')
   })
+
+  it('says which model a new agent starts on and why, and lets the person choose another', async () => {
+    const startsOn = { provider: 'deepseek', model: 'deepseek-flash', from: 'suggested', cost: 'low', why: 'Only reads tickets.' }
+    const p = await openPage(job({ startsOn }))
+    expect(p.page.innerHTML).toContain('<b>Model:</b> deepseek-flash \u00b7 low cost')
+    expect(p.page.innerHTML).toContain('Suggested: Only reads tickets.')
+    await p.press('data-edit', 'model')
+    // Building now would leave out a choice that isn't saved yet.
+    expect(p.page.innerHTML).not.toContain('data-build')
+    p.field('cxModelPick')!.value = 'openai/ft:gpt/custom'
+    await p.press('data-save', 'model')
+    expect(p.state.sent.at(-1)).toMatchObject({ method: 'PUT', body: { model: { provider: 'openai', model: 'ft:gpt/custom' } } })
+    await p.press('data-edit', 'model')
+    p.field('cxModelPick')!.value = ''
+    await p.press('data-save', 'model')
+    expect(p.state.sent.at(-1)).toMatchObject({ body: { model: null } })
+  })
+
+  it('offers a suggestion when there is none, and a key instead of building without one', async () => {
+    const p = await openPage(job({ startsOn: { provider: 'deepseek', model: 'deepseek-v4-pro', from: 'default' } }))
+    await p.press('data-draft-mode', 'model')
+    expect(p.state.sent).toMatchObject([{ method: 'POST', url: '/context/jobs/job_1/draft', body: { mode: 'model' } }])
+    for (const startsOn of [null, { provider: 'openai', model: 'x', from: 'you', keyMissing: true }]) {
+      const none = await openPage(job({ startsOn }))
+      expect(none.page.innerHTML).toContain('href="/config?section=models">Add a model key')
+      expect(none.page.innerHTML).not.toContain('data-build')
+    }
+  })
 })

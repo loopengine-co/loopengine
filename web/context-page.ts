@@ -13,6 +13,9 @@
 //   pasted; nothing is added until someone says so. Still not sure? The
 //   interview (/interview) suggests a first agent.
 //
+// The box beside a job says who does it and, for a new agent, on which
+// model: the person's choice, else the one Context Builder suggests.
+//
 // Build an agent starts from a job: its steps, rules and hand-offs become
 // the instructions, its apps the tools offered, its examples the first
 // tests (web/build-agent-dialog.ts, POST /agents/build with jobId).
@@ -138,6 +141,10 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-check { display: grid; gap: 6px; font-size: 13px; }
   .cx-check .no { color: var(--ink-faint); }
   .cx-check .no::before { content: "○ "; }
+  .cx-model { display: grid; gap: 4px; font-size: 13px; }
+  .cx-model-top { display: flex; align-items: baseline; gap: 8px; }
+  .cx-model-top > span { min-width: 0; overflow-wrap: anywhere; }
+  .cx-model select { width: 100%; }
   .cx-sync { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink-muted); }
   .cx-sync.warn { color: var(--warn); font-weight: 600; }
   .cx-turns { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 13.5px; }
@@ -214,6 +221,7 @@ ${consoleShellScript}
   var busy = false;
   var building = '';        // the job an agent is being created for
   var drafting = '';        // the job whose steps Context Builder is drafting
+  var choosing = '';        // the job Context Builder is suggesting a model for
   var stepsFromDraft = false; // editing the drafted steps rather than the job's own
   var justAdded = null;     // { id, reason }: a suggestion just added, for its banner
   var who = {};             // job id -> { mode: 'new' | 'agent', agent }: who should do it
@@ -252,6 +260,7 @@ ${consoleShellScript}
   function fail(err) {
     busy = false;
     drafting = '';
+    choosing = '';
     building = '';
     banner = { kind: 'bad', text: err && err.message ? err.message : String(err) };
     render();
@@ -349,7 +358,7 @@ ${consoleShellScript}
       building = '';
       banner = d.registered === false
         ? { kind: 'info', text: 'Created the agent ' + d.displayName + '. Restart LoopEngine to load it.' }
-        : { kind: 'info', text: 'Created the agent ' + d.displayName + '. It runs on demand and starts in Ask-me-first mode.', href: d.evaluateUrl, label: 'Test it' };
+        : { kind: 'info', text: 'Created the agent ' + d.displayName + '. ' + (d.model ? 'It uses ' + d.model + ', runs' : 'It runs') + ' on demand and starts in Ask-me-first mode.', href: d.evaluateUrl, label: 'Test it' };
       if (window.leShell.reloadAgents) window.leShell.reloadAgents();
       return reload();
     }).catch(fail);
@@ -379,7 +388,8 @@ ${consoleShellScript}
       appTools: effectiveTools,
       exampleInputs: j.examples.map(function (e) { return e.input; }),
       jobId: j.id,
-      hasSteps: true
+      hasSteps: true,
+      model: j.startsOn && !j.startsOn.keyMissing ? { provider: j.startsOn.provider, model: j.startsOn.model || '' } : null
     });
   }
 
@@ -431,11 +441,48 @@ ${consoleShellScript}
         : '') + (rows ? '<div class="cx-rows">' + rows + '</div>' : '');
     return partHtml({ key: 'rules', name: 'Rules', count: scope.rules.length, add: 'rule', addLabel: 'Add a rule', filled: scope.rules.length > 0, preview: esc(scope.rules.join(' · ')), hint: 'What every agent must always or never do', body: body });
   }
+  var ADD_KEY = '<a class="cx-btn primary" style="justify-content:center" href="/config?section=models">Add a model key' + ARROW + '</a>';
+  function modelName(m) { return m.model || m.provider + ' default'; }
+  // null: no provider has a key. keyMissing: the chosen one's key is gone.
+  function noModel(j) { return j.startsOn === null || Boolean(j.startsOn && j.startsOn.keyMissing); }
+  // The model a new agent starts on, why, and how to change it.
+  function modelHtml(j) {
+    var s = j.startsOn;
+    if (!s) return s === null ? '<p class="cx-sync">An agent needs a model. Add a key for one first.</p>' : '';
+    var models = scope.models || [];
+    var suggested = j.suggestedModel;
+    if (suggested && !models.some(function (m) { return m.provider === suggested.provider && m.model === suggested.model; })) suggested = null;
+    if (editing === 'model') {
+      var first = suggested ? 'Suggested: ' + suggested.model : scope.defaultModel ? 'Default: ' + modelName(scope.defaultModel) : 'Default';
+      var mine = j.model ? j.model.provider + '/' + j.model.model : '';
+      var groups = [];
+      models.forEach(function (m) { if (groups.indexOf(m.provider) < 0) groups.push(m.provider); });
+      var listed = models.some(function (m) { return m.provider + '/' + m.model === mine; });
+      return '<div class="cx-model"><label for="cxModelPick"><b>Model</b></label><select id="cxModelPick"><option value="">' + esc(first) + '</option>' +
+        (mine && !listed ? '<option value="' + esc(mine) + '" selected>' + esc(j.model.model) + '</option>' : '') +
+        groups.map(function (g) {
+          return '<optgroup label="' + esc(g) + '">' + models.filter(function (m) { return m.provider === g; }).map(function (m) {
+            var v = m.provider + '/' + m.model;
+            return '<option value="' + esc(v) + '"' + (v === mine ? ' selected' : '') + '>' + esc(m.model) + (m.cost ? ' · ' + m.cost + ' cost' : '') + '</option>';
+          }).join('') + '</optgroup>';
+        }).join('') + '</select><div class="cx-inline"><button type="button" class="cx-btn primary" data-save="model">Save</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div></div>';
+    }
+    var ask = scope.canSuggest && choosing !== j.id ? function (label) { return ' <button type="button" class="cx-link" data-draft="' + esc(j.id) + '" data-draft-mode="model">' + label + '</button>'; } : function () { return ''; };
+    var why = choosing === j.id ? 'Choosing a model for this job' + String.fromCharCode(8230)
+      : s.keyMissing ? 'Its provider has no key. Add one, or choose another model.'
+      : s.from === 'you' ? 'You chose this model.'
+      : s.from === 'suggested' ? (s.why ? 'Suggested: ' + esc(s.why) : 'Suggested for this job.') + (s.stale ? ' The job has changed since.' + ask('Suggest again') : '')
+      : 'The default model.' + ask('Suggest one for this job');
+    return '<div class="cx-model"><div class="cx-model-top"><span><b>Model:</b> ' + esc(modelName(s)) + (s.cost ? ' · ' + s.cost + ' cost' : '') + '</span><span class="cx-gap"></span><button type="button" class="cx-link" data-edit="model" aria-label="Change the model">Change</button></div>' +
+      '<span class="cx-msrc">' + why + '</span></div>';
+  }
   function nextHtml() {
     var j = scope.automateNext ? jobById(scope.automateNext) : null;
     if (!j) return '';
-    return '<div class="cx-banner"><span><b>Ready to automate:</b> ' + esc(j.name) + '</span>' +
-      '<span class="cx-gap"></span><button type="button" class="cx-btn primary" data-build="' + esc(j.id) + '"' + (building ? ' disabled' : '') + '>' + (building === j.id ? 'Creating the agent' + String.fromCharCode(8230) : 'Build an agent for it') + '</button></div>';
+    var ready = '<div class="cx-banner"><span><b>Ready to automate:</b> ' + esc(j.name) +
+      (j.startsOn && !j.startsOn.keyMissing ? ' <span class="cx-msrc">on ' + esc(modelName(j.startsOn)) + '</span>' : '') + '</span><span class="cx-gap"></span>';
+    if (noModel(j)) return ready + ADD_KEY + '</div>';
+    return ready + '<button type="button" class="cx-btn primary" data-build="' + esc(j.id) + '"' + (building ? ' disabled' : '') + '>' + (building === j.id ? 'Creating the agent' + String.fromCharCode(8230) : 'Build an agent for it') + '</button></div>';
   }
   function appCardHtml(a) {
     var ready = a.connected && a.keySet;
@@ -806,14 +853,16 @@ ${consoleShellScript}
         ? '<a class="cx-btn primary" style="justify-content:center" href="/config?section=apps">Connect ' + esc(notConnected.map(appTitle).join(', ')) + ARROW + '</a>'
       : c.mode === 'agent'
         ? '<button type="button" class="cx-btn primary" style="justify-content:center" data-give="' + esc(j.id) + '">Add it to ' + esc(c.agent) + '</button>'
+      : editing === 'model' ? '' // a choice not saved yet would be left out
+      : noModel(j) ? ADD_KEY
         : '<button type="button" class="cx-btn primary" style="justify-content:center" data-build="' + esc(j.id) + '"' + (building ? ' disabled' : '') + '>' + (building === j.id ? 'Creating the agent' + String.fromCharCode(8230) : 'Build an agent for this job') + '</button>' +
           (building ? '' : '<button type="button" class="cx-link muted" style="justify-self:center" data-customize="' + esc(j.id) + '">Customize first</button>');
     var after = notConnected.length
       ? 'This job uses an app that isn' + String.fromCharCode(8217) + 't connected. Connect it, or take it off under Apps and tools.'
       : c.mode === 'agent'
-      ? 'The agent gets this job as a new skill, with only the tools it needs.'
+      ? 'The agent gets this job as a new skill, with only the tools it needs. It keeps its own model.'
       : 'It asks you before changing anything until you decide otherwise.';
-    return '<aside class="cx-aside"><b>' + (scope.agents.length ? 'Who should do this job?' : 'Ready to automate') + '</b>' + choice + info + go +
+    return '<aside class="cx-aside"><b>' + (scope.agents.length ? 'Who should do this job?' : 'Ready to automate') + '</b>' + choice + info + (c.mode === 'new' ? modelHtml(j) : '') + go +
       '<p class="cx-msrc" style="margin:0">' + after + '</p></aside>';
   }
   function jobHtml(j) {
@@ -879,12 +928,12 @@ ${consoleShellScript}
     return { mode: 'new', agent: scope.agents.length ? scope.agents[0].name : '' };
   }
   function draftSteps(id, mode, replaceSteps) {
-    drafting = id;
+    if (mode === 'model') choosing = id; else drafting = id;
     render();
     var body = {};
     if (mode) body.mode = mode;
     if (replaceSteps) body.replaceSteps = true;
-    return api('POST', '/context/jobs/' + id + '/draft', body).then(function () { drafting = ''; return reload(); }).catch(fail);
+    return api('POST', '/context/jobs/' + id + '/draft', body).then(function () { drafting = ''; choosing = ''; return reload(); }).catch(fail);
   }
   function saveJob(j, patch) {
     return api('PUT', '/context/jobs/' + j.id, patch).then(function () { editing = ''; return reload(); }).catch(fail);
@@ -918,7 +967,8 @@ ${consoleShellScript}
   function focusEditor() {
     // An editor in a row: its first field, or its first button when it has none.
     var box = partOf(editing) && document.getElementById('cx-body-' + partOf(editing));
-    var el = box ? box.querySelector('input, textarea, select') || box.querySelector('button')
+    var el = editing === 'model' ? document.getElementById('cxModelPick')
+      : box ? box.querySelector('input, textarea, select') || box.querySelector('button')
       : page.querySelector('textarea, input[type="text"], select');
     if (el) el.focus();
   }
@@ -1115,6 +1165,10 @@ ${consoleShellScript}
         banner = { kind: 'info', text: d.suggested ? plural(d.suggested, 'job', 'jobs') + ' suggested below. Add the ones that are real.' : 'No recurring jobs found in that text. Try a few more examples.' };
         render();
       }).catch(fail);
+    } else if (j && what === 'model') {
+      var picked = val('cxModelPick');
+      var cut = picked.indexOf('/');
+      saveJob(j, { model: picked ? { provider: picked.slice(0, cut), model: picked.slice(cut + 1) } : null });
     } else if (j && what === 'tools') {
       var appsPicked = [].map.call(page.querySelectorAll('input[name="cxFApp"]:checked'), function (x) { return x.value; });
       var toolsPicked = {};

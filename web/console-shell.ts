@@ -936,7 +936,12 @@ export const consoleShellScript: string = `<script>
         });
     }
 
-    providerSelect.addEventListener('change', function () { input.value = ''; load(); });
+    // data-le-wanted: the model to choose on the provider just set by script.
+    providerSelect.addEventListener('change', function () {
+      input.value = input.getAttribute('data-le-wanted') || '';
+      input.removeAttribute('data-le-wanted');
+      load();
+    });
     // form.reset() (after New agent creates one) puts the provider and
     // the hidden model name back to their defaults, but not this
     // dropdown's options; reload once the reset has happened.
