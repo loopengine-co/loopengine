@@ -227,7 +227,11 @@ describe('core/memory store, guards, immutability, secrets, and shrinking over-b
           maxPinnedChars: 200,
           source: 'human',
         }),
-      ).toThrow(/Pinned memory budget exceeded/)
+      ).toThrow(/No room left in what the agent remembers in every run \(this makes \d+ of 200 characters\)/)
+      // An agent gets the wording of its own tool.
+      expect(() =>
+        rememberMemory({ scope: 'agent', owner: 'budget-agent', content: 'B'.repeat(150), maxPinnedChars: 200, source: 'agent' }),
+      ).toThrow(/Pinned memory budget exceeded .* pin: false/)
 
       const promptWithOmission = memoryPromptBlock(
         'budget-agent',
@@ -468,6 +472,42 @@ describe('system_memory isolation (customers & tenants), untrusted-content appro
     expect(askCalls).toEqual(['system_memory'])
     expect(askRes.stopReason).toBe('denied')
     expect(getMemoryStore().list('agent', 'support-agent')).toEqual([])
+  })
+
+  it('hides a space memory a person unticked from agents, everywhere, and never lets an agent bring it back', async () => {
+    const save = (key: string, content: string, pinned: boolean, source: 'human' | 'agent') => rememberMemory({ scope: 'space', owner: 'default', key, content, pinned, source }).entry
+    save('on.fact', 'ON_FACT', true, 'human')
+    const off = save('off.fact', 'OFF_FACT', false, 'human')
+    // Agents always save space memory as on, so off is only ever a person's choice.
+    const offByPerson = save('off.agent', 'OFF_AGENT', false, 'agent')
+    expect(offByPerson.pinned).toBe(true)
+    replaceMemory({ scope: 'space', owner: 'default', id: offByPerson.id, pinned: false, source: 'human' })
+
+    const model: ModelCall = vi.fn(async (): Promise<ModelResponse> => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] }))
+    await runAgent(baseCfg({ name: 'space-agent' }), model, 'Hi', [])
+    const prompt = (model as ReturnType<typeof vi.fn>).mock.calls[0]![1] as string
+    expect(prompt).toContain('ON_FACT')
+    expect(prompt).not.toMatch(/OFF_/)
+
+    const tool = createMemoryTools('space-agent', { config: resolveMemoryConfig({ memory: { spaceWrite: true } }) })[0]!
+    const call = async (input: Record<string, unknown>) => String(await tool.execute!(input, {} as never))
+    expect(await call({ action: 'list', scope: 'all' })).toContain('ON_FACT')
+    for (const input of [
+      { action: 'list', scope: 'space' },
+      { action: 'search', scope: 'all', query: 'OFF_FACT OFF_AGENT' },
+      { action: 'replace', scope: 'space', old_text: 'OFF_AGENT', content: 'changed' },
+      { action: 'replace', scope: 'space', id: offByPerson.id, content: 'changed', pin: true },
+      { action: 'forget', scope: 'space', id: offByPerson.id },
+      { action: 'remember', scope: 'space', key: 'off.agent', content: 'changed', pin: true },
+      { action: 'remember', scope: 'space', key: 'off.fact', content: 'changed', pin: true },
+    ]) expect(await call(input)).not.toMatch(/OFF_FACT|OFF_AGENT|"(saved|replaced|deleted)":true/)
+    expect(getMemoryStore().get(offByPerson.id)).toMatchObject({ content: 'OFF_AGENT', pinned: false })
+    expect(getMemoryStore().get(off.id)).toMatchObject({ content: 'OFF_FACT', pinned: false })
+
+    // Ticked again, it is back in the next run.
+    replaceMemory({ scope: 'space', owner: 'default', id: off.id, pinned: true, source: 'human' })
+    await runAgent(baseCfg({ name: 'space-agent' }), model, 'Hi', [])
+    expect((model as ReturnType<typeof vi.fn>).mock.calls[1]![1] as string).toContain('OFF_FACT')
   })
 
   it('persists clean direct-user memories across runs, freezes prompt mid-turn, respects Space isolation, and uses EphemeralMemoryStore in evalMode', async () => {

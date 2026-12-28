@@ -79,7 +79,7 @@ export function createMemoryRoutes(deps: MemoryRoutesDeps): MemoryRoutes {
         ...e,
         ...parseMemoryOwnerMeta(e.scope, e.owner),
       }))
-    const spaceEntries = resolved.spaceRead ? store.list('space', space) : []
+    const spaceEntries = resolved.spaceRead ? store.list('space', space, { pinnedOnly: true }) : []
     return {
       agent: agentName,
       space,
@@ -278,7 +278,7 @@ export function createMemoryRoutes(deps: MemoryRoutesDeps): MemoryRoutes {
             res,
             400,
             {
-              error: `Shared rules have a ${SPACE_MAX_RULE_CHARS}-character limit (this fact is ${ruleText.length} chars). Shorten the fact before promoting it to a rule.`,
+              error: `Shared rules have a ${SPACE_MAX_RULE_CHARS}-character limit (this memory is ${ruleText.length} chars). Shorten it before promoting it to a rule.`,
             },
             noStore,
           )
@@ -291,7 +291,7 @@ export function createMemoryRoutes(deps: MemoryRoutesDeps): MemoryRoutes {
             res,
             400,
             {
-              error: `This space already has the maximum of ${SPACE_MAX_RULES} shared rules. Remove an existing rule before promoting another fact.`,
+              error: `This space already has the maximum of ${SPACE_MAX_RULES} shared rules. Remove an existing rule before promoting another memory.`,
             },
             noStore,
           )
@@ -300,7 +300,7 @@ export function createMemoryRoutes(deps: MemoryRoutesDeps): MemoryRoutes {
         const nextRules = alreadyRule ? currentRules : [...currentRules, ruleText]
         const updatedScope = writeScopeRules(space, nextRules)
         if (!updatedScope.rules.includes(ruleText)) {
-          sendJson(res, 400, { error: 'Could not add this fact to shared rules; the fact was kept in memory.' }, noStore)
+          sendJson(res, 400, { error: 'Could not add this memory to shared rules; it was kept as a memory.' }, noStore)
           return true
         }
         forgetMemory({ scope: 'space', owner: space, id, source: 'human', auditAgent: `space:${space}`, by })

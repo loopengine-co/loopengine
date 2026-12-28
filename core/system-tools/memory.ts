@@ -131,7 +131,7 @@ export function createMemoryTools(agentName: string, options: MemoryToolOptions)
     : customerId
       ? `This run is scoped to customer "${customerId}" — all saves are isolated strictly to this customer and never shared with other customers.`
       : canWriteSpace
-        ? 'Scope defaults to "agent" (private) or pass scope: "space" to share with agents in your Space.'
+        ? 'Scope defaults to "agent" (private) or pass scope: "space" to share with agents in your Space (always in every run there; pin does not apply).'
         : canReadSpace
           ? 'Scope defaults to "agent" (private read/write); you can also list/search scope: "space" (shared read-only facts for your Space).'
           : 'Scoped privately to this agent.'
@@ -224,7 +224,7 @@ export function createMemoryTools(agentName: string, options: MemoryToolOptions)
           { label: 'Scope', value: scopeLabel },
           ...(key ? [{ label: 'Key', value: key }] : []),
           ...(id ? [{ label: 'Memory ID', value: id }] : []),
-          ...(typeof args.pin === 'boolean' ? [{ label: 'Pinned', value: args.pin ? 'Yes (injected in future prompts)' : 'No (searchable only)' }] : []),
+          ...(typeof args.pin === 'boolean' && !('scope' in target && target.scope === 'space') ? [{ label: 'Remembered', value: args.pin ? 'In every run' : 'Looked up when needed' }] : []),
           ...(reason ? [{ label: 'Why approval is requested', value: reason }] : []),
         ],
         ...(action !== 'forget' || existing
@@ -274,7 +274,7 @@ export function createMemoryTools(agentName: string, options: MemoryToolOptions)
               ? store.list('agent', agentMemoryOwner(agentName, 'default')).filter((e) => e.source === 'human')
               : []
           const spaceId = getAgentSpace(agentName)
-          const rawSpaceEntries = includeSpace ? store.list('space', spaceId) : []
+          const rawSpaceEntries = includeSpace ? store.list('space', spaceId, { pinnedOnly: true }) : []
           const spaceEntries = customerId || anonymous ? rawSpaceEntries.filter((e) => e.source === 'human') : rawSpaceEntries
 
           const combined = [...primaryEntries, ...operatorEntries, ...spaceEntries]

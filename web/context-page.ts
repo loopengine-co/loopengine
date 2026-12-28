@@ -7,7 +7,7 @@
 // - Work in this space: the recurring jobs, each opened as its own page
 //   (?job=<id>) with how you do it: steps, rules, hand-offs, real examples
 //   and attached documents. Automate next names the most ready job.
-// - Documents, and the facts agents here share (the space's memory).
+// - Documents, and the memory agents here share.
 // - Suggested jobs: drafts Context Builder made from emails a person
 //   pasted; nothing is added until someone says so. Still not sure? The
 //   interview (/interview) suggests a first agent.
@@ -34,7 +34,6 @@ export const contextPageHtml: string = `<!doctype html>
 ${themeHeadHtml}<style>${devUiCss}
   .cx { max-width: 1040px; display: grid; gap: 22px; }
   .cx [hidden] { display: none !important; }
-  .cx-uses { margin: 0; font-size: 13px; color: var(--ink-muted); }
   .cx-sec { display: grid; gap: 12px; }
   .cx-sec + .cx-sec { border-top: 1px solid var(--line); padding-top: 20px; }
   .cx-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
@@ -132,9 +131,15 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-facts { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
   .cx-steps { margin: 0; padding: 0 0 0 22px; display: grid; gap: 6px; }
   .cx-rows { display: grid; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-  .cx-box label.cx-tick { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+  .cx-mem-on { cursor: pointer; }
+  .cx-mem-on input { width: 14px; height: 14px; margin: 0 6px 0 0; vertical-align: -2px; accent-color: var(--accent); cursor: pointer; }
+  .cx-rowi.off .cx-mem-text { opacity: .45; }
   .cx-rowi { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
   .cx-rowi:last-child { border-bottom: 0; }
+  .cx-used { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 4px 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+  .cx-used:last-child { border-bottom: 0; }
+  .cx-used > b { font-weight: 600; }
+  .cx-used > div { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
   .cx-rowi > span:first-child { flex: 1 1 300px; min-width: 0; }
   .cx-examples { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .cx-ex { display: grid; gap: 6px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
@@ -158,6 +163,7 @@ ${themeHeadHtml}<style>${devUiCss}
   @media (max-width: 760px) {
     .cx-apps, .cx-examples { grid-template-columns: minmax(0, 1fr); }
     .cx-job-side { width: auto; }
+    .cx-used { grid-template-columns: minmax(0, 1fr); }
   }
 </style>
 </head>
@@ -555,47 +561,57 @@ ${consoleShellScript}
     var budget = scope.memoryBudget || { pinnedChars: 0, maxPinnedChars: 2500 };
     var adder = editing === 'addmem'
       ? '<div class="cx-box">' +
-          '<label>Fact<textarea class="cx-area" id="cxMemContent" maxlength="1000" style="min-height:68px" placeholder="e.g. The support channel in Slack is #cs-help"></textarea></label>' +
-          '<label>Key (optional), so agents can update this fact later<input type="text" id="cxMemKey" maxlength="80" placeholder="e.g. slack.channel"></label>' +
-          '<label class="cx-tick"><input type="checkbox" id="cxMemPinned" name="cxMemPinned" checked> Pin into agents' + String.fromCharCode(8217) + ' system prompts</label>' +
+          '<label>What should agents remember?<textarea class="cx-area" id="cxMemContent" maxlength="1000" style="min-height:68px" placeholder="e.g. The support channel in Slack is #cs-help"></textarea></label>' +
+          '<label>Key (optional), a short name so adding it again updates this memory<input type="text" id="cxMemKey" maxlength="80" placeholder="e.g. slack.channel"></label>' +
           '<span class="cx-msrc">Never put passwords, API keys or card numbers here.</span>' +
-          '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="addmem">Save fact</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>' +
+          '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="addmem">Save memory</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>' +
         '</div>'
       : '';
+    // Ticked: every agent here has it in every run. Unticked: agents never see it.
     var rows = items.map(function (m) {
       if (editing === 'mem:' + m.id) {
         return '<div class="cx-rowi"><div class="cx-box" style="flex:1 1 100%;margin:4px 0">' +
-          '<label>Fact<textarea class="cx-area" id="cxMemEditContent" maxlength="1000" style="min-height:68px">' + esc(m.content) + '</textarea></label>' +
-          '<label class="cx-tick"><input type="checkbox" id="cxMemEditPinned" name="cxMemEditPinned"' + (m.pinned ? ' checked' : '') + '> Pin into agents' + String.fromCharCode(8217) + ' system prompts</label>' +
+          '<label>What should agents remember?<textarea class="cx-area" id="cxMemEditContent" maxlength="1000" style="min-height:68px">' + esc(m.content) + '</textarea></label>' +
           '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="mem:' + esc(m.id) + '">Save</button><button type="button" class="cx-btn" data-cancel>Cancel</button></div>' +
         '</div></div>';
       }
-      return '<div class="cx-rowi"><span>' +
+      return '<div class="cx-rowi' + (m.pinned ? '' : ' off') + '"><span><span class="cx-mem-text">' +
         (m.key ? '<code style="font-size:11.5px;padding:1px 5px;border-radius:4px;background:var(--surface);border:1px solid var(--line);margin-right:6px">' + esc(m.key) + '</code>' : '') +
-        '<b>' + esc(m.content) + '</b><br><span class="cx-msrc">' +
-        (m.pinned ? 'Pinned' : 'Searchable') + ' · ' + (m.source === 'human' ? 'Added by human' : 'Saved by agent') +
+        '<b>' + esc(m.content) + '</b></span><br><span class="cx-msrc"><label class="cx-mem-on"><input type="checkbox" data-mem-on="' + esc(m.id) + '"' + (m.pinned ? ' checked' : '') + '>' +
+        (m.pinned ? 'Agents remember this' : 'Agents don' + String.fromCharCode(8217) + 't know about this') + '</label> · ' + (m.source === 'human' ? 'Added by human' : 'Saved by agent') +
         '</span></span>' +
         '<button type="button" class="cx-link muted" data-edit="mem:' + esc(m.id) + '">Edit</button>' +
-        '<button type="button" class="cx-link muted" data-mem-pin="' + esc(m.id) + '" data-mem-pinned="' + (m.pinned ? '1' : '0') + '">' + (m.pinned ? 'Unpin' : 'Pin') + '</button>' +
         '<button type="button" class="cx-link" data-mem-promote="' + esc(m.id) + '">Promote to rule</button>' +
         '<button type="button" class="cx-link danger" data-mem-del="' + esc(m.id) + '">Remove</button></div>';
     }).join('');
     var body = items.length
       ? '<div class="cx-rows">' + rows + '</div>'
-      : (adder ? '' : '<div class="cx-empty">No shared Space facts yet. Add workspace IDs, channel mappings, or repo facts here so every agent in this space shares them automatically.</div>');
-    return '<section class="cx-sec" id="cx-sec-memory"><div class="cx-head"><h2>Facts in this space</h2><span class="cx-msrc">' + (items.length ? plural(items.length, 'fact', 'facts') + ' · ' + budget.pinnedChars + '/' + budget.maxPinnedChars + ' pinned chars · ' : '') + 'shared memory readable by agents in this space</span><span class="cx-gap"></span>' +
-      (editing === 'addmem' ? '' : '<button type="button" class="cx-btn" data-edit="addmem">+ Add fact</button>') + '</div>' + adder + body + '</section>';
+      : (adder ? '' : '<div class="cx-empty">Nothing here yet. Add what every agent in this space should remember, like channel names, IDs and dates.</div>');
+    // The limit matters only once it is close.
+    var full = budget.pinnedChars >= budget.maxPinnedChars * 0.8
+      ? '<p class="cx-sync warn">' + (budget.pinnedChars >= budget.maxPinnedChars ? 'No room left' : 'Almost no room left') + ' in what agents here remember (' + budget.pinnedChars + ' of ' + budget.maxPinnedChars + ' characters). Shorten or untick some.</p>'
+      : '';
+    return '<section class="cx-sec" id="cx-sec-memory"><div class="cx-head"><h2>Memory in this space</h2><span class="cx-msrc">' + (items.length ? plural(items.length, 'memory', 'memories') + ' · ' : '') + 'what every agent here remembers</span><span class="cx-gap"></span>' +
+      (editing === 'addmem' ? '' : '<button type="button" class="cx-btn" data-edit="addmem">+ Add memory</button>') + '</div>' + full + adder + body + '</section>';
   }
-  // On a job's page: the shared parts it also uses.
-  function sharedLineHtml() {
-    var has = [
-      (scope.profile.about || '').trim() ? 'About' : '',
-      scope.apps.length ? plural(scope.apps.length, 'app', 'apps') : '',
-      scope.rules.length ? plural(scope.rules.length, 'rule', 'rules') : '',
-      (scope.memories || []).length ? plural(scope.memories.length, 'fact', 'facts') : '',
-      (scope.documents || []).length ? plural(scope.documents.length, 'document', 'documents') : ''
-    ].filter(Boolean);
-    return '<p class="cx-uses">' + (has.length ? 'Also uses what this space knows: ' + has.join(', ') + '.' : 'This space has no shared knowledge yet.') + ' <button type="button" class="cx-link" data-back>' + (has.length ? 'See it' : 'Add some') + '</button></p>';
+  // On a job's page: what it gets from the space. The same things go to AI when it drafts the steps
+  // (core/context/job-draft.ts) and to the agent when it runs, except that a draft sees only document titles.
+  function fromSpaceHtml(j) {
+    var row = function (name, items, note) {
+      return items.length
+        ? '<div class="cx-used"><b>' + name + '</b><div>' + items.map(function (x) { return '<span>' + esc(x) + '</span>'; }).join('') + (note ? '<span class="cx-msrc">' + note + '</span>' : '') + '</div></div>'
+        : '';
+    };
+    var about = (scope.profile.about || '').trim();
+    var rows = row('About', about ? [about] : []) +
+      row('Rules', scope.rules) +
+      row('Memory', (scope.memories || []).filter(function (m) { return m.pinned; }).map(function (m) { return m.content; })) +
+      row('Apps', scope.apps.map(function (a) { return a.title; })) +
+      row('Documents', (scope.documents || []).filter(function (d) { return j.docs.indexOf(d.id) < 0; }).map(function (d) { return d.title; }),
+        'AI sees only the titles when it drafts steps. The agent can open them when it works.');
+    return '<section class="cx-sec" id="cx-from-space"><div class="cx-head"><h2>Used from this space</h2><span class="cx-msrc">For drafting the steps, and for the agent when it works</span><span class="cx-gap"></span>' +
+      '<button type="button" class="cx-link" data-back>' + (rows ? 'Edit in the space' : 'Add some') + '</button></div>' +
+      (rows ? '<div class="cx-rows">' + rows + '</div>' : '<div class="cx-empty">This space has no rules, memory or documents yet.</div>') + '</section>';
   }
   function spaceHtml() {
     return bannerHtml() + aboutHtml() + nextHtml() + appsHtml() + workHtml() + spaceDocsHtml() + spaceMemoryHtml() + suggestionsHtml();
@@ -836,7 +852,7 @@ ${consoleShellScript}
       : '';
     return bannerHtml() + added +
       '<div class="cx-crumb"><button type="button" class="cx-link" data-back>' + String.fromCharCode(8592) + ' All jobs</button></div>' + draftBar +
-      '<div class="cx-jobpage"><div class="cx-jobmain"><section class="cx-sec">' + head + factsHtml(j) + sharedLineHtml() + '</section>' + stepsHtml(j) + questionsHtml(j) +
+      '<div class="cx-jobpage"><div class="cx-jobmain"><section class="cx-sec">' + head + factsHtml(j) + '</section>' + stepsHtml(j) + questionsHtml(j) + fromSpaceHtml(j) +
       rulesHtml(j) + handoffsHtml(j) + examplesHtml(j) + docsHtml(j) +
       '<div><button type="button" class="cx-link danger" data-job-del="' + esc(j.id) + '">Remove this job</button></div></div>' + asideHtml(j) + '</div>';
   }
@@ -1052,10 +1068,6 @@ ${consoleShellScript}
       }).catch(fail);
       return;
     }
-    if ((id = t.getAttribute('data-mem-pin'))) {
-      api('PATCH', '/context/memory/' + encodeURIComponent(id), { pinned: t.getAttribute('data-mem-pinned') !== '1' }).then(function () { return reload(); }).catch(fail);
-      return;
-    }
     if ((id = t.getAttribute('data-mem-promote'))) {
       api('POST', '/context/memory/' + encodeURIComponent(id) + '/promote', {}).then(function () { return reload(); }).catch(fail);
       return;
@@ -1080,7 +1092,7 @@ ${consoleShellScript}
     } else if (what === 'addmem') {
       var mc = val('cxMemContent');
       if (!mc) return;
-      api('POST', '/context/memory', { content: mc, key: val('cxMemKey') || undefined, pinned: document.getElementById('cxMemPinned').checked }).then(function () { editing = ''; return reload(); }).catch(fail);
+      api('POST', '/context/memory', { content: mc, key: val('cxMemKey') || undefined, pinned: true }).then(function () { editing = ''; return reload(); }).catch(fail);
     } else if (what === 'addapp') {
       var name = val('cxAppPick');
       if (!name) return;
@@ -1089,9 +1101,7 @@ ${consoleShellScript}
       var mid = what.slice(4);
       var emc = val('cxMemEditContent');
       if (!emc) return;
-      var emp = document.getElementById('cxMemEditPinned');
-      var empin = emp ? !!emp.checked : true;
-      api('PATCH', '/context/memory/' + encodeURIComponent(mid), { content: emc, pinned: empin }).then(function () { editing = ''; return reload(); }).catch(fail);
+      api('PATCH', '/context/memory/' + encodeURIComponent(mid), { content: emc }).then(function () { editing = ''; return reload(); }).catch(fail);
     } else if (what === 'addjob') {
       var jn = val('cxJobName');
       if (!jn) return;
@@ -1195,6 +1205,14 @@ ${consoleShellScript}
     }
   }
   page.addEventListener('change', function (e) {
+    var mem = e.target.getAttribute('data-mem-on');
+    if (mem) {
+      api('PATCH', '/context/memory/' + encodeURIComponent(mem), { pinned: e.target.checked }).then(function () { return reload(); }).catch(fail).then(function () {
+        var el = page.querySelector('[data-mem-on="' + mem + '"]');
+        if (el) el.focus({ preventScroll: true });
+      });
+      return;
+    }
     var j = openJob ? jobById(openJob) : null;
     if (!j) return;
     if (e.target.name === 'cxWho' || e.target.id === 'cxWhoAgent') {

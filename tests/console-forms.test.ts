@@ -283,7 +283,7 @@ describe('the Context page', () => {
     const memories = [{ id: 'mem_1', content: 'Emma is allergic to nuts', pinned: true, source: 'human' }]
     const p = await openPage(job(), undefined, ['Never promise a date', 'Say thanks'], { memories, automateNext: 'job_1', profile: { about: 'A ceramics shop' } })
     await p.press('data-back')
-    const order = ['A ceramics shop', 'Never promise a date', 'Automate next: Refunds', 'Apps in this space', 'Work in this space', 'Documents in this space', 'Facts in this space', 'Emma is allergic to nuts', 'Suggested jobs'].map((s) => p.page.innerHTML.indexOf(s))
+    const order = ['A ceramics shop', 'Never promise a date', 'Automate next: Refunds', 'Apps in this space', 'Work in this space', 'Documents in this space', 'Memory in this space', 'Emma is allergic to nuts', 'Suggested jobs'].map((s) => p.page.innerHTML.indexOf(s))
     expect(order).not.toContain(-1)
     expect(order).toEqual([...order].sort((a, b) => a - b))
     // Removing a rule asks first.
@@ -355,18 +355,16 @@ describe('the Context page', () => {
     await p.press('data-back')
     await p.press('data-edit', 'mem:mem_1')
     p.field('cxMemEditContent')!.value = 'Mom birthday is May 15'
-    p.field('cxMemEditPinned')!.checked = false
     p.state.reply = () => new Error('Network error')
     await p.press('data-save', 'mem:mem_1')
     expect(p.page.innerHTML).toContain('Network error')
     expect(p.field('cxMemEditContent')!.value).toBe('Mom birthday is May 15')
-    expect(p.field('cxMemEditPinned')!.checked).toBe(false)
     p.state.reply = () => ({ ok: true })
     await p.press('data-save', 'mem:mem_1')
     expect(p.state.sent.at(-1)).toMatchObject({
       method: 'PATCH',
       url: '/context/memory/mem_1',
-      body: { content: 'Mom birthday is May 15', pinned: false, space: 'default' },
+      body: { content: 'Mom birthday is May 15', space: 'default' },
     })
   })
 
@@ -419,20 +417,56 @@ describe('the Context page', () => {
     expect(q.field('cxMemContent')!.owner!.active).toBe(q.field('cxMemContent'))
     q.field('cxMemKey')!.value = 'family.allergies'
     q.field('cxMemContent')!.value = 'Emma is allergic to nuts'
-    q.field('cxMemPinned')!.checked = false
     q.state.reply = () => new Error('Network error')
     await q.press('data-save', 'addmem')
-    expect([q.field('cxMemKey')!.value, q.field('cxMemContent')!.value, q.field('cxMemPinned')!.checked]).toEqual(['family.allergies', 'Emma is allergic to nuts', false])
+    expect([q.field('cxMemKey')!.value, q.field('cxMemContent')!.value]).toEqual(['family.allergies', 'Emma is allergic to nuts'])
     q.state.reply = () => ({})
     await q.press('data-save', 'addmem')
-    expect(q.state.sent.at(-1)).toMatchObject({ method: 'POST', url: '/context/memory', body: { content: 'Emma is allergic to nuts', key: 'family.allergies', pinned: false } })
+    expect(q.state.sent.at(-1)).toMatchObject({ method: 'POST', url: '/context/memory', body: { content: 'Emma is allergic to nuts', key: 'family.allergies', pinned: true } })
   })
 
-  it('pins and unpins a fact', async () => {
-    const p = await openPage(job(), undefined, [], { memories: [{ id: 'mem_1', content: 'A fact', pinned: true, source: 'human' }] })
-    await p.press('data-back')
-    await p.press('data-mem-pin', 'mem_1')
+  it('shows on a job what it uses from the space, without what agents do not know', async () => {
+    const p = await openPage(job({ docs: ['doc_2'] }), undefined, ['Never promise a date'], {
+      profile: { about: 'A ceramics shop' },
+      apps: [{ appName: 'mcp-shop', title: 'Shopify' }],
+      memories: [{ id: 'mem_1', content: 'Support is #cs-help', pinned: true, source: 'human' }, { id: 'mem_2', content: 'Unticked', pinned: false, source: 'human' }],
+      documents: [{ id: 'doc_1', title: 'Refund policy' }, { id: 'doc_2', title: 'Attached guide' }],
+    })
+    const used = p.page.innerHTML.slice(p.page.innerHTML.indexOf('id="cx-from-space"')).split('</section>')[0]!
+    for (const text of ['A ceramics shop', 'Never promise a date', 'Support is #cs-help', 'Shopify', 'Refund policy', 'AI sees only the titles']) expect(used).toContain(text)
+    // Off for agents; and an attached document has its own section.
+    expect(used).not.toMatch(/Unticked|Attached guide/)
+    expect((await openPage(job())).page.innerHTML).toContain('This space has no rules, memory or documents yet.')
+  })
+
+  it('has one tick per memory: remembered by agents, or unknown to them', async () => {
+    const memories = [{ id: 'mem_1', content: 'A memory', pinned: true, source: 'human' }, { id: 'mem_2', content: 'Another', pinned: false, source: 'agent' }]
+    const open = async (pinnedChars: number) => {
+      const p = await openPage(job(), undefined, [], { memories, memoryBudget: { pinnedChars, maxPinnedChars: 2500 } })
+      await p.press('data-back')
+      return p
+    }
+    const p = await open(126)
+    const tick = (id: string) => p.page.children.find((e) => e.attrs['data-mem-on'] === id)!
+    expect([tick('mem_1').checked, tick('mem_2').checked]).toEqual([true, false])
+    expect(p.page.innerHTML.match(/Agents remember this/g)).toHaveLength(1)
+    expect(p.page.innerHTML.match(/Agents don\u2019t know about this/g)).toHaveLength(1)
+    expect(p.page.innerHTML.match(/class="cx-rowi off"/g)).toHaveLength(1)
+    // The limit shows only when it is close.
+    expect(p.page.innerHTML).not.toContain('2500')
+    expect((await open(2100)).page.innerHTML).toContain('Almost no room left in what agents here remember (2100 of 2500 characters)')
+
+    tick('mem_1').checked = false
+    p.page.fire('change', { target: tick('mem_1') })
+    await new Promise((r) => setTimeout(r, 5))
     expect(p.state.sent).toMatchObject([{ method: 'PATCH', url: '/context/memory/mem_1', body: { pinned: false } }])
+    // A change that wasn't saved doesn't look saved.
+    p.state.reply = () => new Error('Network error')
+    tick('mem_2').checked = true
+    p.page.fire('change', { target: tick('mem_2') })
+    await new Promise((r) => setTimeout(r, 5))
+    expect(p.page.innerHTML).toContain('Network error')
+    expect(tick('mem_2').checked).toBe(false)
   })
 
   it('says so when there are too many rules, and keeps what was typed', async () => {

@@ -568,6 +568,8 @@ describe('a job drafted from its examples', () => {
     setMemoryStore(new FileMemoryStore(path.join(dir, 'mem')))
     try {
       rememberMemory({ scope: 'space', owner: 'personal', key: 'dates.birthdays', content: 'Mom birthday: May 14 (remind 7d before)', pinned: true, source: 'human' })
+      for (const n of [1, 2, 3]) rememberMemory({ scope: 'space', owner: 'personal', content: `Long fact ${n}: ${'x'.repeat(700)}`, pinned: true, source: 'human' })
+      rememberMemory({ scope: 'space', owner: 'personal', key: 'old.address', content: 'Unticked old address', pinned: false, source: 'human' })
       rememberMemory({ scope: 'space', owner: 'other-space', key: 'other.secret', content: 'Other space fact', pinned: true, source: 'human' })
       createDoc({ title: 'Family Calendar Guide', space: 'personal', text: 'Send reminders at 8:30 AM.' })
       createDoc({ title: 'Unrelated Finance Policy', space: 'other-space', text: 'Finance only.' })
@@ -585,6 +587,8 @@ describe('a job drafted from its examples', () => {
       expect(seenPrompt).toContain('Shared Space memory')
       expect(seenPrompt).toContain('[dates.birthdays] Mom birthday: May 14')
       expect(seenPrompt).not.toContain('Other space fact')
+      expect(seenPrompt).not.toContain('Unticked old address')
+      for (const n of [1, 2, 3]) expect(seenPrompt).toContain(`Long fact ${n}`)
       expect(seenPrompt).toContain('Family Calendar Guide')
       expect(seenPrompt).not.toContain('Unrelated Finance Policy')
     } finally {

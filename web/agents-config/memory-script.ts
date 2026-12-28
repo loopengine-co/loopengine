@@ -1,5 +1,5 @@
 // Browser script fragment embedded in web/agents-config-page.ts:
-// powers the Setup -> Memory section (settings toggle, pinned char budget bar,
+// powers the Setup -> Memory section (settings toggle, limit bar for what is remembered every run (pinned),
 // over-budget warning & omitted badges, inline add/edit/pin/delete/clear with
 // draft preservation on error, customer/tenant partition view, and Space memory summary).
 export const memoryScript: string = `
@@ -52,7 +52,7 @@ export const memoryScript: string = `
           '<textarea class="mem-textarea" id="memEditContent" rows="2" maxlength="1000">' + escapeHtml(draft.content) + '</textarea>' +
           '<div class="mem-edit-opts">' +
             '<input type="text" id="memEditTags" placeholder="Tags (comma-separated)" value="' + escapeHtml(draft.tags) + '">' +
-            '<label class="mem-check"><input type="checkbox" id="memEditPinned"' + (draft.pinned ? ' checked' : '') + '> Pinned (always in system prompt)</label>' +
+            '<label class="mem-check"><input type="checkbox" id="memEditPinned"' + (draft.pinned ? ' checked' : '') + '> Remember this in every run. If off, the agent looks it up when needed.</label>' +
           '</div>' +
           '<div class="ed-actions">' +
             '<button type="button" class="primary" data-mem-save-edit="' + escapeHtml(e.id) + '">Save</button>' +
@@ -63,7 +63,7 @@ export const memoryScript: string = `
     }
     var tagsHtml = (e.tags || []).map(function (t) { return '<span class="le-pill neutral mem-tag">' + escapeHtml(t) + '</span>'; }).join('');
     var omittedPill = e.pinned && e.inPrompt === false
-      ? '<span class="le-pill warn mem-tag" title="Exceeds pinned char budget — not included in system prompt">Omitted (over budget)</span>'
+      ? '<span class="le-pill warn mem-tag" title="Over the limit for what the agent remembers in every run, so it only sees this if it searches">Left out (no room)</span>'
       : '';
     var lockedPill = e.source === 'human'
       ? '<span class="le-pill neutral mem-tag" title="Added by a person — agents cannot modify or delete this">Locked (human)</span>'
@@ -79,7 +79,7 @@ export const memoryScript: string = `
         '<div class="mem-meta">' + scopePill + lockedPill + omittedPill + tagsHtml + '<span class="hint">' + meta + '</span></div>' +
       '</div>' +
       '<div class="mem-actions">' +
-        '<button type="button" class="edit-btn" data-mem-toggle-pin="' + escapeHtml(e.id) + '" data-mem-pinned="' + (e.pinned ? '1' : '0') + '">' + (e.pinned ? 'Unpin' : 'Pin') + '</button>' +
+        '<button type="button" class="edit-btn" data-mem-toggle-pin="' + escapeHtml(e.id) + '" data-mem-pinned="' + (e.pinned ? '1' : '0') + '">' + (e.pinned ? 'Only when needed' : 'Always remember') + '</button>' +
         '<button type="button" class="edit-btn" data-mem-edit="' + escapeHtml(e.id) + '">Edit</button>' +
         '<button type="button" class="edit-btn danger" data-mem-del="' + escapeHtml(e.id) + '">Delete</button>' +
       '</div>' +
@@ -103,16 +103,16 @@ export const memoryScript: string = `
     var errBanner = memoryError ? '<p class="error" style="margin:0 0 10px">' + escapeHtml(memoryError) + '</p>' : '';
     var budgetWarn = overBudget
       ? '<p class="error" style="margin:0 0 10px;background:var(--warn-soft);color:var(--warn);padding:8px 10px;border-radius:8px">' +
-          'Pinned memories (' + used + ' chars) exceed the ' + max + '-char limit' +
-          (data.omittedPinnedCount ? ' — ' + data.omittedPinnedCount + ' pinned ' + (data.omittedPinnedCount === 1 ? 'entry is' : 'entries are') + ' currently omitted from the prompt.' : '.') +
-          ' Shorten, unpin, or delete entries, or raise the limit in Settings.' +
+          'What the agent remembers in every run (' + used + ' characters) is over the ' + max + '-character limit' +
+          (data.omittedPinnedCount ? ' — ' + data.omittedPinnedCount + (data.omittedPinnedCount === 1 ? ' is' : ' are') + ' left out of what the agent sees.' : '.') +
+          ' Shorten or delete some, set some to Only when needed, or raise the limit in Settings.' +
         '</p>'
       : '';
 
     var bar = '<div class="mem-head-bar">' +
       '<div class="mem-status-left">' +
         '<span class="le-pill ' + (cfg.enabled ? 'good' : 'neutral') + '">' + (cfg.enabled ? 'Enabled' : 'Disabled') + '</span>' +
-        '<span class="hint">Pinned budget: <b>' + used + ' / ' + max + ' chars</b>' +
+        '<span class="hint">Remembered every run: <b>' + used + ' of ' + max + ' characters</b>' +
           (data.contextEnabled ? (cfg.spaceWrite ? ' · Space read/write' : cfg.spaceRead ? ' · Space read-only' : ' · Private only') : ' · Private only (context: false)') +
         '</span>' +
         '<span class="mem-meter" aria-hidden="true"><span class="mem-meter-fill' + (pct >= 85 || overBudget ? ' warn' : '') + '" style="width:' + pct + '%"></span></span>' +
@@ -129,10 +129,10 @@ export const memoryScript: string = `
       ? '<form class="mem-box" id="memSettingsForm">' +
           '<div class="mem-settings-grid">' +
             '<label class="mem-check"><input type="checkbox" id="memSetEnabled"' + (sd.enabled ? ' checked' : '') + '> Enable persistent memory (<code>system_memory</code>)</label>' +
-            '<label class="mem-field"><span>Pinned char budget (200–20,000)</span><input type="number" id="memSetMax" min="200" max="20000" step="100" value="' + (sd.maxPinnedChars || max) + '"></label>' +
+            '<label class="mem-field"><span>Limit for what it remembers in every run, in characters (200–20,000)</span><input type="number" id="memSetMax" min="200" max="20000" step="100" value="' + (sd.maxPinnedChars || max) + '"></label>' +
             (data.contextEnabled
-              ? '<label class="mem-check"><input type="checkbox" id="memSetSpaceRead"' + (sd.spaceRead ? ' checked' : '') + '> Read shared Space memory</label>' +
-                '<label class="mem-check"><input type="checkbox" id="memSetSpaceWrite"' + (sd.spaceWrite ? ' checked' : '') + '> Allow agent to write shared Space memory</label>'
+              ? '<label class="mem-check"><input type="checkbox" id="memSetSpaceRead"' + (sd.spaceRead ? ' checked' : '') + '> Use the memory in this space</label>' +
+                '<label class="mem-check"><input type="checkbox" id="memSetSpaceWrite"' + (sd.spaceWrite ? ' checked' : '') + '> Let this agent add to the memory in this space</label>'
               : '<p class="hint" style="margin:0">Space memory is unavailable because this agent sets <code>context: false</code>.</p>') +
             '<label class="mem-check"><input type="checkbox" id="memSetUntrusted"' + (sd.allowUntrustedWrites ? ' checked' : '') + '> Auto-save memory after reading untrusted external content without asking approval (off by default for safety)</label>' +
           '</div>' +
@@ -148,7 +148,7 @@ export const memoryScript: string = `
             '<textarea class="mem-textarea" id="memAddContent" rows="2" maxlength="1000" placeholder="Fact, ID mapping, user preference, or state cursor (never store passwords, API keys, or card numbers)">' + escapeHtml(ad.content) + '</textarea>' +
             '<div class="mem-edit-opts">' +
               '<input type="text" id="memAddTags" placeholder="Optional tags (comma-separated, e.g. clickup, ids)" value="' + escapeHtml(ad.tags) + '">' +
-              '<label class="mem-check"><input type="checkbox" id="memAddPinned"' + (ad.pinned ? ' checked' : '') + '> Pin into future system prompts</label>' +
+              '<label class="mem-check"><input type="checkbox" id="memAddPinned"' + (ad.pinned ? ' checked' : '') + '> Remember this in every run. If off, the agent looks it up when needed.</label>' +
             '</div>' +
             '<div class="ed-actions"><button type="submit" class="primary">Save memory</button><button type="button" data-mem-cancel-add>Cancel</button></div>' +
           '</div>' +
@@ -164,11 +164,11 @@ export const memoryScript: string = `
       '</div>';
     } else {
       if (pinned.length) {
-        listsHtml += '<div class="mem-group"><div class="mem-group-head"><b>Pinned working memory</b> <span class="hint">(' + pinned.length + ' · injected at turn start)</span></div>' +
+        listsHtml += '<div class="mem-group"><div class="mem-group-head"><b>Remembered every run</b> <span class="hint">(' + pinned.length + ')</span></div>' +
           '<div class="mem-list">' + pinned.map(function (e) { return renderMemoryEntryRow(e, ''); }).join('') + '</div></div>';
       }
       if (longTerm.length) {
-        listsHtml += '<div class="mem-group"><div class="mem-group-head"><b>Long-term searchable notes</b> <span class="hint">(' + longTerm.length + ' · loaded on demand via search)</span></div>' +
+        listsHtml += '<div class="mem-group"><div class="mem-group-head"><b>Looked up when needed</b> <span class="hint">(' + longTerm.length + ' · the agent searches for these)</span></div>' +
           '<div class="mem-list">' + longTerm.map(function (e) { return renderMemoryEntryRow(e, ''); }).join('') + '</div></div>';
       }
       if (partitioned.length) {
@@ -184,7 +184,7 @@ export const memoryScript: string = `
 
     var spaceEntries = data.spaceEntries || [];
     var spaceHtml = cfg.spaceRead && spaceEntries.length
-      ? '<div class="mem-space-note"><b>Shared Space memory (' + spaceEntries.length + ')</b>: ' +
+      ? '<div class="mem-space-note"><b>Memory in this space (' + spaceEntries.length + ')</b>: ' +
           spaceEntries.slice(0, 3).map(function (s) { return '<span>' + (s.key ? '<code>' + escapeHtml(s.key) + '</code> ' : '') + escapeHtml(s.content.slice(0, 90)) + '</span>'; }).join(' · ') +
           (spaceEntries.length > 3 ? ' +' + (spaceEntries.length - 3) + ' more' : '') +
           ' — <a href="/context#cx-sec-memory">Manage on Context</a></div>'

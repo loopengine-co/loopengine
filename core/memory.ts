@@ -773,6 +773,19 @@ function recordMemoryAudit(input: {
   })
 }
 
+/** Space memory is on or off, and `pinned` holds which: on, every agent there has
+ * it in every run; off, a person unticked it, and agents never see or touch it. */
+function offForAgents(entry: MemoryEntry, source?: MemorySource): boolean {
+  return source === 'agent' && entry.scope === 'space' && !entry.pinned
+}
+
+function noRoomText(scope: MemoryScope, source: MemorySource, projected: number, max: number, agentHint: string): string {
+  if (source === 'human') {
+    return `No room left in what ${scope === 'space' ? 'agents here remember' : 'the agent remembers in every run'} (this makes ${projected} of ${max} characters). Shorten something, or ${scope === 'space' ? 'untick some' : 'set some to Only when needed'}.`
+  }
+  return `Pinned memory budget exceeded (${projected}/${max} chars). ${scope === 'space' ? 'Shorten or forget an entry you saved, or save to scope: "agent" instead.' : agentHint}`
+}
+
 export function rememberMemory(
   input: {
     scope: MemoryScope
@@ -801,6 +814,10 @@ export function rememberMemory(
   const existingAll = store.list(input.scope, owner)
   const existing = key ? existingAll.find((e) => e.key === key) : undefined
 
+  if (existing && offForAgents(existing, input.source)) {
+    throw new MemoryError(`Blocked: a person turned off the space memory "${existing.key}". Do not save it again.`)
+  }
+
   // Agents can NEVER overwrite human-authored memories (even via upsert on the same key).
   if (existing && existing.source === 'human' && input.source === 'agent') {
     throw new MemoryError(
@@ -812,7 +829,7 @@ export function rememberMemory(
     throw new MemoryError(`Memory limit reached (${MAX_ENTRIES_PER_OWNER} entries). Forget outdated memories before adding new ones.`)
   }
 
-  const pinned = input.pinned !== undefined ? Boolean(input.pinned) : existing ? existing.pinned : true
+  const pinned = input.scope === 'space' && input.source === 'agent' ? true : input.pinned !== undefined ? Boolean(input.pinned) : existing ? existing.pinned : true
   const currentPinned = pinnedCharsUsed(existingAll)
   const prevChars = existing && existing.pinned ? entryPinnedChars(existing) : 0
   const nextChars = pinned ? entryPinnedChars({ key: key ?? existing?.key, content }) : 0
@@ -822,7 +839,7 @@ export function rememberMemory(
   const shrinkingOverBudget = Boolean(existing && currentPinned > maxPinnedChars && projected < currentPinned)
   if (pinned && projected > maxPinnedChars && !shrinkingOverBudget) {
     throw new MemoryError(
-      `Pinned memory budget exceeded (${projected}/${maxPinnedChars} chars). Replace/shorten or unpin/forget an older pinned entry, or save with pin: false for searchable long-term memory.`,
+      noRoomText(input.scope, input.source, projected, maxPinnedChars, 'Replace/shorten or unpin/forget an older pinned entry, or save with pin: false for searchable long-term memory.'),
     )
   }
 
@@ -896,14 +913,14 @@ export function replaceMemory(
     if (normKey) target = existingAll.find((e) => e.key === normKey)
   } else if (input.oldText?.trim()) {
     const needle = input.oldText.trim().toLowerCase()
-    const matches = existingAll.filter((e) => e.content.toLowerCase().includes(needle))
+    const matches = existingAll.filter((e) => !offForAgents(e, input.source) && e.content.toLowerCase().includes(needle))
     if (matches.length === 1) target = matches[0]
     else if (matches.length > 1) {
       throw new MemoryError(`Multiple memories match "${input.oldText.trim()}". Specify id or key to replace unambiguously.`)
     }
   }
 
-  if (!target) {
+  if (!target || offForAgents(target, input.source)) {
     throw new MemoryError('No matching memory found to replace.')
   }
 
@@ -916,7 +933,7 @@ export function replaceMemory(
 
   const nextContent =
     input.content !== undefined ? validateMemoryContent(input.content, { source: input.source }) : target.content
-  const nextPinned = input.pinned !== undefined ? Boolean(input.pinned) : target.pinned
+  const nextPinned = input.pinned !== undefined && !(input.scope === 'space' && input.source === 'agent') ? Boolean(input.pinned) : target.pinned
   const nextTags = input.tags !== undefined ? normalizeMemoryTags(input.tags) : target.tags
   const maxPinnedChars = clampMaxPinnedChars(input.maxPinnedChars ?? (input.scope === 'space' ? DEFAULT_SPACE_MAX_PINNED_CHARS : DEFAULT_MAX_PINNED_CHARS))
 
@@ -929,7 +946,7 @@ export function replaceMemory(
   const shrinkingOverBudget = currentPinned > maxPinnedChars && projected < currentPinned
   if (nextPinned && projected > maxPinnedChars && !shrinkingOverBudget) {
     throw new MemoryError(
-      `Pinned memory budget exceeded (${projected}/${maxPinnedChars} chars). Unpin or shorten entries to get under ${maxPinnedChars} chars.`,
+      noRoomText(input.scope, input.source, projected, maxPinnedChars, `Unpin or shorten entries to get under ${maxPinnedChars} chars.`),
     )
   }
 
@@ -980,7 +997,7 @@ export function forgetMemory(
     const normKey = normalizeMemoryKey(input.key)
     if (normKey) target = store.getByKey(input.scope, owner, normKey)
   }
-  if (!target) return { deleted: false }
+  if (!target || offForAgents(target, input.source)) return { deleted: false }
 
   if (target.source === 'human' && input.source === 'agent') {
     throw new MemoryError(

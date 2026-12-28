@@ -157,18 +157,12 @@ export async function draftJobFromExamples(
   const otherSpaceDocTitles = libDocs
     .filter((d) => matchesSpace(d.space, job.space) && !job.docs.includes(d.id))
     .map((d) => d.title)
-    .slice(0, 15)
-  const spaceMemories = getMemoryStore()
-    .list('space', normalizeSpaceId(job.space))
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated_at.localeCompare(a.updated_at))
-  const memoryLines: string[] = []
-  let memChars = 0
-  for (const m of spaceMemories) {
-    const line = `- ${m.key ? `[${m.key}] ` : ''}${m.content}`
-    if (memChars + line.length > 1_500 && memoryLines.length > 0) break
-    memoryLines.push(line)
-    memChars += line.length
-  }
+    .slice(0, 50)
+  // All of it: a space's memory has its own limit on size. Unticked ones are hidden from agents, so from this too.
+  const memoryLines = getMemoryStore()
+    .list('space', normalizeSpaceId(job.space), { pinnedOnly: true })
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+    .map((m) => `- ${m.key ? `[${m.key}] ` : ''}${m.content}`)
   const candidateAppNames = new Set<string>([
     ...job.apps,
     ...(scope.apps.length ? scope.apps.map((a) => a.appName) : catalog.map((a) => a.appName)),
