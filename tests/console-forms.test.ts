@@ -298,4 +298,26 @@ describe('the Context page', () => {
     expect(p.state.sent.at(-1)).toMatchObject({ method: 'PUT', url: '/context/profile', body: { about: 'A ceramics shop' } })
     expect(p.field('cxAbout')).toBeUndefined()
   })
+
+  it('keeps a job\u2019s optional detail in closed rows, and says what comes first when it has no steps', async () => {
+    const rule = { text: 'Offer an exchange', from: 'you' }
+    const p = await openPage(job({ rules: [rule] }))
+    const row = (key: string) => p.page.children.find((e) => e.attrs['data-part'] === key)!
+    const removes = () => p.page.children.filter((e) => 'data-jrule-del' in e.attrs).length
+    expect(['jtools', 'jrules', 'jask', 'jexamples', 'jdocs'].map((k) => row(k).attrs['aria-expanded'])).toEqual(Array(5).fill('false'))
+    expect(removes()).toBe(0)
+    await p.press('data-part', 'jrules')
+    expect(removes()).toBe(1)
+
+    const blank = await openPage(job({ steps: [], readiness: { described: false, examples: 0, appsMissing: [], ready: false } }))
+    expect(blank.page.innerHTML).toContain('What to do next')
+    expect(blank.page.innerHTML).not.toContain('data-build')
+  })
+
+  it('lists an app the job uses even when it is not connected, so it can be taken off', async () => {
+    const p = await openPage(job({ apps: ['mcp-slack'], tools: { 'mcp-slack': ['post_message'] }, readiness: { described: true, examples: 0, appsMissing: ['mcp-slack'], ready: false } }))
+    await p.press('data-edit', 'tools')
+    expect(p.page.innerHTML).toContain('name="cxFApp" value="mcp-slack" checked')
+    expect(p.page.innerHTML).toContain('data-app="mcp-slack" value="post_message" checked')
+  })
 })

@@ -264,7 +264,7 @@ describe('the scope and job routes', () => {
 describe('the Context page', () => {
   it('parses, and shows a space’s apps, work and suggested jobs', () => {
     for (const s of [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
-    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'id="cx-part-context"', 'id="cx-part-jobs"', 'What agents should know', 'id="cx-sec-work"', 'Suggested jobs', 'Ready to automate', '/context/scope', '/context/jobs/suggest', 'How you do it', 'Hand it to a person when', 'jobId: j.id', 'j.skill', 'data-unlink', 'Preview', 'Draft steps with AI', 'Suggest tools with AI', 'Needs steps', 'cxJobSummary', 'cxFSummary']) {
+    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'id="cx-part-context"', 'id="cx-part-jobs"', 'What agents should know', 'id="cx-sec-work"', 'Suggested jobs', 'Ready to automate', '/context/scope', '/context/jobs/suggest', '<h2>Steps</h2>', 'More detail', 'Ask a person', 'jobId: j.id', 'j.skill', 'data-unlink', 'Preview', 'Draft steps with AI', 'Suggest tools with AI', 'Needs steps', 'cxJobSummary', 'cxFSummary']) {
       expect(contextPageHtml).toContain(snippet)
     }
     // What agents should know (five rows) comes first, then the jobs that use it.
