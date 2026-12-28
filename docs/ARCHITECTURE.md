@@ -36,7 +36,7 @@ loopengine/
 │   ├── sessions/          # Session storage (File / SQLite / Redis), context compaction, crash recovery
 │   ├── skillgarden/       # On-demand SKILL.md discovery, indexing, and token-budget loading
 │   ├── system-tools/      # Built-in tools (ask_user, system_memory, system_execute_code, system_context_documents, system_agent_runs, schedule tools, read_file, read_skill_file)
-│   ├── system-agents/     # Built-in helper agents (Interviewer & candidate templates)
+│   ├── system-agents/     # Built-in helper agents (the Interviewer)
 │   └── utils/             # Schema helpers, time zones, vector search
 ├── web/                   # Browser Console pages, admin services & HTTP route modules (`web/http/`)
 ├── adapters/              # HTTP + SSE server (`adapters/http.ts`) and CLI entrypoints

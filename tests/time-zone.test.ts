@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FileSchedulerStore, Scheduler, createScheduledTask, getScheduledTask, moveScheduledTasksToTimeZone, pauseScheduledTask, resumeScheduledTask, setSchedulerStore } from '#core/scheduler.js'
 import { TIME_ZONE_ENV, addCalendarDays, instantOf, nextTimeOfDay, parseTimestamp, workspaceTimeZone } from '#core/utils/time-zone.js'
-import { templateScheduleStart } from '#core/system-agents/templates.js'
 
 const NY = 'America/New_York'
 
@@ -46,6 +45,8 @@ describe('time zone arithmetic', () => {
     const wednesday = Date.parse('2026-10-28T19:30:00Z') // 15:30 in New York
     expect(new Date(nextTimeOfDay([9, 0], wednesday, NY)).toISOString()).toBe('2026-10-29T13:00:00.000Z')
     expect(new Date(nextTimeOfDay([16, 0], wednesday, NY)).toISOString()).toBe('2026-10-28T20:00:00.000Z')
+    // Already Thursday in Shanghai.
+    expect(new Date(nextTimeOfDay([9, 0], wednesday, 'Asia/Shanghai')).toISOString()).toBe('2026-10-29T01:00:00.000Z')
     // Next Monday 9:00 is after the change, so 14:00 UTC.
     expect(new Date(nextTimeOfDay([9, 0], wednesday, NY, 1)).toISOString()).toBe('2026-11-02T14:00:00.000Z')
     expect(new Date(addCalendarDays(Date.parse('2026-10-31T13:00:00Z'), 2, NY)).toISOString()).toBe('2026-11-02T14:00:00.000Z')
@@ -99,12 +100,6 @@ describe('schedules in the workspace time zone', () => {
     await expect(createScheduledTask({ agent: 'a', message: 'x', schedule: { every: '7d', weekday: 'monday' } }, now)).rejects.toThrow(/goes with at/)
     await expect(createScheduledTask({ agent: 'a', message: 'x', schedule: { every: '7d', at: '09:00', weekday: 'someday' } }, now)).rejects.toThrow(/isn't a day/)
     await expect(createScheduledTask({ agent: 'a', message: 'x', schedule: { every: '1d', at: '09:00', start_at: '2026-10-29T09:00' } }, now)).rejects.toThrow(/either/)
-  })
-
-  it("works a template's start out in the workspace zone", () => {
-    const now = Date.parse('2026-10-28T19:30:00Z')
-    expect(templateScheduleStart({ every: '7d', at: '09:00', weekday: 1, name: 'x', message: 'x' }, now, NY)).toBe('2026-11-02T14:00:00.000Z')
-    expect(templateScheduleStart({ every: '1d', at: '09:00', name: 'x', message: 'x' }, now, 'Asia/Shanghai')).toBe('2026-10-29T01:00:00.000Z')
   })
 
   it('moves daily and weekly schedules to a new zone, keeping their time of day, and leaves the rest', async () => {

@@ -375,14 +375,6 @@ export {
 } from './web/interview-admin.js'
 export { runInterviewTurn, rankCandidates, validateCandidate, INTERVIEWER_PROMPT, type AgentCandidate, type InterviewStage } from './core/system-agents/interviewer.js'
 export {
-  templateScheduleStart,
-  type StarterTemplate,
-  type TemplateRule,
-  type TemplateSchedule,
-  type TemplateSetup,
-  type TemplateSkill,
-} from './core/system-agents/templates.js'
-export {
   AgentAdminError,
   agentEditFields,
   checkAgentMessages,
