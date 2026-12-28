@@ -264,13 +264,13 @@ describe('the scope and job routes', () => {
 describe('the Context page', () => {
   it('parses, and shows a space’s apps, work and suggested jobs', () => {
     for (const s of [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
-    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'id="cx-part-context"', 'id="cx-part-jobs"', 'What agents should know', 'id="cx-sec-work"', 'Suggested jobs', 'Ready to automate', '/context/scope', '/context/jobs/suggest', '<h2>Steps</h2>', 'More detail', 'Ask a person', 'jobId: j.id', 'j.skill', 'data-unlink', 'Preview', 'Draft steps with AI', 'Suggest tools with AI', 'Needs steps', 'cxJobSummary', 'cxFSummary']) {
+    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'What this space covers', 'Apps in this space', 'Work in this space', 'Documents in this space', 'id="cx-sec-memory"', 'Automate next', 'Suggested jobs', 'Ready to automate', '/context/scope', '/context/jobs/suggest', '<h2>Steps</h2>', 'Ask a person', 'jobId: j.id', 'j.skill', 'data-unlink', 'Preview', 'Draft steps with AI', 'Suggest tools with AI', 'Needs steps', 'cxJobSummary', 'cxFSummary']) {
       expect(contextPageHtml).toContain(snippet)
     }
-    // What agents should know (five rows) comes first, then the jobs that use it.
-    expect(contextPageHtml).toContain('aboutHtml() + rulesPartHtml() + spaceMemoryHtml() + appsHtml() + spaceDocsHtml()')
-    expect(contextPageHtml).toContain('nextHtml() + workHtml() + suggestionsHtml() + helpHtml()')
-    expect(contextPageHtml.indexOf('id="cx-part-context"')).toBeLessThan(contextPageHtml.indexOf('id="cx-part-jobs"'))
+    expect(contextPageHtml).not.toContain('<h2>More detail</h2>')
+    // One flat page, not split into context and jobs.
+    expect(contextPageHtml).toContain('bannerHtml() + aboutHtml() + nextHtml() + appsHtml() + workHtml() + spaceDocsHtml() + spaceMemoryHtml() + suggestionsHtml()')
+    expect(contextPageHtml).not.toContain('id="cx-part-')
     for (const gone of ['data-view="memory"', 'data-view="data"', 'data-view="plans"', 'id="cxBuilder"', '/radar', 'data-doc-sens', 'cxDocSens', 'cxFCount', 'cxFDoneBy', 'cxFStarts', 'Write the steps first', 'Needs description']) expect(contextPageHtml).not.toContain(gone)
     expect(agentsConfigPageHtml).not.toContain('agentContextAccessCard')
     expect(agentsConfigPageHtml).not.toContain('/context/access')

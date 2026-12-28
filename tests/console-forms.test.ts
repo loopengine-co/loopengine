@@ -132,7 +132,12 @@ describe('the Build dialog', () => {
 describe('the Context page', () => {
   const job = (over: Record<string, unknown> = {}) => ({ id: 'job_1', name: 'Refunds', apps: [], steps: ['One'], rules: [], handoffs: [], examples: [], docs: [], readiness: { described: true, examples: 0, appsMissing: [], ready: true }, ...over })
 
-  async function openPage(first: Record<string, unknown>, openDialog: (prefill: Record<string, unknown>) => void = () => {}, rules: string[] = []) {
+  async function openPage(
+    first: Record<string, unknown>,
+    openDialog: (prefill: Record<string, unknown>) => void = () => {},
+    rules: string[] = [],
+    scopeExtra: Record<string, unknown> = {},
+  ) {
     const state = { job: first, rules, sent: [] as Array<{ method: string; url: string; body: Record<string, unknown> }>, reply: (_method: string, _url: string): unknown => ({}) }
     const doc: Page = { active: null }
     const page = new El('DIV', { id: 'cxPage' }, doc)
@@ -144,7 +149,7 @@ describe('the Context page', () => {
       get activeElement() { return doc.active },
     }
     const window = { leShell: { esc: (s: unknown) => String(s ?? ''), space: () => 'default', spaceName: () => 'Default' }, leBuildAgent: { open: openDialog }, addEventListener() {} }
-    const scope = () => ({ space: 'default', profile: {}, rules: state.rules, apps: [], connectedApps: [], jobs: [state.job], suggestions: [], automateNext: null, agents: [], documents: [], canSuggest: true })
+    const scope = () => ({ space: 'default', profile: {}, rules: state.rules, apps: [], connectedApps: [], jobs: [state.job], suggestions: [], automateNext: null, agents: [], documents: [], memories: [], canSuggest: true, ...scopeExtra })
     const fetch = async (url: string, o: { method: string; body?: string }) => {
       if (o.method === 'GET') return { ok: true, json: async () => scope() }
       state.sent.push({ method: o.method, url, body: o.body ? (JSON.parse(o.body) as Record<string, unknown>) : {} })
@@ -179,13 +184,13 @@ describe('the Context page', () => {
     expect(p.field('cxSteps')).toBeUndefined()
   })
 
-  it('keeps a rule being typed, and the cursor, when a draft arrives', async () => {
+  it('keeps text being typed, and the cursor, when a draft arrives', async () => {
     const p = await openPage(job({ steps: [] }))
     let arrive = () => {}
     p.state.reply = () => new Promise((r) => { arrive = () => r({}) })
     await p.press('data-draft')
-    await p.press('data-edit', 'rule-add')
-    const typing = p.field('cxJRule')!
+    await p.press('data-edit', 'facts')
+    const typing = p.field('cxFSummary')!
     typing.value = 'Never promise a date'
     typing.focus()
     typing.setSelectionRange(5, 5)
@@ -193,8 +198,8 @@ describe('the Context page', () => {
     arrive()
     await settle()
     expect(p.page.innerHTML).toContain('Drafted')
-    expect(p.field('cxJRule')).not.toBe(typing)
-    expect(p.field('cxJRule')).toMatchObject({ value: 'Never promise a date', selectionStart: 5 })
+    expect(p.field('cxFSummary')).not.toBe(typing)
+    expect(p.field('cxFSummary')).toMatchObject({ value: 'Never promise a date', selectionStart: 5 })
   })
 
   it('still saves a draft\u2019s tools after the first try failed', async () => {
@@ -274,42 +279,37 @@ describe('the Context page', () => {
     expect(p.page.innerHTML).not.toContain('data-build')
   })
 
-  it('shows what agents should know as closed rows, opened on a click', async () => {
-    const p = await openPage(job(), undefined, ['Never promise a date', 'Say thanks'])
+  it('shows the space as one flat page, with everything in view', async () => {
+    const memories = [{ id: 'mem_1', content: 'Emma is allergic to nuts', pinned: true, source: 'human' }]
+    const p = await openPage(job(), undefined, ['Never promise a date', 'Say thanks'], { memories, automateNext: 'job_1', profile: { about: 'A ceramics shop' } })
     await p.press('data-back')
-    const row = (key: string) => p.page.children.find((e) => e.attrs['data-part'] === key)!
-    const removes = () => p.page.children.filter((e) => 'data-rule-del' in e.attrs).length
-    expect(['about', 'rules', 'memory', 'apps', 'docs'].map((k) => row(k).attrs['aria-expanded'])).toEqual(Array(5).fill('false'))
-    expect(p.page.children.some((e) => 'data-open-job' in e.attrs)).toBe(true)
-    expect(removes()).toBe(0)
-    await p.press('data-part', 'rules')
-    expect(row('rules').attrs['aria-expanded']).toBe('true')
-    expect(removes()).toBe(2)
-    await p.press('data-part', 'rules')
-    expect(removes()).toBe(0)
+    const order = ['A ceramics shop', 'Never promise a date', 'Automate next: Refunds', 'Apps in this space', 'Work in this space', 'Documents in this space', 'Facts in this space', 'Emma is allergic to nuts', 'Suggested jobs'].map((s) => p.page.innerHTML.indexOf(s))
+    expect(order).not.toContain(-1)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    // Removing a rule asks first.
+    await p.press('data-rule-del', '0')
+    expect(p.state.sent).toHaveLength(0)
   })
 
-  it('opens the editor from an empty row, and saves from it', async () => {
+  it('opens the editor from an empty section, and saves from it', async () => {
     const p = await openPage(job())
     await p.press('data-back')
-    await p.press('data-part', 'about')
+    await p.press('data-edit', 'about')
     p.field('cxAbout')!.value = 'A ceramics shop'
     await p.press('data-save', 'about')
     expect(p.state.sent.at(-1)).toMatchObject({ method: 'PUT', url: '/context/profile', body: { about: 'A ceramics shop' } })
     expect(p.field('cxAbout')).toBeUndefined()
   })
 
-  it('keeps a job\u2019s optional detail in closed rows, and says what comes first when it has no steps', async () => {
+  it('omits the More detail section, shows existing job rules directly, and says what comes first without steps', async () => {
     const rule = { text: 'Offer an exchange', from: 'you' }
     const p = await openPage(job({ rules: [rule] }))
-    const row = (key: string) => p.page.children.find((e) => e.attrs['data-part'] === key)!
-    const removes = () => p.page.children.filter((e) => 'data-jrule-del' in e.attrs).length
-    expect(['jtools', 'jrules', 'jask', 'jexamples', 'jdocs'].map((k) => row(k).attrs['aria-expanded'])).toEqual(Array(5).fill('false'))
-    expect(removes()).toBe(0)
-    await p.press('data-part', 'jrules')
-    expect(removes()).toBe(1)
+    expect(p.page.innerHTML).not.toContain('More detail')
+    expect(p.page.innerHTML).toContain('Offer an exchange')
+    expect(p.page.children.filter((e) => 'data-jrule-del' in e.attrs)).toHaveLength(1)
 
     const blank = await openPage(job({ steps: [], readiness: { described: false, examples: 0, appsMissing: [], ready: false } }))
+    expect(blank.page.innerHTML).not.toContain('More detail')
     expect(blank.page.innerHTML).toContain('What to do next')
     expect(blank.page.innerHTML).not.toContain('data-build')
   })
@@ -347,5 +347,102 @@ describe('the Context page', () => {
       expect(none.page.innerHTML).toContain('href="/config?section=models">Add a model key')
       expect(none.page.innerHTML).not.toContain('data-build')
     }
+  })
+
+  it('lets a person edit a Space memory fact inline and keeps typed changes on failure', async () => {
+    const memories = [{ id: 'mem_1', content: 'Mom birthday is May 14', pinned: true, source: 'human' }]
+    const p = await openPage(job(), undefined, [], { memories })
+    await p.press('data-back')
+    await p.press('data-edit', 'mem:mem_1')
+    p.field('cxMemEditContent')!.value = 'Mom birthday is May 15'
+    p.field('cxMemEditPinned')!.checked = false
+    p.state.reply = () => new Error('Network error')
+    await p.press('data-save', 'mem:mem_1')
+    expect(p.page.innerHTML).toContain('Network error')
+    expect(p.field('cxMemEditContent')!.value).toBe('Mom birthday is May 15')
+    expect(p.field('cxMemEditPinned')!.checked).toBe(false)
+    p.state.reply = () => ({ ok: true })
+    await p.press('data-save', 'mem:mem_1')
+    expect(p.state.sent.at(-1)).toMatchObject({
+      method: 'PATCH',
+      url: '/context/memory/mem_1',
+      body: { content: 'Mom birthday is May 15', pinned: false, space: 'default' },
+    })
+  })
+
+  it('shows picked and suggested apps & tools in the main job section, not inside the right aside', async () => {
+    const connectedApps = [{ appName: 'github', title: 'GitHub', tools: [{ remote: 'list_repos', decision: 'allow' }, { remote: 'create_issue', decision: 'ask' }] }]
+    const emptyTools = await openPage(job(), undefined, [], { connectedApps })
+    expect(emptyTools.page.innerHTML).toContain('Suggest tools with AI')
+    expect(emptyTools.page.innerHTML).toContain('+ Pick apps &amp; tools')
+    expect(emptyTools.page.innerHTML).not.toContain('<b>Apps &amp; tools:</b>')
+
+    const suggested = await openPage(job({ proposal: { by: 'Context Builder', steps: [], tools: { github: ['list_repos', 'create_issue'] }, questions: [] } }), undefined, [], { connectedApps })
+    expect(suggested.page.innerHTML).toContain('Suggested tools by Context Builder')
+    expect(suggested.page.innerHTML).toContain('list_repos, create_issue (Ask me)')
+    expect(suggested.page.innerHTML).toContain('Use these tools')
+    expect(suggested.page.innerHTML.indexOf('Suggested tools by Context Builder')).toBeLessThan(suggested.page.innerHTML.indexOf('<aside class="cx-aside">'))
+
+    const withTools = await openPage(job({ apps: ['github'], tools: { github: ['list_repos', 'create_issue'] } }), undefined, [], { connectedApps })
+    expect(withTools.page.innerHTML).toContain('<b>GitHub:</b> list_repos, create_issue (Ask me)')
+    expect(withTools.page.innerHTML.indexOf('<b>GitHub:</b>')).toBeLessThan(withTools.page.innerHTML.indexOf('<aside class="cx-aside">'))
+    await withTools.press('data-edit', 'tools')
+    expect(withTools.page.innerHTML).toContain('Suggest tools with AI')
+  })
+
+  it('shows agent displayName in the job aside and routes Ready to automate to Review when agents exist', async () => {
+    const agents = [{ name: 'support-bot', displayName: 'Support Bot' }]
+    const unlinked = await openPage(job({ fromAgent: 'support-bot' }), undefined, [], { agents, automateNext: 'job_1' })
+    expect(unlinked.page.innerHTML).toContain('Add it to Support Bot')
+    expect(unlinked.page.innerHTML).not.toContain('Add it to support-bot')
+    await unlinked.press('data-back')
+    expect(unlinked.page.innerHTML).toContain('Review &amp; automate')
+    expect(unlinked.page.innerHTML).not.toContain('Build an agent for it')
+
+    const linked = await openPage(job({ agent: 'support-bot', skill: 'refunds', link: 'current' }), undefined, [], { agents })
+    expect(linked.page.innerHTML).toContain('on <b>Support Bot</b>')
+  })
+
+  it('adds a rule and a fact, each in its own place', async () => {
+    const p = await openPage(job(), undefined, ['Say thanks'])
+    await p.press('data-back')
+    await p.press('data-edit', 'rule')
+    p.field('cxRuleNew')!.value = 'Never suggest nuts'
+    await p.press('data-save', 'rule')
+    expect(p.state.sent).toMatchObject([{ method: 'PUT', url: '/context/scope/rules', body: { rules: ['Say thanks', 'Never suggest nuts'] } }])
+
+    const q = await openPage(job())
+    await q.press('data-back')
+    await q.press('data-edit', 'addmem')
+    // The fact comes first, and has the cursor.
+    expect(q.page.innerHTML.indexOf('cxMemContent')).toBeLessThan(q.page.innerHTML.indexOf('cxMemKey'))
+    expect(q.field('cxMemContent')!.owner!.active).toBe(q.field('cxMemContent'))
+    q.field('cxMemKey')!.value = 'family.allergies'
+    q.field('cxMemContent')!.value = 'Emma is allergic to nuts'
+    q.field('cxMemPinned')!.checked = false
+    q.state.reply = () => new Error('Network error')
+    await q.press('data-save', 'addmem')
+    expect([q.field('cxMemKey')!.value, q.field('cxMemContent')!.value, q.field('cxMemPinned')!.checked]).toEqual(['family.allergies', 'Emma is allergic to nuts', false])
+    q.state.reply = () => ({})
+    await q.press('data-save', 'addmem')
+    expect(q.state.sent.at(-1)).toMatchObject({ method: 'POST', url: '/context/memory', body: { content: 'Emma is allergic to nuts', key: 'family.allergies', pinned: false } })
+  })
+
+  it('pins and unpins a fact', async () => {
+    const p = await openPage(job(), undefined, [], { memories: [{ id: 'mem_1', content: 'A fact', pinned: true, source: 'human' }] })
+    await p.press('data-back')
+    await p.press('data-mem-pin', 'mem_1')
+    expect(p.state.sent).toMatchObject([{ method: 'PATCH', url: '/context/memory/mem_1', body: { pinned: false } }])
+  })
+
+  it('says so when there are too many rules, and keeps what was typed', async () => {
+    const p = await openPage(job(), undefined, Array.from({ length: 20 }, (_, i) => `Rule ${i}`))
+    await p.press('data-back')
+    await p.press('data-edit', 'rule')
+    p.field('cxRuleNew')!.value = 'One more'
+    await p.press('data-save', 'rule')
+    expect(p.state.sent).toHaveLength(0)
+    expect(p.page.innerHTML).toContain('up to 20 rules')
+    expect(p.field('cxRuleNew')!.value).toBe('One more')
   })
 })
