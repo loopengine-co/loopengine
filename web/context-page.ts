@@ -129,17 +129,26 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-turns li > span { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 600; background: var(--surface); }
   .cx-turns li.now > span { background: var(--accent-ink); color: var(--on-accent); }
   .cx-facts { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
-  .cx-steps { margin: 0; padding: 0 0 0 22px; display: grid; gap: 6px; }
+  /* The job's steps, the main thing on its page: the one section in a card, with numbered circles. */
+  .cx-sec.cx-stepcard { gap: 16px; padding: 20px 22px; border: 1.5px solid color-mix(in srgb, var(--accent) 55%, var(--line)); border-radius: 14px; box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 9%, transparent); }
+  .cx-stepcard + .cx-sec { border-top: 0; padding-top: 0; }
+  .cx-stepcard > .cx-head h2 { font-size: 20px; }
+  .cx-stepcard > .cx-head + .cx-draft, .cx-stepcard > .cx-head + .cx-empty { padding: 0; border: 0; background: none; }
+  .cx-steps { margin: 0; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 12px; }
+  .cx-steps li { counter-increment: step; position: relative; min-height: 26px; padding: 2px 0 0 38px; box-sizing: border-box; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+  .cx-steps li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 650; line-height: 1; color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
   .cx-rows { display: grid; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
   .cx-mem-on { cursor: pointer; }
   .cx-mem-on input { width: 14px; height: 14px; margin: 0 6px 0 0; vertical-align: -2px; accent-color: var(--accent); cursor: pointer; }
   .cx-rowi.off .cx-mem-text { opacity: .45; }
   .cx-rowi { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
   .cx-rowi:last-child { border-bottom: 0; }
-  .cx-used { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 4px 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+  .cx-used { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 6px 16px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
   .cx-used:last-child { border-bottom: 0; }
-  .cx-used > b { font-weight: 600; }
-  .cx-used > div { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+  .cx-used b { display: block; font-weight: 600; }
+  .cx-used ul, .cx-used p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .cx-used ul { padding-left: 18px; display: grid; align-content: start; gap: 6px; }
+  .cx-used li::marker { color: var(--accent); }
   .cx-rowi > span:first-child { flex: 1 1 300px; min-width: 0; }
   .cx-examples { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .cx-ex { display: grid; gap: 6px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
@@ -604,19 +613,18 @@ ${consoleShellScript}
     return d ? d.title : 'Removed document';
   }
   function fromSpaceHtml(j) {
-    var row = function (name, items, note) {
+    var row = function (name, what, items) {
       return items.length
-        ? '<div class="cx-used"><b>' + name + '</b><div>' + items.map(function (x) { return '<span>' + x + '</span>'; }).join('') + (note ? '<span class="cx-msrc">' + note + '</span>' : '') + '</div></div>'
+        ? '<div class="cx-used"><div><b>' + name + '</b><span class="cx-msrc">' + what + '</span></div><ul>' + items.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul></div>'
         : '';
     };
     var about = (scope.profile.about || '').trim();
-    var rows = row('About', about ? [esc(about)] : []) +
-      row('Rules', scope.rules.map(esc)) +
-      row('Memory', (scope.memories || []).filter(function (m) { return m.pinned; }).map(function (m) { return esc(m.content); })) +
-      row('Apps', scope.apps.map(function (a) { return esc(a.title); })) +
-      row('Documents', (scope.documents || []).filter(function (d) { return j.docs.indexOf(d.id) < 0; }).map(function (d) { return esc(d.title) + readMark(j, d.id); }),
-        'When AI drafts the steps, it reads the parts that fit this job. The agent can open any of them when it works.');
-    return '<section class="cx-sec" id="cx-from-space"><div class="cx-head"><h2>Used from this space</h2><span class="cx-msrc">For drafting the steps, and for the agent when it works</span><span class="cx-gap"></span>' +
+    var rows = (about ? '<div class="cx-used"><div><b>About</b><span class="cx-msrc">What this space is for</span></div><p>' + esc(about) + '</p></div>' : '') +
+      row('Rules', 'Agents always follow these', scope.rules.map(esc)) +
+      row('Memory', 'Agents always know these', (scope.memories || []).filter(function (m) { return m.pinned; }).map(function (m) { return esc(m.content); })) +
+      row('Apps', 'Agents can be given these', scope.apps.map(function (a) { return esc(a.title); })) +
+      row('Documents', 'Read when they fit the job', (scope.documents || []).filter(function (d) { return j.docs.indexOf(d.id) < 0; }).map(function (d) { return esc(d.title) + readMark(j, d.id); }));
+    return '<section class="cx-sec" id="cx-from-space"><div class="cx-head"><h2>Used from this space</h2><span class="cx-msrc">Shared by every job in this space</span><span class="cx-gap"></span>' +
       '<button type="button" class="cx-link" data-back>' + (rows ? 'Edit in the space' : 'Add some') + '</button></div>' +
       (rows ? '<div class="cx-rows">' + rows + '</div>' : '<div class="cx-empty">This space has no rules, memory or documents yet.</div>') + '</section>';
   }
@@ -734,7 +742,7 @@ ${consoleShellScript}
     var regenHeaderBtn = editing !== 'steps' && j.steps.length && canDraft && !p
       ? '<button type="button" class="cx-link" data-draft="' + esc(j.id) + '" data-draft-mode="all" data-draft-replace="1"' + (isDrafting ? ' disabled' : '') + '>' + (isDrafting ? 'Drafting' + String.fromCharCode(8230) : 'Draft again with AI') + '</button>'
       : '';
-    return '<section class="cx-sec"><div class="cx-head"><h2>Steps</h2><span class="cx-msrc">' + lead + '</span><span class="cx-gap"></span>' +
+    return '<section class="cx-sec cx-stepcard" id="cx-steps-card"><div class="cx-head"><h2>Steps</h2><span class="cx-msrc">' + lead + '</span><span class="cx-gap"></span>' +
       regenHeaderBtn +
       (editing === 'steps' || (!j.steps.length && p) ? '' : '<button type="button" class="cx-link" data-edit="steps">' + (j.steps.length ? 'Edit' : 'Write my own') + '</button>') + '</div>' + body + '</section>';
   }

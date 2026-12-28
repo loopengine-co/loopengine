@@ -430,15 +430,26 @@ describe('the Context page', () => {
     const p = await openPage(job({ docs: ['doc_2'], readDocs: ['doc_1', 'doc_2'] }), undefined, ['Never promise a date'], {
       profile: { about: 'A ceramics shop' },
       apps: [{ appName: 'mcp-shop', title: 'Shopify' }],
-      memories: [{ id: 'mem_1', content: 'Support is #cs-help', pinned: true, source: 'human' }, { id: 'mem_2', content: 'Unticked', pinned: false, source: 'human' }],
+      memories: [{ id: 'mem_1', content: 'Support is #cs-help', pinned: true, source: 'human' }, { id: 'mem_3', content: 'Returns take 14 days', pinned: true, source: 'human' }, { id: 'mem_2', content: 'Unticked', pinned: false, source: 'human' }],
       documents: [{ id: 'doc_1', title: 'Refund policy' }, { id: 'doc_2', title: 'Attached guide' }, { id: 'doc_3', title: 'Opening hours' }],
     })
     const used = p.page.innerHTML.slice(p.page.innerHTML.indexOf('id="cx-from-space"')).split('</section>')[0]!
-    for (const text of ['A ceramics shop', 'Never promise a date', 'Support is #cs-help', 'Shopify', 'Refund policy <span class="cx-chip tint">Read for these steps</span>', '<span>Opening hours</span>', 'it reads the parts that fit this job']) expect(used).toContain(text)
+    for (const text of ['A ceramics shop', 'Never promise a date', 'Support is #cs-help', 'Shopify', 'Refund policy <span class="cx-chip tint">Read for these steps</span>', '<li>Opening hours</li>', 'Shared by every job in this space', 'Read when they fit the job']) expect(used).toContain(text)
+    // Each item stands on its own, and says what it is.
+    expect(used).toContain('<b>Memory</b><span class="cx-msrc">Agents always know these</span></div><ul><li>Support is #cs-help</li><li>Returns take 14 days</li></ul>')
     // Off for agents; and an attached document has its own section.
     expect(used).not.toMatch(/Unticked|Attached guide/)
     expect(p.page.innerHTML).toContain('Attached guide <span class="cx-chip tint">Read for these steps</span>')
     expect((await openPage(job())).page.innerHTML).toContain('This space has no rules, memory or documents yet.')
+  })
+
+  it('sets the steps apart from the other sections, written, drafted or missing', async () => {
+    const proposal = { steps: ['Find the order'], questions: [], by: 'Context Builder', at: '' }
+    for (const over of [{}, { steps: [] }, { steps: [], proposal }, { proposal }]) {
+      const p = await openPage(job(over))
+      expect(p.page.innerHTML.match(/cx-stepcard/g)).toHaveLength(1)
+      expect(p.page.innerHTML).toContain('<section class="cx-sec cx-stepcard" id="cx-steps-card"><div class="cx-head"><h2>Steps</h2>')
+    }
   })
 
   it('names the documents read for a draft', async () => {
