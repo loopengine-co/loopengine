@@ -597,6 +597,59 @@ describe('a job drafted from its examples', () => {
   })
 })
 
+describe('documents read for a job\u2019s steps', () => {
+  const reply = JSON.stringify({ steps: ['Find the order', 'Ask a manager above $200'], questions: [] })
+  const filler = 'Parking, lunch menus and the office garden.\n'.repeat(300)
+  const seeing = (seen: { prompt?: string }): ModelCall => async (msgs) => {
+    seen.prompt = String(msgs[0]?.content ?? '')
+    return { stop_reason: 'end_turn', content: [{ type: 'text', text: reply }] }
+  }
+
+  it('sends the parts that fit and remembers which documents they came from', async () => {
+    const policy = createDoc({ title: 'Staff handbook', space: 'shop', text: `${filler}Refunds over $200 need a manager.\n${filler}` })
+    createDoc({ title: 'Garden plan', space: 'shop', text: filler })
+    createDoc({ title: 'Other refunds', space: 'other', text: 'Refund everything.' })
+    const j = createJob({ name: 'Answer refund requests', space: 'shop' })
+    const seen: { prompt?: string } = {}
+    const drafted = await draftJobFromExamples(seeing(seen), j.id)
+    expect(seen.prompt).toContain('Refunds over $200 need a manager.')
+    expect(seen.prompt).toContain("Other documents available in this space's Context (searchable via system_context_documents): Garden plan")
+    expect(seen.prompt).not.toMatch(/Refund everything|Other refunds/)
+    expect(drafted.proposal!.readDocs).toEqual([policy.id])
+    expect(drafted.readDocs).toBeUndefined()
+
+    const used = settleProposedSteps(j.id, true)
+    expect(used.readDocs).toEqual([policy.id])
+    expect(used.proposal?.readDocs).toBeUndefined()
+    // An edit keeps them; steps written anew have nothing to do with them.
+    expect(updateJob(j.id, { steps: ['Find the order', 'Reply'] }).readDocs).toEqual([policy.id])
+    expect(updateJob(j.id, { summary: 'x' }).readDocs).toEqual([policy.id])
+    expect(updateJob(j.id, { steps: ['Something else'] }).readDocs).toBeUndefined()
+  })
+
+  it('keeps them for a draft edited before it is saved, and drops them with a dismissed draft', async () => {
+    const policy = createDoc({ title: 'Refund policy', text: 'Refunds over $200 need a manager.' })
+    const edited = createJob({ name: 'Answer refund requests' })
+    await draftJobFromExamples(seeing({}), edited.id)
+    updateJob(edited.id, { steps: ['Find the order', 'My own step'] })
+    expect(settleProposedSteps(edited.id, false).readDocs).toEqual([policy.id])
+
+    const dismissed = createJob({ name: 'Answer refund questions' })
+    await draftJobFromExamples(seeing({}), dismissed.id)
+    expect(settleProposedSteps(dismissed.id, false).readDocs).toBeUndefined()
+  })
+
+  it('cannot be set from outside, and choosing only tools or a model reads just the attached documents', async () => {
+    createDoc({ title: 'Refund policy', text: 'Refunds over $200 need a manager.' })
+    const j = createJob({ name: 'Answer refund requests' })
+    expect(updateJob(j.id, { readDocs: ['doc_1'] } as never).readDocs).toBeUndefined()
+    const seen: { prompt?: string } = {}
+    await draftJobFromExamples(seeing(seen), j.id, {}, { mode: 'tools' })
+    expect(seen.prompt).not.toContain('over $200')
+    expect(seen.prompt).toContain('Refund policy')
+  })
+})
+
 describe('suggested jobs from agents\u2019 runs', () => {
   it('names work several runs handed to a person, from that agent, and remembers the agent once added', async () => {
     const prev = getAgentRunStore()

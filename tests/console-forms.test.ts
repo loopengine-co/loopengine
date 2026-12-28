@@ -155,7 +155,8 @@ describe('the Context page', () => {
       state.sent.push({ method: o.method, url, body: o.body ? (JSON.parse(o.body) as Record<string, unknown>) : {} })
       const reply = await state.reply(o.method, url)
       if (reply instanceof Error) throw reply
-      return { ok: true, json: async () => reply }
+      // Like the server, which sends the page's data back with most changes.
+      return { ok: true, json: async () => ({ ...scope(), ...(reply as object) }) }
     }
     const location = { search: '?job=job_1', href: 'http://x/context?job=job_1' }
     const script = [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!).find((s) => s.includes('cxPage'))!
@@ -426,17 +427,24 @@ describe('the Context page', () => {
   })
 
   it('shows on a job what it uses from the space, without what agents do not know', async () => {
-    const p = await openPage(job({ docs: ['doc_2'] }), undefined, ['Never promise a date'], {
+    const p = await openPage(job({ docs: ['doc_2'], readDocs: ['doc_1', 'doc_2'] }), undefined, ['Never promise a date'], {
       profile: { about: 'A ceramics shop' },
       apps: [{ appName: 'mcp-shop', title: 'Shopify' }],
       memories: [{ id: 'mem_1', content: 'Support is #cs-help', pinned: true, source: 'human' }, { id: 'mem_2', content: 'Unticked', pinned: false, source: 'human' }],
-      documents: [{ id: 'doc_1', title: 'Refund policy' }, { id: 'doc_2', title: 'Attached guide' }],
+      documents: [{ id: 'doc_1', title: 'Refund policy' }, { id: 'doc_2', title: 'Attached guide' }, { id: 'doc_3', title: 'Opening hours' }],
     })
     const used = p.page.innerHTML.slice(p.page.innerHTML.indexOf('id="cx-from-space"')).split('</section>')[0]!
-    for (const text of ['A ceramics shop', 'Never promise a date', 'Support is #cs-help', 'Shopify', 'Refund policy', 'AI sees only the titles']) expect(used).toContain(text)
+    for (const text of ['A ceramics shop', 'Never promise a date', 'Support is #cs-help', 'Shopify', 'Refund policy <span class="cx-chip tint">Read for these steps</span>', '<span>Opening hours</span>', 'it reads the parts that fit this job']) expect(used).toContain(text)
     // Off for agents; and an attached document has its own section.
     expect(used).not.toMatch(/Unticked|Attached guide/)
+    expect(p.page.innerHTML).toContain('Attached guide <span class="cx-chip tint">Read for these steps</span>')
     expect((await openPage(job())).page.innerHTML).toContain('This space has no rules, memory or documents yet.')
+  })
+
+  it('names the documents read for a draft', async () => {
+    const proposal = { steps: ['Find the order'], questions: [], by: 'Context Builder', at: '', readDocs: ['doc_1', 'doc_gone'] }
+    const p = await openPage(job({ steps: [], proposal }), undefined, [], { documents: [{ id: 'doc_1', title: 'Refund policy' }] })
+    expect(p.page.innerHTML).toContain('Read for this draft: Refund policy, Removed document')
   })
 
   it('has one tick per memory: remembered by agents, or unknown to them', async () => {

@@ -36,6 +36,8 @@
     "dist/core/context/jobs.d.ts",
     "dist/core/context/job-suggest.js",
     "dist/core/context/job-suggest.d.ts",
+    "dist/core/context/doc-parts.js",
+    "dist/core/context/doc-parts.d.ts",
     "dist/core/context/job-draft.js",
     "dist/core/context/job-draft.d.ts",
     "dist/core/context/job-runs.js",

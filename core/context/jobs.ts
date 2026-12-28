@@ -61,6 +61,8 @@ export interface JobProposal {
   offeredApps?: string[]
   /** Suggested short semantic Skill ID (e.g. "daily-activity-summary"). */
   skillId?: string
+  /** The documents (library ids) AI read parts of to draft `steps`. */
+  readDocs?: string[]
   by: string
   at: string
 }
@@ -134,6 +136,8 @@ export interface WorkJob {
   /** A suggestion: who made it and why; `agent` when it came from that agent's runs. */
   draft?: JobDraft
   proposal?: JobProposal
+  /** The documents AI read parts of to draft the steps the job has now. */
+  readDocs?: string[]
   createdAt: string
   updatedAt: string
 }
@@ -242,7 +246,7 @@ export function skillIdForJob(jobName: string, taken: Set<string> = new Set(), p
   return id
 }
 
-export type JobInput = Partial<Omit<WorkJob, 'id' | 'createdAt' | 'updatedAt' | 'draft' | 'suggestedModel'>>
+export type JobInput = Partial<Omit<WorkJob, 'id' | 'createdAt' | 'updatedAt' | 'draft' | 'suggestedModel' | 'readDocs'>>
 
 function list<T>(v: unknown, max: number, each: (x: unknown) => T | undefined): T[] {
   return Array.isArray(v) ? v.map(each).filter((x): x is T => x !== undefined).slice(0, max) : []
@@ -280,7 +284,7 @@ function checkModel(v: unknown): JobModel | undefined {
 }
 
 /** The fields a job may have, cleaned; `old` fills in what `input` leaves out. */
-function checkJob(input: JobInput, old?: WorkJob): Omit<WorkJob, 'id' | 'createdAt' | 'updatedAt' | 'draft' | 'agent' | 'skill' | 'synced' | 'suggestedModel'> {
+function checkJob(input: JobInput, old?: WorkJob): Omit<WorkJob, 'id' | 'createdAt' | 'updatedAt' | 'draft' | 'agent' | 'skill' | 'synced' | 'suggestedModel' | 'readDocs'> {
   const has = (k: keyof JobInput) => Object.prototype.hasOwnProperty.call(input, k)
   const name = has('name') ? textOf(input.name, 120) : old?.name
   if (!name) throw new ContextError('a job needs a name, e.g. "Process refund requests"')
@@ -371,11 +375,21 @@ function change(id: string, edit: (old: WorkJob) => WorkJob): WorkJob {
   return all[i]!
 }
 
+/** The documents behind a job's steps, once they become `steps`: the draft's when
+ * they come from it, edited or not; none when nothing is left of what AI drafted. */
+function docsBehind(steps: string[], old: WorkJob): string[] | undefined {
+  if (JSON.stringify(steps) === JSON.stringify(old.steps)) return old.readDocs
+  const keepsAny = (from: string[] | undefined) => Boolean(from?.some((s) => steps.includes(s)))
+  if (keepsAny(old.proposal?.steps)) return old.proposal!.readDocs
+  return keepsAny(old.steps) ? old.readDocs : undefined
+}
+
 export function updateJob(id: string, input: JobInput): WorkJob {
   return change(id, (old) => {
     const next = checkJob(input, old)
     const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
     const suggested = old.suggestedModel
+    const readDocs = docsBehind(next.steps, old)
     return {
       id: old.id,
       ...next,
@@ -387,6 +401,7 @@ export function updateJob(id: string, input: JobInput): WorkJob {
       ...(old.fromAgent ? { fromAgent: old.fromAgent } : {}),
       ...(old.draft ? { draft: old.draft } : {}),
       ...(old.proposal ? { proposal: old.proposal } : {}),
+      ...(readDocs?.length ? { readDocs } : {}),
       createdAt: old.createdAt,
       updatedAt: old.updatedAt,
     }
@@ -485,6 +500,7 @@ export function setJobProposal(id: string, proposal: JobProposal | undefined): W
         ...(cleanedTools ? { tools: cleanedTools } : {}),
         ...(cleanedTools && cleanedOffered?.length ? { offeredApps: cleanedOffered } : {}),
         ...(cleanedSkillId ? { skillId: cleanedSkillId } : {}),
+        ...(proposal.steps.length && proposal.readDocs?.length ? { readDocs: proposal.readDocs } : {}),
         by: proposal.by,
         at: proposal.at,
       }

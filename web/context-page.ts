@@ -595,20 +595,27 @@ ${consoleShellScript}
       (editing === 'addmem' ? '' : '<button type="button" class="cx-btn" data-edit="addmem">+ Add memory</button>') + '</div>' + full + adder + body + '</section>';
   }
   // On a job's page: what it gets from the space. The same things go to AI when it drafts the steps
-  // (core/context/job-draft.ts) and to the agent when it runs, except that a draft sees only document titles.
+  // (core/context/job-draft.ts) and to the agent when it runs; of the documents, a draft reads the parts that fit.
+  function readMark(j, id) {
+    return j.readDocs && j.readDocs.indexOf(id) >= 0 ? ' <span class="cx-chip tint">Read for these steps</span>' : '';
+  }
+  function docTitle(id) {
+    var d = (scope.documents || []).filter(function (x) { return x.id === id; })[0];
+    return d ? d.title : 'Removed document';
+  }
   function fromSpaceHtml(j) {
     var row = function (name, items, note) {
       return items.length
-        ? '<div class="cx-used"><b>' + name + '</b><div>' + items.map(function (x) { return '<span>' + esc(x) + '</span>'; }).join('') + (note ? '<span class="cx-msrc">' + note + '</span>' : '') + '</div></div>'
+        ? '<div class="cx-used"><b>' + name + '</b><div>' + items.map(function (x) { return '<span>' + x + '</span>'; }).join('') + (note ? '<span class="cx-msrc">' + note + '</span>' : '') + '</div></div>'
         : '';
     };
     var about = (scope.profile.about || '').trim();
-    var rows = row('About', about ? [about] : []) +
-      row('Rules', scope.rules) +
-      row('Memory', (scope.memories || []).filter(function (m) { return m.pinned; }).map(function (m) { return m.content; })) +
-      row('Apps', scope.apps.map(function (a) { return a.title; })) +
-      row('Documents', (scope.documents || []).filter(function (d) { return j.docs.indexOf(d.id) < 0; }).map(function (d) { return d.title; }),
-        'AI sees only the titles when it drafts steps. The agent can open them when it works.');
+    var rows = row('About', about ? [esc(about)] : []) +
+      row('Rules', scope.rules.map(esc)) +
+      row('Memory', (scope.memories || []).filter(function (m) { return m.pinned; }).map(function (m) { return esc(m.content); })) +
+      row('Apps', scope.apps.map(function (a) { return esc(a.title); })) +
+      row('Documents', (scope.documents || []).filter(function (d) { return j.docs.indexOf(d.id) < 0; }).map(function (d) { return esc(d.title) + readMark(j, d.id); }),
+        'When AI drafts the steps, it reads the parts that fit this job. The agent can open any of them when it works.');
     return '<section class="cx-sec" id="cx-from-space"><div class="cx-head"><h2>Used from this space</h2><span class="cx-msrc">For drafting the steps, and for the agent when it works</span><span class="cx-gap"></span>' +
       '<button type="button" class="cx-link" data-back>' + (rows ? 'Edit in the space' : 'Add some') + '</button></div>' +
       (rows ? '<div class="cx-rows">' + rows + '</div>' : '<div class="cx-empty">This space has no rules, memory or documents yet.</div>') + '</section>';
@@ -704,7 +711,8 @@ ${consoleShellScript}
       var tailBtn = replacing
         ? '<button type="button" class="cx-link muted" data-steps-discard>Keep current</button>'
         : '<button type="button" class="cx-link muted" data-steps-own>Write my own</button>';
-      return '<div class="cx-draft"' + (replacing ? ' style="margin-top:12px"' : '') + '><span class="cx-draft-by">' + (replacing ? 'New draft by ' : 'Drafted by ') + esc(p.by) + '</span><ol class="cx-steps">' + p.steps.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol>' + pToolsHtml +
+      return '<div class="cx-draft"' + (replacing ? ' style="margin-top:12px"' : '') + '><span class="cx-draft-by">' + (replacing ? 'New draft by ' : 'Drafted by ') + esc(p.by) + '</span><ol class="cx-steps">' + p.steps.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol>' +
+        (p.readDocs && p.readDocs.length ? '<span class="cx-msrc">Read for this draft: ' + esc(p.readDocs.map(docTitle).join(', ')) + '</span>' : '') + pToolsHtml +
         '<div class="cx-inline"><button type="button" class="cx-btn primary" data-steps-use>' + useLabel + '</button><button type="button" class="cx-btn" data-steps-edit>' + (replacing ? 'Edit draft' : 'Edit') + '</button>' + regenBtn + tailBtn + '</div></div>';
     };
     var body;
@@ -773,8 +781,7 @@ ${consoleShellScript}
   }
   function docsHtml(j) {
     if (!j.docs.length) return '';
-    var titleOf = function (id) { var d = scope.documents.filter(function (x) { return x.id === id; })[0]; return d ? d.title : 'Removed document'; };
-    var rows = j.docs.map(function (id) { return '<div class="cx-rowi"><span>' + esc(titleOf(id)) + '</span><button type="button" class="cx-link muted" data-doc-del="' + esc(id) + '">Detach</button></div>'; }).join('');
+    var rows = j.docs.map(function (id) { return '<div class="cx-rowi"><span>' + esc(docTitle(id)) + readMark(j, id) + '</span><button type="button" class="cx-link muted" data-doc-del="' + esc(id) + '">Detach</button></div>'; }).join('');
     return '<section class="cx-sec"><div class="cx-head"><h2>Documents</h2></div><div class="cx-rows">' + rows + '</div></section>';
   }
   function asideHtml(j) {
