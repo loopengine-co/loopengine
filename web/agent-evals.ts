@@ -18,7 +18,7 @@
 //     alone is checked against its instructions. The latest 10 rounds are kept.
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { ModelCall } from '#core/run-agent.js'
 import { FEEDBACK_SOURCES, type FeedbackSource, type RunFeedback, type AgentRun } from '#core/agent-runs.js'
 import { checkOutput, type JsonSchema } from '#core/utils/output-schema.js'
@@ -190,10 +190,14 @@ export interface EvalCaseResult {
   /** What its tool calls returned, trimmed: what the judge checks claims
    * about its sources against, and what judging it again reuses. */
   seen?: SeenCall[]
+  /** True when the untrimmed run called at least one live (non-replayed,
+   * non-stand-in) tool that may return changing live data. Recorded before
+   * `trimSeen` so very long tool replies never hide a later live call. */
+  usedLiveData?: boolean
   /** The judge's answer for this case. */
   judgment?: CaseJudgment
   /** A draft round: the published version's run of this case. */
-  published?: Pick<EvalCaseResult, 'result' | 'error' | 'tools' | 'standIns' | 'seen'>
+  published?: Pick<EvalCaseResult, 'result' | 'error' | 'tools' | 'standIns' | 'seen' | 'usedLiveData'>
   /** Fingerprint of the case's params when this result was produced. */
   paramsHash?: string
 }
@@ -217,6 +221,9 @@ export interface EvalRound {
   model: string
   /** On a compare round, the published baseline's model ("provider model"). */
   publishedModel?: string
+  /** Fingerprint of Space context (About, rules, app boundaries) + pinned
+   * memory active when this round ran; skips stale baseline reuse when either changes. */
+  contextHash?: string
   judge: string
   cases: EvalCaseResult[]
 }
@@ -439,10 +446,11 @@ export interface CaseJudgment {
 }
 
 const JUDGING_RULES = `- Judge substance, not wording: the same facts and decisions in other words are the same.
-- A test run doesn't make calls that need approval: a result saying it would have made one counts as making it. Whether the result was delivered or sent isn't judged: the run's final reply is its result.
-- Check claims about where the content came from against what the tool calls returned. A reply ending "[…cut]" was shortened for you: don't count something as missing because it isn't in what you can see.`
+- A test run doesn't execute calls that change something or need approval. Calls the agent actually attempted appear in <tool_results>, either with their reply (marked "tried, replayed" when replayed from a past run) or marked "tried, not sent" when skipped in a test run: an action counts ONLY if the agent really tried the call (merely saying in prose that it would make the call does not count). Whether the result was delivered or sent isn't judged: the run's final reply and its tried tool calls are its result.
+- Check claims about where the content came from against what the tool calls returned, plus any <space_context> and <memory> shown to the agent. A reply ending "[…cut]" was shortened for you: don't count something as missing because it isn't in what you can see.
+- When <good_example> is given, treat it as an example of the quality and tone a person liked — NOT an exact match, because live data and phrasing change. Current instructions, skills, and the draft's <change> always take priority over <good_example>; never penalize a result for differing from <good_example> where the instructions or <change> ask for something different.`
 
-export const COMPARE_PROMPT = `You compare two results of an AI agent on the same inputs and the same tool replies: one made with the published version, one with a draft that changes it. An agent version has its system instructions, its on-demand job-specific skills (<skills>, when present, loaded via the Skill tool when needed), its inputs, its result format, its output schema and the model it runs on; you're told which of those the draft changes, and in <change>, exactly which lines it adds and removes. The agent may choose things freely each run (a topic, an example, the wording): two results can differ there by chance, with no version better.
+export const COMPARE_PROMPT = `You compare two results of an AI agent on the same inputs and the same tool replies: one made with the published version, one with a draft that changes it. An agent version has its system instructions, its on-demand job-specific skills (<skills>, when present, loaded via the Skill tool when needed), its shared space context and rules (<space_context>, when present), its pinned working memory (<memory>, when present), its inputs, its result format, its output schema and the model it runs on; you're told which of those the draft changes, and in <change>, exactly which lines it adds and removes. The agent may choose things freely each run (a topic, an example, the wording): two results can differ there by chance, with no version better.
 
 Answer three things, in this order:
 1. The change: does the draft's result do what the lines it adds ask (and stop doing what the lines it removes asked)? "worked", "partly", "didnt", or "untested" when this case gives it nothing to do. Judge only those lines here.
@@ -456,7 +464,7 @@ ${JUDGING_RULES}
 
 Reply with JSON only: {"change": {"result": "worked" | "partly" | "didnt" | "untested", "why": "<one sentence>"}, "verdict": "better" | "same" | "worse" | "mixed", "summary": "<one sentence, the change first>", "better": ["<a shared rule the draft keeps and the published breaks>"], "worse": ["<a shared rule the draft breaks and the published keeps>"], "variation": ["<a difference neither workflow decides>"], "chance_breaks": ["<a shared rule the draft's result broke because of what it chose this run, and how>"], "draft_misses": [{"rule": "<what the draft's workflow asks, in a few words>", "why": "<one sentence>"}], "published_misses": [<the same, for the published result against its own workflow>]}`
 
-export const INSTRUCTIONS_PROMPT = `You check one result of an AI agent against its configuration: does it do what its instructions, any relevant on-demand <skills> (when present), inputs and result format ask?
+export const INSTRUCTIONS_PROMPT = `You check one result of an AI agent against its configuration: does it do what its instructions, any relevant on-demand <skills>, <space_context>, <memory> (when present), inputs and result format ask?
 
 ${JUDGING_RULES}
 
@@ -467,6 +475,10 @@ export interface JudgedAgent {
   instructions: string
   /** On-demand job-specific skills (id -> description & body), when present. */
   skills?: Record<string, { description: string; body: string }>
+  /** Space profile, shared rules, and app boundaries injected into runs. */
+  spaceContext?: string
+  /** Pinned Agent & Space memory injected into runs. */
+  memory?: string
   parameters?: Record<string, { description?: string; required?: boolean }>
   output?: string
   outputSchema?: JsonSchema
@@ -481,6 +493,8 @@ type Judged = { workflow: JudgedAgent; run: CaseRun | { error: string } }
 const JUDGE_PROMPT_MAX = 40_000
 const JUDGE_SKILLS_TOTAL_MAX = 48_000
 const JUDGE_SKILL_BODY_MAX = 24_000
+const JUDGE_CONTEXT_MAX = 12_000
+const APPROVED_EXAMPLE_MAX = 8_000
 const REWRITE_OUTPUT_MAX = 60_000
 
 function skillsBlockWithMeta(skills: JudgedAgent['skills']): { text: string; truncated: Set<string> } {
@@ -514,8 +528,16 @@ function workflowForJudgeWithMeta(tag: string, w: JudgedAgent, params: Record<st
   const promptTruncated = filled.length > JUDGE_PROMPT_MAX
   const shownInstr = promptTruncated ? `${filled.slice(0, JUDGE_PROMPT_MAX)}\n[…cut]` : filled
   const skillsMeta = skillsBlockWithMeta(w.skills)
+  const spaceBlock = w.spaceContext?.trim()
+    ? `<space_context>\n${w.spaceContext.trim().slice(0, JUDGE_CONTEXT_MAX)}${w.spaceContext.trim().length > JUDGE_CONTEXT_MAX ? '\n[…cut]' : ''}\n</space_context>\n`
+    : ''
+  const memoryBlock = w.memory?.trim()
+    ? `<memory>\n${w.memory.trim().slice(0, JUDGE_CONTEXT_MAX)}${w.memory.trim().length > JUDGE_CONTEXT_MAX ? '\n[…cut]' : ''}\n</memory>\n`
+    : ''
   const text = `<${tag}>\n<instructions${promptTruncated ? ' truncated="yes"' : ''}>\n${shownInstr}\n</instructions>\n` +
     skillsMeta.text +
+    spaceBlock +
+    memoryBlock +
     `<inputs>\n${inputs || 'none'}\n</inputs>\n` +
     `<result_format>\n${w.output?.trim() || 'none'}\n</result_format>\n` +
     `<output_schema>\n${w.outputSchema ? JSON.stringify(w.outputSchema) : 'none'}\n</output_schema>\n` +
@@ -578,13 +600,48 @@ const sameJson = (a: unknown, b: unknown): boolean => {
   return JSON.stringify(norm(a)) === JSON.stringify(norm(b))
 }
 
-/** A run as the judge reads it: what its tools returned, then its result. */
+function standInKind(call: SeenCall, standIns: StandIn[] | undefined, consumed: Set<number>): 'not-sent' | 'replayed' | undefined {
+  if (standIns?.length) {
+    const sig = JSON.stringify(call.input ?? {})
+    const idx = standIns.findIndex(
+      (s, i) => !consumed.has(i) && s.tool === call.tool && JSON.stringify(s.input ?? {}) === sig,
+    )
+    if (idx >= 0) {
+      consumed.add(idx)
+      return standIns[idx]!.replayed ? 'replayed' : 'not-sent'
+    }
+  }
+  if (/^not (?:run|asked): this is a test run\b/i.test(call.output)) return 'not-sent'
+  return undefined
+}
+
+/** A run as the judge reads it: what its tools returned (marking attempted
+ * stand-in calls "tried, not sent" and past-run replays "tried, replayed"),
+ * then its result. */
 function runForJudge(label: string, run: CaseRun | { error: string }): string {
   if ('error' in run) return `${label}: the run failed: ${run.error.slice(0, 500)}\n\n`
   const seen = trimSeen(run.seen)
+  const consumed = new Set<number>()
+  const renderedSeen = seen.map((c) => {
+    const kind = standInKind(c, run.standIns, consumed)
+    const tag = kind === 'not-sent' ? ' — tried, not sent' : kind === 'replayed' ? ' — tried, replayed' : ''
+    return `[${c.tool} ${JSON.stringify(c.input)}${tag}]\n${c.output}`
+  })
+  const extraTried = (run.standIns ?? [])
+    .filter((_s, i) => !consumed.has(i))
+    .map((s) => `[${s.tool} ${JSON.stringify(s.input)} — ${s.replayed ? 'tried, replayed' : 'tried, not sent'}]`)
+  const toolBlocks = [...renderedSeen, ...extraTried]
   return `${label}, tools called: ${run.tools.length ? [...new Set(run.tools)].join(', ') : 'none'}\n` +
-    (seen.length ? `What its tool calls returned:\n<tool_results>\n${seen.map((c) => `[${c.tool} ${JSON.stringify(c.input)}]\n${c.output}`).join('\n\n')}\n</tool_results>\n` : '') +
+    (toolBlocks.length ? `What its tool calls returned:\n<tool_results>\n${toolBlocks.join('\n\n')}\n</tool_results>\n` : '') +
     `<result>\n${run.result.slice(0, 12000)}\n</result>\n\n`
+}
+
+function approvedExampleBlock(output: string | undefined): string {
+  const clean = output?.trim()
+  if (!clean) return ''
+  const cut = clean.length > APPROVED_EXAMPLE_MAX
+  const body = cut ? `${clean.slice(0, APPROVED_EXAMPLE_MAX)}\n[…cut]` : clean
+  return `An example answer a person marked Good on this test (for general quality and tone — NOT an exact match, because live data changes; current instructions, skills, and <change> always take priority over this example):\n<good_example>\n${body}\n</good_example>\n\n`
 }
 
 /** A result that doesn't match its output schema misses that, checked in code. */
@@ -613,11 +670,11 @@ const inputsLine = (params: Record<string, string>): string => `The case's input
 /** One case of a draft round: the draft's result against the published
  * one's, in one judge call. A run that failed is worse than one that
  * didn't, without asking. */
-export async function compareAgentCase(judge: ModelCall, input: { params: Record<string, string>; before: Judged; after: Judged }): Promise<CaseJudgment> {
+export async function compareAgentCase(judge: ModelCall, input: { params: Record<string, string>; before: Judged; after: Judged; approvedOutput?: string }): Promise<CaseJudgment> {
   const { before, after } = input
   if ('error' in after.run || 'error' in before.run) {
     const ok = 'error' in after.run ? before : after
-    const one = 'error' in ok.run ? undefined : await judgeAgentAgainstInstructions(judge, { params: input.params, ...ok })
+    const one = 'error' in ok.run ? undefined : await judgeAgentAgainstInstructions(judge, { params: input.params, ...ok, ...(input.approvedOutput ? { approvedOutput: input.approvedOutput } : {}) })
     if ('error' in after.run && 'error' in before.run) {
       return {
         summary: `Both runs failed (draft: ${after.run.error.slice(0, 140)}; published: ${before.run.error.slice(0, 140)}).`,
@@ -632,6 +689,7 @@ export async function compareAgentCase(judge: ModelCall, input: { params: Record
   const changes = agentChanges(before.workflow, after.workflow)
   const written = changeBlock(before.workflow, after.workflow)
   const content = inputsLine(input.params) +
+    approvedExampleBlock(input.approvedOutput) +
     `What the draft changes: ${changes.length ? changes.join(', ') : 'nothing that shapes the result'}\n\n` +
     written +
     `The published workflow:\n${workflowForJudge('published_workflow', before.workflow, input.params)}` +
@@ -661,9 +719,9 @@ export async function compareAgentCase(judge: ModelCall, input: { params: Record
 
 /** One case of a round of the published version alone: does its result
  * do what its workflow asks? */
-export async function judgeAgentAgainstInstructions(judge: ModelCall, input: { params: Record<string, string> } & Judged): Promise<CaseJudgment> {
+export async function judgeAgentAgainstInstructions(judge: ModelCall, input: { params: Record<string, string>; approvedOutput?: string } & Judged): Promise<CaseJudgment> {
   if ('error' in input.run) return { summary: `The run failed: ${input.run.error.slice(0, 200)}`, misses: [{ rule: 'Finishes its run', why: input.run.error.slice(0, 300) }] }
-  const content = inputsLine(input.params) + `The workflow:\n${workflowForJudge('workflow', input.workflow, input.params)}` + runForJudge('The result', input.run)
+  const content = inputsLine(input.params) + approvedExampleBlock(input.approvedOutput) + `The workflow:\n${workflowForJudge('workflow', input.workflow, input.params)}` + runForJudge('The result', input.run)
   try {
     const a = await askJudge(judge, INSTRUCTIONS_PROMPT, content)
     return { summary: typeof a.summary === 'string' ? a.summary.slice(0, 400) : '', misses: [...schemaMiss(input), ...missesOf(a.misses)] }
@@ -812,9 +870,16 @@ export interface DraftEvalStatus {
   publishedVersion?: number
   broken?: number[]
   unjudged?: number[]
+  /** True when the draft changed instructions/skills/format, passed, and every
+   * judged case marked the change "untested". Warning only (never blocks publish,
+   * and never set on model-only drafts where `change` is omitted). */
+  changeUntested?: boolean
+  /** True when the space's About, rules, app boundaries, or pinned memory
+   * changed after this evaluation ran. Informational note only — never blocks publish. */
+  contextChanged?: boolean
 }
 
-export function draftAgentEvalStatus(evals: AgentEvals, draftSavedAt: string, currentVersion?: number | null): DraftEvalStatus {
+export function draftAgentEvalStatus(evals: AgentEvals, draftSavedAt: string, currentVersion?: number | null, currentContextHash?: string): DraftEvalStatus {
   const base = { total: evals.cases.length }
   if (!evals.cases.length) return { state: 'no_cases', ...base }
   const draftRounds = evals.rounds.filter((r) => r.draft && r.mode === 'compare')
@@ -840,7 +905,13 @@ export function draftAgentEvalStatus(evals: AgentEvals, draftSavedAt: string, cu
     else if (!v) unjudged.push(i + 1)
   })
   const state = broken.length ? 'broken' : unjudged.length ? 'unjudged' : 'passed'
-  return { state, ...base, verdicts, ...(tested.workflowVersion ? { publishedVersion: tested.workflowVersion } : {}), ...(broken.length ? { broken } : {}), ...(unjudged.length ? { unjudged } : {}) }
+  const checkedChanges = evals.cases
+    .map((c) => byCase.get(c.id)?.judgment)
+    .filter((j): j is CaseJudgment & { change: NonNullable<CaseJudgment['change']> } => Boolean(j && !j.judgeError && j.change))
+    .map((j) => j.change.result)
+  const changeUntested = state === 'passed' && checkedChanges.length > 0 && checkedChanges.every((r) => r === 'untested')
+  const contextChanged = currentContextHash !== undefined && (tested.contextHash ?? '') !== currentContextHash
+  return { state, ...base, verdicts, ...(tested.workflowVersion ? { publishedVersion: tested.workflowVersion } : {}), ...(broken.length ? { broken } : {}), ...(unjudged.length ? { unjudged } : {}), ...(changeUntested ? { changeUntested: true } : {}), ...(contextChanged ? { contextChanged: true } : {}) }
 }
 
 /** Whether a draft may be published, from where it stands on its eval
@@ -896,8 +967,17 @@ export interface EvalRunDeps {
   runCase(c: EvalCase): Promise<CaseRun>
 }
 
-const caseRunOf = (run: CaseRun | { error: string }): Pick<EvalCaseResult, 'result' | 'error' | 'tools' | 'standIns' | 'seen'> =>
-  'error' in run ? { error: run.error } : { result: run.result.slice(0, 20000), tools: [...new Set(run.tools)], ...(run.standIns?.length ? { standIns: run.standIns.slice(0, 50) } : {}), ...(run.seen?.length ? { seen: trimSeen(run.seen) } : {}) }
+const caseRunOf = (run: CaseRun | { error: string }): Pick<EvalCaseResult, 'result' | 'error' | 'tools' | 'standIns' | 'seen' | 'usedLiveData'> => {
+  if ('error' in run) return { error: run.error }
+  const live = resultUsedLiveData(run)
+  return {
+    result: run.result.slice(0, 20000),
+    tools: [...new Set(run.tools)],
+    ...(run.standIns?.length ? { standIns: run.standIns.slice(0, 50) } : {}),
+    ...(run.seen?.length ? { seen: trimSeen(run.seen) } : {}),
+    ...(live ? { usedLiveData: true } : {}),
+  }
+}
 
 const attempt = async (run: () => Promise<CaseRun>): Promise<CaseRun | { error: string }> => {
   try {
@@ -940,10 +1020,16 @@ export function startAgentEvalRound(deps: EvalRunDeps): Promise<EvalRound> {
           params: c.params,
           before: { workflow: baseline.workflow, run: published },
           after: { workflow: deps.workflow, run },
+          ...(c.approved?.output ? { approvedOutput: c.approved.output } : {}),
         })
       } else {
         progress({ current: i, stage: 'judge' })
-        judgment = await judgeAgentAgainstInstructions(deps.judge, { params: c.params, workflow: deps.workflow, run })
+        judgment = await judgeAgentAgainstInstructions(deps.judge, {
+          params: c.params,
+          workflow: deps.workflow,
+          run,
+          ...(c.approved?.output ? { approvedOutput: c.approved.output } : {}),
+        })
       }
       results.push({
         caseId: c.id,
@@ -955,6 +1041,7 @@ export function startAgentEvalRound(deps: EvalRunDeps): Promise<EvalRound> {
       finished.push({ ...(judgment.verdict ? { verdict: judgment.verdict } : {}), misses: judgment.misses.length, ...('error' in run ? { error: true } : {}), ...(judgment.judgeError ? { judgeError: true } : {}) })
       progress()
     }
+    const contextHash = evalContextHash(deps.baseline?.workflow ?? deps.workflow)
     const round: EvalRound = {
       at: startedAt,
       mode: deps.baseline ? 'compare' : 'instructions',
@@ -962,6 +1049,7 @@ export function startAgentEvalRound(deps: EvalRunDeps): Promise<EvalRound> {
       ...(deps.workflowVersion ? { workflowVersion: deps.workflowVersion } : {}),
       model: deps.model,
       ...(deps.baseline?.model ? { publishedModel: deps.baseline.model } : {}),
+      ...(contextHash ? { contextHash } : {}),
       judge: deps.judgeLabel,
       cases: results,
     }
@@ -987,8 +1075,9 @@ export function adoptAgentDraftEvaluation(agentDir: string, workflowId: string, 
     workflowVersion: version,
     fromDraft: { savedAt: draftSavedAt },
     model: tested.model,
+    ...(tested.contextHash ? { contextHash: tested.contextHash } : {}),
     judge: tested.judge,
-    cases: tested.cases.map(({ caseId, paramsHash, result, error, tools, standIns, seen, judgment }) => ({
+    cases: tested.cases.map(({ caseId, paramsHash, result, error, tools, standIns, seen, usedLiveData, judgment }) => ({
       caseId,
       ...(paramsHash ? { paramsHash } : {}),
       ...(result !== undefined ? { result } : {}),
@@ -996,6 +1085,7 @@ export function adoptAgentDraftEvaluation(agentDir: string, workflowId: string, 
       ...(tools ? { tools } : {}),
       ...(standIns ? { standIns } : {}),
       ...(seen ? { seen } : {}),
+      ...(usedLiveData ? { usedLiveData: true } : {}),
       // A run that failed misses finishing, as when the version is evaluated on its own.
       judgment: error !== undefined
         ? { summary: '', misses: [{ rule: 'Finishes its run', why: error.slice(0, 300) }] }
@@ -1006,10 +1096,58 @@ export function adoptAgentDraftEvaluation(agentDir: string, workflowId: string, 
   return true
 }
 
+const STATIC_EVAL_TOOLS = new Set(['Skill', 'use_tools'])
+
+/** Deterministic hash of the Space context + pinned memory injected into an
+ * eval run (empty string when neither is set). */
+export function evalContextHash(ctx?: Pick<JudgedAgent, 'spaceContext' | 'memory'>): string {
+  const spaceContext = ctx?.spaceContext?.trim() ?? ''
+  const memory = ctx?.memory?.trim() ?? ''
+  if (!spaceContext && !memory) return ''
+  return createHash('sha256').update(JSON.stringify([spaceContext, memory])).digest('hex').slice(0, 16)
+}
+
+/** True when an eval result actually ran a live (non-replayed, non-stand-in,
+ * non-denied) tool call that may return changing live data. */
+export function resultUsedLiveData(run: Pick<EvalCaseResult, 'tools' | 'standIns' | 'seen' | 'usedLiveData'> | undefined): boolean {
+  if (!run) return false
+  if (run.usedLiveData) return true
+  const standInCounts = new Map<string, number>()
+  for (const s of run.standIns ?? []) {
+    standInCounts.set(s.tool, (standInCounts.get(s.tool) ?? 0) + 1)
+  }
+  const seenTools = new Set<string>()
+  if (run.seen?.length) {
+    const remaining = new Map(standInCounts)
+    for (const call of run.seen) {
+      seenTools.add(call.tool)
+      if (STATIC_EVAL_TOOLS.has(call.tool)) continue
+      if (call.output.startsWith('Denied:')) continue
+      const left = remaining.get(call.tool) ?? 0
+      if (left > 0) remaining.set(call.tool, left - 1)
+      else return true
+    }
+  }
+  // Also inspect untrimmed `tools` for calls dropped past SEEN_TOTAL (60k chars)
+  // or on older rounds saved without `seen`.
+  for (const tool of run.tools ?? []) {
+    if (STATIC_EVAL_TOOLS.has(tool)) continue
+    if (seenTools.has(tool)) continue
+    if ((standInCounts.get(tool) ?? 0) === 0) return true
+  }
+  return false
+}
+
 /** The published version's results already had, by case, for a draft's
  * comparison to use instead of running it again: from that version's
- * latest round on the same model, skipping any case whose inputs changed. */
-export function publishedAgentResults(evals: AgentEvals, version: number | undefined, currentModel?: string): Record<string, CaseRun> {
+ * latest round on the same model and Space context/memory, skipping any case
+ * whose inputs changed or whose previous published answer read live data. */
+export function publishedAgentResults(
+  evals: AgentEvals,
+  version: number | undefined,
+  currentModel?: string,
+  currentContextHash?: string,
+): Record<string, CaseRun> {
   const caseById = new Map(evals.cases.map((c) => [c.id, c]))
   const last = evals.rounds.find((r) => {
     if (r.workflowVersion !== version || (r.mode !== 'compare' && r.draft)) return false
@@ -1017,12 +1155,14 @@ export function publishedAgentResults(evals: AgentEvals, version: number | undef
     const baselineModel = r.mode === 'compare' ? (r.publishedModel ?? r.model) : r.model
     return baselineModel === currentModel
   })
+  if (!last) return {}
+  if (currentContextHash !== undefined && (last.contextHash ?? '') !== currentContextHash) return {}
   const out: Record<string, CaseRun> = {}
-  for (const c of last?.cases ?? []) {
+  for (const c of last.cases ?? []) {
     const currentCase = caseById.get(c.caseId)
-    if (currentCase && !caseResultMatchesCase(c, last!.at, currentCase)) continue
-    const had = last!.mode === 'compare' ? c.published : c
-    if (had?.result !== undefined && !had.error) out[c.caseId] = { result: had.result, tools: had.tools ?? [], ...(had.standIns ? { standIns: had.standIns } : {}), ...(had.seen ? { seen: had.seen } : {}) }
+    if (currentCase && !caseResultMatchesCase(c, last.at, currentCase)) continue
+    const had = last.mode === 'compare' ? c.published : c
+    if (had?.result !== undefined && !had.error && !resultUsedLiveData(had)) out[c.caseId] = { result: had.result, tools: had.tools ?? [], ...(had.standIns ? { standIns: had.standIns } : {}), ...(had.seen ? { seen: had.seen } : {}) }
   }
   return out
 }

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readAgentJob, readWorkspacePolicies, setAgentJobFields, agentRunMessage, writeWorkspacePolicies } from '#core/agent-jobs.js'
-import { addAgentEvalCase, changeBlock, clearOrphanedEvalRound, rotatableAgentCases, adoptAgentDraftEvaluation, publishedAgentResults, compareAgentCase, improveAgentFromEvaluation, pickAgentJudge, setAgentJudgeModel, agentChanges, trimSeen, draftAgentEvalStatus, publishAgentCheck, readAgentEvals, runFeedbackFrom, startAgentEvalRound, agentScores, updateAgentEvalCase } from '#web/agent-evals.js'
+import { addAgentEvalCase, approveAgentEvalCase, changeBlock, clearOrphanedEvalRound, COMPARE_PROMPT, evalContextHash, INSTRUCTIONS_PROMPT, resultUsedLiveData, rotatableAgentCases, adoptAgentDraftEvaluation, publishedAgentResults, compareAgentCase, improveAgentFromEvaluation, judgeAgentAgainstInstructions, pickAgentJudge, setAgentJudgeModel, agentChanges, trimSeen, draftAgentEvalStatus, publishAgentCheck, readAgentEvals, runFeedbackFrom, startAgentEvalRound, agentScores, updateAgentEvalCase } from '#web/agent-evals.js'
 import type { AgentRun } from '#core/agent-runs.js'
 import type { ModelCall } from '#core/run-agent.js'
 
@@ -384,5 +384,239 @@ describe('a workflow evidence', () => {
     raw.running = { startedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), done: 0, total: 2 }
     writeFileSync(file, JSON.stringify(raw))
     expect(readAgentEvals(dir, 'reply').running).toBeUndefined()
+  })
+
+  it('passes space context, pinned memory, "tried, not sent" stand-ins, and Good reference answers to the judge', async () => {
+    const dir = agentWithWorkflow()
+    const c1 = addAgentEvalCase(dir, 'reply', { params: { order_number: 'EM-9' } })
+    approveAgentEvalCase(dir, 'reply', c1.id, { at: '2026-12-20T00:00:00Z', output: 'Hi! Order EM-9 ships Friday via UPS.', version: 1 })
+    const prompts: string[] = []
+    const judge: ModelCall = async (messages) => {
+      prompts.push(String(messages[0]!.content))
+      return judgeSays('{"change": {"result": "worked", "why": "Tried refund."}, "verdict": "better", "summary": "Good.", "better": [], "worse": [], "draft_misses": [], "published_misses": []}')([], '', [])
+    }
+
+    // 1. Compare mode receives <space_context>, <memory>, <good_example>, and "tried, not sent" stand-in tags
+    const savedAt = '2026-12-29T00:00:00.000Z'
+    await startAgentEvalRound({
+      agentDir: dir, workflowId: 'reply', model: 'm', judgeLabel: 'j', judge, draft: { savedAt }, workflowVersion: 1,
+      workflow: {
+        instructions: 'Refund broken items.',
+        spaceContext: 'Space context:\nCeramics shop.\n\nRules for every job in this space:\n- Never promise EU delivery dates.',
+        memory: 'Remembered facts (authoritative):\n- Refund cap is $50.',
+      },
+      baseline: {
+        workflow: {
+          instructions: 'Reply politely.',
+          spaceContext: 'Space context:\nCeramics shop.\n\nRules for every job in this space:\n- Never promise EU delivery dates.',
+          memory: 'Remembered facts (authoritative):\n- Refund cap is $50.',
+        },
+        reuse: {},
+        runCase: async () => ({ result: 'I would refund you.', tools: [] }),
+      },
+      runCase: async () => ({
+        result: 'Refund initiated for EM-9.',
+        tools: ['refund_order'],
+        standIns: [{ tool: 'refund_order', input: { order: 'EM-9' }, replayed: false }],
+        seen: [{ tool: 'refund_order', input: { order: 'EM-9' }, output: 'not run: this is a test run, so a call that changes something, or would need approval, isn\'t made.' }],
+      }),
+    })
+    expect(prompts[0]).toContain('<space_context>\nSpace context:\nCeramics shop.')
+    expect(prompts[0]).toContain('<memory>\nRemembered facts (authoritative):\n- Refund cap is $50.\n</memory>')
+    expect(prompts[0]).toContain('<good_example>\nHi! Order EM-9 ships Friday via UPS.\n</good_example>')
+    expect(prompts[0]).toContain('NOT an exact match, because live data changes')
+    expect(prompts[0]).toContain('[refund_order {"order":"EM-9"} — tried, not sent]')
+
+    // 2. Judge prompts require real attempted calls (prose alone doesn't count)
+    expect(COMPARE_PROMPT).toContain('an action counts ONLY if the agent really tried the call')
+    expect(COMPARE_PROMPT).toContain('tried, not sent')
+    expect(INSTRUCTIONS_PROMPT).toContain('<space_context>')
+    expect(INSTRUCTIONS_PROMPT).toContain('<memory>')
+    expect(INSTRUCTIONS_PROMPT).toContain('<good_example>')
+
+    // 3. Instructions-only mode also receives <good_example>, <space_context>, <memory>, and leftover stand-ins
+    let instrPrompt = ''
+    await judgeAgentAgainstInstructions(
+      async (messages) => { instrPrompt = String(messages[0]!.content); return judgeSays('{"summary":"ok","misses":[]}')([], '', []) },
+      {
+        params: { order_number: 'EM-9' },
+        approvedOutput: 'Hi! Order EM-9 ships Friday via UPS.',
+        workflow: { instructions: 'Refund.', spaceContext: 'Rules:\n- Keep it short.', memory: 'Fact: VIP.' },
+        run: { result: 'Done.', tools: ['send_email'], standIns: [{ tool: 'send_email', input: { to: 'a@b.com' }, replayed: false }] },
+      },
+    )
+    expect(instrPrompt).toContain('<good_example>\nHi! Order EM-9 ships Friday via UPS.\n</good_example>')
+    expect(instrPrompt).toContain('<space_context>\nRules:\n- Keep it short.\n</space_context>')
+    expect(instrPrompt).toContain('<memory>\nFact: VIP.\n</memory>')
+    expect(instrPrompt).toContain('[send_email {"to":"a@b.com"} — tried, not sent]')
+  })
+
+  it('skips reusing old published results that read live data, while still reusing pure or fully replayed results', async () => {
+    expect(resultUsedLiveData({ tools: [] })).toBe(false)
+    expect(resultUsedLiveData({ tools: ['Skill', 'use_tools'], seen: [{ tool: 'Skill', input: { skill: 'x' }, output: 'body' }] })).toBe(false)
+    expect(resultUsedLiveData({
+      tools: ['lookup_order'],
+      standIns: [{ tool: 'lookup_order', input: { id: '1' }, replayed: true }],
+      seen: [{ tool: 'lookup_order', input: { id: '1' }, output: 'replayed' }],
+    })).toBe(false)
+    expect(resultUsedLiveData({
+      tools: ['send_email'],
+      standIns: [{ tool: 'send_email', input: { to: 'a@b.com' }, replayed: false }],
+      seen: [{ tool: 'send_email', input: { to: 'a@b.com' }, output: 'not run: this is a test run' }],
+    })).toBe(false)
+    expect(resultUsedLiveData({
+      tools: ['lookup_order'],
+      seen: [{ tool: 'lookup_order', input: { id: '1' }, output: 'live order status' }],
+    })).toBe(true)
+
+    const dir = agentWithWorkflow()
+    const liveCase = addAgentEvalCase(dir, 'reply', { params: { order_number: 'LIVE-1' } })
+    const replayedCase = addAgentEvalCase(dir, 'reply', { params: { order_number: 'REP-1' } })
+    const pureCase = addAgentEvalCase(dir, 'reply', { params: { order_number: 'PURE-1' } })
+    await startAgentEvalRound({
+      agentDir: dir, workflowId: 'reply', model: 'openai gpt-5', judgeLabel: 'j',
+      judge: judgeSays('{"summary": "ok", "misses": []}'), workflowVersion: 2,
+      workflow: { instructions: 'Reply.' },
+      runCase: async ({ params }) => {
+        if (params.order_number === 'LIVE-1') {
+          return { result: 'Live status', tools: ['lookup_order'], seen: [{ tool: 'lookup_order', input: {}, output: 'open' }] }
+        }
+        if (params.order_number === 'REP-1') {
+          return {
+            result: 'Replayed status',
+            tools: ['lookup_order'],
+            standIns: [{ tool: 'lookup_order', input: {}, replayed: true }],
+            seen: [{ tool: 'lookup_order', input: {}, output: 'recorded' }],
+          }
+        }
+        return { result: 'Pure text', tools: ['Skill'], seen: [{ tool: 'Skill', input: { skill: 'reply' }, output: '...' }] }
+      },
+    })
+    const reused = publishedAgentResults(readAgentEvals(dir, 'reply'), 2, 'openai gpt-5')
+    expect(reused[liveCase.id]).toBeUndefined()
+    expect(reused[replayedCase.id]?.result).toBe('Replayed status')
+    expect(reused[pureCase.id]?.result).toBe('Pure text')
+  })
+
+  it('flags changeUntested warning when no test exercised a written change without blocking publish, and never flags model-only changes', async () => {
+    const dir = agentWithWorkflow()
+    addAgentEvalCase(dir, 'reply', { params: { order_number: 'EM-1' } })
+    const savedAt = '2026-12-29T01:00:00.000Z'
+
+    // Written change where every case comes back change.result = 'untested'
+    await startAgentEvalRound({
+      agentDir: dir, workflowId: 'reply', model: 'm', judgeLabel: 'j',
+      judge: judgeSays('{"change": {"result": "untested", "why": "Case has no EU order."}, "verdict": "same", "summary": "Same.", "better": [], "worse": [], "draft_misses": [], "published_misses": []}'),
+      draft: { savedAt }, workflowVersion: 1,
+      workflow: { instructions: 'Reply.\nNever promise EU dates.' },
+      baseline: { workflow: { instructions: 'Reply.' }, reuse: {}, runCase: async () => ({ result: 'A', tools: [] }) },
+      runCase: async () => ({ result: 'A', tools: [] }),
+    })
+    const writtenUntested = draftAgentEvalStatus(readAgentEvals(dir, 'reply'), savedAt, 1)
+    expect(writtenUntested).toMatchObject({ state: 'passed', changeUntested: true })
+    expect(publishAgentCheck(writtenUntested)).toEqual({ ok: true })
+
+    // Model-only change: compareAgentCase omits `change`, so changeUntested is NEVER set
+    const savedAtModel = '2026-12-29T02:00:00.000Z'
+    await startAgentEvalRound({
+      agentDir: dir, workflowId: 'reply', model: 'openai gpt-6', judgeLabel: 'j',
+      judge: judgeSays('{"change": {"result": "untested", "why": ""}, "verdict": "same", "summary": "Same.", "better": [], "worse": [], "draft_misses": [], "published_misses": []}'),
+      draft: { savedAt: savedAtModel }, workflowVersion: 1,
+      workflow: { instructions: 'Reply.', model: 'openai gpt-6' },
+      baseline: { workflow: { instructions: 'Reply.', model: 'openai gpt-5' }, model: 'openai gpt-5', reuse: {}, runCase: async () => ({ result: 'A', tools: [] }) },
+      runCase: async () => ({ result: 'A', tools: [] }),
+    })
+    const modelOnly = draftAgentEvalStatus(readAgentEvals(dir, 'reply'), savedAtModel, 1)
+    expect(modelOnly.state).toBe('passed')
+    expect(modelOnly.changeUntested).toBeUndefined()
+    expect(publishAgentCheck(modelOnly)).toEqual({ ok: true })
+  })
+
+  it('invalidates cached baselines when space context or memory changes, prioritizes instructions over Good examples, marks replayed actions as tried, and catches live calls past 60k chars', async () => {
+    // 1. Space context / memory change invalidates cached published baseline
+    const dir = agentWithWorkflow()
+    const c1 = addAgentEvalCase(dir, 'reply', { params: { order_number: 'EM-1' } })
+    const initialCtx = { spaceContext: 'Space context:\nShop.', memory: '' }
+    await startAgentEvalRound({
+      agentDir: dir, workflowId: 'reply', model: 'openai gpt-5', judgeLabel: 'j',
+      judge: judgeSays('{"summary":"ok","misses":[]}'), workflowVersion: 1,
+      workflow: { instructions: 'Reply.', ...initialCtx },
+      runCase: async () => ({ result: 'Hello in English.', tools: [] }),
+    })
+    // Same context -> reused
+    expect(publishedAgentResults(readAgentEvals(dir, 'reply'), 1, 'openai gpt-5', evalContextHash(initialCtx))[c1.id]?.result).toBe('Hello in English.')
+    // Added space rule ("always Chinese") -> NOT reused
+    const chineseCtx = { spaceContext: 'Space context:\nShop.\n\nRules for every job in this space:\n- Always answer in Chinese.', memory: '' }
+    expect(publishedAgentResults(readAgentEvals(dir, 'reply'), 1, 'openai gpt-5', evalContextHash(chineseCtx))).toEqual({})
+    // Added pinned memory -> NOT reused
+    const memCtx = { spaceContext: 'Space context:\nShop.', memory: 'Remembered facts:\n- VIP customer.' }
+    expect(publishedAgentResults(readAgentEvals(dir, 'reply'), 1, 'openai gpt-5', evalContextHash(memCtx))).toEqual({})
+
+    // Compare round stays valid (non-blocking) after space context changes, with contextChanged: true
+    const savedAtCtx = '2026-12-29T03:00:00.000Z'
+    await startAgentEvalRound({
+      agentDir: dir, workflowId: 'reply', model: 'openai gpt-5', judgeLabel: 'j',
+      judge: judgeSays('{"change":{"result":"worked","why":"ok"},"verdict":"better","summary":"Better.","better":[],"worse":[],"draft_misses":[],"published_misses":[]}'),
+      draft: { savedAt: savedAtCtx }, workflowVersion: 1,
+      workflow: { instructions: 'Reply briefly.', ...initialCtx },
+      baseline: { workflow: { instructions: 'Reply.', ...initialCtx }, model: 'openai gpt-5', reuse: {}, runCase: async () => ({ result: 'A', tools: [] }) },
+      runCase: async () => ({ result: 'B', tools: [] }),
+    })
+    expect(draftAgentEvalStatus(readAgentEvals(dir, 'reply'), savedAtCtx, 1, evalContextHash(initialCtx)).contextChanged).toBeUndefined()
+    const afterRuleChange = draftAgentEvalStatus(readAgentEvals(dir, 'reply'), savedAtCtx, 1, evalContextHash(chineseCtx))
+    expect(afterRuleChange).toMatchObject({ state: 'passed', contextChanged: true })
+    expect(publishAgentCheck(afterRuleChange)).toEqual({ ok: true })
+
+    // 2. Instructions & <change> take priority over <good_example>
+    expect(COMPARE_PROMPT).toContain('always take priority over <good_example>')
+    expect(INSTRUCTIONS_PROMPT).toContain('always take priority over <good_example>')
+
+    // 3. Live tool call after >60,000 chars of earlier replayed tool output is still caught before trimSeen
+    const bigCase = addAgentEvalCase(dir, 'reply', { params: { order_number: 'BIG-1' } })
+    await startAgentEvalRound({
+      agentDir: dir, workflowId: 'reply', model: 'openai gpt-5', judgeLabel: 'j',
+      judge: judgeSays('{"summary":"ok","misses":[]}'), workflowVersion: 2,
+      workflow: { instructions: 'Reply.' },
+      runCase: async ({ params }) => {
+        if (params.order_number !== 'BIG-1') return { result: 'Pure.', tools: [] }
+        return {
+          result: 'Checked live data after long replay.',
+          tools: ['big_replay_tool', 'live_fetch'],
+          standIns: [
+            { tool: 'big_replay_tool', input: { page: 1 }, replayed: true },
+            { tool: 'big_replay_tool', input: { page: 2 }, replayed: true },
+          ],
+          seen: [
+            { tool: 'big_replay_tool', input: { page: 1 }, output: 'a'.repeat(35_000) },
+            { tool: 'big_replay_tool', input: { page: 2 }, output: 'b'.repeat(35_000) },
+            { tool: 'live_fetch', input: { id: 1 }, output: 'fresh live payload' },
+          ],
+        }
+      },
+    })
+    const savedBig = readAgentEvals(dir, 'reply').rounds[0]!.cases.find((c) => c.caseId === bigCase.id)!
+    // trimSeen dropped live_fetch after 60k chars, yet usedLiveData persisted true and prevented reuse
+    expect(savedBig.seen?.some((s) => s.tool === 'live_fetch')).toBe(false)
+    expect(savedBig.usedLiveData).toBe(true)
+    expect(publishedAgentResults(readAgentEvals(dir, 'reply'), 2, 'openai gpt-5')[bigCase.id]).toBeUndefined()
+    expect(publishedAgentResults(readAgentEvals(dir, 'reply'), 2, 'openai gpt-5')[c1.id]?.result).toBe('Pure.')
+
+    // 4. Replayed actions are explicitly marked "tried, replayed" and explained in JUDGING_RULES
+    expect(COMPARE_PROMPT).toContain('tried, replayed')
+    let replayedPrompt = ''
+    await judgeAgentAgainstInstructions(
+      async (messages) => { replayedPrompt = String(messages[0]!.content); return judgeSays('{"summary":"ok","misses":[]}')([], '', []) },
+      {
+        params: { order_number: 'EM-1' },
+        workflow: { instructions: 'Send confirmation.' },
+        run: {
+          result: 'Sent.',
+          tools: ['send_email'],
+          standIns: [{ tool: 'send_email', input: { to: 'ann@example.com' }, replayed: true }],
+          seen: [{ tool: 'send_email', input: { to: 'ann@example.com' }, output: '{"sent":true}' }],
+        },
+      },
+    )
+    expect(replayedPrompt).toContain('[send_email {"to":"ann@example.com"} — tried, replayed]')
   })
 })

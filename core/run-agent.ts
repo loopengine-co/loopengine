@@ -1023,6 +1023,22 @@ function spaceContextBlock(agentName: string): string {
   return sections.join('\n\n')
 }
 
+/** The exact Space context and pinned working memory that `runAgent()` injects
+ * into an agent's system prompt during eval runs (`tenant: 'default'`, no customer
+ * partition). Exposed so the Evaluate judge sees the same space rules and facts
+ * the agent had. */
+export function agentEvalContext(config: AgentConfig): { spaceContext?: string; memory?: string } {
+  const spaceContext = config.context === false ? '' : spaceContextBlock(config.name)
+  const memoryCfg = resolveMemoryConfig(config)
+  const memory = memoryPromptBlock(config.name, memoryCfg, getMemoryStore(), {
+    tenant: 'default',
+  })
+  return {
+    ...(spaceContext ? { spaceContext } : {}),
+    ...(memory ? { memory } : {}),
+  }
+}
+
 function contextToolHints(config: AgentConfig, history: Message[], userMessage?: string, onlyTools?: string[]): { namedText: string; usedTools: Set<string> } {
   const parts = [config.systemPrompt, userMessage ?? '']
   const usedTools = new Set<string>(onlyTools ?? [])

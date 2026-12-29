@@ -190,6 +190,50 @@ describe('the Evaluate tab', () => {
     expect(p.text('#evReview')).toContain('Brings back version 1')
     expect(p.$('[data-ev-restore="1"]').disabled).toBe(true)
   })
+
+  it('shows "No test tried this change" warning without blocking Publish, and hides it for model-only changes', async () => {
+    const untestedRound = {
+      mode: 'compare', at: '2026-12-20T01:00:00Z', workflowVersion: 1, draft: { savedAt: SAVED_AT },
+      cases: [{ caseId: 'c1', result: 'On its way.', judgment: { verdict: 'same', summary: 'Same.', change: { result: 'untested', why: 'Not an EU order.' }, misses: [] } }],
+    }
+    const warn = await openEvaluate({
+      draft: draftView({ evaluation: { state: 'passed', changeUntested: true } }),
+      evals: { cases: [CASE], rounds: [untestedRound] },
+    })
+    expect(warn.text('#evReview')).toContain('No test tried this change')
+    expect(warn.$('#evPublishBtn').disabled).toBe(false)
+
+    const modelRound = {
+      mode: 'compare', at: '2026-12-20T01:00:00Z', workflowVersion: 1, draft: { savedAt: SAVED_AT },
+      cases: [{ caseId: 'c1', result: 'On its way.', judgment: { verdict: 'same', summary: 'Same.', misses: [] } }],
+    }
+    const modelOnly = await openEvaluate({
+      draft: draftView({ evaluation: { state: 'passed' }, changes: [{ field: 'model', from: 'gpt-5', to: 'gpt-6' }] }),
+      evals: { cases: [CASE], rounds: [modelRound] },
+    })
+    expect(modelOnly.text('#evReview')).not.toContain('No test tried this change')
+    expect(modelOnly.$('#evPublishBtn').disabled).toBe(false)
+  })
+
+  it('shows judge error summary instead of boolean "true", and shows a non-blocking note when space rules changed', async () => {
+    const judgeErrRound = {
+      mode: 'compare', at: '2026-12-20T01:00:00Z', workflowVersion: 1, draft: { savedAt: SAVED_AT },
+      cases: [{ caseId: 'c1', result: 'On its way.', judgment: { judgeError: true, summary: 'Couldn’t judge this case: rate limit', misses: [] } }],
+    }
+    const errPage = await openEvaluate({
+      draft: draftView({ evaluation: { state: 'unjudged', unjudged: [1] } }),
+      evals: { cases: [CASE], rounds: [judgeErrRound] },
+    })
+    expect(errPage.text('#evReview')).toContain('Couldn’t judge this case: rate limit')
+    expect(errPage.text('#evReview')).not.toContain('Test 1 true')
+
+    const ctxPage = await openEvaluate({
+      draft: draftView({ evaluation: { state: 'passed', contextChanged: true } }),
+      evals: { cases: [CASE], rounds: [compared('better')] },
+    })
+    expect(ctxPage.text('#evReview')).toContain('Space rules or memory changed since this check.')
+    expect(ctxPage.$('#evPublishBtn').disabled).toBe(false)
+  })
 })
 
 describe('rating a run on the Runs tab', () => {

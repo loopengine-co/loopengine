@@ -2231,6 +2231,8 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ev-check { padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 13.5px; }
   .ev-check.is-good { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); background: var(--good-soft); }
   .ev-check.is-bad { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); background: var(--bad-soft); }
+  .ev-check.is-warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: var(--warn-soft); }
+  .ev-warn { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; font-size: 13px; color: var(--ink-muted); }
   .ev-check .ev-judge-list { margin-top: 10px; }
   .ev-good-btn.is-on { background: var(--good-soft); border-color: color-mix(in srgb, var(--good) 45%, var(--line)); color: var(--good); }
   .ev-case-actions .ev-x { width: 32px; height: 32px; padding: 0; color: var(--ink-muted); }

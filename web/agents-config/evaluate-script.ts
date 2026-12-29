@@ -305,7 +305,7 @@ export const evaluateScript: string = `  // ---- Evaluate tab ----
       var v = j.verdict && !j.judgeError ? j.verdict : 'err';
       counts[v]++;
       var p = EV_VERDICTS[v] || ['deny', 'Not checked'];
-      var why = v === 'err' ? (c.error || j.judgeError || 'The model that checks answers did not give a verdict.') : (j.summary || '');
+      var why = v === 'err' ? (c.error || j.summary || 'The model that checks answers did not give a verdict.') : (j.summary || '');
       return '<div class="ev-judge-item"><span class="le-pill ' + p[0] + '">' + p[1] + '</span><span>' + (number[c.caseId] ? '<strong>Test ' + number[c.caseId] + '</strong> ' : '') + escapeHtml(String(why)) + '</span></div>';
     }).join('');
     var n = rv.round.cases.length;
@@ -317,8 +317,21 @@ export const evaluateScript: string = `  // ---- Evaluate tab ----
     if (counts.err) parts.push(counts.err + ' could not be checked');
     var line = parts.join(', ');
     line = line.charAt(0).toUpperCase() + line.slice(1) + '.';
-    var tone = bad || counts.err ? ' is-bad' : (counts.better ? ' is-good' : '');
-    return '<details class="ev-check' + tone + '" data-ev-open="check"' + (evIsOpen('check', Boolean(bad || counts.err)) ? ' open' : '') + '><summary><strong>' + escapeHtml(line) + '</strong> <span class="hint">See each test</span></summary><div class="ev-judge-list">' + rows + '</div></details>';
+    var checkedChanges = rv.round.cases
+      .map(function (c) { return c.judgment && !c.judgment.judgeError && c.judgment.change ? c.judgment.change.result : ''; })
+      .filter(Boolean);
+    var untestedChange = Boolean((rv.view && rv.view.evaluation && rv.view.evaluation.changeUntested) ||
+      (!bad && !counts.err && checkedChanges.length > 0 && checkedChanges.every(function (r) { return r === 'untested'; })));
+    var tone = bad || counts.err ? ' is-bad' : (counts.better ? ' is-good' : (untestedChange ? ' is-warn' : ''));
+    var warnPill = untestedChange ? ' <span class="le-pill ask">No test tried this change</span>' : '';
+    var warnNote = untestedChange
+      ? '<p class="ev-warn" role="status">No test exercised the new or edited lines. You can still publish, or add a test that triggers it.</p>'
+      : '';
+    var ctxChanged = Boolean(rv.view && rv.view.evaluation && rv.view.evaluation.contextChanged);
+    var ctxNote = ctxChanged
+      ? '<p class="ev-warn" role="status">Space rules or memory changed since this check. You can still publish, or check again.</p>'
+      : '';
+    return '<details class="ev-check' + tone + '" data-ev-open="check"' + (evIsOpen('check', Boolean(bad || counts.err)) ? ' open' : '') + '><summary><strong>' + escapeHtml(line) + '</strong>' + warnPill + ' <span class="hint">See each test</span></summary>' + warnNote + '<div class="ev-judge-list">' + rows + '</div></details>' + ctxNote;
   }
 
   function evIsOpen(key, dflt) {

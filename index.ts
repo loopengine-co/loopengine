@@ -180,7 +180,7 @@ export { agentAsTool } from './core/agent-as-tool.js'
 // copy of adapters/http.ts (which, like agent-registry.ts, is meant to be
 // owned/edited, not imported — see this file's own header comment).
 
-export { resumeAgent, recordedCalls, type RecordedCall, type EvalModeOptions, loadRules, loadDefaultTools, loadDefaultHooks, resolveAgentHooks, loadSubagentAsTools, MAX_PTC_RESULT_CHARS, createPtcBridge, resolveExecuteCodeToolForAgent, type PtcBridgeRuntime, systemTools, systemSkillsDir } from './core/run-agent.js'
+export { resumeAgent, recordedCalls, type RecordedCall, type EvalModeOptions, agentEvalContext, loadRules, loadDefaultTools, loadDefaultHooks, resolveAgentHooks, loadSubagentAsTools, MAX_PTC_RESULT_CHARS, createPtcBridge, resolveExecuteCodeToolForAgent, type PtcBridgeRuntime, systemTools, systemSkillsDir } from './core/run-agent.js'
 
 export { Compactor, TruncatingSummarizer } from './core/sessions/compaction.js'
 export type { Summarizer, RecoverResult, RecoverAction } from './core/sessions/compaction.js'
@@ -516,7 +516,7 @@ export { checkOutputSchema, checkOutput, jsonInReply, outputSchemaInstructions, 
 export { checkInputSpec, checkInputValue, inputSchemaOf, INPUT_TYPES, INPUT_FORMATS, InputSpecError, type InputSpec, type InputType, type InputFormat } from './core/utils/input-schema.js'
 // An agent's draft and publishing it (web/agent-drafts.ts), plus eval judge helpers (web/agent-evals.ts).
 export { changeAgentDraft, discardAgentDraft, draftSuggestionFrom, isStaleAgentDraft, mergeDraftSuggestions, agentDraftChanges, agentDraftEditInput, readAgentDraft, saveAgentDraft, withAgentDraft, withAgentDraftSkills, isEmptyAgentDraft, agentMessagesText, type DraftSchedule, type DraftSkillEdit, type AgentDraftState, type AgentDraft } from './web/agent-drafts.js'
-export { adoptAgentDraftEvaluation, publishedAgentResults, draftAgentEvalStatus, publishAgentCheck, compareAgentCase, improveAgentFromEvaluation, IMPROVE_FROM_EVAL_PROMPT, pickAgentJudge, setAgentJudgeModel, agentChanges, type JudgedAgent, evalCaseDetail, judgeAgentAgainstInstructions, stopAgentEvalRound, trimSeen, type DraftEvalStatus, type CaseJudgment, type CaseRun, type EvalCaseDetail, type EvalRunning, type InstructionMiss, type SeenCall } from './web/agent-evals.js'
+export { adoptAgentDraftEvaluation, evalContextHash, publishedAgentResults, resultUsedLiveData, draftAgentEvalStatus, publishAgentCheck, compareAgentCase, improveAgentFromEvaluation, IMPROVE_FROM_EVAL_PROMPT, pickAgentJudge, setAgentJudgeModel, agentChanges, type JudgedAgent, evalCaseDetail, judgeAgentAgainstInstructions, stopAgentEvalRound, trimSeen, type DraftEvalStatus, type CaseJudgment, type CaseRun, type EvalCaseDetail, type EvalRunning, type InstructionMiss, type SeenCall } from './web/agent-evals.js'
 export { parseScheduleInput } from './core/scheduler.js'
 export { MAX_TOOL_RESULT_CHARS, capToolResult, shrinkToolResults, shrinkRunToolResults } from './core/tool-result-limits.js'
 

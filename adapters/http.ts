@@ -47,7 +47,7 @@ import {
 } from '#web/agent-file-admin.js'
 import { createSessionStore } from '../core/sessions/session-store.js'
 import { createCheckpointStore, type TurnCheckpoint } from '#core/security/durable-approvals.js'
-import { runAgent, resumeAgent, recordedCalls, loadRules, loadDefaultHooks, loadDefaultTools, resolveAgentHooks, loadSubagentAsTools, resolveExecuteCodeToolForAgent, systemTools, systemSkillsDir } from '#core/run-agent.js'
+import { runAgent, resumeAgent, recordedCalls, agentEvalContext, loadRules, loadDefaultHooks, loadDefaultTools, resolveAgentHooks, loadSubagentAsTools, resolveExecuteCodeToolForAgent, systemTools, systemSkillsDir } from '#core/run-agent.js'
 import { markUntrusted } from '#core/security/input-screen.js'
 import type { AgentConfig, AgentModelConfig, ToolDefinition } from '#core/agent-config.js'
 import type { Message, ModelCall, ModelContentBlock, RunAgentResult } from '#core/run-agent.js'
@@ -103,7 +103,7 @@ import { agentImprovementFocus, agentImprovementOutcome, agentHealth, type Impro
 import { buildAgentAudit, type AgentAudit } from '#web/agent-audit.js'
 import { agentAuditReportHtml } from '#web/agent-audit-report.js'
 import { compressResponses, serveConsoleAsset } from '#web/response-compression.js'
-import { EvidenceError, MAX_CASES, rotatableAgentCases, type EvalRound, adoptAgentDraftEvaluation, clearOrphanedEvalRound, publishedAgentResults, evalCaseDetail, improveAgentFromEvaluation, pickAgentJudge, setAgentJudgeModel, type EvalCaseDetail, type JudgedAgent, type SeenCall, type StandIn, draftAgentEvalStatus, publishAgentCheck, feedbackSourceOf, addAgentEvalCase, agentEvalCandidates, readAgentEvals, removeAgentEvalCase, updateAgentEvalCase, runFeedbackFrom, startAgentEvalRound, stopAgentEvalRound } from '#web/agent-evals.js'
+import { EvidenceError, MAX_CASES, rotatableAgentCases, type EvalRound, adoptAgentDraftEvaluation, clearOrphanedEvalRound, evalContextHash, publishedAgentResults, evalCaseDetail, improveAgentFromEvaluation, pickAgentJudge, setAgentJudgeModel, type EvalCaseDetail, type JudgedAgent, type SeenCall, type StandIn, draftAgentEvalStatus, publishAgentCheck, feedbackSourceOf, addAgentEvalCase, agentEvalCandidates, readAgentEvals, removeAgentEvalCase, updateAgentEvalCase, runFeedbackFrom, startAgentEvalRound, stopAgentEvalRound } from '#web/agent-evals.js'
 import { AgentRunner, getAgentRun, getAgentRunStore, listAgentRuns, agentRunsSince, searchAgentRuns, agentVersionOf, runMemoryAccessForSource, type AgentRun } from '#core/agent-runs.js'
 import { CallbackUrlError, appGets, callbackSecret, deliverCallback, runCallbackPayload, type CallbackPending, type RunAppEvent, type RunCallbackEvent, type RunDecisionsTo } from '#core/run-callbacks.js'
 import {
@@ -931,11 +931,14 @@ async function evalJudge(tested: AgentConfig, chosen?: { provider: string; model
   }
 }
 
-// A workflow version as the judge reads it: what shapes a run's result.
+// A workflow version as the judge reads it: what shapes a run's result
+// (including the Space context and pinned memory the agent actually saw).
 function judgedAgent(w: AgentJob, config: AgentConfig, skills?: Record<string, { description: string; body: string }>): JudgedAgent {
+  const ctx = agentEvalContext(config)
   return {
     instructions: w.instructions,
     ...(skills && Object.keys(skills).length ? { skills } : {}),
+    ...ctx,
     parameters: w.parameters,
     ...(w.output ? { output: w.output } : {}),
     ...(w.outputSchema ? { outputSchema: w.outputSchema } : {}),
@@ -1058,14 +1061,15 @@ async function startEvaluation(agentName: string, id: string, useDraft: boolean)
   const published = readAgentJob(dir, id) ?? workflow
   const live = draft ? await runModel(agentName, id) : tested
   const liveModelLabel = modelLabelOf(live.config)
-  const reuse = draft ? publishedAgentResults(readAgentEvals(dir, id), workflowVersion, liveModelLabel) : {}
+  const liveJudged = judgedAgent(published, live.config, liveSkills)
+  const reuse = draft ? publishedAgentResults(readAgentEvals(dir, id), workflowVersion, liveModelLabel, evalContextHash(liveJudged)) : {}
   const round = startAgentEvalRound({
     agentDir: dir,
     workflowId: id,
     ...(draft ? { draft: { savedAt: draft.savedAt } } : {}),
     ...(workflowVersion ? { workflowVersion } : {}),
     workflow: judgedAgent(first, tested.config, draft ? draftSkills : liveSkills),
-    ...(draft ? { baseline: { workflow: judgedAgent(published, live.config, liveSkills), model: liveModelLabel, reuse, runCase: caseRunner(false) } } : {}),
+    ...(draft ? { baseline: { workflow: liveJudged, model: liveModelLabel, reuse, runCase: caseRunner(false) } } : {}),
     model: modelLabelOf(tested.config),
     judgeLabel: judge.label,
     judge: judge.call,
@@ -2616,7 +2620,9 @@ async function agentDraftView(agent: string, workflow: AgentJob): Promise<{ draf
   if (!draft) return { draft: null, changes: [], current, next: null, stale: false }
   const { changes } = await agentDraftStates(agent, workflow, draft)
   // How the draft did on its eval cases, for Review and publish.
-  const evaluation = draftAgentEvalStatus(readAgentEvals(agentDir(agent), workflow.id), draft.savedAt, current)
+  const entry = getEntry(agent)
+  const ctxHash = entry ? evalContextHash(agentEvalContext(entry.config)) : undefined
+  const evaluation = draftAgentEvalStatus(readAgentEvals(agentDir(agent), workflow.id), draft.savedAt, current, ctxHash)
   return { draft, changes, current, next: current !== null && changes.length ? current + 1 : null, stale: isStaleAgentDraft(draft, current), evaluation }
 }
 
