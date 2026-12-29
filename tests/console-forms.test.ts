@@ -448,8 +448,56 @@ describe('the Context page', () => {
     for (const over of [{}, { steps: [] }, { steps: [], proposal }, { proposal }]) {
       const p = await openPage(job(over))
       expect(p.page.innerHTML.match(/cx-stepcard/g)).toHaveLength(1)
-      expect(p.page.innerHTML).toContain('<section class="cx-sec cx-stepcard" id="cx-steps-card"><div class="cx-head"><h2>Steps</h2>')
+      expect(p.page.innerHTML).toContain('<section class="cx-sec cx-stepcard" id="cx-steps-card"><div class="cx-head"><h2>Usual steps</h2>')
+      expect(p.page.innerHTML).toContain('<section class="cx-sec cx-resultcard" id="cx-result-card"><div class="cx-head"><h2>What should be true when it\u2019s done?</h2>')
+      expect(p.page.innerHTML.indexOf('id="cx-result-card"')).toBeLessThan(p.page.innerHTML.indexOf('id="cx-steps-card"'))
     }
+  })
+
+  it('lets a person write or edit the job result, and automate a result-only job without steps', async () => {
+    const connectedApps = [{ appName: 'github', title: 'GitHub', tools: [{ remote: 'list_repos', decision: 'allow' }] }]
+    const resultOnly = await openPage(
+      job({
+        result: 'The customer gets a correct refund, or a clear reason why not.',
+        steps: [],
+        readiness: { described: true, examples: 0, appsMissing: [], ready: true },
+      }),
+      undefined,
+      [],
+      { connectedApps },
+    )
+    expect(resultOnly.page.innerHTML).toContain('The customer gets a correct refund, or a clear reason why not.')
+    expect(resultOnly.page.innerHTML).toContain('data-build="job_1"')
+    expect(resultOnly.page.innerHTML).toContain('Suggest tools with AI')
+    await resultOnly.press('data-edit', 'result')
+    resultOnly.field('cxResult')!.value = 'Updated done condition'
+    await resultOnly.press('data-save', 'result')
+    expect(resultOnly.state.sent.at(-1)).toMatchObject({ method: 'PUT', url: '/context/jobs/job_1', body: { result: 'Updated done condition' } })
+    await resultOnly.press('data-back')
+    expect(resultOnly.page.innerHTML).toContain('<span class="cx-chip ok">Result set</span>')
+
+    const combinedDraft = await openPage(
+      job({
+        steps: [],
+        readiness: { described: false, examples: 0, appsMissing: [], ready: false },
+        proposal: { by: 'Context Builder', result: 'Customer gets refund or reason.', steps: ['Find order', 'Check date'], tools: { github: ['list_repos'] }, questions: [] },
+      }),
+      undefined,
+      [],
+      { connectedApps },
+    )
+    expect(combinedDraft.page.innerHTML).toContain('Customer gets refund or reason.')
+    expect(combinedDraft.page.innerHTML).toContain('Use result, steps &amp; tools')
+    await combinedDraft.press('data-steps-edit')
+    combinedDraft.field('cxDraftResult')!.value = 'Edited result'
+    combinedDraft.field('cxSteps')!.value = 'Find order\nCheck policy'
+    await combinedDraft.press('data-save', 'steps')
+    expect(combinedDraft.state.sent.map((s) => s.url)).toEqual(['/context/jobs/job_1', '/context/jobs/job_1/steps/discard'])
+    expect(combinedDraft.state.sent[0]!.body).toMatchObject({
+      result: 'Edited result',
+      steps: ['Find order', 'Check policy'],
+      tools: { github: ['list_repos'] },
+    })
   })
 
   it('names the documents read for a draft', async () => {

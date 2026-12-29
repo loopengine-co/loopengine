@@ -104,22 +104,36 @@ describe('a space’s jobs', () => {
     expect(automateNext(withAgent, ready)?.id).toBe(rare.id)
   })
 
-  it('turns a job into the Skill body instructions its agent starts with, including attached documents', () => {
+  it('turns a job into the Skill body instructions its agent starts with, including result, usual steps, and attached documents', () => {
     const doc = createDoc({ title: 'Refund Policy', text: 'Never refund twice.' })
     const j = createJob({
       name: 'Process refunds',
+      result: 'The customer gets a correct refund, or a clear reason why not.',
       steps: ['Find the order', 'Refund it'],
       rules: ['Never refund twice'],
       handoffs: [{ when: 'Over $200', to: 'Lisa' }],
       docs: [doc.id, 'doc_missing'],
     })
     const text = jobInstructions(j, ['Warm and plain'])
-    expect(text).toContain('1. Find the order')
+    expect(text).toContain('Result (what should be true when this job is done):\nThe customer gets a correct refund, or a clear reason why not.')
+    expect(text).toContain('Usual steps:\nThese are the usual steps. If one doesn\'t fit, find another way to reach the result within the rules. If you still can\'t, ask a person — or if running unattended, report clearly what blocked you.\n1. Find the order\n2. Refund it')
+    expect(text.indexOf('Result (')).toBeLessThan(text.indexOf('Usual steps:'))
     expect(text).toContain(`Reference documents (read with system_context_documents using the document id):\n- Refund Policy (${doc.id})`)
     expect(text).not.toContain('doc_missing')
     expect(text).toContain('- Warm and plain')
     expect(text).toContain('- Never refund twice')
     expect(text).toContain('Over $200 → Lisa')
+
+    // Result alone (steps optional) is ready and instructs the agent to work out the steps
+    const resultOnly = createJob({
+      name: 'Answer shipping inquiries',
+      result: 'The customer knows where their package is, or a person takes over if tracking is missing.',
+    })
+    expect(jobReadiness(resultOnly, new Set())).toEqual({ described: true, examples: 0, appsMissing: [], ready: true })
+    const resultOnlyText = jobInstructions(resultOnly)
+    expect(resultOnlyText).toContain('Result (what should be true when this job is done):')
+    expect(resultOnlyText).toContain('Work out the steps needed to reach this result within the rules.')
+    expect(resultOnlyText).not.toContain('Usual steps:')
   })
 
   it('tracks skill on setJobAgent and records deduplicated correction rules on the matching job', () => {
@@ -264,7 +278,7 @@ describe('the scope and job routes', () => {
 describe('the Context page', () => {
   it('parses, and shows a space’s apps, work and suggested jobs', () => {
     for (const s of [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
-    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'What this space covers', 'Apps in this space', 'Work in this space', 'Documents in this space', 'id="cx-sec-memory"', 'Automate next', 'Suggested jobs', 'Ready to automate', '/context/scope', '/context/jobs/suggest', '<h2>Steps</h2>', 'Ask a person', 'jobId: j.id', 'j.skill', 'data-unlink', 'Preview', 'Draft steps with AI', 'Suggest tools with AI', 'Needs steps', 'cxJobSummary', 'cxFSummary']) {
+    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'What this space covers', 'Apps in this space', 'Work in this space', 'Documents in this space', 'id="cx-sec-memory"', 'Automate next', 'Suggested jobs', 'Ready to automate', '/context/scope', '/context/jobs/suggest', 'id="cx-result-card"', 'What should be true when it', '<h2>Usual steps</h2>', 'Ask a person', 'jobId: j.id', 'j.skill', 'data-unlink', 'Preview', 'Draft usual steps with AI', 'Suggest tools with AI', 'Needs result or steps', 'cxJobSummary', 'cxFSummary', 'cxResult']) {
       expect(contextPageHtml).toContain(snippet)
     }
     expect(contextPageHtml).not.toContain('<h2>More detail</h2>')
@@ -314,13 +328,34 @@ describe('a job drafted from its examples', () => {
     await draftJobFromExamples(textModel(reply), k.id)
     expect(answerJobQuestion(k.id, 0, { text: 'Ask me first, always' }).rules).toEqual([{ text: 'Ask me first, always' }])
 
-    // Works with 0 examples using job title & optional description; steps are still required to be ready
+    // Works with 0 examples using job title & optional description; result or steps make it ready
     const titleAndDesc = createJob({ name: 'Triage support refunds', summary: 'Check order eligibility against return policy and refund under $50.' })
     expect(jobReadiness(titleAndDesc, new Set()).described).toBe(false)
     expect(jobReadiness(titleAndDesc, new Set()).ready).toBe(false)
-    const draftedNoEx = await draftJobFromExamples(textModel(reply), titleAndDesc.id)
+    const replyWithResult = JSON.stringify({
+      result: 'Eligible refunds under $50 are issued, and ineligible requests get a clear reason why not.',
+      steps: ['Find the order in Shopify', 'Check it has not shipped', 'Update the address', 'Confirm to the customer'],
+      questions: [],
+    })
+    const draftedNoEx = await draftJobFromExamples(textModel(replyWithResult), titleAndDesc.id)
+    expect(draftedNoEx.proposal?.result).toBe('Eligible refunds under $50 are issued, and ineligible requests get a clear reason why not.')
     expect(draftedNoEx.proposal?.steps).toHaveLength(4)
-    expect(jobReadiness(settleProposedSteps(titleAndDesc.id, true), new Set()).ready).toBe(true)
+    const settled = settleProposedSteps(titleAndDesc.id, true)
+    expect(settled.result).toBe('Eligible refunds under $50 are issued, and ineligible requests get a clear reason why not.')
+    expect(settled.proposal).toBeUndefined()
+    expect(jobReadiness(settled, new Set()).ready).toBe(true)
+
+    // When the person already wrote a result, drafting missing steps keeps their result and feeds it to the model
+    const withOwnResult = createJob({ name: 'Refunds', result: 'Customer gets a refund or clear explanation.' })
+    let seenPrompt = ''
+    const spy: ModelCall = async (msgs) => {
+      seenPrompt = String(msgs[0]?.content ?? '')
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ result: 'AI replacement', steps: ['Find order', 'Issue refund'], questions: [] }) }] }
+    }
+    const draftedStepsOnly = await draftJobFromExamples(spy, withOwnResult.id)
+    expect(seenPrompt).toContain("Result (what should be true when it's done): Customer gets a refund or clear explanation.")
+    expect(draftedStepsOnly.proposal?.result).toBeUndefined()
+    expect(draftedStepsOnly.proposal?.steps).toEqual(['Find order', 'Issue refund'])
   })
 
   it('recommends only validated minimal tools from connected apps and adopts them when accepting drafted steps', async () => {

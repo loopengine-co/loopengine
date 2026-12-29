@@ -378,4 +378,30 @@ describe('an agent built from a job in one click', () => {
     expect(long.name.length).toBeLessThanOrEqual(36)
     expect(long.name).toMatch(/-2$/)
   })
+
+  it('allows building a new agent or adding a skill from a result-only job without steps, and still blocks blank jobs', async () => {
+    const handle = routes()
+    const blank = createJob({ name: 'Blank fixture' })
+    expect(await build(handle, blank.id)).toMatchObject({ status: 400, json: { error: expect.stringContaining('Describe the result or add usual steps') } })
+
+    const resultOnly = createJob({
+      name: 'Oneclick fixture',
+      result: 'The customer gets a correct refund, or a clear reason why not.',
+      skillId: 'result-refunds',
+    })
+    const built = await build(handle, resultOnly.id)
+    expect(built.status).toBe(200)
+    const builtName = String(built.json.name)
+    const skill = readSkill(builtName, 'result-refunds')
+    expect(skill.body).toContain('Result (what should be true when this job is done):\nThe customer gets a correct refund, or a clear reason why not.')
+    expect(skill.body).toContain('Work out the steps needed to reach this result within the rules.')
+    expect(skill.body).not.toContain('Usual steps:')
+
+    // Adding a second result-only job as a skill on an existing agent also works without steps
+    entries.set(builtName, { config: { name: builtName, systemPrompt: 'Fixture.' } as AgentConfig, createModelCall: () => (async () => ({ stopReason: 'end_turn', content: [] })) as ModelCall })
+    const second = createJob({ name: 'Cancel order', result: 'The order is cancelled before shipment, or the customer is told why it cannot be cancelled.' })
+    const added = await call(handle, 'POST', `/agents/${builtName}/jobs/from-context`, { jobId: second.id })
+    expect(added.status).toBe(201)
+    expect(readSkill(builtName, String(added.json.skill)).body).toContain('Result (what should be true when this job is done):')
+  })
 })

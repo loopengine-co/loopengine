@@ -53,6 +53,8 @@ export interface JobQuestion {
 
 /** What Context Builder drafted for the job, until a person uses or drops it. */
 export interface JobProposal {
+  /** What should be true when the job is done. */
+  result?: string
   steps: string[]
   questions: JobQuestion[]
   /** Suggested remote tool names per connected app (`appName -> remote[]`). */
@@ -104,6 +106,8 @@ export interface WorkJob {
   space?: string
   name: string
   summary?: string
+  /** What should be true when this job is done (the required outcome). */
+  result?: string
   volume?: JobVolume
   doneBy?: string
   startsFrom?: string
@@ -306,6 +310,7 @@ function checkJob(input: JobInput, old?: WorkJob): Omit<WorkJob, 'id' | 'created
     ...optional('skillId', pick('skillId', (v) => normalizeSkillId(v), old?.skillId)),
     ...optional('model', pick('model', checkModel, old?.model)),
     ...optional('summary', pick('summary', (v) => textOf(v, 600), old?.summary)),
+    ...optional('result', pick('result', (v) => textOf(v, 600), old?.result)),
     ...optional('volume', pick('volume', checkVolume, old?.volume)),
     ...optional('doneBy', pick('doneBy', (v) => textOf(v, 80), old?.doneBy)),
     ...optional('startsFrom', pick('startsFrom', (v) => textOf(v, 160), old?.startsFrom)),
@@ -375,13 +380,14 @@ function change(id: string, edit: (old: WorkJob) => WorkJob): WorkJob {
   return all[i]!
 }
 
-/** The documents behind a job's steps, once they become `steps`: the draft's when
+/** The documents behind a job's drafted result & steps: the draft's when
  * they come from it, edited or not; none when nothing is left of what AI drafted. */
-function docsBehind(steps: string[], old: WorkJob): string[] | undefined {
-  if (JSON.stringify(steps) === JSON.stringify(old.steps)) return old.readDocs
+function docsBehind(steps: string[], result: string | undefined, old: WorkJob): string[] | undefined {
+  if (JSON.stringify(steps) === JSON.stringify(old.steps) && (result ?? '') === (old.result ?? '')) return old.readDocs
   const keepsAny = (from: string[] | undefined) => Boolean(from?.some((s) => steps.includes(s)))
-  if (keepsAny(old.proposal?.steps)) return old.proposal!.readDocs
-  return keepsAny(old.steps) ? old.readDocs : undefined
+  const keepsResult = (from: string | undefined) => Boolean(from && result && from === result)
+  if (keepsAny(old.proposal?.steps) || keepsResult(old.proposal?.result)) return old.proposal!.readDocs
+  return keepsAny(old.steps) || keepsResult(old.result) ? old.readDocs : undefined
 }
 
 export function updateJob(id: string, input: JobInput): WorkJob {
@@ -389,12 +395,12 @@ export function updateJob(id: string, input: JobInput): WorkJob {
     const next = checkJob(input, old)
     const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
     const suggested = old.suggestedModel
-    const readDocs = docsBehind(next.steps, old)
+    const readDocs = docsBehind(next.steps, next.result, old)
     return {
       id: old.id,
       ...next,
-      // It was suggested for the steps and tools the job had then.
-      ...(suggested ? { suggestedModel: same(next.steps, old.steps) && same(next.tools, old.tools) ? suggested : { ...suggested, stale: true } } : {}),
+      // It was suggested for the result, steps and tools the job had then.
+      ...(suggested ? { suggestedModel: same(next.result, old.result) && same(next.steps, old.steps) && same(next.tools, old.tools) ? suggested : { ...suggested, stale: true } } : {}),
       ...(old.agent ? { agent: old.agent } : {}),
       ...(old.skill ? { skill: old.skill } : {}),
       ...(old.synced ? { synced: old.synced } : {}),
@@ -487,20 +493,22 @@ export function addJobCorrectionRule(agent: string, rule: string, skill?: string
 
 /** Saves (or, with undefined, drops) what Context Builder drafted for the job. */
 export function setJobProposal(id: string, proposal: JobProposal | undefined): WorkJob {
+  const cleanedResult = proposal ? textOf(proposal.result, 600) : undefined
   const cleanedTools = proposal ? cleanToolMap(proposal.tools) : undefined
   const cleanedOffered = proposal?.offeredApps
     ? [...new Set(proposal.offeredApps.map((a) => textOf(a, 80)).filter((a): a is string => Boolean(a)))]
     : undefined
   const cleanedSkillId = proposal ? normalizeSkillId(proposal.skillId) : undefined
-  const hasContent = Boolean(proposal && (proposal.steps.length || proposal.questions.length || cleanedTools))
+  const hasContent = Boolean(proposal && (cleanedResult || proposal.steps.length || proposal.questions.length || cleanedTools))
   const nextProposal = proposal && hasContent
     ? {
+        ...(cleanedResult ? { result: cleanedResult } : {}),
         steps: proposal.steps,
         questions: proposal.questions,
         ...(cleanedTools ? { tools: cleanedTools } : {}),
         ...(cleanedTools && cleanedOffered?.length ? { offeredApps: cleanedOffered } : {}),
         ...(cleanedSkillId ? { skillId: cleanedSkillId } : {}),
-        ...(proposal.steps.length && proposal.readDocs?.length ? { readDocs: proposal.readDocs } : {}),
+        ...((cleanedResult || proposal.steps.length) && proposal.readDocs?.length ? { readDocs: proposal.readDocs } : {}),
         by: proposal.by,
         at: proposal.at,
       }
@@ -508,14 +516,16 @@ export function setJobProposal(id: string, proposal: JobProposal | undefined): W
   return change(id, ({ proposal: _p, ...rest }) => (nextProposal ? { ...rest, proposal: nextProposal } : rest))
 }
 
-/** The drafted steps & suggested tools become the job's (`use`), or are dropped; its questions stay. */
+/** The drafted result, steps & suggested tools become the job's (`use`), or are dropped; its questions stay. */
 export function settleProposedSteps(id: string, use: boolean): WorkJob {
   const job = getJob(id)
+  const hasResult = Boolean(job?.proposal?.result)
   const hasSteps = Boolean(job?.proposal?.steps.length)
   const hasTools = Boolean(job?.proposal?.tools && Object.keys(job.proposal.tools).length)
-  if (!job?.proposal || (!hasSteps && !hasTools)) throw new ContextError('this job has no drafted steps or tools')
+  if (!job?.proposal || (!hasResult && !hasSteps && !hasTools)) throw new ContextError('this job has no drafted result, steps, or tools')
   if (use) {
     const patch: JobInput = {}
+    if (hasResult) patch.result = job.proposal.result
     if (hasSteps) patch.steps = job.proposal.steps
     if (hasTools) {
       const nextTools = { ...job.proposal.tools! }
@@ -532,12 +542,12 @@ export function settleProposedSteps(id: string, use: boolean): WorkJob {
       patch.tools = nextTools
       patch.apps = [...new Set([...nextToolApps, ...preservedBareApps])]
     }
-    if (job.proposal.skillId && (hasSteps || !job.skillId)) patch.skillId = job.proposal.skillId
+    if (job.proposal.skillId && (hasResult || hasSteps || !job.skillId)) patch.skillId = job.proposal.skillId
     updateJob(id, patch)
     // The model was suggested for this very draft.
     if (job.suggestedModel) setJobSuggestedModel(id, job.suggestedModel)
   }
-  return setJobProposal(id, { ...job.proposal, steps: [], tools: undefined, offeredApps: undefined, skillId: undefined })
+  return setJobProposal(id, { ...job.proposal, result: undefined, steps: [], tools: undefined, offeredApps: undefined, skillId: undefined })
 }
 
 /** Answers one of Context Builder's questions: with an option it offered, or the
@@ -575,27 +585,39 @@ export interface JobReadiness {
   examples: number
   /** Its apps that aren't connected, or have no key yet. */
   appsMissing: string[]
-  /** Has steps, and every app it uses is ready. */
+  /** Has a result or usual steps, and every app it uses is ready. */
   ready: boolean
 }
 
 export function jobReadiness(job: WorkJob, readyApps: Set<string>): JobReadiness {
   const appsMissing = job.apps.filter((a) => !readyApps.has(a))
-  const described = job.steps.length > 0
+  const described = Boolean(job.result?.trim()) || job.steps.length > 0
   return { described, examples: job.examples.length, appsMissing, ready: described && appsMissing.length === 0 }
 }
 
-/** The job to automate next: ready (has steps + apps ready), no agent yet, and coming up most often. */
+/** The job to automate next: ready (has result or usual steps + apps ready), no agent yet, and coming up most often. */
 export function automateNext(jobs: WorkJob[], readyApps: Set<string>): WorkJob | undefined {
   return jobs
     .filter((j) => !j.draft && !j.agent && jobReadiness(j, readyApps).ready)
     .sort((a, b) => perWeek(b.volume) - perWeek(a.volume) || b.examples.length - a.examples.length)[0]
 }
 
-/** The Skill body content an agent gets for this job: its steps, attached documents, rules, and hand-offs. */
+/** The Skill body content an agent gets for this job: its result, usual steps, attached documents, rules, and hand-offs. */
 export function jobInstructions(job: WorkJob, spaceRules: string[] = []): string {
   const parts: string[] = []
-  if (job.steps.length) parts.push(`How to do it:\n${job.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`)
+  const result = job.result?.trim()
+  if (result) {
+    parts.push(`Result (what should be true when this job is done):\n${result}`)
+  }
+  if (job.steps.length) {
+    parts.push(
+      `Usual steps:\nThese are the usual steps. If one doesn't fit, find another way to reach the result within the rules. If you still can't, ask a person — or if running unattended, report clearly what blocked you.\n${job.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`,
+    )
+  } else if (result) {
+    parts.push(
+      `Work out the steps needed to reach this result within the rules. If you can't, ask a person — or if running unattended, report clearly what blocked you.`,
+    )
+  }
   if (job.docs.length) {
     const byId = new Map(readLibrary().map((d) => [d.id, d]))
     const docLines = job.docs
