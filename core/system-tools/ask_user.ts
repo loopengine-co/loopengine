@@ -216,6 +216,12 @@ export function createAskUserTool(context: { agent: string; sessionId?: string }
           description:
             'Optional concise summary leading with the deciding facts/attributes, with the specific item only as an example (e.g. "Opened item, 45 days after delivery, damaged in transit (example: order #4812)"). Used to pre-fill the note if the human remembers this decision for similar cases.',
         },
+        reasons: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Optional 2 to 4 short deciding reasons the human can tap when answering or remembering this decision (e.g. ["Missing required documentation", "Exceeds policy limit", "Allowed with exception"]).',
+        },
       },
       required: ['question'],
     },

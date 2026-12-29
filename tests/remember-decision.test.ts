@@ -13,6 +13,7 @@ import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { signProxyIdentity, TRUSTED_PROXY_IDENTITY_HEADER } from '#core/security/trusted-proxy.js'
 
 const repo = process.cwd()
 
@@ -67,6 +68,7 @@ globalThis.fetch = async (url, init) => {
                 question: 'Can this ship internationally?',
                 options: ['Yes', 'No'],
                 case_summary: summary,
+                reasons: ['No battery test report', 'Exceeds 100Wh limit'],
               }),
             },
           }],
@@ -169,11 +171,13 @@ describe('remembering Inbox question decisions over HTTP', () => {
     const case1 = await ok('GET', `/inbox/cases/${run1.runId}`)
     const q1 = case1.pending[0]
     expect(q1.caseSummary).toBe('Power bank, 20,000 mAh lithium, China -> Germany, DHL')
+    expect(q1.reasons).toEqual(['No battery test report', 'Exceeds 100Wh limit'])
     expect(q1.remember).toMatchObject({
       enabled: true,
       scope: 'agent',
       anonymousWarning: true,
       caseSummary: 'Power bank, 20,000 mAh lithium, China -> Germany, DHL',
+      reasons: ['No battery test report', 'Exceeds 100Wh limit'],
       similar: [],
     })
 
@@ -275,4 +279,129 @@ describe('remembering Inbox question decisions over HTTP', () => {
     expect(offAns.remembered).toBe(false)
     expect(offAns.rememberError).toMatch(/turned off/i)
   }, 30_000)
+
+  it('enforces API key "remember" permission in hosted trusted-proxy mode (allowing full-access & decide+remember keys, blocking decide-only keys & callbacks)', async () => {
+    const secret = 'test-trusted-proxy-secret-32-bytes'
+    const proxyDir = mkdtempSync(path.join(tmpdir(), 'le-remember-hosted-'))
+    let proxyServer: ChildProcess | undefined
+    try {
+      for (const f of ['bin', 'core', 'web', 'adapters', 'protocol', 'index.ts', 'package.json', 'tsconfig.json', 'models.yaml']) {
+        if (existsSync(path.join(repo, f))) cpSync(path.join(repo, f), path.join(proxyDir, f), { recursive: true, filter: (s) => !path.basename(s).startsWith('.env') })
+      }
+      symlinkSync(path.join(repo, 'node_modules'), path.join(proxyDir, 'node_modules'))
+      mkdirSync(path.join(proxyDir, 'agents'))
+      mkdirSync(path.join(proxyDir, 'home'))
+      writeFileSync(path.join(proxyDir, 'fake-model.mjs'), fakeModel)
+      const port = await new Promise<number>((resolve) => {
+        const s = createServer().listen(0, '127.0.0.1', () => {
+          const p = (s.address() as AddressInfo).port
+          s.close(() => resolve(p))
+        })
+      })
+      const pBase = `http://127.0.0.1:${port}`
+      proxyServer = spawn(process.execPath, ['--import', 'tsx', '--import', './fake-model.mjs', 'adapters/http.ts'], {
+        cwd: proxyDir,
+        env: {
+          PATH: process.env.PATH,
+          HOME: path.join(proxyDir, 'home'),
+          PORT: String(port),
+          LOOPENGINE_SCHEDULER: 'off',
+          LOOPENGINE_TRUSTED_PROXY_SECRET: secret,
+          DEEPSEEK_API_KEY: 'fake',
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      for (let i = 0; i < 120; i++) {
+        try {
+          if ((await fetch(pBase + '/health')).ok) break
+        } catch {}
+        await new Promise((r) => setTimeout(r, 150))
+      }
+
+      const exp = Math.floor(Date.now() / 1000) + 3600
+      const asCaller = async (identity: Record<string, unknown>, method: string, url: string, body?: unknown) => {
+        const token = signProxyIdentity({ ...identity, exp } as never, secret)
+        const r = await fetch(pBase + url, {
+          method,
+          headers: { 'content-type': 'application/json', accept: 'application/json', [TRUSTED_PROXY_IDENTITY_HEADER]: token },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        })
+        return { status: r.status, body: (await r.json()) as Json }
+      }
+
+      const owner = { sub: 'u_owner', role: 'owner', email: 'owner@shop.com' }
+      const decideOnlyKey = { sub: 'apikey:k1', role: 'api-scoped', scopes: ['decide'] }
+      const decideAndRememberKey = { sub: 'apikey:k2', role: 'api-scoped', scopes: ['decide', 'remember'] }
+      const fullApiKey = { sub: 'apikey:k3', role: 'api' }
+      const callbackCaller = { sub: 'cb:1', role: 'callback' }
+
+      expect((await asCaller(owner, 'POST', '/agents/build', {
+        name: 'hosted-ship',
+        displayName: 'Hosted Ship',
+        systemPrompt: 'Check shipping.',
+        model: { provider: 'deepseek', model: 'deepseek-v4-pro' },
+      })).status).toBe(200)
+
+      const startPending = async () => {
+        const run = await asCaller(owner, 'POST', '/agents/hosted-ship/run', { input: 'ASK_SHIPPING', wait: true })
+        const c = await asCaller(owner, 'GET', `/inbox/cases/${run.body.runId}`)
+        return String(c.body.pending[0].pendingId)
+      }
+
+      // 1. Scoped API key with only "decide" can answer, CANNOT remember
+      const p1 = await startPending()
+      const r1 = await asCaller(decideOnlyKey, 'POST', `/pending-questions/${p1}/answer`, {
+        answer: 'No',
+        remember: true,
+        rememberText: 'Should be refused for decide-only key',
+      })
+      expect(r1.status).toBe(200)
+      expect(r1.body.remembered).toBe(false)
+      expect(r1.body.rememberError).toMatch(/remember/i)
+
+      // 2. Scoped API key with "decide" + "remember" CAN answer and remember
+      const p2 = await startPending()
+      const r2 = await asCaller(decideAndRememberKey, 'POST', `/pending-questions/${p2}/answer`, {
+        answer: 'No, no test report',
+        remember: true,
+        rememberText: 'Lithium battery, no test report -> No',
+      })
+      expect(r2.status).toBe(200)
+      expect(r2.body.remembered).toBe(true)
+
+      // 3. Full-access API key CAN answer and remember (saving as separate decision keeps both!)
+      const p3 = await startPending()
+      const r3 = await asCaller(fullApiKey, 'POST', `/pending-questions/${p3}/answer`, {
+        answer: 'Yes, test report provided',
+        remember: true,
+        rememberText: 'Lithium battery, test report provided -> Yes',
+      })
+      expect(r3.status).toBe(200)
+      expect(r3.body.remembered).toBe(true)
+      expect(r3.body.rememberedEntry.replaced).toBe(false)
+
+      // Verify both opposite decisions exist side by side (no silent overwrite)
+      const mem = await asCaller(owner, 'GET', '/agents/hosted-ship/memory')
+      const contents = (mem.body.entries as Json[]).map((e) => e.content)
+      expect(contents).toContain('Lithium battery, no test report -> No')
+      expect(contents).toContain('Lithium battery, test report provided -> Yes')
+
+      // 4. Callback identity CANNOT save memory
+      const p4 = await startPending()
+      const r4 = await asCaller(callbackCaller, 'POST', `/pending-questions/${p4}/answer`, {
+        answer: 'Yes',
+        remember: true,
+        rememberText: 'Callback should never write memory',
+      })
+      expect(r4.status).toBe(200)
+      expect(r4.body.remembered).toBe(false)
+      expect(r4.body.rememberError).toMatch(/Sign in/i)
+    } finally {
+      if (proxyServer && !proxyServer.killed) {
+        proxyServer.kill('SIGTERM')
+        await new Promise((r) => setTimeout(r, 200))
+      }
+      rmSync(proxyDir, { recursive: true, force: true })
+    }
+  }, 45_000)
 })

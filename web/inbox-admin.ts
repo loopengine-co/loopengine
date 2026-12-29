@@ -39,6 +39,7 @@ export interface InboxQuestionMemory {
   customerId?: string
   anonymousWarning?: boolean
   caseSummary?: string
+  reasons?: string[]
   similar: Array<{ id: string; content: string; decidedBy?: string; updatedAt: string; score: number }>
 }
 
@@ -398,7 +399,7 @@ export interface InboxCase {
   workflowTitle: string
   run?: AgentRun
   /** What it waits on now, in full. */
-  pending: (InboxPending & { question?: string; options?: string[]; caseSummary?: string; remember?: InboxQuestionMemory })[]
+  pending: (InboxPending & { question?: string; options?: string[]; caseSummary?: string; reasons?: string[]; remember?: InboxQuestionMemory })[]
   steps: InboxStep[]
   totals?: InboxTotals
 }
@@ -426,12 +427,17 @@ export async function getInboxCase(deps: InboxDeps, id: string): Promise<InboxCa
       p.kind === 'question' && typeof p.args.case_summary === 'string' && p.args.case_summary.trim()
         ? p.args.case_summary.trim()
         : undefined
+    const reasons =
+      p.kind === 'question' && Array.isArray(p.args.reasons)
+        ? p.args.reasons.map((r) => String(r ?? '').trim()).filter(Boolean).slice(0, 5)
+        : undefined
     const remember = p.kind === 'question' ? deps.questionMemory?.(p) : undefined
     return {
       ...p,
       ...(p.kind === 'question' ? { question: questionOf(p) } : {}),
       ...(p.kind === 'question' && Array.isArray(p.args.options) ? { options: p.args.options.map(String) } : {}),
       ...(caseSummary ? { caseSummary } : {}),
+      ...(reasons?.length ? { reasons } : {}),
       ...(remember ? { remember } : {}),
     }
   }

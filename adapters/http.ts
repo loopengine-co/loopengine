@@ -2441,6 +2441,7 @@ const inboxDeps: InboxDeps = {
     const scope = p.customerId ? ('customer' as const) : ('agent' as const)
     if (!cfg?.enabled) return { enabled: false, scope, similar: [] }
     const caseSummary = typeof p.args.case_summary === 'string' && p.args.case_summary.trim() ? p.args.case_summary.trim() : undefined
+    const reasons = Array.isArray(p.args.reasons) ? p.args.reasons.map((r) => String(r ?? '').trim()).filter(Boolean).slice(0, 5) : undefined
     const query = caseSummary || (typeof p.args.question === 'string' ? p.args.question : p.reason)
     const similar = findSimilarDecisions(p.agent, query, { tenant: p.tenant, customerId: p.customerId })
     const anonymousWarning = !p.customerId && p.memoryAccess === 'anonymous'
@@ -2450,6 +2451,7 @@ const inboxDeps: InboxDeps = {
       ...(p.customerId ? { customerId: p.customerId } : {}),
       ...(anonymousWarning ? { anonymousWarning: true } : {}),
       ...(caseSummary ? { caseSummary } : {}),
+      ...(reasons?.length ? { reasons } : {}),
       similar,
     }
   },
@@ -3390,10 +3392,10 @@ function messageCaller(req: IncomingMessage): 'api' | 'console' | 'unknown' {
 // Who is making a request, and their role in the workspace
 // (core/workspace-roles.ts): from the router's signed identity when hosted
 // (a "callback" route, a program like an API key); otherwise the one admin.
-function callerOf(req: IncomingMessage): { role: WorkspaceRole; email?: string; person: boolean; agents?: string[]; scopes?: ApiKeyScope[] } {
+function callerOf(req: IncomingMessage): { role: WorkspaceRole; email?: string; person: boolean; callback?: boolean; agents?: string[]; scopes?: ApiKeyScope[] } {
   const identity = trustedProxySecret ? verifyProxyIdentity(req.headers[TRUSTED_PROXY_IDENTITY_HEADER], trustedProxySecret) : undefined
   if (!identity) return { role: 'owner', person: false }
-  if (identity.role === 'callback') return { role: 'api', person: false }
+  if (identity.role === 'callback') return { role: 'api', person: false, callback: true }
   // An API key: full access (role "api"), or only what its scopes say, for
   // its agents (role "api-scoped", which an older workspace doesn't know
   // and so treats as a viewer: a scoped key fails closed there). A scoped
@@ -4108,18 +4110,28 @@ async function handlePendingQuestionAnswer(req: IncomingMessage, res: ServerResp
   const caller = callerOf(req)
   const body = await decidingBody(req, res, pendingId)
   if (!body) return
-  // Only a signed-in person (hosted) or authenticated self-hosted admin can save a decision to memory.
-  // Unauthenticated decision links (/decide/:token), chat buttons, and API/callback tokens cannot.
-  const allowRemember = caller.person || (!trustedProxySecret && caller.role === 'owner')
+  // Who may save a decision to permanent memory:
+  // - a signed-in person (hosted) or authenticated self-hosted owner
+  // - a full-access API key (no scope restrictions) or a scoped API key granted "remember"
+  // Callback tokens, "decide"-only API keys, chat buttons, and /decide/:token links cannot.
+  const isApiKey = caller.role === 'api' && !caller.callback
+  const allowRemember =
+    caller.person ||
+    (!trustedProxySecret && caller.role === 'owner') ||
+    (isApiKey && (!caller.scopes || caller.scopes.includes('remember')))
+  const rememberDeniedReason =
+    isApiKey && caller.scopes && !caller.scopes.includes('remember')
+      ? 'This API key is allowed to answer questions, but does not have the "remember" permission to save decisions.'
+      : undefined
   await settleChatFromApi(pendingId, 'question', body)
-  await answerPendingQuestion(res, pendingId, body, { allowRemember })
+  await answerPendingQuestion(res, pendingId, body, { allowRemember, ...(rememberDeniedReason ? { rememberDeniedReason } : {}) })
 }
 
 async function answerPendingQuestion(
   res: ServerResponse,
   pendingId: string,
   body: Record<string, unknown>,
-  options: { allowRemember?: boolean } = {},
+  options: { allowRemember?: boolean; rememberDeniedReason?: string } = {},
 ): Promise<void> {
   if (typeof body.answer !== 'string') {
     res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: "'answer' must be a string" }))
@@ -4164,7 +4176,7 @@ async function answerPendingQuestion(
   let rememberMeta: Record<string, unknown> | undefined
   if (body.remember === true) {
     if (!options.allowRemember) {
-      rememberMeta = { remembered: false, rememberError: 'Sign in to remember a decision for similar cases.' }
+      rememberMeta = { remembered: false, rememberError: options.rememberDeniedReason ?? 'Sign in to remember a decision for similar cases.' }
     } else {
       const entry = getEntry(outcome.checkpoint.agent)
       const memCfg = entry ? resolveMemoryConfig(entry.config) : undefined

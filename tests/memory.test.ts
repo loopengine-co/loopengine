@@ -1018,6 +1018,43 @@ describe('web/http/memory-routes, delete-agent cleanup, promote-to-rule guards, 
       expect(() =>
         saveDecisionMemory({ agent: 'vip-agent', customerId: 'ben', content: 'Overwrite Anna', replaceId: annaDec.entry.id }, store),
       ).toThrow(/no longer exists in this scope/i)
+
+      // Agent-saved notes tagged "decision" are NEVER counted as past human decisions
+      rememberMemory(
+        {
+          scope: 'agent',
+          owner: agentMemoryOwner('self-tag-agent', 'default'),
+          content: 'Agent guessed lithium battery -> Yes',
+          pinned: false,
+          tags: [DECISION_TAG],
+          source: 'agent',
+        },
+        store,
+      )
+      expect(memoryPromptBlock('self-tag-agent', cfg, store)).toBe('')
+      expect(findSimilarDecisions('self-tag-agent', 'lithium battery', {}, store)).toEqual([])
+
+      // Non-default tenants can read their own human-saved decisions on anonymous & customer runs,
+      // while remaining strictly isolated from default and every other tenant
+      saveDecisionMemory(
+        {
+          agent: 'tenant-ship',
+          tenant: 'acme',
+          content: 'Acme tenant rule: aerosols -> No by air',
+          decidedBy: 'acme-ops@acme.com',
+        },
+        store,
+      )
+      expect(memoryPromptBlock('tenant-ship', cfg, store, { tenant: 'acme', anonymous: true })).toContain('Before asking a person, check past decisions')
+      expect(memoryPromptBlock('tenant-ship', cfg, store, { tenant: 'acme', customerId: 'c1' })).toContain('Before asking a person, check past decisions')
+      expect(memoryPromptBlock('tenant-ship', cfg, store, { tenant: 'globex', anonymous: true })).toBe('')
+      expect(memoryPromptBlock('tenant-ship', cfg, store, { tenant: 'default', anonymous: true })).toBe('')
+      const [acmeAnonTool] = createMemoryTools('tenant-ship', { config: cfg, store, tenant: 'acme', anonymous: true })
+      const acmeSearch = String(await acmeAnonTool!.execute({ action: 'search', query: 'aerosols air', tag: DECISION_TAG }, {} as never))
+      expect(acmeSearch).toContain('Acme tenant rule: aerosols -> No by air')
+      const [globexAnonTool] = createMemoryTools('tenant-ship', { config: cfg, store, tenant: 'globex', anonymous: true })
+      const globexSearch = String(await globexAnonTool!.execute({ action: 'search', query: 'aerosols air', tag: DECISION_TAG }, {} as never))
+      expect(globexSearch).not.toContain('Acme tenant rule')
     }
 
     // Durable system_ask_user preserves case_summary in pending.outstanding args
@@ -1035,6 +1072,7 @@ describe('web/http/memory-routes, delete-agent cleanup, promote-to-rule guards, 
             question: 'Can this ship internationally?',
             options: ['Yes', 'No'],
             case_summary: 'Power bank, 20,000 mAh lithium, China -> Germany, DHL',
+            reasons: ['No battery test report', 'Exceeds 100Wh limit'],
           },
         },
       ],
@@ -1048,6 +1086,7 @@ describe('web/http/memory-routes, delete-agent cleanup, promote-to-rule guards, 
       question: 'Can this ship internationally?',
       options: ['Yes', 'No'],
       case_summary: 'Power bank, 20,000 mAh lithium, China -> Germany, DHL',
+      reasons: ['No battery test report', 'Exceeds 100Wh limit'],
     })
 
     // Cross-name retrieval: searching by deciding facts matches different item names ("portable charger",

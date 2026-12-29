@@ -162,6 +162,8 @@ ${themeHeadHtml}<style>${devUiCss}
   .ib-remember-note { margin: 0; font-size: 12.5px; }
   .ib-remember-note.warn { color: var(--warn); font-weight: 600; }
   .ib-remember-similar { display: grid; gap: 6px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 13px; }
+  .ib-remember-reasons { display: grid; gap: 6px; }
+  .ib-reason-chip[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
   .ib-remember-sim-title { font-size: 12px; font-weight: 600; color: var(--ink-muted); }
   .ib-remember-opt { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; line-height: 1.4; }
   .ib-remember-opt input { margin-top: 3px; flex: none; accent-color: var(--accent); }
@@ -748,22 +750,28 @@ ${renderMarkdownScript}
           ? '<p class="hint ib-remember-note">Saved only for this customer (' + esc(rem.customerId || '') + ').</p>'
           : (rem.anonymousWarning ? '<p class="hint ib-remember-note warn">Visible to all runs of this agent ' + String.fromCharCode(8212) + ' remove any personal details before saving.</p>' : '');
         var simList = Array.isArray(rem.similar) ? rem.similar : [];
-        var autoReplace = simList.length > 0 && simList[0].score >= 0.65;
+        var reasonList = Array.isArray(rem.reasons) ? rem.reasons : [];
         var radioName = 'ibRemReplace_' + esc(p.pendingId);
+        var reasonsHtml = reasonList.length
+          ? '<div class="ib-remember-reasons"><span class="ib-remember-sim-title">Common reasons (tap to add):</span><div class="ib-actions">' +
+              reasonList.map(function (r) { return '<button type="button" class="ib-btn opt ib-reason-chip" data-reason="' + esc(r) + '" aria-pressed="false">' + esc(r) + '</button>'; }).join('') +
+            '</div></div>'
+          : '';
         var simHtml = simList.length
           ? '<div class="ib-remember-similar"><span class="ib-remember-sim-title">Similar past decision found:</span>' +
-              simList.map(function (m, idx) {
+              '<label class="ib-remember-opt"><input type="radio" name="' + radioName + '" value="" checked><span>Save as a separate decision</span></label>' +
+              simList.map(function (m) {
                 var byBits = [m.decidedBy ? 'by ' + m.decidedBy : '', m.updatedAt ? String(m.updatedAt).slice(0, 10) : ''].filter(Boolean).join(DOT);
-                return '<label class="ib-remember-opt"><input type="radio" name="' + radioName + '" value="' + esc(m.id) + '"' + (idx === 0 && autoReplace ? ' checked' : '') + '>' +
+                return '<label class="ib-remember-opt"><input type="radio" name="' + radioName + '" value="' + esc(m.id) + '">' +
                   '<span><b>Update existing:</b> ' + esc(m.content) + (byBits ? ' <span class="hint">(' + esc(byBits) + ')</span>' : '') + '</span></label>';
               }).join('') +
-              '<label class="ib-remember-opt"><input type="radio" name="' + radioName + '" value=""' + (autoReplace ? '' : ' checked') + '><span>Save as a separate decision</span></label>' +
             '</div>'
           : '';
         rememberHtml = '<div class="ib-remember">' +
           '<label class="ib-remember-check"><input type="checkbox" class="ib-remember-toggle"><span>' + esc(checkLabel) + '</span></label>' +
           '<div class="ib-remember-box" hidden>' +
             '<span class="ib-remember-label">What the agent will remember (lead with the deciding facts and why, not just this one item):</span>' +
+            reasonsHtml +
             '<textarea class="ib-remember-text" maxlength="1000" placeholder="Deciding facts ' + String.fromCharCode(8594) + ' decision and why (Example: specific item or request)"></textarea>' +
             '<p class="hint ib-remember-note ib-remember-why" hidden>Add a short reason (why) so this applies to similar cases, not just this one item.</p>' +
             scopeNote + simHtml +
@@ -859,18 +867,20 @@ ${renderMarkdownScript}
           var remText = card.querySelector('.ib-remember-text');
           var remWhy = card.querySelector('.ib-remember-why');
           var rememberEdited = false;
+          var selectedReason = '';
           var updateWhyHint = function () {
             if (!remWhy) return;
             var ans = answer.value.trim();
             var words = ans ? ans.split(' ').filter(Boolean).length : 0;
-            remWhy.hidden = !(remToggle && remToggle.checked && !rememberEdited && words > 0 && words <= 2);
+            remWhy.hidden = !(remToggle && remToggle.checked && !rememberEdited && !selectedReason && words > 0 && words <= 2);
           };
           var defaultRememberLine = function () {
             var ans = answer.value.trim();
             var summary = remInfo && remInfo.caseSummary ? String(remInfo.caseSummary).trim() : '';
-            if (summary) return ans ? summary + ' ' + String.fromCharCode(8594) + ' ' + ans : summary;
+            var tail = ans && selectedReason ? ans + ' (' + selectedReason + ')' : (ans || selectedReason);
+            if (summary) return tail ? summary + ' ' + String.fromCharCode(8594) + ' ' + tail : summary;
             var qText = String(pObj.question || '').trim();
-            return ans ? (qText ? qText + ' ' + String.fromCharCode(8212) + ' ' + ans : ans) : qText;
+            return tail ? (qText ? qText + ' ' + String.fromCharCode(8212) + ' ' + tail : tail) : qText;
           };
           var syncRememberLine = function () {
             if (remText && !rememberEdited) remText.value = defaultRememberLine();
@@ -878,6 +888,24 @@ ${renderMarkdownScript}
           };
           if (remText) remText.addEventListener('input', function () { rememberEdited = true; updateWhyHint(); });
           if (answer) answer.addEventListener('input', syncRememberLine);
+          var reasonBtns = card.querySelectorAll('[data-reason]');
+          for (var rIdx = 0; rIdx < reasonBtns.length; rIdx++) {
+            reasonBtns[rIdx].addEventListener('click', function (ev) {
+              var b = ev.currentTarget;
+              var val = b.getAttribute('data-reason') || '';
+              if (rememberEdited && remText) {
+                var cur = remText.value.trim();
+                if (val && cur.indexOf(val) < 0) remText.value = cur ? cur + ' ' + String.fromCharCode(8212) + ' ' + val : val;
+                remText.focus();
+                return;
+              }
+              selectedReason = selectedReason === val ? '' : val;
+              for (var k = 0; k < reasonBtns.length; k++) {
+                reasonBtns[k].setAttribute('aria-pressed', reasonBtns[k].getAttribute('data-reason') === selectedReason ? 'true' : 'false');
+              }
+              syncRememberLine();
+            });
+          }
           if (remToggle && remBox) {
             remToggle.addEventListener('change', function () {
               remBox.hidden = !remToggle.checked;

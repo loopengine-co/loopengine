@@ -140,17 +140,28 @@ describe('the Inbox', () => {
     expect(timelineOf([])).toEqual([])
   })
 
-  it('attaches caseSummary and remember metadata on pending questions, and Inbox page script compiles cleanly', async () => {
+  it('attaches caseSummary, reasons, and remember metadata on pending questions, defaults to separate decision, and Inbox script compiles cleanly', async () => {
     const d: InboxDeps = {
       ...deps(
         [run({ status: 'awaiting_approval', session_id: 's2' })],
-        [pending({ args: { question: 'Can it ship?', options: ['Yes', 'No'], case_summary: 'Power bank 20,000 mAh China -> Germany' }, customerId: 'anna' })],
+        [
+          pending({
+            args: {
+              question: 'Can it ship?',
+              options: ['Yes', 'No'],
+              case_summary: 'Power bank 20,000 mAh China -> Germany',
+              reasons: ['No battery test report', 'Exceeds 100Wh limit'],
+            },
+            customerId: 'anna',
+          }),
+        ],
       ),
       questionMemory: (p) => ({
         enabled: true,
         scope: p.customerId ? 'customer' : 'agent',
         customerId: p.customerId,
         caseSummary: String(p.args.case_summary ?? ''),
+        reasons: Array.isArray(p.args.reasons) ? p.args.reasons.map(String) : undefined,
         similar: [{ id: 'mem_1', content: 'Power bank 20,000 mAh: No', decidedBy: 'ana@shop.com', updatedAt: '2026-12-28T10:00:00.000Z', score: 0.9 }],
       }),
     }
@@ -158,11 +169,13 @@ describe('the Inbox', () => {
     expect(c?.pending[0]).toMatchObject({
       question: 'Can it ship?',
       caseSummary: 'Power bank 20,000 mAh China -> Germany',
+      reasons: ['No battery test report', 'Exceeds 100Wh limit'],
       remember: {
         enabled: true,
         scope: 'customer',
         customerId: 'anna',
         caseSummary: 'Power bank 20,000 mAh China -> Germany',
+        reasons: ['No battery test report', 'Exceeds 100Wh limit'],
         similar: [{ id: 'mem_1', content: 'Power bank 20,000 mAh: No' }],
       },
     })
@@ -170,11 +183,16 @@ describe('the Inbox', () => {
     for (const s of [...inboxPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) {
       expect(() => new Function(s)).not.toThrow()
     }
+    // Never auto-selects "Update existing" — always defaults to "Save as a separate decision"
+    expect(inboxPageHtml).not.toContain('autoReplace')
+    expect(inboxPageHtml).toContain('value="" checked><span>Save as a separate decision</span>')
     for (const snippet of [
       'Remember this for similar cases',
       'Remember for this customer',
       'ib-remember-toggle',
       'ib-remember-text',
+      'Common reasons (tap to add):',
+      'data-reason="',
       'Similar past decision found:',
       'rememberReplaceId',
       'Visible to all runs of this agent',

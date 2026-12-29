@@ -1165,7 +1165,7 @@ export function findSimilarDecisions(
   const customerId = ctx.customerId?.trim() || undefined
   const scope: MemoryScope = customerId ? 'customer' : 'agent'
   const owner = customerId ? customerMemoryOwner(agentName, customerId, tenant) : agentMemoryOwner(agentName, tenant)
-  const entries = store.list(scope, owner)
+  const entries = store.list(scope, owner).filter((e) => e.source === 'human')
   return searchMemories(entries, cleanQuery, { tag: DECISION_TAG, limit: 3 })
     .filter((m) => m.score >= 0.35)
     .map((m) => ({
@@ -1272,18 +1272,18 @@ export function memoryPromptBlock(
       : store.list('agent', agentMemoryOwner(agentName, tenant))
   const primaryEntries = primaryAll.filter((e) => e.pinned)
 
-  // In a customer-scoped or anonymous run on the default tenant, expose ONLY
-  // read-only human-authored operator facts from the agent's base memory (never
-  // agent-written notes that might mention another person).
+  // In a customer-scoped or anonymous run, expose ONLY read-only human-authored
+  // operator facts from this same tenant's agent memory (never agent-written
+  // notes that might mention another person, and never another tenant's memory).
   const operatorAgentAll =
-    (customerId || anonymous) && tenant === 'default'
-      ? store.list('agent', agentMemoryOwner(agentName, 'default')).filter((e) => e.source === 'human')
+    customerId || anonymous
+      ? store.list('agent', agentMemoryOwner(agentName, tenant)).filter((e) => e.source === 'human')
       : []
   const operatorAgentEntries = operatorAgentAll.filter((e) => e.pinned)
 
   const hasSearchableDecisions =
-    primaryAll.some((e) => !e.pinned && e.tags.includes(DECISION_TAG)) ||
-    operatorAgentAll.some((e) => !e.pinned && e.tags.includes(DECISION_TAG))
+    primaryAll.some((e) => e.source === 'human' && !e.pinned && e.tags.includes(DECISION_TAG)) ||
+    operatorAgentAll.some((e) => e.source === 'human' && !e.pinned && e.tags.includes(DECISION_TAG))
 
   // Space memory is workspace-wide (default tenant only; non-default tenants stay strictly isolated).
   const spaceId = cfg.spaceRead && tenant === 'default' ? getAgentSpace(agentName) : undefined

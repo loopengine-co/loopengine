@@ -269,10 +269,10 @@ export function createMemoryTools(agentName: string, options: MemoryToolOptions)
 
           const primary = primaryScope()
           const primaryEntries = includePrimary && !anonymous ? store.list(primary.scope, primary.owner) : []
-          // In customer-scoped or anonymous default-tenant runs, include ONLY human-authored operator agent facts (read-only).
+          // In customer-scoped or anonymous runs, include ONLY human-authored operator agent facts from this same tenant (read-only).
           const operatorEntries =
-            includePrimary && (customerId || anonymous) && isDefaultTenant
-              ? store.list('agent', agentMemoryOwner(agentName, 'default')).filter((e) => e.source === 'human')
+            includePrimary && (customerId || anonymous)
+              ? store.list('agent', agentMemoryOwner(agentName, tenant)).filter((e) => e.source === 'human')
               : []
           const spaceId = getAgentSpace(agentName)
           const rawSpaceEntries = includeSpace ? store.list('space', spaceId, { pinnedOnly: true }) : []

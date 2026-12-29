@@ -4,7 +4,7 @@ import { inboxOnly, workspaceRole } from '#core/security/workspace-roles.js'
 
 describe('API key scopes', () => {
   it('reads known scopes; none (or none known) is full access', () => {
-    expect(apiKeyScopes(['run', 'decide', 'run'])).toEqual(['run', 'decide'])
+    expect(apiKeyScopes(['run', 'decide', 'remember', 'run'])).toEqual(['run', 'decide', 'remember'])
     expect(apiKeyScopes(['admin'])).toBeUndefined()
     expect(apiKeyScopes(undefined)).toBeUndefined()
     expect(apiKeyScopes('run')).toBeUndefined()
@@ -43,6 +43,9 @@ describe('API key scopes', () => {
     expect(describeScopes(['run'], ['shop'])).toBe('This API key may only send messages and run workflows for shop.')
     expect(describeScopes([])).toMatch(/^This API key has no access/)
     expect(describeScopes(['run', 'decide'])).toBe('This API key may only send messages and run workflows and answer approvals and questions.')
+    expect(describeScopes(['run', 'decide', 'remember'])).toBe(
+      'This API key may only send messages and run workflows, answer approvals and questions and remember decisions.',
+    )
   })
 })
 

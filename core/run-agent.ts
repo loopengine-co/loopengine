@@ -2390,6 +2390,9 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
         const question = String(callInput.question ?? '')
         const questionOptions = Array.isArray(callInput.options) ? callInput.options.map(String) : undefined
         const caseSummary = typeof callInput.case_summary === 'string' && callInput.case_summary.trim() ? callInput.case_summary.trim().slice(0, 400) : undefined
+        const questionReasons = Array.isArray(callInput.reasons)
+          ? [...new Set(callInput.reasons.map((r) => String(r ?? '').trim().slice(0, 160)).filter(Boolean))].slice(0, 5)
+          : undefined
         const { pendingId } = questionHandler.notifyPendingQuestion(question, questionOptions, scope.agent, sessionId)
         // No 'tool:started'/'tool:result' here — same reasoning the
         // durably-gated 'pending' branch below has: nothing to report
@@ -2399,7 +2402,12 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
           kind: 'question',
           toolUseId: block.id!,
           tool: block.name!,
-          args: { question, options: questionOptions, ...(caseSummary ? { case_summary: caseSummary } : {}) },
+          args: {
+            question,
+            options: questionOptions,
+            ...(caseSummary ? { case_summary: caseSummary } : {}),
+            ...(questionReasons?.length ? { reasons: questionReasons } : {}),
+          },
           pendingId,
           reason: question,
         })

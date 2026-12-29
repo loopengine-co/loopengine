@@ -4,15 +4,17 @@
 // viewer rather than full access). A key with role "api" has full access.
 // A scoped one reaches only these routes, for the agents it lists (all
 // agents when it lists none):
-//   run     send messages, run workflows, and read those runs and
-//           conversations (an app talking to agents for its customers)
-//   decide  approve, deny or answer what those agents ask (an app showing
-//           its own approval screens)
+//   run       send messages, run workflows, and read those runs and
+//             conversations (an app talking to agents for its customers)
+//   decide    approve, deny or answer what those agents ask (an app showing
+//             its own approval screens)
+//   remember  save an answered question as a permanent decision for similar
+//             future cases (used alongside decide)
 // Everything else (the console, settings, rules, secrets, installing) is
 // refused.
 
-export type ApiKeyScope = 'run' | 'decide'
-export const API_KEY_SCOPES: readonly ApiKeyScope[] = ['run', 'decide']
+export type ApiKeyScope = 'run' | 'decide' | 'remember'
+export const API_KEY_SCOPES: readonly ApiKeyScope[] = ['run', 'decide', 'remember']
 
 /** A key's scopes from its identity; undefined (full access) when it has none. */
 export function apiKeyScopes(raw: unknown): ApiKeyScope[] | undefined {
@@ -59,7 +61,12 @@ export function scopedRoute(method: string | undefined, path: string, scopes: re
 
 /** What a key with these scopes may do, for a refusal. */
 export function describeScopes(scopes: readonly ApiKeyScope[], agents?: readonly string[]): string {
-  const can = [scopes.includes('run') ? 'send messages and run workflows' : '', scopes.includes('decide') ? 'answer approvals and questions' : ''].filter(Boolean).join(' and ')
-  if (!can) return 'This API key has no access: it was made with scopes this workspace does not know. Update the workspace, or make a new key.'
+  const parts = [
+    scopes.includes('run') ? 'send messages and run workflows' : '',
+    scopes.includes('decide') ? 'answer approvals and questions' : '',
+    scopes.includes('remember') ? 'remember decisions' : '',
+  ].filter(Boolean)
+  if (!parts.length) return 'This API key has no access: it was made with scopes this workspace does not know. Update the workspace, or make a new key.'
+  const can = parts.length <= 2 ? parts.join(' and ') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
   return `This API key may only ${can}${agents?.length ? ` for ${agents.join(', ')}` : ''}.`
 }
