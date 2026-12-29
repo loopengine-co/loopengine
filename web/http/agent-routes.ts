@@ -331,7 +331,7 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
     const contextJob = jobId ? getJob(jobId) : undefined
     if (jobId && !contextJob && body.name === undefined && body.displayName === undefined) throw new ContextError('This job no longer exists.')
     if (contextJob && !contextJob.result?.trim() && contextJob.steps.length === 0) {
-      throw new ContextError('Describe the result or add usual steps for this job first before building an agent.')
+      throw new ContextError('Describe the result or add steps for this job first before building an agent.')
     }
     // One click on the job's page: only the job is given, and it has all the
     // agent needs, so its name, space, prompt and model are worked out here.
@@ -697,7 +697,7 @@ export function createAgentRoutes(deps: AgentRoutesDeps): AgentRoutes {
             return true
           }
           if (!job.result?.trim() && !job.steps.length) {
-            sendJson(res, 400, { error: 'Describe the result or add usual steps for this job first before adding it as a skill.' })
+            sendJson(res, 400, { error: 'Describe the result or add steps for this job first before adding it as a skill.' })
             return true
           }
           if (body.update === true) {

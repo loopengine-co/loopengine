@@ -448,7 +448,7 @@ describe('the Context page', () => {
     for (const over of [{}, { steps: [] }, { steps: [], proposal }, { proposal }]) {
       const p = await openPage(job(over))
       expect(p.page.innerHTML.match(/cx-stepcard/g)).toHaveLength(1)
-      expect(p.page.innerHTML).toContain('<section class="cx-sec cx-stepcard" id="cx-steps-card"><div class="cx-head"><h2>Usual steps</h2>')
+      expect(p.page.innerHTML).toContain('<section class="cx-sec cx-stepcard" id="cx-steps-card"><div class="cx-head"><h2>How you normally do it</h2>')
       expect(p.page.innerHTML).toContain('<section class="cx-sec cx-resultcard" id="cx-result-card"><div class="cx-head"><h2>What should be true when it\u2019s done?</h2>')
       expect(p.page.innerHTML.indexOf('id="cx-result-card"')).toBeLessThan(p.page.innerHTML.indexOf('id="cx-steps-card"'))
     }

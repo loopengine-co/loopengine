@@ -116,8 +116,8 @@ describe('a space’s jobs', () => {
     })
     const text = jobInstructions(j, ['Warm and plain'])
     expect(text).toContain('Result (what should be true when this job is done):\nThe customer gets a correct refund, or a clear reason why not.')
-    expect(text).toContain('Usual steps:\nThese are the usual steps. If one doesn\'t fit, find another way to reach the result within the rules. If you still can\'t, ask a person — or if running unattended, report clearly what blocked you.\n1. Find the order\n2. Refund it')
-    expect(text.indexOf('Result (')).toBeLessThan(text.indexOf('Usual steps:'))
+    expect(text).toContain('How it is normally done:\nThese steps are a guide. If one doesn\'t fit, find another way to reach the result within the rules. If you still can\'t, ask a person — or if running unattended, report clearly what blocked you.\n1. Find the order\n2. Refund it')
+    expect(text.indexOf('Result (')).toBeLessThan(text.indexOf('How it is normally done:'))
     expect(text).toContain(`Reference documents (read with system_context_documents using the document id):\n- Refund Policy (${doc.id})`)
     expect(text).not.toContain('doc_missing')
     expect(text).toContain('- Warm and plain')
@@ -133,7 +133,7 @@ describe('a space’s jobs', () => {
     const resultOnlyText = jobInstructions(resultOnly)
     expect(resultOnlyText).toContain('Result (what should be true when this job is done):')
     expect(resultOnlyText).toContain('Work out the steps needed to reach this result within the rules.')
-    expect(resultOnlyText).not.toContain('Usual steps:')
+    expect(resultOnlyText).not.toContain('How it is normally done:')
   })
 
   it('tracks skill on setJobAgent and records deduplicated correction rules on the matching job', () => {
@@ -278,7 +278,7 @@ describe('the scope and job routes', () => {
 describe('the Context page', () => {
   it('parses, and shows a space’s apps, work and suggested jobs', () => {
     for (const s of [...contextPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) expect(() => new Function(s)).not.toThrow()
-    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'What this space covers', 'Apps in this space', 'Work in this space', 'Documents in this space', 'id="cx-sec-memory"', 'Automate next', 'Suggested jobs', 'Ready to automate', '/context/scope', '/context/jobs/suggest', 'id="cx-result-card"', 'What should be true when it', '<h2>Usual steps</h2>', 'Ask a person', 'jobId: j.id', 'j.skill', 'data-unlink', 'Preview', 'Draft usual steps with AI', 'Suggest tools with AI', 'Needs result or steps', 'cxJobSummary', 'cxFSummary', 'cxResult']) {
+    for (const snippet of ['data-le-page="context"', 'id="cxSpacePill"', 'What this space covers', 'Apps in this space', 'Work in this space', 'Documents in this space', 'id="cx-sec-memory"', 'Automate next', 'Suggested jobs', 'Ready to automate', '/context/scope', '/context/jobs/suggest', 'id="cx-result-card"', 'What should be true when it', '<h2>How you normally do it</h2>', 'Ask a person', 'jobId: j.id', 'j.skill', 'data-unlink', 'Preview', 'Draft steps with AI', 'Suggest tools with AI', 'Needs result or steps', 'cxJobSummary', 'cxFSummary', 'cxResult']) {
       expect(contextPageHtml).toContain(snippet)
     }
     expect(contextPageHtml).not.toContain('<h2>More detail</h2>')

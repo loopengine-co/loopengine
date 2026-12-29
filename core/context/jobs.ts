@@ -611,7 +611,7 @@ export function jobInstructions(job: WorkJob, spaceRules: string[] = []): string
   }
   if (job.steps.length) {
     parts.push(
-      `Usual steps:\nThese are the usual steps. If one doesn't fit, find another way to reach the result within the rules. If you still can't, ask a person — or if running unattended, report clearly what blocked you.\n${job.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`,
+      `How it is normally done:\nThese steps are a guide. If one doesn't fit, find another way to reach the result within the rules. If you still can't, ask a person — or if running unattended, report clearly what blocked you.\n${job.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`,
     )
   } else if (result) {
     parts.push(
