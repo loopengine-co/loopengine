@@ -186,12 +186,16 @@ describe('the Inbox', () => {
     // Never auto-selects "Update existing" — always defaults to "Save as a separate decision"
     expect(inboxPageHtml).not.toContain('autoReplace')
     expect(inboxPageHtml).toContain('value="" checked><span>Save as a separate decision</span>')
+    // Reason chips appear right under options (above the answer box, outside the Remember box)
+    expect(inboxPageHtml.indexOf('reasonsHtml +')).toBeLessThan(inboxPageHtml.indexOf('<textarea class="ib-answer"'))
     for (const snippet of [
       'Remember this for similar cases',
-      'Remember for this customer',
+      'Only for this customer (',
+      'For all customers (general rule)',
+      'rememberScope',
       'ib-remember-toggle',
       'ib-remember-text',
-      'Common reasons (tap to add):',
+      'Common reasons (tap to include):',
       'data-reason="',
       'Similar past decision found:',
       'rememberReplaceId',

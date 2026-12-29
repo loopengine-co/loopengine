@@ -223,7 +223,7 @@ describe('remembering Inbox question decisions over HTTP', () => {
     expect(decisionEntries).toHaveLength(1)
     expect(decisionEntries[0].content).toContain('UN38.3 report')
 
-    // 4. Customer run saves privately to customer memory (never visible to another customer)
+    // 4. Customer run saves privately to customer memory by default, and can opt into agent-wide scope ("For all customers")
     const annaRun = await ok('POST', '/agents/ship-checker/run', { input: 'ASK_SHIPPING CASE_VASE', customer_id: 'anna', wait: true })
     const annaCase = await ok('GET', `/inbox/cases/${annaRun.runId}`)
     expect(annaCase.pending[0].remember).toMatchObject({ enabled: true, scope: 'customer', customerId: 'anna' })
@@ -235,7 +235,20 @@ describe('remembering Inbox question decisions over HTTP', () => {
     expect(annaAns.remembered).toBe(true)
     expect(annaAns.rememberedEntry.scope).toBe('customer')
 
-    // Ben's run asking the exact same vase question does NOT see Anna's decision in Inbox similar matches
+    // Explicitly opting into rememberScope: "agent" from a customer run saves a general rule visible to all customers
+    const annaGeneralRun = await ok('POST', '/agents/ship-checker/run', { input: 'ASK_SHIPPING', customer_id: 'anna', wait: true })
+    const annaGeneralCase = await ok('GET', `/inbox/cases/${annaGeneralRun.runId}`)
+    expect(annaGeneralCase.pending[0].remember.similarAgent).toHaveLength(1)
+    const annaGeneralAns = await ok('POST', `/pending-questions/${annaGeneralCase.pending[0].pendingId}/answer`, {
+      answer: 'No. No battery test report.',
+      remember: true,
+      rememberScope: 'agent',
+      rememberText: 'General rule: lithium batteries without UN38.3 cannot fly via DHL.',
+    })
+    expect(annaGeneralAns.remembered).toBe(true)
+    expect(annaGeneralAns.rememberedEntry.scope).toBe('agent')
+
+    // Ben's run asking the exact same vase question STILL does NOT see Anna's private customer decision in Inbox similar matches
     const benRun = await ok('POST', '/agents/ship-checker/run', { input: 'ASK_SHIPPING CASE_VASE', customer_id: 'ben', wait: true })
     const benCase = await ok('GET', `/inbox/cases/${benRun.runId}`)
     expect(benCase.pending[0].remember.similar).toEqual([])

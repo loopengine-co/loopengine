@@ -2444,6 +2444,7 @@ const inboxDeps: InboxDeps = {
     const reasons = Array.isArray(p.args.reasons) ? p.args.reasons.map((r) => String(r ?? '').trim()).filter(Boolean).slice(0, 5) : undefined
     const query = caseSummary || (typeof p.args.question === 'string' ? p.args.question : p.reason)
     const similar = findSimilarDecisions(p.agent, query, { tenant: p.tenant, customerId: p.customerId })
+    const similarAgent = p.customerId ? findSimilarDecisions(p.agent, query, { tenant: p.tenant }) : undefined
     const anonymousWarning = !p.customerId && p.memoryAccess === 'anonymous'
     return {
       enabled: true,
@@ -2453,6 +2454,7 @@ const inboxDeps: InboxDeps = {
       ...(caseSummary ? { caseSummary } : {}),
       ...(reasons?.length ? { reasons } : {}),
       similar,
+      ...(similarAgent?.length ? { similarAgent } : {}),
     }
   },
 }
@@ -4190,12 +4192,18 @@ async function answerPendingQuestion(
           : `${answered?.question ?? ''}${trimmedAnswer ? ` — ${trimmedAnswer}` : ''}`.trim()
         const textToSave = rawText || fallbackText
         const replaceId = typeof body.rememberReplaceId === 'string' && body.rememberReplaceId.trim() ? body.rememberReplaceId.trim() : undefined
+        // Customer-scoped runs default to customer-private memory; an authorized operator
+        // may explicitly opt into agent-wide scope ("rememberScope": "agent") for general rules.
+        const targetCustomerId =
+          outcome.checkpoint.customerId && body.rememberScope === 'agent'
+            ? undefined
+            : outcome.checkpoint.customerId
         try {
           const run = await agentRunner.forSession(outcome.checkpoint.sessionId)
           const saved = saveDecisionMemory({
             agent: outcome.checkpoint.agent,
             tenant: outcome.checkpoint.tenant,
-            customerId: outcome.checkpoint.customerId,
+            customerId: targetCustomerId,
             content: textToSave,
             ...(replaceId ? { replaceId } : {}),
             decidedBy: by ?? 'admin',

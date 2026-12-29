@@ -41,6 +41,8 @@ export interface InboxQuestionMemory {
   caseSummary?: string
   reasons?: string[]
   similar: Array<{ id: string; content: string; decidedBy?: string; updatedAt: string; score: number }>
+  /** For customer-scoped runs: similar decisions already saved at agent scope (if the person chooses "For all customers"). */
+  similarAgent?: Array<{ id: string; content: string; decidedBy?: string; updatedAt: string; score: number }>
 }
 
 export interface InboxDeps {
