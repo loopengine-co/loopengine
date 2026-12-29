@@ -98,19 +98,66 @@ describe('the Evaluate tab', () => {
     expect(p.text()).toContain('Published. Version 2 is live now.')
   })
 
-  it('never deletes an out-of-date change to suggest another, and shows why there is none', async () => {
-    const p = await openEvaluate({ draft: draftView({ stale: true, current: 2 }), versions: { current: 2, versions: [] } })
+  it('hides Suggest again when current version has no feedback, offers Update to vN, and lets Suggest again work when feedback exists', async () => {
+    // No feedback on v2 -> no Suggest again button; shows Update to v2 and Rate a v2 run first
+    const noFb = await openEvaluate({ draft: draftView({ stale: true, current: 2 }), versions: { current: 2, versions: [] }, feedback: { version: 2, actionable: 0, items: [] } })
+    expect(noFb.has('#evPublishBtn')).toBe(false)
+    expect(noFb.has('#evAgainBtn')).toBe(false)
+    expect(noFb.has('#evRebaseBtn')).toBe(true)
+    expect(noFb.text('#evReview')).toContain('Update to v2')
+    expect(noFb.text('#evReview')).toContain('Rate a v2 run first')
+    await noFb.press('#evRateStaleRuns')
+    expect(noFb.tabs).toEqual(['runs'])
+
+    // With actionable feedback on v2 -> Suggest again is shown and never deletes the old draft first
+    const p = await openEvaluate({ draft: draftView({ stale: true, current: 2 }), versions: { current: 2, versions: [] }, feedback: { version: 2, actionable: 1, items: [{ verdict: 'bad', note: 'Fix it' }] } })
     expect(p.has('#evPublishBtn')).toBe(false)
-    p.page.reply = () => new Error('There is no feedback on v2 yet.')
+    expect(p.has('#evAgainBtn')).toBe(true)
+    p.page.reply = () => new Error('Could not suggest right now.')
     await p.press('#evAgainBtn')
     expect(p.sent.map((s) => s.method + ' ' + s.url)).toEqual(['POST /improve'])
-    expect(p.text()).toContain('There is no feedback on v2 yet.')
+    expect(p.text()).toContain('Could not suggest right now.')
     expect(p.has('#evReview')).toBe(true)
 
     p.page.reply = (s) => (s.url === '/improve' ? { replacesDraft: true, instructions: 'Be brief.\nGive tracking.', from: { instructions: 'Be brief.' }, summary: 'S', changes: [{ what: 'W', why: 'Y' }], open: ['Q?'] } : {})
     await p.press('#evAgainBtn')
     expect(p.sent.some((s) => s.method === 'DELETE')).toBe(false)
     expect(p.sent.find((s) => s.url === '/draft')!.body).toEqual({ replace: true, instructions: 'Be brief.\nGive tracking.', suggestion: { summary: 'S', changes: [{ what: 'W', why: 'Y' }], open: ['Q?'] } })
+  })
+
+  it('updates a stale draft to the current version, and lets the user resolve same-line conflicts', async () => {
+    const p = await openEvaluate({ draft: draftView({ stale: true, current: 14 }), versions: { current: 14, versions: [] } })
+    expect(p.text('#evReview')).toContain('Update to v14')
+    // First try returns a conflict on Instructions
+    p.page.reply = () => ({
+      status: 'conflicts',
+      current: 14,
+      conflicts: [{ id: 'instructions:1', label: 'Instructions', kind: 'text', live: 'Reply in Chinese.', draft: 'Reply in bullets.' }],
+    })
+    await p.press('#evRebaseBtn')
+    expect(p.sent.at(-1)).toEqual({ method: 'POST', url: '/draft/rebase', body: {} })
+    expect(p.text('#evConflicts')).toContain('v14 (live)')
+    expect(p.text('#evConflicts')).toContain('Reply in Chinese.')
+    expect(p.text('#evConflicts')).toContain('Reply in bullets.')
+
+    // Clicking Apply before picking an option asks the user to choose
+    await p.press('#evApplyRebaseBtn')
+    expect(p.sent).toHaveLength(1)
+    expect(p.text('#evReview .ev-status')).toContain('Choose what to keep')
+
+    // Pick "Keep both" and apply
+    const bothRadio = p.detail.querySelectorAll('input[data-ev-conflict="instructions:1"]').find((e) => e.value === 'both')!
+    bothRadio.fire('change')
+    await settle()
+    p.page.reply = () => {
+      p.state.draft = draftView({ stale: false, current: 14, evaluation: { state: 'passed' } }, { basedOn: 14 })
+      return { status: 'rebased', current: 14, checked: true }
+    }
+    await p.press('#evApplyRebaseBtn')
+    expect(p.sent.at(-1)).toEqual({ method: 'POST', url: '/draft/rebase', body: { resolutions: { 'instructions:1': 'both' } } })
+    expect(p.has('#evConflicts')).toBe(false)
+    expect(p.has('#evPublishBtn')).toBe(true)
+    expect(p.text()).toContain('Updated to v14')
   })
 
   it('tries an edited request with one click, though saving it redraws the page', async () => {

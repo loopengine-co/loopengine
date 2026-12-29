@@ -142,7 +142,7 @@ import { agentsOverview } from '#web/home-overview.js'
 import { INBOX_VIEWS, getInboxCase, listInbox, type InboxDeps, type InboxView } from '#web/inbox-admin.js'
 import { readArchived, setArchived } from '#web/inbox-archive.js'
 import { buildRunTrace, type RunTrace } from '#web/run-trace.js'
-import { changeAgentDraft, discardAgentDraft, agentDraftChanges, agentDraftEditInput, draftSuggestionFrom, isStaleAgentDraft, mergeDraftSuggestions, readAgentDraft, withAgentDraft, withAgentDraftSkills, type DraftSchedule, type DraftSkillEdit, type AgentDraftState, type AgentDraft } from '#web/agent-drafts.js'
+import { changeAgentDraft, discardAgentDraft, agentDraftChanges, agentDraftEditInput, draftSuggestionFrom, isStaleAgentDraft, mergeAgentDraftOntoLive, mergeDraftSuggestions, readAgentDraft, withAgentDraft, withAgentDraftSkills, type DraftSchedule, type DraftSkillEdit, type MergeChoice, type AgentDraftState, type AgentDraft } from '#web/agent-drafts.js'
 import { listEditableSkillsMap, writeSkill } from '#web/skills-admin.js'
 import { checkOutputSchema } from '#core/utils/output-schema.js'
 import { inputSchemaOf } from '#core/utils/input-schema.js'
@@ -2727,6 +2727,75 @@ async function handleAgentDraft(req: IncomingMessage, res: ServerResponse, agent
         ...(suggestion ? { suggestion } : {}),
       }))
       return view()
+    }
+    if (part === 'rebase' && req.method === 'POST') {
+      const draft = readAgentDraft(projectDir(), agentName, workflowId)
+      if (!draft) return json(404, { error: 'There is no draft to update.' })
+      const body = await readJsonBody(req).catch(() => ({} as Record<string, unknown>))
+      const rawRes = body.resolutions && typeof body.resolutions === 'object' ? (body.resolutions as Record<string, unknown>) : {}
+      const resolutions: Record<string, MergeChoice> = {}
+      for (const [k, v] of Object.entries(rawRes)) {
+        if (v === 'live' || v === 'draft' || v === 'both') resolutions[k] = v
+      }
+      const current = about.basedOn
+      const baseVer = draft.basedOn ? getVersion({ agent: agentName, workflowId, kind: 'workflow' }, draft.basedOn) : undefined
+      const baseSnap = baseVer ? agentSnapshotFromContent(baseVer.content) : undefined
+      const liveSkills = listEditableSkillsMap(agentName)
+      const merged = mergeAgentDraftOntoLive({
+        ...(baseSnap
+          ? {
+              base: {
+                instructions: baseSnap.instructions,
+                ...(baseSnap.output !== undefined ? { output: baseSnap.output } : {}),
+                ...(baseSnap.model ? { model: baseSnap.model } : {}),
+                ...(baseSnap.allowedTools !== undefined ? { allowedTools: baseSnap.allowedTools } : {}),
+                ...(baseSnap.parameters ? { parameters: baseSnap.parameters } : {}),
+                ...(baseSnap.outputSchema ? { outputSchema: baseSnap.outputSchema as AgentJob['outputSchema'] } : {}),
+                ...(baseSnap.skills ? { skills: baseSnap.skills } : {}),
+              },
+            }
+          : {}),
+        live: workflow,
+        liveSkills,
+        draft,
+        resolutions,
+      })
+      if (merged.status === 'conflicts') {
+        return json(200, { status: 'conflicts', current: current ?? null, basedOn: draft.basedOn ?? null, conflicts: merged.conflicts })
+      }
+      if (merged.status === 'already_included') {
+        for (const tid of draft.webhooks?.added ?? []) await getAgentTriggerStore().remove(tid)
+        discardAgentDraft(projectDir(), agentName, workflowId)
+        await closeAgentImproveNudge(agentName, workflowId)
+        return json(200, { status: 'already_included', current: current ?? null, draft: null })
+      }
+      changeAgentDraft(
+        projectDir(),
+        agentName,
+        workflowId,
+        { ...(about.by ? { by: about.by } : draft.savedBy ? { by: draft.savedBy } : {}), ...(current !== undefined ? { basedOn: current, resetBasedOn: true } : {}) },
+        ({ fields: _f, skills: _s, ...d }) => ({
+          ...d,
+          ...(merged.fields ? { fields: merged.fields } : {}),
+          ...(merged.skills ? { skills: merged.skills } : {}),
+        }),
+      )
+      let checked = false
+      let judgeErr: string | undefined
+      if (readAgentEvals(dir, workflowId).cases.length) {
+        try {
+          await startEvaluation(agentName, workflowId, true)
+          checked = true
+        } catch (err) {
+          judgeErr = err instanceof Error ? err.message : String(err)
+        }
+      }
+      return json(200, {
+        ...(await agentDraftView(agentName, readAgentJob(dir, workflowId)!)),
+        status: 'rebased',
+        checked,
+        ...(judgeErr ? { judgeErr } : {}),
+      })
     }
     if (part === 'messages' && req.method === 'PUT') {
       const delivery = checkAgentMessages(await readJsonBody(req))
@@ -5938,7 +6007,7 @@ const server = createServer(async (req, res) => {
       return
     }
     // Drafts directly on an agent: /agents/:name/draft(/*)
-    const agentDraftMatch = pathname.match(/^\/agents\/([^/]+)\/draft(?:\/(messages|schedules|webhooks))?(?:\/([A-Za-z0-9_-]+))?(?:\/(restore))?$/)
+    const agentDraftMatch = pathname.match(/^\/agents\/([^/]+)\/draft(?:\/(messages|schedules|webhooks|rebase))?(?:\/([A-Za-z0-9_-]+))?(?:\/(restore))?$/)
     if (agentDraftMatch) {
       await handleAgentDraft(req, res, decodeURIComponent(agentDraftMatch[1]), PRIMARY_JOB_ID, agentDraftMatch[2], agentDraftMatch[3], agentDraftMatch[4])
       return
@@ -5996,7 +6065,7 @@ const server = createServer(async (req, res) => {
       return
     }
     // A workflow's draft, part by part (web/workflow-drafts.ts).
-    const draftMatch = pathname.match(/^\/agents\/([^/]+)\/workflows\/([a-z0-9-]+)\/draft(?:\/(messages|schedules|webhooks))?(?:\/([A-Za-z0-9_-]+))?(?:\/(restore))?$/)
+    const draftMatch = pathname.match(/^\/agents\/([^/]+)\/workflows\/([a-z0-9-]+)\/draft(?:\/(messages|schedules|webhooks|rebase))?(?:\/([A-Za-z0-9_-]+))?(?:\/(restore))?$/)
     if (draftMatch) {
       await handleAgentDraft(req, res, decodeURIComponent(draftMatch[1]), draftMatch[2], draftMatch[3], draftMatch[4], draftMatch[5])
       return

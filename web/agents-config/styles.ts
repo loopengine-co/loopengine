@@ -2227,6 +2227,16 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ev-ask { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line)); border-radius: 10px; background: var(--warn-soft); }
   .ev-ask label { display: grid; gap: 6px; font-size: 13px; }
   .ev-ask input, #evAnywayReason { width: 100%; box-sizing: border-box; }
+  .ev-conflicts { display: grid; gap: 12px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); border-radius: 10px; background: var(--warn-soft); }
+  .ev-conflict { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+  .ev-conflict-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; font-size: 13.5px; }
+  .ev-conflict-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .ev-conflict-side { display: grid; gap: 4px; min-width: 0; }
+  .ev-conflict-pre { margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
+  .ev-conflict-picks { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ev-choice { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; cursor: pointer; }
+  .ev-choice.is-on { border-color: var(--accent-ink); background: var(--accent-soft); font-weight: 600; }
+  @media (max-width: 720px) { .ev-conflict-cols { grid-template-columns: minmax(0, 1fr); } }
   .ev-check summary, .ev-settings > summary, .ev-sec details > summary { cursor: pointer; }
   .ev-check { padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 13.5px; }
   .ev-check.is-good { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); background: var(--good-soft); }

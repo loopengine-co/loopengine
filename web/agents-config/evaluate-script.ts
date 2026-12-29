@@ -46,6 +46,8 @@ export const evaluateScript: string = `  // ---- Evaluate tab ----
       openTeach: {},
       openDetails: {},
       runningAll: false,
+      rebaseConflicts: null,
+      rebaseChoices: {},
     };
   }
 
@@ -381,7 +383,34 @@ export const evaluateScript: string = `  // ---- Evaluate tab ----
       : '';
 
     var staleHtml = rv.draftStale
-      ? '<p class="error" style="margin:0">The live agent changed after this was made' + (draft.basedOn && ver ? ' (version ' + draft.basedOn + EV_ARROW + ver + ')' : '') + ', so publishing it would undo that. Suggest again to start from the live version. This one is kept until there' + EV_RSQ + 's a new one.</p>'
+      ? '<p class="error" style="margin:0">The live agent changed after this was made' + (draft.basedOn && ver ? ' (version ' + draft.basedOn + EV_ARROW + ver + ')' : '') + ', so publishing it as-is would undo that. Update it to ' + (ver ? 'v' + ver : 'the live version') + ' to keep both, or discard it.</p>'
+      : '';
+
+    var actionable = Number((((evalState.auto || {}).feedback || {}).actionable) || 0);
+    var vLabel = ver ? 'v' + ver : 'the live version';
+    var conflicts = rv.draftStale && Array.isArray(evalState.rebaseConflicts) && evalState.rebaseConflicts.length ? evalState.rebaseConflicts : null;
+    var conflictsHtml = conflicts
+      ? '<div class="ev-conflicts" id="evConflicts">' +
+          '<div class="ev-label">Both ' + escapeHtml(vLabel) + ' and this suggestion changed the same ' + (conflicts.length === 1 ? 'part' : 'parts') + '. Choose what to keep:</div>' +
+          conflicts.map(function (cf) {
+            var picked = evalState.rebaseChoices[cf.id] || '';
+            var radio = function (val, lbl) {
+              return '<label class="ev-choice' + (picked === val ? ' is-on' : '') + '"><input type="radio" name="ev_cf_' + escapeHtml(cf.id) + '" data-ev-conflict="' + escapeHtml(cf.id) + '" value="' + val + '"' + (picked === val ? ' checked' : '') + '> ' + escapeHtml(lbl) + '</label>';
+            };
+            return '<div class="ev-conflict">' +
+              '<div class="ev-conflict-head"><strong>' + escapeHtml(cf.label) + '</strong>' + (cf.context ? '<span class="hint">' + escapeHtml(cf.context) + '</span>' : '') + '</div>' +
+              '<div class="ev-conflict-cols">' +
+                '<div class="ev-conflict-side"><div class="ev-label">' + escapeHtml(vLabel) + ' (live)</div><pre class="ev-conflict-pre">' + escapeHtml(cf.live) + '</pre></div>' +
+                '<div class="ev-conflict-side"><div class="ev-label">Suggested change</div><pre class="ev-conflict-pre">' + escapeHtml(cf.draft) + '</pre></div>' +
+              '</div>' +
+              '<div class="ev-conflict-picks">' +
+                radio('live', 'Keep ' + vLabel) +
+                radio('draft', 'Use suggested') +
+                (cf.kind === 'text' ? radio('both', 'Keep both') : '') +
+              '</div>' +
+            '</div>';
+          }).join('') +
+        '</div>'
       : '';
 
     var askReason = rv.hasBad && !rv.draftStale && !rv.checking;
@@ -390,6 +419,16 @@ export const evaluateScript: string = `  // ---- Evaluate tab ----
     var checkBtn = total && !rv.draftStale
       ? '<button type="button"' + (mustCheck ? ' class="primary"' : '') + ' id="evRejudgeBtn"' + (busy || rv.checking || !judgeReady ? ' disabled' : '') + '>' + (rv.checking ? 'Checking' + EV_DOTS : (mustCheck ? 'Check answers' : 'Check again')) + '</button>'
       : '';
+    var staleActions = conflicts
+      ? '<button type="button" class="primary" id="evApplyRebaseBtn"' + (busy ? ' disabled' : '') + '>' + (evalState.busy === 'rebase' ? 'Updating' + EV_DOTS : 'Apply & update to ' + vLabel) + '</button>' +
+        '<button type="button" id="evCancelRebaseBtn"' + (busy ? ' disabled' : '') + '>Cancel</button>'
+      : '<button type="button" class="primary" id="evRebaseBtn"' + (busy ? ' disabled' : '') + '>' + (evalState.busy === 'rebase' ? 'Updating' + EV_DOTS : 'Update to ' + vLabel) + '</button>' +
+        (actionable > 0
+          ? '<button type="button" id="evAgainBtn"' + (busy ? ' disabled' : '') + '>' + (evalState.busy === 'suggest' ? 'Working on it' + EV_DOTS : 'Suggest again') + '</button>'
+          : '');
+    var rateHint = rv.draftStale && !conflicts && actionable === 0
+      ? '<p class="hint" style="margin:0">Want a fresh suggestion instead? <button type="button" class="ev-link" id="evRateStaleRuns">Rate a ' + escapeHtml(vLabel) + ' run first</button>.</p>'
+      : '';
     return '<section class="ev-sec ev-review" id="evReview">' +
       '<div class="ev-sec-head"><div><h2>Review this change</h2>' + (from ? '<p class="hint" style="margin:2px 0 0">' + escapeHtml(from) + '. Nothing is live until you publish it.</p>' : '') + '</div>' +
         (next && !rv.draftStale ? '<span class="le-pill neutral">Version ' + ver + EV_ARROW + next + '</span>' : '') + '</div>' +
@@ -397,18 +436,20 @@ export const evaluateScript: string = `  // ---- Evaluate tab ----
       '<div class="ev-diffs">' + rv.changes.map(evDiffHtml).join('') + '</div>' +
       (full ? '<details data-ev-open="full"' + (evIsOpen('full') ? ' open' : '') + '><summary class="hint">See the full text</summary><div class="ev-full">' + full + '</div></details>' : '') +
       openHtml +
+      conflictsHtml +
       evCheckHtml(rv, judgeReady, total) +
       (askReason ? '<input type="text" id="evAnywayReason" value="' + escapeHtml(evalState.anywayDraft || '') + '" aria-label="Reason to publish anyway" placeholder="Required reason to publish, as ' + (rv.check === 'broken' ? 'it does worse on a test' : 'a test could not be checked') + '">' : '') +
       (evReviewSaysInside() ? evStatusHtml('review') : '') +
       '<div class="ev-judge-row">' +
         (rv.draftStale
-          ? '<button type="button" class="primary" id="evAgainBtn"' + (busy ? ' disabled' : '') + '>' + (evalState.busy === 'suggest' ? 'Working on it' + EV_DOTS : 'Suggest again') + '</button>'
+          ? staleActions
           : (mustCheck ? checkBtn : '') +
             '<button type="button"' + (mustCheck ? '' : ' class="primary"') + ' id="evPublishBtn"' + (pubDisabled ? ' disabled' : '') + '>' + (evalState.busy === 'publish' ? 'Publishing' + EV_DOTS : (askReason ? 'Publish anyway' : 'Publish')) + '</button>' +
             (rv.canRefine ? '<button type="button" id="evRefineBtn"' + (busy ? ' disabled' : '') + '>' + (evalState.busy === 'refine' ? 'Fixing' + EV_DOTS : 'Fix what the tests found') + '</button>' : '') +
             (mustCheck ? '' : checkBtn)) +
         '<button type="button" id="evDiscardBtn"' + (busy ? ' disabled' : '') + '>Discard</button>' +
       '</div>' +
+      rateHint +
     '</section>';
   }
 
@@ -848,6 +889,63 @@ export const evaluateScript: string = `  // ---- Evaluate tab ----
     };
     on('#evSuggestBtn', 'click', function () { suggest('improve', 'suggest'); });
     on('#evAgainBtn', 'click', function () { suggest('review', 'suggest'); });
+    on('#evRateStaleRuns', 'click', function () { if (typeof switchTab === 'function') switchTab('runs'); });
+    var runRebase = function (resolutions) {
+      if (evalState.busy) return;
+      evalState.busy = 'rebase';
+      evSay('review', 'Updating change' + EV_DOTS);
+      paintEvaluateBench(name);
+      evSend('POST', wfBase + '/draft/rebase', resolutions ? { resolutions: resolutions } : {}, 'Could not update the change')
+        .then(function (out) {
+          if (currentName !== name) return;
+          evalState.busy = '';
+          if (out && out.status === 'conflicts') {
+            evalState.rebaseConflicts = out.conflicts || [];
+            evalState.rebaseChoices = {};
+            evSay('review', '');
+            paintEvaluateBench(name);
+            return;
+          }
+          evalState.rebaseConflicts = null;
+          evalState.rebaseChoices = {};
+          if (out && out.status === 'already_included') {
+            evSay('review', 'Version ' + (out.current || '') + ' already includes this change. The outdated draft was cleared.');
+            return refreshAutoImprove(name);
+          }
+          var vText = out && out.current ? 'v' + out.current : 'the live version';
+          if (out && out.judgeErr) evSay('review', 'Updated to ' + vText + ', but tests could not start: ' + out.judgeErr, true);
+          else evSay('review', 'Updated to ' + vText + (out && out.checked ? ' and checking answers' + EV_DOTS : '.'));
+          return refreshAutoImprove(name).then(showReview);
+        })
+        .catch(function (err) {
+          if (currentName !== name) return;
+          evalState.busy = '';
+          evSay('review', (err && err.message) || 'Could not update the change', true);
+          paintEvaluateBench(name);
+        });
+    };
+    on('#evRebaseBtn', 'click', function () { runRebase(); });
+    on('[data-ev-conflict]', 'change', function () {
+      var cid = this.getAttribute('data-ev-conflict');
+      if (cid) evalState.rebaseChoices[cid] = this.value;
+      paintEvaluateBench(name);
+    });
+    on('#evApplyRebaseBtn', 'click', function () {
+      var list = evalState.rebaseConflicts || [];
+      var missing = list.some(function (cf) { return !evalState.rebaseChoices[cf.id]; });
+      if (missing) {
+        evSay('review', 'Choose what to keep for each conflicting part first.', true);
+        paintEvaluateBench(name);
+        return;
+      }
+      runRebase(evalState.rebaseChoices);
+    });
+    on('#evCancelRebaseBtn', 'click', function () {
+      evalState.rebaseConflicts = null;
+      evalState.rebaseChoices = {};
+      evSay('review', '');
+      paintEvaluateBench(name);
+    });
     on('#evAnswerBtn', 'click', function () {
       captureEvaluateFormState(root, cases);
       var open = (rv && rv.draft.suggestion && rv.draft.suggestion.open) || [];
@@ -901,6 +999,8 @@ export const evaluateScript: string = `  // ---- Evaluate tab ----
         evalState.anywayDraft = '';
         evalState.answerDrafts = {};
         evalState.results = {};
+        evalState.rebaseConflicts = null;
+        evalState.rebaseChoices = {};
         return 'Discarded. The live agent stays as it is.';
       }, 'discard').then(showTop);
     });

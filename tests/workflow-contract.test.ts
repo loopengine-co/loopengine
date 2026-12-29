@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readAgentJob, readWorkspacePolicies, setAgentJobFields, agentRunMessage, writeWorkspacePolicies } from '#core/agent-jobs.js'
+import { mergeAgentDraftOntoLive, mergeText3Way } from '#web/agent-drafts.js'
 import { addAgentEvalCase, approveAgentEvalCase, changeBlock, clearOrphanedEvalRound, COMPARE_PROMPT, evalContextHash, INSTRUCTIONS_PROMPT, resultUsedLiveData, rotatableAgentCases, adoptAgentDraftEvaluation, publishedAgentResults, compareAgentCase, improveAgentFromEvaluation, judgeAgentAgainstInstructions, pickAgentJudge, setAgentJudgeModel, agentChanges, trimSeen, draftAgentEvalStatus, publishAgentCheck, readAgentEvals, runFeedbackFrom, startAgentEvalRound, agentScores, updateAgentEvalCase } from '#web/agent-evals.js'
 import type { AgentRun } from '#core/agent-runs.js'
 import type { ModelCall } from '#core/run-agent.js'
@@ -618,5 +619,75 @@ describe('a workflow evidence', () => {
       },
     )
     expect(replayedPrompt).toContain('[send_email {"to":"ann@example.com"} — tried, replayed]')
+  })
+
+  it('3-way merges a stale draft onto a newer live version, surfaces same-line and setting conflicts, and detects already-included changes', () => {
+    // 1. Non-overlapping line edits merge cleanly keeping both v14 and draft changes
+    const baseText = 'Be polite.\nCheck order status.\nSign off clearly.'
+    const liveText = 'Always reply in Chinese.\nBe polite.\nCheck order status.\nSign off clearly.'
+    const draftText = 'Be polite.\nCheck order status.\nInclude tracking link.\nSign off clearly.'
+    const clean = mergeText3Way(baseText, liveText, draftText, { idPrefix: 'instructions', label: 'Instructions' })
+    expect(clean.conflicts).toEqual([])
+    expect(clean.text).toBe('Always reply in Chinese.\nBe polite.\nCheck order status.\nInclude tracking link.\nSign off clearly.')
+
+    // 2. Overlapping edits on the same line surface a conflict and resolve for live / draft / both
+    const liveSame = 'Be polite.\nCheck order status in Shopify.\nSign off clearly.'
+    const draftSame = 'Be polite.\nCheck order status and refund eligibility.\nSign off clearly.'
+    const conflicted = mergeText3Way(baseText, liveSame, draftSame, { idPrefix: 'instructions', label: 'Instructions' })
+    expect(conflicted.conflicts).toHaveLength(1)
+    expect(conflicted.conflicts[0]).toMatchObject({
+      id: 'instructions:1',
+      label: 'Instructions',
+      kind: 'text',
+      live: 'Check order status in Shopify.',
+      draft: 'Check order status and refund eligibility.',
+    })
+    expect(mergeText3Way(baseText, liveSame, draftSame, { idPrefix: 'instructions', label: 'Instructions' }, { 'instructions:1': 'live' }).text).toBe(liveSame)
+    expect(mergeText3Way(baseText, liveSame, draftSame, { idPrefix: 'instructions', label: 'Instructions' }, { 'instructions:1': 'draft' }).text).toBe(draftSame)
+    expect(mergeText3Way(baseText, liveSame, draftSame, { idPrefix: 'instructions', label: 'Instructions' }, { 'instructions:1': 'both' }).text).toBe(
+      'Be polite.\nCheck order status in Shopify.\nCheck order status and refund eligibility.\nSign off clearly.',
+    )
+
+    // 3. Full draft merge across instructions + skills + model
+    const baseJob = { id: 'main', title: 'Support', description: '', instructions: baseText, steps: baseText, parameters: {} } as never
+    const liveJob = { ...baseJob, instructions: liveText, model: { provider: 'openai', model: 'gpt-5' } }
+    const baseSkills = { refunds: { description: 'Refunds', body: 'Step 1\nStep 2' } }
+    const liveSkills = { refunds: { description: 'Refunds', body: 'Step 1 (v14)\nStep 2' } }
+    const draft = {
+      savedAt: '2026-12-28T00:00:00Z',
+      basedOn: 13,
+      fields: { instructions: draftText, model: { provider: 'anthropic', model: 'claude-sonnet-5-5' } },
+      skills: { refunds: { body: 'Step 1\nStep 2\nStep 3 (draft)' } },
+    }
+    const merged = mergeAgentDraftOntoLive({
+      base: { instructions: baseText, model: { provider: 'deepseek', model: 'deepseek-chat' }, skills: baseSkills },
+      live: liveJob,
+      liveSkills,
+      draft,
+    })
+    // Instructions and skill body merged cleanly, only `model` conflicted because both v14 and draft changed it
+    expect(merged.status).toBe('conflicts')
+    expect(merged.conflicts.map((c) => c.id)).toEqual(['model'])
+
+    const resolved = mergeAgentDraftOntoLive({
+      base: { instructions: baseText, model: { provider: 'deepseek', model: 'deepseek-chat' }, skills: baseSkills },
+      live: liveJob,
+      liveSkills,
+      draft,
+      resolutions: { model: 'live' },
+    })
+    expect(resolved.status).toBe('rebased')
+    expect(resolved.fields?.instructions).toBe(clean.text)
+    expect(resolved.fields?.model).toBeUndefined()
+    expect(resolved.skills?.refunds?.body).toBe('Step 1 (v14)\nStep 2\nStep 3 (draft)')
+
+    // 4. Already included in live v14 -> status: 'already_included'
+    const already = mergeAgentDraftOntoLive({
+      base: { instructions: baseText },
+      live: { ...baseJob, instructions: draftText },
+      liveSkills: {},
+      draft: { savedAt: '2026-12-28T00:00:00Z', basedOn: 13, fields: { instructions: draftText } },
+    })
+    expect(already.status).toBe('already_included')
   })
 })

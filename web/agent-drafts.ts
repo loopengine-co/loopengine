@@ -263,3 +263,408 @@ function comparable(s: AgentDraftState): Record<string, string> {
 export function agentDraftChanges(published: AgentDraftState, drafted: AgentDraftState): FieldChange[] {
   return describeChanges(comparable(published), comparable(drafted))
 }
+
+// ---------- 3-way merge of a stale draft onto the current live version ----------
+
+export type MergeChoice = 'live' | 'draft' | 'both'
+
+export interface DraftMergeConflict {
+  id: string
+  label: string
+  kind: 'text' | 'value'
+  context?: string
+  live: string
+  draft: string
+}
+
+interface TextSpan {
+  /** Start line index in `base` (inclusive). */
+  start: number
+  /** End line index in `base` (exclusive). */
+  end: number
+  /** Replacement lines for `base[start..end)`. */
+  lines: string[]
+}
+
+const normNewlines = (s: string): string => s.replace(/\r\n?/g, '\n')
+const splitLines = (s: string): string[] => (s === '' ? [] : normNewlines(s).split('\n'))
+
+/** LCS-based edit spans transforming `base` lines into `target` lines.
+ * Returns `undefined` when the line product exceeds the DP budget. */
+function diffSpans(base: string[], target: string[]): TextSpan[] | undefined {
+  let prefix = 0
+  while (prefix < base.length && prefix < target.length && base[prefix] === target[prefix]) prefix++
+  let suffix = 0
+  while (
+    suffix < base.length - prefix &&
+    suffix < target.length - prefix &&
+    base[base.length - 1 - suffix] === target[target.length - 1 - suffix]
+  ) suffix++
+  const b = base.slice(prefix, base.length - suffix)
+  const t = target.slice(prefix, target.length - suffix)
+  if (!b.length && !t.length) return []
+  if (!b.length || !t.length) return [{ start: prefix, end: prefix + b.length, lines: t }]
+  const n = b.length
+  const m = t.length
+  if (n * m > 400_000) return undefined
+  const dp = new Int32Array((n + 1) * (m + 1))
+  const stride = m + 1
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      dp[i * stride + j] = b[i] === t[j]
+        ? dp[(i + 1) * stride + (j + 1)]! + 1
+        : Math.max(dp[(i + 1) * stride + j]!, dp[i * stride + (j + 1)]!)
+    }
+  }
+  const matches: Array<[number, number]> = []
+  let i = 0
+  let j = 0
+  while (i < n && j < m) {
+    if (b[i] === t[j]) {
+      matches.push([i, j])
+      i++
+      j++
+    } else if (dp[(i + 1) * stride + j]! >= dp[i * stride + (j + 1)]!) {
+      i++
+    } else {
+      j++
+    }
+  }
+  const spans: TextSpan[] = []
+  let bi = 0
+  let tj = 0
+  for (const [mi, mj] of matches) {
+    if (mi > bi || mj > tj) spans.push({ start: prefix + bi, end: prefix + mi, lines: t.slice(tj, mj) })
+    bi = mi + 1
+    tj = mj + 1
+  }
+  if (bi < n || tj < m) spans.push({ start: prefix + bi, end: prefix + n, lines: t.slice(tj) })
+  return spans
+}
+
+function applySpansOverRange(base: string[], spans: TextSpan[], lo: number, hi: number): string[] {
+  const out: string[] = []
+  let pos = lo
+  for (const s of spans) {
+    if (s.end < lo || s.start > hi) continue
+    if (s.start === hi && s.end === hi && s.start > pos) {
+      out.push(...base.slice(pos, hi))
+      pos = hi
+      out.push(...s.lines)
+      continue
+    }
+    if (s.start > pos) out.push(...base.slice(pos, s.start))
+    out.push(...s.lines)
+    pos = Math.max(pos, s.end)
+  }
+  if (pos < hi) out.push(...base.slice(pos, hi))
+  return out
+}
+
+function spansOverlap(a: TextSpan, b: TextSpan): boolean {
+  if (a.start === a.end && b.start === b.end) return a.start === b.start
+  if (a.start === a.end) return a.start >= b.start && a.start <= b.end
+  if (b.start === b.end) return b.start >= a.start && b.start <= a.end
+  return a.start < b.end && b.start < a.end
+}
+
+/** Deterministic 3-way line merge of `live` and `draft` against their shared
+ * `base`. Non-overlapping edits merge automatically; overlapping edits produce
+ * conflict hunks resolved via `resolutions[id] = 'live' | 'draft' | 'both'`. */
+export function mergeText3Way(
+  base: string | undefined,
+  live: string,
+  draft: string,
+  meta: { idPrefix: string; label: string },
+  resolutions: Record<string, MergeChoice> = {},
+): { text: string; conflicts: DraftMergeConflict[] } {
+  const liveN = normNewlines(live)
+  const draftN = normNewlines(draft)
+  if (liveN === draftN) return { text: liveN, conflicts: [] }
+  if (base === undefined) {
+    const id = meta.idPrefix
+    const pick = resolutions[id]
+    if (pick === 'live') return { text: liveN, conflicts: [] }
+    if (pick === 'draft') return { text: draftN, conflicts: [] }
+    if (pick === 'both') return { text: [liveN.trimEnd(), draftN.trimStart()].filter(Boolean).join('\n\n'), conflicts: [] }
+    return { text: liveN, conflicts: [{ id, label: meta.label, kind: 'text', live: liveN, draft: draftN }] }
+  }
+  const baseN = normNewlines(base)
+  if (draftN === baseN) return { text: liveN, conflicts: [] }
+  if (liveN === baseN) return { text: draftN, conflicts: [] }
+
+  const baseLines = splitLines(baseN)
+  const liveLines = splitLines(liveN)
+  const draftLines = splitLines(draftN)
+  const liveSpans = diffSpans(baseLines, liveLines)
+  const draftSpans = diffSpans(baseLines, draftLines)
+  if (!liveSpans || !draftSpans) {
+    const id = meta.idPrefix
+    const pick = resolutions[id]
+    if (pick === 'live') return { text: liveN, conflicts: [] }
+    if (pick === 'draft') return { text: draftN, conflicts: [] }
+    if (pick === 'both') return { text: [liveN.trimEnd(), draftN.trimStart()].filter(Boolean).join('\n\n'), conflicts: [] }
+    return { text: liveN, conflicts: [{ id, label: meta.label, kind: 'text', live: liveN, draft: draftN }] }
+  }
+
+  const out: string[] = []
+  const conflicts: DraftMergeConflict[] = []
+  let pos = 0
+  let li = 0
+  let di = 0
+  let hunk = 0
+  while (li < liveSpans.length || di < draftSpans.length) {
+    const ls = liveSpans[li]
+    const ds = draftSpans[di]
+    if (!ds || (ls && !spansOverlap(ls, ds) && (ls.end < ds.start || (ls.end === ds.start && ls.start < ds.start)))) {
+      if (ls!.start > pos) out.push(...baseLines.slice(pos, ls!.start))
+      out.push(...ls!.lines)
+      pos = ls!.end
+      li++
+      continue
+    }
+    if (!ls || (!spansOverlap(ls, ds) && (ds.end < ls.start || (ds.end === ls.start && ds.start < ls.start)))) {
+      if (ds.start > pos) out.push(...baseLines.slice(pos, ds.start))
+      out.push(...ds.lines)
+      pos = ds.end
+      di++
+      continue
+    }
+    // Overlapping cluster: expand until no further live or draft span touches [lo, hi].
+    let lo = Math.min(ls.start, ds.start)
+    let hi = Math.max(ls.end, ds.end)
+    const lGroup: TextSpan[] = []
+    const dGroup: TextSpan[] = []
+    let grew = true
+    while (grew) {
+      grew = false
+      while (li < liveSpans.length && spansOverlap(liveSpans[li]!, { start: lo, end: hi, lines: [] })) {
+        const s = liveSpans[li++]!
+        lGroup.push(s)
+        lo = Math.min(lo, s.start)
+        hi = Math.max(hi, s.end)
+        grew = true
+      }
+      while (di < draftSpans.length && spansOverlap(draftSpans[di]!, { start: lo, end: hi, lines: [] })) {
+        const s = draftSpans[di++]!
+        dGroup.push(s)
+        lo = Math.min(lo, s.start)
+        hi = Math.max(hi, s.end)
+        grew = true
+      }
+    }
+    if (lo > pos) out.push(...baseLines.slice(pos, lo))
+    const liveChunk = applySpansOverRange(baseLines, lGroup, lo, hi)
+    const draftChunk = applySpansOverRange(baseLines, dGroup, lo, hi)
+    const liveText = liveChunk.join('\n')
+    const draftText = draftChunk.join('\n')
+    if (liveText === draftText) {
+      out.push(...liveChunk)
+    } else {
+      hunk++
+      const id = `${meta.idPrefix}:${hunk}`
+      const pick = resolutions[id]
+      if (pick === 'live') {
+        out.push(...liveChunk)
+      } else if (pick === 'draft') {
+        out.push(...draftChunk)
+      } else if (pick === 'both') {
+        out.push(...liveChunk, ...draftChunk)
+      } else {
+        const beforeCtx = baseLines.slice(Math.max(0, lo - 1), lo).join('\n')
+        const afterCtx = baseLines.slice(hi, Math.min(baseLines.length, hi + 1)).join('\n')
+        const context = [beforeCtx, afterCtx].filter(Boolean).join(' … ')
+        conflicts.push({
+          id,
+          label: meta.label,
+          kind: 'text',
+          ...(context ? { context } : {}),
+          live: liveText || '(removed)',
+          draft: draftText || '(removed)',
+        })
+        out.push(...liveChunk)
+      }
+    }
+    pos = hi
+  }
+  if (pos < baseLines.length) out.push(...baseLines.slice(pos))
+  return { text: out.join('\n'), conflicts }
+}
+
+const stableJson = (v: unknown): string => {
+  const norm = (x: unknown): unknown =>
+    Array.isArray(x)
+      ? x.map(norm)
+      : x && typeof x === 'object'
+        ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)).map(([k, val]) => [k, norm(val)]))
+        : x ?? null
+  return JSON.stringify(norm(v))
+}
+
+export interface RebaseDraftBase {
+  instructions: string
+  output?: string
+  model?: { provider: string; model: string }
+  allowedTools?: string[]
+  parameters?: AgentJob['parameters']
+  outputSchema?: AgentJob['outputSchema']
+  skills?: Record<string, { description: string; body: string }>
+}
+
+export interface RebaseDraftResult {
+  status: 'rebased' | 'conflicts' | 'already_included'
+  conflicts: DraftMergeConflict[]
+  fields?: AgentJobFields
+  skills?: Record<string, DraftSkillEdit>
+}
+
+/** 3-way merges a stale draft (`basedOn`) onto the current live workflow and
+ * skills, preserving newer live edits and surfacing any same-line / same-setting
+ * conflicts for the person to choose. */
+export function mergeAgentDraftOntoLive(input: {
+  base?: RebaseDraftBase
+  live: AgentJob
+  liveSkills: Record<string, { description: string; body: string }>
+  draft: AgentDraft
+  resolutions?: Record<string, MergeChoice>
+}): RebaseDraftResult {
+  const { base, live, liveSkills, draft } = input
+  const resolutions = input.resolutions ?? {}
+  const conflicts: DraftMergeConflict[] = []
+
+  const nextFields: AgentJobFields = {}
+  const df = draft.fields
+  if (df) {
+    // Instructions (3-way line merge)
+    if (df.instructions !== undefined) {
+      const m = mergeText3Way(base?.instructions, live.instructions, df.instructions, { idPrefix: 'instructions', label: 'Instructions' }, resolutions)
+      conflicts.push(...m.conflicts)
+      if (m.text !== live.instructions) nextFields.instructions = m.text
+    }
+    // Result format (3-way line merge)
+    if (df.output !== undefined) {
+      const m = mergeText3Way(base ? (base.output ?? '') : undefined, live.output ?? '', df.output ?? '', { idPrefix: 'output', label: 'Result format' }, resolutions)
+      conflicts.push(...m.conflicts)
+      if (m.text !== (live.output ?? '')) nextFields.output = m.text || null
+    }
+    // Structured fields: model, allowedTools, parameters, outputSchema
+    const mergeValue = <T>(
+      id: string,
+      label: string,
+      baseVal: T | undefined,
+      liveVal: T | undefined,
+      draftVal: T | undefined,
+      format: (v: T | undefined) => string,
+      onKeep: (v: T | undefined) => void,
+    ) => {
+      const bKey = base ? stableJson(baseVal) : undefined
+      const lKey = stableJson(liveVal)
+      const dKey = stableJson(draftVal)
+      if (lKey === dKey) return
+      if (bKey !== undefined && dKey === bKey) return // draft did not change it
+      if (bKey !== undefined && lKey === bKey) { onKeep(draftVal); return } // live did not change it
+      const pick = resolutions[id]
+      if (pick === 'live') return
+      if (pick === 'draft') { onKeep(draftVal); return }
+      conflicts.push({ id, label, kind: 'value', live: format(liveVal), draft: format(draftVal) })
+    }
+
+    if (df.model !== undefined) {
+      mergeValue(
+        'model',
+        'Model',
+        base?.model,
+        live.model,
+        df.model ?? undefined,
+        (m) => (m ? `${m.provider}/${m.model}` : "Agent's default model"),
+        (v) => { nextFields.model = v ?? null },
+      )
+    }
+    if (df.allowedTools !== undefined) {
+      const sortTools = (t: string[] | undefined) => (t ? [...t].sort() : undefined)
+      mergeValue(
+        'tools',
+        'Tools',
+        sortTools(base?.allowedTools),
+        sortTools(live.allowedTools),
+        sortTools(df.allowedTools ?? undefined),
+        (t) => (t ? (t.length ? t.join(', ') : 'Only tools named in instructions') : 'Every tool the agent has'),
+        (v) => { nextFields.allowedTools = v ?? null },
+      )
+    }
+    if (df.parameters !== undefined) {
+      mergeValue(
+        'parameters',
+        'Inputs',
+        base?.parameters ?? {},
+        live.parameters ?? {},
+        df.parameters ?? {},
+        (p) => (p && Object.keys(p).length ? Object.keys(p).sort().join(', ') : 'None'),
+        (v) => { nextFields.parameters = v ?? {} },
+      )
+    }
+    if (df.outputSchema !== undefined) {
+      mergeValue(
+        'outputSchema',
+        'Output schema',
+        base?.outputSchema,
+        live.outputSchema,
+        (df.outputSchema ?? undefined) as AgentJob['outputSchema'],
+        (s) => (s ? JSON.stringify(s, null, 2) : 'None'),
+        (v) => { nextFields.outputSchema = (v ?? null) as AgentJobFields['outputSchema'] },
+      )
+    }
+  }
+
+  // On-demand skills (3-way merge per drafted skill)
+  const nextSkills: Record<string, DraftSkillEdit> = {}
+  for (const [sid, edit] of Object.entries(draft.skills ?? {})) {
+    const liveSk = liveSkills[sid]
+    if (!liveSk) continue
+    const baseSk = base?.skills?.[sid]
+    const bodyMerge = mergeText3Way(baseSk?.body, liveSk.body, edit.body, { idPrefix: `skill:${sid}:body`, label: `Skill: ${sid}` }, resolutions)
+    conflicts.push(...bodyMerge.conflicts)
+
+    let nextDesc: string | undefined
+    if (edit.description !== undefined) {
+      const bDesc = baseSk?.description.trim()
+      const lDesc = liveSk.description.trim()
+      const dDesc = edit.description.trim()
+      if (dDesc !== lDesc) {
+        if (bDesc !== undefined && dDesc === bDesc) {
+          nextDesc = undefined
+        } else if (bDesc !== undefined && lDesc === bDesc) {
+          nextDesc = dDesc
+        } else {
+          const cid = `skill:${sid}:desc`
+          const pick = resolutions[cid]
+          if (pick === 'draft') nextDesc = dDesc
+          else if (pick !== 'live') conflicts.push({ id: cid, label: `Skill description: ${sid}`, kind: 'value', live: lDesc || '(empty)', draft: dDesc || '(empty)' })
+        }
+      }
+    }
+    if (bodyMerge.text.trim() !== liveSk.body.trim() || nextDesc !== undefined) {
+      nextSkills[sid] = { ...(nextDesc !== undefined ? { description: nextDesc } : {}), body: bodyMerge.text }
+    }
+  }
+
+  if (conflicts.length) return { status: 'conflicts', conflicts }
+
+  const hasFields = Object.keys(nextFields).length > 0
+  const hasSkills = Object.keys(nextSkills).length > 0
+  const hasOther = Boolean(
+    draft.messages ||
+    draft.schedules?.add.length ||
+    draft.schedules?.remove.length ||
+    draft.webhooks?.added.length ||
+    Object.keys(draft.webhooks?.update ?? {}).length ||
+    draft.webhooks?.remove.length,
+  )
+  if (!hasFields && !hasSkills && !hasOther) return { status: 'already_included', conflicts: [] }
+  return {
+    status: 'rebased',
+    conflicts: [],
+    ...(hasFields ? { fields: nextFields } : {}),
+    ...(hasSkills ? { skills: nextSkills } : {}),
+  }
+}

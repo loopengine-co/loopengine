@@ -207,4 +207,46 @@ describe('improving an agent from its runs', () => {
     await ok('DELETE', '/agents/nudge/draft')
     expect(await ready()).toBe(0)
   }, 30_000)
+
+  it('rebases a stale draft onto a newer live version with 3-way merge, resolves conflicts, re-checks, and publishes', async () => {
+    await build('rebaser')
+    // Start a draft on v1 that appends TRACK at the end
+    const v1Prompt = await prompt('rebaser')
+    await ok('PUT', '/agents/rebaser/draft', { instructions: `${v1Prompt}\n${TRACK}` })
+    await ok('POST', '/agents/rebaser/evals/cases', { params: { input: 'Where is order 1?' } })
+
+    // Move live agent to v2 with a non-overlapping edit at the top (making the draft stale)
+    await ok('PUT', '/agents/rebaser', { systemPrompt: `Always reply in Chinese.\n${v1Prompt}` })
+    const staleView = await ok('GET', '/agents/rebaser/draft')
+    expect(staleView.stale).toBe(true)
+    expect(staleView.current).toBe(2)
+
+    // Clean 3-way rebase puts TRACK on top of v2 while keeping v2's new line, and triggers tests
+    const rebased = await ok('POST', '/agents/rebaser/draft/rebase', {})
+    expect(rebased.status).toBe('rebased')
+    expect(rebased.current).toBe(2)
+    expect(rebased.stale).toBe(false)
+    expect(rebased.checked).toBe(true)
+    expect(rebased.draft.fields.instructions).toContain('Always reply in Chinese.')
+    expect(rebased.draft.fields.instructions).toContain(TRACK)
+    await until('rebased eval', async () => !(await ok('GET', '/agents/rebaser/evals')).running)
+
+    // Now move live to v3 by editing the exact same line (conflict!)
+    await ok('PUT', '/agents/rebaser', { systemPrompt: `Always reply in Chinese.\n${v1Prompt}\nInclude carrier name.` })
+    const conflictRes = await ok('POST', '/agents/rebaser/draft/rebase', {})
+    expect(conflictRes.status).toBe('conflicts')
+    expect(conflictRes.conflicts).toHaveLength(1)
+    const cid = conflictRes.conflicts[0].id as string
+
+    // Resolve choosing "both", wait for eval, and publish live as v4
+    const resolved = await ok('POST', '/agents/rebaser/draft/rebase', { resolutions: { [cid]: 'both' } })
+    expect(resolved.status).toBe('rebased')
+    expect(resolved.stale).toBe(false)
+    await until('resolved eval', async () => !(await ok('GET', '/agents/rebaser/evals')).running)
+    await ok('POST', '/agents/rebaser/publish', { note: 'Merged change' })
+    const finalPrompt = await prompt('rebaser')
+    expect(finalPrompt).toContain('Always reply in Chinese.')
+    expect(finalPrompt).toContain('Include carrier name.')
+    expect(finalPrompt).toContain(TRACK)
+  }, 30_000)
 })
