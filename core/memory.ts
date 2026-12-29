@@ -42,6 +42,8 @@ export interface MemoryEntry {
   tags: string[]
   source: MemorySource
   source_run_id?: string
+  /** Person who made/approved this memory (e.g. an Inbox decision remembered for similar cases). */
+  decided_by?: string
   created_at: string
   updated_at: string
 }
@@ -384,6 +386,7 @@ type MemoryRow = {
   tags: string
   source: string
   source_run_id: string | null
+  decided_by?: string | null
   created_at: string
   updated_at: string
 }
@@ -407,6 +410,7 @@ function rowToEntry(row: MemoryRow): MemoryEntry {
     tags,
     source: row.source === 'human' ? 'human' : 'agent',
     ...(row.source_run_id ? { source_run_id: row.source_run_id } : {}),
+    ...(row.decided_by ? { decided_by: row.decided_by } : {}),
     created_at: row.created_at,
     updated_at: row.updated_at,
   }
@@ -437,13 +441,22 @@ export class SqliteMemoryStore implements MemoryStore {
         tags TEXT NOT NULL DEFAULT '[]',
         source TEXT NOT NULL DEFAULT 'agent',
         source_run_id TEXT,
+        decided_by TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS memories_owner ON memories (scope, owner, pinned, updated_at);
       CREATE UNIQUE INDEX IF NOT EXISTS memories_owner_key ON memories (scope, owner, key) WHERE key IS NOT NULL;
     `)
+    this.migrateAddDecidedBy()
     this.migrateLegacyNulOwners()
+  }
+
+  private migrateAddDecidedBy(): void {
+    const cols = this.db.prepare('PRAGMA table_info(memories)').all() as Array<{ name: string }>
+    if (!cols.some((c) => c.name === 'decided_by')) {
+      this.db.exec('ALTER TABLE memories ADD COLUMN decided_by TEXT')
+    }
   }
 
   /** Migrates any pre-existing NUL-delimited owner strings to printable `|` encoding
@@ -503,8 +516,8 @@ export class SqliteMemoryStore implements MemoryStore {
   put(entry: MemoryEntry): void {
     this.db
       .prepare(
-        `INSERT OR REPLACE INTO memories (id, scope, owner, key, content, pinned, tags, source, source_run_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT OR REPLACE INTO memories (id, scope, owner, key, content, pinned, tags, source, source_run_id, decided_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         entry.id,
@@ -516,6 +529,7 @@ export class SqliteMemoryStore implements MemoryStore {
         JSON.stringify(entry.tags),
         entry.source,
         entry.source_run_id ?? null,
+        entry.decided_by ?? null,
         entry.created_at,
         entry.updated_at,
       )
@@ -796,6 +810,7 @@ export function rememberMemory(
     tags?: unknown
     source: MemorySource
     sourceRunId?: string
+    decidedBy?: string
     maxPinnedChars?: number
     auditAgent?: string
     by?: string
@@ -843,6 +858,7 @@ export function rememberMemory(
     )
   }
 
+  const cleanDecidedBy = typeof input.decidedBy === 'string' && input.decidedBy.trim() ? input.decidedBy.trim().slice(0, 120) : undefined
   const entry: MemoryEntry = existing
     ? {
         ...existing,
@@ -851,6 +867,7 @@ export function rememberMemory(
         tags: input.tags !== undefined ? tags : existing.tags,
         source: input.source,
         ...(input.sourceRunId ? { source_run_id: input.sourceRunId } : existing.source_run_id ? { source_run_id: existing.source_run_id } : {}),
+        ...(cleanDecidedBy ? { decided_by: cleanDecidedBy } : existing.decided_by ? { decided_by: existing.decided_by } : {}),
         updated_at: now,
       }
     : {
@@ -863,6 +880,7 @@ export function rememberMemory(
         tags,
         source: input.source,
         ...(input.sourceRunId ? { source_run_id: input.sourceRunId } : {}),
+        ...(cleanDecidedBy ? { decided_by: cleanDecidedBy } : {}),
         created_at: now,
         updated_at: now,
       }
@@ -893,6 +911,7 @@ export function replaceMemory(
     tags?: unknown
     source: MemorySource
     sourceRunId?: string
+    decidedBy?: string
     maxPinnedChars?: number
     auditAgent?: string
     by?: string
@@ -950,6 +969,7 @@ export function replaceMemory(
     )
   }
 
+  const cleanDecidedBy = typeof input.decidedBy === 'string' && input.decidedBy.trim() ? input.decidedBy.trim().slice(0, 120) : undefined
   const updated: MemoryEntry = {
     ...target,
     content: nextContent,
@@ -957,6 +977,7 @@ export function replaceMemory(
     tags: nextTags,
     source: input.source,
     ...(input.sourceRunId ? { source_run_id: input.sourceRunId } : {}),
+    ...(cleanDecidedBy ? { decided_by: cleanDecidedBy } : {}),
     updated_at: new Date().toISOString(),
   }
 
@@ -1068,6 +1089,12 @@ export interface ScoredMemory extends MemoryEntry {
   score: number
 }
 
+const SEARCH_STOP_WORDS = new Set([
+  'a', 'an', 'the', 'and', 'or', 'but', 'to', 'by', 'of', 'in', 'on', 'at', 'for', 'from', 'with',
+  'is', 'are', 'was', 'were', 'be', 'as', 'if', 'it', 'its', 'this', 'that', 'these', 'those',
+  'yes', 'no', 'not',
+])
+
 export function searchMemories(
   entries: MemoryEntry[],
   query: string,
@@ -1082,12 +1109,15 @@ export function searchMemories(
     return filtered.slice(0, limit).map((e) => ({ ...e, score: e.pinned ? 1 : 0.5 }))
   }
 
-  const terms = q.split(/\s+/).filter(Boolean)
-  const queryVec = embed(q)
+  const rawTerms = q.split(/[\s,;:()[\]{}]+/).filter(Boolean)
+  const meaningful = rawTerms.filter((t) => !SEARCH_STOP_WORDS.has(t))
+  const terms = meaningful.length ? meaningful : rawTerms
+  const queryVec = embed(terms.join(' '))
 
   const scored: ScoredMemory[] = []
   for (const e of filtered) {
     const hay = `${e.key ?? ''} ${e.tags.join(' ')} ${e.content}`.toLowerCase()
+    const hayTerms = hay.split(/[\s,;:()[\]{}]+/).filter((t) => t && !SEARCH_STOP_WORDS.has(t))
     let keywordScore = 0
     if (e.key && e.key.toLowerCase() === q) keywordScore += 3
     else if (e.key && e.key.toLowerCase().includes(q)) keywordScore += 1.5
@@ -1097,7 +1127,7 @@ export function searchMemories(
       for (const t of terms) if (hay.includes(t)) matched++
       keywordScore += (matched / terms.length) * 1.2
     }
-    const sim = cosineSimilarity(queryVec, embed(hay))
+    const sim = cosineSimilarity(queryVec, embed(hayTerms.length ? hayTerms.join(' ') : hay))
     const total = keywordScore + sim
     if (keywordScore > 0 || sim >= 0.15) {
       scored.push({ ...e, score: Math.round(total * 1000) / 1000 })
@@ -1107,6 +1137,110 @@ export function searchMemories(
   return scored
     .sort((a, b) => b.score - a.score || Number(b.pinned) - Number(a.pinned) || b.updated_at.localeCompare(a.updated_at))
     .slice(0, limit)
+}
+
+export const DECISION_TAG = 'decision'
+
+export interface SimilarDecision {
+  id: string
+  content: string
+  decidedBy?: string
+  updatedAt: string
+  score: number
+}
+
+/** Finds previously remembered human decisions on the exact same scope/owner
+ * (customer partition when customerId is set, else agent partition on tenant)
+ * so an Inbox operator can update an existing decision instead of piling up
+ * conflicting Yes/No entries. */
+export function findSimilarDecisions(
+  agentName: string,
+  query: string,
+  ctx: { tenant?: string; customerId?: string } = {},
+  store: MemoryStore = getMemoryStore(),
+): SimilarDecision[] {
+  const cleanQuery = query.trim()
+  if (!cleanQuery) return []
+  const tenant = ctx.tenant?.trim() || 'default'
+  const customerId = ctx.customerId?.trim() || undefined
+  const scope: MemoryScope = customerId ? 'customer' : 'agent'
+  const owner = customerId ? customerMemoryOwner(agentName, customerId, tenant) : agentMemoryOwner(agentName, tenant)
+  const entries = store.list(scope, owner)
+  return searchMemories(entries, cleanQuery, { tag: DECISION_TAG, limit: 3 })
+    .filter((m) => m.score >= 0.35)
+    .map((m) => ({
+      id: m.id,
+      content: m.content,
+      ...(m.decided_by ? { decidedBy: m.decided_by } : {}),
+      updatedAt: m.updated_at,
+      score: m.score,
+    }))
+}
+
+/** Saves (or replaces in place) a human decision remembered from an Inbox question.
+ * Keeps customer runs strictly isolated to that customer's partition (`scope: 'customer'`),
+ * tags entries with `decision`, sets `pinned: false` (searchable long-term memory),
+ * and records who decided and when. */
+export function saveDecisionMemory(
+  input: {
+    agent: string
+    tenant?: string
+    customerId?: string
+    content: string
+    replaceId?: string
+    decidedBy?: string
+    sourceRunId?: string
+    sessionId?: string
+  },
+  store: MemoryStore = getMemoryStore(),
+): { entry: MemoryEntry; replaced: boolean } {
+  const tenant = input.tenant?.trim() || 'default'
+  const customerId = input.customerId?.trim() || undefined
+  const scope: MemoryScope = customerId ? 'customer' : 'agent'
+  const owner = customerId ? customerMemoryOwner(input.agent, customerId, tenant) : agentMemoryOwner(input.agent, tenant)
+  const replaceId = input.replaceId?.trim()
+  if (replaceId) {
+    const existing = store.get(replaceId)
+    if (!existing || existing.scope !== scope || existing.owner !== owner) {
+      throw new MemoryError('The selected existing decision no longer exists in this scope.')
+    }
+    const nextTags = existing.tags.includes(DECISION_TAG) ? existing.tags : [...existing.tags, DECISION_TAG]
+    const res = replaceMemory(
+      {
+        scope,
+        owner,
+        id: replaceId,
+        content: input.content,
+        pinned: false,
+        tags: nextTags,
+        source: 'human',
+        decidedBy: input.decidedBy,
+        sourceRunId: input.sourceRunId,
+        sessionId: input.sessionId,
+        auditAgent: input.agent,
+        by: input.decidedBy,
+      },
+      store,
+    )
+    return { entry: res.entry, replaced: true }
+  }
+  const res = rememberMemory(
+    {
+      scope,
+      owner,
+      content: input.content,
+      pinned: false,
+      tags: [DECISION_TAG],
+      source: 'human',
+      decidedBy: input.decidedBy,
+      sourceRunId: input.sourceRunId,
+      sessionId: input.sessionId,
+      auditAgent: input.agent,
+      by: input.decidedBy,
+    },
+    store,
+  )
+  return { entry: res.entry, replaced: !res.created }
 }
 
 export interface MemoryRuntimeContext {
@@ -1131,19 +1265,25 @@ export function memoryPromptBlock(
   const customerId = ctx.customerId?.trim() || undefined
   const anonymous = Boolean(ctx.anonymous && !customerId)
 
-  const primaryEntries = anonymous
+  const primaryAll = anonymous
     ? []
     : customerId
-      ? store.list('customer', customerMemoryOwner(agentName, customerId, tenant), { pinnedOnly: true })
-      : store.list('agent', agentMemoryOwner(agentName, tenant), { pinnedOnly: true })
+      ? store.list('customer', customerMemoryOwner(agentName, customerId, tenant))
+      : store.list('agent', agentMemoryOwner(agentName, tenant))
+  const primaryEntries = primaryAll.filter((e) => e.pinned)
 
   // In a customer-scoped or anonymous run on the default tenant, expose ONLY
   // read-only human-authored operator facts from the agent's base memory (never
   // agent-written notes that might mention another person).
-  const operatorAgentEntries =
+  const operatorAgentAll =
     (customerId || anonymous) && tenant === 'default'
-      ? store.list('agent', agentMemoryOwner(agentName, 'default'), { pinnedOnly: true }).filter((e) => e.source === 'human')
+      ? store.list('agent', agentMemoryOwner(agentName, 'default')).filter((e) => e.source === 'human')
       : []
+  const operatorAgentEntries = operatorAgentAll.filter((e) => e.pinned)
+
+  const hasSearchableDecisions =
+    primaryAll.some((e) => !e.pinned && e.tags.includes(DECISION_TAG)) ||
+    operatorAgentAll.some((e) => !e.pinned && e.tags.includes(DECISION_TAG))
 
   // Space memory is workspace-wide (default tenant only; non-default tenants stay strictly isolated).
   const spaceId = cfg.spaceRead && tenant === 'default' ? getAgentSpace(agentName) : undefined
@@ -1154,7 +1294,7 @@ export function memoryPromptBlock(
   const operatorSel = selectPinnedEntriesWithinBudget(operatorAgentEntries, cfg.maxPinnedChars)
   const spaceSel = selectPinnedEntriesWithinBudget(spaceEntries, DEFAULT_SPACE_MAX_PINNED_CHARS)
 
-  if (!primarySel.included.length && !operatorSel.included.length && !spaceSel.included.length) {
+  if (!primarySel.included.length && !operatorSel.included.length && !spaceSel.included.length && !hasSearchableDecisions) {
     if (!primarySel.omitted.length && !spaceSel.omitted.length) return ''
   }
 
@@ -1184,6 +1324,11 @@ export function memoryPromptBlock(
   }
   if (spaceSel.omitted.length) {
     lines.push(`(${spaceSel.omitted.length} additional pinned Space ${spaceSel.omitted.length === 1 ? 'entry' : 'entries'} omitted due to Space budget.)`)
+  }
+  if (hasSearchableDecisions) {
+    lines.push(
+      'Past human decisions are saved in searchable memory (tag "decision"). Before asking a person, check past decisions with system_memory (action: "search" using the deciding facts or attributes — never only the item name — or action: "list" with tag: "decision"). Only reuse a past decision if its reason applies to this case; if unsure, ask a person and mention the closest past decision. Rules and documents come first.',
+    )
   }
   return lines.join('\n')
 }

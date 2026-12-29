@@ -270,6 +270,7 @@ export { createCodeExecutionRoutes, type CodeExecutionRoutes, type CodeExecution
 export {
   DEFAULT_MAX_PINNED_CHARS,
   DEFAULT_SPACE_MAX_PINNED_CHARS,
+  DECISION_TAG,
   MAX_ENTRY_CHARS,
   MAX_ENTRIES_PER_OWNER,
   MemoryError,
@@ -290,6 +291,8 @@ export {
   detectSecretInMemory,
   selectPinnedEntriesWithinBudget,
   searchMemories,
+  findSimilarDecisions,
+  saveDecisionMemory,
   pinnedCharsUsed,
   memoryPromptBlock,
   type MemoryEntry,
@@ -299,6 +302,7 @@ export {
   type MemoryRuntimeContext,
   type ResolvedMemoryConfig,
   type ScoredMemory,
+  type SimilarDecision,
 } from './core/memory.js'
 export { createMemoryRoutes, type MemoryRoutes, type MemoryRoutesDeps } from './web/http/memory-routes.js'
 // Space Context (profile, scope, jobs, uploaded documents, access control)

@@ -73,6 +73,7 @@ function summarizeEntry(e: MemoryEntry, inPrompt?: boolean) {
     ...(e.tags.length ? { tags: e.tags } : {}),
     source: e.source,
     ...(e.source === 'human' ? { locked_by_human: true } : {}),
+    ...(e.decided_by ? { decided_by: e.decided_by } : {}),
     updated_at: e.updated_at,
   }
 }

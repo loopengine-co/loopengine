@@ -24,8 +24,22 @@ export interface InboxPending {
   reason: string
   preview?: ToolPreview
   sessionId: string
+  tenant?: string
+  customerId?: string
+  memoryAccess?: 'shared' | 'anonymous'
   createdAt: string | null
   agent: string
+}
+
+/** Memory metadata attached to a pending Inbox question so a signed-in person
+ * can optionally remember their answer for similar future cases. */
+export interface InboxQuestionMemory {
+  enabled: boolean
+  scope: 'agent' | 'customer'
+  customerId?: string
+  anonymousWarning?: boolean
+  caseSummary?: string
+  similar: Array<{ id: string; content: string; decidedBy?: string; updatedAt: string; score: number }>
 }
 
 export interface InboxDeps {
@@ -44,6 +58,8 @@ export interface InboxDeps {
   /** Workflows with enough feedback to improve, still waiting on a
    * person (web/workflow-nudge.ts). */
   nudges?(): InboxNudge[]
+  /** Memory metadata and similar past decisions for a pending question. */
+  questionMemory?(pending: InboxPending): InboxQuestionMemory | undefined
 }
 
 /** A workflow ready to improve, as the Inbox lists it. */
@@ -382,7 +398,7 @@ export interface InboxCase {
   workflowTitle: string
   run?: AgentRun
   /** What it waits on now, in full. */
-  pending: (InboxPending & { question?: string; options?: string[] })[]
+  pending: (InboxPending & { question?: string; options?: string[]; caseSummary?: string; remember?: InboxQuestionMemory })[]
   steps: InboxStep[]
   totals?: InboxTotals
 }
@@ -405,11 +421,20 @@ export function totalsOf(run: AgentRun, usage: UsageRow[]): InboxTotals | undefi
 
 export async function getInboxCase(deps: InboxDeps, id: string): Promise<InboxCase | undefined> {
   const [runs, pending] = await Promise.all([deps.runs(), deps.pending()])
-  const full = (p: InboxPending) => ({
-    ...p,
-    ...(p.kind === 'question' ? { question: questionOf(p) } : {}),
-    ...(p.kind === 'question' && Array.isArray(p.args.options) ? { options: p.args.options.map(String) } : {}),
-  })
+  const full = (p: InboxPending) => {
+    const caseSummary =
+      p.kind === 'question' && typeof p.args.case_summary === 'string' && p.args.case_summary.trim()
+        ? p.args.case_summary.trim()
+        : undefined
+    const remember = p.kind === 'question' ? deps.questionMemory?.(p) : undefined
+    return {
+      ...p,
+      ...(p.kind === 'question' ? { question: questionOf(p) } : {}),
+      ...(p.kind === 'question' && Array.isArray(p.args.options) ? { options: p.args.options.map(String) } : {}),
+      ...(caseSummary ? { caseSummary } : {}),
+      ...(remember ? { remember } : {}),
+    }
+  }
   if (id.startsWith(OUTSIDE)) {
     const p = pending.find((x) => x.pendingId === id.slice(OUTSIDE.length))
     if (!p) return undefined

@@ -10,17 +10,20 @@ import { AgentRunner, FileAgentRunStore, runMemoryAccessForSource, setAgentRunSt
 import { openAuditDb } from '#core/audit-store.js'
 import { readScope, writeScopeRules } from '#core/context/space-scope.js'
 import {
+  DECISION_TAG,
   FileMemoryStore,
   SqliteMemoryStore,
   agentMemoryOwner,
   clearOwnerMemories,
   customerMemoryOwner,
+  findSimilarDecisions,
   forgetMemory,
   getMemoryStore,
   memoryPromptBlock,
   rememberMemory,
   replaceMemory,
   resolveMemoryConfig,
+  saveDecisionMemory,
   searchMemories,
   setMemoryStore,
 } from '#core/memory.js'
@@ -924,5 +927,165 @@ describe('web/http/memory-routes, delete-agent cleanup, promote-to-rule guards, 
     expect((anonResumeModel as ReturnType<typeof vi.fn>).mock.calls[0]![1] as string).not.toContain('Cursor #101')
     expect(anonResults.some((r) => /without a customer_id/i.test(r))).toBe(true)
     expect(getMemoryStore().getByKey('agent', 'sched-bot', 'leak')).toBeUndefined()
+  })
+
+  it('saves remembered decisions as unpinned human memories with decided_by, injects search hint, isolates customers, and replaces in place', async () => {
+    // Verify SQLite migration adds decided_by on an older memories table without losing rows
+    const db = openAuditDb(path.join(tmpDir, 'sqlite-dec'))!
+    db.exec(`
+      DROP TABLE IF EXISTS memories;
+      CREATE TABLE memories (
+        id TEXT PRIMARY KEY,
+        scope TEXT NOT NULL,
+        owner TEXT NOT NULL,
+        key TEXT,
+        content TEXT NOT NULL,
+        pinned INTEGER NOT NULL DEFAULT 0,
+        tags TEXT NOT NULL DEFAULT '[]',
+        source TEXT NOT NULL DEFAULT 'agent',
+        source_run_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `)
+    const sqlStore = new SqliteMemoryStore(db)
+    const fileStore = new FileMemoryStore(path.join(tmpDir, 'file-dec'))
+
+    for (const store of [sqlStore, fileStore]) {
+      const cfg = resolveMemoryConfig({ memory: { enabled: true } })
+      // Before any decision exists, prompt block stays empty (zero extra tokens)
+      expect(memoryPromptBlock('ship-agent', cfg, store)).toBe('')
+
+      const first = saveDecisionMemory(
+        {
+          agent: 'ship-agent',
+          content: 'Power bank, 20,000 mAh lithium, China -> Germany, DHL: No. No battery test report.',
+          decidedBy: 'ana@shop.com',
+          sourceRunId: 'run_1',
+        },
+        store,
+      )
+      expect(first.replaced).toBe(false)
+      expect(first.entry).toMatchObject({
+        scope: 'agent',
+        owner: 'ship-agent',
+        pinned: false,
+        tags: [DECISION_TAG],
+        source: 'human',
+        decided_by: 'ana@shop.com',
+        source_run_id: 'run_1',
+      })
+      expect(store.get(first.entry.id)?.decided_by).toBe('ana@shop.com')
+
+      // Now memoryPromptBlock tells the agent to check past decisions by deciding facts before asking a person
+      const prompt = memoryPromptBlock('ship-agent', cfg, store)
+      expect(prompt).toContain('Before asking a person, check past decisions with system_memory (action: "search" using the deciding facts or attributes — never only the item name — or action: "list" with tag: "decision"). Only reuse a past decision if its reason applies to this case; if unsure, ask a person and mention the closest past decision. Rules and documents come first.')
+
+      // Similar query finds the saved decision for in-place replacement
+      const matches = findSimilarDecisions('ship-agent', 'Power bank 20000 mAh lithium China Germany DHL', {}, store)
+      expect(matches).toHaveLength(1)
+      expect(matches[0]).toMatchObject({ id: first.entry.id, decidedBy: 'ana@shop.com' })
+
+      // Updating the same case replaces in place instead of piling up Yes + No
+      const updated = saveDecisionMemory(
+        {
+          agent: 'ship-agent',
+          content: 'Power bank, 20,000 mAh lithium, China -> Germany, DHL: Yes, if UN38.3 report is attached.',
+          replaceId: first.entry.id,
+          decidedBy: 'ops@shop.com',
+        },
+        store,
+      )
+      expect(updated.replaced).toBe(true)
+      expect(updated.entry.id).toBe(first.entry.id)
+      expect(updated.entry.decided_by).toBe('ops@shop.com')
+      expect(store.list('agent', 'ship-agent')).toHaveLength(1)
+
+      // Customer decisions stay strictly private to that customer's partition
+      const annaDec = saveDecisionMemory(
+        {
+          agent: 'vip-agent',
+          customerId: 'anna',
+          content: 'Anna order #44 fragile vase: ship with wooden crate.',
+          decidedBy: 'ana@shop.com',
+        },
+        store,
+      )
+      expect(annaDec.entry.scope).toBe('customer')
+      expect(memoryPromptBlock('vip-agent', cfg, store, { customerId: 'anna' })).toContain('Before asking a person, check past decisions')
+      expect(memoryPromptBlock('vip-agent', cfg, store, { customerId: 'ben' })).toBe('')
+      expect(findSimilarDecisions('vip-agent', 'fragile vase wooden crate', { customerId: 'ben' }, store)).toEqual([])
+      expect(() =>
+        saveDecisionMemory({ agent: 'vip-agent', customerId: 'ben', content: 'Overwrite Anna', replaceId: annaDec.entry.id }, store),
+      ).toThrow(/no longer exists in this scope/i)
+    }
+
+    // Durable system_ask_user preserves case_summary in pending.outstanding args
+    const durableQuestionHandler = {
+      notifyPendingQuestion: () => ({ pendingId: 'pq-case-1' }),
+    }
+    const askModel: ModelCall = async () => ({
+      stop_reason: 'tool_use',
+      content: [
+        {
+          type: 'tool_use',
+          id: 'tu_ask_1',
+          name: 'system_ask_user',
+          input: {
+            question: 'Can this ship internationally?',
+            options: ['Yes', 'No'],
+            case_summary: 'Power bank, 20,000 mAh lithium, China -> Germany, DHL',
+          },
+        },
+      ],
+    })
+    const shipCfg: AgentConfig = { name: 'ship-agent', systemPrompt: 'You check shipping.', tools: [], memory: { enabled: true } }
+    const res = await runAgent(shipCfg, askModel, 'Check this product', [], {
+      questionHandler: durableQuestionHandler,
+    })
+    expect(res.stopReason).toBe('pending_question')
+    expect(res.pending?.outstanding[0]?.args).toEqual({
+      question: 'Can this ship internationally?',
+      options: ['Yes', 'No'],
+      case_summary: 'Power bank, 20,000 mAh lithium, China -> Germany, DHL',
+    })
+
+    // Cross-name retrieval: searching by deciding facts matches different item names ("portable charger",
+    // "wireless earbuds") to a decision saved from a "power bank", and stop words ("to", "by") don't
+    // boost unrelated decisions like a cotton T-shirt.
+    const factStore = new FileMemoryStore(path.join(tmpDir, 'fact-search'))
+    saveDecisionMemory(
+      {
+        agent: 'ship-agent',
+        content: 'Lithium battery, no test report, by air, DHL -> No. (Example: 20,000 mAh power bank to Germany)',
+        decidedBy: 'ana@shop.com',
+      },
+      factStore,
+    )
+    saveDecisionMemory(
+      {
+        agent: 'ship-agent',
+        content: 'Plain textile apparel, no batteries or liquids, by air, DHL -> Yes. (Example: cotton T-shirt to Germany)',
+        decidedBy: 'ana@shop.com',
+      },
+      factStore,
+    )
+    saveDecisionMemory(
+      {
+        agent: 'ship-agent',
+        content: 'Flammable liquid alcohol, by air, DHL -> No. (Example: perfume to France)',
+        decidedBy: 'ana@shop.com',
+      },
+      factStore,
+    )
+    const all = factStore.list('agent', 'ship-agent')
+    const earbudsHits = searchMemories(all, 'wireless earbuds, lithium battery, no test report, air, France, DHL', { tag: DECISION_TAG })
+    expect(earbudsHits[0]?.content).toContain('Lithium battery, no test report')
+    const chargerHits = searchMemories(all, 'portable charger lithium battery air Germany DHL', { tag: DECISION_TAG })
+    expect(chargerHits[0]?.content).toContain('Lithium battery, no test report')
+    const onlyBatteryHits = searchMemories(all, 'lithium battery', { tag: DECISION_TAG })
+    expect(onlyBatteryHits.map((h) => h.content)).toEqual([
+      'Lithium battery, no test report, by air, DHL -> No. (Example: 20,000 mAh power bank to Germany)',
+    ])
   })
 })

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { canDecide, inboxOnly, inboxOnlyAllows, workspaceRole } from '#core/security/workspace-roles.js'
 import { getInboxCase, listInbox, timelineOf, type InboxDeps, type InboxPending } from '#web/inbox-admin.js'
+import { inboxPageHtml } from '#web/inbox-page.js'
 import type { AgentRun } from '#core/agent-runs.js'
 
 describe('workspace roles', () => {
@@ -137,5 +138,50 @@ describe('the Inbox', () => {
     ])
     expect(c?.run).not.toHaveProperty('session_id')
     expect(timelineOf([])).toEqual([])
+  })
+
+  it('attaches caseSummary and remember metadata on pending questions, and Inbox page script compiles cleanly', async () => {
+    const d: InboxDeps = {
+      ...deps(
+        [run({ status: 'awaiting_approval', session_id: 's2' })],
+        [pending({ args: { question: 'Can it ship?', options: ['Yes', 'No'], case_summary: 'Power bank 20,000 mAh China -> Germany' }, customerId: 'anna' })],
+      ),
+      questionMemory: (p) => ({
+        enabled: true,
+        scope: p.customerId ? 'customer' : 'agent',
+        customerId: p.customerId,
+        caseSummary: String(p.args.case_summary ?? ''),
+        similar: [{ id: 'mem_1', content: 'Power bank 20,000 mAh: No', decidedBy: 'ana@shop.com', updatedAt: '2026-12-28T10:00:00.000Z', score: 0.9 }],
+      }),
+    }
+    const c = await getInboxCase(d, 'r1')
+    expect(c?.pending[0]).toMatchObject({
+      question: 'Can it ship?',
+      caseSummary: 'Power bank 20,000 mAh China -> Germany',
+      remember: {
+        enabled: true,
+        scope: 'customer',
+        customerId: 'anna',
+        caseSummary: 'Power bank 20,000 mAh China -> Germany',
+        similar: [{ id: 'mem_1', content: 'Power bank 20,000 mAh: No' }],
+      },
+    })
+
+    for (const s of [...inboxPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!)) {
+      expect(() => new Function(s)).not.toThrow()
+    }
+    for (const snippet of [
+      'Remember this for similar cases',
+      'Remember for this customer',
+      'ib-remember-toggle',
+      'ib-remember-text',
+      'Similar past decision found:',
+      'rememberReplaceId',
+      'Visible to all runs of this agent',
+      'Add a short reason (why)',
+      'Answer sent, but it wasn',
+    ]) {
+      expect(inboxPageHtml).toContain(snippet)
+    }
   })
 })

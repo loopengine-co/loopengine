@@ -157,7 +157,7 @@ import { callCost, describeModelProviders, readModelsFile, requireReview } from 
 import { scaffoldAgent, AgentNameError, AgentExistsError, AgentModelError, type AgentTemplateOptions } from '#bin/cli.js'
 import { createTrackedApprover, listApprovals, decideApproval, findApproval, type TrackedPendingApproval } from '#web/web-approver.js'
 import { listQuestions, answerQuestion, findQuestion, createAskUserTool, createScheduleTools, createContextTools, createAgentRunsTools, createMemoryTools, createExecuteCodeTool, type PendingQuestion } from '#core/system-tools/index.js'
-import { resolveMemoryConfig } from '#core/memory.js'
+import { findSimilarDecisions, resolveMemoryConfig, saveDecisionMemory } from '#core/memory.js'
 import { resolveCodeExecutionConfig } from '#core/security/code-sandbox.js'
 import { createMemoryRoutes } from '#web/http/memory-routes.js'
 import { createCodeExecutionRoutes } from '#web/http/code-execution-routes.js'
@@ -2435,6 +2435,24 @@ const inboxDeps: InboxDeps = {
   agentLabel: (agent) => getEntry(agent)?.config.displayName ?? agent,
   archived: () => readArchived(projectDir()),
   nudges: () => openNudges(),
+  questionMemory: (p) => {
+    const entry = getEntry(p.agent)
+    const cfg = entry ? resolveMemoryConfig(entry.config) : undefined
+    const scope = p.customerId ? ('customer' as const) : ('agent' as const)
+    if (!cfg?.enabled) return { enabled: false, scope, similar: [] }
+    const caseSummary = typeof p.args.case_summary === 'string' && p.args.case_summary.trim() ? p.args.case_summary.trim() : undefined
+    const query = caseSummary || (typeof p.args.question === 'string' ? p.args.question : p.reason)
+    const similar = findSimilarDecisions(p.agent, query, { tenant: p.tenant, customerId: p.customerId })
+    const anonymousWarning = !p.customerId && p.memoryAccess === 'anonymous'
+    return {
+      enabled: true,
+      scope,
+      ...(p.customerId ? { customerId: p.customerId } : {}),
+      ...(anonymousWarning ? { anonymousWarning: true } : {}),
+      ...(caseSummary ? { caseSummary } : {}),
+      similar,
+    }
+  },
 }
 
 // A run's workflow version against ?version: a number, "none" for a run
@@ -4087,13 +4105,22 @@ async function resolvePendingApproval(res: ServerResponse, pendingId: string, bo
  * either answered or it isn't. Shares the same "outstanding empty →
  * resume, else report remaining count" tail via respondAfterResolution. */
 async function handlePendingQuestionAnswer(req: IncomingMessage, res: ServerResponse, pendingId: string): Promise<void> {
+  const caller = callerOf(req)
   const body = await decidingBody(req, res, pendingId)
   if (!body) return
+  // Only a signed-in person (hosted) or authenticated self-hosted admin can save a decision to memory.
+  // Unauthenticated decision links (/decide/:token), chat buttons, and API/callback tokens cannot.
+  const allowRemember = caller.person || (!trustedProxySecret && caller.role === 'owner')
   await settleChatFromApi(pendingId, 'question', body)
-  await answerPendingQuestion(res, pendingId, body)
+  await answerPendingQuestion(res, pendingId, body, { allowRemember })
 }
 
-async function answerPendingQuestion(res: ServerResponse, pendingId: string, body: Record<string, unknown>): Promise<void> {
+async function answerPendingQuestion(
+  res: ServerResponse,
+  pendingId: string,
+  body: Record<string, unknown>,
+  options: { allowRemember?: boolean } = {},
+): Promise<void> {
   if (typeof body.answer !== 'string') {
     res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: "'answer' must be a string" }))
     return
@@ -4102,15 +4129,16 @@ async function answerPendingQuestion(res: ServerResponse, pendingId: string, bod
 
   type ResolveOutcome = { kind: 'unknown' } | { kind: 'wrong-kind' } | { kind: 'resolved'; checkpoint: TurnCheckpoint }
 
-  // The question answered, for its workflow run's record.
-  let answered: { sessionId: string; question: string } | undefined
+  // The question answered, for its workflow run's record (and optional decision memory).
+  let answered: { sessionId: string; question: string; caseSummary?: string } | undefined
   const outcome = await checkpoints.withCheckpoint(pendingId, async (checkpoint): Promise<{ checkpoint: TurnCheckpoint | undefined; result: ResolveOutcome }> => {
     if (!checkpoint) return { checkpoint: undefined, result: { kind: 'unknown' } }
     const item = checkpoint.outstanding[pendingId]
     // undefined/'approval' kind hitting the question route is the mirror
     // mismatch of handlePendingApprovalResolve's own guard above.
     if (item.kind !== 'question') return { checkpoint, result: { kind: 'wrong-kind' } }
-    answered = { sessionId: checkpoint.sessionId, question: typeof item.args.question === 'string' ? item.args.question : item.reason }
+    const caseSummary = typeof item.args.case_summary === 'string' && item.args.case_summary.trim() ? item.args.case_summary.trim() : undefined
+    answered = { sessionId: checkpoint.sessionId, question: typeof item.args.question === 'string' ? item.args.question : item.reason, ...(caseSummary ? { caseSummary } : {}) }
 
     const resultBlock: ModelContentBlock = { type: 'tool_result', tool_use_id: item.toolUseId, content: answer, is_error: false }
     const { [pendingId]: _resolvedItem, ...remainingOutstanding } = checkpoint.outstanding
@@ -4133,7 +4161,57 @@ async function answerPendingQuestion(res: ServerResponse, pendingId: string, bod
     return
   }
 
-  await respondAfterResolution(res, outcome.checkpoint)
+  let rememberMeta: Record<string, unknown> | undefined
+  if (body.remember === true) {
+    if (!options.allowRemember) {
+      rememberMeta = { remembered: false, rememberError: 'Sign in to remember a decision for similar cases.' }
+    } else {
+      const entry = getEntry(outcome.checkpoint.agent)
+      const memCfg = entry ? resolveMemoryConfig(entry.config) : undefined
+      if (!memCfg?.enabled) {
+        rememberMeta = { remembered: false, rememberError: 'Memory is turned off for this agent.' }
+      } else {
+        const rawText = typeof body.rememberText === 'string' ? body.rememberText.trim() : ''
+        const trimmedAnswer = answer.trim()
+        const fallbackText = answered?.caseSummary
+          ? `${answered.caseSummary}${trimmedAnswer ? `: ${trimmedAnswer}` : ''}`
+          : `${answered?.question ?? ''}${trimmedAnswer ? ` — ${trimmedAnswer}` : ''}`.trim()
+        const textToSave = rawText || fallbackText
+        const replaceId = typeof body.rememberReplaceId === 'string' && body.rememberReplaceId.trim() ? body.rememberReplaceId.trim() : undefined
+        try {
+          const run = await agentRunner.forSession(outcome.checkpoint.sessionId)
+          const saved = saveDecisionMemory({
+            agent: outcome.checkpoint.agent,
+            tenant: outcome.checkpoint.tenant,
+            customerId: outcome.checkpoint.customerId,
+            content: textToSave,
+            ...(replaceId ? { replaceId } : {}),
+            decidedBy: by ?? 'admin',
+            ...(run?.run_id ? { sourceRunId: run.run_id } : {}),
+            sessionId: outcome.checkpoint.sessionId,
+          })
+          rememberMeta = {
+            remembered: true,
+            rememberedEntry: {
+              id: saved.entry.id,
+              scope: saved.entry.scope,
+              content: saved.entry.content,
+              replaced: saved.replaced,
+              ...(saved.entry.decided_by ? { decidedBy: saved.entry.decided_by } : {}),
+              updatedAt: saved.entry.updated_at,
+            },
+          }
+        } catch (err) {
+          rememberMeta = {
+            remembered: false,
+            rememberError: err instanceof Error ? err.message : String(err),
+          }
+        }
+      }
+    }
+  }
+
+  await respondAfterResolution(res, outcome.checkpoint, rememberMeta)
 }
 
 /** Shared tail for both durable resolve routes above, once a single
@@ -4141,14 +4219,14 @@ async function answerPendingQuestion(res: ServerResponse, pendingId: string, bod
  * still outstanding, or — once none are — resume the turn for real via
  * resumeAgent(), through the same durable sessions.withSession append
  * path any other turn goes through. */
-async function respondAfterResolution(res: ServerResponse, finalCheckpoint: TurnCheckpoint): Promise<void> {
-  await tracked(() => respondAfterResolutionNow(res, finalCheckpoint))
+async function respondAfterResolution(res: ServerResponse, finalCheckpoint: TurnCheckpoint, extra?: Record<string, unknown>): Promise<void> {
+  await tracked(() => respondAfterResolutionNow(res, finalCheckpoint, extra))
 }
 
-async function respondAfterResolutionNow(res: ServerResponse, finalCheckpoint: TurnCheckpoint): Promise<void> {
+async function respondAfterResolutionNow(res: ServerResponse, finalCheckpoint: TurnCheckpoint, extra?: Record<string, unknown>): Promise<void> {
   if (Object.keys(finalCheckpoint.outstanding).length > 0) {
     res.writeHead(200, { 'content-type': 'application/json' }).end(
-      JSON.stringify({ resolved: true, outstanding: Object.keys(finalCheckpoint.outstanding).length }),
+      JSON.stringify({ resolved: true, outstanding: Object.keys(finalCheckpoint.outstanding).length, ...(extra ?? {}) }),
     )
     return
   }
@@ -4261,7 +4339,7 @@ async function respondAfterResolutionNow(res: ServerResponse, finalCheckpoint: T
       .catch((err) => console.error('[loopengine] could not answer in the job thread:', err))
   }
   res.writeHead(200, { 'content-type': 'application/json' }).end(
-    JSON.stringify({ text: responseBody.text, sessionId: finalCheckpoint.sessionId, ...(responseBody.stopReason ? { stopReason: responseBody.stopReason } : {}), ...(responseBody.pending ? { pending: responseBody.pending } : {}) }),
+    JSON.stringify({ text: responseBody.text, sessionId: finalCheckpoint.sessionId, ...(responseBody.stopReason ? { stopReason: responseBody.stopReason } : {}), ...(responseBody.pending ? { pending: responseBody.pending } : {}), ...(extra ?? {}) }),
   )
 }
 
@@ -4397,7 +4475,7 @@ async function handleDecide(req: IncomingMessage, res: ServerResponse, rawToken:
       : `\`${item.tool}\` was ${decided === 'deny' ? 'denied' : body.editedArgs ? 'approved as changed' : 'approved'} on the web.`,
     ).catch((err) => console.error('[loopengine] could not update the chat request:', err))
   }
-  if (token.kind === 'question') await answerPendingQuestion(res, token.pendingId, { answer: body.answer, by: 'the decision link' })
+  if (token.kind === 'question') await answerPendingQuestion(res, token.pendingId, { answer: body.answer, ...(body.remember === true ? { remember: true } : {}), by: 'the decision link' })
   else await resolvePendingApproval(res, token.pendingId, { decision: body.decision, editedArgs: body.editedArgs, by: 'the decision link' })
 }
 

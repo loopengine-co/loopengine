@@ -69,7 +69,7 @@ export const memoryScript: string = `
       ? '<span class="le-pill neutral mem-tag" title="Added by a person — agents cannot modify or delete this">Locked (human)</span>'
       : '';
     var scopePill = extraBadge ? '<span class="le-pill neutral mem-tag">' + escapeHtml(extraBadge) + '</span>' : '';
-    var meta = (e.source === 'human' ? 'Added by human' : 'Saved by agent') + (e.updated_at ? ' · ' + escapeHtml(String(e.updated_at).slice(0, 16).replace('T', ' ')) : '');
+    var meta = (e.decided_by ? 'Decided by ' + escapeHtml(e.decided_by) : (e.source === 'human' ? 'Added by human' : 'Saved by agent')) + (e.updated_at ? ' · ' + escapeHtml(String(e.updated_at).slice(0, 16).replace('T', ' ')) : '');
     return '<div class="mem-row" data-mem-id="' + escapeHtml(e.id) + '">' +
       '<div class="mem-main">' +
         '<div class="mem-text">' +

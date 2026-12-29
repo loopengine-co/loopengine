@@ -2389,12 +2389,20 @@ async function runTracedLoop(ctx: TurnContext, trace: TurnTrace, messages: Messa
       if (toolsByName.get(block.name!) === askUserTool && isDurableQuestionHandler(questionHandler)) {
         const question = String(callInput.question ?? '')
         const questionOptions = Array.isArray(callInput.options) ? callInput.options.map(String) : undefined
+        const caseSummary = typeof callInput.case_summary === 'string' && callInput.case_summary.trim() ? callInput.case_summary.trim().slice(0, 400) : undefined
         const { pendingId } = questionHandler.notifyPendingQuestion(question, questionOptions, scope.agent, sessionId)
         // No 'tool:started'/'tool:result' here — same reasoning the
         // durably-gated 'pending' branch below has: nothing to report
         // until a resolve call answers it, later, possibly in a
         // different process.
-        pending.push({ kind: 'question', toolUseId: block.id!, tool: block.name!, args: { question, options: questionOptions }, pendingId, reason: question })
+        pending.push({
+          kind: 'question',
+          toolUseId: block.id!,
+          tool: block.name!,
+          args: { question, options: questionOptions, ...(caseSummary ? { case_summary: caseSummary } : {}) },
+          pendingId,
+          reason: question,
+        })
         continue
       }
 

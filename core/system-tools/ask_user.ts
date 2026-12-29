@@ -205,12 +205,17 @@ export function createAskUserTool(context: { agent: string; sessionId?: string }
   return {
     name: 'system_ask_user',
     description:
-      "Ask the human operator a clarifying question before proceeding, when the request is genuinely ambiguous and guessing risks doing the wrong thing. Don't use this for things you can reasonably infer or look up yourself — only for real ambiguity a human actually needs to resolve. Optionally suggest a fixed set of answers; the human can still respond with free text regardless. Blocks until answered (or timed out).",
+      'Ask the human operator a clarifying question before proceeding, when the request is genuinely ambiguous and guessing risks doing the wrong thing. Don\'t use this for things you can reasonably infer or look up yourself — check rules, documents, and past decisions in system_memory (search by deciding facts/attributes or list tag "decision") first; if a past decision might apply but you are unsure, mention it in your question. Optionally suggest a fixed set of answers and pass case_summary leading with the deciding facts so if the human remembers their answer for similar cases it applies broadly. Blocks until answered (or timed out).',
     input_schema: {
       type: 'object',
       properties: {
         question: { type: 'string', description: 'The question to ask, in plain language.' },
         options: { type: 'array', items: { type: 'string' }, description: 'Optional suggested answers to offer alongside free text.' },
+        case_summary: {
+          type: 'string',
+          description:
+            'Optional concise summary leading with the deciding facts/attributes, with the specific item only as an example (e.g. "Opened item, 45 days after delivery, damaged in transit (example: order #4812)"). Used to pre-fill the note if the human remembers this decision for similar cases.',
+        },
       },
       required: ['question'],
     },

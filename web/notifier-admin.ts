@@ -471,6 +471,8 @@ export async function listAgentPending(store: CheckpointStore, agentName: string
         ...(item.preview ? { preview: item.preview } : {}),
         sessionId: checkpoint.sessionId,
         tenant: checkpoint.tenant,
+        ...(checkpoint.customerId ? { customerId: checkpoint.customerId } : {}),
+        ...(checkpoint.memoryAccess ? { memoryAccess: checkpoint.memoryAccess } : {}),
         createdAt: checkpoint.createdAt ?? null,
         ...(kind === 'question' ? { answerPath: `/pending-questions/${pendingId}/answer` } : { resolvePath: `/pending-approvals/${pendingId}/resolve` }),
         // A signed link anyone can open to decide (core/approval-links.ts).
