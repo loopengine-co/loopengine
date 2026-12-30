@@ -1264,6 +1264,7 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   /* Setup's Answer format: a field per box, its name, kind and note. */
   .af-section { grid-column: 1 / -1; }
   .af-section dt code { font-size: 12.5px; }
+  #formatError { scroll-margin-bottom: 96px; }
   .af-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .ed-body form.add-source .af-kinds .hd-check { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; }
   .ed-body form.add-source .af-kinds input, .ed-body form.add-source .af-req input { flex: none; width: 16px; height: 16px; min-height: 0; margin: 2px 0 0; padding: 0; accent-color: var(--accent); }
@@ -1275,7 +1276,8 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .af-row .af-remove { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--ink-muted); font-size: 18px; }
   .af-row .af-remove:hover { background: var(--bad-soft); color: var(--bad); }
   .af-more { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
-  .af-more .af-link { margin-left: auto; padding: 0; border: 0; background: none; color: var(--ink-muted); font-size: 12.5px; text-decoration: underline; }
+  .af-more .af-link { margin-left: auto; }
+  .af-link { padding: 0; border: 0; background: none; color: var(--ink-muted); font-size: 12.5px; text-decoration: underline; }
   @media (max-width: 520px) {
     .af-kinds { grid-template-columns: minmax(0, 1fr); }
     .af-row { grid-template-columns: minmax(0, 1fr) 32px; }
@@ -2102,6 +2104,9 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   [data-tab-panel="overview"] .ov-block > .ov-settings { gap: 0; border: 0; margin-top: -1px; background: none; }
   [data-tab-panel="overview"] .ov-block > .ov-settings > section { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
   [data-tab-panel="overview"] .ov-block > .ov-settings > section + section { margin-left: -1px; }
+  /* The full-width box lines up with both edges, and its values with the ones above. */
+  [data-tab-panel="overview"] .ov-block > .ov-settings > section.af-section { margin: -1px 0 0; }
+  .ov-settings .kv { grid-template-columns: minmax(120px, max-content) minmax(0, 1fr); }
   [data-tab-panel="runs"] .ov-week { border: 1px solid var(--line); border-radius: 10px; }
   [data-tab-panel="runs"] .ag-runs-list { border: 0; border-radius: 6px; background: var(--line); overflow: visible; display: grid; box-shadow: inset 0 0 0 1px var(--line); }
   [data-tab-panel="runs"] .ag-runs-list .ag-run-row { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }

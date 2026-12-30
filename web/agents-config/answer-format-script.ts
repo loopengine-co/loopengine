@@ -4,43 +4,70 @@
 // anything else is edited as its JSON, unchanged. Part of the agents
 // config page's inline script (no backslashes or template placeholders).
 export const answerFormatScript = `
-  var AF_TYPES = [['text', 'Text'], ['choice', 'One of these'], ['number', 'Number'], ['yesno', 'Yes or no'], ['list', 'List of texts']];
+  var AF_TYPES = [['text', 'Text'], ['choice', 'One of these'], ['number', 'Number'], ['whole', 'Whole number'], ['yesno', 'Yes or no'], ['list', 'List of texts']];
+  var AF_BLANK = { name: '', type: 'text', choices: '', about: '', required: true };
   var AF_NAME = new RegExp('^[A-Za-z_][A-Za-z0-9_]*$');
 
   function afOnly(obj, keys) {
     return Object.keys(obj).every(function (k) { return keys.indexOf(k) !== -1; });
   }
 
+  // A schema read into rows: "keep" is what goes back with them unseen (a
+  // title, no other fields allowed), "lost" what rows can't show, in words.
+  function afRead(schema) {
+    var out = { rows: [], keep: {}, lost: [] };
+    if (!schema || typeof schema !== 'object' || schema.type !== 'object') {
+      out.lost.push('a format that is not a set of fields');
+      return out;
+    }
+    var props = schema.properties || {};
+    var required = Array.isArray(schema.required) ? schema.required : [];
+    Object.keys(schema).forEach(function (k) {
+      if (k === 'type' || k === 'required' || k === 'properties') return;
+      if (typeof schema[k] === (k === 'additionalProperties' ? 'boolean' : 'string') && ['additionalProperties', 'title', 'description', '$schema'].indexOf(k) !== -1) out.keep[k] = schema[k];
+      else out.lost.push('the setting ' + k);
+    });
+    required.forEach(function (r) { if (!Object.prototype.hasOwnProperty.call(props, r)) out.lost.push(r + ' (needed, but not one of the fields)'); });
+    Object.keys(props).forEach(function (name) {
+      var row = afRowOf(name, props[name], required.indexOf(name) !== -1);
+      if (typeof row === 'string') out.lost.push(name + ' (' + row + ')');
+      else out.rows.push(row);
+    });
+    return out;
+  }
+
+  // One field as a row, or why it can't be one.
+  function afRowOf(name, p, required) {
+    if (!p || typeof p !== 'object') return 'any answer';
+    if (!AF_NAME.test(name)) return 'its name';
+    var row = { name: name, type: '', choices: '', about: p.description || '', required: required };
+    if (typeof row.about !== 'string') return 'its description';
+    if (p.enum) {
+      if (p.type !== 'string' || !afOnly(p, ['type', 'enum', 'description']) || !p.enum.length || !p.enum.every(function (c) { return typeof c === 'string' && c && c === c.trim() && c.indexOf(',') === -1; })) return 'its choices';
+      row.type = 'choice';
+      row.choices = p.enum.join(', ');
+      return row;
+    }
+    if (p.type === 'object') return 'a group of fields';
+    if (p.type === 'array') {
+      if (!p.items || p.items.type !== 'string' || !afOnly(p.items, ['type'])) return 'a list of something other than texts';
+      if (!afOnly(p, ['type', 'items', 'description'])) return 'extra limits';
+      row.type = 'list';
+      return row;
+    }
+    row.type = { string: 'text', number: 'number', integer: 'whole', boolean: 'yesno' }[Array.isArray(p.type) ? '' : p.type];
+    if (!row.type) return 'more than one kind of answer';
+    return afOnly(p, ['type', 'description']) ? row : 'extra limits';
+  }
+
   // The rows for a schema, or null when it says more than rows can show.
   function afRowsOf(schema) {
-    if (!schema || schema.type !== 'object' || !afOnly(schema, ['type', 'required', 'properties'])) return null;
-    var props = schema.properties || {};
-    var required = schema.required || [];
-    var names = Object.keys(props);
-    if (!names.length || !required.every(function (r) { return names.indexOf(r) !== -1; })) return null;
-    var rows = [];
-    for (var i = 0; i < names.length; i++) {
-      var p = props[names[i]];
-      if (!p || typeof p !== 'object' || !AF_NAME.test(names[i])) return null;
-      if (p.description !== undefined && typeof p.description !== 'string') return null;
-      var row = { name: names[i], type: '', choices: '', about: p.description || '', required: required.indexOf(names[i]) !== -1 };
-      if (p.enum && p.type === 'string' && afOnly(p, ['type', 'enum', 'description'])) {
-        if (!p.enum.length || !p.enum.every(function (c) { return typeof c === 'string' && c && c === c.trim() && c.indexOf(',') === -1; })) return null;
-        row.type = 'choice';
-        row.choices = p.enum.join(', ');
-      } else if (p.type === 'array' && p.items && p.items.type === 'string' && afOnly(p.items, ['type']) && afOnly(p, ['type', 'items', 'description'])) row.type = 'list';
-      else if (!afOnly(p, ['type', 'description'])) return null;
-      else if (p.type === 'string') row.type = 'text';
-      else if (p.type === 'number') row.type = 'number';
-      else if (p.type === 'boolean') row.type = 'yesno';
-      else return null;
-      rows.push(row);
-    }
-    return rows;
+    var read = afRead(schema);
+    return read.rows.length && !read.lost.length ? read.rows : null;
   }
 
   // The schema for the rows. Throws saying what to fix.
-  function afSchemaOf(rows) {
+  function afSchemaOf(rows, keep) {
     var props = {};
     var required = [];
     if (!rows.length) throw new Error('Add at least one field.');
@@ -49,7 +76,7 @@ export const answerFormatScript = `
       if (!name) throw new Error('Give every field a name.');
       if (!AF_NAME.test(name)) throw new Error('"' + name + '": use only letters, numbers and _ in a field name, for example made_in.');
       if (Object.prototype.hasOwnProperty.call(props, name)) throw new Error('Two fields are called "' + name + '".');
-      var p = r.type === 'number' ? { type: 'number' } : r.type === 'yesno' ? { type: 'boolean' } : r.type === 'list' ? { type: 'array', items: { type: 'string' } } : { type: 'string' };
+      var p = r.type === 'number' ? { type: 'number' } : r.type === 'whole' ? { type: 'integer' } : r.type === 'yesno' ? { type: 'boolean' } : r.type === 'list' ? { type: 'array', items: { type: 'string' } } : { type: 'string' };
       if (r.type === 'choice') {
         var list = r.choices.split(',').map(function (c) { return c.trim(); }).filter(function (c, i, all) { return c && all.indexOf(c) === i; });
         if (list.length < 2) throw new Error('"' + name + '": write at least two choices, with commas between them.');
@@ -59,7 +86,7 @@ export const answerFormatScript = `
       props[name] = p;
       if (r.required) required.push(name);
     });
-    return { type: 'object', required: required, properties: props };
+    return Object.assign({}, keep || {}, { type: 'object', required: required, properties: props });
   }
 
   function afSummaryHtml(schema) {
@@ -83,7 +110,7 @@ export const answerFormatScript = `
       '<label class="af-req"><input type="checkbox"' + (r.required ? ' checked' : '') + '> Always needed</label>' +
       '<button type="button" class="af-remove" aria-label="Remove this field">&times;</button>' +
       '<input type="text" class="af-choices" aria-label="Choices" placeholder="Choices with commas, e.g. yes, no, needs a person" value="' + escapeHtml(r.choices) + '"' + (r.type === 'choice' ? '' : ' hidden') + '>' +
-      '<input type="text" class="af-about" aria-label="What to write here" placeholder="What to write here (optional)" maxlength="300" value="' + escapeHtml(r.about) + '">' +
+      '<input type="text" class="af-about" aria-label="Tell the agent what to put here" placeholder="Tell the agent what to put here (optional)" maxlength="300" value="' + escapeHtml(r.about) + '">' +
     '</div>';
   }
 
@@ -98,7 +125,7 @@ export const answerFormatScript = `
           '<label class="hd-check"><input type="radio" name="afKind" value="fields"' + (schema ? ' checked' : '') + '><span><strong>Fixed fields</strong><span class="hint">Best when an app reads it. A run that still misses them after two more tries fails.</span></span></label>' +
         '</div>' +
         '<div id="afFields"' + (schema ? '' : ' hidden') + '>' +
-          '<div id="afSimple"' + (json ? ' hidden' : '') + '><div id="afRows">' + (rows || [{ name: '', type: 'text', choices: '', about: '', required: true }]).map(afRowHtml).join('') + '</div>' +
+          '<div id="afSimple"' + (json ? ' hidden' : '') + '><div id="afRows">' + (rows || [AF_BLANK]).map(afRowHtml).join('') + '</div>' +
             '<div class="af-more"><button type="button" id="afAdd">+ Add field</button><button type="button" class="af-link" id="afToJson">Edit as JSON</button></div></div>' +
           '<div id="afJson"' + (json ? '' : ' hidden') + '><label>JSON schema <span class="hint">(for developers)</span><textarea class="ed-tall" id="afText" spellcheck="false">' + escapeHtml(json ? JSON.stringify(schema, null, 2) : '') + '</textarea></label>' +
             '<div class="af-more"><button type="button" class="af-link" id="afToRows">Edit as simple fields</button></div></div>' +
@@ -115,6 +142,16 @@ export const answerFormatScript = `
     var error = form.querySelector('#formatError');
     var list = form.querySelector('#afRows');
     var text = form.querySelector('#afText');
+    var keep = afRead(currentCfg.outputSchema).keep;
+    // Said where it can be seen: the JSON box can push it out of view.
+    function say(message) {
+      error.textContent = message;
+      error.scrollIntoView({ block: 'nearest' });
+    }
+    function showRows(rows) {
+      list.innerHTML = (rows.length ? rows : [AF_BLANK]).map(afRowHtml).join('');
+      showJson(false);
+    }
     function showJson(on) {
       form.querySelector('#afJson').hidden = !on;
       form.querySelector('#afSimple').hidden = on;
@@ -156,21 +193,34 @@ export const answerFormatScript = `
     form.addEventListener('click', function (ev) {
       if (ev.target.classList.contains('af-remove')) ev.target.closest('.af-row').remove();
       if (ev.target.id === 'afAdd') {
-        list.insertAdjacentHTML('beforeend', afRowHtml({ name: '', type: 'text', choices: '', about: '', required: true }));
+        list.insertAdjacentHTML('beforeend', afRowHtml(AF_BLANK));
         list.lastElementChild.querySelector('.af-name').focus();
       }
       if (ev.target.id === 'afToJson') {
-        // Rows not finished yet don't stop it: the JSON starts from what can be read.
-        try { text.value = JSON.stringify(afSchemaOf(readRows().filter(function (r) { return r.name.trim(); })), null, 2); } catch (e) { error.textContent = e.message; if (readRows().some(function (r) { return r.name.trim(); })) return; text.value = JSON.stringify({ type: 'object', required: [], properties: {} }, null, 2); }
-        showJson(true);
+        // A row with no name yet is left out.
+        var named = readRows().filter(function (r) { return r.name.trim(); });
+        try {
+          text.value = JSON.stringify(named.length ? afSchemaOf(named, keep) : Object.assign({}, keep, { type: 'object', required: [], properties: {} }), null, 2);
+          showJson(true);
+        } catch (e) { say(e.message); }
       }
       if (ev.target.id === 'afToRows') {
         try {
-          var rows = afRowsOf(readJson());
-          if (!rows) throw new Error('This format has parts that simple fields can' + String.fromCharCode(8217) + 't show, so keep editing it here.');
-          list.innerHTML = rows.map(afRowHtml).join('');
-          showJson(false);
-        } catch (e) { error.textContent = e.message; }
+          var read = text.value.trim() ? afRead(readJson()) : { rows: [], keep: {}, lost: [] };
+          if (!read.lost.length) {
+            keep = read.keep;
+            showRows(read.rows);
+          } else {
+            say('Simple fields can' + String.fromCharCode(8217) + 't show ' + read.lost.slice(0, 5).join(', ') + (read.lost.length > 5 ? ' and ' + (read.lost.length - 5) + ' more' : '') + '. Keep editing here, or ');
+            error.insertAdjacentHTML('beforeend', '<button type="button" class="af-link" id="afAnyway">switch and leave ' + (read.lost.length === 1 ? 'it' : 'them') + ' out</button>');
+            error.scrollIntoView({ block: 'nearest' });
+          }
+        } catch (e) { say(e.message); }
+      }
+      if (ev.target.id === 'afAnyway') {
+        var kept = afRead(readJson());
+        keep = kept.keep;
+        showRows(kept.rows);
       }
     });
     form.addEventListener('submit', function (ev) {
@@ -178,8 +228,8 @@ export const answerFormatScript = `
       error.textContent = '';
       var schema = null;
       try {
-        if (form.querySelector('input[name="afKind"]:checked').value === 'fields') schema = form.querySelector('#afJson').hidden ? afSchemaOf(readRows()) : readJson();
-      } catch (e) { error.textContent = e.message; return; }
+        if (form.querySelector('input[name="afKind"]:checked').value === 'fields') schema = form.querySelector('#afJson').hidden ? afSchemaOf(readRows(), keep) : readJson();
+      } catch (e) { say(e.message); return; }
       var save = form.querySelector('button[type="submit"]');
       save.disabled = true;
       fetch('/agents/' + encodeURIComponent(name), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ outputSchema: schema }) })
@@ -189,7 +239,7 @@ export const answerFormatScript = `
           currentCfg = res.body;
           wireOverviewReset();
         })
-        .catch(function (err) { error.textContent = err.message; save.disabled = false; });
+        .catch(function (err) { say(err.message); save.disabled = false; });
     });
   }
 `

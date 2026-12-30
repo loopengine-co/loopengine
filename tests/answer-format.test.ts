@@ -14,9 +14,9 @@ import { schedulesPageHtml } from '#web/schedules-page.js'
 type Row = { name: string; type: string; choices: string; about: string; required: boolean }
 type Json = Record<string, any>
 const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
-const af = new Function('escapeHtml', 'editDialogHtml', `${answerFormatScript}; return { afRowsOf, afSchemaOf, afSummaryHtml, answerFormatHtml }`)(
+const af = new Function('escapeHtml', 'editDialogHtml', `${answerFormatScript}; return { afRead, afRowsOf, afSchemaOf, afSummaryHtml, answerFormatHtml }`)(
   esc, (t: string, l: string, f: string) => t + l + f,
-) as { afRowsOf: (s: unknown) => Row[] | null; afSchemaOf: (r: Row[]) => Json; afSummaryHtml: (s: unknown) => string; answerFormatHtml: (s: unknown) => string }
+) as { afRead: (s: unknown) => { rows: Row[]; keep: Json; lost: string[] }; afRowsOf: (s: unknown) => Row[] | null; afSchemaOf: (r: Row[], keep?: Json) => Json; afSummaryHtml: (s: unknown) => string; answerFormatHtml: (s: unknown) => string }
 const row = (over: Partial<Row>): Row => ({ name: 'x', type: 'text', choices: '', about: '', required: true, ...over })
 
 describe('the answer format as simple fields', () => {
@@ -24,6 +24,7 @@ describe('the answer format as simple fields', () => {
     row({ name: 'decision', type: 'choice', choices: 'yes, no, needs a person', about: 'Can it go out?' }),
     row({ name: 'reason' }),
     row({ name: 'weight', type: 'number', required: false }),
+    row({ name: 'boxes', type: 'whole', required: false }),
     row({ name: 'urgent', type: 'yesno' }),
     row({ name: 'missing', type: 'list' }),
   ]
@@ -37,6 +38,7 @@ describe('the answer format as simple fields', () => {
         decision: { type: 'string', enum: ['yes', 'no', 'needs a person'], description: 'Can it go out?' },
         reason: { type: 'string' },
         weight: { type: 'number' },
+        boxes: { type: 'integer' },
         urgent: { type: 'boolean' },
         missing: { type: 'array', items: { type: 'string' } },
       },
@@ -55,14 +57,26 @@ describe('the answer format as simple fields', () => {
   it('leaves a schema that says more than rows can show to its JSON', () => {
     const of = (p: unknown, extra: Json = {}) => ({ type: 'object', properties: { a: p }, ...extra })
     for (const s of [
-      of({ type: 'object', properties: {} }), of({ type: 'integer' }), of({ type: 'number', minimum: 1 }), of({ type: ['string', 'null'] }), of({ $ref: '#/$defs/x' }),
-      of({ type: 'string', enum: ['a, b', 'c'] }), of({ type: 'array', items: { type: 'number' } }), of({ type: 'string' }, { additionalProperties: false }),
+      of({ type: 'object', properties: {} }), of({ type: 'integer', minimum: 0 }), of({ type: 'number', minimum: 1 }), of({ type: ['string', 'null'] }), of({ $ref: '#/$defs/x' }),
+      of({ type: 'string', enum: ['a, b', 'c'] }), of({ type: 'array', items: { type: 'number' } }), of({ type: 'string' }, { additionalProperties: { type: 'string' } }),
       of({ type: 'string' }, { required: ['b'] }), { type: 'array', items: { type: 'string' } }, { type: 'object' },
     ]) expect(af.afRowsOf(s), JSON.stringify(s)).toBeNull()
-    const html = af.answerFormatHtml(of({ type: 'integer' }))
+    const html = af.answerFormatHtml(of({ type: 'integer', minimum: 0 }))
     expect(html).toContain('A custom JSON format: a')
     expect(html).toContain('&quot;integer&quot;')
     expect(html).toMatch(/id="afSimple" hidden/)
+  })
+
+  it('names what rows cannot show, and keeps settings that do no harm', () => {
+    const field = { a: { type: 'string' } }
+    const strict = { type: 'object', required: ['a'], properties: field, additionalProperties: false, title: 'Check' }
+    const read = af.afRead(strict)
+    expect(read.lost).toEqual([])
+    expect(af.afSchemaOf(read.rows, read.keep)).toEqual(strict)
+    expect(af.afRead({ type: 'object', required: [], properties: {} })).toEqual({ rows: [], keep: {}, lost: [] })
+    const mixed = af.afRead({ type: 'object', $defs: {}, properties: { ...field, facts: { type: 'object' }, n: { type: 'number', minimum: 1 } } })
+    expect(mixed.rows.map((r) => r.name)).toEqual(['a'])
+    expect(mixed.lost).toEqual(['the setting $defs', 'facts (a group of fields)', 'n (extra limits)'])
   })
 
   it('shows what is saved, safely', () => {
