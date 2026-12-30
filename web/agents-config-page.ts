@@ -32,6 +32,7 @@ import { MASCOT_CSS, PAGE_ART_CSS, mascotSvg, workflowArtSvg } from './mascot.js
 import { REASONING_PROVIDERS } from './agent-file-admin.js'
 import { agentsConfigCss } from './agents-config/styles.js'
 import { agentTraceScript } from './agents-config/agent-trace-script.js'
+import { answerFormatScript } from './agents-config/answer-format-script.js'
 import { overviewScript } from './agents-config/overview-script.js'
 import { messagingSchedulesScript } from './agents-config/messaging-schedules-script.js'
 import { toolsEnvScript } from './agents-config/tools-env-script.js'
@@ -231,6 +232,8 @@ ${renderMarkdownScript}
   var APP_NAMES = { slack: 'Slack', telegram: 'Telegram', lark: 'Lark', webhook: 'Webhook', email: 'Email', database: 'Database', redis: 'Redis' };
 
 ${agentTraceScript}
+
+${answerFormatScript}
 
 ${overviewScript}
 
@@ -532,12 +535,9 @@ ${codeExecScript}
         var saveBtn = box.querySelector('.wf-trace-save-case');
         var savePanel = box.querySelector('.wf-trace-case');
         if (saveBtn) saveBtn.addEventListener('click', function () {
-          var targetWf = t.workflow_id || workflowId || 'main';
           saveBtn.disabled = true;
           if (savePanel) { savePanel.hidden = false; savePanel.innerHTML = '<p class="hint" style="margin:0">Saving' + String.fromCharCode(8230) + '</p>'; }
-          var saveUrl = (!targetWf || targetWf === 'main')
-            ? ('/agents/' + encodeURIComponent(name) + '/evals/cases')
-            : ('/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(targetWf) + '/evals/cases');
+          var saveUrl = '/agents/' + encodeURIComponent(name) + '/evals/cases';
           fetchJsonRetryOnce(saveUrl, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
@@ -697,10 +697,7 @@ ${codeExecScript}
           if (addBtn) {
             ev.preventDefault();
             var runId = addBtn.getAttribute('data-ag-add-case');
-            var wf = addBtn.getAttribute('data-ag-wf') || 'main';
-            var saveUrl = (!wf || wf === 'main')
-              ? ('/agents/' + encodeURIComponent(currentName) + '/evals/cases')
-              : ('/agents/' + encodeURIComponent(currentName) + '/workflows/' + encodeURIComponent(wf) + '/evals/cases');
+            var saveUrl = '/agents/' + encodeURIComponent(currentName) + '/evals/cases';
             addBtn.disabled = true;
             addBtn.textContent = 'Saving' + String.fromCharCode(8230);
             fetch(saveUrl, {

@@ -144,7 +144,7 @@ describe('remembering Inbox question decisions over HTTP', () => {
     server.stderr!.on('data', (d) => { log += String(d) })
     for (let i = 0; i < 120; i++) {
       try {
-        if ((await fetch(base + '/health')).ok) break
+        if ((await fetch(base + '/healthz')).ok) break
       } catch {}
       await new Promise((r) => setTimeout(r, 150))
     }
@@ -326,7 +326,7 @@ describe('remembering Inbox question decisions over HTTP', () => {
       })
       for (let i = 0; i < 120; i++) {
         try {
-          if ((await fetch(pBase + '/health')).ok) break
+          if ((await fetch(pBase + '/healthz')).ok) break
         } catch {}
         await new Promise((r) => setTimeout(r, 150))
       }

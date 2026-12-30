@@ -241,7 +241,7 @@ describe('Agent-first subsystems (Versioning, Evals, Auto-Improve, Runs, Schedul
     expect(changeOf('POST', '/agents/shop/versions/1/restore')).toBeUndefined()
 
     // Agent UI calls first-class Agent endpoints instead of /workflows/main/*
-    expect(agentsConfigPageHtml).toContain("function agentJobBase(name, jobId)")
+    expect(agentsConfigPageHtml).toContain("function agentJobBase(name)")
     expect(agentsConfigPageHtml).toContain("function fetchAgentAutoImproveData(name, jobId)")
     expect(agentsConfigPageHtml).toContain("'/agents/' + encodeURIComponent(name) + '/run'")
     expect(agentsConfigPageHtml).toContain("'/agents/' + encodeURIComponent(name) + '/job'")

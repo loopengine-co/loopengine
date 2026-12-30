@@ -79,7 +79,7 @@ import {
 import { GATEWAY_PROVIDER_IDS, readGatewayToolsFromDir } from '#core/gateways/index.js'
 import { agentDir, agentDirFor, createAgentEnv } from '#core/agent-env.js'
 import { setAgentPromptResolver } from '#core/agent-index-prompt.js'
-import { AgentParamsError, readAgentJob, readAgentJobs, readAgentSkillInstructions, readSoleAgentSkill, readWorkspacePolicies, requestedSkillFromPrompt, agentAutoImproveChannels, setAgentAutoImprove, type ImproveCadence, setAgentDelivery, setAgentTodos, namesTool, setAgentTools, agentJobForToolsUsed, agentToolNames as resolveAgentToolNames, setAgentJobFields, setAgentJobName, validateAgentParams, agentPreviewMessage, agentRunMessage, type AgentJob, type AgentJobFields } from '#core/agent-jobs.js'
+import { AgentParamsError, readAgentJob, readAgentJobs, readAgentSkillInstructions, readSoleAgentSkill, readWorkspacePolicies, requestedSkillFromPrompt, agentAutoImproveChannels, setAgentAutoImprove, type ImproveCadence, setAgentDelivery, setAgentOutputSchema, setAgentTodos, namesTool, setAgentTools, agentJobForToolsUsed, agentToolNames as resolveAgentToolNames, setAgentJobFields, setAgentJobName, validateAgentParams, agentPreviewMessage, agentRunMessage, type AgentJob, type AgentJobFields } from '#core/agent-jobs.js'
 import { auditDb, agentDecisionsSince, agentToolSpansSince, countDecisionsSince, countCustomerCalls, customerCalls, recordCustomerCall, toolSpansSince, listTraceSpans, agentSnapshotContent, agentSnapshotFromContent, withoutRetired, type Version, type AgentSnapshot, eventPeople, verifyEventChain, getVersion, listEvents, listVersions, noteVersion, readMeta, recordEvent, runEvents, writeMeta, type AuditEventKind, type EventFilter } from '#core/audit-store.js'
 import { caseRow, eventAction, eventsCsv, type EventNames } from '#web/audit-admin.js'
 import { auditPageFor } from '#web/audit-page.js'
@@ -144,7 +144,7 @@ import { readArchived, setArchived } from '#web/inbox-archive.js'
 import { buildRunTrace, type RunTrace } from '#web/run-trace.js'
 import { changeAgentDraft, discardAgentDraft, agentDraftChanges, agentDraftEditInput, draftSuggestionFrom, isStaleAgentDraft, mergeAgentDraftOntoLive, mergeDraftSuggestions, readAgentDraft, withAgentDraft, withAgentDraftSkills, type DraftSchedule, type DraftSkillEdit, type MergeChoice, type AgentDraftState, type AgentDraft } from '#web/agent-drafts.js'
 import { listEditableSkillsMap, writeSkill } from '#web/skills-admin.js'
-import { checkOutputSchema } from '#core/utils/output-schema.js'
+import { checkOutputSchema, type JsonSchema } from '#core/utils/output-schema.js'
 import { inputSchemaOf } from '#core/utils/input-schema.js'
 import { createAgentNamesReporter } from '#web/agent-names-sync.js'
 import { closeMcpConnections } from '#core/mcp/mcp-runtime.js'
@@ -449,6 +449,7 @@ async function describeAgent(entry: RegistryEntry): Promise<Record<string, unkno
     maxTurns: config.maxTurns ?? 25,
     contextBudgetTokens: config.contextBudgetTokens ?? 100000,
     skillIndexBudgetTokens: config.skillIndexBudgetTokens ?? 2000,
+    outputSchema: readAgentJob(agentDirFor(config))?.outputSchema ?? null,
     memory: resolveMemoryConfig(config),
     codeExecution: resolveCodeExecutionConfig(config),
     skillsDirs: skillsDirs,
@@ -1674,17 +1675,31 @@ async function handleEditAgent(req: IncomingMessage, res: ServerResponse, agentN
     res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: parsedLimits.error }))
     return
   }
+  // The format its runs' answers must have (a JSON Schema, or null for its
+  // own words). Checked before anything is saved.
+  let outputSchema: JsonSchema | null | undefined
+  if (body.outputSchema !== undefined) {
+    try {
+      outputSchema = body.outputSchema === null || body.outputSchema === '' ? null : checkOutputSchema(body.outputSchema)
+    } catch (err) {
+      res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
+      return
+    }
+  }
   const editFields: AgentEditableFields = { ...parsedOptions.value, model: parsedModelExtras.value, ...parsedLimits.value }
-  if (Object.keys(editFields).length === 0) {
+  const editsFile = Object.values(editFields).some((v) => v !== undefined)
+  if (outputSchema === undefined && !editsFile) {
     res
       .writeHead(400, { 'content-type': 'application/json' })
-      .end(JSON.stringify({ error: 'displayName, systemPrompt, model, maxTurns, contextBudgetTokens, or skillIndexBudgetTokens is required' }))
+      .end(JSON.stringify({ error: 'displayName, systemPrompt, model, maxTurns, contextBudgetTokens, skillIndexBudgetTokens, or outputSchema is required' }))
     return
   }
 
   let result: AgentEditResult
   try {
-    result = editAgentFile(agentName, editFields)
+    // The answer format isn't in index.ts: an agent whose file can't be
+    // edited here can still have one.
+    result = editsFile ? editAgentFile(agentName, editFields) : {}
   } catch (err) {
     const status =
       err instanceof AgentEditNotSupportedError || err instanceof AgentModelError ? 400 : err instanceof AgentFileNotFoundError ? 404 : 500
@@ -1728,14 +1743,17 @@ async function handleEditAgent(req: IncomingMessage, res: ServerResponse, agentN
     createModelCall = await synthesizeCreateModelCall(modelConfig)
   }
   updateAgent(agentName, { config: configPatch, createModelCall })
-  if (result.systemPrompt !== undefined || result.displayName !== undefined || result.model !== undefined) {
+  if (outputSchema !== undefined) setAgentOutputSchema(agentDir(agentName), outputSchema)
+  if (result.systemPrompt !== undefined || result.displayName !== undefined || result.model !== undefined || outputSchema !== undefined) {
     const live = getEntry(agentName)?.config
     if (live) {
       const synced = syncMainJobFromAgent(agentName, { displayName: live.displayName, systemPrompt: live.systemPrompt })
       const reason =
         result.model && result.systemPrompt === undefined && result.displayName === undefined
           ? `Changed model to ${result.model.provider}/${result.model.model}`
-          : 'Edited agent instructions'
+          : outputSchema !== undefined && result.systemPrompt === undefined && result.displayName === undefined
+            ? 'Changed the answer format'
+            : 'Edited agent instructions'
       if (synced) await noteAgentVersionSnapshot(agentName, synced.id, { by: changedBy(req), reason }).catch(() => undefined)
     }
   }

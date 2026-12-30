@@ -263,7 +263,7 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
           '<div class="error" id="limitsError"></div>' +
           '<div class="ed-actions"><button type="button" id="cancelLimitsBtn" data-dialog-cancel>Cancel</button><button type="submit" class="primary">Save</button></div>' +
         '</form>') +
-      '</section></div></div>';
+      '</section>' + answerFormatHtml(cfg.outputSchema) + '</div></div>';
   }
 
   // Wires the Instructions / Model / Limits Edit buttons rendered by
@@ -546,6 +546,8 @@ export const overviewScript: string = `  // An edit form in a dialog, written in
           });
       });
     }
+
+    wireAnswerFormat(name);
 
     var editLimitsBtn = overviewPanel.querySelector('#editLimitsBtn');
     if (editLimitsBtn) {

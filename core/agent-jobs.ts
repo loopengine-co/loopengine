@@ -742,6 +742,15 @@ export function setAgentJobFields(agentDir: string, id: string, fields: AgentJob
   }, skill.body)
 }
 
+/** Sets the JSON Schema an agent's run results must match, or clears it
+ * (null: it answers in its own words), leaving its other settings alone.
+ * Throws OutputSchemaError when it isn't a schema. */
+export function setAgentOutputSchema(agentDir: string, schema: unknown): void {
+  const checked = schema === null || schema === '' ? undefined : checkOutputSchema(schema)
+  const { output_schema: _before, ...meta } = readJobMeta(agentDir)
+  writeJobMeta(agentDir, { ...meta, ...(checked ? { output_schema: checked } : {}) })
+}
+
 /** Renames a workflow or changes its description, nothing else: these
  * don't change what its runs do, so they're saved straight away, never
  * drafted. */

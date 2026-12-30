@@ -602,12 +602,7 @@ ${consoleShellScript}
     } else if (t.hasAttribute('data-resume')) {
       post('/schedules/' + encodeURIComponent(t.getAttribute('data-resume')) + '/resume').then(load).catch(fail);
     } else {
-      var runId = t.getAttribute('data-run-id');
-      var runAgent = t.getAttribute('data-run-agent');
-      var runUrl = (!runId || runId === 'main')
-        ? ('/agents/' + encodeURIComponent(runAgent) + '/run')
-        : ('/agents/' + encodeURIComponent(runAgent) + '/workflows/' + encodeURIComponent(runId) + '/run');
-      post(runUrl, { source: 'console' })
+      post('/agents/' + encodeURIComponent(t.getAttribute('data-run-agent')) + '/run', { source: 'console' })
         .then(function () { t.textContent = 'Started'; if (msg) msg.textContent = ''; setTimeout(load, 1500); }).catch(fail);
     }
   });

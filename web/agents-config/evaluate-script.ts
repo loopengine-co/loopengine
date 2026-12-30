@@ -59,9 +59,9 @@ export const evaluateScript: string = `  // ---- Evaluate tab ----
     if (evalPollTimer) { clearTimeout(evalPollTimer); evalPollTimer = null; }
   }
 
-  function agentJobBase(name, jobId) {
-    if (!jobId || jobId === 'main') return '/agents/' + encodeURIComponent(name);
-    return '/agents/' + encodeURIComponent(name) + '/workflows/' + encodeURIComponent(jobId);
+  // An agent has one job, so its address is the agent's.
+  function agentJobBase(name) {
+    return '/agents/' + encodeURIComponent(name);
   }
 
   function evCount(n, one, many) {
@@ -105,15 +105,12 @@ export const evaluateScript: string = `  // ---- Evaluate tab ----
   }
 
   function fetchAgentAutoImproveData(name, jobId) {
-    var base = agentJobBase(name, jobId);
-    var jobUrl = (!jobId || jobId === 'main')
-      ? ('/agents/' + encodeURIComponent(name) + '/job')
-      : ('/agents/' + encodeURIComponent(name) + '/workflows');
+    var base = agentJobBase(name);
     var get = function (url) {
       return fetch(url, { headers: { accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
     };
     return Promise.all([
-      get(jobUrl),
+      get('/agents/' + encodeURIComponent(name) + '/job'),
       // The same 90 days Suggest a fix reads.
       get(base + '/feedback?days=90'),
       get(base + '/draft'),
@@ -122,13 +119,7 @@ export const evaluateScript: string = `  // ---- Evaluate tab ----
       get(base + '/evals/candidates'),
       get(base + '/evals/judge'),
     ]).then(function (all) {
-      var job = null;
-      if (all[0] && all[0].job) {
-        job = all[0].job;
-      } else {
-        var wfList = (all[0] && all[0].workflows) || [];
-        job = wfList.filter(function (w) { return w.id === jobId; })[0] || null;
-      }
+      var job = (all[0] && all[0].job) || null;
       var rawN = (all[0] && all[0].autoImprove) || (job && job.improveNudges);
       return {
         wfId: jobId,
@@ -794,7 +785,7 @@ export const evaluateScript: string = `  // ---- Evaluate tab ----
   function wireEvaluateBench(name, root, cases, ctx, rv) {
     var a = evalState.auto || {};
     var wfId = evalState.primaryWorkflow || 'main';
-    var wfBase = agentJobBase(name, wfId);
+    var wfBase = agentJobBase(name);
     var agentBase = '/agents/' + encodeURIComponent(name);
     var caseMap = {};
     cases.forEach(function (c) { caseMap[c.id] = c; });
@@ -1186,7 +1177,7 @@ export const evaluateScript: string = `  // ---- Evaluate tab ----
     var apToggle = root.querySelector('#evApToggle');
     var saveAuto = function () {
       var payload = { autoImprove: Boolean(aiToggle.checked), cadence: aiCad.value === 'continuous' ? 'continuous' : 'weekly', autoPublish: Boolean(aiToggle.checked && apToggle.checked) };
-      evSend('PUT', wfBase + (wfId === 'main' ? '/auto-improve' : '/nudges'), payload, 'The setting could not be saved')
+      evSend('PUT', wfBase + '/auto-improve', payload, 'The setting could not be saved')
         .then(function () { evSay('settings', 'Saved.'); return refreshAutoImprove(name); })
         .catch(function (err) { evSay('settings', err.message, true); return refreshAutoImprove(name); });
     };

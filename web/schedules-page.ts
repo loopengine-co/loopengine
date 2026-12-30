@@ -268,8 +268,8 @@ ${consoleShellScript}
       })
       .catch(function (err) { return { ok: false, body: { error: (err && err.message) || 'Network error' } }; });
   }
-  function wfHref(agent, id, tab) {
-    return '/workflows/' + encodeURIComponent(agent) + '/' + encodeURIComponent(id) + (tab ? '?wtab=' + tab : '');
+  function agentHref(agent, tab) {
+    return '/agents/config?agent=' + encodeURIComponent(agent) + (tab ? '&tab=' + tab : '');
   }
   // A time of day in the workspace's time zone: 09:00.
   function clock(ms) {
@@ -371,7 +371,7 @@ ${consoleShellScript}
     var desc = taskPrompt || (wf ? (wf.description && wf.description !== wf.title ? wf.description : wf.start_message) || '' : t.workflow_id ? '' : t.task_name ? t.message : lines.slice(1).join(' ').trim());
     // What it runs shows as the card's icon: a workflow or a message.
     // A workflow's chip only when the title isn't already its name.
-    var what = wf ? (title === wf.title ? '' : '<a class="sc-chip" href="' + wfHref(t.agent, t.workflow_id, 'overview') + '" title="Workflow">' + GLYPH_FLOW + esc(wf.title) + '</a>')
+    var what = wf ? (title === wf.title ? '' : '<a class="sc-chip" href="' + agentHref(t.agent) + '" title="Agent">' + GLYPH_FLOW + esc(wf.title) + '</a>')
       : t.workflow_id ? '<span class="sc-chip bad">Its workflow was removed</span>'
       : '';
     var state = t.status === 'awaiting_approval' || t.pending ? '<a class="sc-chip warn" href="/inbox?view=needs">Waiting for you</a>'
@@ -382,13 +382,13 @@ ${consoleShellScript}
       '<div class="sc-card-head"><span class="sc-icon" title="' + (t.workflow_id ? 'Runs a workflow' : 'Sends the agent a message') + '">' + (t.workflow_id ? GLYPH_FLOW : GLYPH_MESSAGE) + '</span>' +
         '<span class="sc-card-text">' + (wf
           // A workflow's title opens its runs; Edit is in the menu.
-          ? '<a class="sc-card-title" href="' + wfHref(t.agent, t.workflow_id, 'activity') + '" title="See its runs">' + esc(title) + '</a>'
+          ? '<a class="sc-card-title" href="' + agentHref(t.agent, 'runs') + '" title="See its runs">' + esc(title) + '</a>'
           : '<span class="sc-card-title">' + esc(title) + '</span>') + (desc ? '<span class="sc-card-desc">' + esc(desc) + '</span>' : '') + '</span>' +
         '<button type="button" class="le-switch" role="switch" aria-checked="' + on + '" aria-label="' + (on ? 'Pause ' : 'Resume ') + esc(title) + '" data-toggle="' + esc(t.task_id) + '"' + (t.status === 'running' ? ' disabled' : '') + '></button>' +
         '<details class="sc-menu"><summary aria-label="More">' + ICON_DOTS + '</summary><div class="sc-menu-list">' +
           '<button type="button" data-edit="' + esc(t.task_id) + '">Edit</button>' +
           '<button type="button" data-run="' + esc(t.task_id) + '">Run now</button>' +
-          (wf ? '<a href="' + wfHref(t.agent, t.workflow_id, 'activity') + '">Open its workflow</a>' : '') +
+          (wf ? '<a href="' + agentHref(t.agent, 'runs') + '">See its runs</a>' : '') +
           '<button type="button" class="sc-danger" data-remove="' + esc(t.task_id) + '">Remove</button>' +
         '</div></details></div>' +
       '<div class="sc-chips"><span class="sc-chip sc-when">' + ICON_CLOCK + esc(describe(t)) + '</span>' + what +
@@ -440,7 +440,7 @@ ${consoleShellScript}
     scopedTasks().forEach(function (t) {
       var wf = t.workflow;
       var title = t.task_name || (wf && wf.title) || 'Schedule';
-      var href = t.workflow_id ? wfHref(t.agent, t.workflow_id, 'activity') : '/agents/config?agent=' + encodeURIComponent(t.agent) + '&tab=schedules';
+      var href = agentHref(t.agent, t.workflow_id ? 'runs' : 'schedules');
       (t.history || []).forEach(function (h) {
         var at = Date.parse(h.ran_at);
         if (at >= from && at < to) out.push({ at: at, title: title, agent: t.agentLabel, kind: h.status === 'error' ? 'error' : 'ok', href: href, task: t.task_id });

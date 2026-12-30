@@ -1261,7 +1261,27 @@ export const agentsConfigCss: string = `  /* Each tab panel is a .le-page column
   .ed-body .workflow-param-row label { display: flex; align-items: center; gap: 6px; font-weight: 400; }
   .ed-body .workflow-editor-form textarea[name="instructions"] { min-height: min(45vh, 420px); font-family: var(--font-mono); font-size: 13px; }
   .edit-dialog .hd-head h3 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -0.01em; }
+  /* Setup's Answer format: a field per box, its name, kind and note. */
+  .af-section { grid-column: 1 / -1; }
+  .af-section dt code { font-size: 12.5px; }
+  .af-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .ed-body form.add-source .af-kinds .hd-check { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; }
+  .ed-body form.add-source .af-kinds input, .ed-body form.add-source .af-req input { flex: none; width: 16px; height: 16px; min-height: 0; margin: 2px 0 0; padding: 0; accent-color: var(--accent); }
+  .af-kinds .hd-check .hint { display: block; font-size: 12.5px; }
+  #afRows { display: grid; gap: 10px; }
+  .af-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto 32px; gap: 8px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  .af-row .af-choices, .af-row .af-about { grid-column: 1 / -1; }
+  .ed-body form.add-source .af-row .af-req { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; font-weight: 400; white-space: nowrap; }
+  .af-row .af-remove { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--ink-muted); font-size: 18px; }
+  .af-row .af-remove:hover { background: var(--bad-soft); color: var(--bad); }
+  .af-more { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+  .af-more .af-link { margin-left: auto; padding: 0; border: 0; background: none; color: var(--ink-muted); font-size: 12.5px; text-decoration: underline; }
   @media (max-width: 520px) {
+    .af-kinds { grid-template-columns: minmax(0, 1fr); }
+    .af-row { grid-template-columns: minmax(0, 1fr) 32px; }
+    .af-row .af-name { grid-column: 1; grid-row: 1; }
+    .af-row .af-remove { grid-column: 2; grid-row: 1; }
+    .af-row .af-type, .ed-body form.add-source .af-row .af-req { grid-column: 1 / -1; }
     .hd-row, .hd-sig, .hd-map { grid-template-columns: minmax(0, 1fr); }
     .ed-body { padding: 16px; }
     .ed-actions { bottom: -16px; margin: 6px -16px -16px; padding: 12px 16px; }
