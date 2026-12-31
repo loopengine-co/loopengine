@@ -185,6 +185,38 @@ describe('the Context page', () => {
     expect(p.field('cxSteps')).toBeUndefined()
   })
 
+  it('keeps indented sub-steps and bullets nested inside their parent step and renders sub-lists', async () => {
+    const p = await openPage(job())
+    await p.press('data-edit', 'steps')
+    p.field('cxSteps')!.value = [
+      '      1. Extract standardized facts from the listing.',
+      '      2. Follow the strict decision ladder:',
+      '          1. Over weight/size limit or hard US ban -> no.',
+      '          2. Critical fact unknown -> ask a person.',
+      '      3. Unsettled / gray zone -> call system_ask_user with:',
+      '          \u2022 options: ["Yes", "No"]',
+      '          \u2022 reasons: 2-4 short tappable reasons',
+    ].join('\n')
+    const savedSteps = [
+      'Extract standardized facts from the listing.',
+      'Follow the strict decision ladder:\n  1. Over weight/size limit or hard US ban -> no.\n  2. Critical fact unknown -> ask a person.',
+      'Unsettled / gray zone -> call system_ask_user with:\n  \u2022 options: ["Yes", "No"]\n  \u2022 reasons: 2-4 short tappable reasons',
+    ]
+    p.state.reply = () => {
+      p.state.job = job({ steps: savedSteps })
+      return {}
+    }
+    await p.press('data-save', 'steps')
+    expect(p.state.sent.at(-1)!.body.steps).toEqual(savedSteps)
+    expect(p.page.innerHTML).toContain('<ol class="cx-substeps"><li>Over weight/size limit or hard US ban -> no.</li><li>Critical fact unknown -> ask a person.</li></ol>')
+    expect(p.page.innerHTML).toContain('<ul class="cx-substeps"><li>options: ["Yes", "No"]</li><li>reasons: 2-4 short tappable reasons</li></ul>')
+    // Re-opening and saving again round-trips identically without duplicating numbers or breaking nesting.
+    await p.press('data-edit', 'steps')
+    expect(p.field('cxSteps')!.value).toBe(savedSteps.join('\n'))
+    await p.press('data-save', 'steps')
+    expect(p.state.sent.at(-1)!.body.steps).toEqual(savedSteps)
+  })
+
   it('keeps text being typed, and the cursor, when a draft arrives', async () => {
     const p = await openPage(job({ steps: [] }))
     let arrive = () => {}

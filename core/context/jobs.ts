@@ -280,6 +280,26 @@ function cleanToolMap(v: unknown): Record<string, string[]> | undefined {
   return Object.keys(out).length ? out : undefined
 }
 
+/** One usual step (may include indented sub-steps or sub-bullets on extra lines). */
+function stepOf(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined
+  const s = v.replace(/\r\n?/g, '\n').trim()
+  return s ? s.slice(0, 2000) : undefined
+}
+
+/** Formats one step for prompt text, indenting any nested sub-lines under the numbered item. */
+export function formatJobStep(step: string, index: number): string {
+  const lines = step.replace(/\r\n?/g, '\n').split('\n')
+  const head = lines[0]?.trim() ?? ''
+  if (lines.length <= 1) return `${index + 1}. ${head}`
+  const rest = lines
+    .slice(1)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => `   ${line}`)
+  return [`${index + 1}. ${head}`, ...rest].join('\n')
+}
+
 function checkModel(v: unknown): JobModel | undefined {
   const { provider, model } = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
   const p = textOf(provider, 40)
@@ -316,7 +336,7 @@ function checkJob(input: JobInput, old?: WorkJob): Omit<WorkJob, 'id' | 'created
     ...optional('startsFrom', pick('startsFrom', (v) => textOf(v, 160), old?.startsFrom)),
     apps,
     ...optional('tools', tools),
-    steps: pick('steps', (v) => list(v, 30, (x) => textOf(x, 400)), old?.steps ?? []),
+    steps: pick('steps', (v) => list(v, 30, stepOf), old?.steps ?? []),
     rules: pick('rules', (v) => list(v, 30, (x) => {
       const r = (typeof x === 'string' ? { text: x } : x) as Record<string, unknown> | null
       const text = textOf(r?.text, 400)
@@ -611,7 +631,7 @@ export function jobInstructions(job: WorkJob, spaceRules: string[] = []): string
   }
   if (job.steps.length) {
     parts.push(
-      `How it is normally done:\nThese steps are a guide. If one doesn't fit, find another way to reach the result within the rules. If you still can't, ask a person — or if running unattended, report clearly what blocked you.\n${job.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`,
+      `How it is normally done:\nThese steps are a guide. If one doesn't fit, find another way to reach the result within the rules. If you still can't, ask a person — or if running unattended, report clearly what blocked you.\n${job.steps.map(formatJobStep).join('\n')}`,
     )
   } else if (result) {
     parts.push(

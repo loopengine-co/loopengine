@@ -10,7 +10,7 @@ import { getMemoryStore } from '../memory.js'
 import type { ModelCall } from '../run-agent.js'
 import { matchesSpace, normalizeSpaceId } from '../spaces.js'
 import { builtInToolsText } from '../system-tools/built-in-list.js'
-import { getJob, normalizeSkillId, setJobProposal, setJobSuggestedModel, updateJob, type JobAnswer, type JobQuestion, type JobSuggestedModel, type WorkJob } from './jobs.js'
+import { formatJobStep, getJob, normalizeSkillId, setJobProposal, setJobSuggestedModel, updateJob, type JobAnswer, type JobQuestion, type JobSuggestedModel, type WorkJob } from './jobs.js'
 import { docPartsFor } from './doc-parts.js'
 import { readLibrary } from './library.js'
 import { ContextError, parseModelJson, textOf } from './lists.js'
@@ -189,7 +189,7 @@ export async function draftJobFromExamples(
     mode === 'model' && job.tools ? `Tools it uses:\n${Object.entries(job.tools).map(([a, t]) => `- ${appTitles[a] ?? a}: ${t.join(', ')}`).join('\n')}` : '',
     toolLines.length && mode !== 'model' ? `Available tools by app (pick ONLY the minimal tools this job needs, using exact appName and tool names):\n${toolLines.join('\n')}` : '',
     job.result && !replaceSteps ? `Result (what should be true when it's done): ${job.result}` : '',
-    job.steps.length && !replaceSteps ? `Usual steps already written:\n${job.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}` : '',
+    job.steps.length && !replaceSteps ? `Usual steps already written:\n${job.steps.map(formatJobStep).join('\n')}` : '',
     scope.rules.length ? `Shared rules for this space:\n${scope.rules.map((r) => `- ${r}`).join('\n')}` : '',
     memoryLines.length ? `Shared Space memory (facts agents in this space already know):\n${memoryLines.join('\n')}` : '',
     job.rules.length ? `Rules for this job already:\n${job.rules.map((r) => `- ${r.text}`).join('\n')}` : '',
@@ -217,7 +217,7 @@ export async function draftJobFromExamples(
   const result = mode === 'tools' ? undefined : textOf(raw.result, 600)
   const steps = mode === 'tools'
     ? []
-    : (Array.isArray(raw.steps) ? raw.steps : []).map((x) => textOf(x, 400)).filter((x): x is string => Boolean(x)).slice(0, 10)
+    : (Array.isArray(raw.steps) ? raw.steps : []).map((x) => textOf(x, 2000)).filter((x): x is string => Boolean(x)).slice(0, 10)
   const tools = cleanSuggestedTools(raw.tools, candidateApps)
   const skillId = normalizeSkillId(raw.skillId)
   const proposedResult = wantsResult ? result : undefined

@@ -140,8 +140,14 @@ ${themeHeadHtml}<style>${devUiCss}
   .cx-stepcard > .cx-head h2 { font-size: 20px; }
   .cx-stepcard > .cx-head + .cx-draft, .cx-stepcard > .cx-head + .cx-empty { padding: 0; border: 0; background: none; }
   .cx-steps { margin: 0; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 12px; }
-  .cx-steps li { counter-increment: step; position: relative; min-height: 26px; padding: 2px 0 0 38px; box-sizing: border-box; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
-  .cx-steps li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 650; line-height: 1; color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
+  .cx-steps > li { counter-increment: step; position: relative; min-height: 26px; padding: 2px 0 0 38px; box-sizing: border-box; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+  .cx-steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 650; line-height: 1; color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
+  .cx-substeps { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; line-height: 1.48; color: var(--ink-muted); }
+  ol.cx-substeps { list-style: decimal; }
+  ul.cx-substeps { list-style: disc; }
+  .cx-substeps li { padding: 0; min-height: 0; overflow-wrap: anywhere; }
+  .cx-substeps li::marker { color: var(--accent-ink); font-weight: 600; }
+  .cx-subline { margin: 4px 0 0; font-size: 14px; line-height: 1.48; color: var(--ink-muted); }
   .cx-rows { display: grid; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
   /* A memory: its tick, its text, and Edit on the right, also on a phone. */
   .cx-rowi.cx-mem { flex-wrap: nowrap; align-items: flex-start; }
@@ -207,7 +213,100 @@ ${consoleShellScript}
   var esc = window.leShell.esc;
   var page = document.getElementById('cxPage');
   var NL = String.fromCharCode(10);
+  var CR = String.fromCharCode(13);
+  var TAB = String.fromCharCode(9);
+  var BUL = String.fromCharCode(8226);
+  var FULL_COLON = String.fromCharCode(65306);
   var ARROW = ' ' + String.fromCharCode(8594);
+
+  function lineIndent(s) {
+    var n = 0;
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      if (ch === ' ') n += 1;
+      else if (ch === TAB) n += 2;
+      else break;
+    }
+    return n;
+  }
+  function stripOrderedPrefix(s) {
+    var m = s.match(/^[0-9]+[.)][ ]+(.+)$/);
+    return m ? m[1].trim() : null;
+  }
+  function stripBulletPrefix(s) {
+    var c = s.charAt(0);
+    if ((c === '-' || c === '*' || c === BUL) && s.length > 1 && (s.charAt(1) === ' ' || s.charAt(1) === TAB)) {
+      return s.slice(2).trim();
+    }
+    return null;
+  }
+  function parseStepsInput(raw) {
+    var lines = String(raw || '').split(CR).join('').split(NL);
+    var minIndent = Infinity;
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].trim()) {
+        var ind = lineIndent(lines[i]);
+        if (ind < minIndent) minIndent = ind;
+      }
+    }
+    if (!isFinite(minIndent)) return [];
+    var out = [];
+    for (var j = 0; j < lines.length; j++) {
+      var trimmed = lines[j].trim();
+      if (!trimmed) continue;
+      var ind = lineIndent(lines[j]) - minIndent;
+      var prev = out.length ? out[out.length - 1] : null;
+      var prevLines = prev ? prev.split(NL) : [];
+      var prevHead = prevLines.length ? prevLines[0] : '';
+      var headLast = prevHead ? prevHead.charAt(prevHead.length - 1) : '';
+      var prevEndsColon = headLast === ':' || headLast === FULL_COLON;
+      var prevSubIsBullet = prevLines.length <= 1 || stripBulletPrefix(prevLines[prevLines.length - 1].trim()) !== null;
+      if (prev && (ind > 0 || (prevEndsColon && prevSubIsBullet && stripBulletPrefix(trimmed) !== null))) {
+        out[out.length - 1] = prev + NL + '  ' + trimmed;
+      } else {
+        var cleaned = stripOrderedPrefix(trimmed);
+        if (cleaned === null) cleaned = stripBulletPrefix(trimmed);
+        out.push(cleaned !== null ? cleaned : trimmed);
+      }
+    }
+    return out;
+  }
+  function renderStepItem(step) {
+    var lines = String(step || '').split(CR).join('').split(NL).map(function (l) { return l.trim(); }).filter(Boolean);
+    if (!lines.length) return '';
+    if (lines.length === 1) return '<li>' + esc(lines[0]) + '</li>';
+    var html = '<li><div>' + esc(lines[0]) + '</div>';
+    var i = 1;
+    while (i < lines.length) {
+      var ord = stripOrderedPrefix(lines[i]);
+      if (ord !== null) {
+        html += '<ol class="cx-substeps">';
+        while (i < lines.length) {
+          var o = stripOrderedPrefix(lines[i]);
+          if (o === null) break;
+          html += '<li>' + esc(o) + '</li>';
+          i++;
+        }
+        html += '</ol>';
+        continue;
+      }
+      var bul = stripBulletPrefix(lines[i]);
+      if (bul !== null) {
+        html += '<ul class="cx-substeps">';
+        while (i < lines.length) {
+          var b = stripBulletPrefix(lines[i]);
+          if (b === null) break;
+          html += '<li>' + esc(b) + '</li>';
+          i++;
+        }
+        html += '</ul>';
+        continue;
+      }
+      html += '<div class="cx-subline">' + esc(lines[i]) + '</div>';
+      i++;
+    }
+    return html + '</li>';
+  }
   var PER = { day: 'a day', week: 'a week', month: 'a month' };
 
   var scope = null;       // GET /context/scope
@@ -785,7 +884,7 @@ ${consoleShellScript}
       var tailBtn = replacing
         ? '<button type="button" class="cx-link muted" data-steps-discard>Keep current</button>'
         : '<button type="button" class="cx-link muted" data-steps-own>Write my own</button>';
-      return '<div class="cx-draft"' + (replacing ? ' style="margin-top:12px"' : '') + '><span class="cx-draft-by">' + (replacing ? 'New draft by ' : 'Drafted by ') + esc(p.by) + '</span><ol class="cx-steps">' + p.steps.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol>' +
+      return '<div class="cx-draft"' + (replacing ? ' style="margin-top:12px"' : '') + '><span class="cx-draft-by">' + (replacing ? 'New draft by ' : 'Drafted by ') + esc(p.by) + '</span><ol class="cx-steps">' + p.steps.map(renderStepItem).join('') + '</ol>' +
         (p.readDocs && p.readDocs.length ? '<span class="cx-msrc">Read for this draft: ' + esc(p.readDocs.map(docTitle).join(', ')) + '</span>' : '') + pToolsHtml +
         '<div class="cx-inline"><button type="button" class="cx-btn primary" data-steps-use>' + useLabel + '</button><button type="button" class="cx-btn" data-steps-edit>' + (replacing ? 'Edit draft' : 'Edit') + '</button>' + regenBtn + tailBtn + '</div></div>';
     };
@@ -794,16 +893,16 @@ ${consoleShellScript}
       var resultEdit = stepsFromDraft && p && p.result
         ? '<label>What should be true when it' + String.fromCharCode(8217) + 's done?<textarea class="cx-area" id="cxDraftResult" maxlength="600" style="min-height:68px">' + esc(p.result) + '</textarea></label>'
         : '';
-      body = (resultEdit ? '<div class="cx-box">' + resultEdit + '<label>How you normally do it (optional, one step per line)' : '') +
-        '<textarea class="cx-area" id="cxSteps" style="min-height:140px" placeholder="One step per line, in your own words. Leave empty to let the agent figure out the steps from the result.">' + esc((stepsFromDraft && p ? p.steps : j.steps).join(NL)) + '</textarea>' +
+      body = (resultEdit ? '<div class="cx-box">' + resultEdit + '<label>How you normally do it (optional, one step per line; indent for sub-steps)' : '') +
+        '<textarea class="cx-area" id="cxSteps" style="min-height:140px" placeholder="One step per line, in your own words. Indent lines (2 spaces) for sub-steps or bullets. Leave empty to let the agent figure out the steps from the result.">' + esc((stepsFromDraft && p ? p.steps : j.steps).join(NL)) + '</textarea>' +
         (resultEdit ? '</label>' : '') +
-        '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="steps">Save</button><button type="button" class="cx-btn" data-cancel>Cancel</button><span class="cx-msrc">One step per line. Optional if the result is set.</span></div>' +
+        '<div class="cx-inline"><button type="button" class="cx-btn primary" data-save="steps">Save</button><button type="button" class="cx-btn" data-cancel>Cancel</button><span class="cx-msrc">One step per line; indent lines for sub-steps or bullets. Optional if the result is set.</span></div>' +
         (resultEdit ? '</div>' : '');
     } else if (!j.steps.length && p) {
       lead = 'Check this draft: use it, change it, or write your own';
       body = draftBox(false);
     } else if (j.steps.length) {
-      body = '<ol class="cx-steps">' + j.steps.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol>' + (p ? draftBox(true) : '');
+      body = '<ol class="cx-steps">' + j.steps.map(renderStepItem).join('') + '</ol>' + (p ? draftBox(true) : '');
     } else {
       body = '<div class="cx-empty">' +
         (j.result
@@ -1281,7 +1380,7 @@ ${consoleShellScript}
         if (fromResultDraft) return api('POST', '/context/jobs/' + j.id + '/steps/discard', {});
       }).then(function () { editing = ''; resultFromDraft = false; return reload(); }).catch(fail);
     } else if (j && what === 'steps') {
-      var steps = document.getElementById('cxSteps').value.split(NL).map(function (s) { return s.trim(); }).filter(Boolean);
+      var steps = parseStepsInput(document.getElementById('cxSteps').value);
       var fromDraft = stepsFromDraft && j.proposal && j.proposal.steps && j.proposal.steps.length;
       var draftResultEl = document.getElementById('cxDraftResult');
       var draftTools = fromDraft && j.proposal && j.proposal.tools && Object.keys(j.proposal.tools).length ? j.proposal.tools : null;

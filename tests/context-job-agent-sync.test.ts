@@ -404,4 +404,27 @@ describe('an agent built from a job in one click', () => {
     expect(added.status).toBe(201)
     expect(readSkill(builtName, String(added.json.skill)).body).toContain('Result (what should be true when this job is done):')
   })
+
+  it('preserves nested sub-steps longer than 400 chars and formats them indented in the agent skill', async () => {
+    const handle = routes()
+    const ladderStep = [
+      'Follow the strict decision ladder:',
+      '  1. Over weight/size limit or hard US ban -> no.',
+      '  2. Critical fact unknown (missing weight on borderline item, unknown battery specs, unknown ingredients) -> ask a person.',
+      '  3. Check past human decisions (system_memory, tag: "decision") by deciding facts + origin (never only product name). Reuse only if both facts and reason match.',
+      '  4. Matches a Safe Category in safe-categories-us.md with zero exclusions hit and zero risk_flags / missing_info -> yes (cite safe_category_id).',
+    ].join('\n')
+    expect(ladderStep.length).toBeGreaterThan(400)
+    const nested = createJob({
+      name: 'Oneclick fixture',
+      skillId: 'screen-us-shipping',
+      steps: ['Extract standardized facts.', ladderStep],
+    })
+    expect(nested.steps).toEqual(['Extract standardized facts.', ladderStep])
+    const built = await build(handle, nested.id)
+    expect(built.status).toBe(200)
+    const skill = readSkill(String(built.json.name), 'screen-us-shipping')
+    expect(skill.body).toContain('2. Follow the strict decision ladder:\n   1. Over weight/size limit or hard US ban -> no.')
+    expect(skill.body).toContain('   4. Matches a Safe Category in safe-categories-us.md with zero exclusions hit and zero risk_flags / missing_info -> yes (cite safe_category_id).')
+  })
 })
